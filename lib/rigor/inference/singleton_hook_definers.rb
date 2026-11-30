@@ -36,48 +36,53 @@ module Rigor
         chain.included_hook_before?(owner, scope) { |hook| may_define_singleton?(hook) }
       end
 
-      # The calls that define, or may define, a singleton method on their receiver or a receiver they reach.
-      SINGLETON_DEFINER_CALLS = %i[
-        define_singleton_method singleton_class class_eval module_eval class_exec module_exec instance_eval
-        instance_exec send public_send __send__
-      ].to_set.freeze
-      # The calls a hook passes its includer to without defining a singleton method on it directly: `extend` and
-      # the mixins add a module, which the chain reads as a hook-extended entry (#1592).
+      # The calls an `included` hook may make on its includer without defining a singleton method on it: they add a
+      # module, which the chain reads as a hook-extended entry (#1592).
       MIXIN_CALLS = %i[extend include prepend].to_set.freeze
-      private_constant :SINGLETON_DEFINER_CALLS, :MIXIN_CALLS
+      private_constant :MIXIN_CALLS
 
-      # Whether an `included` hook's body may define a singleton method on the includer. The common hook that only
-      # runs `base.extend(ClassMethods)` cannot, and withholding for it would leave every inherited `def self.x`
-      # and every hook-extended method untyped. Any other shape may: a singleton definer call
-      # ({SINGLETON_DEFINER_CALLS}), a `def` with a receiver, a `class << …` body, `super`, or the includer handed
-      # to a call other than a mixin, which may define on it out of sight. A node that is not a `def` reads as one
-      # that may.
+      # Whether an `included` hook's body may define a singleton method on the includer. Only the hook that runs
+      # `base.extend(ClassMethods)` and its kin is read as defining nothing: a body that is empty, or whose every
+      # statement is `<includer>.extend`, `.include` or `.prepend` of constants, with the includer the hook's one
+      # required parameter. Withholding for it would leave every inherited `def self.x` and every hook-extended
+      # method untyped. Anything else may define one, however it reaches the includer (a DSL call on it, an alias,
+      # a helper, `eval`), and so does a hook that is not a plain `def`.
       def may_define_singleton?(hook)
         return true unless hook.is_a?(Prism::DefNode)
 
-        includer = hook.parameters&.requireds&.first
-        includer = includer.name if includer.respond_to?(:name)
-        defining_node?(hook.body, includer)
+        statements = hook_statements(hook.body)
+        return false if statements.empty?
+
+        includer = sole_required_parameter(hook.parameters)
+        includer.nil? || !statements.all? { |statement| mixin_statement?(statement, includer) }
       end
 
-      def defining_node?(node, includer)
-        return false unless node.is_a?(Prism::Node)
-
-        case node
-        when Prism::DefNode then return true unless node.receiver.nil?
-        when Prism::SingletonClassNode, Prism::SuperNode, Prism::ForwardingSuperNode then return true
-        when Prism::CallNode then return true if defining_call?(node, includer)
+      def hook_statements(body)
+        case body
+        when nil then []
+        when Prism::StatementsNode then body.body
+        else [body]
         end
-        node.compact_child_nodes.any? { |child| defining_node?(child, includer) }
       end
 
-      def defining_call?(call, includer)
-        return true if SINGLETON_DEFINER_CALLS.include?(call.name)
-        return false if includer.nil? || MIXIN_CALLS.include?(call.name)
+      def sole_required_parameter(parameters)
+        return nil if parameters.nil? || parameters.requireds.size != 1
+        return nil unless parameters.optionals.empty? && parameters.rest.nil? && parameters.posts.empty? &&
+                          parameters.keywords.empty? && parameters.keyword_rest.nil? && parameters.block.nil?
 
-        (call.arguments&.arguments || []).any? do |arg|
-          arg.is_a?(Prism::LocalVariableReadNode) && arg.name == includer
+        parameter = parameters.requireds.first
+        parameter.is_a?(Prism::RequiredParameterNode) ? parameter.name : nil
+      end
+
+      def mixin_statement?(statement, includer)
+        return false unless statement.is_a?(Prism::CallNode) && MIXIN_CALLS.include?(statement.name)
+        return false if statement.block
+        unless statement.receiver.is_a?(Prism::LocalVariableReadNode) && statement.receiver.name == includer
+          return false
         end
+
+        arguments = statement.arguments&.arguments || []
+        !arguments.empty? && arguments.all? { |arg| arg.is_a?(Prism::ConstantReadNode) || arg.is_a?(Prism::ConstantPathNode) }
       end
     end
   end

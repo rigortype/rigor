@@ -165,6 +165,37 @@ RSpec.describe "a project singleton override of a Module method wins on the clas
     RUBY
   end
 
+  # #3373 — only a hook whose every statement mixes constants into its one required parameter is read as defining
+  # nothing. A DSL call on the includer, an alias of it, a block-taking mixin call, or a hook whose includer is not
+  # a sole required parameter may define the name.
+  it "withholds the inherited def for every other included hook shape" do
+    expect(dumps(<<~RUBY)).to eq(["\"s\"", *Array.new(6, "Dynamic[top]")])
+      class Dd; def self.dyn = "s"; end
+      module Cattr; def cattr(n) = define_singleton_method(n) { 1 }; end
+      module Plain; def build = 1; end; module Two; def self.included(base); base.extend(Plain); base.extend(Enumerable); end; end
+      class A0 < Dd; include Two; end
+      module Dsl; def self.included(base); base.extend(Cattr); base.cattr(:dyn); end; end
+      class A1 < Dd; include Dsl; end
+      module Al; def self.included(base); b = base; b.define_singleton_method(:dyn) { 1 }; end; end
+      class A2 < Dd; include Al; end
+      module Sp; def self.included(*args) = args.first.define_singleton_method(:dyn) { 1 }; end
+      class A3 < Dd; include Sp; end
+      module Ev; def self.included(base) = eval("def base.dyn = 1"); end
+      class A4 < Dd; include Ev; end
+      module Bl; def self.included(base) = base.extend(Cattr) { 1 }; end
+      class A5 < Dd; include Bl; end
+      module Rv; def self.included(base) = base.extend(Module.new); end
+      class A6 < Dd; include Rv; end
+      Rigor.dump_type(A0.dyn) # only constants mixed into the includer
+      Rigor.dump_type(A1.dyn)
+      Rigor.dump_type(A2.dyn)
+      Rigor.dump_type(A3.dyn)
+      Rigor.dump_type(A4.dyn)
+      Rigor.dump_type(A5.dyn)
+      Rigor.dump_type(A6.dyn) # a module that is not a constant
+    RUBY
+  end
+
   # An `inherited` hook on an ancestor runs when the subclass is created and may define the name on it.
   it "reports nothing on a subclass whose ancestor's inherited hook may redefine the name" do
     expect(undefined_methods(<<~RUBY)).to eq([])

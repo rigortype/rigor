@@ -283,9 +283,9 @@ module Rigor
         end
 
         # Issue #3265 — a block's declared positional parameters by kind, each translated: the `required`, `optional`
-        # and `trailing` lists and the `rest` element type (nil when the block declares no rest), and whether it declares
-        # any keyword (`keywords`). {#block_param_types} answers `required + optional` alone, which a block literal binds
-        # by position; a `for` index binds the values the block receives as one array, keywords included as a Hash.
+        # and `trailing` lists, the `rest` element type (nil when the block declares no rest), and whether it declares a
+        # keyword (`keywords`). {#block_param_types} answers `required + optional` alone, which a block literal binds by
+        # position; a `for` index binds the values the block receives as one array, keywords included as a Hash.
         BlockSignature = Data.define(:required, :optional, :rest, :trailing, :keywords) do
           # Whether the block always receives exactly the required positionals.
           def fixed_arity? = optional.empty? && rest.nil? && trailing.empty?

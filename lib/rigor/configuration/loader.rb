@@ -137,21 +137,20 @@ module Rigor
       # The restriction is process-wide, not thread-local, so a command that loads its configuration on another
       # thread is still covered. It is a depth count rather than a saved-and-restored flag, so two blocks that overlap
       # and end out of order leave it off once both have ended.
-      REGULAR_FILES_ONLY_LOCK = Mutex.new
-      private_constant :REGULAR_FILES_ONLY_LOCK
+      @regular_files_only_lock = Mutex.new
       @regular_files_only_depth = 0
 
       def self.regular_files_only
-        REGULAR_FILES_ONLY_LOCK.synchronize { @regular_files_only_depth += 1 }
+        @regular_files_only_lock.synchronize { @regular_files_only_depth += 1 }
         begin
           yield
         ensure
-          REGULAR_FILES_ONLY_LOCK.synchronize { @regular_files_only_depth -= 1 }
+          @regular_files_only_lock.synchronize { @regular_files_only_depth -= 1 }
         end
       end
 
       def self.regular_files_only?
-        REGULAR_FILES_ONLY_LOCK.synchronize { @regular_files_only_depth.positive? }
+        @regular_files_only_lock.synchronize { @regular_files_only_depth.positive? }
       end
 
       # Reads `path` (which MUST exist) plus every file listed in its `includes:` chain, merging them under the

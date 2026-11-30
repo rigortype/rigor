@@ -48,12 +48,14 @@ arr[-1]  # Constant<:three>
 arr[5]   # Constant<1> | Constant<"two"> | Constant<:three> | Constant<nil> — out of bounds
 ```
 
-An out-of-bounds index (`[]`, `at`, `slice`) on a local or a literal
-answers every element plus `nil` rather than a bare `nil`. Read
-through a global, an instance or class variable, or a constant, it
-answers the elements without `nil`: another method or file can grow
-those arrays where the analysis does not look. `fetch` raises out of
-bounds and answers the elements without `nil`.
+An out-of-bounds index (`[]`, `at`, `slice`) adds `nil` only on an
+array Rigor knows is fresh: a literal, a call to a project method
+that returns only literals, or a local written only from those and
+only read, never handed elsewhere. Any other receiver (a global, an
+instance variable, a parameter, a copy, `dup`) answers the elements
+without `nil`, because code the analysis does not see may have grown
+that array. `fetch` raises out of bounds and answers the elements
+without `nil`.
 
 Slicing with `[start, length]` or `[range]` produces a tuple
 of the matching elements:

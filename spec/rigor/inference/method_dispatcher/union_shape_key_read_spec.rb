@@ -12,15 +12,15 @@ RSpec.describe "MethodDispatcher key read on a union of shapes" do
   def u(*types) = comb.union(*types)
   def shape(pairs, **) = comb.hash_shape_of(pairs, **)
 
-  # The read's receiver is a local, which the mutation census vouches for (#3333).
-  def dispatch(receiver, method_name, args = [], block_type: nil, call_node: local_read)
+  # The read's receiver is an Array literal, which is vouched fresh (#3333).
+  def dispatch(receiver, method_name, args = [], block_type: nil, call_node: literal_read)
     Rigor::Inference::MethodDispatcher.dispatch(
       receiver_type: receiver, method_name: method_name, arg_types: args, block_type: block_type,
       environment: Rigor::Environment.default, call_node: call_node
     )
   end
 
-  def local_read = Prism.parse("x = nil; x[0]").value.statements.body.last
+  def literal_read = Prism.parse("[0][0]").value.statements.body.last
 
   def lone_join(members, method_name, args = [], block_type: nil)
     u(*members.map { |member| dispatch(member, method_name, args, block_type: block_type) })

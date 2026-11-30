@@ -232,7 +232,7 @@ module Rigor
           return nil unless context.block_type.nil?
           return constant_set_first(context) if method_name == :first && receiver.is_a?(Type::Constant)
           if TupleOutOfRange.index_read?(receiver, method_name, args)
-            return TupleOutOfRange.answer(receiver, context.call_node)
+            return TupleOutOfRange.answer(receiver, context.call_node, context.scope)
           end
 
           handler = RECEIVER_HANDLERS[receiver.class]

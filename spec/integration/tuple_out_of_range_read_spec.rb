@@ -2,10 +2,12 @@
 
 require "spec_helper"
 
-# Issue #3333 — an out-of-range `[]` / `at` / `slice` with one literal Integer on a Tuple returns nil in Ruby. It
-# answers the projection's answer (every element) plus `nil`; an in-range index keeps its precise element. A union
-# of Tuples answers each member that way. `fetch` (which raises), the slice forms, `dig` and a Tuple the mutation
-# census widened keep their answers. Each Ruby witness is in a comment beside the row.
+# Issue #3333 — an out-of-range `[]` / `at` / `slice` with one literal Integer on a Tuple returns nil in Ruby. On a
+# receiver vouched fresh (an Array literal, a call to a project method that returns only Array literals, or a local
+# only ever written from those and only read as a read-only call's receiver) it answers the projection's answer (every
+# element) plus `nil`; anywhere else it keeps the projection's nil-free answer. An in-range index keeps its precise
+# element. A union of Tuples answers each member that way. `fetch` (which raises), the slice forms, `dig` and a Tuple
+# the mutation census widened keep their answers. Each Ruby witness is in a comment beside the row.
 RSpec.describe "out-of-range index read on a Tuple (#3333)", type: :runner do
   def dumped(source)
     analyze(source).diagnostics.filter_map do |diagnostic|
@@ -44,10 +46,17 @@ RSpec.describe "out-of-range index read on a Tuple (#3333)", type: :runner do
       .to eq(["2 | 3 | nil", "1 | 2 | 3 | nil", "1 | 3 | nil", "2 | 3 | nil", "2 | 3 | nil"])
   end
 
-  it "keeps a non-tuple member's own answer beside a tuple member's" do
-    # [1, 2][5] => nil, an Array[Integer] reads Integer (the projection's nil-free answer)
-    source = "def mix(flag, ints) = flag ? [1, 2] : ints\nm = mix(rand < 0.5, [rand(9)].map(&:succ))"
-    expect(types_of(source, "m[5]", "m[0]")).to eq(["1 | 2 | Integer | nil", "1 | Integer"])
+  it "answers a fresh call's result directly" do
+    # tup(true)[5] => nil; the argument folds the method to its `[1, 2]` arm
+    expect(types_of("def tup(flag) = flag ? [1, 2] : [3]", "tup(true)[5]")).to eq(["1 | 2 | nil"])
+  end
+
+  it "keeps today's answer on a receiver not vouched fresh" do
+    # A method that may return its argument, a parameter, a core call's result, a local written from either
+    source = "def mix(flag, ints) = flag ? [1, 2] : ints\nm = mix(rand < 0.5, [rand(9)].map(&:succ))\n" \
+             "def pick(xs) = xs[5]\nd = [3].dup\nc = [3].itself"
+    expect(types_of(source, "m[5]", "m[0]", "pick([3])", "[3].dup[1]", "d[1]", "c[1]"))
+      .to eq(["1 | 2 | Integer", "1 | Integer", "3", "3", "3", "3"])
   end
 
   it "(guard) keeps `fetch`, which raises out of range, deferring without nil" do
@@ -69,6 +78,75 @@ RSpec.describe "out-of-range index read on a Tuple (#3333)", type: :runner do
     it "fires on an out-of-range read of a local tuple (the true positive)" do
       # x = [3]; x[1] => nil, so `v.succ` raises NoMethodError
       expect(nil_receiver_lines("x = [3]\nv = x[1]\nv.succ\n")).to eq([3])
+    end
+
+    it "fires on an out-of-range read of an Array literal (the true positive)" do
+      expect(nil_receiver_lines("v = [3][1]\nv.succ\n")).to eq([2])
+    end
+
+    it "fires on an out-of-range read of a fresh call's result held in a local (the true positive)" do
+      # tup(false)[1] => nil
+      source = "def tup(flag) = flag ? [1, 2] : [3]\nt = tup(rand < 0.5)\nv = t[1]\nv.succ\n"
+      expect(nil_receiver_lines(source)).to eq([4])
+    end
+
+    it "fires inside a method whose local is written fresh (the true positive)" do
+      expect(nil_receiver_lines("class K\n  def go\n    x = [3]\n    v = x[1]\n    v.succ\n  end\nend\n")).to eq([5])
+    end
+
+    it "fires on a call to the class's own method that returns only Array literals (the true positive)" do
+      source = "class K\n  def mk = [3]\n  def go\n    v = mk[1]\n    v.succ\n  end\nend\n"
+      expect(nil_receiver_lines(source)).to eq([5])
+    end
+
+    it "does not fire when another project method shares the name, which may answer the call instead" do
+      source = "class K\n  def mk = [3]\n  def go\n    v = mk[1]\n    v.succ\n  end\nend\n" \
+               "class L\n  def mk = @x\nend\n"
+      expect(nil_receiver_lines(source)).to eq([])
+    end
+
+    it "does not fire on a method that may return something other than an Array literal" do
+      source = "def r(f, xs)\n  return xs if f\n  [3]\nend\nv = r(rand < 0.5, [4])[1]\nv.succ\n"
+      expect(nil_receiver_lines(source)).to eq([])
+    end
+
+    # Round 2 of #3455: each prints 3 under Ruby. The stale global or ivar Tuple reaches the read through a local copy,
+    # a block parameter, an identity-like call or a boolean expression.
+    it "does not fire on a stale Tuple reached through a copy, a block parameter or a call" do
+      source = <<~RUBY
+        $g = [1]
+        class A
+          attr_reader :t
+          def initialize = @t = [1]
+          def self.setup = $g << 2
+          def c1; a = $g; v = a[1]; v.succ; end
+          def c2; [$g].each { |a| v = a[1]; v.succ }; end
+          def c3; v = $g.dup[1]; v.succ; end
+          def c4; v = $g.itself[1]; v.succ; end
+          def c5; v = $g.to_a[1]; v.succ; end
+          def c6; v = (true && $g)[1]; v.succ; end
+          def c7; a = $g || []; v = a[1]; v.succ; end
+          def c8; a = @t; v = a[1]; v.succ; end
+        end
+        A.new.t << 2
+      RUBY
+      expect(nil_receiver_lines(source)).to eq([])
+    end
+
+    # A local whose object another holder or a `Method` may reach, which the census does not follow.
+    it "does not fire on a local handed to a holder the census does not follow" do
+      source = <<~RUBY
+        class B
+          def d1; a = [1]; a.method(:push).to_proc.(2); v = a[1]; v.succ; end
+          def d2; a = [1]; [a.method(:push)][0].call(2); v = a[1]; v.succ; end
+          def d3; a = [1]; Array.instance_method(:push).bind_call(*[a], 2); v = a[1]; v.succ; end
+          def d4; a = [1]; b = a.each { }; b << 2; v = a[1]; v.succ; end
+          def d5; a = [1]; h = { k: a }; h[:k] << 2; v = a[1]; v.succ; end
+          def d6; a = [1]; a.tap { |x| x << 2 }; v = a[1]; v.succ; end
+          def d7; a = [1]; [a].first << 2; v = a[1]; v.succ; end
+        end
+      RUBY
+      expect(nil_receiver_lines(source)).to eq([])
     end
 
     # Each prints 3 under Ruby: the tuple grew where the census did not link the mutation to the read.

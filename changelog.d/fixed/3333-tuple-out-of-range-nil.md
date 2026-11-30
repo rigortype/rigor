@@ -1,0 +1,3 @@
+- **[inference]** An out-of-range `[]`, `at` or `slice` with one literal Integer on a tuple now includes `nil` in its type, as Ruby returns nil there. ([#3455](https://github.com/rigortype/rigor/pull/3455))
+  - The read answers every element plus `nil` (`[1, "two", :three][5]` is `"two" | 1 | :three | nil`, `[3][1]` is `3?`), and a union of tuples answers each member that way (`([1, 2] | [3])[1]` is `2 | 3 | nil`).
+  - `fetch`, which raises out of range, and the slice forms are unchanged.

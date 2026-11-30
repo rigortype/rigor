@@ -39,50 +39,101 @@ module Rigor
       # The calls an `included` hook may make on its includer without defining a singleton method on it: they add a
       # module, which the chain reads as a hook-extended entry (#1592).
       MIXIN_CALLS = %i[extend include prepend].to_set.freeze
-      private_constant :MIXIN_CALLS
+      # The calls that define, or may define, a singleton method on an object that need not be written as their
+      # receiver: the definers themselves, and the eval and send families, which can reach the includer by name.
+      OPAQUE_CALLS = %i[
+        define_singleton_method singleton_class eval instance_eval class_eval module_eval instance_exec class_exec
+        module_exec binding send public_send __send__ local_variable_get method instance_variable_get
+      ].to_set.freeze
+      OPAQUE_NODES = [
+        Prism::SingletonClassNode, Prism::SuperNode, Prism::ForwardingSuperNode, Prism::YieldNode,
+        Prism::ForwardingArgumentsNode, Prism::BlockArgumentNode
+      ].freeze
+      private_constant :MIXIN_CALLS, :OPAQUE_CALLS, :OPAQUE_NODES
 
-      # Whether an `included` hook's body may define a singleton method on the includer. Only the hook that runs
-      # `base.extend(ClassMethods)` and its kin is read as defining nothing: a body that is empty, or whose every
-      # statement is `<includer>.extend`, `.include` or `.prepend` of constants, with the includer the hook's one
-      # required parameter. Withholding for it would leave every inherited `def self.x` and every hook-extended
-      # method untyped. Anything else may define one, however it reaches the includer (a DSL call on it, an alias,
-      # a helper, `eval`), and so does a hook that is not a plain `def`.
+      # Whether an `included` hook may define a singleton method on its includer. The hook that only mixes constant
+      # modules into it (`base.extend(ClassMethods)`, past guards such as `raise "no" unless base`) cannot, and
+      # withholding for it would leave every inherited `def self.x` and every hook-extended method untyped. Any
+      # other hook may, however it reaches the includer, so the read is an allowlist: the includer (the first
+      # positional parameter, or the rest parameter that holds it) may only be read as the receiver of a mixin call
+      # whose arguments are constants and that takes no block, or as an `if`/`unless` predicate; and nothing in the
+      # body or a parameter default may be an opaque call or node ({OPAQUE_CALLS}, {OPAQUE_NODES}) or a `def` with a
+      # receiver. A hook read from neither a `def` nor a `define_singleton_method` block may define.
       def may_define_singleton?(hook)
-        return true unless hook.is_a?(Prism::DefNode)
+        parameters, body = hook_shape(hook)
+        return true if parameters == :unknown
 
-        statements = hook_statements(hook.body)
-        return false if statements.empty?
-
-        includer = sole_required_parameter(hook.parameters)
-        includer.nil? || !statements.all? { |statement| mixin_statement?(statement, includer) }
+        includer = includer_names(parameters)
+        defaults = parameters ? [*parameters.optionals.map(&:value), *keyword_defaults(parameters)] : []
+        [*defaults, body].any? { |node| opaque?(node, includer) }
       end
 
-      def hook_statements(body)
-        case body
-        when nil then []
-        when Prism::StatementsNode then body.body
-        else [body]
+      def hook_shape(hook)
+        case hook
+        when Prism::DefNode then [hook.parameters, hook.body]
+        when Prism::CallNode
+          block = hook.block
+          return :unknown unless hook.name == :define_singleton_method && block.is_a?(Prism::BlockNode)
+
+          [block_parameters(block), block.body]
+        when Prism::BlockNode, Prism::LambdaNode then [block_parameters(hook), hook.body]
+        else :unknown
         end
       end
 
-      def sole_required_parameter(parameters)
-        return nil if parameters.nil? || parameters.requireds.size != 1
-        return nil unless parameters.optionals.empty? && parameters.rest.nil? && parameters.posts.empty? &&
-                          parameters.keywords.empty? && parameters.keyword_rest.nil? && parameters.block.nil?
-
-        parameter = parameters.requireds.first
-        parameter.is_a?(Prism::RequiredParameterNode) ? parameter.name : nil
+      def block_parameters(block)
+        parameters = block.parameters
+        parameters.is_a?(Prism::BlockParametersNode) ? parameters.parameters : nil
       end
 
-      def mixin_statement?(statement, includer)
-        return false unless statement.is_a?(Prism::CallNode) && MIXIN_CALLS.include?(statement.name)
-        return false if statement.block
-        unless statement.receiver.is_a?(Prism::LocalVariableReadNode) && statement.receiver.name == includer
-          return false
-        end
+      def includer_names(parameters)
+        return [] if parameters.nil?
 
-        arguments = statement.arguments&.arguments || []
-        !arguments.empty? && arguments.all? { |arg| arg.is_a?(Prism::ConstantReadNode) || arg.is_a?(Prism::ConstantPathNode) }
+        first = parameters.requireds.first || parameters.optionals.first
+        rest = parameters.rest
+        [first.respond_to?(:name) ? first.name : nil, rest.respond_to?(:name) ? rest.name : nil].compact
+      end
+
+      def keyword_defaults(parameters)
+        parameters.keywords.filter_map { |keyword| keyword.value if keyword.is_a?(Prism::OptionalKeywordParameterNode) }
+      end
+
+      def opaque?(node, includer)
+        return false unless node.is_a?(Prism::Node)
+
+        case node
+        when *OPAQUE_NODES then true
+        when Prism::DefNode then !node.receiver.nil? || opaque?(node.body, includer)
+        when Prism::LocalVariableReadNode then includer.include?(node.name)
+        when Prism::IfNode, Prism::UnlessNode then conditional_opaque?(node, includer)
+        when Prism::CallNode then call_opaque?(node, includer)
+        else node.compact_child_nodes.any? { |child| opaque?(child, includer) }
+        end
+      end
+
+      def conditional_opaque?(node, includer)
+        predicate = node.predicate
+        bare = predicate.is_a?(Prism::LocalVariableReadNode) && includer.include?(predicate.name)
+        rest = node.compact_child_nodes.reject { |child| bare && child.equal?(predicate) }
+        rest.any? { |child| opaque?(child, includer) }
+      end
+
+      def call_opaque?(call, includer)
+        return true if OPAQUE_CALLS.include?(call.name)
+        return mixin_opaque?(call) if includer_receiver?(call, includer) && MIXIN_CALLS.include?(call.name)
+
+        call.compact_child_nodes.any? { |child| opaque?(child, includer) }
+      end
+
+      def includer_receiver?(call, includer)
+        call.receiver.is_a?(Prism::LocalVariableReadNode) && includer.include?(call.receiver.name)
+      end
+
+      def mixin_opaque?(call)
+        return true if call.block
+
+        arguments = call.arguments&.arguments || []
+        arguments.empty? || !arguments.all? { |arg| arg.is_a?(Prism::ConstantReadNode) || arg.is_a?(Prism::ConstantPathNode) }
       end
     end
   end

@@ -872,7 +872,11 @@ full run, so the snapshot can never wedge or stale an analysis.
    (the `signature_paths` roots,
    or the auto-detected `<root>/sig` when `signature_paths` is nil — the
    contents of its `.rbs` files), the contents of the `.rbs` files under a selected `core_root:` (a `core:` part, none
-   for the default core; [#2517](https://github.com/rigortype/rigor/issues/2517)), and the **contents** of every `pre_eval:`
+   for the default core; [#2517](https://github.com/rigortype/rigor/issues/2517)), the installed `rbs collection` gem
+   directories the resolved collection lockfile lists under its own `path:` and the contents of their `.rbs` files (a
+   `collection-sig:` part, each file digested by `RbsDescriptor.signature_file_digest`, so an unreadable one folds in a
+   marker; none without an installed collection; an edit, addition or removal under an unchanged
+   lockfile otherwise replays stale answers, [#3468](https://github.com/rigortype/rigor/issues/3468)), and the **contents** of every `pre_eval:`
    file (its path is in the configuration; a file outside the analysed paths
    would otherwise leave the snapshot stale) — but **not** the analyzed source
    contents. A missing `pre_eval:` file digests as absent, so creating one also

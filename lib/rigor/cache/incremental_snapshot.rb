@@ -428,20 +428,32 @@ module Rigor
       private_class_method :dependency_source_parts
 
       # The parts read off the project beside its configuration, in the order the fingerprint has always joined them:
-      # the extra signature roots, the `dependencies.source_inference` gems, and (#3030) the collection setup hint.
+      # the extra signature roots, the `dependencies.source_inference` gems, and the `rbs collection` parts.
       def self.project_input_parts(configuration)
-        extra_signature_parts(configuration) + dependency_source_parts(configuration) +
-          collection_setup_hint_parts(configuration)
+        extra_signature_parts(configuration) + dependency_source_parts(configuration) + collection_parts(configuration)
       end
       private_class_method :project_input_parts
 
       # Issue #3030 — the `rbs.coverage.collection-not-installed` hint, a run-level row read off the working directory
       # that no other part covers. No part without a hint, so every other project's fingerprint is as it was.
-      def self.collection_setup_hint_parts(configuration)
+      #
+      # Issue #3468 — the installed `rbs collection` gem directories the lockfile lists: which exist (an empty one
+      # still decides the ADR-72 overlays and the missing-gem row) and what their `.rbs` files hold. The
+      # `rbs_collection:` part digests the lockfile alone, so an edit in place to an installed file, or a file or gem
+      # directory added or removed, under an unchanged lockfile replayed the old answers. The directories are the
+      # lockfile's, under its own `path:`, before the environment's skip lists ({Environment}), so a skipped gem's edit
+      # drops the snapshot too: a needless rebuild, never a stale answer. Each file folds in through
+      # {RbsDescriptor.signature_file_digest}, the per-file digest the plain run cache keys the same files by, so an
+      # unreadable one is a marker rather than a raise. No part for a project without an installed collection.
+      def self.collection_parts(configuration)
         hint = Analysis::RunCacheKey.collection_setup_hint(configuration)
-        hint ? ["rbs-collection-hint:#{hint}"] : []
+        dirs = Environment::RbsCollectionDiscovery.discover(lockfile_path: configuration.rbs_collection_lockfile,
+                                                            auto_detect: configuration.rbs_collection_auto_detect)
+        dirs = dirs.map(&:to_s).sort
+        [("rbs-collection-hint:#{hint}" if hint),
+         ("collection-sig:#{dirs.join("\n")}:#{digest_signature_paths(dirs)}" unless dirs.empty?)].compact
       end
-      private_class_method :collection_setup_hint_parts
+      private_class_method :collection_parts
 
       def self.digest_file_if_present(path)
         path = path&.to_s

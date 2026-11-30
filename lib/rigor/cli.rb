@@ -124,11 +124,8 @@ module Rigor
 
     def run
       # OptionParser raises `ArgumentError` from `Regexp#===` on an argument that is not valid in its encoding
-      # (#3470), before any command sees it. Re-tag such an argument as binary, once, for every command: its bytes
-      # are kept, so a path that is valid in the locale's own encoding (EUC-JP under `LC_ALL=ja_JP.eucJP`) or an
-      # invalid name the filesystem holds is still analysed or reported like any other path, and OptionParser
-      # matches it as plain bytes. Refusing it instead broke files the base analysed.
-      @argv.map! { |arg| arg.valid_encoding? ? arg : arg.b }
+      # (#3470), before any command sees it, so every argument is normalised once, for every command.
+      @argv.map! { |arg| argv_text(arg) }
 
       command = @argv.shift
 
@@ -179,6 +176,16 @@ module Rigor
 
     FATAL_BACKTRACE_FRAMES = 5
     private_constant :FATAL_BACKTRACE_FRAMES
+
+    # An argument whose bytes are valid UTF-8 is read as UTF-8, whatever its tag: a `LC_ALL=C` argv is ASCII-8BIT,
+    # and a binary string with non-ASCII bytes crashes the JSON, SARIF and cache renderers. Any other invalid
+    # argument keeps its bytes as binary. An argument valid in a non-binary encoding is left as it is (#3486).
+    def argv_text(arg)
+      return arg if arg.valid_encoding? && arg.encoding != Encoding::BINARY
+
+      text = arg.dup.force_encoding(Encoding::UTF_8)
+      text.valid_encoding? ? text : arg.b
+    end
 
     def dispatch(command)
       handler = HANDLERS[command]

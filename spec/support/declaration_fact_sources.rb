@@ -403,6 +403,10 @@ module DeclarationWriterScan
   #   one function, spelled on the module: `ClassDeclarations.collect_class_decls`,
   #   `LiteralReceiverMutations.collect_literal_receiver_mutations` (which `constant_ivar_value.rb` calls too) and
   #   `PublishedConstantIvars.seed_published_constant_ivars`.
+  # - `published_constant_cvars.rb`: the published-constant cvar census (#3443), the class-variable twin of the ivar
+  #   census. The writers of its table stay rule (v)'s. `scope_indexer.rb` enters it through
+  #   `PublishedConstantCvars.seed_published_constant_cvars`, and its own collector through `gather_def` and
+  #   `gather_body`.
   # - `class_cvar_census.rb`: the class-variable census, moved out of `scope_indexer.rb` (ADR-116 WD9, U5). The
   #   writers of its accumulator stay rule (v)'s. It is entered through four functions, each spelled on the module:
   #   `ClassCvarCensus.build_class_cvar_index` from `scope_indexer.rb`, and `collect_def_cvar_writes`,
@@ -495,6 +499,8 @@ module DeclarationWriterScan
       { module: "Rigor::Inference::ScopeIndexer::LiteralReceiverMutations", roots: [] },
     "lib/rigor/inference/scope_indexer/published_constant_ivars.rb" =>
       { module: "Rigor::Inference::ScopeIndexer::PublishedConstantIvars", roots: [] },
+    "lib/rigor/inference/scope_indexer/published_constant_cvars.rb" =>
+      { module: "Rigor::Inference::ScopeIndexer::PublishedConstantCvars", roots: [] },
     "lib/rigor/inference/scope_indexer/class_cvar_census.rb" =>
       { module: "Rigor::Inference::ScopeIndexer::ClassCvarCensus", roots: [] },
     "lib/rigor/inference/scope_indexer/shared_walk_tables.rb" =>

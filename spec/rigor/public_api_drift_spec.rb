@@ -167,6 +167,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     program_globals()
     project_method_name?(req:method_name)
     published_constant?(req:name,key:rooted)
+    published_constant_cvars_for(req:class_name)
     published_constant_ivars_for(req:class_name)
     published_constant_names()
     published_constant_sourced()

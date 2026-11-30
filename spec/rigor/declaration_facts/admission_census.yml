@@ -443,6 +443,9 @@ members:
   published_constant_ivars:
     reads: []
     copies: []
+  published_constant_cvars:
+    reads: []
+    copies: []
   data_member_layouts:
     reads:
     - lib/rigor/analysis/runner.rb

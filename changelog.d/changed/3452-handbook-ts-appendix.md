@@ -1,0 +1,1 @@
+- **[handbook]** The TypeScript appendix no longer calls TypeScript soundness-first, and it states the `--strict` parameter default and the `classify` results as each tool prints them. ([#3453](https://github.com/rigortype/rigor/pull/3453))

@@ -16,7 +16,7 @@ TypeScript reflexes will mislead you.
 | --- | --- | --- |
 | Where do annotations live? | In source (`x: number`) | In `.rbs` files alongside `.rb` |
 | Who writes them? | The author of the code | The author OR inference |
-| What is the default? | `any` for an unannotated parameter (`noImplicitAny` reports it under `--strict`) | Inferred precisely or `Dynamic[top]` |
+| What is the default? | `any` for an unannotated parameter; `noImplicitAny` (part of `strict`, on by default since TypeScript 6.0) reports it | Inferred precisely or `Dynamic[top]` |
 | Identity of types | Structural | Nominal + structural facets |
 | Cost of "I do not know yet" | A red squiggle until annotated | Silence — `Dynamic[top]` produces no diagnostic |
 | When do diagnostics fire? | When its checker finds a type error under its own rules, which are deliberately not sound | Only when Rigor can **prove** the unsoundness |
@@ -26,9 +26,9 @@ runs — and disagree on the path to it. TypeScript trades
 soundness for productivity: its
 [Design Goals](https://github.com/microsoft/TypeScript/wiki/TypeScript-Design-Goals)
 list a sound type system as a non-goal, and it accepts some
-unsound code by design. Under `--strict` it does ask for a type
-on every parameter (an unannotated one is reported as implicitly
-`any`). Rigor prefers no-false-positives inference (the checker
+unsound code by design. Under `strict` (the default since
+TypeScript 6.0) it reports a parameter it cannot infer as
+implicitly `any`. Rigor prefers no-false-positives inference (the checker
 stays silent on anything it cannot prove and asks for `.rbs` only
 where inference cannot see further).
 
@@ -141,12 +141,14 @@ result = classify(7)          # Rigor: :negative | :positive
 
 Both checkers infer the same union for `classify`'s return
 type. The TypeScript version needs the parameter annotation
-(without it, `noImplicitAny` reports the parameter); its return
-type is inferred, so the return annotation shown above is optional.
-The Rigor version requires neither. At the call site they differ:
-TypeScript types `result` as the full union, while Rigor, which
-knows the argument is the literal `7`, types it as
-`:negative | :positive`.
+(without it, `noImplicitAny` reports the parameter). Its return
+annotation is optional for this `const` binding: `tsc` keeps the
+full union, but a `let` binding widens it to `string`. The Rigor
+version requires neither. At the call site the two differ.
+TypeScript types `result` as the full union. Rigor, which knows
+the argument is the literal `7`, drops `:zero`, but it keeps
+`:negative`, so `:negative | :positive` is a superset of the exact
+answer (`:positive`).
 
 When you DO need to write a sig — at module boundaries, when
 the body is too dynamic, when you want to enforce parameter
@@ -204,8 +206,8 @@ function length(s: string | null): number {
 
 | TypeScript | Rigor |
 | --- | --- |
-| `tsconfig.json` `strict: true` | `severity_profile: strict` |
-| `tsconfig.json` `noImplicitAny` | (no analogue — Rigor never demands annotations) |
+| `tsconfig.json` `strict: true` (the default since TypeScript 6.0) | `severity_profile: strict` |
+| `tsconfig.json` `noImplicitAny` (on under `strict`) | (no analogue — Rigor never demands annotations) |
 | `tsconfig.json` `strictNullChecks` | Always-on in Rigor |
 | `// @ts-ignore` | `# rigor:disable <rule>` |
 | `// @ts-expect-error` | (no analogue today) |
@@ -238,8 +240,8 @@ Be honest about what you give up:
   RBS-declared methods bind their callers to the declared
   return — a deliberate boundary-discipline choice (see ADR-5,
   the robustness principle).
-- **Editor IntelliSense parity.** TypeScript's tooling has 20
-  years of investment behind it. Rigor's editor integration is
+- **Editor IntelliSense parity.** TypeScript's tooling has more
+  than a decade of investment behind it. Rigor's editor integration is
   younger: `rigor lsp` ships an in-process Language Server
   (diagnostics, hover-to-type, outline, type-aware completion;
   see the manual's editor-integration chapter), but its
@@ -265,7 +267,8 @@ The other direction:
   every file you skip is `Dynamic[top]` at the boundary, not a
   diagnostic.
 - **Severity-aware adoption.** TypeScript's "all or nothing"
-  feel (you flip `strict` and a thousand errors appear) is
+  feel (a project that turns `strict` on, or upgrades to TypeScript 6
+  where it is the default, sees a thousand errors appear) is
   smoothed by Rigor's `lenient` / `balanced` / `strict`
   profiles plus per-rule overrides plus baseline diffing.
 

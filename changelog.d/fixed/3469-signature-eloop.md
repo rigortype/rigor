@@ -1,0 +1,2 @@
+- **[environment]** A symlink loop named `*.rbs` in a signature root (the project's `sig/`, a bundle gem's `sig/`, an `rbs collection` copy) no longer crashes `rigor check` with `Errno::ELOOP`, with or without the cache. ([#3482](https://github.com/rigortype/rigor/pull/3482))
+  - The run skips the file, as it already skipped a dangling symlink, a directory named `*.rbs` or an unreadable file, and loads the other signature files.

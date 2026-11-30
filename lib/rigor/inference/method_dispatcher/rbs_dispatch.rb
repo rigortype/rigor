@@ -391,7 +391,7 @@ module Rigor
                              public_only: false, scope: nil, call_node: nil)
             shape_read = shape_key_read?(method_name, args)
             results = receiver.members.map do |member|
-              (shape_read && shape_member_read(member, method_name, args, block_type)) ||
+              (shape_read && shape_member_read(member, method_name, args, block_type, call_node)) ||
                 dispatch_one(member, method_name, args, environment, block_type, self_type_override,
                              public_only: public_only, scope: scope, call_node: call_node)
             end
@@ -425,13 +425,14 @@ module Rigor
           # on a Tuple; on a HashShape they are not key reads and keep the projection (`Hash#slice` narrows the key
           # set). The block goes to the shape tier as the lone receiver passes it, so a block-form call defers there
           # (ADR-78 WD1) and the member keeps its `dispatch_one` answer.
-          def shape_member_read(member, method_name, args, block_type)
+          def shape_member_read(member, method_name, args, block_type, call_node)
             unless member.is_a?(Type::Tuple) || (member.is_a?(Type::HashShape) && hash_key_read?(method_name))
               return nil
             end
 
             ShapeDispatch.try_dispatch(
-              CallContext.build(receiver: member, method_name: method_name, args: args, block_type: block_type)
+              CallContext.build(receiver: member, method_name: method_name, args: args, block_type: block_type,
+                                call_node: call_node)
             )
           end
 

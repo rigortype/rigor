@@ -12,12 +12,15 @@ RSpec.describe "MethodDispatcher key read on a union of shapes" do
   def u(*types) = comb.union(*types)
   def shape(pairs, **) = comb.hash_shape_of(pairs, **)
 
-  def dispatch(receiver, method_name, args = [], block_type: nil)
+  # The read's receiver is a local, which the mutation census vouches for (#3333).
+  def dispatch(receiver, method_name, args = [], block_type: nil, call_node: local_read)
     Rigor::Inference::MethodDispatcher.dispatch(
       receiver_type: receiver, method_name: method_name, arg_types: args, block_type: block_type,
-      environment: Rigor::Environment.default
+      environment: Rigor::Environment.default, call_node: call_node
     )
   end
+
+  def local_read = Prism.parse("x = nil; x[0]").value.statements.body.last
 
   def lone_join(members, method_name, args = [], block_type: nil)
     u(*members.map { |member| dispatch(member, method_name, args, block_type: block_type) })
@@ -140,6 +143,12 @@ RSpec.describe "MethodDispatcher key read on a union of shapes" do
 
       expect_read([tuples.first, ints], :[], [c(5)], u(c(1), c(2), c(nil), comb.nominal_of("Integer")))
       expect_read([tuples.first, ints], :at, [c(5)], u(c(1), c(2), c(nil), comb.nominal_of("Integer")))
+    end
+
+    it "keeps today's answer for every member read through an instance variable" do
+      ivar_read = Prism.parse("@x[0]").value.statements.body.last
+
+      expect(dispatch(u(*tuples), :[], [c(5)], call_node: ivar_read)).to eq(u(c(1), c(2), c(3)))
     end
 
     it "(guard) declines with a `Dynamic` member, as before" do

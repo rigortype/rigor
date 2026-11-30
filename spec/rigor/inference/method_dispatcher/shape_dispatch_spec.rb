@@ -13,11 +13,18 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
     Rigor::Type::Combinator.hash_shape_of(pairs)
   end
 
-  def dispatch(receiver:, method_name:, args: [], block_type: nil)
+  def dispatch(receiver:, method_name:, args: [], block_type: nil, call_node: nil)
     described_class.try_dispatch(
-      cc(receiver: receiver, method_name: method_name, args: args, block_type: block_type)
+      cc(receiver: receiver, method_name: method_name, args: args, block_type: block_type, call_node: call_node)
     )
   end
+
+  # The read's call node, whose receiver says whether the mutation census vouches for the Tuple carrier (#3333).
+  def read_node(source)
+    Prism.parse(source).value.statements.body.last
+  end
+
+  def local_read = read_node("x = nil; x[0]")
 
   describe "Tuple element access" do
     let(:t) { tuple(constant(1), constant(2), constant(3)) }
@@ -34,23 +41,39 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
 
     # Issue #3333 — Ruby answers nil out of range (`[1, 2, 3][3]`, `[1, 2, 3][-4]`); the tier answers the
     # projection's every-element union plus that nil.
-    it "answers every element plus nil for an out-of-range index" do
+    it "answers every element plus nil for an out-of-range index on a local" do
       every_or_nil = Rigor::Type::Combinator.union(constant(1), constant(2), constant(3), constant(nil))
-      expect(dispatch(receiver: t, method_name: :[], args: [constant(3)])).to eq(every_or_nil)
-      expect(dispatch(receiver: t, method_name: :[], args: [constant(-4)])).to eq(every_or_nil)
+      expect(dispatch(receiver: t, method_name: :[], args: [constant(3)], call_node: local_read)).to eq(every_or_nil)
+      expect(dispatch(receiver: t, method_name: :[], args: [constant(-4)], call_node: local_read)).to eq(every_or_nil)
       expect([1, 2, 3][3]).to be_nil
       expect([1, 2, 3][-4]).to be_nil
     end
 
     it "answers the lone element plus nil past a one-element tuple's end" do
-      expect(dispatch(receiver: tuple(constant(3)), method_name: :[], args: [constant(1)]))
+      expect(dispatch(receiver: tuple(constant(3)), method_name: :[], args: [constant(1)], call_node: local_read))
         .to eq(Rigor::Type::Combinator.union(constant(3), constant(nil)))
-      expect(dispatch(receiver: tuple(constant(3)), method_name: :[], args: [constant(-2)]))
+      expect(dispatch(receiver: tuple(constant(3)), method_name: :[], args: [constant(-2)], call_node: local_read))
         .to eq(Rigor::Type::Combinator.union(constant(3), constant(nil)))
     end
 
+    it "answers the nil arm on a literal and on a call's or a parenthesised local's result" do
+      every_or_nil = Rigor::Type::Combinator.union(constant(1), constant(2), constant(3), constant(nil))
+      ["[1, 2, 3][3]", "f()[3]", "x = nil; (x)[3]"].each do |source|
+        expect(dispatch(receiver: t, method_name: :[], args: [constant(3)], call_node: read_node(source)))
+          .to eq(every_or_nil)
+      end
+    end
+
+    # A global, ivar, cvar or constant can be mutated where no census of the file looks, so its Tuple may be stale.
+    it "declines out of range on a receiver the census cannot vouch for, or with no call node to read" do
+      ["$g[3]", "@g[3]", "@@g[3]", "G[3]", "M::G[3]", "(@g)[3]"].each do |source|
+        expect(dispatch(receiver: t, method_name: :[], args: [constant(3)], call_node: read_node(source))).to be_nil
+      end
+      expect(dispatch(receiver: t, method_name: :[], args: [constant(3)])).to be_nil
+    end
+
     it "keeps deferring an out-of-range index on the empty tuple, whose projection names no element" do
-      expect(dispatch(receiver: tuple, method_name: :[], args: [constant(0)])).to be_nil
+      expect(dispatch(receiver: tuple, method_name: :[], args: [constant(0)], call_node: local_read)).to be_nil
     end
 
     it "returns a sliced Tuple for `tuple[start, length]`" do
@@ -101,7 +124,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
     end
 
     it "answers every element plus nil for `slice(out_of_range)` like `[]`" do
-      expect(dispatch(receiver: t, method_name: :slice, args: [constant(3)]))
+      expect(dispatch(receiver: t, method_name: :slice, args: [constant(3)], call_node: local_read))
         .to eq(Rigor::Type::Combinator.union(constant(1), constant(2), constant(3), constant(nil)))
       expect([1, 2, 3].slice(3)).to be_nil
     end
@@ -1975,8 +1998,9 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
     # Issue #3333 — like `[]`: every element plus nil, not a proven `Constant[nil]`.
     it "answers every element plus nil out of range, like `[]`" do
       every_or_nil = Rigor::Type::Combinator.union(constant(1), constant(2), constant(3), constant(nil))
-      expect(dispatch(receiver: t, method_name: :at, args: [constant(3)])).to eq(every_or_nil)
-      expect(dispatch(receiver: t, method_name: :at, args: [constant(-4)])).to eq(every_or_nil)
+      expect(dispatch(receiver: t, method_name: :at, args: [constant(3)], call_node: local_read)).to eq(every_or_nil)
+      expect(dispatch(receiver: t, method_name: :at, args: [constant(-4)], call_node: local_read)).to eq(every_or_nil)
+      expect(dispatch(receiver: t, method_name: :at, args: [constant(3)], call_node: read_node("@g.at(3)"))).to be_nil
       expect([1, 2, 3].at(-4)).to be_nil
     end
 

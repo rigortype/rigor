@@ -60,6 +60,48 @@ RSpec.describe "out-of-range index read on a Tuple (#3333)", type: :runner do
       .to eq(['["two", :three]', "nil", "1", ":three", "nil"])
   end
 
+  describe "possible-nil-receiver on the added nil" do
+    def nil_receiver_lines(source)
+      analyze(files: { "code.rb" => source }, config: { "severity_profile" => "strict" })
+        .diagnostics.select { |d| d.rule.to_s == "call.possible-nil-receiver" }.map(&:line)
+    end
+
+    it "fires on an out-of-range read of a local tuple (the true positive)" do
+      # x = [3]; x[1] => nil, so `v.succ` raises NoMethodError
+      expect(nil_receiver_lines("x = [3]\nv = x[1]\nv.succ\n")).to eq([3])
+    end
+
+    # Each prints 3 under Ruby: the tuple grew where the census did not link the mutation to the read.
+    it "does not fire through a global another method mutates" do
+      source = <<~RUBY
+        $g = [1]
+        class A
+          def self.setup = $g << 2
+          def m5; v = $g[1]; v.succ; end
+        end
+      RUBY
+      expect(nil_receiver_lines(source)).to eq([])
+    end
+
+    it "does not fire after `bind_call` hands the local to a mutator" do
+      expect(nil_receiver_lines("a = [1]\nArray.instance_method(:push).bind_call(a, 2)\nv = a.at(1)\nv.succ\n"))
+        .to eq([])
+    end
+
+    it "does not fire after `bind` hands the local to a mutator it then calls" do
+      expect(nil_receiver_lines("a = [1]\nArray.instance_method(:push).bind(a).call(2)\nv = a[1]\nv.succ\n"))
+        .to eq([])
+    end
+
+    it "does not fire after a mutator's Method object kept in a local runs" do
+      expect(nil_receiver_lines("a = [1]\nm = a.method(:push)\nm.call(2)\nv = a[1]\nv.succ\n")).to eq([])
+    end
+
+    it "(guard) keeps the tuple after taking a non-mutator's Method object" do
+      expect(types_of("a = [1]\nm = a.method(:size)\nm.call", "a")).to eq(["[1]"])
+    end
+  end
+
   it "(guard) leaves a tuple the mutation census widened alone" do
     # x = [3]; x << 4; x[1] => 4
     expect(types_of("x = [3]\nx << 4", "x[1]")).to eq(["3 | Dynamic[top] | Integer"])

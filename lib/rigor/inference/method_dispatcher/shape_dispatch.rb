@@ -2,6 +2,7 @@
 
 require_relative "../../type"
 require_relative "call_context"
+require_relative "tuple_out_of_range"
 
 module Rigor
   module Inference
@@ -230,6 +231,9 @@ module Rigor
           # preservation.
           return nil unless context.block_type.nil?
           return constant_set_first(context) if method_name == :first && receiver.is_a?(Type::Constant)
+          if TupleOutOfRange.index_read?(receiver, method_name, args)
+            return TupleOutOfRange.answer(receiver, context.call_node)
+          end
 
           handler = RECEIVER_HANDLERS[receiver.class]
           return nil unless handler
@@ -1414,15 +1418,12 @@ module Rigor
           # `at(n)` — the strict single-Integer accessor. Deliberately NOT an alias of {#tuple_index}: `[]`
           # and `slice` accept a Range or a `(start, length)` pair, while `Array#at` raises `ArgumentError`
           # on anything but one Integer, and a fold must never invent a value for a call that raises. Out of range it
-          # answers {#tuple_out_of_range_read}, as `[]` does (#3333).
+          # declines here; {TupleOutOfRange} answers it first, as it does `[]` (#3333).
           def tuple_at(tuple, _method_name, args)
             return nil unless args.size == 1
             return nil unless args.first.is_a?(Type::Constant) && args.first.value.is_a?(Integer)
 
-            idx = normalise_index(args.first.value, tuple.elements.size)
-            return tuple_out_of_range_read(tuple) if idx.nil?
-
-            tuple.elements[idx]
+            tuple.elements[args.first.value]
           end
 
           # `a & b` / `a.intersection(b, ...)`, `a | b` / `a.union(...)`, `a - b` / `a.difference(...)`.
@@ -1774,8 +1775,8 @@ module Rigor
           end
 
           # `tuple[i]`, `tuple[range]`, `tuple[start, length]`, and `tuple.fetch(i)` for static arguments. `[]` and its
-          # exact alias `slice` share the index / Range / start-length folding and {#tuple_out_of_range_read}; `fetch`
-          # routes here too but stays in-range integer-index-only, being deliberately not in this selector set.
+          # exact alias `slice` share the index / Range / start-length folding; `fetch` routes here too but stays
+          # integer-index-only, being deliberately not in this selector set. Out of range all decline here.
           SLICE_SELECTORS = Set[:[], :slice].freeze
           private_constant :SLICE_SELECTORS
 
@@ -1794,16 +1795,9 @@ module Rigor
             return nil unless value.is_a?(Integer)
 
             idx = normalise_index(value, tuple.elements.size)
-            return tuple.elements[idx] if idx
+            return nil unless idx
 
-            tuple_out_of_range_read(tuple) if SLICE_SELECTORS.include?(method_name) # `fetch` raises: defer
-          end
-
-          # #3333 — out of range Ruby returns nil; answer the projection's every-element union plus `nil` (the
-          # maintainer's ruling, 2026-11-30), never a lone `Constant[nil]`, so a Tuple kept past an unlinked mutation
-          # still covers every runtime value. An empty Tuple defers: its projection names no element.
-          def tuple_out_of_range_read(tuple)
-            Type::Combinator.union(*tuple.elements, Type::Combinator.constant_of(nil)) unless tuple.elements.empty?
+            tuple.elements[idx]
           end
 
           def tuple_start_length_slice(tuple, method_name, args)

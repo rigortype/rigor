@@ -12,12 +12,15 @@ RSpec.describe "MethodDispatcher key read on a union of shapes" do
   def u(*types) = comb.union(*types)
   def shape(pairs, **) = comb.hash_shape_of(pairs, **)
 
-  def dispatch(receiver, method_name, args = [], block_type: nil)
+  # The read's receiver is an Array literal, which is vouched fresh (#3333).
+  def dispatch(receiver, method_name, args = [], block_type: nil, call_node: literal_read)
     Rigor::Inference::MethodDispatcher.dispatch(
       receiver_type: receiver, method_name: method_name, arg_types: args, block_type: block_type,
-      environment: Rigor::Environment.default
+      environment: Rigor::Environment.default, call_node: call_node
     )
   end
+
+  def literal_read = Prism.parse("[0][0]").value.statements.body.last
 
   def lone_join(members, method_name, args = [], block_type: nil)
     u(*members.map { |member| dispatch(member, method_name, args, block_type: block_type) })
@@ -118,7 +121,46 @@ RSpec.describe "MethodDispatcher key read on a union of shapes" do
     end
   end
 
+  # Issue #3333 — an out-of-range index answers the member's every element plus `nil`, so the union joins those.
+  describe "an index out of range for a Tuple member" do
+    let(:tuples) { [comb.tuple_of(c(1), c(2)), comb.tuple_of(c(3))] }
+
+    # Ruby: `[1, 2][1]` is 2 and `[3][1]` is nil; `[1, 2][-2]` is 1 and `[3][-2]` is nil.
+    it "answers each member as a lone tuple for `[]`, `at` and `slice`" do
+      %i[[] at slice].each do |method_name|
+        expect_read(tuples, method_name, [c(1)], u(c(2), c(3), c(nil)))
+        expect_read(tuples, method_name, [c(5)], u(c(1), c(2), c(3), c(nil)))
+        expect_read(tuples, method_name, [c(-2)], u(c(1), c(3), c(nil)))
+      end
+    end
+
+    it "keeps `fetch` deferring for the member it is out of range for (guard: the same answer as before)" do
+      expect_read(tuples, :fetch, [c(1)], u(c(2), c(3)))
+    end
+
+    it "keeps a non-tuple member's own answer" do
+      ints = comb.nominal_of("Array", type_args: [comb.nominal_of("Integer")])
+
+      expect_read([tuples.first, ints], :[], [c(5)], u(c(1), c(2), c(nil), comb.nominal_of("Integer")))
+      expect_read([tuples.first, ints], :at, [c(5)], u(c(1), c(2), c(nil), comb.nominal_of("Integer")))
+    end
+
+    it "keeps today's answer for every member read through an instance variable" do
+      ivar_read = Prism.parse("@x[0]").value.statements.body.last
+
+      expect(dispatch(u(*tuples), :[], [c(5)], call_node: ivar_read)).to eq(u(c(1), c(2), c(3)))
+    end
+
+    it "(guard) declines with a `Dynamic` member, as before" do
+      expect(dispatch(u(tuples.first, comb.untyped), :at, [c(5)])).to be_nil
+    end
+  end
+
   describe "calls that are not key reads (guards: the projection still answers)" do
+    it "leaves `slice` on a union of hash shapes to the projection" do
+      expect(dispatch(u(*records), :slice, [c(:a)])).not_to eq(lone_join(records, :slice, [c(:a)]))
+    end
+
     it "leaves `values`, `key?` and `first` on a union of hash shapes to the projection" do
       %i[values first].each do |method_name|
         expect(dispatch(u(*records), method_name)).not_to eq(lone_join(records, method_name))

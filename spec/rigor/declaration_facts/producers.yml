@@ -250,6 +250,11 @@ lib/rigor/inference/method_dispatcher/rbs_dispatch.rb:
   computes: whether an RBS-declared method is private
   producers:
     Rigor::Inference::MethodDispatcher::RbsDispatch.method_private?: grandfathered
+lib/rigor/inference/method_dispatcher/tuple_out_of_range.rb:
+  computes: whether a local's bindings in its frame are all fresh Array writes (#3333)
+  producers:
+    Rigor::Inference::MethodDispatcher::TupleOutOfRange: 'issue #3333, SCOPE_GATES names the def, class, module and singleton-class bodies that open a new local scope, so the frame scan skips their same-named locals; it derives no declaration context'
+    Rigor::Inference::MethodDispatcher::TupleOutOfRange#bindings_fail?: 'issue #3333, stops the frame scan at a SCOPE_GATES body, whose locals are not the read''s; it derives no declaration context'
 lib/rigor/inference/module_function_state/spellings.rb:
   computes: which module_function spellings other than the receiverless call the deferred-ranges prescan reads (#2209)
   producers:

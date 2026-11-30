@@ -2,6 +2,7 @@
 
 require_relative "../../type"
 require_relative "call_context"
+require_relative "tuple_out_of_range"
 
 module Rigor
   module Inference
@@ -21,9 +22,10 @@ module Rigor
       #
       # - Tuple#`first`, Tuple#`last` (no-arg, or a single `Constant[Integer]` count lifting to a
       #   sub-`Tuple`, the `take`/`drop` shape), Tuple#`size`/`length`/`count`: no-block.
-      # - Tuple#`[]`, Tuple#`fetch` with a single `Constant[Integer]` argument inside the tuple's bounds
-      #   (negative indices are normalised by length). Tuple#`[]` also handles static Range and
-      #   start-length slices, returning a sliced Tuple or `Constant[nil]` for statically nil slices.
+      # - Tuple#`[]`, Tuple#`fetch` with a single `Constant[Integer]` argument inside the tuple's bounds (negative
+      #   indices are normalised by length; out of bounds `[]` / `slice` / `at` add `nil`, #3333). Tuple#`[]` also
+      #   handles static Range and start-length slices, returning a sliced Tuple or `Constant[nil]` for statically
+      #   nil slices.
       # - Tuple#`dig` with a chain of `Constant[Integer]` / `Constant[Symbol|String]` arguments (Slice 5
       #   phase 2 sub-phase 2). Each step recurses through the resolved member; a missing key/index along
       #   the chain collapses to `Constant[nil]` so the carrier surfaces through downstream narrowing. A
@@ -229,6 +231,9 @@ module Rigor
           # preservation.
           return nil unless context.block_type.nil?
           return constant_set_first(context) if method_name == :first && receiver.is_a?(Type::Constant)
+          if TupleOutOfRange.index_read?(receiver, method_name, args)
+            return TupleOutOfRange.answer(receiver, context.call_node, context.scope)
+          end
 
           handler = RECEIVER_HANDLERS[receiver.class]
           return nil unless handler
@@ -1412,13 +1417,8 @@ module Rigor
 
           # `at(n)` — the strict single-Integer accessor. Deliberately NOT an alias of {#tuple_index}: `[]`
           # and `slice` accept a Range or a `(start, length)` pair, while `Array#at` raises `ArgumentError`
-          # on anything but one Integer, and a fold must never invent a value for a call that raises.
-          #
-          # An out-of-range index declines rather than folding to `Constant[nil]`, matching {#tuple_index}.
-          # Ruby really does return nil there, so the fold would be correct — but it would also turn a
-          # receiver the RBS tier types as `Elem?` into a proven nil, newly surfacing diagnostics on code
-          # that may be guarded in ways a shape cannot see. Precision that fires a new diagnostic is a
-          # separate decision from precision that removes a `Dynamic` (#121).
+          # on anything but one Integer, and a fold must never invent a value for a call that raises. Out of range it
+          # declines here; {TupleOutOfRange} answers it first, as it does `[]` (#3333).
           def tuple_at(tuple, _method_name, args)
             return nil unless args.size == 1
             return nil unless args.first.is_a?(Type::Constant) && args.first.value.is_a?(Integer)
@@ -1774,12 +1774,9 @@ module Rigor
             values
           end
 
-          # `tuple[i]`, `tuple[range]`, `tuple[start, length]`, and `tuple.fetch(i)` for static arguments.
-          # Out-of-range single indices still fall through because the same handler serves `fetch`, while
-          # statically nil slices can be represented precisely for `[]`.
-          # `[]` and its exact alias `slice` share the index / Range / start-length folding. `fetch` routes
-          # here too but stays integer-index-only: the Range and start-length branches gate on this
-          # selector set, which `fetch` is deliberately not in.
+          # `tuple[i]`, `tuple[range]`, `tuple[start, length]`, and `tuple.fetch(i)` for static arguments. `[]` and its
+          # exact alias `slice` share the index / Range / start-length folding; `fetch` routes here too but stays
+          # integer-index-only, being deliberately not in this selector set. Out of range all decline here.
           SLICE_SELECTORS = Set[:[], :slice].freeze
           private_constant :SLICE_SELECTORS
 

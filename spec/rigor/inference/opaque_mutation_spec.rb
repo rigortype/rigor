@@ -83,6 +83,35 @@ RSpec.describe Rigor::Inference::OpaqueMutation do
     end
   end
 
+  # Issue #3333 — a Method / UnboundMethod that may run a mutator on a variable later.
+  describe ".escaped_reads" do
+    def escaped(source) = described_class.escaped_reads(call("xs = nil\n#{source}"))&.map(&:slice)
+
+    it "answers the receiver of a mutator's or a computed name's Method object, kept or passed on" do
+      expect(escaped("xs.method(:push)")).to eq(["xs"])
+      expect(escaped("xs.public_method(name)")).to eq(["xs"])
+    end
+
+    it "answers the variable an UnboundMethod is bound to, and a bind run at once" do
+      expect(escaped("um.bind_call(xs, 2)")).to eq(["xs"])
+      expect(escaped("um.bind(@xs)")).to eq(["@xs"])
+      expect(escaped("Array.instance_method(:push).bind(xs).call(2)")).to eq(["xs"])
+    end
+
+    it "is among the reads a rescue clause's entry floors" do
+      body = Prism.parse("xs = ys = nil\nm = xs.method(:push)\num.bind_call(ys, 1)").value
+      expect(described_class.reached_reads(body, []).map(&:slice)).to eq(%w[xs ys])
+    end
+
+    it "answers nothing for a non-mutator's Method object, one on self, or a call that is none of the forms" do
+      expect(escaped("xs.method(:size)")).to be_nil
+      expect(escaped("method(:push)")).to be_nil
+      expect(escaped("self.method(:push)")).to be_nil
+      expect(escaped("xs.method")).to be_nil
+      expect(escaped("m.call(xs)")).to be_nil
+    end
+  end
+
   describe ".floor" do
     let(:combinator) { Rigor::Type::Combinator }
 
@@ -108,6 +137,13 @@ RSpec.describe Rigor::Inference::OpaqueMutation do
     it "leaves a nominal and a non-collection as they are" do
       integer = combinator.nominal_of("Integer")
       expect(floored(integer)).to equal(integer)
+    end
+
+    it "floors a local handed to a Method or UnboundMethod (#3333)" do
+      tuple = combinator.tuple_of(combinator.constant_of(1))
+      expect(floored(tuple, "xs.method(:push)")).not_to equal(tuple)
+      expect(floored(tuple, "um.bind_call(xs, 2)")).not_to equal(tuple)
+      expect(floored(tuple, "xs.method(:size)")).to equal(tuple)
     end
 
     it "leaves every binding alone after a call that is none of the forms" do

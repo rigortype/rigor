@@ -441,6 +441,7 @@ What a binding says about the contents of its object, a literal's shape or the `
 - for an instance variable of a class's instance, after a call on `self` whose method is proven to mutate it in place (`reset!` running `@xs.clear`), where the guard had narrowed the variable below the type the class's other methods give it. The binding keeps the rest of its narrowing, so a `nil` the guard ruled out stays out;
 - for a local passed to `yield`, positionally or as a keyword's value;
 - for the receiver of `send`, `public_send` or `__send__` with a computed name, of `instance_eval` or `instance_exec` whose block calls a mutator on `self` or is not written at the call, and of a `Method` object called at once (`xs.method(name).call`). A literal name is read as the call it makes (`xs.method(:clear).call` is `xs.clear`);
+- for the receiver of a `Method` object taken under a mutator's or a computed name and not called at once (`m = xs.method(:push)`), and for the variable an `UnboundMethod` is bound to (`um.bind_call(xs, 2)`, `um.bind(xs)`) ([#3333](https://github.com/rigortype/rigor/issues/3333));
 - for each variable in a literal Array a symbol block mutates (`[xs, ys].each(&:clear)`).
 
 So after `return if xs.empty?`, each of these leaves `xs.size` a `non-negative-int` and `xs.size == 0` unfolded. Code that only reads the collection in the same positions (`-> { xs.size }`, `xs.send(:size)`, `xs.instance_eval { size }`, `yield ys`) leaves the fact in place. The forms that hand the object to unread code drop only what a mutation can falsify: a literal shape or an emptiness witness widens to its nominal with a gradual element, and a binding already typed as a nominal (`Array[String]`) is unchanged.
@@ -454,7 +455,7 @@ The emptiness fact, and a literal's shape, are dropped where the engine sees the
 - an instance variable in a method outside a class (`self` is `main`, which has no class seed for the reset to read), one mutated through a local alias (`q = @xs; q.clear`) or by a callee on another receiver (`Util.drain(@xs)`), and one mutated in place in a loop body or in a `begin` body before its `rescue`; the later-running-closure rule covers locals only;
 - an emptier behind a call that hands the receiver back (`-> { xs.tap(&:clear) }`, `xs.instance_eval { tap(&:clear) }`);
 - a `yield` of a literal holding the local (`yield [xs]`, `yield(*[xs])`, `yield({ a: xs })`);
-- a `Method` object kept in a variable and called later (`m = xs.method(:clear); m.call`), and a block passed as a value over a literal Array of locals (`[xs].each(&blk)`);
+- a `Method` object taken before an emptiness guard and called after it (`m = xs.method(:clear); return if xs.empty?; m.call`), and a block passed as a value over a literal Array of locals (`[xs].each(&blk)`);
 - any of the opaque forms written as an operand of another call (`puts(yield(xs))`, `log(xs.send(name))`);
 - a literal assigned to the local after an emptying closure is made, and a capture a `Kernel#loop` body rebinds;
 - a String literal passed to `yield` in a file under `# frozen_string_literal: true`, which the block cannot mutate and which still widens to `String` (a precision limit, not a stale fact).

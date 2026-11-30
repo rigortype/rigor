@@ -310,6 +310,10 @@ module Rigor
         NO_RECEIVER_TYPE_VARS = {}.freeze
         private_constant :NO_RECEIVER_TYPE_VARS
 
+        # The union path's element reads that are not key reads on a `HashShape` member (`dispatch_union`).
+        TUPLE_ONLY_READS = Set[:first, :last, :slice].freeze
+        private_constant :TUPLE_ONLY_READS
+
         # Issue #2884 — the return of a call on `Singleton[class_name]` through `method_definition`, a singleton
         # declaration {DeclaredConstructor} found on `class_name` or an ancestor, so `instance` and `self` read
         # `class_name` whichever class wrote it. Nil when the declaration states no return
@@ -387,7 +391,7 @@ module Rigor
                              public_only: false, scope: nil, call_node: nil)
             shape_read = shape_key_read?(method_name, args)
             results = receiver.members.map do |member|
-              (shape_read && shape_member_read(member, method_name, args, block_type)) ||
+              (shape_read && shape_member_read(member, method_name, args, block_type, call_node, scope)) ||
                 dispatch_one(member, method_name, args, environment, block_type, self_type_override,
                              public_only: public_only, scope: scope, call_node: call_node)
             end
@@ -403,6 +407,7 @@ module Rigor
             case method_name
             when :dig then !args.empty? && args.all? { |arg| literal_key?(arg) }
             when :[], :fetch then !args.empty? && literal_key?(args.first)
+            when :at, :slice then args.size == 1
             when :first, :last then true
             else false
             end
@@ -416,21 +421,23 @@ module Rigor
             end
           end
 
-          # `first` / `last` (with or without a count) are element reads on a Tuple; on a HashShape they are not key
-          # reads and keep the projection. The block goes to the shape tier as the lone receiver passes it, so a
-          # block-form call defers there (ADR-78 WD1) and the member keeps its `dispatch_one` answer.
-          def shape_member_read(member, method_name, args, block_type)
+          # `first` / `last` (with or without a count) and the one-argument `at` / `slice` (#3333) are element reads
+          # on a Tuple; on a HashShape they are not key reads and keep the projection (`Hash#slice` narrows the key
+          # set). The block goes to the shape tier as the lone receiver passes it, so a block-form call defers there
+          # (ADR-78 WD1) and the member keeps its `dispatch_one` answer.
+          def shape_member_read(member, method_name, args, block_type, call_node, scope)
             unless member.is_a?(Type::Tuple) || (member.is_a?(Type::HashShape) && hash_key_read?(method_name))
               return nil
             end
 
             ShapeDispatch.try_dispatch(
-              CallContext.build(receiver: member, method_name: method_name, args: args, block_type: block_type)
+              CallContext.build(receiver: member, method_name: method_name, args: args, block_type: block_type,
+                                call_node: call_node, scope: scope)
             )
           end
 
           def hash_key_read?(method_name)
-            method_name != :first && method_name != :last
+            !TUPLE_ONLY_READS.include?(method_name)
           end
 
           def dispatch_one(receiver, method_name, args, environment, block_type, self_type_override = nil, # rubocop:disable Metrics/ParameterLists

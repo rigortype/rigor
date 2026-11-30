@@ -22,7 +22,10 @@ module Rigor
     # - the receiver of `instance_eval` / `instance_exec`, whose block runs with that object as `self`: a literal
     #   block that calls a mutator on `self` (`xs.instance_eval { clear }`), a block passed as a value, or a string;
     # - a local among the arguments of a `yield` ({.yielded}), which the method's block receives as a call's
-    #   arguments are received by an opaque proc.
+    #   arguments are received by an opaque proc;
+    # - the receiver of a `Method` object taken under a mutator's or a computed name and kept for later
+    #   (`m = xs.method(:push); m.call(1)`), and the object an `UnboundMethod` is bound to (`um.bind_call(xs, 1)`,
+    #   `um.bind(xs)`) ({.escaped_reads}, issue #3333).
     #
     # Each such variable takes one unknown store, and only when its binding holds a literal shape or an empty-witness
     # refinement ({AliasMutationFloor.callee_floor}): a `Tuple`, a `HashShape`, a literal String or Set,
@@ -30,22 +33,23 @@ module Rigor
     # the floor forgets only what the mutation can make false. The locals that may hold the same object floor with
     # it ({AliasMutationFloor.floor_after_written_local}).
     #
-    # Not covered: a `Method` object kept in a variable and called later (`m = xs.method(:clear); m.call`), and a
-    # block passed as a value over a literal Array of locals (`[xs].each(&blk)`).
+    # Not covered: a block passed as a value over a literal Array of locals (`[xs].each(&blk)`).
     module OpaqueMutation
       SEND_NAMES = %i[send public_send __send__].to_set.freeze
       SELF_EVAL_NAMES = %i[instance_eval instance_exec].to_set.freeze
       METHOD_OBJECT_NAMES = %i[method public_method].to_set.freeze
       # The names that run a `Method` object: `m.call`, `m.()` (which parses as `call`), `m[]` and `m === x`.
       METHOD_CALL_NAMES = %i[call [] ===].to_set.freeze
+      # The names that bind an `UnboundMethod` to their first argument.
+      BIND_NAMES = %i[bind bind_call].to_set.freeze
       # Every call name {.floor} reads, so any other call returns at one lookup.
-      NAMES = (SEND_NAMES | SELF_EVAL_NAMES | METHOD_CALL_NAMES).freeze
+      NAMES = (SEND_NAMES | SELF_EVAL_NAMES | METHOD_CALL_NAMES | METHOD_OBJECT_NAMES | BIND_NAMES).freeze
       # The names a mutation of `self` is read by inside an `instance_eval` block: the straight-line widening's, a
       # Set-only adder's, and a `send`, which may name any of them.
       SELF_MUTATORS = (MutationWidening::SHAPE_MUTATORS | SetMutation::MUTATORS | SEND_NAMES).freeze
       NAME_LITERALS = [Prism::SymbolNode, Prism::StringNode].freeze
       NO_READS = [].freeze
-      private_constant :SEND_NAMES, :SELF_EVAL_NAMES, :METHOD_OBJECT_NAMES, :METHOD_CALL_NAMES, :NAMES,
+      private_constant :SEND_NAMES, :SELF_EVAL_NAMES, :METHOD_OBJECT_NAMES, :METHOD_CALL_NAMES, :BIND_NAMES, :NAMES,
                        :SELF_MUTATORS, :NAME_LITERALS, :NO_READS
 
       module_function
@@ -64,10 +68,41 @@ module Rigor
       def floor(call_node, scope)
         return scope unless NAMES.include?(call_node.name)
 
+        escaped = escaped_reads(call_node)
+        return floor_reads(escaped, scope, call_node) if escaped
+
         receiver = opaque_receiver(call_node)
         return scope if receiver.nil?
 
         floor_reads(ReceiverAlias.mutated_reads(receiver), scope, call_node)
+      end
+
+      # Issue #3333 — the variable reads a call hands to a `Method` / `UnboundMethod` that may mutate them later, or
+      # nil: the receiver of `xs.method(name)` (or `public_method`) under a mutator's or a computed name, which a
+      # caller may keep and run anywhere, and the first argument of `um.bind_call(xs, ...)` / `um.bind(xs)`, whose
+      # method the call does not show. A `bind` run at once (`um.bind(xs).call`) is read at the call it makes.
+      def escaped_reads(call_node)
+        taker = call_node.receiver
+        if METHOD_CALL_NAMES.include?(call_node.name) && taker.is_a?(Prism::CallNode) && taker.name == :bind
+          return escaped_reads(taker)
+        end
+
+        arguments = call_node.arguments&.arguments
+        return nil if arguments.nil? || arguments.empty?
+
+        if BIND_NAMES.include?(call_node.name)
+          ReceiverAlias.mutated_reads(arguments.first)
+        elsif METHOD_OBJECT_NAMES.include?(call_node.name) && escaping_method_object?(call_node, arguments)
+          ReceiverAlias.mutated_reads(call_node.receiver)
+        end
+      end
+
+      def escaping_method_object?(call_node, arguments)
+        receiver = call_node.receiver
+        return false if receiver.nil? || receiver.is_a?(Prism::SelfNode) || arguments.size != 1
+
+        name = literal_name(arguments.first)
+        name.nil? || SELF_MUTATORS.include?(name)
       end
 
       # `scope` after `node` when it is a `yield`, with each local it passes, positionally or as a keyword's value,
@@ -105,6 +140,8 @@ module Rigor
         made = AliasMutationFloor.literal_send_target(call_node) || method_object_target(call_node)
         receiver = made && SELF_MUTATORS.include?(made.name) ? made.receiver : opaque_receiver(call_node)
         reads.concat(ReceiverAlias.mutated_reads(receiver)) if receiver
+        escaped = escaped_reads(call_node)
+        reads.concat(escaped) if escaped
         return unless call_node.receiver.is_a?(Prism::ArrayNode) && DeepErasure.symbol_proc_mutation?(call_node.block)
 
         call_node.receiver.elements.each { |element| reads.concat(ReceiverAlias.mutated_reads(element)) }

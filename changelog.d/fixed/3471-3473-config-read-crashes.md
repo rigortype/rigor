@@ -1,0 +1,3 @@
+- **[cli]** A configuration file with a UTF-16 byte order mark loads, and a NUL byte in a path-bearing key is a `rigor:` usage error instead of a backtrace. ([#3471](https://github.com/rigortype/rigor/issues/3471), [#3473](https://github.com/rigortype/rigor/issues/3473), [#3484](https://github.com/rigortype/rigor/pull/3484))
+  - The CLI reads a configuration file the same way `rigor mcp` does, so a UTF-16 or UTF-8 BOM loads the same on both.
+  - A NUL byte in `paths`, `signature_paths`, `test_paths`, `pre_eval`, `core_root`, `baseline`, `cache.path`, `plugins_io.allowed_paths`, `bundler.bundle_path`, `bundler.lockfile`, or `rbs_collection.lockfile` names the key and the file, including in an `includes:` file.

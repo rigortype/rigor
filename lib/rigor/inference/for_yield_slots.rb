@@ -2,6 +2,7 @@
 
 require_relative "../type"
 require_relative "multi_target_binder"
+require_relative "method_dispatcher"
 
 module Rigor
   module Inference
@@ -26,10 +27,63 @@ module Rigor
     # destructures that value itself, so the slots above hold only when no declared type has an implicit
     # `to_ary` ({MethodDispatcher::RbsDispatch.array_conversion_free?}); otherwise {.slots} answers nil and the
     # index binds the `Dynamic[top]` floor.
+    #
+    # `StatementEvaluator` asks {.element_type} for the value a multi-target or splat index binds from, and hands
+    # {.bind} back to it when that value is a signature; {.bind} binds each slot through the evaluator's own
+    # single-index binder, the block it is given.
     module ForYieldSlots
       module_function
 
-      # @param signature [MethodDispatcher::RbsDispatch::BlockSignature] a signature that is not fixed-arity.
+      # The value a multi-target or splat index over `coll_type`'s declared `each` binds from: the tuple of a
+      # fixed-arity block's positionals (its one positional alone), the signature of any other block, or
+      # `structural` when the block declares no positional.
+      def element_type(coll_type, structural, scope)
+        signature = MethodDispatcher.expected_block_signature(
+          receiver_type: coll_type, method_name: :each, arg_types: [], environment: scope.environment, scope: scope
+        )
+        return structural if signature.nil?
+        return signature unless signature.fixed_arity?
+
+        params = signature.required
+        return structural if params.empty?
+
+        params.size == 1 ? params.first : Type::Combinator.tuple_of(*params)
+      end
+
+      def signature?(value) = value.is_a?(MethodDispatcher::RbsDispatch::BlockSignature)
+
+      # Binds `index_node` (a `MultiTargetNode` or a bare `SplatNode`) from `signature`, each slot through
+      # `bind_one.(target, type, scope)`. Where {.slots} cannot read the slots, the whole index binds `Dynamic[top]`.
+      def bind(index_node, signature, scope, &bind_one)
+        lefts, rest, rights =
+          if index_node.is_a?(Prism::SplatNode)
+            [[], index_node, []]
+          else
+            [index_node.lefts, index_node.rest, index_node.rights]
+          end
+        fronts, rest_type, backs = slots(signature, lefts.size, rights.size, scope)
+        return bind_one.call(index_node, Type::Combinator.untyped, scope) if fronts.nil?
+
+        scope = lefts.each_with_index.reduce(scope) { |acc, (target, i)| bind_one.call(target, fronts[i], acc) }
+        scope = bind_rest(rest, rest_type, scope, &bind_one) if rest
+        rights.each_with_index.reduce(scope) { |acc, (target, i)| bind_one.call(target, backs[i], acc) }
+      end
+
+      # A variable rest binds the rest type; any other splat (`*h[:a]`, `*x.r`) binds as a bare splat index of
+      # `Dynamic[top]`, which widens its receiver. An implicit rest (`for a, in`) binds nothing.
+      def bind_rest(rest, rest_type, scope, &bind_one)
+        return scope unless rest.is_a?(Prism::SplatNode)
+
+        case rest.expression
+        when Prism::LocalVariableTargetNode, Prism::InstanceVariableTargetNode,
+             Prism::ClassVariableTargetNode, Prism::GlobalVariableTargetNode
+          bind_one.call(rest.expression, rest_type, scope)
+        else
+          bind_one.call(rest, Type::Combinator.untyped, scope)
+        end
+      end
+
+      # The `signature` must not be fixed-arity.
       # @return `[fronts, rest, backs]`, or nil when the slots cannot be read.
       def slots(signature, front_count, back_count, scope)
         required = signature.required

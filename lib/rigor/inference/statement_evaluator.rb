@@ -4246,13 +4246,7 @@ module Rigor
       # The scope a `for` body enters with: the index bound to the element. Issue #1359 — a body that may set `$_` runs
       # again after it ran, as a `while` body does ({#eval_loop}).
       def for_body_entry(node, element_type, post_coll)
-        bound =
-          if element_type.is_a?(MethodDispatcher::RbsDispatch::BlockSignature)
-            bind_for_yield_slots(node.index, element_type, post_coll)
-          else
-            bind_for_index(node.index, element_type, post_coll)
-          end
-        body_entry = LastLine.forget_if_set(bound, node.statements)
+        body_entry = LastLine.forget_if_set(bind_for_index(node.index, element_type, post_coll), node.statements)
         body_entry = forget_guard_for_body(node, post_coll, body_entry)
         loop_content_entry(node.statements, post_coll, body_entry)
       end
@@ -4274,18 +4268,15 @@ module Rigor
       # Issue #3205 — the index binds as a block's parameters do: a single target (`for b in`) takes the first yielded
       # value, a multi-target (`for a, b in`) or splat (`for *s in`) index all of them. So an `each` declared to yield
       # several values (`{ (A, B) -> void }`) binds a single target to `A`, and an `Enumerator` whose element is a
-      # tuple binds it to `Dynamic[top]` ({#enumerator_floor}).
-      #
-      # Issue #3265 — a multi-target or splat index over a block that receives a varying number of values
-      # (`{ (Symbol, *Integer) -> void }`) answers the block's signature itself, which {#bind_for_yield_slots}
-      # reads: no tuple states that list.
+      # tuple binds it to `Dynamic[top]` ({#enumerator_floor}). A multi-target or splat index reads the block's
+      # signature ({ForYieldSlots.element_type}, issue #3265).
       def for_iteration_element_type(coll_type, index)
         single = !index.is_a?(Prism::MultiTargetNode) && !index.is_a?(Prism::SplatNode)
         structural = collection_element_type(coll_type)
         unless Type::Combinator.untyped?(structural)
           return single ? enumerator_floor(coll_type, structural) : structural
         end
-        return multi_target_yield(coll_type, structural) unless single
+        return ForYieldSlots.element_type(coll_type, structural, scope) unless single
 
         block_params = MethodDispatcher.expected_block_param_types(
           receiver_type: coll_type,
@@ -4299,19 +4290,6 @@ module Rigor
         block_params.size == 1 ? enumerator_floor(coll_type, block_params.first) : block_params.first
       rescue StandardError
         Type::Combinator.untyped
-      end
-
-      def multi_target_yield(coll_type, structural)
-        signature = MethodDispatcher.expected_block_signature(
-          receiver_type: coll_type, method_name: :each, arg_types: [], environment: scope.environment, scope: scope
-        )
-        return structural if signature.nil?
-        return signature unless signature.fixed_arity?
-
-        params = signature.required
-        return structural if params.empty?
-
-        params.size == 1 ? params.first : Type::Combinator.tuple_of(*params)
       end
 
       # An `Enumerator[[A, B]]` does not say whether its `each` yields the two values (`each_with_index`,
@@ -4339,6 +4317,9 @@ module Rigor
       # here, before the body, exactly as a multi-assign target's does; the body then reads the widened receiver and
       # the post-loop join keeps it beside the zero-iteration literal, as it keeps a body store's `h[:a] = x`.
       def bind_for_index(index_node, element_type, scope)
+        slots = ForYieldSlots.signature?(element_type)
+        return ForYieldSlots.bind(index_node, element_type, scope) { |*slot| bind_for_index(*slot) } if slots
+
         case index_node
         when Prism::LocalVariableTargetNode
           scope.with_local(index_node.name, element_type)
@@ -4361,36 +4342,6 @@ module Rigor
           bind_for_splat_index(index_node, element_type, scope)
         else
           scope
-        end
-      end
-
-      # Issue #3265 — binds a multi-target or splat index from the slots {ForYieldSlots} reads off a block signature
-      # whose value count varies, each slot through {#bind_for_index} as a single index of that type. Where the
-      # slots cannot be read, the index binds the `Dynamic[top]` floor.
-      def bind_for_yield_slots(index_node, signature, scope)
-        lefts, rest, rights =
-          if index_node.is_a?(Prism::SplatNode)
-            [[], index_node, []]
-          else
-            [index_node.lefts, index_node.rest, index_node.rights]
-          end
-        fronts, rest_type, backs = ForYieldSlots.slots(signature, lefts.size, rights.size, scope)
-        return bind_for_index(index_node, Type::Combinator.untyped, scope) if fronts.nil?
-
-        scope = lefts.each_with_index.reduce(scope) { |acc, (target, i)| bind_for_index(target, fronts[i], acc) }
-        scope = bind_for_rest_slot(rest, rest_type, scope) if rest
-        rights.each_with_index.reduce(scope) { |acc, (target, i)| bind_for_index(target, backs[i], acc) }
-      end
-
-      def bind_for_rest_slot(rest, rest_type, scope)
-        return scope unless rest.is_a?(Prism::SplatNode)
-
-        case rest.expression
-        when Prism::LocalVariableTargetNode, Prism::InstanceVariableTargetNode,
-             Prism::ClassVariableTargetNode, Prism::GlobalVariableTargetNode
-          bind_for_index(rest.expression, rest_type, scope)
-        else
-          bind_for_splat_index(rest, Type::Combinator.untyped, scope)
         end
       end
 

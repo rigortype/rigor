@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "tmpdir"
+require "timeout"
 
 # `Configuration::Loader` is the class-level loader behind `Configuration.load`. `configuration_spec.rb` pins the
 # end-to-end loads (`includes:` merging and path resolution, discovery, auto-wiring); the examples here call the
@@ -121,6 +122,15 @@ RSpec.describe Rigor::Configuration::Loader do
       end
     end
 
+    # #3432 — an include carrying a NUL is refused like a `--config` carrying one, before the path is made absolute.
+    it "rejects an include carrying a NUL byte" do
+      Dir.mktmpdir do |dir|
+        path = write(dir, "nul.yml", "includes: [\"a\\0b\"]\n")
+        expect(error_message { described_class.load_with_includes(path) })
+          .to eq("include not found: \"a\\u0000b\" (referenced from #{File.dirname(File.absolute_path(path))})")
+      end
+    end
+
     # #3432 — the read itself reports a directory or an unreadable file in `--config`'s words, which also covers a
     # file whose mode changes between a check and the read.
     it "reports a directory or an unreadable file met at the read as a usage error" do
@@ -169,6 +179,40 @@ RSpec.describe Rigor::Configuration::Loader do
           expect(error_message { described_class.load_with_includes(including) }).to eq(refusal)
         end
       end
+    end
+
+    # The type is checked on the open descriptor, so a path that passed some earlier check and is then swapped for a
+    # FIFO is refused at the read rather than blocking the server. The FIFO has no writer; the open is non-blocking.
+    it "refuses a FIFO met at the read inside the block" do
+      Dir.mktmpdir do |dir|
+        fifo = File.join(dir, "swapped.yml")
+        File.mkfifo(fifo)
+
+        message = Timeout.timeout(10) do
+          described_class.regular_files_only { error_message { described_class.read_yaml(fifo) } }
+        end
+        expect(message).to eq("config path is not a regular file: #{fifo} (rigor mcp reads only regular files)")
+      end
+    end
+
+    # Two blocks that overlap and end out of order (A enters, B enters, A ends, B ends) leave the restriction on
+    # while B runs and off once both have ended.
+    it "stays on until every overlapping block has ended, whatever order they end in" do
+      a_entered = Queue.new
+      a_release = Queue.new
+      b_entered = Queue.new
+      b_release = Queue.new
+      a = Thread.new { described_class.regular_files_only { a_release.pop if a_entered << true } }
+      a_entered.pop
+      b = Thread.new { described_class.regular_files_only { b_release.pop if b_entered << true } }
+      b_entered.pop
+
+      a_release << true
+      a.join
+      expect(described_class.regular_files_only?).to be(true)
+      b_release << true
+      b.join
+      expect(described_class.regular_files_only?).to be(false)
     end
 
     it "still reads a regular file inside the block, and ends with the block even when it raises" do

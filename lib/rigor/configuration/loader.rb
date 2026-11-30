@@ -130,21 +130,28 @@ module Rigor
 
       # #3432 — under `rigor mcp` the process's stdin is the JSON-RPC channel, so a configuration file that is not a
       # regular file (a FIFO, a device, `/dev/stdin`) would read the protocol stream or block the server. Inside this
-      # block every file {load_with_includes} reads — the `config` argument, the session default, an auto-discovered
-      # file and every include — MUST be `File.file?`. The CLI runs outside it and keeps reading pipes and devices
-      # (`--config=<(generate)`, `--config=/dev/null`), which its user asked for. A process-wide flag, not a
-      # thread-local one, so a command that loads its configuration on another thread is still covered; the MCP
-      # server runs one tool call at a time.
+      # block every file {read_yaml} reads — the `config` argument, the session default, an auto-discovered file and
+      # every include — MUST be a regular file. The CLI runs outside it and keeps reading pipes and devices
+      # (`--config=<(generate)`, `--config=/dev/null`), which its user asked for.
+      #
+      # The restriction is process-wide, not thread-local, so a command that loads its configuration on another
+      # thread is still covered. It is a depth count rather than a saved-and-restored flag, so two blocks that overlap
+      # and end out of order leave it off once both have ended.
+      REGULAR_FILES_ONLY_LOCK = Mutex.new
+      private_constant :REGULAR_FILES_ONLY_LOCK
+      @regular_files_only_depth = 0
+
       def self.regular_files_only
-        previous = @regular_files_only
-        @regular_files_only = true
-        yield
-      ensure
-        @regular_files_only = previous
+        REGULAR_FILES_ONLY_LOCK.synchronize { @regular_files_only_depth += 1 }
+        begin
+          yield
+        ensure
+          REGULAR_FILES_ONLY_LOCK.synchronize { @regular_files_only_depth -= 1 }
+        end
       end
 
       def self.regular_files_only?
-        @regular_files_only == true
+        REGULAR_FILES_ONLY_LOCK.synchronize { @regular_files_only_depth.positive? }
       end
 
       # Reads `path` (which MUST exist) plus every file listed in its `includes:` chain, merging them under the
@@ -155,10 +162,6 @@ module Rigor
       def self.load_with_includes(path, visited: Set.new)
         absolute = File.absolute_path(path)
         raise ConfigurationError, "circular include: #{absolute}" if visited.include?(absolute)
-        if regular_files_only? && !File.file?(absolute) && !File.directory?(absolute)
-          raise ConfigurationError,
-                "config path is not a regular file: #{absolute} (rigor mcp reads only regular files)"
-        end
 
         raw = read_yaml(absolute)
         raise ConfigurationError, "config file must be a YAML mapping: #{absolute}" unless raw.is_a?(Hash)
@@ -180,7 +183,7 @@ module Rigor
       # file reaching the read (an include, or a file whose mode changed after the CLI's check) is reported in the
       # words `--config` uses for it.
       def self.read_yaml(absolute)
-        YAML.safe_load_file(absolute, aliases: false) || {}
+        (regular_files_only? ? read_regular_yaml(absolute) : YAML.safe_load_file(absolute, aliases: false)) || {}
       rescue Psych::SyntaxError => e
         detail = [e.problem, e.context].compact.join(" ")
         raise ConfigurationError, "#{absolute}:#{e.line}:#{e.column}: not valid YAML: #{detail}"
@@ -194,13 +197,28 @@ module Rigor
         raise ConfigurationError, "config file not readable: #{absolute}"
       end
 
+      # The {regular_files_only} read. The file type is checked on the open descriptor, not on the path beforehand,
+      # so a file swapped for a FIFO between a check and the read is still refused; `O_NONBLOCK` keeps the open of a
+      # FIFO with no writer from blocking. The YAML options are `safe_load_file`'s.
+      def self.read_regular_yaml(absolute)
+        File.open(absolute, File::RDONLY | File::NONBLOCK, encoding: "bom|utf-8") do |io|
+          stat = io.stat
+          raise ConfigurationError, "config path is a directory: #{absolute}" if stat.directory?
+          unless stat.file?
+            raise ConfigurationError,
+                  "config path is not a regular file: #{absolute} (rigor mcp reads only regular files)"
+          end
+
+          YAML.safe_load(io, filename: absolute, aliases: false)
+        end
+      end
+
       def self.merge_includes(data, includes, base_dir, visited)
         return data if includes.empty?
 
         accumulated = {}
         includes.each do |inc|
-          inc_path = ConfigPath.absolute(inc.to_s, base_dir)
-          check_include(inc, inc_path, base_dir)
+          inc_path = check_include(inc, base_dir)
 
           accumulated = deep_merge(accumulated, load_with_includes(inc_path, visited: visited))
         end
@@ -208,12 +226,18 @@ module Rigor
       end
 
       # The checks `CLI::Options.config_path` makes for `--config`, made for an include and naming the file that
-      # references it (#3432).
-      def self.check_include(inc, inc_path, base_dir)
+      # references it (#3432). The NUL check comes before the path is made absolute, which raises on one. Answers the
+      # include's absolute path.
+      def self.check_include(inc, base_dir)
         where = "#{inc.inspect} (referenced from #{base_dir})"
+        raise ConfigurationError, "include not found: #{where}" if inc.to_s.include?("\0")
+
+        inc_path = ConfigPath.absolute(inc.to_s, base_dir)
         raise ConfigurationError, "include not found: #{where}" unless File.exist?(inc_path)
         raise ConfigurationError, "include is a directory: #{where}" if File.directory?(inc_path)
         raise ConfigurationError, "include not readable: #{where}" unless File.readable?(inc_path)
+
+        inc_path
       end
 
       # Per-file path resolution. Each path-bearing key listed in {PATH_KEYS} plus the nested
@@ -285,7 +309,7 @@ module Rigor
         out
       end
 
-      private_class_method :merge_includes, :check_include, :resolve_paths_in, :deep_merge,
+      private_class_method :merge_includes, :check_include, :read_regular_yaml, :resolve_paths_in, :deep_merge,
                            :merge_value, :merge_dependencies_hash
     end
   end

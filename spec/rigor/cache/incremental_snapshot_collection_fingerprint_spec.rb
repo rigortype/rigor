@@ -10,7 +10,7 @@ require "fileutils"
 require "rigor/configuration"
 require "rigor/cache/incremental_snapshot"
 
-RSpec.describe Rigor::Cache::IncrementalSnapshot, ".fingerprint over the installed rbs collection" do
+RSpec.describe Rigor::Cache::IncrementalSnapshot, ".fingerprint" do
   around do |example|
     Dir.mktmpdir("rigor-collection-fingerprint-") { |dir| Dir.chdir(dir) { example.run } }
   end

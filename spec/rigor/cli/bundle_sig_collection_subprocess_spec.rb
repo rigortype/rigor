@@ -295,7 +295,8 @@ RSpec.describe "bundle sig/ beside its rbs collection copy (subprocess)" do
           File.write(File.join(root, "plain.txt"), "")
           File.symlink("plain.txt/inner", File.join(root, "w.rbs"))
         },
-        "a symlink whose target name is too long (ENAMETOOLONG)" => ->(root) { File.symlink("a" * 300, File.join(root, "n.rbs")) }
+        "a symlink whose target name is too long (ENAMETOOLONG)" =>
+          ->(root) { File.symlink("a" * 300, File.join(root, "n.rbs")) }
       }.each do |shape, make|
         { "a bundle gem's sig/" => :gem, "the project's own sig/" => :project,
           "an rbs collection copy" => :collection }.each do |where, root_kind|

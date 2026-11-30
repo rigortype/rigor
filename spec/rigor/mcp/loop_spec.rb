@@ -106,7 +106,7 @@ RSpec.describe Rigor::MCP::Loop do
 
     {
       "a non-finite id (1e400)" => [%({"jsonrpc":"2.0","id":1e400,"method":"ping"}), -32_600],
-      "a line that is not valid UTF-8" => ["{\xff}", -32_700],
+      "invalid JSON whose bytes are also invalid UTF-8" => ["{\xff}", -32_700],
       "a string id that is not valid UTF-8" => [%({"jsonrpc":"2.0","id":"\xff","method":"ping"}), -32_600]
     }.each do |label, (bad_line, code)|
       it "answers #{label} with #{code} and goes on serving" do
@@ -121,7 +121,7 @@ RSpec.describe Rigor::MCP::Loop do
       end
     end
 
-    it "keeps the parser's message for a line that is not valid UTF-8, scrubbed so it encodes" do
+    it "scrubs the parser's message for invalid JSON whose bytes are invalid UTF-8, so it encodes" do
       instance, output = make_loop(["{\xff}\n"], Rigor::MCP::Server.new(err: StringIO.new))
       instance.run
 
@@ -190,6 +190,18 @@ RSpec.describe Rigor::MCP::Loop do
         expect(results.last).to eq("jsonrpc" => "2.0", "id" => 2, "result" => {})
         expect(err.string).to include("JSON::GeneratorError")
       end
+    end
+
+    # #3426 — a non-string, non-number id (JSON-RPC 2.0 § 4) cannot be echoed as a valid id, so it is refused with a
+    # null id; the server goes on reading.
+    it "answers a boolean id with -32600 and a null id, then goes on serving" do
+      instance, output = make_loop(["{\"jsonrpc\":\"2.0\",\"id\":true,\"method\":\"ping\"}\n", ping_line],
+                                   Rigor::MCP::Server.new(err: StringIO.new))
+      instance.run
+
+      results = responses(output)
+      expect(results.first).to include("id" => nil, "error" => { "code" => -32_600, "message" => anything })
+      expect(results.last).to eq("jsonrpc" => "2.0", "id" => 2, "result" => {})
     end
 
     it "processes no messages when input is empty" do

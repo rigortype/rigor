@@ -50,9 +50,10 @@ rigor mcp [--transport=stdio] [--config=PATH] [--no-skills]
 The transport is MCP's stdio transport: newline-delimited JSON-RPC 2.0 on the process's stdin and
 stdout, with no `Content-Length` framing.
 
-- **Input.** Each line is one JSON-RPC message. An empty line is skipped. A line that is not valid JSON, or
-  whose bytes are not valid UTF-8 (RFC 8259 § 8.1), MUST be answered with error `-32700` and `"id": null`, and the
-  server MUST go on reading. That message MUST be valid UTF-8 and MUST NOT echo the line's invalid bytes (#3426).
+- **Input.** Each line is one JSON-RPC message. An empty line is skipped. A line that is not valid JSON MUST be
+  answered with error `-32700` and `"id": null`, and the server MUST go on reading. The parser's message MUST be
+  scrubbed to valid UTF-8 before it is written, so it never echoes invalid bytes from the line (#3426). A line whose
+  bytes are invalid UTF-8 but that still parses (an invalid byte inside a JSON string) is not refused here.
 - **Output.** The server MUST write nothing to stdout but JSON-RPC responses, each one JSON object on
   one line, followed by `\n` and flushed. This holds while a tool runs: output a command writes past
   its own captured stream (an option parser's `--help`, a stray `puts`) MUST NOT reach stdout.

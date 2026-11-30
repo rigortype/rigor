@@ -198,15 +198,19 @@ module Rigor
 
       # The {regular_files_only} read. The file type is checked on the open descriptor, not on the path beforehand,
       # so a file swapped for a FIFO between a check and the read is still refused; `O_NONBLOCK` keeps the open of a
-      # FIFO with no writer from blocking. A directory fails the `bom|utf-8` open with `EISDIR`, which {read_yaml}
-      # reports. The YAML options are `safe_load_file`'s.
+      # FIFO with no writer from blocking. The open is binary and reads nothing: a `bom|utf-8` open sniffs the BOM at
+      # open time, which blocks on a pipe a writer holds (`/dev/stdin` under `rigor mcp`) and consumes its bytes. The
+      # BOM is read only once the descriptor is known to be a regular file. The YAML options are `safe_load_file`'s.
       def self.read_regular_yaml(absolute)
-        File.open(absolute, File::RDONLY | File::NONBLOCK, encoding: "bom|utf-8") do |io|
-          unless io.stat.file?
+        File.open(absolute, File::RDONLY | File::NONBLOCK, binmode: true) do |io|
+          stat = io.stat
+          raise ConfigurationError, "config path is a directory: #{absolute}" if stat.directory?
+          unless stat.file?
             raise ConfigurationError,
                   "config path is not a regular file: #{absolute} (rigor mcp reads only regular files)"
           end
 
+          io.set_encoding(Encoding::UTF_8) unless io.set_encoding_by_bom
           YAML.safe_load(io, filename: absolute, aliases: false)
         end
       end

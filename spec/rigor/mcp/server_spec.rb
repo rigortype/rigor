@@ -738,6 +738,57 @@ RSpec.describe Rigor::MCP::Server do
         expect(Rigor::Configuration::Loader.regular_files_only?).to be(false)
       end
     end
+
+    # Writes `requests` to a real `rigor mcp` in `dir`, keeps its stdin open as a client does, and answers the
+    # responses by id that arrive within the deadline.
+    def serve(dir, requests, deadline_seconds: 120)
+      exe = File.expand_path("../../../exe/rigor", __dir__)
+      Open3.popen3(RbConfig.ruby, exe, "mcp", chdir: dir) do |stdin, stdout, _stderr, wait|
+        stdin.write(requests.map { |request| "#{JSON.generate(request)}\n" }.join)
+        stdin.flush
+        answers = read_answers(stdout, requests.size, deadline_seconds)
+        stdin.close
+        Process.kill("KILL", wait.pid) unless wait.join(10)
+        answers
+      end
+    end
+
+    def read_answers(stdout, count, deadline_seconds)
+      answers = {}
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + deadline_seconds
+      while answers.size < count
+        remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        break unless remaining.positive? && stdout.wait_readable(remaining)
+
+        line = stdout.gets or break
+        answer = JSON.parse(line)
+        answers[answer["id"]] = answer
+      end
+      answers
+    end
+
+    # The real hazard, through a real `rigor mcp`: a `config` of `/dev/stdin` names the JSON-RPC channel itself. It
+    # is refused without reading the channel, so the call after it is still answered.
+    it "refuses /dev/stdin through a real server and keeps answering the requests behind it" do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "ok.rb"), "x = 1\n")
+        stdin_config = { "file" => "ok.rb", "config" => "/dev/stdin" }
+        requests = [
+          { "jsonrpc" => "2.0", "id" => 0, "method" => "initialize", "params" => {} },
+          { "jsonrpc" => "2.0", "id" => 1, "method" => "tools/call",
+            "params" => { "name" => "rigor_annotate", "arguments" => stdin_config } },
+          { "jsonrpc" => "2.0", "id" => 2, "method" => "tools/call",
+            "params" => { "name" => "rigor_explain", "arguments" => { "rule" => "call.undefined-method" } } }
+        ]
+        responses = serve(dir, requests)
+
+        expect(responses.keys).to contain_exactly(0, 1, 2)
+        expect(responses.dig(1, "result", "isError")).to be(true)
+        expect(responses.dig(1, "result", "content", 0, "text"))
+          .to include("config path is not a regular file: /dev/stdin")
+        expect(responses.dig(2, "result", "isError")).to be(false)
+      end
+    end
   end
 
   describe "config_path session default" do

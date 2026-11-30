@@ -197,6 +197,31 @@ RSpec.describe Rigor::Configuration::Loader do
       end
     end
 
+    # A pipe a writer holds open (`/dev/stdin` under `rigor mcp`) has no EOF to return, so a read before the type
+    # check would block and consume the writer's bytes. The writer here is the spec's own read-write open of the FIFO.
+    it "refuses a FIFO a writer holds open, without reading it" do
+      Dir.mktmpdir do |dir|
+        fifo = File.join(dir, "held.yml")
+        File.mkfifo(fifo)
+        File.open(fifo, File::RDWR) do |writer|
+          writer.write("paths: []\n")
+          message = Timeout.timeout(10) do
+            described_class.regular_files_only { error_message { described_class.read_yaml(fifo) } }
+          end
+
+          expect(message).to eq("config path is not a regular file: #{fifo} (rigor mcp reads only regular files)")
+          expect(writer.read_nonblock(64)).to eq("paths: []\n")
+        end
+      end
+    end
+
+    it "reads a UTF-8 file with a BOM inside the block, as safe_load_file does" do
+      Dir.mktmpdir do |dir|
+        path = File.absolute_path(write(dir, "bom.yml", "\uFEFFname: é\n"))
+        expect(described_class.regular_files_only { described_class.read_yaml(path) }).to eq({ "name" => "é" })
+      end
+    end
+
     # Two blocks that overlap and end out of order (A enters, B enters, A ends, B ends) leave the restriction on
     # while B runs and off once both have ended.
     it "stays on until every overlapping block has ended, whatever order they end in" do

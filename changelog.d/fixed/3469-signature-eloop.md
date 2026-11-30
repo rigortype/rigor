@@ -1,0 +1,3 @@
+- **[environment]** A signature file that a symlink cannot resolve (a symlink loop, a link through a file, a target name past the system limit), named `*.rbs` in a signature root (the project's `sig/`, a bundle gem's `sig/`, an `rbs collection` copy), no longer crashes `rigor check`, with or without the cache. ([#3482](https://github.com/rigortype/rigor/pull/3482))
+  - The run skips the file, as it already skipped a dangling symlink, a directory named `*.rbs` or an unreadable file, and loads the other signature files.
+  - `rigor lens` and the MCP `rigor_lens` tool no longer crash on any of these files in `sig/`.

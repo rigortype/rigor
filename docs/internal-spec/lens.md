@@ -100,7 +100,7 @@ rigor lens [--format text|json] [--config FILE] [--workers N] FILE...
 | `target_ruby` | The Ruby version the run parsed as: the configured `target_ruby`, or the default the configuration resolved. |
 | `rbs_version` | The loaded `rbs` gem's version. Core and stdlib signatures come from it. |
 | `signature_roots` | The project signature roots in effect, relative to the root. |
-| `signature_digest` | A digest over every `.rbs` under those roots: each relative path and its file digest, sorted by path. |
+| `signature_digest` | A digest over every `.rbs` under those roots: each relative path and its file digest, sorted by path. A file the loader cannot read (a symlink loop, a dangling symlink, a directory, no read permission) contributes the marker `unreadable` in place of its digest ([#3469](https://github.com/rigortype/rigor/issues/3469)). |
 | `plugins` | `[{id, version}]` for every plugin the run loaded, by manifest id (the id `plugin:<id>` provenance uses), sorted by `id`. A plugin bundled with Rigor reports Rigor's version; any other reports the version of the gem whose files define it, or `null`. A plugin id is not a gem name. `[]` when no target was read. |
 | `lockfiles` | `[{path, digest}]` for the Bundler lockfile and the `rbs collection` lockfile the run resolved, at their configured or auto-detected paths, when present. Gem RBS is identified through these. |
 | `digest` | A digest over the other `context` fields. |

@@ -14,6 +14,7 @@ require_relative "deferred_signature_plan"
 require_relative "vendored_signature_plan"
 require_relative "ruby_library_roots"
 require_relative "core_root"
+require_relative "unreadable_signature"
 require_relative "../rooted_glob"
 require_relative "../typing_state"
 
@@ -884,7 +885,7 @@ module Rigor
           buffer = ::RBS::Buffer.new(name: file, content: content)
           _buffer, directives, decls = ::RBS::Parser.parse_signature(buffer)
           [buffer, directives, decls]
-        rescue ::RBS::ParsingError, Errno::ENOENT, Errno::EISDIR, Errno::EACCES
+        rescue ::RBS::ParsingError, *UnreadableSignature::ERRORS
           nil
         end
 
@@ -905,7 +906,7 @@ module Rigor
             nil
           rescue ::RBS::ParsingError => e
             [file, e.message.to_s.lines.first.to_s.strip]
-          rescue Errno::ENOENT, Errno::EISDIR, Errno::EACCES
+          rescue *UnreadableSignature::ERRORS
             nil
           end
         end
@@ -955,7 +956,8 @@ module Rigor
 
           content = File.read(file, encoding: "UTF-8")
           peers.any? { |buffer| buffer.content == content }
-        rescue Errno::ENOENT, Errno::EISDIR, Errno::EACCES
+        # Defensive: the caller has already skipped an unreadable file through `parse_signature_file`.
+        rescue *UnreadableSignature::ERRORS
           false
         end
 
@@ -1467,7 +1469,7 @@ module Rigor
         def read_signature_text(file)
           content = File.read(file, encoding: "UTF-8")
           invalid_encoding?(content) ? nil : content
-        rescue Errno::ENOENT, Errno::EISDIR, Errno::EACCES
+        rescue *UnreadableSignature::ERRORS
           nil
         end
 

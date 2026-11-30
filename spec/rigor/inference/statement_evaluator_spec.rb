@@ -3321,8 +3321,8 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
   # last clause, which needs the falsey edge of every condition narrowed (class, Integer literal, Integer range and
   # Symbol literal conditions).
   describe "exhaustive case/when without else" do
-    def case_eval(source, x)
-      scope.with_local(:x, x).evaluate(Prism.parse(source, scopes: [%i[x]]).value)
+    def case_eval(source, subject)
+      scope.with_local(:x, subject).evaluate(Prism.parse(source, scopes: [%i[x]]).value)
     end
 
     let(:combinator) { Rigor::Type::Combinator }
@@ -3428,6 +3428,55 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         case x
         when Integer then "i"
         when String then "s"
+        end
+      RUBY
+      expect(labels(type)).to include(nil_type)
+    end
+
+    it "drops the nil arm when ranges cover the pieces a split leaves" do
+      type, = case_eval(<<~RUBY, dice)
+        case x
+        when 3..4 then "mid"
+        when 1..2 then "low"
+        when 5..6 then "high"
+        end
+      RUBY
+      expect(labels(type)).not_to include(nil_type)
+    end
+
+    it "keeps the nil arm for a String range, whose failed test proves only that the value is outside it" do
+      type, = case_eval(<<~RUBY, combinator.nominal_of("String"))
+        case x
+        when "a".."m" then "first"
+        end
+      RUBY
+      expect(labels(type)).to include(nil_type)
+    end
+
+    it "keeps the nil arm for an Integer range on a subject that may be nil" do
+      type, = case_eval(<<~RUBY, combinator.union(combinator.nominal_of("Integer"), nil_type))
+        case x
+        when 1..3 then "low"
+        when nil then "none"
+        end
+      RUBY
+      expect(labels(type)).to include(nil_type)
+    end
+
+    it "keeps the nil arm for a Float-endpoint range on an Integer subject" do
+      type, = case_eval(<<~RUBY, combinator.nominal_of("Integer"))
+        case x
+        when 1.0..6.0 then "in"
+        end
+      RUBY
+      expect(labels(type)).to include(nil_type)
+    end
+
+    it "keeps the nil arm on an inferred parameter, whose type is only the call sites seen so far" do
+      marked = scope.with_local(:x, combinator.constant_of(1)).with_inferred_param_mark(:x)
+      type, = marked.evaluate(Prism.parse(<<~RUBY, scopes: [%i[x]]).value)
+        case x
+        when Integer then "i"
         end
       RUBY
       expect(labels(type)).to include(nil_type)

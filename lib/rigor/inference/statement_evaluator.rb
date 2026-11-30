@@ -2444,7 +2444,7 @@ module Rigor
       def eval_case(node)
         subject_type, post_pred = node.predicate ? sub_eval(node.predicate, scope) : [nil, scope]
         branch_results, falsey_scope = eval_case_when_branches(subject_type, node.predicate, node.conditions, post_pred)
-        if pattern_case_matches_every_path?(node, branch_results) || when_case_exhausts_subject?(node, falsey_scope)
+        if pattern_case_matches_every_path?(node, branch_results) || Narrowing.exhausted_when_case?(node, falsey_scope)
           return unmatched_pattern_result(branch_results, node.conditions, post_pred)
         end
 
@@ -2467,15 +2467,6 @@ module Rigor
       # arm: a subject matching no clause really does fall through as `nil`.
       def pattern_case_matches_every_path?(node, branch_results)
         node.is_a?(Prism::CaseMatchNode) && node.else_clause.nil? && !branch_results.empty?
-      end
-
-      # Issue #3445 — a `case`/`when` with no `else` whose clauses exhaust the subject has no "nothing matched" path
-      # either: the subject reads `Bot` in the scope after the last clause ({Narrowing.exhausted_case_subject?}), so
-      # the absent `else` adds neither `nil` to the value nor a nil-injecting scope to the join. `case dice when 1..3
-      # then "low" when 4..6 then "high" end` on `Integer[1..6]` is `"high" | "low"`.
-      def when_case_exhausts_subject?(node, falsey_scope)
-        node.is_a?(Prism::CaseNode) && node.else_clause.nil? && !node.conditions.empty? && !node.predicate.nil? &&
-          Narrowing.exhausted_case_subject?(node.predicate, falsey_scope)
       end
 
       def unmatched_pattern_result(branch_results, branch_nodes, entry)

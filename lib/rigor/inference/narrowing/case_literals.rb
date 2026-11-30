@@ -1,0 +1,58 @@
+# frozen_string_literal: true
+
+require_relative "../../type"
+
+module Rigor
+  module Inference
+    module Narrowing
+      # Issue #3445 — the falsey edges of the `when` literal conditions that can exhaust a `case` subject, so the
+      # absent `else` of an exhaustive `case`/`when` drops its `nil` arm ({Narrowing.exhausted_when_case?}). The
+      # truthy edges and the condition dispatch stay in `Narrowing.case_when_types`.
+      module CaseLiterals
+        module_function
+
+        # The falsey edge of `(low..high) === n` on an Integer-rooted `type`: each member keeps the part outside
+        # `[low, high]`, which is what a failed `Range#===` on an Integer proves. A member the range covers collapses
+        # to `Bot`, one it overlaps at an end is trimmed (`Integer[1..6]` minus `1..3` is `Integer[4..6]`), and one
+        # it splits keeps both pieces (`Integer[1..6]` minus `3..4` is `Integer[1..2] | Integer[5..6]`). An open end
+        # is a symbolic infinity and leaves no piece on its side.
+        def integer_outside_range(type, low, high)
+          if type.is_a?(Type::Union)
+            return Type::Combinator.union(*type.members.map { |m| integer_outside_range(m, low, high) })
+          end
+
+          below = low.is_a?(Integer) ? Narrowing.narrow_integer_comparison(type, :<, low) : Type::Combinator.bot
+          above = high.is_a?(Integer) ? Narrowing.narrow_integer_comparison(type, :>, high) : Type::Combinator.bot
+          Type::Combinator.union(below, above)
+        end
+
+        # A class-guard result for a `when` condition. A Range that missed the Integer rule reads as a guard on its
+        # endpoints' class (`Numeric`, `String`), which holds on its truthy edge, but a failed `(a..b) === v` proves
+        # only that `v` is outside `[a, b]`, not that it is no `String`: its falsey edge keeps `falsey_acc` and the
+        # `case` its unmatched path (`case s when "a".."m" then 1 end` on `s: String` is `1 | nil`). `condition` is
+        # unwrapped of its parentheses.
+        def class_fallback(condition, result, falsey_acc)
+          return result unless condition.is_a?(Prism::RangeNode)
+
+          result.merge(falsey: falsey_acc, fully_narrowable: false)
+        end
+
+        # `:a === x` is `Symbol#==`, so on a subject that is a finite union of trusted literals (`:a | :b`) a plain
+        # Symbol literal condition keeps the members equal to `:a` on the truthy edge and removes them on the falsey
+        # edge. nil for any other condition, and for a broader subject (`Symbol`, `Dynamic`), which has no known
+        # domain to remove a literal from. `condition` is unwrapped of its parentheses.
+        def symbol_when_result(current, condition, falsey_acc)
+          return nil unless condition.is_a?(Prism::SymbolNode) && condition.value_loc
+          return nil unless Complements.finite_trusted_literal_domain?(current)
+
+          symbol = Type::Combinator.constant_of(condition.unescaped.to_sym)
+          {
+            truthy: Complements.narrow_finite_equal(current, symbol),
+            falsey: Complements.narrow_finite_not_equal(falsey_acc, symbol),
+            fully_narrowable: true
+          }
+        end
+      end
+    end
+  end
+end

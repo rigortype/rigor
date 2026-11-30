@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "json"
+require "open3"
+require "rbconfig"
 require "stringio"
 require "tmpdir"
 
@@ -75,7 +77,7 @@ RSpec.describe "non-UTF-8 argv" do
 
   it "analyses a file named in UTF-8 when its argument is tagged EUC-JP (LC_ALL=ja_JP.eucJP)" do
     within_tmpdir do
-      File.write("日本.rb", "x = 1\n")
+      File.write("日本.rb", "nil.foo\n")
       expect(eucjp_tagged_name.valid_encoding?).to be(false)
 
       status, out, err = run_cli("check", "--format", "json", "--no-cache", "--no-stats", "--no-ci-detect",
@@ -89,7 +91,7 @@ RSpec.describe "non-UTF-8 argv" do
 
   it "analyses the same EUC-JP-tagged file after `--`" do
     within_tmpdir do
-      File.write("日本.rb", "x = 1\n")
+      File.write("日本.rb", "nil.foo\n")
 
       status, out, err = run_cli("check", "--format", "json", "--no-cache", "--no-stats", "--no-ci-detect", "--",
                                  eucjp_tagged_name)
@@ -102,7 +104,7 @@ RSpec.describe "non-UTF-8 argv" do
 
   it "analyses the EUC-JP-tagged file with the default text output" do
     within_tmpdir do
-      File.write("日本.rb", "x = 1\n")
+      File.write("日本.rb", "nil.foo\n")
 
       status, _out, err = run_cli("check", "--no-stats", "--no-ci-detect", eucjp_tagged_name)
 
@@ -113,10 +115,10 @@ RSpec.describe "non-UTF-8 argv" do
 
   it "renders a binary (ASCII-8BIT) non-ASCII path as JSON, as under LC_ALL=C" do
     within_tmpdir do
-      File.write("日本.rb", "x = 1\n")
+      File.write("日本.rb", "nil.foo\n")
 
       status, out, err = run_cli("check", "--format", "json", "--no-cache", "--no-stats", "--no-ci-detect",
-                                 "日本.rb".b)
+                                 File.expand_path("日本.rb").b)
 
       expect(status).not_to eq(Rigor::CLI::EXIT_USAGE)
       expect(err.b).not_to match(/ArgumentError|from /)
@@ -124,13 +126,19 @@ RSpec.describe "non-UTF-8 argv" do
     end
   end
 
+  # The cache key is built in a child process under LC_ALL=C: an in-process run does not reach the cache-key path
+  # the same way, and the child is how a shell user gets the ASCII-8BIT argv this example is about.
   it "runs the default cached check on a binary (ASCII-8BIT) non-ASCII path, as under LC_ALL=C" do
     within_tmpdir do
-      File.write("日本.rb", "x = 1\n")
+      File.write("日本.rb", "nil.foo\n")
+      repo = File.expand_path("../../..", __dir__)
 
-      status, _out, err = run_cli("check", "--no-stats", "--no-ci-detect", "日本.rb".b)
+      _out, err, status = Open3.capture3({ "LC_ALL" => "C", "BUNDLE_GEMFILE" => File.join(repo, "Gemfile") },
+                                         RbConfig.ruby, "-rbundler/setup", File.join(repo, "exe/rigor"),
+                                         "check", "--no-stats", "--no-ci-detect", File.expand_path("日本.rb").b,
+                                         stdin_data: "")
 
-      expect(status).not_to eq(Rigor::CLI::EXIT_USAGE)
+      expect(status.exitstatus).not_to eq(Rigor::CLI::EXIT_USAGE)
       expect(err.b).not_to match(/ArgumentError|from /)
     end
   end

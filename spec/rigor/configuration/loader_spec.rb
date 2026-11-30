@@ -183,7 +183,7 @@ RSpec.describe Rigor::Configuration::Loader do
 
     # The type is checked on the open descriptor, so a path that passed some earlier check and is then swapped for a
     # FIFO is refused at the read rather than blocking the server. The FIFO has no writer; the open is non-blocking.
-    it "refuses a FIFO met at the read inside the block" do
+    it "refuses a FIFO met at the read inside the block, and names a directory as one" do
       Dir.mktmpdir do |dir|
         fifo = File.join(dir, "swapped.yml")
         File.mkfifo(fifo)
@@ -192,6 +192,8 @@ RSpec.describe Rigor::Configuration::Loader do
           described_class.regular_files_only { error_message { described_class.read_yaml(fifo) } }
         end
         expect(message).to eq("config path is not a regular file: #{fifo} (rigor mcp reads only regular files)")
+        expect(described_class.regular_files_only { error_message { described_class.read_yaml(dir) } })
+          .to eq("config path is a directory: #{dir}")
       end
     end
 

@@ -51,6 +51,8 @@ module Rigor
       # and an MCP caller would get a result for it with no sign anything was missing. Auto-discovery, with no
       # `--config` given, is not affected.
       def config_path(value)
+        # A shell can pass bytes that are not UTF-8 (`--config=$'\xffx'`), which `strip` raises on (#3432).
+        raise ConfigurationError, "config file not found: #{value.inspect}" unless value.valid_encoding?
         raise ConfigurationError, "empty config path" if value.strip.empty?
         # Only an MCP `config` argument can carry a NUL, which `File.directory?` raises on (#3413).
         raise ConfigurationError, "config file not found: #{value.inspect}" if value.include?("\0")

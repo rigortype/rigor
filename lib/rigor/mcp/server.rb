@@ -431,9 +431,15 @@ module Rigor
         out_io = StringIO.new
         err_io = StringIO.new
         require_relative "../cli"
-        exit_code = with_captured_streams(out_io, err_io) { CLI.new(argv, out: out_io, err: err_io).run }
+        require_relative "../configuration"
+        # #3432 — stdin is this server's JSON-RPC channel: every configuration file the call reads must be a regular
+        # file, so a `config` of `/dev/stdin` or a FIFO is the command's usage error rather than a read of the protocol.
+        result = Configuration::Loader.regular_files_only do
+          exit_code = with_captured_streams(out_io, err_io) { CLI.new(argv, out: out_io, err: err_io).run }
+          finish_tool_result(name, args, out_io.string, err_io.string, exit_code)
+        end
 
-        success(id, finish_tool_result(name, args, out_io.string, err_io.string, exit_code))
+        success(id, result)
       rescue SystemExit => e
         # Defence against any command that exits: it must not take the server down with it.
         success(id, { content: [{ type: "text", text: "Command exited (status #{e.status})" }], isError: true })

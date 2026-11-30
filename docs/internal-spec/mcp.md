@@ -325,6 +325,13 @@ answered the same way
 ([#3413](https://github.com/rigortype/rigor/issues/3413)). Relative paths, in `config` and in operands
 alike, resolve against the server's working directory.
 
+Every configuration file a tool call reads — the `config` argument, the session default, a discovered
+`.rigor.yml` and every file its `includes:` pulls in — MUST be a regular file. The server's stdin is the
+JSON-RPC channel, so a `/dev/stdin`, a FIFO or another device would read the protocol stream or block
+the server; such a file is the command's usage error (`config path is not a regular file: …`), with
+`isError: true`. The CLI outside `rigor mcp` keeps reading pipes and devices
+([#3432](https://github.com/rigortype/rigor/issues/3432)).
+
 ## Tool results
 
 A `tools/call` that names a tool and passes § Arguments MUST be answered with a result (never a

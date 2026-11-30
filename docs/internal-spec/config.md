@@ -50,7 +50,15 @@ answers *shape*, not *meaning*: a label the effect registry has never heard of l
 appears, because an unknown label fails open and is `effect.unknown-label`'s business.
 
 A file that is not parseable YAML at all fails the same way, one step earlier, with the position
-re-rendered as `path:line:column` rather than in Psych's own prefix form.
+re-rendered as `path:line:column` rather than in Psych's own prefix form. So does a file Rigor cannot
+read as a configuration at all ([#3432](https://github.com/rigortype/rigor/issues/3432)): a YAML alias,
+or a tag or value `YAML.safe_load` refuses (`!ruby/object:…`, a `:symbol`), names the file only,
+because Psych gives no position for either; an `includes:` entry that names no file, a directory or an
+unreadable file names the include and the directory of the file that references it; and an
+auto-discovered `.rigor.yml` or `.rigor.dist.yml` that is a directory is an error, as an explicit
+`--config=<dir>` is, rather than a skip to the next candidate. The CLI reads a configuration file
+that is not a regular file (`--config=<(…)`, `--config=/dev/null`) as asked; under `rigor mcp` every
+configuration file a tool call reads MUST be a regular file ([`mcp.md`](mcp.md) § Configuration).
 
 **A tier-2 failure MUST reach the user as a `rigor:` line, never as a backtrace.** `Rigor::CLI#run`
 rescues `Rigor::ConfigurationError` for every command, prints `rigor: <message>` and exits `64` — the

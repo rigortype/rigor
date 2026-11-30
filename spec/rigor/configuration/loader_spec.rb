@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "tmpdir"
+require "timeout"
 
 # `Configuration::Loader` is the class-level loader behind `Configuration.load`. `configuration_spec.rb` pins the
 # end-to-end loads (`includes:` merging and path resolution, discovery, auto-wiring); the examples here call the
@@ -103,6 +104,157 @@ RSpec.describe Rigor::Configuration::Loader do
           .to eq("include not found: \"nope.yml\" (referenced from #{File.dirname(File.absolute_path(missing))})")
       end
     end
+
+    # #3432 — an include that is a directory or unreadable is the usage error `--config` gives for the same file,
+    # naming the include and where it is referenced, not an `Errno` out of the YAML read.
+    it "rejects an include that is a directory or unreadable, naming it and where it is referenced" do
+      Dir.mktmpdir do |dir|
+        Dir.mkdir(File.join(dir, "adir"))
+        locked = write(dir, "locked.yml", "paths: []\n")
+        allow(File).to receive(:readable?).and_call_original
+        allow(File).to receive(:readable?).with(File.absolute_path(locked)).and_return(false)
+        base = File.dirname(File.absolute_path(locked))
+
+        expect(error_message { described_class.load_with_includes(write(dir, "d.yml", "includes: [adir]\n")) })
+          .to eq("include is a directory: \"adir\" (referenced from #{base})")
+        expect(error_message { described_class.load_with_includes(write(dir, "r.yml", "includes: [locked.yml]\n")) })
+          .to eq("include not readable: \"locked.yml\" (referenced from #{base})")
+      end
+    end
+
+    # #3432 — an include carrying a NUL is refused like a `--config` carrying one, before the path is made absolute.
+    it "rejects an include carrying a NUL byte" do
+      Dir.mktmpdir do |dir|
+        path = write(dir, "nul.yml", "includes: [\"a\\0b\"]\n")
+        expect(error_message { described_class.load_with_includes(path) })
+          .to eq("include not found: \"a\\u0000b\" (referenced from #{File.dirname(File.absolute_path(path))})")
+      end
+    end
+
+    # #3432 — the read itself reports a directory or an unreadable file in `--config`'s words, which also covers a
+    # file whose mode changes between a check and the read.
+    it "reports a directory or an unreadable file met at the read as a usage error" do
+      Dir.mktmpdir do |dir|
+        locked = File.absolute_path(write(dir, "locked.yml", "paths: []\n"))
+        allow(YAML).to receive(:safe_load_file).and_call_original
+        allow(YAML).to receive(:safe_load_file).with(locked, aliases: false).and_raise(Errno::EACCES, locked)
+
+        expect(error_message { described_class.read_yaml(dir) }).to eq("config path is a directory: #{dir}")
+        expect(error_message { described_class.read_yaml(locked) }).to eq("config file not readable: #{locked}")
+      end
+    end
+
+    # #3432 — Psych raises these without a position, so the message names the file only.
+    it "rejects a YAML alias and a value `safe_load` refuses, naming the file" do
+      Dir.mktmpdir do |dir|
+        {
+          "alias.yml" => ["a: &x 1\nb: *x\n", "YAML aliases are not allowed in a Rigor configuration"],
+          "undefined.yml" => ["b: *x\n", "YAML aliases are not allowed in a Rigor configuration"],
+          "tag.yml" => ["x: !ruby/object:Object {}\n",
+                        "YAML value not allowed in a Rigor configuration: Tried to load unspecified class: Object"],
+          "symbol.yml" => ["x: :sym\n",
+                           "YAML value not allowed in a Rigor configuration: Tried to load unspecified class: Symbol"]
+        }.each do |name, (body, message)|
+          path = File.absolute_path(write(dir, name, body))
+          expect(error_message { described_class.load_with_includes(path) }).to eq("#{path}: #{message}"), name
+        end
+      end
+    end
+  end
+
+  # #3432 option B — under `rigor mcp` stdin is the JSON-RPC channel, so every configuration file read inside
+  # `regular_files_only` must be a regular file. Outside it (the CLI) a device or a pipe is read as asked.
+  describe ".regular_files_only" do
+    it "reads /dev/null as an empty configuration outside the block" do
+      expect(described_class.load_with_includes(File::NULL)).to eq({})
+    end
+
+    it "refuses a configuration file or an include that is not a regular file inside the block" do
+      Dir.mktmpdir do |dir|
+        including = write(dir, "including.yml", "includes: [#{File::NULL}]\n")
+        refusal = "config path is not a regular file: #{File::NULL} (rigor mcp reads only regular files)"
+
+        described_class.regular_files_only do
+          expect(error_message { described_class.load_with_includes(File::NULL) }).to eq(refusal)
+          expect(error_message { described_class.load_with_includes(including) }).to eq(refusal)
+        end
+      end
+    end
+
+    # The type is checked on the open descriptor, so a path that passed some earlier check and is then swapped for a
+    # FIFO is refused at the read rather than blocking the server. The FIFO has no writer; the open is non-blocking.
+    it "refuses a FIFO met at the read inside the block, and names a directory as one" do
+      Dir.mktmpdir do |dir|
+        fifo = File.join(dir, "swapped.yml")
+        File.mkfifo(fifo)
+
+        message = Timeout.timeout(10) do
+          described_class.regular_files_only { error_message { described_class.read_yaml(fifo) } }
+        end
+        expect(message).to eq("config path is not a regular file: #{fifo} (rigor mcp reads only regular files)")
+        expect(described_class.regular_files_only { error_message { described_class.read_yaml(dir) } })
+          .to eq("config path is a directory: #{dir}")
+      end
+    end
+
+    # A pipe a writer holds open (`/dev/stdin` under `rigor mcp`) has no EOF to return, so a read before the type
+    # check would block and consume the writer's bytes. The writer here is the spec's own read-write open of the FIFO.
+    it "refuses a FIFO a writer holds open, without reading it" do
+      Dir.mktmpdir do |dir|
+        fifo = File.join(dir, "held.yml")
+        File.mkfifo(fifo)
+        File.open(fifo, File::RDWR) do |writer|
+          writer.write("paths: []\n")
+          message = Timeout.timeout(10) do
+            described_class.regular_files_only { error_message { described_class.read_yaml(fifo) } }
+          end
+
+          expect(message).to eq("config path is not a regular file: #{fifo} (rigor mcp reads only regular files)")
+          expect(writer.read_nonblock(64)).to eq("paths: []\n")
+        end
+      end
+    end
+
+    # Guard, not a pin: libyaml handles the BOM and the encoding of the binary read, and no line of the
+    # restricted read carries it. It keeps the restricted read at parity with `safe_load_file`.
+    it "reads a UTF-8 file with a BOM inside the block, as safe_load_file does" do
+      Dir.mktmpdir do |dir|
+        path = File.absolute_path(write(dir, "bom.yml", "\uFEFFname: é\n"))
+        expect(described_class.regular_files_only { described_class.read_yaml(path) }).to eq({ "name" => "é" })
+      end
+    end
+
+    # Two blocks that overlap and end out of order (A enters, B enters, A ends, B ends) leave the restriction on
+    # while B runs and off once both have ended.
+    it "stays on until every overlapping block has ended, whatever order they end in" do
+      a_entered = Queue.new
+      a_release = Queue.new
+      b_entered = Queue.new
+      b_release = Queue.new
+      a = Thread.new { described_class.regular_files_only { a_release.pop if a_entered << true } }
+      a_entered.pop
+      b = Thread.new { described_class.regular_files_only { b_release.pop if b_entered << true } }
+      b_entered.pop
+
+      a_release << true
+      a.join
+      expect(described_class.regular_files_only?).to be(true)
+      b_release << true
+      b.join
+      expect(described_class.regular_files_only?).to be(false)
+    end
+
+    it "still reads a regular file inside the block, and ends with the block even when it raises" do
+      Dir.mktmpdir do |dir|
+        path = write(dir, "ok.yml", "paths: []\n")
+        described_class.regular_files_only do
+          expect(described_class.load_with_includes(path)).to eq({ "paths" => [] })
+        end
+        expect { described_class.regular_files_only { raise Rigor::ConfigurationError, "x" } }
+          .to raise_error(Rigor::ConfigurationError)
+        expect(described_class.regular_files_only?).to be(false)
+      end
+    end
   end
 
   describe ".resolve_plugins_io_paths!" do
@@ -124,6 +276,18 @@ RSpec.describe Rigor::Configuration::Loader do
           expect(described_class.discover).to eq(".rigor.dist.yml")
           File.write(".rigor.yml", "")
           expect(described_class.discover).to eq(".rigor.yml")
+        end
+      end
+    end
+
+    # #3432 — a candidate that is a directory is the usage error an explicit `--config=<dir>` is, not a skip to the
+    # next candidate.
+    it "rejects a discovered candidate that is a directory" do
+      Dir.mktmpdir do |dir|
+        Dir.chdir(dir) do
+          File.write(".rigor.dist.yml", "")
+          Dir.mkdir(".rigor.yml")
+          expect(error_message { described_class.discover }).to eq("config path is a directory: .rigor.yml")
         end
       end
     end

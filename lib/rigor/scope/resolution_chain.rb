@@ -257,7 +257,8 @@ module Rigor
       # Issue #3373 — whether a class on this chain nearer than `owner` includes or prepends a module with a `def
       # self.included` hook, which may define a singleton method on the includer ahead of `owner`'s `def`. A lone
       # `prepend M` runs `prepended` only, but the de-duplicated mixin table cannot tell it from `include M; prepend
-      # M`, so a prepended module counts too. A withholding read: it over-approximates.
+      # M`, so a prepended module counts too. A withholding read: it over-approximates. The block is asked of each
+      # such hook's `def` node and answers whether its body may define a singleton method.
       def included_hook_before?(owner, scope)
         resolver = ResolutionChain.resolver_for(scope, @flavor)
         @level_classes.each do |klass|
@@ -266,7 +267,8 @@ module Rigor
 
           hooked = (scope.discovery.discovered_includes[klass] || EMPTY_NAMES).any? do |raw|
             mixin = resolver.resolve_declared(klass, raw)
-            !mixin.nil? && !scope.singleton_def_for(mixin, :included).nil?
+            hook = mixin && scope.singleton_def_for(mixin, :included)
+            !hook.nil? && yield(hook)
           end
           return true if hooked
         end

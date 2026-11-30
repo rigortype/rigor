@@ -137,6 +137,34 @@ RSpec.describe "a project singleton override of a Module method wins on the clas
     RUBY
   end
 
+  # #3373 — an `included` hook that only extends the includer defines no singleton method itself: the inherited
+  # `def` and the hook-extended module keep typing their calls. The read stops at the `def`'s owner, so a hooked
+  # module included at or above the owner does not withhold it.
+  it "keeps the inherited def under an included hook that only extends, and at or above the owner" do
+    expect(dumps(<<~RUBY)).to eq(["\"s\"", "\"b\"", "\"s\"", "\"s\"", "Dynamic[top]", "Dynamic[top]"])
+      module Classic
+        def self.included(base) = base.extend(ClassMethods)
+        module ClassMethods; def build = "b"; end
+      end
+      class Dd; def self.dyn = "s"; end
+      class Ee < Dd; include Classic; end
+      module Hk; def self.included(base) = base.define_singleton_method(:dyn) { 1 }; end
+      class Up; include Hk; end
+      class Ow < Up; def self.dyn = "s"; end
+      class Leaf < Ow; end
+      module Dl; def self.included(base) = Registry.register(base); end
+      class Ff < Dd; include Dl; end
+      module Sp; def self.included(base) = super; end
+      class Gg < Dd; include Sp; end
+      Rigor.dump_type(Ee.dyn)
+      Rigor.dump_type(Ee.build)
+      Rigor.dump_type(Ow.dyn)
+      Rigor.dump_type(Leaf.dyn)
+      Rigor.dump_type(Ff.dyn) # the includer handed to another call may be defined on out of sight
+      Rigor.dump_type(Gg.dyn) # `super` reaches a hook this file does not show
+    RUBY
+  end
+
   # An `inherited` hook on an ancestor runs when the subclass is created and may define the name on it.
   it "reports nothing on a subclass whose ancestor's inherited hook may redefine the name" do
     expect(undefined_methods(<<~RUBY)).to eq([])

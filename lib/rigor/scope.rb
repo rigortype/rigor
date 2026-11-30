@@ -1094,6 +1094,14 @@ module Rigor
               published_constant_sourced: drop_published_constant_sourced_for(:cvar, name))
     end
 
+    # Issue #3443 — {#with_cvar}, then, when `copy` holds, the #667 published-constant mark on the cvar: the write
+    # (`StatementEvaluator#eval_cvar_write`) or the method-entry seed (`#seed_class_cvars`) of a copy of a constant
+    # another file publishes.
+    def with_cvar_copy(name, type, copy)
+      bound = with_cvar(name, type)
+      copy ? bound.with_published_constant_mark(:cvar, name) : bound
+    end
+
     # Issue #1362 — a write or narrowing of a global is flow-live, so it drops the ADR-58 `:global` mark
     # {#seed_declaration_sourced_global} stamped on the program-global seed.
     #

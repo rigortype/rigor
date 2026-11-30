@@ -1567,14 +1567,9 @@ module Rigor
         bound.without_inferred_param_mark(node.name)
       end
 
-      # Issue #3443 — the cvar twin of {#eval_ivar_write}'s same-method published-constant stamp; the cross-method
-      # half rides the class-cvar census and is stamped by {#seed_class_cvars}.
       def eval_cvar_write(node)
-        rhs_type, post_rhs = sub_eval(node.value, scope)
-        bound = post_rhs.with_cvar(node.name, rhs_type)
-        bound = bound.with_published_constant_mark(:cvar, node.name) if
-          published_constant_copy?(node.value, rhs_type, post_rhs)
-        [rhs_type, bound]
+        rhs, post = sub_eval(node.value, scope) # Issue #3443 — `with_cvar_copy` stamps a published-constant copy.
+        [rhs, post.with_cvar_copy(node.name, rhs, published_constant_copy?(node.value, rhs, post))]
       end
 
       def eval_global_write(node)
@@ -9086,14 +9081,8 @@ module Rigor
         seeded = scope.class_cvars_for(path)
         return body_scope if seeded.empty?
 
-        # Issue #3443 — the cvar twin of {#seed_instance_ivars}'s #667 stamp: a cvar the class-cvar census found
-        # (anywhere in its in-file superclass tree) written from a foreign published constant carries the mark, so
-        # `@@mode == :production` in a sibling method withholds `flow.always-truthy-condition`.
-        marked = scope.published_constant_cvars_for(path)
-        seeded.reduce(body_scope) do |acc, (name, type)|
-          bound = acc.with_cvar(name, type)
-          marked.include?(name) ? bound.with_published_constant_mark(:cvar, name) : bound
-        end
+        marked = scope.published_constant_cvars_for(path) # Issue #3443 — the cross-method half of the copy mark.
+        seeded.reduce(body_scope) { |acc, (name, type)| acc.with_cvar_copy(name, type, marked.include?(name)) }
       end
 
       # Globals are process-wide. The body scope already inherited the program-global tables through its discovery

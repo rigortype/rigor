@@ -269,6 +269,7 @@ module Rigor
     def with_optimistic_ivar: (String | Symbol name, Symbol? cause, ?miss: Object?) -> Scope
     def with_ivar_origin: (String | Symbol name, Symbol? cause) -> Scope
     def with_cvar: (String | Symbol name, Type::t type) -> Scope
+    def with_cvar_copy: (Symbol | String name, Type::t type, bool copy) -> Scope
     def with_global: (String | Symbol name, Type::t type) -> Scope
     # Issue #1429 — `rigor sig-gen` output; the parameters are not inferred here, as for `with_mutated_local`.
     def with_guarded_global: (untyped name, untyped type, untyped pre_guard, ?record: untyped) -> Scope

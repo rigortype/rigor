@@ -746,6 +746,12 @@ lib/rigor/inference/singleton_hook_decline.rb:
   producers:
     Rigor::Inference::SingletonHookDecline: a consumer, not a declaration producer; `SIDES` names the two sides of `unpositioned_mixins` it reads for a `"*"`, and it writes no table
     Rigor::Inference::SingletonHookDecline::Context#project_capable?: a consumer, not a declaration producer; it reads `unpositioned_mixins` through `SIDES` and writes no table
+lib/rigor/inference/singleton_hook_definers.rb:
+  computes: whether an inherited or included hook may define a singleton method ahead of an inherited `def self.x`, for the singleton-definer withholding
+  producers:
+    Rigor::Inference::SingletonHookDefiners: a consumer, not a declaration producer; `MIXIN_CALLS` names the mixin calls a hook may hand its includer to, and it writes no table
+    Rigor::Inference::SingletonHookDefiners#defining_call?: a consumer, not a declaration producer; it reads a hook body's calls against `MIXIN_CALLS` and writes no table
+    Rigor::Inference::SingletonHookDefiners#defining_node?: a consumer, not a declaration producer; it reads a hook body for a `class << …` node and writes no table
 lib/rigor/inference/statement_evaluator.rb:
   computes: the scope a class, module or class << self body is evaluated in
   producers:

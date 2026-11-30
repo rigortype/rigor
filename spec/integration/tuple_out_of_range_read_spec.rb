@@ -117,6 +117,14 @@ RSpec.describe "out-of-range index read on a Tuple (#3333)", type: :runner do
       expect(nil_receiver_lines(source)).to eq([])
     end
 
+    # The fresh-call arm wants the project's only instance-side def of the name; these keep today's answer even where
+    # Ruby would call the literal-returning def.
+    it "(guard) does not fire when a class def and a top-level def share the name" do
+      top = "def mk = [3]\nclass L\n  def mk = @x\nend\nv = mk[1]\nv.succ\n"
+      in_class = "def mk = $g\nclass K\n  def mk = [3]\n  def go\n    v = mk[1]\n    v.succ\n  end\nend\n"
+      expect([nil_receiver_lines(top), nil_receiver_lines(in_class)]).to eq([[], []])
+    end
+
     it "does not fire on a method that may return something other than an Array literal" do
       source = "def r(f, xs)\n  return xs if f\n  [3]\nend\nv = r(rand < 0.5, [4])[1]\nv.succ\n"
       expect(nil_receiver_lines(source)).to eq([])

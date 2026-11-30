@@ -23,6 +23,7 @@ RSpec.describe Rigor::Inference::SingletonHookDefiners do
         "def self.included(*bases) = nil",
         "def self.included(base); base.extend(Cm) if base; end",
         "def self.included(base) = (base.extend(Cm))",
+        "def self.included(base) = base ? nil : base.extend(Cm)",
         "define_singleton_method(:included) { |base| base.extend(Cm) }",
         "define_singleton_method(:included) { 1 }"
       ].map { |source| may_define?(source) }).to all(be(false))

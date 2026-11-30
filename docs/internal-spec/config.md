@@ -56,8 +56,14 @@ or a tag or value `YAML.safe_load` refuses (`!ruby/object:…`, a `:symbol`), na
 because Psych gives no position for either; an `includes:` entry that names no file, a directory or an
 unreadable file names the include and the directory of the file that references it; and an
 auto-discovered `.rigor.yml` or `.rigor.dist.yml` that is a directory is an error, as an explicit
-`--config=<dir>` is, rather than a skip to the next candidate. The CLI reads a configuration file
-that is not a regular file (`--config=<(…)`, `--config=/dev/null`) as asked; under `rigor mcp` every
+`--config=<dir>` is, rather than a skip to the next candidate. A NUL byte in any string of a configuration
+file, a key or a value at any depth, is refused the same way: the message names the dotted key path (`plugins[0]`,
+`effects.snapshot.path`) and the file, because a NUL has no legitimate use in a configuration and a key-by-key
+list would miss the next key that a file-system or gem-name call reads ([#3471](https://github.com/rigortype/rigor/issues/3471)).
+Both routes read a file as libyaml reads it, so a byte order mark (UTF-8 or UTF-16) loads the same under the CLI
+and `rigor mcp` ([#3473](https://github.com/rigortype/rigor/issues/3473)). The CLI opens a file blocking, so a named
+FIFO waits for its writer; it reads a configuration file that is not a regular file (`--config=<(…)`,
+`--config=/dev/null`) as asked. Under `rigor mcp` every
 configuration file a tool call reads MUST be a regular file ([`mcp.md`](mcp.md) § Configuration).
 
 **A tier-2 failure MUST reach the user as a `rigor:` line, never as a backtrace.** `Rigor::CLI#run`

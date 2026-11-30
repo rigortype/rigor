@@ -136,8 +136,8 @@ RSpec.describe Rigor::Configuration::Loader do
     it "reports a directory or an unreadable file met at the read as a usage error" do
       Dir.mktmpdir do |dir|
         locked = File.absolute_path(write(dir, "locked.yml", "paths: []\n"))
-        allow(YAML).to receive(:safe_load_file).and_call_original
-        allow(YAML).to receive(:safe_load_file).with(locked, aliases: false).and_raise(Errno::EACCES, locked)
+        allow(File).to receive(:open).and_call_original
+        allow(File).to receive(:open).with(locked, anything, binmode: true).and_raise(Errno::EACCES, locked)
 
         expect(error_message { described_class.read_yaml(dir) }).to eq("config path is a directory: #{dir}")
         expect(error_message { described_class.read_yaml(locked) }).to eq("config file not readable: #{locked}")
@@ -157,6 +157,150 @@ RSpec.describe Rigor::Configuration::Loader do
         }.each do |name, (body, message)|
           path = File.absolute_path(write(dir, name, body))
           expect(error_message { described_class.load_with_includes(path) }).to eq("#{path}: #{message}"), name
+        end
+      end
+    end
+
+    # #3471 / #3484 — a NUL byte in any string of a configuration file, a key or a value at any depth, is a usage error
+    # naming the dotted key path and the file, not an `ArgumentError` out of a file-system or gem-name call. Each entry
+    # is one place a NUL can sit; the expected path is the one the message names.
+    # The expected key path in each message, and a file body that puts a NUL there. A list value names its index.
+    def nul_cases
+      {
+        "paths[0]" => "paths: [\"a\\0b\"]\n",
+        "signature_paths[0]" => "signature_paths: [\"a\\0b\"]\n",
+        "test_paths[0]" => "test_paths: [\"a\\0b\"]\n",
+        "pre_eval[0]" => "pre_eval: [\"a\\0b\"]\n",
+        "core_root" => "core_root: \"a\\0b\"\n",
+        "baseline" => "baseline: \"a\\0b\"\n",
+        "cache.path" => "cache:\n  path: \"a\\0b\"\n",
+        "plugins_io.allowed_paths[0]" => "plugins_io:\n  allowed_paths: [\"a\\0b\"]\n",
+        "bundler.bundle_path" => "bundler:\n  bundle_path: \"a\\0b\"\n",
+        "bundler.lockfile" => "bundler:\n  lockfile: \"a\\0b\"\n",
+        "rbs_collection.lockfile" => "rbs_collection:\n  lockfile: \"a\\0b\"\n",
+        "exclude[0]" => "exclude: [\"a\\0b\"]\n",
+        "effects.snapshot.path" => "effects:\n  snapshot:\n    path: \"a\\0b\"\n",
+        "plugins[0]" => "plugins: [\"a\\0b\"]\n",
+        "libraries[0]" => "libraries: [\"a\\0b\"]\n",
+        "dependencies.source_inference[0].gem" => "dependencies:\n  source_inference:\n    - gem: \"a\\0b\"\n",
+        "plugins[0].config.deep" => "plugins:\n  - gem: rigor-x\n    config:\n      deep: \"a\\0b\"\n",
+        "a\\0b" => "\"a\\0b\": 1\n"
+      }
+    end
+
+    it "rejects a NUL byte at each place in a configuration file, naming the key path and the file" do
+      Dir.mktmpdir do |dir|
+        nul_cases.each_with_index do |(key, body), index|
+          path = File.absolute_path(write(dir, "case#{index}.yml", body))
+          expect(error_message { described_class.load_with_includes(path) })
+            .to eq("config key `#{key}` contains a NUL byte: #{path}"), key
+        end
+      end
+    end
+
+    # #3471 — an included file is checked as it is read, so the message names the included file and its key.
+    it "rejects a NUL byte in a key of a nested include, naming the key and the included file" do
+      Dir.mktmpdir do |dir|
+        inner = File.absolute_path(write(dir, "inner.yml", "paths: [\"a\\0b\"]\n"))
+        outer = write(dir, "outer.yml", "includes: [inner.yml]\n")
+        expect(error_message { described_class.load_with_includes(outer) })
+          .to eq("config key `paths[0]` contains a NUL byte: #{inner}")
+      end
+    end
+
+    # #3471 — a valid non-ASCII path is resolved as before, not refused with the NUL check.
+    it "resolves a valid non-ASCII path unchanged" do
+      Dir.mktmpdir do |dir|
+        path = File.absolute_path(write(dir, "jp.yml", "paths: [\"日本\"]\n"))
+        expect(described_class.load_with_includes(path)).to eq({ "paths" => [File.absolute_path("日本", dir)] })
+      end
+    end
+  end
+
+  # #3473 — a UTF-16 file starts with a BOM that `bom|utf-8` cannot open in binary mode, and `safe_load_file` used that
+  # open. The one read both routes share takes the file as libyaml reads it, so the CLI (unrestricted) and `rigor mcp`
+  # (restricted) load the same mapping. The guard pins the parity: each file reads to the same value on both routes.
+  describe "a configuration file with a byte order mark" do
+    def utf16(bom, encoding, text)
+      (bom.encode(encoding) + text.encode(encoding)).b
+    end
+
+    it "loads a UTF-16LE file, identically on the CLI and the restricted route" do
+      Dir.mktmpdir do |dir|
+        path = File.absolute_path(File.join(dir, "u16le.yml")).tap do |p|
+          File.binwrite(p, utf16("﻿", "UTF-16LE", "paths: [.]\n"))
+        end
+        expect(described_class.read_yaml(path)).to eq({ "paths" => ["."] })
+        expect(described_class.regular_files_only { described_class.read_yaml(path) }).to eq({ "paths" => ["."] })
+      end
+    end
+
+    it "loads a UTF-16BE file, identically on the CLI and the restricted route" do
+      Dir.mktmpdir do |dir|
+        path = File.absolute_path(File.join(dir, "u16be.yml")).tap do |p|
+          File.binwrite(p, utf16("﻿", "UTF-16BE", "paths: [.]\n"))
+        end
+        expect(described_class.read_yaml(path)).to eq({ "paths" => ["."] })
+        expect(described_class.regular_files_only { described_class.read_yaml(path) }).to eq({ "paths" => ["."] })
+      end
+    end
+
+    it "loads a UTF-8 file with a BOM on the CLI route, as before" do
+      Dir.mktmpdir do |dir|
+        path = File.absolute_path(File.join(dir, "u8bom.yml")).tap do |p|
+          File.binwrite(p, "\xEF\xBB\xBFpaths: [\".\"]\n".b)
+        end
+        expect(described_class.read_yaml(path)).to eq({ "paths" => ["."] })
+      end
+    end
+
+    # Bytes that are neither UTF-16 nor valid UTF-8 are a configuration mistake named at the position, on both routes.
+    it "refuses invalid bytes that are not UTF-16 with a usage error naming the position" do
+      Dir.mktmpdir do |dir|
+        path = File.absolute_path(File.join(dir, "bad.yml")).tap { |p| File.binwrite(p, "paths: [\"\xFF\xFE\"]\n".b) }
+        expect(error_message do
+          described_class.read_yaml(path)
+        end).to match(/\A#{Regexp.escape(path)}:1:1: not valid YAML: /)
+        expect(error_message { described_class.regular_files_only { described_class.read_yaml(path) } })
+          .to match(/\A#{Regexp.escape(path)}:1:1: not valid YAML: /)
+      end
+    end
+  end
+
+  # #3484 — the CLI route opens a file blocking. A named FIFO whose writer has not opened yet must make the read wait
+  # for that writer; a non-blocking open reads it as an empty file, and the CLI analyses under the defaults.
+  describe "a named FIFO on the CLI route" do
+    # The writer opens after a short delay, so a read that does not wait sees end-of-file first. `ensure` kills the
+    # writer, which is blocked in `open` when nothing reads, so a regression fails the example without hanging it.
+    def with_late_writer(fifo, body)
+      writer = Thread.new do
+        sleep 0.3
+        File.write(fifo, body)
+      end
+      yield
+    ensure
+      writer.kill if writer&.alive?
+      writer&.join
+    end
+
+    it "waits for a late writer to a FIFO given as --config" do
+      Dir.mktmpdir do |dir|
+        fifo = File.join(dir, "cfg.fifo")
+        File.mkfifo(fifo)
+        with_late_writer(fifo, "paths: [.]\n") do
+          expect(Timeout.timeout(5) { described_class.read_yaml(fifo) }).to eq({ "paths" => ["."] })
+        end
+      end
+    end
+
+    it "waits for a late writer to a FIFO named by `includes:`" do
+      Dir.mktmpdir do |dir|
+        fifo = File.join(dir, "cfg.fifo")
+        File.mkfifo(fifo)
+        outer = write(dir, "outer.yml", "includes: [cfg.fifo]\n")
+        with_late_writer(fifo, "paths: [.]\n") do
+          loaded = Timeout.timeout(5) { described_class.load_with_includes(outer) }
+          expect(loaded).to eq({ "paths" => [File.absolute_path(".", File.absolute_path(dir))] })
         end
       end
     end

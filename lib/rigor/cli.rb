@@ -124,13 +124,11 @@ module Rigor
 
     def run
       # OptionParser raises `ArgumentError` from `Regexp#===` on an argument that is not valid in its encoding
-      # (#3470), before any command sees it. Refuse such an argument here, once, for every command, as the same
-      # usage error the other bad inputs get. `inspect` escapes the bytes, so the message never echoes raw ones.
-      invalid = @argv.find { |arg| !arg.valid_encoding? }
-      if invalid
-        @err.puts("rigor: argument is not valid #{invalid.encoding}: #{invalid.inspect}")
-        return EXIT_USAGE
-      end
+      # (#3470), before any command sees it. Re-tag such an argument as binary, once, for every command: its bytes
+      # are kept, so a path that is valid in the locale's own encoding (EUC-JP under `LC_ALL=ja_JP.eucJP`) or an
+      # invalid name the filesystem holds is still analysed or reported like any other path, and OptionParser
+      # matches it as plain bytes. Refusing it instead broke files the base analysed.
+      @argv.map! { |arg| arg.valid_encoding? ? arg : arg.b }
 
       command = @argv.shift
 

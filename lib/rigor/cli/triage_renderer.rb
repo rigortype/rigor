@@ -67,7 +67,7 @@ module Rigor
         @report.hotspots.each do |spot|
           by_rule = spot.by_rule.map { |rule, count| "#{rule}×#{count}" }.join("  ")
           lines << format("  %<file>-40s %<count>4d  %<rules>s",
-                          file: spot.file, count: spot.count, rules: by_rule)
+                          file: spot.file.dup.force_encoding(Encoding::UTF_8).scrub("?"), count: spot.count, rules: by_rule)
         end
         lines.join("\n")
       end

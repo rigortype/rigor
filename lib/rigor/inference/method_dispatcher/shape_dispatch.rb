@@ -21,10 +21,10 @@ module Rigor
       #
       # - Tuple#`first`, Tuple#`last` (no-arg, or a single `Constant[Integer]` count lifting to a
       #   sub-`Tuple`, the `take`/`drop` shape), Tuple#`size`/`length`/`count`: no-block.
-      # - Tuple#`[]`, Tuple#`fetch` with a single `Constant[Integer]` argument inside the tuple's bounds
-      #   (negative indices are normalised by length). Out of bounds, `[]` / `slice` / `at` answer every
-      #   element plus `nil` (#3333) and `fetch` defers. Tuple#`[]` also handles static Range and
-      #   start-length slices, returning a sliced Tuple or `Constant[nil]` for statically nil slices.
+      # - Tuple#`[]`, Tuple#`fetch` with a single `Constant[Integer]` argument inside the tuple's bounds (negative
+      #   indices are normalised by length; out of bounds `[]` / `slice` / `at` add `nil`, #3333). Tuple#`[]` also
+      #   handles static Range and start-length slices, returning a sliced Tuple or `Constant[nil]` for statically
+      #   nil slices.
       # - Tuple#`dig` with a chain of `Constant[Integer]` / `Constant[Symbol|String]` arguments (Slice 5
       #   phase 2 sub-phase 2). Each step recurses through the resolved member; a missing key/index along
       #   the chain collapses to `Constant[nil]` so the carrier surfaces through downstream narrowing. A
@@ -1413,9 +1413,8 @@ module Rigor
 
           # `at(n)` — the strict single-Integer accessor. Deliberately NOT an alias of {#tuple_index}: `[]`
           # and `slice` accept a Range or a `(start, length)` pair, while `Array#at` raises `ArgumentError`
-          # on anything but one Integer, and a fold must never invent a value for a call that raises.
-          #
-          # An out-of-range index answers {#tuple_out_of_range_read}, as `[]` does (#3333).
+          # on anything but one Integer, and a fold must never invent a value for a call that raises. Out of range it
+          # answers {#tuple_out_of_range_read}, as `[]` does (#3333).
           def tuple_at(tuple, _method_name, args)
             return nil unless args.size == 1
             return nil unless args.first.is_a?(Type::Constant) && args.first.value.is_a?(Integer)
@@ -1774,12 +1773,9 @@ module Rigor
             values
           end
 
-          # `tuple[i]`, `tuple[range]`, `tuple[start, length]`, and `tuple.fetch(i)` for static arguments.
-          # An out-of-range single index answers {#tuple_out_of_range_read} for `[]` / `slice` and falls
-          # through for `fetch`, while statically nil slices can be represented precisely for `[]`.
-          # `[]` and its exact alias `slice` share the index / Range / start-length folding. `fetch` routes
-          # here too but stays integer-index-only: the Range and start-length branches gate on this
-          # selector set, which `fetch` is deliberately not in.
+          # `tuple[i]`, `tuple[range]`, `tuple[start, length]`, and `tuple.fetch(i)` for static arguments. `[]` and its
+          # exact alias `slice` share the index / Range / start-length folding and {#tuple_out_of_range_read}; `fetch`
+          # routes here too but stays in-range integer-index-only, being deliberately not in this selector set.
           SLICE_SELECTORS = Set[:[], :slice].freeze
           private_constant :SLICE_SELECTORS
 
@@ -1799,21 +1795,15 @@ module Rigor
 
             idx = normalise_index(value, tuple.elements.size)
             return tuple.elements[idx] if idx
-            # `fetch` raises out of range, so it keeps deferring to the projection's nil-free answer.
-            return nil unless SLICE_SELECTORS.include?(method_name)
 
-            tuple_out_of_range_read(tuple)
+            tuple_out_of_range_read(tuple) if SLICE_SELECTORS.include?(method_name) # `fetch` raises: defer
           end
 
-          # Issue #3333 — an out-of-range `[]` / `slice` / `at` on a Tuple returns nil in Ruby. It answers the
-          # projection's answer (every element, what `Array#[]: (int) -> Elem` gives for the projected
-          # `Array[E]`) plus `nil` rather than `Constant[nil]` alone: the maintainer's ruling (2026-11-30). A Tuple
-          # carrier the analysis kept past a mutation it did not link still answers every value the runtime can
-          # hold, so the nil arm only ever widens. An empty Tuple keeps deferring: its projection names no element.
+          # #3333 — out of range Ruby returns nil; answer the projection's every-element union plus `nil` (the
+          # maintainer's ruling, 2026-11-30), never a lone `Constant[nil]`, so a Tuple kept past an unlinked mutation
+          # still covers every runtime value. An empty Tuple defers: its projection names no element.
           def tuple_out_of_range_read(tuple)
-            return nil if tuple.elements.empty?
-
-            Type::Combinator.union(*tuple.elements, Type::Combinator.constant_of(nil))
+            Type::Combinator.union(*tuple.elements, Type::Combinator.constant_of(nil)) unless tuple.elements.empty?
           end
 
           def tuple_start_length_slice(tuple, method_name, args)

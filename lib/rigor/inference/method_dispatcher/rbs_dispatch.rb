@@ -421,10 +421,10 @@ module Rigor
             end
           end
 
-          # `first` / `last` (with or without a count) and the one-argument `at` / `slice` (#3333) are element reads on a
-          # Tuple; on a HashShape they are not key reads and keep the projection (`Hash#slice` narrows the key set). The
-          # block goes to the shape tier as the lone receiver passes it, so a block-form call defers there (ADR-78 WD1)
-          # and the member keeps its `dispatch_one` answer.
+          # `first` / `last` (with or without a count) and the one-argument `at` / `slice` (#3333) are element reads
+          # on a Tuple; on a HashShape they are not key reads and keep the projection (`Hash#slice` narrows the key
+          # set). The block goes to the shape tier as the lone receiver passes it, so a block-form call defers there
+          # (ADR-78 WD1) and the member keeps its `dispatch_one` answer.
           def shape_member_read(member, method_name, args, block_type)
             unless member.is_a?(Type::Tuple) || (member.is_a?(Type::HashShape) && hash_key_read?(method_name))
               return nil

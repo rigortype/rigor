@@ -24,7 +24,7 @@ RSpec.describe "out-of-range index read on a Tuple (#3333)", type: :runner do
 
   it "keeps the precise element for an in-range index" do
     # [1, "two", :three][1] => "two"; [..][-3] => 1
-    expect(types_of(lone, "arr[1]", "arr[-3]", "arr.at(1)", "arr.slice(1)")).to eq(%w["two" 1 "two" "two"])
+    expect(types_of(lone, "arr[1]", "arr[-3]", "arr.at(1)", "arr.slice(1)")).to eq(['"two"', "1", '"two"', '"two"'])
   end
 
   it "answers every element plus nil past either end of a lone tuple" do

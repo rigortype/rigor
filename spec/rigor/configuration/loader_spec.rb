@@ -161,37 +161,50 @@ RSpec.describe Rigor::Configuration::Loader do
       end
     end
 
-    # #3471 — a NUL byte in any path-bearing key is a usage error naming the key and the file, not an `ArgumentError`
-    # out of `File.absolute_path` or a file-system call. Each entry is one key of {PATH_BEARING_KEYS}.
-    it "rejects a NUL byte in each path-bearing key, naming the key and the file" do
+    # #3471 / #3484 — a NUL byte in any string of a configuration file, a key or a value at any depth, is a usage error
+    # naming the dotted key path and the file, not an `ArgumentError` out of a file-system or gem-name call. Each entry
+    # is one place a NUL can sit; the expected path is the one the message names.
+    # The expected key path in each message, and a file body that puts a NUL there. A list value names its index.
+    def nul_cases
+      {
+        "paths[0]" => "paths: [\"a\\0b\"]\n",
+        "signature_paths[0]" => "signature_paths: [\"a\\0b\"]\n",
+        "test_paths[0]" => "test_paths: [\"a\\0b\"]\n",
+        "pre_eval[0]" => "pre_eval: [\"a\\0b\"]\n",
+        "core_root" => "core_root: \"a\\0b\"\n",
+        "baseline" => "baseline: \"a\\0b\"\n",
+        "cache.path" => "cache:\n  path: \"a\\0b\"\n",
+        "plugins_io.allowed_paths[0]" => "plugins_io:\n  allowed_paths: [\"a\\0b\"]\n",
+        "bundler.bundle_path" => "bundler:\n  bundle_path: \"a\\0b\"\n",
+        "bundler.lockfile" => "bundler:\n  lockfile: \"a\\0b\"\n",
+        "rbs_collection.lockfile" => "rbs_collection:\n  lockfile: \"a\\0b\"\n",
+        "exclude[0]" => "exclude: [\"a\\0b\"]\n",
+        "effects.snapshot.path" => "effects:\n  snapshot:\n    path: \"a\\0b\"\n",
+        "plugins[0]" => "plugins: [\"a\\0b\"]\n",
+        "libraries[0]" => "libraries: [\"a\\0b\"]\n",
+        "dependencies.source_inference[0].gem" => "dependencies:\n  source_inference:\n    - gem: \"a\\0b\"\n",
+        "plugins[0].config.deep" => "plugins:\n  - gem: rigor-x\n    config:\n      deep: \"a\\0b\"\n",
+        "a\\0b" => "\"a\\0b\": 1\n"
+      }
+    end
+
+    it "rejects a NUL byte at each place in a configuration file, naming the key path and the file" do
       Dir.mktmpdir do |dir|
-        {
-          "paths" => "paths: [\"a\\0b\"]\n",
-          "signature_paths" => "signature_paths: [\"a\\0b\"]\n",
-          "test_paths" => "test_paths: [\"a\\0b\"]\n",
-          "pre_eval" => "pre_eval: [\"a\\0b\"]\n",
-          "core_root" => "core_root: \"a\\0b\"\n",
-          "baseline" => "baseline: \"a\\0b\"\n",
-          "cache.path" => "cache:\n  path: \"a\\0b\"\n",
-          "plugins_io.allowed_paths" => "plugins_io:\n  allowed_paths: [\"a\\0b\"]\n",
-          "bundler.bundle_path" => "bundler:\n  bundle_path: \"a\\0b\"\n",
-          "bundler.lockfile" => "bundler:\n  lockfile: \"a\\0b\"\n",
-          "rbs_collection.lockfile" => "rbs_collection:\n  lockfile: \"a\\0b\"\n"
-        }.each do |key, body|
-          path = File.absolute_path(write(dir, "#{key}.yml", body))
+        nul_cases.each_with_index do |(key, body), index|
+          path = File.absolute_path(write(dir, "case#{index}.yml", body))
           expect(error_message { described_class.load_with_includes(path) })
-            .to eq("config key `#{key}` names a path that contains a NUL byte: #{path}"), key
+            .to eq("config key `#{key}` contains a NUL byte: #{path}"), key
         end
       end
     end
 
     # #3471 — an included file is checked as it is read, so the message names the included file and its key.
-    it "rejects a NUL byte in a path-bearing key of a nested include, naming the key and the included file" do
+    it "rejects a NUL byte in a key of a nested include, naming the key and the included file" do
       Dir.mktmpdir do |dir|
         inner = File.absolute_path(write(dir, "inner.yml", "paths: [\"a\\0b\"]\n"))
         outer = write(dir, "outer.yml", "includes: [inner.yml]\n")
         expect(error_message { described_class.load_with_includes(outer) })
-          .to eq("config key `paths` names a path that contains a NUL byte: #{inner}")
+          .to eq("config key `paths[0]` contains a NUL byte: #{inner}")
       end
     end
 
@@ -250,6 +263,45 @@ RSpec.describe Rigor::Configuration::Loader do
         end).to match(/\A#{Regexp.escape(path)}:1:1: not valid YAML: /)
         expect(error_message { described_class.regular_files_only { described_class.read_yaml(path) } })
           .to match(/\A#{Regexp.escape(path)}:1:1: not valid YAML: /)
+      end
+    end
+  end
+
+  # #3484 — the CLI route opens a file blocking. A named FIFO whose writer has not opened yet must make the read wait
+  # for that writer; a non-blocking open reads it as an empty file, and the CLI analyses under the defaults.
+  describe "a named FIFO on the CLI route" do
+    # The writer opens after a short delay, so a read that does not wait sees end-of-file first. `ensure` kills the
+    # writer, which is blocked in `open` when nothing reads, so a regression fails the example without hanging it.
+    def with_late_writer(fifo, body)
+      writer = Thread.new do
+        sleep 0.3
+        File.write(fifo, body)
+      end
+      yield
+    ensure
+      writer.kill if writer&.alive?
+      writer&.join
+    end
+
+    it "waits for a late writer to a FIFO given as --config" do
+      Dir.mktmpdir do |dir|
+        fifo = File.join(dir, "cfg.fifo")
+        File.mkfifo(fifo)
+        with_late_writer(fifo, "paths: [.]\n") do
+          expect(Timeout.timeout(5) { described_class.read_yaml(fifo) }).to eq({ "paths" => ["."] })
+        end
+      end
+    end
+
+    it "waits for a late writer to a FIFO named by `includes:`" do
+      Dir.mktmpdir do |dir|
+        fifo = File.join(dir, "cfg.fifo")
+        File.mkfifo(fifo)
+        outer = write(dir, "outer.yml", "includes: [cfg.fifo]\n")
+        with_late_writer(fifo, "paths: [.]\n") do
+          loaded = Timeout.timeout(5) { described_class.load_with_includes(outer) }
+          expect(loaded).to eq({ "paths" => [File.absolute_path(".", File.absolute_path(dir))] })
+        end
       end
     end
   end

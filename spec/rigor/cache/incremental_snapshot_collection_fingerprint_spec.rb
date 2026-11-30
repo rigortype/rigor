@@ -20,10 +20,12 @@ RSpec.describe Rigor::Cache::IncrementalSnapshot, ".fingerprint" do
 
   def fingerprint = described_class.fingerprint(configuration: configuration, roots: %w[lib])
 
-  def write_lockfile(path: ".gem_rbs_collection")
-    File.write("rbs_collection.lock.yaml",
-               "---\npath: #{path}\ngems:\n- name: bargem\n  version: '1.0'\n  source:\n    type: git\n")
+  def write_lockfile(path: ".gem_rbs_collection", gems: %w[bargem])
+    entries = gems.map { |name| "- name: #{name}\n  version: '1.0'\n  source:\n    type: git\n" }.join
+    File.write("rbs_collection.lock.yaml", "---\npath: #{path}\ngems:\n#{entries}")
   end
+
+  def collection_parts = described_class.send(:collection_parts, configuration).grep(/\Acollection-sig:/)
 
   before do
     FileUtils.mkdir_p("lib")
@@ -64,6 +66,25 @@ RSpec.describe Rigor::Cache::IncrementalSnapshot, ".fingerprint" do
       expect(fingerprint).not_to eq(before)
     end
 
+    # The directory list is read on its own: an empty gem directory still decides the ADR-72 overlays and the
+    # missing-gem row.
+    it "moves when an empty gem directory appears under an unchanged lockfile" do
+      write_lockfile(gems: %w[bargem bazgem])
+      before = fingerprint
+      FileUtils.mkdir_p(".gem_rbs_collection/bazgem/1.0")
+
+      expect(fingerprint).not_to eq(before)
+    end
+
+    it "moves when an empty gem directory disappears under an unchanged lockfile" do
+      write_lockfile(gems: %w[bargem bazgem])
+      FileUtils.mkdir_p(".gem_rbs_collection/bazgem/1.0")
+      before = fingerprint
+      FileUtils.rm_rf(".gem_rbs_collection/bazgem")
+
+      expect(fingerprint).not_to eq(before)
+    end
+
     it "folds an unreadable .rbs in as a stable marker, and moves once it is readable" do
       skip "root reads a chmod 000 file" if Process.uid.zero?
       File.chmod(0o000, "#{gem_dir}/x.rbs")
@@ -87,14 +108,16 @@ RSpec.describe Rigor::Cache::IncrementalSnapshot, ".fingerprint" do
     expect(fingerprint).not_to eq(before)
   end
 
-  # Guard: no collection, or none installed, adds no part and does not raise.
-  it "is stable without a collection lockfile" do
+  # No collection, or none installed, adds no part, so such a project's fingerprint is as it was, and does not raise.
+  it "adds no part and is stable without a collection lockfile" do
+    expect(collection_parts).to be_empty
     expect(fingerprint).to be_a(String).and eq(fingerprint)
   end
 
-  it "is stable for a lockfile whose collection directory is not installed" do
+  it "adds no part and is stable for a lockfile whose collection directory is not installed" do
     write_lockfile
 
+    expect(collection_parts).to be_empty
     expect(fingerprint).to be_a(String).and eq(fingerprint)
   end
 end

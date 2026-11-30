@@ -77,29 +77,27 @@ module Rigor
           node.is_a?(Prism::ArrayNode) || (node.is_a?(Prism::CallNode) && fresh_call?(node, scope))
         end
 
-        # A receiverless (or `self.`) call to the one project `def` of that name, defined on `self`'s class or at the
-        # top level, whose every return is an Array literal: it builds a new array on each call. A core or RBS method
+        # A receiverless (or `self.`) call to the one project `def` of that name ({.sole_def}), whose every return is an
+        # Array literal: it builds a new array on each call. A core or RBS method
         # (`dup`, `to_a`, `itself`) is never one.
         def fresh_call?(call_node, scope)
           return false if scope.nil? || !(call_node.receiver.nil? || call_node.receiver.is_a?(Prism::SelfNode))
           return false unless call_node.block.nil?
 
-          def_node = own_def(call_node.name, scope)
-          !def_node.nil? && project_defs(call_node.name, scope) == 1 && literal_returns?(def_node)
+          def_node = sole_def(call_node.name, scope)
+          !def_node.nil? && literal_returns?(def_node)
         end
 
-        def own_def(name, scope)
+        # The def a receiverless call names when it is the project's only instance-side def of that name: at the top
+        # level with no class defining it, or on `self`'s class with no top-level def, and not open to an override
+        # (a module owner, or a class a project class inherits from).
+        def sole_def(name, scope)
+          owners = scope.user_instance_def_owners(name)
           self_type = scope.self_type
-          return scope.top_level_def_for(name) if self_type.nil? || self_type == TOP_SELF
-          return nil unless self_type.is_a?(Type::Nominal)
+          return (scope.top_level_def_for(name) if owners.empty?) if self_type.nil? || self_type == TOP_SELF
+          return nil unless self_type.is_a?(Type::Nominal) && owners == [[self_type.class_name, false]]
 
-          DefNodeResolver.resolve(scope.discovered_def_nodes[self_type.class_name]&.[](name))
-        end
-
-        def project_defs(name, scope)
-          [scope.discovered_def_nodes, scope.discovered_singleton_def_nodes].sum do |table|
-            table.count { |_owner, methods| methods.key?(name) }
-          end
+          scope.user_def_for(self_type.class_name, name) if scope.top_level_def_for(name).nil?
         end
 
         # Every value the method returns is an Array literal: its body's value, and each `return`'s.

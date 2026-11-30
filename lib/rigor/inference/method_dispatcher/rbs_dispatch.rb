@@ -407,17 +407,10 @@ module Rigor
             case method_name
             when :dig then !args.empty? && args.all? { |arg| literal_key?(arg) }
             when :[], :fetch then !args.empty? && literal_key?(args.first)
-            when :at, :slice then tuple_index_read?(args)
+            when :at, :slice then args.size == 1
             when :first, :last then true
             else false
             end
-          end
-
-          # Issue #3333 — `at(i)` / `slice(i)` are `[]`'s single-index read on a Tuple member. Only the one-Integer
-          # form is offered: a `slice` Range or `(start, length)` keeps its projection answer on a union, and these
-          # selectors are not key reads on a HashShape ({#hash_key_read?}).
-          def tuple_index_read?(args)
-            args.size == 1 && args.first.is_a?(Type::Constant) && args.first.value.is_a?(Integer)
           end
 
           def literal_key?(arg)
@@ -428,9 +421,10 @@ module Rigor
             end
           end
 
-          # `first` / `last` (with or without a count) are element reads on a Tuple; on a HashShape they are not key
-          # reads and keep the projection. The block goes to the shape tier as the lone receiver passes it, so a
-          # block-form call defers there (ADR-78 WD1) and the member keeps its `dispatch_one` answer.
+          # `first` / `last` (with or without a count) and the one-argument `at` / `slice` (#3333) are element reads on a
+          # Tuple; on a HashShape they are not key reads and keep the projection (`Hash#slice` narrows the key set). The
+          # block goes to the shape tier as the lone receiver passes it, so a block-form call defers there (ADR-78 WD1)
+          # and the member keeps its `dispatch_one` answer.
           def shape_member_read(member, method_name, args, block_type)
             unless member.is_a?(Type::Tuple) || (member.is_a?(Type::HashShape) && hash_key_read?(method_name))
               return nil

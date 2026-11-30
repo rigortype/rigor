@@ -292,7 +292,7 @@ RSpec.describe "a project singleton override of a Module method wins on the clas
       class Tt; def self.dyn = "s"; end
       def Tt.inherited(s) = s.define_singleton_method(:dyn) { 1 }
       class Uu < Tt; end
-      module Ex4; end
+      module Ex4; def build = 1; end
       def Ex4.extended(b) = b.define_singleton_method(:dyn) { 1 }
       class Qr < Pp; extend Ex4; end
       module Hk6; end
@@ -300,7 +300,7 @@ RSpec.describe "a project singleton override of a Module method wins on the clas
       class Qq6 < Pp; include Hk6; end
       Rigor.dump_type(Qq3.dyn)
       Rigor.dump_type(Uu.dyn)
-      Rigor.dump_type(Qr.dyn) # withheld by another path too
+      Rigor.dump_type(Qr.dyn)
       Rigor.dump_type(Qq6.dyn)
     RUBY
   end

@@ -99,8 +99,10 @@ RSpec.describe "out-of-range index read on a Tuple (#3333)", type: :runner do
       expect(nil_receiver_lines(source)).to eq([5])
     end
 
-    it "does not fire on a call with another receiver, whose method the call does not show" do
-      source = "class K\n  def mk = [3]\n  def go(o)\n    v = o.mk[1]\n    v.succ\n  end\nend\n"
+    # Only a receiverless or `self.` call is resolved to the def; another receiver's method is left unvouched, even
+    # where it is the same def.
+    it "(guard) does not fire on a call with another receiver" do
+      source = "class K\n  def mk = [3]\n  def go\n    v = K.new.mk[1]\n    v.succ\n  end\nend\n"
       expect(nil_receiver_lines(source)).to eq([])
     end
 

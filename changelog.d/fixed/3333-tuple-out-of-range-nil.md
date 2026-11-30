@@ -1,3 +1,4 @@
-- **[inference]** An out-of-range `[]`, `at` or `slice` with one literal Integer on a tuple now includes `nil` in its type, as Ruby returns nil there. ([#3455](https://github.com/rigortype/rigor/pull/3455))
-  - The read answers every element plus `nil` (`[1, "two", :three][5]` is `"two" | 1 | :three | nil`, `[3][1]` is `3?`), and a union of tuples answers each member that way (`([1, 2] | [3])[1]` is `2 | 3 | nil`).
-  - `fetch`, which raises out of range, and the slice forms are unchanged.
+- **[inference]** An out-of-range `[]`, `at` or `slice` with one literal Integer on a tuple held in a local or written as a literal now includes `nil` in its type, as Ruby returns nil there. ([#3455](https://github.com/rigortype/rigor/pull/3455))
+  - The read answers every element plus `nil` (`[1, "two", :three][5]` is `"two" | 1 | :three | nil`, `x = [3]; x[1]` is `3?`), and a union of tuples answers each member that way.
+  - A tuple read through a global, instance or class variable, or constant keeps the elements without `nil`, since code the analysis does not see may have grown it; `fetch` and the slice forms are unchanged.
+  - A local handed to a `Method` object taken under a mutator's name (`m = a.method(:push)`) or to `bind_call` / `bind` no longer keeps its literal shape.

@@ -1,0 +1,2 @@
+- **[mcp]** `rigor mcp` keeps answering when a request cannot be answered: a line that is not valid UTF-8 is a parse error, an id JSON-RPC does not allow is `-32600`, and a failure while answering one request is `-32603`. ([#3459](https://github.com/rigortype/rigor/pull/3459))
+  - Before, a non-finite id, or invalid UTF-8 echoed from the request, ended the process with a `JSON::GeneratorError`, and every later request went unanswered.

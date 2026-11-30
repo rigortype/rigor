@@ -2391,11 +2391,14 @@ ADR-45 `analysis.run-diagnostics` slot:
 | `:kind` file, per `pre_eval:` entry and per project signature root (configured, or the auto-detected `sig`) | `Runner::DependencyRows.root_presence_entries` (#1962, [#1555](https://github.com/rigortype/rigor/issues/1555)) | a missing `pre_eval:` file or signature root being created, or a directory and a file trading places there, which no other row covers |
 
 A signature file the loader cannot read (`chmod 000`, a directory named `*.rbs`, a file gone
-after the glob) is one the RBS loader skips, so its row carries the marker `unreadable` in
-place of a content digest ([#3002](https://github.com/rigortype/rigor/issues/3002)): in the
-`:stat` row here, in the `RbsDescriptor.build` env key, and in the `sig:`, `core:` and
-`bundle-sig` parts of `IncrementalSnapshot.fingerprint`. The cached run then answers as
-`--no-cache` does instead of raising `Errno::EACCES` or `Errno::EISDIR`. The marker is not a
+after the glob or a dangling symlink, a symlink loop) is one the RBS loader skips, so its row
+carries the marker `unreadable` in place of a content digest
+([#3002](https://github.com/rigortype/rigor/issues/3002)): in the `:stat` row here, in the
+`RbsDescriptor.build` env key, and in the `sig:`, `core:` and `bundle-sig` parts of
+`IncrementalSnapshot.fingerprint`. The loader and the digest rescue one list,
+`Environment::UnreadableSignature::ERRORS` (`ENOENT`, `EISDIR`, `EACCES`, `ELOOP`;
+[#3469](https://github.com/rigortype/rigor/issues/3469)), so the cached run answers as
+`--no-cache` does, and neither raises. The marker is not a
 hex digest, so the file becoming readable moves the key and the fingerprint, and re-validates
 the `:stat` row stale.
 

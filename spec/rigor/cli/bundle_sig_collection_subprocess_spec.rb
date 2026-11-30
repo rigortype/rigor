@@ -286,7 +286,8 @@ RSpec.describe "bundle sig/ beside its rbs collection copy (subprocess)" do
       end
 
       # #3469 — a symlink loop (ELOOP) and a dangling symlink (ENOENT) named `*.rbs`, in a gem's sig/, the project's
-      # own sig/ and an rbs collection copy.
+      # own sig/ and an rbs collection copy. The dangling-symlink rows are guards: ENOENT was already skipped
+      # before #3469, and they pin that it stays so.
       {
         "a symlink loop" => ->(root) { make_symlink_loop(root) },
         "a dangling symlink" => ->(root) { File.symlink("missing.rbs", File.join(root, "y.rbs")) }
@@ -300,6 +301,7 @@ RSpec.describe "bundle sig/ beside its rbs collection copy (subprocess)" do
         end
       end
 
+      # Guard: `**/*.rbs` does not descend through a symlinked directory, so this passed before #3469 too.
       it "answers as --no-cache does for a symlinked directory loop under sig/ (sig/a -> sig)#{mode}" do
         FileUtils.mkdir_p(File.join(dir, "sig"))
         File.write(File.join(dir, "sig", "z.rbs"), "class Baz\nend\n")

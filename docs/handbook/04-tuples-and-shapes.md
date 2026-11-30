@@ -45,8 +45,13 @@ arr = [1, "two", :three]
 arr[0]   # Constant<1>
 arr[1]   # Constant<"two">
 arr[-1]  # Constant<:three>
-arr[5]   # Constant<nil> — out of bounds
+arr[5]   # Constant<"two"> | Constant<1> | Constant<:three> — out of bounds
 ```
+
+An out-of-range index is not read as `nil` today: Rigor answers
+the union of the tuple's elements, as it would for an
+`Array[...]` read, although Ruby returns `nil` there
+([#3333](https://github.com/rigortype/rigor/issues/3333)).
 
 Slicing with `[start, length]` or `[range]` produces a tuple
 of the matching elements:

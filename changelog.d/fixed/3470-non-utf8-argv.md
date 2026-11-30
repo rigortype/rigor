@@ -1,0 +1,2 @@
+- **[cli]** An argument that is not valid in its encoding (for example a path with a byte `0xFF` in a UTF-8 locale) now stops with a `rigor:` usage error naming it, instead of crashing every command with a backtrace from OptionParser. ([#3483](https://github.com/rigortype/rigor/pull/3483))
+  - The check runs once, before dispatch, so it covers every subcommand and both positional paths and `--config=` values.

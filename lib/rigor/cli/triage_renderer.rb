@@ -66,8 +66,9 @@ module Rigor
         lines = ["Hotspot files"]
         @report.hotspots.each do |spot|
           by_rule = spot.by_rule.map { |rule, count| "#{rule}×#{count}" }.join("  ")
-          lines << format("  %<file>-40s %<count>4d  %<rules>s",
-                          file: spot.file.dup.force_encoding(Encoding::UTF_8).scrub("?"), count: spot.count, rules: by_rule)
+          # A path from a `\xFF`-bearing argument is binary; show it as UTF-8, with `?` for bytes it cannot display.
+          file = spot.file.dup.force_encoding(Encoding::UTF_8).scrub("?")
+          lines << format("  %<file>-40s %<count>4d  %<rules>s", file: file, count: spot.count, rules: by_rule)
         end
         lines.join("\n")
       end

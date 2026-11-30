@@ -91,6 +91,8 @@ module Rigor
     # sig-gen gap: #2309 — the `|| Set.new.freeze` fallback arm types `Set[untyped]` beside the table's `Set[Symbol]`, so the
     # element type is hand-written.
     def published_constant_ivars_for: (String class_name) -> Set[Symbol]
+    # sig-gen gap: #2309 — the `|| Set.new.freeze` fallback arm types `Set[untyped]` beside the table's `Set[Symbol]`, so the
+    # element type is hand-written.
     def published_constant_cvars_for: (String class_name) -> Set[Symbol]
     def published_constant?: (String name) -> bool
     def record_constant_dependency: (String name) -> void
@@ -156,6 +158,7 @@ module Rigor
       attr_reader published_constant_alias_names: Set[String]
       # sig-gen gap: #1150 — as above.
       attr_reader published_constant_ivars: Hash[String, Set[Symbol]]
+      # sig-gen gap: #1150 — as above.
       attr_reader published_constant_cvars: Hash[String, Set[Symbol]]
       attr_reader data_member_layouts: Hash[String, Array[Symbol]]
       attr_reader struct_member_layouts: Hash[String, { members: Array[Symbol], keyword_init: bool }]

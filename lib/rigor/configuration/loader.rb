@@ -156,7 +156,8 @@ module Rigor
         absolute = File.absolute_path(path)
         raise ConfigurationError, "circular include: #{absolute}" if visited.include?(absolute)
         if regular_files_only? && !File.file?(absolute) && !File.directory?(absolute)
-          raise ConfigurationError, "config path is not a regular file: #{absolute} (rigor mcp reads only regular files)"
+          raise ConfigurationError,
+                "config path is not a regular file: #{absolute} (rigor mcp reads only regular files)"
         end
 
         raw = read_yaml(absolute)

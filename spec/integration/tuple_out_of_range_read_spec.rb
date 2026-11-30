@@ -99,6 +99,16 @@ RSpec.describe "out-of-range index read on a Tuple (#3333)", type: :runner do
       expect(nil_receiver_lines(source)).to eq([5])
     end
 
+    it "does not fire on a call with another receiver, whose method the call does not show" do
+      source = "class K\n  def mk = [3]\n  def go(o)\n    v = o.mk[1]\n    v.succ\n  end\nend\n"
+      expect(nil_receiver_lines(source)).to eq([])
+    end
+
+    it "reads only the frame's own bindings, not a same-named local in a nested def (the true positive)" do
+      source = "class C\n  def m = (x = $g)\nend\nx = [3]\nv = x[1]\nv.succ\n"
+      expect(nil_receiver_lines(source)).to eq([6])
+    end
+
     it "does not fire when another project method shares the name, which may answer the call instead" do
       source = "class K\n  def mk = [3]\n  def go\n    v = mk[1]\n    v.succ\n  end\nend\n" \
                "class L\n  def mk = @x\nend\n"

@@ -206,4 +206,44 @@ RSpec.describe "bundle sig/ beside its rbs collection copy (subprocess)" do
       expect(engine_loaded?).to be(true)
     end
   end
+
+  # #3002 — a bundle gem's sig/ file without read permission: the RBS loader skips it, and the cached runs must do
+  # the same rather than crash on the file's digest. Once it is readable, the next cached run loads it.
+  describe "an unreadable .rbs in a bundle gem's sig/" do
+    let(:sig_file) { File.join(dir, "bundle", "ruby", "4.0.0", "gems", "bargem-1.0", "sig", "x.rbs") }
+
+    before do
+      skip "root reads a chmod 000 file" if Process.uid.zero?
+      install_gem("bargem", bundle_rbs: "class Baz\nend\n")
+      File.write(sig_file, gem_a)
+      File.chmod(0o000, sig_file)
+      File.write(File.join(dir, "lib", "a.rb"), "Bar.new.a.no_a\n")
+    end
+
+    after { File.chmod(0o644, sig_file) if File.exist?(sig_file) }
+
+    [[], ["--incremental"]].each do |flags|
+      it "answers as --no-cache does, then loads the file once it is readable #{flags.join}" do
+        cold = check_run("[]", *flags)
+        expect(cold).not_to match(/EACCES|Permission denied/)
+        expect(cold).not_to include("undefined method `no_a'")
+        expect(check_run("[]", *flags)).to eq(cold)
+        expect(check_run("[]", "--no-cache")).to eq(cold)
+
+        File.chmod(0o644, sig_file)
+        warm = check_run("[]", *flags)
+        expect(warm).to include("undefined method `no_a' for Integer")
+        expect(warm).to eq(check_run("[]", "--no-cache"))
+      end
+    end
+
+    # The snapshot fingerprint folds a marker in for the unreadable file instead of failing, so the second run is
+    # served warm rather than disabled into a cold analysis every time.
+    it "keeps the --incremental snapshot warm while the file stays unreadable" do
+      check_run("[]", "--incremental")
+      out, err, = Open3.capture3("bundle", "exec", "ruby", exe, "check", "--no-ci-detect", "--no-stats",
+                                 "--no-baseline", "--incremental", "lib", chdir: dir, stdin_data: "")
+      expect("#{out}#{err}").to include("--incremental warm")
+    end
+  end
 end

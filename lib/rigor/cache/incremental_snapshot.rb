@@ -484,10 +484,21 @@ module Rigor
         end
         files = globbed.select { |path| File.file?(path) }.sort
         digest = Digest::SHA256.new
-        files.each { |path| digest << path << "\0" << Digest::SHA256.file(path).hexdigest << "\0" }
+        files.each { |path| digest << path << "\0" << signature_file_digest(path) << "\0" }
         digest.hexdigest
       end
       private_class_method :digest_signature_paths
+
+      # Issue #3002 — an unreadable `.rbs` (`chmod 000`) contributes a stable marker instead of raising, which
+      # would disable the snapshot for as long as the file stays unreadable. The RBS loader skips such a file, so
+      # the marker describes what the run loaded; it is not a hex digest, so the file becoming readable moves the
+      # fingerprint.
+      def self.signature_file_digest(path)
+        Digest::SHA256.file(path).hexdigest
+      rescue Errno::ENOENT, Errno::EISDIR, Errno::EACCES
+        "unreadable"
+      end
+      private_class_method :signature_file_digest
 
       # Issue #1867 — one snapshot FILE per fingerprint mode. A run whose fingerprint carries run-mode parts
       # (`--explain`, the ADR-116 shadow harness) keeps its own file so it neither reads nor overwrites the

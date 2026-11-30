@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../../source/literals"
 require_relative "../../source/node_children"
 require_relative "../diagnostic"
 require_relative "rule_ids"
@@ -17,7 +18,8 @@ module Rigor
       # The check is purely syntactic (no type engine involved) with a frame-aware envelope so it only
       # flags a `return` that actually belongs to the frame whose `ensure` it sits in:
       #
-      # - A `return` inside a nested `def`, a lambda (`-> {}` / `lambda {}`), or a `define_method` block
+      # - A `return` inside a nested `def`, a lambda (`-> {}` / `lambda {}`), or a `define_method` block (also the
+      #   block of `send` / `__send__` / `public_send` naming `define_method` by a literal Symbol or String)
       #   within the ensure body is skipped — that `return` exits the inner frame, not the one whose
       #   in-flight exception the ensure guards.
       # - A `return` inside a *plain* block (`each do ... return ... end`) within the ensure body DOES
@@ -38,6 +40,11 @@ module Rigor
         # deliberately absent — `return` inside a `Proc` block returns from the enclosing method, so it
         # stays in scope for the rule.
         FRAME_BARRIER_CALL_NAMES = %i[lambda define_method].freeze
+
+        # The reflective spellings that reach `define_method` by a literal name (`send(:define_method, :w) { … }`).
+        # `public_send` is included: `define_method` has been public since Ruby 2.5. Their receiver is any, so
+        # `self.class.send(:define_method, …)` is a barrier too, as the literal name is what the call makes.
+        REFLECTIVE_SEND_CALL_NAMES = %i[send __send__ public_send].freeze
 
         def initialize(scope_index)
           @scope_index = scope_index
@@ -137,9 +144,19 @@ module Rigor
         end
 
         def frame_barrier_call?(call_node)
-          call_node.receiver.nil? &&
-            FRAME_BARRIER_CALL_NAMES.include?(call_node.name) &&
-            call_node.block.is_a?(Prism::BlockNode)
+          return false unless call_node.block.is_a?(Prism::BlockNode)
+
+          (call_node.receiver.nil? && FRAME_BARRIER_CALL_NAMES.include?(call_node.name)) ||
+            reflective_define_method_call?(call_node)
+        end
+
+        # `send(:define_method, …)` and the other spellings in REFLECTIVE_SEND_CALL_NAMES, when the first argument
+        # is a literal Symbol or String naming `define_method`. A computed name is not read and keeps today's answer.
+        def reflective_define_method_call?(call_node)
+          return false unless REFLECTIVE_SEND_CALL_NAMES.include?(call_node.name)
+
+          first = call_node.arguments&.arguments&.first
+          Source::Literals.symbol_or_string(first) == :define_method
         end
       end
     end

@@ -1,0 +1,3 @@
+- **[inference]** A `case`/`when` without `else` whose clauses cover every value of the subject no longer adds `nil` to its value or to the locals its clauses assign. ([#3446](https://github.com/rigortype/rigor/pull/3446))
+  - `case dice when 1..3 then "low" when 4..6 then "high" end` on `dice = rand(1..6)` is `"high" | "low"`, so calling a `String` method on it no longer reports `call.possible-nil-receiver`. The same holds for class, Integer literal and Symbol literal clauses.
+  - A `case` whose clauses leave a value uncovered, or whose subject is a plain `Integer`, `Symbol` or untyped value, still falls through as `nil`.

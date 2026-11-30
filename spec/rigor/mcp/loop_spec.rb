@@ -5,10 +5,10 @@ require "stringio"
 require "rigor/mcp"
 
 RSpec.describe Rigor::MCP::Loop do
-  def make_loop(input_lines, server)
+  def make_loop(input_lines, server, err: StringIO.new)
     input  = StringIO.new(input_lines.join)
     output = StringIO.new
-    loop_instance = described_class.new(input: input, output: output, server: server)
+    loop_instance = described_class.new(input: input, output: output, server: server, err: err)
     [loop_instance, output]
   end
 
@@ -93,6 +93,114 @@ RSpec.describe Rigor::MCP::Loop do
 
       results = responses(output)
       expect(results.map { |r| r.dig("error", "code") }).to eq([-32_600, -32_600, -32_600, nil])
+      expect(results.last).to eq("jsonrpc" => "2.0", "id" => 2, "result" => {})
+    end
+
+    # #3426 — the real server. Each line is one of the three inputs that used to end `rigor mcp`; the `ping` after it
+    # must still be answered, and every output line must be valid UTF-8 JSON.
+    def ping_line
+      <<~JSON
+        {"jsonrpc":"2.0","id":2,"method":"ping"}
+      JSON
+    end
+
+    {
+      "a non-finite id (1e400)" => [%({"jsonrpc":"2.0","id":1e400,"method":"ping"}), -32_600],
+      "invalid JSON whose bytes are also invalid UTF-8" => ["{\xff}", -32_700],
+      "a string id that is not valid UTF-8" => [%({"jsonrpc":"2.0","id":"\xff","method":"ping"}), -32_600]
+    }.each do |label, (bad_line, code)|
+      it "answers #{label} with #{code} and goes on serving" do
+        instance, output = make_loop(["#{bad_line}\n", ping_line], Rigor::MCP::Server.new(err: StringIO.new))
+        instance.run
+
+        results = responses(output)
+        expect(results.size).to eq(2)
+        expect(results.first.dig("error", "code")).to eq(code)
+        expect(results.first["id"]).to be_nil
+        expect(results.last).to eq("jsonrpc" => "2.0", "id" => 2, "result" => {})
+      end
+    end
+
+    it "scrubs the parser's message for invalid JSON whose bytes are invalid UTF-8, so it encodes" do
+      instance, output = make_loop(["{\xff}\n"], Rigor::MCP::Server.new(err: StringIO.new))
+      instance.run
+
+      message = responses(output).first.dig("error", "message")
+      expect(message).to start_with("Parse error: ")
+      expect(message.encoding).to eq(Encoding::UTF_8)
+      expect(message).to be_valid_encoding
+    end
+
+    # #3435 — a stub server, so the failure comes from `handle` or from the write, not from the real dispatch.
+    describe "a failure while answering one request" do
+      let(:stub) do
+        Class.new do
+          def handle(request)
+            raise "server exploded" if request["method"] == "boom"
+            return nil unless request["id"]
+
+            result = request["method"] == "nan" ? { "x" => Float::NAN } : {}
+            { "jsonrpc" => "2.0", "id" => request["id"], "result" => result }
+          end
+        end.new
+      end
+
+      it "answers a request whose handle raises with -32603 and its id, then goes on" do
+        boom = JSON.generate({ "jsonrpc" => "2.0", "id" => 1, "method" => "boom" })
+        err = StringIO.new
+        instance, output = make_loop(["#{boom}\n", ping_line], stub, err: err)
+        instance.run
+
+        results = responses(output)
+        expect(results.first).to include("id" => 1, "error" => { "code" => -32_603, "message" => "Internal error" })
+        expect(results.last).to eq("jsonrpc" => "2.0", "id" => 2, "result" => {})
+        expect(err.string).to include("rigor mcp: RuntimeError: server exploded")
+      end
+
+      it "writes nothing for a notification whose handle raises, and logs it" do
+        boom = JSON.generate({ "jsonrpc" => "2.0", "method" => "boom" })
+        err = StringIO.new
+        instance, output = make_loop(["#{boom}\n"], stub, err: err)
+        instance.run
+
+        expect(output.string).to be_empty
+        expect(err.string).to include("server exploded")
+      end
+
+      it "answers a refused response for an id that is not valid JSON-RPC with -32603 and a null id" do
+        bad_id = <<~JSON
+          {"jsonrpc":"2.0","id":1e400,"method":"nan"}
+        JSON
+        instance, output = make_loop([bad_id, ping_line], stub, err: StringIO.new)
+        instance.run
+
+        results = responses(output)
+        expect(results.first).to include("id" => nil, "error" => { "code" => -32_603, "message" => "Internal error" })
+        expect(results.last).to eq("jsonrpc" => "2.0", "id" => 2, "result" => {})
+      end
+
+      it "answers a response JSON refuses to encode with -32603 for the same id, then goes on" do
+        nan = JSON.generate({ "jsonrpc" => "2.0", "id" => 3, "method" => "nan" })
+        err = StringIO.new
+        instance, output = make_loop(["#{nan}\n", ping_line], stub, err: err)
+        instance.run
+
+        results = responses(output)
+        expect(results.first).to include("id" => 3, "error" => { "code" => -32_603, "message" => "Internal error" })
+        expect(results.last).to eq("jsonrpc" => "2.0", "id" => 2, "result" => {})
+        expect(err.string).to include("JSON::GeneratorError")
+      end
+    end
+
+    # #3426 — a non-string, non-number id (JSON-RPC 2.0 § 4) cannot be echoed as a valid id, so it is refused with a
+    # null id; the server goes on reading.
+    it "answers a boolean id with -32600 and a null id, then goes on serving" do
+      instance, output = make_loop(["{\"jsonrpc\":\"2.0\",\"id\":true,\"method\":\"ping\"}\n", ping_line],
+                                   Rigor::MCP::Server.new(err: StringIO.new))
+      instance.run
+
+      results = responses(output)
+      expect(results.first).to include("id" => nil, "error" => { "code" => -32_600, "message" => anything })
       expect(results.last).to eq("jsonrpc" => "2.0", "id" => 2, "result" => {})
     end
 

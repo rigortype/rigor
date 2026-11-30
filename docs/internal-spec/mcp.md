@@ -50,13 +50,15 @@ rigor mcp [--transport=stdio] [--config=PATH] [--no-skills]
 The transport is MCP's stdio transport: newline-delimited JSON-RPC 2.0 on the process's stdin and
 stdout, with no `Content-Length` framing.
 
-- **Input.** Each line is one JSON-RPC message. An empty line is skipped. A line that is not valid JSON
-  MUST be answered with error `-32700` and `"id": null`, and the server MUST go on reading.
+- **Input.** Each line is one JSON-RPC message. An empty line is skipped. A line that is not valid JSON MUST be
+  answered with error `-32700` and `"id": null`, and the server MUST go on reading. The parser's message MUST be
+  scrubbed to valid UTF-8 before it is written, so it never echoes invalid bytes from the line (#3426). A line whose
+  bytes are invalid UTF-8 but that still parses (an invalid byte inside a JSON string) is not refused here.
 - **Output.** The server MUST write nothing to stdout but JSON-RPC responses, each one JSON object on
   one line, followed by `\n` and flushed. This holds while a tool runs: output a command writes past
   its own captured stream (an option parser's `--help`, a stray `puts`) MUST NOT reach stdout.
-- **Stderr** is the server's log. *Implementation:* only an internal error during a tool call
-  (§ Tool results) is logged there; a tool's own stderr is captured, not forwarded.
+- **Stderr** is the server's log. *Implementation:* an internal error during a tool call (§ Tool results), and
+  any failure described under § Failures, is logged there; a tool's own stderr is captured, not forwarded.
 - **One response per request.** Every request (a message with a non-null `id`) MUST get exactly one
   response, carrying its `id`. *Implementation:* requests are handled one at a time, in arrival order,
   and each response is written before the next line is read. Clients match responses by `id`.
@@ -71,6 +73,14 @@ stdout, with no `Content-Length` framing.
   one with empty `params`. Other methods read only the `params` members their section names, beside
   `_meta`. The `jsonrpc`
   member is not checked; clients MUST send `"jsonrpc": "2.0"`.
+- **Invalid ids.** A request whose `id` is not a string, an integer or a finite number, or is a string that is
+  not valid UTF-8, MUST be answered `-32600` with `"id": null`: such an id cannot be echoed back in JSON, and
+  the server MUST go on reading (#3426).
+- **Failures.** An exception raised while handling a request with an `id`, or a response that JSON cannot
+  encode (a non-finite number, a string that is not valid UTF-8), MUST NOT stop the server. The server MUST
+  answer that request `-32603` with its `id`, or with `"id": null` when that id is not valid (above), log the
+  failure to stderr, and go on reading (#3435). A notification whose handling fails is logged and gets no
+  response. `SystemExit` and `Interrupt` are not caught.
 
 ## Protocol eras
 

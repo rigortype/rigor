@@ -41,6 +41,8 @@ module Rigor
       METHOD_NOT_FOUND = -32_601
       # JSON-RPC 2.0's own: a message that parses but is not a request object (#3411).
       INVALID_REQUEST = -32_600
+      # JSON-RPC 2.0 § 5.1: the server failed while handling a request it could read (#3435).
+      INTERNAL_ERROR = -32_603
 
       TOOLS = [
         {
@@ -197,6 +199,16 @@ module Rigor
         @skills = skills
       end
 
+      # Whether a response can echo this id back in JSON: a string that is valid UTF-8, an integer, or a finite number.
+      def self.valid_id?(id)
+        case id
+        when String then id.valid_encoding?
+        when Integer then true
+        when Float then id.finite?
+        else false
+        end
+      end
+
       # Dispatches a parsed JSON-RPC request hash. Returns nil for notifications (requests without an `id`).
       #
       # The era is read from each request, never from an earlier one (ADR-33 WD9): a request whose `params._meta` names
@@ -206,6 +218,9 @@ module Rigor
       # A parsed line that is not a request object (a batch array, a number, a string, `true`, `false`, `null`) has no
       # `id` to read, so it is answered `-32600` with a null `id` (JSON-RPC 2.0 § 5.1, #3411). MCP has not used batching
       # since 2025-06-18, so a batch is refused whole.
+      #
+      # An `id` JSON-RPC 2.0 does not allow (anything but a string, a number or null), or one a response cannot echo
+      # back (a non-finite number, a string that is not valid UTF-8), is refused the same way with a null `id` (#3426).
       def handle(request)
         return error(nil, INVALID_REQUEST, "Invalid Request: not a request object") unless request.is_a?(Hash)
 
@@ -213,6 +228,10 @@ module Rigor
 
         # A notification carries no `id` and requires no response.
         return nil if id.nil?
+        unless self.class.valid_id?(id)
+          return error(nil, INVALID_REQUEST,
+                       "Invalid Request: id is not a string or a finite number")
+        end
 
         meta = request_meta(request)
         if modern?(request["method"], meta)

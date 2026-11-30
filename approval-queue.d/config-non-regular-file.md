@@ -37,13 +37,13 @@ under a configuration the user did not write.
 
 B, because in MCP the process's stdin is the protocol channel, while a CLI user who points `--config`
 at a FIFO asked for that read. It is implemented as `Configuration::Loader.regular_files_only`, a block
-the MCP server wraps around each tool call; `load_with_includes` refuses a non-regular, non-directory
-file inside it. A discovered directory is a usage error, following the explicit `--config=<dir>`
+the MCP server wraps around each tool call. Inside it `read_yaml` opens each configuration file
+non-blocking and refuses one whose open descriptor is not a regular file. A discovered directory is a usage error, following the explicit `--config=<dir>`
 precedent.
 
 ## To undo
 
-For A, drop the `regular_files_only?` condition in `Loader.load_with_includes` (and the wrapper in
+For A, make `Loader.read_yaml` always take the `read_regular_yaml` route (and the wrapper in
 `MCP::Server#call_tool` becomes redundant); the CLI then refuses pipes and devices. For a skip on a
 discovered directory, make `Loader.discover` find the first candidate that `File.file?` accepts. The
 docs in `docs/internal-spec/config.md` (tier 2) and `docs/internal-spec/mcp.md` § Configuration

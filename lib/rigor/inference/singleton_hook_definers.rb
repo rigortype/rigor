@@ -10,9 +10,8 @@ module Rigor
     #   created (`def self.inherited(s) = s.define_singleton_method(:x)`): a class's `def self.inherited`, or an
     #   `inherited` an extended module defines.
     # - Issue #3373 — a module's `def self.included(base)` hook runs when a class nearer than the `def`'s owner
-    #   includes it (`base.define_singleton_method(:x) { … }`). A module the class prepends counts too: the
-    #   de-duplicated mixin table cannot tell `include M; prepend M`, which runs `included`, from a lone `prepend M`,
-    #   which runs `prepended` only, so the lone `prepend` is withheld as well.
+    #   includes it (`base.define_singleton_method(:x) { … }`), read off the chain
+    #   ({Scope::ResolutionChain#included_hook_before?}).
     module SingletonHookDefiners
       module_function
 
@@ -32,23 +31,7 @@ module Rigor
         end
       end
 
-      def included_hook?(chain, owner, scope)
-        resolver = Scope::ResolutionChain.resolver_for(scope, chain.flavor)
-        chain.level_classes.each do |klass|
-          next if klass.nil?
-          return false if klass == owner
-
-          return true if includes_hooked_module?(scope, resolver, klass)
-        end
-        false
-      end
-
-      def includes_hooked_module?(scope, resolver, klass)
-        (scope.discovery.discovered_includes[klass] || []).any? do |raw|
-          mixin = resolver.resolve_declared(klass, raw)
-          !mixin.nil? && !scope.singleton_def_for(mixin, :included).nil?
-        end
-      end
+      def included_hook?(chain, owner, scope) = chain.included_hook_before?(owner, scope)
     end
   end
 end

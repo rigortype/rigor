@@ -254,6 +254,25 @@ module Rigor
         @memo[:hook_open_nodes] ||= @marks.filter_map { |mark| mark.node if mark.kind == :include_hook }.freeze
       end
 
+      # Issue #3373 — whether a class on this chain nearer than `owner` includes or prepends a module with a `def
+      # self.included` hook, which may define a singleton method on the includer ahead of `owner`'s `def`. A lone
+      # `prepend M` runs `prepended` only, but the de-duplicated mixin table cannot tell it from `include M; prepend
+      # M`, so a prepended module counts too. A withholding read: it over-approximates.
+      def included_hook_before?(owner, scope)
+        resolver = ResolutionChain.resolver_for(scope, @flavor)
+        @level_classes.each do |klass|
+          next if klass.nil?
+          return false if klass == owner
+
+          hooked = (scope.discovery.discovered_includes[klass] || EMPTY_NAMES).any? do |raw|
+            mixin = resolver.resolve_declared(klass, raw)
+            !mixin.nil? && !scope.singleton_def_for(mixin, :included).nil?
+          end
+          return true if hooked
+        end
+        false
+      end
+
       # The ONE decision every first-definer reader makes: does `answer`, read off this chain, stand, or does
       # the reader answer what the walk this chain replaced answered ({MasterOrder})? Returns `:chain` or
       # `:master`.

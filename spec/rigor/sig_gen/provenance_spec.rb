@@ -487,7 +487,7 @@ SIG_PROVENANCE_PARAMETER_ONLY = {
   # precise expressions and 3 call sites of `refined.rb`, measured with and without. `refined_receiver_class_name`,
   # which takes no scope or typer and for which sig-gen renders no return either, is left undeclared: its
   # declaration moved 1 precise expression and no call site, measured.
-  "sig/rigor/inference.rbs" => { unmarked: 31, marked: 0 },
+  "sig/rigor/inference.rbs" => { unmarked: 30, marked: 0 },
   # Both rows were marked `unrenderable` rows before the class existed.
   "sig/rigor/scope.rbs" => { unmarked: 0, marked: 2 }
 }.freeze

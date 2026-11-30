@@ -74,8 +74,7 @@ module Rigor
 
           ShapeDispatch.try_dispatch(
             CallContext.build(
-              receiver: member, method_name: method_name, args: arg_types, block_type: context.block_type,
-              call_node: context.call_node
+              receiver: member, method_name: method_name, args: arg_types, block_type: context.block_type
             )
           ) || answer
         end

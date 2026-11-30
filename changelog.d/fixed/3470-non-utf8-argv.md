@@ -1,3 +1,3 @@
-- **[cli]** A command-line argument that is not valid in its encoding no longer crashes every `rigor` command with a backtrace from OptionParser; it is taken as the bytes it is, so a path with such bytes is analysed or reported like any other path. ([#3483](https://github.com/rigortype/rigor/pull/3483))
-  - Covered: a file named in the locale's own encoding (EUC-JP under `LC_ALL=ja_JP.eucJP`), a `--config=` value, and an argument after `--`.
-  - `rigor triage` shows a hotspot file name it cannot display in UTF-8 with `?` in place of those bytes.
+- **[cli]** A command-line argument no longer crashes `rigor` with a backtrace from OptionParser when its bytes are not valid in the locale's encoding. An argument whose bytes are valid UTF-8 is read as UTF-8; any other argument keeps its bytes. ([#3483](https://github.com/rigortype/rigor/pull/3483))
+  - Covered: a file named in UTF-8 given under `LC_ALL=ja_JP.eucJP` or `LC_ALL=C`, a `--config=` value, an argument after `--`, and the `--format json`, cached `check` and `triage` output for such a path.
+  - An argument kept as bytes is matched as bytes, and `rigor triage` shows its file name with `?` for the bytes it cannot display.

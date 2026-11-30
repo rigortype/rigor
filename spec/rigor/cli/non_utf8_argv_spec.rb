@@ -32,10 +32,8 @@ RSpec.describe "non-UTF-8 argv" do
     String.new("日本.rb".b, encoding: Encoding::EUC_JP)
   end
 
-  def within_tmpdir
-    Dir.mktmpdir do |dir|
-      Dir.chdir(dir) { yield }
-    end
+  def within_tmpdir(&)
+    Dir.mktmpdir { |dir| Dir.chdir(dir, &) }
   end
 
   it "does not raise for an invalid positional argument, and prints no backtrace" do

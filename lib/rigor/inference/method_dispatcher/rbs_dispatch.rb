@@ -311,7 +311,7 @@ module Rigor
         private_constant :NO_RECEIVER_TYPE_VARS
 
         # The union path's element reads that are not key reads on a `HashShape` member (`dispatch_union`).
-        TUPLE_ONLY_READS = Set[:first, :last, :at, :slice].freeze
+        TUPLE_ONLY_READS = Set[:first, :last, :slice].freeze
         private_constant :TUPLE_ONLY_READS
 
         # Issue #2884 — the return of a call on `Singleton[class_name]` through `method_definition`, a singleton

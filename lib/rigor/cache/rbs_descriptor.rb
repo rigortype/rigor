@@ -215,7 +215,7 @@ module Rigor
       # A signature file's content digest, or {UNREADABLE_DIGEST} for a file the RBS loader skips as unreadable
       # ({Environment::RbsLoader}'s `parse_signature_file` rescues the same three errors). The cached run then
       # loads what a `--no-cache` run loads instead of crashing on the digest. Also the per-file digest of
-      # {IncrementalSnapshot.fingerprint}'s `sig:` and `bundle-sig` parts.
+      # {IncrementalSnapshot.fingerprint}'s `sig:`, `core:` and `bundle-sig` parts.
       def self.signature_file_digest(path)
         FileDigest.hexdigest(path)
       rescue Errno::ENOENT, Errno::EISDIR, Errno::EACCES

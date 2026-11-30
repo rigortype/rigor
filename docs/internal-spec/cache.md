@@ -2393,10 +2393,11 @@ ADR-45 `analysis.run-diagnostics` slot:
 A signature file the loader cannot read (`chmod 000`, a directory named `*.rbs`, a file gone
 after the glob) is one the RBS loader skips, so its row carries the marker `unreadable` in
 place of a content digest ([#3002](https://github.com/rigortype/rigor/issues/3002)): in the
-`:stat` row here, in the `RbsDescriptor.build` env key, and in the `sig:` and `bundle-sig`
-parts of `IncrementalSnapshot.fingerprint`. The cached run then answers as `--no-cache` does
-instead of raising `Errno::EACCES`. The marker is not a hex digest, so the file becoming
-readable moves the key and the fingerprint, and re-validates the `:stat` row stale.
+`:stat` row here, in the `RbsDescriptor.build` env key, and in the `sig:`, `core:` and
+`bundle-sig` parts of `IncrementalSnapshot.fingerprint`. The cached run then answers as
+`--no-cache` does instead of raising `Errno::EACCES` or `Errno::EISDIR`. The marker is not a
+hex digest, so the file becoming readable moves the key and the fingerprint, and re-validates
+the `:stat` row stale.
 
 The ADR-103 effects sidecar validates against this same descriptor, but its identity is one
 generation per analysed-path set, not per root set. So the root `:kind` rows can cost it a

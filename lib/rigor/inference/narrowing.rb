@@ -15,6 +15,7 @@ require_relative "last_line"
 require_relative "match_rebinding"
 require_relative "narrowing/class_dispatch"
 require_relative "narrowing/complements"
+require_relative "narrowing/case_literals"
 require_relative "narrowing/presence_predicates"
 require_relative "narrowing/regex_match"
 require_relative "operand_effects"
@@ -540,6 +541,15 @@ module Rigor
         falsey_scope = narrow_guarded_slot(scope, slot, falsey_type)
         falsey_scope = falsey_scope.with_gradual_narrowing_mark(slot.name) if marked
         [body_scope, falsey_scope]
+      end
+
+      # Issue #3445 — whether a `case`/`when` with no `else` has no "nothing matched" path: its subject reads `Bot` in
+      # `scope`, the falsey scope after the last clause. An inferred parameter's `Bot` proves nothing (ADR-67).
+      def exhausted_when_case?(node, scope)
+        return false unless node.is_a?(Prism::CaseNode) && node.else_clause.nil? && node.conditions.any?
+
+        slot = case_subject_slot(node.predicate, scope)
+        slot&.current.is_a?(Type::Bot) && !(%i[local ivar].include?(slot.kind) && scope.inferred_param?(slot.name))
       end
 
       CASE_SUBJECT_KINDS = %i[local ivar global constant].freeze
@@ -2338,14 +2348,18 @@ module Rigor
             return integer_literal_when_result(current, int_literal, falsey_acc)
           end
 
+          symbol = CaseLiterals.symbol_when_result(current, unwrap_parens(condition), falsey_acc)
+          return symbol if symbol
+
           if regexp_literal?(condition)
             return { truthy: regexp_case_equality_type(current, scope), falsey: falsey_acc, fully_narrowable: true }
           end
 
           target = when_condition_class(condition, scope)
-          return class_when_result(scope, current, target, falsey_acc) if target
+          return nil unless target
 
-          nil
+          result = class_when_result(scope, current, target, falsey_acc)
+          CaseLiterals.class_fallback(unwrap_parens(condition), result, falsey_acc)
         end
 
         def case_equality_integer_literal(condition)
@@ -2371,11 +2385,7 @@ module Rigor
             narrow_integer_comparison(current, :>=, low),
             :<=, high
           )
-          # The falsey edge of `n in [a, b]` is two-piece; we cannot express the complement
-          # precisely with a single carrier, so keep the accumulator unchanged.
-          # `fully_narrowable: false` forces the else-branch to see `current` (the unmodified
-          # entry type), which mirrors `between?` falsey behaviour.
-          { truthy: truthy, falsey: falsey_acc, fully_narrowable: false }
+          { truthy: truthy, falsey: CaseLiterals.integer_outside_range(falsey_acc, low, high), fully_narrowable: true }
         end
 
         def class_when_result(scope, current, target, falsey_acc)

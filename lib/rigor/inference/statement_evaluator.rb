@@ -2444,7 +2444,7 @@ module Rigor
       def eval_case(node)
         subject_type, post_pred = node.predicate ? sub_eval(node.predicate, scope) : [nil, scope]
         branch_results, falsey_scope = eval_case_when_branches(subject_type, node.predicate, node.conditions, post_pred)
-        if pattern_case_matches_every_path?(node, branch_results)
+        if pattern_case_matches_every_path?(node, branch_results) || Narrowing.exhausted_when_case?(node, falsey_scope)
           return unmatched_pattern_result(branch_results, node.conditions, post_pred)
         end
 

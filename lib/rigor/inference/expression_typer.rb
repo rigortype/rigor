@@ -848,7 +848,9 @@ module Rigor
           clause_scope = next_scope
         end
 
-        candidates << case_arm_type(node.else_clause, clause_scope) unless reached_yes
+        unless reached_yes || Narrowing.exhausted_when_case?(node, clause_scope)
+          candidates << case_arm_type(node.else_clause, clause_scope)
+        end
         Type::Combinator.union(*candidates)
       end
 

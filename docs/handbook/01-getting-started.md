@@ -198,7 +198,7 @@ def kind(x)
   when String  then :str
   end
 end
-assert_type(":int | :str | nil", kind(7))  # union of all case branches
+assert_type(":int | :str", kind(7))  # union of the case branches; the clauses cover 7, so no nil
 ```
 
 ```ruby

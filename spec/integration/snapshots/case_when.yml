@@ -1,10 +1,10 @@
 ---
 locals:
   i: 0 | Integer
-  j: Integer | Integer[100..] | negative-int
-  k: Integer | Integer[0..9]
+  j: Integer[0..99] | Integer[100..] | negative-int
+  k: Integer[0..9] | Integer[10..] | negative-int
   label: ":large | :small | :zero"
-  m: Integer | Integer[1..10] | Integer[11..20]
+  m: Integer[1..10] | Integer[11..20] | Integer[21..] | non-positive-int
   "n": '0'
 assertions:
   '1': ":large | :small | :zero"

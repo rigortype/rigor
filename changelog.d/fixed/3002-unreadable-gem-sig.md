@@ -1,0 +1,2 @@
+- **[cache]** A bundle gem's `sig/*.rbs` file without read permission no longer crashes a cached run, plain or `--incremental`, with `Errno::EACCES`. ([#3465](https://github.com/rigortype/rigor/pull/3465))
+  - The cached run now skips the file, as a `--no-cache` run already did, and loads it on the next run once it can be read.

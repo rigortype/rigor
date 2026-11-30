@@ -206,4 +206,84 @@ RSpec.describe "bundle sig/ beside its rbs collection copy (subprocess)" do
       expect(engine_loaded?).to be(true)
     end
   end
+
+  # #3002 — a bundle gem's sig/ file without read permission: the RBS loader skips it, and the cached runs must do
+  # the same rather than crash on the file's digest. Once it is readable, the next cached run loads it.
+  describe "an unreadable .rbs in a bundle gem's sig/" do
+    let(:sig_file) { File.join(dir, "bundle", "ruby", "4.0.0", "gems", "bargem-1.0", "sig", "x.rbs") }
+
+    before do
+      skip "root reads a chmod 000 file" if Process.uid.zero?
+      install_gem("bargem", bundle_rbs: "class Baz\nend\n")
+      File.write(sig_file, gem_a)
+      File.chmod(0o000, sig_file)
+      File.write(File.join(dir, "lib", "a.rb"), "Bar.new.a.no_a\n")
+    end
+
+    after { File.chmod(0o644, sig_file) if File.exist?(sig_file) }
+
+    [[], ["--incremental"]].each do |flags|
+      it "answers as --no-cache does, then loads the file once it is readable#{" #{flags.join}" unless flags.empty?}" do
+        cold = check_run("[]", *flags)
+        expect(cold).not_to match(/EACCES|Permission denied/)
+        expect(cold).not_to include("undefined method `no_a'")
+        expect(check_run("[]", *flags)).to eq(cold)
+        expect(check_run("[]", "--no-cache")).to eq(cold)
+
+        File.chmod(0o644, sig_file)
+        warm = check_run("[]", *flags)
+        expect(warm).to include("undefined method `no_a' for Integer")
+        expect(warm).to eq(check_run("[]", "--no-cache"))
+      end
+    end
+
+    # The snapshot fingerprint folds a marker in for the unreadable file instead of failing, so the second run is
+    # served warm rather than disabled into a cold analysis every time.
+    it "keeps the --incremental snapshot warm while the file stays unreadable" do
+      check_run("[]", "--incremental")
+      out, err, = Open3.capture3("bundle", "exec", "ruby", exe, "check", "--no-ci-detect", "--no-stats",
+                                 "--no-baseline", "--incremental", "lib", chdir: dir, stdin_data: "")
+      expect("#{out}#{err}").to include("--incremental warm")
+    end
+  end
+
+  # #3002 — the other signature files the loader skips: a directory a `**/*.rbs` glob matches (EISDIR), and an
+  # unreadable file in the project's own auto-detected sig/ rather than a gem's. Each cached run answers as
+  # --no-cache does instead of raising.
+  describe "a signature path the RBS loader skips" do
+    let(:gem_sig) { File.join(dir, "bundle", "ruby", "4.0.0", "gems", "bargem-1.0", "sig") }
+    let(:project_sig_file) { File.join(dir, "sig", "x.rbs") }
+
+    before do
+      install_gem("bargem", bundle_rbs: gem_a)
+      File.write(File.join(dir, "lib", "a.rb"), "Bar.new.a.no_a\nBar.new.zz\n")
+    end
+
+    after { File.chmod(0o644, project_sig_file) if File.exist?(project_sig_file) }
+
+    def expect_no_cache_answer(*flags)
+      cold = check_run("[]", *flags)
+      expect(cold).not_to match(/EISDIR|EACCES|Is a directory|Permission denied/)
+      expect(cold).to include("undefined method `no_a' for Integer").and include("undefined method `zz'")
+      expect(check_run("[]", *flags)).to eq(cold)
+      expect(check_run("[]", "--no-cache")).to eq(cold)
+    end
+
+    [[], ["--incremental"]].each do |flags|
+      mode = flags.empty? ? "" : " #{flags.join}"
+
+      it "answers as --no-cache does for a directory named x.rbs in a bundle gem's sig/#{mode}" do
+        FileUtils.mkdir_p(File.join(gem_sig, "x.rbs"))
+        expect_no_cache_answer(*flags)
+      end
+
+      it "answers as --no-cache does for an unreadable x.rbs in the project's own sig/#{mode}" do
+        skip "root reads a chmod 000 file" if Process.uid.zero?
+        FileUtils.mkdir_p(File.dirname(project_sig_file))
+        File.write(project_sig_file, "class Bar\n  def zz: () -> Integer\nend\n")
+        File.chmod(0o000, project_sig_file)
+        expect_no_cache_answer(*flags)
+      end
+    end
+  end
 end

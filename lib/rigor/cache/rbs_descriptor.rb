@@ -197,7 +197,7 @@ module Rigor
           next [] unless root.directory?
 
           RootedGlob.glob(root, "**/*.rbs").map do |path|
-            digest = FileDigest.hexdigest(path)
+            digest = signature_file_digest(path)
             if comparator == :stat
               Descriptor::FileEntry.stat(path: path, digest: digest)
             else
@@ -205,6 +205,21 @@ module Rigor
             end
           end
         end
+      end
+
+      # Issue #3002 — the value a signature file's row carries when the file cannot be read (`chmod 000`, a
+      # directory named `*.rbs`, a file removed after the glob). Not a hex digest, so it never equals a readable
+      # file's; the row therefore moves the env key, and validates stale, once the file can be read again.
+      UNREADABLE_DIGEST = "unreadable"
+
+      # A signature file's content digest, or {UNREADABLE_DIGEST} for a file the RBS loader skips as unreadable
+      # ({Environment::RbsLoader}'s `parse_signature_file` rescues the same three errors). The cached run then
+      # loads what a `--no-cache` run loads instead of crashing on the digest. Also the per-file digest of
+      # {IncrementalSnapshot.fingerprint}'s `sig:`, `core:` and `bundle-sig` parts.
+      def self.signature_file_digest(path)
+        FileDigest.hexdigest(path)
+      rescue Errno::ENOENT, Errno::EISDIR, Errno::EACCES
+        UNREADABLE_DIGEST
       end
 
       # Issue #979 — the directory-LISTING rows for the signature roots, one {Descriptor::GlobEntry} per

@@ -6,6 +6,7 @@ require "zlib"
 
 require_relative "engine_source"
 require_relative "store"
+require_relative "rbs_descriptor"
 require_relative "../analysis/shadow_harness"
 require_relative "../analysis/run_cache_key"
 require_relative "../analysis/runner/run_level_facts"
@@ -477,14 +478,14 @@ module Rigor
 
       # Content-digest every `.rbs` under the configured signature paths (sorted for determinism) so a project
       # RBS edit invalidates the snapshot. Sig trees are small; content (not mtime) keeps it stable across
-      # checkouts.
+      # checkouts. An unreadable file folds in a stable marker instead of raising (#3002).
       def self.digest_signature_paths(signature_paths)
         globbed = Array(signature_paths).flat_map do |entry|
           File.directory?(entry) ? RootedGlob.glob(entry, "**/*.rbs") : [entry]
         end
         files = globbed.select { |path| File.file?(path) }.sort
         digest = Digest::SHA256.new
-        files.each { |path| digest << path << "\0" << Digest::SHA256.file(path).hexdigest << "\0" }
+        files.each { |path| digest << path << "\0" << RbsDescriptor.signature_file_digest(path) << "\0" }
         digest.hexdigest
       end
       private_class_method :digest_signature_paths

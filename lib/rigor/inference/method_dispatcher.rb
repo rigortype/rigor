@@ -650,7 +650,8 @@ module Rigor
         )
         iterator_result = IteratorDispatch.block_param_types(context)
         if iterator_result
-          return RbsDispatch::BlockSignature.new(required: iterator_result, optional: [], rest: nil, trailing: [])
+          return RbsDispatch::BlockSignature.new(required: iterator_result, optional: [], rest: nil, trailing: [],
+                                                 keywords: false)
         end
 
         RbsDispatch.block_signature(context)

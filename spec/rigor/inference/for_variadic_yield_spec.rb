@@ -87,6 +87,42 @@ RSpec.describe "a `for` index over a block that receives a varying number of val
     expect(bound(source, :s, rbs: rbs)).to eq([t.untyped])
   end
 
+  # `yield :s, "z"` binds `b = "z"`, `s = []`, `z = nil`: the back slot reaches the trailing positional only when
+  # every value list is long enough to keep it apart from the fronts.
+  it "binds a back slot a short value list may leave empty to Dynamic[top]" do
+    source = "class K; def each = yield(:s, 'z'); end\nk = K.new\nfor a, b, *s, z in k; end"
+    expect(bound(source, :z, rbs: rbs_for("(Symbol, *Integer, String)"))).to eq([t.untyped])
+  end
+
+  # `for a, *h[:k] in k` stores `[1, 2]` into `h[:k]`, so the literal's `0` must not survive the loop.
+  it "widens the receiver of an index-target rest" do
+    source = "#{prefix}h = { k: 0 }\nfor a, *h[:k] in k; end\nv = h[:k]"
+    expect(bound(source, :v, rbs: rbs_for("(Symbol, *Integer)"))).not_to eq([t.constant_of(0)])
+  end
+
+  # A keyword reaches the index as a trailing positional Hash: `yield :s, 1, k: "x"` binds `s = [1, {k: "x"}]`, and
+  # `yield :s, k: "x"` binds `for a, b` to `b = {k: "x"}`. No positional slot states it, so the index floors.
+  describe "a block that declares a keyword" do
+    {
+      "a required keyword" => "(Symbol, *Integer, k: String)",
+      "an optional keyword" => "(Symbol, *Integer, ?k: String)",
+      "a keyword rest" => "(Symbol, *Integer, **String)"
+    }.each do |label, block|
+      it "binds every slot of `for a, *s` to Dynamic[top] for #{label}" do
+        source = "#{prefix}for a, *s in k; end"
+        expect(bound(source, :a, rbs: rbs_for(block))).to eq([t.untyped])
+        expect(bound(source, :s, rbs: rbs_for(block))).to eq([t.untyped])
+      end
+    end
+
+    it "binds every slot of a fixed-arity `for a, b` to Dynamic[top]" do
+      source = "#{prefix}for a, b in k; end"
+      rbs = rbs_for("(Symbol, k: String)")
+      expect(bound(source, :a, rbs: rbs)).to eq([t.untyped])
+      expect(bound(source, :b, rbs: rbs)).to eq([t.untyped])
+    end
+  end
+
   # Guard (#3265 does not change it): a block that receives one array auto-splats it.
   it "still destructures the one array a fixed-arity block receives" do
     source = "#{prefix}for a, *s in k; end"

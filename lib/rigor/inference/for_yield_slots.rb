@@ -37,11 +37,15 @@ module Rigor
       # The value a multi-target or splat index over `coll_type`'s declared `each` binds from: the tuple of a
       # fixed-arity block's positionals (its one positional alone), the signature of any other block, or
       # `structural` when the block declares no positional.
+      #
+      # A block that declares a keyword receives it as a trailing positional Hash (`yield :s, k: "x"` binds
+      # `for a, b` to `b = {k: "x"}`), which no positional slot states, so the whole index binds `Dynamic[top]`.
       def element_type(coll_type, structural, scope)
         signature = MethodDispatcher.expected_block_signature(
           receiver_type: coll_type, method_name: :each, arg_types: [], environment: scope.environment, scope: scope
         )
         return structural if signature.nil?
+        return Type::Combinator.untyped if signature.keywords
         return signature unless signature.fixed_arity?
 
         params = signature.required

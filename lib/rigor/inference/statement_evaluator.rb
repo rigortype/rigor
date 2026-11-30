@@ -4246,7 +4246,13 @@ module Rigor
       # The scope a `for` body enters with: the index bound to the element. Issue #1359 — a body that may set `$_` runs
       # again after it ran, as a `while` body does ({#eval_loop}).
       def for_body_entry(node, element_type, post_coll)
-        body_entry = LastLine.forget_if_set(bind_for_index(node.index, element_type, post_coll), node.statements)
+        bound =
+          if ForYieldSlots.signature?(element_type)
+            ForYieldSlots.bind(node.index, element_type, post_coll) { |*slot| bind_for_index(*slot) }
+          else
+            bind_for_index(node.index, element_type, post_coll)
+          end
+        body_entry = LastLine.forget_if_set(bound, node.statements)
         body_entry = forget_guard_for_body(node, post_coll, body_entry)
         loop_content_entry(node.statements, post_coll, body_entry)
       end
@@ -4317,9 +4323,6 @@ module Rigor
       # here, before the body, exactly as a multi-assign target's does; the body then reads the widened receiver and
       # the post-loop join keeps it beside the zero-iteration literal, as it keeps a body store's `h[:a] = x`.
       def bind_for_index(index_node, element_type, scope)
-        slots = ForYieldSlots.signature?(element_type)
-        return ForYieldSlots.bind(index_node, element_type, scope) { |*slot| bind_for_index(*slot) } if slots
-
         case index_node
         when Prism::LocalVariableTargetNode
           scope.with_local(index_node.name, element_type)

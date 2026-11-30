@@ -542,6 +542,17 @@ module Rigor
         [body_scope, falsey_scope]
       end
 
+      # Issue #3445 — whether the `when` clauses have exhausted `subject` in `scope`, the falsey scope after the last
+      # clause: the subject is a narrowable slot that reads `Bot` there, so no value falls through to an absent `else`
+      # and the `case` has no `nil` "nothing matched" path. A subject that is an inferred parameter is not exhausted:
+      # its type is the call sites seen so far (ADR-67), so its `Bot` proves nothing about the values it can hold.
+      def exhausted_case_subject?(subject, scope)
+        slot = case_subject_slot(subject, scope)
+        return false if slot.nil? || !slot.current.is_a?(Type::Bot)
+
+        !(%i[local ivar].include?(slot.kind) && scope.inferred_param?(slot.name))
+      end
+
       CASE_SUBJECT_KINDS = %i[local ivar global constant].freeze
       private_constant :CASE_SUBJECT_KINDS
 
@@ -2338,6 +2349,11 @@ module Rigor
             return integer_literal_when_result(current, int_literal, falsey_acc)
           end
 
+          symbol = case_equality_symbol_literal(condition)
+          if symbol && Complements.finite_trusted_literal_domain?(current)
+            return symbol_literal_when_result(current, symbol, falsey_acc)
+          end
+
           if regexp_literal?(condition)
             return { truthy: regexp_case_equality_type(current, scope), falsey: falsey_acc, fully_narrowable: true }
           end
@@ -2351,6 +2367,24 @@ module Rigor
         def case_equality_integer_literal(condition)
           condition = unwrap_parens(condition)
           condition.is_a?(Prism::IntegerNode) ? condition.value : nil
+        end
+
+        # Issue #3445 — `:a === x` is `Symbol#==`, so on a subject that is already a finite union of trusted literals
+        # (`:a | :b`) the truthy edge keeps the members equal to `:a` and the falsey edge removes them. A broader
+        # subject (`Symbol`, `Dynamic`) has no known domain to remove a literal from, so the condition stays unread.
+        def case_equality_symbol_literal(condition)
+          condition = unwrap_parens(condition)
+          return nil unless condition.is_a?(Prism::SymbolNode) && condition.value_loc
+
+          Type::Combinator.constant_of(condition.unescaped.to_sym)
+        end
+
+        def symbol_literal_when_result(current, symbol, falsey_acc)
+          {
+            truthy: Complements.narrow_finite_equal(current, symbol),
+            falsey: Complements.narrow_finite_not_equal(falsey_acc, symbol),
+            fully_narrowable: true
+          }
         end
 
         def integer_literal_when_result(current, value, falsey_acc)
@@ -2371,11 +2405,24 @@ module Rigor
             narrow_integer_comparison(current, :>=, low),
             :<=, high
           )
-          # The falsey edge of `n in [a, b]` is two-piece; we cannot express the complement
-          # precisely with a single carrier, so keep the accumulator unchanged.
-          # `fully_narrowable: false` forces the else-branch to see `current` (the unmodified
-          # entry type), which mirrors `between?` falsey behaviour.
-          { truthy: truthy, falsey: falsey_acc, fully_narrowable: false }
+          { truthy: truthy, falsey: narrow_integer_outside_range(falsey_acc, low, high), fully_narrowable: true }
+        end
+
+        # Issue #3445 — the falsey edge of `(low..high) === n` on an Integer-rooted `type`: each member keeps the part
+        # outside `[low, high]`. A failed `Range#===` on an Integer proves exactly that, so a member the range covers
+        # collapses to `Bot` and one it overlaps at an end is trimmed (`Integer[1..6]` minus `1..3` is `Integer[4..6]`).
+        # A member the range splits in two (`Integer[1..6]` minus `3..4`) keeps its type: the lattice has no
+        # two-piece carrier for the hole, the same limit {.narrow_integer_not_equal} keeps. An open end is a symbolic
+        # infinity, which leaves no piece on that side.
+        def narrow_integer_outside_range(type, low, high)
+          return Type::Combinator.union(*type.members.map { |m| narrow_integer_outside_range(m, low, high) }) \
+            if type.is_a?(Type::Union)
+
+          below = low.is_a?(Integer) ? narrow_integer_comparison(type, :<, low) : Type::Combinator.bot
+          above = high.is_a?(Integer) ? narrow_integer_comparison(type, :>, high) : Type::Combinator.bot
+          return type unless below.is_a?(Type::Bot) || above.is_a?(Type::Bot)
+
+          Type::Combinator.union(below, above)
         end
 
         def class_when_result(scope, current, target, falsey_acc)

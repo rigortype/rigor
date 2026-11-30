@@ -3316,6 +3316,134 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
     end
   end
 
+  # Issue #3445 — a `case`/`when` with no `else` whose clauses exhaust the subject has no "nothing matched" path, so
+  # neither the case value nor a clause-assigned local gains `nil`. Exhaustion is the subject reading `Bot` after the
+  # last clause, which needs the falsey edge of every condition narrowed (class, Integer literal, Integer range and
+  # Symbol literal conditions).
+  describe "exhaustive case/when without else" do
+    def case_eval(source, x)
+      scope.with_local(:x, x).evaluate(Prism.parse(source, scopes: [%i[x]]).value)
+    end
+
+    let(:combinator) { Rigor::Type::Combinator }
+    let(:dice) { combinator.integer_range(1, 6) }
+    let(:nil_type) { combinator.constant_of(nil) }
+
+    def labels(type)
+      type.is_a?(Rigor::Type::Union) ? type.members : [type]
+    end
+
+    it "drops the nil arm when Integer ranges cover the subject" do
+      type, = case_eval(<<~RUBY, dice)
+        case x
+        when 1..3 then "low"
+        when 4..6 then "high"
+        end
+      RUBY
+      expect(labels(type)).to contain_exactly(combinator.constant_of("low"), combinator.constant_of("high"))
+    end
+
+    it "drops the nil arm for beginless and endless ranges" do
+      type, = case_eval(<<~RUBY, combinator.nominal_of("Integer"))
+        case x
+        when ..0 then :neg
+        when 1.. then :pos
+        end
+      RUBY
+      expect(labels(type)).not_to include(nil_type)
+    end
+
+    it "honours an exclusive range end" do
+      type, = case_eval(<<~RUBY, dice)
+        case x
+        when 1...4 then "low"
+        when 4..6 then "high"
+        end
+      RUBY
+      expect(labels(type)).not_to include(nil_type)
+    end
+
+    it "keeps the nil arm when an exclusive end leaves a value uncovered" do
+      type, = case_eval(<<~RUBY, dice)
+        case x
+        when 1...3 then "low"
+        when 4..6 then "high"
+        end
+      RUBY
+      expect(labels(type)).to include(nil_type)
+    end
+
+    it "drops the nil arm when Symbol literals cover a finite subject" do
+      type, = case_eval(<<~RUBY, combinator.union(combinator.constant_of(:a), combinator.constant_of(:b)))
+        case x
+        when :a then "a"
+        when :b then "b"
+        end
+      RUBY
+      expect(labels(type)).to contain_exactly(combinator.constant_of("a"), combinator.constant_of("b"))
+    end
+
+    it "does not nil-inject a local every clause assigns" do
+      _, post = case_eval(<<~RUBY, combinator.union(combinator.constant_of(1), combinator.nominal_of("String")))
+        case x
+        when Integer then v = "i"
+        when String then v = "s"
+        end
+      RUBY
+      expect(labels(post.local(:v))).to contain_exactly(combinator.constant_of("i"), combinator.constant_of("s"))
+    end
+
+    it "keeps the nil arm when the ranges leave a gap" do
+      type, = case_eval(<<~RUBY, dice)
+        case x
+        when 1..3 then "low"
+        when 5..6 then "high"
+        end
+      RUBY
+      expect(labels(type)).to include(nil_type)
+    end
+
+    it "keeps the nil arm on a nominal Integer subject the ranges do not cover" do
+      type, = case_eval(<<~RUBY, combinator.nominal_of("Integer"))
+        case x
+        when 1..3 then "low"
+        when 4..6 then "high"
+        end
+      RUBY
+      expect(labels(type)).to include(nil_type)
+    end
+
+    it "keeps the nil arm on a Symbol subject a literal cannot exhaust" do
+      type, = case_eval(<<~RUBY, combinator.nominal_of("Symbol"))
+        case x
+        when :a then "a"
+        when :b then "b"
+        end
+      RUBY
+      expect(labels(type)).to include(nil_type)
+    end
+
+    it "keeps the nil arm on a Dynamic subject" do
+      type, = case_eval(<<~RUBY, combinator.untyped)
+        case x
+        when Integer then "i"
+        when String then "s"
+        end
+      RUBY
+      expect(labels(type)).to include(nil_type)
+    end
+
+    it "types the case the same in value position" do
+      type, = case_eval(<<~RUBY, dice)
+        [case x
+         when 1..3 then "low"
+         when 4..6 then "high"
+         end]
+      RUBY
+      expect(labels(type.elements.first)).not_to include(nil_type)
+    end
+  end
+
   describe "MatchWriteNode (named regex captures)" do
     it "binds each named capture to String | nil" do
       _, post = evaluate(<<~RUBY)

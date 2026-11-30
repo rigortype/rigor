@@ -12,8 +12,9 @@ RSpec.describe "a project singleton override of a Module method wins on the clas
     dumped.map { |d| d.message.delete_prefix("dump_type: ") }
   end
 
-  def undefined_methods(source)
-    analyze(source).diagnostics.select { |d| d.qualified_rule == "call.undefined-method" }.map(&:message)
+  def undefined_methods(source = nil, files: {})
+    result = files.empty? ? analyze(source) : analyze(files: files)
+    result.diagnostics.select { |d| d.qualified_rule == "call.undefined-method" }.map(&:message)
   end
 
   it "types the call from the class's own def self.name and reports nothing on the result" do
@@ -227,6 +228,115 @@ RSpec.describe "a project singleton override of a Module method wins on the clas
       Rigor.dump_type(B2.dyn)
       Rigor.dump_type(B3.dyn)
       Rigor.dump_type(B4.dyn)
+    RUBY
+  end
+
+  # #3451 — an includer bound by a parameter no single name holds, or handed on through a mixin call's value (which
+  # is its receiver), withholds. Ruby answers 1 to every call. `it`/`_1` and the mixin-value shapes are withheld
+  # by another path too, so `spec/rigor/inference/singleton_hook_definers_spec.rb` pins their classifier.
+  it "withholds the inherited def for an includer bound by a parameter shape the walk cannot name" do
+    expect(dumps(<<~RUBY)).to eq(Array.new(7, "Dynamic[top]"))
+      class Dd; def self.dyn = "s"; end
+      module Helper; def self.go(k) = k.define_singleton_method(:dyn) { 1 }; end
+      module H5; def self.included(*) = Helper.go(*); end;          class C5 < Dd; include H5; end
+      module H6; def self.included(*, b) = Helper.go(b); end;       class C6 < Dd; include H6; end
+      module H7; def self.included(a = nil, b) = Helper.go(b); end; class C7 < Dd; include H7; end
+      module H8; def self.included((a, _b)) = Helper.go(a); end;    class C8 < Dd; include H8; end
+      module H12; def self.included(*r, b) = Helper.go(b); end;     class C12 < Dd; include H12; end
+      module H13; define_singleton_method(:included) { Helper.go(it) }; end; class C13 < Dd; include H13; end
+      module H14; define_singleton_method(:included) { Helper.go(_1) }; end; class C14 < Dd; include H14; end
+      Rigor.dump_type(C5.dyn)
+      Rigor.dump_type(C6.dyn)
+      Rigor.dump_type(C7.dyn)
+      Rigor.dump_type(C8.dyn)
+      Rigor.dump_type(C12.dyn)
+      Rigor.dump_type(C13.dyn)
+      Rigor.dump_type(C14.dyn)
+    RUBY
+    expect(undefined_methods(<<~RUBY)).to eq([])
+      class Dd; def self.dyn = "s"; end
+      module Helper; def self.go(k) = k.define_singleton_method(:dyn) { 1 }; end
+      module H5; def self.included(*) = Helper.go(*); end; class C5 < Dd; include H5; end
+      C5.dyn.fdiv(2)
+    RUBY
+  end
+
+  it "withholds the inherited def for an includer handed on through a mixin call's value" do
+    expect(dumps(<<~RUBY)).to eq(Array.new(4, "Dynamic[top]"))
+      class Dd; def self.dyn = "s"; end
+      module Helper; def self.go(k) = k.define_singleton_method(:dyn) { 1 }; end
+      module Cattr2; def cattr(n) = define_singleton_method(n) { 1 }; end
+      module Plain; def build = 1; end
+      module M1; def self.included(base) = base.extend(Cattr2).cattr(:dyn); end; class D1 < Dd; include M1; end
+      module M2; def self.included(base); k = base.extend(Cattr2); k.cattr(:dyn); end; end
+      class D2 < Dd; include M2; end
+      module M3; def self.included(base) = base.extend(Plain).then { |k| Helper.go(k) }; end
+      class D3 < Dd; include M3; end
+      module M4; def self.included(base) = Helper.go(base.extend(Plain)); end; class D4 < Dd; include M4; end
+      Rigor.dump_type(D1.dyn)
+      Rigor.dump_type(D2.dyn)
+      Rigor.dump_type(D3.dyn)
+      Rigor.dump_type(D4.dyn)
+    RUBY
+  end
+
+  # #3450 — a hook written outside its module's or class's body is in no def table, only in the definer's
+  # object-singleton mark, which the project pre-pass files (an in-memory `analyze(source)` has none); its body is
+  # not read, so it may define the name. Ruby answers 1 to every call.
+  it "withholds the inherited def for an included, inherited or extended hook defined outside its body" do
+    expect(dumps(files: { "code.rb" => <<~RUBY })).to eq(Array.new(4, "Dynamic[top]"))
+      class Pp; def self.dyn = "s"; end
+      module Hk3; end
+      def Hk3.included(base) = base.define_singleton_method(:dyn) { 1 }
+      class Qq3 < Pp; include Hk3; end
+      class Tt; def self.dyn = "s"; end
+      def Tt.inherited(s) = s.define_singleton_method(:dyn) { 1 }
+      class Uu < Tt; end
+      module Ex4; def build = 1; end
+      def Ex4.extended(b) = b.define_singleton_method(:dyn) { 1 }
+      class Qr < Pp; extend Ex4; end
+      module Hk6; end
+      Hk6.define_singleton_method(:included) { |base| base.define_singleton_method(:dyn) { 1 } }
+      class Qq6 < Pp; include Hk6; end
+      Rigor.dump_type(Qq3.dyn)
+      Rigor.dump_type(Uu.dyn)
+      Rigor.dump_type(Qr.dyn)
+      Rigor.dump_type(Qq6.dyn)
+    RUBY
+  end
+
+  it "reports nothing on the result of a call an included hook outside its body may define" do
+    expect(undefined_methods(files: { "code.rb" => <<~RUBY })).to eq([])
+      module Hk3; end
+      def Hk3.included(base) = base.define_singleton_method(:dyn) { 1 }
+      class Pp; def self.dyn = "s"; end
+      class Qq3 < Pp; include Hk3; end
+      Qq3.dyn.fdiv(2)
+    RUBY
+  end
+
+  it "keeps the inherited def where no hook is defined outside the body (controls)" do
+    expect(dumps(files: { "code.rb" => <<~RUBY })).to eq(Array.new(5, "\"s\""))
+      class Pp; def self.dyn = "s"; end
+      module Hk3; end
+      def Hk3.other(base) = base.define_singleton_method(:dyn) { 1 }
+      class Qq3 < Pp; include Hk3; end
+      class Tt; def self.dyn = "s"; end
+      def Tt.other(s) = s.define_singleton_method(:dyn) { 1 }
+      class Uu < Tt; end
+      module Ex4; def build = 1; end
+      class Qr < Pp; extend Ex4; end
+      module Hk6; end
+      Hk6.define_singleton_method(:other) { |base| base.define_singleton_method(:dyn) { 1 } }
+      class Qq6 < Pp; include Hk6; end
+      module Plain5; def build = 1; end
+      module Hk5; class << self; def included(base) = base.extend(Plain5); end; end
+      class Qq5 < Pp; include Hk5; end
+      Rigor.dump_type(Qq3.dyn)
+      Rigor.dump_type(Uu.dyn)
+      Rigor.dump_type(Qr.dyn)
+      Rigor.dump_type(Qq6.dyn)
+      Rigor.dump_type(Qq5.dyn)
     RUBY
   end
 

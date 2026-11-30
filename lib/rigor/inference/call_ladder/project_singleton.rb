@@ -296,8 +296,8 @@ module Rigor
         # singleton side is read from the visibility-contest census: `define_singleton_method(:x)`,
         # `singleton_class.define_method(:x)` / `attr_*` and a computed name contest the entry's slot whether or not a
         # `def` is recorded (#1984, #2013). An `extend`ed module's side is read from `discovered_methods`, which holds
-        # its `attr_*` and `define_method` rows, and the module's `def self.extended` hook may define any name on the
-        # extender, so it withholds too.
+        # its `attr_*` and `define_method` rows, and the module's `def self.extended` hook, or one written outside its
+        # body (`def Ex.extended`, #3450), may define any name on the extender, so it withholds too.
         #
         # A hook that runs as the receiver's class is created or includes a module, an `inherited` or `included` hook,
         # may define the name too, so a `def` the receiver only inherits is withheld then as well
@@ -320,7 +320,8 @@ module Rigor
         def entry_defines_without_def?(entry, name, scope)
           unless entry.side == :singleton
             return scope.discovered_method?(entry.name, name, :instance) ||
-                   !scope.singleton_def_for(entry.name, :extended).nil?
+                   !scope.singleton_def_for(entry.name, :extended).nil? ||
+                   SingletonHookDefiners.foreign_hook?(scope, entry.name, :extended)
           end
 
           discovery = scope.discovery

@@ -214,6 +214,25 @@ RSpec.describe "incremental edges for a hook-extended singleton module (#1592)",
     end
   end
 
+  # Issue #3450 — a hook written outside its body (`def Ct.included`, `def Base.inherited`) is read off the
+  # object-singleton mark, so the file that adds or drops it must re-check the inherited `Base.bar` call.
+  describe "a hook defined outside its body" do
+    let(:outside) { files.merge("lib/ct.rb" => "module Ct\nend\n") }
+
+    {
+      "included" => "def Ct.included(base) = base.define_singleton_method(:bar) { 1 }\n",
+      "inherited" => "def Base.inherited(s) = s.define_singleton_method(:bar) { 1 }\n"
+    }.each do |hook, source|
+      it "re-checks the call when a def of #{hook} outside the body appears" do
+        expect_toggle(outside, before: "", after: source, first: reported(1), second: [])
+      end
+
+      it "re-checks the call when a def of #{hook} outside the body goes" do
+        expect_toggle(outside, before: source, after: "", first: [], second: reported(1))
+      end
+    end
+  end
+
   # Ruby keeps whichever definition loaded last, so with two the read declines.
   describe "a second file that redefines the hook" do
     let(:hooked) { files.merge("lib/ct.rb" => "module Ct\n  def self.included(base) = base.extend(X)\nend\n") }

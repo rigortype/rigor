@@ -266,7 +266,7 @@ module Rigor
         # This deliberately does NOT differentiate "no overload had a block" from "the block is untyped";
         # the binder treats both the same way (every parameter defaults to `Dynamic[Top]`).
         # @return positional block parameter types.
-        def block_param_types(context)
+        def block_param_types(context, signature: false)
           environment = context.environment
           return [] if environment.nil?
           return [] unless environment.rbs_loader
@@ -277,8 +277,24 @@ module Rigor
             args: context.args,
             environment: environment,
             scope: context.scope,
-            call_node: context.call_node
+            call_node: context.call_node,
+            signature: signature
           )
+        end
+
+        # Issue #3265 — a block's declared positional parameters by kind, each translated: the `required`, `optional`
+        # and `trailing` lists and the `rest` element type (nil when the block declares no rest). {#block_param_types}
+        # answers `required + optional` alone, which a block literal binds by position; a `for` index binds the
+        # values the block receives as one array, so it needs to know whether their count is fixed.
+        BlockSignature = Data.define(:required, :optional, :rest, :trailing) do
+          # Whether the block always receives exactly the required positionals.
+          def fixed_arity? = optional.empty? && rest.nil? && trailing.empty?
+        end
+
+        # The {BlockSignature} the probe {#block_param_types} reads, or nil when it has none.
+        def block_signature(context)
+          answer = block_param_types(context, signature: true)
+          answer.is_a?(BlockSignature) ? answer : nil
         end
 
         # The RBS declaration a `def method_name` on `class_name` (`kind` side) binds its parameters from
@@ -2285,13 +2301,16 @@ module Rigor
 
           # ----- block parameter probe (Phase C sub-phase 1) -----
 
-          def probe_block_param_types(receiver:, method_name:, args:, environment:, scope: nil, call_node: nil)
+          # `signature:` answers the whole {BlockSignature} instead of the positional list (issue #3265); a probe with
+          # no information answers `[]` either way.
+          def probe_block_param_types(receiver:, method_name:, args:, environment:, scope: nil, call_node: nil,
+                                      signature: false)
             args ||= []
             case receiver
             when Type::Union
-              probe_block_param_types_union(receiver, method_name, args, environment, scope, call_node)
+              probe_block_param_types_union(receiver, method_name, args, environment, scope, call_node, signature)
             else
-              probe_block_param_types_one(receiver, method_name, args, environment, scope, call_node)
+              probe_block_param_types_one(receiver, method_name, args, environment, scope, call_node, signature)
             end
           end
 
@@ -2299,9 +2318,9 @@ module Rigor
           # member resolves the same arity and types (otherwise the call sites would have to thread
           # per-member binders, which the slice does not support yet). Mismatches degrade to the empty
           # array so the binder defaults all params to Dynamic[Top].
-          def probe_block_param_types_union(receiver, method_name, args, environment, scope, call_node)
+          def probe_block_param_types_union(receiver, method_name, args, environment, scope, call_node, signature)
             results = receiver.members.map do |member|
-              probe_block_param_types_one(member, method_name, args, environment, scope, call_node)
+              probe_block_param_types_one(member, method_name, args, environment, scope, call_node, signature)
             end
             return [] if results.empty?
             return [] unless results.all? { |r| r == results.first }
@@ -2309,7 +2328,7 @@ module Rigor
             results.first
           end
 
-          def probe_block_param_types_one(receiver, method_name, args, environment, scope, call_node)
+          def probe_block_param_types_one(receiver, method_name, args, environment, scope, call_node, signature)
             receiver = ArithmeticSequenceElements.element_receiver(receiver, method_name, environment, block: true) ||
                        receiver
             descriptor = receiver_descriptor(receiver)
@@ -2330,8 +2349,11 @@ module Rigor
               class_name: class_name, kind: kind, args: args, type_vars: type_vars, environment: environment,
               receiver: receiver, receiver_args: receiver_args, method_name: method_name,
               keywords_last: ArgumentNodes.keyword_hash_last?(call_node, args),
-              positional_splat: splat_indices(call_node, args), scope: scope, call_node: call_node
+              positional_splat: splat_indices(call_node, args), scope: scope, call_node: call_node,
+              signature: signature
             )
+            return params if signature
+
             ClassKeyedBlockParams.rebind(method_definition, method_name, args, params)
           rescue StandardError
             []
@@ -2351,7 +2373,7 @@ module Rigor
           def extract_block_param_types(method_definition, class_name:, kind:, args:, type_vars:,
                                         environment: nil, receiver: nil, receiver_args: [],
                                         method_name: nil, keywords_last: false, positional_splat: nil,
-                                        scope: nil, call_node: nil)
+                                        scope: nil, call_node: nil, signature: false)
             # rubocop:enable Metrics/ParameterLists
             instance_type = Type::Combinator.nominal_of(class_name)
             self_type = block_self_type(kind, class_name, instance_type, receiver)
@@ -2371,14 +2393,14 @@ module Rigor
             selector_self = self_type.is_a?(Type::Dynamic) ? self_type.static_facet : self_type
             if keywords_last
               return agreed_keyword_block_params(method_definition, args, self_type, selector_self, instance_type,
-                                                 type_vars, environment, positional_splat)
+                                                 type_vars, environment, positional_splat, signature: signature)
             end
 
             # A splat (#1801) leaves the positional count open, so every overload some count reaches must agree.
             if positional_splat || FacetDistribution.faceted?(args)
               matches = facet_matches(method_definition, args, selector_self, instance_type, type_vars, true,
                                       environment, false, positional_splat)
-              return agreed_block_params(matches, self_type, instance_type, type_vars, environment)
+              return agreed_block_params(matches, self_type, instance_type, type_vars, environment, signature:)
             end
 
             method_type = OverloadSelector.select(
@@ -2399,7 +2421,7 @@ module Rigor
             type_vars = compose_singleton_arg_type_vars(method_type, type_vars, args, environment,
                                                         scope: scope, call_node: call_node,
                                                         call_site: [class_name, method_name, kind])
-            block_params_of(method_type, self_type, instance_type, type_vars, environment) || []
+            block_params_of(method_type, self_type, instance_type, type_vars, environment, signature: signature) || []
           end
 
           # Issue #2828 — the block-parameter twin of {#compose_arg_type_vars}, for the `singleton(T)` shape alone
@@ -2444,18 +2466,20 @@ module Rigor
           end
 
           # The block parameters every overload in `matches` declares alike, or no information (`[]`).
-          def agreed_block_params(matches, self_type, instance_type, type_vars, environment)
+          def agreed_block_params(matches, self_type, instance_type, type_vars, environment, signature: false)
             answers = matches.uniq.map do |method_type|
-              block_params_of(method_type, self_type, instance_type, type_vars, environment)
+              block_params_of(method_type, self_type, instance_type, type_vars, environment, signature: signature)
             end
             answers.uniq.size == 1 && answers.first ? answers.first : []
           end
 
-          def block_params_of(method_type, self_type, instance_type, type_vars, environment)
+          def block_params_of(method_type, self_type, instance_type, type_vars, environment, signature: false)
             block = method_type.respond_to?(:block) ? method_type.block : nil
             return nil unless block
 
-            translate_block_positional_params(
+            translate = signature ? :translate_block_signature : :translate_block_positional_params
+            send(
+              translate,
               block,
               self_type: self_type,
               instance_type: instance_type,
@@ -2485,7 +2509,7 @@ module Rigor
 
           # rubocop:disable Metrics/ParameterLists
           def agreed_keyword_block_params(method_definition, args, self_type, selector_self, instance_type, type_vars,
-                                          environment, splats)
+                                          environment, splats, signature: false)
             # rubocop:enable Metrics/ParameterLists
             distributions = keyword_distributions(method_definition, args, selector_self, instance_type, type_vars,
                                                   environment, splats)
@@ -2501,7 +2525,7 @@ module Rigor
 
               candidates.concat(matches)
             end
-            agreed_block_params(candidates, self_type, instance_type, type_vars, environment)
+            agreed_block_params(candidates, self_type, instance_type, type_vars, environment, signature: signature)
           end
 
           # One distribution's genuine matches. A faceted positional argument (a `Dynamic` with sealed facet members) is
@@ -2546,16 +2570,27 @@ module Rigor
             fun = block.type
             return [] unless fun.respond_to?(:required_positionals)
 
-            params = fun.required_positionals + fun.optional_positionals
-            params.map do |param|
-              RbsTypeTranslator.translate(
-                param.type,
-                self_type: self_type,
-                instance_type: instance_type,
-                type_vars: type_vars,
-                alias_expander: alias_expander
-              )
+            translate = lambda do |param|
+              RbsTypeTranslator.translate(param.type, self_type:, instance_type:, type_vars:, alias_expander:)
             end
+            (fun.required_positionals + fun.optional_positionals).map(&translate)
+          end
+
+          # Issue #3265 — the block's whole positional list, for a caller that binds by how many values the block
+          # receives (`for a, *s in e`), which the required-and-optional list above cannot tell.
+          def translate_block_signature(block, self_type:, instance_type:, type_vars:, alias_expander: nil)
+            fun = block.type
+            return [] unless fun.respond_to?(:required_positionals)
+
+            translate = lambda do |param|
+              RbsTypeTranslator.translate(param.type, self_type:, instance_type:, type_vars:, alias_expander:)
+            end
+            BlockSignature.new(
+              required: fun.required_positionals.map(&translate),
+              optional: fun.optional_positionals.map(&translate),
+              rest: fun.rest_positionals && translate.call(fun.rest_positionals),
+              trailing: fun.trailing_positionals.map(&translate)
+            )
           end
         end
       end

@@ -638,6 +638,23 @@ module Rigor
 
         RbsDispatch.block_param_types(context)
       end
+
+      # Issue #3265 — {#expected_block_param_types} as a {RbsDispatch::BlockSignature}, which also says whether the
+      # block receives a fixed number of values and types its rest and trailing positionals. An iterator-table answer
+      # is a fixed list. Nil when neither tier answers.
+      def expected_block_signature(receiver_type:, method_name:, arg_types:, environment: nil, scope: nil)
+        return nil if receiver_type.nil?
+
+        context = CallContext.build(
+          receiver: receiver_type, method_name: method_name, args: arg_types, environment: environment, scope: scope
+        )
+        iterator_result = IteratorDispatch.block_param_types(context)
+        if iterator_result
+          return RbsDispatch::BlockSignature.new(required: iterator_result, optional: [], rest: nil, trailing: [])
+        end
+
+        RbsDispatch.block_signature(context)
+      end
     end
   end
 end

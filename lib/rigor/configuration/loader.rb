@@ -167,6 +167,7 @@ module Rigor
 
         base_dir = File.dirname(absolute)
         includes = Array(raw.delete("includes") || [])
+        reject_nul_paths!(raw, absolute)
         data = resolve_paths_in(raw, base_dir)
         next_visited = visited + [absolute]
         merge_includes(data, includes, base_dir, next_visited)
@@ -182,7 +183,7 @@ module Rigor
       # file reaching the read (an include, or a file whose mode changed after the CLI's check) is reported in the
       # words `--config` uses for it.
       def self.read_yaml(absolute)
-        (regular_files_only? ? read_regular_yaml(absolute) : YAML.safe_load_file(absolute, aliases: false)) || {}
+        read_config_yaml(absolute, restricted: regular_files_only?) || {}
       rescue Psych::SyntaxError => e
         detail = [e.problem, e.context].compact.join(" ")
         raise ConfigurationError, "#{absolute}:#{e.line}:#{e.column}: not valid YAML: #{detail}"
@@ -196,18 +197,24 @@ module Rigor
         raise ConfigurationError, "config file not readable: #{absolute}"
       end
 
-      # The {regular_files_only} read. The file type is checked on the open descriptor, not on the path beforehand,
-      # so a file swapped for a FIFO between a check and the read is still refused; `O_NONBLOCK` keeps the open of a
-      # FIFO with no writer from blocking. The open is binary and reads nothing: a `bom|utf-8` open sniffs the BOM at
-      # open time, which blocks on a pipe a writer holds (`/dev/stdin` under `rigor mcp`) and consumes its bytes.
-      # libyaml detects the encoding and skips a BOM itself. The YAML options are `safe_load_file`'s.
-      def self.read_regular_yaml(absolute)
+      # The one YAML read both routes share: the CLI's `--config` and auto-discovered files, and `rigor mcp`. The open
+      # is binary and reads nothing: a `bom|utf-8` open sniffs the BOM at open time, which fails on a UTF-16 file (the
+      # CLI's `safe_load_file` did, #3473) and blocks on a pipe a writer holds (`/dev/stdin` under `rigor mcp`) while
+      # consuming its bytes. libyaml detects the encoding and skips a BOM itself. The YAML options are
+      # `safe_load_file`'s.
+      #
+      # When `restricted`, the file type is checked on the open descriptor, not on the path beforehand, so a file
+      # swapped for a FIFO between a check and the read is still refused; `O_NONBLOCK` keeps the open of a FIFO with
+      # no writer from blocking. The CLI passes `restricted: false` and keeps reading pipes and devices.
+      def self.read_config_yaml(absolute, restricted:)
         File.open(absolute, File::RDONLY | File::NONBLOCK, binmode: true) do |io|
-          stat = io.stat
-          raise ConfigurationError, "config path is a directory: #{absolute}" if stat.directory?
-          unless stat.file?
-            raise ConfigurationError,
-                  "config path is not a regular file: #{absolute} (rigor mcp reads only regular files)"
+          if restricted
+            stat = io.stat
+            raise ConfigurationError, "config path is a directory: #{absolute}" if stat.directory?
+            unless stat.file?
+              raise ConfigurationError,
+                    "config path is not a regular file: #{absolute} (rigor mcp reads only regular files)"
+            end
           end
 
           YAML.safe_load(io, filename: absolute, aliases: false)
@@ -239,6 +246,30 @@ module Rigor
         raise ConfigurationError, "include not readable: #{where}" unless File.readable?(inc_path)
 
         inc_path
+      end
+
+      # #3471 — every configuration key whose value names a path, as its key path from the file's mapping. The
+      # resolved keys ({PATH_KEYS}, {SCALAR_PATH_KEYS}, `plugins_io.allowed_paths`) and the keys read as paths later
+      # (`baseline`, `cache.path`, the `bundler` and `rbs_collection` lockfiles and the bundle path) are all listed, so
+      # a NUL byte in any of them is a `rigor:` usage error rather than an `ArgumentError` from `File.absolute_path` or
+      # a file-system call. `includes:` is checked by {check_include}, which names the file that references it.
+      PATH_BEARING_KEYS = [
+        %w[paths], %w[signature_paths], %w[test_paths], %w[pre_eval], %w[core_root], %w[baseline],
+        %w[cache path], %w[plugins_io allowed_paths], %w[bundler bundle_path], %w[bundler lockfile],
+        %w[rbs_collection lockfile]
+      ].map(&:freeze).freeze
+      private_constant :PATH_BEARING_KEYS
+
+      # Refuses a file whose path-bearing keys hold a NUL byte, naming the key and the file. Runs on each file's own
+      # keys, before any path is made absolute, so an included file is checked as it is read.
+      def self.reject_nul_paths!(data, absolute)
+        PATH_BEARING_KEYS.each do |keys|
+          value = keys.reduce(data) { |node, key| node.is_a?(Hash) ? node[key] : nil }
+          next unless Array(value).any? { |item| item.to_s.include?("\0") }
+
+          raise ConfigurationError,
+                "config key `#{keys.join('.')}` names a path that contains a NUL byte: #{absolute}"
+        end
       end
 
       # Per-file path resolution. Each path-bearing key listed in {PATH_KEYS} plus the nested
@@ -310,7 +341,8 @@ module Rigor
         out
       end
 
-      private_class_method :merge_includes, :check_include, :read_regular_yaml, :resolve_paths_in, :deep_merge,
+      private_class_method :merge_includes, :check_include, :read_config_yaml, :reject_nul_paths!, :resolve_paths_in,
+                           :deep_merge,
                            :merge_value, :merge_dependencies_hash
     end
   end

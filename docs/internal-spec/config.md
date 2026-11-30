@@ -56,7 +56,12 @@ or a tag or value `YAML.safe_load` refuses (`!ruby/object:…`, a `:symbol`), na
 because Psych gives no position for either; an `includes:` entry that names no file, a directory or an
 unreadable file names the include and the directory of the file that references it; and an
 auto-discovered `.rigor.yml` or `.rigor.dist.yml` that is a directory is an error, as an explicit
-`--config=<dir>` is, rather than a skip to the next candidate. The CLI reads a configuration file
+`--config=<dir>` is, rather than a skip to the next candidate. A NUL byte in a path-bearing key (`paths:`,
+`signature_paths:`, `test_paths:`, `pre_eval:`, `core_root:`, `baseline:`, `cache.path:`,
+`plugins_io.allowed_paths:`, `bundler.bundle_path:`, `bundler.lockfile:`, `rbs_collection.lockfile:`) names the key
+and the file the same way ([#3471](https://github.com/rigortype/rigor/issues/3471)). Both routes read a file
+as libyaml reads it, so a byte order mark (UTF-8 or UTF-16) loads the same under the CLI and `rigor mcp`
+([#3473](https://github.com/rigortype/rigor/issues/3473)). The CLI reads a configuration file
 that is not a regular file (`--config=<(…)`, `--config=/dev/null`) as asked; under `rigor mcp` every
 configuration file a tool call reads MUST be a regular file ([`mcp.md`](mcp.md) § Configuration).
 

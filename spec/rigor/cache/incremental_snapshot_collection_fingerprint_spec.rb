@@ -37,6 +37,7 @@ RSpec.describe Rigor::Cache::IncrementalSnapshot, ".fingerprint over the install
       File.write("#{gem_dir}/x.rbs", "class Bar\n  def a: () -> Integer\nend\n")
     end
 
+    # Guard: the new part must not move the fingerprint by itself (no spurious invalidation).
     it "is stable when nothing changes" do
       expect(fingerprint).to be_a(String).and eq(fingerprint)
     end
@@ -86,6 +87,7 @@ RSpec.describe Rigor::Cache::IncrementalSnapshot, ".fingerprint over the install
     expect(fingerprint).not_to eq(before)
   end
 
+  # Guard: no collection, or none installed, adds no part and does not raise.
   it "is stable without a collection lockfile" do
     expect(fingerprint).to be_a(String).and eq(fingerprint)
   end

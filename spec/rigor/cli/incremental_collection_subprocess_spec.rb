@@ -62,6 +62,7 @@ RSpec.describe "--incremental across an installed rbs collection edit (subproces
     expect(warm).to eq(check_run("--no-cache").first)
   end
 
+  # Guard: an unchanged collection keeps the snapshot warm (no spurious invalidation).
   it "stays a full warm hit when nothing changes" do
     cold, = check_run("--incremental")
     warm, banner = check_run("--incremental")

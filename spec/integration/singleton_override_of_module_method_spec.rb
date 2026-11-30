@@ -208,6 +208,28 @@ RSpec.describe "a project singleton override of a Module method wins on the clas
     RUBY
   end
 
+  # #3373 — the includer reached through a keyword default, the rest parameter, a receiver `def`, or forwarded
+  # arguments withholds as well.
+  it "withholds the inherited def for the includer reached through other parameter and definition shapes" do
+    expect(dumps(<<~RUBY)).to eq(Array.new(4, "Dynamic[top]"))
+      class Dd; def self.dyn = "s"; end
+      module Cm; def made = 1; end
+      module Helper; def self.go(k) = k.define_singleton_method(:dyn) { 1 }; end
+      module Kw; def self.included(base, k: base.define_singleton_method(:dyn) { 1 }) = base.extend(Cm); end
+      class B1 < Dd; include Kw; end
+      module Rs; def self.included(*a) = Helper.go(*a); end
+      class B2 < Dd; include Rs; end
+      module Rd; def self.included(base); def base.dyn = 1; end; end
+      class B3 < Dd; include Rd; end
+      module Fw; def self.included(...) = Helper.go(...); end
+      class B4 < Dd; include Fw; end
+      Rigor.dump_type(B1.dyn)
+      Rigor.dump_type(B2.dyn)
+      Rigor.dump_type(B3.dyn)
+      Rigor.dump_type(B4.dyn)
+    RUBY
+  end
+
   # An `inherited` hook on an ancestor runs when the subclass is created and may define the name on it.
   it "reports nothing on a subclass whose ancestor's inherited hook may redefine the name" do
     expect(undefined_methods(<<~RUBY)).to eq([])

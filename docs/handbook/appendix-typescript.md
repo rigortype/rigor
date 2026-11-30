@@ -16,18 +16,21 @@ TypeScript reflexes will mislead you.
 | --- | --- | --- |
 | Where do annotations live? | In source (`x: number`) | In `.rbs` files alongside `.rb` |
 | Who writes them? | The author of the code | The author OR inference |
-| What is the default? | `any` (TypeScript pre-strict) / `unknown` (strict) | Inferred precisely or `Dynamic[top]` |
+| What is the default? | `any` for an unannotated parameter (`noImplicitAny` reports it under `--strict`) | Inferred precisely or `Dynamic[top]` |
 | Identity of types | Structural | Nominal + structural facets |
 | Cost of "I do not know yet" | A red squiggle until annotated | Silence — `Dynamic[top]` produces no diagnostic |
-| When do diagnostics fire? | Whenever a type is unsound | Only when Rigor can **prove** the unsoundness |
+| When do diagnostics fire? | When its checker finds a type error under its own rules, which are deliberately not sound | Only when Rigor can **prove** the unsoundness |
 
 The two systems share their goal — flag bugs before the program
-runs — and disagree on the path to it. TypeScript prefers
-soundness-first authoring (every value gets a checked type, the
-checker complains until it does). Rigor prefers
-no-false-positives inference (the checker stays silent on
-anything it cannot prove and asks for `.rbs` only where
-inference cannot see further).
+runs — and disagree on the path to it. TypeScript trades
+soundness for productivity: its
+[Design Goals](https://github.com/microsoft/TypeScript/wiki/TypeScript-Design-Goals)
+list a sound type system as a non-goal, and it accepts some
+unsound code by design. Under `--strict` it does ask for a type
+on every parameter (an unannotated one is reported as implicitly
+`any`). Rigor prefers no-false-positives inference (the checker
+stays silent on anything it cannot prove and asks for `.rbs` only
+where inference cannot see further).
 
 ## Type vocabulary mapping
 
@@ -133,12 +136,17 @@ def classify(n)
   :negative
 end
 
-result = classify(7)
+result = classify(7)          # Rigor: :negative | :positive
 ```
 
-Both checkers infer the same precise union. The TypeScript
-version requires the parameter type and return type as
-authored annotations; the Rigor version requires neither.
+Both checkers infer the same union for `classify`'s return
+type. The TypeScript version needs the parameter annotation
+(without it, `noImplicitAny` reports the parameter); its return
+type is inferred, so the return annotation shown above is optional.
+The Rigor version requires neither. At the call site they differ:
+TypeScript types `result` as the full union, while Rigor, which
+knows the argument is the literal `7`, types it as
+`:negative | :positive`.
 
 When you DO need to write a sig — at module boundaries, when
 the body is too dynamic, when you want to enforce parameter

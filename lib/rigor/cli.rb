@@ -123,6 +123,15 @@ module Rigor
     end
 
     def run
+      # OptionParser raises `ArgumentError` from `Regexp#===` on an argument that is not valid in its encoding
+      # (#3470), before any command sees it. Refuse such an argument here, once, for every command, as the same
+      # usage error the other bad inputs get. `inspect` escapes the bytes, so the message never echoes raw ones.
+      invalid = @argv.find { |arg| !arg.valid_encoding? }
+      if invalid
+        @err.puts("rigor: argument is not valid #{invalid.encoding}: #{invalid.inspect}")
+        return EXIT_USAGE
+      end
+
       command = @argv.shift
 
       case command

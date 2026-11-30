@@ -32,9 +32,25 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
       expect(dispatch(receiver: t, method_name: :[], args: [constant(-3)])).to eq(constant(1))
     end
 
-    it "falls through (nil) for out-of-range indices" do
-      expect(dispatch(receiver: t, method_name: :[], args: [constant(3)])).to be_nil
-      expect(dispatch(receiver: t, method_name: :[], args: [constant(-4)])).to be_nil
+    # Issue #3333 — Ruby answers nil out of range (`[1, 2, 3][3]`, `[1, 2, 3][-4]`); the tier answers the
+    # projection's every-element union plus that nil.
+    it "answers every element plus nil for an out-of-range index" do
+      every_or_nil = Rigor::Type::Combinator.union(constant(1), constant(2), constant(3), constant(nil))
+      expect(dispatch(receiver: t, method_name: :[], args: [constant(3)])).to eq(every_or_nil)
+      expect(dispatch(receiver: t, method_name: :[], args: [constant(-4)])).to eq(every_or_nil)
+      expect([1, 2, 3][3]).to be_nil
+      expect([1, 2, 3][-4]).to be_nil
+    end
+
+    it "answers the lone element plus nil past a one-element tuple's end" do
+      expect(dispatch(receiver: tuple(constant(3)), method_name: :[], args: [constant(1)]))
+        .to eq(Rigor::Type::Combinator.union(constant(3), constant(nil)))
+      expect(dispatch(receiver: tuple(constant(3)), method_name: :[], args: [constant(-2)]))
+        .to eq(Rigor::Type::Combinator.union(constant(3), constant(nil)))
+    end
+
+    it "keeps deferring an out-of-range index on the empty tuple, whose projection names no element" do
+      expect(dispatch(receiver: tuple, method_name: :[], args: [constant(0)])).to be_nil
     end
 
     it "returns a sliced Tuple for `tuple[start, length]`" do
@@ -84,8 +100,10 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
         .to eq(tuple(constant(1), constant(2)))
     end
 
-    it "falls through for `slice(out_of_range)` like `[]`" do
-      expect(dispatch(receiver: t, method_name: :slice, args: [constant(3)])).to be_nil
+    it "answers every element plus nil for `slice(out_of_range)` like `[]`" do
+      expect(dispatch(receiver: t, method_name: :slice, args: [constant(3)]))
+        .to eq(Rigor::Type::Combinator.union(constant(1), constant(2), constant(3), constant(nil)))
+      expect([1, 2, 3].slice(3)).to be_nil
     end
 
     it "returns the first element for `tuple.first`" do
@@ -1954,9 +1972,12 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ShapeDispatch do
       expect(dispatch(receiver: t, method_name: :at, args: [constant(-1)])).to eq(constant(3))
     end
 
-    it "declines out of range, like `[]`, rather than proving a nil the RBS tier only calls optional" do
-      expect(dispatch(receiver: t, method_name: :at, args: [constant(3)])).to be_nil
-      expect(dispatch(receiver: t, method_name: :at, args: [constant(-4)])).to be_nil
+    # Issue #3333 — like `[]`: every element plus nil, not a proven `Constant[nil]`.
+    it "answers every element plus nil out of range, like `[]`" do
+      every_or_nil = Rigor::Type::Combinator.union(constant(1), constant(2), constant(3), constant(nil))
+      expect(dispatch(receiver: t, method_name: :at, args: [constant(3)])).to eq(every_or_nil)
+      expect(dispatch(receiver: t, method_name: :at, args: [constant(-4)])).to eq(every_or_nil)
+      expect([1, 2, 3].at(-4)).to be_nil
     end
 
     it "declines the arities `Array#at` itself rejects, so no fold stands in for an ArgumentError" do

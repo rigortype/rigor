@@ -45,8 +45,13 @@ arr = [1, "two", :three]
 arr[0]   # Constant<1>
 arr[1]   # Constant<"two">
 arr[-1]  # Constant<:three>
-arr[5]   # Constant<nil> — out of bounds
+arr[5]   # "two" | 1 | :three | nil — out of bounds
 ```
+
+An out-of-bounds index (`[]`, `at`, `slice`) answers every element
+plus `nil` rather than a bare `nil`, so a tuple the analysis kept
+after a mutation it did not see still covers what the array holds.
+`fetch` raises out of bounds and answers the elements without `nil`.
 
 Slicing with `[start, length]` or `[range]` produces a tuple
 of the matching elements:

@@ -310,6 +310,10 @@ module Rigor
         NO_RECEIVER_TYPE_VARS = {}.freeze
         private_constant :NO_RECEIVER_TYPE_VARS
 
+        # The union path's element reads that are not key reads on a `HashShape` member (`dispatch_union`).
+        TUPLE_ONLY_READS = Set[:first, :last, :at, :slice].freeze
+        private_constant :TUPLE_ONLY_READS
+
         # Issue #2884 — the return of a call on `Singleton[class_name]` through `method_definition`, a singleton
         # declaration {DeclaredConstructor} found on `class_name` or an ancestor, so `instance` and `self` read
         # `class_name` whichever class wrote it. Nil when the declaration states no return
@@ -403,9 +407,17 @@ module Rigor
             case method_name
             when :dig then !args.empty? && args.all? { |arg| literal_key?(arg) }
             when :[], :fetch then !args.empty? && literal_key?(args.first)
+            when :at, :slice then tuple_index_read?(args)
             when :first, :last then true
             else false
             end
+          end
+
+          # Issue #3333 — `at(i)` / `slice(i)` are `[]`'s single-index read on a Tuple member. Only the one-Integer
+          # form is offered: a `slice` Range or `(start, length)` keeps its projection answer on a union, and these
+          # selectors are not key reads on a HashShape ({#hash_key_read?}).
+          def tuple_index_read?(args)
+            args.size == 1 && args.first.is_a?(Type::Constant) && args.first.value.is_a?(Integer)
           end
 
           def literal_key?(arg)
@@ -430,7 +442,7 @@ module Rigor
           end
 
           def hash_key_read?(method_name)
-            method_name != :first && method_name != :last
+            !TUPLE_ONLY_READS.include?(method_name)
           end
 
           def dispatch_one(receiver, method_name, args, environment, block_type, self_type_override = nil, # rubocop:disable Metrics/ParameterLists

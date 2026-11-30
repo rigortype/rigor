@@ -59,8 +59,8 @@ RSpec.describe Rigor::Inference::ProjectSeedTables do
   let(:per_file_members) do
     %i[
       declared_types class_ivars class_cvars program_globals program_global_seeds local_constant_names
-      published_constant_alias_names published_constant_ivars patched_line_readers clears_last_status
-      defines_case_equality implicit_self_evidence in_effect_refinements
+      published_constant_alias_names published_constant_ivars published_constant_cvars patched_line_readers
+      clears_last_status defines_case_equality implicit_self_evidence in_effect_refinements
     ]
   end
 

@@ -687,6 +687,11 @@ lib/rigor/inference/scope_indexer/program_globals.rb:
   producers:
     Rigor::Inference::ScopeIndexer::ProgramGlobals#gather_global_writes: grandfathered
     Rigor::Inference::ScopeIndexer::ProgramGlobals#record_global_write: grandfathered
+lib/rigor/inference/scope_indexer/published_constant_cvars.rb:
+  computes: 'issue #3443, per class, the class variables whose class-cvar seed may be a copy of a constant the project published, joined along the in-file superclass tree as the class-cvar census is'
+  producers:
+    Rigor::Inference::ScopeIndexer::PublishedConstantCvars#gather: 'issue #3443, gathers the cvar writes of one def or class body up to the next def, class or module, as the class-cvar census''s gather does; the class it records under is the prefix its caller passes from the DeclarationWalk context and it derives no context of its own'
+    Rigor::Inference::ScopeIndexer::PublishedConstantCvars::Collector: 'issue #3443, a collector on the shared DeclarationWalk keyed exactly as ClassCvarsCollector is: each def and class body''s writes under the context''s prefix, and the headers CvarHierarchy.record takes from the context and body context'
 lib/rigor/inference/scope_indexer/published_constant_ivars.rb:
   computes: per class, the instance variables whose seed is a copy of a constant the project published; it asks DeclarationWalk::Rules for every declaration context and keeps the walk that threads the owner of each write
   producers:

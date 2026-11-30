@@ -51,7 +51,8 @@ module Rigor
       #   the return memo.
       #
       # - a value COPIED out of such a constant before the predicate reads it (issue #667) — into a local
-      #   (`m = AppConfig::MODE; m == :x`), into an ivar (`@mode = AppConfig::MODE` in `initialize`), or
+      #   (`m = AppConfig::MODE; m == :x`), into an ivar (`@mode = AppConfig::MODE` in `initialize`) or a class
+      #   variable (`@@mode = AppConfig::MODE` in `def self.setup`, issue #3443), or
       #   through a same-file alias (`MODE2 = AppConfig::MODE`). A copy has no spelling for the root walk to
       #   recognise, so the provenance is stamped on the value where the copy happens and travels with it:
       #   the first two on the `Scope` flow carrier `published_constant_sourced` (dropped by any rebinding,
@@ -81,6 +82,7 @@ module Rigor
           when Prism::ConstantReadNode, Prism::ConstantPathNode then published_constant_node?(node, scope)
           when Prism::LocalVariableReadNode then scope.published_constant_sourced?(:local, node.name)
           when Prism::InstanceVariableReadNode then scope.published_constant_sourced?(:ivar, node.name)
+          when Prism::ClassVariableReadNode then scope.published_constant_sourced?(:cvar, node.name)
           when Prism::CallNode then rooted_call?(node, scope, depth)
           else rooted_through_composition?(node, scope, depth)
           end

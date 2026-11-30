@@ -132,6 +132,13 @@ module Rigor
       @discovery.published_constant_ivars[class_name] || EMPTY_PUBLISHED_CONSTANT_IVARS
     end
 
+    # Issue #3443 — the class-variable twin of {#published_constant_ivars_for}: the cvar names of `class_name`
+    # whose class-cvar seed may come from a foreign published constant. `StatementEvaluator#seed_class_cvars`
+    # stamps the flow mark for these at method-body entry; a method-local write then drops it through `with_cvar`.
+    def published_constant_cvars_for(class_name)
+      @discovery.published_constant_cvars[class_name] || EMPTY_PUBLISHED_CONSTANT_IVARS
+    end
+
     # Issue #644 — true when the constant reference `name` (as written: `MODE` or `AppConfig::MODE`) is
     # published by the cross-file value-constant table and is NOT assigned by the file being analysed: a
     # value this file's author cannot see the declaration of. {Analysis::CheckRules::PublishedConstantGuard}
@@ -295,8 +302,9 @@ module Rigor
     # ADR-58 set would be the third establishing transition its *Non-transitivity* passage reserves as a
     # decision, on a Set that already carries two opposite join policies.
     EMPTY_PUBLISHED_CONSTANT_SOURCED = Set.new.freeze
-    # Issue #667 — the empty answer of {#published_constant_ivars_for}, so a class with no such ivar (every
-    # class in a project that publishes nothing) allocates none.
+    # Issue #667 — the empty answer of {#published_constant_ivars_for} (and, #3443, of
+    # {#published_constant_cvars_for}), so a class with no such variable (every class in a project that publishes
+    # nothing) allocates none.
     EMPTY_PUBLISHED_CONSTANT_IVARS = Set.new.freeze
     # The index `||=` sites of a repeating block body whose slot an earlier run of the body may have filled,
     # keyed by node identity and laid at the body's entry by a block-return pass or by `StatementEvaluator`'s
@@ -1079,8 +1087,19 @@ module Rigor
       @declaration_sourced.include?([:gradual_narrowing, name.to_sym])
     end
 
+    # Issue #3443 — a write is flow-live for the published-constant mark, as {#with_ivar}'s is: the new value need
+    # not be a copy of anything, and `with_published_constant_mark` re-stamps afterward when it is.
     def with_cvar(name, type)
-      rebuild(cvars: @cvars.merge(name.to_sym => type).freeze)
+      rebuild(cvars: @cvars.merge(name.to_sym => type).freeze,
+              published_constant_sourced: drop_published_constant_sourced_for(:cvar, name))
+    end
+
+    # Issue #3443 — {#with_cvar}, then, when `copy` holds, the #667 published-constant mark on the cvar: the write
+    # (`StatementEvaluator#eval_cvar_write`) or the method-entry seed (`#seed_class_cvars`) of a copy of a constant
+    # another file publishes.
+    def with_cvar_copy(name, type, copy)
+      bound = with_cvar(name, type)
+      copy ? bound.with_published_constant_mark(:cvar, name) : bound
     end
 
     # Issue #1362 — a write or narrowing of a global is flow-live, so it drops the ADR-58 `:global` mark

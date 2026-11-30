@@ -585,6 +585,152 @@ RSpec.describe "cross-file value constants" do
     end
   end
 
+  # Issue #3443 — the class-variable twin of #667's ivar copy. The write and the read sit in different method
+  # bodies, so the provenance rides the class-cvar census (`ScopeIndexer::PublishedConstantCvars`) and is stamped
+  # on the seed at method entry; a same-method copy is stamped at the write. Each withholding is paired with a
+  # shape that must keep firing.
+  describe "a class variable copied out of a published constant (#3443)" do
+    let(:config) { "MODE = :production\n" }
+
+    it "withholds the issue's two rows, a cvar written in one singleton method and read in another" do
+      reader = <<~RUBY
+        class K
+          def self.setup
+            @@y = MODE == :production
+          end
+
+          def self.chk = @@y ? 1 : 2
+        end
+
+        class L
+          def self.setup
+            @@z = MODE
+          end
+
+          def self.chk = @@z == :production ? 1 : 2
+        end
+      RUBY
+      expect(flow_warnings("a.rb" => config, "c.rb" => reader)).to eq([])
+    end
+
+    it "withholds a cvar written and read in instance methods" do
+      reader = <<~RUBY
+        class K
+          def setup
+            @@y = MODE
+          end
+
+          def chk = @@y == :production ? 1 : 2
+        end
+      RUBY
+      expect(flow_warnings("a.rb" => config, "c.rb" => reader)).to eq([])
+    end
+
+    it "withholds when the copy is a class-body write the seed joins" do
+      # The class body's `@@y = MODE` only joins the `def` write's entry, which alone would seed `:production`.
+      reader = <<~RUBY
+        class K
+          @@y = MODE
+
+          def self.reset
+            @@y = :production
+          end
+
+          def self.chk = @@y == :production ? 1 : 2
+        end
+      RUBY
+      expect(flow_warnings("a.rb" => config, "c.rb" => reader)).to eq([])
+    end
+
+    it "withholds when the copy is an `@@y ||= MODE` the seed does not type" do
+      reader = <<~RUBY
+        class K
+          def self.setup
+            @@y = :production
+          end
+
+          def self.default
+            @@y ||= MODE
+          end
+
+          def self.chk = @@y == :production ? 1 : 2
+        end
+      RUBY
+      expect(flow_warnings("a.rb" => config, "c.rb" => reader)).to eq([])
+    end
+
+    it "withholds in a subclass whose seed the superclass's copy joins" do
+      # Ruby keeps one slot for the tree, and the class-cvar seed is joined along it, so the mark is too.
+      reader = <<~RUBY
+        class Base
+          def self.setup
+            @@y = MODE
+          end
+        end
+
+        class Sub < Base
+          def self.reset
+            @@y = :production
+          end
+
+          def self.chk = @@y == :production ? 1 : 2
+        end
+      RUBY
+      expect(flow_warnings("a.rb" => config, "c.rb" => reader)).to eq([])
+    end
+
+    it "withholds a copy read in the method that made it" do
+      reader = <<~RUBY
+        class K
+          def self.chk
+            @@y = MODE
+            @@y == :production ? 1 : 2
+          end
+        end
+      RUBY
+      expect(flow_warnings("a.rb" => config, "c.rb" => reader)).to eq([])
+    end
+
+    it "keeps firing on a cvar copied from a constant this file declares, or seeded from a literal" do
+      source = <<~RUBY
+        class Own
+          OWN = :production
+
+          def self.setup
+            @@y = OWN
+          end
+
+          def self.chk = @@y == :production ? 1 : 2
+        end
+
+        class Lit
+          def self.setup
+            @@y = :production
+          end
+
+          def self.chk = @@y == :production ? 1 : 2
+        end
+      RUBY
+      expect(flow_warnings("a.rb" => config, "c.rb" => source)).to eq(["c.rb:16", "c.rb:8"])
+    end
+
+    it "drops the mark when the method rebinds the cvar before the test" do
+      reader = <<~RUBY
+        class K
+          def self.setup
+            @@y = MODE
+          end
+
+          def self.chk
+            @@y = :production
+            @@y == :production ? 1 : 2
+          end
+        end
+      RUBY
+      expect(flow_warnings("a.rb" => config, "c.rb" => reader)).to eq(["c.rb:8"])
+    end
+  end
+
   describe "write forms the conflict rule must see" do
     # Each of these is a SECOND assignment to a name another file publishes. If the census cannot see the
     # form, the name publishes a value the program does not have — the conflict rule bypassed rather than a

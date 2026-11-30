@@ -43,6 +43,7 @@ module Rigor
       :local_constant_names,
       :published_constant_alias_names,
       :published_constant_ivars,
+      :published_constant_cvars,
       :data_member_layouts,
       :struct_member_layouts,
       :param_inferred_types,
@@ -135,7 +136,8 @@ module Rigor
           published_constant_names: "the last segments of the constants the project publishes",
           local_constant_names: "the last segments of the constants the analysed file assigns",
           published_constant_alias_names: "the file's constants copied straight from a published one",
-          published_constant_ivars: "the ivars each class seeds from a published constant"
+          published_constant_ivars: "the ivars each class seeds from a published constant",
+          published_constant_cvars: "the class variables each class seeds from a published constant"
         }.freeze,
         single_valued: {
           discovered_def_nodes: "the def node each instance method resolves to",
@@ -573,6 +575,9 @@ module Rigor
         # published something, so a project with no cross-file value constants pays no walk.
         published_constant_alias_names: EMPTY_NAME_SET,
         published_constant_ivars: EMPTY_TABLE,
+        # Issue #3443 — the class-variable twin of `published_constant_ivars`: `{class name => Set[cvar name]}` for
+        # a cvar whose class-cvar seed may be such a copy (`@@mode = AppConfig::MODE` in `def self.setup`).
+        published_constant_cvars: EMPTY_TABLE,
         data_member_layouts: EMPTY_TABLE,
         struct_member_layouts: EMPTY_TABLE,
         # ADR-67 WD3 — the call-site parameter-inference table, keyed by `[class_name, method_name, kind]` (the

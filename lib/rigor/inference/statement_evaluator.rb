@@ -1568,8 +1568,8 @@ module Rigor
       end
 
       def eval_cvar_write(node)
-        rhs_type, post_rhs = sub_eval(node.value, scope)
-        [rhs_type, post_rhs.with_cvar(node.name, rhs_type)]
+        rhs, post = sub_eval(node.value, scope) # Issue #3443 — `with_cvar_copy` stamps a published-constant copy.
+        [rhs, post.with_cvar_copy(node.name, rhs, published_constant_copy?(node.value, rhs, post))]
       end
 
       def eval_global_write(node)
@@ -9081,7 +9081,8 @@ module Rigor
         seeded = scope.class_cvars_for(path)
         return body_scope if seeded.empty?
 
-        seeded.reduce(body_scope) { |acc, (name, type)| acc.with_cvar(name, type) }
+        marked = scope.published_constant_cvars_for(path) # Issue #3443 — the cross-method half of the copy mark.
+        seeded.reduce(body_scope) { |acc, (name, type)| acc.with_cvar_copy(name, type, marked.include?(name)) }
       end
 
       # Globals are process-wide. The body scope already inherited the program-global tables through its discovery

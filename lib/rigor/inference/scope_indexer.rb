@@ -61,6 +61,7 @@ require_relative "declaration_walk/rules"
 require_relative "scope_indexer/class_declarations"
 require_relative "scope_indexer/literal_receiver_mutations"
 require_relative "scope_indexer/published_constant_ivars"
+require_relative "scope_indexer/published_constant_cvars"
 require_relative "scope_indexer/class_cvar_census"
 require_relative "scope_indexer/shared_walk_tables"
 require_relative "scope_indexer/mutated_carrier_widening"
@@ -203,6 +204,7 @@ module Rigor
         )
         seeded_scope = seed_constant_tables(seeded_scope, default_scope, in_source_constants, root)
         seeded_scope = PublishedConstantIvars.seed_published_constant_ivars(seeded_scope, root)
+        seeded_scope = PublishedConstantCvars.seed_published_constant_cvars(seeded_scope, root)
 
         # Slice 7 phase 12. In-source method discovery. Walks every class/module body for `Prism::DefNode` and
         # recognised `define_method` calls and records the introduced method names. `rigor check` consults the table to

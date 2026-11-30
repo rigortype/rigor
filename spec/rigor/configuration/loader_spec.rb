@@ -215,6 +215,8 @@ RSpec.describe Rigor::Configuration::Loader do
       end
     end
 
+    # Guard, not a pin: libyaml handles the BOM and the encoding of the binary read, and no line of the
+    # restricted read carries it. It keeps the restricted read at parity with `safe_load_file`.
     it "reads a UTF-8 file with a BOM inside the block, as safe_load_file does" do
       Dir.mktmpdir do |dir|
         path = File.absolute_path(write(dir, "bom.yml", "\uFEFFname: é\n"))

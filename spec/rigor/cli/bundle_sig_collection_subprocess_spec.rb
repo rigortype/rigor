@@ -263,7 +263,7 @@ RSpec.describe "bundle sig/ beside its rbs collection copy (subprocess)" do
 
     def expect_no_cache_answer(*flags)
       cold = check_run("[]", *flags)
-      expect(cold).not_to match(/EISDIR|EACCES|Is a directory|Permission denied/)
+      expect(cold).not_to match(/EISDIR|EACCES|ELOOP|ENOENT|Is a directory|Permission denied|symbolic links/)
       expect(cold).to include("undefined method `no_a' for Integer").and include("undefined method `zz'")
       expect(check_run("[]", *flags)).to eq(cold)
       expect(check_run("[]", "--no-cache")).to eq(cold)
@@ -284,6 +284,54 @@ RSpec.describe "bundle sig/ beside its rbs collection copy (subprocess)" do
         File.chmod(0o000, project_sig_file)
         expect_no_cache_answer(*flags)
       end
+
+      # #3469 — a symlink loop (ELOOP) and a dangling symlink (ENOENT) named `*.rbs`, in a gem's sig/, the project's
+      # own sig/ and an rbs collection copy.
+      {
+        "a symlink loop" => ->(root) { make_symlink_loop(root) },
+        "a dangling symlink" => ->(root) { File.symlink("missing.rbs", File.join(root, "y.rbs")) }
+      }.each do |shape, make|
+        { "a bundle gem's sig/" => :gem, "the project's own sig/" => :project,
+          "an rbs collection copy" => :collection }.each do |where, root_kind|
+          it "answers as --no-cache does for #{shape} in #{where}#{mode}" do
+            instance_exec(signature_root(root_kind), &make)
+            expect_no_cache_answer(*flags)
+          end
+        end
+      end
+
+      it "answers as --no-cache does for a symlinked directory loop under sig/ (sig/a -> sig)#{mode}" do
+        FileUtils.mkdir_p(File.join(dir, "sig"))
+        File.write(File.join(dir, "sig", "z.rbs"), "class Baz\nend\n")
+        File.symlink("..", File.join(dir, "sig", "a"))
+        File.symlink(".", File.join(dir, "sig", "b"))
+        expect_no_cache_answer(*flags)
+      end
+    end
+
+    it "gives a --workers 2 run the --workers 1 answer beside a symlink loop" do
+      make_symlink_loop(signature_root(:project))
+      2.times { |i| File.write(File.join(dir, "lib", "b#{i}.rb"), "Bar.new.a.no_a\n") }
+      expect_no_cache_answer("--workers", "2")
+      expect(check_run("[]", "--no-cache", "--workers", "2")).to eq(check_run("[]", "--no-cache", "--workers", "1"))
+    end
+
+    def make_symlink_loop(root)
+      File.symlink("loop.rbs", File.join(root, "x.rbs"))
+      File.symlink("x.rbs", File.join(root, "loop.rbs"))
+    end
+
+    def signature_root(kind)
+      root =
+        case kind
+        when :gem then gem_sig
+        when :project then File.join(dir, "sig")
+        when :collection
+          install_gem("bargem", bundle_rbs: gem_a, collection_rbs: "class Bar\n  def b: () -> Integer\nend\n")
+          File.join(dir, ".gem_rbs_collection", "bargem", "1.0")
+        end
+      FileUtils.mkdir_p(root)
+      root
     end
   end
 end

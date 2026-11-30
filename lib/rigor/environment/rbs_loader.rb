@@ -956,6 +956,7 @@ module Rigor
 
           content = File.read(file, encoding: "UTF-8")
           peers.any? { |buffer| buffer.content == content }
+        # Defensive: the caller has already skipped an unreadable file through `parse_signature_file`.
         rescue *UnreadableSignature::ERRORS
           false
         end

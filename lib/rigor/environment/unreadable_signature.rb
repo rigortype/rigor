@@ -10,10 +10,12 @@ module Rigor
     # - `EISDIR` — a directory named `*.rbs`
     # - `EACCES` — a file the user cannot read (`chmod 000`)
     # - `ELOOP` — a symlink loop (`x.rbs -> loop.rbs -> x.rbs`)
+    # - `ENOTDIR` — a symlink through a file (`w.rbs -> foo.rbs/inner`)
+    # - `ENAMETOOLONG` — a symlink whose target is longer than the system's name limit
     #
     # Named subclasses rather than `SystemCallError`, so an unexpected I/O failure still surfaces.
     module UnreadableSignature
-      ERRORS = [Errno::ENOENT, Errno::EISDIR, Errno::EACCES, Errno::ELOOP].freeze
+      ERRORS = [Errno::ENOENT, Errno::EISDIR, Errno::EACCES, Errno::ELOOP, Errno::ENOTDIR, Errno::ENAMETOOLONG].freeze
     end
   end
 end

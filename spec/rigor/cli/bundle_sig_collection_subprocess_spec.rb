@@ -263,7 +263,7 @@ RSpec.describe "bundle sig/ beside its rbs collection copy (subprocess)" do
 
     def expect_no_cache_answer(*flags)
       cold = check_run("[]", *flags)
-      expect(cold).not_to match(/EISDIR|EACCES|ELOOP|ENOENT|Is a directory|Permission denied|symbolic links/)
+      expect(cold).not_to match(/Errno|Is a directory|Permission denied|symbolic links|Not a directory|too long/)
       expect(cold).to include("undefined method `no_a' for Integer").and include("undefined method `zz'")
       expect(check_run("[]", *flags)).to eq(cold)
       expect(check_run("[]", "--no-cache")).to eq(cold)
@@ -290,7 +290,12 @@ RSpec.describe "bundle sig/ beside its rbs collection copy (subprocess)" do
       # before #3469, and they pin that it stays so.
       {
         "a symlink loop" => ->(root) { make_symlink_loop(root) },
-        "a dangling symlink" => ->(root) { File.symlink("missing.rbs", File.join(root, "y.rbs")) }
+        "a dangling symlink" => ->(root) { File.symlink("missing.rbs", File.join(root, "y.rbs")) },
+        "a symlink through a file (ENOTDIR)" => lambda { |root|
+          File.write(File.join(root, "plain.txt"), "")
+          File.symlink("plain.txt/inner", File.join(root, "w.rbs"))
+        },
+        "a symlink whose target name is too long (ENAMETOOLONG)" => ->(root) { File.symlink("a" * 300, File.join(root, "n.rbs")) }
       }.each do |shape, make|
         { "a bundle gem's sig/" => :gem, "the project's own sig/" => :project,
           "an rbs collection copy" => :collection }.each do |where, root_kind|

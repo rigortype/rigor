@@ -395,6 +395,36 @@ RSpec.describe "rigor lens" do
       .to start_with("(untyped x) { (::Integer, name: ::String) -> (::Integer | nil) } -> ")
   end
 
+  # #3469 — a signature file the loader cannot read is folded into `signature_digest` as `unreadable` instead of
+  # crashing the run; the analysed files read as they do without it.
+  {
+    "a symlink loop" => lambda {
+      File.symlink("loop.rbs", "sig/x.rbs")
+      File.symlink("x.rbs", "sig/loop.rbs")
+    },
+    "a dangling symlink" => -> { File.symlink("missing.rbs", "sig/y.rbs") },
+    "a directory named d.rbs" => -> { FileUtils.mkdir_p("sig/d.rbs") },
+    "a mode-000 z.rbs" => lambda {
+      File.write("sig/z.rbs", "class Zed\nend\n")
+      File.chmod(0o000, "sig/z.rbs")
+    },
+    "a symlink through a file" => -> { File.symlink("order.rbs/inner", "sig/w.rbs") },
+    "a symlink whose target name is too long" => -> { File.symlink("a" * 300, "sig/n.rbs") }
+  }.each do |shape, make|
+    it "reads a project with #{shape} in sig/ as it reads one without" do
+      skip "root reads a chmod 000 file" if shape.include?("mode-000") && Process.uid.zero?
+      _, clean, = lens(["--format=json", "lib/shop.rb", "lib/order.rb"])
+      instance_exec(&make)
+      status, out, err = lens(["--format=json", "lib/shop.rb", "lib/order.rb"])
+
+      expect(status).to eq(0), err
+      expect(JSON.parse(out)["files"]).to eq(JSON.parse(clean)["files"])
+      expect(JSON.parse(out)["context"]["signature_digest"]).not_to eq(JSON.parse(clean)["context"]["signature_digest"])
+    ensure
+      File.chmod(0o644, "sig/z.rbs") if File.exist?("sig/z.rbs")
+    end
+  end
+
   it "exits 64 for a configuration file that does not exist" do
     status, out, = lens(["--config=nope.yml", "lib/order.rb"])
 

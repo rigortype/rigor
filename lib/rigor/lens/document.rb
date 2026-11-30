@@ -4,6 +4,7 @@ require "json"
 
 require_relative "../version"
 require_relative "../cache/engine_source"
+require_relative "../cache/rbs_descriptor"
 require_relative "../analysis/run_cache_key"
 require_relative "../rooted_glob"
 
@@ -62,9 +63,17 @@ module Rigor
 
       def signature_digest
         listing = signature_roots.flat_map { |root| RootedGlob.glob(root, "**/*.rbs") }.sort.map do |path|
-          "#{relative(path)}\t#{Lens.digest(File.binread(path))}\n"
+          "#{relative(path)}\t#{signature_file_digest(path)}\n"
         end
         Lens.digest(listing.join)
+      end
+
+      # Issue #3469 — a file the RBS loader skips as unreadable (a symlink loop, a dangling symlink, a directory
+      # named `*.rbs`, `chmod 000`) folds in the cache's `unreadable` marker instead of raising.
+      def signature_file_digest(path)
+        Lens.digest(File.binread(path))
+      rescue *Environment::UnreadableSignature::ERRORS
+        Cache::RbsDescriptor::UNREADABLE_DIGEST
       end
 
       def lockfiles

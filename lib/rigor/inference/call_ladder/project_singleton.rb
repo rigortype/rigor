@@ -4,7 +4,7 @@ require_relative "../../memo_audit"
 require_relative "../../type"
 require_relative "../singleton_external_ahead"
 require_relative "../singleton_hook_decline"
-require_relative "../singleton_included_hook"
+require_relative "../singleton_hook_definers"
 require_relative "../singleton_object_constant"
 
 module Rigor
@@ -24,7 +24,7 @@ module Rigor
       # `class_graph_buckets`, `positional_correspondence`, `infer_user_method_return` and `degrade_if_overridable`.
       # `CallLadder::PORT` lists them, and `spec/rigor/inference/call_ladder/port_spec.rb` fails a call on the typer
       # that is not one of them. A function that only reads the scope takes it as a parameter and never sees the typer.
-      module ProjectSingleton # rubocop:disable Metrics/ModuleLength
+      module ProjectSingleton
         module_function
 
         # The project-side singleton-method band: a `Foo.bar` call resolved against a `class << …` / `def self.…`
@@ -299,15 +299,13 @@ module Rigor
         # its `attr_*` and `define_method` rows, and the module's `def self.extended` hook may define any name on the
         # extender, so it withholds too.
         #
-        # An `inherited` hook anywhere on the chain past the receiver's own entry runs when the receiver's class is
-        # created and may define any singleton method on it (`def self.inherited(s) = s.define_singleton_method(:x)`),
-        # so a `def` the receiver only inherits is withheld then as well: a class's `def self.inherited`, or an
-        # `inherited` an extended module defines.
+        # A hook that runs as the receiver's class is created or includes a module, an `inherited` or `included` hook,
+        # may define the name too, so a `def` the receiver only inherits is withheld then as well
+        # ({SingletonHookDefiners}).
         def dynamic_singleton_definer_ahead?(class_name, method_name, owner, scope)
           name = method_name.to_sym
           chain = Scope::ResolutionChain.for(scope, class_name.to_s, :singleton, :methods)
-          return true if SingletonIncludedHook.ahead?(chain, owner.to_s, scope) ||
-                         (class_name.to_s != owner.to_s && inherited_hook_on_chain?(chain, class_name.to_s, scope))
+          return true if SingletonHookDefiners.ahead?(chain, class_name.to_s, owner.to_s, scope)
 
           chain.entries.each do |entry|
             next if entry.external?
@@ -317,18 +315,6 @@ module Rigor
             return true if entry.side == :singleton && chain.hook_open_nodes.include?(entry.name)
           end
           false
-        end
-
-        def inherited_hook_on_chain?(chain, receiver_name, scope)
-          chain.entries.any? do |entry|
-            next false if entry.external? || entry.name == receiver_name
-
-            if entry.side == :singleton
-              !scope.singleton_def_for(entry.name, :inherited).nil?
-            else
-              scope.discovered_method?(entry.name, :inherited, :instance)
-            end
-          end
         end
 
         def entry_defines_without_def?(entry, name, scope)
@@ -367,7 +353,7 @@ module Rigor
                              :singleton_hook_order_split?, :singleton_mixin_split?, :singleton_prepend_split?,
                              :unordered_prepend_definer?, :unnamed_singleton_mixin_split?, :answered_ahead?,
                              :level_start_of, :own_singleton_index, :positioned_singleton_definer,
-                             :singleton_copy_head, :dynamic_singleton_definer_ahead?, :inherited_hook_on_chain?,
+                             :singleton_copy_head, :dynamic_singleton_definer_ahead?,
                              :entry_defines_without_def?, :try_singleton_object_constant_inference
       end
     end

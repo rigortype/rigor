@@ -116,16 +116,18 @@ RSpec.describe "a project singleton override of a Module method wins on the clas
   # A module's `included` hook runs when the class includes it and may define the name on the class, ahead of the
   # superclass's `def` (#3373).
   it "types the call Dynamic when a nearer included module's hook may define the name" do
-    expect(dumps(<<~RUBY)).to eq(["Dynamic[top]", "\"s\"", "\"s\""])
+    expect(dumps(<<~RUBY)).to eq(["Dynamic[top]", "\"s\"", "Dynamic[top]", "Dynamic[top]"])
       class Dd; def self.dyn = "s"; end
       module Hk; def self.included(base) = base.define_singleton_method(:dyn) { 1 }; end
       class Ee < Dd; include Hk; end
       module Pl; def other = 1; end
       class Ff < Dd; include Pl; end
-      class Gg < Dd; prepend Hk; end
+      class Gg < Dd; include Hk; prepend Hk; end
+      class Hh < Dd; prepend Hk; end
       Rigor.dump_type(Ee.dyn) # 1
       Rigor.dump_type(Ff.dyn) # "s"
-      Rigor.dump_type(Gg.dyn) # "s": `prepend` runs `prepended`, not `included`
+      Rigor.dump_type(Gg.dyn) # 1: `include Hk` runs `included` whatever a later `prepend` does
+      Rigor.dump_type(Hh.dyn) # "s" in Ruby, but the mixin table cannot tell it from Gg's include + prepend
     RUBY
     expect(undefined_methods(<<~RUBY)).to eq([])
       class Dd; def self.dyn = "s"; end

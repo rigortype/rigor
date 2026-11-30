@@ -56,3 +56,12 @@ assert_type("Integer", PlainStruct.new(some_int).double)
 assert_type("0", PlainStruct.new(3).down)
 assert_type("0", PlainData.new(3).down)
 assert_type("Integer", PlainStruct.new(some_int).down)
+
+# The field values are capped at 64 nodes like the arguments (separately from them). Past the cap the
+# frame takes the plain guard: [1] * 50 grows by one element per frame and stops at 81, so Ruby returns
+# 81, which `Dynamic[top]` covers.
+CapStruct = Struct.new(:x, :y, :z) do
+  def big = x.size > 80 ? x.size : CapStruct.new([*x, 1], y, z).big
+end
+CAP_SEED = [1] * 50
+assert_type("Dynamic[top]", CapStruct.new(CAP_SEED, CAP_SEED, 0).big)

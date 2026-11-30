@@ -13,3 +13,4 @@ assertions:
   '10': '0'
   '11': '0'
   '12': Integer
+  '13': Dynamic[top]

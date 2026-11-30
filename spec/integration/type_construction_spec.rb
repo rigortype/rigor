@@ -3140,6 +3140,22 @@ RSpec.describe "Rigor type construction (integration)" do
       end
     end
 
+    describe "fixtures/recursive_struct_receiver.rb — issue #3184 a Struct receiver's fields do not key the guard" do
+      let(:harness) { harness_for("recursive_struct_receiver") }
+
+      # Before the fix the `up`, `ping`, `nest` and Data rows overflowed the stack: each frame's receiver
+      # described its new field values, so the recursion guard never saw the same signature twice.
+      it "bounds recursion on a new Struct or Data instance and keeps the terminating answers" do
+        mismatches = Timeout.timeout(60) { harness.errors.select { |d| d.message.start_with?("assert_type ") } }
+        expect(mismatches).to be_empty
+      end
+
+      it "reports no internal analyzer error" do
+        crashes = Timeout.timeout(60) { harness.diagnostics.map(&:message).grep(/internal analyzer error/) }
+        expect(crashes).to be_empty
+      end
+    end
+
     describe "fixtures/recursive_unroll_clamp.rb — ADR-55 WD1 precision-envelope clamps" do
       let(:harness) { harness_for("recursive_unroll_clamp") }
 

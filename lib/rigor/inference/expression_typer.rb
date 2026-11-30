@@ -2644,8 +2644,9 @@ module Rigor
         # `accepts_one` → `accepts_dynamic` → `accepts`) recurse unboundedly whenever the carried argument
         # types differ at each level — observed as a `SystemStackError` once implicit-self calls began
         # resolving during the main walk. `describe(:short)` keeps non-Nominal receivers (the implicit
-        # `Object` carrier for top-level / DSL-block defs) printable.
-        plain_signature = [receiver.describe(:short), def_node.name]
+        # `Object` carrier for top-level / DSL-block defs) printable. A `Struct` / `Data` instance is keyed
+        # without its field values ({#recursion_receiver_descriptor}).
+        plain_signature = [recursion_receiver_descriptor(receiver), def_node.name]
         stack = typing_state.stack(INFERENCE_GUARD)
 
         # WD0 (RIGOR_BUDGET_TRACE) — one entry into user-method return inference. No-op when disabled.
@@ -2923,7 +2924,7 @@ module Rigor
         # outermost entry; exhaustion or value blow-up falls back to the plain `(receiver, method)` guard —
         # today's behaviour. Non-constant args never reach this path.
         signature = plain_signature
-        value_key = constant_argument_value_key(arg_types)
+        value_key = recursion_value_key(receiver, arg_types)
         extended = value_key && unroll_fuel_remaining(stack).positive?
         signature = [plain_signature, value_key] if extended
 
@@ -2939,7 +2940,8 @@ module Rigor
           # Issue #3162 — the summary is read only where its frame covers the re-entry's own parameter
           # bindings and block. A value-keyed re-entry is tested like any other: the unroll frame it
           # re-enters holds its constants, but the summary it reads is the outermost frame's.
-          floor = uncovered_reentry_floor(summaries[plain_signature], def_node, body_scope, positionals_unknown)
+          floor = uncovered_reentry_floor(summaries[plain_signature], def_node, body_scope, receiver,
+                                          positionals_unknown)
           return floor || consult_summary(summaries, plain_signature)
         end
 
@@ -3238,9 +3240,9 @@ module Rigor
       # switched the summary to its floor ({#floored_uncovered_reentries?}) it still reads the summary,
       # so a body whose iterate is `bot` reaches the widened retry as before. On the floor it answers
       # `untyped`, the pre-slice-2 observable for an in-cycle call.
-      def uncovered_reentry_floor(entry, def_node, body_scope, positionals_unknown)
+      def uncovered_reentry_floor(entry, def_node, body_scope, receiver, positionals_unknown)
         return nil if entry.nil?
-        return nil if summary_covers_reentry?(entry, def_node, body_scope.locals, positionals_unknown)
+        return nil if summary_covers_reentry?(entry, def_node, body_scope.locals, receiver, positionals_unknown)
 
         entry[:uncovered] = true
         return nil unless entry[:floor]
@@ -3260,8 +3262,11 @@ module Rigor
       # `*rest`) is covered, and any other is not.
       #
       # The block is part of the frame too: `yield` answers the frame's block ({#reentry_block_covered?}).
-      def summary_covers_reentry?(entry, def_node, locals, positionals_unknown)
+      # So is `self` (issue #3184): a `Struct` / `Data` re-entry whose field values differ from the frame's
+      # shares its plain signature ({#recursion_receiver_descriptor}) but not its return.
+      def summary_covers_reentry?(entry, def_node, locals, receiver, positionals_unknown)
         return false unless reentry_block_covered?(entry, def_node)
+        return false unless binding_covers?(entry[:receiver], receiver)
 
         kept = (entry[:kept] ||= kept_positional_parameters(def_node, entry[:receiver])) if positionals_unknown
         frame = entry[:locals]
@@ -3581,6 +3586,42 @@ module Rigor
         return nil if keys.sum { |_, size| size } > RECURSION_VALUE_SIZE_CAP
 
         keys.map(&:first)
+      end
+
+      # Issue #3184 — the receiver half of the guard signature. A `Struct` / `Data` instance describes its field
+      # values (`Pt(x: 1)`), so recursing on a new instance (`Pt.new(x + 1).m`) would never meet the guard. It is
+      # keyed by class and member names; pinned field values unroll under the fuel ({#recursion_value_key}).
+      def recursion_receiver_descriptor(receiver)
+        case receiver
+        when Type::StructInstance, Type::DataInstance
+          kind = receiver.is_a?(Type::StructInstance) ? "Struct" : "Data"
+          "#{receiver.class_name || kind}(#{kind}: #{receiver.member_names.join(', ')})"
+        else receiver.describe(:short)
+        end
+      end
+
+      # The ADR-55 slice 1 value key: the pinned argument values, after a `Struct` / `Data` receiver's pinned
+      # field values (#3184). Nil when an argument or field is not value-pinned, or the values are too large.
+      def recursion_value_key(receiver, arg_types)
+        fields = pinned_receiver_fields(receiver)
+        return constant_argument_value_key(arg_types) if fields.nil?
+
+        size = fields.sum { |_, field_size| field_size }
+        return nil if size > RECURSION_VALUE_SIZE_CAP
+
+        args = arg_types.empty? ? [] : constant_argument_value_key(arg_types)
+        args && [["r", fields.map(&:first)], *args]
+      end
+
+      def pinned_receiver_fields(receiver)
+        return nil unless receiver.is_a?(Type::StructInstance) || receiver.is_a?(Type::DataInstance)
+
+        receiver.members.map do |_, type|
+          descriptor = pinned_value_descriptor(type)
+          return nil if descriptor.nil?
+
+          descriptor
+        end
       end
 
       # Returns `[descriptor, structural_size]` for a value-pinned type, or nil for anything else. Strings

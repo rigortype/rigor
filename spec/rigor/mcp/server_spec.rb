@@ -717,6 +717,29 @@ RSpec.describe Rigor::MCP::Server do
     end
   end
 
+  # #3432 option B — stdin is the server's JSON-RPC channel, so a `config` (or an include it pulls in) that is not a
+  # regular file is the command's usage error. `/dev/null` stands in for `/dev/stdin` and a FIFO, which a regression
+  # would block on.
+  describe "config argument that is not a regular file" do
+    it "is refused with isError, for the config itself and for an include" do
+      Dir.mktmpdir do |dir|
+        file = File.join(dir, "ok.rb")
+        File.write(file, "x = 1\n")
+        including = File.join(dir, "including.yml")
+        File.write(including, "includes: [#{File::NULL}]\n")
+
+        [File::NULL, including].each do |config|
+          resp = tool_call("rigor_annotate", { "file" => file, "config" => config })
+
+          expect(resp.dig("result", "isError")).to be(true), config
+          expect(resp.dig("result", "content", 0, "text"))
+            .to include("config path is not a regular file: #{File::NULL}"), config
+        end
+        expect(Rigor::Configuration::Loader.regular_files_only?).to be(false)
+      end
+    end
+  end
+
   describe "config_path session default" do
     # A blank per-call `config` names no file: the session default applies, and `--config=` never reaches the CLI.
     it "is used when the per-call config is blank" do

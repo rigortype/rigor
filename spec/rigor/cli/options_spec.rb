@@ -55,6 +55,14 @@ RSpec.describe Rigor::CLI::Options do
       end
     end
 
+    # #3432 — a value that is not valid UTF-8 is refused before `strip`, which raises on it.
+    it "refuses a value that is not valid UTF-8" do
+      value = (+"\xFFx").force_encoding(Encoding::UTF_8)
+
+      expect { described_class.config_path(value) }
+        .to raise_error(Rigor::ConfigurationError, "config file not found: #{value.inspect}")
+    end
+
     it "keeps a readable file it is given" do
       Dir.mktmpdir do |dir|
         Dir.chdir(dir) do

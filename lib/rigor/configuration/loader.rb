@@ -117,8 +117,34 @@ module Rigor
 
       # Returns the path to the config file Rigor would load under auto-discovery, or `nil` when neither
       # candidate exists. Public so the CLI / spec drift checks can introspect the resolved file.
+      #
+      # A candidate that is a directory is the same usage error an explicit `--config=<dir>` is (#3432), not a
+      # silent skip to the next candidate: the user named that file by creating it, and a skip would analyse under
+      # a configuration they did not write.
       def self.discover
-        Defaults::DISCOVERY_ORDER.find { |candidate| File.exist?(candidate) }
+        found = Defaults::DISCOVERY_ORDER.find { |candidate| File.exist?(candidate) }
+        raise ConfigurationError, "config path is a directory: #{found}" if found && File.directory?(found)
+
+        found
+      end
+
+      # #3432 — under `rigor mcp` the process's stdin is the JSON-RPC channel, so a configuration file that is not a
+      # regular file (a FIFO, a device, `/dev/stdin`) would read the protocol stream or block the server. Inside this
+      # block every file {load_with_includes} reads — the `config` argument, the session default, an auto-discovered
+      # file and every include — MUST be `File.file?`. The CLI runs outside it and keeps reading pipes and devices
+      # (`--config=<(generate)`, `--config=/dev/null`), which its user asked for. A process-wide flag, not a
+      # thread-local one, so a command that loads its configuration on another thread is still covered; the MCP
+      # server runs one tool call at a time.
+      def self.regular_files_only
+        previous = @regular_files_only
+        @regular_files_only = true
+        yield
+      ensure
+        @regular_files_only = previous
+      end
+
+      def self.regular_files_only?
+        @regular_files_only == true
       end
 
       # Reads `path` (which MUST exist) plus every file listed in its `includes:` chain, merging them under the
@@ -129,6 +155,9 @@ module Rigor
       def self.load_with_includes(path, visited: Set.new)
         absolute = File.absolute_path(path)
         raise ConfigurationError, "circular include: #{absolute}" if visited.include?(absolute)
+        if regular_files_only? && !File.file?(absolute) && !File.directory?(absolute)
+          raise ConfigurationError, "config path is not a regular file: #{absolute} (rigor mcp reads only regular files)"
+        end
 
         raw = read_yaml(absolute)
         raise ConfigurationError, "config file must be a YAML mapping: #{absolute}" unless raw.is_a?(Hash)
@@ -144,11 +173,24 @@ module Rigor
       # like any other, and escaped as a `Psych::SyntaxError` backtrace naming a file inside Ruby's stdlib.
       # Psych's own `#message` embeds the path in a parenthesised prefix that reads badly after `rigor: `,
       # so the position is re-rendered in the `path:line:column` form the rest of Rigor's output uses.
+      #
+      # #3432 — an alias (`*x`) or a tag/type `safe_load` refuses (`!ruby/object:…`, a `:symbol`) is the same kind of
+      # mistake. Psych raises those without a position, so they name the file only. A directory or an unreadable
+      # file reaching the read (an include, or a file whose mode changed after the CLI's check) is reported in the
+      # words `--config` uses for it.
       def self.read_yaml(absolute)
         YAML.safe_load_file(absolute, aliases: false) || {}
       rescue Psych::SyntaxError => e
         detail = [e.problem, e.context].compact.join(" ")
         raise ConfigurationError, "#{absolute}:#{e.line}:#{e.column}: not valid YAML: #{detail}"
+      rescue Psych::BadAlias
+        raise ConfigurationError, "#{absolute}: YAML aliases are not allowed in a Rigor configuration"
+      rescue Psych::DisallowedClass => e
+        raise ConfigurationError, "#{absolute}: YAML value not allowed in a Rigor configuration: #{e.message}"
+      rescue Errno::EISDIR
+        raise ConfigurationError, "config path is a directory: #{absolute}"
+      rescue Errno::EACCES
+        raise ConfigurationError, "config file not readable: #{absolute}"
       end
 
       def self.merge_includes(data, includes, base_dir, visited)
@@ -157,13 +199,20 @@ module Rigor
         accumulated = {}
         includes.each do |inc|
           inc_path = ConfigPath.absolute(inc.to_s, base_dir)
-          unless File.exist?(inc_path)
-            raise ConfigurationError, "include not found: #{inc.inspect} (referenced from #{base_dir})"
-          end
+          check_include(inc, inc_path, base_dir)
 
           accumulated = deep_merge(accumulated, load_with_includes(inc_path, visited: visited))
         end
         deep_merge(accumulated, data)
+      end
+
+      # The checks `CLI::Options.config_path` makes for `--config`, made for an include and naming the file that
+      # references it (#3432).
+      def self.check_include(inc, inc_path, base_dir)
+        where = "#{inc.inspect} (referenced from #{base_dir})"
+        raise ConfigurationError, "include not found: #{where}" unless File.exist?(inc_path)
+        raise ConfigurationError, "include is a directory: #{where}" if File.directory?(inc_path)
+        raise ConfigurationError, "include not readable: #{where}" unless File.readable?(inc_path)
       end
 
       # Per-file path resolution. Each path-bearing key listed in {PATH_KEYS} plus the nested
@@ -235,7 +284,7 @@ module Rigor
         out
       end
 
-      private_class_method :merge_includes, :resolve_paths_in, :deep_merge,
+      private_class_method :merge_includes, :check_include, :resolve_paths_in, :deep_merge,
                            :merge_value, :merge_dependencies_hash
     end
   end

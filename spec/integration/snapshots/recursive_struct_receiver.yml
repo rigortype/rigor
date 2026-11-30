@@ -1,0 +1,15 @@
+---
+locals: {}
+assertions:
+  '1': 1 | Dynamic[top]
+  '2': 1 | Dynamic[top]
+  '3': 1 | Dynamic[top]
+  '4': Dynamic[top] | [1]
+  '5': Dynamic[top]
+  '6': Dynamic[top] | Integer
+  '7': '6'
+  '8': '8'
+  '9': Integer
+  '10': '0'
+  '11': '0'
+  '12': Integer

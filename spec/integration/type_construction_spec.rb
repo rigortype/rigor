@@ -3151,7 +3151,7 @@ RSpec.describe "Rigor type construction (integration)" do
       end
 
       it "reports no internal analyzer error" do
-        crashes = Timeout.timeout(60) { harness.diagnostics.select { |d| d.message.include?("internal analyzer error") } }
+        crashes = Timeout.timeout(60) { harness.diagnostics.map(&:message).grep(/internal analyzer error/) }
         expect(crashes).to be_empty
       end
     end

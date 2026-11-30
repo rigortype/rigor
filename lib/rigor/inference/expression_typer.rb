@@ -3588,11 +3588,9 @@ module Rigor
         keys.map(&:first)
       end
 
-      # Issue #3184 — the receiver half of the recursion-guard signature. A `Struct` / `Data` instance
-      # describes its field values (`Pt(x: 1)`), so a method that recurses on a new instance
-      # (`Pt.new(x + 1).m`) would present a new signature at every frame and never meet the guard. It is
-      # keyed by its class and member names instead; distinct pinned field values still recurse through
-      # the constant-value unroll ({#recursion_value_key}), bounded by its fuel.
+      # Issue #3184 — the receiver half of the guard signature. A `Struct` / `Data` instance describes its field
+      # values (`Pt(x: 1)`), so recursing on a new instance (`Pt.new(x + 1).m`) would never meet the guard. It is
+      # keyed by class and member names; pinned field values unroll under the fuel ({#recursion_value_key}).
       def recursion_receiver_descriptor(receiver)
         case receiver
         when Type::StructInstance, Type::DataInstance
@@ -3602,9 +3600,8 @@ module Rigor
         end
       end
 
-      # The ADR-55 slice 1 value key of a frame: the pinned argument values, preceded by the pinned field
-      # values of a `Struct` / `Data` receiver (issue #3184), whose plain signature no longer carries them.
-      # Nil when an argument or a field is not value-pinned, or the values are too large.
+      # The ADR-55 slice 1 value key: the pinned argument values, after a `Struct` / `Data` receiver's pinned
+      # field values (#3184). Nil when an argument or field is not value-pinned, or the values are too large.
       def recursion_value_key(receiver, arg_types)
         fields = pinned_receiver_fields(receiver)
         return constant_argument_value_key(arg_types) if fields.nil?

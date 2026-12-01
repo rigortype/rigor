@@ -69,6 +69,18 @@ module Rigor
         "sig_gen" => {
           "inline_declared" => "write"
         },
+        # Issue #2727 — `rigor lsp` presentation switches a project shares with its team. `inlay_hints:` maps each
+        # inlay-hint kind to a Boolean; `false` switches the kind off for every editor (the editor's own setting
+        # cannot switch it back on), `true` leaves the kind to the editor. Only the language server reads this block;
+        # it changes no diagnostic and no cache key. See {Configuration#lsp_inlay_hints}.
+        "lsp" => {
+          "inlay_hints" => {
+            "variable_types" => true,
+            "block_parameter_types" => true,
+            "return_types" => true,
+            "parameter_names" => true
+          }
+        },
         # ADR-17 — project-side monkey-patch pre-evaluation. Empty by default; users opt in by listing explicit
         # files (or globs) that the analyzer walks before per-file inference so patched-method declarations are
         # visible across the project (e.g. `lib/core_ext/string_extensions.rb`). A missing literal path surfaces

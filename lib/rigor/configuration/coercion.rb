@@ -297,6 +297,42 @@ module Rigor
         value.to_sym
       end
 
+      # Issue #2727 — the `lsp:` block, as the project's inlay-hint switches {Configuration#lsp_inlay_hints} answers:
+      # the editor-side kind name (`variableTypes`, the spelling the client's `inlayHints` map uses) of each kind the
+      # project sets, to its Boolean. Rejects rather than fails soft, as `sig_gen:` does: a misspelled kind loaded as
+      # its default would leave on the hints the project meant to switch off.
+      def coerce_lsp_inlay_hints(section)
+        section = {} if section.nil?
+        raise ConfigurationError, "lsp must be a mapping, got #{section.inspect}" unless section.is_a?(Hash)
+
+        reject_unknown_keys("lsp", section, Defaults::DEFAULTS.fetch("lsp").keys)
+        hints = section.fetch("inlay_hints", nil) || {}
+        raise ConfigurationError, "lsp.inlay_hints must be a mapping, got #{hints.inspect}" unless hints.is_a?(Hash)
+
+        kinds = Defaults::DEFAULTS.dig("lsp", "inlay_hints")
+        reject_unknown_keys("lsp.inlay_hints", hints, kinds.keys)
+        hints.to_h do |kind, enabled|
+          unless [true, false].include?(enabled)
+            raise ConfigurationError, "lsp.inlay_hints.#{kind} must be true or false, got #{enabled.inspect}"
+          end
+
+          [lsp_kind_name(kind.to_s), enabled]
+        end
+      end
+
+      # `variable_types` -> `variableTypes`: the kind's name on the wire, where the editor's setting spells it.
+      def lsp_kind_name(kind)
+        head, *rest = kind.split("_")
+        head + rest.map(&:capitalize).join
+      end
+
+      def reject_unknown_keys(section_name, section, known)
+        unknown = section.keys.map(&:to_s) - known
+        return if unknown.empty?
+
+        raise ConfigurationError, "#{section_name} has unknown key(s) #{unknown.inspect}; known keys: #{known.inspect}"
+      end
+
       def coerce_cache_validation(value)
         str = value.to_s
         VALID_CACHE_VALIDATIONS.include?(str) ? str : "auto"

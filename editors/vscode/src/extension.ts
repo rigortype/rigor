@@ -63,6 +63,7 @@ import {
 } from "./resolve";
 import { clearRuleCache, registerCommands } from "./commands";
 import { ConfigurationPushGate, folderSettings } from "./editorSettings";
+import { InlayHintToggle } from "./inlayHints";
 import { killTree } from "./kill";
 import { killAllCli, shellInvocation } from "./proc";
 import { MIN_VERSION } from "./probe";
@@ -95,6 +96,17 @@ const SERVER_AFFECTING_SETTINGS = [
 
 /** Holds configuration pushes that would race a restart (#2726). Exported for the tests. */
 export const pushGate = new ConfigurationPushGate();
+
+/** `Rigor: Toggle Inlay Hints` (#2727): shows or hides Rigor's hints in every folder. */
+export const inlayHintToggle = new InlayHintToggle();
+
+/** Asks the editor to re-request a client's inlay hints for the visible documents. */
+function refreshInlayHints(client: LanguageClient): void {
+  const feature = client.getFeature("textDocument/inlayHint");
+  for (const editor of window.visibleTextEditors) {
+    feature?.getProvider(editor.document)?.onDidChangeInlayHints.fire();
+  }
+}
 
 /** How long `stop()` may take before the process is killed. */
 const STOP_TIMEOUT_MS = 2000;
@@ -224,6 +236,13 @@ export function activate(context: ExtensionContext): void {
     commands.registerCommand("rigor.showServerVersion", () =>
       showServerVersion(),
     ),
+    commands.registerCommand("rigor.toggleInlayHints", () => {
+      const shown = inlayHintToggle.toggle();
+      window.setStatusBarMessage(
+        `Rigor inlay hints ${shown ? "shown" : "hidden"}`,
+        3000,
+      );
+    }),
   );
   registerCommands(context, outputChannel);
 
@@ -470,8 +489,12 @@ async function startClient(folder: WorkspaceFolder): Promise<void> {
     workspace.createFileSystemWatcher(new RelativePattern(root, "Gemfile.lock")),
   ];
 
+  // A pushed setting can switch a hint kind; the editor re-requests the
+  // hints only when asked to.
   const settings = folderSettings(folder, key, pushGate, (method, params) =>
-    client.sendNotification(method, params),
+    client
+      .sendNotification(method, params)
+      .then(() => refreshInlayHints(client)),
   );
   const clientOptions: LanguageClientOptions = {
     // Scoped to the project root: without a pattern every folder's server
@@ -485,6 +508,12 @@ async function startClient(folder: WorkspaceFolder): Promise<void> {
     // #2726: the server reads the `rigor` section's presentation settings
     // at `initialize` and on every change, read for this folder.
     ...settings.clientOptions,
+    middleware: {
+      ...settings.clientOptions.middleware,
+      // #2727: `Rigor: Toggle Inlay Hints` hides Rigor's hints here,
+      // without asking the server and without touching other extensions'.
+      provideInlayHints: inlayHintToggle.provideInlayHints,
+    },
     synchronize: { fileEvents: watchers, configurationSection: "rigor" },
     // The client's own handler restarts a closed connection and shows an
     // error. Once the extension has stopped or abandoned the client (a
@@ -558,6 +587,7 @@ async function startClient(folder: WorkspaceFolder): Promise<void> {
     stateListener,
     { dispose: clearRestartTimer },
     pushGate.register(key, settings.push),
+    inlayHintToggle.register(() => refreshInlayHints(client)),
   ];
   // Gives up on a client the extension still holds: out of `clients`,
   // transports detached (see `cutOff`), server killed, client disposed.

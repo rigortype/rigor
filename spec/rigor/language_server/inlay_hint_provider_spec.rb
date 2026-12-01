@@ -1,0 +1,192 @@
+# frozen_string_literal: true
+
+require "rigor/language_server"
+require "rigor/configuration"
+
+# Issue #2727 — `textDocument/inlayHint`. Each kind and its suppressions are specified in
+# `docs/internal-spec/language-server.md` § "Inlay hints".
+RSpec.describe Rigor::LanguageServer::InlayHintProvider do
+  let(:buffer_table) { Rigor::LanguageServer::BufferTable.new }
+  let(:project_context) do
+    Rigor::LanguageServer::ProjectContext.new(configuration: Rigor::Configuration.new("paths" => []))
+  end
+  let(:provider) { described_class.new(buffer_table: buffer_table, project_context: project_context) }
+  let(:uri) { "file:///tmp/lsp-inlay.rb" }
+  let(:whole) { { start: { line: 0, character: 0 }, end: { line: 1000, character: 0 } } }
+
+  def hints(source, range: whole, settings: Rigor::LanguageServer::EditorSettings::DEFAULT)
+    buffer_table.open(uri: uri, bytes: source, version: 1)
+    provider.provide(uri: uri, range: range, settings: settings)
+  end
+
+  # `[line, character, label]` per hint, 0-based like the LSP.
+  def labels(source, **)
+    hints(source, **).map { |h| [*h[:position].values_at(:line, :character), h[:label]] }
+  end
+
+  def only(kind)
+    Rigor::LanguageServer::EditorSettings.new(inlay_hints: described_class::DEFAULT_KINDS.keys.to_h do |k|
+      [k, k == kind]
+    end)
+  end
+
+  describe "variableTypes" do
+    let(:settings) { only("variableTypes") }
+
+    it "puts the type hover shows after a local where it is first assigned" do
+      source = "h = ENV['X']\n"
+      hover = Rigor::LanguageServer::HoverProvider.new(buffer_table: buffer_table, project_context: project_context)
+
+      expect(labels(source, settings: settings)).to eq([[0, 1, ": String?"]])
+      expect(hover.provide(uri: uri, line: 0, character: 0).dig(:contents, :value)).to include("# Type\nString?\n")
+    end
+
+    it "gives no hint for a Dynamic type, alone or as a member, nor for top or bot" do
+      source = <<~RUBY
+        x = foo
+        u = [foo, ENV['A']].first
+        g = [[foo]].first
+        r = raise('x') if false
+      RUBY
+
+      expect(hints(source, settings: settings)).to be_empty
+    end
+
+    it "gives no hint where the right-hand side is a literal or `X.new`" do
+      expect(hints("n = 1\ns = 'a'\na = [ENV['A']]\nk = Object.new\n", settings: settings)).to be_empty
+    end
+
+    it "hints only the first binding of a local in its scope, and never an op-assign" do
+      source = <<~RUBY
+        h = ENV['X']
+        h = ENV['Y']
+        m ||= ENV['Z']
+        def f
+          h = ENV['W']
+        end
+      RUBY
+
+      expect(labels(source, settings: settings).map(&:first)).to eq([0, 4])
+    end
+
+    it "gives no hint on a multiple assignment, whose targets hover types as Dynamic" do
+      expect(labels("pair = [ENV['A'], ENV['B']].first(2)\na, b = pair\n", settings: settings).map(&:first)).to eq([0])
+    end
+
+    it "shortens a union over three members" do
+      expect(labels("e = [1, 's', :a, nil, 2.0].sample\n", settings: settings))
+        .to eq([[0, 1, ": \"s\" | 1 | 2.0 | …"]])
+    end
+
+    it "counts columns in UTF-16 code units" do
+      expect(labels("変数 = ENV['X']\n", settings: settings)).to eq([[0, 2, ": String?"]])
+    end
+  end
+
+  describe "blockParameterTypes" do
+    let(:settings) { only("blockParameterTypes") }
+
+    it "puts the parameter's type at block entry after it" do
+      expect(labels("'s'.then { |v| v }\n", settings: settings)).to eq([[0, 13, ": String"]])
+    end
+
+    it "gives no hint for a Dynamic parameter or a numbered / `it` parameter" do
+      expect(hints("foo.each { |v| v }\n[1].each { p _1 }\n[1].each { p it }\n", settings: settings)).to be_empty
+    end
+  end
+
+  describe "returnTypes" do
+    let(:settings) { only("returnTypes") }
+
+    it "puts the return `rigor sig-gen` would write after an unsigned def's parameters" do
+      source = <<~RUBY
+        class Foo
+          def many(x)
+            return 1 if x
+            return "s" if x == 2
+            return :a if x == 3
+            nil
+          end
+
+          def self.label = ENV.fetch("L")
+        end
+      RUBY
+
+      expect(labels(source, settings: settings))
+        .to eq([[1, 13, "-> (\"s\" | 1 | :a | …)"], [8, 16, "-> String"]])
+    end
+
+    it "gives no hint for a def an RBS or inline signature declares, nor a top-level one, nor an untyped return" do
+      source = <<~RUBY
+        class String
+          def upcase = "x"
+        end
+        class Foo
+          #: () -> Integer
+          def annotated = 1
+
+          # @rbs return: String
+          def tagged = "x"
+
+          def dynamic(x) = x
+
+          def initialize; end
+
+          class << self
+            def upcase = "x"
+          end
+        end
+        def top = 1
+      RUBY
+
+      expect(hints(source, settings: settings)).to be_empty
+    end
+  end
+
+  describe "parameterNames" do
+    let(:settings) { only("parameterNames") }
+
+    it "puts the parameter's name before each positional argument, never before a keyword argument" do
+      expect(labels("'abc'.center(10, '*')\nFile.open('x', 'r', encoding: 'UTF-8')\n", settings: settings))
+        .to eq([[0, 13, "width:"], [0, 17, "pad_string:"], [1, 10, "file_name:"], [1, 15, "mode:"]])
+    end
+
+    it "gives no hint where the argument is already spelled as the parameter" do
+      expect(labels("width = 10\n'abc'.center(width, '*')\n", settings: settings)).to eq([[1, 20, "pad_string:"]])
+    end
+
+    it "gives no hint for a single argument, a splat, a Dynamic receiver or a call through `send`" do
+      source = <<~RUBY
+        'abc'.center(10)
+        'abc'.center(*[1, 2])
+        foo.center(10, '*')
+        'abc'.send(:center, 10, '*')
+      RUBY
+
+      expect(hints(source, settings: settings)).to be_empty
+    end
+  end
+
+  describe "the request" do
+    it "returns only the hints inside the requested range" do
+      source = "a = ENV['A']\nb = ENV['B']\nc = ENV['C']\n"
+      range = { start: { line: 1, character: 0 }, end: { line: 1, character: 20 } }
+
+      expect(labels(source, range: range)).to eq([[1, 1, ": String?"]])
+    end
+
+    it "returns nothing for a buffer with a syntax error" do
+      expect(hints("a = ENV['A']\ndef broken\n")).to eq([])
+    end
+
+    it "returns nothing of a kind that is switched off" do
+      off = Rigor::LanguageServer::EditorSettings.new(inlay_hints: { "variableTypes" => false })
+
+      expect(hints("a = ENV['A']\n", settings: off)).to eq([])
+    end
+
+    it "returns nothing for a buffer that is not open" do
+      expect(provider.provide(uri: "file:///nope.rb", range: whole)).to eq([])
+    end
+  end
+end

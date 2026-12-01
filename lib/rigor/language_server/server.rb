@@ -43,7 +43,7 @@ module Rigor
       attr_reader :state, :exit_code, :buffer_table, :publisher,
                   :hover_provider, :document_symbol_provider, :completion_provider,
                   :signature_help_provider, :folding_range_provider,
-                  :selection_range_provider, :project_context, :editor_settings
+                  :selection_range_provider, :inlay_hint_provider, :project_context, :editor_settings
 
       # @param completion_provider —
       #   resolves `textDocument/completion`. Nil → `MethodNotFound`.
@@ -60,7 +60,7 @@ module Rigor
                      hover_provider: nil, document_symbol_provider: nil,
                      completion_provider: nil, signature_help_provider: nil,
                      folding_range_provider: nil, selection_range_provider: nil,
-                     project_context: nil, log: ->(message) { warn "rigor-lsp: #{message}" })
+                     inlay_hint_provider: nil, project_context: nil, log: ->(message) { warn "rigor-lsp: #{message}" })
         @state = :uninitialized
         @exit_code = nil
         @buffer_table = buffer_table
@@ -71,6 +71,7 @@ module Rigor
         @signature_help_provider = signature_help_provider
         @folding_range_provider = folding_range_provider
         @selection_range_provider = selection_range_provider
+        @inlay_hint_provider = inlay_hint_provider
         @project_context = project_context
         @log = log
         # The editor side before the merge with the project (#2726): what an ignored value falls back to.
@@ -112,6 +113,7 @@ module Rigor
         when "textDocument/signatureHelp"       then handle_signature_help(params)
         when "textDocument/foldingRange"        then handle_folding_range(params)
         when "textDocument/selectionRange"      then handle_selection_range(params)
+        when "textDocument/inlayHint"           then handle_inlay_hint(params)
         when "workspace/didChangeWatchedFiles"  then handle_did_change_watched_files(params)
         when "workspace/didChangeConfiguration" then handle_did_change_configuration(params)
         else
@@ -200,6 +202,7 @@ module Rigor
         end
         caps[:foldingRangeProvider] = true if @folding_range_provider
         caps[:selectionRangeProvider] = true if @selection_range_provider
+        caps[:inlayHintProvider] = true if @inlay_hint_provider
         caps
       end
 
@@ -319,6 +322,19 @@ module Rigor
         nil
       end
 
+      # textDocument/inlayHint REQUEST (#2727). The kinds in force are the editor's settings merged with the project's
+      # `lsp.inlay_hints` switches as the configuration stands now, so a `.rigor.yml` reload applies without a
+      # `didChangeConfiguration`.
+      def handle_inlay_hint(params)
+        return method_not_found("textDocument/inlayHint") unless @inlay_hint_provider
+
+        @inlay_hint_provider.provide(
+          uri: params.fetch(:textDocument).fetch(:uri),
+          range: params.fetch(:range),
+          settings: effective_editor_settings
+        )
+      end
+
       # textDocument/selectionRange REQUEST. Routes to the selection-range provider when wired;
       # `MethodNotFound` otherwise.
       def handle_selection_range(params)
@@ -391,12 +407,25 @@ module Rigor
         nil
       end
 
-      # Issue #2726 — parses the client's `rigor` section and merges it with the project's switches, of which there
-      # are none yet (#2727 adds the first). Only the publisher reads the result.
+      # Issue #2726 — parses the client's `rigor` section and merges it with the project's switches. What an ignored
+      # value falls back to is the editor's own previous input, never the merged settings: a kind the project
+      # switches off must come back as the editor left it once the project stops switching it off.
       def apply_editor_settings(raw)
         @editor_input = EditorSettings.parse(raw, log: @log, current: @editor_input)
-        @editor_settings = EditorSettings.effective(@editor_input, project: {})
+        @editor_settings = effective_editor_settings
         @publisher.editor_settings = @editor_settings if @publisher.respond_to?(:editor_settings=)
+      end
+
+      def effective_editor_settings
+        EditorSettings.effective(@editor_input, project: project_switches)
+      end
+
+      # Issue #2727 — the project's `lsp.inlay_hints` switches, from the configuration as last loaded.
+      def project_switches
+        configuration = @project_context&.configuration
+        return {} unless configuration.respond_to?(:lsp_inlay_hints)
+
+        { inlay_hints: configuration.lsp_inlay_hints }
       end
 
       # Issue #1700 — hands the open Ruby buffers to the project context, which rebuilds its environment when

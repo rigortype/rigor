@@ -177,6 +177,29 @@ RSpec.describe Rigor::Configuration::Coercion do
     end
   end
 
+  # Issue #2727 — the project's inlay-hint switches, keyed by the kind's name on the wire.
+  describe ".coerce_lsp_inlay_hints" do
+    it "maps each kind the project sets to its wire name, and an absent block to none" do
+      expect(described_class.coerce_lsp_inlay_hints(nil)).to eq({})
+      expect(described_class.coerce_lsp_inlay_hints({ "inlay_hints" => nil })).to eq({})
+      expect(described_class.coerce_lsp_inlay_hints({ "inlay_hints" => { "block_parameter_types" => false } }))
+        .to eq("blockParameterTypes" => false)
+    end
+
+    it "rejects an unknown key, an unknown kind and a non-Boolean value" do
+      expect { described_class.coerce_lsp_inlay_hints({ "hover" => {} }) }
+        .to raise_error(Rigor::ConfigurationError, /lsp has unknown key/)
+      expect { described_class.coerce_lsp_inlay_hints({ "inlay_hints" => { "types" => false } }) }
+        .to raise_error(Rigor::ConfigurationError, /lsp.inlay_hints has unknown key/)
+      expect { described_class.coerce_lsp_inlay_hints({ "inlay_hints" => { "return_types" => "no" } }) }
+        .to raise_error(Rigor::ConfigurationError, /must be true or false/)
+      expect { described_class.coerce_lsp_inlay_hints([]) }
+        .to raise_error(Rigor::ConfigurationError, /lsp must be a mapping/)
+      expect { described_class.coerce_lsp_inlay_hints({ "inlay_hints" => [] }) }
+        .to raise_error(Rigor::ConfigurationError, /lsp.inlay_hints must be a mapping/)
+    end
+  end
+
   describe ".coerce_sig_gen_inline_declared" do
     it "defaults to :write for an absent or empty section" do
       expect(described_class.coerce_sig_gen_inline_declared(nil)).to eq(:write)

@@ -9,6 +9,8 @@
 
 import { WorkspaceFolder, workspace } from "vscode";
 
+import { inlayHintKinds } from "./inlayHints";
+
 /** The part of `WorkspaceConfiguration` this module reads. */
 export interface SettingsReader {
   get<T>(key: string, fallback?: T): T | undefined;
@@ -30,7 +32,7 @@ export function editorSettings(cfg: SettingsReader): EditorSettings {
     diagnostics: {
       minimumSeverity: cfg.get<string>("diagnostics.minimumSeverity", "hint") ?? "hint",
     },
-    inlayHints: cfg.get<Record<string, unknown>>("inlayHints", {}) ?? {},
+    inlayHints: inlayHintKinds(cfg),
   };
 }
 

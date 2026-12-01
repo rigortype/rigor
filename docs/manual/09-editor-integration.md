@@ -23,6 +23,7 @@ design + capability matrix lives in
 | `textDocument/hover` | Type-aware markdown. Per-node-class dispatch surfaces receiver type + RBS signature for method calls, FQN + singleton type + defined-in path for constants, narrowed type + bound-at for locals, canonical refinement names (`non-empty-string`, …) for `Refined` / `Difference` carriers. |
 | `textDocument/completion` | Method completion after `.` (driven by inferred receiver type), constant-path completion after `::`. Composite receivers (Union → intersection of methods, Tuple / HashShape → ancestor nominal, Refined → underlying nominal) handled. Parse-recovery sentinel makes mid-edit `obj.` / `Foo::` buffers work. |
 | `textDocument/documentSymbol` | Outline tree from Prism AST: `class` / `module` / `def` with nesting. |
+| `textDocument/inlayHint` | [Inferred types and parameter names](#inlay-hints) inline: a local's type where it is first assigned, a block parameter's type, an unsigned `def`'s return type, and the parameter name before a positional argument. |
 | `workspace/didChangeWatchedFiles` | Invalidates the per-session `Environment` + `Cache::Store` cache so saved files repropagate. |
 | `workspace/didChangeConfiguration` | Same — re-reads `.rigor.yml` / `Gemfile.lock` etc. — and replaces the [editor settings](#editor-settings), then re-publishes the open files with them. |
 | `window/showMessage` | One warning per [configuration warning](03-configuration.md) — the lines `rigor check` prints on STDERR, such as a key that has no effect or a `disable:` token that names no rule. Sent on `initialized`, and again after a save only when re-reading `.rigor.yml` changed the set of warnings. |
@@ -207,7 +208,7 @@ stays the truth.
 | Key | Values | Effect |
 |---|---|---|
 | `diagnostics.minimumSeverity` | `"error"`, `"warning"`, `"info"`, `"hint"` (default) | The least severe diagnostic the editor is sent. The rest are hidden in that editor only. |
-| `inlayHints` | an object of kind to `true` / `false` | Accepted and kept for the inlay hints still to come; no kind is defined yet. When the project's configuration switches a kind off, the editor cannot switch it back on. |
+| `inlayHints` | an object of [kind](#inlay-hints) to `true` / `false` | Switches each inlay-hint kind; a kind left out is on. When the project's configuration switches a kind off, the editor cannot switch it back on. |
 
 A key not in this table, or a value of the wrong type, is ignored and
 named in one line of the server's output (its STDERR, which the
@@ -229,7 +230,44 @@ lspconfig.rigor.setup({
 ```
 
 The VS Code extension sends its `rigor.diagnostics.minimumSeverity` and
-`rigor.inlayHints` settings, each folder its own values.
+`rigor.inlayHints.*` settings, each folder its own values.
+
+## Inlay hints
+
+The server answers `textDocument/inlayHint` with four kinds of hint,
+each on unless switched off:
+
+| Kind | Example |
+|---|---|
+| `variableTypes` | `home = ENV["HOME"]` → `home: String?` |
+| `blockParameterTypes` | `"ruby".then { \|name\| … }` → `name: String` |
+| `returnTypes` | `def label = ENV.fetch("L")` → `def label -> String` |
+| `parameterNames` | `"abc".center(10, "*")` → `width: 10, pad_string: "*"` |
+
+A hint states what Rigor proves, so Rigor shows none where it does not
+know: no type hint for an `untyped` value or one with an `untyped`
+part, none for a local assigned a literal or `X.new`, none for a `def`
+that RBS or an inline `#:` / `# @rbs` annotation already declares, and
+no parameter name for a single argument, an argument already named like
+the parameter, or a call Rigor cannot resolve. A type hint shows the
+type hover shows; a return-type hint shows what `rigor sig-gen` would
+write. The exact rules are in the
+[language-server specification](../internal-spec/language-server.md#inlay-hints).
+
+A project can switch kinds off for everyone in `.rigor.yml`; an editor
+setting cannot switch them back on:
+
+```yaml
+lsp:
+  inlay_hints:
+    parameter_names: false
+```
+
+In Neovim, `vim.lsp.inlay_hint.enable(true)` shows them; switch a kind
+with `settings = { rigor = { inlayHints = { parameterNames = false } } }`.
+In VS Code, `Rigor: Toggle Inlay Hints` hides or shows Rigor's hints
+without touching `editor.inlayHints.enabled`, which would hide every
+extension's.
 
 ## Troubleshooting
 
@@ -284,6 +322,9 @@ current laptop):
 - `didChange` → `publishDiagnostics`: p50 < 250ms, p95 < 500ms.
 - `hover`: p95 < 100ms.
 - `documentSymbol`: p95 < 50ms.
+- `inlayHint`: the same class as `hover`. Both type the whole file on
+  each request, so both grow with its size: measured warm on a 513-line
+  file at about 0.1s, and on a 2,351-line one at about 2s.
 - Memory steady-state: < 600 MB.
 
 Cold start is dominated by RBS environment build; warm starts
@@ -294,7 +335,7 @@ Cold start is dominated by RBS environment build; warm starts
 LSP v1 + v2 landed in v0.1.6 and ship in the `0.1.x` line. Queued
 follow-ups (`textDocument/signatureHelp`, hash-key completion,
 `textDocument/definition`, Ractor pool dispatch,
-codeAction / rename / semanticTokens / inlayHint)
+codeAction / rename / semanticTokens)
 are demand-driven; the current queue is the open
 [`area:editor` issues](https://github.com/rigortype/rigor/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Aeditor).
 

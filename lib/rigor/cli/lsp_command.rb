@@ -323,6 +323,9 @@ module Rigor
           selection_range_provider: LanguageServer::SelectionRangeProvider.new(
             buffer_table: buffer_table, project_context: project_context
           ),
+          inlay_hint_provider: LanguageServer::InlayHintProvider.new(
+            buffer_table: buffer_table, project_context: project_context
+          ),
           project_context: project_context
         )
         loop_runner = LanguageServer::Loop.new(

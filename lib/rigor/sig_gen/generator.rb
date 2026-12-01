@@ -25,6 +25,7 @@ require_relative "rbs_validity"
 require_relative "classification"
 require_relative "effect_annotation"
 require_relative "declaration_equivalence"
+require_relative "inferred_return"
 require_relative "inline_declarations"
 require_relative "layout_index"
 require_relative "method_candidate"
@@ -1875,38 +1876,11 @@ module Rigor
       # different method (issue #1382). Delegates to {Rigor::Inference::DefReturnTyper} — the same body-typing +
       # explicit-return-union the `rigor annotate` def-line annotator uses.
       def infer_return_type(def_node, scope_index)
-        absorb_empty_literals(Inference::DefReturnTyper.call(def_node, scope_index, keep_lookup_nil: true))
+        InferredReturn.infer(def_node, scope_index)
       end
 
-      # Issue #1153 — an empty-collection early return (`return [] if table.empty?`) types its arm `[]`, which the
-      # engine's union keeps beside a sibling `Array[E]` arm on purpose (the empty tuple is a distinct shape). A
-      # signature has no use for the distinction: `[]` is an `Array[E]` for every `E`, so `Array[E] | []` is just
-      # `Array[E]`, and the leftover `[]` arm made the proposal read as if the empty literal pinned the element.
-      # Issue #1149 — the same holds for the empty closed hash shape `{}` (a frozen empty fallback,
-      # `table[key] || EMPTY`) beside a `Hash[K, V]` nominal. Each empty literal is absorbed only beside its OWN
-      # nominal: a `[]` beside a `Hash` arm, or a `{}` beside an `Array` arm, is untouched. A lone empty literal,
-      # one beside another tuple / shape (`[1, 2] | []`), an open `{ ... }` shape, and a non-empty shape are
-      # untouched too, since each of those is information the declaration should keep.
-      def absorb_empty_literals(type)
-        return type unless type.is_a?(Type::Union)
-
-        kept = type.members.reject { |member| absorbed_empty_literal?(member, type.members) }
-        kept.size == type.members.size ? type : Type::Combinator.union(*kept)
-      end
-
-      def absorbed_empty_literal?(member, members)
-        if member.is_a?(Type::Tuple) && member.elements.empty?
-          nominal_arm?(members, "Array")
-        elsif member.is_a?(Type::HashShape) && member.pairs.empty? && member.closed?
-          nominal_arm?(members, "Hash")
-        else
-          false
-        end
-      end
-
-      def nominal_arm?(members, class_name)
-        members.any? { |member| member.is_a?(Type::Nominal) && member.class_name == class_name }
-      end
+      # {InferredReturn.absorb_empty_literals}, kept here for the specs that probe it through the generator.
+      def absorb_empty_literals(type) = InferredReturn.absorb_empty_literals(type)
 
       def dynamic_top?(type)
         return true if type.is_a?(Type::Dynamic)
@@ -2475,28 +2449,7 @@ module Rigor
         []
       end
 
-      # RBS / Steep require return-position unions to be parenthesised when they appear bare at the top level of
-      # a method type — `def m: () -> 0 | 1` fails the parser because the trailing `| 1` isn't a valid
-      # method-type start. Wrap when the erased form is a top-level union; single types and already-bracketed
-      # forms (e.g. `Array[A | B]`) parse without wrapping.
-      def paren_wrap_union(rendered)
-        top_level_union?(rendered) ? "(#{rendered})" : rendered
-      end
-
-      def top_level_union?(rendered)
-        return false unless rendered.include?(" | ")
-
-        depth = 0
-        rendered.each_char.with_index do |ch, i|
-          case ch
-          when "(", "[", "{" then depth += 1
-          when ")", "]", "}" then depth -= 1
-          when " "
-            return true if depth.zero? && rendered[i + 1] == "|"
-          end
-        end
-        false
-      end
+      def paren_wrap_union(rendered) = InferredReturn.paren_wrap_union(rendered)
 
       def union_erase(types, owner: nil)
         return "untyped" if types.empty?

@@ -140,10 +140,11 @@ processes, and the job summary reports the delta. It warns past
 
 It reads the configuration the release gate does (see "The configuration"
 above): `--config .rigor.gates.yml` when the corpus ships that file, and
-cwd-based discovery otherwise, named in the job summary. Both engines check the
-one corpus tree and receive the same choice; `EngineAllocAB.gates_config` names
-the gates file only when every tree it is given has one, so the two engines
-never run under different configurations.
+cwd-based discovery otherwise, named in the job summary. The A/B passes
+`EngineAllocAB.gates_config` the one corpus tree both engines check, so both
+arms share one choice; the function would name the gates file only when every
+tree it is given has one, so the two engines never run under different
+configurations.
 
 It measures only what that run executes. Rigor's own configuration loads no
 plugin, so of `plugins/` only the rbs-inline ingestion the engine runs by

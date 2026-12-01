@@ -34,8 +34,9 @@ carried out.
 
 The bench passes `.rigor.gates.yml` when the corpus has it, prints the configuration and records
 it as `"config"` in the suggested baseline. The per-PR A/B (`tool/engine_alloc_ab.rb`) applies the
-same rule through `EngineAllocAB.gates_config`, hands the one choice to both engines, and names it
-in the job summary; the bench's `corpus_config` delegates to it. On a second coordinator ruling the
+same rule through `EngineAllocAB.gates_config`. Each caller passes it the one corpus tree its arms
+share, so both arms share one choice; the A/B hands that choice to both engines and names it in
+the job summary. The bench's `corpus_config` delegates to it. On a second coordinator ruling the
 dispatched wall A/B (`tool/engine_wall_ab.rb`) does the same: one choice for its one corpus, passed
 to every run of both arms and named in its summary, so all three measurement tools share one rule. The baseline was recalibrated from release-gate runs
 46638395806, 46638423061 and 46639695255 (lower-rep walls 74.328, 68.975 and 123.797 s). The

@@ -180,6 +180,27 @@ RSpec.describe "tool/engine_alloc_ab.rb (#1507)" do
       expect(summary).to include("(default discovery)")
     end
 
+    it "is unpacked by the child's entry point and handed to measure" do
+      allow(EngineAllocAB).to receive(:measure).and_return({})
+      expect { EngineAllocAB.child_main(%w[--measure /e /c lib .rigor.gates.yml]) }.to output("{}\n").to_stdout
+      expect(EngineAllocAB).to have_received(:measure).with("/e", "/c", "lib", ".rigor.gates.yml")
+      expect { EngineAllocAB.child_main(%w[--measure /e /c lib]) }.to output.to_stdout
+      expect(EngineAllocAB).to have_received(:measure).with("/e", "/c", "lib", nil)
+    end
+
+    # The engine under test is this checkout's, so `measure` loads nothing foreign; the load proof is stubbed anyway.
+    it "reaches rigor check inside measure" do
+      seen = :unset
+      allow(EngineAllocAB).to receive(:run_check) do |_target, out, _err, config:|
+        seen = config
+        out.write(JSON.generate("diagnostics" => []))
+        0
+      end
+      allow(EngineAllocAB).to receive(:assert_engine_loads)
+      Dir.mktmpdir { |dir| EngineAllocAB.measure(EngineAllocAB::ROOT, File.realpath(dir), "lib", ".rigor.gates.yml") }
+      expect(seen).to eq(".rigor.gates.yml")
+    end
+
     it "reaches the child's command line" do
       ok = instance_double(Process::Status, success?: true)
       allow(Open3).to receive(:capture2).and_return([JSON.generate(run(1)), ok])

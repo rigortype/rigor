@@ -424,6 +424,13 @@ RSpec.describe "tool/bench.rb sampling and corpus (ADR-50 WD4, #987, #1507)" do
       expect(seen).to eq(".rigor.gates.yml")
     end
 
+    it "is handed to measure by the child-mode entry point" do
+      allow(Bench).to receive(:measure).and_return({})
+      expect { Bench.main(%w[--measure lib --corpus-dir /c --config .rigor.gates.yml]) }
+        .to raise_error(SystemExit).and output("{}\n").to_stdout
+      expect(Bench).to have_received(:measure).with("lib", "/c", ".rigor.gates.yml")
+    end
+
     it "is forwarded to the child's command line" do
       cmd = nil
       ok = instance_double(Process::Status, success?: true)

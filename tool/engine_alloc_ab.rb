@@ -43,7 +43,7 @@
 # `--config .rigor.gates.yml`, as the release gate (`tool/bench.rb`) does, so the two series stay on one configuration
 # and the job pays the key-off cost. Otherwise cwd-based discovery applies. The rule is {gates_config}: it names the
 # gates file only when every tree the comparison checks has one, so the two engines can never run under different
-# configurations. Both engines check the one corpus tree, and both receive the configuration chosen for it.
+# configurations. Callers pass the one corpus tree both engines check, so both arms share one choice.
 #
 # ## Output
 #
@@ -87,6 +87,12 @@ module EngineAllocAB
 
   module_function
 
+  # The `--measure` child's entry point: `--measure ENGINE_DIR CORPUS_DIR TARGET [CONFIG]`, one JSON line on stdout.
+  def child_main(argv)
+    _, engine_dir, corpus_dir, target, config = argv
+    puts JSON.generate(measure(engine_dir, corpus_dir, target, config))
+  end
+
   # One engine over one corpus, in THIS process. Only ever called in a `--measure` child.
   def measure(engine_dir, corpus_dir, target, config = nil)
     $LOAD_PATH.unshift(File.join(engine_dir, "lib"))
@@ -120,8 +126,8 @@ module EngineAllocAB
 
   def yjit_enabled? = defined?(RubyVM::YJIT) ? RubyVM::YJIT.enabled? : false
 
-  # `config:` is for `tool/bench.rb`, which names the corpus's gates configuration when it has one; the A/B itself
-  # passes none and keeps the corpus's own discovery.
+  # `config:` is `gates_config`'s choice (see "Configuration"): `.rigor.gates.yml`, or nil for the corpus's own
+  # discovery. The release gate (`tool/bench.rb`) and both A/Bs pass it.
   def run_check(target, out, err, config: nil)
     args = ["check", "--no-cache", "--no-stats", "--format", "json"]
     args += ["--config", config] if config
@@ -212,6 +218,7 @@ module EngineAllocAB
 
   # `.rigor.gates.yml` when every one of `trees` ships it, else nil (cwd-based discovery). All or nothing, so a
   # comparison whose trees disagree runs every side under discovery rather than one side under each configuration.
+  # Every caller today passes the one corpus tree its arms share, so both arms share one choice by construction.
   def gates_config(*trees)
     GATES_CONFIG if !trees.empty? && trees.all? { |tree| File.file?(File.join(tree, GATES_CONFIG)) }
   end
@@ -291,8 +298,7 @@ end
 
 if $PROGRAM_NAME == __FILE__
   if ARGV.first == "--measure"
-    _, engine_dir, corpus_dir, target, config = ARGV
-    puts JSON.generate(EngineAllocAB.measure(engine_dir, corpus_dir, target, config))
+    EngineAllocAB.child_main(ARGV)
     exit 0
   end
 

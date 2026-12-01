@@ -117,6 +117,21 @@ RSpec.describe Rigor::LanguageServer::Loop do
     end
   end
 
+  # Issue #2728 — the client's answer to a request the server sent (`window/showDocument`) is not a request: answering
+  # it would send the client a response to its own response.
+  describe "a response from the client" do
+    it "writes nothing back" do
+      _server, frames = run_loop([
+                                   { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+                                   { jsonrpc: "2.0", id: "rigor-1", result: { success: true } },
+                                   { jsonrpc: "2.0", id: 2, method: "shutdown" },
+                                   { jsonrpc: "2.0", method: "exit" }
+                                 ])
+
+      expect(frames.map { |f| f[:id] }).to eq([1, 2])
+    end
+  end
+
   describe "notification vs request distinction" do
     it "writes no response for a notification without an `id`" do
       _server, frames = run_loop([

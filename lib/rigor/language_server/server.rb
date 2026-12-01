@@ -2,8 +2,10 @@
 
 require_relative "../version"
 require_relative "buffer_table"
+require_relative "code_action_provider"
 require_relative "editor_settings"
 require_relative "uri"
+require_relative "../analysis/rule_catalog"
 
 module Rigor
   module LanguageServer
@@ -43,7 +45,8 @@ module Rigor
       attr_reader :state, :exit_code, :buffer_table, :publisher,
                   :hover_provider, :document_symbol_provider, :completion_provider,
                   :signature_help_provider, :folding_range_provider,
-                  :selection_range_provider, :inlay_hint_provider, :project_context, :editor_settings
+                  :selection_range_provider, :inlay_hint_provider, :code_action_provider, :project_context,
+                  :editor_settings
 
       # @param completion_provider —
       #   resolves `textDocument/completion`. Nil → `MethodNotFound`.
@@ -54,13 +57,18 @@ module Rigor
       #   `workspace/didChangeWatchedFiles` and `workspace/didChangeConfiguration` invalidate the cache; nil
       #   means "no project context": each request rebuilds env from scratch (mainly for specs and backward
       #   compatibility).
+      # @param code_action_provider — resolves `textDocument/codeAction` (#2728) and owns the commands
+      #   `workspace/executeCommand` runs. Nil → `MethodNotFound` for both.
+      # @param writer — where the server sends its own requests to the client (`window/showDocument`); the writer the
+      #   loop answers through. Nil → a command that needs it does nothing.
       # @param log — receives one line per ignored editor setting (#2726). Defaults to `warn`: the server's
       #   STDERR, which the wire log captures and editors show in their server output.
       def initialize(buffer_table: BufferTable.new, publisher: nil, # rubocop:disable Metrics/ParameterLists
                      hover_provider: nil, document_symbol_provider: nil,
                      completion_provider: nil, signature_help_provider: nil,
                      folding_range_provider: nil, selection_range_provider: nil,
-                     inlay_hint_provider: nil, project_context: nil, log: ->(message) { warn "rigor-lsp: #{message}" })
+                     inlay_hint_provider: nil, code_action_provider: nil, project_context: nil, writer: nil,
+                     log: ->(message) { warn "rigor-lsp: #{message}" })
         @state = :uninitialized
         @exit_code = nil
         @buffer_table = buffer_table
@@ -72,7 +80,11 @@ module Rigor
         @folding_range_provider = folding_range_provider
         @selection_range_provider = selection_range_provider
         @inlay_hint_provider = inlay_hint_provider
+        @code_action_provider = code_action_provider
         @project_context = project_context
+        @writer = writer
+        @client_capabilities = {}
+        @outgoing_request_id = 0
         @log = log
         # The editor side before the merge with the project (#2726): what an ignored value falls back to.
         @editor_input = EditorSettings::DEFAULT
@@ -114,6 +126,8 @@ module Rigor
         when "textDocument/foldingRange"        then handle_folding_range(params)
         when "textDocument/selectionRange"      then handle_selection_range(params)
         when "textDocument/inlayHint"           then handle_inlay_hint(params)
+        when "textDocument/codeAction"          then handle_code_action(params)
+        when "workspace/executeCommand"         then handle_execute_command(params)
         when "workspace/didChangeWatchedFiles"  then handle_did_change_watched_files(params)
         when "workspace/didChangeConfiguration" then handle_did_change_configuration(params)
         else
@@ -161,6 +175,8 @@ module Rigor
       # Issue #2726 — `initializationOptions` carries the editor settings, so the first publish already honours them.
       def handle_initialize(params)
         @state = :initialized
+        capabilities = params.is_a?(Hash) ? params[:capabilities] : nil
+        @client_capabilities = capabilities.is_a?(Hash) ? capabilities : {}
         apply_editor_settings(params.is_a?(Hash) ? params[:initializationOptions] : nil)
         {
           capabilities: advertised_capabilities,
@@ -203,6 +219,10 @@ module Rigor
         caps[:foldingRangeProvider] = true if @folding_range_provider
         caps[:selectionRangeProvider] = true if @selection_range_provider
         caps[:inlayHintProvider] = true if @inlay_hint_provider
+        if @code_action_provider
+          caps[:codeActionProvider] = { codeActionKinds: [CodeActionProvider::KIND_QUICK_FIX] }
+          caps[:executeCommandProvider] = { commands: CodeActionProvider::COMMANDS }
+        end
         caps
       end
 
@@ -333,6 +353,55 @@ module Rigor
           range: params.fetch(:range),
           settings: effective_editor_settings
         )
+      end
+
+      # textDocument/codeAction REQUEST (#2728). Suppression edits are offered only to a client that applies versioned
+      # `documentChanges`, so a stale edit is refused by the client instead of landing on moved lines.
+      def handle_code_action(params)
+        return method_not_found("textDocument/codeAction") unless @code_action_provider
+
+        context = params[:context]
+        @code_action_provider.provide(
+          uri: params.fetch(:textDocument).fetch(:uri),
+          context: context.is_a?(Hash) ? context : {},
+          versioned_edits: client_capability(:workspace, :workspaceEdit, :documentChanges) == true
+        )
+      end
+
+      # workspace/executeCommand REQUEST (#2728). The one command opens a rule's documentation: by asking the client to
+      # show the URL (`window/showDocument`, external) when it supports that, else by a `window/showMessage` naming it.
+      def handle_execute_command(params)
+        return method_not_found("workspace/executeCommand") unless @code_action_provider
+
+        command = params.is_a?(Hash) ? params[:command] : nil
+        arguments = params.is_a?(Hash) ? params[:arguments] : nil
+        rule = Array(arguments).first
+        unless command == CodeActionProvider::OPEN_DOCUMENTATION_COMMAND && rule.is_a?(String)
+          return rpc_error(ERROR_INVALID_PARAMS, "unknown command or arguments: #{command.inspect}")
+        end
+
+        url = Analysis::RuleCatalog.documentation_url(rule)
+        return rpc_error(ERROR_INVALID_PARAMS, "no documentation for rule #{rule.inspect}") if url.nil?
+
+        open_external(url, rule)
+        nil
+      end
+
+      def open_external(url, rule)
+        return if @writer.nil?
+
+        if client_capability(:window, :showDocument, :support) == true
+          @outgoing_request_id += 1
+          @writer.write(id: "rigor-#{@outgoing_request_id}", method: "window/showDocument",
+                        params: { uri: url, external: true })
+        else
+          @writer.write(method: "window/showMessage",
+                        params: { type: 3, message: "Rigor documentation for #{rule}: #{url}" })
+        end
+      end
+
+      def client_capability(*keys)
+        keys.reduce(@client_capabilities) { |node, key| node.is_a?(Hash) ? node[key] : nil }
       end
 
       # textDocument/selectionRange REQUEST. Routes to the selection-range provider when wired;

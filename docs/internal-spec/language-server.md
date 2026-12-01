@@ -1,8 +1,8 @@
 # `rigor lsp`: the language server
 
 Status: **Draft, binding on the implementation.** This page holds the contracts of `rigor lsp` that a
-client or a later change must keep. It starts with the editor settings (#2726); the rest of the server's
-behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
+client or a later change must keep: the editor settings (#2726), inlay hints (#2727) and code actions
+(#2728). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
 and [ADR-19](../adr/19-language-server-packaging.md). The user-facing guide is
 [manual ch. 9](../manual/09-editor-integration.md). A change to the behaviour below updates this page in the
 same pull request.
@@ -128,3 +128,71 @@ completion behind them on a large file. An editor switches a kind with the `inla
 *Implementation:* `Rigor::LanguageServer::InlayHintProvider`; the return type is `Rigor::SigGen::InferredReturn`,
 which `rigor sig-gen` also calls. The hint spells it with the bare RBS erasure, without sig-gen's alias folding
 and `::` qualification. *Pinned:* `spec/rigor/language_server/inlay_hint_provider_spec.rb`.
+
+## Code actions
+
+`textDocument/codeAction` (#2728) offers actions that do not change what the program does: suppressing a diagnostic
+and opening a rule's documentation. Every action is of kind `quickfix`; a request whose `context.only` names no kind
+`quickfix` falls under gets none. The server reads the client's diagnostics from `context.diagnostics` and acts only on
+those with `source: "rigor"` and a string `code`.
+
+A diagnostic's `code` is its qualified rule id (`Diagnostic#qualified_rule`): a plugin's row reads
+`plugin.<id>.<rule>`, as every other output format and a suppression marker spell it.
+
+### Suppression
+
+A suppression action is an edit. It MUST be a `WorkspaceEdit` of one versioned `TextDocumentEdit` against the buffer
+version the diagnostics were computed from, so a client refuses it once the buffer has moved on. The server MUST NOT
+offer one when the buffer's current version is not the version of the diagnostics it last published for the file, nor
+to a client that does not declare `workspace.workspaceEdit.documentChanges`, nor for a buffer that is not a `.rb` file
+or does not parse.
+
+Only a diagnostic an in-source marker reaches gets one: a built-in check rule, a `pre-eval.*` row, or a plugin's
+qualified `plugin.<id>.<rule>`. A run-level row (`plugin_loader.*`, `rbs.coverage.*`, …) answers only to `disable:`
+and the baseline, and gets none. The markers are those of [manual ch. 4 § "Suppressing a
+diagnostic"](../manual/04-diagnostics.md#suppressing-a-diagnostic); the server never writes `disable-next-line`.
+
+| Action | Title | Edit |
+| --- | --- | --- |
+| On the line | `Suppress <rule> on this line` | On the diagnostic's start line, the line the engine matches it on. A line without a comment gets `  # rigor:disable <rule>` at its end (one space less after trailing whitespace), before its `\n` or `\r\n`. A line whose comment is a `# rigor:disable` marker gets ` <rule>` after the marker's last rule token, or `, <rule>` when its list is comma-separated, so a line never carries two markers. |
+| In the file | `Suppress <rule> in this file` | When the file has a `# rigor:disable-file` comment, the rule is added to the first one as on a line. Otherwise a new line `# rigor:disable-file <rule>` is inserted after the shebang and the magic comments that open the file (`# frozen_string_literal:`, `# encoding:`, `# -*- coding: … -*-`, `# typed:`, …), so an encoding comment stays where Ruby reads it. Its line ending is the file's first one (`\r\n` or `\n`); when that header is the whole file and its last line has no newline, the marker goes on a new last line. |
+
+One line action is offered per line and rule, and one file action per rule. A marker that already lists the rule gets
+no action.
+
+The line action MUST NOT be offered, and the file action still is, where a comment at the end of the line would not be
+honoured or would change the program:
+
+- the line ends inside a literal: a heredoc body, a string, regexp, `%w` / `%i` list or symbol that continues on the
+  next line (the end of the line is not a newline Prism reads as one, `NEWLINE` or `IGNORED_NEWLINE`), and likewise
+  a `\`-continued line and a line in a `=begin` / `=end` block;
+- the line is `__END__` or after it;
+- the line already ends in a comment that is not a `# rigor:disable` marker (`foo # note`, `x #: Integer`, a
+  `# rigor:disable-file` or `# rigor:disable-next-line` comment). A marker is honoured only as the first thing in its
+  comment, so one appended to `foo # note` suppresses nothing; one put before the note would take the first place
+  other readers of that comment need (an rbs-inline `#:` annotation, which Rigor reads too, or a `# rubocop:`
+  directive).
+
+A heredoc's opening line is not inside it and takes the line action. Positions are UTF-16 code units.
+
+*Acceptance:* applying an action and checking the edited buffer drops that diagnostic and adds no `suppression.*`
+diagnostic. *Pinned:* `spec/rigor/language_server/code_action_provider_spec.rb` (the round trip through the check) and
+`spec/rigor/language_server/suppression_edits_spec.rb` (the inserted text).
+
+### Rule documentation
+
+For a diagnostic whose rule has a documentation URL (`Analysis::RuleCatalog.documentation_url`: the built-in rules),
+the server offers `Open the documentation for <rule>`, a command action running `rigor.server.openRuleDocumentation`
+with the rule id as its one argument. The server advertises that command in `executeCommandProvider`.
+
+`workspace/executeCommand` for it returns `null` and sends the client `window/showDocument` with the URL and
+`external: true` when the client declares `window.showDocument.support`, else a `window/showMessage` (Info) naming the
+URL. An unknown command, or a rule with no documentation, gets an `InvalidParams` error. The client's answer to
+`window/showDocument` is read and dropped; the server answers no response.
+
+A client that runs one server per folder registers each advertised command once and sends it to the server owning the
+active editor; two servers advertising the same command MUST NOT make the second fail to start. The VS Code extension
+does so (`editors/vscode/src/serverCommands.ts`).
+
+*Implementation:* `Rigor::LanguageServer::CodeActionProvider` and `SuppressionEdits`. *Pinned:*
+`spec/rigor/language_server/server_spec.rb` § "code actions".

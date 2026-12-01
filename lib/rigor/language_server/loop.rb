@@ -41,6 +41,8 @@ module Rigor
         method = request[:method]
         params = request[:params]
         id = request[:id]
+        # A response to a request the server sent (`window/showDocument`, #2728): nothing waits on it.
+        return if method.nil? && !id.nil?
 
         result = @server.dispatch(method, params)
         return if id.nil? # notification — no response.

@@ -19,6 +19,8 @@ export const stub = {
   messages: [] as { level: "info" | "warning" | "error"; text: string }[],
   /** Handlers registered through `commands.registerCommand`, by id. */
   commandHandlers: new Map<string, (...args: unknown[]) => unknown>(),
+  /** When set, a second registration of one id throws, as VS Code's does. */
+  strictCommands: false,
   /** Listeners of `workspace.onDidChangeWorkspaceFolders`. */
   folderListeners: [] as (() => void)[],
   /** Task providers by type, from `tasks.registerTaskProvider`. */
@@ -27,6 +29,7 @@ export const stub = {
   collections: [] as DiagnosticCollection[],
   reset(): void {
     this.commandHandlers.clear();
+    this.strictCommands = false;
     this.folderListeners = [];
     this.taskProviders.clear();
     this.collections = [];
@@ -199,8 +202,15 @@ export const window = {
 
 export const commands = {
   registerCommand(id: string, handler: (...args: unknown[]) => unknown): Disposable {
+    if (stub.strictCommands && stub.commandHandlers.has(id)) {
+      throw new Error(`command '${id}' already exists`);
+    }
     stub.commandHandlers.set(id, handler);
-    return new Disposable(() => {});
+    return new Disposable(() => {
+      if (stub.commandHandlers.get(id) === handler) {
+        stub.commandHandlers.delete(id);
+      }
+    });
   },
   executeCommand: () => Promise.resolve(undefined),
 };

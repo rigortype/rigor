@@ -121,15 +121,32 @@ module Rigor
           line_suppressions = Hash.new { |h, k| h[k] = Set.new }
           file_suppressions = Set.new
           comments.each do |comment|
-            source = comment_text(comment)
-            if (match = FILE_SUPPRESSION_PATTERN.match(source))
-              absorb_suppression_tokens(match[:rules], file_suppressions)
-            elsif (match = LINE_SUPPRESSION_PATTERN.match(source))
-              absorb_suppression_tokens(match[:rules], line_suppressions[comment.location.start_line])
+            kind, match = match_marker(comment)
+            case kind
+            when :file then absorb_suppression_tokens(match[:rules], file_suppressions)
+            when :line then absorb_suppression_tokens(match[:rules], line_suppressions[comment.location.start_line])
             end
           end
           [line_suppressions, file_suppressions]
         end
+
+        # Issue #2728 — the one reading of a comment as a suppression marker, shared by {.parse_suppression_comments}
+        # and the language server's suppression code actions, which extend a marker's rule list in place.
+        #
+        # @return `[:file, match]`, `[:line, match]`, or nil when the comment is not an honoured marker. `match` is
+        #   the `MatchData` against the comment's text; its `:rules` group is the rule list, byte offsets relative to
+        #   the comment's start.
+        def match_marker(comment)
+          source = comment_text(comment)
+          if (match = FILE_SUPPRESSION_PATTERN.match(source))
+            [:file, match]
+          elsif (match = LINE_SUPPRESSION_PATTERN.match(source))
+            [:line, match]
+          end
+        end
+
+        # The rule tokens of a marker's rule list, as the suppression filter splits them.
+        def marker_tokens(raw) = raw.to_s.split(/[\s,]+/).reject(&:empty?)
 
         # The comment's text for the suppression regexps. A comment is not validated by Ruby, so it may hold a
         # byte that is invalid in the file's encoding, and a regexp raises on such a string; the marker grammar
@@ -141,7 +158,7 @@ module Rigor
         end
 
         def absorb_suppression_tokens(raw, target)
-          raw.to_s.split(/[\s,]+/).reject(&:empty?).each do |token|
+          marker_tokens(raw).each do |token|
             target.merge(CheckRules.expand_token(token))
           end
         end

@@ -1,0 +1,131 @@
+# frozen_string_literal: true
+
+require_relative "buffer_resolution"
+require_relative "suppression_edits"
+require_relative "../analysis/check_rules"
+require_relative "../analysis/rule_catalog"
+
+module Rigor
+  module LanguageServer
+    # Issue #2728 — answers `textDocument/codeAction` with the actions that do not change what the program does:
+    # suppress a diagnostic on its line or in its file, and open a rule's documentation. Specified in
+    # `docs/internal-spec/language-server.md` § "Code actions".
+    class CodeActionProvider
+      include BufferResolution
+
+      KIND_QUICK_FIX = "quickfix"
+
+      # The command "open the documentation" runs. The server executes it (`workspace/executeCommand`); its name is
+      # outside the VS Code extension's own `rigor.*` commands, which the client registers itself.
+      OPEN_DOCUMENTATION_COMMAND = "rigor.server.openRuleDocumentation"
+      COMMANDS = [OPEN_DOCUMENTATION_COMMAND].freeze
+
+      # @param published_version — `uri -> Integer or nil`: the buffer version the diagnostics on screen for `uri`
+      #   were computed from (`DiagnosticPublisher#published_version`).
+      def initialize(buffer_table:, project_context:, published_version:)
+        @buffer_table = buffer_table
+        @project_context = project_context
+        @published_version = published_version
+      end
+
+      # @param context — the request's `CodeActionContext`: the client's diagnostics at the range, and `only`.
+      # @param versioned_edits — whether the client applies `documentChanges`; suppression actions need a versioned
+      #   edit, so a client without it gets none.
+      # @return an Array of LSP `CodeAction`s.
+      def provide(uri:, context:, versioned_edits: true)
+        return [] unless kind_requested?(context[:only])
+
+        diagnostics = Array(context[:diagnostics]).select { |diagnostic| rigor_rule(diagnostic) }
+        return [] if diagnostics.empty?
+
+        suppressions(uri, diagnostics, versioned_edits) + documentation_actions(diagnostics)
+      end
+
+      # Whether an in-source marker reaches diagnostics of `rule` (the LSP `code`, `Diagnostic#qualified_rule`): a
+      # built-in check rule, a `pre-eval.*` row, or a plugin's qualified `plugin.<id>.<rule>`. A run-level row
+      # (`plugin_loader.*`, `rbs.coverage.*`, …) answers only to the `disable:` list and the baseline.
+      def self.suppressible?(rule)
+        Analysis::CheckRules::ALL_RULES.include?(rule) ||
+          Analysis::CheckRules::PRE_EVAL_RULES.include?(rule) ||
+          rule.match?(/\A#{Regexp.escape(Analysis::CheckRules::PLUGIN_FAMILY_PREFIX)}[^.]+\.[^.]+/o)
+      end
+
+      private
+
+      def kind_requested?(only)
+        return true if only.nil?
+
+        Array(only).any? { |kind| kind == "" || kind == KIND_QUICK_FIX || KIND_QUICK_FIX.start_with?("#{kind}.") }
+      end
+
+      def rigor_rule(diagnostic)
+        return nil unless diagnostic.is_a?(Hash) && diagnostic[:source] == "rigor"
+
+        code = diagnostic[:code]
+        code.is_a?(String) && !code.empty? ? code : nil
+      end
+
+      # One line action per (line, rule) and one file action per rule, each against the buffer version the
+      # diagnostics came from. None when the buffer has moved on since they were published: their lines may no longer
+      # be the lines they name.
+      def suppressions(uri, diagnostics, versioned_edits)
+        return [] unless versioned_edits
+
+        path, entry = buffer_for(uri)
+        return [] if entry.nil? || !path.end_with?(".rb")
+        return [] unless @published_version.call(uri) == entry.version
+
+        edits = SuppressionEdits.new(entry.bytes, version: target_ruby)
+        suppressible = diagnostics.select { |diagnostic| self.class.suppressible?(rigor_rule(diagnostic)) }
+        line_actions(suppressible, edits, uri, entry.version) + file_actions(suppressible, edits, uri, entry.version)
+      end
+
+      def line_actions(diagnostics, edits, uri, version)
+        diagnostics.uniq { |diagnostic| [diagnostic.dig(:range, :start, :line), rigor_rule(diagnostic)] }
+                   .filter_map do |diagnostic|
+          rule = rigor_rule(diagnostic)
+          line = diagnostic.dig(:range, :start, :line)
+          edit = line.is_a?(Integer) && edits.line_edit(line: line, rule: rule)
+          edit && edit_action("Suppress #{rule} on this line", diagnostic, uri, version, edit)
+        end
+      end
+
+      def file_actions(diagnostics, edits, uri, version)
+        diagnostics.uniq { |diagnostic| rigor_rule(diagnostic) }.filter_map do |diagnostic|
+          rule = rigor_rule(diagnostic)
+          edit = edits.file_edit(rule: rule)
+          edit && edit_action("Suppress #{rule} in this file", diagnostic, uri, version, edit)
+        end
+      end
+
+      def documentation_actions(diagnostics)
+        diagnostics.uniq { |diagnostic| rigor_rule(diagnostic) }.filter_map do |diagnostic|
+          rule = rigor_rule(diagnostic)
+          next unless Analysis::RuleCatalog.documentation_url(rule)
+
+          title = "Open the documentation for #{rule}"
+          {
+            title: title,
+            kind: KIND_QUICK_FIX,
+            diagnostics: [diagnostic],
+            command: { title: title, command: OPEN_DOCUMENTATION_COMMAND, arguments: [rule] }
+          }
+        end
+      end
+
+      def edit_action(title, diagnostic, uri, version, edit)
+        {
+          title: title,
+          kind: KIND_QUICK_FIX,
+          diagnostics: [diagnostic],
+          edit: { documentChanges: [{ textDocument: { uri: uri, version: version }, edits: [edit] }] }
+        }
+      end
+
+      def target_ruby
+        configuration = @project_context&.configuration
+        configuration.respond_to?(:target_ruby) ? configuration.target_ruby : nil
+      end
+    end
+  end
+end

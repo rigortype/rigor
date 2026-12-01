@@ -426,6 +426,19 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
       end
     end
 
+    it "records each buffer's own version (#2728)" do
+      Dir.mktmpdir("rigor-lsp-publish-many-version-") do |dir|
+        entries = write_multi_buffer_fixture(dir, 2)
+        entries.each_with_index { |(_path, uri, bytes), i| buffer_table.open(uri: uri, bytes: bytes, version: 7 + i) }
+        uris = entries.map { |_path, uri, _bytes| uri }
+        many = publisher_for(context_for(dir))
+
+        Dir.chdir(dir) { many.publish_many(uris) }
+
+        expect(uris.map { |uri| many.published_version(uri) }).to eq([7, 8])
+      end
+    end
+
     it "publishes N buffers' OWN diagnostics — none see the on-disk break, only their own buffer's fix" do
       Dir.mktmpdir("rigor-lsp-publish-many-") do |dir|
         entries = write_multi_buffer_fixture(dir, 4)
@@ -684,6 +697,32 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
       result = publisher.send(:to_lsp_diagnostic, diag, "/a.rb")
       expect(result[:severity]).to eq(3)
     end
+
+    # Issue #2728 — the code is what a suppression marker must name, so a plugin's row carries its qualified id.
+    it "codes a plugin's row with its qualified id and a built-in row with its bare id" do
+      plugin = Rigor::Analysis::Diagnostic.new(path: "/a.rb", line: 1, column: 1, message: "m", severity: :error,
+                                               rule: "unknown-column", source_family: "plugin.rails")
+      builtin = Rigor::Analysis::Diagnostic.new(path: "/a.rb", line: 1, column: 1, message: "m", severity: :error,
+                                                rule: "call.undefined-method")
+
+      expect(publisher.send(:to_lsp_diagnostic, plugin, "/a.rb")[:code]).to eq("plugin.rails.unknown-column")
+      expect(publisher.send(:to_lsp_diagnostic, builtin, "/a.rb")[:code]).to eq("call.undefined-method")
+    end
+  end
+
+  # Issue #2728 — the version a code action's edit is pinned to.
+  describe "#published_version" do
+    it "is the version the last publish was computed from, and is cleared by an empty publish" do
+      Dir.mktmpdir("rigor-lsp-version-") do |tmpdir|
+        uri = "file://#{File.join(tmpdir, 'v.rb')}"
+        buffer_table.open(uri: uri, bytes: "x = 1\n", version: 4)
+        Dir.chdir(tmpdir) { publisher.publish_for(uri) }
+        expect(publisher.published_version(uri)).to eq(4)
+
+        publisher.publish_empty(uri)
+        expect(publisher.published_version(uri)).to be_nil
+      end
+    end
   end
 
   # Issue #2726 — the minimum displayed severity filters what is published and nothing else.
@@ -790,6 +829,21 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
     def diagnostics_for(uri)
       payload = writer.payloads.rfind { |p| p.dig(:params, :uri) == uri }
       payload&.dig(:params, :diagnostics)
+    end
+
+    it "records each published buffer's version (#2728)" do
+      Dir.mktmpdir("rigor-lsp-round-version-") do |dir|
+        write_project(dir, "1")
+        widget = "file://#{File.join(dir, 'widget.rb')}"
+        other  = "file://#{File.join(dir, 'other.rb')}"
+        buffer_table.open(uri: widget, bytes: File.read(File.join(dir, "widget.rb")), version: 3)
+        buffer_table.open(uri: other, bytes: File.read(File.join(dir, "other.rb")), version: 5)
+        round_publisher = publisher_for(context_for(dir))
+
+        Dir.chdir(dir) { round_publisher.publish_project(widget) }
+
+        expect([round_publisher.published_version(widget), round_publisher.published_version(other)]).to eq([3, 5])
+      end
     end
 
     it "publishes a saved file's effect on a dependent that is open in another buffer" do

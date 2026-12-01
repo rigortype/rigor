@@ -2,7 +2,17 @@
 // API at load time. Only so `src/extension.ts` can be loaded; no test starts
 // a client.
 
-export class LanguageClient {}
+export class LanguageClient {
+  /** Every feature handed to `registerFeature`, in order. */
+  readonly features: unknown[] = [];
+  registerFeature(feature: unknown): void {
+    this.features.push(feature);
+  }
+}
+export const ExecuteCommandRequest = {
+  method: "workspace/executeCommand",
+  type: { method: "workspace/executeCommand" },
+};
 export class StreamMessageReader {}
 export class StreamMessageWriter {}
 export enum State {

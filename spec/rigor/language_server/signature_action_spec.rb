@@ -247,6 +247,12 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
       expect(text).to include("    def label: () -> String\n    #{printed_line('lib/a/more.rb', 'extra')}\n")
     end
 
+    it "is not created while the editor holds it open and unsaved" do
+      open_buffer("sig/a/b.rbs", bytes: "", version: 1)
+
+      expect(actions_at("lib/a/b.rb", line_of("lib/a/b.rb", "def label"))).to eq([])
+    end
+
     it "is left alone when it does not parse" do
       write("sig/a/b.rbs", "module A\n  class B\n    def label: (\n")
 
@@ -302,6 +308,14 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
         offered = !actions_at("lib/d.rb", line_of("lib/d.rb", needle)).empty?
         expect(offered).to eq(!printed_line("lib/d.rb", method).nil?), "disagrees with sig-gen on #{method}"
       end
+    end
+
+    it "offers nothing in a project with the effects: opt-in, where sig-gen would annotate from a whole check" do
+      write("lib/e.rb", "class E\n  def ok = 1\nend\n")
+      expect(actions_at("lib/e.rb", 1)).not_to be_empty
+
+      File.write(".rigor.yml", "paths:\n  - lib\neffects: {}\n")
+      expect(actions_at("lib/e.rb", 1)).to eq([])
     end
 
     it "offers nothing for a buffer with a syntax error, or one that differs from the file on disk" do

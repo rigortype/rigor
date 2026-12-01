@@ -62,6 +62,11 @@ import {
   stopResolving,
 } from "./resolve";
 import { clearRuleCache, registerCommands } from "./commands";
+import {
+  ConfigurationPushGate,
+  configurationParams,
+  editorSettings,
+} from "./editorSettings";
 import { killTree } from "./kill";
 import { killAllCli, shellInvocation } from "./proc";
 import { MIN_VERSION } from "./probe";
@@ -91,6 +96,9 @@ const SERVER_AFFECTING_SETTINGS = [
   // The pinned bundle runs under the Ruby this setting names.
   "rigor.runtime.rubyPath",
 ];
+
+/** Holds configuration pushes that would race a restart (#2726). */
+const pushGate = new ConfigurationPushGate();
 
 /** How long `stop()` may take before the process is killed. */
 const STOP_TIMEOUT_MS = 2000;
@@ -475,7 +483,32 @@ async function startClient(folder: WorkspaceFolder): Promise<void> {
     workspaceFolder: folder,
     outputChannel,
     revealOutputChannelOn: RevealOutputChannelOn.Never,
-    synchronize: { fileEvents: watchers },
+    // #2726: the server reads the `rigor` section's presentation settings
+    // at `initialize` and on every change. A function, so the client's own
+    // restart after a crash sends the settings as they are then.
+    initializationOptions: () => {
+      const settings = editorSettings(workspace.getConfiguration("rigor", folder.uri));
+      pushGate.started(key, settings);
+      return { rigor: settings };
+    },
+    synchronize: { fileEvents: watchers, configurationSection: "rigor" },
+    middleware: {
+      workspace: {
+        // The client would send the whole `rigor` section, read for the
+        // window's first folder; the server accepts only the presentation
+        // keys, and each folder has its own server, so send this folder's.
+        didChangeConfiguration: async () => {
+          const cfg = workspace.getConfiguration("rigor", folder.uri);
+          if (!pushGate.shouldPush(key, editorSettings(cfg))) {
+            return;
+          }
+          await client.sendNotification(
+            "workspace/didChangeConfiguration",
+            configurationParams(cfg),
+          );
+        },
+      },
+    },
     // The client's own handler restarts a closed connection and shows an
     // error. Once the extension has stopped or abandoned the client (a
     // start timeout, a restart, shutdown), both are wrong: the close is
@@ -722,7 +755,10 @@ function onConfigChange(e: ConfigurationChangeEvent): void {
     }
   }
   if (SERVER_AFFECTING_SETTINGS.some((s) => e.affectsConfiguration(s))) {
-    void restartAll();
+    // Registered at activation, before any client started, so this runs
+    // before the clients' own configuration listeners: the gate already
+    // holds the push that would race the restart (#2726).
+    void pushGate.duringRestart(() => restartAll());
   }
 }
 

@@ -12,6 +12,7 @@ end
 require_relative "language_server/incremental_sync"
 require_relative "language_server/buffer_table"
 require_relative "language_server/uri"
+require_relative "language_server/editor_settings"
 require_relative "language_server/project_context"
 require_relative "language_server/debouncer"
 require_relative "language_server/publish_batcher"

@@ -133,6 +133,27 @@
           "default": "off",
           "scope": "window",
           "description": "Trace the JSON-RPC traffic between VSCode and the Rigor language server."
+        },
+        "rigor.diagnostics.minimumSeverity": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warning",
+            "info",
+            "hint"
+          ],
+          "default": "hint",
+          "scope": "resource",
+          "markdownDescription": "The least severe diagnostic shown in this editor. Hides the rest from the Problems panel and the editor only; `rigor check` still reports them. Applies without a restart."
+        },
+        "rigor.inlayHints": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "default": {},
+          "scope": "resource",
+          "markdownDescription": "Inlay-hint kinds to switch on or off, as `{ \"kind\": true }`. Passed to the server, which defines no kinds yet. When a project's configuration switches a kind off, this setting cannot switch it back on."
         }
       }
     },

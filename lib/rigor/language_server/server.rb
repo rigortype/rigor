@@ -2,6 +2,7 @@
 
 require_relative "../version"
 require_relative "buffer_table"
+require_relative "editor_settings"
 require_relative "uri"
 
 module Rigor
@@ -42,7 +43,7 @@ module Rigor
       attr_reader :state, :exit_code, :buffer_table, :publisher,
                   :hover_provider, :document_symbol_provider, :completion_provider,
                   :signature_help_provider, :folding_range_provider,
-                  :selection_range_provider, :project_context
+                  :selection_range_provider, :project_context, :editor_settings
 
       # @param completion_provider —
       #   resolves `textDocument/completion`. Nil → `MethodNotFound`.
@@ -53,11 +54,13 @@ module Rigor
       #   `workspace/didChangeWatchedFiles` and `workspace/didChangeConfiguration` invalidate the cache; nil
       #   means "no project context": each request rebuilds env from scratch (mainly for specs and backward
       #   compatibility).
+      # @param log — receives one line per ignored editor setting (#2726). Defaults to `warn`: the server's
+      #   STDERR, which the wire log captures and editors show in their server output.
       def initialize(buffer_table: BufferTable.new, publisher: nil, # rubocop:disable Metrics/ParameterLists
                      hover_provider: nil, document_symbol_provider: nil,
                      completion_provider: nil, signature_help_provider: nil,
                      folding_range_provider: nil, selection_range_provider: nil,
-                     project_context: nil)
+                     project_context: nil, log: ->(message) { warn "rigor-lsp: #{message}" })
         @state = :uninitialized
         @exit_code = nil
         @buffer_table = buffer_table
@@ -69,6 +72,8 @@ module Rigor
         @folding_range_provider = folding_range_provider
         @selection_range_provider = selection_range_provider
         @project_context = project_context
+        @log = log
+        @editor_settings = EditorSettings::DEFAULT
       end
 
       # @return true once the client has called `exit` and
@@ -148,8 +153,11 @@ module Rigor
       # Per LSP spec § "Server lifecycle / initialize": the server responds with its capabilities. Each later
       # slice extends `advertised_capabilities` with the handler it wires; clients asking for unadvertised
       # methods get `MethodNotFound`.
-      def handle_initialize(_params)
+      #
+      # Issue #2726 — `initializationOptions` carries the editor settings, so the first publish already honours them.
+      def handle_initialize(params)
         @state = :initialized
+        apply_editor_settings(params.is_a?(Hash) ? params[:initializationOptions] : nil)
         {
           capabilities: advertised_capabilities,
           serverInfo: {
@@ -296,10 +304,14 @@ module Rigor
         nil
       end
 
-      # workspace/didChangeConfiguration NOTIFICATION. The payload shape is client-specific; v1 ignores the
-      # payload and invalidates the context so the next read picks up any external config changes
-      # (.rigor.yml / Gemfile.lock / etc).
-      def handle_did_change_configuration(_params)
+      # workspace/didChangeConfiguration NOTIFICATION. Replaces the editor settings with the `settings` payload
+      # (#2726; a key the client leaves out returns to its default; `settings: null` carries no settings and leaves
+      # them as they are) and invalidates the context so the next read
+      # picks up any external config changes (.rigor.yml / Gemfile.lock / etc). The re-publish applies the new
+      # settings to every open buffer without a restart.
+      def handle_did_change_configuration(params)
+        settings = params.is_a?(Hash) ? params[:settings] : params
+        apply_editor_settings(settings) unless settings.nil?
         @project_context&.invalidate!
         @publisher&.republish_open
         nil
@@ -375,6 +387,14 @@ module Rigor
         note_buffers
         @publisher&.publish_empty(uri)
         nil
+      end
+
+      # Issue #2726 — parses the client's `rigor` section and merges it with the project's switches, of which there
+      # are none yet (#2727 adds the first). Only the publisher reads the result.
+      def apply_editor_settings(raw)
+        editor = EditorSettings.parse(raw, log: @log)
+        @editor_settings = EditorSettings.effective(editor, project: {})
+        @publisher.editor_settings = @editor_settings if @publisher.respond_to?(:editor_settings=)
       end
 
       # Issue #1700 — hands the open Ruby buffers to the project context, which rebuilds its environment when

@@ -154,7 +154,10 @@ override per folder.
 its own settings and restarts the affected client automatically. The
 LSP v1 ignores the `didChangeConfiguration` payload and re-runs
 `Configuration.discover` anyway, so the project-config surface is
-driven by file watching, not by VSCode settings.
+driven by file watching, not by VSCode settings. Since #2726 the
+payload carries the presentation settings (`rigor.diagnostics.*`,
+`rigor.inlayHints`), and a change to a restart setting is not also
+pushed to the server being stopped.
 
 ## File watching
 

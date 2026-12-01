@@ -485,7 +485,10 @@ v1 already targets but at 10× the responsiveness.
   payload format is client-specific. v1 ignores the payload and
   re-runs `Configuration.discover`. A `--workspace-config-format`
   flag may surface later if specific clients (Neovim's lspconfig,
-  VSCode's Rigor extension) want bespoke shapes.
+  VSCode's Rigor extension) want bespoke shapes. Since #2726 the
+  payload's `rigor` section carries editor-presentation settings
+  ([`internal-spec/language-server.md`](../internal-spec/language-server.md));
+  the reload itself is unchanged.
 - **Hover content format.** LSP `Hover#contents` accepts
   `MarkupContent { kind, value }`. v1 ships `kind: "markdown"` with
   ```` ```ruby ```` code blocks for type + RBS-erased lines. Plain
@@ -493,7 +496,9 @@ v1 already targets but at 10× the responsiveness.
   `MarkupKind::PlainText` is queued.
 - **`initializationOptions` shape.** v1 reads `config_path:` and
   `cache_path:` if present, both optional. The exact JSON-Schema
-  for this is finalized when slice 1 lands.
+  for this is finalized when slice 1 lands. Since #2726 it carries the
+  editor settings' `rigor` section
+  ([`internal-spec/language-server.md`](../internal-spec/language-server.md)).
 - ~~**Single-buffer vs project-scope diagnostics.**~~ Resolved
   2026-08-01 — see § "Whole-project publishes on save".
 

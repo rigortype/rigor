@@ -24,7 +24,7 @@ design + capability matrix lives in
 | `textDocument/completion` | Method completion after `.` (driven by inferred receiver type), constant-path completion after `::`. Composite receivers (Union → intersection of methods, Tuple / HashShape → ancestor nominal, Refined → underlying nominal) handled. Parse-recovery sentinel makes mid-edit `obj.` / `Foo::` buffers work. |
 | `textDocument/documentSymbol` | Outline tree from Prism AST: `class` / `module` / `def` with nesting. |
 | `workspace/didChangeWatchedFiles` | Invalidates the per-session `Environment` + `Cache::Store` cache so saved files repropagate. |
-| `workspace/didChangeConfiguration` | Same — re-reads `.rigor.yml` / `Gemfile.lock` etc. |
+| `workspace/didChangeConfiguration` | Same — re-reads `.rigor.yml` / `Gemfile.lock` etc. — and replaces the [editor settings](#editor-settings), then re-publishes the open files with them. |
 | `window/showMessage` | One warning per [configuration warning](03-configuration.md) — the lines `rigor check` prints on STDERR, such as a key that has no effect or a `disable:` token that names no rule. Sent on `initialized`, and again after a save only when re-reading `.rigor.yml` changed the set of warnings. |
 
 ## Prerequisites
@@ -191,6 +191,41 @@ install, replace `("rigor" "lsp")` with `("bundle" "exec" "rigor" "lsp")`.
 
 For a legacy bundler-based install, swap the connection list to
 `'("bundle" "exec" "rigor" "lsp")`.
+
+## Editor settings
+
+Personal display preferences go to the server from the editor, not
+from `.rigor.yml`, which the whole team shares. The server reads them
+from a `rigor` section in `initialize`'s `initializationOptions` and
+in every `workspace/didChangeConfiguration`, which applies them to the
+open files without a restart.
+
+Only presentation is configurable here, never what Rigor analyses: the
+same file gets the same diagnostics in every editor, and `rigor check`
+stays the truth.
+
+| Key | Values | Effect |
+|---|---|---|
+| `diagnostics.minimumSeverity` | `"error"`, `"warning"`, `"info"`, `"hint"` (default) | The least severe diagnostic the editor is sent. The rest are hidden in that editor only. |
+| `inlayHints` | an object of kind to `true` / `false` | Accepted and kept for the inlay hints still to come; no kind is defined yet. When the project's configuration switches a kind off, the editor cannot switch it back on. |
+
+A key not in this table, or a value of the wrong type, is ignored and
+named in one line of the server's output (its STDERR, which the
+editor's LSP log shows); the other keys still apply. There is no
+hover verbosity setting yet: the hover has one form.
+
+The section may be sent as `{ "rigor": { ... } }` or on its own. With
+nvim-lspconfig:
+
+```lua
+lspconfig.rigor.setup({
+  init_options = { rigor = { diagnostics = { minimumSeverity = "warning" } } },
+  settings = { rigor = { diagnostics = { minimumSeverity = "warning" } } },
+})
+```
+
+The VS Code extension sends its `rigor.diagnostics.minimumSeverity` and
+`rigor.inlayHints` settings, each folder its own values.
 
 ## Troubleshooting
 

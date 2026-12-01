@@ -686,6 +686,36 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
     end
   end
 
+  # Issue #2726 — the minimum displayed severity filters what is published and nothing else.
+  describe "editor settings" do
+    let(:uri) { "file:///a.rb" }
+    let(:all_severities) { (1..4).map { |severity| { severity: severity, message: "s#{severity}" } } }
+
+    def settings(minimum)
+      Rigor::LanguageServer::EditorSettings.new(minimum_severity: minimum)
+    end
+
+    def published_severities = writer.payloads.last.dig(:params, :diagnostics).map { |d| d[:severity] }
+
+    it "publishes every severity by default" do
+      publisher.send(:notify, uri, all_severities)
+      expect(published_severities).to eq([1, 2, 3, 4])
+    end
+
+    it "drops the diagnostics below the minimum severity" do
+      publisher.editor_settings = settings("warning")
+      publisher.send(:notify, uri, all_severities)
+      expect(published_severities).to eq([1, 2])
+    end
+
+    it "publishes an empty list, clearing stale markers, when the minimum hides every diagnostic" do
+      publisher.editor_settings = settings("error")
+      publisher.send(:notify, uri, all_severities.drop(1))
+      expect(writer.payloads.size).to eq(1)
+      expect(writer.payloads.last[:params]).to eq(uri: uri, diagnostics: [])
+    end
+  end
+
   describe "#cancel_pending" do
     let(:debouncer) { Rigor::LanguageServer::Debouncer.new }
     let(:debounced_publisher) do

@@ -113,6 +113,12 @@ the extension is versioned independently of the `rigortype` gem.
   windows; it installs beside the current version on **Install update**
   and is used after a restart, and **Later** is remembered. Never in an
   untrusted workspace; a failed check logs one line.
+- Editor-presentation settings sent to the server (#2726):
+  `rigor.diagnostics.minimumSeverity` hides the diagnostics below a
+  severity in this editor only, and applies without a restart;
+  `rigor.inlayHints` is passed through for the inlay hints still to
+  come. Each folder sends its own values. A change to a setting that
+  restarts the server is not also pushed to the server being stopped.
 
 ### Fixed
 

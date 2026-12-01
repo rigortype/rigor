@@ -5,6 +5,7 @@ require "tempfile"
 require_relative "uri"
 require_relative "publish_batcher"
 require_relative "config_warning_announcer"
+require_relative "editor_settings"
 require_relative "../analysis/runner"
 require_relative "../analysis/buffer_binding"
 
@@ -35,6 +36,10 @@ module Rigor
       # concurrent rounds; one key means a burst collapses into the last one.
       PROJECT_ROUND_KEY = :__rigor_project_round__
 
+      # Issue #2726 — the editor settings `Server` hands over. Read at each publish, so a change applies to the next
+      # one; the analysis never sees them.
+      attr_writer :editor_settings
+
       # @param debouncer —
       #   when present, `publish_for` schedules its work through
       #   the debouncer (cancels prior pending task for the same
@@ -52,6 +57,7 @@ module Rigor
         @project_context = project_context
         @debouncer = debouncer
         @debounce_seconds = debounce_seconds
+        @editor_settings = EditorSettings::DEFAULT
         @config_warning_announcer = ConfigWarningAnnouncer.new(writer: writer, project_context: project_context)
         @round_lock = Mutex.new
         @round_running = false
@@ -364,10 +370,14 @@ module Rigor
         }.compact
       end
 
+      # Every publish passes here, so the minimum displayed severity (#2726) filters each one. A filter that drops
+      # every diagnostic still publishes the empty list, which clears the markers already on screen.
       def notify(uri, diagnostics)
+        threshold = @editor_settings.severity_threshold
+        shown = diagnostics.select { |diagnostic| diagnostic.fetch(:severity) <= threshold }
         @writer.write(
           method: "textDocument/publishDiagnostics",
-          params: { uri: uri, diagnostics: diagnostics }
+          params: { uri: uri, diagnostics: shown }
         )
       end
     end

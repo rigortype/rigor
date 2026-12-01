@@ -76,7 +76,7 @@ brief that contradicts this skill wins for that lane.
   withholds findings), add a "Known limits" section to the PR body with, per limit, its Kind, Why,
   Cost (a minimal example) and Revisit when (`docs/agents/triage-labels.md` § "Known limitations"),
   and name each in a few words on the report's `Known limits` line, not again under "for the
-  coordinator to file". Re-send the line with a fix-round reply whenever it changes. An ordinary
+  coordinator to route". Re-send the line with a fix-round reply whenever it changes. An ordinary
   fallback for a shape the issue never asked about is not a known limit, and neither is one nobody
   will lift: say that in the spec instead.
 - **Closing keywords.** `Fixes #N` only when the PR closes all of #N, on its own line, in the PR body

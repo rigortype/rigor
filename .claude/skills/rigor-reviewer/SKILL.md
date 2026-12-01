@@ -54,9 +54,10 @@ bullet under Set up, which no brief loosens.
 - **Severity** is defined in `docs/agents/contribution-flow.md` § "Landing a pull request". Mark each
   finding *introduced* or *pre-existing*, and reproduce a pre-existing one on the base commit. A
   pre-existing finding is not fixed in the PR, unless the change makes it reachable more often. It
-  goes on the report's `Scope expansion` line, where the coordinator routes it
+  is counted in the first line and listed under `Findings` as pre-existing like any other, and also
+  goes on the `Scope expansion` line, where the coordinator routes it
   (`docs/agents/parallel-lanes.md` step 9). Search the open issues for one that already tracks its
-  mechanism and name it; most do.
+  mechanism and name it when one does.
 - **Delta rounds** come back to you by message. Re-check every earlier finding with its original
   repro, then hunt for regressions the fix introduced, around the fix and in the code next to it.
 

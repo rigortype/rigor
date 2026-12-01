@@ -33,7 +33,7 @@ coordinator keeps these in its own loop and spawns an agent only for implementat
   included) goes back to the lane; once the lane has ended, make it in the
   lane's own worktree and push with `bin/lane-push`. Never rewrite a lane's pushed history: a squash
   or rebase makes the lane's next `bin/lane-push` refuse.
-- **Rulings, issues and landing**: decide open choices, file scope expansion, run `bin/land-pr`. Once
+- **Rulings, issues and landing**: decide open choices, route scope expansion (step 9), run `bin/land-pr`. Once
   the merge lands, triage each line of the lane's final `Known limits` per [`triage-labels.md`](triage-labels.md)
   § "Known limitations" (file it, or label the issue already tracking it): one issue per limit,
   whichever report line or ruling of yours names it.
@@ -263,11 +263,13 @@ number. The script's header has the design and its limits, including why claims 
    A reproduced finding goes to the open issue that already tracks its mechanism, as a comment with
    the repro, and becomes a new issue only when none does. Check the issue the reviewer named, then
    search by mechanism rather than by spelling: a missed way of writing the same code is one more
-   row of the existing issue, not a new one. The umbrellas that collect the most: #601 (a mutation or
-   escape the floors do not see) and #3487 (RBS dispatch, overload selection, argument and
-   block-parameter binding). Of the 741 open issues on 2026-12-01, 345 name a PR, a review or a
-   follow-up as their origin (one regex over the bodies; a looser one counts more), and only one
-   mentions #601, though a hand classification put about 80 of them in its mechanism.
+   row of the existing issue, not a new one. Route only to an issue that tracks the behaviour: a
+   refactor issue whose contract is "every diagnostic unchanged" closes without fixing what it was
+   told. A finding that is severe, or that a lane could fix on its own without waiting for the
+   umbrella's decision (a `ready-for-human` umbrella waits for one), still becomes its own issue, with
+   a comment on the umbrella linking it. The umbrella that collects the most is #601 (a mutation or
+   escape the floors do not see): on 2026-12-01 one open issue mentioned it, though a hand
+   classification of the backlog put about 80 in its mechanism.
 
 ## Workflow runs
 

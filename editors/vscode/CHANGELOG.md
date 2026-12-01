@@ -116,9 +116,15 @@ the extension is versioned independently of the `rigortype` gem.
 - Editor-presentation settings sent to the server (#2726):
   `rigor.diagnostics.minimumSeverity` hides the diagnostics below a
   severity in this editor only, and applies without a restart;
-  `rigor.inlayHints` is passed through for the inlay hints still to
-  come. Each folder sends its own values. A change to a setting that
-  restarts the server is not also pushed to the server being stopped.
+  the `rigor.inlayHints.*` settings below are sent the same way. Each
+  folder sends its own values. A change to a setting that restarts the
+  server is not also pushed to the server being stopped.
+- Inlay hints (#2727): inferred types after a local where it is first
+  assigned, after a block parameter and after an unsigned `def`, and
+  parameter names before positional arguments. Each kind has a
+  `rigor.inlayHints.<kind>` setting (on by default), and
+  **Rigor: Toggle Inlay Hints** hides or shows Rigor's hints for the
+  session without touching `editor.inlayHints.enabled`.
 
 ### Fixed
 

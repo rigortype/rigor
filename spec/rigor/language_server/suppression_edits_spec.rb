@@ -166,6 +166,29 @@ RSpec.describe Rigor::LanguageServer::SuppressionEdits do
   end
 
   describe "#file_edit" do
+    # Review of #3499 — a client that keeps a BOM holds it as U+FEFF first; the marker goes after it, at (0, 1), so the
+    # BOM stays first and the header behind it is still skipped.
+    it "inserts the marker after a BOM the client's buffer holds, behind its shebang and magic comments" do
+      text = "\uFEFF#!/usr/bin/env ruby\n# frozen_string_literal: true\nx.foo\n"
+      edit = file_edit(text)
+      edited = apply(text, edit)
+
+      expect(edit.dig(:range, :start)).to eq(line: 2, character: 0)
+      expect(edited)
+        .to eq("\uFEFF#!/usr/bin/env ruby\n# frozen_string_literal: true\n# rigor:disable-file #{rule}\nx.foo\n")
+      expect(file_suppressed?(edited, rule)).to be(true)
+    end
+
+    it "inserts the marker at (0, 1) after a BOM when the file opens with code" do
+      text = "\uFEFFx.foo\n"
+      edit = file_edit(text)
+      edited = apply(text, edit)
+
+      expect(edit.dig(:range, :start)).to eq(line: 0, character: 1)
+      expect(edited).to eq("\uFEFF# rigor:disable-file #{rule}\nx.foo\n")
+      expect(file_suppressed?(edited, rule)).to be(true)
+    end
+
     it "inserts `# rigor:disable-file <rule>` as the first line when the file opens with code" do
       text = "x.foo\n"
       edited = apply(text, file_edit(text))

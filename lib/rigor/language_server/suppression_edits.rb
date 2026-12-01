@@ -31,6 +31,8 @@ module Rigor
         @result = Prism.parse_lex(source, **options)
         @line_starts = compute_line_starts
         @line_index = LineIndex.new(@source)
+        # A client that keeps a UTF-8 BOM holds it as U+FEFF at the start of its text, and the BOM must stay first.
+        @bom = @source.start_with?(LineIndex::UTF8_BOM) ? LineIndex::UTF8_BOM.bytesize : 0
       end
 
       # @param line — the 0-based line the diagnostic is reported on.
@@ -119,7 +121,8 @@ module Rigor
         line = leading_header_lines
         marker = "#{FILE_MARKER} #{rule}"
         if line < @line_starts.size
-          { range: point(line, 0), newText: "#{marker}#{eol}" }
+          # On line 0 the marker goes after a BOM, at (0, 1) in UTF-16, so the BOM stays first.
+          text_edit(line_start(line), "#{marker}#{eol}")
         else
           # The header is the whole file and its last line has no newline: the marker goes on a new last line.
           text_edit(@source.bytesize, "#{eol}#{marker}")
@@ -162,8 +165,11 @@ module Rigor
         stop
       end
 
+      # The byte offset where `line`'s text starts: after a leading BOM on line 0.
+      def line_start(line) = line.zero? ? @bom : @line_starts[line]
+
       def line_text(line)
-        @source.byteslice(@line_starts[line], line_end(line) - @line_starts[line]) || ""
+        @source.byteslice(line_start(line), line_end(line) - line_start(line)) || ""
       end
 
       def eol

@@ -109,8 +109,12 @@ module EngineAllocAB
 
   def yjit_enabled? = defined?(RubyVM::YJIT) ? RubyVM::YJIT.enabled? : false
 
-  def run_check(target, out, err)
-    Rigor::CLI.new(["check", "--no-cache", "--no-stats", "--format", "json", target], out: out, err: err).run
+  # `config:` is for `tool/bench.rb`, which names the corpus's gates configuration when it has one; the A/B itself
+  # passes none and keeps the corpus's own discovery.
+  def run_check(target, out, err, config: nil)
+    args = ["check", "--no-cache", "--no-stats", "--format", "json"]
+    args += ["--config", config] if config
+    Rigor::CLI.new([*args, target], out: out, err: err).run
   rescue SystemExit => e
     e.status
   end

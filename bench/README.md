@@ -33,6 +33,19 @@ growth from engine cost at any width. On a frozen tree allocations repeat to a
 few hundred objects, so the band in `thresholds.yml` is a budget for the
 engine cost added since the baseline was last calibrated, not room for noise.
 
+### The configuration
+
+From corpus v0.4.9 the corpus's `.rigor.dist.yml` turns `parameter_inference`
+on (#3353), which #3324 measured at about three times the cost of a run
+without it. To keep the series comparable with the corpora before it, the
+bench runs with `--config .rigor.gates.yml` when the corpus ships that file:
+the same configuration with the key off, the one `make coverage` reads. A
+corpus without it (every tag before v0.4.9) keeps cwd-based discovery, as
+before. The run prints the configuration it used on a `Config:` line and in
+its verdict, and the suggested baseline records it as `"config"`
+(`.rigor.gates.yml` or `default discovery`), so a committed baseline names the
+configuration its numbers were measured with.
+
 What the corpus run does not reproduce:
 
 - **Gems' own `sig/`.** The corpus has no `vendor/bundle`, so gem-shipped

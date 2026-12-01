@@ -17,25 +17,16 @@ module Rigor
       #   into it to retrieve the receiver's narrow scope when specialising on `CallNode`. The lookup never
       #   returns nil (the indexer's Hash carries `default_scope` as its default value), so the renderer trusts
       #   the lookup result.
-      def render(node:, type:, node_scope_lookup:)
+      # @param line_index — a {LineIndex} over the buffer the node was parsed from; the hover range is in its UTF-16
+      #   columns (#2795).
+      def render(node:, type:, node_scope_lookup:, line_index:)
         body = render_body(node, type, node_scope_lookup)
         result = { contents: { kind: "markdown", value: body } }
-        result[:range] = lsp_range_for(node) if node.respond_to?(:location) && node.location
+        result[:range] = line_index.range(node.location) if node.respond_to?(:location) && node.location
         result
       end
 
       private
-
-      # Converts a Prism `Location` to an LSP `Range` (0-based line, 0-based UTF-16-character column). UTF-16
-      # conversion is queued — slice E1 emits byte columns which match for ASCII source; non-ASCII falls back
-      # gracefully because clients clamp out-of-range columns to the end of line.
-      def lsp_range_for(node)
-        loc = node.location
-        {
-          start: { line: loc.start_line - 1, character: loc.start_column },
-          end: { line: loc.end_line - 1, character: loc.end_column }
-        }
-      end
 
       def render_body(node, type, node_scope_lookup)
         case node

@@ -14,6 +14,19 @@ RSpec.describe Rigor::LanguageServer::DocumentSymbolProvider do
   let(:uri) { "file:///abs/foo.rb" }
 
   describe "#provide" do
+    # Issue #2795 — `s = "あ😀"; ` is 15 bytes and 11 UTF-16 code units (`あ` 3 bytes and 1 unit, `😀` 4 and 2).
+    it "writes symbol ranges in UTF-16 code units" do
+      buffer_table.open(uri: uri, bytes: %(s = "あ😀"; def foo; end\n), version: 1)
+
+      symbol = provider.provide(uri).first
+
+      # `def foo; end` spans units 11..23; `foo` units 15..18.
+      expect(symbol.slice(:range, :selectionRange)).to eq(
+        range: { start: { line: 0, character: 11 }, end: { line: 0, character: 23 } },
+        selectionRange: { start: { line: 0, character: 15 }, end: { line: 0, character: 18 } }
+      )
+    end
+
     it "returns nil for non-file URIs" do
       expect(provider.provide("untitled:Foo")).to be_nil
     end

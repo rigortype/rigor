@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "uri"
 require_relative "buffer_resolution"
+require_relative "line_index"
 require_relative "hover_renderer"
 require_relative "../environment"
 require_relative "../scope"
@@ -18,8 +19,8 @@ module Rigor
     #
     # Per LSP spec § "Position":
     # - `line` and `character` are 0-based.
-    # - `character` counts UTF-16 code units; this provider reads it as a byte column, which is correct for
-    #   ASCII source (no UTF-16 conversion is done here).
+    # - `character` counts UTF-16 code units; {LineIndex} converts it to the byte column Rigor counts, and the hover
+    #   range back (#2795).
     class HoverProvider
       include BufferResolution
 
@@ -40,8 +41,11 @@ module Rigor
         parse_result = Prism.parse(entry.bytes, filepath: path, version: @project_context.configuration.target_ruby)
         return nil unless parse_result.errors.empty?
 
-        # Rigor's NodeLocator uses 1-based line / column; LSP uses 0-based. Translate at the boundary.
-        node = locate_node(source: entry.bytes, root: parse_result.value, line: line + 1, character: character + 1)
+        # Rigor's NodeLocator uses 1-based line / byte column; LSP uses 0-based line / UTF-16 column. Translate at the
+        # boundary.
+        line_index = LineIndex.new(entry.bytes)
+        column = line_index.byte_column(line, character)
+        node = locate_node(source: entry.bytes, root: parse_result.value, line: line + 1, character: column + 1)
         return nil if node.nil?
 
         scope = @project_context.seeded_scope_for(path: path, bytes: entry.bytes)
@@ -49,7 +53,7 @@ module Rigor
         node_scope = index[node]
         type = node_scope.type_of(node)
 
-        @renderer.render(node: node, type: type, node_scope_lookup: index)
+        @renderer.render(node: node, type: type, node_scope_lookup: index, line_index: line_index)
       end
 
       private

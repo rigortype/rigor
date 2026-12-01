@@ -4,6 +4,7 @@
 // it reports carry `source: "rigor check"`, apart from the server's
 // `source: "rigor"`.
 
+import * as fs from "fs";
 import * as path from "path";
 import {
   CustomExecution,
@@ -25,7 +26,7 @@ import {
   window,
   workspace,
 } from "vscode";
-import { CheckFinding, LineSplitter, completedRun, parseCheckLine } from "./checkOutput";
+import { CheckFinding, LineSplitter, completedRun, parseCheckLine, toUtf16Columns } from "./checkOutput";
 import {
   CheckResults,
   collectionSink,
@@ -84,6 +85,18 @@ export function shellCheckTask(
 
 /** Check results of every folder, in the one `rigor check` collection. */
 let results: CheckResults<Diagnostic> | undefined;
+
+function readBytes(file: string): Uint8Array | undefined {
+  try {
+    return fs.readFileSync(file);
+  } catch {
+    return undefined;
+  }
+}
+
+function openText(file: string): string | undefined {
+  return workspace.textDocuments.find((doc) => doc.uri.scheme === "file" && doc.uri.fsPath === file)?.getText();
+}
 
 function folderKey(folder: WorkspaceFolder): string {
   return folder.uri.toString();
@@ -220,7 +233,9 @@ export function checkTask(
             // a usage/internal error (64, 70) or 127 keeps the earlier ones.
             if (!closed && completedRun(code)) {
               take(splitter.flush());
-              results?.replace(folderKey(folder), groupFindings(findings));
+              // `rigor check` prints byte columns; VS Code counts UTF-16
+              // code units. Each file is read as the run just read it.
+              results?.replace(folderKey(folder), groupFindings(toUtf16Columns(findings, readBytes, openText)));
             }
             finish(code ?? 1);
           });

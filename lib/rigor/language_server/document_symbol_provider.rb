@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "uri"
 require_relative "buffer_resolution"
+require_relative "line_index"
 require_relative "../source/node_children"
 
 module Rigor
@@ -41,7 +42,7 @@ module Rigor
                                                 version: @project_context.configuration.target_ruby)
         # Tolerate partial parse errors: walk what Prism gave us anyway. Editors prefer a stale outline over
         # no outline.
-        walk_top_level(parse_result.value)
+        to_utf16(walk_top_level(parse_result.value), LineIndex.new(entry.bytes))
       end
 
       private
@@ -123,13 +124,25 @@ module Rigor
         end
       end
 
-      # LSP `Range` is 0-based start + end with `character` in UTF-16 code units. This implementation emits
-      # byte columns (correct for ASCII source); UTF-16 conversion is not implemented here.
+      # The 0-based range of `location` in byte columns, as the walk builds it; {#to_utf16} converts it for the wire.
       def range_from(location)
         {
           start: { line: location.start_line - 1, character: location.start_column },
           end: { line: location.end_line - 1, character: location.end_column }
         }
+      end
+
+      # LSP `Range` is 0-based start + end with `character` in UTF-16 code units (#2795): converts every range in the
+      # symbol tree from byte columns.
+      def to_utf16(symbols, line_index)
+        symbols.each do |symbol|
+          %i[range selectionRange].each do |key|
+            symbol[key].each_value do |position|
+              position[:character] = line_index.character(position[:line], position[:character])
+            end
+          end
+          to_utf16(symbol[:children], line_index) if symbol[:children]
+        end
       end
     end
   end

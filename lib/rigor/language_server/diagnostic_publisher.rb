@@ -4,6 +4,7 @@ require "tempfile"
 
 require_relative "uri"
 require_relative "publish_batcher"
+require_relative "line_index"
 require_relative "config_warning_announcer"
 require_relative "editor_settings"
 require_relative "../analysis/runner"
@@ -212,7 +213,11 @@ module Rigor
           path = Uri.to_path(uri)
           next if path.nil?
 
-          notify(uri, (by_path[path] || []).filter_map { |diagnostic| to_lsp_diagnostic(diagnostic, path) },
+          # The round read the file from disk, so its columns are converted against the disk bytes, decoded as the
+          # client decoded them: the buffer it sent is its text of that file (only on-disk buffers are published here).
+          client_text = @buffer_table[uri]&.bytes
+          line_index = LineIndex.for_file(path, client_text: client_text) || LineIndex.new(client_text || "")
+          notify(uri, (by_path[path] || []).filter_map { |diagnostic| to_lsp_diagnostic(diagnostic, path, line_index) },
                  version: @buffer_table[uri]&.version)
         end
         republish_dirty
@@ -282,8 +287,9 @@ module Rigor
           )
           diagnostics_per_binding = dispatcher.analyze(bindings)
           bound_jobs.each_with_index do |job, index|
+            line_index = LineIndex.new(job.fetch(:bytes))
             diagnostics = diagnostics_per_binding.fetch(index, []).filter_map do |diagnostic|
-              to_lsp_diagnostic(diagnostic, job.fetch(:path))
+              to_lsp_diagnostic(diagnostic, job.fetch(:path), line_index)
             end
             notify(job.fetch(:uri), diagnostics, version: job.fetch(:version))
           end
@@ -320,7 +326,8 @@ module Rigor
             environment: @project_context.environment
           )
           result = runner.run([path])
-          result.diagnostics.filter_map { |diagnostic| to_lsp_diagnostic(diagnostic, path) }
+          line_index = LineIndex.new(bytes)
+          result.diagnostics.filter_map { |diagnostic| to_lsp_diagnostic(diagnostic, path, line_index) }
         end
       end
 
@@ -360,13 +367,14 @@ module Rigor
       #   skip diagnostics outside the buffer's own path (e.g.
       #   `.rigor.yml`-anchored info diagnostics get filtered —
       #   they belong to the project, not the buffer).
-      def to_lsp_diagnostic(diagnostic, buffer_path)
+      # @param line_index — a {LineIndex} over the text the analysis read (#2795).
+      def to_lsp_diagnostic(diagnostic, buffer_path, line_index)
         return nil if diagnostic.path != buffer_path
 
-        # Rigor uses 1-based line + 1-based byte column; LSP uses 0-based line + 0-based UTF-16 code unit.
-        # No UTF-16 conversion is done here; byte columns are emitted, which are correct for ASCII source.
+        # Rigor uses 1-based line + 1-based byte column; LSP uses 0-based line + 0-based UTF-16 code unit. A
+        # diagnostic is a point, so its range starts and ends there.
         line = (diagnostic.line - 1).clamp(0, Float::INFINITY).to_i
-        character = (diagnostic.column - 1).clamp(0, Float::INFINITY).to_i
+        character = line_index.character(line, (diagnostic.column - 1).clamp(0, Float::INFINITY).to_i)
 
         {
           range: {

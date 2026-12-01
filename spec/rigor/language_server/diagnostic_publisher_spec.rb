@@ -401,6 +401,69 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
     end
   end
 
+  # Issue #2795 — the server declares `positionEncoding: utf-16`, so a published position counts UTF-16 code units of
+  # the text the analysis read. `x = "あ😀".foo` reports `foo` at byte 14 (`x = "` 5, `あ` 3, `😀` 4, `".` 2), which is
+  # UTF-16 unit 10 (5 + 1 + 2 + 2).
+  describe "UTF-16 positions" do
+    def publish_buffer(bytes)
+      Dir.mktmpdir("rigor-lsp-utf16-") do |tmpdir|
+        uri = "file://#{File.join(tmpdir, 'foo.rb')}"
+        buffer_table.open(uri: uri, bytes: bytes, version: 1)
+        Dir.chdir(tmpdir) { publisher.publish_for(uri) }
+      end
+      writer.payloads.last.dig(:params, :diagnostics)
+    end
+
+    it "publishes a column after BMP and astral characters in UTF-16 code units" do
+      diagnostic = publish_buffer(%(x = "あ😀".foo\n)).first
+
+      expect(diagnostic[:range]).to eq(start: { line: 0, character: 10 }, end: { line: 0, character: 10 })
+    end
+
+    it "publishes a column on a later CRLF line after a combining mark and a tab" do
+      # Line 2 is `  .bar`: `bar` at byte 3 and unit 3, whatever line 1 (`y = "é\tあ"`) holds.
+      # Line 0's `foo` is still unit 10; the `\r` before each `\n` is no part of a line.
+      diagnostics = publish_buffer(%(x = "あ😀".foo\r\ny = "e\u0301\tあ"\r\n  .bar\r\n))
+
+      expect(diagnostics.map { |d| d[:range][:start] }).to eq([{ line: 0, character: 10 }, { line: 2, character: 3 }])
+    end
+
+    it "publishes a buffer that declares Shift_JIS without raising, counting the UTF-8 the client sent" do
+      # The client's text is UTF-8, so Prism reads `あ`'s bytes as broken Shift_JIS and reports byte 7, inside `あ`
+      # (bytes 5..7, unit 5): the position rounds down to the character's start.
+      diagnostic = publish_buffer(%(# encoding: Shift_JIS\nx = "あ".foo\n)).first
+
+      expect(diagnostic[:range][:start]).to eq(line: 1, character: 5)
+    end
+
+    # A guard: `#run_analysis` converts against the bytes it analysed, never the table's newer text.
+    it "converts against the bytes the analysis read, not a buffer edited since" do
+      Dir.mktmpdir("rigor-lsp-utf16-stale-") do |tmpdir|
+        path = File.join(tmpdir, "foo.rb")
+        buffer_table.open(uri: "file://#{path}", bytes: %(xxxxxxxxxxxx.foo\n), version: 2)
+
+        diagnostics = Dir.chdir(tmpdir) { publisher.send(:run_analysis, path: path, bytes: %(x = "あ😀".foo\n)) }
+
+        expect(diagnostics.first[:range][:start]).to eq(line: 0, character: 10)
+      end
+    end
+
+    it "publishes a batch's columns in UTF-16 code units, each against its own buffer" do
+      Dir.mktmpdir("rigor-lsp-utf16-batch-") do |tmpdir|
+        one = "file://#{File.join(tmpdir, 'one.rb')}"
+        two = "file://#{File.join(tmpdir, 'two.rb')}"
+        buffer_table.open(uri: one, bytes: %(x = "あ😀".foo\n), version: 1)
+        buffer_table.open(uri: two, bytes: %("あ".bar\n), version: 1)
+
+        Dir.chdir(tmpdir) { publisher.publish_many([one, two]) }
+
+        starts = writer.payloads.to_h { |p| [p.dig(:params, :uri), p.dig(:params, :diagnostics).first[:range][:start]] }
+        # `"あ".bar`: `bar` at byte 6, unit 4.
+        expect(starts).to eq(one => { line: 0, character: 10 }, two => { line: 0, character: 4 })
+      end
+    end
+  end
+
   # Issue #142 — N dirty buffers published across the fork-based worker pool in one dispatch instead of one
   # Runner call at a time. `#publish_many` is the entry point the `PublishBatcher` (`@batcher`) drives once
   # several buffers' debounce timers elapse close together (see the "batch coalescing" section below); it is
@@ -671,12 +734,15 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
   end
 
   describe "#to_lsp_diagnostic" do
+    # An index over no text leaves every column as it is, so these examples read the byte arithmetic alone.
+    let(:line_index) { Rigor::LanguageServer::LineIndex.new("") }
+
     it "converts 1-based Rigor positions to 0-based LSP positions" do
       diag = Rigor::Analysis::Diagnostic.new(
         path: "/a.rb", line: 3, column: 7, message: "test",
         severity: :error, rule: "x"
       )
-      result = publisher.send(:to_lsp_diagnostic, diag, "/a.rb")
+      result = publisher.send(:to_lsp_diagnostic, diag, "/a.rb", line_index)
       expect(result[:range][:start][:line]).to eq(2)
       expect(result[:range][:start][:character]).to eq(6)
     end
@@ -686,7 +752,7 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
         path: "/other.rb", line: 1, column: 1, message: "test",
         severity: :error, rule: "x"
       )
-      expect(publisher.send(:to_lsp_diagnostic, diag, "/a.rb")).to be_nil
+      expect(publisher.send(:to_lsp_diagnostic, diag, "/a.rb", line_index)).to be_nil
     end
 
     it "uses SEVERITY_MAP and falls back to :info (3) for unmapped severities" do
@@ -694,7 +760,7 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
         path: "/a.rb", line: 1, column: 1, message: "test",
         severity: :unknown_tier, rule: "x"
       )
-      result = publisher.send(:to_lsp_diagnostic, diag, "/a.rb")
+      result = publisher.send(:to_lsp_diagnostic, diag, "/a.rb", line_index)
       expect(result[:severity]).to eq(3)
     end
 
@@ -705,8 +771,8 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
       builtin = Rigor::Analysis::Diagnostic.new(path: "/a.rb", line: 1, column: 1, message: "m", severity: :error,
                                                 rule: "call.undefined-method")
 
-      expect(publisher.send(:to_lsp_diagnostic, plugin, "/a.rb")[:code]).to eq("plugin.rails.unknown-column")
-      expect(publisher.send(:to_lsp_diagnostic, builtin, "/a.rb")[:code]).to eq("call.undefined-method")
+      codes = [plugin, builtin].map { |diag| publisher.send(:to_lsp_diagnostic, diag, "/a.rb", line_index)[:code] }
+      expect(codes).to eq(%w[plugin.rails.unknown-column call.undefined-method])
     end
   end
 
@@ -829,6 +895,40 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
     def diagnostics_for(uri)
       payload = writer.payloads.rfind { |p| p.dig(:params, :uri) == uri }
       payload&.dig(:params, :diagnostics)
+    end
+
+    # Issue #2795 — a round reads the file from disk, so its columns count the disk bytes as the client decoded them.
+    # In Shift_JIS `あ` is two bytes: `foo` in `x = "あ".foo` is at byte 9. A client that decoded Shift_JIS shows it
+    # at unit 8; one that decoded UTF-8, as VS Code does by default, shows `x = "��".foo` and `foo` at unit 9.
+    def round_start(dir, disk, buffer)
+      path = File.join(dir, "file.rb")
+      File.binwrite(path, disk)
+      uri = "file://#{path}"
+      buffer_table.open(uri: uri, bytes: buffer, version: 1)
+      Dir.chdir(dir) { publisher_for(context_for(dir)).publish_project(uri) }
+      diagnostics_for(uri).first[:range][:start]
+    end
+
+    let(:sjis) { "# encoding: Shift_JIS\nx = \"\x82\xA0\".foo\n".b }
+
+    it "converts a round's columns in the declared encoding for a client that decoded the file in it" do
+      Dir.mktmpdir("rigor-lsp-round-sjis-") do |dir|
+        expect(round_start(dir, sjis, %(# encoding: Shift_JIS\nx = "あ".foo\n))).to eq(line: 1, character: 8)
+      end
+    end
+
+    it "converts a round's columns as UTF-8 for a client that decoded the file as UTF-8" do
+      Dir.mktmpdir("rigor-lsp-round-sjis-utf8-") do |dir|
+        buffer = %(# encoding: Shift_JIS\nx = "\uFFFD\uFFFD".foo\n)
+        expect(round_start(dir, sjis, buffer)).to eq(line: 1, character: 9)
+      end
+    end
+
+    it "skips a leading BOM on disk that the client does not show" do
+      # `"a".foo` after the 3-byte BOM: Prism reports `foo` at byte 7, the client's unit 4.
+      Dir.mktmpdir("rigor-lsp-round-bom-") do |dir|
+        expect(round_start(dir, "\xEF\xBB\xBF\"a\".foo\n".b, %("a".foo\n))).to eq(line: 0, character: 4)
+      end
     end
 
     it "records each published buffer's version (#2728)" do

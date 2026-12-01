@@ -14,6 +14,17 @@ RSpec.describe Rigor::LanguageServer::HoverProvider do
   let(:uri) { "file:///tmp/lsp-hover.rb" }
 
   describe "#provide" do
+    # Issue #2795 — `s = "あ😀"; ` is 15 bytes and 11 UTF-16 code units (`あ` 3 bytes and 1 unit, `😀` 4 and 2).
+    it "reads the request's character and writes the hover range in UTF-16 code units" do
+      buffer_table.open(uri: uri, bytes: %(s = "あ😀"; 42\n), version: 1)
+
+      # Unit 11 is `42` (byte 15); read as a byte column it would be inside `😀`.
+      hover = provider.provide(uri: uri, line: 0, character: 11)
+
+      expect(hover[:contents][:value]).to include("# Type\n42")
+      expect(hover[:range]).to eq(start: { line: 0, character: 11 }, end: { line: 0, character: 13 })
+    end
+
     it "returns nil for non-file URIs" do
       expect(provider.provide(uri: "untitled:Foo", line: 0, character: 0)).to be_nil
     end

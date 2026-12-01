@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../analysis/check_rules"
+require_relative "line_index"
 
 module Rigor
   module LanguageServer
@@ -29,6 +30,9 @@ module Rigor
         options = version ? { version: version } : {}
         @result = Prism.parse_lex(source, **options)
         @line_starts = compute_line_starts
+        @line_index = LineIndex.new(@source)
+        # A client that keeps a UTF-8 BOM holds it as U+FEFF at the start of its text, and the BOM must stay first.
+        @bom = @source.start_with?(LineIndex::UTF8_BOM) ? LineIndex::UTF8_BOM.bytesize : 0
       end
 
       # @param line — the 0-based line the diagnostic is reported on.
@@ -117,7 +121,8 @@ module Rigor
         line = leading_header_lines
         marker = "#{FILE_MARKER} #{rule}"
         if line < @line_starts.size
-          { range: point(line, 0), newText: "#{marker}#{eol}" }
+          # On line 0 the marker goes after a BOM, at (0, 1) in UTF-16, so the BOM stays first.
+          text_edit(line_start(line), "#{marker}#{eol}")
         else
           # The header is the whole file and its last line has no newline: the marker goes on a new last line.
           text_edit(@source.bytesize, "#{eol}#{marker}")
@@ -160,8 +165,11 @@ module Rigor
         stop
       end
 
+      # The byte offset where `line`'s text starts: after a leading BOM on line 0.
+      def line_start(line) = line.zero? ? @bom : @line_starts[line]
+
       def line_text(line)
-        @source.byteslice(@line_starts[line], line_end(line) - @line_starts[line]) || ""
+        @source.byteslice(line_start(line), line_end(line) - line_start(line)) || ""
       end
 
       def eol
@@ -170,26 +178,13 @@ module Rigor
       end
 
       def text_edit(offset, new_text)
-        line = line_of(offset)
-        position = { line: line, character: utf16_length(@line_starts[line], offset) }
+        position = @line_index.position(offset)
         { range: { start: position, end: position }, newText: new_text }
       end
 
       def point(line, character)
         position = { line: line, character: character }
         { start: position, end: position }
-      end
-
-      def line_of(offset)
-        (@line_starts.bsearch_index { |start| start > offset } || @line_starts.size) - 1
-      end
-
-      # UTF-16 code units between two byte offsets on one line. Invalid bytes count one unit each, as a replacement
-      # character would.
-      def utf16_length(from, to)
-        text = @source.byteslice(from, to - from).force_encoding(Encoding::UTF_8)
-        text = text.scrub("�") unless text.valid_encoding?
-        text.encode(Encoding::UTF_16LE).bytesize / 2
       end
     end
   end

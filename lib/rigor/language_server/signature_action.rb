@@ -243,8 +243,11 @@ module Rigor
         return nil if offset.nil?
 
         inserted = inserted.gsub(/(?<!\r)\n/n, "\r\n") if TextInsertion.crlf?(current)
+        # An open buffer equals the disk bytes, BOM included, so its client holds the BOM as U+FEFF; a file not open is
+        # positioned as a client will open it, without one.
         [{ textDocument: { uri: buffer ? buffer.uri : uri, version: buffer&.version },
-           edits: [annotated_edit(TextInsertion.position(current, offset), inserted.force_encoding(Encoding::UTF_8))] }]
+           edits: [annotated_edit(TextInsertion.position(current, offset, skip_bom: buffer.nil?),
+                                  inserted.force_encoding(Encoding::UTF_8))] }]
       rescue SystemCallError
         nil
       end

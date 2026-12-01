@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "uri"
 require_relative "buffer_resolution"
+require_relative "line_index"
 require_relative "../source/node_children"
 
 module Rigor
@@ -29,12 +30,13 @@ module Rigor
         parse_result = Prism.parse(entry.bytes, filepath: path,
                                                 version: @project_context.configuration.target_ruby)
         root = parse_result.value
+        line_index = LineIndex.new(entry.bytes)
 
         positions.map do |pos|
-          offset = byte_offset_for(entry.bytes, pos.fetch(:line), pos.fetch(:character))
+          offset = line_index.offset(pos.fetch(:line), pos.fetch(:character))
           next nil if offset.nil?
 
-          build_chain(root, offset)
+          build_chain(root, offset, line_index)
         end
       end
 
@@ -58,31 +60,13 @@ module Rigor
       # Folds the root→innermost chain into the LSP `SelectionRange` linked-list shape — innermost on the
       # outside (the request's return value) with `parent` chained outward. Editor "expand selection" follows
       # `.parent` one step per invocation.
-      def build_chain(root, offset)
+      def build_chain(root, offset, line_index)
         chain = ancestor_chain(root, offset)
         return nil if chain.empty?
 
         chain.reduce(nil) do |parent, node|
-          { range: lsp_range(node), parent: parent }
+          { range: line_index.range(node.location), parent: parent }
         end
-      end
-
-      def lsp_range(node)
-        loc = node.location
-        {
-          start: { line: loc.start_line - 1, character: loc.start_column },
-          end: { line: loc.end_line - 1, character: loc.end_column }
-        }
-      end
-
-      def byte_offset_for(bytes, line, character)
-        offset = 0
-        bytes.each_line.with_index do |line_bytes, idx|
-          return offset + character if idx == line
-
-          offset += line_bytes.bytesize
-        end
-        nil
       end
     end
   end

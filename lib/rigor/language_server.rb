@@ -10,6 +10,7 @@ module Rigor
 end
 
 require_relative "language_server/incremental_sync"
+require_relative "language_server/line_index"
 require_relative "language_server/buffer_table"
 require_relative "language_server/uri"
 require_relative "language_server/editor_settings"

@@ -1,14 +1,38 @@
 # `rigor lsp`: the language server
 
 Status: **Draft, binding on the implementation.** This page holds the contracts of `rigor lsp` that a
-client or a later change must keep: the editor settings (#2726), inlay hints (#2727) and code actions
-(#2728). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
+client or a later change must keep: positions (#2795), the editor settings (#2726), inlay hints (#2727) and code
+actions (#2728). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
 and [ADR-19](../adr/19-language-server-packaging.md). The user-facing guide is
 [manual ch. 9](../manual/09-editor-integration.md). A change to the behaviour below updates this page in the
 same pull request.
 
 The keywords MUST, MUST NOT, SHOULD and MAY are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 "The server" is a `rigor lsp` process.
+
+## Positions
+
+The server declares `positionEncoding: "utf-16"`. Every `character` it sends — in a published diagnostic, a hover
+range, a document symbol, a selection range, an inlay hint, a text edit — MUST count UTF-16 code units, and every
+`character` it reads in a request MUST be read as UTF-16 code units. Rigor's own columns stay byte columns; the
+server converts at the boundary with one conversion (`LineIndex`).
+
+- A position MUST be converted against the text its column was computed from: a published diagnostic against the
+  bytes its analysis read, never a buffer edited since. A buffer the client sent is UTF-8 whatever its magic comment
+  says. A whole-project round read the file from disk, so its diagnostics are converted against the disk bytes as
+  the client decoded them: in the encoding the file's magic comment declares (a declared `Shift_JIS` read as cp932,
+  as clients read it) only when that decoding has the client's lines at the same UTF-16 lengths, line endings
+  aside, and as UTF-8 otherwise. A leading UTF-8 byte order mark on disk, which Prism counts in line
+  1's columns and a client does not show, counts zero units.
+- A line ends at `\n`, as Prism counts lines; a `\r` before it is not part of the line.
+- A column past the end of its line MUST clamp to the line's end, and one inside a character rounds down to the
+  character's start; neither raises. A maximal subpart of bytes not valid in the text's encoding counts one unit, as
+  `String#scrub` and a decoding client replace it.
+- A diagnostic is a point: its range starts and ends at its position.
+
+`rigor check` keeps printing byte columns. The VS Code extension's check task converts them against the file as
+it is on disk when the run ends, by the same rules, taking an open document's text as the client's; a contributed
+problem matcher cannot convert.
 
 ## Editor settings
 
@@ -156,7 +180,7 @@ diagnostic"](../manual/04-diagnostics.md#suppressing-a-diagnostic); the server n
 | Action | Title | Edit |
 | --- | --- | --- |
 | On the line | `Suppress <rule> on this line` | On the diagnostic's start line, the line the engine matches it on. A line without a comment gets `  # rigor:disable <rule>` at its end (one space less after trailing whitespace), before its `\n` or `\r\n`. A line whose comment is a `# rigor:disable` marker gets ` <rule>` after the marker's last rule token, or `, <rule>` when its list is comma-separated, so a line never carries two markers. |
-| In the file | `Suppress <rule> in this file` | When the file has a `# rigor:disable-file` comment, the rule is added to the first one as on a line. Otherwise a new line `# rigor:disable-file <rule>` is inserted after the shebang and the magic comments that open the file (`# frozen_string_literal:`, `# encoding:`, `# -*- coding: … -*-`, `# typed:`, …), so an encoding comment stays where Ruby reads it. Its line ending is the file's first one (`\r\n` or `\n`); when that header is the whole file and its last line has no newline, the marker goes on a new last line. |
+| In the file | `Suppress <rule> in this file` | When the file has a `# rigor:disable-file` comment, the rule is added to the first one as on a line. Otherwise a new line `# rigor:disable-file <rule>` is inserted after a leading BOM (U+FEFF), the shebang and the magic comments that open the file (`# frozen_string_literal:`, `# encoding:`, `# -*- coding: … -*-`, `# typed:`, …), so an encoding comment stays where Ruby reads it. Its line ending is the file's first one (`\r\n` or `\n`); when that header is the whole file and its last line has no newline, the marker goes on a new last line. |
 
 One line action is offered per line and rule, and one file action per rule. A marker that already lists the rule gets
 no action.

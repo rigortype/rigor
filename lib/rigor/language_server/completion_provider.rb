@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "uri"
 require_relative "buffer_resolution"
+require_relative "line_index"
 require_relative "../environment"
 require_relative "../reflection"
 require_relative "../scope"
@@ -52,6 +53,9 @@ module Rigor
         _ = trigger_character # Trigger info accepted but not routed.
         path, entry = buffer_for(uri)
         return nil if entry.nil?
+
+        # The request counts `character` in UTF-16 code units; everything below counts bytes (#2795).
+        character = LineIndex.new(entry.bytes).byte_column(line, character)
 
         # Slice B4 — parse recovery. The common mid-edit buffer (`obj.` / `Foo::`) doesn't parse cleanly; try
         # inserting a sentinel name at the cursor before falling through.

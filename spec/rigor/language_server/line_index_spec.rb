@@ -87,8 +87,17 @@ RSpec.describe Rigor::LanguageServer::LineIndex do
 
   describe ".declared_encoding" do
     it "is the encoding the magic comment declares, and UTF-8 without one" do
-      expect(described_class.declared_encoding("# encoding: Shift_JIS\n".b)).to eq(Encoding::Shift_JIS)
+      expect(described_class.declared_encoding("# encoding: euc-jp\n".b)).to eq(Encoding::EUC_JP)
       expect(described_class.declared_encoding("x = 1\n".b)).to eq(Encoding::UTF_8)
+    end
+
+    # Review of #3499 — clients decode Shift_JIS as cp932, which maps 0x8160 to `～` (U+FF5E) and has `①`.
+    it "reads a declared Shift_JIS as Windows-31J" do
+      expect(described_class.declared_encoding("# encoding: Shift_JIS\n".b)).to eq(Encoding::Windows_31J)
+    end
+
+    it "reads a magic comment after leading blanks, as Prism does" do
+      expect(described_class.declared_encoding("  # encoding: euc-jp\n".b)).to eq(Encoding::EUC_JP)
     end
 
     it "reads the second line only after a shebang, and falls back to UTF-8 for a name Ruby does not know" do
@@ -119,6 +128,21 @@ RSpec.describe Rigor::LanguageServer::LineIndex do
 
     it "decodes as UTF-8 when the client decoded the file as UTF-8" do
       expect(index_for(sjis, %(# encoding: Shift_JIS\nx = "\uFFFD\uFFFD".foo\n)).character(1, 9)).to eq(9)
+    end
+
+    # Review round 2 — each byte pair below is one cp932 character, so `foo` after it is at byte 9: unit 8 for a client
+    # that decoded Shift_JIS, unit 9 for one that decoded UTF-8 (an invalid lead byte and an ASCII byte, two units).
+    # The client text of a mixed-EOL file has its line endings normalised.
+    {
+      "～ (0x8160)" => ["# encoding: Shift_JIS\nx = \"\x81\x60\".foo\n", "～", "\uFFFD`"],
+      "① (0x8740)" => ["# encoding: Shift_JIS\nx = \"\x87\x40\".foo\n", "①", "\uFFFD@"],
+      "mixed line endings" => ["# encoding: Shift_JIS\r\nx = \"\x82\xA0\".foo\n", "あ", "\uFFFD\uFFFD"]
+    }.each do |name, (disk, sjis_text, utf8_text)|
+      it "matches a Shift_JIS client and a UTF-8 client of a file with #{name}" do
+        bytes = disk.b
+        expect(index_for(bytes, %(# encoding: Shift_JIS\nx = "#{sjis_text}".foo\n)).character(1, 9)).to eq(8)
+        expect(index_for(bytes, %(# encoding: Shift_JIS\nx = "#{utf8_text}".foo\n)).character(1, 9)).to eq(9)
+      end
     end
 
     it "decodes as UTF-8 without a client text" do

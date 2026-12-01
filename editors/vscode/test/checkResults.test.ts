@@ -89,6 +89,27 @@ describe("utf16Column", () => {
     assert.equal(utf16Column(sjis, 1, 9, sourceDecoder(sjis)), 9);
   });
 
+  // Review round 2 — each byte pair is one cp932 character, so `foo` after
+  // it is at byte 9: unit 8 in a document decoded as Shift_JIS, unit 9 in
+  // one decoded as UTF-8. A mixed-EOL file's document has them normalised.
+  const cases: Array<[string, number[], string, string, string]> = [
+    ["～ (0x8160)", [0x81, 0x60], "\n", "～", "\uFFFD`"],
+    ["① (0x8740)", [0x87, 0x40], "\n", "①", "\uFFFD@"],
+    ["mixed line endings", [0x82, 0xa0], "\r\n", "あ", "\uFFFD\uFFFD"],
+  ];
+  for (const [name, pair, eol, sjisText, utf8Text] of cases) {
+    it(`matches a Shift_JIS document and a UTF-8 document of a file with ${name}`, () => {
+      const bytes = Uint8Array.from([...utf8(`# encoding: Shift_JIS${eol}x = "`), ...pair, ...utf8('".foo\n')]);
+      const doc = (text: string): string => `# encoding: Shift_JIS\nx = "${text}".foo\n`;
+      assert.equal(utf16Column(bytes, 1, 9, sourceDecoder(bytes, doc(sjisText))), 8);
+      assert.equal(utf16Column(bytes, 1, 9, sourceDecoder(bytes, doc(utf8Text))), 9);
+    });
+  }
+
+  it("reads a magic comment after leading blanks, as Prism does", () => {
+    assert.equal(declaredDecoder(utf8("  # encoding: euc-jp\n"))?.encoding, "euc-jp");
+  });
+
   it("reads the magic comment on the second line after a shebang only, and only for a WHATWG label", () => {
     assert.equal(declaredDecoder(utf8("#!/usr/bin/env ruby\n# -*- coding: euc-jp -*-\n"))?.encoding, "euc-jp");
     assert.equal(declaredDecoder(utf8("x = 1\n# encoding: euc-jp\n")), undefined);

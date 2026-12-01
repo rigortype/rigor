@@ -58,8 +58,8 @@ const CR = 0x0d;
 
 // A Ruby magic comment naming the source encoding (`# encoding: Shift_JIS`,
 // `# -*- coding: euc-jp -*-`), read where Ruby reads it: the first line, or
-// the second after a shebang.
-const MAGIC_ENCODING = /^#.*?coding\s*[:=]\s*([\w.-]+)/i;
+// the second after a shebang. Blanks may precede the `#`, as Prism allows.
+const MAGIC_ENCODING = /^[ \t]*#.*?coding\s*[:=]\s*([\w.-]+)/i;
 
 /**
  * The decoder for the encoding a Ruby source declares in a magic comment, or
@@ -82,19 +82,28 @@ export function declaredDecoder(bytes: Uint8Array): TextDecoder | undefined {
   return undefined;
 }
 
+/** The UTF-16 length of each line of `text`, without its `\r\n` or `\n`. */
+function lineLengths(text: string): number[] {
+  return text.split("\n").map((line) => line.replace(/\r$/, "").length);
+}
+
 /**
  * The decoder that gives the text VS Code shows for a file. VS Code ignores
  * Ruby magic comments and reads UTF-8 by default, so the declared encoding
- * applies only to a file open as `clientText` that it decodes to exactly;
- * every other file is read as UTF-8.
+ * applies only to a file open as `clientText` whose lines it decodes to the
+ * same UTF-16 lengths (line endings aside: VS Code normalises mixed ones, and
+ * only lengths affect a column); every other file is read as UTF-8.
  */
 export function sourceDecoder(bytes: Uint8Array, clientText?: string): TextDecoder {
   const utf8 = new TextDecoder("utf-8");
   const declared = declaredDecoder(bytes);
-  if (declared === undefined || declared.encoding === "utf-8") {
+  if (clientText === undefined || declared === undefined || declared.encoding === "utf-8") {
     return utf8;
   }
-  return declared.decode(bytes) === clientText ? declared : utf8;
+  const decoded = lineLengths(declared.decode(bytes));
+  const client = lineLengths(clientText);
+  const same = decoded.length === client.length && decoded.every((length, i) => length === client[i]);
+  return same ? declared : utf8;
 }
 
 /**

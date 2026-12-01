@@ -25,7 +25,8 @@ module Rigor
 
       # A magic comment naming the source encoding (`# encoding: Shift_JIS`, `# -*- coding: euc-jp -*-`,
       # `# vim: fileencoding=...`), as Ruby reads it.
-      MAGIC_ENCODING = /\A#.*?coding\s*[:=]\s*([\w.-]+)/in
+      # Leading blanks before the `#` are allowed, as Prism allows them.
+      MAGIC_ENCODING = /\A[ \t]*#.*?coding\s*[:=]\s*([\w.-]+)/in
 
       # @param text — the text the positions belong to, in any encoding; read as bytes.
       # @param encoding — the encoding the client decoded the text with. A buffer the client sent is UTF-8 (the
@@ -47,7 +48,8 @@ module Rigor
       # An index over a file as it is on disk, for a client that holds it as `client_text`.
       #
       # A client decodes a file by its own settings, not by the Ruby magic comment (VS Code reads UTF-8 by default).
-      # So the declared encoding applies only when decoding the disk bytes in it gives exactly the client's text;
+      # So the declared encoding applies only when the disk bytes decoded in it have the client's lines, each of the
+      # same UTF-16 length (`\r` aside: a client normalises line endings, and only lengths affect the conversion);
       # otherwise the bytes are read as UTF-8, as a client that decoded them so shows them.
       # @return nil when the file cannot be read.
       def self.for_file(path, client_text: nil)
@@ -62,9 +64,15 @@ module Rigor
         return Encoding::UTF_8 if declared == Encoding::UTF_8 || client_text.nil?
 
         decoded = bytes.b.delete_prefix(UTF8_BOM).force_encoding(declared).encode(Encoding::UTF_8)
-        decoded.b == client_text.b ? declared : Encoding::UTF_8
+        client = client_text.b.force_encoding(Encoding::UTF_8).scrub
+        utf16_line_lengths(decoded) == utf16_line_lengths(client) ? declared : Encoding::UTF_8
       rescue EncodingError
         Encoding::UTF_8
+      end
+
+      # The UTF-16 length of each line of a UTF-8 `text`, without its `\r\n` or `\n`.
+      def self.utf16_line_lengths(text)
+        text.split("\n", -1).map { |line| line.delete_suffix("\r").encode(Encoding::UTF_16LE).bytesize / 2 }
       end
 
       # The encoding a Ruby source declares in a magic comment on its first line, or on its second after a shebang;
@@ -74,7 +82,10 @@ module Rigor
         candidates = first&.start_with?("#!") ? [first, second] : [first]
         name = candidates.compact.filter_map { |line| line[MAGIC_ENCODING, 1] }.first
         encoding = name && Encoding.find(name)
-        encoding.nil? || encoding.dummy? ? Encoding::UTF_8 : encoding
+        return Encoding::UTF_8 if encoding.nil? || encoding.dummy?
+
+        # Ruby's Shift_JIS maps 0x8160 to U+301C and has no `①`; clients decode Shift_JIS as cp932 (Windows-31J).
+        encoding == Encoding::Shift_JIS ? Encoding::Windows_31J : encoding
       rescue ArgumentError
         Encoding::UTF_8
       end

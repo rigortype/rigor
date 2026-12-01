@@ -75,6 +75,24 @@
         }
       }
     },
+    "lsp": {
+      "description": "Issue #2727 — `rigor lsp` presentation switches the project shares. Only the language server reads this block; it changes no diagnostic and no cache key.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "inlay_hints": {
+          "description": "Inlay-hint kinds the project switches off. `false` turns a kind off in every editor, and an editor's `rigor.inlayHints.<kind>` setting cannot turn it back on; `true` (the default) leaves the kind to the editor.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "variable_types": { "type": "boolean", "default": true, "description": "The type after a local variable where it is first assigned (`variableTypes`)." },
+            "block_parameter_types": { "type": "boolean", "default": true, "description": "The type after a block parameter (`blockParameterTypes`)." },
+            "return_types": { "type": "boolean", "default": true, "description": "The inferred return type after an unsigned `def` (`returnTypes`)." },
+            "parameter_names": { "type": "boolean", "default": true, "description": "The parameter name before a positional argument (`parameterNames`)." }
+          }
+        }
+      }
+    },
     "pre_eval": {
       "description": "ADR-17 — project-side monkey-patch pre-evaluation. Files listed here are walked BEFORE per-file inference so patched-method declarations are visible across the project (e.g. `lib/core_ext/string_extensions.rb`). Each entry resolves relative to the config file's directory; literal entries that don't exist surface as `pre-eval.file-not-found` (`:error`). Slice 4 (2026-05-16) accepts `File.fnmatch?`-shaped glob patterns (`lib/core_ext/**/*.rb`); a glob that matches nothing degrades silently to an empty entry (no diagnostic). Slices 1+2+3a have shipped registry + dispatcher tier + duplicate-declaration diagnostic; per-file cache descriptor (slice 3b) stays deferred until measured pain.",
       "type": "array",

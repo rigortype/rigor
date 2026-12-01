@@ -117,6 +117,20 @@ invalidates cached results, including in a running language server.
 | --- | --- | --- | --- |
 | `sig_gen.inline_declared` | String | `"write"` | What `rigor sig-gen` does with a method already declared inline by `# @rbs` / `#:`. `write` copies the inline declaration into `sig/`, so the generated signature is the complete contract a gem ships, and refuses (exit 1) a `sig/` declaration that later disagrees with the inline one until the two agree or `--overwrite` replaces it. `skip` leaves every method the inline reader declares out of `sig/` (`sig.skipped.inline-declared`): set it when Steep reads the same annotations (`inline: true` beside `signature "sig"`), where a copy would declare each method twice (`DuplicatedMethodDefinition`). The cost of `skip`: a consumer reading only your shipped `sig/` never sees those methods, and an annotation on one — a Rigor refinement included — takes effect only where the source itself is analysed. Any other value, or any other key under `sig_gen:`, is a load error. Only `rigor sig-gen` reads this key, and changing it invalidates no cache. See [handbook chapter 11](../handbook/11-sig-gen.md#methods-declared-inline). |
 
+### Language server
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `lsp.inlay_hints.variable_types` | Boolean | `true` | `false` switches the language server's local-variable type hints off in every editor. |
+| `lsp.inlay_hints.block_parameter_types` | Boolean | `true` | `false` switches the block-parameter type hints off. |
+| `lsp.inlay_hints.return_types` | Boolean | `true` | `false` switches the `def` return-type hints off. |
+| `lsp.inlay_hints.parameter_names` | Boolean | `true` | `false` switches the parameter-name hints off. |
+
+A kind a project switches off stays off whatever an editor sets; `true` leaves the kind to each editor's own
+setting. Any other key under `lsp:` or `lsp.inlay_hints:`, or a value that is not `true` or `false`, is a load
+error. Only `rigor lsp` reads this block, and changing it invalidates no cache. See
+[chapter 9](09-editor-integration.md#inlay-hints).
+
 ### Config validation warnings
 
 `rigor check` warns on STDERR when a configured value silently resolves to

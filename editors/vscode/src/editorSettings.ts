@@ -9,6 +9,8 @@
 
 import { WorkspaceFolder, workspace } from "vscode";
 
+import { inlayHintKinds } from "./inlayHints";
+
 /** The part of `WorkspaceConfiguration` this module reads. */
 export interface SettingsReader {
   get<T>(key: string, fallback?: T): T | undefined;
@@ -25,25 +27,34 @@ export interface EditorSettings {
  * The server validates the values and logs what it drops, so they are
  * passed as the user wrote them.
  */
-export function editorSettings(cfg: SettingsReader): EditorSettings {
+export function editorSettings(
+  cfg: SettingsReader,
+  inlayHintOverride?: boolean,
+): EditorSettings {
   return {
     diagnostics: {
       minimumSeverity: cfg.get<string>("diagnostics.minimumSeverity", "hint") ?? "hint",
     },
-    inlayHints: cfg.get<Record<string, unknown>>("inlayHints", {}) ?? {},
+    inlayHints: inlayHintKinds(cfg, inlayHintOverride),
   };
 }
 
 /** `initialize`'s `initializationOptions`. */
-export function initializationOptions(cfg: SettingsReader): { rigor: EditorSettings } {
-  return { rigor: editorSettings(cfg) };
+export function initializationOptions(
+  cfg: SettingsReader,
+  inlayHintOverride?: boolean,
+): { rigor: EditorSettings } {
+  return { rigor: editorSettings(cfg, inlayHintOverride) };
 }
 
 /** A `workspace/didChangeConfiguration` notification's params. */
-export function configurationParams(cfg: SettingsReader): {
+export function configurationParams(
+  cfg: SettingsReader,
+  inlayHintOverride?: boolean,
+): {
   settings: { rigor: EditorSettings };
 } {
-  return { settings: { rigor: editorSettings(cfg) } };
+  return { settings: { rigor: editorSettings(cfg, inlayHintOverride) } };
 }
 
 /**
@@ -79,10 +90,15 @@ export class ConfigurationPushGate {
     } finally {
       this.restarts--;
       if (this.restarts === 0) {
-        for (const push of [...this.pushers.values()]) {
-          void push().catch(() => undefined);
-        }
+        this.pushAll();
       }
+    }
+  }
+
+  /** Asks every registered folder to push what it now has. */
+  pushAll(): void {
+    for (const push of [...this.pushers.values()]) {
+      void push().catch(() => undefined);
     }
   }
 
@@ -136,6 +152,7 @@ export function folderSettings(
   key: string,
   gate: ConfigurationPushGate,
   notify: Notify,
+  inlayHintOverride: () => boolean | undefined = () => undefined,
 ): {
   clientOptions: {
     initializationOptions: () => { rigor: EditorSettings };
@@ -146,17 +163,21 @@ export function folderSettings(
   const read = () => workspace.getConfiguration("rigor", folder.uri);
   const push = async (): Promise<void> => {
     const cfg = read();
-    if (!gate.shouldPush(key, editorSettings(cfg))) {
+    const override = inlayHintOverride();
+    if (!gate.shouldPush(key, editorSettings(cfg, override))) {
       return;
     }
-    await notify("workspace/didChangeConfiguration", configurationParams(cfg));
+    await notify(
+      "workspace/didChangeConfiguration",
+      configurationParams(cfg, override),
+    );
   };
   return {
     clientOptions: {
       // A function, so the client's own restart after a crash sends the
       // settings as they are then.
       initializationOptions: () => {
-        const options = initializationOptions(read());
+        const options = initializationOptions(read(), inlayHintOverride());
         gate.started(key, options.rigor);
         return options;
       },

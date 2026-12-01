@@ -25,7 +25,12 @@ describe("editorSettings", () => {
     const cfg = reader({ "server.path": "/bin/rigor", enable: true });
     assert.deepEqual(editorSettings(cfg), {
       diagnostics: { minimumSeverity: "hint" },
-      inlayHints: {},
+      inlayHints: {
+        variableTypes: false,
+        blockParameterTypes: false,
+        returnTypes: false,
+        parameterNames: false,
+      },
     });
   });
 
@@ -34,14 +39,35 @@ describe("editorSettings", () => {
   it("wraps the section in `rigor` for initialize and didChangeConfiguration", () => {
     const cfg = reader({
       "diagnostics.minimumSeverity": "error",
-      inlayHints: { parameterNames: false },
+      "inlayHints.parameterNames": true,
     });
     const section = {
       diagnostics: { minimumSeverity: "error" },
-      inlayHints: { parameterNames: false },
+      inlayHints: {
+        variableTypes: false,
+        blockParameterTypes: false,
+        returnTypes: false,
+        parameterNames: true,
+      },
     };
     assert.deepEqual(initializationOptions(cfg), { rigor: section });
     assert.deepEqual(configurationParams(cfg), { settings: { rigor: section } });
+  });
+});
+
+describe("the toggle's override", () => {
+  it("sends every kind as the override says, whatever the settings", () => {
+    const cfg = reader({ "inlayHints.parameterNames": true });
+    assert.deepEqual(configurationParams(cfg, true).settings.rigor.inlayHints, {
+      variableTypes: true,
+      blockParameterTypes: true,
+      returnTypes: true,
+      parameterNames: true,
+    });
+    assert.deepEqual(
+      Object.values(initializationOptions(cfg, false).rigor.inlayHints),
+      [false, false, false, false],
+    );
   });
 });
 
@@ -91,7 +117,19 @@ describe("folderSettings", () => {
     stub.setFor(folder.uri, "rigor.diagnostics.minimumSeverity", value);
   const pushed = (value: string) => ({
     method: "workspace/didChangeConfiguration",
-    params: { settings: { rigor: { diagnostics: { minimumSeverity: value }, inlayHints: {} } } },
+    params: {
+      settings: {
+        rigor: {
+          diagnostics: { minimumSeverity: value },
+          inlayHints: {
+            variableTypes: false,
+            blockParameterTypes: false,
+            returnTypes: false,
+            parameterNames: false,
+          },
+        },
+      },
+    },
   });
 
   beforeEach(() => {

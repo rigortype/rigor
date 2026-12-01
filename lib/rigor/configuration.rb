@@ -54,7 +54,7 @@ module Rigor
                 :dependencies, :parallel_workers,
                 :bundler_bundle_path, :bundler_auto_detect, :bundler_lockfile,
                 :rbs_collection_lockfile, :rbs_collection_auto_detect,
-                :pre_eval, :baseline_path, :effects, :sig_gen_inline_declared,
+                :pre_eval, :baseline_path, :effects, :sig_gen_inline_declared, :lsp_inlay_hints,
                 :effects_snapshot_path, :effects_snapshot_reach, :effects_snapshot_gate, :effects_tolerated,
                 :effects_labels, :effects_attribution, :effects_envelopes
 
@@ -197,6 +197,8 @@ module Rigor
       test_paths = data.fetch("test_paths", DEFAULTS.fetch("test_paths"))
       @test_paths = test_paths.nil? ? nil : Array(test_paths).map(&:to_s).freeze
       @sig_gen_inline_declared = Coercion.coerce_sig_gen_inline_declared(data.fetch("sig_gen", nil))
+      # Issue #2727 — `{ "variableTypes" => false, ... }` for the kinds `.rigor.yml` sets; read by `rigor lsp` only.
+      @lsp_inlay_hints = Coercion.coerce_lsp_inlay_hints(data.fetch("lsp", nil)).freeze
       @pre_eval = Coercion.expand_pre_eval_entries(
         Array(data.fetch("pre_eval", DEFAULTS.fetch("pre_eval"))).map(&:to_s)
       )
@@ -286,7 +288,8 @@ module Rigor
         "core_root" => core_root,
         # `test_paths:` is deliberately absent, as `effects:` is: `to_h` feeds the run cache key and the
         # incremental-snapshot fingerprint, and the test roots change no diagnostic, so editing them must not
-        # invalidate either. `sig_gen:` is absent for the same reason: only `rigor sig-gen` reads it.
+        # invalidate either. `sig_gen:` is absent for the same reason: only `rigor sig-gen` reads it, and `lsp:` too:
+        # only the language server's presentation reads it.
         "pre_eval" => pre_eval,
         "fold_platform_specific_paths" => fold_platform_specific_paths,
         "parameter_inference" => parameter_inference,

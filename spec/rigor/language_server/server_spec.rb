@@ -458,10 +458,66 @@ RSpec.describe Rigor::LanguageServer::Server do
     end
   end
 
+  # Issue #2727 — `textDocument/inlayHint`, with the kinds in force merged from the editor's settings and the project's
+  # `lsp.inlay_hints` switches.
+  describe "inlay hints" do
+    let(:project_context) do
+      Struct.new(:configuration) do
+        def invalidate! = nil
+      end.new(Rigor::Configuration.new("paths" => [], "lsp" => { "inlay_hints" => { "variable_types" => false } }))
+    end
+    let(:provider) do
+      Class.new do
+        attr_reader :calls
+
+        def initialize = @calls = []
+
+        def provide(**args)
+          @calls << args
+          []
+        end
+      end.new
+    end
+    let(:server) do
+      described_class.new(inlay_hint_provider: provider, project_context: project_context, log: ->(_) {})
+    end
+    let(:range) { { start: { line: 0, character: 0 }, end: { line: 9, character: 0 } } }
+
+    def request_kinds
+      server.dispatch("textDocument/inlayHint", { textDocument: { uri: "file:///a.rb" }, range: range })
+      provider.calls.last.fetch(:settings).inlay_hints
+    end
+
+    it "advertises the capability and routes the request with its range" do
+      result = server.dispatch("initialize", {})
+      server.dispatch("textDocument/inlayHint", { textDocument: { uri: "file:///a.rb" }, range: range })
+
+      expect(result.dig(:capabilities, :inlayHintProvider)).to be(true)
+      expect(provider.calls.last.slice(:uri, :range)).to eq(uri: "file:///a.rb", range: range)
+    end
+
+    it "lets the project's switch win over the editor's" do
+      server.dispatch("initialize", { initializationOptions: { rigor: { inlayHints: { variableTypes: true } } } })
+
+      expect(request_kinds).to eq("variableTypes" => false)
+    end
+
+    # An ignored value keeps the editor's own previous input, not the merged settings: once the project stops switching
+    # the kind off, the editor's `true` is back.
+    it "keeps the editor's input, not the merged value, where a pushed value is ignored" do
+      server.dispatch("initialize", { initializationOptions: { rigor: { inlayHints: { variableTypes: true } } } })
+      invalid = { rigor: { inlayHints: { variableTypes: "on" } } }
+      server.dispatch("workspace/didChangeConfiguration", { settings: invalid })
+      project_context.configuration = Rigor::Configuration.new("paths" => [])
+
+      expect(request_kinds).to eq("variableTypes" => true)
+    end
+  end
+
   # Issue #1700 — every buffer event hands the open Ruby buffers to the project context, which rebuilds its
   # environment when they change the required-feature set the vendored `prime` signatures are gated on.
   describe "buffer events and the project context" do
-    let(:context) { instance_double(Rigor::LanguageServer::ProjectContext, note_buffers: nil) }
+    let(:context) { instance_double(Rigor::LanguageServer::ProjectContext, note_buffers: nil, configuration: nil) }
     let(:server) { described_class.new(project_context: context) }
     let(:uri) { "file:///tmp/rigor-lsp/a.rb" }
 

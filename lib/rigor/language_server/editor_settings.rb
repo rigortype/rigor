@@ -12,8 +12,8 @@ module Rigor
     # Accepted keys (`docs/internal-spec/language-server.md` § "Editor settings"):
     #
     # - `diagnostics.minimumSeverity` — `"error"`, `"warning"`, `"info"` or `"hint"` (the default: show all).
-    # - `inlayHints` — a map of hint kind to Boolean. Carried and stored only; #2727 defines the kinds and
-    #   their consumer, so a kind name nobody reads yet is kept, not reported.
+    # - `inlayHints` — a map of hint kind to Boolean, read by {InlayHintProvider} (#2727). A kind name it does not
+    #   define is kept, not reported.
     #
     # A key outside the allowlist, or a value of the wrong type, is ignored and logged, never applied and never
     # an error response. Ignored means the current value stands.
@@ -60,8 +60,8 @@ module Rigor
       # editor feature off and the editor cannot switch it back on. An editor may still switch off what the
       # project leaves on.
       #
-      # @param project — `{ inlay_hints: { "kind" => Boolean } }`. No `.rigor.yml` key feeds it yet (#2727 adds
-      #   one), so the server passes `{}` today.
+      # @param project — `{ inlay_hints: { "kind" => Boolean } }`, from `.rigor.yml`'s `lsp.inlay_hints`
+      #   ({Configuration#lsp_inlay_hints}).
       def self.effective(editor, project: {})
         hints = editor.inlay_hints.dup
         project.fetch(:inlay_hints, {}).each { |kind, enabled| hints[kind] = false if enabled == false }

@@ -5,13 +5,12 @@ require "rigor/language_server"
 RSpec.describe Rigor::LanguageServer::EditorSettings do
   let(:logged) { [] }
   let(:log) { ->(message) { logged << message } }
-
-  def parse(raw, current: described_class::DEFAULT) = described_class.parse(raw, log: log, current: current)
-
   # Settings in force before the payload, all away from their defaults (#2726: ignored means the current value stands).
   let(:current) do
     described_class.new(minimum_severity: "warning", inlay_hints: { "typeOfLocals" => true, "parameterNames" => false })
   end
+
+  def parse(raw, current: described_class::DEFAULT) = described_class.parse(raw, log: log, current: current)
 
   def values(settings) = [settings.minimum_severity, settings.inlay_hints]
 

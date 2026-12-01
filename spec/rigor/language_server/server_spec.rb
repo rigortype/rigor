@@ -437,7 +437,8 @@ RSpec.describe Rigor::LanguageServer::Server do
 
     it "keeps the current severity when a pushed one is invalid" do
       server.dispatch("initialize", { initializationOptions: vscode_section })
-      server.dispatch("workspace/didChangeConfiguration", { settings: { rigor: { diagnostics: { minimumSeverity: "x" } } } })
+      invalid = { rigor: { diagnostics: { minimumSeverity: "x" } } }
+      server.dispatch("workspace/didChangeConfiguration", { settings: invalid })
 
       expect(server.editor_settings.minimum_severity).to eq("error")
     end

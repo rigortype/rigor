@@ -44,8 +44,8 @@ corpus without it (every tag before v0.4.9) keeps cwd-based discovery, as
 before. The run prints the configuration it used on a `Config:` line and in
 its verdict, and the suggested baseline records it as `"config"`
 (`.rigor.gates.yml` or `default discovery`), so a committed baseline names the
-configuration its numbers were measured with. The per-PR engine A/B (below)
-uses the same rule.
+configuration its numbers were measured with. The per-PR engine A/B and the
+engine wall A/B (both below) use the same rule.
 
 What the corpus run does not reproduce:
 
@@ -169,6 +169,9 @@ wall, CPU, GC time and, where the runner exposes the counter, user-space
 instructions. A row says the ranges separate only when that is unlikely by
 chance: at most 5% across all the rows together, which takes five runs per
 arm, the default.
+It checks the corpus under the release gate's configuration rule (see "The
+configuration" above), chosen once and passed to every run of both arms, and
+the summary names it.
 `--yjit on` or `off` takes the wall-clock YJIT deadline out of the comparison,
 and the report warns when the arms ended in different YJIT states.
 

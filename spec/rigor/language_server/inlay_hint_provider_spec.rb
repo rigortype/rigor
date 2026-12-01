@@ -162,7 +162,7 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
       expect(labels("width = 10\n'abc'.center(width, '*')\n", settings: settings)).to eq([[1, 20, "pad_string:"]])
     end
 
-    it "gives no hint for a single argument, a splat, a Dynamic receiver, a call through `send` or disagreeing overloads" do
+    it "gives no hint for one argument, a splat, a Dynamic receiver, a call through `send` or disagreeing overloads" do
       source = <<~RUBY
         'abc'.center(10)
         'abc'.center(10, *['*'])

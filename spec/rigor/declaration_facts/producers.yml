@@ -800,6 +800,11 @@ lib/rigor/language_server/folding_range_provider.rb:
   computes: the editor's folding ranges
   producers:
     Rigor::LanguageServer::FoldingRangeProvider#walk: grandfathered
+lib/rigor/language_server/inlay_hint_provider.rb:
+  computes: which locals a buffer binds first in each local scope, for the editor's inlay hints
+  producers:
+    Rigor::LanguageServer::InlayHintProvider::Collector: 'issue #2727, the inlay-hint walk resets its set of bound local names at a class, module or singleton-class body (Ruby''s local scopes) and places no return hint inside class << self; the class a def adds to comes from the def''s Scope self_type, so it derives no declaration context'
+    Rigor::LanguageServer::InlayHintProvider::Collector#visit: 'issue #2727, the inlay-hint walk resets its set of bound local names at a class, module or singleton-class body (Ruby''s local scopes) and places no return hint inside class << self; the class a def adds to comes from the def''s Scope self_type, so it derives no declaration context'
 lib/rigor/lens/file_reader.rb:
   computes: the owner, scope and visibility of each declaration site `rigor lens` reports, as the file writes it
   producers:

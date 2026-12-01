@@ -22,6 +22,11 @@ RSpec.describe Rigor::LanguageServer::TextInsertion do
     expect(found.first).to eq(11)
   end
 
+  # Issue #2795 — byte 11 of `あ\r\n  😀x` is after `😀` on line 1 (from byte 5): byte column 6, UTF-16 unit 4.
+  it "positions an offset in UTF-16 code units on its own line" do
+    expect(described_class.position("あ\r\n  😀x\n".b, 11)).to eq(line: 1, character: 4)
+  end
+
   it "is nil when the text changed anywhere but one insertion" do
     expect(described_class.insertion("a\nb\n".b, "x\na\nb\ny\n".b)).to be_nil
   end

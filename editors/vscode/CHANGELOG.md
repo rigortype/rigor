@@ -125,6 +125,12 @@ the extension is versioned independently of the `rigortype` gem.
   `rigor.inlayHints.<kind>` setting (off by default), and
   **Rigor: Toggle Inlay Hints** turns them all on or off for the
   session without touching `editor.inlayHints.enabled`.
+- Quick fixes from the server (#2728): suppress a Rigor diagnostic on
+  its line (`# rigor:disable <rule>`) or in its file
+  (`# rigor:disable-file <rule>`), and open the rule's documentation in
+  the browser. The commands a server advertises are registered once and
+  sent to the server whose project holds the active editor, so two Rigor
+  folders in one window both start.
 
 ### Fixed
 

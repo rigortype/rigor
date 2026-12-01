@@ -514,6 +514,96 @@ RSpec.describe Rigor::LanguageServer::Server do
     end
   end
 
+  # Issue #2728 — code actions and the command they run.
+  describe "code actions" do
+    let(:writer) do
+      Class.new do
+        attr_reader :payloads
+
+        def initialize = @payloads = []
+        def write(payload) = @payloads << payload
+      end.new
+    end
+    let(:provider) do
+      Class.new do
+        attr_reader :calls
+
+        def initialize = @calls = []
+
+        def provide(**args)
+          @calls << args
+          []
+        end
+      end.new
+    end
+    let(:server) { described_class.new(code_action_provider: provider, writer: writer) }
+    let(:command) { Rigor::LanguageServer::CodeActionProvider::OPEN_DOCUMENTATION_COMMAND }
+    let(:url) { Rigor::Analysis::RuleCatalog.documentation_url("call.undefined-method") }
+
+    def code_action(context = { diagnostics: [] })
+      server.dispatch("textDocument/codeAction", { textDocument: { uri: "file:///a.rb" }, context: context,
+                                                   range: { start: { line: 0, character: 0 },
+                                                            end: { line: 0, character: 0 } } })
+      provider.calls.last
+    end
+
+    it "advertises quick fixes and the server's one command" do
+      caps = server.dispatch("initialize", {})[:capabilities]
+
+      expect(caps[:codeActionProvider]).to eq(codeActionKinds: ["quickfix"])
+      expect(caps[:executeCommandProvider]).to eq(commands: [command])
+    end
+
+    it "advertises neither, and answers MethodNotFound, without a provider" do
+      bare = described_class.new
+      caps = bare.dispatch("initialize", {})[:capabilities]
+
+      expect(caps).not_to include(:codeActionProvider, :executeCommandProvider)
+      expect(bare.dispatch("workspace/executeCommand", { command: command }).dig(:error, :code))
+        .to eq(described_class::ERROR_METHOD_NOT_FOUND)
+    end
+
+    it "asks for versioned edits only from a client that applies documentChanges" do
+      server.dispatch("initialize", { capabilities: { workspace: { workspaceEdit: { documentChanges: true } } } })
+      expect(code_action).to include(uri: "file:///a.rb", versioned_edits: true)
+
+      plain = described_class.new(code_action_provider: provider, writer: writer)
+      plain.dispatch("initialize", { capabilities: {} })
+      plain.dispatch("textDocument/codeAction", { textDocument: { uri: "file:///a.rb" }, context: {} })
+      expect(provider.calls.last).to include(versioned_edits: false)
+    end
+
+    it "opens the documentation through window/showDocument when the client supports it" do
+      server.dispatch("initialize", { capabilities: { window: { showDocument: { support: true } } } })
+      result = server.dispatch("workspace/executeCommand", { command: command, arguments: ["call.undefined-method"] })
+
+      expect(result).to be_nil
+      expect(writer.payloads).to eq([{ id: "rigor-1", method: "window/showDocument",
+                                       params: { uri: url, external: true } }])
+    end
+
+    it "names the URL in a window/showMessage otherwise" do
+      server.dispatch("initialize", {})
+      server.dispatch("workspace/executeCommand", { command: command, arguments: ["call.undefined-method"] })
+
+      expect(writer.payloads).to eq([{ method: "window/showMessage",
+                                       params: { type: 3,
+                                                 message: "Rigor documentation for call.undefined-method: #{url}" } }])
+    end
+
+    it "refuses an unknown command, and a rule with no documentation, with InvalidParams" do
+      server.dispatch("initialize", {})
+
+      [{ command: "rigor.other", arguments: ["call.undefined-method"] },
+       { command: command, arguments: ["plugin.rails.unknown-column"] },
+       { command: command }].each do |params|
+        expect(server.dispatch("workspace/executeCommand", params).dig(:error, :code))
+          .to eq(described_class::ERROR_INVALID_PARAMS)
+      end
+      expect(writer.payloads).to be_empty
+    end
+  end
+
   # Issue #1700 — every buffer event hands the open Ruby buffers to the project context, which rebuilds its
   # environment when they change the required-feature set the vendored `prime` signatures are gated on.
   describe "buffer events and the project context" do

@@ -17,6 +17,7 @@ exposes settings, and surfaces lifecycle state.
 | Completion | Method completion after `.`, constant-path completion after `::`, driven by the inferred receiver type. |
 | Signature help | Parameter list of the method being called, after `(` and `,`. |
 | Inlay hints | Inferred types inline — a local's type where it is first assigned, a block parameter's type, an unsigned `def`'s return type — and parameter names before positional arguments. Off by default; each kind has its own setting, and **Rigor: Toggle Inlay Hints** turns them all on or off. |
+| Quick fixes | On a Rigor diagnostic: suppress it on its line or in its file with a `# rigor:disable` comment, open the rule's documentation, or run **Explain Rule**. |
 | Outline | Class / module / method tree in the Outline view, breadcrumbs, and symbol search. |
 | Folding and selection | Folding ranges for classes, methods and blocks; Expand / Shrink Selection by syntax node. |
 

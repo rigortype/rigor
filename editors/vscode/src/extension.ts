@@ -34,11 +34,14 @@ import {
   CloseAction,
   ErrorAction,
   ErrorHandler,
+  DynamicFeature,
+  ExecuteCommandRequest,
   LanguageClient,
   LanguageClientOptions,
   RevealOutputChannelOn,
   ServerOptions,
   State,
+  StaticFeature,
   StreamMessageReader,
   StreamMessageWriter,
 } from "vscode-languageclient/node";
@@ -52,6 +55,7 @@ import {
   shouldManageFolder,
   useShell,
 } from "./discovery";
+import { SharedExecuteCommandFeature } from "./serverCommands";
 import {
   Resolution,
   describeCandidate,
@@ -384,6 +388,29 @@ async function setManagedContext(value: boolean): Promise<void> {
   await commands.executeCommand("setContext", "rigor.managedFolder", value);
 }
 
+/**
+ * A `LanguageClient` that shares the server's advertised commands with the
+ * other folders' clients instead of claiming them for itself (#2728): the
+ * stock execute-command feature registers each one globally, which fails as
+ * soon as a second folder's server advertises the same command.
+ */
+export class RigorLanguageClient extends LanguageClient {
+  projectRoot = "";
+
+  registerFeature(feature: StaticFeature | DynamicFeature<unknown>): void {
+    if (
+      "registrationType" in feature &&
+      feature.registrationType.method === ExecuteCommandRequest.method
+    ) {
+      super.registerFeature(
+        new SharedExecuteCommandFeature(this, () => this.projectRoot),
+      );
+      return;
+    }
+    super.registerFeature(feature);
+  }
+}
+
 async function startClient(folder: WorkspaceFolder): Promise<void> {
   const key = folder.uri.toString();
   if (clients.has(key)) {
@@ -542,7 +569,8 @@ async function startClient(folder: WorkspaceFolder): Promise<void> {
     },
   };
 
-  const client = new LanguageClient("rigor", "Rigor", serverOptions, clientOptions);
+  const client = new RigorLanguageClient("rigor", "Rigor", serverOptions, clientOptions);
+  client.projectRoot = root;
   let fallback: ErrorHandler | undefined;
   const defaultErrorHandler = (): ErrorHandler =>
     (fallback ??= client.createDefaultErrorHandler());

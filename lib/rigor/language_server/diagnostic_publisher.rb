@@ -60,6 +60,9 @@ module Rigor
         @editor_settings = EditorSettings::DEFAULT
         @config_warning_announcer = ConfigWarningAnnouncer.new(writer: writer, project_context: project_context)
         @round_lock = Mutex.new
+        # Issue #2728 — the buffer version each URI's diagnostics on screen were computed from, for the code actions.
+        @published_versions = {}
+        @versions_lock = Mutex.new
         @round_running = false
         @round_pending = false
         # Issue #142 — coalesces buffers whose OWN debounce timers elapse close together into one
@@ -141,6 +144,12 @@ module Rigor
       # Issue #2231 — shows the configuration warnings the editor has not seen yet ({ConfigWarningAnnouncer}).
       def announce_config_warnings = @config_warning_announcer.announce
 
+      # Issue #2728 — the buffer version the diagnostics last published for `uri` were computed from, or nil when the
+      # last publish for it was not computed from a version the table held (cleared on close, desynchronised).
+      # A suppression code action edits that version only: once the buffer has moved on, a diagnostic's line may no
+      # longer be the line it names.
+      def published_version(uri) = @versions_lock.synchronize { @published_versions[uri] }
+
       # Cancels every in-flight debounced task. Called from `Server#handle_shutdown` so pending publishes
       # don't fire against a closed STDOUT.
       def cancel_pending
@@ -203,7 +212,8 @@ module Rigor
           path = Uri.to_path(uri)
           next if path.nil?
 
-          notify(uri, (by_path[path] || []).filter_map { |diagnostic| to_lsp_diagnostic(diagnostic, path) })
+          notify(uri, (by_path[path] || []).filter_map { |diagnostic| to_lsp_diagnostic(diagnostic, path) },
+                 version: @buffer_table[uri]&.version)
         end
         republish_dirty
       end
@@ -231,7 +241,7 @@ module Rigor
         return notify(uri, []) if @buffer_table.desynchronized?(uri)
 
         diagnostics = run_analysis(path: path, bytes: entry.bytes)
-        notify(uri, diagnostics)
+        notify(uri, diagnostics, version: entry.version)
       end
 
       # @return `{ uri:, path:, bytes: }` when `uri` is eligible for the batch, or nil to
@@ -250,7 +260,7 @@ module Rigor
           return nil
         end
 
-        { uri: uri, path: path, bytes: entry.bytes }
+        { uri: uri, path: path, bytes: entry.bytes, version: entry.version }
       end
 
       # Materialises one tempfile + `BufferBinding` per job, dispatches all of them through
@@ -275,7 +285,7 @@ module Rigor
             diagnostics = diagnostics_per_binding.fetch(index, []).filter_map do |diagnostic|
               to_lsp_diagnostic(diagnostic, job.fetch(:path))
             end
-            notify(job.fetch(:uri), diagnostics)
+            notify(job.fetch(:uri), diagnostics, version: job.fetch(:version))
           end
         end
       end
@@ -364,7 +374,9 @@ module Rigor
             end: { line: line, character: character }
           },
           severity: SEVERITY_MAP.fetch(diagnostic.severity, 3),
-          code: diagnostic.rule,
+          # The qualified id (`plugin.<id>.<rule>` for a plugin's row), as every other output format prints it and as a
+          # suppression marker must spell it (#2728).
+          code: diagnostic.qualified_rule,
           source: "rigor",
           message: diagnostic.message
         }.compact
@@ -372,13 +384,19 @@ module Rigor
 
       # Every publish passes here, so the minimum displayed severity (#2726) filters each one. A filter that drops
       # every diagnostic still publishes the empty list, which clears the markers already on screen.
-      def notify(uri, diagnostics)
+      #
+      # @param version — the buffer version the diagnostics were computed from (#2728); nil for a publish that clears.
+      def notify(uri, diagnostics, version: nil)
         threshold = @editor_settings.severity_threshold
         shown = diagnostics.select { |diagnostic| diagnostic.fetch(:severity) <= threshold }
-        @writer.write(
-          method: "textDocument/publishDiagnostics",
-          params: { uri: uri, diagnostics: shown }
-        )
+        # One section for the record and the write, so the version kept is the one of the publish the client saw last.
+        @versions_lock.synchronize do
+          version.nil? ? @published_versions.delete(uri) : @published_versions[uri] = version
+          @writer.write(
+            method: "textDocument/publishDiagnostics",
+            params: { uri: uri, diagnostics: shown }
+          )
+        end
       end
     end
   end

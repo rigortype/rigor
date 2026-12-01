@@ -19,11 +19,13 @@ design + capability matrix lives in
 | LSP method | Behaviour |
 |---|---|
 | `textDocument/didOpen` / `didChange` / `didClose` | Incremental sync (`TextDocumentSyncKind::Incremental`): a `didChange` carries range edits, which are spliced into the buffer the server already holds instead of re-sending and re-parsing the whole document on every keystroke. Positions are read as UTF-16 code-unit offsets (`positionEncoding: "utf-16"`), so an emoji or other non-BMP character counts as two. The full-text change form stays supported. |
-| `textDocument/publishDiagnostics` | Pushed on every `didChange`, 200ms debounced. Severity / rule / source map directly to Rigor's diagnostic taxonomy. |
+| `textDocument/publishDiagnostics` | Pushed on every `didChange`, 200ms debounced. Severity / rule / source map directly to Rigor's diagnostic taxonomy; the rule is the qualified id, `plugin.<id>.<rule>` for a plugin's diagnostic, as `rigor check` prints it. |
 | `textDocument/hover` | Type-aware markdown. Per-node-class dispatch surfaces receiver type + RBS signature for method calls, FQN + singleton type + defined-in path for constants, narrowed type + bound-at for locals, canonical refinement names (`non-empty-string`, …) for `Refined` / `Difference` carriers. |
 | `textDocument/completion` | Method completion after `.` (driven by inferred receiver type), constant-path completion after `::`. Composite receivers (Union → intersection of methods, Tuple / HashShape → ancestor nominal, Refined → underlying nominal) handled. Parse-recovery sentinel makes mid-edit `obj.` / `Foo::` buffers work. |
 | `textDocument/documentSymbol` | Outline tree from Prism AST: `class` / `module` / `def` with nesting. |
 | `textDocument/inlayHint` | [Inferred types and parameter names](#inlay-hints) inline: a local's type where it is first assigned, a block parameter's type, an unsigned `def`'s return type, and the parameter name before a positional argument. |
+| `textDocument/codeAction` | [Quick fixes](#code-actions) on a Rigor diagnostic: suppress it on its line or in the file, or open its rule's documentation. |
+| `workspace/executeCommand` | Runs the one command the quick fixes use, `rigor.server.openRuleDocumentation`. |
 | `workspace/didChangeWatchedFiles` | Invalidates the per-session `Environment` + `Cache::Store` cache so saved files repropagate. |
 | `workspace/didChangeConfiguration` | Same — re-reads `.rigor.yml` / `Gemfile.lock` etc. — and replaces the [editor settings](#editor-settings), then re-publishes the open files with them. |
 | `window/showMessage` | One warning per [configuration warning](03-configuration.md) — the lines `rigor check` prints on STDERR, such as a key that has no effect or a `disable:` token that names no rule. Sent on `initialized`, and again after a save only when re-reading `.rigor.yml` changed the set of warnings. |
@@ -278,6 +280,27 @@ show them with `vim.lsp.inlay_hint.enable(true)`. In VS Code, set
 turns every kind on (or off) for the session without touching
 `editor.inlayHints.enabled`, which would hide every extension's.
 
+## Code actions
+
+On a Rigor diagnostic, the editor's quick-fix menu offers:
+
+- **Suppress `<rule>` on this line** — appends `  # rigor:disable <rule>`
+  to the line, or adds the rule to the line's existing `# rigor:disable`
+  comment.
+- **Suppress `<rule>` in this file** — adds `# rigor:disable-file <rule>`
+  below the shebang and magic comments, or adds the rule to the file's
+  existing `# rigor:disable-file` comment.
+- **Open the documentation for `<rule>`** — opens the rule's entry in
+  the [diagnostics catalogue](04-diagnostics.md) in the browser.
+
+The line fix is not offered where a comment cannot go: inside a heredoc
+or a string that spans lines, after `__END__`, or on a line that already
+ends in another comment (`foo # note`), since a marker counts only as
+the first thing in its comment. The file fix still is. Neither is
+offered while Rigor is still checking an edit, or for a diagnostic no
+comment can silence (one reported at `.rigor.yml`). The exact rules are
+in the [language-server specification](../internal-spec/language-server.md#code-actions).
+
 ## Troubleshooting
 
 **The server starts but no diagnostics appear.**
@@ -344,7 +367,7 @@ Cold start is dominated by RBS environment build; warm starts
 LSP v1 + v2 landed in v0.1.6 and ship in the `0.1.x` line. Queued
 follow-ups (`textDocument/signatureHelp`, hash-key completion,
 `textDocument/definition`, Ractor pool dispatch,
-codeAction / rename / semanticTokens)
+rename / semanticTokens)
 are demand-driven; the current queue is the open
 [`area:editor` issues](https://github.com/rigortype/rigor/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Aeditor).
 

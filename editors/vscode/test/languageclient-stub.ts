@@ -2,7 +2,13 @@
 // API at load time. Only so `src/extension.ts` can be loaded; no test starts
 // a client.
 
-export class LanguageClient {}
+export class LanguageClient {
+  registerFeature(_feature: unknown): void {}
+}
+export const ExecuteCommandRequest = {
+  method: "workspace/executeCommand",
+  type: { method: "workspace/executeCommand" },
+};
 export class StreamMessageReader {}
 export class StreamMessageWriter {}
 export enum State {

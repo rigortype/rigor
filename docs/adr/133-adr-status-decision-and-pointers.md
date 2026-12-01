@@ -1,6 +1,8 @@
 # ADR-133 — Present tense belongs to the state's owner: an ADR's status is its decision and its pointers
 
-Status: **Proposed, 2026-12-02.**
+Status: **Accepted, 2026-12-02.**
+
+Tracked in: #3505, #3506, #3504.
 
 Grounding:
 - The corpus audits of 2026-06-05, 2026-07-11 and 2026-09-09
@@ -9,6 +11,7 @@ Grounding:
   description: 9 ADRs materially wrong, about 75 more drifting.
 - A dual blind design consult (Claude Opus 5.5 and GPT-6).
 - Two adversarial review rounds on [#3503](https://github.com/rigortype/rigor/pull/3503).
+- Accepted by the maintainer on 2026-12-02, with full conversion (WD5) chosen over the new-ADRs-only fallback.
 - ADR-49 archetype: deliberative. Stakes: mid. The change is docs and gates only. WD5 keeps every removed
   paragraph verbatim, so it can be undone, but it binds every future ADR.
 

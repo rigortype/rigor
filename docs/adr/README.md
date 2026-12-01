@@ -7,7 +7,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 - **ADR-0** is the foundation document — start here for the project's core principles and architecture.
 - **ADR-1** through **ADR-3** define the type model, extension API, and type representation — the analyzer's conceptual core.
 - Higher-numbered ADRs build on the foundation and can be read as needed.
-- Each ADR has a **Status** field: `Accepted`, `Proposed`, or `Superseded`. Accepted ADRs whose implementation is still in flight carry a parenthetical note (e.g. *partially implemented*, *slice N deferred*).
+- Each ADR has a **Status** field: `Accepted`, `Proposed`, or `Superseded`. Under [ADR-133](133-adr-status-decision-and-pointers.md) it is the decision word and a date, and nothing else. `Accepted` includes a decision to defer behind a trigger, and `Proposed` means only "awaiting the maintainer's decision". Progress is a `Tracked in:` line of state-free issue pointers, and the body's past is dated (`## Amendment`, `## Status as of`). ADRs not yet converted (#3505) still carry the older shape, with a parenthetical for in-flight implementation (e.g. *partially implemented*, *slice N deferred*). Read such a parenthetical as history, and check its issues before relying on it.
 - Only ADR-111 carries the whole-document `Superseded` status: it was a Proposed recommendation, and ADR-112 ruled the other way. Every other supersession in the corpus is **partial**: one working decision, slice, or rejected-alternative row overtaken while the rest of the ADR stands. A partial supersession does not change the status word. It is marked in place, on both sides, as `> **Partially superseded by [ADR-N](N-slug.md) (§ X / WDn).** <what changed>` — see [ADR-49](49-adr-authoring-guidelines.md)'s axis-6 note.
 
 ## Index
@@ -63,7 +63,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-46 | [Incremental analysis via a cross-file dependency graph](46-incremental-dependency-graph.md) | Accepted (slices 1–4 landed incl. file add/remove; --incremental gated by --verify-incremental in CI) |
 | ADR-47 | [Narrowing-driven clause reachability (`flow.unreachable-clause`)](47-narrowing-driven-clause-reachability.md) | Accepted (WD1–WD3a and WD5 landed; WD3b deferred; WD5 amended 2026-10-10; firing on a disjoint `Nominal` partially superseded by ADR-117) |
 | ADR-48 | [Struct / Data value folding (member-shape carriers)](48-data-struct-value-folding.md) | Accepted (Data.define slices 1–4 landed v0.1.17; Struct slices 1-5 landed) |
-| ADR-49 | [ADR authoring guidelines (a rubric for necessary-and-sufficient ADRs)](49-adr-authoring-guidelines.md) | Accepted (in force; living rubric) |
+| ADR-49 | [ADR authoring guidelines (a rubric for necessary-and-sufficient ADRs)](49-adr-authoring-guidelines.md) | Accepted (in force; living rubric; axis 6 and a hazard row partially superseded by ADR-133) |
 | ADR-50 | [Release engineering and stability strategy (v0.2.0 → v1.0.0)](50-release-engineering-and-stability-strategy.md) | Proposed (v0.2.0 release-engineering trial; v1.0.0 hard contract freeze) |
 | ADR-51 | [CI-native diagnostic output formats](51-ci-diagnostic-output-formats.md) | Accepted (implemented in v0.1.18) |
 | ADR-52 | [Compiled plugin contribution dispatch](52-compiled-plugin-contribution-dispatch.md) | Accepted (slices 1-6 implemented; full WD surface complete, remaining work demand-driven) |
@@ -111,7 +111,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-94 | [The inline-RBS reader: `RBS::InlineParser` and the rbs 3.x floor](94-rbs-inline-reader-and-the-rbs-3x-floor.md) | Accepted (migration deferred; rigor-rbs-inline stays the reader; deferral premise refuted by ADR-32 — rbs-inline already requires rbs ~> 4.0) |
 | ADR-95 | [Homebrew distribution: deferred behind the single binary](95-homebrew-tap-deferral.md) | Proposed (deferred, trigger-gated; nothing implemented) |
 | ADR-96 | [Plugin target-gem declaration, the plugin-gap advisory, and presence-gated umbrella expansion](96-plugin-target-gems.md) | Accepted (WD1-WD2 implemented; umbrella expansion proposed) |
-| ADR-97 | [Index entries are not summaries: the ADR-index budgets and their gate](97-adr-index-budgets.md) | Accepted (implemented 2026-07-17; both ADR indexes compressed to their declared contract and gated by spec/docs/agent_index_spec.rb) |
+| ADR-97 | [Index entries are not summaries: the ADR-index budgets and their gate](97-adr-index-budgets.md) | Accepted (implemented 2026-07-17; both ADR indexes compressed to their declared contract and gated by spec/docs/agent_index_spec.rb; WD2 partially superseded by ADR-133) |
 | ADR-98 | [Development-flow document roles: handoff, issues, changelog](98-development-flow-document-roles.md) | Accepted (implemented 2026-07-17; backlog migrated to GitHub Issues, ROADMAP.md dissolved, handoff capped and gated) |
 | ADR-99 | [The config schema is a source of truth: `.rigor.yml` tiers and the reserve pipeline](99-config-schema-authority.md) | Accepted (implemented 2026-07-17; schema named a source of truth, `rigor_rs:` reserved, nested + reserved + URL gates added) |
 | ADR-100 | [The `static.*` diagnostic family shape and the `void_origins` side-table](100-static-diagnostic-family-and-void-origins.md) | Accepted (direct slice shipped; WD4 transitive case shipped 2026-07-19 as VoidTailSummary; budget ids deferred) |
@@ -146,7 +146,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-130 | [Plugin-interface values: member dispatch, and `untyped` everywhere else](130-interface-typed-values-dispatch-under-untyped-parity.md) | Accepted (slice 1a landed in #2808; slice 1b landed in #2815; slice 2 landed in #2822) |
 | ADR-131 | [Declarations are contracts: documented intent as an RBS authoring source](131-declarations-are-contracts.md) | Accepted (`rigor-rbs-contract` skill and the ADR-108 amendment to `rigor-type-oracle` landed in #3061; the audit surface is #3062) |
 | ADR-132 | [One reflective-call view for every analysis](132-reflective-call-view.md) | Accepted (no slice landed yet; S0 is next) |
-| ADR-133 | [Present tense belongs to the state's owner: an ADR's status is its decision and its pointers](133-adr-status-decision-and-pointers.md) | Proposed (awaiting the maintainer's decision; nothing implemented) |
+| ADR-133 | [Present tense belongs to the state's owner: an ADR's status is its decision and its pointers](133-adr-status-decision-and-pointers.md) | Accepted, 2026-12-02; partially supersedes ADR-49 and ADR-97 |
 
 ## Adding a New ADR
 

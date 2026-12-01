@@ -198,6 +198,18 @@ RSpec.describe Rigor::LanguageServer::CodeActionProvider do
     end
   end
 
+  it "offers no suppression in a buffer that is not a .rb file" do
+    erb = "file://#{File.join(dir, 'view.erb')}"
+    buffer_table.open(uri: erb, bytes: "x.foo\n", version: 1)
+    any_version = described_class.new(buffer_table: buffer_table, project_context: project_context,
+                                      published_version: ->(_) { 1 })
+    row = { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, source: "rigor",
+            code: "call.undefined-method" }
+
+    expect(any_version.provide(uri: erb, context: { diagnostics: [row] }).map { |action| action[:title] })
+      .to eq(["Open the documentation for call.undefined-method"])
+  end
+
   describe "a plugin's diagnostic" do
     it "is suppressed by its qualified id and gets no documentation action" do
       publish("x = 1\n", 1)

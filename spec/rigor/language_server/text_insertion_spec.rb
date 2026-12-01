@@ -33,8 +33,8 @@ RSpec.describe Rigor::LanguageServer::TextInsertion do
     bytes = "\xEF\xBB\xBFclass A\nend\n".b
     at = ->(offset, skip) { described_class.position(bytes, offset, skip_bom: skip) }
 
-    expect([at.(10, true), at.(3, true)]).to eq([{ line: 0, character: 7 }, { line: 0, character: 0 }])
-    expect([at.(10, false), at.(3, false)]).to eq([{ line: 0, character: 8 }, { line: 0, character: 1 }])
+    expect([at.call(10, true), at.call(3, true)]).to eq([{ line: 0, character: 7 }, { line: 0, character: 0 }])
+    expect([at.call(10, false), at.call(3, false)]).to eq([{ line: 0, character: 8 }, { line: 0, character: 1 }])
   end
 
   it "is nil when the text changed anywhere but one insertion" do

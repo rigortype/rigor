@@ -25,7 +25,8 @@ brief that contradicts this skill wins for that lane.
 
 ## While you work
 
-- **Scope.** Change only what the issue asks. Report anything wider for the coordinator to file. Leave
+- **Scope.** Change only what the issue asks. Report anything wider for the coordinator to route,
+  naming the open issue that already tracks its mechanism where you found one. Leave
   the review, `gh pr ready`, the merge, `bin/land-pr` and other PRs to the coordinator, whatever
   `AGENTS.md` says about landing.
 - **Environment.** Every command through `nix develop --command`; stdin from `/dev/null` for rspec and
@@ -75,7 +76,7 @@ brief that contradicts this skill wins for that lane.
   withholds findings), add a "Known limits" section to the PR body with, per limit, its Kind, Why,
   Cost (a minimal example) and Revisit when (`docs/agents/triage-labels.md` § "Known limitations"),
   and name each in a few words on the report's `Known limits` line, not again under "for the
-  coordinator to file". Re-send the line with a fix-round reply whenever it changes. An ordinary
+  coordinator to route". Re-send the line with a fix-round reply whenever it changes. An ordinary
   fallback for a shape the issue never asked about is not a known limit, and neither is one nobody
   will lift: say that in the spec instead.
 - **Closing keywords.** `Fixes #N` only when the PR closes all of #N, on its own line, in the PR body
@@ -106,7 +107,7 @@ Engine cost: <alloc A/B delta, or "not an engine change">
 Fragment: <path, or why none>
 Decisions: <approval-queue entry, one line each>
 Known limits: <a few words per limit, detail in the PR body, or "none">
-Filed or for the coordinator to file: <one line each>
+Filed or for the coordinator to route: <one line each, with the issue tracking its mechanism or "new">
 Open: <anything the coordinator must decide>
 ```
 

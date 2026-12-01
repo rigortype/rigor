@@ -239,7 +239,10 @@ Once the change is implemented and `make verify-changed` passes:
    `pr_allocations_pct` (`bench/thresholds.yml`) holds the PR until it is cut or the session landing
    it accepts it in an approval-queue entry; accepting one past the release gate's band is serious
    (§ "Decisions and the approval queue"). Fix correctness defects and test gaps. Fix text and nits
-   without calling for another round. File scope expansion as issues rather than growing the PR.
+   without calling for another round. Route scope expansion to the issue already tracking its
+   mechanism, or file it when none does or when it is severe or lane-fixable
+   ([`parallel-lanes.md`](parallel-lanes.md) step 9), rather than
+   growing the PR.
    Answer a finding you reject with the reason in a PR comment; rejecting a *severe* finding is a
    serious decision (§ "Decisions and the approval queue"), so the PR stays Draft. Severity is the
    reviewer's ranking, not the implementer's. Severe means what AGENTS.md's false-positive rule

@@ -253,6 +253,12 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
       expect(actions_at("lib/a/b.rb", line_of("lib/a/b.rb", "def label"))).to eq([])
     end
 
+    it "is left alone when the merge would do more than insert the method" do
+      write("sig/a/b.rbs", "module A\nend\n\nclass A::B\n  def label: () -> String\nend\n")
+
+      expect(actions_at("lib/a/b.rb", line_of("lib/a/b.rb", "def count"))).to eq([])
+    end
+
     it "is left alone when it does not parse" do
       write("sig/a/b.rbs", "module A\n  class B\n    def label: (\n")
 
@@ -268,7 +274,7 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
   end
 
   describe "what sig-gen would not write" do
-    it "offers nothing for an inline-annotated, private, initialize, top-level or untyped def" do
+    it "offers nothing for an inline-annotated, private, initialize, top-level, untyped or other-object def" do
       write("lib/c.rb", <<~RUBY)
         class C
           #: () -> Integer
@@ -286,9 +292,12 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
         end
 
         def top = 3
+
+        OBJ = Object.new
+        def OBJ.peek = 4
       RUBY
 
-      %w[annotated initialize untyped_one hidden top].each do |name|
+      %w[annotated initialize untyped_one hidden top OBJ.peek].each do |name|
         expect(actions_at("lib/c.rb", line_of("lib/c.rb", "def #{name}"))).to eq([]), "offered for #{name}"
       end
     end
@@ -315,6 +324,13 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
       expect(actions_at("lib/e.rb", 1)).not_to be_empty
 
       File.write(".rigor.yml", "paths:\n  - lib\neffects: {}\n")
+      expect(actions_at("lib/e.rb", 1)).to eq([])
+    end
+
+    it "does not run sig-gen over a file that does not parse" do
+      write("lib/e.rb", "class E\n  def ok = 1\n")
+      expect(Rigor::SigGen::Generator).not_to receive(:new)
+
       expect(actions_at("lib/e.rb", 1)).to eq([])
     end
 

@@ -84,7 +84,6 @@ module Rigor
         found = []
         each_def(parse_result.value) do |node|
           next unless node.location.start_line - 1 <= last && node.location.end_line - 1 >= first
-          next unless node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
           next if node.receiver.nil? && node.name == :initialize
           next if annotated_inline?(node, comments)
 

@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "digest"
 require "prism"
 
 require_relative "text_insertion"
@@ -27,10 +26,6 @@ module Rigor
       # return-type inlay hint withholds on the same test.
       INLINE_ANNOTATION = /\A#(?::|\s*@rbs\b)/
 
-      # How many file versions' generator runs are kept. A run is keyed on the file's bytes, so an edit-and-save
-      # moves to a new key; the bound keeps a long session from holding every version it saw.
-      MEMO_SIZE = 4
-
       # What the client can apply: `change_annotations` (`workspace.workspaceEdit.changeAnnotationSupport`) and
       # `create_files` (`resourceOperations` includes `create`).
       Client = Data.define(:change_annotations, :create_files)
@@ -43,7 +38,6 @@ module Rigor
       def initialize(buffer_table:, project_context:)
         @buffer_table = buffer_table
         @project_context = project_context
-        @memo = {}
       end
 
       # @param path — the source file's path; `entry` its open buffer, already checked to be the version whose
@@ -63,7 +57,7 @@ module Rigor
         defs = touched_defs(parse_result, range)
         return [] if defs.empty?
 
-        run = generator_run(configuration, path, entry.bytes)
+        run = generator_run(configuration, path)
         defs.filter_map { |def_node| action_for(def_node, run, path, configuration, client) }
       end
 
@@ -112,16 +106,12 @@ module Rigor
       end
 
       # One generator run over the file, as `rigor sig-gen --write <file>` runs it, with the warm discovery tables in
-      # place of a project walk. Memoised on the context's generation and the file's bytes.
-      def generator_run(configuration, path, bytes)
-        key = [@project_context.generation, configuration.object_id, path, Digest::SHA256.digest(bytes)]
-        cached = @memo.delete(key)
-        @memo[key] = cached || build_run(configuration, path)
-        @memo.shift while @memo.size > MEMO_SIZE
-        @memo[key]
-      end
-
-      def build_run(configuration, path)
+      # place of a project walk. Nothing is kept between requests: the line depends on every other source file and on
+      # `sig/`, which a save of theirs changes without moving the context's generation. The environment is built for
+      # the request, as sig-gen builds it (`source_files:` is this file, so its inline annotations are synthesized);
+      # the context's warm one is built from other inputs (no `source_files:`, the scan's synthetic-method and
+      # dependency-source indexes), and the line it gave could differ from the CLI's.
+      def generator_run(configuration, path)
         generator = SigGen::Generator.new(
           configuration: configuration, paths: [path], target_writer: writer(configuration),
           environment: ProjectEnvironment.build(configuration: configuration, source_files: [path]),
@@ -202,8 +192,16 @@ module Rigor
         found
       end
 
+      CONSTANT_SPELLING = /(?<![\w:])(?:::)?[A-Z]\w*(?:::[A-Z]\w*)*/
+      private_constant :CONSTANT_SPELLING
+
+      # Whether `line` names the class `class_name` (fully qualified): spelled rooted (`::Outer::Pair`) it must be that
+      # name; spelled bare or partly qualified (`Pair`, `Outer::Pair`) it may be that name's trailing segments.
       def names?(line, class_name)
-        line.to_s.match?(/(?<![\w:])#{Regexp.escape(class_name.split('::').last)}(?!\w)/)
+        line.to_s.scan(CONSTANT_SPELLING).any? do |spelling|
+          bare = spelling.delete_prefix("::")
+          bare == class_name || (!spelling.start_with?("::") && class_name.end_with?("::#{bare}"))
+        end
       end
 
       def workspace_edit(result, candidate, client)

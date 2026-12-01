@@ -7,17 +7,22 @@ module Rigor
     module TextInsertion
       module_function
 
-      # `[byte offset, inserted bytes]` when `updated` is `current` with one run of bytes inserted, moved back to the
-      # start of its line, else nil. Both are binary strings.
+      # `[byte offset, inserted bytes]` when `updated` is `current` with one run of bytes inserted, else nil. Both are
+      # binary strings. The insertion is moved back toward the start of its line while the text stays the same: one
+      # byte back is the same edit when the byte before it equals the insertion's last byte.
       def insertion(current, updated)
         return nil unless updated.bytesize > current.bytesize
 
-        prefix = common_prefix(current, updated)
-        suffix = common_suffix(current, updated, current.bytesize - prefix)
-        return nil unless prefix + suffix == current.bytesize
+        start = common_prefix(current, updated)
+        suffix = common_suffix(current, updated, current.bytesize - start)
+        return nil unless start + suffix == current.bytesize
 
-        start = prefix.zero? ? 0 : (current.rindex("\n", prefix - 1) || -1) + 1
-        [start, updated.byteslice(start, updated.bytesize - current.bytesize)]
+        inserted = updated.byteslice(start, updated.bytesize - current.bytesize)
+        while start.positive? && (byte = current.getbyte(start - 1)) != 0x0a && byte == inserted.getbyte(-1)
+          start -= 1
+          inserted = inserted.byteslice(-1, 1) + inserted.byteslice(0, inserted.bytesize - 1)
+        end
+        [start, inserted]
       end
 
       def common_prefix(one, other)

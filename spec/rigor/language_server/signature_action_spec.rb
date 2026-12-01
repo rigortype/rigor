@@ -5,6 +5,8 @@ require "json"
 require "stringio"
 require "tmpdir"
 
+require "rbs"
+require "rbs/cli"
 require "rigor/cli"
 require "rigor/language_server"
 require "rigor/configuration"
@@ -93,6 +95,18 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
   def printed_line(rel, method)
     _, out = run_cli("sig-gen", "--print", rel)
     out.lines.map(&:strip).find { |line| line.start_with?("def #{method}:") }
+  end
+
+  # Whether `rbs -I sig validate` accepts the project's `sig/`: every type name a written line uses resolves.
+  def rbs_valid?
+    log = StringIO.new
+    previous = RBS.logger_output
+    RBS.logger_output = log
+    status = RBS::CLI.new(stdout: StringIO.new, stderr: log).run(%w[-I sig validate])
+    expect(status).to eq(0), log.string
+    true
+  ensure
+    RBS.logger_output = previous
   end
 
   # The text the action's edit leaves in its `sig/` file, and that file's path.
@@ -189,6 +203,25 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
     it "leaves out a shell the method does not need" do
       expect(created("def other")).to eq("class G\n  def other: () -> 1\nend\n")
     end
+
+    it "keeps a nested layout's shell that the line names qualified, rooted or bare" do
+      write("lib/m.rb", <<~RUBY)
+        module Outer
+          Pair = Struct.new(:a, :b)
+
+          class Maker
+            def make_pair
+              Pair.new(1, 2)
+            end
+          end
+        end
+      RUBY
+
+      text, target = applied(actions_at("lib/m.rb", line_of("lib/m.rb", "def make_pair")).first)
+      expect(text).to include("def make_pair: () -> Outer::Pair").and include("class Pair < ::Struct[untyped]")
+      write(target, text)
+      expect(rbs_valid?).to be(true)
+    end
   end
 
   describe "an existing sig/ file" do
@@ -251,6 +284,13 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
       open_buffer("sig/a/b.rbs", bytes: "", version: 1)
 
       expect(actions_at("lib/a/b.rb", line_of("lib/a/b.rb", "def label"))).to eq([])
+    end
+
+    it "is left alone when the merge would also repair a generic class's bare header" do
+      write("lib/ext.rb", "class Array\n  def tag = :t\nend\n")
+      write("sig/ext.rbs", "class Array\nend\n")
+
+      expect { expect(actions_at("lib/ext.rb", 1)).to eq([]) }.to output(/GenericParameterMismatchError/).to_stderr
     end
 
     it "is left alone when the merge would do more than insert the method" do
@@ -364,6 +404,45 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
     end
   end
 
+  describe "what the line is computed from" do
+    it "reads the other files as they are now, on every request" do
+      write("lib/helper.rb", "class Helper\n  def size\n    3\n  end\nend\n")
+      write("lib/box.rb", "class Box\n  def width\n    Helper.new.size\n  end\nend\n")
+      open_buffer("lib/box.rb")
+      action = described_class.new(buffer_table: buffer_table, project_context: project_context)
+      request = lambda do
+        action.provide(path: File.join(dir, "lib/box.rb"), entry: buffer_table[uri_of("lib/box.rb")],
+                       range: { start: { line: 1, character: 0 }, end: { line: 1, character: 0 } }, client: client)
+              .map { |offered| offered.dig(:edit, :changeAnnotations, described_class::ANNOTATION_ID, :description) }
+      end
+
+      expect(request.call).to eq(["def width: () -> 3"])
+      write("lib/helper.rb", "class Helper\n  def size\n    \"x\"\n  end\nend\n")
+      expect(request.call).to eq(["def width: () -> \"x\""])
+    end
+
+    it "hands sig-gen the warm context's discovery tables, which carry another file's declarations" do
+      write("lib/helper.rb", "class Helper\n  def size = 3\nend\n")
+      write("lib/box.rb", "class Box\n  def width = Helper.new.size\nend\n")
+      allow(Rigor::SigGen::Generator).to receive(:new).and_call_original
+
+      expect(applied(actions_at("lib/box.rb", 1).first).first).to include("def width: () -> 3")
+      expect(Rigor::SigGen::Generator).to have_received(:new) do |**args|
+        expect(args[:project_tables]).to include(:discovered_classes)
+        expect(args[:project_tables][:discovered_classes].keys).to include("Helper", "Box")
+      end
+    end
+
+    it "offers nothing when sig-gen would write an annotation line with the method" do
+      write("lib/e.rb", "class E\n  def ok = 1\nend\n")
+      allow_any_instance_of(Rigor::SigGen::Generator).to receive(:run).and_wrap_original do |run| # rubocop:disable RSpec/AnyInstance
+        run.call.map { |candidate| candidate.with_effect_annotation(["%a{pure}"], :emitted) }
+      end
+
+      expect(actions_at("lib/e.rb", 1)).to eq([])
+    end
+  end
+
   describe "the round trip through rigor check" do
     def check_diagnostics
       _, out = run_cli("check", "--no-cache", "--format", "json")
@@ -409,6 +488,7 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
         expect(target).to eq(File.join(dir, sig))
         write(target, text)
         expect(check_diagnostics - before).to eq([]), "a diagnostic appeared after writing #{method}"
+        expect(rbs_valid?).to be(true)
       end
 
       expect(File.read("sig/f.rbs")).to eq("class F\n  def name: () -> \"f\"\n  def shout: (?untyped) -> String\n" \

@@ -1,0 +1,5 @@
+- **[lsp]** `rigor lsp` answers `textDocument/codeAction` with quick fixes on a Rigor diagnostic: suppress it on its line (`# rigor:disable <rule>`) or in its file (`# rigor:disable-file <rule>`), or open the rule's documentation through `workspace/executeCommand`. ([#3494](https://github.com/rigortype/rigor/pull/3494))
+  - The line fix adds the rule to the line's existing `# rigor:disable` comment instead of writing a second one, and is not offered inside a heredoc or multi-line literal, after `__END__`, or on a line that already ends in another comment; the file fix goes below the shebang and magic comments.
+  - The edits are versioned, so an editor refuses one once the buffer has changed, and none is offered while the last edit is still being checked.
+  - A plugin's diagnostic now carries its qualified rule id (`plugin.<id>.<rule>`) as its LSP `code`, as `rigor check` prints it.
+  - The VS Code extension registers each command a server advertises once and sends it to the server owning the active editor, so two Rigor folders in one window no longer collide.

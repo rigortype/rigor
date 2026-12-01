@@ -20,8 +20,9 @@ server converts at the boundary with one conversion (`LineIndex`).
 - A position MUST be converted against the text its column was computed from: a published diagnostic against the
   bytes its analysis read, never a buffer edited since. A buffer the client sent is UTF-8 whatever its magic comment
   says. A whole-project round read the file from disk, so its diagnostics are converted against the disk bytes as
-  the client decoded them: in the encoding the file's magic comment declares only when that decoding gives exactly
-  the client's buffer, and as UTF-8 otherwise. A leading UTF-8 byte order mark on disk, which Prism counts in line
+  the client decoded them: in the encoding the file's magic comment declares (a declared `Shift_JIS` read as cp932,
+  as clients read it) only when that decoding has the client's lines at the same UTF-16 lengths, line endings
+  aside, and as UTF-8 otherwise. A leading UTF-8 byte order mark on disk, which Prism counts in line
   1's columns and a client does not show, counts zero units.
 - A line ends at `\n`, as Prism counts lines; a `\r` before it is not part of the line.
 - A column past the end of its line MUST clamp to the line's end, and one inside a character rounds down to the

@@ -62,6 +62,7 @@ import {
   stopResolving,
 } from "./resolve";
 import { clearRuleCache, registerCommands } from "./commands";
+import { ConfigurationPushGate, folderSettings } from "./editorSettings";
 import { killTree } from "./kill";
 import { killAllCli, shellInvocation } from "./proc";
 import { MIN_VERSION } from "./probe";
@@ -91,6 +92,9 @@ const SERVER_AFFECTING_SETTINGS = [
   // The pinned bundle runs under the Ruby this setting names.
   "rigor.runtime.rubyPath",
 ];
+
+/** Holds configuration pushes that would race a restart (#2726). Exported for the tests. */
+export const pushGate = new ConfigurationPushGate();
 
 /** How long `stop()` may take before the process is killed. */
 const STOP_TIMEOUT_MS = 2000;
@@ -466,6 +470,9 @@ async function startClient(folder: WorkspaceFolder): Promise<void> {
     workspace.createFileSystemWatcher(new RelativePattern(root, "Gemfile.lock")),
   ];
 
+  const settings = folderSettings(folder, key, pushGate, (method, params) =>
+    client.sendNotification(method, params),
+  );
   const clientOptions: LanguageClientOptions = {
     // Scoped to the project root: without a pattern every folder's server
     // would be sent every Ruby file in the window.
@@ -475,7 +482,10 @@ async function startClient(folder: WorkspaceFolder): Promise<void> {
     workspaceFolder: folder,
     outputChannel,
     revealOutputChannelOn: RevealOutputChannelOn.Never,
-    synchronize: { fileEvents: watchers },
+    // #2726: the server reads the `rigor` section's presentation settings
+    // at `initialize` and on every change, read for this folder.
+    ...settings.clientOptions,
+    synchronize: { fileEvents: watchers, configurationSection: "rigor" },
     // The client's own handler restarts a closed connection and shows an
     // error. Once the extension has stopped or abandoned the client (a
     // start timeout, a restart, shutdown), both are wrong: the close is
@@ -547,6 +557,7 @@ async function startClient(folder: WorkspaceFolder): Promise<void> {
     ...watchers,
     stateListener,
     { dispose: clearRestartTimer },
+    pushGate.register(key, settings.push),
   ];
   // Gives up on a client the extension still holds: out of `clients`,
   // transports detached (see `cutOff`), server killed, client disposed.
@@ -704,7 +715,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-function onConfigChange(e: ConfigurationChangeEvent): void {
+/** Exported for the tests. */
+export function onConfigChange(e: ConfigurationChangeEvent): void {
   if (
     e.affectsConfiguration("rigor.rootDir") ||
     e.affectsConfiguration("rigor.enable")
@@ -722,7 +734,11 @@ function onConfigChange(e: ConfigurationChangeEvent): void {
     }
   }
   if (SERVER_AFFECTING_SETTINGS.some((s) => e.affectsConfiguration(s))) {
-    void restartAll();
+    // Registered at activation, before any client started, so this runs
+    // before the clients' own configuration listeners: the gate already
+    // holds the push that would race the restart (#2726).
+    // `enqueue` already logs a lifecycle error; nothing is left to report here.
+    void pushGate.duringRestart(() => restartAll()).catch(() => undefined);
   }
 }
 

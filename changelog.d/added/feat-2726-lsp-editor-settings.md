@@ -1,0 +1,4 @@
+- **[lsp]** `rigor lsp` accepts editor-presentation settings in a `rigor` section of `initializationOptions` and `workspace/didChangeConfiguration`, and the VS Code extension sends them. ([#3491](https://github.com/rigortype/rigor/pull/3491))
+  - `diagnostics.minimumSeverity` hides the diagnostics below a severity in that editor only and applies without a restart; `rigor check` still reports them.
+  - `inlayHints` is accepted and kept for the inlay hints still to come.
+  - Any other key, or a value of the wrong type, is ignored and named in the server's output.

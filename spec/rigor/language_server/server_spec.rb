@@ -351,6 +351,113 @@ RSpec.describe Rigor::LanguageServer::Server do
     end
   end
 
+  # Issue #2726 — editor-presentation settings arrive in `initializationOptions` and `didChangeConfiguration`.
+  describe "editor settings" do
+    let(:context) do
+      Rigor::LanguageServer::ProjectContext.new(configuration: Rigor::Configuration.new("paths" => []))
+    end
+    let(:logged) { [] }
+    let(:writer) do
+      Class.new do
+        attr_reader :payloads
+
+        def initialize = @payloads = []
+        def write(payload) = @payloads << payload
+      end.new
+    end
+    let(:table) { Rigor::LanguageServer::BufferTable.new }
+    let(:publisher) do
+      Rigor::LanguageServer::DiagnosticPublisher.new(writer: writer, buffer_table: table, project_context: context)
+    end
+    let(:server) do
+      described_class.new(buffer_table: table, publisher: publisher, project_context: context,
+                          log: ->(message) { logged << message })
+    end
+    # What the VS Code extension sends (`editors/vscode/src/editorSettings.ts`).
+    let(:vscode_section) { { rigor: { diagnostics: { minimumSeverity: "error" }, inlayHints: {} } } }
+
+    def published_severities = writer.payloads.last.dig(:params, :diagnostics).map { |d| d[:severity] }
+
+    it "applies the initializationOptions section before the first publish" do
+      server.dispatch("initialize", { initializationOptions: vscode_section })
+
+      publisher.send(:notify, "file:///a.rb", [{ severity: 1 }, { severity: 2 }])
+      expect(server.editor_settings.minimum_severity).to eq("error")
+      expect(published_severities).to eq([1])
+    end
+
+    it "keeps the defaults when initialize carries no initializationOptions" do
+      described_class.new(log: ->(message) { logged << message }).dispatch("initialize", nil)
+      server.dispatch("initialize", {})
+
+      expect([server.editor_settings.minimum_severity, server.editor_settings.inlay_hints]).to eq(["hint", {}])
+      expect(logged).to be_empty
+    end
+
+    it "replaces the settings on didChangeConfiguration and re-publishes the open buffers with them" do
+      server.dispatch("initialize", {})
+      Dir.mktmpdir("rigor-lsp-settings-") do |tmpdir|
+        uri = "file://#{File.join(tmpdir, 'foo.rb')}"
+        table.open(uri: uri, bytes: "def broken\n", version: 1)
+
+        Dir.chdir(tmpdir) do
+          server.dispatch("workspace/didChangeConfiguration", { settings: vscode_section })
+        end
+
+        expect(writer.payloads.map { |p| p.dig(:params, :uri) }).to eq([uri])
+        expect(published_severities).to all(eq(1))
+      end
+      expect(server.editor_settings.minimum_severity).to eq("error")
+
+      server.dispatch("workspace/didChangeConfiguration", { settings: { rigor: {} } })
+      expect(server.editor_settings.minimum_severity).to eq("hint")
+    end
+
+    it "leaves the settings as they are on `settings: null`" do
+      server.dispatch("initialize", { initializationOptions: vscode_section })
+      server.dispatch("workspace/didChangeConfiguration", { settings: nil })
+
+      expect(server.editor_settings.minimum_severity).to eq("error")
+    end
+
+    it "logs an ignored key and still answers with no error" do
+      server.dispatch("initialize", {})
+      result = server.dispatch("workspace/didChangeConfiguration", { settings: { rigor: { paths: [] } } })
+
+      expect(result).to be_nil
+      expect(logged).to eq(["ignoring unknown editor setting `paths`"])
+    end
+
+    it "logs a non-object settings payload instead of failing, keeping the current settings" do
+      server.dispatch("initialize", { initializationOptions: vscode_section })
+      expect(server.dispatch("workspace/didChangeConfiguration", { settings: "error" })).to be_nil
+      expect(logged.size).to eq(1)
+      expect(server.editor_settings.minimum_severity).to eq("error")
+    end
+
+    it "keeps the current severity when a pushed one is invalid" do
+      server.dispatch("initialize", { initializationOptions: vscode_section })
+      invalid = { rigor: { diagnostics: { minimumSeverity: "x" } } }
+      server.dispatch("workspace/didChangeConfiguration", { settings: invalid })
+
+      expect(server.editor_settings.minimum_severity).to eq("error")
+    end
+
+    it "does not apply a didChangeConfiguration that arrives before initialize" do
+      result = server.dispatch("workspace/didChangeConfiguration", { settings: vscode_section })
+
+      expect(result.dig(:error, :code)).to eq(described_class::ERROR_SERVER_NOT_INITIALIZED)
+      expect(server.editor_settings).to equal(Rigor::LanguageServer::EditorSettings::DEFAULT)
+    end
+
+    it "keeps the settings out of the analysis configuration" do
+      before = context.configuration
+      server.dispatch("initialize", { initializationOptions: vscode_section })
+
+      expect(context.configuration).to equal(before)
+    end
+  end
+
   # Issue #1700 — every buffer event hands the open Ruby buffers to the project context, which rebuilds its
   # environment when they change the required-feature set the vendored `prime` signatures are gated on.
   describe "buffer events and the project context" do

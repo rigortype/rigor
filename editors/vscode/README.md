@@ -239,9 +239,12 @@ Use an absolute path — the setting is not `~`-expanded.
 | `rigor.runtime.updateCheckIntervalHours` | `24` | Hours between those checks (1–168). |
 | `rigor.runtime.rubyPath` | `""` | Ruby 4.0 the managed Rigor is installed with. Empty searches `PATH` and the version managers' install directories, in that order; a prerelease Ruby is used only when named here. |
 | `rigor.trace.server` | `off` | JSON-RPC trace into the output channel. |
+| `rigor.diagnostics.minimumSeverity` | `hint` | The least severe diagnostic shown: `error`, `warning`, `info` or `hint`. Hides the rest in this editor only; `rigor check` still reports them. |
+| `rigor.inlayHints` | `{}` | Inlay-hint kinds to switch on or off (`{ "kind": true }`); no kinds are defined yet. A project configuration can switch a kind off, and this cannot switch it back on. |
 
 `rootDir` and the `server.*` settings are per-folder; changing one
-restarts the server. The `runtime.*` settings are user settings only. The server runs in the project root, so a
+restarts the server. The `diagnostics.*` and `inlayHints` settings are per-folder too and apply
+without a restart. The `runtime.*` settings are user settings only. The server runs in the project root, so a
 relative `configPath` or `logPath` resolves against it.
 
 ## Commands

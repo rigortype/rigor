@@ -146,8 +146,8 @@ ADRs keep today's axes, so nothing is checked less during the migration.
 4. **Bring the `Proposed` backlog to the maintainer directly.** This means one `ready-for-human` issue listing
    the built ADRs (41, 50, 115, 122, possibly 21) and the deferred-by-decision ones (42, 66, 68, 71, 95),
    with each flip as a Draft PR. A new ADR decision is serious (ADR-123), so the approval queue, which holds
-   decisions already landed, is the wrong route. ADR-120 (`--incremental` by default, #120) is genuinely
-   undecided, so it stays `Proposed`.
+   decisions already landed, is the wrong route. ADR-120 (`--incremental` by default, #120) was genuinely
+   undecided when this ADR was accepted. The maintainer accepted it on 2026-12-02 (#3506).
 5. **Target:** an empty legacy list by v0.5.0.
 
 ## Rejected / deferred alternatives

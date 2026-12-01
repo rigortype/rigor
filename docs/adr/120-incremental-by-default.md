@@ -6,9 +6,7 @@ Tracked in: #120, #1561, #980.
 
 Grounding: the warm-journey measurements on #1507, two runs of `engine-warm.yml` at `e0c6b3bcb`, the
 maintainer's 2026-07-18 ruling on #120, and the stale-answer issues filed during the reviews of #1545,
-#1552 and #1577. Accepted by the maintainer on 2026-12-02 (#3506). Accepting it flips nothing: the
-default changes only in the PR that clears WD7's gates, after WD8's preview, and that PR goes to the
-maintainer as a default users see.
+#1552 and #1577. Accepted by the maintainer on 2026-12-02 (#3506); see § "Amendment 2026-12-02".
 
 ## Context
 
@@ -258,6 +256,13 @@ The criterion, reusable for any cache that would become a default route:
   until the session writes a slot with effects on. If `effects-on-by-default` graduates before that,
   `auto` takes the full route everywhere, and the flip waits for it.
 
+## Amendment 2026-12-02 — accepted; the flip is still gated
+
+The maintainer accepted this ADR on 2026-12-02 (#3506). Accepting it flips nothing. The default
+changes only in the PR that clears WD7's gates (G1–G4), after WD8's preview. That PR changes a
+default users see, so it goes back to the maintainer before it lands. At acceptance, #1561 and #980
+were the open G1 issues among the eleven WD7 names. WD1–WD5, G3 and G4 were not implemented.
+
 ## Status as of 2026-12-02
 
 The status block as it stood when this ADR was accepted and converted to ADR-133's shape, kept verbatim
@@ -265,6 +270,3 @@ as history.
 
 Status: **Proposed, 2026-10-01.** Answers #120 for the maintainer. Accepting it flips nothing: the
 default changes only in the PR that clears WD7's gates, after WD8's preview.
-
-At acceptance, of the eleven G1 issues WD7 names, #1561 and #980 were still open; WD1–WD5, G3 and G4
-were not implemented.

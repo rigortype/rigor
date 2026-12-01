@@ -61,16 +61,21 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
         h = ENV['X']
         h = ENV['Y']
         m ||= ENV['Z']
+        m = ENV['Z']
         def f
           h = ENV['W']
         end
+        [1].each { y = ENV['A'] }
+        y = ENV['B']
       RUBY
 
-      expect(labels(source, settings: settings).map(&:first)).to eq([0, 4])
+      expect(labels(source, settings: settings).map(&:first)).to eq([0, 5, 7, 8])
     end
 
     it "gives no hint on a multiple assignment, whose targets hover types as Dynamic" do
-      expect(labels("pair = [ENV['A'], ENV['B']].first(2)\na, b = pair\n", settings: settings).map(&:first)).to eq([0])
+      source = "pair = [ENV['A'], ENV['B']].first(2)\na, b = pair\na = ENV['C']\n"
+
+      expect(labels(source, settings: settings).map(&:first)).to eq([0])
     end
 
     it "shortens a union over three members" do
@@ -130,7 +135,9 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
 
           def dynamic(x) = x
 
-          def initialize; end
+          def initialize
+            @x = ENV.fetch("X")
+          end
 
           class << self
             def upcase = "x"
@@ -155,12 +162,13 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
       expect(labels("width = 10\n'abc'.center(width, '*')\n", settings: settings)).to eq([[1, 20, "pad_string:"]])
     end
 
-    it "gives no hint for a single argument, a splat, a Dynamic receiver or a call through `send`" do
+    it "gives no hint for a single argument, a splat, a Dynamic receiver, a call through `send` or disagreeing overloads" do
       source = <<~RUBY
         'abc'.center(10)
-        'abc'.center(*[1, 2])
+        'abc'.center(10, *['*'])
         foo.center(10, '*')
         'abc'.send(:center, 10, '*')
+        'abc'.slice(0, 1)
       RUBY
 
       expect(hints(source, settings: settings)).to be_empty

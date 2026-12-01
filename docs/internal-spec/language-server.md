@@ -220,8 +220,8 @@ of these hold:
 
 None is offered when:
 
-- the request's `context.triggerKind` is `2` (`Automatic`): the first request per file version types the whole file
-  (seconds on a large one), and the server would hold its loop on every cursor move. A request the user made
+- the request's `context.triggerKind` is `2` (`Automatic`): every request types the whole file (seconds on a large
+  one), and the server would hold its loop on every cursor move. A request the user made
   (`Invoked`, or a client that sends no `triggerKind`) gets it;
 - the buffer's current version is not the version of the diagnostics last published for it, the buffer's bytes differ
   from the file on disk (sig-gen reads the file), or the buffer does not parse;
@@ -248,11 +248,13 @@ labelled `Write the inferred signature`, with `needsConfirmation: true` and the 
 client shows the edit before applying it.
 
 *Acceptance:* the inserted line equals the line `rigor sig-gen --print <file>` prints for the method, and with the edit
-written, `rigor check` on the project reports no diagnostic it did not report before.
+written, `rigor check` on the project reports no diagnostic it did not report before and `rbs validate` accepts `sig/`.
 
-*Cost:* the generator run is memoised per file content and project-context generation (four file versions at most). It
-reuses the warm context's discovery tables when the file is a configured project file, and builds the sig-gen
-environment for the file (`ProjectEnvironment.build`) once per run.
+*Cost:* every request runs the generator afresh, so the line reflects the other source files and `sig/` as they are on
+disk now; nothing is kept between requests. The run reuses the warm context's discovery tables when the file is a
+configured project file (they re-walk any file whose bytes moved), and builds the sig-gen environment for the file
+(`ProjectEnvironment.build`, as `rigor sig-gen` does) per request: the context's own environment is built from other
+inputs (no `source_files:`, the project scan's synthetic-method and dependency-source indexes).
 
 *Implementation:* `Rigor::LanguageServer::SignatureAction` and `TextInsertion`. *Pinned:*
 `spec/rigor/language_server/signature_action_spec.rb`, and § "the signature action" of

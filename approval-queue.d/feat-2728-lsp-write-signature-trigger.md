@@ -11,16 +11,16 @@
 #2728's second part adds "write the inferred signature" to `rigor lsp`'s code actions. The coordinator settled what
 it writes (sig-gen's own line, through sig-gen's own merge) and that one request must not run sig-gen over the
 project. Generating the line still means typing the source file: the generator indexes the whole file before it
-classifies a single `def`. On a 2,351-line survey file (`parser`'s `lib/parser/builders/default.rb`, its `sig/`
-removed so every method is undeclared) the first request takes 2.7–3.8 s with the project context warm, and a repeat
-on the same file version about 10 ms. Editors ask for code actions on their own on every cursor move (VS Code's
-lightbulb), and the server answers requests one at a time on its loop, so hover and completion would wait behind that
-first request after every save.
+classifies a single `def`, and review round 1 ruled out keeping a run between requests (it went stale when
+another file or `sig/` changed). On a 2,351-line survey file (`parser`'s `lib/parser/builders/default.rb`, its `sig/`
+removed so every method is undeclared) each request takes 3.2–3.3 s with the project context warm. Editors ask for code
+actions on their own on every cursor move (VS Code's lightbulb), and the server answers requests one at a time on its
+loop, so hover and completion would wait behind every cursor move into a method.
 
 ## Options and trade-offs
 
-- Answer every request. The action shows in the lightbulb, at the cost of a multi-second stall on the first cursor
-  move into a method after each save of a large file.
+- Answer every request. The action shows in the lightbulb, at the cost of a multi-second stall on every cursor move
+  into a method of a large file.
 - Return the action without its edit and compute the edit in `codeAction/resolve`. Whether to offer it at all is
   sig-gen's classification (declared, private, `untyped` return, …), which needs the same typing, so this saves
   nothing unless the action is offered on a cheaper guess that sig-gen may then contradict.
@@ -30,10 +30,9 @@ first request after every save.
 
 ## Decision
 
-The third: skip the signature action on `triggerKind: 2`. It matches #3494's precedent of withholding rather than
-risking a wrong or costly answer, and the inlay hints' precedent of defaulting off what types the whole file on
-requests the editor sends unasked. The generator run is memoised per file content and context generation, so a second
-request on the same version is cheap.
+The third: skip the signature action on `triggerKind: 2`; the coordinator accepted it in review round 1. It matches
+#3494's precedent of withholding rather than risking a wrong or costly answer, and the inlay hints' precedent of
+defaulting off what types the whole file on requests the editor sends unasked.
 
 ## To undo
 

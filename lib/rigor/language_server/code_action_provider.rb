@@ -19,8 +19,7 @@ module Rigor
       KINDS = [KIND_QUICK_FIX, KIND_REWRITE].freeze
 
       # `CodeActionTriggerKind.Automatic`: the client asked on its own (a cursor move, a lightbulb). The signature
-      # action types the whole file on its first request per file version, which would hold the server's loop on every
-      # cursor move, so it answers only a request the user made (`Invoked`, or a client that does not say).
+      # action types the whole file on every request, which would hold the server's loop on every cursor move, so it answers only a request the user made (`Invoked`, or a client that does not say).
       TRIGGER_AUTOMATIC = 2
 
       # The command "open the documentation" runs. The server executes it (`workspace/executeCommand`); its name is

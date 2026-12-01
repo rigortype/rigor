@@ -312,9 +312,8 @@ method's class in an existing one. The editor shows the change as a
 preview first; nothing is written until you accept it.
 
 The action appears only when you ask for it (the refactor or quick-fix
-menu), not on the lightbulb the editor shows on its own: the first
-request for a file types the whole file, which can take seconds on a
-large one. It is not offered for a method `rigor sig-gen` would not
+menu), not on the lightbulb the editor shows on its own: each request
+types the whole file, which can take seconds on a large one. It is not offered for a method `rigor sig-gen` would not
 write (a private one, `initialize`, one whose return types as
 `untyped`), while the file has unsaved changes or a syntax error, when
 the existing `sig/` file does not parse, or in a project with the

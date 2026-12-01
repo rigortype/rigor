@@ -35,8 +35,10 @@ method" means for the class shells the writer adds beside every method of a file
 
 Offer only when the buffer's bytes equal the file on disk; decline in a project with `effects:`; insert with the
 target file's line ending (`\r\n` when its first line ends so); keep a shell only when it is the method's class, an
-ancestor of it on the run's superclass chain, or a class whose last name segment the method's line names. The
-precedent is #3494's: withhold an action that might be wrong rather than offer a weaker one.
+ancestor of it on the run's superclass chain, or a class the method's line names (a rooted spelling, `::Outer::Pair`,
+must be its full name; a bare or partly qualified one, `Pair` or `Outer::Pair`, its trailing segments; review round 1
+caught the first version dropping a qualified spelling). The buffer-equals-disk rule was accepted in review round 1.
+The precedent is #3494's: withhold an action that might be wrong rather than offer a weaker one.
 
 ## To undo
 

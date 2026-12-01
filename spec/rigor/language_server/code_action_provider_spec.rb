@@ -205,7 +205,8 @@ RSpec.describe Rigor::LanguageServer::CodeActionProvider do
               code: "plugin.rails.unknown-column" }
 
       expect(actions([row]).map { |action| action[:title] })
-        .to eq(["Suppress plugin.rails.unknown-column on this line", "Suppress plugin.rails.unknown-column in this file"])
+        .to eq(["Suppress plugin.rails.unknown-column on this line",
+                "Suppress plugin.rails.unknown-column in this file"])
     end
   end
 

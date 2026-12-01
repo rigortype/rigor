@@ -240,7 +240,8 @@ Once the change is implemented and `make verify-changed` passes:
    it accepts it in an approval-queue entry; accepting one past the release gate's band is serious
    (§ "Decisions and the approval queue"). Fix correctness defects and test gaps. Fix text and nits
    without calling for another round. Route scope expansion to the issue already tracking its
-   mechanism, or file it when none does ([`parallel-lanes.md`](parallel-lanes.md) step 9), rather than
+   mechanism, or file it when none does or when it is severe or lane-fixable
+   ([`parallel-lanes.md`](parallel-lanes.md) step 9), rather than
    growing the PR.
    Answer a finding you reject with the reason in a PR comment; rejecting a *severe* finding is a
    serious decision (§ "Decisions and the approval queue"), so the PR stays Draft. Severity is the

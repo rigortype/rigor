@@ -31,8 +31,13 @@ The server reads one section, `rigor`:
   the previous one whole: a key it leaves out returns to its default. `settings: null` carries no settings
   and leaves the current ones as they are.
 
+A client that pushes `workspace/didChangeConfiguration` MUST carry the `rigor` section there too, not only in
+`initializationOptions`: a push without it is an empty section, which resets what `initializationOptions`
+set (Eglot, for one, sends `{}` on connect).
+
 Each payload MAY be `{ "rigor": { ... } }` (what the VS Code extension sends, in both places) or the section
-on its own. `null`, `{}` and `{ "rigor": {} }` give the defaults. A `didChangeConfiguration` sent before
+on its own. `{}` and `{ "rigor": {} }` are an explicit empty section and give the defaults; `null` and
+`{ "rigor": null }` carry no section and leave the current settings. A `didChangeConfiguration` sent before
 `initialize` is refused as every pre-initialization method is and applies nothing.
 
 After a `didChangeConfiguration` the server re-publishes every open document under the new settings; no
@@ -51,7 +56,9 @@ There is no hover-verbosity key: the hover has one form, so there is nothing for
 ### What is not applied
 
 A key outside the table, or a value of the wrong type, MUST be ignored and logged, and MUST NOT produce an
-error response. The keys beside it still apply; a wrong value stands as the key's default. *Implementation:*
+error response. Ignored means the current value stands: a `settings` payload or `rigor` section that is not an
+object keeps the current settings whole, and a wrong value for one key keeps that key's current value (for an
+`inlayHints` kind, the kind's current value, or no entry). The keys beside it still apply. *Implementation:*
 the log is one line on the server's STDERR (`rigor-lsp: ignoring ...`), which the `--log` wire log captures
 and editors show in their server output.
 

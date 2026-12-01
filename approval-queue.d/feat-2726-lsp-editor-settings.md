@@ -21,6 +21,11 @@ document lives to the implementation.
   has nothing to say (vscode-languageclient sends it when no section is configured).
 - Payload shape: requiring `{ rigor: {...} }` is strict; also accepting a bare section serves clients that
   send `init_options` directly, at the cost of logging foreign top-level keys as unknown.
+- What "ignored" leaves in force (coordinator ruling in review round 1): the key's default resets a
+  setting the user had working because of one typo; the current value keeps it. Chosen: a non-object
+  `settings` payload or `rigor` section keeps the current settings whole (like `null`), an invalid value
+  keeps that key's current value, and `{}` / `{ rigor: {} }` still reset to the defaults as an explicit
+  empty section.
 - Log channel: `window/logMessage` needs the writer in `Server`; the server's STDERR is the existing
   channel the wire log and editors already show.
 - Spec home: `docs/internal-spec/` had no LSP page. Extending `config.md` would mix `.rigor.yml` with
@@ -31,10 +36,11 @@ document lives to the implementation.
 
 ## Decision
 
-`diagnostics.minimumSeverity` (default `hint`) and `inlayHints`; `settings: null` keeps the current
-settings; both the wrapped and the bare section are accepted; the log is one STDERR line; the binding
-page is the new `docs/internal-spec/language-server.md`; the extension's middleware sends the folder's
-presentation keys and its gate skips repeats and holds pushes during a restart.
+`diagnostics.minimumSeverity` (default `hint`) and `inlayHints`; `settings: null`, a non-object payload
+and an invalid value keep what is in force; both the wrapped and the bare section are accepted; the log
+is one STDERR line; the binding page is the new `docs/internal-spec/language-server.md`; the extension's
+middleware sends the folder's presentation keys, and its gate skips repeats, holds pushes during a
+restart and re-pushes each folder when the restart settles.
 
 ## To undo
 

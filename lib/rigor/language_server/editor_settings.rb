@@ -16,7 +16,7 @@ module Rigor
     #   their consumer, so a kind name nobody reads yet is kept, not reported.
     #
     # A key outside the allowlist, or a value of the wrong type, is ignored and logged, never applied and never
-    # an error response.
+    # an error response. Ignored means the current value stands.
     class EditorSettings
       # Ordered from most to least severe; the index + 1 is the LSP `DiagnosticSeverity` integer.
       SEVERITIES = %w[error warning info hint].freeze
@@ -34,22 +34,25 @@ module Rigor
 
       # @param raw — the `initializationOptions` value, or the `settings` value of a `didChangeConfiguration`.
       #   Accepted as `{ rigor: { ... } }` (what the VS Code extension sends, and what `settings = { rigor = ... }`
-      #   gives in Neovim) or as the bare section. `nil` and `{}` give the defaults.
+      #   gives in Neovim) or as the bare section. A section replaces the current settings whole, so `{}` and
+      #   `{ rigor: {} }` give the defaults; `nil` and `{ rigor: nil }` carry no section and give `current`.
+      # @param current — the settings in force, which stand wherever the payload is ignored: a payload or section
+      #   that is not an object keeps all of them, and an invalid value keeps that key's current value.
       # @param log — receives one line per ignored key or value.
-      def self.parse(raw, log:)
-        return DEFAULT if raw.nil?
-        return reject(log, "settings", raw) unless raw.is_a?(Hash)
+      def self.parse(raw, log:, current: DEFAULT)
+        return current if raw.nil?
+        return reject(log, "settings", raw, current) unless raw.is_a?(Hash)
 
         section = raw.key?(:rigor) ? raw[:rigor] : raw
-        return DEFAULT if section.nil?
-        return reject(log, "rigor", section) unless section.is_a?(Hash)
+        return current if section.nil?
+        return reject(log, "rigor", section, current) unless section.is_a?(Hash)
 
-        Parser.new(log).parse(section)
+        Parser.new(log, current).parse(section)
       end
 
-      def self.reject(log, key, value)
+      def self.reject(log, key, value, current)
         log.call("ignoring editor setting `#{key}`: expected an object, got #{value.inspect}")
-        DEFAULT
+        current
       end
       private_class_method :reject
 
@@ -68,20 +71,21 @@ module Rigor
       # The LSP `DiagnosticSeverity` integer at or below which a diagnostic is published (1 = Error … 4 = Hint).
       def severity_threshold = SEVERITIES.index(minimum_severity) + 1
 
-      # Reads the `rigor` section, logging what it drops.
+      # Reads the `rigor` section, logging what it drops; a dropped value leaves the current one standing.
       class Parser
         KEYS = %i[diagnostics inlayHints].freeze
         DIAGNOSTICS_KEYS = %i[minimumSeverity].freeze
 
-        def initialize(log)
+        def initialize(log, current)
           @log = log
+          @current = current
         end
 
         def parse(section)
           unknown(section, KEYS, "")
           EditorSettings.new(
             minimum_severity: minimum_severity(section[:diagnostics]),
-            inlay_hints: inlay_hints(section[:inlayHints] || {})
+            inlay_hints: inlay_hints(section[:inlayHints])
           )
         end
 
@@ -91,24 +95,27 @@ module Rigor
           return DEFAULT_MINIMUM_SEVERITY if diagnostics.nil?
           unless diagnostics.is_a?(Hash)
             return ignore("diagnostics", diagnostics, "an object",
-                          DEFAULT_MINIMUM_SEVERITY)
+                          @current.minimum_severity)
           end
 
           unknown(diagnostics, DIAGNOSTICS_KEYS, "diagnostics.")
           value = diagnostics.fetch(:minimumSeverity, DEFAULT_MINIMUM_SEVERITY)
           return value if SEVERITIES.include?(value)
 
-          ignore("diagnostics.minimumSeverity", value, "one of #{SEVERITIES.join(', ')}", DEFAULT_MINIMUM_SEVERITY)
+          ignore("diagnostics.minimumSeverity", value, "one of #{SEVERITIES.join(', ')}", @current.minimum_severity)
         end
 
         def inlay_hints(hints)
-          return ignore("inlayHints", hints, "an object", {}) unless hints.is_a?(Hash)
+          return {} if hints.nil?
+          return ignore("inlayHints", hints, "an object", @current.inlay_hints) unless hints.is_a?(Hash)
 
           hints.each_with_object({}) do |(kind, enabled), acc|
+            name = kind.to_s
             if [true, false].include?(enabled)
-              acc[kind.to_s] = enabled
+              acc[name] = enabled
             else
               ignore("inlayHints.#{kind}", enabled, "true or false", nil)
+              acc[name] = @current.inlay_hints[name] if @current.inlay_hints.key?(name)
             end
           end
         end
@@ -117,10 +124,10 @@ module Rigor
           (hash.keys - allowed).each { |key| @log.call("ignoring unknown editor setting `#{prefix}#{key}`") }
         end
 
-        # Logs the dropped value and returns the fallback that stands in for it.
-        def ignore(key, value, expected, fallback)
+        # Logs the dropped value and returns the value that stands in for it.
+        def ignore(key, value, expected, standing)
           @log.call("ignoring editor setting `#{key}`: expected #{expected}, got #{value.inspect}")
-          fallback
+          standing
         end
       end
     end

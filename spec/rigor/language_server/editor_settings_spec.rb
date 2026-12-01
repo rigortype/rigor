@@ -6,23 +6,35 @@ RSpec.describe Rigor::LanguageServer::EditorSettings do
   let(:logged) { [] }
   let(:log) { ->(message) { logged << message } }
 
-  def parse(raw) = described_class.parse(raw, log: log)
+  def parse(raw, current: described_class::DEFAULT) = described_class.parse(raw, log: log, current: current)
+
+  # Settings in force before the payload, all away from their defaults (#2726: ignored means the current value stands).
+  let(:current) do
+    described_class.new(minimum_severity: "warning", inlay_hints: { "typeOfLocals" => true, "parameterNames" => false })
+  end
+
+  def values(settings) = [settings.minimum_severity, settings.inlay_hints]
 
   describe ".parse" do
-    it "gives the defaults for nil and {} without logging" do
-      [nil, {}, { rigor: nil }, { rigor: {} }].each do |raw|
-        settings = parse(raw)
-        expect([settings.minimum_severity, settings.inlay_hints]).to eq(["hint", {}])
+    it "resets to the defaults on an explicit empty section, without logging" do
+      [{}, { rigor: {} }].each do |raw|
+        expect(values(parse(raw, current: current))).to eq(["hint", {}])
+      end
+      expect(logged).to be_empty
+    end
+
+    it "keeps the current settings when no section is carried" do
+      [nil, { rigor: nil }].each do |raw|
+        expect(parse(raw, current: current)).to equal(current)
       end
       expect(logged).to be_empty
     end
 
     # The shape the VS Code extension sends, in `initializationOptions` and in `settings` alike.
     it "reads the section under a `rigor` key" do
-      settings = parse({ rigor: { diagnostics: { minimumSeverity: "warning" }, inlayHints: { parameterNames: true } } })
+      settings = parse({ rigor: { diagnostics: { minimumSeverity: "error" }, inlayHints: { parameterNames: true } } })
 
-      expect(settings.minimum_severity).to eq("warning")
-      expect(settings.inlay_hints).to eq("parameterNames" => true)
+      expect(values(settings)).to eq(["error", { "parameterNames" => true }])
       expect(logged).to be_empty
     end
 
@@ -30,9 +42,9 @@ RSpec.describe Rigor::LanguageServer::EditorSettings do
       expect(parse({ diagnostics: { minimumSeverity: "error" } }).minimum_severity).to eq("error")
     end
 
-    it "ignores and logs a non-object payload or section" do
-      expect(parse("warning")).to equal(described_class::DEFAULT)
-      expect(parse({ rigor: [1] })).to equal(described_class::DEFAULT)
+    it "ignores and logs a non-object payload or section, keeping the current settings whole" do
+      expect(parse("warning", current: current)).to equal(current)
+      expect(parse({ rigor: [1] }, current: current)).to equal(current)
       expect(logged.size).to eq(2)
       expect(logged).to all(include("expected an object"))
     end
@@ -45,10 +57,10 @@ RSpec.describe Rigor::LanguageServer::EditorSettings do
                             "ignoring unknown editor setting `diagnostics.rules`"])
     end
 
-    it "ignores and logs an invalid severity, keeping the default" do
-      expect(parse({ rigor: { diagnostics: { minimumSeverity: "fatal" } } }).minimum_severity).to eq("hint")
-      expect(parse({ rigor: { diagnostics: { minimumSeverity: 1 } } }).minimum_severity).to eq("hint")
-      expect(parse({ rigor: { diagnostics: "error" } }).minimum_severity).to eq("hint")
+    it "ignores and logs an invalid severity, keeping the current one" do
+      [{ minimumSeverity: "fatal" }, { minimumSeverity: 1 }, "error"].each do |diagnostics|
+        expect(parse({ rigor: { diagnostics: diagnostics } }, current: current).minimum_severity).to eq("warning")
+      end
       expect(logged.size).to eq(3)
     end
 
@@ -59,8 +71,15 @@ RSpec.describe Rigor::LanguageServer::EditorSettings do
       expect(logged).to eq(['ignoring editor setting `inlayHints.typeOfLocals`: expected true or false, got "yes"'])
     end
 
-    it "ignores and logs an inlayHints value that is not a map" do
-      expect(parse({ rigor: { inlayHints: true } }).inlay_hints).to eq({})
+    it "keeps a kind's current value when its new value is not a Boolean" do
+      settings = parse({ rigor: { inlayHints: { typeOfLocals: "yes", parameterNames: 1 } } }, current: current)
+
+      expect(settings.inlay_hints).to eq("typeOfLocals" => true, "parameterNames" => false)
+      expect(logged.size).to eq(2)
+    end
+
+    it "ignores and logs an inlayHints value that is not a map, keeping the current map" do
+      expect(parse({ rigor: { inlayHints: true } }, current: current).inlay_hints).to eq(current.inlay_hints)
       expect(logged.size).to eq(1)
     end
   end

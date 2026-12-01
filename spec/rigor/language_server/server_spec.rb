@@ -428,10 +428,18 @@ RSpec.describe Rigor::LanguageServer::Server do
       expect(logged).to eq(["ignoring unknown editor setting `paths`"])
     end
 
-    it "logs a non-object settings payload instead of failing" do
-      server.dispatch("initialize", {})
+    it "logs a non-object settings payload instead of failing, keeping the current settings" do
+      server.dispatch("initialize", { initializationOptions: vscode_section })
       expect(server.dispatch("workspace/didChangeConfiguration", { settings: "error" })).to be_nil
       expect(logged.size).to eq(1)
+      expect(server.editor_settings.minimum_severity).to eq("error")
+    end
+
+    it "keeps the current severity when a pushed one is invalid" do
+      server.dispatch("initialize", { initializationOptions: vscode_section })
+      server.dispatch("workspace/didChangeConfiguration", { settings: { rigor: { diagnostics: { minimumSeverity: "x" } } } })
+
+      expect(server.editor_settings.minimum_severity).to eq("error")
     end
 
     it "does not apply a didChangeConfiguration that arrives before initialize" do

@@ -62,11 +62,7 @@ import {
   stopResolving,
 } from "./resolve";
 import { clearRuleCache, registerCommands } from "./commands";
-import {
-  ConfigurationPushGate,
-  configurationParams,
-  editorSettings,
-} from "./editorSettings";
+import { ConfigurationPushGate, folderSettings } from "./editorSettings";
 import { killTree } from "./kill";
 import { killAllCli, shellInvocation } from "./proc";
 import { MIN_VERSION } from "./probe";
@@ -97,8 +93,8 @@ const SERVER_AFFECTING_SETTINGS = [
   "rigor.runtime.rubyPath",
 ];
 
-/** Holds configuration pushes that would race a restart (#2726). */
-const pushGate = new ConfigurationPushGate();
+/** Holds configuration pushes that would race a restart (#2726). Exported for the tests. */
+export const pushGate = new ConfigurationPushGate();
 
 /** How long `stop()` may take before the process is killed. */
 const STOP_TIMEOUT_MS = 2000;
@@ -474,6 +470,9 @@ async function startClient(folder: WorkspaceFolder): Promise<void> {
     workspace.createFileSystemWatcher(new RelativePattern(root, "Gemfile.lock")),
   ];
 
+  const settings = folderSettings(folder, key, pushGate, (method, params) =>
+    client.sendNotification(method, params),
+  );
   const clientOptions: LanguageClientOptions = {
     // Scoped to the project root: without a pattern every folder's server
     // would be sent every Ruby file in the window.
@@ -484,31 +483,9 @@ async function startClient(folder: WorkspaceFolder): Promise<void> {
     outputChannel,
     revealOutputChannelOn: RevealOutputChannelOn.Never,
     // #2726: the server reads the `rigor` section's presentation settings
-    // at `initialize` and on every change. A function, so the client's own
-    // restart after a crash sends the settings as they are then.
-    initializationOptions: () => {
-      const settings = editorSettings(workspace.getConfiguration("rigor", folder.uri));
-      pushGate.started(key, settings);
-      return { rigor: settings };
-    },
+    // at `initialize` and on every change, read for this folder.
+    ...settings.clientOptions,
     synchronize: { fileEvents: watchers, configurationSection: "rigor" },
-    middleware: {
-      workspace: {
-        // The client would send the whole `rigor` section, read for the
-        // window's first folder; the server accepts only the presentation
-        // keys, and each folder has its own server, so send this folder's.
-        didChangeConfiguration: async () => {
-          const cfg = workspace.getConfiguration("rigor", folder.uri);
-          if (!pushGate.shouldPush(key, editorSettings(cfg))) {
-            return;
-          }
-          await client.sendNotification(
-            "workspace/didChangeConfiguration",
-            configurationParams(cfg),
-          );
-        },
-      },
-    },
     // The client's own handler restarts a closed connection and shows an
     // error. Once the extension has stopped or abandoned the client (a
     // start timeout, a restart, shutdown), both are wrong: the close is
@@ -580,6 +557,7 @@ async function startClient(folder: WorkspaceFolder): Promise<void> {
     ...watchers,
     stateListener,
     { dispose: clearRestartTimer },
+    pushGate.register(key, settings.push),
   ];
   // Gives up on a client the extension still holds: out of `clients`,
   // transports detached (see `cutOff`), server killed, client disposed.
@@ -737,7 +715,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-function onConfigChange(e: ConfigurationChangeEvent): void {
+/** Exported for the tests. */
+export function onConfigChange(e: ConfigurationChangeEvent): void {
   if (
     e.affectsConfiguration("rigor.rootDir") ||
     e.affectsConfiguration("rigor.enable")
@@ -758,7 +737,8 @@ function onConfigChange(e: ConfigurationChangeEvent): void {
     // Registered at activation, before any client started, so this runs
     // before the clients' own configuration listeners: the gate already
     // holds the push that would race the restart (#2726).
-    void pushGate.duringRestart(() => restartAll());
+    // `enqueue` already logs a lifecycle error; nothing is left to report here.
+    void pushGate.duringRestart(() => restartAll()).catch(() => undefined);
   }
 }
 

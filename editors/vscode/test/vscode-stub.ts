@@ -7,8 +7,10 @@
 import * as path from "path";
 
 export const stub = {
-  /** `"rigor.server.path"` -> value; every folder and scope reads the same map. */
+  /** `"rigor.server.path"` -> value; every folder and scope reads it, under `scopedConfig`. */
   config: new Map<string, unknown>(),
+  /** Per-scope overrides by the scope URI's string, read first by `getConfiguration(section, scope)`. */
+  scopedConfig: new Map<string, Map<string, unknown>>(),
   trusted: true,
   /** The `.code-workspace` file, if the window has one. */
   workspaceFile: undefined as Uri | undefined,
@@ -29,6 +31,7 @@ export const stub = {
     this.taskProviders.clear();
     this.collections = [];
     this.config.clear();
+    this.scopedConfig.clear();
     this.trusted = true;
     this.workspaceFile = undefined;
     this.folders = [];
@@ -36,6 +39,12 @@ export const stub = {
   },
   set(key: string, value: unknown): void {
     this.config.set(key, value);
+  },
+  /** Set `key` for one scope only (a folder's URI). */
+  setFor(scope: Uri, key: string, value: unknown): void {
+    const map = this.scopedConfig.get(scope.toString()) ?? new Map<string, unknown>();
+    map.set(key, value);
+    this.scopedConfig.set(scope.toString(), map);
   },
   warnings(): string[] {
     return this.messages.filter((m) => m.level === "warning").map((m) => m.text);
@@ -148,10 +157,14 @@ export const workspace = {
       return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
     });
   },
-  getConfiguration(section: string, _scope?: unknown) {
+  getConfiguration(section: string, scope?: unknown) {
+    const scoped = scope === undefined ? undefined : stub.scopedConfig.get(String(scope));
     return {
       get<T>(key: string, fallback?: T): T | undefined {
         const full = `${section}.${key}`;
+        if (scoped?.has(full)) {
+          return scoped.get(full) as T;
+        }
         return (stub.config.has(full) ? stub.config.get(full) : fallback) as T | undefined;
       },
     };

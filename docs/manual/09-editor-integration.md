@@ -211,11 +211,15 @@ stays the truth.
 
 A key not in this table, or a value of the wrong type, is ignored and
 named in one line of the server's output (its STDERR, which the
-editor's LSP log shows); the other keys still apply. There is no
+editor's LSP log shows), and the value already in force stays; the
+other keys still apply. There is no
 hover verbosity setting yet: the hover has one form.
 
-The section may be sent as `{ "rigor": { ... } }` or on its own. With
-nvim-lspconfig:
+The section may be sent as `{ "rigor": { ... } }` or on its own. A
+client that sends `workspace/didChangeConfiguration` must carry the
+section there too, not only in `initializationOptions`: a push without
+it resets the settings to their defaults (Eglot, for one, sends `{}`
+when it connects). With nvim-lspconfig:
 
 ```lua
 lspconfig.rigor.setup({

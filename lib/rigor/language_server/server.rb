@@ -73,6 +73,8 @@ module Rigor
         @selection_range_provider = selection_range_provider
         @project_context = project_context
         @log = log
+        # The editor side before the merge with the project (#2726): what an ignored value falls back to.
+        @editor_input = EditorSettings::DEFAULT
         @editor_settings = EditorSettings::DEFAULT
       end
 
@@ -305,13 +307,13 @@ module Rigor
       end
 
       # workspace/didChangeConfiguration NOTIFICATION. Replaces the editor settings with the `settings` payload
-      # (#2726; a key the client leaves out returns to its default; `settings: null` carries no settings and leaves
-      # them as they are) and invalidates the context so the next read
-      # picks up any external config changes (.rigor.yml / Gemfile.lock / etc). The re-publish applies the new
-      # settings to every open buffer without a restart.
+      # (#2726; a key the client leaves out returns to its default; `settings: null`, or a payload or value that is
+      # ignored, leaves the current settings standing) and invalidates the context so the next read picks up any
+      # external config changes (.rigor.yml / Gemfile.lock / etc). The re-publish applies the new settings to every
+      # open buffer without a restart.
       def handle_did_change_configuration(params)
         settings = params.is_a?(Hash) ? params[:settings] : params
-        apply_editor_settings(settings) unless settings.nil?
+        apply_editor_settings(settings)
         @project_context&.invalidate!
         @publisher&.republish_open
         nil
@@ -392,8 +394,8 @@ module Rigor
       # Issue #2726 — parses the client's `rigor` section and merges it with the project's switches, of which there
       # are none yet (#2727 adds the first). Only the publisher reads the result.
       def apply_editor_settings(raw)
-        editor = EditorSettings.parse(raw, log: @log)
-        @editor_settings = EditorSettings.effective(editor, project: {})
+        @editor_input = EditorSettings.parse(raw, log: @log, current: @editor_input)
+        @editor_settings = EditorSettings.effective(@editor_input, project: {})
         @publisher.editor_settings = @editor_settings if @publisher.respond_to?(:editor_settings=)
       end
 

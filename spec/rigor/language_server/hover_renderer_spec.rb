@@ -18,8 +18,8 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
     [parsed, Rigor::Inference::ScopeIndexer.index(parsed, default_scope: base_scope)]
   end
 
-  # The hover range is in UTF-16 columns over the parsed source (#2795). An index over no text leaves the columns as
-  # they are, which the ASCII examples here read; the UTF-16 example passes its own.
+  # The hover range is in UTF-16 columns over the parsed source (#2795). The examples that read no range render
+  # against an index over no text; the range examples pass an index over their own source.
   def render(**) = renderer.render(line_index: Rigor::LanguageServer::LineIndex.new(""), **)
 
   describe "default body (unspecialised nodes)" do
@@ -115,11 +115,13 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
 
   describe "range field (slice E1)" do
     it "includes the hovered node's source range in the response" do
-      root, index = parse_and_index("\"hello\".upcase\n")
+      source = "\"hello\".upcase\n"
+      root, index = parse_and_index(source)
       call_node = root.statements.body.first
       scope = index[call_node]
 
-      result = render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)
+      result = renderer.render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index,
+                               line_index: Rigor::LanguageServer::LineIndex.new(source))
 
       expect(result).to include(:range)
       range = result[:range]

@@ -1,0 +1,3 @@
+- **[lsp]** `rigor lsp` offers a refactoring on a method that no RBS and no inline annotation declares: **Write the inferred signature** adds the line `rigor sig-gen --print` prints for that method to the `sig/` file `rigor sig-gen --write` would write it to, creating the file when needed. The editor previews the change before applying it. ([#3495](https://github.com/rigortype/rigor/pull/3495))
+  - It is offered when you ask for code actions (the refactor or quick-fix menu), not on the lightbulb the editor shows on its own, since the first request for a file types the whole file.
+  - It is not offered for a method `rigor sig-gen` would not write, while the file has unsaved changes, when the existing `sig/` file does not parse, or in a project with the `effects:` opt-in.

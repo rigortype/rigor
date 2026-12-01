@@ -8,7 +8,9 @@
 # confounds the phase with the treatment (`docs/agents/measurement.md`). So this runs the two engines `--reps` times
 # each over one frozen corpus, alternating in ABBA order so a drift in the host charges both arms alike, every run
 # a fresh process, after one discarded warm-up run of each arm. It reuses `tool/engine_alloc_ab.rb`'s engine arms,
-# corpus and child, so the load-path proof and the failure rules are the same.
+# corpus and child, so the load-path proof and the failure rules are the same, and its configuration rule
+# (`EngineAllocAB.gates_config`): `--config .rigor.gates.yml` when the corpus ships it, else cwd-based discovery,
+# chosen once and passed to every run of both arms.
 #
 # Per run: wall, process CPU (user + system, every thread) and GC time, all over the `rigor check` call alone, and
 # allocations, which check that each arm did the same work every run. With `--perf`, `perf stat` also counts
@@ -118,9 +120,9 @@ module EngineWallAB
     false
   end
 
-  def run_one(dir, corpus, target, yjit, perf_file)
+  def run_one(dir, corpus, target, yjit, perf_file, config = nil)
     prefix = perf_file ? ["perf", "stat", "-x,", "-e", "instructions:u", "-o", perf_file, "--"] : []
-    sample = EngineAllocAB.run_child(dir, corpus, target, env: YJIT_ENV.fetch(yjit), prefix: prefix)
+    sample = EngineAllocAB.run_child(dir, corpus, target, config: config, env: YJIT_ENV.fetch(yjit), prefix: prefix)
     sample["instructions"] = parse_perf(File.read(perf_file)) if perf_file
     sample
   end
@@ -136,11 +138,13 @@ module EngineWallAB
       EngineAllocAB.materialise(revs[:corpus], corpus)
       dirs = { base: File.join(tmp, "base"), head: File.join(tmp, "head") }
       dirs.each { |arm, dir| EngineAllocAB.materialise(revs[arm], dir, EngineAllocAB::ENGINE_PATHS) }
+      # One choice for the one corpus, passed to every run of both arms.
+      config = revs[:config] = EngineAllocAB.gates_config(corpus)
       # Discarded: the first runs after unpacking pay for a cold page cache and a cold host.
-      %i[base head].each { |arm| run_one(dirs.fetch(arm), corpus, revs[:target], options.fetch(:yjit), nil) }
+      %i[base head].each { |arm| run_one(dirs.fetch(arm), corpus, revs[:target], options.fetch(:yjit), nil, config) }
       schedule(options.fetch(:reps)).each_with_index do |arm, i|
         perf_file = perf ? File.join(tmp, "perf-#{i}.txt") : nil
-        sample = run_one(dirs.fetch(arm), corpus, revs[:target], options.fetch(:yjit), perf_file)
+        sample = run_one(dirs.fetch(arm), corpus, revs[:target], options.fetch(:yjit), perf_file, config)
         warn format("run %d %-4s wall=%.2fs cpu=%.2fs allocations=%d yjit=%p", i + 1, arm, sample["wall_s"],
                     sample["cpu_s"], sample["allocations"], sample["yjit"])
         samples[arm] << sample
@@ -172,7 +176,8 @@ module EngineWallAB
 
   def intro(revs, options, rows = METRICS.size)
     labels = options[:labels] ? " (#{options[:labels]})" : ""
-    text = "`rigor check --no-cache #{revs[:target]}` over the corpus at `#{revs[:corpus]}`: base `#{revs[:base]}`, " \
+    text = "`rigor check --no-cache #{revs[:target]}` over the corpus at `#{revs[:corpus]}` " \
+           "(#{EngineAllocAB.config_label(revs[:config])}): base `#{revs[:base]}`, " \
            "head `#{revs[:head]}`#{labels}, #{options[:reps]} runs each in ABBA order after a discarded warm-up, " \
            "YJIT `#{options[:yjit]}`."
     needed = runs_needed(rows)

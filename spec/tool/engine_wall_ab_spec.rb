@@ -5,6 +5,7 @@
 # Wall is the noisy axis, so what the tool must not get wrong is the arithmetic that decides whether a difference
 # is evidence: the run order that keeps host drift off one arm, the median, and whether the two arms' ranges
 # separate beyond chance. Unit test only; requiring the script runs no engine.
+require "fileutils"
 require "spec_helper"
 
 require_relative "../../tool/engine_wall_ab"
@@ -100,6 +101,43 @@ RSpec.describe "tool/engine_wall_ab.rb (#1507)" do
 
     it "answers nil where the host does not support the counter" do
       expect(EngineWallAB.parse_perf("<not supported>,,instructions:u,0,100.00,,\n")).to be_nil
+    end
+  end
+
+  # The allocation A/B's configuration rule (`EngineAllocAB.gates_config`): one choice for the one corpus, passed to
+  # every run of both arms, so the arms never run under different configurations.
+  describe "the configuration" do
+    def configs_seen(gates:)
+      seen = []
+      allow(EngineAllocAB).to receive(:materialise) do |_rev, dir, paths = []|
+        FileUtils.mkdir_p(dir)
+        File.write(File.join(dir, ".rigor.gates.yml"), "parameter_inference: false\n") if gates && paths.empty?
+      end
+      allow(EngineAllocAB).to receive(:run_child) do |dir, _corpus, _target, config:, **|
+        seen << [File.basename(dir), config]
+        runs(1.0).first
+      end
+      allow(EngineWallAB).to receive(:report)
+      EngineWallAB.run(base: "abc", head: "def", target: "lib", reps: 2, yjit: "default", perf: false)
+      seen
+    end
+
+    it "passes the corpus's gates file to every run of both arms" do
+      seen = configs_seen(gates: true)
+      expect(seen.map(&:first).tally).to eq("base" => 3, "head" => 3)
+      expect(seen.map(&:last).uniq).to eq([".rigor.gates.yml"])
+      expect(EngineWallAB).to have_received(:report).with(hash_including(config: ".rigor.gates.yml"), any_args)
+    end
+
+    it "passes discovery to every run of both arms when the corpus has no gates file" do
+      expect(configs_seen(gates: false).map(&:last).uniq).to eq([nil])
+    end
+
+    it "is named in the summary's introduction" do
+      revs = { base: "a", head: "b", corpus: "a", target: "lib", config: ".rigor.gates.yml" }
+      expect(EngineWallAB.intro(revs, { reps: 5, yjit: "default" }))
+        .to include("over the corpus at `a` (--config .rigor.gates.yml)")
+      expect(EngineWallAB.intro(revs.except(:config), { reps: 5, yjit: "default" })).to include("(default discovery)")
     end
   end
 end

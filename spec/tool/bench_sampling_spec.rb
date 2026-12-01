@@ -355,7 +355,18 @@ RSpec.describe "tool/bench.rb sampling and corpus (ADR-50 WD4, #987, #1507)" do
         write(File.join(dir, "lib", "a"), "b.rb", "")
 
         expect { Bench.run_reps("lib", 2, dir) }.to output(/1 Ruby files in the corpus/).to_stderr
-        expect(Bench).to have_received(:measure_in_fresh_process).with("lib", dir).twice
+        expect(Bench).to have_received(:measure_in_fresh_process).with("lib", dir, nil).twice
+      end
+    end
+
+    it "hands the configuration to every rep" do
+      allow(Bench).to receive(:measure_in_fresh_process).and_return(sample(wall: 1.0, allocations: 2, rss: nil))
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p(File.join(dir, "lib"))
+        write(File.join(dir, "lib"), "b.rb", "")
+
+        expect { Bench.run_reps("lib", 2, dir, ".rigor.gates.yml") }.to output.to_stderr
+        expect(Bench).to have_received(:measure_in_fresh_process).with("lib", dir, ".rigor.gates.yml").twice
       end
     end
 
@@ -370,6 +381,89 @@ RSpec.describe "tool/bench.rb sampling and corpus (ADR-50 WD4, #987, #1507)" do
           .to raise_error(SystemExit).and output(/corpus v0.4.0/).to_stdout
         expect(JSON.parse(File.read(File.join(dir, "baseline.updated.json"))))
           .to include("corpus" => "v0.4.0", "targets" => results)
+      end
+    end
+  end
+
+  # From corpus v0.4.9 the corpus's `.rigor.dist.yml` turns `parameter_inference` on; the bench reads the corpus's
+  # `.rigor.gates.yml` (the key off) when it has one, so the series stays comparable with the corpora before it.
+  describe "the configuration" do
+    def write(dir, name, content)
+      File.join(dir, name).tap { |path| File.write(path, content) }
+    end
+
+    it "is the corpus's gates file when it has one" do
+      Dir.mktmpdir do |dir|
+        expect(Bench.corpus_config(dir)).to be_nil
+        write(dir, ".rigor.gates.yml", "parameter_inference: false\n")
+        expect(Bench.corpus_config(dir)).to eq(".rigor.gates.yml")
+      end
+    end
+
+    it "is passed to rigor check as --config, and left out when there is none" do
+      require "rigor/cli"
+      out = StringIO.new
+      err = StringIO.new
+      allow(Rigor::CLI).to receive(:new).and_return(instance_double(Rigor::CLI, run: 0))
+
+      EngineAllocAB.run_check("lib", out, err, config: ".rigor.gates.yml")
+      expect(Rigor::CLI).to have_received(:new)
+        .with(%w[check --no-cache --no-stats --format json --config .rigor.gates.yml lib], out: out, err: err)
+    end
+
+    it "reaches the check inside the child" do
+      seen = :unset
+      allow(EngineAllocAB).to receive(:run_check) do |_target, out, _err, config:|
+        seen = config
+        out.write(JSON.generate("diagnostics" => []))
+        0
+      end
+      allow(Bench).to receive(:assert_engine_loads)
+
+      Dir.mktmpdir { |dir| Bench.measure("lib", File.realpath(dir), ".rigor.gates.yml") }
+      expect(seen).to eq(".rigor.gates.yml")
+    end
+
+    it "is handed to measure by the child-mode entry point" do
+      allow(Bench).to receive(:measure).and_return({})
+      expect { Bench.main(%w[--measure lib --corpus-dir /c --config .rigor.gates.yml]) }
+        .to raise_error(SystemExit).and output("{}\n").to_stdout
+      expect(Bench).to have_received(:measure).with("lib", "/c", ".rigor.gates.yml")
+    end
+
+    it "is forwarded to the child's command line" do
+      cmd = nil
+      ok = instance_double(Process::Status, success?: true)
+      allow(Bench).to receive(:popen_rep) do |c|
+        cmd = c
+        ["{}", ok]
+      end
+
+      Bench.measure_in_fresh_process("lib", "/c", ".rigor.gates.yml")
+      expect(cmd.last(6)).to eq(["--measure", "lib", "--corpus-dir", "/c", "--config", ".rigor.gates.yml"])
+      Bench.measure_in_fresh_process("lib", "/c")
+      expect(cmd).not_to include("--config")
+      expect(Bench.parse_options(["--measure", "lib", "--corpus-dir", "/c", "--config", "g.yml"])[:config])
+        .to eq("g.yml")
+    end
+
+    it "is named in the suggested baseline and the verdict" do
+      Dir.mktmpdir do |dir|
+        options = { baseline: write(dir, "baseline.json", "{}"), thresholds: File.join(dir, "none.yml"),
+                    write: nil, reps: 1, config: ".rigor.gates.yml" }
+        results = { "lib" => sample(wall: 1.0, allocations: 2, rss: nil) }
+        baseline = { "calibrated" => true, "targets" => results }
+
+        expect { Bench.gate(results, baseline, "v0.4.9", options) }
+          .to raise_error(SystemExit).and output(/corpus v0.4.9, --config \.rigor\.gates\.yml/).to_stdout
+        expect(JSON.parse(File.read(File.join(dir, "baseline.updated.json"))))
+          .to include("config" => ".rigor.gates.yml")
+
+        options[:config] = nil
+        expect { Bench.gate(results, baseline, "v0.4.8", options) }
+          .to raise_error(SystemExit).and output(/corpus v0.4.8, default discovery/).to_stdout
+        expect(JSON.parse(File.read(File.join(dir, "baseline.updated.json"))))
+          .to include("config" => "default discovery")
       end
     end
   end

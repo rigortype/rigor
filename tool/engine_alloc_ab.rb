@@ -36,6 +36,15 @@
 # base, an older engine may run on gems newer than it shipped with, so read a failure there as that before blaming
 # the PR's engine.
 #
+# ## Configuration
+#
+# From v0.4.9 Rigor's `.rigor.dist.yml` turns `parameter_inference` on (#3353), about three times the cost of a run
+# without it (#3324). A corpus that ships `.rigor.gates.yml` (the same configuration with the key off) is checked with
+# `--config .rigor.gates.yml`, as the release gate (`tool/bench.rb`) does, so the two series stay on one configuration
+# and the job pays the key-off cost. Otherwise cwd-based discovery applies. The rule is {gates_config}: it names the
+# gates file only when every tree the comparison checks has one, so the two engines can never run under different
+# configurations. Callers pass the one corpus tree both engines check, so both arms share one choice.
+#
 # ## Output
 #
 # A Markdown table on stdout (and appended to `--summary`, which CI points at `$GITHUB_STEP_SUMMARY`), plus a
@@ -47,7 +56,7 @@
 # Usage:
 #   ruby tool/engine_alloc_ab.rb --base REV --head REV [--corpus REV] [--target PATH] [--summary FILE]
 #   ruby tool/engine_alloc_ab.rb --base "$(git merge-base origin/master HEAD)" --head WORKTREE   # uncommitted work
-#   ruby tool/engine_alloc_ab.rb --measure ENGINE_DIR CORPUS_DIR TARGET   # internal: one fresh-process run
+#   ruby tool/engine_alloc_ab.rb --measure ENGINE_DIR CORPUS_DIR TARGET [CONFIG]   # internal: one fresh-process run
 
 require "digest"
 require "fileutils"
@@ -68,6 +77,8 @@ module EngineAllocAB
   # What a change must touch for the comparison to measure it (see "What it measures").
   TRIGGER_PATHS = %w[lib data plugins/rigor-rbs-inline].freeze
   WORKTREE = "WORKTREE"
+  # The key-off configuration a corpus may ship (see "Configuration"), relative to its root.
+  GATES_CONFIG = ".rigor.gates.yml"
   DEFAULT_WARN_PCT = 1.0
   # `rigor check`'s exit codes for a completed run: clean, and findings.
   COMPLETED_EXITS = [0, 1].freeze
@@ -76,8 +87,14 @@ module EngineAllocAB
 
   module_function
 
+  # The `--measure` child's entry point: `--measure ENGINE_DIR CORPUS_DIR TARGET [CONFIG]`, one JSON line on stdout.
+  def child_main(argv)
+    _, engine_dir, corpus_dir, target, config = argv
+    puts JSON.generate(measure(engine_dir, corpus_dir, target, config))
+  end
+
   # One engine over one corpus, in THIS process. Only ever called in a `--measure` child.
-  def measure(engine_dir, corpus_dir, target)
+  def measure(engine_dir, corpus_dir, target, config = nil)
     $LOAD_PATH.unshift(File.join(engine_dir, "lib"))
     require "rigor/cli"
 
@@ -89,7 +106,7 @@ module EngineAllocAB
       gc_before = GC.stat(:time)
       t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       cpu0 = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
-      status = run_check(target, out, err)
+      status = run_check(target, out, err, config: config)
       wall = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0
       cpu = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID) - cpu0
       gc_ms = GC.stat(:time) - gc_before
@@ -109,8 +126,12 @@ module EngineAllocAB
 
   def yjit_enabled? = defined?(RubyVM::YJIT) ? RubyVM::YJIT.enabled? : false
 
-  def run_check(target, out, err)
-    Rigor::CLI.new(["check", "--no-cache", "--no-stats", "--format", "json", target], out: out, err: err).run
+  # `config:` is `gates_config`'s choice (see "Configuration"): `.rigor.gates.yml`, or nil for the corpus's own
+  # discovery. The release gate (`tool/bench.rb`) and both A/Bs pass it.
+  def run_check(target, out, err, config: nil)
+    args = ["check", "--no-cache", "--no-stats", "--format", "json"]
+    args += ["--config", config] if config
+    Rigor::CLI.new([*args, target], out: out, err: err).run
   rescue SystemExit => e
     e.status
   end
@@ -142,8 +163,8 @@ module EngineAllocAB
 
   def summary(revs, base, head, verdict, warn_pct)
     lines = [heading, "",
-             "`rigor check --no-cache #{revs[:target]}` over the corpus at `#{revs[:corpus]}`, each engine in a " \
-             "fresh process.", "",
+             "`rigor check --no-cache #{revs[:target]}` over the corpus at `#{revs[:corpus]}` " \
+             "(#{config_label(revs[:config])}), each engine in a fresh process.", "",
              "| engine | revision | allocations | diagnostics | wall s |", "| --- | --- | ---: | ---: | ---: |"]
     [["base", revs[:base], base], ["head", revs[:head], head]].each do |name, rev, m|
       lines << "| #{name} | `#{rev}` | #{delimit(m['allocations'])} | #{m['diagnostics'].inspect} | #{m['wall_s']} |"
@@ -195,10 +216,19 @@ module EngineAllocAB
     end
   end
 
+  # `.rigor.gates.yml` when every one of `trees` ships it, else nil (cwd-based discovery). All or nothing, so a
+  # comparison whose trees disagree runs every side under discovery rather than one side under each configuration.
+  # Every caller today passes the one corpus tree its arms share, so both arms share one choice by construction.
+  def gates_config(*trees)
+    GATES_CONFIG if !trees.empty? && trees.all? { |tree| File.file?(File.join(tree, GATES_CONFIG)) }
+  end
+
+  def config_label(config) = config ? "--config #{config}" : "default discovery"
+
   # `env` and `prefix` are for `tool/engine_wall_ab.rb`: a YJIT setting, and a `perf stat` wrapper.
-  def run_child(engine_dir, corpus_dir, target, env: {}, prefix: [])
+  def run_child(engine_dir, corpus_dir, target, config: nil, env: {}, prefix: [])
     raw, status = Open3.capture2(env, *prefix, RbConfig.ruby, File.expand_path(__FILE__), "--measure", engine_dir,
-                                 corpus_dir, target, chdir: ROOT)
+                                 corpus_dir, target, *config, chdir: ROOT)
     abort("engine run for #{engine_dir} failed (#{status.inspect})") unless status.success?
     JSON.parse(raw.lines.last)
   end
@@ -235,13 +265,16 @@ module EngineAllocAB
     Dir.mktmpdir("rigor-alloc-ab") do |scratch|
       # Resolved, so the child's load-path proof compares one spelling (macOS `/tmp` is `/private/tmp`).
       tmp = File.realpath(scratch)
-      materialise(revs[:corpus], File.join(tmp, "corpus"))
+      corpus = File.join(tmp, "corpus")
+      materialise(revs[:corpus], corpus)
       base_dir = File.join(tmp, "base")
       head_dir = File.join(tmp, "head")
       materialise(revs[:base], base_dir, ENGINE_PATHS)
       materialise(revs[:head], head_dir, ENGINE_PATHS)
-      base = run_child(base_dir, File.join(tmp, "corpus"), revs[:target])
-      head = run_child(head_dir, File.join(tmp, "corpus"), revs[:target])
+      # One choice for the one corpus both engines check, handed to both.
+      revs[:config] = gates_config(corpus)
+      base = run_child(base_dir, corpus, revs[:target], config: revs[:config])
+      head = run_child(head_dir, corpus, revs[:target], config: revs[:config])
       report(revs, base, head, warn_pct(options.fetch(:thresholds)), options[:summary])
     end
     0
@@ -265,8 +298,7 @@ end
 
 if $PROGRAM_NAME == __FILE__
   if ARGV.first == "--measure"
-    _, engine_dir, corpus_dir, target = ARGV
-    puts JSON.generate(EngineAllocAB.measure(engine_dir, corpus_dir, target))
+    EngineAllocAB.child_main(ARGV)
     exit 0
   end
 

@@ -1153,7 +1153,10 @@ jobs:
   # fan-in below. It measures only what `rigor check lib` executes: the
   # tool skips a PR that touches none of `lib/`, `data/` and the
   # default-loaded `plugins/rigor-rbs-inline/`, and exits non-zero only
-  # when an engine run itself fails.
+  # when an engine run itself fails. Like the release gate, it checks a
+  # tree that ships `.rigor.gates.yml` with that file (parameter_inference
+  # off) and any other tree with cwd-based discovery, the same for both
+  # engines (bench/README.md, "The per-PR engine A/B").
   engine-allocations:
     name: Engine allocations (advisory)
     needs: changes

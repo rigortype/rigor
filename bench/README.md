@@ -33,6 +33,20 @@ growth from engine cost at any width. On a frozen tree allocations repeat to a
 few hundred objects, so the band in `thresholds.yml` is a budget for the
 engine cost added since the baseline was last calibrated, not room for noise.
 
+### The configuration
+
+From corpus v0.4.9 the corpus's `.rigor.dist.yml` turns `parameter_inference`
+on (#3353), which #3324 measured at about three times the cost of a run
+without it. To keep the series comparable with the corpora before it, the
+bench runs with `--config .rigor.gates.yml` when the corpus ships that file:
+the same configuration with the key off, the one `make coverage` reads. A
+corpus without it (every tag before v0.4.9) keeps cwd-based discovery, as
+before. The run prints the configuration it used on a `Config:` line and in
+its verdict, and the suggested baseline records it as `"config"`
+(`.rigor.gates.yml` or `default discovery`), so a committed baseline names the
+configuration its numbers were measured with. The per-PR engine A/B and the
+engine wall A/B (both below) use the same rule.
+
 What the corpus run does not reproduce:
 
 - **Gems' own `sig/`.** The corpus has no `vendor/bundle`, so gem-shipped
@@ -124,6 +138,14 @@ run `rigor check --no-cache lib` over the merge base's tree, in fresh
 processes, and the job summary reports the delta. It warns past
 `pr_allocations_pct` in `thresholds.yml` and never fails the PR.
 
+It reads the configuration the release gate does (see "The configuration"
+above): `--config .rigor.gates.yml` when the corpus ships that file, and
+cwd-based discovery otherwise, named in the job summary. The A/B passes
+`EngineAllocAB.gates_config` the one corpus tree both engines check, so both
+arms share one choice; the function would name the gates file only when every
+tree it is given has one, so the two engines never run under different
+configurations.
+
 It measures only what that run executes. Rigor's own configuration loads no
 plugin, so of `plugins/` only the rbs-inline ingestion the engine runs by
 default is measured; a PR that touches none of `lib/`, `data/` and
@@ -148,6 +170,9 @@ wall, CPU, GC time and, where the runner exposes the counter, user-space
 instructions. A row says the ranges separate only when that is unlikely by
 chance: at most 5% across all the rows together, which takes five runs per
 arm, the default.
+It checks the corpus under the release gate's configuration rule (see "The
+configuration" above), chosen once and passed to every run of both arms, and
+the summary names it.
 `--yjit on` or `off` takes the wall-clock YJIT deadline out of the comparison,
 and the report warns when the arms ended in different YJIT states.
 

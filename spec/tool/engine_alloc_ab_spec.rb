@@ -6,6 +6,8 @@
 # backwards, or reports an improvement as a regression, still prints a plausible table. Unit test only; requiring
 # the script defines {EngineAllocAB} without running an engine (the `$PROGRAM_NAME` guard at its bottom).
 require "spec_helper"
+require "fileutils"
+require "json"
 require "tmpdir"
 
 require_relative "../../tool/engine_alloc_ab"
@@ -116,6 +118,98 @@ RSpec.describe "tool/engine_alloc_ab.rb (#1507)" do
     it "does not warn inside the band, nor off CI" do
       expect(reported(1_005_000, actions: "true").first).not_to include("::warning")
       expect(reported(1_020_000, actions: nil).first).not_to include("::warning")
+    end
+  end
+
+  # From v0.4.9 `.rigor.dist.yml` turns `parameter_inference` on; a corpus that ships `.rigor.gates.yml` is checked
+  # with it (the key off), as the release gate does, and the two engines never run under different configurations.
+  describe "the configuration" do
+    def tree(dir, name, gates:)
+      File.join(dir, name).tap do |path|
+        FileUtils.mkdir_p(path)
+        File.write(File.join(path, ".rigor.gates.yml"), "parameter_inference: false\n") if gates
+      end
+    end
+
+    it "is the gates file when every tree has one, and discovery when any lacks it" do
+      Dir.mktmpdir do |dir|
+        with = tree(dir, "with", gates: true)
+        other = tree(dir, "other", gates: true)
+        without = tree(dir, "without", gates: false)
+
+        expect(EngineAllocAB.gates_config(with)).to eq(".rigor.gates.yml")
+        expect(EngineAllocAB.gates_config(with, other)).to eq(".rigor.gates.yml")
+        expect(EngineAllocAB.gates_config(without)).to be_nil
+        expect(EngineAllocAB.gates_config(without, with)).to be_nil
+        expect(EngineAllocAB.gates_config(with, without)).to be_nil
+        expect(EngineAllocAB.gates_config).to be_nil
+      end
+    end
+
+    def ab(gates:)
+      allow(EngineAllocAB).to receive(:materialise) do |_rev, dir, paths = []|
+        FileUtils.mkdir_p(dir)
+        File.write(File.join(dir, ".rigor.gates.yml"), "parameter_inference: false\n") if gates && paths.empty?
+      end
+      allow(EngineAllocAB).to receive_messages(engine_changed?: true, run_child: run(1_000_000))
+      allow(EngineAllocAB).to receive(:report)
+      thresholds = File.expand_path("../../bench/thresholds.yml", __dir__)
+      EngineAllocAB.run(base: "abc", head: "def", target: "lib", thresholds: thresholds)
+    end
+
+    it "is handed to both engines alike" do
+      ab(gates: true)
+      expect(EngineAllocAB).to have_received(:run_child)
+        .with(%r{/base\z}, %r{/corpus\z}, "lib", config: ".rigor.gates.yml")
+      expect(EngineAllocAB).to have_received(:run_child)
+        .with(%r{/head\z}, %r{/corpus\z}, "lib", config: ".rigor.gates.yml")
+      expect(EngineAllocAB).to have_received(:report).with(hash_including(config: ".rigor.gates.yml"), any_args)
+    end
+
+    it "is discovery for both engines when the corpus has no gates file" do
+      ab(gates: false)
+      expect(EngineAllocAB).to have_received(:run_child).with(anything, anything, "lib", config: nil).twice
+    end
+
+    it "is named in the summary" do
+      summary = EngineAllocAB.summary({ base: "a", head: "b", corpus: "a", target: "lib", config: ".rigor.gates.yml" },
+                                      run(1), run(1), EngineAllocAB.compare(run(1), run(1), 1.0), 1.0)
+      expect(summary).to include("over the corpus at `a` (--config .rigor.gates.yml)")
+      summary = EngineAllocAB.summary({ base: "a", head: "b", corpus: "a", target: "lib" },
+                                      run(1), run(1), EngineAllocAB.compare(run(1), run(1), 1.0), 1.0)
+      expect(summary).to include("(default discovery)")
+    end
+
+    it "is unpacked by the child's entry point and handed to measure" do
+      allow(EngineAllocAB).to receive(:measure).and_return({})
+      expect { EngineAllocAB.child_main(%w[--measure /e /c lib .rigor.gates.yml]) }.to output("{}\n").to_stdout
+      expect(EngineAllocAB).to have_received(:measure).with("/e", "/c", "lib", ".rigor.gates.yml")
+      expect { EngineAllocAB.child_main(%w[--measure /e /c lib]) }.to output.to_stdout
+      expect(EngineAllocAB).to have_received(:measure).with("/e", "/c", "lib", nil)
+    end
+
+    # The engine under test is this checkout's, so `measure` loads nothing foreign; the load proof is stubbed anyway.
+    it "reaches rigor check inside measure" do
+      seen = :unset
+      allow(EngineAllocAB).to receive(:run_check) do |_target, out, _err, config:|
+        seen = config
+        out.write(JSON.generate("diagnostics" => []))
+        0
+      end
+      allow(EngineAllocAB).to receive(:assert_engine_loads)
+      Dir.mktmpdir { |dir| EngineAllocAB.measure(EngineAllocAB::ROOT, File.realpath(dir), "lib", ".rigor.gates.yml") }
+      expect(seen).to eq(".rigor.gates.yml")
+    end
+
+    it "reaches the child's command line" do
+      ok = instance_double(Process::Status, success?: true)
+      allow(Open3).to receive(:capture2).and_return([JSON.generate(run(1)), ok])
+      EngineAllocAB.run_child("/e", "/c", "lib", config: ".rigor.gates.yml")
+      expect(Open3).to have_received(:capture2)
+        .with({}, RbConfig.ruby, anything, "--measure", "/e", "/c", "lib", ".rigor.gates.yml", chdir: EngineAllocAB::ROOT)
+      EngineAllocAB.run_child("/e", "/c", "lib")
+      expect(Open3).to have_received(:capture2)
+        .with({}, RbConfig.ruby, anything, "--measure", "/e", "/c", "lib", chdir: EngineAllocAB::ROOT)
     end
   end
 end

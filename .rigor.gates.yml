@@ -3,6 +3,9 @@
 # Rigor's own diagnostics and would double in cost with the key (#3324): `make coverage` (its threshold is
 # calibrated on the key-off engine), both `make check-incremental` lines, and CI's memo audit and `type_of`
 # shadow runs. `make check`, `make check-plugins` and the CI self-check jobs read `.rigor.dist.yml`, key on.
+# Once this tree is a perf corpus (a release tag), the release-gate bench (`tool/bench.rb`), the per-PR allocation A/B
+# (`tool/engine_alloc_ab.rb`) and the wall A/B (`tool/engine_wall_ab.rb`) also read it, so a key added here moves the
+# bench series at the next corpus advance.
 # `spec/rigor/self_check_gates_config_spec.rb` holds this file to that one difference and those callers.
 includes:
   - .rigor.dist.yml

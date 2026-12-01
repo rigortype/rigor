@@ -28,6 +28,14 @@
 # `rigor check` exit other than 0 or 1, unparseable output, and a Rigor file loaded from anywhere but this checkout's
 # `lib` all abort: a gate that measured a partial run, or the corpus's own old engine, would read as an improvement.
 #
+# ## Configuration: the corpus's gates file when it has one
+#
+# From v0.4.9 the corpus's `.rigor.dist.yml` turns `parameter_inference` on (#3353), which #3324 measured at about
+# three times the cost. The series before it was measured with the key off, so a corpus that ships `.rigor.gates.yml`
+# (the same configuration with the key off, the file `make coverage` reads) is run with `--config .rigor.gates.yml`.
+# A corpus without one keeps cwd-based discovery, as every corpus before v0.4.9 did. The run prints which it used,
+# and the suggested baseline records it as `"config"`.
+#
 # ## Sampling: every rep is a FRESH PROCESS (#987)
 #
 # `make bench-perf` is still ONE command. This process spawns itself — `ruby tool/bench.rb --measure TARGET
@@ -62,7 +70,7 @@
 # Usage:
 #   ruby tool/bench.rb [--target PATH ...] [--reps N] \
 #     [--baseline PATH] [--thresholds PATH] [--write-baseline PATH]
-#   ruby tool/bench.rb --measure PATH --corpus-dir DIR   # internal: one rep, JSON on stdout
+#   ruby tool/bench.rb --measure PATH --corpus-dir DIR [--config FILE]   # internal: one rep, JSON on stdout
 
 require "json"
 require "open3"
@@ -112,6 +120,12 @@ module Bench
   # measure the old engine and still print plausible numbers.
   CHECKOUT_CLI = File.join(ROOT, "lib", "rigor", "cli.rb")
 
+  # The corpus's key-off configuration (see "Configuration" in the header), relative to the corpus root.
+  GATES_CONFIG = EngineAllocAB::GATES_CONFIG
+
+  # What the suggested baseline and the output say when the corpus has no gates file.
+  DEFAULT_DISCOVERY = EngineAllocAB.config_label(nil)
+
   module_function
 
   # Peak RSS is read from /proc on Linux (the CI runner, which is the authoritative measurement host). On macOS /
@@ -126,7 +140,7 @@ module Bench
 
   # ONE rep, in THIS process. Only ever called in a `--measure` child, so the process it measures has done nothing
   # else first. The child starts in the repository root (Bundler has resolved by now) and runs inside the corpus.
-  def measure(target, corpus_dir)
+  def measure(target, corpus_dir, config = nil)
     $LOAD_PATH.unshift(File.join(ROOT, "lib")) unless $LOAD_PATH.include?(File.join(ROOT, "lib"))
     require "rigor/cli"
 
@@ -136,7 +150,7 @@ module Bench
       GC.start
       before = GC.stat(:total_allocated_objects)
       t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      status = EngineAllocAB.run_check(target, out, err)
+      status = EngineAllocAB.run_check(target, out, err, config: config)
       wall = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0
       allocated = GC.stat(:total_allocated_objects) - before
       diagnostics = EngineAllocAB.diagnostic_count(out.string)
@@ -205,8 +219,9 @@ module Bench
   #
   # `status.inspect` rather than `exitstatus`, because a child killed by a signal (the OOM killer is the realistic
   # case for a benchmark) has a nil exit status and would otherwise print "exited nil".
-  def measure_in_fresh_process(target, corpus_dir)
+  def measure_in_fresh_process(target, corpus_dir, config = nil)
     cmd = [RbConfig.ruby, File.expand_path(__FILE__), "--measure", target, "--corpus-dir", corpus_dir]
+    cmd += ["--config", config] if config
     raw, status = popen_rep(cmd)
     abort("bench rep for #{target} failed (#{status.inspect}) — no sample to reduce") unless status&.success?
 
@@ -219,14 +234,14 @@ module Bench
 
   # Each rep's own numbers go to stderr before they are reduced. Without them a reader sees only the reduced value
   # and cannot tell a quiet host from a wide spread — which is the exact question #987 was opened to answer.
-  def run_reps(target, reps, corpus_dir)
+  def run_reps(target, reps, corpus_dir, config = nil)
     files = ruby_files(corpus_dir, target)
     abort("the corpus has no Ruby files under #{target}; nothing to measure") if files.zero?
 
     warn "Target #{target}: #{files} Ruby files in the corpus"
     (1..reps).map do |rep|
       warn "Benchmarking: rigor check #{target} (rep #{rep}/#{reps}, fresh process)"
-      sample = measure_in_fresh_process(target, corpus_dir)
+      sample = measure_in_fresh_process(target, corpus_dir, config)
       warn format("  rep %d: wall_s=%s allocations=%s peak_rss_kb=%s diagnostics=%s",
                   rep, sample["wall_s"], sample["allocations"], sample["peak_rss_kb"].inspect, sample["diagnostics"])
       sample
@@ -239,6 +254,10 @@ module Bench
     path = File.join(corpus_dir, target)
     File.file?(path) ? 1 : Dir.glob("**/*.rb", base: path).size
   end
+
+  # `.rigor.gates.yml` when the corpus ships one, else nil (cwd-based discovery). See "Configuration" in the header.
+  # The per-PR A/B's rule (`EngineAllocAB.gates_config`), so the two series read one configuration.
+  def corpus_config(corpus_dir) = EngineAllocAB.gates_config(corpus_dir)
 
   # The committed baseline, read BEFORE measuring: it names the corpus. Unreadable used to mean "uncalibrated, pass";
   # now it would mean "measure some other tree", so it stops instead.
@@ -319,7 +338,8 @@ module Bench
       write: nil,
       reps: DEFAULT_REPS,
       measure: nil,
-      corpus_dir: nil
+      corpus_dir: nil,
+      config: nil
     }
     OptionParser.new do |o|
       o.on("--target PATH") { |v| options[:targets] << v }
@@ -329,6 +349,7 @@ module Bench
       o.on("--reps N", Integer) { |v| options[:reps] = v }
       o.on("--measure PATH") { |v| options[:measure] = v }
       o.on("--corpus-dir DIR") { |v| options[:corpus_dir] = v }
+      o.on("--config FILE") { |v| options[:config] = v }
     end.parse!(argv)
     options[:targets] = ["lib"] if options[:targets].empty?
     raise ArgumentError, "--reps must be >= 1" if options[:reps] < 1
@@ -347,18 +368,25 @@ module Bench
 
     # Child mode: one rep, one JSON object on stdout, no gating. Nothing else may be printed to stdout here.
     if options[:measure]
-      puts JSON.generate(measure(options[:measure], options[:corpus_dir]))
+      puts JSON.generate(measure(options[:measure], options[:corpus_dir], options[:config]))
       exit 0
     end
 
     baseline = load_baseline(options[:baseline])
     corpus = corpus_revision(baseline, options[:baseline])
     results = with_corpus(corpus) do |corpus_dir|
-      options[:targets].to_h { |target| [target, reduce_samples(run_reps(target, options[:reps], corpus_dir))] }
+      config = corpus_config(corpus_dir)
+      options[:config] = config
+      warn "Config: #{config_label(config)}"
+      options[:targets].to_h do |target|
+        [target, reduce_samples(run_reps(target, options[:reps], corpus_dir, config))]
+      end
     end
 
     gate(results, baseline, corpus, options)
   end
+
+  def config_label(config) = EngineAllocAB.config_label(config)
 
   def gate(results, baseline, corpus, options)
     band = load_thresholds(options[:thresholds])
@@ -373,6 +401,7 @@ module Bench
       "calibrated" => true,
       "calibrated_at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
       "corpus" => corpus,
+      "config" => options[:config] || DEFAULT_DISCOVERY,
       "reps" => options[:reps],
       "targets" => results
     }
@@ -424,10 +453,10 @@ module Bench
     end
 
     if regressions.empty?
-      puts "All perf-benchmark checks passed (corpus #{corpus})."
+      puts "All perf-benchmark checks passed (corpus #{corpus}, #{config_label(options[:config])})."
       exit 0
     else
-      warn "Perf-benchmark regressions detected (corpus #{corpus}):"
+      warn "Perf-benchmark regressions detected (corpus #{corpus}, #{config_label(options[:config])}):"
       regressions.each { |r| warn "  #{r}" }
       exit 1
     end

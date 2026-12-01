@@ -312,6 +312,22 @@ RSpec.describe AdrStatus do
     end
   end
 
+  describe "wrapped mark targets" do
+    it "reads a target from the mark's next line, for the cell and the symmetry check" do
+      a = adr("7-a.md", converted_text.sub("Body.", "> **Partially superseded by\n> [ADR-8](8-b.md) (WD2).** X."))
+      b = adr("8-b.md", plain.sub("ADR-9", "ADR-8"))
+      expect(described_class.partial_marks(a)).to eq([8])
+      cell = described_class.render_cell(a, { 7 => a, 8 => b })
+      expect(cell).to eq("Accepted, 2026-09-26; partially superseded by ADR-8")
+      expect(described_class.symmetry_errors({ 7 => a, 8 => b }, []).size).to eq(1)
+    end
+
+    it "reports a mark that names neither an ADR nor a document" do
+      a = adr("7-a.md", converted_text.sub("Body.", "> **Partially superseded by the bullet below.** X."))
+      expect(described_class.unreadable_marks(a)).to eq(["the bullet below.** X."])
+    end
+  end
+
   describe ".open_issue?" do
     def status(success) = instance_double(Process::Status, success?: success)
 
@@ -343,12 +359,13 @@ RSpec.describe AdrStatus do
     end
 
     it "keeps ADR-49 tags written as items of a tight status list" do
-      tight = adr("60-t.md", "# ADR-60: T\n\n- Status: Accepted (2026-06-13)\n- Archetype: x\n- Stakes: y\n\n## C\n")
+      status_list = "- Status: Accepted (2026-06-13)\n- Archetype: x\n- Stakes: y, but\n  wrapped"
+      tight = adr("60-t.md", "# ADR-60: T\n\n#{status_list}\n\n## C\n")
       plan = described_class.plan_conversion(tight, { 60 => tight }, legacy: [60], offline: true)
       described_class.apply_conversion(tight, plan, { 60 => tight }, "2026-12-02")
       converted = described_class.load(tight.path)
       expect(described_class.shape_errors(converted)).to be_empty
-      expect(converted.block.join("\n")).to include("- Archetype: x\n- Stakes: y")
+      expect(converted.block.join("\n")).to include("- Archetype: x\n- Stakes: y, but\n  wrapped")
     end
 
     it "takes a header date next to a parenthetical as the decision's" do

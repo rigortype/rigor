@@ -40,7 +40,7 @@ module AdrStatus
   LEGACY_HEADER = /\A(?:- )?(?:\*\*)?Status(?:\*\*)?:\s*/
   # ADR-49's in-place mark, at any indent (a mark inside a list item is indented). Its target is read from
   # the rest of that one line only.
-  PARTIAL_MARK = /^\s*> \*\*Partially superseded by (.*)$/
+  PARTIAL_MARK = /^\s*> \*\*Partially superseded by\b(.*)$/
   PARTIAL_SUPERSEDES = /\bpartially supersedes \[?ADR-(\d+)\b/i
   DATED_HEADING = /\A#+ (?:Amendment|Status as of)\b/
   # WD4 item 4. A Rigor reference is a `#N` that no other tracker's word precedes, or a link into
@@ -132,7 +132,6 @@ module AdrStatus
     errors
   end
 
-
   def status_line_errors(adr)
     m = adr.wd1_match
     return ["the status line is not WD1's `Status: **<Accepted|Proposed|Superseded>, <YYYY-MM-DD>.**`"] unless m
@@ -146,19 +145,33 @@ module AdrStatus
 
   def converted?(adr) = shape_errors(adr).empty?
 
-  # The targets of the in-place partial-supersession marks in one ADR: ADR numbers, or the name of the
-  # non-ADR contract document ADR-49 allows, cut at the end of its phrase.
-  def partial_marks(adr)
-    adr.text.scan(PARTIAL_MARK).flatten.map do |rest|
-      if (n = rest[/\A\[?ADR-(\d+)/, 1])
-        Integer(n, 10)
-      else
-        target = rest.split(/\*\*| \(/).first.to_s.strip.sub(/[.:;,]\z/, "")
-        # ADR-49 allows a named contract document; an in-document pointer ("the bullet below") names none.
-        target if target.match?(/\.md\b|`[^`]+`|\u00a7/)
-      end
-    end.compact.uniq
+  # The text after "Partially superseded by" in each in-place mark. A target that wraps to the mark's next
+  # blockquote line is read from there.
+  def mark_targets(adr)
+    adr.lines.each_with_index.filter_map do |line, i|
+      next unless (m = line.match(PARTIAL_MARK))
+
+      rest = m[1].strip
+      rest = adr.lines[i + 1].to_s.sub(/\A\s*>\s?/, "").strip if rest.empty?
+      rest
+    end
   end
+
+  # One mark target as an ADR number, or as the name of the non-ADR contract document ADR-49 allows, cut at
+  # the end of its phrase. nil when it names neither: an in-document pointer ("the bullet below").
+  def resolve_mark(rest)
+    if (n = rest[/\A\[?ADR-(\d+)/, 1])
+      Integer(n, 10)
+    else
+      target = rest.split(/\*\*| \(/).first.to_s.strip.sub(/[.:;,]\z/, "")
+      target if target.match?(/\.md\b|`[^`]+`|\u00a7/)
+    end
+  end
+
+  def partial_marks(adr) = mark_targets(adr).filter_map { |rest| resolve_mark(rest) }.uniq
+
+  # Marks whose target names neither an ADR nor a document; the gate fails them on a converted ADR.
+  def unreadable_marks(adr) = mark_targets(adr).reject { |rest| resolve_mark(rest) }
 
   def sort_names(names) = names.grep(Integer).sort + names.grep(String).sort
 
@@ -202,7 +215,7 @@ module AdrStatus
   end
 
   # The whole file outside fenced code, with inline code spans blanked, as [dated?, line] pairs. A line is
-  # dated when it sits under an `Amendment` or `Status as of` heading at either level.
+  # dated when it sits under an `Amendment` or `Status as of` heading at any level.
   def body_lines(adr)
     headings = {}
     fenced = false
@@ -301,6 +314,11 @@ module AdrStatus
     # The word the header opens with, not the first word of the list: ADR-111 reads "Superseded … it was a
     # Proposed recommendation".
     word = legacy_status_word(adr.text) or raise ArgumentError, "ADR-#{adr.number}: no status word"
+    superseded_by = word == "Superseded" ? plain[/ADR-(\d+)/, 1]&.then { |n| Integer(n, 10) } : nil
+    if superseded_by && !all.key?(superseded_by)
+      raise ArgumentError, "ADR-#{adr.number} names a successor, ADR-#{superseded_by}, that does not exist"
+    end
+
     # A date is the decision's only when it sits next to the word ("Accepted, 2026-06-12", "Accepted
     # (2026-06-13)"); a date further on is an amendment or a landing, so it is proposed from git and flagged.
     adjacent = plain[/\A\W*#{word}(?:\s*\([^)]*\))?\W{0,4}(\d{4}-\d{2}-\d{2})/i, 1]
@@ -309,15 +327,12 @@ module AdrStatus
       elsif adjacent then [adjacent, true]
       else [git_status_date(adr, word), false]
       end
-    superseded_by = word == "Superseded" ? plain[/ADR-(\d+)/, 1]&.then { |n| Integer(n, 10) } : nil
-    if superseded_by && !all.key?(superseded_by)
-      raise ArgumentError, "ADR-#{adr.number} names a successor, ADR-#{superseded_by}, that does not exist"
-    end
 
     kept, moved = partition_status_paragraphs(adr.paragraphs)
     # ADR-49 tags written as items of a tight status list (ADR-60's `- Archetype:` / `- Stakes:`) stay too;
     # the verbatim history keeps the whole list.
-    tags = adr.paragraphs.first.grep(/\A- (?:Archetype|Stakes)\b/)
+    tags = adr.paragraphs.first.slice_before { |line| line.start_with?("- ") }
+              .select { |item| item.first.match?(/\A- (?:Archetype|Stakes)\b/) }.flatten
     kept.unshift(tags) unless tags.empty?
     numbers = moved.flatten.join(" ").scan(%r{(?<!PR )(?<!Bug |Feature |Misc )(?<![\w/&])#(\d{2,})\b}).flatten.uniq
     issue_state ||= method(:open_issue?)
@@ -328,7 +343,9 @@ module AdrStatus
 
   # The date of the commit that set the file's current status word: the oldest commit after which every
   # later version carries that word. A reformat that only moved the word (2026-06-01's `## Status` →
-  # `Status:`) does not change the word, so it does not count.
+  # `Status:`) does not change the word, so it does not count. Known limit: the walk is linear, and
+  # `--follow` omits merge commits, so a merge that alone restores the word is not dated (no ADR does this;
+  # every git date is flagged for confirmation anyway).
   def git_status_date(adr, word, root: ROOT)
     relative = adr.path.delete_prefix("#{root}/")
     # --follow carries the walk across a rename; each commit reports the path the file had then.

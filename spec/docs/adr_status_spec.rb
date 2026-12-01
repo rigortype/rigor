@@ -50,6 +50,11 @@ RSpec.describe "ADR status shape (ADR-133)" do
       expect(converted.map { |adr| AdrStatus.render_cell(adr, all) }.select { |c| c.size > 200 }).to be_empty
     end
 
+    it "names an ADR or a document in every partial-supersession mark (WD4 items 2 and 3)" do
+      unreadable = converted.flat_map { |adr| AdrStatus.unreadable_marks(adr).map { |t| "ADR-#{adr.number}: #{t}" } }
+      expect(unreadable).to be_empty
+    end
+
     it "states no issue's state outside a dated section (WD4 item 4)" do
       hits = converted.flat_map { |adr| AdrStatus.lint_hits(adr).map { |s| "ADR-#{adr.number}: #{s}" } }
       expect(hits).to be_empty

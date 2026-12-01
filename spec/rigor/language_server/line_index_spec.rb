@@ -45,6 +45,10 @@ RSpec.describe Rigor::LanguageServer::LineIndex do
       expect(described_class.new("あ😀\nnext\n").character(0, 99)).to eq(3)
     end
 
+    it "clamps a column past the end of an ASCII line, before its CRLF" do
+      expect(described_class.new("ab\r\ncd\r\n").character(0, 9)).to eq(2)
+    end
+
     it "clamps a negative column to the line's start" do
       expect(described_class.new("あ\n").character(0, -4)).to eq(0)
     end

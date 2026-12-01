@@ -139,7 +139,6 @@ module Rigor
       def slice(from, to) = (@bytes.byteslice(from, to - from) || +"").force_encoding(@encoding)
 
       def utf16_units(char)
-        return 1 unless char.valid_encoding?
         return char.bytesize == UTF8_SURROGATE_PAIR_BYTES ? 2 : 1 if @encoding == Encoding::UTF_8
 
         char.encode(Encoding::UTF_16LE).bytesize / 2

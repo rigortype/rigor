@@ -190,11 +190,22 @@ RSpec.describe Rigor::LanguageServer::CodeActionProvider do
       expect(actions([foreign, foreign.merge(source: "rigor", code: nil)])).to eq([])
     end
 
-    it "offers one file action per rule however many lines it fires on" do
-      titles = actions(publish("1.foo\n2.foo\n", 1)).map { |action| action[:title] }
+    it "offers one line action per line and rule, and one file action per rule" do
+      titles = actions(publish("1.foo; 2.foo\n3.foo\n", 1)).map { |action| action[:title] }
 
       expect(titles.count("Suppress call.undefined-method in this file")).to eq(1)
       expect(titles.count("Suppress call.undefined-method on this line")).to eq(2)
+    end
+  end
+
+  describe "a plugin's diagnostic" do
+    it "is suppressed by its qualified id and gets no documentation action" do
+      publish("x = 1\n", 1)
+      row = { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, source: "rigor",
+              code: "plugin.rails.unknown-column" }
+
+      expect(actions([row]).map { |action| action[:title] })
+        .to eq(["Suppress plugin.rails.unknown-column on this line", "Suppress plugin.rails.unknown-column in this file"])
     end
   end
 

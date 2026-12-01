@@ -129,6 +129,11 @@ RSpec.describe Rigor::LanguageServer::SuppressionEdits do
       expect(line_edit("=begin\nx.foo\n=end\n", 1)).to be_nil
       expect(line_edit("x\n__END__\nfoo\n", 1)).to be_nil
       expect(line_edit("x\n__END__\nfoo\n", 2)).to be_nil
+      # At the end of a buffer with no trailing newline the line-end test passes, so these two need their own guards:
+      # `__END__  # …` is no longer `__END__`, and text after `=end` is inside the block comment.
+      expect(line_edit("x\n__END__\nfoo", 2)).to be_nil
+      expect(line_edit("x\n__END__", 1)).to be_nil
+      expect(line_edit("=begin\nx\n=end", 2)).to be_nil
     end
 
     it "accepts a line ending inside an open argument list" do

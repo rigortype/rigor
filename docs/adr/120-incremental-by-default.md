@@ -1,11 +1,14 @@
 # ADR-120 — `--incremental` as the default local `check` route
 
-Status: **Proposed, 2026-10-01.** Answers #120 for the maintainer. Accepting it flips nothing: the
-default changes only in the PR that clears WD7's gates, after WD8's preview.
+Status: **Accepted, 2026-12-02.**
+
+Tracked in: #120, #1561, #980.
 
 Grounding: the warm-journey measurements on #1507, two runs of `engine-warm.yml` at `e0c6b3bcb`, the
 maintainer's 2026-07-18 ruling on #120, and the stale-answer issues filed during the reviews of #1545,
-#1552 and #1577.
+#1552 and #1577. Accepted by the maintainer on 2026-12-02 (#3506). Accepting it flips nothing: the
+default changes only in the PR that clears WD7's gates, after WD8's preview, and that PR goes to the
+maintainer as a default users see.
 
 ## Context
 
@@ -254,3 +257,14 @@ The criterion, reusable for any cache that would become a default route:
 - [ADR-103](103-effect-labels.md): an effects-enabled project takes the full route under `auto`
   until the session writes a slot with effects on. If `effects-on-by-default` graduates before that,
   `auto` takes the full route everywhere, and the flip waits for it.
+
+## Status as of 2026-12-02
+
+The status block as it stood when this ADR was accepted and converted to ADR-133's shape, kept verbatim
+as history.
+
+Status: **Proposed, 2026-10-01.** Answers #120 for the maintainer. Accepting it flips nothing: the
+default changes only in the PR that clears WD7's gates, after WD8's preview.
+
+At acceptance, of the eleven G1 issues WD7 names, #1561 and #980 were still open; WD1–WD5, G3 and G4
+were not implemented.

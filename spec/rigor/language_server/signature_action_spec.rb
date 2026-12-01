@@ -270,6 +270,25 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
       expect(actions_at("lib/a/b.rb", line_of("lib/a/b.rb", "def label"))).to eq([])
     end
 
+    # Review of #3499 — the merge yields no action for a sig file with a BOM today, so the edit is built directly from
+    # a merge result that inserts on line 0 after `<BOM>class Other`. An open buffer equals the disk bytes, BOM
+    # included, so its client holds U+FEFF: the insertion is at unit 12. A file not open is positioned as a client
+    # will open it, without the BOM: unit 11.
+    it "positions a line-0 insertion after the BOM an open buffer holds, and without it for a file not open" do
+      write("sig/a/b.rbs", "\uFEFFclass Other end\n")
+      target = File.join(dir, "sig/a/b.rbs")
+      result = Struct.new(:content).new("\uFEFFclass Other def x: () -> 1 end\n")
+      action = described_class.new(buffer_table: buffer_table, project_context: nil)
+      start = lambda do
+        action.send(:update_changes, result, target, uri_of("sig/a/b.rbs")).first.dig(:edits, 0, :range, :start)
+      end
+
+      closed = start.call
+      open_buffer("sig/a/b.rbs")
+
+      expect([closed, start.call]).to eq([{ line: 0, character: 11 }, { line: 0, character: 12 }])
+    end
+
     it "routes a reopened class's method to the file that already declares the class" do
       write("sig/a/b.rbs", "module A\n  class B\n    def label: () -> String\n  end\nend\n")
       write("lib/a/more.rb", "module A\n  class B\n    def extra\n      1.5\n    end\n  end\nend\n")

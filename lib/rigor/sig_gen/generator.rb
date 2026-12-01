@@ -891,8 +891,7 @@ module Rigor
         register_meta_classes
         defs = collect_method_definitions(parse_result.value, scope_index)
         definers = definer_table(parse_result.value, defs)
-        defs = live_definitions(defs, definers)
-        record_definition_slots(path, defs)
+        defs = live_definitions(path, defs, definers)
         # Candidate construction freezes the per-file maps above (see {#build_candidate}), so every registration
         # pass has to be finished before the first `build_candidate` call. Meta members lead the RETURNED order —
         # a value class's members and constructors read first, ahead of the methods its block body defines.
@@ -911,11 +910,12 @@ module Rigor
           collect_attr_candidates(parse_result.value, path, scope_index, obs_ivar_map, definers)
       end
 
-      # See {#definition_slots}.
+      # See {#definition_slots}. Returns `defs`.
       def record_definition_slots(path, defs)
         @definition_slots[path] = defs.to_h do |def_node, class_name, kind|
           [def_node.location.start_offset, [class_name, kind, def_node.name]]
         end
+        defs
       end
 
       # Ruby keeps the LAST definition of a name: a `def x` followed by `attr_reader :x` (or the reverse) defines
@@ -1001,8 +1001,9 @@ module Rigor
       # replaced keeps only its singleton copy (`M.label` still returns the first body), so it is written as
       # `def self.label`. One whose singleton copy was replaced keeps only a private instance method, which
       # sig-gen does not write, so it is dropped.
-      def live_definitions(defs, table)
-        defs.filter_map do |def_node, class_name, kind|
+      # The kept list is recorded as the file's {#definition_slots}.
+      def live_definitions(path, defs, table)
+        live_defs = defs.filter_map do |def_node, class_name, kind|
           next [def_node, class_name, kind] if class_name.nil?
 
           slots = definer_slots(def_node, class_name, kind).reject(&:last).map(&:first)
@@ -1012,6 +1013,7 @@ module Rigor
 
           [def_node, class_name, :singleton]
         end
+        record_definition_slots(path, live_defs)
       end
 
       # The per-file scratch state {#analyse_file} starts each file with.

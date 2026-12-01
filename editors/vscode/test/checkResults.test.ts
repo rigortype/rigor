@@ -106,6 +106,12 @@ describe("utf16Column", () => {
     });
   }
 
+  it("reads a document with more lines than the file decodes to as UTF-8", () => {
+    const bytes = Uint8Array.from([...utf8('# encoding: Shift_JIS\nx = "'), 0x82, 0xa0, ...utf8('".foo\n')]);
+    const doc = '# encoding: Shift_JIS\nx = "あ".foo\n\nmore\n';
+    assert.equal(utf16Column(bytes, 1, 9, sourceDecoder(bytes, doc)), 9);
+  });
+
   it("reads a magic comment after leading blanks, as Prism does", () => {
     assert.equal(declaredDecoder(utf8("  # encoding: euc-jp\n"))?.encoding, "euc-jp");
   });

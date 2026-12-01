@@ -146,6 +146,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-130 | [Plugin-interface values: member dispatch, and `untyped` everywhere else](130-interface-typed-values-dispatch-under-untyped-parity.md) | Accepted (slice 1a landed in #2808; slice 1b landed in #2815; slice 2 landed in #2822) |
 | ADR-131 | [Declarations are contracts: documented intent as an RBS authoring source](131-declarations-are-contracts.md) | Accepted (`rigor-rbs-contract` skill and the ADR-108 amendment to `rigor-type-oracle` landed in #3061; the audit surface is #3062) |
 | ADR-132 | [One reflective-call view for every analysis](132-reflective-call-view.md) | Accepted (no slice landed yet; S0 is next) |
+| ADR-133 | [Present tense belongs to the state's owner: an ADR's status is a decision, pointers and a ledger](133-adr-status-ledger.md) | Proposed (awaiting the maintainer's decision; nothing implemented) |
 
 ## Adding a New ADR
 

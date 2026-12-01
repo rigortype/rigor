@@ -56,6 +56,17 @@ RSpec.describe Rigor::LanguageServer::SuppressionEdits do
       expect(apply(text, edit)).to eq("x = \"é😀\".foo  # rigor:disable call.undefined-method\n")
     end
 
+    # Review of #3499 — the edit is on the buffer the client sent, so a BOM in it is the client's U+FEFF, one unit.
+    # VS Code strips the BOM from its text and never sends one.
+    it "counts a BOM the client's buffer holds as one unit on line 0" do
+      text = "\uFEFFx = \"é\".foo\n"
+      edit = line_edit(text, 0)
+
+      # Byte 15 (BOM 3, `x = "é".foo` 12) is unit 12 (U+FEFF 1, then 11).
+      expect(edit.dig(:range, :start)).to eq(line: 0, character: 12)
+      expect(apply(text, edit)).to eq("\uFEFFx = \"é\".foo  # rigor:disable call.undefined-method\n")
+    end
+
     it "adds the rule to the line's existing marker instead of a second marker, space-separated" do
       text = "x.foo # rigor:disable call.wrong-arity\n"
       edited = apply(text, line_edit(text, 0))

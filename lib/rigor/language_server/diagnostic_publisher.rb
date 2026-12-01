@@ -214,8 +214,9 @@ module Rigor
           next if path.nil?
 
           # The round read the file from disk, so its columns are converted against the disk bytes, decoded as the
-          # file declares — not against the buffer the client sent, which is UTF-8 whatever the file's encoding.
-          line_index = LineIndex.for_file(path) || LineIndex.new(@buffer_table[uri]&.bytes || "")
+          # client decoded them: the buffer it sent is its text of that file (only on-disk buffers are published here).
+          client_text = @buffer_table[uri]&.bytes
+          line_index = LineIndex.for_file(path, client_text: client_text) || LineIndex.new(client_text || "")
           notify(uri, (by_path[path] || []).filter_map { |diagnostic| to_lsp_diagnostic(diagnostic, path, line_index) },
                  version: @buffer_table[uri]&.version)
         end

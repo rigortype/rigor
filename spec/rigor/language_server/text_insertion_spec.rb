@@ -27,6 +27,15 @@ RSpec.describe Rigor::LanguageServer::TextInsertion do
     expect(described_class.position("あ\r\n  😀x\n".b, 11)).to eq(line: 1, character: 4)
   end
 
+  # Review of #3499 — the bytes are the file on disk, whose leading BOM the client does not show: byte 10 of
+  # `<BOM>class A\nend\n` is after `class A`, unit 7, and byte 3 is unit 0.
+  it "skips a leading BOM on line 0" do
+    bytes = "\xEF\xBB\xBFclass A\nend\n".b
+
+    expect([described_class.position(bytes, 10), described_class.position(bytes, 3)])
+      .to eq([{ line: 0, character: 7 }, { line: 0, character: 0 }])
+  end
+
   it "is nil when the text changed anywhere but one insertion" do
     expect(described_class.insertion("a\nb\n".b, "x\na\nb\ny\n".b)).to be_nil
   end

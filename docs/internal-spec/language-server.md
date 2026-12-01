@@ -18,16 +18,20 @@ range, a document symbol, a selection range, an inlay hint, a text edit — MUST
 server converts at the boundary with one conversion (`LineIndex`).
 
 - A position MUST be converted against the text its column was computed from: a published diagnostic against the
-  bytes its analysis read, never a buffer edited since. A whole-project round read the file from disk, so its
-  diagnostics are converted against the disk bytes, decoded in the encoding the file's magic comment declares; a
-  buffer the client sent is UTF-8 whatever its magic comment says.
+  bytes its analysis read, never a buffer edited since. A buffer the client sent is UTF-8 whatever its magic comment
+  says. A whole-project round read the file from disk, so its diagnostics are converted against the disk bytes as
+  the client decoded them: in the encoding the file's magic comment declares only when that decoding gives exactly
+  the client's buffer, and as UTF-8 otherwise. A leading UTF-8 byte order mark on disk, which Prism counts in line
+  1's columns and a client does not show, counts zero units.
 - A line ends at `\n`, as Prism counts lines; a `\r` before it is not part of the line.
 - A column past the end of its line MUST clamp to the line's end, and one inside a character rounds down to the
-  character's start; neither raises. A byte not valid in the text's encoding counts one unit.
+  character's start; neither raises. A maximal subpart of bytes not valid in the text's encoding counts one unit, as
+  `String#scrub` and a decoding client replace it.
 - A diagnostic is a point: its range starts and ends at its position.
 
-`rigor check` keeps printing byte columns. The VS Code extension's check task converts them against the file;
-a contributed problem matcher cannot.
+`rigor check` keeps printing byte columns. The VS Code extension's check task converts them against the file as
+it is on disk when the run ends, by the same rules, taking an open document's text as the client's; a contributed
+problem matcher cannot convert.
 
 ## Editor settings
 

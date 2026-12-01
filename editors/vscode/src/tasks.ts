@@ -94,6 +94,10 @@ function readBytes(file: string): Uint8Array | undefined {
   }
 }
 
+function openText(file: string): string | undefined {
+  return workspace.textDocuments.find((doc) => doc.uri.scheme === "file" && doc.uri.fsPath === file)?.getText();
+}
+
 function folderKey(folder: WorkspaceFolder): string {
   return folder.uri.toString();
 }
@@ -231,7 +235,7 @@ export function checkTask(
               take(splitter.flush());
               // `rigor check` prints byte columns; VS Code counts UTF-16
               // code units. Each file is read as the run just read it.
-              results?.replace(folderKey(folder), groupFindings(toUtf16Columns(findings, readBytes)));
+              results?.replace(folderKey(folder), groupFindings(toUtf16Columns(findings, readBytes, openText)));
             }
             finish(code ?? 1);
           });

@@ -46,7 +46,8 @@ module Rigor
       end
 
       # The LSP position of byte `offset` in `bytes`: 0-based line, UTF-16 code units into it.
-      def position(bytes, offset) = LineIndex.new(bytes).position(offset)
+      # `bytes` are the file as it is on disk, so a leading BOM the client does not show is skipped.
+      def position(bytes, offset) = LineIndex.new(bytes, skip_bom: true).position(offset)
     end
   end
 end

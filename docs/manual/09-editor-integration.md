@@ -35,7 +35,7 @@ selection range, an inlay hint, an edit — counts UTF-16 code units, and so
 does every position it reads. `rigor check` prints columns as bytes, so
 `x = "あ😀".foo` reports `foo` at column 15 there and at UTF-16 character
 10 (0-based) from the server. The VS Code extension's `rigor: check` task
-converts each column against the file as the run read it. A problem matcher
+converts each column against the file as it is on disk when the run ends. A problem matcher
 cannot convert, so a `tasks.json` entry run with the `$rigor` matcher, or
 any other matcher that reads `rigor check` text, places a finding that
 follows non-ASCII text on its line too far to the right.

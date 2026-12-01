@@ -10,6 +10,7 @@ import {
   CheckFinding,
   LineSplitter,
   parseCheckLine,
+  declaredDecoder,
   sourceDecoder,
   toUtf16Columns,
   utf16Column,
@@ -59,17 +60,40 @@ describe("utf16Column", () => {
     assert.equal(utf16Column(utf8("a\n"), 4, 7), 7);
   });
 
-  it("decodes a file in the encoding its magic comment declares", () => {
-    // In Shift_JIS `あ` is the two bytes 0x82 0xA0: `foo` in `x = "あ".foo` is at byte 9 and unit 8.
-    const head = Array.from(utf8('# encoding: Shift_JIS\nx = "'));
-    const sjis = Uint8Array.from([...head, 0x82, 0xa0, ...utf8('".foo\n')]);
-    assert.equal(utf16Column(sjis, 1, 9), 8);
+  it("counts one unit per maximal invalid subpart", () => {
+    // `\xF0\x9F\x98` is a truncated `😀`: one U+FFFD, so `y` at byte 4 is unit 2.
+    assert.equal(utf16Column(Uint8Array.from([0x78, 0xf0, 0x9f, 0x98, 0x79, 0x0a]), 0, 4), 2);
   });
 
-  it("reads the magic comment on the second line after a shebang, and falls back to UTF-8", () => {
-    assert.equal(sourceDecoder(utf8("#!/usr/bin/env ruby\n# -*- coding: euc-jp -*-\n")).encoding, "euc-jp");
-    assert.equal(sourceDecoder(utf8("x = 1\n# encoding: euc-jp\n")).encoding, "utf-8");
-    assert.equal(sourceDecoder(utf8("# encoding: ASCII-8BIT\n")).encoding, "utf-8");
+  it("skips a leading BOM, which rigor counts and VS Code does not show", () => {
+    // `foo` in `<BOM>x.foo` is at byte 5 and unit 2.
+    assert.equal(utf16Column(Uint8Array.from([0xef, 0xbb, 0xbf, ...utf8("x.foo\n")]), 0, 5), 2);
+  });
+
+  // Review of #3499 — VS Code decodes by its own settings (UTF-8 by default),
+  // not by the magic comment. `foo` in Shift_JIS `x = "あ".foo` is at byte 9:
+  // unit 8 in a document VS Code decoded as Shift_JIS, unit 9 in one it
+  // decoded as UTF-8 (`x = "��".foo`).
+  const sjis = Uint8Array.from([...utf8('# encoding: Shift_JIS\nx = "'), 0x82, 0xa0, ...utf8('".foo\n')]);
+
+  it("decodes in the declared encoding when that gives the open document's text", () => {
+    const decoder = sourceDecoder(sjis, '# encoding: Shift_JIS\nx = "あ".foo\n');
+    assert.equal(decoder.encoding, "shift_jis");
+    assert.equal(utf16Column(sjis, 1, 9, decoder), 8);
+  });
+
+  it("decodes as UTF-8 when the open document was decoded as UTF-8, and for a file not open", () => {
+    const decoder = sourceDecoder(sjis, '# encoding: Shift_JIS\nx = "\uFFFD\uFFFD".foo\n');
+    assert.equal(decoder.encoding, "utf-8");
+    assert.equal(utf16Column(sjis, 1, 9, decoder), 9);
+    assert.equal(utf16Column(sjis, 1, 9, sourceDecoder(sjis)), 9);
+  });
+
+  it("reads the magic comment on the second line after a shebang only, and only for a WHATWG label", () => {
+    assert.equal(declaredDecoder(utf8("#!/usr/bin/env ruby\n# -*- coding: euc-jp -*-\n"))?.encoding, "euc-jp");
+    assert.equal(declaredDecoder(utf8("x = 1\n# encoding: euc-jp\n")), undefined);
+    assert.equal(declaredDecoder(utf8("# encoding: cp932\n")), undefined);
+    assert.equal(declaredDecoder(utf8("# encoding: ASCII-8BIT\n")), undefined);
   });
 });
 
@@ -100,6 +124,19 @@ describe("toUtf16Columns", () => {
       [10, 4, 6, 14],
     );
     assert.deepEqual(reads, ["/a.rb", "/b.rb", "/gone.rb"]);
+  });
+
+  it("decodes an open file as its document was decoded", () => {
+    const sjis = Uint8Array.from([...new TextEncoder().encode('# encoding: Shift_JIS\nx = "'), 0x82, 0xa0, 0x22, 0x2e]);
+    const open = (file: string): string | undefined =>
+      file === "/open.rb" ? '# encoding: Shift_JIS\nx = "あ".' : undefined;
+
+    const out = toUtf16Columns([finding("/open.rb", 1, 9), finding("/closed.rb", 1, 9)], () => sjis, open);
+
+    assert.deepEqual(
+      out.map((f) => f.column),
+      [8, 9],
+    );
   });
 });
 

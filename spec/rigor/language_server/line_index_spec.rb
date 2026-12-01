@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "tmpdir"
+
 require "rigor/language_server"
 
 # Issue #2795 — byte columns (Rigor's, Prism's) against UTF-16 code units (the LSP's). Every expected column below is
@@ -62,9 +64,11 @@ RSpec.describe Rigor::LanguageServer::LineIndex do
       expect(described_class.new(%(x = "あ".foo\n)).character(0, 7)).to eq(5)
     end
 
-    it "counts each byte that is not valid UTF-8 as one unit, without raising" do
-      # `\xE3\x81` is a truncated `あ`: two invalid bytes, two units, then `x` at byte 2.
-      expect(described_class.new("\xE3\x81x\n".b).character(0, 3)).to eq(3)
+    it "counts one unit per maximal invalid subpart, as `String#scrub` and a client do, without raising" do
+      # `\xF0\x9F\x98` is a truncated `😀`: one subpart, one U+FFFD, so `y` at byte 4 is unit 2.
+      expect(described_class.new("x\xF0\x9F\x98y\n".b).character(0, 4)).to eq(2)
+      # `\xE0\x80` is two subparts (`\x80` cannot follow `\xE0`): `x` at byte 2 is unit 2.
+      expect(described_class.new("\xE0\x80x\n".b).character(0, 2)).to eq(2)
     end
 
     it "decodes a file read from disk in its declared encoding" do
@@ -86,6 +90,55 @@ RSpec.describe Rigor::LanguageServer::LineIndex do
       expect(described_class.declared_encoding("# encoding: Shift_JIS\n".b)).to eq(Encoding::Shift_JIS)
       expect(described_class.declared_encoding("x = 1\n".b)).to eq(Encoding::UTF_8)
     end
+
+    it "reads the second line only after a shebang, and falls back to UTF-8 for a name Ruby does not know" do
+      expect(described_class.declared_encoding("#!/usr/bin/env ruby\n# -*- coding: euc-jp -*-\n".b))
+        .to eq(Encoding::EUC_JP)
+      expect(described_class.declared_encoding("x = 1\n# encoding: euc-jp\n".b)).to eq(Encoding::UTF_8)
+      expect(described_class.declared_encoding("# encoding: no-such-encoding\n".b)).to eq(Encoding::UTF_8)
+    end
+  end
+
+  # Review of #3499 — a client decodes a file by its own settings, not by the magic comment. `x = "あ".foo` in
+  # Shift_JIS puts `foo` at byte 9: unit 8 for a client that decoded Shift_JIS (`あ`), unit 9 for one that decoded
+  # UTF-8 (`\x82` and `\xA0` are two invalid subparts, two U+FFFD).
+  describe ".for_file" do
+    let(:sjis) { "# encoding: Shift_JIS\nx = \"\x82\xA0\".foo\n".b }
+
+    def index_for(bytes, client_text)
+      Dir.mktmpdir("rigor-line-index-") do |dir|
+        path = File.join(dir, "a.rb")
+        File.binwrite(path, bytes)
+        described_class.for_file(path, client_text: client_text)
+      end
+    end
+
+    it "decodes in the declared encoding when that gives exactly the client's text" do
+      expect(index_for(sjis, %(# encoding: Shift_JIS\nx = "あ".foo\n)).character(1, 9)).to eq(8)
+    end
+
+    it "decodes as UTF-8 when the client decoded the file as UTF-8" do
+      expect(index_for(sjis, %(# encoding: Shift_JIS\nx = "\uFFFD\uFFFD".foo\n)).character(1, 9)).to eq(9)
+    end
+
+    it "decodes as UTF-8 without a client text" do
+      expect(index_for(sjis, nil).character(1, 9)).to eq(9)
+    end
+
+    it "skips a leading UTF-8 BOM, which Prism counts and a client does not show" do
+      # `foo` in `<BOM>x.foo` is at Prism's byte column 5 and the client's unit 2.
+      index = index_for("\xEF\xBB\xBFx.foo\n".b, "x.foo\n")
+
+      expect([index.character(0, 5), index.byte_column(0, 2), index.character(0, 1)]).to eq([2, 5, 0])
+    end
+
+    it "is nil for a file it cannot read" do
+      expect(described_class.for_file("/nonexistent/rigor/line_index.rb")).to be_nil
+    end
+  end
+
+  it "keeps a leading BOM in a client's own text, where the client counts U+FEFF as one unit" do
+    expect(described_class.new("\uFEFFx.foo\n").character(0, 5)).to eq(3)
   end
 
   describe "#byte_column" do

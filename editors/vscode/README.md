@@ -342,9 +342,12 @@ rule is read as having that rule. Summary lines such as
 are not problems.
 
 `rigor check` prints `COL` in bytes, while VS Code counts UTF-16 code
-units. The task converts each column against the file as the run read it
-(decoded in the encoding its magic comment declares), so a finding after
-`s = "日本語"; ` on its line lands on its own column.
+units. The task converts each column against the file as it is on disk
+when the run ends, so a finding after `s = "日本語"; ` on its line lands
+on its own column. The file is read as UTF-8, as VS Code reads it by
+default; a file open in an editor that VS Code decoded in the encoding its
+magic comment declares is read in that encoding. A leading byte order mark
+is not counted.
 
 Relative paths resolve against the project root (`rigor.rootDir`, or
 the folder itself). Absolute paths are used as given. An absolute

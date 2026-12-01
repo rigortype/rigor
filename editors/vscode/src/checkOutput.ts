@@ -59,13 +59,14 @@ const CR = 0x0d;
 // A Ruby magic comment naming the source encoding (`# encoding: Shift_JIS`,
 // `# -*- coding: euc-jp -*-`), read where Ruby reads it: the first line, or
 // the second after a shebang.
-const MAGIC_ENCODING = /^#.*coding[:=]\s*([\w.-]+)/;
+const MAGIC_ENCODING = /^#.*?coding\s*[:=]\s*([\w.-]+)/i;
 
 /**
- * The decoder for the encoding a Ruby source declares, as `rigor check` read
- * it: UTF-8 when the file declares none or one this runtime cannot decode.
+ * The decoder for the encoding a Ruby source declares in a magic comment, or
+ * undefined when it declares none or one that is not a WHATWG label this
+ * runtime decodes (`cp932`, `binary`, `ASCII-8BIT`).
  */
-export function sourceDecoder(bytes: Uint8Array): TextDecoder {
+export function declaredDecoder(bytes: Uint8Array): TextDecoder | undefined {
   const head = new TextDecoder("latin1").decode(bytes.subarray(0, 512)).split("\n", 2);
   const lines = head[0]?.startsWith("#!") ? head.slice(0, 2) : head.slice(0, 1);
   for (const line of lines) {
@@ -74,11 +75,29 @@ export function sourceDecoder(bytes: Uint8Array): TextDecoder {
       try {
         return new TextDecoder(m[1]);
       } catch {
-        break; // not a label this runtime knows (`binary`, `ASCII-8BIT`)
+        return undefined;
       }
     }
   }
-  return new TextDecoder("utf-8");
+  return undefined;
+}
+
+/**
+ * The decoder that gives the text VS Code shows for a file. VS Code ignores
+ * Ruby magic comments and reads UTF-8 by default, so the declared encoding
+ * applies only to a file open as `clientText` that it decodes to exactly;
+ * every other file is read as UTF-8.
+ */
+export function sourceDecoder(bytes: Uint8Array, clientText?: string): TextDecoder {
+  const utf8 = new TextDecoder("utf-8");
+  if (clientText === undefined) {
+    return utf8;
+  }
+  const declared = declaredDecoder(bytes);
+  if (declared === undefined || declared.encoding === "utf-8") {
+    return utf8;
+  }
+  return declared.decode(bytes) === clientText ? declared : utf8;
 }
 
 /**
@@ -104,25 +123,39 @@ export function utf16Column(bytes: Uint8Array, line: number, column: number, dec
   if (end > start && bytes[end - 1] === CR) {
     end -= 1;
   }
-  const prefix = bytes.subarray(start, start + Math.min(Math.max(column, 0), end - start));
-  // `stream: true` holds back a character the prefix cuts off, so a column
-  // inside one counts up to its start.
-  const text = decoder.decode(prefix, { stream: true });
+  const cut = start + Math.min(Math.max(column, 0), end - start);
+  const head = decoder.decode(bytes.subarray(start, cut));
+  // A cut between two characters, or two invalid subparts (one U+FFFD each),
+  // decodes the line as its two halves do.
+  if (cut === end || head + decoder.decode(bytes.subarray(cut, end)) === decoder.decode(bytes.subarray(start, end))) {
+    return head.length;
+  }
+  // A cut inside one: `stream: true` holds its bytes back, so the column
+  // counts up to its start.
+  const text = decoder.decode(bytes.subarray(start, cut), { stream: true });
   decoder.decode(); // reset
   return text.length;
 }
 
+/** The text of a file open in the editor, or undefined when it is not open. */
+export type OpenText = (file: string) => string | undefined;
+
 /**
  * The findings with every column converted from bytes to UTF-16 code units
- * against its file's text, read once per file. A file that cannot be read
- * keeps its byte columns.
+ * against its file as it is on disk, read once per file and decoded as the
+ * editor decodes it (`sourceDecoder`). A file that cannot be read keeps its
+ * byte columns.
  */
-export function toUtf16Columns(findings: CheckFinding[], readBytes: ReadBytes): CheckFinding[] {
+export function toUtf16Columns(
+  findings: CheckFinding[],
+  readBytes: ReadBytes,
+  openText: OpenText = () => undefined,
+): CheckFinding[] {
   const files = new Map<string, { bytes: Uint8Array; decoder: TextDecoder } | undefined>();
   return findings.map((finding) => {
     if (!files.has(finding.file)) {
       const bytes = readBytes(finding.file);
-      files.set(finding.file, bytes && { bytes, decoder: sourceDecoder(bytes) });
+      files.set(finding.file, bytes && { bytes, decoder: sourceDecoder(bytes, openText(finding.file)) });
     }
     const source = files.get(finding.file);
     if (!source) {

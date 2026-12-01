@@ -897,19 +897,37 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
       payload&.dig(:params, :diagnostics)
     end
 
-    # Issue #2795 — a round reads the file from disk, so its columns count the disk bytes as the file declares them.
-    # In Shift_JIS `あ` is two bytes: `foo` in `x = "あ".foo` is at byte 9 and unit 8. Read as the UTF-8 buffer the
-    # client sent, byte 9 would be unit 7.
-    it "converts a round's columns against the file on disk, in its declared encoding" do
+    # Issue #2795 — a round reads the file from disk, so its columns count the disk bytes as the client decoded them.
+    # In Shift_JIS `あ` is two bytes: `foo` in `x = "あ".foo` is at byte 9. A client that decoded Shift_JIS shows it
+    # at unit 8; one that decoded UTF-8, as VS Code does by default, shows `x = "��".foo` and `foo` at unit 9.
+    def round_start(dir, disk, buffer)
+      path = File.join(dir, "file.rb")
+      File.binwrite(path, disk)
+      uri = "file://#{path}"
+      buffer_table.open(uri: uri, bytes: buffer, version: 1)
+      Dir.chdir(dir) { publisher_for(context_for(dir)).publish_project(uri) }
+      diagnostics_for(uri).first[:range][:start]
+    end
+
+    let(:sjis) { "# encoding: Shift_JIS\nx = \"\x82\xA0\".foo\n".b }
+
+    it "converts a round's columns in the declared encoding for a client that decoded the file in it" do
       Dir.mktmpdir("rigor-lsp-round-sjis-") do |dir|
-        path = File.join(dir, "sjis.rb")
-        File.binwrite(path, "# encoding: Shift_JIS\nx = \"\x82\xA0\".foo\n".b)
-        uri = "file://#{path}"
-        buffer_table.open(uri: uri, bytes: %(# encoding: Shift_JIS\nx = "あ".foo\n), version: 1)
+        expect(round_start(dir, sjis, %(# encoding: Shift_JIS\nx = "あ".foo\n))).to eq(line: 1, character: 8)
+      end
+    end
 
-        Dir.chdir(dir) { publisher_for(context_for(dir)).publish_project(uri) }
+    it "converts a round's columns as UTF-8 for a client that decoded the file as UTF-8" do
+      Dir.mktmpdir("rigor-lsp-round-sjis-utf8-") do |dir|
+        buffer = %(# encoding: Shift_JIS\nx = "\uFFFD\uFFFD".foo\n)
+        expect(round_start(dir, sjis, buffer)).to eq(line: 1, character: 9)
+      end
+    end
 
-        expect(diagnostics_for(uri).first[:range][:start]).to eq(line: 1, character: 8)
+    it "skips a leading BOM on disk that the client does not show" do
+      # `"a".foo` after the 3-byte BOM: Prism reports `foo` at byte 7, the client's unit 4.
+      Dir.mktmpdir("rigor-lsp-round-bom-") do |dir|
+        expect(round_start(dir, "\xEF\xBB\xBF\"a\".foo\n".b, %("a".foo\n))).to eq(line: 0, character: 4)
       end
     end
 

@@ -1,4 +1,4 @@
-# The release-gate perf bench runs with parameter_inference off, and its wall baseline is re-anchored on three runs
+# The perf bench and the per-PR allocation A/B run with parameter_inference off, and the bench's wall baseline is re-anchored on three runs
 
 - **PR:** [#3497](https://github.com/rigortype/rigor/pull/3497)
 - **Issue:** none
@@ -22,6 +22,10 @@ carried out.
   keep cwd-based discovery otherwise. Older corpora have no gates file, so they behave as before;
   the v0.4.9 tag's file includes `.rigor.dist.yml` and only flips the key. The alternative, a
   bench-owned config, would drift from the corpus's own paths and settings.
+- **The per-PR A/B.** Left on discovery, the "Engine allocations" job would measure the key-on
+  configuration from the v0.4.9 merge bases on, about three times the cost of the bench's series
+  and of the job's own history. On the coordinator's ruling it follows the bench's rule, with both
+  engines on one configuration: the gates file only when every tree checked has one.
 - **Wall re-anchor.** Keeping 56.472 leaves every run red (key-off runs measured 69 to 124 s).
   Taking one run's wall is what the v0.4.6 ruling forbids. The median across three independent
   dispatches of each run's lower-rep wall re-anchors on several draws.
@@ -29,7 +33,9 @@ carried out.
 ## Decision
 
 The bench passes `.rigor.gates.yml` when the corpus has it, prints the configuration and records
-it as `"config"` in the suggested baseline. The baseline was recalibrated from release-gate runs
+it as `"config"` in the suggested baseline. The per-PR A/B (`tool/engine_alloc_ab.rb`) applies the
+same rule through `EngineAllocAB.gates_config`, hands the one choice to both engines, and names it
+in the job summary; the bench's `corpus_config` delegates to it. The baseline was recalibrated from release-gate runs
 46638395806, 46638423061 and 46639695255 (lower-rep walls 74.328, 68.975 and 123.797 s). The
 committed targets are run 46638395806's artifact: allocations 83,997,828, peak_rss_kb 918,956,
 diagnostics 1, and wall_s 74.328, the median, which moves the ceiling from 68 s to 89 s. The band
@@ -38,7 +44,7 @@ in `bench/thresholds.yml` is unchanged. Allocations are 3.2% above the v0.4.9 re
 
 ## To undo
 
-Drop the `corpus_config` selection in `tool/bench.rb` (and the `config:` argument of
-`EngineAllocAB.run_check`) and restore `bench/baseline.json` to its v0.4.9 calibration
+Drop `EngineAllocAB.gates_config` and its callers in `tool/bench.rb` and
+`tool/engine_alloc_ab.rb` (and the `config` arguments of `run_check`, `measure` and `run_child`) and restore `bench/baseline.json` to its v0.4.9 calibration
 (207,817,899 allocations, wall_s 56.472). The next corpus advance calibrates with whatever this
 decision leaves in place.

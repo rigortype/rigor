@@ -121,10 +121,10 @@ module Bench
   CHECKOUT_CLI = File.join(ROOT, "lib", "rigor", "cli.rb")
 
   # The corpus's key-off configuration (see "Configuration" in the header), relative to the corpus root.
-  GATES_CONFIG = ".rigor.gates.yml"
+  GATES_CONFIG = EngineAllocAB::GATES_CONFIG
 
   # What the suggested baseline and the output say when the corpus has no gates file.
-  DEFAULT_DISCOVERY = "default discovery"
+  DEFAULT_DISCOVERY = EngineAllocAB.config_label(nil)
 
   module_function
 
@@ -256,9 +256,8 @@ module Bench
   end
 
   # `.rigor.gates.yml` when the corpus ships one, else nil (cwd-based discovery). See "Configuration" in the header.
-  def corpus_config(corpus_dir)
-    GATES_CONFIG if File.file?(File.join(corpus_dir, GATES_CONFIG))
-  end
+  # The per-PR A/B's rule (`EngineAllocAB.gates_config`), so the two series read one configuration.
+  def corpus_config(corpus_dir) = EngineAllocAB.gates_config(corpus_dir)
 
   # The committed baseline, read BEFORE measuring: it names the corpus. Unreadable used to mean "uncalibrated, pass";
   # now it would mean "measure some other tree", so it stops instead.
@@ -387,7 +386,7 @@ module Bench
     gate(results, baseline, corpus, options)
   end
 
-  def config_label(config) = config ? "--config #{config}" : DEFAULT_DISCOVERY
+  def config_label(config) = EngineAllocAB.config_label(config)
 
   def gate(results, baseline, corpus, options)
     band = load_thresholds(options[:thresholds])

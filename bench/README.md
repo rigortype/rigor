@@ -44,7 +44,8 @@ corpus without it (every tag before v0.4.9) keeps cwd-based discovery, as
 before. The run prints the configuration it used on a `Config:` line and in
 its verdict, and the suggested baseline records it as `"config"`
 (`.rigor.gates.yml` or `default discovery`), so a committed baseline names the
-configuration its numbers were measured with.
+configuration its numbers were measured with. The per-PR engine A/B (below)
+uses the same rule.
 
 What the corpus run does not reproduce:
 
@@ -136,6 +137,13 @@ charges each step to its PR: the merge base's engine and the PR's engine each
 run `rigor check --no-cache lib` over the merge base's tree, in fresh
 processes, and the job summary reports the delta. It warns past
 `pr_allocations_pct` in `thresholds.yml` and never fails the PR.
+
+It reads the configuration the release gate does (see "The configuration"
+above): `--config .rigor.gates.yml` when the corpus ships that file, and
+cwd-based discovery otherwise, named in the job summary. Both engines check the
+one corpus tree and receive the same choice; `EngineAllocAB.gates_config` names
+the gates file only when every tree it is given has one, so the two engines
+never run under different configurations.
 
 It measures only what that run executes. Rigor's own configuration loads no
 plugin, so of `plugins/` only the rbs-inline ingestion the engine runs by

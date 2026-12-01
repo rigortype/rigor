@@ -276,11 +276,11 @@ rigor lens [options] FILE...
 | `--config=PATH` | Path to `.rigor.yml`. Overrides auto-discovery. |
 | `--format=FORMAT` | Output format (`text` or `json`). Default: `text`. |
 | `--workers=N` | Worker process count for a cold run. |
-| `--claims=REQUEST` | Check documentation type claims against authored contracts (unreleased). Requires `--format=json`. |
+| `--claims=REQUEST` | Check documentation type claims against authored contracts. Requires `--format=json`. |
 
 `rigor lens` performs the same incremental analysis as `rigor check --incremental` and shares its cache (`.rigor/cache`). The first execution on a file costs a full check, while subsequent runs reuse the recorded cache.
 
-`--claims=REQUEST` checks documentation type claims against authored contracts in the same run (unreleased). It requires `--format=json` and a UTF-8 JSON request following the [claims contract](../internal-spec/lens-claims.md). The `claims` section reports each claim's verdict; a conflict does not change the exit status. An invalid or stale request exits `64` without a document. Claims do not alter analysis, diagnostics or cached types.
+`--claims=REQUEST` checks documentation type claims against authored contracts in the same run. It requires `--format=json` and a UTF-8 JSON request following the [claims contract](../internal-spec/lens-claims.md). The `claims` section reports each claim's verdict; a conflict does not change the exit status. An invalid or stale request exits `64` without a document. Claims do not alter analysis, diagnostics or cached types.
 
 ### Text representation
 

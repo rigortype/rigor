@@ -7,12 +7,14 @@ Status: **Accepted, 2026-05-11; implemented in v0.1.4.**
 plugin. ADR-16 follow-up (resolver-chain wiring for the
 synthetic-method tier) remains demand-driven.
 
-Three parts of the design below were not built as written, each
-marked where it stands (2026-12-01): the plugin maps only the five
-shape projections, with no `degraded` / `unsupported` marker for the
-other TypeScript names (§ "Translation table: TypeScript → Rigor"), and
-the resolver chain reports no `type-node-shadow` conflict
-(§ "`Plugin::TypeNodeResolver` shape", conflict policy).
+Three parts of the design below were not built as written
+(2026-12-01). The plugin maps only the five shape projections, and
+there is no `degraded` / `unsupported` marker for the other
+TypeScript names (marked at § "Translation table: TypeScript → Rigor").
+The resolver chain reports no `type-node-shadow` conflict (marked at
+the conflict policy in § "`Plugin::TypeNodeResolver` shape"). The same
+three identifiers recur in § "Public-API drift surface", the slicing
+and WD3, and none of them exists.
 
 ## Context
 
@@ -362,6 +364,10 @@ This ADR adds:
   - `plugin.typescript-utility-types.unsupported` (TS name
     with no Rigor analogue).
 
+> **As built (2026-12-01).** Neither `plugin.typescript-utility-types.*`
+> identifier was implemented (see the note under § "Translation table:
+> TypeScript → Rigor").
+
 All updates land in `spec/rigor/public_api_drift_spec.rb` in
 the same commit as the implementation.
 
@@ -445,7 +451,9 @@ registering resolvers for the same name signals a
 configuration choice (the user installed both); first-wins
 matches the convention of `Plugin::Base#diagnostics_for_file`
 (registration order). The `plugin.<id>.type-node-shadow`
-diagnostic surfaces the conflict so the user can pick.
+diagnostic surfaces the conflict so the user can pick. (As built: that
+diagnostic was never implemented; see the note in § "`Plugin::TypeNodeResolver`
+shape".)
 
 ### WD4 — Why don't function-type projections (`Parameters<F>`, `ReturnType<F>`) land in this ADR?
 

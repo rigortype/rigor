@@ -23,12 +23,14 @@ module Rigor
       include BufferResolution
 
       # The kind names, as the client's `inlayHints` setting map and `.rigor.yml`'s `lsp.inlay_hints` (snake-cased)
-      # spell them, with the value a kind takes when neither side sets it.
+      # spell them, with the value a kind takes when neither side sets it. Every kind is off until the editor switches
+      # it on: requests run serially on the server's loop, cannot be cancelled and re-type the whole file each time,
+      # so on a large file each one holds hover and completion for seconds.
       DEFAULT_KINDS = {
-        "variableTypes" => true,
-        "blockParameterTypes" => true,
-        "returnTypes" => true,
-        "parameterNames" => true
+        "variableTypes" => false,
+        "blockParameterTypes" => false,
+        "returnTypes" => false,
+        "parameterNames" => false
       }.freeze
 
       # LSP `InlayHintKind`.
@@ -86,6 +88,10 @@ module Rigor
         # Calls whose positional arguments are another method's, so the callee's own parameter names mislead.
         FORWARDING_CALLS = %i[send public_send __send__].freeze
 
+        # A method called by name: not `[]`, `[]=`, an attribute writer (`x=`) or an operator, whose arguments the
+        # source does not write as a parenthesised list.
+        PLAIN_METHOD_NAME = /\A[A-Za-z_][A-Za-z0-9_]*[?!]?\z/
+
         SCOPE_NODES = [Prism::ClassNode, Prism::ModuleNode, Prism::ProgramNode].freeze
 
         # An rbs-inline annotation: a method type (`#:`) or an `@rbs` tag.
@@ -101,6 +107,7 @@ module Rigor
           @end = position_tuple(range[:end])
           @hints = []
           @singleton_class_depth = 0
+          @loop_depth = 0
         end
 
         def collect(root)
@@ -116,6 +123,7 @@ module Rigor
           when *SCOPE_NODES then visit_children(node, Set.new)
           when Prism::DefNode then visit_def(node)
           when Prism::BlockNode, Prism::LambdaNode then visit_block(node, bound)
+          when Prism::WhileNode, Prism::UntilNode, Prism::ForNode then in_loop { visit_children(node, bound) }
           when Prism::LocalVariableWriteNode then visit_local_write(node, bound)
           when Prism::LocalVariableTargetNode,
                Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode
@@ -150,8 +158,23 @@ module Rigor
           visit_children(node, bound)
         end
 
-        # A block sees the enclosing locals, and the ones it introduces are its own.
+        # A loop or block body runs more than once, and the engine's answer for a local carried around it can be a value
+        # the first iterations reach rather than every value (#1220, #2925):
+        # `i = 0; while i < 10; j = i + 1; i = j; end` types `j` as `1 | 2 | 3`. Inside one, at any depth, a type hint
+        # that pins values is withheld ({#describe}).
+        def in_loop
+          @loop_depth += 1
+          yield
+        ensure
+          @loop_depth -= 1
+        end
+
+        # A block sees the enclosing locals, and the ones it introduces are its own. Its parameters are inside it.
         def visit_block(node, bound)
+          in_loop { visit_block_body(node, bound) }
+        end
+
+        def visit_block_body(node, bound)
           inner = bound.dup
           params = node.parameters
           params = params.parameters if params.is_a?(Prism::BlockParametersNode)
@@ -274,7 +297,7 @@ module Rigor
         def parameter_name_hints(call)
           args = positional_arguments(call)
           return if args.nil? || args.size < 2
-          return if FORWARDING_CALLS.include?(call.name)
+          return if FORWARDING_CALLS.include?(call.name) || !PLAIN_METHOD_NAME.match?(call.name)
           return unless args.any? { |arg| within?(start_position(arg.location)) }
 
           names = callee_parameter_names(call, args.size)
@@ -367,15 +390,31 @@ module Rigor
         end
 
         # The type as hover and `rigor type-of` describe it, a union over {UNION_BUDGET} members shortened; nil for a
-        # type that claims nothing.
+        # type that claims nothing, or one that pins values inside a loop or block ({#in_loop}).
         def describe(type)
           return nil if type.nil? || opaque?(type)
+          return nil if @loop_depth.positive? && value_precise?(type)
 
           if type.is_a?(Type::Union) && type.members.size > UNION_BUDGET
             return "#{type.members.first(UNION_BUDGET).map(&:describe).join(' | ')} | …"
           end
 
           type.describe
+        end
+
+        # Whether the type pins values rather than a class: a literal, a bounded integer or float range, or a type
+        # carrying one as a union member, element or type argument. `Integer` and `String` do not.
+        def value_precise?(type)
+          case type
+          when Type::Constant then true
+          when Type::IntegerRange, Type::FloatRange then !type.universal?
+          when Type::Union then type.members.any? { |member| value_precise?(member) }
+          when Type::Tuple then type.elements.any? { |element| value_precise?(element) }
+          when Type::HashShape then type.pairs.each_value.any? { |value| value_precise?(value) }
+          when Type::Nominal then type.type_args.any? { |arg| value_precise?(arg) }
+          when Type::Refined, Type::Difference then value_precise?(type.base)
+          else false
+          end
         end
 
         def shorten_rbs(rendered)

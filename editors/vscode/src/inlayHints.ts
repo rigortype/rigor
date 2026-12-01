@@ -1,8 +1,12 @@
 // Rigor's inlay hints (#2727): the per-kind settings the server reads, and
-// the `Rigor: Toggle Inlay Hints` command, which hides Rigor's hints without
-// touching `editor.inlayHints.enabled` (that would hide every extension's).
-// The kinds are specified in `docs/internal-spec/language-server.md`
-// § "Inlay hints".
+// the `Rigor: Toggle Inlay Hints` command, which shows or hides Rigor's hints
+// without touching `editor.inlayHints.enabled` (that would hide every
+// extension's). The kinds are specified in
+// `docs/internal-spec/language-server.md` § "Inlay hints".
+//
+// Every kind is off by default: the server answers each request by typing
+// the whole file, serially and without cancellation, so on a large file the
+// requests an editor sends on its own would hold hover and completion.
 
 /** The kinds, as `rigor.inlayHints.<kind>` and the server spell them. */
 export const INLAY_HINT_KINDS = [
@@ -13,41 +17,60 @@ export const INLAY_HINT_KINDS = [
 ] as const;
 
 /** The default of every `rigor.inlayHints.<kind>` setting (package.json). */
-export const INLAY_HINT_DEFAULT = true;
+export const INLAY_HINT_DEFAULT = false;
 
 /** The part of `WorkspaceConfiguration` this module reads. */
 export interface KindReader {
   get<T>(key: string, fallback?: T): T | undefined;
 }
 
-/** The `inlayHints` map sent to the server, one Boolean per kind. */
-export function inlayHintKinds(cfg: KindReader): Record<string, unknown> {
+/**
+ * The `inlayHints` map sent to the server, one Boolean per kind: the
+ * settings, or every kind on (`true`) or off (`false`) while the toggle
+ * command overrides them.
+ */
+export function inlayHintKinds(
+  cfg: KindReader,
+  override?: boolean,
+): Record<string, unknown> {
   const kinds: Record<string, unknown> = {};
   for (const kind of INLAY_HINT_KINDS) {
-    kinds[kind] = cfg.get<unknown>(`inlayHints.${kind}`, INLAY_HINT_DEFAULT);
+    kinds[kind] =
+      override ?? cfg.get<unknown>(`inlayHints.${kind}`, INLAY_HINT_DEFAULT);
   }
   return kinds;
 }
 
+/** Whether the settings switch any kind on. */
+export function anyKindOn(cfg: KindReader): boolean {
+  return INLAY_HINT_KINDS.some(
+    (kind) => cfg.get<unknown>(`inlayHints.${kind}`, INLAY_HINT_DEFAULT) === true,
+  );
+}
+
 /**
- * Shows or hides Rigor's hints in this window. Hiding answers the editor's
- * request with no hints instead of asking the server, so it takes effect at
- * once and leaves the settings, the server and other extensions alone. The
- * state lasts for the session.
+ * `Rigor: Toggle Inlay Hints`, for the session: the first use turns every
+ * kind on when the settings show none (and off when they show some), and
+ * each later use flips that. While it hides them, the editor's requests are
+ * answered with no hints instead of reaching the server.
  */
 export class InlayHintToggle {
-  private shown = true;
+  private forced: boolean | undefined;
   private readonly refreshers = new Set<() => void>();
 
-  get visible(): boolean {
-    return this.shown;
+  /** `true` / `false` while the command overrides the settings, else undefined. */
+  get override(): boolean | undefined {
+    return this.forced;
   }
 
-  /** Flips the state, asks every client to re-request, and returns it. */
-  toggle(): boolean {
-    this.shown = !this.shown;
+  /**
+   * Flips what is shown, given whether hints show now under the settings,
+   * asks every client to re-request, and returns the new state.
+   */
+  toggle(shownBySettings: boolean): boolean {
+    this.forced = !(this.forced ?? shownBySettings);
     this.refresh();
-    return this.shown;
+    return this.forced;
   }
 
   /** Asks every registered client to re-request its hints. */
@@ -69,5 +92,5 @@ export class InlayHintToggle {
     range: R,
     token: T,
     next: (document: D, range: R, token: T) => H,
-  ): H | [] => (this.shown ? next(document, range, token) : []);
+  ): H | [] => (this.forced === false ? [] : next(document, range, token));
 }

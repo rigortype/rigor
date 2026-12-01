@@ -26,10 +26,10 @@ describe("editorSettings", () => {
     assert.deepEqual(editorSettings(cfg), {
       diagnostics: { minimumSeverity: "hint" },
       inlayHints: {
-        variableTypes: true,
-        blockParameterTypes: true,
-        returnTypes: true,
-        parameterNames: true,
+        variableTypes: false,
+        blockParameterTypes: false,
+        returnTypes: false,
+        parameterNames: false,
       },
     });
   });
@@ -39,15 +39,15 @@ describe("editorSettings", () => {
   it("wraps the section in `rigor` for initialize and didChangeConfiguration", () => {
     const cfg = reader({
       "diagnostics.minimumSeverity": "error",
-      "inlayHints.parameterNames": false,
+      "inlayHints.parameterNames": true,
     });
     const section = {
       diagnostics: { minimumSeverity: "error" },
       inlayHints: {
-        variableTypes: true,
-        blockParameterTypes: true,
-        returnTypes: true,
-        parameterNames: false,
+        variableTypes: false,
+        blockParameterTypes: false,
+        returnTypes: false,
+        parameterNames: true,
       },
     };
     assert.deepEqual(initializationOptions(cfg), { rigor: section });
@@ -106,10 +106,10 @@ describe("folderSettings", () => {
         rigor: {
           diagnostics: { minimumSeverity: value },
           inlayHints: {
-            variableTypes: true,
-            blockParameterTypes: true,
-            returnTypes: true,
-            parameterNames: true,
+            variableTypes: false,
+            blockParameterTypes: false,
+            returnTypes: false,
+            parameterNames: false,
           },
         },
       },

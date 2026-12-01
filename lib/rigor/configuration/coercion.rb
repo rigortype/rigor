@@ -306,7 +306,8 @@ module Rigor
         raise ConfigurationError, "lsp must be a mapping, got #{section.inspect}" unless section.is_a?(Hash)
 
         reject_unknown_keys("lsp", section, Defaults::DEFAULTS.fetch("lsp").keys)
-        hints = section.fetch("inlay_hints", nil) || {}
+        hints = section.fetch("inlay_hints", nil)
+        hints = {} if hints.nil?
         raise ConfigurationError, "lsp.inlay_hints must be a mapping, got #{hints.inspect}" unless hints.is_a?(Hash)
 
         kinds = Defaults::DEFAULTS.dig("lsp", "inlay_hints")

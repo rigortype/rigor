@@ -49,7 +49,7 @@ existed.
 | Key | Type | Default | Effect |
 | --- | --- | --- | --- |
 | `diagnostics.minimumSeverity` | `"error"`, `"warning"`, `"info"` or `"hint"` | `"hint"` | A published diagnostic whose LSP severity is less severe than this is left out. A publish whose diagnostics are all left out MUST still be sent, with an empty list, so the markers already shown are cleared. |
-| `inlayHints` | object of kind name to Boolean | `{}` | Switches each [inlay-hint kind](#inlay-hints) on or off; a kind left out takes its default. A kind name the server does not define is kept, without a log line. |
+| `inlayHints` | object of kind name to Boolean | `{}` | Switches each [inlay-hint kind](#inlay-hints) on or off; a kind left out takes its default (off). A kind name the server does not define is kept, without a log line. |
 
 There is no hover-verbosity key: the hover has one form, so there is nothing for such a key to switch.
 
@@ -91,14 +91,23 @@ union member, as a type argument, or as a generic whose arguments the engine doe
 `bot`. A hint never reads `untyped`. A union of more than three members is shortened to its first three and a
 trailing `| …`.
 
+Inside the body of a `while`, `until` or `for` loop, or of a block or lambda, at any depth, a `variableTypes` or
+`blockParameterTypes` hint MUST NOT be emitted when the type pins values: a literal (including `nil`), a bounded
+integer or float range, or a type carrying one as a union member, element or type argument. The engine's answer
+for a local carried around a loop can name only the values the first iterations reach (#1220, #2925), so a
+value-precise type there can be wrong; a class type (`Integer`, `String`, `Array[String]`) is still shown. No
+wider type is substituted.
+
 | Kind | Where | Label | Withheld when |
 | --- | --- | --- | --- |
 | `variableTypes` | After a local variable's name where the local is first bound in its scope (a `def`, `class`, `module` or the file; a block sees the enclosing locals) | `: T`, `T` as hover and `rigor type-of` describe the assignment | The right-hand side is a literal (number, string, symbol, regexp, `true` / `false` / `nil`, array, hash, range, lambda) or `X.new` on a constant; the local is reassigned, op-assigned (`x += 1`, `x \|\|= y`) or bound by a multiple assignment, `rescue => e`, a `for` loop or a pattern. |
 | `blockParameterTypes` | After a block's required or optional parameter | `: T`, the parameter's type at block entry, as a read of it there describes it | Numbered parameters and `it`, which have no place to put a hint. |
 | `returnTypes` | After a `def`'s parameter list (or its name, when it has none) | `-> T`, the return `rigor sig-gen` would write: the same inferred type, elaborated and erased to RBS and parenthesised as a union | The `def` is declared: an RBS signature for the method on its class (its own or inherited), or an rbs-inline annotation (`#:` or `# @rbs`) in the comment block right above it or on its line. A top-level `def`, a `def` on an object other than `self`, and `initialize`. |
-| `parameterNames` | Before a positional argument | `name:` | The call has fewer than two positional arguments; it has a splat or `...`; the argument is a local or method call spelled as the parameter; the receiver's type does not name one class whose RBS declares the method (a `Dynamic` or union receiver); the overloads that take that many positional arguments disagree on the name, name none, or bind the argument to a rest; the call is `send`, `public_send` or `__send__`. Keyword and block arguments never get a hint. |
+| `parameterNames` | Before a positional argument | `name:` | The call has fewer than two positional arguments; it has a splat or `...`; the argument is a local or method call spelled as the parameter; the receiver's type does not name one class whose RBS declares the method (a `Dynamic` or union receiver); the overloads that take that many positional arguments disagree on the name, name none, or bind the argument to a rest; the call is `send`, `public_send` or `__send__`, or a method not called by name: `[]`, `[]=`, an attribute writer or an operator. Keyword and block arguments never get a hint. |
 
-Each kind defaults on. An editor switches a kind with the `inlayHints` setting; a project switches one off with
+Each kind defaults off: the server answers requests serially on its loop, cannot cancel one, and types the whole
+file for each, so the requests an editor sends on its own (on open, after an edit, on scroll) would hold hover and
+completion behind them on a large file. An editor switches a kind with the `inlayHints` setting; a project switches one off with
 `lsp.inlay_hints` (§ "Precedence over the project").
 
 *Implementation:* `Rigor::LanguageServer::InlayHintProvider`; the return type is `Rigor::SigGen::InferredReturn`,

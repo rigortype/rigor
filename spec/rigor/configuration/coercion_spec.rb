@@ -197,6 +197,8 @@ RSpec.describe Rigor::Configuration::Coercion do
         .to raise_error(Rigor::ConfigurationError, /lsp must be a mapping/)
       expect { described_class.coerce_lsp_inlay_hints({ "inlay_hints" => [] }) }
         .to raise_error(Rigor::ConfigurationError, /lsp.inlay_hints must be a mapping/)
+      expect { described_class.coerce_lsp_inlay_hints({ "inlay_hints" => false }) }
+        .to raise_error(Rigor::ConfigurationError, "lsp.inlay_hints must be a mapping, got false")
     end
   end
 

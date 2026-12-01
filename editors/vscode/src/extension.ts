@@ -63,7 +63,7 @@ import {
 } from "./resolve";
 import { clearRuleCache, registerCommands } from "./commands";
 import { ConfigurationPushGate, folderSettings } from "./editorSettings";
-import { InlayHintToggle } from "./inlayHints";
+import { InlayHintToggle, anyKindOn } from "./inlayHints";
 import { killTree } from "./kill";
 import { killAllCli, shellInvocation } from "./proc";
 import { MIN_VERSION } from "./probe";
@@ -237,7 +237,13 @@ export function activate(context: ExtensionContext): void {
       showServerVersion(),
     ),
     commands.registerCommand("rigor.toggleInlayHints", () => {
-      const shown = inlayHintToggle.toggle();
+      const scope = window.activeTextEditor?.document.uri;
+      const shown = inlayHintToggle.toggle(
+        anyKindOn(workspace.getConfiguration("rigor", scope)),
+      );
+      // Every folder sends its kinds with the override; the push asks the
+      // editor to re-request once the server has them.
+      pushGate.pushAll();
       window.setStatusBarMessage(
         `Rigor inlay hints ${shown ? "shown" : "hidden"}`,
         3000,
@@ -491,10 +497,15 @@ async function startClient(folder: WorkspaceFolder): Promise<void> {
 
   // A pushed setting can switch a hint kind; the editor re-requests the
   // hints only when asked to.
-  const settings = folderSettings(folder, key, pushGate, (method, params) =>
-    client
-      .sendNotification(method, params)
-      .then(() => refreshInlayHints(client)),
+  const settings = folderSettings(
+    folder,
+    key,
+    pushGate,
+    (method, params) =>
+      client
+        .sendNotification(method, params)
+        .then(() => refreshInlayHints(client)),
+    () => inlayHintToggle.override,
   );
   const clientOptions: LanguageClientOptions = {
     // Scoped to the project root: without a pattern every folder's server

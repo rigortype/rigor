@@ -14,7 +14,11 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
   let(:uri) { "file:///tmp/lsp-inlay.rb" }
   let(:whole) { { start: { line: 0, character: 0 }, end: { line: 1000, character: 0 } } }
 
-  def hints(source, range: whole, settings: Rigor::LanguageServer::EditorSettings::DEFAULT)
+  let(:all_on) do
+    Rigor::LanguageServer::EditorSettings.new(inlay_hints: described_class::DEFAULT_KINDS.keys.to_h { |k| [k, true] })
+  end
+
+  def hints(source, range: whole, settings: all_on)
     buffer_table.open(uri: uri, bytes: source, version: 1)
     provider.provide(uri: uri, range: range, settings: settings)
   end
@@ -65,7 +69,7 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
         def f
           h = ENV['W']
         end
-        [1].each { y = ENV['A'] }
+        [1].each { y = ENV.fetch('A') }
         y = ENV['B']
       RUBY
 
@@ -76,6 +80,25 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
       source = "pair = [ENV['A'], ENV['B']].first(2)\na, b = pair\na = ENV['C']\n"
 
       expect(labels(source, settings: settings).map(&:first)).to eq([0])
+    end
+
+    # #1220 / #2925: the engine's answer for a local carried around a loop can be the first iterations' values.
+    {
+      "a while loop" => "i = 0\nwhile i < 10\n  j = i + 1\n  i = j\nend\n",
+      "a do block" => "x = 0\n(1..20).each do\n  y = x + 1\n  x = y\nend\n",
+      "a brace block, as a range" => "total = 0\n[5, 6, 7, 8, 9].each { |v| sum = total + v; total = sum }\n",
+      "an until loop" => "count = 0\nuntil count > 3\n  nxt = count.succ\n  count = nxt\nend\n",
+      "a loop block" => "n = 0\nloop do\n  m = n + 1\n  n = m\n  break if n > 5\nend\n",
+      "a nested block, as a nil union" => "[[1]].each { |row| row.each { k = ENV['K'] } }\n"
+    }.each do |shape, source|
+      it "withholds a value-precise type inside #{shape}" do
+        expect(hints(source, settings: settings)).to be_empty
+      end
+    end
+
+    it "still hints a class type inside a block" do
+      expect(labels("items = ENV.keys\nitems.each { |s| n = s.to_s }\n", settings: settings))
+        .to eq([[0, 5, ": Array[String]"], [1, 18, ": String"]])
     end
 
     it "shortens a union over three members" do
@@ -93,6 +116,10 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
 
     it "puts the parameter's type at block entry after it" do
       expect(labels("'s'.then { |v| v }\n", settings: settings)).to eq([[0, 13, ": String"]])
+    end
+
+    it "withholds a value-precise parameter type" do
+      expect(hints("[1, 2].each { |i| i }\n", settings: settings)).to be_empty
     end
 
     it "gives no hint for a Dynamic parameter or a numbered / `it` parameter" do
@@ -162,13 +189,17 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
       expect(labels("width = 10\n'abc'.center(width, '*')\n", settings: settings)).to eq([[1, 20, "pad_string:"]])
     end
 
-    it "gives no hint for one argument, a splat, a Dynamic receiver, a call through `send` or disagreeing overloads" do
+    it "gives no hint for one argument, a splat, a Dynamic receiver, `send`, disagreeing overloads or `[]` / `[]=`" do
       source = <<~RUBY
         'abc'.center(10)
         'abc'.center(10, *['*'])
         foo.center(10, '*')
         'abc'.send(:center, 10, '*')
         'abc'.slice(0, 1)
+        h = { a: 1 }
+        h[:b] = 2
+        arr = [1, 2, 3]
+        arr[0, 2]
       RUBY
 
       expect(hints(source, settings: settings)).to be_empty
@@ -185,6 +216,13 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
 
     it "returns nothing for a buffer with a syntax error" do
       expect(hints("a = ENV['A']\ndef broken\n")).to eq([])
+    end
+
+    it "switches every kind off by default" do
+      source = "a = ENV['A']\n'abc'.center(10, '*')\n"
+
+      expect(hints(source, settings: Rigor::LanguageServer::EditorSettings::DEFAULT)).to eq([])
+      expect(hints(source).size).to eq(3)
     end
 
     it "returns nothing of a kind that is switched off" do

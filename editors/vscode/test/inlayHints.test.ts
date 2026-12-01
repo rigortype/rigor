@@ -3,7 +3,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { INLAY_HINT_KINDS, InlayHintToggle, inlayHintKinds } from "../src/inlayHints";
+import {
+  INLAY_HINT_KINDS,
+  InlayHintToggle,
+  anyKindOn,
+  inlayHintKinds,
+} from "../src/inlayHints";
 
 const pkg = require("../package.json");
 
@@ -33,16 +38,37 @@ describe("inlayHintKinds", () => {
 
 describe("InlayHintToggle", () => {
   const next = () => ["hint"];
+  const ask = (toggle: InlayHintToggle) =>
+    toggle.provideInlayHints("doc", "range", "token", next);
 
-  it("passes the request to the server while shown and answers none while hidden", () => {
+  it("turns every kind on first when the settings show none, then flips", () => {
     const toggle = new InlayHintToggle();
-    assert.deepEqual(toggle.provideInlayHints("doc", "range", "token", next), ["hint"]);
+    const none = { get: <T>(_key: string, fallback?: T) => fallback };
+    assert.equal(toggle.override, undefined);
+    assert.deepEqual(ask(toggle), ["hint"]);
 
-    assert.equal(toggle.toggle(), false);
-    assert.deepEqual(toggle.provideInlayHints("doc", "range", "token", next), []);
+    assert.equal(toggle.toggle(anyKindOn(none)), true);
+    assert.deepEqual(inlayHintKinds(none, toggle.override), {
+      variableTypes: true,
+      blockParameterTypes: true,
+      returnTypes: true,
+      parameterNames: true,
+    });
+    assert.deepEqual(ask(toggle), ["hint"]);
 
-    assert.equal(toggle.toggle(), true);
-    assert.deepEqual(toggle.provideInlayHints("doc", "range", "token", next), ["hint"]);
+    assert.equal(toggle.toggle(anyKindOn(none)), false);
+    assert.deepEqual(Object.values(inlayHintKinds(none, toggle.override)), [false, false, false, false]);
+    assert.deepEqual(ask(toggle), []);
+  });
+
+  it("turns them off first when the settings show some", () => {
+    const toggle = new InlayHintToggle();
+    const some = {
+      get: <T>(key: string, fallback?: T) =>
+        (key === "inlayHints.returnTypes" ? true : fallback) as T | undefined,
+    };
+    assert.equal(toggle.toggle(anyKindOn(some)), false);
+    assert.deepEqual(ask(toggle), []);
   });
 
   it("asks every registered client to re-request on a flip, until it is removed", () => {
@@ -50,9 +76,9 @@ describe("InlayHintToggle", () => {
     let refreshed = 0;
     const registration = toggle.register(() => refreshed++);
 
-    toggle.toggle();
+    toggle.toggle(false);
     registration.dispose();
-    toggle.toggle();
+    toggle.toggle(false);
 
     assert.equal(refreshed, 1);
   });

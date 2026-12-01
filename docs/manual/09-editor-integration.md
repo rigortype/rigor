@@ -234,8 +234,11 @@ The VS Code extension sends its `rigor.diagnostics.minimumSeverity` and
 
 ## Inlay hints
 
-The server answers `textDocument/inlayHint` with four kinds of hint,
-each on unless switched off:
+The server answers `textDocument/inlayHint` with four kinds of hint.
+Each is off until switched on: the server types the whole file for every
+request, one request at a time, so on a large file the requests an
+editor sends on its own (on open, after edits, on scroll) can keep
+hover and completion waiting for seconds.
 
 | Kind | Example |
 |---|---|
@@ -249,7 +252,10 @@ know: no type hint for an `untyped` value or one with an `untyped`
 part, none for a local assigned a literal or `X.new`, none for a `def`
 that RBS or an inline `#:` / `# @rbs` annotation already declares, and
 no parameter name for a single argument, an argument already named like
-the parameter, or a call Rigor cannot resolve. A type hint shows the
+the parameter, an index call (`h[k] = v`), or a call Rigor cannot
+resolve. Inside a loop or block, a type that names values (`1 | 2`, a
+literal, an integer range) is not shown, since Rigor may know only the
+first iterations' values there; a class type such as `String` is. A type hint shows the
 type hover shows; a return-type hint shows what `rigor sig-gen` would
 write. The exact rules are in the
 [language-server specification](../internal-spec/language-server.md#inlay-hints).
@@ -263,11 +269,12 @@ lsp:
     parameter_names: false
 ```
 
-In Neovim, `vim.lsp.inlay_hint.enable(true)` shows them; switch a kind
-with `settings = { rigor = { inlayHints = { parameterNames = false } } }`.
-In VS Code, `Rigor: Toggle Inlay Hints` hides or shows Rigor's hints
-without touching `editor.inlayHints.enabled`, which would hide every
-extension's.
+In Neovim, switch kinds on with
+`settings = { rigor = { inlayHints = { variableTypes = true } } }` and
+show them with `vim.lsp.inlay_hint.enable(true)`. In VS Code, set
+`rigor.inlayHints.<kind>`, or run `Rigor: Toggle Inlay Hints`, which
+turns every kind on (or off) for the session without touching
+`editor.inlayHints.enabled`, which would hide every extension's.
 
 ## Troubleshooting
 
@@ -322,7 +329,7 @@ current laptop):
 - `didChange` → `publishDiagnostics`: p50 < 250ms, p95 < 500ms.
 - `hover`: p95 < 100ms.
 - `documentSymbol`: p95 < 50ms.
-- `inlayHint`: the same class as `hover`. Both type the whole file on
+- `inlayHint` (off by default): the same class as `hover`. Both type the whole file on
   each request, so both grow with its size: measured warm on a 513-line
   file at about 0.1s, and on a 2,351-line one at about 2s.
 - Memory steady-state: < 600 MB.

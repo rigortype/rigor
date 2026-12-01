@@ -108,6 +108,8 @@ module Rigor
           @hints = []
           @singleton_class_depth = 0
           @loop_depth = 0
+          @kernel_loop_depth = 0
+          @after_for = false
         end
 
         def collect(root)
@@ -120,21 +122,56 @@ module Rigor
         def visit(node, bound)
           case node
           when Prism::SingletonClassNode then visit_singleton_class(node)
-          when *SCOPE_NODES then visit_children(node, Set.new)
+          when *SCOPE_NODES then in_scope { visit_children(node, Set.new) }
           when Prism::DefNode then visit_def(node)
           when Prism::BlockNode, Prism::LambdaNode then visit_block(node, bound)
-          when Prism::WhileNode, Prism::UntilNode, Prism::ForNode then in_loop { visit_children(node, bound) }
+          when Prism::WhileNode, Prism::UntilNode then in_loop { visit_children(node, bound) }
+          when Prism::ForNode then visit_for(node, bound)
           when Prism::LocalVariableWriteNode then visit_local_write(node, bound)
           when Prism::LocalVariableTargetNode,
                Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode
             bound << node.name
             visit_children(node, bound)
-          when Prism::CallNode
-            parameter_name_hints(node) if @kinds.include?("parameterNames")
-            visit_children(node, bound)
+          when Prism::CallNode then visit_call(node, bound)
           else
             visit_children(node, bound)
           end
+        end
+
+        def visit_call(node, bound)
+          parameter_name_hints(node) if @kinds.include?("parameterNames")
+          return visit_children(node, bound) unless kernel_loop?(node)
+
+          @kernel_loop_depth += 1
+          begin
+            visit_children(node, bound)
+          ensure
+            @kernel_loop_depth -= 1
+          end
+        end
+
+        # `loop do … end` on the implicit receiver: Kernel#loop, whose block the engine types without a back edge
+        # (#2925), so a local the body rebinds can be typed as its value before the loop on every pass. No type hint at
+        # all is placed inside one.
+        def kernel_loop?(node)
+          node.name == :loop && node.receiver.nil? && node.block.is_a?(Prism::BlockNode)
+        end
+
+        # A `for` loop's rebinds reach no fixpoint in the engine (#3343): a local its body writes, and one assigned from
+        # that, can be typed as the values of the first iterations after the loop too. From the first `for` on, the rest
+        # of the scope withholds value-precise type hints ({#describe}); inside the body, {#in_loop} already does.
+        def visit_for(node, bound)
+          in_loop { visit_children(node, bound) }
+          @after_for = true
+        end
+
+        # A `def` body or a class, module or file body: a local scope, with no `for` seen yet.
+        def in_scope
+          saved = @after_for
+          @after_for = false
+          yield
+        ensure
+          @after_for = saved
         end
 
         def visit_children(node, bound)
@@ -155,7 +192,7 @@ module Rigor
           return_type_hint(node) if @kinds.include?("returnTypes") && @singleton_class_depth.zero?
           bound = Set.new
           bind_parameters(node.parameters, bound)
-          visit_children(node, bound)
+          in_scope { visit_children(node, bound) }
         end
 
         # A loop or block body runs more than once, and the engine's answer for a local carried around it can be a value
@@ -212,7 +249,7 @@ module Rigor
 
         # `x = value` → `x: T`, where `T` is what hover shows on `x`.
         def type_hint(location, node)
-          return unless within?(end_position(location))
+          return if @kernel_loop_depth.positive? || !within?(end_position(location))
 
           label = describe(type_of(node))
           add(location, ": #{label}", KIND_TYPE, padding_left: false) if label
@@ -220,6 +257,8 @@ module Rigor
 
         # `|item|` → `item: T`: the parameter's binding at block entry, as a read of it there types.
         def block_parameter_hints(params)
+          return if @kernel_loop_depth.positive?
+
           [*params.requireds, *params.optionals, *params.posts].each do |param|
             next unless param.respond_to?(:name) && param.name
             next unless param.is_a?(Prism::RequiredParameterNode) || param.is_a?(Prism::OptionalParameterNode)
@@ -248,9 +287,17 @@ module Rigor
 
           inferred = safe { SigGen::InferredReturn.infer(node, @index) }
           return nil if inferred.nil? || opaque?(inferred)
+          return nil if value_precise?(inferred) && contains_for?(node.body)
 
           rendered = SigGen::TypeElaborator.elaborate(inferred, environment: @environment).erase_to_rbs
           SigGen::InferredReturn.paren_wrap_union(shorten_rbs(rendered))
+        end
+
+        def contains_for?(node)
+          return false if node.nil?
+          return true if node.is_a?(Prism::ForNode)
+
+          node.compact_child_nodes.any? { |child| contains_for?(child) }
         end
 
         # The class a `def` adds to and the side it adds to, or nil where `rigor sig-gen` writes nothing (a top-level
@@ -390,10 +437,11 @@ module Rigor
         end
 
         # The type as hover and `rigor type-of` describe it, a union over {UNION_BUDGET} members shortened; nil for a
-        # type that claims nothing, or one that pins values inside a loop or block ({#in_loop}).
+        # type that claims nothing, or one that pins values inside a loop or block ({#in_loop}) or after a `for`
+        # ({#visit_for}).
         def describe(type)
           return nil if type.nil? || opaque?(type)
-          return nil if @loop_depth.positive? && value_precise?(type)
+          return nil if (@loop_depth.positive? || @after_for) && value_precise?(type)
 
           if type.is_a?(Type::Union) && type.members.size > UNION_BUDGET
             return "#{type.members.first(UNION_BUDGET).map(&:describe).join(' | ')} | …"

@@ -1,6 +1,6 @@
 - **[lsp]** `rigor lsp` answers `textDocument/inlayHint` with inferred types and parameter names, and the VS Code extension gets a setting per kind and a `Rigor: Toggle Inlay Hints` command. ([#3492](https://github.com/rigortype/rigor/pull/3492))
   - The kinds are a local's type where it is first assigned, a block parameter's type, the return type `rigor sig-gen` would write for an unsigned `def`, and the parameter name before a positional argument.
   - Every kind is off by default, since each request types the whole file; the settings or the toggle command turn them on.
-  - Inside a loop or block, a type that names values (a literal, `1 | 2`, an integer range) is not shown.
+  - Inside a loop or block, and after a `for` loop, a type that names values (a literal, `1 | 2`, an integer range) is not shown; inside `loop do … end` no type hint is shown.
   - No hint is shown for an `untyped` type or one with an `untyped` part, for a literal or `X.new` right-hand side, or for a `def` that RBS or an inline annotation declares.
   - A project switches kinds off for every editor with `lsp.inlay_hints` in `.rigor.yml`.

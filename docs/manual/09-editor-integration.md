@@ -255,7 +255,9 @@ no parameter name for a single argument, an argument already named like
 the parameter, an index call (`h[k] = v`), or a call Rigor cannot
 resolve. Inside a loop or block, a type that names values (`1 | 2`, a
 literal, an integer range) is not shown, since Rigor may know only the
-first iterations' values there; a class type such as `String` is. A type hint shows the
+first iterations' values there; a class type such as `String` is. The
+same holds after a `for` loop in the rest of its method, and inside a
+`loop do … end` block no type hint is shown at all. A type hint shows the
 type hover shows; a return-type hint shows what `rigor sig-gen` would
 write. The exact rules are in the
 [language-server specification](../internal-spec/language-server.md#inlay-hints).

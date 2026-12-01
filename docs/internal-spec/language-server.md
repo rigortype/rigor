@@ -98,6 +98,21 @@ for a local carried around a loop can name only the values the first iterations 
 value-precise type there can be wrong; a class type (`Integer`, `String`, `Array[String]`) is still shown. No
 wider type is substituted.
 
+Two loop shapes withhold more:
+
+- After a `for` loop, in the rest of its local scope (a `def` body, or a class, module or file body), a
+  `variableTypes` hint MUST NOT be emitted for a value-precise type, and a `def` whose body contains a `for`
+  MUST NOT get a value-precise `returnTypes` hint. The engine does not iterate a `for` body's rebinds to a fixpoint
+  (#3343), so what a local holds after the loop can be only the first iterations' values.
+- Inside a `loop do … end` / `loop { … }` block on the implicit receiver (`Kernel#loop`), at any depth, no
+  `variableTypes` or `blockParameterTypes` hint MUST be emitted, class types included: the engine types that block
+  without its back edge (#2925), so `x = ENV.fetch("A"); loop do px = x; x = nil; break unless px end` would show
+  `px: String` where the second pass holds `nil`.
+
+*Known limit:* a class type a block rebinds to a different class is still shown wrong (#1220):
+`x = 0; ([1] * 11).each { x = x == 10 ? :done : x + 1 }; res = x` shows `res: Integer`, and `res` is `:done`. Only
+withholding every local a block writes would catch it.
+
 | Kind | Where | Label | Withheld when |
 | --- | --- | --- | --- |
 | `variableTypes` | After a local variable's name where the local is first bound in its scope (a `def`, `class`, `module` or the file; a block sees the enclosing locals) | `: T`, `T` as hover and `rigor type-of` describe the assignment | The right-hand side is a literal (number, string, symbol, regexp, `true` / `false` / `nil`, array, hash, range, lambda) or `X.new` on a constant; the local is reassigned, op-assigned (`x += 1`, `x \|\|= y`) or bound by a multiple assignment, `rescue => e`, a `for` loop or a pattern. |

@@ -96,6 +96,22 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
       end
     end
 
+    # #3343: a `for` loop's rebinds reach no fixpoint, so the values after it are the first iterations' too.
+    it "withholds a value-precise type inside a `for` body and after it in the scope" do
+      sum = "acc = 0\nfor e in [1, 2, 3, 4, 5]\n  nx = acc + e\n  acc = nx\nend\nfin = acc\n"
+      text = "s = ''\nfor e in [1, 2, 3]\n  s = s + e.to_s\nend\nout = s\n"
+
+      expect(hints(sum, settings: settings)).to be_empty
+      expect(hints(text, settings: settings)).to be_empty
+    end
+
+    # #2925: Kernel#loop's block has no back edge, so even a class type can be the first pass's.
+    it "withholds every type inside a `loop` block" do
+      source = "x = ENV.fetch('A')\nloop do\n  px = x\n  x = nil\n  break unless px\nend\n"
+
+      expect(labels(source, settings: settings)).to eq([[0, 1, ": String"]])
+    end
+
     it "still hints a class type inside a block" do
       expect(labels("items = ENV.keys\nitems.each { |s| n = s.to_s }\n", settings: settings))
         .to eq([[0, 5, ": Array[String]"], [1, 18, ": String"]])
@@ -146,6 +162,22 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
 
       expect(labels(source, settings: settings))
         .to eq([[1, 13, "-> (\"s\" | 1 | :a | …)"], [8, 16, "-> String"]])
+    end
+
+    it "withholds a value-precise return of a def whose body has a `for` loop" do
+      source = <<~RUBY
+        class Foo
+          def total
+            acc = 0
+            for e in [1, 2, 3, 4, 5]
+              acc += e
+            end
+            acc
+          end
+        end
+      RUBY
+
+      expect(hints(source, settings: settings)).to be_empty
     end
 
     it "gives no hint for a def an RBS or inline signature declares, nor a top-level one, nor an untyped return" do

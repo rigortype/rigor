@@ -98,12 +98,15 @@ module AdrStatus
   def partition_status_paragraphs(paras)
     kept = []
     moved = []
-    previous_kept = false
+    # A loose list is kept only as the list a grounding paragraph opens with a trailing colon, so a list
+    # cannot carry progress into the block behind an unrelated "Grounding:" line.
+    list_open = false
     paras.each do |para|
       head = para.first
-      keep = head.match?(GROUNDING_PARAGRAPH) || head.match?(TAG_PARAGRAPH) || (previous_kept && head.match?(LIST_ITEM))
+      grounding = head.match?(GROUNDING_PARAGRAPH) || head.match?(TAG_PARAGRAPH)
+      keep = grounding || (list_open && head.match?(LIST_ITEM))
       (keep ? kept : moved) << para
-      previous_kept = keep
+      list_open = (grounding && para.last.rstrip.end_with?(":")) || (list_open && keep && !grounding)
     end
     [kept, moved]
   end
@@ -129,6 +132,7 @@ module AdrStatus
     errors
   end
 
+
   def status_line_errors(adr)
     m = adr.wd1_match
     return ["the status line is not WD1's `Status: **<Accepted|Proposed|Superseded>, <YYYY-MM-DD>.**`"] unless m
@@ -149,9 +153,11 @@ module AdrStatus
       if (n = rest[/\A\[?ADR-(\d+)/, 1])
         Integer(n, 10)
       else
-        rest.split(/\*\*| \(/).first.to_s.strip.sub(/[.:;,]\z/, "")
+        target = rest.split(/\*\*| \(/).first.to_s.strip.sub(/[.:;,]\z/, "")
+        # ADR-49 allows a named contract document; an in-document pointer ("the bullet below") names none.
+        target if target.match?(/\.md\b|`[^`]+`|\u00a7/)
       end
-    end.uniq
+    end.compact.uniq
   end
 
   def sort_names(names) = names.grep(Integer).sort + names.grep(String).sort
@@ -198,7 +204,7 @@ module AdrStatus
   # The whole file outside fenced code, with inline code spans blanked, as [dated?, line] pairs. A line is
   # dated when it sits under an `Amendment` or `Status as of` heading at either level.
   def body_lines(adr)
-    h2 = h3 = nil
+    headings = {}
     fenced = false
     adr.lines.drop(1).filter_map do |line|
       if line.start_with?("```")
@@ -207,24 +213,20 @@ module AdrStatus
       end
       next if fenced
 
-      if line.start_with?("## ")
-        h2 = line
-        h3 = nil
-      elsif line.start_with?("### ")
-        h3 = line
+      if (level = line[/\A(#+) /, 1]&.size)
+        headings.delete_if { |l, _| l >= level }
+        headings[level] = line
       end
-      dated = [h2, h3].compact.any? { |heading| heading.match?(DATED_HEADING) }
-      [dated, line.gsub(/`[^`]*`/, "``")]
+      [headings.values.any? { |heading| heading.match?(DATED_HEADING) }, line.gsub(/`[^`]*`/, "``")]
     end
   end
 
   def body_text(adr) = body_lines(adr).map(&:last).join("\n")
 
-  # WD4 item 4: sentences outside the status block and the dated sections that pair a Rigor reference with
-  # an open-state phrase.
+  # WD4 item 4: sentences outside the dated sections, the status block's grounding included, that pair a
+  # Rigor reference with an open-state phrase.
   def lint_hits(adr)
-    after_block = body_lines(adr).drop(adr.block_range.size)
-    paragraphs = after_block.reject(&:first).chunk_while { |(_, a), (_, b)| !a.strip.empty? && !b.strip.empty? }
+    paragraphs = body_lines(adr).reject(&:first).chunk_while { |(_, a), (_, b)| !a.strip.empty? && !b.strip.empty? }
     paragraphs.flat_map do |para|
       para.map(&:last).join(" ").split(/(?<=[.!?])\s+/).select do |sentence|
         sentence.match?(RIGOR_REFERENCE) && sentence.match?(OPEN_STATE_PHRASE)
@@ -285,10 +287,11 @@ module AdrStatus
                paragraphs(lines[(i + 1)..]).first&.join(" ")
              end
     plain = header.to_s.delete("*")
-    STATUS_WORDS.filter_map { |w| (i = plain =~ /\b#{w}\b/) && [i, w] }.min&.last
+    # Case-insensitive: before 2026-06-01 some headers wrote "accepted".
+    STATUS_WORDS.filter_map { |w| (i = plain =~ /\b#{w}\b/i) && [i, w] }.min&.last
   end
 
-  def plan_conversion(adr, _all, legacy: legacy_numbers, date_override: nil, offline: false, issue_state: nil)
+  def plan_conversion(adr, all, legacy: legacy_numbers, date_override: nil, offline: false, issue_state: nil)
     raise ArgumentError, "ADR-#{adr.number} is not on the legacy list" unless legacy.include?(adr.number)
     raise ArgumentError, "ADR-#{adr.number} is already converted" if converted?(adr)
 
@@ -300,14 +303,22 @@ module AdrStatus
     word = legacy_status_word(adr.text) or raise ArgumentError, "ADR-#{adr.number}: no status word"
     # A date is the decision's only when it sits next to the word ("Accepted, 2026-06-12", "Accepted
     # (2026-06-13)"); a date further on is an amendment or a landing, so it is proposed from git and flagged.
-    adjacent = plain[/\A\W*#{word}\W{0,4}(\d{4}-\d{2}-\d{2})/, 1]
+    adjacent = plain[/\A\W*#{word}(?:\s*\([^)]*\))?\W{0,4}(\d{4}-\d{2}-\d{2})/i, 1]
     date, confirmed =
       if date_override then [date_override, true]
       elsif adjacent then [adjacent, true]
       else [git_status_date(adr, word), false]
       end
     superseded_by = word == "Superseded" ? plain[/ADR-(\d+)/, 1]&.then { |n| Integer(n, 10) } : nil
+    if superseded_by && !all.key?(superseded_by)
+      raise ArgumentError, "ADR-#{adr.number} names a successor, ADR-#{superseded_by}, that does not exist"
+    end
+
     kept, moved = partition_status_paragraphs(adr.paragraphs)
+    # ADR-49 tags written as items of a tight status list (ADR-60's `- Archetype:` / `- Stakes:`) stay too;
+    # the verbatim history keeps the whole list.
+    tags = adr.paragraphs.first.grep(/\A- (?:Archetype|Stakes)\b/)
+    kept.unshift(tags) unless tags.empty?
     numbers = moved.flatten.join(" ").scan(%r{(?<!PR )(?<!Bug |Feature |Misc )(?<![\w/&])#(\d{2,})\b}).flatten.uniq
     issue_state ||= method(:open_issue?)
     tracked = offline ? numbers : numbers.select { |n| issue_state.call(n) }
@@ -318,13 +329,17 @@ module AdrStatus
   # The date of the commit that set the file's current status word: the oldest commit after which every
   # later version carries that word. A reformat that only moved the word (2026-06-01's `## Status` →
   # `Status:`) does not change the word, so it does not count.
-  def git_status_date(adr, word)
-    relative = adr.path.delete_prefix("#{ROOT}/")
-    log, = Open3.capture2("git", "-C", ROOT, "log", "--reverse", "--format=%H %as", "--", relative)
+  def git_status_date(adr, word, root: ROOT)
+    relative = adr.path.delete_prefix("#{root}/")
+    # --follow carries the walk across a rename; each commit reports the path the file had then.
+    log, = Open3.capture2("git", "-C", root, "log", "--follow", "--format=@%H %as", "--name-only", "--", relative)
+    commits = log.split(/^@/).reject(&:empty?).map do |entry|
+      head, *paths = entry.split("\n").reject(&:empty?)
+      [*head.split, paths.first]
+    end
     since = nil
-    log.each_line do |line|
-      sha, date = line.split
-      text, status = Open3.capture2("git", "-C", ROOT, "show", "#{sha}:#{relative}", err: File::NULL)
+    commits.reverse_each do |sha, date, path|
+      text, status = Open3.capture2("git", "-C", root, "show", "#{sha}:#{path}", err: File::NULL)
       next unless status.success?
 
       current = legacy_status_word(text)

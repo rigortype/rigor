@@ -55,7 +55,7 @@ RSpec.describe AdrStatus do
 
         Tracked in: slice 3b #12, [v0.5.0](https://github.com/rigortype/rigor/milestone/9).
 
-        Grounding survey: the notes.
+        Grounding survey, in two parts:
 
         - one
 
@@ -243,9 +243,10 @@ RSpec.describe AdrStatus do
       text = "# ADR-11 — S\n\nStatus: **Superseded** (by ADR-12; it was a Proposed recommendation).\n\n## C\n"
       old = adr("11-s.md", text)
       successor = adr("12-t.md", "# ADR-12 — T\n\nStatus: Accepted.\n\n## C\n")
-      plan = described_class.plan_conversion(old, {}, legacy: [11], date_override: "2026-09-26", offline: true)
+      all = { 11 => old, 12 => successor }
+      plan = described_class.plan_conversion(old, all, legacy: [11], date_override: "2026-09-26", offline: true)
       expect([plan.word, plan.superseded_by]).to eq(["Superseded", 12])
-      described_class.apply_conversion(old, plan, { 11 => old, 12 => successor }, "2026-12-02")
+      described_class.apply_conversion(old, plan, all, "2026-12-02")
       expect(File.read(old.path)).to include("Status: **Superseded, 2026-09-26.** Superseded by [ADR-12](12-t.md).")
     end
 
@@ -266,6 +267,121 @@ RSpec.describe AdrStatus do
       described_class.remove_from_legacy([5, 12], path)
       expect(File.read(path)).to eq("# comment\n11\n")
       expect(described_class.legacy_numbers(path)).to eq([11])
+    end
+  end
+
+  describe "the status block's own content" do
+    it "keeps a list only after a grounding paragraph that opens it, and lints the status block" do
+      text = with_block(<<~MD.chomp)
+        Status: **Accepted, 2026-09-26.**
+
+        Grounding: the probes.
+
+        - WD2 landed in v0.4.9.
+
+        - #1366 stays open.
+      MD
+      a = adr("7-a.md", text)
+      expect(described_class.shape_errors(a).join).to include("neither")
+      expect(described_class.lint_hits(a)).to eq(["- #1366 stays open."])
+      introduced = adr("7-a.md", text.sub("Grounding: the probes.", "Grounding, in two parts:"))
+      expect(described_class.shape_errors(introduced)).to be_empty
+      expect(described_class.lint_hits(introduced)).to eq(["- #1366 stays open."])
+    end
+
+    it "keeps an ADR-49 tag paragraph that follows the status line directly" do
+      text = with_block("Status: **Accepted, 2026-09-26.**\n\nADR-49 archetype: deliberative.")
+      expect(described_class.shape_errors(adr("7-a.md", text))).to be_empty
+    end
+
+    it "lints the body after a fence inside the status block, and exempts dated sections at any level" do
+      text = with_block("Status: **Accepted, 2026-09-26.**\n\nGrounding: the command\n\n```\nrigor check\n```")
+             .sub("Body.", "#1366 stays open.\n\n#### Amendment 2026-10-01\n\n#1426 stays open.")
+      expect(described_class.lint_hits(adr("7-a.md", text))).to eq(["#1366 stays open."])
+    end
+  end
+
+  describe "non-ADR supersession targets" do
+    it "cuts a named document at its parenthetical and drops an in-document pointer" do
+      a = adr("7-a.md", converted_text.sub("Body.", <<~MD.chomp))
+        > **Partially superseded by `AGENTS.md` (amended by [#814](https://example)).** Z.
+
+        > **Partially superseded by the "Corpus" bullet below (amended by #1515).** Q.
+      MD
+      expect(described_class.partial_marks(a)).to eq(["`AGENTS.md`"])
+    end
+  end
+
+  describe ".open_issue?" do
+    def status(success) = instance_double(Process::Status, success?: success)
+
+    it "reads a 404 as not open and raises on any other failure" do
+      allow(Open3).to receive(:capture3).and_return(["", "gh: Not Found (HTTP 404)", status(false)])
+      expect(described_class.open_issue?("1")).to be(false)
+      allow(Open3).to receive(:capture3).and_return(["", "gh: rate limited (HTTP 403)", status(false)])
+      expect { described_class.open_issue?("1") }.to raise_error(RuntimeError, /gh failed/)
+      allow(Open3).to receive(:capture3).and_return(["false\topen\n", "", status(true)])
+      expect(described_class.open_issue?("1")).to be(true)
+      allow(Open3).to receive(:capture3).and_return(["true\topen\n", "", status(true)])
+      expect(described_class.open_issue?("1")).to be(false)
+    end
+  end
+
+  describe "conversion guards" do
+    let(:legacy_text) { "# ADR-5 — L\n\nStatus: **Accepted, 2026-06-01.** Open: #1366.\n\n## C\n" }
+
+    it "refuses a legacy-shaped ADR that is not on the legacy list" do
+      legacy = adr("5-l.md", legacy_text)
+      expect { described_class.plan_conversion(legacy, { 5 => legacy }, legacy: [], offline: true) }
+        .to raise_error(ArgumentError, /not on the legacy list/)
+    end
+
+    it "refuses a successor that does not exist before writing anything" do
+      old = adr("11-s.md", "# ADR-11 — S\n\nStatus: Superseded by ADR-99, 2026-09-19.\n\n## C\n")
+      expect { described_class.plan_conversion(old, { 11 => old }, legacy: [11], offline: true) }
+        .to raise_error(ArgumentError, /does not exist/)
+    end
+
+    it "keeps ADR-49 tags written as items of a tight status list" do
+      tight = adr("60-t.md", "# ADR-60: T\n\n- Status: Accepted (2026-06-13)\n- Archetype: x\n- Stakes: y\n\n## C\n")
+      plan = described_class.plan_conversion(tight, { 60 => tight }, legacy: [60], offline: true)
+      described_class.apply_conversion(tight, plan, { 60 => tight }, "2026-12-02")
+      converted = described_class.load(tight.path)
+      expect(described_class.shape_errors(converted)).to be_empty
+      expect(converted.block.join("\n")).to include("- Archetype: x\n- Stakes: y")
+    end
+
+    it "takes a header date next to a parenthetical as the decision's" do
+      text = legacy_text.sub("Accepted, 2026-06-01.**", "Proposed (evaluation), 2026-05-19.**")
+      plan = described_class.plan_conversion(adr("5-l.md", text), {}, legacy: [5], offline: true)
+      expect([plan.word, plan.date, plan.date_confirmed]).to eq(["Proposed", "2026-05-19", true])
+    end
+  end
+
+  describe ".git_status_date" do
+    # A throwaway fixture repository: its own identity, and no signing or hooks from the host's config.
+    def git(*args)
+      config = ["-c", "user.name=adr-status spec", "-c", "user.email=spec@example.invalid",
+                "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+      system("git", "-C", dir, *config, *args, out: File::NULL, err: File::NULL) || raise("git #{args.first}")
+    end
+
+    def commit(path, text, date)
+      File.write(File.join(dir, path), text)
+      git("add", "-A")
+      git("commit", "-q", "-m", "c", "--date=#{date}T12:00:00")
+    end
+
+    it "dates the commit that set the current word, case-insensitively, across a reset and a rename" do
+      git("init", "-q")
+      commit("5-a.md", "Status: Accepted\n", "2026-05-01")
+      commit("5-a.md", "Status: Proposed\n", "2026-05-10")
+      commit("5-a.md", "Status: accepted, 2026-05-15\n", "2026-05-15")
+      git("mv", "5-a.md", "5-b.md")
+      git("commit", "-q", "-m", "rename", "--date=2026-05-20T12:00:00")
+      commit("5-b.md", "Status: **Accepted**\n", "2026-06-01")
+      found = described_class.git_status_date(described_class.load(File.join(dir, "5-b.md")), "Accepted", root: dir)
+      expect(found).to eq("2026-05-15")
     end
   end
 end

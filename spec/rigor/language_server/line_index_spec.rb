@@ -132,6 +132,13 @@ RSpec.describe Rigor::LanguageServer::LineIndex do
       expect([index.character(0, 5), index.byte_column(0, 2), index.character(0, 1)]).to eq([2, 5, 0])
     end
 
+    it "maps a column after the BOM and multibyte text both ways" do
+      # `foo` in `<BOM>あ.foo` is at Prism's byte column 7 (3 + 3 + 1) and the client's unit 2.
+      index = index_for("\xEF\xBB\xBFあ.foo\n".b, "あ.foo\n")
+
+      expect([index.character(0, 7), index.byte_column(0, 2)]).to eq([2, 7])
+    end
+
     it "is nil for a file it cannot read" do
       expect(described_class.for_file("/nonexistent/rigor/line_index.rb")).to be_nil
     end

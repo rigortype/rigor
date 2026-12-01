@@ -210,6 +210,15 @@ RSpec.describe Rigor::LanguageServer::CodeActionProvider do
       .to eq(["Open the documentation for call.undefined-method"])
   end
 
+  it "offers no edit for a rule no in-source marker reaches, nor for a bare plugin id" do
+    publish("x = 1\n", 1)
+    rows = %w[plugin_loader.runtime-error rbs.coverage.missing-gem plugin.rails].map do |code|
+      { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, source: "rigor", code: code }
+    end
+
+    expect(actions(rows).select { |action| action.key?(:edit) }).to eq([])
+  end
+
   describe "a plugin's diagnostic" do
     it "is suppressed by its qualified id and gets no documentation action" do
       publish("x = 1\n", 1)

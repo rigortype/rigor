@@ -144,6 +144,10 @@ RSpec.describe Rigor::LanguageServer::SuppressionEdits do
       expect(Prism.parse(edited).errors).to be_empty
     end
 
+    it "declines an empty line" do
+      expect(line_edit("x\n\ny\n", 1)).to be_nil
+    end
+
     it "declines everything on a buffer with a syntax error" do
       expect(line_edit("def broken\n", 0)).to be_nil
       expect(file_edit("def broken\n")).to be_nil
@@ -167,6 +171,19 @@ RSpec.describe Rigor::LanguageServer::SuppressionEdits do
                            "# typed: true\n# rigor:disable-file call.undefined-method\n\n# Doc.\nx\n")
       magic = Prism.parse(edited).magic_comments.to_h { |m| [m.key, m.value] }
       expect(magic).to include("coding" => "utf-8", "frozen_string_literal" => "true")
+    end
+
+    it "stops the header at a code line, even one whose trailing comment reads as a magic comment" do
+      text = "x = 1 # frozen_string_literal: true\ny\n"
+      expect(apply(text, file_edit(text))).to eq("# rigor:disable-file call.undefined-method\n#{text}")
+    end
+
+    it "adds a file marker beside a line marker, which is not a file marker to extend" do
+      text = "x = 1 # rigor:disable call.wrong-arity\n1.foo\n"
+      edit = file_edit(text)
+
+      expect(edit).to eq(range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+                         newText: "# rigor:disable-file call.undefined-method\n")
     end
 
     it "uses the file's CRLF line ending" do

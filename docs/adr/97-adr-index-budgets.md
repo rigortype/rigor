@@ -158,11 +158,12 @@ the ADR body, which is canonical and was already carrying all of them. The cell 
 where status can rot.
 
 > **Partially superseded by [ADR-133](133-adr-status-decision-and-pointers.md) (WD4 item 2), 2026-12-02.** For an ADR in
-> ADR-133's shape, the cell is generated from the status word, the date,
-> `Superseded by` and the partial-supersession marks, and a spec compares it
-> byte-for-byte. It is no longer hand-derived, and it carries no implementation
-> parenthetical. Legacy rows keep this WD's hand-derived cell until #3505
-> empties the legacy list. The 200-character cap stands.
+> ADR-133's shape, the cell is the status word, the date, `Superseded by` and the
+> partial-supersession marks, with no implementation parenthetical. Once
+> #3505's gate lands, it is generated and a spec compares it byte-for-byte.
+> Until then it is hand-derived to that rule. Legacy rows keep this WD's
+> hand-derived cell until #3505 empties the legacy list. The 200-character cap
+> stands.
 
 This index gets the looser budget because its reader is different: it is read on
 demand, by someone already looking for an ADR, and the extra ~100 characters buy

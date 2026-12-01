@@ -32,7 +32,7 @@ had drifted again. The same classes keep recurring:
   #935, which the ADR does not point at.
 - **F6.** `Proposed` doing three jobs:
   - "undecided";
-  - "deferred by decision" (ADR-42, 66, 68, 71, 95, 120);
+  - "deferred by decision" (ADR-42, 66, 68, 71, 95);
   - "built, header never revisited" (ADR-41, 50, 115, 122, possibly 21).
 - **F7.** Present-tense code facts that rot: paths, identifiers, counts.
 
@@ -111,8 +111,8 @@ ADRs keep today's axes, so nothing is checked less during the migration.
 1. **Status block shape.** The text between the title and the first `##` holds only a WD1 `Status:` line, an
    optional `Tracked in:` paragraph, and a `Grounding:` paragraph.
 2. **README cell is generated.** It is built from the status word, the date, `Superseded by`, and each canonical
-   partial-supersession blockquote's target, in either direction. Example: `Accepted, 2026-09-26; partially
-   supersedes ADR-47`. It is capped at 200 characters and compared byte-for-byte with a regeneration. It carries
+   partial-supersession blockquote's target, in either direction, in ascending order and joined as in prose:
+   `Accepted, 2026-09-26; partially supersedes ADR-47`, `… partially supersedes ADR-49 and ADR-97`. It is capped at 200 characters and compared byte-for-byte with a regeneration. It carries
    no issue count, so it changes only when a status or a supersession does.
 3. **Supersession symmetry, both directions.**
    - A `> **Partially superseded by ADR-N …**` blockquote in ADR-X requires ADR-N to name ADR-X.
@@ -129,7 +129,8 @@ ADRs keep today's axes, so nothing is checked less during the migration.
 ### WD5 — Conversion behind a shrink-only legacy list
 
 1. **Land the gate with a legacy list** naming every unconverted ADR. The list may only shrink. Legacy ADRs keep
-   today's checks and hand-written README cells.
+   today's checks and hand-written README cells. From acceptance on, every new ADR uses the WD1 shape. That
+   holds even before the gate lands, and the `rigor-adr-author` skill is rewritten with the gate (#3505).
 2. **The script does the lossless half.**
    - The whole status block (everything between the title and the first `##` except `Grounding:`) moves
      **verbatim** into a `## Status as of <conversion date>` section.
@@ -143,9 +144,10 @@ ADRs keep today's axes, so nothing is checked less during the migration.
    - Rewrite any body sentence item 4 flags. Today that is 12 sentences in 9 ADRs, several of them correct
      decision text that only needs rewording.
 4. **Bring the `Proposed` backlog to the maintainer directly.** This means one `ready-for-human` issue listing
-   the built ADRs (41, 50, 115, 122, possibly 21) and the deferred-by-decision ones (42, 66, 68, 71, 95, 120),
+   the built ADRs (41, 50, 115, 122, possibly 21) and the deferred-by-decision ones (42, 66, 68, 71, 95),
    with each flip as a Draft PR. A new ADR decision is serious (ADR-123), so the approval queue, which holds
-   decisions already landed, is the wrong route.
+   decisions already landed, is the wrong route. ADR-120 (`--incremental` by default, #120) is genuinely
+   undecided, so it stays `Proposed`.
 5. **Target:** an empty legacy list by v0.5.0.
 
 ## Rejected / deferred alternatives
@@ -202,14 +204,15 @@ Any of these:
 
 ## Relationship to other ADRs
 
-- **[ADR-97](97-adr-index-budgets.md)** — applies its criterion 2. On acceptance, this partially supersedes WD2,
-  because the cell becomes generated.
+- **[ADR-97](97-adr-index-budgets.md)** — applies its criterion 2. This partially supersedes ADR-97 WD2, because
+  the cell becomes generated. ADR-97 carries the mark.
 - **[ADR-98](98-development-flow-document-roles.md)** — extends "a work item is issue-shaped" from the flow
   documents to the ADRs.
 - **[ADR-92](92-normative-status-fidelity.md)** — the mirror on the spec side, where "as of this writing" is
   gated in both directions.
 - **[ADR-49](49-adr-authoring-guidelines.md)** — its in-place blockquote stays, and gains a two-way gate
-  (WD4 item 3). On acceptance, this partially supersedes axis 6's scoring text and the hazard-table row.
+  (WD4 item 3). This partially supersedes ADR-49's axis 6 scoring text and its hazard-table row, and ADR-49
+  carries both marks.
 - **[ADR-123](123-merge-queue-and-post-hoc-approval.md)** — a new ADR decision is serious. This ADR, and every
   `Proposed` flip in WD5 step 4, goes to the maintainer directly, not through the approval queue.
 - **[ADR-50](50-release-engineering-and-stability-strategy.md)** — WD4 item 5 asks for its acceptance, or its

@@ -53,7 +53,10 @@ bullet under Set up, which no brief loosens.
   lane fixes the class in one round.
 - **Severity** is defined in `docs/agents/contribution-flow.md` § "Landing a pull request". Mark each
   finding *introduced* or *pre-existing*, and reproduce a pre-existing one on the base commit. A
-  pre-existing finding is filed, not fixed in the PR, unless the change makes it reachable more often.
+  pre-existing finding is not fixed in the PR, unless the change makes it reachable more often. It
+  goes on the report's `Scope expansion` line, where the coordinator routes it
+  (`docs/agents/parallel-lanes.md` step 9). Search the open issues for one that already tracks its
+  mechanism and name it; most do.
 - **Delta rounds** come back to you by message. Re-check every earlier finding with its original
   repro, then hunt for regressions the fix introduced, around the fix and in the code next to it.
 
@@ -92,7 +95,8 @@ Severe remaining: yes | no
 Findings: <ranked severe, moderate, minor, nit; each with a concrete failure scenario (for an engine
   change, the input and the wrong output), introduced or pre-existing, and its repro; or "none">
 Earlier findings: <delta rounds only: each one fixed, or still open with its repro>
-Scope expansion: <one line each with its repro, or "none">
+Scope expansion: <one line each with its repro and the open issue tracking its mechanism, or "new";
+  or "none">
 Not reproduced: <the count, then one line each with what you tried; or "none">
 ```
 

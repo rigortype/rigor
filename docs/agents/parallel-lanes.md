@@ -252,14 +252,22 @@ number. The script's header has the design and its limits, including why claims 
      output at two worker counts, `TypingState.slots` under every load path, the allocation A/B, the
      ratchet delta, the sig provenance pins, the path-listing gate files and a mutation table. Both
      the gates and the order are in #3346's comment of 2026-11-20.
-9. **File the review's scope expansion** as issues outside the milestone, but only what was
-   reproduced: a finding the reviewer ran (a command and its output, or a mutation that left the
-   specs green) becomes an issue. One the reviewer only read off the code, or marked unverified,
-   stays a comment on the PR until someone reproduces it, and the report's `Not reproduced` line
-   goes in the same comment. Six reviews on 2026-11-12 produced five
-   issues for six fixes, several of them unreproduced, so the backlog grew as fast as the lanes
-   closed it. When a merged commit carried a `Fixes #N` for an issue the PR only partly fixed,
-   reopen #N with what remains.
+9. **Route the review's scope expansion** outside the milestone, but only what was reproduced: a
+   finding the reviewer ran (a command and its output, or a mutation that left the specs green). One
+   the reviewer only read off the code, or marked unverified, stays a comment on the PR until someone
+   reproduces it, and the report's `Not reproduced` line goes in the same comment. Six reviews on
+   2026-11-12 produced five issues for six fixes, several of them unreproduced, so the backlog grew
+   as fast as the lanes closed it. When a merged commit carried a `Fixes #N` for an issue the PR only
+   partly fixed, reopen #N with what remains.
+
+   A reproduced finding goes to the open issue that already tracks its mechanism, as a comment with
+   the repro, and becomes a new issue only when none does. Check the issue the reviewer named, then
+   search by mechanism rather than by spelling: a missed way of writing the same code is one more
+   row of the existing issue, not a new one. The umbrellas that collect the most: #601 (a mutation or
+   escape the floors do not see) and #3487 (RBS dispatch, overload selection, argument and
+   block-parameter binding). Of the 741 open issues on 2026-12-01, 345 name a PR, a review or a
+   follow-up as their origin (one regex over the bodies; a looser one counts more), and only one
+   mentions #601, though a hand classification put about 80 of them in its mechanism.
 
 ## Workflow runs
 

@@ -25,7 +25,8 @@ brief that contradicts this skill wins for that lane.
 
 ## While you work
 
-- **Scope.** Change only what the issue asks. Report anything wider for the coordinator to file. Leave
+- **Scope.** Change only what the issue asks. Report anything wider for the coordinator to route,
+  naming the open issue that already tracks its mechanism where you found one. Leave
   the review, `gh pr ready`, the merge, `bin/land-pr` and other PRs to the coordinator, whatever
   `AGENTS.md` says about landing.
 - **Environment.** Every command through `nix develop --command`; stdin from `/dev/null` for rspec and
@@ -106,7 +107,7 @@ Engine cost: <alloc A/B delta, or "not an engine change">
 Fragment: <path, or why none>
 Decisions: <approval-queue entry, one line each>
 Known limits: <a few words per limit, detail in the PR body, or "none">
-Filed or for the coordinator to file: <one line each>
+Filed or for the coordinator to route: <one line each, with the issue tracking its mechanism or "new">
 Open: <anything the coordinator must decide>
 ```
 

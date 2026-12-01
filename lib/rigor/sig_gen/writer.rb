@@ -240,7 +240,7 @@ module Rigor
           target.write(content)
         end
         WriteResult.new(source_path: source_path, target_path: target,
-                        action: :created, applied: candidates)
+                        action: :created, applied: candidates, content: content)
       rescue SystemCallError => e
         raise WriteError.new(target, e)
       end
@@ -449,7 +449,7 @@ module Rigor
         WriteResult.new(source_path: source_path, target_path: target,
                         action: :updated, applied: state.applied, skipped: state.skipped,
                         left_unreadable: state.left_unreadable, replaced: state.replaced,
-                        repaired_headers: state.repaired_headers)
+                        repaired_headers: state.repaired_headers, content: state.source)
       rescue SystemCallError => e
         raise WriteError.new(target, e)
       end

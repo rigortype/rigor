@@ -31,12 +31,14 @@ module Rigor
     #   `:skipped_invalid_encoding` the EXISTING target file is not valid UTF-8, so the writer refuses to merge
     #   into content it cannot read faithfully; for `:skipped_unparseable` the EXISTING target file does not parse
     #   as RBS, so the writer refuses to merge into it (#2480).
+    # - `content` — for `:created` and `:updated`, the whole text the writer wrote, or under a dry run would have
+    #   written; nil otherwise. The language server turns it into an edit (#2728). Not part of {#to_h}.
     class WriteResult
       attr_reader :source_path, :target_path, :action, :applied, :skipped, :error, :left_unreadable, :replaced,
-                  :repaired_headers
+                  :repaired_headers, :content
 
       def initialize(source_path:, target_path:, action:, applied: [], skipped: [], error: nil, # rubocop:disable Metrics/ParameterLists
-                     left_unreadable: [], replaced: [], repaired_headers: [])
+                     left_unreadable: [], replaced: [], repaired_headers: [], content: nil)
         @source_path = source_path
         @target_path = target_path
         @action = action
@@ -46,6 +48,7 @@ module Rigor
         @left_unreadable = left_unreadable.freeze
         @replaced = replaced.freeze
         @repaired_headers = repaired_headers.freeze
+        @content = content
         freeze
       end
 

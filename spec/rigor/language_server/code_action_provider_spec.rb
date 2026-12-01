@@ -219,6 +219,51 @@ RSpec.describe Rigor::LanguageServer::CodeActionProvider do
     expect(actions(rows).select { |action| action.key?(:edit) }).to eq([])
   end
 
+  # The signature action's own contract is pinned in `signature_action_spec.rb`; these pin when the provider asks it.
+  describe "the signature action" do
+    def source = "class Demo\n  def value = 1\nend\n"
+
+    before do
+      File.write("demo.rb", source)
+      publish(source, 1)
+    end
+
+    def offered(context = {}, versioned_edits: true)
+      client = Rigor::LanguageServer::SignatureAction::Client.new(change_annotations: true, create_files: true)
+      provider.provide(uri: uri, context: { diagnostics: [] }.merge(context),
+                       range: { start: { line: 1, character: 2 }, end: { line: 1, character: 2 } },
+                       versioned_edits: versioned_edits, signature_client: client)
+              .map { |action| action[:kind] }
+    end
+
+    it "is offered as refactor.rewrite on a request the user made for refactorings" do
+      expect(offered({ only: ["refactor"] })).to eq(["refactor.rewrite"])
+      expect(offered({ only: ["refactor.rewrite"], triggerKind: 1 })).to eq(["refactor.rewrite"])
+      expect(offered({ only: %w[quickfix refactor] })).to eq(["refactor.rewrite"])
+    end
+
+    it "types nothing for a request without `only` or one whose `only` names no refactoring" do
+      allow(Rigor::SigGen::Generator).to receive(:new).and_call_original
+
+      expect(offered).to eq([])
+      expect(offered({ triggerKind: 1 })).to eq([])
+      expect(offered({ only: ["quickfix"] })).to eq([])
+      expect(offered({ only: [""] })).to eq([])
+      expect(Rigor::SigGen::Generator).not_to have_received(:new)
+    end
+
+    it "is not offered on a refactor request the client made on its own" do
+      expect(offered({ only: ["refactor"], triggerKind: 2 })).to eq([])
+    end
+
+    it "is not offered once the buffer has moved past the published version, nor without versioned edits" do
+      expect(offered({ only: ["refactor"] }, versioned_edits: false)).to eq([])
+
+      buffer_table.change(uri: uri, bytes: source, version: 2)
+      expect(offered({ only: ["refactor"] })).to eq([])
+    end
+  end
+
   describe "a plugin's diagnostic" do
     it "is suppressed by its qualified id and gets no documentation action" do
       publish("x = 1\n", 1)

@@ -220,7 +220,7 @@ module Rigor
         caps[:selectionRangeProvider] = true if @selection_range_provider
         caps[:inlayHintProvider] = true if @inlay_hint_provider
         if @code_action_provider
-          caps[:codeActionProvider] = { codeActionKinds: [CodeActionProvider::KIND_QUICK_FIX] }
+          caps[:codeActionProvider] = { codeActionKinds: CodeActionProvider::KINDS }
           caps[:executeCommandProvider] = { commands: CodeActionProvider::COMMANDS }
         end
         caps
@@ -361,10 +361,22 @@ module Rigor
         return method_not_found("textDocument/codeAction") unless @code_action_provider
 
         context = params[:context]
+        range = params[:range]
         @code_action_provider.provide(
           uri: params.fetch(:textDocument).fetch(:uri),
           context: context.is_a?(Hash) ? context : {},
-          versioned_edits: client_capability(:workspace, :workspaceEdit, :documentChanges) == true
+          range: range.is_a?(Hash) ? range : nil,
+          versioned_edits: client_capability(:workspace, :workspaceEdit, :documentChanges) == true,
+          signature_client: signature_client
+        )
+      end
+
+      # What the signature action's edit needs the client to apply: change annotations (the edit asks for a preview)
+      # and, for a `sig/` file that does not exist yet, file creation.
+      def signature_client
+        SignatureAction::Client.new(
+          change_annotations: client_capability(:workspace, :workspaceEdit, :changeAnnotationSupport).is_a?(Hash),
+          create_files: Array(client_capability(:workspace, :workspaceEdit, :resourceOperations)).include?("create")
         )
       end
 

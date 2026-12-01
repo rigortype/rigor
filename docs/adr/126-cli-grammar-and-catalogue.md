@@ -1,11 +1,23 @@
 # ADR-126 — One CLI grammar, versioned JSON documents, and a gated command catalogue
 
-Status: **Accepted, 2026-10-30; not yet implemented.** The work is filed as
-[#2503](https://github.com/rigortype/rigor/issues/2503) (versioned JSON documents, WD2),
-[#2504](https://github.com/rigortype/rigor/issues/2504) (grammar convergence, WD1) and
-[#2505](https://github.com/rigortype/rigor/issues/2505) (catalogue and gate, WD3). The one defect
-that needs no decision, [#2502](https://github.com/rigortype/rigor/issues/2502) (`--format`
-validated after analysis or never), lands independently. ADR-50 WD1's JSON row lands with #2503.
+Status: **Accepted, 2026-10-30; implemented except WD2's phase 2 and WD4's removal of the deprecated
+verbs.** Landed:
+- WD1, grammar convergence: [#2504](https://github.com/rigortype/rigor/issues/2504), PR #2512 (v0.4.7),
+  which deprecated `rigor plugin list|path|print|root`.
+- WD3, the catalogue and its gate: [#2505](https://github.com/rigortype/rigor/issues/2505), PR #2508,
+  `lib/rigor/cli/catalogue.rb`.
+- The defect that needed no decision: [#2502](https://github.com/rigortype/rigor/issues/2502),
+  `--format` rejected while parsing options, PR #2507.
+- WD2's phase 1: `schema_version` on every object-topped `--format=json` document WD2 versions (not
+  `lens`, `baseline dump` or `check`'s external formats, which keep their own markers), WD4's notice for
+  `type-of` / `explain` / `trace`, and ADR-50 WD1's JSON row. PR #2509, `lib/rigor/cli/json_document.rb`.
+
+Open:
+- WD2's phase 2, the `type-of` / `explain` / `trace` shape switch, is
+  [#2513](https://github.com/rigortype/rigor/issues/2513), due in the minor after the one that shipped
+  phase 1. [#2503](https://github.com/rigortype/rigor/issues/2503) stays open until it lands.
+- WD4 removes the four deprecated `rigor plugin` verbs in the next minor, with a `changelog.d/removed/`
+  fragment: [#3501](https://github.com/rigortype/rigor/issues/3501).
 
 Grounding: Cloudflare's [`cf` CLI launch](https://blog.cloudflare.com/cloudflare-cf-cli-launch/)
 (2026), which replaced Wrangler's hand-grown commands — `d1 info`, `hyperdrive get`,

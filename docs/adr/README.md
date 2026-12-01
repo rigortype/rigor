@@ -25,9 +25,9 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-8 | [Steep-Inspired Improvements](8-steep-inspired-improvements.md) | Accepted |
 | ADR-9 | [Cross-Plugin API](9-cross-plugin-api.md) | Accepted (implemented in v0.1.1) |
 | ADR-10 | [Dependency Source Inference](10-dependency-source-inference.md) | Accepted |
-| ADR-11 | [Sorbet Input Adapter](11-sorbet-input-adapter.md) | Accepted (WD3 partially superseded by ADR-2, 2026-09-26) |
+| ADR-11 | [Sorbet Input Adapter](11-sorbet-input-adapter.md) | Accepted (implemented v0.1.4; WD3 partially superseded by ADR-2, the contract surface by ADR-52; four of five planned diagnostic ids never built) |
 | ADR-12 | [dry-rb Packaging](12-dry-rb-packaging.md) | Accepted (packaging premise partially superseded by ADR-31 — single bundled gem, no subtree split; all five dry-rb plugins shipped) |
-| ADR-13 | [TypeNode Resolver Plugin](13-typenode-resolver-plugin.md) | Accepted |
+| ADR-13 | [TypeNode Resolver Plugin](13-typenode-resolver-plugin.md) | Accepted (implemented v0.1.4 for the five shape projections; the `unsupported` / `degraded` markers and `type-node-shadow` were never built) |
 | ADR-14 | [RBS Sig Generation](14-rbs-sig-generation.md) | Accepted (slices 1-5 implemented) |
 | ADR-15 | [Ractor Concurrency](15-ractor-concurrency.md) | Accepted (fork backend active; Ractor pool deferred) |
 | ADR-16 | [Macro Expansion](16-macro-expansion.md) | Accepted |
@@ -61,7 +61,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-44 | [Per-dispatch / per-narrow allocation churn (Scope, CallContext)](44-dispatch-allocation-churn.md) | Accepted (body-scope collapse + allocation hygiene landed; mutable pooling rejected; field-regrouping downgraded) |
 | ADR-45 | [Unchanged-project fast path (run-result cache)](45-unchanged-project-fast-path.md) | Accepted (record-and-validate run cache landed; naive pre-analysis fingerprint rejected as unsound) |
 | ADR-46 | [Incremental analysis via a cross-file dependency graph](46-incremental-dependency-graph.md) | Accepted (slices 1–4 landed incl. file add/remove; --incremental gated by --verify-incremental in CI) |
-| ADR-47 | [Narrowing-driven clause reachability (`flow.unreachable-clause`)](47-narrowing-driven-clause-reachability.md) | Accepted (WD1–WD3a landed, v0.1.17; WD4 16-corpus sweep zero-firing; WD5 version-guard arms landed; WD3b deferred; WD5 amended 2026-10-10: explicit `target_ruby` as stated runtime) |
+| ADR-47 | [Narrowing-driven clause reachability (`flow.unreachable-clause`)](47-narrowing-driven-clause-reachability.md) | Accepted (WD1–WD3a and WD5 landed; WD3b deferred; WD5 amended 2026-10-10; firing on a disjoint `Nominal` partially superseded by ADR-117) |
 | ADR-48 | [Struct / Data value folding (member-shape carriers)](48-data-struct-value-folding.md) | Accepted (Data.define slices 1–4 landed v0.1.17; Struct slices 1-5 landed) |
 | ADR-49 | [ADR authoring guidelines (a rubric for necessary-and-sufficient ADRs)](49-adr-authoring-guidelines.md) | Accepted (in force; living rubric) |
 | ADR-50 | [Release engineering and stability strategy (v0.2.0 → v1.0.0)](50-release-engineering-and-stability-strategy.md) | Proposed (v0.2.0 release-engineering trial; v1.0.0 hard contract freeze) |
@@ -86,7 +86,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-69 | [Pluggable mutation substrate (kill-oracle + operator seam)](69-pluggable-mutation-substrate.md) | Accepted (both seams implemented 2026-06-17) |
 | ADR-70 | [Fused static∪dynamic protection coverage](70-fused-protection-coverage.md) | Accepted (implemented 2026-06-17; co-landed with ADR-69 Seam 1) |
 | ADR-71 | [Type-guided external incremental mutation testing](71-type-guided-external-mutation-testing.md) | Proposed (deferred / demand-gated; nothing implemented) |
-| ADR-72 | [Gemfile.lock-gated bundled RBS overlays](72-gemfile-lock-gated-rbs-overlays.md) | Accepted (implemented 2026-06-17) |
+| ADR-72 | [Gemfile.lock-gated bundled RBS overlays](72-gemfile-lock-gated-rbs-overlays.md) | Accepted (implemented 2026-06-17; amended 2026-12-01: addressable overlay under `:rbs_collection`, WD2 held by open receivers) |
 | ADR-73 | [SKILL-driven Rigor user experience](73-skill-driven-user-experience.md) | Accepted (WD1–WD5 landed 2026-06-20; flag grammar amended 2026-06-21; thin-shell/live-core split + `rigor skill --full` added 2026-07-05) |
 | ADR-74 | [Offline doc access (`rigor docs`) + `llms.txt` linkage](74-offline-doc-access-and-llms-txt.md) | Accepted (WD1–WD4 implemented 2026-06-20) |
 | ADR-75 | [`Dynamic[T]` provenance and explanation](75-dynamic-provenance.md) | Accepted (implemented 2026-06-24, `01e291cb`) |
@@ -127,19 +127,19 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-110 | [An inherited declaration does not outrank the receiver's own `def`](110-inherited-declaration-precedence.md) | Accepted (WD1 + WD3 implemented in #856; measured zero new diagnostics across 25 corpus targets) |
 | ADR-111 | [Where a refinement is written in a `.rb` file: one carrier, no Rigor-only comment dialect](111-inline-refinement-carrier.md) | Superseded (by ADR-112; the probe measurements stand) |
 | ADR-112 | [`@extrbs`: a Rigor-read comment channel for what RBS cannot say](112-extrbs-comment-channel.md) | Accepted (WD5 implemented for `sig/` against inline, 2026-09-26; the rest not yet implemented) |
-| ADR-113 | [`rigor lens`: a declaration map with type provenance, for agents and tools](113-rigor-lens.md) | Accepted (phase 1, files only, implemented; symbol queries and phase 2 open) |
+| ADR-113 | [`rigor lens`: a declaration map with type provenance, for agents and tools](113-rigor-lens.md) | Accepted (phase 1, files only, and `--claims` (v0.4.8) implemented; symbol queries and phase 2 open) |
 | ADR-114 | [Inherited dispatch into core and stdlib RBS](114-core-stdlib-ancestor-dispatch.md) | Accepted (#527 slice 1 landed: instance-side superclass walk; slices 2/3/5/6 out of scope, partially supersedes ADR-43's rejected alternative A) |
 | ADR-115 | [Multi-model agent harness via pi (own-software first)](115-pi-multi-model-harness.md) | Proposed (thin `agents/pi-harness/` stubs; WD6 parallel path unproven) |
 | ADR-116 | [Restructuring the engine's hot files: declare each growing kind once, walk each traversal once](116-hot-file-restructuring.md) | Accepted (WD0, WD1, WD9 and the pure moves landed. Campaign closed 2026-11-18: the remaining slices are separate design tasks. WD5 partly superseded by ADR-119; C4 and WD12's interface added) |
-| ADR-117 | [Standard streams: typed by idiom, checked by runtime contract](117-standard-streams-typed-by-idiom.md) | Accepted (`$_` explicit readers since #1405; open: #1362, #1366, #1367, #1415, #1423, #1426, #1427, #1429) |
-| ADR-119 | [Certainty on discovery facts, candidate-set reads over the resolution chain](119-discovery-fact-certainty.md) | Accepted (2026-10-01; the gates, `unpositioned_mixins`, the chain, #1593, #1597, #1598, #1599 and WD1's siblings landed ahead of it; WD2–WD3 and PR C open) |
+| ADR-117 | [Standard streams: typed by idiom, checked by runtime contract](117-standard-streams-typed-by-idiom.md) | Accepted (`$_` explicit readers since #1405; WD2, WD5 and #1429 landed; open: #1362, #1366, #1423, #1426, #1427) |
+| ADR-119 | [Certainty on discovery facts, candidate-set reads over the resolution chain](119-discovery-fact-certainty.md) | Accepted (2026-10-01; WD1 siblings landed ahead of it; WD3 and WD2 landed via PR C by 2026-10-08, except the singleton typing site (#3502); PR D deferred) |
 | ADR-120 | [`--incremental` as the default local `check` route](120-incremental-by-default.md) | Proposed (awaiting the maintainer; the flip waits on WD7's gates) |
 | ADR-121 | [Typing calls through Ruby refinements, and `Proc#refined`](121-ruby-refinement-typing.md) | Accepted (implemented 2026-10-10 under #1670; open: #1669 and the carry-overs) |
 | ADR-122 | [Precision-monotonic RBS refinement and layout-stable code emission](122-precision-monotonic-rbs-refinement.md) | Proposed (addresses #1487, #1488, and #1489) |
 | ADR-123 | [Merge-queue landing and post-hoc approval](123-merge-queue-and-post-hoc-approval.md) | Accepted (merge-queue ruleset on `master` enabled 2026-10-19; approval queue and its release gate landed with the ADR) |
 | ADR-124 | [The editor publish seeds cross-file discovery](124-editor-publish-cross-file-discovery.md) | Accepted (implemented in #2164; follow-ups for the limits it lists) |
 | ADR-125 | [Plugin-declared per-invocation classes](125-per-invocation-classes.md) | Accepted (implemented for #575; rigor-actionmailer adoption is #2308) |
-| ADR-126 | [One CLI grammar, versioned JSON documents, and a gated command catalogue](126-cli-grammar-and-catalogue.md) | Accepted (not yet implemented; work filed as #2502–#2505) |
+| ADR-126 | [One CLI grammar, versioned JSON documents, and a gated command catalogue](126-cli-grammar-and-catalogue.md) | Accepted (WD1, WD3, #2502 and WD2 phase 1 implemented; open: WD2 phase 2 (#2513), removing the deprecated plugin verbs (#3501)) |
 | ADR-127 | [The callee mutation floor answers a graph property, not a walk](127-callee-floor-graph-budget.md) | Accepted (K = 64; implemented in #2564) |
 | ADR-128 | [The plugin hook surface as structural interfaces, and how its breaking changes ship](128-plugin-hook-surface-interfaces.md) | Accepted (slice 1 landed in #2714, slice 2 in #2694, slice 3 in #2822) |
 | ADR-129 | [Remember `type_of` results under a closed typing state](129-type-of-result-memo.md) | Accepted (stages 1–3 landed; stage 4 stopped at its engine-warm re-evaluation trigger; nothing live, the memo is a shadow/audit tool) |

@@ -129,6 +129,21 @@ the same risk class:
   shape. Disjointness against `Dynamic` is never provable, so it never
   fires there — the gradual guarantee holds.
 
+> **Partially superseded by [ADR-117](117-standard-streams-typed-by-idiom.md)
+> (Decision point 3).** A `Nominal` subject is no longer enough on its own.
+> When the subject entering a `when C` / bare `in C` clause holds a
+> `Nominal` disjoint from `C`, the rule does not fire: that `Nominal` may be
+> an idiomatic expectation the program does not hold to (`$stdout` typed
+> `IO`, a test passing a `StringIO`), and a class guard against it is
+> evidence, not dead code (#1429, PR #1453, `Narrowing.disjoint_nominal_guard?`).
+> A trailing `else` after clauses covering an `IO` / `File` subject that an
+> idiomatic stand-in reaches is likewise quiet (#2071). The normative rule is
+> [control-flow-analysis.md](../type-specification/control-flow-analysis.md)
+> § the class-guard bullets. A subject whose disjoint members are only the
+> carriers that record what the file literally shows (`Constant`, `Tuple`,
+> `HashShape`, `Singleton`) or the value-pinned `nil` / `true` / `false`
+> classes still fires as above.
+
 ## Work-decision slices
 
 - **WD1 — `when` disjointness (per-clause).** The narrow, high-value core:

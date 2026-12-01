@@ -118,7 +118,7 @@ fold_platform_specific_paths: true
 
 The opt-in trades platform-portability for the precision payoff. The default refuses the trade so the analyzer is safe to use on any host without producing answers the deployment target will not see.
 
-The future `non-empty-string` refinement carrier (see [imported-built-in-types.md](../type-specification/imported-built-in-types.md)) will tighten the path-method returns *without* leaking platform specifics: `File.basename(p)` of a non-empty path is always non-empty regardless of separator. Today the carrier is documented but not yet implemented; the platform-agnostic default lands at `Nominal[String]` until that infrastructure exists.
+The `non-empty-string` refinement carrier (see [imported-built-in-types.md](../type-specification/imported-built-in-types.md); shipped in v0.0.3 as `String - ""`, [ADR-3](3-type-representation.md)) tightens the path-method returns *without* leaking platform specifics, where the method's contract guarantees a non-empty result on every host: `File.dirname` (at least `"."` or `"/"`) and `File.expand_path` return `non-empty-string` ([`static_return_refinements.rb`](../../lib/rigor/builtins/static_return_refinements.rb)). `File.basename` is deliberately left at `Nominal[String]`: `File.basename("")` returns `""`, and the carrier cannot express "non-empty when the argument is", so refining it would be unsound — the correctness rule below.
 
 ### Correctness still wins
 

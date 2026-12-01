@@ -2,8 +2,8 @@
 
 Status: **Accepted, 2026-09-19; amended 2026-10-15 and 2026-11-04 (§ Amendment sections).** #1081
 (xxh3), #1082 (`declared_members`) and phase 1 (#1083, `rigor lens FILE…` and the `rigor_lens` MCP
-tool, #1923) are implemented; symbol targets (#1080), phase 2 (#1085), the `type-of` convergence and
-claim checking (`--claims`) are not.
+tool, #1923) are implemented, and so is claim checking (`--claims`, #2737, PR #2854, released in
+v0.4.8); symbol targets (#1080), phase 2 (#1085) and the `type-of` convergence are not.
 Adds a `rigor lens` command. It is the "Rigor lens" that ZARD's `CONTEXT.md` and ADR-0003 already
 name. This ADR reverses #512's ruling for `rigor type-of`: that command stops printing "unseeded" and
 adopts WD2's computation. Implementation is tracked by #1080–#1085.
@@ -243,8 +243,8 @@ premises above do not hold on current code. The binding output contract is now
 [#1907](https://github.com/rigortype/rigor/issues/1907) left claim checking open as item 7, with one firm
 answer: ZARD should not build a type-compatibility engine, so the check belongs to a Rigor capability. [#2737](https://github.com/rigortype/rigor/issues/2737) settled the
 boundary with ZARD's adapter. The binding contract is
-[`docs/internal-spec/lens-claims.md`](../internal-spec/lens-claims.md); it is accepted and not implemented,
-and ZARD's mismatch diagnostics wait for a release that advertises it.
+[`docs/internal-spec/lens-claims.md`](../internal-spec/lens-claims.md). It was implemented in PR #2854 and
+first released in v0.4.8; ZARD's mismatch diagnostics waited for that release.
 
 - **Inside the lens run, not a new command.** `rigor lens --claims REQUEST` answers claims in the run that
   produces the lens document. ZARD already calls lens to render signatures, and a second command would pay

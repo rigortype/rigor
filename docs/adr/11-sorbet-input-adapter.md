@@ -2,6 +2,14 @@
 
 Status: **Accepted, 2026-05-09; implemented in v0.1.4** as
 `plugins/rigor-sorbet/` (production plugin, not under `examples/`).
+The as-built surface differs from the design below in two ways
+(2026-12-01). The contract surface moved under ADR-52: the hook
+became `dynamic_return` / `narrowing_facts`, and no fact is
+published (marked at § "Plugin contract surface"). Four of the five
+planned identifiers were never built (marked at § "Diagnostic prefix
+family"). Among them, no `dynamic.sorbet.*` diagnostic exists: where
+§ "Translation table", § "Constructs that degrade", the slicing and
+WD4 name that family, the construct degrades silently.
 
 ## Context
 
@@ -201,6 +209,10 @@ explicitly so the plugin emits a `dynamic.sorbet.degraded` /
 
 ### Constructs that degrade to `Dynamic[top]` with provenance
 
+> **As built (2026-12-01).** These constructs degrade to `Dynamic[top]`
+> silently. `dynamic.sorbet.unsupported` was never implemented (see the
+> note under § "Diagnostic prefix family").
+
 These constructs have no clean Rigor analogue and emit
 `dynamic.sorbet.unsupported` at the contribution site; the
 call site retains the dynamic-origin marker so the user can
@@ -312,6 +324,19 @@ The user who proposed this ADR explicitly framed it as
 
 ## Plugin contract surface
 
+> **Partially superseded by [ADR-52](52-compiled-plugin-contribution-dispatch.md)
+> (WD3, slice 4).** ADR-52 deleted `flow_contribution_for`; the plugin
+> contributes sig returns and `T.let` / `T.cast` / `T.must` through the
+> method-name-gated `dynamic_return` rule and `T.bind` through
+> `narrowing_facts` (`plugins/rigor-sorbet/lib/rigor/plugin/sorbet.rb`).
+> Three further items below were never built as written. `T.reveal_type`
+> emits `plugin.sorbet.reveal-type`, not `dump.type`. A reachable
+> `T.absurd(x)` is reported by the plugin's own
+> `plugin.sorbet.absurd-reachable` (slice 6). And the signature
+> catalog is the plugin's private `producer :catalog` (an ADR-60
+> producer, disk-cached under ADR-88 WD2), not a published
+> `method_signatures` fact — the manifest declares no `produces:`.
+
 `rigor-sorbet` uses the existing v0.1.0 plugin contract
 plus the [ADR-9 cross-plugin API][adr-9] when it lands:
 
@@ -352,6 +377,15 @@ boundary-crossing facts. Initial entries:
 | `plugin.sorbet.duplicate-sig` | More than one `sig` was attached to the same method. |
 | `dynamic.sorbet.degraded` | A type translated to a wider Rigor carrier than the original Sorbet type would express; the call site retains dynamic provenance. |
 | `dynamic.sorbet.unsupported` | The Sorbet construct has no Rigor analogue; degraded to `Dynamic[top]`. |
+
+> **As built (2026-12-01).** Of the five identifiers above only
+> `plugin.sorbet.parse-error` exists. `unknown-modifier`, `duplicate-sig`
+> and both `dynamic.sorbet.*` ids were never implemented: unsupported and
+> lossy forms degrade silently to `Dynamic[top]` or the closest carrier
+> (`sorbet/type_translator.rb` records both diagnostics as deferred). The
+> family that did ship is `plugin.sorbet.parse-error`,
+> `plugin.sorbet.reveal-type`, `plugin.sorbet.absurd-reachable` and
+> `plugin.sorbet.assert-type-mismatch`.
 
 The taxonomy slot in
 [`docs/type-specification/diagnostic-policy.md`](../type-specification/diagnostic-policy.md)
@@ -492,6 +526,10 @@ diagnostics. The `dynamic.sorbet.*` family is reserved for
 ADR-10's `dynamic.dependency-source.*`). Construct-level
 parse / authoring errors (e.g., a malformed sig block) use
 `plugin.sorbet.*`. Both prefixes coexist.
+
+> **As built (2026-12-01).** Only the `plugin.sorbet.*` prefix exists.
+> No `dynamic.sorbet.*` identifier was implemented (see § "Diagnostic
+> prefix family").
 
 ### WD5 — Why don't we ship a Sorbet → RBS converter?
 

@@ -329,9 +329,10 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
 
     it "does not run sig-gen over a file that does not parse" do
       write("lib/e.rb", "class E\n  def ok = 1\n")
-      expect(Rigor::SigGen::Generator).not_to receive(:new)
+      allow(Rigor::SigGen::Generator).to receive(:new).and_call_original
 
       expect(actions_at("lib/e.rb", 1)).to eq([])
+      expect(Rigor::SigGen::Generator).not_to have_received(:new)
     end
 
     it "offers nothing for a buffer with a syntax error, or one that differs from the file on disk" do

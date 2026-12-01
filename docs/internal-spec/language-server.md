@@ -254,6 +254,6 @@ written, `rigor check` on the project reports no diagnostic it did not report be
 reuses the warm context's discovery tables when the file is a configured project file, and builds the sig-gen
 environment for the file (`ProjectEnvironment.build`) once per run.
 
-*Implementation:* `Rigor::LanguageServer::SignatureAction`. *Pinned:*
+*Implementation:* `Rigor::LanguageServer::SignatureAction` and `TextInsertion`. *Pinned:*
 `spec/rigor/language_server/signature_action_spec.rb`, and § "the signature action" of
 `spec/rigor/language_server/code_action_provider_spec.rb`.

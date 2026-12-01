@@ -892,9 +892,7 @@ module Rigor
         defs = collect_method_definitions(parse_result.value, scope_index)
         definers = definer_table(parse_result.value, defs)
         defs = live_definitions(defs, definers)
-        @definition_slots[path] = defs.to_h do |def_node, class_name, kind|
-          [def_node.location.start_offset, [class_name, kind, def_node.name]]
-        end
+        record_definition_slots(path, defs)
         # Candidate construction freezes the per-file maps above (see {#build_candidate}), so every registration
         # pass has to be finished before the first `build_candidate` call. Meta members lead the RETURNED order —
         # a value class's members and constructors read first, ahead of the methods its block body defines.
@@ -911,6 +909,13 @@ module Rigor
         obs_ivar_map = build_observed_ivar_map(parse_result.value)
         meta_candidates + candidates_from_defs +
           collect_attr_candidates(parse_result.value, path, scope_index, obs_ivar_map, definers)
+      end
+
+      # See {#definition_slots}.
+      def record_definition_slots(path, defs)
+        @definition_slots[path] = defs.to_h do |def_node, class_name, kind|
+          [def_node.location.start_offset, [class_name, kind, def_node.name]]
+        end
       end
 
       # Ruby keeps the LAST definition of a name: a `def x` followed by `attr_reader :x` (or the reverse) defines

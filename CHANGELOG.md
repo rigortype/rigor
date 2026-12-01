@@ -13,6 +13,107 @@ Older release notes are archived under [`docs/`](docs/) when the leading version
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-01
+
+v0.4.9 continues removing false positives from correct code: an exhaustive `case`/`when`, `Array#pop` after an emptiness guard, a range read from index `0`, a key read on a union of hash shapes, and values a loop body stores no longer pick up a spurious `nil`, and module hooks and constants rebound in other files no longer leave a stale type behind. The second thread is robustness: `rigor`, its configuration loader and `rigor mcp` now answer malformed arguments, configuration files, signature files and JSON-RPC messages with a clean error instead of a backtrace. `rigor mcp` also speaks MCP revision 2026-07-28 and serves Rigor's bundled skills to Claude Code, and `rigor coverage` reports how many call sites return `Dynamic`.
+
+### Added
+
+- **[rigor mcp]** `rigor mcp` speaks MCP protocol revision 2026-07-28, including `server/discover`, and still answers clients that open with `initialize` exactly as before ([#3404](https://github.com/rigortype/rigor/pull/3404)).
+  - Claude Code probes stdio servers for 2026-07-28 first; a server that boots too slowly for the probe is reached over the legacy handshake, with the same tools.
+- **[rigor mcp]** `rigor mcp` serves the gem-bundled skills over the MCP Skills extension, so Claude Code v2.1.331+ loads them as `rigor:<skill>` from the installed binary ([#3423](https://github.com/rigortype/rigor/pull/3423)).
+  - Each skill's manifest carries the SHA-256 digest and size of the bytes served, and `rigor mcp --no-skills` serves the tools only.
+  - The three links in `rigor-plugin-review` that pointed into the repository now point at GitHub.
+- **[rigor coverage]** `rigor coverage` reports how many call sites there are and how many of them return `Dynamic` ([#3356](https://github.com/rigortype/rigor/pull/3356)).
+  - Text output prints both counts in the summary. `--format json` adds `call_sites`, `dynamic_call_count` and `dynamic_call_ratio` to `summary`, and `call_sites` and `dynamic_call_count` to each `by_file` row.
+- **[plugin contract]** A `dynamic_return` block can answer `optimistic_nil_free(type)` to type a call as `type` while keeping a nil or presence check on its value from being reported as always truthy ([#3385](https://github.com/rigortype/rigor/pull/3385)).
+  - Plugins that call `dynamic_return_type` still get a bare type.
+
+### Changed
+
+- **[inference]** `present?` and `blank?` over a value Rigor reads as nil-free only by choice, such as `h[k].present?`, no longer fold to a constant when `NilClass` declares them, as ActiveSupport's signatures do ([#3385](https://github.com/rigortype/rigor/pull/3385)).
+- **[rigor check]** `rigor check` allocates about 3% fewer objects on a codebase the size of Rigor's own, with every diagnostic unchanged ([#3361](https://github.com/rigortype/rigor/pull/3361)).
+
+### Fixed
+
+- **[inference]** A `case`/`when` without `else` whose clauses cover every value of the subject no longer adds `nil` to its value or to the locals its clauses assign ([#3446](https://github.com/rigortype/rigor/pull/3446)).
+  - `case dice when 1..3 then "low" when 4..6 then "high" end` on `dice = rand(1..6)` is `"high" | "low"`, so calling a `String` method on it no longer reports `call.possible-nil-receiver`. The same holds for class, Integer literal and Symbol literal clauses.
+  - A `case` whose clauses leave a value uncovered, or whose subject is a plain `Integer`, `Symbol` or untyped value, still falls through as `nil`.
+- **[inference]** An argument-free `Array#pop` on an array proven non-empty (after `return if xs.empty?`, inside `if xs.any?` or `until xs.empty?`) now answers the element type instead of a nilable one ([#3339](https://github.com/rigortype/rigor/pull/3339)).
+  - The worklist loop `node = stack.pop; node.foo` no longer reports `call.possible-nil-receiver`.
+  - The `pop` itself drops the non-empty fact, so a second `pop` in the same code stays nilable; `pop(n)` is unchanged.
+- **[inference]** `Array#[]`, `Array#slice`, `String#[]` and `String#slice` with a start that is statically `0` (`a[0...-1]`, `a[0..i]`, `a[..n]`, `s[0..]`) no longer read as nilable, so `call.possible-nil-receiver` stops firing on their result ([#3330](https://github.com/rigortype/rigor/pull/3330)).
+  - The two-argument form `a[0, len]` drops the nil only when `len` is known to be non-negative, since `[1][0, -1]` is nil.
+  - Any other start keeps the declared `Array[Elem]?` / `String?`, as do a subclass that overrides the method, an in-effect refinement and a `pre_eval:` patch of it.
+- **[inference]** A literal key read on a union of hash shapes or tuples now answers each member's own value for that key, instead of every value of every key ([#3328](https://github.com/rigortype/rigor/pull/3328)).
+  - `(flag ? { local: :x, exact: false } : { local: :y, exact: true }).fetch(:local)` is `:x | :y`, where it was `bool | :x | :y`, so passing it to a `Symbol` parameter no longer reports `call.argument-type-mismatch`.
+  - `[]`, `fetch` and `dig` with value-pinned keys are covered, as are a tuple's `first` and `last`. A member that lacks the key contributes what a lone shape contributes (`nil` for `[]`), and a computed key, a plain `Hash` member, a `nil` member or an untyped member reads as before.
+- **[inference]** A value a `while` or `until` body stores into a collection is now typed as it stands at the store, so a local first assigned in the body no longer makes the collection's elements nilable ([#3341](https://github.com/rigortype/rigor/pull/3341)).
+  - `out = []; while cond; s = ENV.fetch("X", "a"); out << s; end` reads `out` as `Array[String]`, where it was `Array[String?]`, so `out.each { |o| o.upcase }` no longer reports `call.possible-nil-receiver`.
+  - A rebind after the store no longer changes what was stored, and a local that is `nil` before the loop and assigned in the body ahead of the store reads as the assigned value.
+  - A value that can be `nil` at the store keeps it (`s = ENV["X"]; out << s`). `<<`, `push`, `unshift`, `[]=` and `store` are covered; a block accumulator and `for` read as before.
+- **[inference]** A collection's literal shape, and the `non-empty-array` an emptiness guard leaves, no longer outlive a mutation the call site does not spell as a mutator on the variable ([#3347](https://github.com/rigortype/rigor/pull/3347)).
+  - After `return if xs.empty?`, `xs.size` now reads as `non-negative-int` past a closure that empties `xs` (`f = -> { xs.clear }; f.call`), a `loop` body that pops it, a `rescue` after a `begin` body that empties it, `yield xs`, `xs.send(name)`, and a method on `self` that clears `@xs`.
+  - Code that only reads the collection in the same positions keeps the guard's fact, and an emptiness guard no longer narrows a local that a lambda, a proc or a `define_method` body in the same method can empty.
+  - A mutation through an alias Rigor does not link (`ys = xs; f = -> { ys.clear }`) can still leave the fact stale.
+- **[engine]** A method that mutates an element read off a constant or class variable (`S[0] << "b"`, `NESTED[0] << 2`, `H[:a] << "x"`, `W[0][0] = 1`) no longer leaves that element's literal pinned, so `S[0] == "a"` stops reporting `flow.always-truthy-condition` on code that changes it ([#3264](https://github.com/rigortype/rigor/pull/3264)).
+  - Only the element the read reaches is widened: the container's size and its other elements keep their exact types, and an Integer element keeps its value (`INTS[0] << 3` is a shift).
+  - A mutated `Array` built by a method (`[[1]].shuffle`) also stops pinning the nested literals it holds, and a whole-name mutation of such an `Array` (`NS << 1`) now admits what it stores, so `NS[1].odd?` stops reporting `call.undefined-method`.
+- **[inference]** A constant rebound in another file through a splat or nested multiple-assignment target (`x, *LIMIT = 2, 3`), a `for` index, a `rescue => LIMIT` reference, or a class or module header (`class Sub < (LIMIT = Base)`) now stops that constant's literal from publishing project-wide ([#3407](https://github.com/rigortype/rigor/issues/3407), [#3434](https://github.com/rigortype/rigor/pull/3434)).
+  - `LIMIT.first` no longer reports `call.undefined-method` for the other file's `LIMIT = 1`.
+- **[inference]** `flow.always-truthy-condition` is no longer reported on a constant another file declares when the reading file assigns a constant of the same name in a namespace the read does not reach ([#3437](https://github.com/rigortype/rigor/issues/3437), [#3440](https://github.com/rigortype/rigor/pull/3440)).
+  - `if MODE == :production` at the top level stays quiet in a file that only assigns `M::MODE`. A file's own constant is recognised by the names the reference can resolve to where it is written, and `::MODE` always reads the top-level constant.
+  - The same holds when the constant is first copied into a local, an instance variable or another constant, and when the condition calls a project method that reads it.
+- **[rigor check]** A test on a class variable copied from a constant another file publishes (`@@mode = MODE` in one method, `@@mode == :production` in another) no longer reports `flow.always-truthy-condition`, as the same copy into an instance variable already did not ([#3462](https://github.com/rigortype/rigor/pull/3462)).
+  - A copy made in a class body, through `@@mode ||= MODE`, in the method that tests it, or in any class of the same file's superclass tree, siblings included, is covered too.
+  - A class variable copied from the reading file's own constant, seeded from a literal, or rewritten in the method before the test still reports.
+- **[engine]** A class variable a subclass reads now joins what its superclasses in the same file assign, so `@@x.nil?` in a subclass no longer folds when a superclass set `@@x = nil` ([#3253](https://github.com/rigortype/rigor/pull/3253)).
+  - Under a superclass declared in another file or in a signature, or written as an expression such as `Struct.new`, and under an in-file reopen of such a class, a class variable's reads keep their known type but are no longer folded.
+- **[inference]** A module's `def self.included` hook is now read as a possible definer of a singleton method on the class that includes it, as the `extended` and `inherited` hooks already were ([#3448](https://github.com/rigortype/rigor/pull/3448); thank you @MaxonT!).
+  - `base.define_singleton_method(:name)` in the hook no longer leaves an inherited `def self.name` typing the call and reporting a false `call.undefined-method`.
+- **[inference]** An inherited `def self.x` no longer types a call, or reports a false `call.undefined-method` on its result, when a hook written outside its module's or class's body may define the method first ([#3458](https://github.com/rigortype/rigor/pull/3458)).
+  - Hooks written as `def Hk.included(base)`, `def Tt.inherited(s)`, `def Ex.extended(b)` or `Hk.define_singleton_method(:included) { … }` now withhold the inherited `def`.
+  - An `included` hook whose includer arrives through a post, an anonymous `*`, a destructure, a second positional, or an `it`/`_1` block parameter also withholds it, as does one that reads the includer back from the value of its own `extend`/`include`/`prepend` call.
+- **[engine]** A class that defines its own `send` no longer has `obj.send(:m, …)` typed as a call of `m`, or a `send(:lambda) { return … }` block read as a lambda ([#3254](https://github.com/rigortype/rigor/pull/3254)).
+  - `Mailer.new.send(:hello, 0)` now runs `Mailer#send`, which removes a false `call.undefined-method` on its result. This also applies to a `send` inherited from a project superclass or an included module, to a class-method `send`, and to a `send` declared in RBS, which wins over the source body.
+  - `__send__`, `public_send` and the genuine `Kernel#send` keep the old reading.
+- **[rigor check]** `flow.return-in-ensure` no longer reports a `return` inside the block of `send(:define_method, …)`, `__send__` or `public_send` written in an `ensure` clause ([#3477](https://github.com/rigortype/rigor/pull/3477)).
+  - That `return` exits the method the block defines, as it already did for a direct `define_method` block.
+- **[inference]** A single `for` target over an `each` that yields several values now binds the first value, as Ruby does, instead of the whole yield as a tuple ([#3256](https://github.com/rigortype/rigor/pull/3256)).
+  - Over an `Enumerator` whose element is a tuple, including the ones `Hash#each`, `Struct#each_pair` and pair-yielding `Array` methods return and their Lazy forms, the target binds `Dynamic[top]`, because the type does not say whether `each` yields the slots or one array.
+  - `rescue => x.r` now drops reader-chain narrowings on `x`, as `for x.r in` does.
+- **[engine]** A `for` index with a rest (`for a, *s in e`) over an `each` whose block declares a rest positional no longer binds the rest to an empty array ([#3480](https://github.com/rigortype/rigor/pull/3480)).
+  - `s` now binds to `Array` of the rest's type, so `s.first.succ` no longer reports `call.undefined-method` for nil; a slot an optional or rest positional may leave empty binds `Dynamic[top]`.
+  - A block that declares a keyword binds every slot of a multi-target or splat `for` index to `Dynamic[top]`, since the keywords arrive as a trailing Hash.
+- **[inference]** A `Struct` or `Data` method that recurses on a new instance of its class (`Pt.new(x + 1).m`) no longer aborts the analysis with a `SystemStackError` ([#3464](https://github.com/rigortype/rigor/pull/3464)).
+  - The in-cycle call answers `Dynamic[top]`, and a recursion that terminates on pinned field values within the ADR-55 fuel (32 steps) still folds to its value.
+- **[inference]** Passing a `Tempfile` where `IO` or `File` is declared, such as `CSV.new(Tempfile.new(...))`, no longer reports `call.argument-type-mismatch` ([#3384](https://github.com/rigortype/rigor/pull/3384)).
+- **[plugins/rigor-activerecord]** A nil or presence check on a column the schema does not declare `null: false`, such as `if user.completed_at.present?`, no longer reports `flow.always-truthy-condition` ([#3385](https://github.com/rigortype/rigor/pull/3385)).
+  - The reader keeps its nil-free type, so `user.email.downcase` still reports nothing, and `rigor sig-gen` still proposes `-> Time` for a method returning it.
+- **[rigor sig-gen]** `rigor sig-gen` now keeps `nil` in an attribute type when `initialize` may leave the ivar unset, so `@y = nil; return if c; @y = 1` proposes `def y: () -> (1 | nil)` instead of `-> 1` ([#3428](https://github.com/rigortype/rigor/pull/3428)).
+  - The same holds for an ivar only `def self.initialize` writes, which `new` never calls, and for an ivar `initialize` reads before anything sets it.
+  - In `rigor check`, a sibling's `@y ? @y.size : 0` on such an ivar no longer reports `flow.always-truthy-condition`.
+- **[config]** A configuration that Rigor cannot read or that holds a value it refuses now stops with a `rigor:` usage error instead of a backtrace.
+  - Covered: an `includes:` entry that is a directory or unreadable, an auto-discovered `.rigor.yml` that is a directory, a YAML alias, and a tag or value `YAML.safe_load` refuses (`!ruby/object:…`, a `:symbol`) ([#3466](https://github.com/rigortype/rigor/pull/3466)).
+  - A NUL byte anywhere in a configuration file is a usage error that names the dotted key path and the file, and a file with a UTF-16 byte order mark now loads ([#3471](https://github.com/rigortype/rigor/issues/3471), [#3473](https://github.com/rigortype/rigor/issues/3473), [#3484](https://github.com/rigortype/rigor/pull/3484)).
+  - Under `rigor mcp`, whose stdin is the JSON-RPC channel, a `config` of `/dev/stdin` or a FIFO is an `isError` result; the CLI still reads `--config=<(…)` and `--config=/dev/null` ([#3466](https://github.com/rigortype/rigor/pull/3466)).
+- **[cli]** A command-line argument no longer crashes `rigor` with a backtrace from OptionParser when its bytes are not valid in the locale's encoding ([#3483](https://github.com/rigortype/rigor/pull/3483)).
+  - An argument whose bytes are valid UTF-8 is read as UTF-8, so a file named in UTF-8 checks under `LC_ALL=C` or `LC_ALL=ja_JP.eucJP`, including its `--format json`, cached `check` and `triage` output.
+  - Any other argument keeps its bytes and is matched as bytes, and `rigor triage` shows its file name with `?` for the bytes it cannot display.
+- **[rigor mcp]** `rigor mcp` keeps answering when a request is malformed or fails, instead of exiting and leaving every later request unanswered.
+  - A line that is not valid JSON is a parse error with a scrubbed message, an id JSON-RPC does not allow is `-32600`, and a failure while answering one request is `-32603` ([#3459](https://github.com/rigortype/rigor/pull/3459)).
+  - A JSON line that is not a request object, such as a batch or a bare number, is `-32600`, and a `tools/call` whose `params` is not an object is `-32602` ([#3411](https://github.com/rigortype/rigor/issues/3411), [#3425](https://github.com/rigortype/rigor/pull/3425)).
+  - A tool call whose `config` is a directory, an unreadable file or not a string returns the command's usage error instead of an internal error ([#3413](https://github.com/rigortype/rigor/issues/3413), [#3431](https://github.com/rigortype/rigor/pull/3431)).
+- **[rigor mcp]** The `rigor mcp` tool schemas' `required` lists now match what the server refuses a call without, and the refusal names the missing argument ([#3412](https://github.com/rigortype/rigor/issues/3412), [#3430](https://github.com/rigortype/rigor/pull/3430)).
+  - `rigor_check` and `rigor_coverage` no longer mark `paths` required: without it they run over the configured paths, as `rigor_triage` and `rigor_sig_gen` do.
+- **[rbs]** A signature file that a symlink cannot resolve (a symlink loop, a link through a file, a target name past the system limit) no longer crashes `rigor check`, with or without the cache ([#3482](https://github.com/rigortype/rigor/pull/3482)).
+  - The run skips the file, as it already skipped a dangling symlink, a directory named `*.rbs` or an unreadable file, and loads the other signature files.
+  - `rigor lens` and the MCP `rigor_lens` tool no longer crash on any of these files in `sig/`.
+- **[cache]** A bundle gem's `sig/*.rbs` file without read permission no longer crashes a cached run, plain or `--incremental`, with `Errno::EACCES` ([#3465](https://github.com/rigortype/rigor/pull/3465)).
+  - The cached run now skips the file, as a `--no-cache` run already did, and loads it on the next run once it can be read.
+- **[incremental]** `rigor check --incremental` now re-checks files after an installed `rbs collection` signature is edited, added or removed while `rbs_collection.lock.yaml` stays the same ([#3478](https://github.com/rigortype/rigor/pull/3478)).
+- **[docs]** The TypeScript handbook appendix no longer calls TypeScript soundness-first, and it states TypeScript's parameter default and the `classify` results as each tool reports them ([#3452](https://github.com/rigortype/rigor/issues/3452), [#3453](https://github.com/rigortype/rigor/pull/3453)).
+
 ## [0.4.8] - 2026-11-15
 
 v0.4.8 again centres on removing false positives from correct code, above all `call.undefined-method` on methods Ruby defines at run time: computed `define_method` names, class macros, `Forwardable` delegators, `ActiveSupport::Concern` class methods and mixins Rigor cannot name. Inference now follows what blocks, copies and recursive calls do to a value, `--incremental` re-checks the files a stale verdict used to skip, and signatures from `rbs collection`, a gem's own `sig/` and the stdlib combine without collapsing a class to `Dynamic[top]`. For plugin authors, the hook arguments are now typed interfaces ([ADR-128](docs/adr/128-plugin-hook-surface-interfaces.md), [ADR-130](docs/adr/130-interface-typed-values-dispatch-under-untyped-parity.md)), with an opt-in `plugin.api-surface` rule for calls outside them. Other fixes cover `rigor sig-gen` proposals, ActiveRecord primary keys, decimal columns and `select` blocks, and clean errors for unwritable output paths.
@@ -1093,7 +1194,8 @@ v0.4.0 opens the 0.4 line by bringing Rails views into the analysis: rigor-actio
 - **[skills]** The shipped agent skills no longer give commands that fail or advice that is out of date, such as a bare `rigor diff` or a `< 0.2.0` version pin ([#1222](https://github.com/rigortype/rigor/pull/1222)).
 - **[playground]** Tab indents in the playground editor, which also shows how to move focus back out, and the dark theme's cursor is visible again ([#990](https://github.com/rigortype/rigor/pull/990)).
 
-[Unreleased]: https://github.com/rigortype/rigor/compare/v0.4.8...HEAD
+[Unreleased]: https://github.com/rigortype/rigor/compare/v0.4.9...HEAD
+[0.4.9]: https://github.com/rigortype/rigor/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/rigortype/rigor/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/rigortype/rigor/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/rigortype/rigor/compare/v0.4.5...v0.4.6

@@ -1,3 +1,0 @@
-- **[cli]** A configuration that names something Rigor cannot read now stops with a `rigor:` usage error instead of a backtrace. ([#3466](https://github.com/rigortype/rigor/pull/3466))
-  - Covered: an `includes:` entry that is a directory or unreadable, an auto-discovered `.rigor.yml` that is a directory, a YAML alias, and a tag or value `YAML.safe_load` refuses (`!ruby/object:…`, a `:symbol`).
-  - Under `rigor mcp`, whose stdin is the JSON-RPC channel, every configuration file a tool call reads must be a regular file, so a `config` of `/dev/stdin` or a FIFO is an `isError` result; the CLI still reads `--config=<(…)` and `--config=/dev/null`.

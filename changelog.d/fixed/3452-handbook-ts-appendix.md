@@ -1,1 +1,0 @@
-- **[docs]** The TypeScript handbook appendix no longer calls TypeScript soundness-first, and it states TypeScript's parameter default and the `classify` results as each tool reports them ([#3452](https://github.com/rigortype/rigor/issues/3452), [#3453](https://github.com/rigortype/rigor/pull/3453)).

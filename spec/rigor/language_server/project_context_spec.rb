@@ -391,6 +391,39 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
 
   # Issue #2147 — the per-buffer publish's cross-file seed: the project's files walked once per generation, the
   # buffer's own file re-walked from its bytes.
+  # Issue #2728 — the signature action hands these to `rigor sig-gen`'s generator in place of its own project walk.
+  describe "#project_tables_for" do
+    # Each walk parses its own trees, so a node compares by its class and place. A def served from a seed bundle is a
+    # `DefHandle` the resolver parses on first use (ADR-85), and has no `discovered_def_nestings` row:
+    # `DiscoveryIndex` rehydrates the nesting from the node.
+    def comparable(value)
+      case value
+      when Prism::DefNode, Rigor::Inference::DefHandle then [:def, value.name.to_s]
+      when Prism::Node then [value.class, value.location.start_offset]
+      when Hash then value.except(:discovered_def_nestings).to_h { |key, item| [comparable(key), comparable(item)] }
+      when Set, Array then value.map { |item| comparable(item) }
+      else value.inspect
+      end
+    end
+
+    it "is the tables sig-gen builds for a configured file, and nil for a file outside the configured paths" do
+      Dir.mktmpdir("rigor-lsp-tables-") do |dir|
+        lib = File.join(dir, "lib")
+        FileUtils.mkdir_p(lib)
+        File.write(File.join(lib, "a.rb"), "class A\n  def x = B.new\nend\n")
+        File.write(File.join(lib, "b.rb"), "class B\n  X = 1\nend\n")
+        File.write(File.join(dir, "other.rb"), "class Other\nend\n")
+        context = described_class.new(configuration: Rigor::Configuration.new("paths" => [lib]))
+
+        expected = Rigor::Inference::ProjectSeedTables.for_paths(Rigor::Analysis::PathExpansion.configured_files(
+                                                                   context.configuration
+                                                                 ))
+        expect(comparable(context.project_tables_for(File.join(lib, "a.rb")))).to eq(comparable(expected))
+        expect(context.project_tables_for(File.join(dir, "other.rb"))).to be_nil
+      end
+    end
+  end
+
   describe "#discovery_seed_for" do
     def buffer_for(path, bytes, dir)
       physical = File.join(dir, "buffer.rb")

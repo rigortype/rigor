@@ -474,7 +474,8 @@ module Rigor
         # argument, a generic the engine left without arguments included. Read off the rendered forms, so whatever the
         # carrier, a hint never says `untyped` or `Dynamic`.
         def opaque?(type)
-          return true if type.is_a?(Type::Top) || type.is_a?(Type::Bot)
+          # `Dynamic` is tested with `Top` (ADR-130 WD2's outer-type family test); either way it is opaque.
+          return true if type.is_a?(Type::Dynamic) || type.is_a?(Type::Top) || type.is_a?(Type::Bot)
 
           elaborated = SigGen::TypeElaborator.elaborate(type, environment: @environment)
           "#{type.describe} #{elaborated.erase_to_rbs}".match?(/\b(?:untyped|Dynamic)\b/)

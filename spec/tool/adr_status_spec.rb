@@ -354,8 +354,11 @@ RSpec.describe AdrStatus do
 
     it "refuses a successor that does not exist before writing anything" do
       old = adr("11-s.md", "# ADR-11 — S\n\nStatus: Superseded by ADR-99, 2026-09-19.\n\n## C\n")
+      # The header's date is not next to the word, so a later check would first run the git walk.
+      allow(described_class).to receive(:git_status_date).and_return("2026-09-19")
       expect { described_class.plan_conversion(old, { 11 => old }, legacy: [11], offline: true) }
         .to raise_error(ArgumentError, /does not exist/)
+      expect(described_class).not_to have_received(:git_status_date)
     end
 
     it "keeps ADR-49 tags written as items of a tight status list" do

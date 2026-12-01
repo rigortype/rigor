@@ -90,9 +90,6 @@ export function declaredDecoder(bytes: Uint8Array): TextDecoder | undefined {
  */
 export function sourceDecoder(bytes: Uint8Array, clientText?: string): TextDecoder {
   const utf8 = new TextDecoder("utf-8");
-  if (clientText === undefined) {
-    return utf8;
-  }
   const declared = declaredDecoder(bytes);
   if (declared === undefined || declared.encoding === "utf-8") {
     return utf8;

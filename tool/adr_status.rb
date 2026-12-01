@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "date"
 require "open3"
 
 # ADR-133: an ADR's status block is its decision and its pointers. This file holds the shape the gate
@@ -15,22 +16,33 @@ module AdrStatus
   ADR_GLOB = File.join(ROOT, "docs/adr/[0-9]*.md")
   README = File.join(ROOT, "docs/adr/README.md")
   AGENTS_MD = File.join(ROOT, "AGENTS.md")
-  # One ADR number per line; `#` starts a comment. Every ADR not yet in ADR-133's shape is listed, and the
-  # list only shrinks: the gate fails a listed ADR that is already converted, and an unlisted one that is not.
+  # One ADR number per line; `#` starts a comment. Every ADR not yet in ADR-133's shape is listed. Against
+  # the corpus the gate enforces that it only shrinks: it fails a listed ADR that is already converted and an
+  # unlisted one that is not. Re-listing an ADR means reverting its file too, which a reviewer sees.
   LEGACY_LIST = File.join(ROOT, "tool/adr_status_legacy.txt")
 
   STATUS_WORDS = %w[Accepted Proposed Superseded].freeze
-  # WD1: the decision word and the date the word was set, optionally the whole-document successor.
-  STATUS_LINE = /\AStatus: \*\*(Accepted|Proposed|Superseded), (\d{4}-\d{2}-\d{2})\.\*\*(?: Superseded by \[ADR-(\d+)\]\((\d+)-[^)]+\.md\)\.)?\z/
-  # WD2: issue or milestone numbers, optionally keyed by working decision or slice, and no state words.
-  TRACKED_ITEM = /(?:(?:WD\d+|slice [0-9A-Z]+) )?#\d+/
+  # WD1: the decision word and the date the word was set, optionally the whole-document successor, as a link
+  # or plain.
+  SUCCESSOR = /(?: Superseded by (?:\[ADR-(\d+)\]\((\d+)-[^)]+\.md\)|ADR-(\d+))\.)?/
+  STATUS_LINE = /\AStatus: \*\*(Accepted|Proposed|Superseded), (\d{4}-\d{2}-\d{2})\.\*\*#{SUCCESSOR}\z/
+  # WD2: issue numbers or milestone links, optionally keyed by working decision or slice; no state words.
+  MILESTONE = %r{\[v\d+(?:\.\d+)*\]\(https://github\.com/rigortype/rigor/milestone/\d+\)}
+  TRACKED_ITEM = /(?:(?:WD\d+|slice [0-9A-Za-z]+) )?(?:#\d+|#{MILESTONE})/
   TRACKED_LINE = /\ATracked in: #{TRACKED_ITEM}(?:[,;] #{TRACKED_ITEM})*\.\z/
+  # What else a converted status block may hold (WD1): grounding in the corpus's spellings ("Grounding:",
+  # "Grounding survey:", "**Grounding**"), ADR-49's archetype and stakes tags, and a grounding list whose
+  # items are separated by blank lines.
+  GROUNDING_PARAGRAPH = /\A\W*Grounding\b/
+  TAG_PARAGRAPH = /\A(?:- )?(?:ADR-49 )?(?:[Aa]rchetype|Stakes)\b/
+  LIST_ITEM = /\A\s*(?:[-*]|\d+\.) /
   # The legacy header shapes the corpus writes: `Status: …` and ADR-60's list item `- Status: …`.
   LEGACY_HEADER = /\A(?:- )?(?:\*\*)?Status(?:\*\*)?:\s*/
-  # ADR-49's in-place mark, at any indent (a mark inside a list item is indented).
-  PARTIAL_MARK = /^\s*> \*\*Partially superseded by \[?(?:ADR-(\d+)|([^\]*]+))/
+  # ADR-49's in-place mark, at any indent (a mark inside a list item is indented). Its target is read from
+  # the rest of that one line only.
+  PARTIAL_MARK = /^\s*> \*\*Partially superseded by (.*)$/
   PARTIAL_SUPERSEDES = /\bpartially supersedes \[?ADR-(\d+)\b/i
-  DATED_SECTION = /\A## (?:Amendment|Status as of)\b/
+  DATED_HEADING = /\A#+ (?:Amendment|Status as of)\b/
   # WD4 item 4. A Rigor reference is a `#N` that no other tracker's word precedes, or a link into
   # rigortype/rigor; the phrases are only the ones that state an issue's state.
   RIGOR_REFERENCE = %r{(?<!Bug |Feature |Misc )(?<![\w/&])#\d{2,}\b|rigortype/rigor/(?:issues|pull)/\d+}
@@ -47,6 +59,11 @@ module AdrStatus
     def status_line = paragraphs.first&.join(" ")
 
     def wd1_match = status_line && STATUS_LINE.match(status_line)
+
+    def successor
+      m = wd1_match
+      m && (m[3] || m[5])&.then { |n| Integer(n, 10) }
+    end
 
     def slug = File.basename(path)
   end
@@ -76,34 +93,68 @@ module AdrStatus
          .reject(&:empty?)
   end
 
-  # WD4 item 1. Status first, then at most one `Tracked in:` paragraph, then `Grounding:` paragraphs.
+  # Splits the paragraphs after the status line into the ones WD1 lets a converted status block keep
+  # (grounding, tags, a grounding list's items) and the rest.
+  def partition_status_paragraphs(paras)
+    kept = []
+    moved = []
+    previous_kept = false
+    paras.each do |para|
+      head = para.first
+      keep = head.match?(GROUNDING_PARAGRAPH) || head.match?(TAG_PARAGRAPH) || (previous_kept && head.match?(LIST_ITEM))
+      (keep ? kept : moved) << para
+      previous_kept = keep
+    end
+    [kept, moved]
+  end
+
+  # WD4 item 1. Status first; then at most one `Tracked in:` paragraph; everything else grounding.
   def shape_errors(adr)
     paras = adr.paragraphs
     return ["no status block"] if paras.empty?
 
-    errors = []
-    errors << "the status line is not WD1's `Status: **<word>, <YYYY-MM-DD>.**`" unless adr.wd1_match
+    errors = status_line_errors(adr)
     rest = paras.drop(1)
-    if rest.first && rest.first.first.start_with?("Tracked in:")
-      tracked = rest.shift.join(" ")
-      errors << "`Tracked in:` holds something other than issue pointers" unless TRACKED_LINE.match?(tracked)
+    tracked, rest = rest.partition { |para| para.first.start_with?("Tracked in:") }
+    errors << "more than one `Tracked in:` paragraph" if tracked.size > 1
+    tracked.each do |para|
+      errors << "`Tracked in:` holds something other than issue or milestone pointers" \
+        unless TRACKED_LINE.match?(para.join(" "))
     end
-    rest.each do |para|
-      next if para.first.start_with?("Grounding:")
-
-      errors << "the status block holds a paragraph that is neither `Tracked in:` nor `Grounding:`: " \
+    _, stray = partition_status_paragraphs(rest)
+    stray.each do |para|
+      errors << "the status block holds a paragraph that is neither `Tracked in:` nor grounding: " \
                 "#{para.first[0, 60].inspect}"
     end
     errors
   end
 
+  def status_line_errors(adr)
+    m = adr.wd1_match
+    return ["the status line is not WD1's `Status: **<Accepted|Proposed|Superseded>, <YYYY-MM-DD>.**`"] unless m
+
+    errors = []
+    errors << "#{m[2]} is not a calendar date" unless Date.valid_date?(*m[2].split("-").map { |s| Integer(s, 10) })
+    errors << "only a Superseded ADR names a successor" if adr.successor && m[1] != "Superseded"
+    errors << "the successor link names ADR-#{m[3]} but points at #{m[4]}-…" if m[3] && m[3] != m[4]
+    errors
+  end
+
   def converted?(adr) = shape_errors(adr).empty?
 
-  # The targets of the in-place partial-supersession marks in one ADR: ADR numbers, or the link text of a
-  # non-ADR contract document ADR-49 allows.
+  # The targets of the in-place partial-supersession marks in one ADR: ADR numbers, or the name of the
+  # non-ADR contract document ADR-49 allows, cut at the end of its phrase.
   def partial_marks(adr)
-    adr.text.scan(PARTIAL_MARK).map { |number, other| number ? Integer(number, 10) : other.strip }.uniq
+    adr.text.scan(PARTIAL_MARK).flatten.map do |rest|
+      if (n = rest[/\A\[?ADR-(\d+)/, 1])
+        Integer(n, 10)
+      else
+        rest.split(/\*\*| \(/).first.to_s.strip.sub(/[.:;,]\z/, "")
+      end
+    end.uniq
   end
+
+  def sort_names(names) = names.grep(Integer).sort + names.grep(String).sort
 
   def join_names(names)
     names = names.map { |n| n.is_a?(Integer) ? "ADR-#{n}" : n }
@@ -114,15 +165,15 @@ module AdrStatus
   def render_cell(adr, all)
     m = adr.wd1_match or raise ArgumentError, "ADR-#{adr.number} is not in WD1 shape"
     parts = ["#{m[1]}, #{m[2]}"]
-    parts << "superseded by ADR-#{m[3]}" if m[3]
-    by = partial_marks(adr)
+    parts << "superseded by ADR-#{adr.successor}" if adr.successor
+    by = sort_names(partial_marks(adr))
     parts << "partially superseded by #{join_names(by)}" unless by.empty?
-    supersedes = all.values.select { |other| partial_marks(other).include?(adr.number) }.map(&:number)
+    supersedes = all.values.select { |other| partial_marks(other).include?(adr.number) }.map(&:number).sort
     parts << "partially supersedes #{join_names(supersedes)}" unless supersedes.empty?
     parts.join("; ")
   end
 
-  # WD4 item 3, for every pair with a converted side.
+  # WD4 item 3, for every pair with a converted side, in both directions.
   def symmetry_errors(all, legacy)
     errors = []
     all.each_value do |adr|
@@ -133,11 +184,10 @@ module AdrStatus
 
         errors << "ADR-#{adr.number} is marked partially superseded by ADR-#{target}, which never names ADR-#{adr.number}"
       end
-      next if legacy.include?(adr.number)
-
       body_text(adr).scan(PARTIAL_SUPERSEDES).flatten.map { |n| Integer(n, 10) }.uniq.each do |target|
         other = all[target]
-        next if other.nil? || partial_marks(other).include?(adr.number)
+        next if other.nil? || (legacy.include?(adr.number) && legacy.include?(target))
+        next if partial_marks(other).include?(adr.number)
 
         errors << "ADR-#{adr.number} says it partially supersedes ADR-#{target}, which carries no mark naming it"
       end
@@ -145,28 +195,36 @@ module AdrStatus
     errors
   end
 
-  # The body outside fenced code, with inline code spans blanked, as [heading, line] pairs.
+  # The whole file outside fenced code, with inline code spans blanked, as [dated?, line] pairs. A line is
+  # dated when it sits under an `Amendment` or `Status as of` heading at either level.
   def body_lines(adr)
-    heading = nil
+    h2 = h3 = nil
     fenced = false
-    adr.lines[adr.block_range.end..].filter_map do |line|
+    adr.lines.drop(1).filter_map do |line|
       if line.start_with?("```")
         fenced = !fenced
         next
       end
       next if fenced
 
-      heading = line if line.start_with?("## ")
-      [heading, line.gsub(/`[^`]*`/, "``")]
+      if line.start_with?("## ")
+        h2 = line
+        h3 = nil
+      elsif line.start_with?("### ")
+        h3 = line
+      end
+      dated = [h2, h3].compact.any? { |heading| heading.match?(DATED_HEADING) }
+      [dated, line.gsub(/`[^`]*`/, "``")]
     end
   end
 
   def body_text(adr) = body_lines(adr).map(&:last).join("\n")
 
-  # WD4 item 4: sentences outside dated sections that pair a Rigor reference with an open-state phrase.
+  # WD4 item 4: sentences outside the status block and the dated sections that pair a Rigor reference with
+  # an open-state phrase.
   def lint_hits(adr)
-    paragraphs = body_lines(adr).reject { |heading, _| heading&.match?(DATED_SECTION) }
-                                .chunk_while { |(_, a), (_, b)| !a.strip.empty? && !b.strip.empty? }
+    after_block = body_lines(adr).drop(adr.block_range.size)
+    paragraphs = after_block.reject(&:first).chunk_while { |(_, a), (_, b)| !a.strip.empty? && !b.strip.empty? }
     paragraphs.flat_map do |para|
       para.map(&:last).join(" ").split(/(?<=[.!?])\s+/).select do |sentence|
         sentence.match?(RIGOR_REFERENCE) && sentence.match?(OPEN_STATE_PHRASE)
@@ -187,61 +245,101 @@ module AdrStatus
 
   def readme_cells(readme = README)
     File.read(readme, encoding: "utf-8").each_line.filter_map do |line|
-      m = line.chomp.match(/^\| ADR-(\d+) \| (\[.+?\]\(\d+-[^)]+\.md\)) \| (.*?) \|\s*$/) or next
+      m = line.chomp.match(/^\| ADR-(\d+) \| (\[.+?\]\(\d+-[^)]+\.md\)) \|(.*)\|\s*$/) or next
       [Integer(m[1], 10), m[3].strip]
     end.to_h
   end
 
+  # Rewrites the cell of every converted ADR's row, empty cells included. Returns the converted ADRs that
+  # have no row to rewrite.
   def write_index(all, legacy, readme = README)
     text = File.read(readme, encoding: "utf-8")
+    missing = []
     all.each_value do |adr|
       next if legacy.include?(adr.number) || !converted?(adr)
 
-      cell = render_cell(adr, all)
-      text = text.sub(/^(\| ADR-#{adr.number} \| \[.+?\]\(\d+-[^)]+\.md\) \| ).*?( \|)$/) do
-        "#{Regexp.last_match(1)}#{cell}#{Regexp.last_match(2)}"
+      row = /^(\| ADR-#{adr.number} \| \[.+?\]\(\d+-[^)]+\.md\) \|)[^\n]*$/
+      if text.match?(row)
+        cell = render_cell(adr, all)
+        text = text.sub(row) { "#{Regexp.last_match(1)} #{cell} |" }
+      else
+        missing << adr.number
       end
     end
     File.write(readme, text)
+    missing
   end
 
   # --- conversion (WD5 step 2) ---------------------------------------------------------------------------
 
-  Conversion = Struct.new(:number, :word, :date, :date_confirmed, :tracked, :moved, :superseded_by, keyword_init: true)
+  Conversion = Struct.new(:number, :word, :date, :date_confirmed, :tracked, :kept, :moved, :superseded_by,
+                          :offline, keyword_init: true)
 
-  def plan_conversion(adr, _all, date_override: nil, offline: false)
+  # The status word a legacy file's text carries: its header paragraph's first word, or, in the older
+  # `## Status` form, the first word under that heading.
+  def legacy_status_word(text)
+    lines = text.split("\n")
+    header = if (i = lines.index { |line| line.match?(LEGACY_HEADER) })
+               paragraphs(lines[i..]).first.join(" ")
+             elsif (i = lines.index { |line| line.match?(/\A## Status\s*\z/) })
+               paragraphs(lines[(i + 1)..]).first&.join(" ")
+             end
+    plain = header.to_s.delete("*")
+    STATUS_WORDS.filter_map { |w| (i = plain =~ /\b#{w}\b/) && [i, w] }.min&.last
+  end
+
+  def plan_conversion(adr, _all, legacy: legacy_numbers, date_override: nil, offline: false, issue_state: nil)
+    raise ArgumentError, "ADR-#{adr.number} is not on the legacy list" unless legacy.include?(adr.number)
+    raise ArgumentError, "ADR-#{adr.number} is already converted" if converted?(adr)
+
     header_index = adr.block.index { |line| line.match?(LEGACY_HEADER) } or
       raise ArgumentError, "ADR-#{adr.number} has no Status: header"
-    header = paragraphs(adr.block[header_index..]).first.join(" ")
-    plain = header.delete("*")
+    plain = paragraphs(adr.block[header_index..]).first.join(" ").delete("*").sub(LEGACY_HEADER, "")
     # The word the header opens with, not the first word of the list: ADR-111 reads "Superseded … it was a
     # Proposed recommendation".
-    word = STATUS_WORDS.filter_map { |w| (i = plain =~ /\b#{w}\b/) && [i, w] }.min&.last or
-      raise ArgumentError, "ADR-#{adr.number}: no status word"
-    dates = plain.scan(/\d{4}-\d{2}-\d{2}/).uniq
+    word = legacy_status_word(adr.text) or raise ArgumentError, "ADR-#{adr.number}: no status word"
+    # A date is the decision's only when it sits next to the word ("Accepted, 2026-06-12", "Accepted
+    # (2026-06-13)"); a date further on is an amendment or a landing, so it is proposed from git and flagged.
+    adjacent = plain[/\A\W*#{word}\W{0,4}(\d{4}-\d{2}-\d{2})/, 1]
     date, confirmed =
       if date_override then [date_override, true]
-      elsif dates.size == 1 then [dates.first, true]
+      elsif adjacent then [adjacent, true]
       else [git_status_date(adr, word), false]
       end
     superseded_by = word == "Superseded" ? plain[/ADR-(\d+)/, 1]&.then { |n| Integer(n, 10) } : nil
-    moved = adr.paragraphs.reject { |para| para.first.start_with?("Grounding:") }
+    kept, moved = partition_status_paragraphs(adr.paragraphs)
     numbers = moved.flatten.join(" ").scan(%r{(?<!PR )(?<!Bug |Feature |Misc )(?<![\w/&])#(\d{2,})\b}).flatten.uniq
-    tracked = offline ? numbers : numbers.select { |n| open_issue?(n) }
+    issue_state ||= method(:open_issue?)
+    tracked = offline ? numbers : numbers.select { |n| issue_state.call(n) }
     Conversion.new(number: adr.number, word: word, date: date, date_confirmed: confirmed, tracked: tracked,
-                   moved: moved, superseded_by: superseded_by)
+                   kept: kept, moved: moved, superseded_by: superseded_by, offline: offline)
   end
 
-  # The oldest commit whose diff touches a status line carrying the word: when the word was first set.
+  # The date of the commit that set the file's current status word: the oldest commit after which every
+  # later version carries that word. A reformat that only moved the word (2026-06-01's `## Status` →
+  # `Status:`) does not change the word, so it does not count.
   def git_status_date(adr, word)
-    out, = Open3.capture2("git", "-C", ROOT, "log", "--format=%as", "-G", "Status.*#{word}", "--", adr.path)
-    out.split("\n").last || out
+    relative = adr.path.delete_prefix("#{ROOT}/")
+    log, = Open3.capture2("git", "-C", ROOT, "log", "--reverse", "--format=%H %as", "--", relative)
+    since = nil
+    log.each_line do |line|
+      sha, date = line.split
+      text, status = Open3.capture2("git", "-C", ROOT, "show", "#{sha}:#{relative}", err: File::NULL)
+      next unless status.success?
+
+      current = legacy_status_word(text)
+      since = nil unless current == word
+      since ||= date if current == word
+    end
+    since || Time.now.strftime("%F")
   end
 
+  # Open issue: true. A pull request, a closed issue, or a number GitHub does not know: false.
   def open_issue?(number)
-    out, status = Open3.capture2("gh", "api", "repos/rigortype/rigor/issues/#{number}", "--jq",
-                                 "[(.pull_request != null), .state] | @tsv")
-    raise "gh failed for ##{number}" unless status.success?
+    out, err, status = Open3.capture3("gh", "api", "repos/rigortype/rigor/issues/#{number}", "--jq",
+                                      "[(.pull_request != null), .state] | @tsv")
+    return false if !status.success? && err.match?(/HTTP 404|Not Found/)
+    raise "gh failed for ##{number}: #{err.strip}" unless status.success?
 
     is_pr, state = out.strip.split("\t")
     is_pr == "false" && state == "open"
@@ -255,10 +353,11 @@ module AdrStatus
     end
     block = [status, ""]
     block += ["Tracked in: #{plan.tracked.map { |n| "##{n}" }.join(', ')}.", ""] unless plan.tracked.empty?
-    adr.paragraphs.select { |para| para.first.start_with?("Grounding:") }.each { |para| block += para + [""] }
-    history = ["", "## Status as of #{today}", "",
-               "The status block as it stood when this ADR was converted to ADR-133's shape, kept verbatim as " \
-               "history. Read its open items as of that date; the `Tracked in` issues say what is open now.", ""]
+    plan.kept.each { |para| block += para + [""] }
+    preamble = "The status block as it stood when this ADR was converted to ADR-133's shape, kept verbatim as " \
+               "history. Read its open items as of that date"
+    preamble += plan.tracked.empty? ? "." : "; the `Tracked in` issues say what is open now."
+    history = ["", "## Status as of #{today}", "", preamble, ""]
     plan.moved.each { |para| history += para + [""] }
     history.pop
     lines = [adr.lines.first, ""] + block + adr.lines[adr.block_range.end..] + history
@@ -273,36 +372,46 @@ module AdrStatus
     File.write(path, kept.join)
   end
 
-  def cli(argv)
-    command = argv.shift
-    offline = argv.delete("--offline")
-    today = argv.index("--today")&.then do |i|
+  def parse_options(argv)
+    options = { offline: !argv.delete("--offline").nil?, today: Time.now.strftime("%F"), dates: {} }
+    if (i = argv.index("--today"))
       argv.delete_at(i)
-      argv.delete_at(i)
-    end || Time.now.strftime("%F")
-    overrides = {}
+      options[:today] = argv.delete_at(i)
+    end
     while (i = argv.index("--date"))
       argv.delete_at(i)
       number, date = argv.delete_at(i).split("=")
-      overrides[Integer(number, 10)] = date
+      options[:dates][Integer(number, 10)] = date
     end
+    options
+  end
+
+  # Plans every ADR first, asking GitHub as it goes, and writes nothing until every plan succeeded.
+  def convert(numbers, options)
+    all = corpus
+    legacy = legacy_numbers
+    plans = numbers.map do |n|
+      plan_conversion(all.fetch(n), all, legacy: legacy, date_override: options[:dates][n], offline: options[:offline])
+    end
+    plans.each { |plan| apply_conversion(all.fetch(plan.number), plan, all, options[:today]) }
+    remove_from_legacy(numbers)
+    converted = corpus
+    missing = write_index(converted, legacy_numbers)
+    plans.each { |plan| report(plan, converted.fetch(plan.number)) }
+    warn "no README row for ADR-#{missing.join(', ADR-')}" unless missing.empty?
+    warn "--offline: Tracked in may hold pull requests and closed issues; prune it by hand" if options[:offline]
+  end
+
+  def cli(argv)
+    command = argv.shift
+    options = parse_options(argv)
     case command
-    when "convert"
-      numbers = argv.map { |n| Integer(n, 10) }
-      numbers.each do |n|
-        all = corpus
-        adr = all.fetch(n)
-        plan = plan_conversion(adr, all, date_override: overrides[n], offline: offline)
-        apply_conversion(adr, plan, all, today)
-        report(plan, corpus.fetch(n))
-      end
-      remove_from_legacy(numbers)
-      write_index(corpus, legacy_numbers)
+    when "convert" then convert(argv.map { |n| Integer(n, 10) }, options)
     when "index"
-      write_index(corpus, legacy_numbers)
+      missing = write_index(corpus, legacy_numbers)
+      warn "no README row for ADR-#{missing.join(', ADR-')}" unless missing.empty?
     when "check"
-      all = corpus
-      adr = all.fetch(Integer(argv.first, 10))
+      adr = corpus.fetch(Integer(argv.first, 10))
       puts(shape_errors(adr), lint_hits(adr).map { |s| "lint: #{s}" })
     else
       warn "usage: ruby tool/adr_status.rb convert N... | index | check N"
@@ -311,8 +420,9 @@ module AdrStatus
   end
 
   def report(plan, converted)
-    puts "ADR-#{plan.number}: #{plan.word}, #{plan.date}#{' (from git; confirm)' unless plan.date_confirmed}; " \
+    puts "ADR-#{plan.number}: #{plan.word}, #{plan.date}#{' (proposed from git; confirm)' unless plan.date_confirmed}; " \
          "tracked: #{plan.tracked.empty? ? 'none' : plan.tracked.map { |n| "##{n}" }.join(', ')}"
+    shape_errors(converted).each { |error| puts "  shape: #{error}" }
     lint_hits(converted).each { |sentence| puts "  lint: #{sentence}" }
   end
 end

@@ -122,9 +122,9 @@ discipline, concretely:
   ([ADR-133](../../../docs/adr/133-adr-status-decision-and-pointers.md)).
   `Status:` is the decision word and the date it was set. Open work goes in
   `Tracked in:` as issue numbers with no state words ("open", "next",
-  "remains"). A pointer stays true after its issue closes. What landed later
-  is recorded as a dated `## Amendment YYYY-MM-DD` section, never by
-  rewriting the status line. `make docs-check` gates this shape
+  "remains"). A pointer stays true after its issue closes. If you later need
+  to record that something landed, add a dated `## Amendment YYYY-MM-DD`
+  section; never rewrite the status line to say it. `make docs-check` gates this shape
   (`spec/docs/adr_status_spec.rb`).
 - **Anchor to real code** where you can (file + approx. line + the
   surrounding real symbols) — this is ADR-43 WD2's `rbs_dispatch.rb ~L270`
@@ -153,7 +153,7 @@ on the *last* table row + the heading, not on the previous-number row.)
 Row shape: `| ADR-N | [Title](N-slug.md) | <status> |`.
 
 The third column is **generated**: put any text in the new row, then run
-`ruby tool/adr_status.rb index`, which writes the status word, the date and
+`nix develop --command ruby tool/adr_status.rb index`, which writes the status word, the date and
 the partial-supersession marks on both sides. Never hand-edit it. The spec
 fails a cell that differs from the generated one.
 
@@ -223,7 +223,7 @@ code, fold it into that slice's commit).
   not over-written for a low-stakes / evaluation decision.
 - `docs/adr/README.md` row inserted in **ascending** position (after the
   last row, before `## Adding a New ADR`), its cell written by
-  `ruby tool/adr_status.rb index` (ADR-133 WD4).
+  `nix develop --command ruby tool/adr_status.rb index` (ADR-133 WD4).
 - `Status:` is the decision word and a date; open work is in `Tracked in:`
   as state-free issue numbers (ADR-133).
 - `AGENTS.md` — confirmed the ADR is a *lookup*, so no line added (the

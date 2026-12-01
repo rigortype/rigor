@@ -154,7 +154,7 @@ When making a significant architectural decision:
 
 1. Find the next available number in this directory.
 2. Copy the template from an existing ADR or create a new file following the same structure: Status, Context, Decisions, Consequences.
-3. Add an entry to the index table above.
+3. Add an entry to the index table above, then run `nix develop --command ruby tool/adr_status.rb index` to write its status cell ([ADR-133](133-adr-status-decision-and-pointers.md) WD4).
 4. Reference the ADR from relevant code comments, other ADRs, or `AGENTS.md` where appropriate.
 
 ## Relationship to Other Documents

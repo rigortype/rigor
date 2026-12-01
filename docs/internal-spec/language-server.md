@@ -1,14 +1,33 @@
 # `rigor lsp`: the language server
 
 Status: **Draft, binding on the implementation.** This page holds the contracts of `rigor lsp` that a
-client or a later change must keep: the editor settings (#2726), inlay hints (#2727) and code actions
-(#2728). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
+client or a later change must keep: positions (#2795), the editor settings (#2726), inlay hints (#2727) and code
+actions (#2728). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
 and [ADR-19](../adr/19-language-server-packaging.md). The user-facing guide is
 [manual ch. 9](../manual/09-editor-integration.md). A change to the behaviour below updates this page in the
 same pull request.
 
 The keywords MUST, MUST NOT, SHOULD and MAY are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 "The server" is a `rigor lsp` process.
+
+## Positions
+
+The server declares `positionEncoding: "utf-16"`. Every `character` it sends — in a published diagnostic, a hover
+range, a document symbol, a selection range, an inlay hint, a text edit — MUST count UTF-16 code units, and every
+`character` it reads in a request MUST be read as UTF-16 code units. Rigor's own columns stay byte columns; the
+server converts at the boundary with one conversion (`LineIndex`).
+
+- A position MUST be converted against the text its column was computed from: a published diagnostic against the
+  bytes its analysis read, never a buffer edited since. A whole-project round read the file from disk, so its
+  diagnostics are converted against the disk bytes, decoded in the encoding the file's magic comment declares; a
+  buffer the client sent is UTF-8 whatever its magic comment says.
+- A line ends at `\n`, as Prism counts lines; a `\r` before it is not part of the line.
+- A column past the end of its line MUST clamp to the line's end, and one inside a character rounds down to the
+  character's start; neither raises. A byte not valid in the text's encoding counts one unit.
+- A diagnostic is a point: its range starts and ends at its position.
+
+`rigor check` keeps printing byte columns. The VS Code extension's check task converts them against the file;
+a contributed problem matcher cannot.
 
 ## Editor settings
 

@@ -14,6 +14,16 @@ RSpec.describe Rigor::LanguageServer::SelectionRangeProvider do
   let(:uri) { "file:///tmp/sel.rb" }
 
   describe "#provide" do
+
+    # Issue #2795 — `s = "あ😀"; ` is 15 bytes and 11 UTF-16 code units (`あ` 3 bytes and 1 unit, `😀` 4 and 2).
+    it "reads each position and writes each range in UTF-16 code units" do
+      buffer_table.open(uri: uri, bytes: %(s = "あ😀"; 42\n), version: 1)
+
+      innermost = provider.provide(uri, [{ line: 0, character: 11 }]).first
+
+      expect(innermost[:range]).to eq(start: { line: 0, character: 11 }, end: { line: 0, character: 13 })
+    end
+
     it "returns nil for non-file URIs" do
       expect(provider.provide("untitled:foo", [{ line: 0, character: 0 }])).to be_nil
     end

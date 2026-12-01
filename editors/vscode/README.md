@@ -341,6 +341,11 @@ rule is read as having that rule. Summary lines such as
 `1 error(s) in 1 file(s)` and the `Check targets` and timing output
 are not problems.
 
+`rigor check` prints `COL` in bytes, while VS Code counts UTF-16 code
+units. The task converts each column against the file as the run read it
+(decoded in the encoding its magic comment declares), so a finding after
+`s = "日本語"; ` on its line lands on its own column.
+
 Relative paths resolve against the project root (`rigor.rootDir`, or
 the folder itself). Absolute paths are used as given. An absolute
 `rigor.rootDir` is rejected, as it is for the server.
@@ -365,7 +370,10 @@ the folder itself). Absolute paths are used as given. An absolute
   `group` or `dependsOn`. An entry
   `{ "label": "rigor", "type": "rigor", "command": "check" }` runs
   `rigor check` for the folder that holds the file, as a plain process
-  with the `$rigor` problem matcher. Like any matcher task, its problems
+  with the `$rigor` problem matcher. A problem matcher cannot convert
+  columns, so its problems keep the byte columns: a finding that follows
+  non-ASCII text on its line lands too far to the right. Like any matcher
+  task, its problems
   belong to the shared owner `rigor`, so in a multi-root workspace one
   such entry's run replaces another's problems, and **Rigor: Clear Check
   Results** does not clear them (rerun the task, or close its terminal).

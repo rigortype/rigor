@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../analysis/check_rules"
+require_relative "line_index"
 
 module Rigor
   module LanguageServer
@@ -29,6 +30,7 @@ module Rigor
         options = version ? { version: version } : {}
         @result = Prism.parse_lex(source, **options)
         @line_starts = compute_line_starts
+        @line_index = LineIndex.new(@source)
       end
 
       # @param line — the 0-based line the diagnostic is reported on.
@@ -170,26 +172,13 @@ module Rigor
       end
 
       def text_edit(offset, new_text)
-        line = line_of(offset)
-        position = { line: line, character: utf16_length(@line_starts[line], offset) }
+        position = @line_index.position(offset)
         { range: { start: position, end: position }, newText: new_text }
       end
 
       def point(line, character)
         position = { line: line, character: character }
         { start: position, end: position }
-      end
-
-      def line_of(offset)
-        (@line_starts.bsearch_index { |start| start > offset } || @line_starts.size) - 1
-      end
-
-      # UTF-16 code units between two byte offsets on one line. Invalid bytes count one unit each, as a replacement
-      # character would.
-      def utf16_length(from, to)
-        text = @source.byteslice(from, to - from).force_encoding(Encoding::UTF_8)
-        text = text.scrub("�") unless text.valid_encoding?
-        text.encode(Encoding::UTF_16LE).bytesize / 2
       end
     end
   end

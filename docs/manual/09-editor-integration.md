@@ -30,6 +30,16 @@ design + capability matrix lives in
 | `workspace/didChangeConfiguration` | Same — re-reads `.rigor.yml` / `Gemfile.lock` etc. — and replaces the [editor settings](#editor-settings), then re-publishes the open files with them. |
 | `window/showMessage` | One warning per [configuration warning](03-configuration.md) — the lines `rigor check` prints on STDERR, such as a key that has no effect or a `disable:` token that names no rule. Sent on `initialized`, and again after a save only when re-reading `.rigor.yml` changed the set of warnings. |
 
+Every position the server sends — a diagnostic, a hover range, a symbol, a
+selection range, an inlay hint, an edit — counts UTF-16 code units, and so
+does every position it reads. `rigor check` prints columns as bytes, so
+`x = "あ😀".foo` reports `foo` at column 15 there and at UTF-16 character
+10 (0-based) from the server. The VS Code extension's `rigor: check` task
+converts each column against the file as the run read it. A problem matcher
+cannot convert, so a `tasks.json` entry run with the `$rigor` matcher, or
+any other matcher that reads `rigor check` text, places a finding that
+follows non-ASCII text on its line too far to the right.
+
 ## Prerequisites
 
 The single prerequisite is **`rigor` on your `PATH`** — the same

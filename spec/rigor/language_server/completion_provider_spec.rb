@@ -14,6 +14,17 @@ RSpec.describe Rigor::LanguageServer::CompletionProvider do
   let(:uri) { "file:///tmp/comp.rb" }
 
   describe "#provide" do
+
+    # Issue #2795 — `s = "あ😀"; ` is 15 bytes and 11 UTF-16 code units (`あ` 3 bytes and 1 unit, `😀` 4 and 2).
+    it "reads the request's character in UTF-16 code units" do
+      buffer_table.open(uri: uri, bytes: %(s = "あ😀"; "hi".upcase\n), version: 1)
+
+      # Unit 18 is inside `upcase` (byte 22); read as a byte column it would be on the string `"hi"`.
+      items = provider.provide(uri: uri, line: 0, character: 18)
+
+      expect(items.map { |i| i[:label] }).to include("upcase", "downcase")
+    end
+
     it "returns nil for non-file URIs" do
       expect(provider.provide(uri: "untitled:foo", line: 0, character: 0)).to be_nil
     end

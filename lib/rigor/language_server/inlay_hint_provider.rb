@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "buffer_resolution"
+require_relative "line_index"
 require_relative "editor_settings"
 require_relative "../reflection"
 require_relative "../type"
@@ -62,7 +63,8 @@ module Rigor
         scope = @project_context.seeded_scope_for(path: path, bytes: entry.bytes)
         index = Inference::ScopeIndexer.index(parse_result.value, default_scope: scope)
         Collector.new(index: index, kinds: kinds, range: range, environment: scope.environment,
-                      comments: parse_result.comments).collect(parse_result.value)
+                      comments: parse_result.comments, line_index: LineIndex.new(entry.bytes))
+                 .collect(parse_result.value)
       end
 
       private
@@ -97,8 +99,9 @@ module Rigor
         # An rbs-inline annotation: a method type (`#:`) or an `@rbs` tag.
         INLINE_ANNOTATION = /\A#(?::|\s*@rbs\b)/
 
-        def initialize(index:, kinds:, range:, environment:, comments:)
+        def initialize(index:, kinds:, range:, environment:, comments:, line_index:) # rubocop:disable Metrics/ParameterLists
           @index = index
+          @line_index = line_index
           # 1-based line => the text of the comment that line holds.
           @comments = comments.to_h { |comment| [comment.location.start_line, comment.location.slice] }
           @kinds = kinds
@@ -497,13 +500,15 @@ module Rigor
           @hints << { position: start_position(location), label: label, kind: kind, paddingRight: true }
         end
 
-        # LSP positions: 0-based lines, UTF-16 code-unit columns.
+        # LSP positions: 0-based lines, UTF-16 code-unit columns, counted over the buffer as the client sent it.
         def start_position(location)
-          { line: location.start_line - 1, character: location.start_code_units_column(Encoding::UTF_16LE) }
+          line = location.start_line - 1
+          { line: line, character: @line_index.character(line, location.start_column) }
         end
 
         def end_position(location)
-          { line: location.end_line - 1, character: location.end_code_units_column(Encoding::UTF_16LE) }
+          line = location.end_line - 1
+          { line: line, character: @line_index.character(line, location.end_column) }
         end
 
         # Whether a hint placed at `position` lies inside the requested range, both ends included.

@@ -2,6 +2,7 @@
 
 require "prism"
 require "rigor/language_server/hover_renderer"
+require "rigor/language_server/line_index"
 require "rigor/environment"
 require "rigor/scope"
 require "rigor/inference/scope_indexer"
@@ -13,9 +14,14 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
   let(:base_scope) { Rigor::Scope.empty(environment: environment) }
 
   def parse_and_index(source)
+    @source = source
     parsed = Prism.parse(source).value
     [parsed, Rigor::Inference::ScopeIndexer.index(parsed, default_scope: base_scope)]
   end
+
+  # The hover range is in UTF-16 columns over the parsed source (#2795); a spec that never parsed through
+  # `parse_and_index` asserts no range, and an index over no text leaves byte columns as they are.
+  def render(**) = renderer.render(line_index: Rigor::LanguageServer::LineIndex.new(@source || ""), **)
 
   describe "default body (unspecialised nodes)" do
     it "renders the slice-A1 type / erased / node body for an unspecialised node" do
@@ -30,7 +36,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       walk.call(root)
       index = Rigor::Inference::ScopeIndexer.index(root, default_scope: base_scope)
 
-      result = renderer.render(node: break_node, type: index[break_node].type_of(break_node),
+      result = render(node: break_node, type: index[break_node].type_of(break_node),
                                node_scope_lookup: index)
       body = result[:contents][:value]
 
@@ -47,7 +53,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       call_node = root.statements.body.first
       scope = index[call_node]
 
-      result = renderer.render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)
+      result = render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)
       body = result[:contents][:value]
 
       expect(body).to include("# Receiver")
@@ -63,7 +69,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       call_node = root.statements.body.first
       scope = index[call_node]
 
-      result = renderer.render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)
+      result = render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)
 
       expect(result[:contents][:value]).to include("node:   Prism::CallNode")
     end
@@ -75,7 +81,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       call_node = root.statements.body.first
       scope = index[call_node]
 
-      result = renderer.render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)
+      result = render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)
 
       expect(result[:contents][:value]).to include("node:   Prism::CallNode")
     end
@@ -86,7 +92,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       call_node = root.statements.body.first
       scope = index[call_node]
 
-      result = renderer.render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)
+      result = render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)
       body = result[:contents][:value]
 
       # The doc text contains rdoc-flavoured markup; just check the separator + at least one comment line is present.
@@ -99,7 +105,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       call_node = root.statements.body.first
       scope = index[call_node]
 
-      result = renderer.render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)
+      result = render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)
       body = result[:contents][:value]
 
       # Should surface receiver class + the dot separator that marks a singleton dispatch.
@@ -114,7 +120,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       call_node = root.statements.body.first
       scope = index[call_node]
 
-      result = renderer.render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)
+      result = render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)
 
       expect(result).to include(:range)
       range = result[:range]
@@ -124,6 +130,21 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       expect(range[:end][:line]).to eq(0)
       expect(range[:end][:character]).to be > 0
     end
+
+    # Issue #2795 — `"あ😀"` is 9 bytes and 5 UTF-16 code units, so the call `"あ😀".upcase` from column 5 ends at
+    # byte column 21 and UTF-16 column 17. The array literal around it ends on the next line, after `  1]`.
+    it "counts the range's columns in UTF-16 code units, across lines" do
+      root, index = parse_and_index("x = [\"あ😀\".upcase,\n  1]\n")
+      array = root.statements.body.first.value
+      call_node = array.elements.first
+      scope = index[call_node]
+
+      call_range = render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)[:range]
+      array_range = render(node: array, type: scope.type_of(array), node_scope_lookup: index)[:range]
+
+      expect(call_range).to eq(start: { line: 0, character: 5 }, end: { line: 0, character: 17 })
+      expect(array_range).to eq(start: { line: 0, character: 4 }, end: { line: 1, character: 4 })
+    end
   end
 
   describe "Prism::ConstantReadNode / ConstantPathNode specialisation (slice A2)" do
@@ -132,7 +153,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       const_node = root.statements.body.first
       scope = index[const_node]
 
-      result = renderer.render(node: const_node, type: scope.type_of(const_node), node_scope_lookup: index)
+      result = render(node: const_node, type: scope.type_of(const_node), node_scope_lookup: index)
       body = result[:contents][:value]
 
       expect(body).to include("# Constant\nString")
@@ -144,7 +165,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       const_node = root.statements.body.first
       scope = index[const_node]
 
-      result = renderer.render(node: const_node, type: scope.type_of(const_node), node_scope_lookup: index)
+      result = render(node: const_node, type: scope.type_of(const_node), node_scope_lookup: index)
       body = result[:contents][:value]
 
       expect(body).to include("# Constant\nProcess::Status")
@@ -161,7 +182,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       scope = index[const_node]
       type = scope.type_of(const_node)
 
-      result = renderer.render(node: const_node, type: type, node_scope_lookup: index)
+      result = render(node: const_node, type: type, node_scope_lookup: index)
       body = result[:contents][:value]
 
       if type.is_a?(Rigor::Type::Singleton)
@@ -178,7 +199,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       int_node = root.statements.body.first
       scope = index[int_node]
 
-      result = renderer.render(node: int_node, type: scope.type_of(int_node), node_scope_lookup: index)
+      result = render(node: int_node, type: scope.type_of(int_node), node_scope_lookup: index)
       body = result[:contents][:value]
 
       expect(body).to include("# Type\n42")
@@ -191,7 +212,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       str_node = root.statements.body.first
       scope = index[str_node]
 
-      result = renderer.render(node: str_node, type: scope.type_of(str_node), node_scope_lookup: index)
+      result = render(node: str_node, type: scope.type_of(str_node), node_scope_lookup: index)
       body = result[:contents][:value]
 
       expect(body).to include("# Type")
@@ -205,7 +226,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       arr_node = root.statements.body.first
       scope = index[arr_node]
 
-      result = renderer.render(node: arr_node, type: scope.type_of(arr_node), node_scope_lookup: index)
+      result = render(node: arr_node, type: scope.type_of(arr_node), node_scope_lookup: index)
       body = result[:contents][:value]
 
       # Tuple<1, 2, 3> or similar carrier description; the exact shape comes from Type::Tuple#describe.
@@ -221,7 +242,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       stub_node = Prism.parse("nil\n").value.statements.body.first
       stub_index = { stub_node => Rigor::Scope.empty }
 
-      result = renderer.render(node: stub_node, type: refined, node_scope_lookup: stub_index)
+      result = render(node: stub_node, type: refined, node_scope_lookup: stub_index)
       body = result[:contents][:value]
 
       expect(body).to include("# Refinement\nnon-empty-string")
@@ -234,7 +255,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       read_node = root.statements.body.last
       scope = index[read_node]
 
-      result = renderer.render(node: read_node, type: scope.type_of(read_node), node_scope_lookup: index)
+      result = render(node: read_node, type: scope.type_of(read_node), node_scope_lookup: index)
       body = result[:contents][:value]
 
       expect(body).to include("# Local\nx")
@@ -262,7 +283,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       walk.call(root)
       scope = index[ivar_read]
 
-      result = renderer.render(node: ivar_read, type: scope.type_of(ivar_read), node_scope_lookup: index)
+      result = render(node: ivar_read, type: scope.type_of(ivar_read), node_scope_lookup: index)
       body = result[:contents][:value]
 
       expect(body).to include("# Ivar\n@ivar")

@@ -5,11 +5,103 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { CHECK_LINE_PATTERN, LineSplitter, parseCheckLine } from "../src/checkOutput";
+import {
+  CHECK_LINE_PATTERN,
+  CheckFinding,
+  LineSplitter,
+  parseCheckLine,
+  sourceDecoder,
+  toUtf16Columns,
+  utf16Column,
+} from "../src/checkOutput";
 import { CheckResults, collectionSink, createCheckCollection, groupFindings } from "../src/checkResults";
 import { DiagnosticSeverity } from "./vscode-stub";
 
 const ROOT = "/work/app";
+
+// Issue #2795 — `rigor check` prints byte columns, VS Code counts UTF-16
+// code units. Every expected column is counted by hand: `あ` is 3 bytes and
+// 1 unit, `😀` 4 bytes and 2 units, the combining U+0301 2 bytes and 1 unit,
+// a tab 1 byte and 1 unit.
+describe("utf16Column", () => {
+  const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+  it("counts a BMP multibyte character as one unit", () => {
+    // `s = "日本語"; x`: `x` is at byte 17 (5 + 9 + 3) and unit 11 (5 + 3 + 3).
+    assert.equal(utf16Column(utf8('s = "日本語"; x\n'), 0, 17), 11);
+  });
+
+  it("counts an astral character as two units", () => {
+    // `x = "あ😀".foo`: `foo` is at byte 14 and unit 10.
+    assert.equal(utf16Column(utf8('x = "あ😀".foo\n'), 0, 14), 10);
+  });
+
+  it("counts a combining mark and a tab as one unit each", () => {
+    // `"é"\tx` with `e` + U+0301: `x` is at byte 6 (1 + 1 + 2 + 1 + 1) and unit 5.
+    assert.equal(utf16Column(utf8('"e\u0301"\tx\n'), 0, 6), 5);
+  });
+
+  it("converts against the finding's own line, after CRLF lines", () => {
+    // Line 1 is `  "😀" + y`: `y` is at byte 11 and unit 9.
+    assert.equal(utf16Column(utf8('a = "あああ"\r\n  "😀" + y\r\n'), 1, 11), 9);
+  });
+
+  it("clamps a column past the end of the line, before its CR", () => {
+    assert.equal(utf16Column(utf8("あ😀\r\nnext\r\n"), 0, 99), 3);
+  });
+
+  it("rounds a column inside a character down to its start", () => {
+    // Byte 7 is inside `あ` (bytes 5..7, unit 5).
+    assert.equal(utf16Column(utf8('x = "あ".foo\n'), 0, 7), 5);
+  });
+
+  it("leaves the column of a line the file does not have as it is", () => {
+    assert.equal(utf16Column(utf8("a\n"), 4, 7), 7);
+  });
+
+  it("decodes a file in the encoding its magic comment declares", () => {
+    // In Shift_JIS `あ` is the two bytes 0x82 0xA0: `foo` in `x = "あ".foo` is at byte 9 and unit 8.
+    const head = Array.from(utf8('# encoding: Shift_JIS\nx = "'));
+    const sjis = Uint8Array.from([...head, 0x82, 0xa0, ...utf8('".foo\n')]);
+    assert.equal(utf16Column(sjis, 1, 9), 8);
+  });
+
+  it("reads the magic comment on the second line after a shebang, and falls back to UTF-8", () => {
+    assert.equal(sourceDecoder(utf8("#!/usr/bin/env ruby\n# -*- coding: euc-jp -*-\n")).encoding, "euc-jp");
+    assert.equal(sourceDecoder(utf8("x = 1\n# encoding: euc-jp\n")).encoding, "utf-8");
+    assert.equal(sourceDecoder(utf8("# encoding: ASCII-8BIT\n")).encoding, "utf-8");
+  });
+});
+
+describe("toUtf16Columns", () => {
+  const finding = (file: string, line: number, column: number): CheckFinding => ({
+    file,
+    line,
+    column,
+    severity: "error",
+    message: "m",
+  });
+
+  it("converts each finding against its file, reading each file once, and keeps an unreadable file's columns", () => {
+    const reads: string[] = [];
+    const files: Record<string, string> = { "/a.rb": 'x = "あ😀".foo\n', "/b.rb": "ascii.foo\n" };
+    const read = (file: string): Uint8Array | undefined => {
+      reads.push(file);
+      return file in files ? new TextEncoder().encode(files[file]) : undefined;
+    };
+
+    const out = toUtf16Columns(
+      [finding("/a.rb", 0, 14), finding("/a.rb", 0, 4), finding("/b.rb", 0, 6), finding("/gone.rb", 0, 14)],
+      read,
+    );
+
+    assert.deepEqual(
+      out.map((f) => f.column),
+      [10, 4, 6, 14],
+    );
+    assert.deepEqual(reads, ["/a.rb", "/b.rb", "/gone.rb"]);
+  });
+});
 
 describe("parseCheckLine", () => {
   it("reads position, severity, message and rule; positions become 0-based", () => {

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "line_index"
+
 module Rigor
   module LanguageServer
     # Issue #2728 — turns a file and the text a writer made of it into the one insertion an LSP `TextEdit` carries, for
@@ -44,12 +46,7 @@ module Rigor
       end
 
       # The LSP position of byte `offset` in `bytes`: 0-based line, UTF-16 code units into it.
-      def position(bytes, offset)
-        before = bytes.byteslice(0, offset)
-        line_start = (before.rindex("\n") || -1) + 1
-        column = before.byteslice(line_start, offset - line_start).force_encoding(Encoding::UTF_8)
-        { line: before.count("\n"), character: column.encode(Encoding::UTF_16LE).bytesize / 2 }
-      end
+      def position(bytes, offset) = LineIndex.new(bytes).position(offset)
     end
   end
 end

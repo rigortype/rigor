@@ -14,6 +14,18 @@ RSpec.describe Rigor::LanguageServer::SignatureHelpProvider do
   let(:uri) { "file:///tmp/sig.rb" }
 
   describe "#provide" do
+
+    # Issue #2795 — `s = "あ😀"; ` is 15 bytes and 11 UTF-16 code units (`あ` 3 bytes and 1 unit, `😀` 4 and 2).
+    it "reads the request's character in UTF-16 code units" do
+      buffer_table.open(uri: uri, bytes: "s = \"あ😀\"; \"hi\".center(10,\n", version: 1)
+
+      # Unit 26 is after the comma (byte 30); read as a byte column it would be inside `center`.
+      result = provider.provide(uri: uri, line: 0, character: 26)
+
+      expect(result[:signatures].first[:label]).to include("center")
+      expect(result[:activeParameter]).to eq(1)
+    end
+
     it "returns nil for non-file URIs" do
       expect(provider.provide(uri: "untitled:foo", line: 0, character: 0)).to be_nil
     end

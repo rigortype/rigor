@@ -105,11 +105,21 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
       expect(hints(text, settings: settings)).to be_empty
     end
 
+    it "starts each def's scope with no `for` seen" do
+      expect(labels("for e in [1]; end\ndef f\n  n = [1, 2].sum\nend\n", settings: settings)).to eq([[2, 3, ": 3"]])
+    end
+
     # #2925: Kernel#loop's block has no back edge, so even a class type can be the first pass's.
     it "withholds every type inside a `loop` block" do
       source = "x = ENV.fetch('A')\nloop do\n  px = x\n  x = nil\n  break unless px\nend\n"
 
       expect(labels(source, settings: settings)).to eq([[0, 1, ": String"]])
+    end
+
+    it "withholds a block parameter's type inside a `loop` block" do
+      source = "loop do\n  ENV.keys.each { |k| k }\n  break\nend\n"
+
+      expect(hints(source, settings: only("blockParameterTypes"))).to be_empty
     end
 
     it "still hints a class type inside a block" do

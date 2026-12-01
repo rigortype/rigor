@@ -9,6 +9,7 @@ import {
   pickOwner,
   resetSharedCommands,
 } from "../src/serverCommands";
+import { RigorLanguageClient } from "../src/extension";
 import { stub } from "./vscode-stub";
 
 const COMMAND = "rigor.server.openRuleDocumentation";
@@ -106,5 +107,22 @@ describe("pickOwner", () => {
     assert.equal(pickOwner(owners), owners[0]);
     activate(undefined);
     assert.equal(pickOwner(owners), owners[0]);
+  });
+});
+
+describe("RigorLanguageClient", () => {
+  it("registers the shared execute-command feature in place of the stock one, and every other feature as given", () => {
+    const client = new (RigorLanguageClient as unknown as new () => {
+      features: unknown[];
+      registerFeature(feature: unknown): void;
+    })();
+    const stock = { registrationType: { method: "workspace/executeCommand" } };
+    const hover = { registrationType: { method: "textDocument/hover" } };
+    client.registerFeature(stock);
+    client.registerFeature(hover);
+
+    assert.equal(client.features.length, 2);
+    assert.ok(client.features[0] instanceof SharedExecuteCommandFeature);
+    assert.equal(client.features[1], hover);
   });
 });

@@ -3,7 +3,11 @@
 // a client.
 
 export class LanguageClient {
-  registerFeature(_feature: unknown): void {}
+  /** Every feature handed to `registerFeature`, in order. */
+  readonly features: unknown[] = [];
+  registerFeature(feature: unknown): void {
+    this.features.push(feature);
+  }
 }
 export const ExecuteCommandRequest = {
   method: "workspace/executeCommand",

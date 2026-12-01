@@ -120,6 +120,15 @@ N/A is not zero: an exempted axis is **removed from the denominator** (§4).
    bookmark). *1*: coarse status, body broadly consistent. *0*: status and
    body disagree (e.g. "landed" over a body still written as a proposal).
    *(all archetypes)*
+
+   > **Partially superseded by [ADR-133](133-adr-status-decision-and-pointers.md) (WD1–WD3), 2026-12-02.** For an ADR in
+   > ADR-133's shape, axis 6 reads "the Status line is the decision; progress is
+   > pointers and dated history". *2*: a WD1 status, `Tracked in` pointers with
+   > no state words, and a body whose past is dated (`## Amendment`,
+   > `## Status as of`). *1*: a state word or a progress clause left in the
+   > status block. *0*: the status block or an undated body sentence presents a
+   > falsifiable claim as current. The text above still scores the ADRs not yet
+   > converted, which #3505's gate lists, until that list is empty.
 7. **Connectedness.** Cross-references that place the ADR in the design web —
    adjacent ADRs, duals, the binding spec. *2*: names neighbours and their
    relation (ADR-43 ↔ ADR-26 as inverse knobs; → ADR-24's
@@ -165,6 +174,12 @@ contradict axes 3 and 6.
 | **Decision carries the mechanism** | Ask: *would swapping the realization force a rewrite of this sentence?* If yes, the sentence is an anchor, not the decision. | 2, 8 | Anchors (symbol, file, approx. line) are what axis 3 rewards; this hazard never docks it. Keep them in a code-anchor line or a WD, not in the sentence that states the criterion. When the ADR's subject is the representation or mechanism itself, the mechanism is the decision. |
 | **Dangling delegation** | "Out of scope; left to X" or "see the spec" where X does not exist, or a deferral with no re-evaluation trigger. | 4, 7 | A deferral to a named issue or ADR is a guardrail, not a gap. |
 | **Ambiguous cross-reference** | Citing another ADR's decision by paraphrase or by line number alone, so a later edit leaves the pointer unresolved. | 7 | A WD, a section heading or a named symbol resolves it; so does a paraphrase that names the ADR and its relation. A `file:line` beside the symbol is fine. |
+
+> **Partially superseded by [ADR-133](133-adr-status-decision-and-pointers.md) (WD1), 2026-12-02.** For an ADR in
+> ADR-133's shape, the "Plan or backlog in the decision" row no longer exempts
+> the `Status:` block's "what landed in which version, what remains". In ADR-133's shape that progress is a
+> `Tracked in` pointer or dated history, never present-tense status text. The
+> rest of the row stands.
 
 ### 4. Scoring & the don't-over-penalize rule
 

@@ -1,0 +1,219 @@
+# ADR-133 — Present tense belongs to the state's owner: an ADR's status is its decision and its pointers
+
+Status: **Accepted, 2026-12-02.**
+
+Tracked in: #3505, #3506, #3504.
+
+Grounding:
+- The corpus audits of 2026-06-05, 2026-07-11 and 2026-09-09
+  ([`docs/notes/20260909-adr-corpus-audit.md`](../notes/20260909-adr-corpus-audit.md) § "Headline" and § 4).
+- The audit of 2026-12-01, summarized in [#3500](https://github.com/rigortype/rigor/pull/3500)'s
+  description: 9 ADRs materially wrong, about 75 more drifting.
+- A dual blind design consult (Claude Opus 5.5 and GPT-6).
+- Two adversarial review rounds on [#3503](https://github.com/rigortype/rigor/pull/3503).
+- Accepted by the maintainer on 2026-12-02, with full conversion (WD5) chosen over the new-ADRs-only fallback.
+- ADR-49 archetype: deliberative. Stakes: mid. The change is docs and gates only. WD5 keeps every removed
+  paragraph verbatim, so it can be undone, but it binds every future ADR.
+
+## Context
+
+The ADR corpus has been audited four times in six months, and the drift does not converge. The 2026-09-09 audit
+found 237 findings over 111 ADRs. Its follow-ups were closed the same day: #939 gated the `Status:` header against
+the README row, #940 swept reverse drift, and #943 named partial supersession. By 2026-12-01, about 84 of 132 ADRs
+had drifted again. The same classes keep recurring:
+
+- **F1.** The status line is updated and the body is not: "Deferred" tables, open questions, carry-overs.
+- **F2.** Issue numbers cited as open weeks after they closed (ADR-24, 45, 56, 103, 116, 117, 119, 122, 126,
+  127), in headers and bodies alike.
+- **F3.** A partial supersession marked on one side or none. `flow_contribution_for`, deleted by ADR-52, was
+  still live in ADR-2, 9, 10, 11 and 26. ADR-47 was overruled by ADR-117 without a mark.
+- **F4.** "Implemented" over decision tables naming things never built (ADR-11, 13, 17, 18).
+- **F5.** Re-evaluation triggers that fired with nothing recorded in the ADR. ADR-19's is tracked only in
+  #935, which the ADR does not point at.
+- **F6.** `Proposed` doing three jobs:
+  - "undecided";
+  - "deferred by decision" (ADR-42, 66, 68, 71, 95);
+  - "built, header never revisited" (ADR-41, 50, 115, 122, possibly 21).
+- **F7.** Present-tense code facts that rot: paths, identifiers, counts.
+
+Every instance is the same shape: **a present-tense sentence that a merge elsewhere can make false, in a file
+that merge never touches.** Work lands through issue PRs that do not edit the ADR. No discipline or audit
+cadence keeps a hundred files in step with a tracker that moves daily.
+
+The status block is the densest concentration of these sentences, and the first thing a reader opens. ADR-97
+capped the README's status cell at 200 characters, but the progress essay still lives in the uncapped header.
+Over the 132 headers on 2026-12-02, measured as `spec/docs/agent_index_spec.rb` parses them (prefix stripped):
+
+- The median is 520 characters and the 90th percentile 1,266.
+- The maximum is 5,666 (ADR-52). That is longer than the 5,195-character README cell ADR-97 was written
+  against.
+- 39 headers cite about 150 distinct issue numbers.
+
+In about 41 ADRs the status block continues past the header paragraph, up to the first `##`. The gate compares
+two copies of that prose with vocabulary regexes. It cannot check either copy against reality, and it says so.
+Much of the drift also sits in bodies. This ADR's by-construction gain is in the status block; for the body it
+offers a label and a narrow lint, and says so in Consequences.
+
+## Decision
+
+**A document states in the present tense only what its own merges control. A claim that another merge can
+falsify is written either as dated history or as a pointer to the surface whose state machine that merge
+updates.**
+
+This is [ADR-98](98-development-flow-document-roles.md)'s "a work item is issue-shaped, not document-shaped"
+applied to the ADRs. It is the mirror of [ADR-92](92-normative-status-fidelity.md): present tense about the
+analyzer belongs to the spec, about work to issues, about names to code. Under it, a stale status is
+**incomplete or visibly dated, never presented as current**, and the missing part is one hop away on the surface
+that owns it.
+
+### WD1 — `Status:` is the decision and nothing else
+
+`Status: **<Accepted|Proposed|Superseded>, <YYYY-MM-DD>.**`, optionally followed by `Superseded by ADR-N.`
+
+The status block carries no progress, no issue numbers and no "what remains":
+- The `Grounding:` paragraph keeps its role, and also holds ADR-49's archetype and stakes tags and any
+  ratification note.
+- The date is the date the status word was set.
+
+The three status words mean:
+- `Accepted`: the decision is made, including a decision to defer behind a stated trigger or to decline.
+  ADR-95's "deferred behind the single binary" is an accepted decision.
+- `Proposed`: only "awaiting the maintainer's decision". A rejected proposal is deleted, as the draft ADR-118
+  was, or superseded with the reason, as ADR-111 was.
+- `Superseded`: unchanged.
+
+### WD2 — `Tracked in:` points, and carries no state
+
+A paragraph of its own, after a blank line below `Status:`:
+
+```
+Tracked in: #1366, #1362, #1426, #1427, #1423.
+```
+
+It may be keyed by working decision (`WD1 #1366; WD3 #1426`), but need not be. It holds issue or milestone
+numbers only, never PR numbers, and no state words.
+- A pointer stays true after its issue closes, so the line never needs a sync to stay correct. Removing a closed
+  number is tidying, not correction.
+- Whether an issue is open is GitHub's to say, and it costs one `gh issue view`.
+
+### WD3 — The body is the decision as of its dates
+
+The body changes by dated `## Amendment YYYY-MM-DD` sections, a form eight ADRs already use. ADR-49's in-place
+`> **Partially superseded by …**` blockquote marks a section that a later decision overtook. A "Deferred" table
+written at acceptance is history once the work lands. What landed when is owned by the issue, the PR, the
+changelog and `git log`, and an ADR records it only as dated history.
+
+### WD4 — The gate, offline, in `make docs-check`
+
+For converted ADRs (WD5), these checks replace `spec/docs/agent_index_spec.rb`'s status parity axes. Legacy
+ADRs keep today's axes, so nothing is checked less during the migration.
+
+1. **Status block shape.** The text between the title and the first `##` holds only a WD1 `Status:` line, an
+   optional `Tracked in:` paragraph, and a `Grounding:` paragraph.
+2. **README cell is generated.** It is built from the status word, the date, `Superseded by`, and each canonical
+   partial-supersession blockquote's target, in either direction, in ascending order and joined as in prose:
+   `Accepted, 2026-09-26; partially supersedes ADR-47`, `… partially supersedes ADR-49 and ADR-97`. It is capped at 200 characters and compared byte-for-byte with a regeneration. It carries
+   no issue count, so it changes only when a status or a supersession does.
+3. **Supersession symmetry, both directions.**
+   - A `> **Partially superseded by ADR-N …**` blockquote in ADR-X requires ADR-N to name ADR-X.
+   - An ADR-N sentence "partially supersedes ADR-X" requires ADR-X to carry the blockquote.
+   - A non-ADR target (ADR-49 allows a named contract document) is exempt from the reverse check.
+4. **Body state lint.** A sentence outside `## Amendment` and `## Status as of` sections fails when it pairs a
+   Rigor issue reference with an open-state phrase. A Rigor issue reference is a `#N` not preceded by another
+   tracker's word, such as `Bug #`, or a `rigortype/rigor/issues/` link. The open-state phrases are
+   `stays open`, `remains open`, `is next` and `not yet`. Its recall is low. Today it would catch the phrasing
+   in 2 of the 10 F2 ADRs above and miss "other open follow-ups include #N" and "leaves #N open". It is a
+   backstop, not the mechanism.
+5. **Premises are decided.** `AGENTS.md`'s premise list names only `Accepted` ADRs.
+
+### WD5 — Conversion behind a shrink-only legacy list
+
+1. **Land the gate with a legacy list** naming every unconverted ADR. The list may only shrink. Legacy ADRs keep
+   today's checks and hand-written README cells. From acceptance on, every new ADR uses the WD1 shape. That
+   holds even before the gate lands, and the `rigor-adr-author` skill is rewritten with the gate (#3505).
+2. **The script does the lossless half.**
+   - The whole status block (everything between the title and the first `##` except `Grounding:`) moves
+     **verbatim** into a `## Status as of <conversion date>` section.
+   - A WD1 header and a `Tracked in` paragraph replace it.
+   - The script proposes the status date from the commit that last set the status word (`git log -S`). About 56
+     headers have no date or several, and their dates need a person's confirmation.
+   - Issue numbers become `Tracked in`. PR numbers stay only in the verbatim section.
+3. **A person does the judgment half,** in the same conversion PR:
+   - Confirm the date.
+   - Add the missing reverse supersession marks (item 3).
+   - Rewrite any body sentence item 4 flags. Today that is 12 sentences in 9 ADRs, several of them correct
+     decision text that only needs rewording.
+4. **Bring the `Proposed` backlog to the maintainer directly.** This means one `ready-for-human` issue listing
+   the built ADRs (41, 50, 115, 122, possibly 21) and the deferred-by-decision ones (42, 66, 68, 71, 95),
+   with each flip as a Draft PR. A new ADR decision is serious (ADR-123), so the approval queue, which holds
+   decisions already landed, is the wrong route. ADR-120 (`--incremental` by default, #120) is genuinely
+   undecided, so it stays `Proposed`.
+5. **Target:** an empty legacy list by v0.5.0.
+
+## Rejected / deferred alternatives
+
+| Alternative | Why not |
+| --- | --- |
+| A fifth audit, or audits on a cadence | Four audits, no convergence; ADR-97 criterion 2 — an economy rule with no gate is a temporary state. |
+| WD1 for new ADRs only, a header length cap and no `#N` in the header; no conversion | The cheapest option, and the fallback if the maintainer prefers it. It leaves 39 headers with about 150 issue numbers, plus the continuation paragraphs, speaking in the present tense where every reader looks first. The conversion is scripted, lossless and per-file revertible, so the label on that text costs little. |
+| Progress in an append-only, evidenced `## Ledger` per ADR, a gate resolving the ledger's code anchors, and a release-time issue sync (this ADR's first draft) | Most of the cost for a guarantee it does not deliver. Anchors can only be paths and constants, so it would not have stopped `517722484`, which deleted the *method* `flow_contribution_for`. An in-file ledger is a conflict hotspot, against the `changelog.d/` / `approval-queue.d/` fragment precedent. Issues closed with no linked PR (#940, #943) leave a sync no evidence to write. |
+| Keep progress in the header as the single source, and gate the body's open items against it with vocabulary regexes | Keeps a falsifiable present tense in the file merges do not touch, and the regexes misread deferred-as-decision rows (ADR-86, ADR-95). This ADR takes that proposal's symmetry check. |
+| Require issue PRs to update every ADR that cites the issue | Instruction without a gate (`db8d01bf` regressed 8.7× in seven weeks), and finding the ADRs that cite a closing issue needs the network. |
+| A blocking `gh` check in `make docs-check` | Flaky, rate-limited, breaks offline and fork runs. It is also unnecessary once no status block states issue state. |
+| Anchor checking over whole ADR bodies | About 8–9% of backticked repository paths in ADR bodies do not resolve today, mostly legitimately: other projects' files (`lib/devise/…`), illustrative paths (`plugins/rigor-foo/`), and designs not built. The 2026-09-09 audit § 2c reached the same verdict. |
+| A YAML or front-matter status registry | A third copy to drift; ADR-92 rejected the same idea for the spec. |
+| **Deferred:** trigger pins (a measurable re-evaluation trigger as a spec that fails when it fires) | ADR-19's "~2,000 lines" trigger is the motivating case: `lib/rigor/language_server*` is 4,765 lines today. Stage it after the legacy list is empty. |
+
+## Consequences
+
+The effect on each failure mode:
+
+| | Status block | Body |
+| --- | --- | --- |
+| F1 status vs body | removed: the block says nothing to disagree with | reframed as dated history; a reader can still misread an old "Deferred" row |
+| F2 closed issues as open | removed: pointers carry no state | weakly reduced: item 4 is a backstop with low recall |
+| F3 one-sided supersession | — | removed for any supersession either side names; an unrecorded deletion is untouched |
+| F4 over-claimed "implemented" | removed | untouched: a design table names what was planned, as of its date |
+| F5 fired triggers | — | untouched until trigger pins (deferred) |
+| F6 `Proposed` overloaded | the backlog is cleared once (WD5 step 4); afterwards it is a definition, not a check | a `Proposed` ADR whose issues all close is not detected offline |
+| F7 code facts | removed | reframed as dated history |
+
+- **Lost.** The narrative "where things stand" paragraph as a live resume bookmark. "What is still open" costs
+  one `gh` call per pointer. The old block survives verbatim, under a heading that dates it.
+- **Residual risk.** A reader, or an agent, acts on a `## Status as of` section as if it were current. The date
+  label is the only defence, and the first trigger below measures whether it works.
+- **Rules that change on acceptance:**
+  - ADR-49 axis 6's scoring text ("Does the Status line tell the truth at slice granularity"; score 2 = "what
+    landed in which version, what remains"). It becomes "Status is the decision; progress is pointers and
+    dated history".
+  - ADR-49's hazard-table row "Plan or backlog in the decision".
+  - ADR-97 WD2, since the cell becomes generated.
+  - The README's "How to Read".
+  - The `rigor-adr-author` skill's "dense landed-status opening paragraph".
+  - `agent_index_spec.rb`'s parity axes, for converted ADRs only.
+
+## Re-evaluation trigger
+
+Any of these:
+
+1. The first corpus audit after the legacy list empties (v0.5.0, or 2027-03 at the latest) finds, in more than
+   10% of converted ADRs, a high- or medium-severity false claim outside a dated section.
+2. That audit finds an issue, PR or session that acted on a `## Status as of` item already closed when it acted.
+   This measures whether the date label works. If it does not, revisit the ledger alternative.
+3. After the migration, WD4 item 4 flags decision text that is not a state claim more than twice per release.
+
+## Relationship to other ADRs
+
+- **[ADR-97](97-adr-index-budgets.md)** — applies its criterion 2. This partially supersedes ADR-97 WD2, because
+  the cell becomes generated. ADR-97 carries the mark.
+- **[ADR-98](98-development-flow-document-roles.md)** — extends "a work item is issue-shaped" from the flow
+  documents to the ADRs.
+- **[ADR-92](92-normative-status-fidelity.md)** — the mirror on the spec side, where "as of this writing" is
+  gated in both directions.
+- **[ADR-49](49-adr-authoring-guidelines.md)** — its in-place blockquote stays, and gains a two-way gate
+  (WD4 item 3). This partially supersedes ADR-49's axis 6 scoring text and its hazard-table row, and ADR-49
+  carries both marks.
+- **[ADR-123](123-merge-queue-and-post-hoc-approval.md)** — a new ADR decision is serious. This ADR, and every
+  `Proposed` flip in WD5 step 4, goes to the maintainer directly, not through the approval queue.
+- **[ADR-50](50-release-engineering-and-stability-strategy.md)** — WD4 item 5 asks for its acceptance, or its
+  removal from `AGENTS.md`'s premise list, once ADR-50 leaves the legacy list.

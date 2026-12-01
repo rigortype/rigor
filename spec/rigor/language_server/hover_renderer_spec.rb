@@ -14,14 +14,13 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
   let(:base_scope) { Rigor::Scope.empty(environment: environment) }
 
   def parse_and_index(source)
-    @source = source
     parsed = Prism.parse(source).value
     [parsed, Rigor::Inference::ScopeIndexer.index(parsed, default_scope: base_scope)]
   end
 
-  # The hover range is in UTF-16 columns over the parsed source (#2795); a spec that never parsed through
-  # `parse_and_index` asserts no range, and an index over no text leaves byte columns as they are.
-  def render(**) = renderer.render(line_index: Rigor::LanguageServer::LineIndex.new(@source || ""), **)
+  # The hover range is in UTF-16 columns over the parsed source (#2795). An index over no text leaves the columns as
+  # they are, which the ASCII examples here read; the UTF-16 example passes its own.
+  def render(**) = renderer.render(line_index: Rigor::LanguageServer::LineIndex.new(""), **)
 
   describe "default body (unspecialised nodes)" do
     it "renders the slice-A1 type / erased / node body for an unspecialised node" do
@@ -37,7 +36,7 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
       index = Rigor::Inference::ScopeIndexer.index(root, default_scope: base_scope)
 
       result = render(node: break_node, type: index[break_node].type_of(break_node),
-                               node_scope_lookup: index)
+                      node_scope_lookup: index)
       body = result[:contents][:value]
 
       expect(result[:contents][:kind]).to eq("markdown")
@@ -134,13 +133,17 @@ RSpec.describe Rigor::LanguageServer::HoverRenderer do
     # Issue #2795 — `"あ😀"` is 9 bytes and 5 UTF-16 code units, so the call `"あ😀".upcase` from column 5 ends at
     # byte column 21 and UTF-16 column 17. The array literal around it ends on the next line, after `  1]`.
     it "counts the range's columns in UTF-16 code units, across lines" do
-      root, index = parse_and_index("x = [\"あ😀\".upcase,\n  1]\n")
+      source = "x = [\"あ😀\".upcase,\n  1]\n"
+      root, index = parse_and_index(source)
       array = root.statements.body.first.value
       call_node = array.elements.first
       scope = index[call_node]
+      line_index = Rigor::LanguageServer::LineIndex.new(source)
 
-      call_range = render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index)[:range]
-      array_range = render(node: array, type: scope.type_of(array), node_scope_lookup: index)[:range]
+      call_range = renderer.render(node: call_node, type: scope.type_of(call_node), node_scope_lookup: index,
+                                   line_index: line_index)[:range]
+      array_range = renderer.render(node: array, type: scope.type_of(array), node_scope_lookup: index,
+                                    line_index: line_index)[:range]
 
       expect(call_range).to eq(start: { line: 0, character: 5 }, end: { line: 0, character: 17 })
       expect(array_range).to eq(start: { line: 0, character: 4 }, end: { line: 1, character: 4 })

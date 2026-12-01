@@ -14,7 +14,6 @@ RSpec.describe Rigor::LanguageServer::CompletionProvider do
   let(:uri) { "file:///tmp/comp.rb" }
 
   describe "#provide" do
-
     # Issue #2795 — `s = "あ😀"; ` is 15 bytes and 11 UTF-16 code units (`あ` 3 bytes and 1 unit, `😀` 4 and 2).
     it "reads the request's character in UTF-16 code units" do
       buffer_table.open(uri: uri, bytes: %(s = "あ😀"; "hi".upcase\n), version: 1)

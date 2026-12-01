@@ -428,7 +428,7 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
       expect(diagnostics.map { |d| d[:range][:start] }).to eq([{ line: 0, character: 10 }, { line: 2, character: 3 }])
     end
 
-    it "publishes a buffer whose magic comment declares Shift_JIS without raising, counting the UTF-8 the client sent" do
+    it "publishes a buffer that declares Shift_JIS without raising, counting the UTF-8 the client sent" do
       # The client's text is UTF-8, so Prism reads `あ`'s bytes as broken Shift_JIS and reports byte 7, inside `あ`
       # (bytes 5..7, unit 5): the position rounds down to the character's start.
       diagnostic = publish_buffer(%(# encoding: Shift_JIS\nx = "あ".foo\n)).first
@@ -771,8 +771,8 @@ RSpec.describe Rigor::LanguageServer::DiagnosticPublisher do
       builtin = Rigor::Analysis::Diagnostic.new(path: "/a.rb", line: 1, column: 1, message: "m", severity: :error,
                                                 rule: "call.undefined-method")
 
-      expect(publisher.send(:to_lsp_diagnostic, plugin, "/a.rb", line_index)[:code]).to eq("plugin.rails.unknown-column")
-      expect(publisher.send(:to_lsp_diagnostic, builtin, "/a.rb", line_index)[:code]).to eq("call.undefined-method")
+      codes = [plugin, builtin].map { |diag| publisher.send(:to_lsp_diagnostic, diag, "/a.rb", line_index)[:code] }
+      expect(codes).to eq(%w[plugin.rails.unknown-column call.undefined-method])
     end
   end
 

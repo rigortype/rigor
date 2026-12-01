@@ -99,7 +99,7 @@ module Rigor
         # An rbs-inline annotation: a method type (`#:`) or an `@rbs` tag.
         INLINE_ANNOTATION = /\A#(?::|\s*@rbs\b)/
 
-        def initialize(index:, kinds:, range:, environment:, comments:, line_index:) # rubocop:disable Metrics/ParameterLists
+        def initialize(index:, kinds:, range:, environment:, comments:, line_index:)
           @index = index
           @line_index = line_index
           # 1-based line => the text of the comment that line holds.

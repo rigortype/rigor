@@ -14,7 +14,6 @@ RSpec.describe Rigor::LanguageServer::HoverProvider do
   let(:uri) { "file:///tmp/lsp-hover.rb" }
 
   describe "#provide" do
-
     # Issue #2795 — `s = "あ😀"; ` is 15 bytes and 11 UTF-16 code units (`あ` 3 bytes and 1 unit, `😀` 4 and 2).
     it "reads the request's character and writes the hover range in UTF-16 code units" do
       buffer_table.open(uri: uri, bytes: %(s = "あ😀"; 42\n), version: 1)

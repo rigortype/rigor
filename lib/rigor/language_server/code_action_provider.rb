@@ -23,6 +23,11 @@ module Rigor
       # answers only a request the user made (`Invoked`, or a client that does not say).
       TRIGGER_AUTOMATIC = 2
 
+      # The `only` kinds that ask for the signature action. A request without `only` (VS Code's quick-fix menu, Ctrl+.)
+      # does not: the user there usually wants a quick fix, and would wait seconds for the signature action's typing.
+      # The Refactor menu (Ctrl+Shift+R) sends `only: ["refactor"]`.
+      SIGNATURE_KINDS = ["refactor", KIND_REWRITE].freeze
+
       # The command "open the documentation" runs. The server executes it (`workspace/executeCommand`); its name is
       # outside the VS Code extension's own `rigor.*` commands, which the client registers itself.
       OPEN_DOCUMENTATION_COMMAND = "rigor.server.openRuleDocumentation"
@@ -46,7 +51,7 @@ module Rigor
       def provide(uri:, context:, range: nil, versioned_edits: true, signature_client: nil)
         only = context[:only]
         actions = kind_requested?(only, KIND_QUICK_FIX) ? quick_fixes(uri, context, versioned_edits) : []
-        return actions unless range && signature_client && versioned_edits && kind_requested?(only, KIND_REWRITE)
+        return actions unless range && signature_client && versioned_edits && signature_requested?(only)
         return actions if context[:triggerKind] == TRIGGER_AUTOMATIC
 
         actions + signature_actions(uri, range, signature_client)
@@ -67,6 +72,10 @@ module Rigor
         return true if only.nil?
 
         Array(only).any? { |asked| asked == "" || asked == kind || kind.start_with?("#{asked}.") }
+      end
+
+      def signature_requested?(only)
+        only.is_a?(Array) && only.any? { |kind| SIGNATURE_KINDS.include?(kind) }
       end
 
       def quick_fixes(uri, context, versioned_edits)

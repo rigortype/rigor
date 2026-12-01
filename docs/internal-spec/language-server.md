@@ -220,9 +220,11 @@ of these hold:
 
 None is offered when:
 
-- the request's `context.triggerKind` is `2` (`Automatic`): every request types the whole file (seconds on a large
-  one), and the server would hold its loop on every cursor move. A request the user made
-  (`Invoked`, or a client that sends no `triggerKind`) gets it;
+- the request's `context.only` is absent or names neither `refactor` nor `refactor.rewrite`. Every request types the
+  whole file (seconds on a large one) on the server's loop, and a request without `only` is the quick-fix menu (VS
+  Code's Ctrl+.), where a user who wants a suppression would wait behind it. The action lives in the Refactor menu
+  (VS Code's Ctrl+Shift+R sends `only: ["refactor"]`). No typing happens for such a request;
+- the request's `context.triggerKind` is `2` (`Automatic`): a refactor request the client made on its own;
 - the buffer's current version is not the version of the diagnostics last published for it, the buffer's bytes differ
   from the file on disk (sig-gen reads the file), or the buffer does not parse;
 - the project has the `effects:` opt-in, where sig-gen would add effect annotations from a whole-project check;

@@ -304,16 +304,17 @@ in the [language-server specification](../internal-spec/language-server.md#code-
 ### Writing a method's signature
 
 On a `def` that no RBS file and no inline annotation declares, the
-editor's refactor menu offers **Write the inferred signature of
+editor's Refactor menu (VS Code: **Refactor…**, Ctrl+Shift+R) offers **Write the inferred signature of
 `<Class>#<method>` to `sig/<path>.rbs`**. The line it writes is the one
 `rigor sig-gen --print <file>` prints for that method, and it goes into
 the file `rigor sig-gen --write` would write it to: a new file, or the
 method's class in an existing one. The editor shows the change as a
 preview first; nothing is written until you accept it.
 
-The action appears only when you ask for it (the refactor or quick-fix
-menu), not on the lightbulb the editor shows on its own: each request
-types the whole file, which can take seconds on a large one. It is not offered for a method `rigor sig-gen` would not
+The action appears only in the Refactor menu, not in the quick-fix
+menu (Ctrl+.) or on the lightbulb the editor shows on its own: each
+request types the whole file, which can take seconds on a large one,
+and Rigor answers nothing else meanwhile. It is not offered for a method `rigor sig-gen` would not
 write (a private one, `initialize`, one whose return types as
 `untyped`), while the file has unsaved changes or a syntax error, when
 the existing `sig/` file does not parse, or in a project with the

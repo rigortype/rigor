@@ -236,22 +236,31 @@ RSpec.describe Rigor::LanguageServer::CodeActionProvider do
               .map { |action| action[:kind] }
     end
 
-    it "is offered as refactor.rewrite on a request the user made, for the kinds that include it" do
-      expect(offered).to eq(["refactor.rewrite"])
-      expect(offered({ triggerKind: 1 })).to eq(["refactor.rewrite"])
+    it "is offered as refactor.rewrite on a request the user made for refactorings" do
       expect(offered({ only: ["refactor"] })).to eq(["refactor.rewrite"])
+      expect(offered({ only: ["refactor.rewrite"], triggerKind: 1 })).to eq(["refactor.rewrite"])
+      expect(offered({ only: %w[quickfix refactor] })).to eq(["refactor.rewrite"])
     end
 
-    it "is not offered on a request the client made on its own, or one that asks for other kinds" do
-      expect(offered({ triggerKind: 2 })).to eq([])
+    it "types nothing for a request without `only` or one whose `only` names no refactoring" do
+      allow(Rigor::SigGen::Generator).to receive(:new).and_call_original
+
+      expect(offered).to eq([])
+      expect(offered({ triggerKind: 1 })).to eq([])
       expect(offered({ only: ["quickfix"] })).to eq([])
+      expect(offered({ only: [""] })).to eq([])
+      expect(Rigor::SigGen::Generator).not_to have_received(:new)
+    end
+
+    it "is not offered on a refactor request the client made on its own" do
+      expect(offered({ only: ["refactor"], triggerKind: 2 })).to eq([])
     end
 
     it "is not offered once the buffer has moved past the published version, nor without versioned edits" do
-      expect(offered(versioned_edits: false)).to eq([])
+      expect(offered({ only: ["refactor"] }, versioned_edits: false)).to eq([])
 
       buffer_table.change(uri: uri, bytes: source, version: 2)
-      expect(offered).to eq([])
+      expect(offered({ only: ["refactor"] })).to eq([])
     end
   end
 

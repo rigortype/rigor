@@ -547,10 +547,10 @@ RSpec.describe Rigor::LanguageServer::Server do
       provider.calls.last
     end
 
-    it "advertises quick fixes and the server's one command" do
+    it "advertises quick fixes, the signature rewrite and the server's one command" do
       caps = server.dispatch("initialize", {})[:capabilities]
 
-      expect(caps[:codeActionProvider]).to eq(codeActionKinds: ["quickfix"])
+      expect(caps[:codeActionProvider]).to eq(codeActionKinds: %w[quickfix refactor.rewrite])
       expect(caps[:executeCommandProvider]).to eq(commands: [command])
     end
 
@@ -571,6 +571,26 @@ RSpec.describe Rigor::LanguageServer::Server do
       plain.dispatch("initialize", { capabilities: {} })
       plain.dispatch("textDocument/codeAction", { textDocument: { uri: "file:///a.rb" }, context: {} })
       expect(provider.calls.last).to include(versioned_edits: false)
+    end
+
+    it "hands the provider the range, and the change-annotation and file-creation support the signature edit needs" do
+      server.dispatch("initialize", { capabilities: { workspace: { workspaceEdit: {
+                        documentChanges: true, changeAnnotationSupport: {}, resourceOperations: %w[create rename]
+                      } } } })
+      expect(code_action).to include(
+        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+        signature_client: Rigor::LanguageServer::SignatureAction::Client.new(change_annotations: true,
+                                                                             create_files: true)
+      )
+
+      plain = described_class.new(code_action_provider: provider, writer: writer)
+      plain.dispatch("initialize", { capabilities: { workspace: { workspaceEdit: { documentChanges: true } } } })
+      plain.dispatch("textDocument/codeAction", { textDocument: { uri: "file:///a.rb" }, context: {} })
+      expect(provider.calls.last).to include(
+        range: nil,
+        signature_client: Rigor::LanguageServer::SignatureAction::Client.new(change_annotations: false,
+                                                                             create_files: false)
+      )
     end
 
     it "opens the documentation through window/showDocument when the client supports it" do

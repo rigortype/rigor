@@ -169,6 +169,16 @@ module Rigor
         Protection::DiscoverySeed.seeded_scope(environment: environment, seed: seed)
       end
 
+      # Issue #2728 — the discovery tables `rigor sig-gen` builds for a run over `path` ({SigGen::Generator}'s project
+      # tables: the configured files, `path` among them), folded from this generation's bundles with the files on disk,
+      # so the "write the inferred signature" action does not walk the project per request. Nil when `path` is not a
+      # configured file: sig-gen adds it to the walk, and the generator then builds the tables itself.
+      def project_tables_for(path)
+        return nil unless discovery_real_paths.include?(Analysis::BufferBinding.real_path(path))
+
+        Protection::DiscoverySeed.tables_for_buffer(paths: discovery_paths, bundles: discovery_bundles, buffer: nil)
+      end
+
       # Builds what {#discovery_seed_for} reads once per generation, so a fork batch's children inherit it instead
       # of each walking the project.
       def prepare_discovery_seed

@@ -219,6 +219,42 @@ RSpec.describe Rigor::LanguageServer::CodeActionProvider do
     expect(actions(rows).select { |action| action.key?(:edit) }).to eq([])
   end
 
+  # The signature action's own contract is pinned in `signature_action_spec.rb`; these pin when the provider asks it.
+  describe "the signature action" do
+    def source = "class Demo\n  def value = 1\nend\n"
+
+    before do
+      File.write("demo.rb", source)
+      publish(source, 1)
+    end
+
+    def offered(context = {}, versioned_edits: true)
+      client = Rigor::LanguageServer::SignatureAction::Client.new(change_annotations: true, create_files: true)
+      provider.provide(uri: uri, context: { diagnostics: [] }.merge(context),
+                       range: { start: { line: 1, character: 2 }, end: { line: 1, character: 2 } },
+                       versioned_edits: versioned_edits, signature_client: client)
+              .map { |action| action[:kind] }
+    end
+
+    it "is offered as refactor.rewrite on a request the user made, for the kinds that include it" do
+      expect(offered).to eq(["refactor.rewrite"])
+      expect(offered({ triggerKind: 1 })).to eq(["refactor.rewrite"])
+      expect(offered({ only: ["refactor"] })).to eq(["refactor.rewrite"])
+    end
+
+    it "is not offered on a request the client made on its own, or one that asks for other kinds" do
+      expect(offered({ triggerKind: 2 })).to eq([])
+      expect(offered({ only: ["quickfix"] })).to eq([])
+    end
+
+    it "is not offered once the buffer has moved past the published version, nor without versioned edits" do
+      expect(offered(versioned_edits: false)).to eq([])
+
+      buffer_table.change(uri: uri, bytes: source, version: 2)
+      expect(offered).to eq([])
+    end
+  end
+
   describe "a plugin's diagnostic" do
     it "is suppressed by its qualified id and gets no documentation action" do
       publish("x = 1\n", 1)

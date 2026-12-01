@@ -131,10 +131,11 @@ and `::` qualification. *Pinned:* `spec/rigor/language_server/inlay_hint_provide
 
 ## Code actions
 
-`textDocument/codeAction` (#2728) offers actions that do not change what the program does: suppressing a diagnostic
-and opening a rule's documentation. Every action is of kind `quickfix`; a request whose `context.only` names no kind
-`quickfix` falls under gets none. The server reads the client's diagnostics from `context.diagnostics` and acts only on
-those with `source: "rigor"` and a string `code`.
+`textDocument/codeAction` (#2728) offers actions that do not change what the program does: suppressing a diagnostic,
+opening a rule's documentation, and writing a method's inferred signature to `sig/`. The first two are of kind
+`quickfix`, the third of kind `refactor.rewrite`; a request whose `context.only` names no kind an action's kind falls
+under gets none of that kind. The server reads the client's diagnostics from `context.diagnostics` and offers the
+quick fixes only on those with `source: "rigor"` and a string `code`.
 
 A diagnostic's `code` is its qualified rule id (`Diagnostic#qualified_rule`): a plugin's row reads
 `plugin.<id>.<rule>`, as every other output format and a suppression marker spell it.
@@ -196,3 +197,63 @@ does so (`editors/vscode/src/serverCommands.ts`).
 
 *Implementation:* `Rigor::LanguageServer::CodeActionProvider` and `SuppressionEdits`. *Pinned:*
 `spec/rigor/language_server/server_spec.rb` § "code actions".
+
+### Writing the inferred signature
+
+For a `def` that nothing declares, the server offers `Write the inferred signature of <Class>#<method> to <target>`
+(`<Class>.<method>` for a singleton method; `<target>` relative to the server's working directory), of kind
+`refactor.rewrite`. Its edit writes the method's line exactly as `rigor sig-gen` writes it, into the file and the place
+`rigor sig-gen --write` would. The server MUST NOT render RBS of its own: the line is the `SigGen::Generator`'s candidate
+for the method from a run over the one source file (`rigor sig-gen <file>` with the default options and the project's
+configuration), and the target text is the `SigGen::Writer`'s dry-run merge of that one candidate.
+
+**Where it is offered.** Every `def` on a line the request's `range` touches is considered, and gets an action when all
+of these hold:
+
+- the `def` is on `self` or has no receiver, and is not an instance `initialize`;
+- it has no rbs-inline annotation (`#:` or `# @rbs`) on its line or in the comment block right above it;
+- sig-gen classifies the method `new-method` (no RBS declaration on its class or an ancestor, which is the test the
+  `returnTypes` inlay hint uses) and writes it with no annotation line. A method sig-gen does not emit (private or
+  protected, a return that types as `untyped`, a top-level `def`, a `def` in a block whose receiver it cannot name)
+  gets none. Inside `Struct.new do` the action follows sig-gen, which declares the layout's class;
+  inside `Class.new do` it writes nothing, and neither does the action.
+
+None is offered when:
+
+- the request's `context.triggerKind` is `2` (`Automatic`): the first request per file version types the whole file
+  (seconds on a large one), and the server would hold its loop on every cursor move. A request the user made
+  (`Invoked`, or a client that sends no `triggerKind`) gets it;
+- the buffer's current version is not the version of the diagnostics last published for it, the buffer's bytes differ
+  from the file on disk (sig-gen reads the file), or the buffer does not parse;
+- the project has the `effects:` opt-in, where sig-gen would add effect annotations from a whole-project check;
+- the client does not declare `workspace.workspaceEdit.documentChanges` and `workspace.workspaceEdit.changeAnnotationSupport`.
+
+**The target.** The writer's merge of the one candidate decides it. When the target file does not exist, the edit is a
+`CreateFile` (`overwrite: false`, `ignoreIfExists: false`) and one insertion of the whole file at its start; a client
+whose `workspace.workspaceEdit.resourceOperations` lacks `create` gets no action. When it exists, the edit is one
+insertion of the merged text's new lines at the start of the line the merge inserts before. The action is withheld when
+the merge would refuse the file (it is not valid UTF-8 or does not parse as RBS), would leave it unchanged (the class
+already declares the method), or would change anything but that insertion (a replaced member, a repaired generic
+header, a moved declaration). A target file open in the editor is edited against its open version, and no action is
+offered while its buffer differs from the file on disk; one that is not open is edited with `version: null`. The
+inserted text takes the target file's line ending (`\r\n` when its first line ends so), which the writer itself does
+not.
+
+A class shell the writer would add beside the method is kept only when the method needs it: a class the method's class
+descends from (so its header resolves) or a class the line names. `rigor sig-gen --write` writes every shell of the
+file wherever any of its methods lands; the action writes one method.
+
+**Preview.** Every edit (the `CreateFile` and each text edit) carries the change annotation `rigor.writeSignature`,
+labelled `Write the inferred signature`, with `needsConfirmation: true` and the method's line as its description, so the
+client shows the edit before applying it.
+
+*Acceptance:* the inserted line equals the line `rigor sig-gen --print <file>` prints for the method, and with the edit
+written, `rigor check` on the project reports no diagnostic it did not report before.
+
+*Cost:* the generator run is memoised per file content and project-context generation (four file versions at most). It
+reuses the warm context's discovery tables when the file is a configured project file, and builds the sig-gen
+environment for the file (`ProjectEnvironment.build`) once per run.
+
+*Implementation:* `Rigor::LanguageServer::SignatureAction`. *Pinned:*
+`spec/rigor/language_server/signature_action_spec.rb`, and § "the signature action" of
+`spec/rigor/language_server/code_action_provider_spec.rb`.

@@ -84,6 +84,12 @@ module Rigor
       # @return empty on a healthy run; read after {#run}.
       attr_reader :unrenderable, :unresolvable_superclasses
 
+      # #2728 — which method each `def` of a walked file defines, as the run classified it: `{ path => { def node's
+      # start offset => [class_name, kind, method_name] } }`, read after {#run}. The language server's "write the
+      # inferred signature" action finds the candidate for the `def` under the cursor through it, so the class name
+      # and kind are the generator's own, never a second reading of the nesting.
+      attr_reader :definition_slots
+
       # @param paths — files / directories to scan.
       # @param observations —
       #   ADR-14 slice 3 — per-target-method arg-tuple observations
@@ -95,9 +101,16 @@ module Rigor
       #   diff, JSON) counts every class with a candidate the writer is sure to write.
       # @param overwrite — `--overwrite`: a member declared inline whose `sig/` copy disagrees is proposed as an
       #   `inline-overwrite` of the whole member instead of refused (ADR-112 WD4).
-      def initialize(configuration:, paths:, observations: {}, include_private: false, effect_annotator: nil,
-                     overwrite: false, target_writer: nil)
+      # @param environment — a prebuilt {ProjectEnvironment.build} result for these `paths`, so a caller that runs the
+      #   generator repeatedly (the language server, #2728) does not rebuild the RBS universe per run. Nil builds it.
+      # @param project_tables — prebuilt discovery tables equal to {#project_tables}' own (the configured paths' and
+      #   `paths`' {Inference::ProjectSeedTables}), for the same reason. Nil builds them.
+      def initialize(configuration:, paths:, observations: {}, include_private: false, effect_annotator: nil, # rubocop:disable Metrics/ParameterLists
+                     overwrite: false, target_writer: nil, environment: nil, project_tables: nil)
         @configuration = configuration
+        @prebuilt_environment = environment
+        @prebuilt_project_tables = project_tables
+        @definition_slots = {}
         @target_writer = target_writer
         @overwrite = overwrite
         @paths = paths
@@ -173,7 +186,7 @@ module Rigor
         @platform_guarded_files = PlatformGuardedFiles.call(
           resolved, ruby_version: @configuration.target_ruby
         )
-        @environment = build_environment(resolved)
+        @environment = @prebuilt_environment || build_environment(resolved)
         # ADR-84 WD2, as `Runner#run_analysis` mints it for `check` (#2300): one return-memo bucket for the whole
         # run. Without it the memo keys on each file's merged `discovered_def_nodes`, a new table per file, so a
         # callee reached from two files was re-inferred in each. A fresh token per run keeps a second run in one
@@ -181,7 +194,7 @@ module Rigor
         # when the run ends ({RunScopedSlots}), so a finished run holds none of it.
         @run_generation = Object.new.freeze
         # Both read the files as they are now, so a second `run` of one generator re-reads them.
-        @project_tables = nil
+        @project_tables = @prebuilt_project_tables
         @file_base_scope = nil
         # #2461 — which `sig/` targets the writer will write to, read from the files as they are now.
         @writable_targets = {}
@@ -879,6 +892,9 @@ module Rigor
         defs = collect_method_definitions(parse_result.value, scope_index)
         definers = definer_table(parse_result.value, defs)
         defs = live_definitions(defs, definers)
+        @definition_slots[path] = defs.to_h do |def_node, class_name, kind|
+          [def_node.location.start_offset, [class_name, kind, def_node.name]]
+        end
         # Candidate construction freezes the per-file maps above (see {#build_candidate}), so every registration
         # pass has to be finished before the first `build_candidate` call. Meta members lead the RETURNED order —
         # a value class's members and constructors read first, ahead of the methods its block body defines.

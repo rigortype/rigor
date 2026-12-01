@@ -24,7 +24,7 @@ design + capability matrix lives in
 | `textDocument/completion` | Method completion after `.` (driven by inferred receiver type), constant-path completion after `::`. Composite receivers (Union → intersection of methods, Tuple / HashShape → ancestor nominal, Refined → underlying nominal) handled. Parse-recovery sentinel makes mid-edit `obj.` / `Foo::` buffers work. |
 | `textDocument/documentSymbol` | Outline tree from Prism AST: `class` / `module` / `def` with nesting. |
 | `textDocument/inlayHint` | [Inferred types and parameter names](#inlay-hints) inline: a local's type where it is first assigned, a block parameter's type, an unsigned `def`'s return type, and the parameter name before a positional argument. |
-| `textDocument/codeAction` | [Quick fixes](#code-actions) on a Rigor diagnostic: suppress it on its line or in the file, or open its rule's documentation. |
+| `textDocument/codeAction` | [Quick fixes](#code-actions) on a Rigor diagnostic: suppress it on its line or in the file, or open its rule's documentation. On a method nothing declares, a refactoring that writes its inferred signature to `sig/`. |
 | `workspace/executeCommand` | Runs the one command the quick fixes use, `rigor.server.openRuleDocumentation`. |
 | `workspace/didChangeWatchedFiles` | Invalidates the per-session `Environment` + `Cache::Store` cache so saved files repropagate. |
 | `workspace/didChangeConfiguration` | Same — re-reads `.rigor.yml` / `Gemfile.lock` etc. — and replaces the [editor settings](#editor-settings), then re-publishes the open files with them. |
@@ -300,6 +300,25 @@ the first thing in its comment. The file fix still is. Neither is
 offered while Rigor is still checking an edit, or for a diagnostic no
 comment can silence (one reported at `.rigor.yml`). The exact rules are
 in the [language-server specification](../internal-spec/language-server.md#code-actions).
+
+### Writing a method's signature
+
+On a `def` that no RBS file and no inline annotation declares, the
+editor's refactor menu offers **Write the inferred signature of
+`<Class>#<method>` to `sig/<path>.rbs`**. The line it writes is the one
+`rigor sig-gen --print <file>` prints for that method, and it goes into
+the file `rigor sig-gen --write` would write it to: a new file, or the
+method's class in an existing one. The editor shows the change as a
+preview first; nothing is written until you accept it.
+
+The action appears only when you ask for it (the refactor or quick-fix
+menu), not on the lightbulb the editor shows on its own: the first
+request for a file types the whole file, which can take seconds on a
+large one. It is not offered for a method `rigor sig-gen` would not
+write (a private one, `initialize`, one whose return types as
+`untyped`), while the file has unsaved changes or a syntax error, when
+the existing `sig/` file does not parse, or in a project with the
+`effects:` opt-in.
 
 ## Troubleshooting
 

@@ -2,18 +2,26 @@
 
 require_relative "buffer_resolution"
 require_relative "suppression_edits"
+require_relative "signature_action"
 require_relative "../analysis/check_rules"
 require_relative "../analysis/rule_catalog"
 
 module Rigor
   module LanguageServer
     # Issue #2728 — answers `textDocument/codeAction` with the actions that do not change what the program does:
-    # suppress a diagnostic on its line or in its file, and open a rule's documentation. Specified in
-    # `docs/internal-spec/language-server.md` § "Code actions".
+    # suppress a diagnostic on its line or in its file, open a rule's documentation, and write a method's inferred
+    # signature to `sig/` ({SignatureAction}). Specified in `docs/internal-spec/language-server.md` § "Code actions".
     class CodeActionProvider
       include BufferResolution
 
       KIND_QUICK_FIX = "quickfix"
+      KIND_REWRITE = SignatureAction::KIND
+      KINDS = [KIND_QUICK_FIX, KIND_REWRITE].freeze
+
+      # `CodeActionTriggerKind.Automatic`: the client asked on its own (a cursor move, a lightbulb). The signature
+      # action types the whole file on its first request per file version, which would hold the server's loop on every
+      # cursor move, so it answers only a request the user made (`Invoked`, or a client that does not say).
+      TRIGGER_AUTOMATIC = 2
 
       # The command "open the documentation" runs. The server executes it (`workspace/executeCommand`); its name is
       # outside the VS Code extension's own `rigor.*` commands, which the client registers itself.
@@ -26,19 +34,22 @@ module Rigor
         @buffer_table = buffer_table
         @project_context = project_context
         @published_version = published_version
+        @signature_action = SignatureAction.new(buffer_table: buffer_table, project_context: project_context)
       end
 
       # @param context — the request's `CodeActionContext`: the client's diagnostics at the range, and `only`.
-      # @param versioned_edits — whether the client applies `documentChanges`; suppression actions need a versioned
+      # @param range — the request's `Range`, where the signature action looks for a `def`; nil offers none.
+      # @param versioned_edits — whether the client applies `documentChanges`; every edit action needs a versioned
       #   edit, so a client without it gets none.
+      # @param signature_client — the {SignatureAction::Client} capabilities the signature edit needs; nil offers none.
       # @return an Array of LSP `CodeAction`s.
-      def provide(uri:, context:, versioned_edits: true)
-        return [] unless kind_requested?(context[:only])
+      def provide(uri:, context:, range: nil, versioned_edits: true, signature_client: nil)
+        only = context[:only]
+        actions = kind_requested?(only, KIND_QUICK_FIX) ? quick_fixes(uri, context, versioned_edits) : []
+        return actions unless range && signature_client && versioned_edits && kind_requested?(only, KIND_REWRITE)
+        return actions if context[:triggerKind] == TRIGGER_AUTOMATIC
 
-        diagnostics = Array(context[:diagnostics]).select { |diagnostic| rigor_rule(diagnostic) }
-        return [] if diagnostics.empty?
-
-        suppressions(uri, diagnostics, versioned_edits) + documentation_actions(diagnostics)
+        actions + signature_actions(uri, range, signature_client)
       end
 
       # Whether an in-source marker reaches diagnostics of `rule` (the LSP `code`, `Diagnostic#qualified_rule`): a
@@ -52,10 +63,25 @@ module Rigor
 
       private
 
-      def kind_requested?(only)
+      def kind_requested?(only, kind)
         return true if only.nil?
 
-        Array(only).any? { |kind| kind == "" || kind == KIND_QUICK_FIX || KIND_QUICK_FIX.start_with?("#{kind}.") }
+        Array(only).any? { |asked| asked == "" || asked == kind || kind.start_with?("#{asked}.") }
+      end
+
+      def quick_fixes(uri, context, versioned_edits)
+        diagnostics = Array(context[:diagnostics]).select { |diagnostic| rigor_rule(diagnostic) }
+        return [] if diagnostics.empty?
+
+        suppressions(uri, diagnostics, versioned_edits) + documentation_actions(diagnostics)
+      end
+
+      # Offered on the buffer version whose diagnostics were last published, as the suppressions are.
+      def signature_actions(uri, range, client)
+        path, entry = buffer_for(uri)
+        return [] if entry.nil? || @published_version.call(uri) != entry.version
+
+        @signature_action.provide(path: path, entry: entry, range: range, client: client)
       end
 
       def rigor_rule(diagnostic)

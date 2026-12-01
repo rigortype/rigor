@@ -7,6 +7,13 @@ Status: **Accepted, 2026-05-11; implemented in v0.1.4.**
 plugin. ADR-16 follow-up (resolver-chain wiring for the
 synthetic-method tier) remains demand-driven.
 
+Three parts of the design below were not built as written, each
+marked where it stands (2026-12-01): the plugin maps only the five
+shape projections, with no `degraded` / `unsupported` marker for the
+other TypeScript names (§ "Translation table: TypeScript → Rigor"), and
+the resolver chain reports no `type-node-shadow` conflict
+(§ "`Plugin::TypeNodeResolver` shape", conflict policy).
+
 ## Context
 
 PHPStan ships a [`TypeNodeResolverExtension`][phpstan-custom]
@@ -190,7 +197,15 @@ first non-nil return wins on a per-node basis. A
 when a later plugin's resolver would have produced a
 **different** non-nil type for the same node (the engine
 asks every resolver in debug mode but uses the first match
-in normal mode). This is the same shape as ADR-9's fact-store
+in normal mode).
+
+> **As built (2026-12-01).** The `type-node-shadow` diagnostic and the
+> debug-mode "ask every resolver" pass were never implemented:
+> `TypeNode::ResolverChain` returns the first non-nil answer and asks no
+> further resolver, so a shadowed resolver is silent. First-wins by
+> registration order is the whole conflict policy today.
+
+This is the same shape as ADR-9's fact-store
 conflict surfacing.
 
 ### Canonical type-function additions
@@ -266,6 +281,17 @@ marker so the user can audit the boundary. Function-type
 projections (`Parameters`, `ReturnType`) become reachable
 once Rigor introduces `params_of[F]` / `return_of[F]` core
 operators — queued as a follow-up.
+
+> **As built (2026-12-01).** The plugin registers resolvers for the
+> five shape projections only (`Pick`, `Omit`, `Partial`, `Required`,
+> `Readonly`). Every other name in the table — the "core operator" and
+> "direct RBS form" rows, every "degraded" row, and `NoInfer<T>` — is
+> unmapped: `#resolve` returns `nil` for it, and the parser's default
+> fallback reads it as a `Nominal` of that name (`Nominal[ReturnType, …]`)
+> rather than `Dynamic[top]`. Neither `plugin.typescript-utility-types.unsupported`
+> nor `.degraded` exists. The plugin's own header comment
+> (`plugins/rigor-typescript-utility-types/lib/rigor/plugin/typescript_utility_types.rb`)
+> records the same.
 
 ## Boundary with ADR-2 (extension API)
 
@@ -364,7 +390,9 @@ Recommended order; each slice independently shippable:
     inputs.
 6.  **`plugins/rigor-typescript-utility-types/`. — LANDED (v0.1.4)**
     Five resolvers (Pick, Omit, Partial, Required, Readonly)
-    in the v1 cut; the seven "degraded" rows ship as
+    in the v1 cut. (As built: the "degraded" rows were not
+    shipped as markers — see the note under the mapping table.
+    The original plan read:) the seven "degraded" rows ship as
     `plugin.typescript-utility-types.unsupported` returns.
     Landed directly under `plugins/` (not `examples/`).
 7.  **Documentation update. — LANDED (v0.1.4)**

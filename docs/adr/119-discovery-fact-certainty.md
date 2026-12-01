@@ -12,8 +12,15 @@ provably-run block shapes of #1592 (§ The chain); #1597 (witness fixtures for #
 #1594 that flip with their fixes); #1598 (#1548 closed: a seeded file's deferred ranges are re-walked
 and compared); #1600, which carries WD1's sibling pairs beside their members on every copy path, so
 WD1 is implemented with every sibling empty; and #1599, the cross-commit `call.wrong-arity`
-differential with its fixtures and CI job. WD2 and WD3, the reads this ADR decides, are open: no
-`possible` fact exists, no read answers *unknown*, and the first lane-2 PR on them (PR C) is next. **Citation baseline:** `file:line` cites are at `origin/master` `fd10d71a7` (#1599
+differential with its fixtures and CI job. **After acceptance (2026-10-01 to 2026-10-08), WD2 and WD3
+landed** through PR C's split (§ Migration):
+- WD2's candidate-set read: C1a #1602 (with #1610), C1b #1605 (fixes #1570), C1c #1606 (instance
+  side), and the typing sites C2-a #1621, C2-b1 #1629, C2-c #1632 and C2-e #1620.
+- WD3's `possible` facts: C1d0 #1617, C1d-a #1623 (`lib/rigor/inference/scope_indexer/certainty.rb`),
+  C1d-b #1631 and C1d-c #1630.
+
+PR D (hook facts per includer) is deferred to a follow-up ADR. Open follow-ups include #1651 (recover or
+accept C2-b1's typing loss before v0.5.0), #1573, #1591, #1609 and #1626. **Citation baseline:** `file:line` cites are at `origin/master` `fd10d71a7` (#1599
 merged); SI is
 `lib/rigor/inference/scope_indexer.rb`, RC is `lib/rigor/scope/resolution_chain.rb`, MA is
 `lib/rigor/inference/scope_indexer/mixin_accumulator.rb`.

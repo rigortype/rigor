@@ -2,15 +2,14 @@
 
 Status: **Accepted, 2026-09-26.** One part has held since #1405: `$stdin.gets`, `STDIN.gets`,
 `ARGF.gets` and `Kernel.gets` narrow `$_` (WD4), and a replacement the analysed code does not show is
-not modelled, so #1411 closes as by design. The rest is open:
+not modelled, so #1411 closes as by design. WD2 (#1367, PR #1448), WD5 (#1415, PR #1449) and the
+class-guard narrowing WD1 waited on (#1429, PR #1453) landed on 2026-09-26. The rest is open:
 
 | Decision | Tracked in |
 | --- | --- |
-| WD1, stream reads | #1366 (with #1362's join), after #1426, #1427 and #1429 |
-| WD2, write check | #1367 |
+| WD1, stream reads | #1366 (with #1362's join), after #1426 and #1427 |
 | WD3, test-scope view | #1426, #1427 |
 | WD4 gap: `def` on a stream's singleton | #1423 |
-| WD5, implicit-self readers | #1415 |
 | WD6, `$_` guardrail | binds #1366 |
 
 Grounding: the three review rounds of #1405 (issue #1359), the probes behind #1411 and #1415, and the
@@ -156,3 +155,9 @@ set. The type specification already names the governing principle
   - **Re-evaluation trigger:** a fixture or user report of such a verdict on a program that works under
     the core reader. The response is to extend `Inference::OptimisticOrigin` (local and ivar reads
     today) to global reads and mark the narrowing.
+- **Partially supersedes [ADR-47](47-narrowing-driven-clause-reachability.md)'s false-positive
+  envelope.** ADR-47 fires `flow.unreachable-clause` on a disjoint `Nominal` subject; Decision point 3
+  forbids that verdict when the `Nominal` is an idiomatic expectation a class guard tests against
+  (`case io when StringIO`). The carve-out landed in #1453 (`Narrowing.disjoint_nominal_guard?`) and
+  #2071, and is normative in
+  [control-flow-analysis.md](../type-specification/control-flow-analysis.md). ADR-47 carries the mark.

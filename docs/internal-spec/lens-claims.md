@@ -1,9 +1,9 @@
 # `rigor lens --claims`: documentation claim checking, revision 1
 
-Status: **Implemented, unreleased.** This is the binding description of what `rigor lens
---claims` will compute and emit. [ADR-113](../adr/113-rigor-lens.md) § "Amendment 2026-11-04" records
+Status: **Implemented; released in v0.4.8** ([#2854](https://github.com/rigortype/rigor/pull/2854)). This
+is the binding description of what `rigor lens --claims` computes and emits. [ADR-113](../adr/113-rigor-lens.md) § "Amendment 2026-11-04" records
 why; the boundary was agreed with ZARD, the first consumer, in
-[#2737](https://github.com/rigortype/rigor/issues/2737). No Rigor release carries it yet. ZARD enables its
+[#2737](https://github.com/rigortype/rigor/issues/2737). ZARD enables its
 claim-mismatch diagnostics only against a released producer that advertises the capability and passes
 the conformance fixtures below. The surrounding document, its context, its targets and its exit status
 are [`lens.md`](lens.md)'s; this file adds one section to it and changes nothing there.

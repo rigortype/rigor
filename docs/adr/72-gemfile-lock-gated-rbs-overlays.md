@@ -11,7 +11,11 @@ first (v1: only) bundled overlay. Precision-additive in the FP-safe
 direction: the overlay can only *remove* a diagnostic, and only where
 the gem is actually loaded (so the method is real at runtime). Twin of
 the opt-in [`rigor-activesupport-core-ext`](../../plugins/rigor-activesupport-core-ext/)
-plugin, which it stands down for when loaded.
+plugin, which it stands down for when loaded. **Amended 2026-12-01 to
+record what later work changed** (marked at WD1, WD2 and WD5): a second
+overlay (`addressable`, #2857) loads under a different gate, and WD2's
+"can only remove a diagnostic" holds only because the engine opens the
+receivers a partial overlay declares (#632).
 
 Grounding: the 2026-06-17 `evidence_tier` calibration feedback. A
 downstream consumer trusting `evidence_tier == "high"` as a true-positive
@@ -125,6 +129,15 @@ plain-Ruby project with no `activesupport` in its lockfile still gets the
 genuine `undefined method 'minutes' for 3` — the overlay is not loaded,
 because the method genuinely does not exist there.
 
+> **Amended (2026-12-01; #2857).** ActiveSupport is no longer the only
+> overlay, and `:missing` is no longer the only gate. `data/gem_overlay/addressable/`
+> corrects the `Addressable::URI.parse` signature that `rbs collection`
+> ships (`parse(nil)` returns nil), so it loads only under
+> `:rbs_collection` coverage. There it composes over the collection's
+> copy, and under `:missing` coverage it stays unloaded.
+> `Environment::GEM_OVERLAY_COVERAGE_SOURCES` holds these per-gem
+> exceptions; every gem it does not name keeps the `:missing` gate above.
+
 ### WD2 — FP-safe direction only
 
 The overlay can only ever *remove* a `call.undefined-method` (additive
@@ -136,6 +149,25 @@ discrimination the down-tier alternative could not make without a
 method-name allow-list. This is the same robustness stance as ADR-58
 (declaration-sourced facts are not diagnostic fuel): precision is added
 only where being wrong cannot frighten working code.
+
+> **Amended (2026-12-01; #632, #534, #2857).** "It cannot manufacture a
+> new diagnostic" is not a property of additive RBS. It holds only while
+> the overlay declares no class the environment would otherwise leave
+> undeclared. Once an overlay declares a class's partial surface, that
+> class becomes RBS-known, and every member the declaration omits would
+> read as a false `call.undefined-method`. Two engine rules keep WD2 true:
+>
+> - The activesupport overlay's partially declared receivers,
+>   `ActiveSupport::Duration` (#632) and `ActiveSupport::Concern` (#534),
+>   are listed in `CheckRules::ReceiverPredicates::GEM_OVERLAY_OPEN_RECEIVERS`.
+>   The list is active only when that overlay, or its plugin twin's
+>   `sig/`, is loaded.
+> - The addressable overlay's partial `Addressable::URI` never loads under
+>   `:missing` coverage (WD1).
+>
+> The normative statements are in
+> [inference-engine.md](../internal-spec/inference-engine.md): the
+> `Environment#plugin_registry` entry and the #2857 gem-overlay bullet.
 
 ### WD3 — Mechanism: ride the signature-path digest
 
@@ -179,6 +211,18 @@ ActiveSupport" ask: another systematic core-class monkeypatcher (i18n,
 Sequel, …) is onboarded by adding an overlay directory and, if it has an
 opt-in plugin twin, a map entry — no engine change. Additional overlays
 are demand-gated.
+
+> **Amended (2026-12-01).** In practice an overlay may also need one or
+> both of two other per-gem engine entries:
+>
+> - a `GEM_OVERLAY_COVERAGE_SOURCES` row, when it has to load under a
+>   coverage class other than `:missing` (WD1);
+> - a `GEM_OVERLAY_OPEN_RECEIVERS` member, when it declares a class only
+>   partially (WD2).
+>
+> Each is a constant entry, not new mechanism. The second overlay,
+> `addressable`, needed the first. "No engine change" should therefore
+> read "no new engine mechanism".
 
 ## Rejected alternatives
 

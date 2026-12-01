@@ -376,6 +376,9 @@ methodology — cwd=rigor breaks plugin relative-path discovery); (c) stackprof
 
 ## Relationship to other ADRs
 
+- **ADR-11** — `rigor-sorbet`'s contract surface was written against
+  `flow_contribution_for`; slice 4 moved it to `dynamic_return` /
+  `narrowing_facts`. ADR-11 § "Plugin contract surface" carries the mark.
 - **ADR-2 / ADR-37** — completes the interface-segregation arc; ADR-2's
   "Flow Contribution Bundle" per-call hook is superseded (the
   `FlowContribution` carrier itself remains the merger's interchange type).

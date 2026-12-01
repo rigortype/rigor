@@ -2,6 +2,11 @@
 
 Status: **Accepted, 2026-05-09; implemented in v0.1.4** as
 `plugins/rigor-sorbet/` (production plugin, not under `examples/`).
+The as-built surface differs from the design below in two places,
+each marked where it stands (2026-12-01): § "Plugin contract
+surface" (the hook moved to `dynamic_return` / `narrowing_facts`
+under ADR-52; no fact is published) and § "Diagnostic prefix
+family" (four of the five identifiers were never built).
 
 ## Context
 
@@ -312,6 +317,17 @@ The user who proposed this ADR explicitly framed it as
 
 ## Plugin contract surface
 
+> **Partially superseded by [ADR-52](52-compiled-plugin-contribution-dispatch.md)
+> (WD3, slice 4).** ADR-52 deleted `flow_contribution_for`; the plugin
+> contributes sig returns and `T.let` / `T.cast` / `T.must` through the
+> method-name-gated `dynamic_return` rule and `T.bind` through
+> `narrowing_facts` (`plugins/rigor-sorbet/lib/rigor/plugin/sorbet.rb`).
+> Two further items below were never built as written: `T.reveal_type`
+> emits `plugin.sorbet.reveal-type`, not `dump.type`; and the signature
+> catalog is the plugin's private `producer :catalog` (an ADR-60
+> producer, disk-cached under ADR-88 WD2), not a published
+> `method_signatures` fact — the manifest declares no `produces:`.
+
 `rigor-sorbet` uses the existing v0.1.0 plugin contract
 plus the [ADR-9 cross-plugin API][adr-9] when it lands:
 
@@ -352,6 +368,15 @@ boundary-crossing facts. Initial entries:
 | `plugin.sorbet.duplicate-sig` | More than one `sig` was attached to the same method. |
 | `dynamic.sorbet.degraded` | A type translated to a wider Rigor carrier than the original Sorbet type would express; the call site retains dynamic provenance. |
 | `dynamic.sorbet.unsupported` | The Sorbet construct has no Rigor analogue; degraded to `Dynamic[top]`. |
+
+> **As built (2026-12-01).** Of the five identifiers above only
+> `plugin.sorbet.parse-error` exists. `unknown-modifier`, `duplicate-sig`
+> and both `dynamic.sorbet.*` ids were never implemented: unsupported and
+> lossy forms degrade silently to `Dynamic[top]` or the closest carrier
+> (`sorbet/type_translator.rb` records both diagnostics as deferred). The
+> family that did ship is `plugin.sorbet.parse-error`,
+> `plugin.sorbet.reveal-type`, `plugin.sorbet.absurd-reachable` and
+> `plugin.sorbet.assert-type-mismatch`.
 
 The taxonomy slot in
 [`docs/type-specification/diagnostic-policy.md`](../type-specification/diagnostic-policy.md)

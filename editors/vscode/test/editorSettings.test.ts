@@ -55,6 +55,22 @@ describe("editorSettings", () => {
   });
 });
 
+describe("the toggle's override", () => {
+  it("sends every kind as the override says, whatever the settings", () => {
+    const cfg = reader({ "inlayHints.parameterNames": true });
+    assert.deepEqual(configurationParams(cfg, true).settings.rigor.inlayHints, {
+      variableTypes: true,
+      blockParameterTypes: true,
+      returnTypes: true,
+      parameterNames: true,
+    });
+    assert.deepEqual(
+      Object.values(initializationOptions(cfg, false).rigor.inlayHints),
+      [false, false, false, false],
+    );
+  });
+});
+
 describe("ConfigurationPushGate", () => {
   const warning = editorSettings(reader({ "diagnostics.minimumSeverity": "warning" }));
   const error = editorSettings(reader({ "diagnostics.minimumSeverity": "error" }));

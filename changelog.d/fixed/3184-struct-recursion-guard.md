@@ -1,2 +1,0 @@
-- **[inference]** A `Struct` or `Data` method that recurses on a new instance of its class (`Pt.new(x + 1).m`) no longer aborts the analysis with a `SystemStackError`. ([#3464](https://github.com/rigortype/rigor/pull/3464))
-  - The recursion guard now keys such a receiver by its class and member names, so the in-cycle call answers `Dynamic[top]`. A recursion that terminates on pinned field values within the ADR-55 fuel (32 steps) still folds to its value.

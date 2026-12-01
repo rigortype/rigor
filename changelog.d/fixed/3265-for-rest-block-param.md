@@ -1,3 +1,0 @@
-- **[engine]** A `for` index with a rest (`for a, *s in e`) over an `each` whose block declares a rest positional no longer binds the rest to an empty array. ([#3480](https://github.com/rigortype/rigor/pull/3480))
-  - `s` now binds to `Array` of the rest's type, so `s.first.succ` no longer reports `call.undefined-method` for nil; a slot an optional or rest positional may leave empty binds `Dynamic[top]` instead of `nil` or the declared type.
-  - A block that declares a keyword now binds every slot of a multi-target or splat `for` index to `Dynamic[top]`: the keywords arrive as a trailing Hash, which the index used to read as `nil` or a declared positional.

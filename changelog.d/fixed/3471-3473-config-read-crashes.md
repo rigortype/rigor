@@ -1,3 +1,0 @@
-- **[cli]** A configuration file with a UTF-16 byte order mark loads, and a NUL byte anywhere in a configuration file is a `rigor:` usage error instead of a backtrace. ([#3471](https://github.com/rigortype/rigor/issues/3471), [#3473](https://github.com/rigortype/rigor/issues/3473), [#3484](https://github.com/rigortype/rigor/pull/3484))
-  - The CLI reads a configuration file the same way `rigor mcp` does, so a UTF-16 or UTF-8 BOM loads the same on both.
-  - The usage error names the dotted key path and the file, for example `effects.snapshot.path` or `plugins[0]`, including in an `includes:` file.

@@ -1,4 +1,0 @@
-- **[cli]** A command-line argument no longer crashes `rigor` with a backtrace from OptionParser when its bytes are not valid in the locale's encoding. ([#3483](https://github.com/rigortype/rigor/pull/3483))
-  - An argument whose bytes are valid UTF-8 is read as UTF-8; any other argument keeps its bytes.
-  - Covered: a file named in UTF-8 given under `LC_ALL=ja_JP.eucJP` or `LC_ALL=C`, a `--config=` value, an argument after `--`, and the `--format json`, cached `check` and `triage` output for such a path.
-  - An argument kept as bytes is matched as bytes, and `rigor triage` shows its file name with `?` for the bytes it cannot display.

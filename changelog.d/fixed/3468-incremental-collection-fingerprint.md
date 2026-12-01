@@ -1,2 +1,0 @@
-- **[cache]** `rigor check --incremental` now re-checks files after an installed `rbs collection` signature is edited, added or removed while `rbs_collection.lock.yaml` stays the same. ([#3478](https://github.com/rigortype/rigor/pull/3478))
-  - It used to serve the answers computed against the old signatures, where a plain cached run and `--no-cache` already re-read them.

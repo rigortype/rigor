@@ -1,2 +1,0 @@
-- **[flow]** `flow.return-in-ensure` no longer reports a `return` inside the block of `send(:define_method, …)`, `__send__` or `public_send` written in an `ensure` clause. ([#3477](https://github.com/rigortype/rigor/pull/3477))
-  - That `return` exits the method the block defines, as it already did for a direct `define_method` block, so the report was a false positive.

@@ -79,10 +79,8 @@ RSpec.describe Rigor::LanguageServer::RequestScope do
   end
 
   def configuration(extra = {})
-    Rigor::Configuration.new(
-      **extra, "paths" => ["lib"], "signature_paths" => ["sig"],
-      "plugins" => [{ "gem" => File.join(dir, "rigor-lsp-trait-demo.rb"), "id" => "lsp-trait-demo" }]
-    )
+    plugin = { "gem" => File.join(dir, "rigor-lsp-trait-demo.rb"), "id" => "lsp-trait-demo" }
+    Rigor::Configuration.new({ "paths" => ["lib"], "signature_paths" => ["sig"], "plugins" => [plugin] }.merge(extra))
   end
 
   # A server wired as `rigor lsp` wires its typing providers, initialized for a client that applies versioned,
@@ -238,7 +236,8 @@ RSpec.describe Rigor::LanguageServer::RequestScope do
   def hover_in(server, rel, text, needle)
     write(rel, text)
     other = "file://#{File.join(dir, rel)}"
-    server.dispatch("textDocument/didOpen", { textDocument: { uri: other, languageId: "ruby", version: 1, text: text } })
+    server.dispatch("textDocument/didOpen",
+                    { textDocument: { uri: other, languageId: "ruby", version: 1, text: text } })
     line = text.lines.index { |source| source.include?(needle) }
     server.dispatch("textDocument/hover", { textDocument: { uri: other },
                                             position: { line: line, character: text.lines[line].index(needle) + 1 } })
@@ -269,7 +268,8 @@ RSpec.describe Rigor::LanguageServer::RequestScope do
     write("lib/maker.rb", "class Maker\n  def make = \"s\"\n  def make2 = 2\nend\n")
     position = { line: 0, character: source.index(".make2") + 1 }
     second = server.dispatch("textDocument/hover",
-                             { textDocument: { uri: "file://#{File.join(dir, 'lib/use_make2.rb')}" }, position: position })
+                             { textDocument: { uri: "file://#{File.join(dir, 'lib/use_make2.rb')}" },
+                               position: position })
 
     expect([hover_type(first), hover_type(second)]).to eq(["Dynamic[top]", "2"])
   end

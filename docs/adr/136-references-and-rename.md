@@ -60,7 +60,7 @@ The maintainer's four decisions on #2730, quoted from the ratification record:
 
 Decision 3's third condition is read with two residuals named in advance (WD3, "Stated residuals"): a break that
 reduces to `r3b` or to the `mp` residual is a known limit of this ADR, not a new High break. Any other High break
-fails the condition.
+fails the condition. The maintainer ratified this reading on 2026-12-02, together with this ADR's acceptance.
 
 ### WD1 — The ledger
 

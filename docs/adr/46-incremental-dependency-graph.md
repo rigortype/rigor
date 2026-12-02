@@ -65,8 +65,9 @@ file (`merge_discovered_defs` already does this for methods).
 
 ### 1. Record per-file dependencies at the accessor choke point
 
-> **Partially superseded by [ADR-134](134-read-ledger.md) (WD1, WD8), 2026-12-02.** An edge that names a source
-> file is replaced, one table family at a time, by a row that names the fact read, `(member, key)`, checked
+> **Partially superseded by [ADR-134](134-read-ledger.md) (WD1, WD8) as its slices S5b–S6d land, 2026-12-02.**
+> The supersession is conditional: it takes effect for each table family as that family's slice lands, and is
+> whole only when S6d lands. An edge that names a source file is replaced, one table family at a time, by a row that names the fact read, `(member, key)`, checked
 > against an entrywise diff of the old and new worlds. A file-keyed edge names the first-seen contributor while
 > the value read can come from another file (#3181, #1634). Families not yet converted keep the edges below.
 

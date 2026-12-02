@@ -3,15 +3,16 @@
 Status: **Accepted, 2026-12-02.**
 
 Tracked in: slice F1 #3536; slice F2 #3535; slice F3 #3537; slice F4 #3538; slice S1 #3493; slice S3 #3200;
-slice S4 #1654; slice S5b #3181, #1634, #3442; slice S6a #1538, #2092; slice S6b #2930, #2100; slice S6c #3188;
-slice S8 #3481; slice S10 #1565; #2457.
+slice S2 #3551; slice S4 #1654; slice S5a #3552; slice S5b #3181, #1634, #3442; slice S6a #1538, #2092; slice S6b #2930, #2100; slice S6c #3188;
+slice S8 #3481; slice S10 #1565; #2457, #3579, #3580.
 
 Grounding: the v0.5.0 incremental design record, `docs/notes/20261202-v050-design-incremental.md`: two
 independent proposals, their cross-critiques, a synthesis, a red-team pass with fourteen fixtures (five reproduce
 stale answers on master), and a revised synthesis. Measurements on `parser`, Rigor `lib` and Mastodon; the request
 scope's figures are in its pull request, #3530. Accepted by the maintainer on 2026-12-02 with WD5–WD8 decided and
-WD2–WD4 deferred behind gate G-A (§ "Gate G-A"). WD9 and WD10 were not part of that ratification and
-await it, behind O9 and G-A respectively. ADR-49 archetype: deliberative. Stakes: high. A wrong reuse
+WD2–WD4 deferred behind gate G-A (§ "Gate G-A"). WD1 is read as decided because WD5–WD8 use its vocabulary;
+that is the coordinator's inference from the ratification, not its wording. WD9 and WD10 were not part of that
+ratification and await it, behind O9 and G-A respectively. ADR-49 archetype: deliberative. Stakes: high. A wrong reuse
 decision is a wrong answer on a correct program.
 
 ## Context
@@ -60,7 +61,8 @@ What is decided now:
 | --- | --- |
 | WD1 rows and receipts | Decided. It is the vocabulary WD5–WD8 use. |
 | WD2 the recording view, WD3 the world registry, WD4 the footprint | Deferred behind gate G-A. The text below is the design G-A tests. G-A's outcome is recorded as an amendment. |
-| WD5 carrying caches, WD6 plugin reads, WD7 the server's position-index cache, WD8 the closure and its comparison | Decided |
+| WD5 carrying caches, WD6 plugin reads, WD7 the server's position-index cache | Decided |
+| WD8 the closure and its comparison | Its comparison rule is decided and holds unconditionally (F1, #3536). The closure computed from rows waits for WD3's `World#moved`, and so for G-A. |
 | WD9 positions | Deferred behind its own trigger, O9. It awaits ratification and is not decided. |
 | WD10 what stays out | Deferred behind G-A. It awaits ratification and is not decided. |
 
@@ -212,6 +214,10 @@ server sending `workspace/inlayHint/refresh`.
 
 ### WD8 — The incremental closure
 
+**What holds now and what waits.** The comparison rule below (`refine` compares by equality) holds
+unconditionally and lands as F1 (#3536). The closure computed from rows needs WD3's `World#moved` to supply
+`moved`, so it waits for G-A; until a family converts, its closure is ADR-46's.
+
 `closure = changed ∪ added ∪ readers_of(refine(moved))`, or the whole project when an identity moved. The
 synthesized source RBS is an identity, so an annotation edit that moves its stamp is a whole-project closure, as it
 is today. A stale external row is ADR-120 WD1's case, a full baseline.
@@ -282,8 +288,8 @@ closure's gate.
 
 ## Slices
 
-One pull request per slice. "Neutral" means no diagnostic and no inferred type changes. S0, the request scope that
-types each language-server position request inside one digest run and one resolver run, landed as #3530.
+One pull request per slice. "Neutral" means no diagnostic and no inferred type changes. S0 is the request scope of
+#3530: each language-server position request is typed inside one digest run and one resolver run.
 
 **Fix track.** Each fixes a stale answer on master, waits for no measurement, and is written in the form the
 mechanism keeps.
@@ -300,10 +306,10 @@ mechanism keeps.
 | Slice | What lands | Depends on | Kind | Issue | In v0.5.0 |
 | --- | --- | --- | --- | --- | --- |
 | S1 | WD7, tier 1 only, coarse receipt, inside the request scope; shared by hover, inlay hints, signature help and completion | S0 | Neutral; latency | #3493 (its cache half); supplies #2457's measurement | Yes |
-| S2 | The view in logging mode as the audit barrier, with fault injection and the pinned surface (I1); the validator registry and its spec (I3); the footprint (I4) and purity (I5b) harnesses; a census note | none | Neutral, audit only | issue to be filed | Yes |
+| S2 | The view in logging mode as the audit barrier, with fault injection and the pinned surface (I1); the validator registry and its spec (I3); the footprint (I4) and purity (I5b) harnesses; a census note | none | Neutral, audit only | #3551 | Yes |
 | S3 | IO-boundary rows file into the ledger; `surface(plugin_id)`; the plugin contract sentence (WD6) | none | Fixes a stale answer | #3200 | Yes |
 | S4 | WD5: the carrying cache. The return memo moves onto it, then each cache the census names | S2, O5 | Fixes a stale answer | #1654 | Yes |
-| S5a | Views over the def-slot family; rows beside the edges; `World#moved` on disk with stored non-fold parts; the row closure in shadow with the seeded battery | S2, S4, F1–F4, G-A | Neutral | issue to be filed | No |
+| S5a | Views over the def-slot family; rows beside the edges; `World#moved` on disk with stored non-fold parts; the row closure in shadow with the seeded battery | S2, S4, F1–F4, G-A | Neutral | #3552 | No; v0.5.x |
 | S5b | The flip for the def-slot family; its hand filings, `symbol_fingerprints`, `appeared_symbols` and the `method:` and `toplevel:` kinds deleted, each with its battery row | S5a | Behaviour-changing | #3181, #1634 (def-node half), #3442 | No; the stop rule decides |
 | S6a | Methods, visibilities, envelopes and marks, with projections for their scans | S5b | Behaviour-changing | #1538, #1634, #2092 | No |
 | S6b | Classes, superclasses and mixins, compared in order | S6a | Behaviour-changing | #2930, #2100 | No |
@@ -336,8 +342,8 @@ Each is defined exactly in the research note.
 | O13 | What does the recheck pay for the old fold and the diff? | Whether S5 needs a checked fast path |
 | O14 | Does the hub edit collapse after S6a? | S6a |
 | O15 | Is every folded part a pure function of the bundles? | I5b; which parts are stored (G-A) |
-| O16 | Is an in-place edit to a `path:` or `git:` gem seen? | Whether to file it; S8's first row |
-| O17 | Does a plugin-held index go stale in a long-lived server? | Whether to file it against the plugin |
+| O16 | Is an in-place edit to a `path:` or `git:` gem seen? (#3579) | S8's first row |
+| O17 | Does a plugin-held index go stale in a long-lived server? (#3580) | Whether a fix belongs in the plugin |
 
 ## Rejected alternatives
 
@@ -380,8 +386,9 @@ position-index cache to `docs/internal-spec/language-server.md` § "The request 
 
 ## Relationship to other ADRs
 
-- This ADR partially supersedes [ADR-46](46-incremental-dependency-graph.md). A converted table family files fact rows
-  and computes its closure from them (WD1, WD8); unconverted families keep ADR-46's edges.
+- This ADR partially supersedes [ADR-46](46-incremental-dependency-graph.md), family by family as slices S5b–S6d
+  land. A converted table family files fact rows and computes its closure from them (WD1, WD8); unconverted
+  families keep ADR-46's edges.
 - [ADR-84](84-cross-file-return-memo-scoping.md): WD2's capture and replay generalise to WD5's carrying cache.
 - [ADR-85](85-seed-bundles-and-lazy-def-node-handles.md): the bundles rebuild the `fold` parts of the old world;
   I5 is its digest gate.

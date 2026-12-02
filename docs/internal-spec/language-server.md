@@ -2,7 +2,7 @@
 
 Status: **Draft, binding on the implementation.** This page holds the contracts of `rigor lsp` that a
 client or a later change must keep: positions (#2795), request order and cancellation (#3493), the request scope (#3493), the editor settings
-(#2726), inlay hints (#2727) and code actions (#2728). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
+(#2726), inlay hints (#2727), code actions (#2728) and definition (#143). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
 and [ADR-19](../adr/19-language-server-packaging.md). The user-facing guide is
 [manual ch. 9](../manual/09-editor-integration.md). A change to the behaviour below updates this page in the
 same pull request.
@@ -335,3 +335,137 @@ inputs (no `source_files:`, the project scan's synthetic-method and dependency-s
 *Implementation:* `Rigor::LanguageServer::SignatureAction` and `TextInsertion`. *Pinned:*
 `spec/rigor/language_server/signature_action_spec.rb`, and § "the signature action" of
 `spec/rigor/language_server/code_action_provider_spec.rb`.
+
+## Definition
+
+`textDocument/definition` (#143) answers every location the server can stand behind for what is under the cursor,
+or `null`. A client cannot tell a guessed location from a resolved one, so a single wrong location is the worst
+answer, a list is better, and `null` is better than a list that leaves a candidate out.
+
+As of this writing the server does not declare `definitionProvider`. This section binds the slices that build it;
+the decisions and their reasons are [ADR-119](../adr/119-discovery-fact-certainty.md) § "Amendment 2026-12-02",
+which quotes the maintainer's three rulings: a projection over the request's fold and def handles, not a standing
+index; an answer on a candidate set that is not closed, under the rules below; no cap on a list.
+
+### The answer
+
+- The answer MUST be `LocationLink[]` when the client declares `textDocument.definition.linkSupport`, else
+  `Location[]`. A refusal MUST be `null`.
+- An answer MUST hold every site of every candidate. The server MUST NOT answer part of a candidate set, MUST NOT
+  choose among candidates, and MUST NOT cap a list. Order is presentation: path, then offset; for a class or
+  module, headers with a superclass clause first.
+- The server MUST answer whether or not the candidate set is closed. `Reflection.method_definers` reports two
+  verdicts: `known?`, ADR-119's `Known`, and `closed?`, which is `known?` with no taint (an unknown-mixins mark, a
+  mixin hook on the chain, a removal, an object extension) and no block or unattributed `def` of the name. The
+  provider answers on neither alone; `closed?` is what a feature that edits reads.
+- Every `null` MUST be logged as one line on standard error naming its reason. The reasons are a closed list:
+  `no_target`, `syntax_error`, `buffer_unsynced`, `implicit_local`, `opaque_receiver`, `unknown_self`,
+  `chain_truncated`, `stray_copy`, `singleton_hook`, `external_unknown`, `unsettled_no_definer`, `no_definer`,
+  `refined`, `site_unrecoverable`, `target_moved`, `rbs_site_unavailable`, `generated`.
+- `textDocument/definition` is a position request (§ "Request order and cancellation") and runs in the request
+  scope (§ "The request scope").
+- A method answer is for the receiver's static class. For an implicit-self call that class is the owner of the
+  enclosing `def`; a `def` an includer or a subclass overrides is not part of the answer.
+
+### Positions
+
+- A site is byte ranges into one file's bytes, with the SHA-256 of those bytes. It MUST be converted to UTF-16
+  with a line index over those same bytes (§ "Positions").
+- The bytes are the open buffer's when the target is open, else the file's on disk. The digest compared with the
+  fold's MUST be computed from the bytes that were parsed, never taken from a digest the request scope memoised by
+  path (`Cache::FileDigest.hexdigest`).
+- A `def` site is read by the def handle's node id and MUST be dropped unless the node's name, source fingerprint
+  and lexical nesting equal the handle's. There is no fallback by name.
+- A file's `def` sites for a key are the handle's node and every other `def` of that owner, name and side the
+  file's def rows hold. A handle keeps one `def` per file; the rows keep them all.
+- A file's `def` sites are its whole site set for the key only when the handle names a `def` of that name and the
+  key's slot is neither possible nor contested. Otherwise another definer of the key may stand in the file (an
+  `attr_*`, a `define_method`, an alias), and the member reader MUST supply its site or the answer is
+  `site_unrecoverable`.
+- Every file that contributes a candidate MUST yield a site for it. If one does not, the whole answer is `null`
+  (`site_unrecoverable`, or `target_moved` when the bytes moved under the request).
+- The server MUST NOT persist a position, MUST NOT add one to a discovery table, a seed bundle or a cache key, and
+  MUST NOT take one from the first-seen site table or from the project-wide def-node slot.
+- An RBS site MUST come from parsing the `.rbs` file its declaration's buffer names, as that file is now. The
+  server MUST NOT read a position from the loaded environment, and MUST NOT emit a synthetic buffer name, a
+  `virtual:` buffer or a path that does not exist.
+
+### Targets
+
+| Under the cursor | Answer |
+| --- | --- |
+| A local, a parameter, a block parameter | Its declaration. No fold and no typing. The implicit `it` (by node type, never by name) and a numbered parameter: `implicit_local`. |
+| A constant naming a project class or module; a `class` / `module` header | Every header and every constant write that declares it, in every declaring file. |
+| A constant RBS alone declares | Every RBS declaration of the type name. |
+| A value constant; a literal `const_set` on `self` | Every write. |
+| A method call's name | The sites of its candidate set (below). |
+| A `def`'s name | That `def`, always, and the other sites of its key when the key's set answers. |
+| `Foo.new` | A project `self.new` if one resolves; else `initialize`; else the class's own sites. |
+| Anything else | `no_target`. |
+
+The receiver's class and side come from its type, as hover maps them. A union answers the union of its members'
+answers; a member on which the name is closed-absent contributes its closed `method_missing`, or nothing when it
+has none; a member that refuses refuses the request. `Dynamic`, `top`, `bot`, an intersection, or a union holding
+one: `opaque_receiver`. So is a local that the same scope extends, opens a singleton class on, or defines a
+singleton method on. A block whose `self` is unknown: `unknown_self`.
+
+An implicit-self call in a `def` of a module that extends itself, or that `module_function` covers, answers the
+union of the instance-side and the singleton-side sets.
+
+### The candidates of a method
+
+For a class, a side and a name, the candidates are:
+
+1. **The hits**: the first entry of the resolution chain that records the name and, while that entry is possible,
+   the next. Under an undischarged order mark, every entry that records it. An entry that also removes the name (a
+   literal `undef`, `remove_method` or `undef_method`) is asked past, so the next definer joins.
+2. **Block definitions**: a chain entry behind the first hit whose `def` of the name is written in a block of the
+   module body (`included do`, `prepended do`).
+3. **Unnamed mixins**: when a mark on the chain says a module no name spells was mixed in, or a chain entry defines
+   a mixin hook, every project module off the chain that records the name.
+4. **Object extensions**: every project module that some method body passes to `extend`, or prepends to an
+   object's singleton class, and that records the name.
+5. **Unattributed definitions**: every `def` of the name, in any project file, that discovery files under no owner.
+6. **Externals**: each external entry that may answer ahead of the last hit, or anywhere among the mixins under an
+   undischarged order mark.
+
+| The set | Answer |
+| --- | --- |
+| The chain was cut, or a singleton copy is stray | `chain_truncated`, `stray_copy` |
+| A singleton-side hook edge may sit ahead of the last hit | `singleton_hook` |
+| A refinement in effect reaches the receiver's class, an entry of its chain, or cannot be read | `refined` |
+| An external that may answer is one RBS does not know and the project does not declare | `external_unknown` |
+| An external that may answer is a module the project declares, and some declaring body of it holds a direct statement other than a constant write, a nested declaration, `extend ActiveSupport::Concern`, or an `included` / `prepended` / `class_methods` block; or no body holds the `extend` | `external_unknown` |
+| No hit, and an undischarged mark that says the set of mixins is unknown | `unsettled_no_definer` |
+| No hit, and only order marks | The RBS declarations of the externals that declare the name; `no_definer` when none does |
+| No hit, no external that may answer, no mark | A closed `method_missing` on the same chain; else `no_definer` |
+| Otherwise | The sites of candidates 1–5 and the RBS declaration of every external that declares the name |
+
+A candidate that is a plugin-generated or synthetic method with no literal the reader can re-find: `generated`.
+
+The declaring-body test in the fifth row reads each declaring file's direct body statements, parsed from its
+bytes; the discovery tables cannot answer it. A statement of any other kind refuses.
+
+*Known limits.* The answer can be a wrong single location in three shapes, each a fixture on the witness's
+`residual` list:
+
+- a module that is not the project's is mixed in by a call the tables cannot name (`include(*MODS)`) and defines a
+  name the chain also defines (`g1`);
+- a project module on the chain reopens a library module, and the library's body defines the name (`r3b`);
+- a library adds a method to a core module with neither a signature nor its plugin (`mp`; with
+  `rigor-activesupport-core-ext` configured, the core module's external entry declares the name and its
+  declaration joins the answer).
+
+### Lanes
+
+- A local target MUST NOT run the discovery fold or type the file.
+- A constant, a header, a `def` name and an implicit-self call written in a `def` and outside every block MUST NOT
+  type the file. The call's owner and side are those discovery recorded for the enclosing `def`; a `def` it
+  recorded no owner for goes to the typed lane.
+- Every other target types the buffer once, through the one entry the position-index cache also serves.
+
+*Implementation:* `Rigor::LanguageServer::DefinitionProvider`, `Rigor::Reflection::DefinitionSites`,
+`Rigor::Reflection::LocalBinding`, `Rigor::Reflection.method_definers`. *Pinned:*
+`spec/integration/definition_witness_spec.rb` (each fixture in a child Ruby: the answer contains the location Ruby
+reports for a `def`, an `attr_*` and a `define_method`, or is `null`; an alias, a delegator and a `Struct` member
+answer their marked line), `spec/rigor/language_server/definition_provider_spec.rb`.

@@ -960,7 +960,7 @@ module Rigor
           TypeOfMemo.forked
           results, marks = ForkSlices.analyze(session, slice)
           # ADR-103 WD13 — the effects slot is filled only on a collecting run.
-          payload = WorkerPayload.harvest(session, results: results, record_effects: @record_effects, marks: marks)
+          payload = WorkerPayload.harvest(session, results: results, record_effects: @record_effects, file_marks: marks)
           File.binwrite(out_path, Marshal.dump(payload))
           TypeOfMemo.write_report
           exit!(0)
@@ -979,7 +979,7 @@ module Rigor
             next unless payload
 
             results_by_path.merge!(payload.results)
-            [payload, payload.marks || ForkSlices::Marks.new(start: {}, files: {})]
+            [payload, payload.file_marks || ForkSlices::Marks.new(start: {}, files: {})]
           end
         end
 

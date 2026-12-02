@@ -241,7 +241,7 @@ counts as 0 bytes and is still analysed. Each slice is analysed in file
 order, but a slice is not a contiguous run of the file list, so nothing
 the coordinator merges may follow slice order. The child records, after
 each file, how long each reporter stream is and that file's refusal
-drain (`Runner::ForkSlices::Marks`, on `WorkerPayload#marks`). The
+drain (`Runner::ForkSlices::Marks`, on `WorkerPayload#file_marks`). The
 coordinator replays every child's pre-file entries, then each file's
 entries in file order, then every child's harvest-time entries, so the
 reporter rows come out in the order a sequential run records them; it

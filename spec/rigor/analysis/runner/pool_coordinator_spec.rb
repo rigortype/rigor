@@ -1126,7 +1126,7 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
           .to eq(Rigor::Analysis::Runner::WorkerPayload.new(
                    results: { "a.rb" => [] }, reporters: {}, dependencies: {}, analysis_reads: {},
                    analysis_disclosures: {}, disclosures: [], refusals: [], effects: nil,
-                   marks: Rigor::Analysis::Runner::ForkSlices::Marks.new(start: {}, files: { "a.rb" => [{}, []] })
+                   file_marks: Rigor::Analysis::Runner::ForkSlices::Marks.new(start: {}, files: { "a.rb" => [{}, []] })
                  ))
       end
     end

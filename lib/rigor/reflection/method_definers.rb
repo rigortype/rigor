@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
-require_relative "../inference/definer_resolution"
-
 module Rigor
   # {Reflection}'s definer read for the features that list or edit definitions (ADR-119, amendment 2026-12-02;
   # #143 `textDocument/definition`, #2730 references): {.method_definers} answers which project classes and modules
   # may define a method a receiver class answers, as {SymbolId}s, with the two verdicts a consumer must keep apart.
   # It is engine-facing: no plugin contract covers it yet (`docs/internal-spec/reflection.md`).
+  #
+  # This file requires nothing from `inference/`: `Reflection` loads on the engine-free `rigor effects` path
+  # (ADR-104), whose probe budgets the files under that directory. `Inference::DefinerResolution` is loaded by
+  # `rigor/scope`, which every caller holding a `Scope` has already required.
   module Reflection
     # One method of one owner. `to_s` spells it as ADR-46 spells a symbol: `"Owner#name"` on the instance side,
     # `"Owner.name"` on the singleton side. `owner` is a String and `name` a Symbol whatever the caller passed.

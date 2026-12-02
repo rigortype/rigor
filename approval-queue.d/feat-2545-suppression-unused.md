@@ -1,6 +1,6 @@
 # `suppression.unused` reports at `info` by default and `warning` under strict, and only a marker naming it silences it
 
-- **PR:** none
+- **PR:** [#3522](https://github.com/rigortype/rigor/pull/3522)
 - **Issue:** [#2545](https://github.com/rigortype/rigor/issues/2545)
 - **Class:** open-choice
 - **Precedent:** [#110](https://github.com/rigortype/rigor/pull/110)

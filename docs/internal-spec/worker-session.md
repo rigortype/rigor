@@ -197,9 +197,9 @@ the drains. The first drain starts after `#init`: every registry runs
 `#init`, and the coordinator-side registry reports those reads itself.
 The fork backend drains the parent session after `#prepare` and before
 forking, so a child that inherits the parent's boundaries does not count
-the prepare-time refusals again; it merges the children's drains by slice
-in file order, and drains a dead child's slice file by file as the parent
-re-analyses it. The Ractor backend drains after `#prepare` and after
+the prepare-time refusals again; each child drains after every file, the
+coordinator merges those drains in file order, and it drains a dead
+child's slice file by file as the parent re-analyses it. The Ractor backend drains after `#prepare` and after
 every file so it can count one worker's prepare refusals and every
 file's in file order. These orderings make the first refused path match
 the sequential run's except after a Ractor degrade or when a plugin's
@@ -229,3 +229,26 @@ caller because it is a per-run aggregate concern (see
 [severity resolution](../type-specification/diagnostic-policy.md#severity-resolution)).
 This is the property that lets the runner shard files across workers
 without changing what `rigor check` reports; it is proven by spec.
+
+## Fork pool slices
+
+The fork backend cuts the file list into at most `--workers` slices by
+estimated cost, not by count
+([#3513](https://github.com/rigortype/rigor/issues/3513)): files are taken
+largest `File.size` first and each goes to the slice with the fewest
+bytes so far, ties kept in file order; a file that cannot be stat'ed
+counts as 0 bytes and is still analysed. Each slice is analysed in file
+order, but a slice is not a contiguous run of the file list, so nothing
+the coordinator merges may follow slice order. The child records, after
+each file, how long each reporter stream is, that file's refusal drain,
+and the run-scoped registrations (`disclose_once`, `emit_once`) first made
+while analysing it (`Runner::ForkSlices::Marks`, on
+`WorkerPayload#file_marks`). A dead child's files are re-analysed on the
+parent in file order and marked the same way. The coordinator replays
+the pre-file reporter entries of every child and of the re-analysis, then
+each file's entries in file order, then each harvest-time remainder, so the reporter rows come
+out in the order a sequential run records them. It merges the refusals
+and the first-wins registrations the same way, so the kept registration
+is the one the earliest registering file made. It keys the path-keyed
+dependency, analysis-read, analysis-disclosure and effect tables in file
+order.

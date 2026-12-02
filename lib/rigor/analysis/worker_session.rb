@@ -329,6 +329,13 @@ module Rigor
         Runner::RunLevelFacts.snapshot_reporters(reporters).merge(facts)
       end
 
+      # Issue #3513 — the reporter streams as they stand, without the `:analysis` facts {#drain_reporters} reads
+      # (which would demand the HKT registry). The fork child reads it around each file to mark where that
+      # file's entries begin ({Runner::ForkSlices.analyze}).
+      def reporter_snapshot
+        Runner::RunLevelFacts.snapshot_reporters(reporters)
+      end
+
       # The per-worker reporter accumulators, by {Runner::RunLevelFacts::REPORTERS} key.
       def reporters
         { rbs_extended: @rbs_extended_reporter, boundary_cross: @boundary_cross_reporter,

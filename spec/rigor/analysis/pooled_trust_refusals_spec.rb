@@ -129,8 +129,9 @@ RSpec.describe "Trust-policy refusal rows under the worker pool (#1900)" do
       end
     end
 
-    # The child holding [a.rb, b.rb] dies on a.rb; the parent re-analyses that slice after the surviving
-    # child (c.rb) has reported. The refusals are merged in file order regardless.
+    # Equal sizes cut into [a.rb, c.rb] and [b.rb] (#3513). The child holding a.rb dies on it; the parent
+    # re-analyses that slice after the surviving child (b.rb) has reported. The refusals are merged in file
+    # order regardless.
     it "names the sequential run's first path when a worker's slice is re-analysed in process" do
       probe.settings.merge!(file_reads: true, crash_on: "a.rb")
       Dir.mktmpdir do |dir|
@@ -141,6 +142,24 @@ RSpec.describe "Trust-policy refusal rows under the worker pool (#1900)" do
         expect(pooled.map(&:rule)).to include("pool-degraded")
         expect(first_refused_path(refusal_rows(sequential).first)).to eq("/rigor-refused-a.rb")
         expect(refusal_rows(pooled)).to eq(refusal_rows(sequential))
+      end
+    end
+
+    # Issue #3513 — b.rb is the largest file, so it gets the first slice to itself and a.rb sits in the
+    # second. Merged by slice index, b.rb's refusal would be named first; merged by file position, a.rb's is.
+    it "names the sequential run's first path when the size-balanced slices interleave the files" do
+      probe.settings.merge!(file_reads: true)
+      Dir.mktmpdir do |dir|
+        project(dir)
+        File.write(File.join(dir, "b.rb"), "b = 1\n#{"# padding\n" * 50}")
+        slices = Rigor::Analysis::Runner::ForkSlices.partition(%w[a b c].map { |n| File.join(dir, "#{n}.rb") }, 2)
+        expect(slices.first.map { |path| File.basename(path) }).to eq(%w[b.rb])
+
+        sequential = refusal_rows(run(dir, 0))
+        pooled = refusal_rows(run(dir, 2))
+
+        expect(first_refused_path(sequential.first)).to eq("/rigor-refused-a.rb")
+        expect(pooled).to eq(sequential)
       end
     end
 

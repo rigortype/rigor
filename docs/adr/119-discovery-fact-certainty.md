@@ -2,7 +2,7 @@
 
 Status: **Accepted, 2026-10-01.**
 
-Tracked in: #1573, #3502, #1651, #1591, #1609, #1626.
+Tracked in: #1573, #3502, #1651, #1591, #1609, #1626, #143, #3560, #3561, #3562, #3563, #3564.
 
 Grounding: the design-review rounds on #1531 and #1507, the fourteen drafts of this ADR reviewed
 adversarially on #1562, #1578's measurements (a Ruby witness suite, an 8,000-program fuzz, a mixin
@@ -1004,3 +1004,167 @@ Resolved at acceptance (2026-10-01): every default below is adopted.
     is one of #1600's paired copies, and otherwise moves it behind a `Scope` reader; the census spec's
     header still says "only once its entry here is empty". *Default: adopt the classification and
     reword the header; needs the maintainer's confirmation.* **Adopted (maintainer, 2026-10-08).**
+
+## Amendment 2026-12-02 — the candidate set is a value, `:site` is a question, and `Known` is not a proof (#143)
+
+Grounding: the #143 design record, `docs/notes/20261202-v050-design-definition.md` (two proposals, a
+cross-critique, a synthesis, a red team and its revision; the measurements and fixtures cited below are there),
+and `docs/notes/20261202-v050-design-horizon.md`. ADR-49 archetype: deliberative; stakes: high (every editor
+feature that lists or edits definitions reads this verdict).
+
+**Context.** WD2 defined the candidate set and returned only its verdict. `textDocument/definition` (#143), and
+after it references and rename (#2730), need the set itself: which entries record the name, not only whether one
+of them answers. The red team on the first synthesis then showed that a set `resolve` answers `Known` for can
+still miss the method Ruby calls: a helper a hook calls, a `def` in an `included do` block, a library module the
+project reopens and a core module a library patches all sit outside the tables. The binding text for the
+provider is [`docs/internal-spec/language-server.md`](../internal-spec/language-server.md) § "Definition".
+
+**Ratified by the maintainer, 2026-12-02** (the programme's decision #8, on #143):
+
+> 1. Implement definition as a projection over the request's fold and def handles, not as the issue's standing
+>    symbol index.
+> 2. Answer on a not-closed candidate set, as a list or single answer under the synthesis's list rules. Do not
+>    answer only when the set is `closed`. Closed-only would answer 79% of project-defined self calls on mastodon
+>    and 26% on redmine.
+> 3. Do not cap namespace lists.
+
+**Criterion.** A reader that only *shows* definitions may answer on a set that is not known, if every candidate
+the tables or the declaring files can name is in the answer and the residue is named. A reader that *edits*
+needs more than `Known`, and reads `closed?`.
+
+### The decisions
+
+- **A1. A second entry returns the set.** `DefinerResolution.candidate_set` returns the hits (project entries on
+  the chain that record the name, in chain order), the unnamed mixins, the object-extended modules, the external
+  entries that may answer, `known`, `tainted` and `declined`. It and `resolve` run one computation.
+- **A2. `:site` asks which entry *records* the name.** `:definer` keeps its meaning. On the singleton side the
+  `:site` answer asks past the fold copies of a `module_function` method in the method table, as `resolve` asks
+  past them in the def table, so an extender is never named as the owner.
+- **A3. Where a mark is not discharged, the set is every entry on the chain that records the name.** A chain entry
+  that also removes the name (a literal `undef`, `remove_method`, `undef_method`; the `[:removed, name]` envelope
+  entry) is asked past, so the next definer joins; refusing would lose the answer the list keeps. Where a mark says
+  the set of mixins is unknown, or a chain entry defines a mixin hook (a `hook_def` or `hook_extend_open` entry, or
+  a singleton method named in `ResolutionChain::Relevance::HOOKS`), the project modules off the chain that record
+  the name are reported beside the set. So are the modules carrying `ENVELOPE_OBJECT_EXTENDED_MARK`.
+- **A4. `Known` says the tables hold one definer and nothing they record contradicts it.** It does not say no other
+  definer exists. A reader that edits treats `Known` as necessary and never as sufficient.
+- **A5. A consumer that lists may answer on a read that is not known**, only by a table its own specification
+  binds, and never by taking the first candidate.
+- **A6. `known` and `closed?` are two facts.** `known` is this ADR's verdict, computed by `resolve`'s own code,
+  and nothing widens or narrows it. `closed?` is `known`, no taint (`:set_unknown_mark`, `:hook_on_chain`,
+  `:removal`, `:object_extension`), and no block or unattributed `def` of the name. It is computed in
+  `Reflection.method_definers`, the only place that holds both layers, and it is what an editing feature reads:
+
+  | Layer | Reads | Computes |
+  | --- | --- | --- |
+  | `Inference::DefinerResolution.candidate_set` | the chain, its marks, the envelope entries | hits, the removal ask-past, unnamed mixins, object extensions, externals, `known`, `tainted`, `declined` |
+  | `Reflection::DefinitionSites` | the fold view's bundles and the declaring files' bytes | `def` sites, block definitions, unattributed definitions, the concern-shape test, header and member sites |
+  | `Reflection.method_definers` | both | the candidates as `SymbolId`s and sites, `known?`, `closed?` |
+
+  `inference/` parses nothing; every fact that needs a file's bytes is in `reflection/`.
+- **A7. R3's body test is parse-side.** That the project declares a module (`Entry#declared_name`) does not say its
+  body defines nothing: a `delegate`, a computed `define_method`, a string `module_eval` and a reopened gem module
+  all pass it. An external entry the project declares answers only when every declaring body's direct statements
+  are constant writes, nested declarations, `extend ActiveSupport::Concern`, or `included` / `prepended` /
+  `class_methods` blocks, and some body holds the `extend`. The envelope cannot say this (a body-call entry is
+  filed for calls nested in `included do` too), so `DefinitionSites` parses the bodies. The test fails closed: an
+  unknown statement refuses. It recognises four statement kinds and cannot answer more than the engine knows.
+- **A8. The strict read hashes the bytes it parsed.** A `def` site is read by its handle's node id and dropped
+  unless the node's name, source fingerprint and lexical nesting equal the handle's; there is no fallback by name.
+  The digest compared with the fold's is `Digest::SHA256` of the bytes in hand, never
+  `Cache::FileDigest.hexdigest`, which #3530's request scope memoises by path for the request. A file's `def` sites
+  for a key are the handle's node and every `def` row of that owner, name and side; they are the file's whole site
+  set only when the handle names a `def` of that name and the slot is neither possible nor contested, else the
+  member reader supplies the rest or the answer refuses.
+- **A9. Named residual limits.** Three shapes can still answer a wrong single location, and the spec names them:
+  `g1`, a module that is not the project's mixed in through a call the tables cannot name (`include(*MODS)`);
+  `r3b`, a project module on the chain that reopens a library module (read as wholly the project's); `mp`, a
+  library method on a core module with neither a signature nor its plugin (with
+  `rigor-activesupport-core-ext` configured, the core module's external entry declares the name and joins the
+  answer). On redmine all 391 closed self-call keys with a `def` site equal Ruby's `source_location`; the
+  three are constructed, and each has an open measurement below.
+
+**Not changed.** `settle`, the relevance rule, and every existing question's answer.
+
+### Invariants and their gates
+
+| Invariant | Gate |
+| --- | --- |
+| `known == (resolve(question: :site) in Known)` | A spec over every witness fixture (S0) |
+| The candidate owners contain Ruby's owner, or the read declines, or the fixture is a named residual | `spec/integration/definition_witness_spec.rb`, per mechanism, with a reviewed `residual` list (`g1`, `r3b`, `mp` without its plugin) |
+| The `module_function` extender is not named as an owner | A witness fixture (S0) |
+| No position is persisted, cached or keyed | The internal spec's MUST NOT, pinned in `definition_provider_spec.rb` (S2) |
+| Every `null` names a reason from a closed list | `definition_provider_spec.rb` (S1) |
+
+### Slices
+
+Each row is one PR; none depends on #3493's cache.
+
+| # | Slice | Depends on | In v0.5.0 | Tracked in |
+| --- | --- | --- | --- | --- |
+| S0 | `candidate_set` with `known` and `tainted`; the removal ask-past; unnamed mixins under a mark or a hook; object extensions; `:site` asking past fold copies; `Reflection.method_definers`, `SymbolId`; `inference-engine.md` | — | Yes | #3560 |
+| S1 | `Reflection::LocalBinding`; the provider for locals; the capability; the position-request and request-scope lists; the reason log | — | Yes | #3561 |
+| S2 | The fold view; `DefinitionSites` (A8's strict read, every `def` row, the member-reader condition, block and unattributed definitions, A7's test, header sites); `closed?` | S0 | Yes | #3562 |
+| S3 | The syntactic lane: constants, `def` and header names, self calls in a `def` outside blocks, both sides for a self-extending module, the refinement predicate; `tool/definition_census.rb` | S1, S2 | Yes | #3563 |
+| S4 | The typed lane: explicit receivers, self calls in blocks, unions, `&.`, `Foo.new` | S3; #3530 | Yes | #3564 |
+| S5 | RBS sites; externals that declare the name; no hit under order-only marks; `textDocument/declaration` | S3 | Stretch | issue to be filed |
+| S6 | Member sites: `attr_*`, aliases, literal `define_method`, `Struct` / `Data` members, Forwardable | S3 | Stretch | issue to be filed |
+| S7+ | `super` in a class's `def`; `_1` and `it`; `singleton_hook` with named targets | S4–S6 | No | issue to be filed |
+
+`docs/internal-spec/inference-engine.md` gains the `candidate_set` and `:site` contract in S0, which adds the
+functions it describes.
+
+Engine issues this design names and does not fix; none blocks S0–S4:
+
+1. The chain holds a concern-shaped project module as external, so `resolve` declines behind it (319 mastodon
+   self calls). #3282.
+2. `include` or `prepend` on a local receiver outside a hook leaves no mark, where `extend` does (the F3
+   remainder). #3581.
+3. The mixin walk does not read a splat of a literal array constant (`g1`). #3582.
+4. The chain does not follow a constant the census binds to a module (`HELPER = Polite; include HELPER`). #3583.
+5. The constant census does not record a receiver-form `X.const_set(:N, …)` or `remove_const`, and the engine
+   types the constant from the stale write. S6's value constants wait for it. #2386.
+
+### Open measurements
+
+| # | Measurement | Decides |
+| --- | --- | --- |
+| Q1 | `g1` on a second Rails project: the probe and the Ruby oracle of the design record | Whether a hit behind a set-unknown mark stays a single (refusing costs 225 mastodon and 16 redmine calls) |
+| Q3′ | Of the 27 mastodon calls and 1 redmine key under `singleton_hook`, how many have every `hook_extend` target on the chain | Whether S7 answers them |
+| Q9′ | Each project-declared module searched for in the gems of `Gemfile.lock` | Whether #2730 needs a "dependency reopens a chain entry" refusal (`r3b`) |
+| Q10 | Mixins on a local receiver outside a hook, on five more survey projects | Engine issue 2 |
+| Q11 | Explicit receivers under a TracePoint run, per taint | S4's rows |
+| Q12 | The red team's fixtures rerun against the real `candidate_set` | S0's gate; the list rules are a model until then |
+| Q13 | Of the 26 calls a possible slot refuses until S6, how many have no non-`def` definer in the file | Whether S3 lists a merely possible slot's `def` rows |
+
+### Rejected
+
+| Candidate | Reason |
+| --- | --- |
+| A persisted symbol index keyed by position (#143 as filed) | Decision 1. Positions go stale between edits; the fold already hands back its bundles and def handles. |
+| Answering only on a closed set | Decision 2: it answers 79 % of mastodon's and 26 % of redmine's project-defined self calls. |
+| A cap on namespace lists | Decision 3. A capped list is a partial answer, which the spec forbids. |
+| `closed` meaning "`resolve` answers `Known`" | The red team's closed wrong singles (`h1`, `h3`, `h5`, `h6`, `D8`, `ty2`). |
+| A new project-wide fact for a hook that mixes in through a helper | The `hook_def` entries already on master cover both fixtures; the remainder occurs 0, 0 and about 5 times in three corpora (engine issue 2). |
+| Listing every deferred `def` row of a key | A file whose handle row is an alias mapping (`D2`) would answer the dead `def` as a single. |
+| Refusing on a removal | The list keeps the next definer's answer. |
+| Splat constants, a constant alias and receiver-form `const_set` handled in the provider | The provider recognises nothing the engine lacks; they are engine issues 3–5. |
+| Discharging an instance-side mark for a definer on the receiver class itself | The mark covers prepends, and a hook's mixin call is filed on the hook's module. |
+
+### Consequences
+
+- **Positive.** The provider persists nothing and adds no discovery fact; every red-team fix but A7 reads an
+  existing table. On redmine's not-closed keys the list rules agree with Ruby on every key that has a `def` site
+  (1,026 singles, 51 lists containing Ruby's site, 0 wrong).
+- **Negative.** The fixes turn 47 redmine and 16 mastodon singles into lists, refuse 26 calls until S6, and take
+  `closed` from 37. A hook on the chain opens the set, which a project whose modules share names widely pays more
+  for; S3's census reports it. The concern-shape test is Rails-shaped: a plain module of constants ahead of a hit
+  refuses. One stray unattributed `def initialize` joins every `initialize` answer. The macro family (`delegate`
+  in a class body) stays outside the tables, which bounds what `closed?` can mean.
+- **For #2730's references/rename ADR.** It reads `Reflection.method_definers(...).closed?`, never `Known`, and
+  treats it as one refusal condition among its own. Each closed-set counterexample is refused there by a named
+  reason with its fixture in the must-not-break corpus. `r3b` without a dependency scan and `mp` without its
+  plugin cannot be refused from the tables; that ADR names them in advance. Owners come from `method_definers`
+  after S0's copy fix. "The set of mixins is unknown" (here) and "the includer set is open" (there) are one fact:
+  once #2730 computes open includer sets, the unnamed and object-extended candidates read them, and until then a
+  spec pins that both readers agree on `h5`, `h6`, `h7`, `h7b` and `ty2`.

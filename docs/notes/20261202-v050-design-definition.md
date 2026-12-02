@@ -398,7 +398,7 @@ Each row is one PR. No slice depends on #3493's cache. "Neutral" means no diagno
   attributes", or it refuses the 128 block `def`s of E12.
 
 **Engine issues filed, not fixed** (none blocks S0–S4): (1) the chain holds a concern-shaped project module as
-external (319 mastodon calls; #3282); (2) `include` / `prepend` on a local outside a hook leaves no mark (Q10); (3) the mixin
+external (319 mastodon calls; #3282); (2) `include` / `prepend` on a local outside a hook leaves no mark (Q10; #3581); (3) the mixin
 walk does not read a splat of a literal array constant (`g1`; #3582); (4) the chain does not follow a constant bound to a
 module (`HELPER = Polite; include HELPER`; #3583); (5) the constant census does not record `X.const_set(:N, …)` or
 `remove_const`, and the engine types the constant from the stale write (`co`; #2386).

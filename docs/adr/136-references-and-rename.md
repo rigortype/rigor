@@ -2,14 +2,14 @@
 
 Status: **Accepted, 2026-12-02.**
 
-Tracked in: #2730, #143, #3493.
+Tracked in: #2730, #3565, #3566, #3567, #3568, #3549, #3550, #3560, #3561, #3562, #3493.
 
 Grounding:
 - The v0.5.0 design record for #2730, `docs/notes/20261202-v050-design-rename.md`: two independent proposals,
   a cross-critique, a synthesis, an adversarial red team (24 fixtures, 20 attack rows, each break shown by
   running Ruby before and after) and the revised synthesis this ADR is written from.
-- The definition record for #143, `docs/notes/20261202-v050-design-definition.md` § 4, which states what this
-  ADR must absorb from the definition red team.
+- The definition record for #143, `docs/notes/20261202-v050-design-definition.md`, section
+  "Consequences for #2730 (proposed ADR-136)", which states what this ADR must absorb from the definition red team.
 - The maintainer ratified the four #2730 decisions on 2026-12-02, as recommended. They are quoted in § Decision.
 - ADR-49 archetype: deliberative. Stakes: high. A wrong rename breaks a correct program without a diagnostic,
   and the refusal rules decide the false-positive envelope of every editor feature built on the ledger.
@@ -136,8 +136,8 @@ contradicts it; it does not say no other definer exists (A4 of the amendment #14
 `closed?` is `Known` with no taint and no block or unattributed definition of the name. This ADR reads
 `closed?` as one refusal condition among its own, never as "the read is closed, therefore the family is whole".
 Each counterexample the definition red team built on a `Known` set is refused here by a named reason of WD4,
-read from the corpus and not from `closed?`, and its fixture joins the must-not-break corpus (WD9). R3's bound verdict reads `closed?` too, so
-a reference list does not present a tainted site as resolved.
+read from the corpus and not from `closed?`, and its fixture joins the must-not-break corpus (WD9). R3's bound
+verdict reads `closed?` too, so a reference list does not present a tainted site as resolved.
 
 **Stated residuals.** Two counterexamples cannot be refused from the tables:
 
@@ -242,12 +242,14 @@ Known limit, closed or stated by M6: an input a plugin reads outside the fingerp
 
 ### WD8 — Dependencies
 
-- **ADR-132 (accepted, tracking issue to be filed).** Only R5a and R5b need it: its seam and `Spellings` table
+- **ADR-132 (accepted; #3549, S0 #3550).** Only R5a and R5b need it: its seam and `Spellings` table
   (S0), the additive `NAME_CONSUMERS` and `CODE_CONSUMERS` roles, removers beside the aliasers, and the role
   closure spec. `references`, the lens and local rename recognise no reflective spelling and do not depend on it.
-- **#143 S0–S2.** `LocalBinding` (R1); the candidate set with the existence-based `:site` answer and the
+- **#143 S0 and S2 (#3560, #3562), for R3.** The candidate set with the existence-based `:site` answer and the
   fold-copy fix; `Reflection.method_definers` with `SymbolId` targets and `closed?`; `DefinitionSites` with the
   contributor rule; and the fold view of per-file bundles, which R3 folds into reverse ancestry.
+- **R1 does not wait on #143.** Local rename reads Prism alone. It shares `LocalBinding` with #143 S1 (#3561),
+  and whichever lands first introduces it.
 - **The pinned CRuby tree.** R5a generates the protocol table from `references/ruby`, read-only, as the builtin
   catalog extraction does, with a hand-kept convention list beside it and a drift spec.
 
@@ -296,26 +298,26 @@ singleton-extender shape of WD2 join it as must-refuse; `r3b` and `mp` join it a
 
 ## Slices
 
-Each slice is one PR. #2730 closes at R3 (decision 4).
+Each slice is one PR. #2730 closes at R3 (decision 4); #3568 carries R4 onward and the method-rename gate.
 
 | # | Slice | Depends on | In v0.5.0 | Issue |
 | --- | --- | --- | --- | --- |
-| — | ADR-132 S0: the seam, `Spellings`, the matrix and the ratchet | — | Yes | issue to be filed |
-| — | #143 S0–S2: the candidate set and `:site`, the provider with locals, the fold view | — | Yes | #143 |
+| — | ADR-132 S0: the seam, `Spellings`, the matrix and the ratchet | — | Yes | #3550 |
+| — | #143 S0–S2: the candidate set and `:site`, the provider with locals, the fold view | — | Yes | #3560, #3561, #3562 |
 | — | The world token | — | Yes | #3493 |
-| R0 | This ADR, and the must-not-break corpus with gate 1(a) | — | Yes | #2730 |
-| R1 | Local-variable and block-parameter rename, with the local table in `language-server.md`; a red-team pass in its review | #143 S1 | Yes | #2730 |
-| R2 | `References::OccurrenceScan`: WD1's corpus and tiers 0–1, and WD6's invariants | — | Yes | #2730 |
-| R3 | The family, reverse ancestry with open includer sets, WD3's verdicts with `super` rows, and partial, labelled `textDocument/references` | R2; #143 S0, S2 | Yes, if #143 S0–S2 land in v0.5.0; else v0.6 | #2730 |
-| R4 | The references lens with the extension middleware, default off | R3; #3493 | No | issue to be filed |
-| R4b | Harvest through `on_file_indexed` | R4; M9 | No | issue to be filed |
-| R5a | The generated protocol table, the convention list and the role closure spec | ADR-132 S0 | No | issue to be filed |
-| R5b | The full predicate, `tool/rename_census.rb`, and the method table in `language-server.md`; gates 1(b) and 2 | R3; R5a | No, v0.6 | issue to be filed |
-| — | **Decision gate**: the maintainer reads the census and M1 against decision 3 | R5b | — | — |
-| R6 | Method rename for `def`-only families; gates 3–6 and 8 | the decision gate; gate 7 | No | issue to be filed |
+| R0 | This ADR, and the must-not-break corpus with gate 1(a) | — | Yes | this PR |
+| R1 | Local-variable and block-parameter rename, with the local table in `language-server.md`; a red-team pass in its review | none (Prism alone) | Yes | #3565 |
+| R2 | `References::OccurrenceScan`: WD1's corpus and tiers 0–1, and WD6's invariants | R0's fixtures | Yes | #3566 |
+| R3 | The family, reverse ancestry with open includer sets, WD3's verdicts with `super` rows, and partial, labelled `textDocument/references` | R2; #143 S0, S2; the world token | Yes, if #143 S0–S2 land in v0.5.0; else v0.6 | #3567 |
+| R4 | The references lens with the extension middleware, default off | R3; #3493 | No | #3568 |
+| R4b | Harvest through `on_file_indexed` | R4; M9 | No | #3568 |
+| R5a | The generated protocol table, the convention list and the role closure spec | ADR-132 S0 | No | #3568 |
+| R5b | The full predicate, `tool/rename_census.rb`, and the method table in `language-server.md`; gates 1(b) and 2 | R3; R5a | No, v0.6 | #3568 |
+| — | **Decision gate**: the maintainer reads the census and M1 against decision 3 | R5b | — | #3568 |
+| R6 | Method rename for `def`-only families; gates 3–6 and 8 | the decision gate; gate 7 | No | #3568 |
 | R7, R8+ | `sig/` and effects-key edits; then one arm per PR in sole-blocker order | R6 | No | issue to be filed |
 
-If decision 3 fails, R6 and later are not built, and the follow-up issue records method rename as deferred with
+If decision 3 fails, R6 and later are not built, and #3568 records method rename as deferred with
 the census numbers. Under the ratified default that is the likely outcome: strict refusal left 0% of families
 renamable on five of six projects before the red-team folds.
 
@@ -357,8 +359,8 @@ each exact procedure.
 ## Consequences
 
 - **Positive.** A missing classifier arm is a refusal, never a miss. One table of reasons serves the spec, the
-  refusal message and the census. Break classes are pinned by fixtures Ruby checks. `references` ships in v0.5.0
-  with its incompleteness stated rather than hidden.
+  refusal message and the census. Break classes are pinned by fixtures Ruby checks. `references`
+  ships in v0.5.0 if #143 S0–S2 land in it, with its incompleteness stated rather than hidden.
 - **Negative.** Method rename is refused for most methods of most projects, and may never be offered. The red-team
   folds are unmeasured (M12–M18); three of them could each refuse most methods.
 - **Negative.** The occurrence scan is one more traversal, the `foreign` verdict is a third reader of the

@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "fileutils"
+require "json"
 require "tmpdir"
 require_relative "../../tool/adr_status"
 
@@ -81,18 +82,30 @@ RSpec.describe AdrStatus do
       end
     end
 
-    it "lets a Proposed ADR through on a Draft and fails it where a change lands" do
+    it "lets a Proposed ADR through only where nothing can land, and counts it as converted regardless" do
       a = adr("7-a.md", converted_text.sub("Accepted, 2026-09-26", "Proposed, 2026-09-26"))
-      expect(described_class.shape_errors(a, landing: false)).to be_empty
-      expect(described_class.shape_errors(a, landing: true).join).to include("Proposed ADR is landing")
+      expect(described_class.shape_errors(a, allow_proposed: true)).to be_empty
+      expect(described_class.shape_errors(a, allow_proposed: false).join).to include("Proposed ADR outside a Draft PR")
+      allow(described_class).to receive(:proposed_allowed?).and_return(false)
       expect(described_class.converted?(a)).to be(true)
     end
 
-    it "reads the landing events from GITHUB_EVENT_NAME" do
-      { "merge_group" => true, "push" => true, "pull_request" => false, nil => false }.each do |event, landing|
-        allow(ENV).to receive(:fetch).with("GITHUB_EVENT_NAME", nil).and_return(event)
-        expect(described_class.landing_event?).to be(landing), event.inspect
+    it "allows Proposed in a local run and on a draft pull_request run, and on no other CI run" do
+      event = File.join(dir, "event.json")
+      env = lambda do |actions, name, draft|
+        File.write(event, JSON.generate({ "pull_request" => { "draft" => draft } })) unless draft.nil?
+        File.delete(event) if draft.nil? && File.exist?(event)
+        allow(ENV).to receive(:fetch).and_call_original
+        allow(ENV).to receive(:fetch).with("GITHUB_ACTIONS", nil).and_return(actions)
+        allow(ENV).to receive(:fetch).with("GITHUB_EVENT_NAME", nil).and_return(name)
+        allow(ENV).to receive(:fetch).with("GITHUB_EVENT_PATH", nil).and_return(event)
+        described_class.proposed_allowed?
       end
+      expect(env.call(nil, nil, nil)).to be(true)
+      expect(env.call("true", "pull_request", true)).to be(true)
+      expect(env.call("true", "pull_request", false)).to be(false)
+      expect(env.call("true", "pull_request", nil)).to be(false)
+      %w[merge_group push schedule].each { |name| expect(env.call("true", name, true)).to be(false), name }
     end
 
     it "rejects a state word in Tracked in" do

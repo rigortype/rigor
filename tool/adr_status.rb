@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "date"
+require "json"
 require "open3"
 
 # ADR-133: an ADR's status block is its decision and its pointers. This file holds the shape the gate
@@ -45,9 +46,9 @@ module AdrStatus
   DATED_HEADING = /\A#+ Amendment\b/
   # ADR-133 § Amendment 2026-12-02 (A1): an ADR keeps no progress history of its own, at any heading level.
   HISTORY_HEADING = /\A#+ Status as of\b/
-  # A2: a proposal reads `Proposed` in its Draft PR and must not land. The gate fails it only where a change
-  # lands: the merge queue and a push to master. A Markdown-only direct push skips CI and is the one way past.
-  LANDING_EVENTS = %w[merge_group push].freeze
+  # A2: a proposal reads `Proposed` in its Draft PR and must not land. The gate passes `Proposed` only where
+  # nothing can land from: a draft `pull_request` run in CI, or a local run outside Actions. Every other CI run
+  # fails it: the ready PR run (whose attestation the merge queue reuses), merge_group, push and schedule.
   # WD4 item 4. A Rigor reference is a `#N` that no other tracker's word precedes, or a link into
   # rigortype/rigor; the phrases are only the ones that state an issue's state.
   RIGOR_REFERENCE = %r{(?<!Bug |Feature |Misc )(?<![\w/&])#\d{2,}\b|rigortype/rigor/(?:issues|pull)/\d+}
@@ -117,13 +118,23 @@ module AdrStatus
   end
 
   # WD4 item 1. Status first; then at most one `Tracked in:` paragraph; everything else grounding.
-  def landing_event? = LANDING_EVENTS.include?(ENV.fetch("GITHUB_EVENT_NAME", nil))
+  def proposed_allowed?
+    return true unless ENV.fetch("GITHUB_ACTIONS", nil) == "true"
+    return false unless ENV.fetch("GITHUB_EVENT_NAME", nil) == "pull_request"
 
-  def shape_errors(adr, landing: landing_event?)
+    path = ENV.fetch("GITHUB_EVENT_PATH", nil)
+    return false unless path && File.file?(path)
+
+    JSON.parse(File.read(path)).dig("pull_request", "draft") == true
+  rescue JSON::ParserError
+    false
+  end
+
+  def shape_errors(adr, allow_proposed: proposed_allowed?)
     paras = adr.paragraphs
     return ["no status block"] if paras.empty?
 
-    errors = status_line_errors(adr, landing: landing)
+    errors = status_line_errors(adr, allow_proposed: allow_proposed)
     rest = paras.drop(1)
     tracked, rest = rest.partition { |para| para.first.start_with?("Tracked in:") }
     errors << "more than one `Tracked in:` paragraph" if tracked.size > 1
@@ -139,14 +150,14 @@ module AdrStatus
     errors
   end
 
-  def status_line_errors(adr, landing: landing_event?)
+  def status_line_errors(adr, allow_proposed: proposed_allowed?)
     m = adr.wd1_match
-    return ["the status line is not WD1's `Status: **<Accepted|Superseded>, <YYYY-MM-DD>.**`"] unless m
+    return ["the status line is not WD1's `Status: **<Accepted|Proposed|Superseded>, <YYYY-MM-DD>.**`"] unless m
 
     errors = []
     # ADR-133 § Amendment 2026-12-02 (A2): a proposal stays in its Draft PR; master holds only decided ADRs.
-    if landing && m[1] == "Proposed"
-      errors << "a Proposed ADR is landing; the proposal stays in its Draft PR until the maintainer decides"
+    if !allow_proposed && m[1] == "Proposed"
+      errors << "a Proposed ADR outside a Draft PR; it lands only once the maintainer decides (Accepted)"
     end
     if history_heading?(adr)
       errors << "a `Status as of` section: the history of what landed belongs to git and the issues"
@@ -157,7 +168,7 @@ module AdrStatus
     errors
   end
 
-  def converted?(adr) = shape_errors(adr, landing: false).empty?
+  def converted?(adr) = shape_errors(adr, allow_proposed: true).empty?
 
   # A `Status as of` heading at any level, outside fenced code.
   def history_heading?(adr)

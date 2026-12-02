@@ -150,7 +150,8 @@ ADRs keep today's axes, so nothing is checked less during the migration.
 
 > **Amended 2026-12-02 (A1, A2, [§ Amendment 2026-12-02](#amendment-2026-12-02--history-stays-in-git-proposals-stay-in-draft-prs)).** Step 2 no longer writes a `## Status as of` section:
 > the old status block is removed, and its decision text goes into a `## Summary` after the status block (step
-> 3). A `Proposed` legacy ADR converts only after the maintainer decides it (step 4).
+> 3). A `Proposed` legacy ADR converts only once the maintainer accepts it. One withdrawn, or left undecided,
+> moves off master instead (step 4).
 
 1. **Land the gate with a legacy list** naming every unconverted ADR. The list may only shrink. Legacy ADRs keep
    today's checks and hand-written README cells. From acceptance on, every new ADR uses the WD1 shape. That
@@ -182,7 +183,7 @@ ADRs keep today's axes, so nothing is checked less during the migration.
 | Alternative | Why not |
 | --- | --- |
 | A fifth audit, or audits on a cadence | Four audits, no convergence; ADR-97 criterion 2 — an economy rule with no gate is a temporary state. |
-| WD1 for new ADRs only, a header length cap and no `#N` in the header; no conversion | The cheapest option, and the fallback if the maintainer prefers it. (Revertible in git after A1 of § Amendment 2026-12-02.) It leaves 39 headers with about 150 issue numbers, plus the continuation paragraphs, speaking in the present tense where every reader looks first. The conversion is scripted, lossless and per-file revertible, so the label on that text costs little. |
+| WD1 for new ADRs only, a header length cap and no `#N` in the header; no conversion | The cheapest option, and the fallback if the maintainer prefers it. It leaves 39 headers with about 150 issue numbers, plus the continuation paragraphs, speaking in the present tense where every reader looks first. The conversion is scripted, lossless and per-file revertible, so the label on that text costs little. (After A1 the label is gone; git keeps the text.) |
 | Progress in an append-only, evidenced `## Ledger` per ADR, a gate resolving the ledger's code anchors, and a release-time issue sync (this ADR's first draft) | Most of the cost for a guarantee it does not deliver. Anchors can only be paths and constants, so it would not have stopped `517722484`, which deleted the *method* `flow_contribution_for`. An in-file ledger is a conflict hotspot, against the `changelog.d/` / `approval-queue.d/` fragment precedent. Issues closed with no linked PR (#940, #943) leave a sync no evidence to write. |
 | Keep progress in the header as the single source, and gate the body's open items against it with vocabulary regexes | Keeps a falsifiable present tense in the file merges do not touch, and the regexes misread deferred-as-decision rows (ADR-86, ADR-95). This ADR takes that proposal's symmetry check. |
 | Require issue PRs to update every ADR that cites the issue | Instruction without a gate (`db8d01bf` regressed 8.7× in seven weeks), and finding the ADRs that cite a closing issue needs the network. |
@@ -206,7 +207,8 @@ The effect on each failure mode:
 | F7 code facts | removed | reframed as dated history |
 
 *(A1 of § Amendment 2026-12-02: "reframed as dated history" in the Body column means the body's decision text,
-written as of its dates. Progress is no longer kept in the body at all.)*
+written as of its dates. Progress is no longer kept in the body at all. A2 makes F6 a check as well: `Proposed`
+fails on every CI run but a draft's, and no `Proposed` ADR stays on master.)*
 
 - **Lost.** The narrative "where things stand" paragraph as a live resume bookmark. "What is still open" costs
   one `gh` call per pointer. The old block survives verbatim, under a heading that dates it. *(Under A1 of
@@ -261,7 +263,7 @@ why. A changed decision gets a new ADR, the old one is deleted ("Git keeps it"),
 maintainer adopted two of its ideas on 2026-12-02, after the first conversion batch (#3509) showed their cost.
 
 **A1 — An ADR keeps no progress history; git does.** WD5 as first written moved each old status block verbatim
-into a `## Status as of` section. In #3509's first batch that came to 1,919 lines in 131 files, 4.3% of the ADR
+into a `## Status as of` section. At #3509's first head that came to 1,919 lines in 131 files, 4.3% of the ADR
 corpus's 44,512 lines, of dated text every reader of an ADR also reads. Sorting it meant judging 137 paragraphs
 from 66 ADRs, and the review still found progress that had leaked into the undated `## Summary`. Under A1:
 - conversion removes the old status block;
@@ -278,10 +280,11 @@ checks this.
 **A2 — Master holds only decided ADRs.** A new ADR decision already waits in a Draft PR for the maintainer
 (ADR-123). A2 makes that the only place a proposal lives, so `Proposed` never reaches master:
 - The status word is `Accepted` (a decision to defer included) or `Superseded`.
-- In its Draft PR a proposal reads `Proposed`. The gate fails `Proposed` only where a change lands: the merge
-  queue and a push to master (`GITHUB_EVENT_NAME` `merge_group` or `push`). A Draft stays green, and
-  `Proposed` cannot land through the queue. A Markdown-only direct push to master skips CI, and is the one way
-  past it.
+- In its Draft PR a proposal reads `Proposed`. The gate passes `Proposed` only where nothing can land from: a
+  draft `pull_request` run (`.pull_request.draft` in `$GITHUB_EVENT_PATH`) and a local run outside Actions.
+  Every other CI run fails it: the ready PR run, merge_group, push and schedule. So the ready run, whose
+  attestation the merge queue reuses, is red, and `bin/land-pr` refuses the head. A Markdown-only direct push to
+  master skips CI, and is the one way past it.
 - A proposal the maintainer rejects is never merged. One already on master is deleted, or superseded with the
   reason when a later ADR rules the other way, as ADR-111 was.
 - An ADR already on master that the maintainer leaves undecided moves off master. Its file is deleted, its
@@ -290,7 +293,7 @@ checks this.
 - A deleted or withdrawn number stays listed in the README's § "Withdrawn numbers", so a citation of it
   still resolves. ADR-118 is the first entry.
 
-F6 is then removed by construction, and the gate checks it at landing. The `Proposed` ADRs still on the
+F6 is then removed by construction, and the gate checks it on every CI run but a draft's. The `Proposed` ADRs still on the
 legacy list (#3506) leave it when the maintainer accepts them, withdraws them, or leaves them undecided, in which
 case they move off master as above.
 

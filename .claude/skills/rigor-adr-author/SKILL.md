@@ -97,7 +97,8 @@ change must read small. ADR-40 / ADR-33 are the length targets.
 
 Same skeleton. While the decision awaits the maintainer the ADR stays in its
 Draft PR and reads `Status: **Proposed, <date>.**`, which the gate passes on a
-Draft and fails in the merge queue. Once decided, it merges as `Accepted`, a
+Draft and fails on every other CI run, the ready PR's included. Once decided,
+flip it to `Accepted` before `gh pr ready`; it merges as `Accepted`, a
 decision to defer behind a trigger included, never as `Proposed`
 ([ADR-133](../../../docs/adr/133-adr-status-decision-and-pointers.md) WD1 and
 § Amendment 2026-12-02).

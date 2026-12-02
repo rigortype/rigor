@@ -244,7 +244,7 @@ RSpec.describe Rigor::LanguageServer::Loop do
       io.string
     end
 
-    def run_scripted(messages, gated: true, gate_first_dispatch: false)
+    def run_scripted(messages, gated: true, gate_first_dispatch: false, out: StringIO.new)
       server, hover, slow = build_server
       reader = reader_wrapper.new(LanguageServer::Protocol::Transport::Io::Reader.new(StringIO.new(frames_bytes(messages))))
       slow.gate = reader.done if gated
@@ -252,7 +252,6 @@ RSpec.describe Rigor::LanguageServer::Loop do
         server = first_dispatch_gate_class.new(server)
         server.gate = reader.done
       end
-      out = StringIO.new
       described_class.new(
         reader: reader, writer: LanguageServer::Protocol::Transport::Io::Writer.new(out), server: server
       ).run
@@ -260,9 +259,8 @@ RSpec.describe Rigor::LanguageServer::Loop do
     end
 
     # The loop as it was before #3493: one message read, dispatched and answered at a time.
-    def run_serial(messages)
+    def run_serial(messages, out: StringIO.new)
       server, = build_server
-      out = StringIO.new
       writer = LanguageServer::Protocol::Transport::Io::Writer.new(out)
       LanguageServer::Protocol::Transport::Io::Reader.new(StringIO.new(frames_bytes(messages))).read do |message|
         next if message[:method].nil?
@@ -278,6 +276,23 @@ RSpec.describe Rigor::LanguageServer::Loop do
         break if server.exited?
       end
       out.string
+    end
+
+    # What each loop wrote, and the error it raised, for a script that ends the session with an exception.
+    def outcomes(script)
+      [
+        ->(out) { run_scripted(script, out: out) },
+        ->(out) { run_serial(script, out: out) }
+      ].map do |run|
+        out = StringIO.new
+        error = begin
+          run.call(out)
+          nil
+        rescue TypeError => e
+          e.class
+        end
+        [out.string, error]
+      end
     end
 
     def did_open(doc_uri, text)
@@ -391,6 +406,29 @@ RSpec.describe Rigor::LanguageServer::Loop do
       script = opening + [slow(2, uri), hover(3, uri), malformed] + closing
 
       expect(run_scripted(script).first).to eq(run_serial(script))
+    end
+
+    it "leaves a $/cancelRequest whose id is neither an Integer nor a String to the server, as before" do
+      script = opening + [slow(2, uri), hover(3, uri),
+                          { jsonrpc: "2.0", method: "$/cancelRequest", params: { id: 3.0 } }] +
+               closing
+
+      expect(run_scripted(script).first).to eq(run_serial(script))
+    end
+
+    it "leaves a position request whose params are not an object to the server, as before" do
+      completion = { jsonrpc: "2.0", id: 3, method: "textDocument/completion", params: [uri] }
+      script = opening + [slow(2, uri), completion, did_change(uri, 2, "b = 2\n")] + closing
+
+      expect(run_scripted(script).first).to eq(run_serial(script))
+    end
+
+    it "answers what was read before a queued message that is not an object, which then raises as before" do
+      script = opening + [slow(2, uri), hover(3, uri), [1], cancel(99)] + closing
+      scripted, serial = outcomes(script)
+
+      expect(scripted).to eq(serial)
+      expect(scripted.last).to eq(TypeError)
     end
 
     it "answers a request while the client keeps its end open" do

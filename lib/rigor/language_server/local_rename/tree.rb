@@ -13,15 +13,17 @@ module Rigor
       class Tree
         # Every Prism node with a `locals` table, mapped to the children it evaluates in the *enclosing* local scope.
         # `spec/rigor/language_server/local_rename_spec.rb` fails when Prism grows a `locals` node this table lacks.
-        SCOPE_OUTER_FIELDS = {
-          Prism::ProgramNode => [],
-          Prism::BlockNode => [],
-          Prism::LambdaNode => [],
-          Prism::DefNode => %i[receiver],
-          Prism::ClassNode => %i[constant_path superclass],
-          Prism::ModuleNode => %i[constant_path],
-          Prism::SingletonClassNode => %i[expression]
-        }.freeze
+        SCOPE_OUTER_FIELDS = Ractor.make_shareable(
+          {
+            Prism::ProgramNode => [],
+            Prism::BlockNode => [],
+            Prism::LambdaNode => [],
+            Prism::DefNode => %i[receiver],
+            Prism::ClassNode => %i[constant_path superclass],
+            Prism::ModuleNode => %i[constant_path],
+            Prism::SingletonClassNode => %i[expression]
+          }
+        )
 
         # Nodes with a `locals` field that is not a scope's table: `|a; b|` lists its block-locals as nodes.
         NOT_A_SCOPE = [Prism::BlockParametersNode].freeze

@@ -92,7 +92,7 @@ module Rigor
                        externals: externals(scope, chain, name, from, hits, open),
                        implicit_tail: walk.ran_off && implicit.call, known: declined.nil?,
                        tainted: TAINTS.select.with_index { |_taint, index| taints[index] }.freeze,
-                       declined: declined, incomplete: incomplete(scope, chain, name, from, walk, open, declined))
+                       declined: declined, incomplete: incomplete(scope, chain, name, from, walk, open))
       end
 
       # Whether the chain's order is not a fact for the name: an order mark the name does not discharge, or a fork
@@ -233,18 +233,15 @@ module Rigor
         false
       end
 
-      # Why the set may miss a definer on the chain. The `:site` read's own cause stands; past it, the tests are
-      # asked again of this set's last hit, which can lie behind the read's.
-      def incomplete(scope, chain, name, from, walk, open, declined)
-        return :stray_copy if walk.stray || declined == :stray_copy
-        return :chain_truncated if declined == :chain_truncated || (chain.truncated? && (walk.ran_off || open))
+      # Why the set may miss a definer on the chain: the `:site` read's three tests, asked of this set's own walk
+      # and last hit, which reach at least as far as the read's.
+      def incomplete(scope, chain, name, from, walk, open)
+        return :stray_copy if walk.stray
+        return :chain_truncated if chain.truncated? && (walk.ran_off || open)
         return nil unless chain.side == :singleton
 
         last = walk.ran_off ? nil : walk.hits.last
-        if declined == :singleton_hook || SingletonHookDecline.decline?(scope, chain, name, from,
-                                                                        [last])
-          :singleton_hook
-        end
+        SingletonHookDecline.decline?(scope, chain, name, from, [last]) ? :singleton_hook : nil
       end
 
       private_class_method :order_open?, :walk, :removes?, :removal?, :hook_on_chain?, :defines_hook?,

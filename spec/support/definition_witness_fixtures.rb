@@ -151,6 +151,16 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
       class Base; extend M; def self.greet = 1; end
       class C < Base; extend M; end
     RUBY
+    fixture("stray_copy_behind_the_read", <<~RUBY, side: :singleton, expect: :refuses, known: false),
+      module M; def greet(x = 0) = x; end
+      module Q; def greet = :q; end
+      class Base; extend M; end
+      class Mid < Base; extend M; end
+      class C < Mid
+        def self.greet = 1
+        extend Q if ENV["Q"]
+      end
+    RUBY
     fixture("truncated_chain", "#{CHAIN_OF_102}class K0; def greet = :root; end\n",
             klass: "K101", expect: :refuses, known: false)
   ].freeze

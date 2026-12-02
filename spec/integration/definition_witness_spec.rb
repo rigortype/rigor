@@ -194,11 +194,14 @@ RSpec.describe "definition witness (owner level)" do
     end
 
     it "names why a set may miss a definer on the chain" do
-      incomplete = %w[truncated_chain singleton_prepend_splat own_def stray_copy].to_h do |id|
-        [id, definers(fixture(id)).candidate_set.incomplete]
+      incomplete = %w[truncated_chain singleton_prepend_splat own_def stray_copy
+                      stray_copy_behind_the_read].to_h do |id|
+        set = definers(fixture(id)).candidate_set
+        [id, id.end_with?("the_read") ? [set.incomplete, set.declined] : set.incomplete]
       end
       expect(incomplete).to eq("truncated_chain" => :chain_truncated, "singleton_prepend_splat" => :singleton_hook,
-                               "own_def" => nil, "stray_copy" => :stray_copy)
+                               "own_def" => nil, "stray_copy" => :stray_copy,
+                               "stray_copy_behind_the_read" => %i[stray_copy unsettled_marks])
     end
 
     it "spells a symbol as ADR-46 does and compares by spelling" do

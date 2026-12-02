@@ -126,6 +126,20 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
     end
   end
 
+  describe "the coverage report" do
+    it "sums runs and names the lines and arms no run reached" do
+      tally = DispatchAnswerCensus::CoverageTally.new(["x.rb"])
+      tally.add("x.rb" => { "lines" => [1, 0, nil, 0, 0], "branches" => { "1:if/then@1:0" => 0, "1:if/else@1:0" => 1 } })
+      tally.add("x.rb" => { "lines" => [0, 2, nil, 0, 0], "branches" => { "1:if/then@1:0" => 0, "1:if/else@1:0" => 0 } })
+      expect(tally.report.first).to eq("coverage x.rb: 2 of 4 lines and 1 of 2 branch arms never ran\n  lines: 4-5\n" \
+                                       "  arms: 1:if/then@1:0")
+    end
+
+    it "says when no run loaded a target" do
+      expect(DispatchAnswerCensus::CoverageTally.new(["y.rb"]).report).to eq(["coverage y.rb: not loaded by any run"])
+    end
+  end
+
   describe ".compare_signatures" do
     it "names each mutant whose observed signature differs from the pinned one" do
       pinned = { "A" => { "rows" => { "k" => %w[1 2] } }, "B" => { "rows" => {} } }

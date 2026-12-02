@@ -416,7 +416,9 @@ SIG_PROVENANCE_RESIDUE = {
   # `discovered_class_sources`, `constant_sources`. Marked rows are not residue, so the count is back at 43.
   # The three earlier Set readers (`published_constant_sourced`, `declaration_sourced`, `struct_fold_safe_locals`)
   # move class the same way and were already marked.
-  "sig/rigor/scope.rbs" => 41,
+  # -1 (#3612): `record_class_existence`, declared `void`, ends on a `DependencyRecorder` recording call; with those
+  # declared `void`, sig-gen renders it and the row reads `return_intent`.
+  "sig/rigor/scope.rbs" => 40,
   "sig/rigor/sig_gen/skip_reason_catalog.rbs" => 8,
   "sig/rigor/source.rbs" => 4,
   "sig/rigor/testing.rbs" => 4,

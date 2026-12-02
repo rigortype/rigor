@@ -17,10 +17,12 @@
 #   state       sound | stale(#N) | withheld(rule).
 #   fires       a stale row's findings as `rule@line`, the line counted in `program`; a stale program never rescues.
 #   dumps       what each `dump_type` answers, in order. Every silent row dumps the carrier it is about, or says
-#               why not in `no_dump`.
+#               why not in `no_dump`. A Set's `inspect` is beyond the type reader, so a Set row dumps its size; an
+#               emptiness row dumps the carrier and then its size.
 #   mutation    substrings of `program`, each held once, that the control replaces with `nil`: the control's dumps
 #               must differ from the row's, so a silent row could have shown a stale fact. A row whose dumps answer
-#               Ruby's value exactly needs none; any other silent row without one says why in `no_control`.
+#               Ruby's value exactly needs none; any other silent row without one says why in `no_control`. A
+#               mutation may not fall on a `dump_type` line or on the line that first assigns a dumped carrier.
 #   sig         signature files the engine reads; `ruby_prelude` is Ruby-only code loaded before the program (a gem's
 #               method outside the analysed paths).
 #   program     correct Ruby: CRuby runs it to the end.
@@ -389,9 +391,9 @@ rows:
     group: closed-seam
     route: a define_method body capturing the local
     observes: xs.size == 0
-    dumps: ["non-negative-int"]
+    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
     mutation: ["xs.clear"]
-    state: sound
+    state: withheld(escaping-closure-floor)
     program: |
       class Drainer
         def run
@@ -400,6 +402,7 @@ rows:
           return if xs.empty?
           drain
           puts "emptied" if xs.size == 0
+          dump_type(xs.dup)
           dump_type(xs.size)
         end
       end
@@ -409,9 +412,9 @@ rows:
     group: closed-seam
     route: the back edge of Kernel#loop
     observes: xs.size == 0
-    dumps: ["non-negative-int"]
+    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
     mutation: ["xs.pop"]
-    state: sound
+    state: withheld(unknown-store-floor)
     program: |
       def m
         xs = ARGV + ["a"]
@@ -421,6 +424,7 @@ rows:
           break if xs.empty?
         end
         puts "emptied" if xs.size == 0
+        dump_type(xs.dup)
         dump_type(xs.size)
       end
       m
@@ -429,9 +433,9 @@ rows:
     group: closed-seam
     route: a rescue clause entered after the begin body emptied the array
     observes: xs.size == 0
-    dumps: ["non-negative-int"]
+    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
     mutation: ["xs.clear"]
-    state: sound
+    state: withheld(unknown-store-floor)
     program: |
       def m
         xs = ARGV + ["a"]
@@ -441,6 +445,7 @@ rows:
           raise "x"
         rescue StandardError
           puts "emptied" if xs.size == 0
+          dump_type(xs.dup)
           dump_type(xs.size)
         end
       end
@@ -450,9 +455,9 @@ rows:
     group: closed-seam
     route: an ivar emptied by a method on self
     observes: "@xs.size == 0"
-    dumps: ["non-negative-int"]
+    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
     mutation: ["@xs.clear"]
-    state: sound
+    state: withheld(callee-write-census)
     program: |
       class Work
         def initialize = (@xs = ARGV + ["a"])
@@ -461,6 +466,7 @@ rows:
           return if @xs.empty?
           reset!
           puts "emptied" if @xs.size == 0
+          dump_type(@xs.dup)
           dump_type(@xs.size)
         end
       end
@@ -470,15 +476,16 @@ rows:
     group: closed-seam
     route: the guarded local yielded to a block
     observes: xs.size == 0
-    dumps: ["non-negative-int"]
+    dumps: ["Array[Dynamic[String]]","non-negative-int"]
     mutation: ["yield xs"]
-    state: sound
+    state: withheld(opaque-floor)
     program: |
       def m
         xs = ARGV + ["a"]
         return if xs.empty?
         yield xs
         puts "emptied" if xs.size == 0
+        dump_type(xs.dup)
         dump_type(xs.size)
       end
       m { |a| a.clear }
@@ -487,15 +494,16 @@ rows:
     group: closed-seam
     route: "[xs].each(&:clear)"
     observes: xs.size == 0
-    dumps: ["non-negative-int"]
+    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
     mutation: ["[xs].each(&:clear)"]
-    state: sound
+    state: withheld(opaque-floor)
     program: |
       def m
         xs = ARGV + ["a"]
         return if xs.empty?
         [xs].each(&:clear)
         puts "emptied" if xs.size == 0
+        dump_type(xs.dup)
         dump_type(xs.size)
       end
       m
@@ -504,15 +512,16 @@ rows:
     group: closed-seam
     route: xs.method(:clear).call
     observes: xs.size == 0
-    dumps: ["non-negative-int"]
+    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
     mutation: ["xs.method(:clear).call"]
-    state: sound
+    state: withheld(unknown-store-floor)
     program: |
       def m
         xs = ARGV + ["a"]
         return if xs.empty?
         xs.method(:clear).call
         puts "emptied" if xs.size == 0
+        dump_type(xs.dup)
         dump_type(xs.size)
       end
       m
@@ -521,15 +530,16 @@ rows:
     group: closed-seam
     route: "xs.instance_eval { clear }"
     observes: xs.size == 0
-    dumps: ["non-negative-int"]
+    dumps: ["Array[Dynamic[String]]","non-negative-int"]
     mutation: ["xs.instance_eval { clear }"]
-    state: sound
+    state: withheld(opaque-floor)
     program: |
       def m
         xs = ARGV + ["a"]
         return if xs.empty?
         xs.instance_eval { clear }
         puts "emptied" if xs.size == 0
+        dump_type(xs.dup)
         dump_type(xs.size)
       end
       m
@@ -538,15 +548,16 @@ rows:
     group: closed-seam
     route: xs.send(name) with a computed name
     observes: xs.size == 0
-    dumps: ["non-negative-int"]
+    dumps: ["Array[Dynamic[String]]","non-negative-int"]
     mutation: ["xs.send(name)"]
-    state: sound
+    state: withheld(opaque-floor)
     program: |
       def m(name)
         xs = ARGV + ["a"]
         return if xs.empty?
         xs.send(name)
         puts "emptied" if xs.size == 0
+        dump_type(xs.dup)
         dump_type(xs.size)
       end
       m(:clear)
@@ -792,6 +803,7 @@ rows:
     observes: "puts s.to_a.last.bytesize"
     dumps: ["non-negative-int"]
     mutation: ["s.merge([2])"]
+    note: "the store through t does not move the dump by itself (the control with only t << \"s\" removed answers the same), so the live seam check for this row is the ConstructionEscape one: merge returning its receiver"
     state: sound
     program: |
       require "set"
@@ -1230,10 +1242,10 @@ rows:
     record: F1 silent
     route: "the #3340 deferred closure defined before the guard"
     observes: xs.size == 0
-    dumps: ["non-negative-int"]
+    dumps: ["Array[Dynamic[top] | String]","non-negative-int"]
     mutation: ["xs.clear"]
     from: [red-team, 3340]
-    state: sound
+    state: withheld(escaping-closure-floor)
     program: |
       def m
         xs = ARGV + ["a"]
@@ -1241,6 +1253,7 @@ rows:
         return if xs.empty?
         f.call
         puts "emptied" if xs.size == 0
+        dump_type(xs.dup)
         dump_type(xs.size)
       end
       m

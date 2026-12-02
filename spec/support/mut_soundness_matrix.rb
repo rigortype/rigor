@@ -112,13 +112,28 @@ module MutSoundnessMatrix
   def control(row)
     MutSoundnessMatrix.memo[[:control, row["id"]]] ||= begin
       program = Array(row["mutation"]).reduce(row.fetch("program")) do |text, mutation|
-        once = text.scan(mutation).size == 1
-        raise ArgumentError, "#{row['id']}: #{mutation.inspect} is not in the program once" unless once
+        problem = mutation_problem(row.fetch("program"), mutation)
+        raise ArgumentError, "#{row['id']}: #{mutation.inspect} #{problem}" if problem
 
         text.sub(mutation, "nil")
       end
       engine(row.merge("id" => "#{row['id']} (control)", "program" => program))
     end
+  end
+
+  # Why `mutation` cannot be a row's mutation, or nil: it must sit once in the program, and not on a `dump_type` line
+  # or on the line that first assigns a carrier a dump reads, where replacing it would move the dump by itself.
+  def mutation_problem(program, mutation)
+    return "is not in the program once" unless program.scan(mutation).size == 1
+
+    line = program.lines.find { |text| text.include?(mutation) }
+    return "falls on a dump_type line" if line.include?("dump_type(")
+
+    carriers = program.scan(/dump_type\((@{0,2}\$?\w+)/).flatten.uniq
+    seed = carriers.find do |name|
+      program.lines.find { |text| text.match?(/\A\s*#{Regexp.escape(name)}\s*=[^=]/) } == line
+    end
+    "falls on the line that seeds the carrier #{seed}" if seed
   end
 
   # Whether every dump answers exactly the value Ruby printed: such an answer is refutable as it stands, so the row

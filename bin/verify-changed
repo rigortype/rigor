@@ -455,7 +455,13 @@ for path in ${changed[@]+"${changed[@]}"}; do
       lib/rigor/inference/*census*.rb | lib/rigor/inference/*escape*.rb | lib/rigor/inference/remover_*.rb | \
       lib/rigor/inference/receiver_alias.rb | lib/rigor/inference/unknown_store_widening.rb | \
       lib/rigor/inference/*rejoin.rb | lib/rigor/inference/captured_locals.rb | lib/rigor/inference/content_join.rb | \
-      spec/support/mut_soundness_matrix.rb | spec/support/described_type_admission.rb)
+      lib/rigor/inference/statement_evaluator.rb | lib/rigor/inference/index_write_widening.rb | \
+      lib/rigor/inference/scope_indexer/mutated_carrier_widening.rb | lib/rigor/inference/clause_widening.rb | \
+      lib/rigor/inference/element_read_widening.rb)
+      # The matrix runs about 40 s, past the quick tier's budget: a seam edit meets it at verify-changed.
+      [[ -z "$quick" ]] && add_spec "$mut_matrix_spec"
+      ;;
+    spec/support/mut_soundness_matrix.rb | spec/support/described_type_admission.rb)
       add_spec "$mut_matrix_spec"
       ;;
     spec/support/oracle_rows.rb | spec/fixtures/oracle_rows/* | tool/oracle_rows.rb)

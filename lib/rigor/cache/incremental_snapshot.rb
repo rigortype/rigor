@@ -228,7 +228,12 @@ module Rigor
       # files were analysed under (`{qualified name => exact type key}`), which a recheck diffs against the one it
       # types to re-check the readers of a constant that moved. A pre-54 blob carries none, which reads as unknown
       # and so re-analyses the project; the gate rejects it and the next run is cold.
-      SCHEMA = 54
+      # 55: ADR-134 slice F3, issue #3537 — each seed bundle gains `parse_contexts`, `{path => digest}` of what the
+      # file's magic comments make of its code (`ScopeIndexer::ParseContext`), and every def fingerprint (a bundle def
+      # row's and a `symbol_fingerprints` value) is taken under it, as is the bundle's `declaration_signature`. A
+      # pre-55 fingerprint is of the def's slice alone and equals no new one, so a warm run over such a snapshot would
+      # read every def of every changed file as edited; the bump rebuilds it cold instead.
+      SCHEMA = 55
 
       # The persisted per-file state.
       # `cache` maps an analyzed file to its diagnostics.

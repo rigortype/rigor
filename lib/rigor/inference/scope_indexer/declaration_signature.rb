@@ -40,7 +40,14 @@ module Rigor
           append_def_signatures(parts, file_index[:singleton_def_nodes], ".")
           append_envelope_signature(parts, file_index[:parameter_envelopes] || {})
           append_certainty_signature(parts, file_index[:siblings] || {})
+          append_parse_context_signature(parts, file_index[:parse_contexts] || {})
           Digest::SHA256.hexdigest(parts.join("\x00"))
+        end
+
+        # ADR-134 slice F3, issue #3537 — the file's {ParseContext}. A magic-comment edit moves no name, shape or
+        # line above, and changes what a literal outside every `def` is: a published constant's encoding, for one.
+        def append_parse_context_signature(parts, contexts)
+          contexts.each_value { |context| parts << "pc:#{context}" }
         end
 
         # ADR-119 WD3 — which of the file's contributions are possible is a declaration surface too: a `… end if X`
@@ -201,7 +208,8 @@ module Rigor
           node.respond_to?(:location) ? node.location.start_line : 0
         end
 
-        private_class_method :append_certainty_signature, :append_envelope_signature, :append_constant_signature,
+        private_class_method :append_certainty_signature, :append_parse_context_signature,
+                             :append_envelope_signature, :append_constant_signature,
                              :constant_descriptor_signature, :append_ancestry_signature, :append_mixin_signature,
                              :sorted_by_class, :append_declaration_tables, :append_def_signatures,
                              :parameter_signature, :labelled_params, :rest_param_parts, :keyword_param_kind,

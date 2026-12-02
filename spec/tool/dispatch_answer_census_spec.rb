@@ -70,9 +70,19 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
       expect { DispatchAnswerCensus.apply_mutant(mutant, files) }.to raise_error(ArgumentError, /found nothing/)
     end
 
-    it "refuses an anchor that matches more often than stated" do
-      mutant = { id: "loose", find: [[/def /, "def "]] }
+    it "refuses an anchor that matches in one file more often than stated" do
+      mutant = { id: "loose", find: [[/if overloads\.size == 1\n/, "if true\n"]] }
+      expect { DispatchAnswerCensus.apply_mutant(mutant, files) }.to raise_error(ArgumentError, /\(2 of 1\)/)
+    end
+
+    it "refuses an anchor that matches in more than one file" do
+      mutant = { id: "wide", find: [[/def /, "def "]] }
       expect { DispatchAnswerCensus.apply_mutant(mutant, files) }.to raise_error(ArgumentError, /exactly one file/)
+    end
+
+    it "refuses an edit that leaves the file as it was" do
+      mutant = { id: "noop", find: [[/block_fallback: false/, "block_fallback: false"]] }
+      expect { DispatchAnswerCensus.apply_mutant(mutant, files) }.to raise_error(ArgumentError, /changes nothing/)
     end
   end
 

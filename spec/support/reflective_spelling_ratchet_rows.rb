@@ -139,6 +139,6 @@ module ReflectiveSpellingRatchet
     "rigor/triage/catalogue.rb#h4_ar_relation" => [{ reader: 1 }, HASH_KEY],
     "rigor/triage/catalogue.rb#parse_undefined_method" => [{ reader: 1 }, HASH_KEY],
     "rigor/triage/catalogue.rb#top_methods" => [{ reader: 1 }, HASH_KEY],
-    "rigor/triage/catalogue.rb#undefined_method_groups" => [{ reader: 1 }, HASH_KEY],
+    "rigor/triage/catalogue.rb#undefined_method_groups" => [{ reader: 1 }, HASH_KEY]
   }.freeze
 end

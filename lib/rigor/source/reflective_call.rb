@@ -142,28 +142,35 @@ module Rigor
         def handle_invocation(node)
           receiver = node.receiver
           return nil unless receiver.is_a?(Prism::CallNode)
-
-          if node.name == :bind_call
-            return nil unless unbound_reader?(receiver)
-
-            arguments = node.arguments&.arguments || NO_ARGUMENTS
-            return nil if arguments.empty?
-
-            self_node = splat?(arguments.first) ? nil : arguments.first
-            return reader_unwrap(node, receiver, arguments, self_node ? 1 : nil, self_node)
-          end
-
-          if receiver.name == :bind && unbound_reader?(receiver.receiver)
-            bound = receiver.arguments&.arguments || NO_ARGUMENTS
-            return nil unless bound.size == 1
-
-            self_node = splat?(bound.first) ? nil : bound.first
-            return reader_unwrap(node, receiver.receiver, node.arguments&.arguments || NO_ARGUMENTS, 0, self_node)
-          end
+          return bind_call_invocation(node, receiver) if node.name == :bind_call
+          return bind_then_call_invocation(node, receiver) if receiver.name == :bind
           return nil unless bound_reader?(receiver)
 
-          reader_unwrap(node, receiver, node.arguments&.arguments || NO_ARGUMENTS, 0, receiver.receiver || :implicit)
+          reader_unwrap(node, receiver, arguments_of(node), 0, receiver.receiver || :implicit)
         end
+
+        # `M.instance_method(:m).bind_call(o, a)`: the first argument is `self`; a splat hides it and the offset.
+        def bind_call_invocation(node, reader)
+          return nil unless unbound_reader?(reader)
+
+          arguments = arguments_of(node)
+          return nil if arguments.empty?
+
+          self_node = splat?(arguments.first) ? nil : arguments.first
+          reader_unwrap(node, reader, arguments, self_node ? 1 : nil, self_node)
+        end
+
+        # `M.instance_method(:m).bind(o).call(a)`.
+        def bind_then_call_invocation(node, binder)
+          reader = binder.receiver
+          bound = arguments_of(binder)
+          return nil unless unbound_reader?(reader) && bound.size == 1
+
+          self_node = splat?(bound.first) ? nil : bound.first
+          reader_unwrap(node, reader, arguments_of(node), 0, self_node)
+        end
+
+        def arguments_of(call) = call.arguments&.arguments || NO_ARGUMENTS
 
         def reader_unwrap(node, reader, arguments, offset, self_node)
           name_node = reader_name_node(reader)

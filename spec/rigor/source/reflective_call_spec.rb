@@ -47,8 +47,8 @@ RSpec.describe Rigor::Source::ReflectiveCall do
       "o.send(name, 1)" =>
         { name: nil, name_node: "name", offset: 1, self: "o", owner: nil, via: :send, public_only: false,
           arguments: ["1"] },
-      'o.send("#{m}_x", 1)' =>
-        { name: nil, name_node: '"#{m}_x"', offset: 1, self: "o", owner: nil, via: :send, public_only: false,
+      "o.send(\"\#{m}_x\", 1)" =>
+        { name: nil, name_node: "\"\#{m}_x\"", offset: 1, self: "o", owner: nil, via: :send, public_only: false,
           arguments: ["1"] },
       # A splat hides where the selector ends.
       "o.send(*args)" =>
@@ -188,10 +188,10 @@ RSpec.describe Rigor::Source::ReflectiveCall do
     {
       ["o.send(:push)", :push] => true, ["o.send(:push)", :pop] => false,
       ["o.send(name)", :push] => true, ["o.send(*xs)", :push] => true,
-      ['o.send("#{m}_x")', :a_x] => true, ['o.send("#{m}_x")', :push] => false,
-      ['o.send(:"x_#{m}")', :x_y] => true, ['o.send(:"x_#{m}")', :y_x] => false,
+      ["o.send(\"\#{m}_x\")", :a_x] => true, ["o.send(\"\#{m}_x\")", :push] => false,
+      ["o.send(:\"x_\#{m}\")", :x_y] => true, ["o.send(:\"x_\#{m}\")", :y_x] => false,
       # The pattern could spell `send`, which would forward to the next argument.
-      ['o.send("#{m}send", :push)', :push] => true, ['o.send("#{m}send")', :push] => false,
+      ["o.send(\"\#{m}send\", :push)", :push] => true, ["o.send(\"\#{m}send\")", :push] => false,
       ['o.send("\xff")', :push] => false
     }.each do |(source, name), expected|
       it "answers #{expected} for #{source} and #{name.inspect}" do

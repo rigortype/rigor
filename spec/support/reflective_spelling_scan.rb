@@ -86,8 +86,8 @@ module ReflectiveSpellingScan
     end
 
     def prism_node_class?(node)
-      node.is_a?(Prism::ConstantPathNode) && node.name.end_with?("Node") && node.parent.is_a?(Prism::ConstantReadNode) &&
-        node.parent.name == :Prism
+      node.is_a?(Prism::ConstantPathNode) && node.name.end_with?("Node") &&
+        node.parent.is_a?(Prism::ConstantReadNode) && node.parent.name == :Prism
     end
 
     def spellings_role?(node)
@@ -107,9 +107,9 @@ module ReflectiveSpellingScan
 
   # Every `lib/` file but the seam, relative to `lib/`.
   def lib_sources
-    Dir.glob(File.join(LIB, "**", "*.rb")).sort.filter_map do |path|
+    Dir.glob(File.join(LIB, "**", "*.rb")).filter_map do |path|
       relative = path.delete_prefix("#{LIB}/")
       [relative, File.read(path, encoding: Encoding::UTF_8)] unless relative == SEAM
-    end.to_h
+    end.sort.to_h
   end
 end

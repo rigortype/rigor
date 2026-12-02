@@ -159,6 +159,23 @@ module DispatchAnswerCensus
       rule: "Slip: `declared_singleton_return` translates the declared `new` as an instance member",
       find: [[/class_name: class_name, kind: :singleton, method_name: context\.method_name/,
               "class_name: class_name, kind: :instance, method_name: context.method_name"]]
+    },
+    # Review round 2 (#3590): array-conversion slips a move of `array_conversion_free?` can make (M3).
+    {
+      id: "conv-core-order",
+      rule: "Slip: `array_conversion_free?` asks the core free list before the project's hooks",
+      find: [[/^( +return false if project_defines_array_conversion\?\(name, scope\)\n)( +return true if ARRAY_CONVERSION_FREE_CORE_CLASSES\.include\?\(name\)\n)/,
+              "\\2\\1"]]
+    },
+    {
+      id: "conv-source-owner",
+      rule: "Slip: the source hook is asked of the receiver's class, not of each owner",
+      find: [[/scope\.discovered_method\?\(owner, hook, :instance\)/, "scope.discovered_method?(name, hook, :instance)"]]
+    },
+    {
+      id: "conv-pre-eval-owner",
+      rule: "Slip: the `pre_eval:` hook is asked of the receiver's class, not of each owner",
+      find: [[/patched&\.lookup\(class_name: owner,/, "patched&.lookup(class_name: name,"]]
     }
   ].freeze
 end

@@ -79,6 +79,7 @@
 require "fileutils"
 require "json"
 require "open3"
+require "prism"
 require "optparse"
 require "rbconfig"
 require "stringio"
@@ -114,6 +115,7 @@ module DispatchAnswerCensus
   # Set in a `--measure` child's environment to the comma-separated files whose coverage it reports.
   COVERAGE_ENV = "RIGOR_DISPATCH_CENSUS_COVERAGE"
   DEFAULT_COVERAGE_TARGETS = ["lib/rigor/inference/method_dispatcher/rbs_dispatch.rb"].freeze
+  COVERAGE_ALLOW = File.join(__dir__, "dispatch_answer_census", "coverage_allow.yml")
   TREE_PATHS = ["spec/integration/fixtures", "lib", "sig", ".rigor.dist.yml", EngineAllocAB::GATES_CONFIG].freeze
 
   # The child's log. One per process.
@@ -458,6 +460,20 @@ module DispatchAnswerCensus
       end
     end
 
+    # `{ target => [[line, item], ...] }`: each unreached line (`item` "line") and branch arm (`item` the arm key), with
+    # the source line it sits on.
+    def unreached
+      @targets.to_h do |target|
+        entry = @tally[target]
+        next [target, nil] if entry.nil?
+
+        lines = entry["lines"]
+        items = lines.each_index.select { |index| lines[index]&.zero? }.map { |index| [index + 1, "line"] }
+        entry["branches"].each { |arm, count| items << [arm[/@(\d+):/, 1].to_i, arm] if count.zero? }
+        [target, items.sort_by { |line, item| [line, item] }]
+      end
+    end
+
     # One line per target: the executable lines and branch arms no run reached.
     def report
       @targets.map do |target|
@@ -472,6 +488,83 @@ module DispatchAnswerCensus
           "#{entry['branches'].size} branch arms never ran\n  lines: #{DispatchAnswerCensus.ranges(missed)}\n" \
           "  arms: #{arms.sort_by { |arm| arm.to_i }.join(' ')}"
       end
+    end
+  end
+
+  # The coverage rule, enforced: every unreached line and branch arm of a target must match an allow-list entry, and
+  # (when `stale` is true, the run having covered every built-in corpus) every entry must match something. An entry
+  # names a `method` (the innermost `def` holding the line), an `expression` (a substring of the source line) or a
+  # `pattern` (a regexp over it), and may add `file` and `rescue: true` (the line is in the method's `rescue` clause);
+  # one that names none of the first three is refused, so the list holds no blanket allow.
+  def coverage_problems(tally, allow, engine_dir, stale: false)
+    problems = []
+    used = Array.new(allow.size, false)
+    tally.unreached.each do |target, items|
+      next problems << "coverage #{target}: not loaded by any run" if items.nil?
+
+      source = File.readlines(File.join(engine_dir, target))
+      shape = SourceShape.new(source.join)
+      items.each do |line, item|
+        hits = allow.each_index.select { |index| allow_matches?(allow[index], target, line, source, shape) }
+        hits.each { |index| used[index] = true }
+        next unless hits.empty?
+
+        problems << "coverage #{target}:#{line} #{item == 'line' ? 'line' : "arm #{item}"} never ran and no " \
+                    "allow-list entry names it (in #{shape.method_at(line) || 'no method'}): #{source[line - 1].strip}"
+      end
+    end
+    if stale
+      allow.each_with_index do |entry, index|
+        problems << "coverage allow-list entry matches nothing unreached: #{entry.inspect}" unless used[index]
+      end
+    end
+    problems
+  end
+
+  def allow_matches?(entry, target, line, source, shape)
+    return false if entry["file"] && entry["file"] != target
+    return false if entry["method"] && shape.method_at(line) != entry["method"]
+    return false if entry["expression"] && !source[line - 1].to_s.include?(entry["expression"])
+    return false if entry["pattern"] && !Regexp.new(entry["pattern"]).match?(source[line - 1].to_s)
+    return false if entry["rescue"] && !shape.in_rescue?(line)
+
+    true
+  end
+
+  # The allow-list, validated: each entry names a reason and at least one of `method`, `expression`, `pattern`.
+  def load_allow(path = COVERAGE_ALLOW)
+    entries = YAML.safe_load_file(path) || []
+    entries.each do |entry|
+      raise ArgumentError, "coverage allow-list entry without a reason: #{entry.inspect}" if entry["reason"].to_s.strip.empty?
+      next if entry.values_at("method", "expression", "pattern").any?
+
+      raise ArgumentError, "coverage allow-list entry names no method, expression or pattern: #{entry.inspect}"
+    end
+    entries
+  end
+
+  # Where each line of a source file sits: its innermost `def`, and whether it is in a `rescue` clause.
+  class SourceShape
+    def initialize(text)
+      @defs = []
+      @rescues = []
+      walk(Prism.parse(text).value)
+    end
+
+    def method_at(line)
+      @defs.select { |_, first, last| first <= line && line <= last }.min_by { |_, first, last| last - first }&.first&.to_s
+    end
+
+    def in_rescue?(line) = @rescues.any? { |first, last| first <= line && line <= last }
+
+    private
+
+    def walk(node)
+      case node
+      when Prism::DefNode then @defs << [node.name, node.location.start_line, node.location.end_line]
+      when Prism::RescueNode then @rescues << [node.location.start_line, node.location.end_line]
+      end
+      node.compact_child_nodes.each { |child| walk(child) }
     end
   end
 
@@ -688,7 +781,13 @@ module DispatchAnswerCensus
       problems.concat(load_path_problems(File.join(scratch, "base"), head_dir, File.join(tree, FIXTURE))) if
         options[:base] && options[:load_paths]
       problems.concat(self_test_problems(head_dir, File.join(tree, FIXTURE), scratch, coverage)) if options[:self_test]
-      puts coverage.report if coverage
+      if coverage
+        puts coverage.report
+        if options[:self_test] || options[:explicit_coverage_targets]
+          full = options[:base] && (%w[parity fixtures inference] - options[:corpora]).empty?
+          problems.concat(coverage_problems(coverage, load_allow, head_dir, stale: full))
+        end
+      end
       puts(problems.empty? ? verdict(options) : problems)
       problems.empty? ? 0 : 1
     end
@@ -699,6 +798,7 @@ module DispatchAnswerCensus
     passed << "census identical" if options[:base]
     passed << "TypingState.slots identical per load path" if options[:base] && options[:load_paths]
     passed << "all #{MUTANTS.size} pinned signatures reproduced" if options[:self_test]
+    passed << "every unreached line and arm allow-listed" if options[:self_test] || options[:explicit_coverage_targets]
     "dispatch answer census: #{passed.join('; ')}"
   end
 
@@ -771,7 +871,9 @@ if $PROGRAM_NAME == __FILE__
     parser.on("--record-signatures") { options[:record] = true }
   end.parse!
   abort("--head is required") unless options[:head]
-  options[:coverage_targets] = DispatchAnswerCensus::DEFAULT_COVERAGE_TARGETS if options[:coverage_targets].empty?
+  options[:explicit_coverage_targets] = !options[:coverage_targets].empty?
+  options[:coverage] ||= options[:explicit_coverage_targets]
+  options[:coverage_targets] = (DispatchAnswerCensus::DEFAULT_COVERAGE_TARGETS + options[:coverage_targets]).uniq
   abort("--base, --self-test or --record-signatures is required") unless options[:base] || options[:self_test] ||
                                                                          options[:record]
   options[:corpora] = %w[parity fixtures inference] if options[:corpora].empty? && options[:corpus_dirs].empty?

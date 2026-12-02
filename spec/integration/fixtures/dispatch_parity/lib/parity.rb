@@ -105,6 +105,15 @@ class ConvSrc
   def to_ary = [1, 2]
 end
 
+# A conversion hook on a class of the core free list, and on an RBS ancestor of an RBS-only receiver.
+class Regexp
+  def to_ary = [1, 2]
+end
+
+class ConvBase
+  def to_ary = [1, 2]
+end
+
 class W; end
 class V; end
 class Middle < Hash; end
@@ -162,10 +171,69 @@ class Gen; end
 DataRow = Data.define(:a)
 StructRow = Struct.new(:a)
 
+class InclRet
+  include Mixin
+end
+
+class InclDyn
+  include Mixin
+
+  class_eval("def made = 1", __FILE__, __LINE__)
+end
+
+class InclPatched
+  include Mixin
+end
+
+class SubConv < Conv; end
+
+class SubIODyn < IO
+  class_eval("def made = 1", __FILE__, __LINE__)
+end
+
+class GenR
+  def fm = []
+end
+
+class Folds; end
+class W2; end
+
+class MyRuleOverride < Rigor::Plugin::Base
+  def self.node_rule(klass, &)
+    Rigor.dump_type(klass) # row: def_declaration_bridge
+    klass
+  end
+
+  def to_s(*)
+    Rigor.dump_type(self) # row: def_declaration_object_surface
+    ""
+  end
+end
+
+module RuleHelpersAttr
+  attr_reader :node_rule
+end
+
+class MyRuleAttr < Rigor::Plugin::Base
+  extend RuleHelpersAttr
+end
+
+class FoldsR
+  def sngr(*) = nil
+end
+
+class GenT; end
+
+def tdef(*) = nil
+
+class MyRuleUnsettled < Rigor::Plugin::Base; end
+MyRuleUnsettled.extend(RuleHelpers)
+
 class Reach
   def reach(flag, any)
     src = Src.new
     k = K.new
+    gen_early = src.gen
     u = src.int_or_str
     Rigor.dump_type(k.kn(k: u, j: 1)) # row: fall_through_kn
     Rigor.dump_type(1.step(10, by: (flag ? 1 : 2.0))) # row: fall_through_step
@@ -181,6 +249,12 @@ class Reach
     Rigor.dump_type([conv_m_a, conv_m_b]) # row: conv_module
     conv_s_a, conv_s_b = ConvSrc.new
     Rigor.dump_type([conv_s_a, conv_s_b]) # row: conv_project
+    conv_r_a, conv_r_b = gen_early.re
+    Rigor.dump_type([conv_r_a, conv_r_b]) # row: conv_core_hooked
+    conv_a_a, conv_a_b = ConvKid.new
+    Rigor.dump_type([conv_a_a, conv_a_b]) # row: conv_ancestor_source_hook
+    conv_p_a, conv_p_b = ConvKid2.new
+    Rigor.dump_type([conv_p_a, conv_p_b]) # row: conv_ancestor_pre_eval_hook
     Rigor.dump_type(Incl.new.mix(1) { |v| Rigor.dump_type(v) }) # row: mixin_block
     Rigor.dump_type(SubIO.new(1).each_line { |line| Rigor.dump_type(line) }) # row: core_block
     Rigor.dump_type(Leaf.new.key?(1)) # row: patched_ancestor
@@ -218,5 +292,92 @@ class Reach
     twin = flag ? k : KTwin.new
     Rigor.dump_type(twin.pos(1) { |v| Rigor.dump_type(v) }) # row: union_receiver_agrees
     Rigor.dump_type(k.kw(k: k.mk_sealed(any)) { |v| Rigor.dump_type(v) }) # row: kw_facet
+  end
+  def reach_more(flag, any)
+    src = Src.new
+    k = K.new
+    gen = src.gen
+    folds = Folds.new
+    unsealed = k.mk_unsealed(any)
+    Rigor.dump_type(W2.new(1)) # row: declared_new_inferred
+    Rigor.dump_type(src.ibox.get) # row: interface_generic
+    Rigor.dump_type(K <=> K) # row: identity_spaceship_singleton
+    Rigor.dump_type(InclRet.new.mixret) # row: mixin_returns_ancestry
+    Rigor.dump_type(InclDyn.new.mix(1)) # row: mixin_dynamic_surface
+    Rigor.dump_type(InclPatched.new.mix(1)) # row: mixin_patched
+    Rigor.dump_type(SubConv.new.to_ary) # row: core_ancestor_not_core
+    Rigor.dump_type(SubIODyn.new(1).each_line { |line| Rigor.dump_type(line) }) # row: core_ancestor_dynamic_surface
+    MyRuleUnsettled.node_rule(P0) { |node| Rigor.dump_type(node) } # row: plugin_ancestor_unsettled
+    Rigor.dump_type(k.kw(k: unsealed) { |v| Rigor.dump_type(v) }) # row: kw_dynamic_union
+    Rigor.dump_type(src.floats.sum(1)) # row: sum_int_seed_floats
+    Rigor.dump_type((1..3).sum(0.5)) # row: sum_range_float_seed
+    Rigor.dump_type(src.ints.sum(1r)) # row: sum_rational_seed
+    Rigor.dump_type(GenR.new.fm { |x| x > 1 ? x : nil }) # row: falsey_arms_redefined
+    Rigor.dump_type(folds.fold(1.5) { |_x| 1 }) # row: fold_classes_differ
+    Rigor.dump_type(folds.fold(*src.ints) { |x| x }) # row: fold_splat
+    Rigor.dump_type(folds.fold_tail(1, 2) { |x| x }) # row: fold_trailing
+    Rigor.dump_type(folds.fold_kw(1, k: 2) { |x| x }) # row: fold_keyword
+    Rigor.dump_type(folds.fold_nested([1]) { |x| x }) # row: fold_nested
+    Rigor.dump_type(folds.fold_opt { |x| x }) # row: fold_absent
+    Rigor.dump_type(folds.fold_self(1) { 1 }) # row: fold_block_self
+    Rigor.dump_type(folds.fold(gen.pint) { |x| x }) # row: fold_integer_range
+    Rigor.dump_type(folds.fold(gen.nes) { |_x| "a" }) # row: fold_refined
+    Rigor.dump_type(folds.fold(k) { |_x| k }) # row: fold_open_class
+    Rigor.dump_type(k.sng(Class.new { def x = 1 })) # row: singleton_class_factory
+    Rigor.dump_type(folds.sng2(P2, P3) { |v| Rigor.dump_type(v) }) # row: singleton_twice
+    Rigor.dump_type(folds.rng_pair(1..3)) # row: range_pair
+    Rigor.dump_type(folds.rng_pair(src.ints.first..src.ints.last)) # row: range_nominal
+    Rigor.dump_type(folds.rng_pair(flag ? 1..2 : "a".."b")) # row: range_union
+  end
+  def reach_arms(flag, any)
+    src = Src.new
+    k = K.new
+    gen = src.gen
+    folds = Folds.new
+    u = src.int_or_str
+    xs = src.ints
+    bi = src.box_int
+    sealed = k.mk_sealed(any)
+    Rigor.dump_type(src.iface.two(&gen.maybe_pr)) # row: interface_nilable_disagree
+    MyRuleAttr.node_rule(P0) { |node| Rigor.dump_type(node) } # row: plugin_ancestor_attr_ahead
+    Rigor.dump_type(k.kw4(a: u, b: u, c: u, d: u) { |v| Rigor.dump_type(v) }) # row: kw_over_limit
+    Rigor.dump_type(xs.sum) # row: sum_no_seed
+    Rigor.dump_type(xs.sum(1.0)) # row: sum_float_over_ints
+    Rigor.dump_type(src.floats.sum(1r)) # row: sum_rational_over_floats
+    Rigor.dump_type(folds.fold_post(1, 2) { |x| x }) # row: fold_post
+    Rigor.dump_type(folds.fold_rest(1) { |x| x }) # row: fold_rest
+    Rigor.dump_type(folds.fold_two(1) { |x| x }) # row: fold_second_absent
+    Rigor.dump_type(folds.sngm(P0, 1) { |v| Rigor.dump_type(v) }) # row: singleton_concrete
+    Rigor.dump_type(folds.sngns(Rigor::Plugin::Base, 1)) # row: singleton_namespaced
+    Rigor.dump_type(k.sng(P2.tap {})) # row: singleton_block_argument
+    Rigor.dump_type(k.sng(::Class.new {})) # row: singleton_rooted_factory
+    Rigor.dump_type(bi.mixt(1, "s")) # row: type_var_class_param
+    Rigor.dump_type(folds.rngi(1..2, "s")) # row: range_concrete_param
+    Rigor.dump_type(bi.rngt(1..2, "s")) # row: range_class_param
+    Rigor.dump_type(folds.rng_pair(xs)) # row: range_not_range
+    Rigor.dump_type(folds.rng_pair(src.range_mixed)) # row: range_union_element
+    Rigor.dump_type(folds.rng_pair(src.range_lit)) # row: range_literal_element
+    Rigor.dump_type(folds.tdef(1)) # row: type_var_top_level_def
+    Rigor.dump_type(GenT.new.fmt { |x| x > 1 ? x : true }) # row: falsey_arms_true
+    Rigor.dump_type(k.blk("s") { |v| Rigor.dump_type(v) }) # row: probe_no_match
+    Rigor.dump_type(FoldsR.new.sngr(P2) { |v| Rigor.dump_type(v) }) # row: singleton_redefined
+    Rigor.dump_type(k.kwp(*xs, k: 1) { |v| Rigor.dump_type(v) }) # row: kw_splat
+    Rigor.dump_type(k.kwp(sealed, k: u) { |v| Rigor.dump_type(v) }) # row: kw_union_faceted_positional
+    Rigor.dump_type(xs.each.sum { |x| x }) # row: sum_enum_no_seed
+    Rigor.dump_type(xs.each.sum(1.0) { |x| x }) # row: sum_enum_float_seed
+    Rigor.dump_type(xs.each.sum(1) { |_x| 1.5 }) # row: sum_enum_float_member
+    Rigor.dump_type(src.strs.each.sum("") { |s| s }) # row: sum_enum_unranked
+    Rigor.dump_type(xs.each.sum(1r)) # row: sum_enum_rational_no_block
+    Rigor.dump_type(xs.each.sum(k) { |_x| k }) # row: sum_enum_open_member
+    Rigor.dump_type(folds.fold(gen.ffloat) { |x| x }) # row: fold_float_range
+    Rigor.dump_type(DataRow.members) # row: receiver_data_class_members
+    Rigor.dump_type(StructRow.members) # row: receiver_struct_class_members
+    Rigor.dump_type(folds.ibound(src.ibox)) # row: type_var_interface_bound
+    Rigor.dump_type(k.sng(Rigor::Plugin::Base.new {})) # row: singleton_nested_factory
+    Rigor.dump_type(xs.each.sum(1.0)) # row: sum_enum_float_seed_no_block
+    Rigor.dump_type(xs.each.sum(1r) { |x| x }) # row: sum_enum_rational_seed
+    Rigor.dump_type(k.opt("s", &gen.maybe_pr)) # row: probe_no_match_block_pass
+    Rigor.dump_type(k.blk(:sym) { |v| Rigor.dump_type(v) }) # row: probe_no_match_symbol
+    Rigor.dump_type(flag) # row: reach_arms_guard
   end
 end

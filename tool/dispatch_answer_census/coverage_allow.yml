@@ -1,0 +1,133 @@
+# The lines and branch arms of the RBS tier no corpus of gate C reaches, each with why (#3570, review round 2).
+#
+# `tool/dispatch_answer_census.rb` fails when a coverage target has an unreached line or arm that no entry here names,
+# and, after a run over every built-in corpus, when an entry here names nothing unreached. An entry names a `method`
+# (the innermost `def`), an `expression` (a substring of the source line) or a `pattern` (a regexp over it), and may
+# add `file` and `rescue: true`; never a line number, so a pure move keeps it. Reach an arm with a parity row
+# (`spec/integration/fixtures/dispatch_parity/`) before allowing it here.
+
+# --- Defensive guards a `rigor check` run never takes ---
+- pattern: 'environment\.nil\?|unless environment\.rbs_loader|environment&\.|registry(&\.|\.nil\?)|loader\.nil\?|if scope\.nil\?'
+  reason: >-
+    Guards for an absent environment, RBS loader, plugin registry or scope. A check run always threads all four into
+    the tier's entries and their helpers; the guards serve direct callers in specs and the language server.
+- pattern: 'respond_to\?\(:|return (false|nil) if (method_types|declared_on|params|arguments)\.nil\?'
+  reason: >-
+    Duck-typing guards over RBS gem objects (a definition, method type, function, type parameter) and the nil they
+    leave behind. The RBS gem's objects always answer these readers.
+- pattern: 'definition\.nil\?'
+  reason: >-
+    An RBS-known class whose definition does not build. A definition that fails to build is quarantined at environment
+    load (`rbs.coverage.definition-build-failed`), so no class reaching these lines lacks one.
+- pattern: 'method_name\.nil\?'
+  reason: A call site always names its method; the guard serves a call site Array built without one.
+- pattern: 'call_node\.arguments&\.arguments|unless call_node\.is_a\?\(Prism::CallNode\)'
+  reason: >-
+    The call's argument list is read only for a `CallNode` whose arguments are the non-empty list the tier received, so
+    neither the non-call node nor the missing argument list reaches these arms.
+- pattern: 'interface_definition\(name\)&\.'
+  reason: >-
+    An interface the receiver descriptor named but the loader cannot define. The descriptor names only an interface the
+    environment declares.
+- pattern: 'return NO_TYPE_VARS if (param_names\.empty\?|receiver_args\.size > param_names\.size)|\.args\.size == 1|type_args\.size == 1'
+  reason: >-
+    A type with the wrong number of type arguments for its class or interface (`Range` takes exactly one). RBS
+    validation rejects such a type before the tier reads it.
+- pattern: 'returns\.any\?\(&:nil\?\)|return nil if type\.nil\?'
+  reason: >-
+    A declared return the translator cannot read answers nil. The translator answers a type (`Dynamic[top]` at worst)
+    for every RBS type a loaded environment holds.
+- method: probe_block_param_types_union
+  expression: results.empty?
+  reason: A union has at least two members, so the map over them is never empty.
+- method: closed_value_class
+  expression: class_name&.delete_prefix
+  reason: A `Nominal` always names its class.
+
+# --- Exhaustive dispatch and switched-off modes ---
+- method: member_carrier_descriptor
+  pattern: 'case receiver|Type::DataClass|Type::StructClass'
+  reason: >-
+    The `case` is reached only for the four member carriers its caller matched. A `Data` or `Struct` class object is
+    answered by `DataFolding` / `StructFolding` above this tier (rows `receiver_data_class*` and
+    `receiver_struct_class*` never reach it).
+- method: lookup_method_on
+  expression: case kind
+  reason: Lookup is asked only for `:instance` or `:singleton`; an interface member is read by `interface_method`.
+- method: class_factory_call?
+  pattern: 'name = case receiver|Prism::ConstantPathNode'
+  reason: >-
+    The class-factory recognizer's receiver arms for a non-constant receiver and a namespaced constant. A
+    `Foo::Class.new { }` or `x.new { }` argument against a `singleton(T)` parameter fails `call.argument-type-mismatch`
+    before the binding is asked (row `singleton_nested_factory`).
+- method: facet_descriptor
+  reason: Interface dispatch is switched off only inside `RbsDispatch.without_interface_dispatch` (sig-gen, ADR-130's parity spec).
+- pattern: 'open_receiver\?'
+  reason: No bundled plugin the fixture loads declares an ADR-26 open receiver.
+
+# --- Audit and recording paths ---
+- pattern: 'MemoAudit\.enabled\?|collect_rbs_complete_member_names\(environment\)|compute_core_stdlib_ancestor_method\(|compute_included_module_method\('
+  reason: >-
+    The `MemoAudit` (ADR-129 WD5) paths of the three memos: the audit-suspended recompute and the memo hit's audit
+    block. The audit is enabled only by the memo-audit specs and `RIGOR_MEMO_AUDIT`, never by gate C.
+- method: store_unless_recorded
+  reason: The recording branch runs only while `DependencyRecorder` records (an incremental run); gate C runs with `--no-cache`.
+
+# --- Rescue bodies: no valid signature environment raises into them ---
+- method: dispatch_one
+  rescue: true
+  reason: >-
+    RBS's definition builder raising on a broken hierarchy. Such a class is quarantined at load
+    (`rbs.coverage.definition-build-failed`). Gate C's `NameError` count and the `rescue-dropped` mutant cover what a move
+    can do here.
+- method: returns_the_walked_ancestry?
+  rescue: true
+  reason: A return type that cannot be read; the RBS gem always yields one. The M1 mutant raises into it.
+- method: probe_block_param_types_one
+  rescue: true
+  reason: As `dispatch_one`'s; the `rescue-probe-swallow` mutant raises into it.
+
+# --- Pathological or unobserved shapes ---
+- pattern: 'depth > RETURN_TYPE_UNWRAP_DEPTH'
+  reason: The nesting guard against a cyclic or pathological signature; no real signature nests nine levels.
+- pattern: 'if type_vars\.key\?\('
+  reason: >-
+    A method-level type variable that shadows a class-level one of the same name. RBS rejects the shadowing
+    declaration, so the receiver's binding never already holds a method's own variable.
+- method: shadowed_in_ruby_order?
+  expression: stop.nil?
+  reason: >-
+    The bridged ancestor missing from the resolution chain. The breadth-first walk found the ancestor through the same
+    discovery tables the chain is built from, so a settled chain always holds it.
+- method: allowed_rbs_complete_extended_module
+  expression: seen[current]
+  reason: >-
+    A class revisited by the extend walk. Only a superclass cycle or a diamond in the superclass chain revisits one,
+    and Ruby has neither.
+- method: sum_seed_classes
+  expression: fun.required_positionals.empty? && fun.optional_positionals.empty?
+  reason: >-
+    An `Enumerable#sum` overload with no positional parameter selected by a call that passes a seed. Selection never
+    pairs a seed argument with the seedless overload.
+- method: extract_block_param_types
+  expression: return [] unless method_type
+  reason: >-
+    The probe's selection answering no overload. With `block_fallback: false` the no-match fallback
+    (`no_match_fallback.rb`) answers the first overload that takes no block, or the first, whenever the method
+    declares one.
+- method: within_upper_bound?
+  expression: bound.is_a?(RBS::Types::ClassInstance)
+  reason: >-
+    A method type variable bounded by something other than a class (an interface). No fixture call reached the bound
+    check with one; an interface-bounded variable called with a nominal argument and with an interface value were
+    both tried.
+- method: distributed_keyword_return
+  expression: selector_self =
+  reason: >-
+    Keyword distribution on a `Dynamic` self. No fixture call reached it; a `Dynamic[K]` receiver from a #521 join
+    calling a keyword-union method was tried.
+- method: distributed_argument_return
+  expression: record_dispatch_provenance(
+  reason: >-
+    A positional distribution whose lists all reach one overload other than `chosen`. Every list selecting `chosen`
+    answers as not distributed, and `chosen` is what the whole argument selects, so no measured call reaches it.

@@ -5,6 +5,8 @@
 # file. Nothing here runs an engine; `--self-test` does that (its use is in the tool's header).
 
 require "spec_helper"
+require "tmpdir"
+require "yaml"
 
 require_relative "../../tool/dispatch_answer_census"
 
@@ -104,8 +106,8 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
       expect(pinned.keys).to match_array(DispatchAnswerCensus::MUTANTS.map { |mutant| mutant[:id] })
     end
 
-    it "pins twenty-three mutants" do
-      expect(pinned.size).to eq(23)
+    it "pins twenty-six mutants" do
+      expect(pinned.size).to eq(26)
     end
 
     it "pins the control as changing nothing" do
@@ -138,6 +140,69 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
 
     it "says when no run loaded a target" do
       expect(DispatchAnswerCensus::CoverageTally.new(["y.rb"]).report).to eq(["coverage y.rb: not loaded by any run"])
+    end
+  end
+
+  describe "the coverage rule" do
+    let(:source) do
+      <<~RUBY
+        def guarded(x)
+          return nil if x.nil?
+
+          x + 1
+        rescue StandardError
+          0
+        end
+
+        def other = 1
+      RUBY
+    end
+
+    def problems(allow, unreached, stale: false)
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "x.rb"), source)
+        tally = DispatchAnswerCensus::CoverageTally.new(["x.rb"])
+        lines = Array.new(source.lines.size) { |index| unreached.include?(index + 1) ? 0 : 1 }
+        tally.add("x.rb" => { "lines" => lines, "branches" => { "2:if/then@2:2" => 0, "2:if/else@2:2" => 1 } })
+        DispatchAnswerCensus.coverage_problems(tally, allow, dir, stale: stale)
+      end
+    end
+
+    it "fails an unreached line and an unreached arm no entry names" do
+      found = problems([], [6])
+      expect(found.size).to eq(2)
+      expect(found.join("\n")).to include("x.rb:6 line", "x.rb:2 arm 2:if/then@2:2")
+    end
+
+    it "passes what an entry names by method and expression, and by a rescue clause" do
+      allow = [{ "method" => "guarded", "expression" => "x.nil?", "reason" => "r" },
+               { "method" => "guarded", "rescue" => true, "reason" => "r" }]
+      expect(problems(allow, [6])).to be_empty
+    end
+
+    it "does not let an entry for one method allow another" do
+      allow = [{ "method" => "other", "expression" => "x.nil?", "reason" => "r" }]
+      expect(problems(allow, []).join).to include("arm 2:if/then")
+    end
+
+    it "fails a stale entry once every corpus ran" do
+      allow = [{ "pattern" => "x\\.nil\\?", "reason" => "r" }, { "expression" => "never here", "reason" => "r" }]
+      expect(problems(allow, [], stale: true).join).to include("matches nothing unreached")
+      expect(problems(allow, [], stale: false)).to be_empty
+    end
+
+    it "refuses an entry that names no method, expression or pattern, or gives no reason" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "allow.yml")
+        File.write(path, YAML.dump([{ "rescue" => true, "reason" => "r" }]))
+        expect { DispatchAnswerCensus.load_allow(path) }.to raise_error(ArgumentError, /names no method/)
+        File.write(path, YAML.dump([{ "method" => "m" }]))
+        expect { DispatchAnswerCensus.load_allow(path) }.to raise_error(ArgumentError, /without a reason/)
+      end
+    end
+
+    it "loads the checked-in allow-list, every entry with a reason and an anchor" do
+      expect(DispatchAnswerCensus.load_allow.size).to be_between(1, 30)
     end
   end
 

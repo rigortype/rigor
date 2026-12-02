@@ -13,11 +13,18 @@ module Rigor
       def pos: (Integer) { (P0) -> void } -> :r0
              | (String) { (P1) -> void } -> :r1
       def opt: (Integer) ?{ (P0) -> void } -> :r0
+      def two: () -> :r0
+             | () { (P0) -> void } -> :r1
+    end
+
+    interface _ParityBox[T]
+      def get: () -> T
     end
 
     class Base
       def self.node_rule: (singleton(P0)) { (P0) -> void } -> void
                         | (untyped) { (P1) -> void } -> void
+      def to_s: () -> String
     end
   end
 end
@@ -36,6 +43,11 @@ class Src
   def int: () -> Integer
   def mixin: () -> Mixin
   def gen: () -> Gen
+  def ibox: () -> Rigor::Plugin::_ParityBox[Integer]
+  def floats: () -> Array[Float]
+  def range_mixed: () -> Range[Integer | Float]
+  def range_lit: () -> Range[:a]
+  def strs: () -> Array[String]
 end
 
 class K
@@ -134,6 +146,74 @@ class Gen
   def maybe_pr: () -> (^(P0) -> void)?
   %a{rigor:v1:return: non-empty-string}
   def nes: () -> String
+  %a{rigor:v1:return: finite-float}
+  def ffloat: () -> Float
   %a{rigor:v1:return: positive-int}
   def pint: () -> Integer
+  def re: () -> Regexp
+end
+
+# The conversion hooks a project adds on an RBS ancestor, in source (`ConvBase`) and in `pre_eval:` (`ConvBase2`); the
+# receivers (`ConvKid`, `ConvKid2`) are RBS-only, so only the ancestor walk sees the hook.
+class ConvBase
+end
+
+class ConvKid < ConvBase
+end
+
+class ConvBase2
+end
+
+class ConvKid2 < ConvBase2
+end
+
+# Reach rows, review round 2: the arms gate C's coverage rule found unreached.
+class W2
+  %a{rigor:v1:inferred-return}
+  def self.new: (Integer) -> self
+end
+
+module Mixin
+  def mixret: () -> Mixin
+end
+
+class GenR
+  def fm: [U] () { (Integer) -> (U | nil | false) } -> Array[U]
+end
+
+class FoldsR
+  def sngr: [T] (singleton(T)) { (T) -> void } -> T
+end
+
+class Box[T]
+  def mixt: [U] (T, U) -> U
+  def rngt: [U] (Range[T], U) -> U
+end
+
+class K
+  def kw4: (a: Integer, b: Integer, c: Integer, d: Integer) { (P0) -> void } -> :r0
+         | (a: String, b: String, c: String, d: String) { (P1) -> void } -> :r1
+end
+
+class GenT
+  def fmt: [U] () { (Integer) -> (U | nil | true) } -> Array[U]
+end
+
+class Folds
+  def fold_post: [T] (T, *Integer, Integer) { (Integer) -> T } -> T
+  def fold_rest: [T] (T, *T) { (Integer) -> T } -> T
+  def fold_two: [T] (Integer, ?T) { (Integer) -> T } -> T
+  def sngm: [T] (singleton(P0), T) { (P0) -> void } -> T
+  def sngns: [T] (singleton(Rigor::Plugin::Base), T) -> T
+  def rngi: [A] (Range[Integer], A) -> A
+  def tdef: [T] (T) -> T
+  def ibound: [T < Rigor::Plugin::_ParityBox[Integer]] (T) -> T
+  def fold: [T] (T) { (Integer) -> T } -> T
+  def fold_tail: [T] (T, Integer) { (Integer) -> T } -> T
+  def fold_kw: [T] (T, k: T) { (Integer) -> T } -> T
+  def fold_nested: [T] (Array[T]) { (Integer) -> T } -> T
+  def fold_opt: [T] (?T) { (Integer) -> T } -> T
+  def fold_self: [T] (T) { () [self: T] -> T } -> T
+  def sng2: [T] (singleton(T), singleton(T)) { (T) -> void } -> T
+  def rng_pair: [A, B] (Range[A]) -> A
 end

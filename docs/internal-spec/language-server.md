@@ -73,8 +73,12 @@ a request scope: the file-digest and def-node resolver run scopes `rigor check` 
   request returns or raises, and the thread's run-scoped slots are released then. Nothing is reused from one
   request to the next, so a file edited on disk between two requests is read again by the second, and no parse
   is reused across buffer versions.
-- The scope changes how often a file is parsed, not what a request answers: a request answers what it answered
-  with no scope.
+- A request MUST answer what `rigor check` answers for the same code. It differs from the answer it gave with no
+  scope only where the resolver rehydrates a def's recorded `Module.nesting`: a def in a compact `class Outer::Flat`
+  body no longer reads `Outer`'s constants, as Ruby does not. Elsewhere the scope changes how often a file is parsed,
+  not the answer.
+- The scope carries the configuration's `cache.validation` mode: with `digest`, every freshness check inside the
+  request re-hashes.
 - A request the server withholds (`RequestCancelled`, `ContentModified`) is not dispatched, so it opens no scope.
 
 *Implementation:* `Rigor::LanguageServer::RequestScope`, entered from `Server#dispatch`. *Pinned:*

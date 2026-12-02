@@ -346,6 +346,18 @@ members:
     copies:
     - lib/rigor/analysis/runner.rb
     - lib/rigor/inference/project_seed_tables.rb
+  header_anchors:
+    reads:
+    - lib/rigor/analysis/header_anchors.rb
+    - lib/rigor/analysis/incremental_session.rb
+    - lib/rigor/analysis/runner.rb
+    - lib/rigor/cache/incremental_snapshot.rb
+    - lib/rigor/inference/statement_evaluator.rb
+    copies:
+    - lib/rigor/analysis/incremental_session.rb
+    - lib/rigor/analysis/runner.rb
+    - lib/rigor/cache/incremental_snapshot.rb
+    - lib/rigor/inference/project_seed_tables.rb
   discovered_includes:
     reads:
     - lib/rigor/analysis/runner.rb

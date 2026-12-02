@@ -41,6 +41,11 @@ module DeclarationFactFixture
 
         def hidden = 1
       end
+
+      module Shelf
+        class Base::Slot
+        end
+      end
     RUBY
     "lib/widget.rb" => <<~RUBY
       module Greeting

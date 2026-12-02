@@ -61,6 +61,8 @@ module Rigor
     def discovered_method_visibilities = @discovery.discovered_method_visibilities
     def discovered_parameter_envelopes = @discovery.discovered_parameter_envelopes
     def discovered_superclasses = @discovery.discovered_superclasses
+    # Issue #3538 — `{name a compact header has by its nesting => name the fold settled for it}`.
+    def header_anchors = @discovery.header_anchors
 
     # Issue #1097 — `{file path => [[start_offset, end_offset, name, kind, owner], ...]}`, the def /
     # block / lambda body ranges {singleton_def_shadows_call?} / {instance_def_shadows_call?} order a

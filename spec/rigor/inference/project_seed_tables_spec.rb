@@ -48,6 +48,9 @@ RSpec.describe Rigor::Inference::ProjectSeedTables do
           end
         end
         alias $new_out $stdout
+        module Shelf
+          class Svc::Part; end
+        end
       RUBY
       "lib/svc.rb" => "class Svc\n  def run(n) = n\nend\n",
       "lib/caller.rb" => "class Caller\n  def go = Svc.new.run(LIMIT)\n  def peek = LIMIT\nend\n"

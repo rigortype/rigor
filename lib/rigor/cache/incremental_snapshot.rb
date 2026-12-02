@@ -233,7 +233,13 @@ module Rigor
       # row's and a `symbol_fingerprints` value) is taken under it, as is the bundle's `declaration_signature`. A
       # pre-55 fingerprint is of the def's slice alone and equals no new one, so a warm run over such a snapshot would
       # read every def of every changed file as edited; the bump rebuilds it cold instead.
-      SCHEMA = 55
+      # 56: ADR-134 slice F4, issue #3538 — the payload gains `header_anchors`, the compact headers the cross-file
+      # fold re-anchored at the run that wrote the snapshot (`{name by nesting => settled name}`), which a recheck
+      # compares with the ones it folds; a move re-analyses the project. A pre-56 blob carries none, which reads as
+      # unknown and so re-analyses the project too; the gate rejects it and the next run is cold. The fold also
+      # hands the rows to the per-file build, so a file's own tables name a re-anchored class as the project's do,
+      # which moves the answers cached for such a file.
+      SCHEMA = 56
 
       # The persisted per-file state.
       # `cache` maps an analyzed file to its diagnostics.
@@ -312,20 +318,24 @@ module Rigor
       # project's definitions, so the fingerprint's `pre_eval:` part (the listed files' bytes) does not bound it; a
       # recheck types it again and re-checks the `constant:` readers of every name whose key moved, appeared or
       # vanished. nil in a payload built without it reads as unknown, and the recheck re-analyses the project.
+      # Issue #3538 (ADR-134 slice F4) — `header_anchors` is the fold's re-anchored compact headers at the run that
+      # wrote the snapshot, `{name the header has by its nesting => name the fold settled}`; `{}` when it re-anchored
+      # none. A row moves with an edit to a file that names neither the header nor its class, so a recheck compares
+      # the table with the one it folds and re-analyses the project when they differ. nil reads as unknown.
       Payload = Data.define(:cache, :sources, :digests, :analyzed,
                             :symbol_sources, :ancestry_sources, :symbol_fingerprints,
                             :missing, :class_decls, :constant_decls, :seed_bundles, :plugin_fact_digest,
                             :return_summaries, :param_table,
                             :effect_collections, :effects_identity, :run_level_rows,
                             :effect_plugin_digest, :plugin_reads, :discovery_digests, :plugin_disclosures,
-                            :synthetic_surface_digest, :pre_eval_publication) do
+                            :synthetic_surface_digest, :pre_eval_publication, :header_anchors) do
         # `effect_plugin_digest` defaults to nil so a payload built without it (an older caller, a spec fixture)
         # reads as "unknown", which the session treats as moved. `plugin_reads` defaults to no reads, and
         # `discovery_digests` to no discovery-only files, and `plugin_disclosures` (#2020) to no replayed rows.
         # `synthetic_surface_digest` defaults to nil, the empty index's digest: a run that builds a non-empty one
         # reads it as moved. `pre_eval_publication` (#3535) defaults to nil, unknown: a recheck re-analyses the project.
         def initialize(effect_plugin_digest: nil, plugin_reads: {}, discovery_digests: {}, plugin_disclosures: {},
-                       synthetic_surface_digest: nil, pre_eval_publication: nil, **rest)
+                       synthetic_surface_digest: nil, pre_eval_publication: nil, header_anchors: nil, **rest)
           super
         end
       end
@@ -601,7 +611,8 @@ module Rigor
           plugin_disclosures: data.fetch(:plugin_disclosures, {}),
           discovery_digests: data.fetch(:discovery_digests, {}),
           synthetic_surface_digest: data[:synthetic_surface_digest],
-          pre_eval_publication: data[:pre_eval_publication]
+          pre_eval_publication: data[:pre_eval_publication],
+          header_anchors: data[:header_anchors]
         )
       end
       private :payload_from

@@ -4661,9 +4661,23 @@ module Rigor
 
         frame = ClassFrame.new(name: name, singleton: false)
         new_context = Source::ConstantPath.rooted?(path) ? [frame] : @class_context + [frame]
-        body_type, _body_scope = eval_class_body(node, new_context,
-                                                 Source::ConstantPath.pushed_nesting(@lexical_nesting, path))
+        new_nesting = Source::ConstantPath.pushed_nesting(@lexical_nesting, path)
+        new_context, new_nesting = anchored_header(new_context, new_nesting) unless scope.header_anchors.empty?
+        body_type, _body_scope = eval_class_body(node, new_context, new_nesting)
         [body_type, scope]
+      end
+
+      # Issue #3538 — a compact header the fold re-anchored (`class Outer::Leaf` inside `module Wrap`, which reopens
+      # `::Outer::Leaf` when the project declares `Outer` and no `Wrap::Outer`) opens the class the fold named, so
+      # the frame stack resets to that class alone, as it does for a rooted header (#708), and the entry the header
+      # pushes on the nesting chain takes the settled name while the enclosing entries stay beneath it: Ruby's
+      # `Module.nesting` there is `[Outer::Leaf, Wrap]`. Without this `self` in the body, and every `def` in it, was
+      # named `Wrap::Outer::Leaf`, a class the project tables do not hold.
+      def anchored_header(context, nesting)
+        settled = scope.header_anchors[context.map(&:name).join("::")]
+        return [context, nesting] unless settled
+
+        [[ClassFrame.new(name: settled, singleton: false)], nesting && [settled, *nesting.drop(1)].freeze]
       end
 
       def declined_self_header?(path)

@@ -461,6 +461,8 @@ module Rigor
         @project_discovered_superclasses = {}.freeze
         # Issue #682 — the `Module.nesting` each class / module declaration HEADER is written in.
         @project_discovered_header_nestings = {}.freeze
+        # Issue #3538 — the compact headers the fold re-anchored; nil until discovery ran ({#header_anchors}).
+        @project_header_anchors = nil
         @project_discovered_includes = {}.freeze
         # Issue #1123 — the instance-side prepend table (`prepend M`, and `Recv.prepend(M)`), in
         # instance-ancestor SEARCH order.
@@ -802,6 +804,13 @@ module Rigor
       # under. `{}` for a run that published nothing, and nil for a run whose pre-pass never ran (a result-cache
       # hit), which the session reads as unknown.
       attr_reader :pre_eval_publication_keys
+
+      # Issue #3538 (ADR-134 slice F4) — the compact headers the cross-file fold re-anchored in this run's project,
+      # `{name a header has by its nesting => name the fold settled}` (`Scope::DiscoveryIndex#header_anchors`). A row
+      # moves with an edit to a file that never names the header, so the session diffs this against the copy its
+      # cached files were analysed under ({Analysis::HeaderAnchors}). `{}` for a project with none, and nil for a run
+      # whose discovery never ran, which the session reads as unknown.
+      def header_anchors = @project_header_anchors
 
       # ADR-67 WD6c lift — computes the whole-project inferred-param table without running an analysis.
       # The incremental session calls this BEFORE deciding its re-analyse closure: the table's diff against
@@ -1841,7 +1850,7 @@ module Rigor
         @project_discovered_def_sources = discovery.discovered_def_sources
         @project_discovered_singleton_def_sources = discovery.discovered_singleton_def_sources
         @project_discovered_superclasses = discovery.discovered_superclasses
-        @project_discovered_header_nestings = discovery.discovered_header_nestings
+        apply_discovery_header_tables(discovery)
         apply_discovery_mixin_tables(discovery)
         @project_discovered_deferred_ranges = discovery.discovered_deferred_ranges
         apply_discovery_call_surface_tables(discovery)
@@ -1880,6 +1889,13 @@ module Rigor
         @project_singleton_class_sources = discovery.singleton_class_sources
         # Issue #3537 — each file's parse context, read only by {#symbol_fingerprints}.
         @project_parse_contexts = discovery.parse_contexts
+      end
+
+      # The header tables: the nesting each declaration header is written in (#682), and the compact headers the
+      # fold re-anchored (#3538).
+      def apply_discovery_header_tables(discovery)
+        @project_discovered_header_nestings = discovery.discovered_header_nestings
+        @project_header_anchors = discovery.header_anchors
       end
 
       # Internal: builds the deferred cross-file discovery tables at most once per run and adopts them.
@@ -2044,7 +2060,8 @@ module Rigor
       end
 
       private :run_project_pre_passes, :adopt_prebuilt_project_scan, :apply_pre_passes_result,
-              :apply_discovery_result, :ensure_project_discovery, :force_eager_discovery?,
+              :apply_discovery_result, :apply_discovery_header_tables, :ensure_project_discovery,
+              :force_eager_discovery?,
               :project_discovery_expansion, :discovery_files, :once_each, :widen_discovery_to_project?,
               :required_outside_paths, :required_missing_entries
 
@@ -2475,6 +2492,8 @@ module Rigor
         unless @project_discovered_header_nestings.empty?
           tables[:discovered_header_nestings] = @project_discovered_header_nestings
         end
+        tables[:header_anchors] = @project_header_anchors unless @project_header_anchors.nil? ||
+                                                                 @project_header_anchors.empty?
         seed_mixin_tables(tables)
         seed_paired_tables(tables)
         seed_call_surface_tables(tables)

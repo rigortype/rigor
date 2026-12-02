@@ -34,12 +34,13 @@ module Rigor
 
       # Whether `runner`, which served the files in `served` from the cache, folded anchors other than the ones
       # those files were analysed under. True when either side is unknown and something was served: no diff can be
-      # made, so nothing served is proven current.
+      # made, so nothing served is proven current. (Unknown rows differ from any folded table, so the one case the
+      # inequality misses is both sides unknown.)
       def moved?(runner, served)
         return false if served.empty?
 
         fresh = runner.header_anchors
-        fresh.nil? || @rows.nil? || fresh != @rows
+        fresh.nil? || fresh != @rows
       end
     end
   end

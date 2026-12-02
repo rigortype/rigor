@@ -176,11 +176,26 @@ module Rigor
         private
 
         def visit(node)
-          return if node.nil?
-
           case node
+          when nil then nil
           when Prism::ProgramNode, Prism::BlockNode, Prism::LambdaNode
             scoped(node) { visit_all(node.compact_child_nodes) }
+          when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode
+            visit_body_scope(node)
+          when Prism::ImplicitNode then shorthand { visit(node.value) }
+          when Prism::MatchWriteNode
+            visit(node.call)
+            node.targets.each { |target| named_capture(target, node.call.receiver) }
+          else
+            record(node)
+            visit_all(node.compact_child_nodes)
+          end
+        end
+
+        # A scope whose header parts (a def's receiver, a class's path and superclass, the `class << x` expression)
+        # are read in the enclosing scope.
+        def visit_body_scope(node)
+          case node
           when Prism::DefNode
             visit(node.receiver)
             scoped(node) { visit_all([node.parameters, node.body]) }
@@ -190,16 +205,9 @@ module Rigor
           when Prism::ModuleNode
             visit(node.constant_path)
             scoped(node) { visit(node.body) }
-          when Prism::SingletonClassNode
+          else
             visit(node.expression)
             scoped(node) { visit(node.body) }
-          when Prism::ImplicitNode then shorthand { visit(node.value) }
-          when Prism::MatchWriteNode
-            visit(node.call)
-            node.targets.each { |target| named_capture(target, node.call.receiver) }
-          else
-            record(node)
-            visit_all(node.compact_child_nodes)
           end
         end
 

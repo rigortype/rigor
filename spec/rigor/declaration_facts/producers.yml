@@ -842,6 +842,7 @@ lib/rigor/reflection/local_binding.rb:
     Rigor::Reflection::LocalBinding: 'issue #3561, the local-binding walk opens a new local scope at a class, module or singleton-class body (Ruby''s local scopes) and reads the header, superclass and class << x expression in the enclosing one; it names no class and derives no declaration context'
     Rigor::Reflection::LocalBinding::Walker#scoped: 'issue #3561, the local-binding walk opens a new local scope at a class, module or singleton-class body (Ruby''s local scopes) and reads the header, superclass and class << x expression in the enclosing one; it names no class and derives no declaration context'
     Rigor::Reflection::LocalBinding::Walker#visit: 'issue #3561, the local-binding walk opens a new local scope at a class, module or singleton-class body (Ruby''s local scopes) and reads the header, superclass and class << x expression in the enclosing one; it names no class and derives no declaration context'
+    Rigor::Reflection::LocalBinding::Walker#visit_body_scope: 'issue #3561, the local-binding walk opens a new local scope at a class, module or singleton-class body (Ruby''s local scopes) and reads the header, superclass and class << x expression in the enclosing one; it names no class and derives no declaration context'
 lib/rigor/scope/resolution_chain.rb:
   computes: the ancestor order of a project class or module from the mixin tables, and whether that order is a fact
   producers:

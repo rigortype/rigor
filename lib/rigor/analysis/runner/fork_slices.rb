@@ -19,11 +19,14 @@ module Rigor
       #   sequential run records them;
       # - the trust refusals (#1900), drained per file in the child so the first refused path is the one
       #   `--workers 0` names;
+      # - the run-scoped registrations (`disclose_once` / `emit_once`, #1051 / #1060), first-wins by
+      #   `[plugin id, key]`, so the kept record is the one the earliest registering file made;
       # - the path-keyed dependency, analysis-read, analysis-disclosure and effect tables ({.in_file_order}).
       module ForkSlices
         # What a child hands back beside its {WorkerPayload}: the reporter stream lengths before its first
         # file (`start`) and, per analysed path in slice order, `[stream lengths after the file, the
-        # file's trust-refusal drain]`. Marshal-clean: Integers, Strings and the refusal Hashes.
+        # file's trust-refusal drain, the run-scoped registrations first made while analysing it]`.
+        # Marshal-clean: Integers, Strings, the refusal Hashes and the frozen registration records.
         Marks = Data.define(:start, :files)
 
         module_function
@@ -55,17 +58,29 @@ module Rigor
           0
         end
 
-        # Child side: analyses `slice` in order through `session`, recording the {Marks}.
+        # Child side (and the parent's re-analysis of a dead child's files): analyses `slice` in order
+        # through `session`, recording the {Marks}.
         # @return `[results by path, marks]`
         def analyze(session, slice)
           start = stream_lengths(session.reporter_snapshot)
+          seen = session.drain_run_disclosures.to_set { |record| registration_identity(record) }
           files = {}
           results = slice.to_h do |path|
             diagnostics = session.analyze(path)
-            files[path] = [stream_lengths(session.reporter_snapshot), session.drain_trust_refusals]
+            files[path] = [stream_lengths(session.reporter_snapshot), session.drain_trust_refusals,
+                           fresh_registrations(session, seen)]
             [path, diagnostics]
           end
           [results, Marks.new(start: start, files: files)]
+        end
+
+        # The registrations `session` holds that `seen` does not, now added to it.
+        def fresh_registrations(session, seen)
+          session.drain_run_disclosures.select { |record| seen.add?(registration_identity(record)) }
+        end
+
+        def registration_identity(record)
+          [record[:plugin_id], record[:key]]
         end
 
         # Parent side: the reporter drains of `entries` (`[[payload, marks], …]`, in slice order) cut into
@@ -81,7 +96,7 @@ module Rigor
             snapshot = payload.reporters || {}
             previous = marks.start
             prefixes << cut(snapshot, nil, previous)
-            marks.files.each do |path, (lengths, _refusals)|
+            marks.files.each do |path, (lengths, _refusals, _registrations)|
               by_path[path] = cut(snapshot, previous, lengths)
               previous = lengths
             end
@@ -91,17 +106,24 @@ module Rigor
         end
 
         # Parent side: every refusal drain in the order `--workers 0` makes the reads: the files in `files`
-        # order (a surviving child's per-file drain, else the in-process re-analysis's), then each child's
-        # harvest-time residue in slice order.
-        def refusal_drains(files, entries, degraded_refusals)
+        # order, then each entry's harvest-time residue in entry order.
+        def refusal_drains(files, entries)
+          per_file(files, entries, 1) + entries.map { |payload, _marks| payload.refusals }
+        end
+
+        # Parent side: the run-scoped registration lists in the order `--workers 0` makes them: what each
+        # file first registered, in `files` order, then each entry's whole table (anything registered at
+        # harvest; the rest is already merged and drops as a duplicate). The registrations made before the
+        # fork were merged off the parent before any of these.
+        def registration_drains(files, entries)
+          per_file(files, entries, 2) + entries.map { |payload, _marks| payload.disclosures }
+        end
+
+        # Field `slot` of each file's {Marks} row, in `files` order; a file no entry analysed has none.
+        def per_file(files, entries, slot)
           by_path = {}
-          entries.map(&:last).each do |marks|
-            marks.files.each do |path, (_lengths, refusals)|
-              by_path[path] = refusals
-            end
-          end
-          files.map { |path| by_path.fetch(path) { degraded_refusals[path] } } +
-            entries.map { |payload, _marks| payload.refusals }
+          entries.map(&:last).each { |marks| marks.files.each { |path, row| by_path[path] = row[slot] } }
+          files.filter_map { |path| by_path[path] }
         end
 
         # `tables` (path-keyed Hashes) merged with their keys in `files` order; a key outside `files` keeps

@@ -904,39 +904,33 @@ module Rigor
             end
             collect_fork_results(children, results_by_path)
           end
-          degraded = slices.flatten.reject { |path| results_by_path.key?(path) }
+
+          # A dead child's files are re-analysed on the parent session in file order, marked as a child marks
+          # its slice, and folded in as one more entry, so every drain still merges by file position.
+          degraded = files.reject { |path| results_by_path.key?(path) }
+          unless degraded.empty?
+            results, marks = ForkSlices.analyze(session, degraded)
+            results_by_path.merge!(results)
+            entries << [WorkerPayload.harvest(session, record_effects: @record_effects, file_marks: marks), marks]
+          end
           absorb_fork_payloads(files, entries)
 
-          # Issue #1900 — each re-analysed file's refusal drain by path, merged with the survivors' per-file
-          # drains in file order so the first refused path is the one `--workers 0` names.
-          refusals_by_path = {}
-          unless degraded.empty?
-            degraded.each do |path|
-              results_by_path[path] = session.analyze(path)
-              refusals_by_path[path] = session.drain_trust_refusals
-            end
-            # The degraded slice ran on the parent session, so its reporters, run-level facts, disclosures,
-            # dependency records and effects live there, not in a child payload — fold them in alongside the
-            # successful children's. Its refusals were drained file by file above.
-            absorb_worker_payload(WorkerPayload.harvest(session, record_effects: @record_effects))
-          end
-
-          ForkSlices.refusal_drains(files, entries, refusals_by_path).each { |drain| merge_trust_refusals(drain) }
           diagnostics = Array(session.prepare_diagnostics) +
                         files.flat_map { |path| results_by_path.fetch(path, []) }
           degraded.empty? ? diagnostics : diagnostics.unshift(pool_degraded_diagnostic(degraded.size, "fork"))
         end
 
-        # Issue #3513 — the surviving children's payloads (`[[payload, marks], …]` in slice order), folded in as
-        # {#absorb_worker_payload} folds one, except that the reporter entries replay in file order and the
-        # path-keyed tables are keyed in file order: a slice is no longer a contiguous run of `files`.
+        # Issue #3513 — the pool's entries (`[[payload, marks], …]`: the surviving children in slice order, then
+        # the re-analysis of any dead child's files), folded in as {#absorb_worker_payload} folds one, but by
+        # file position: a slice is no longer a contiguous run of `files`. Reporter entries replay, and the
+        # run-scoped registrations (first-wins) and trust refusals (#1900, first path) merge, in the order a
+        # sequential run makes them; the path-keyed tables are keyed in file order.
         def absorb_fork_payloads(files, entries)
           ForkSlices.reporter_drains(files, entries).each { |drain| RunLevelFacts.absorb_reporters(reporters, drain) }
+          ForkSlices.registration_drains(files, entries).each { |records| merge_run_disclosures(records) }
+          ForkSlices.refusal_drains(files, entries).each { |drain| merge_trust_refusals(drain) }
           payloads = entries.map(&:first)
-          payloads.each do |payload|
-            @snapshots.absorb(RunLevelFacts.drained_facts(payload.reporters))
-            merge_run_disclosures(payload.disclosures)
-          end
+          payloads.each { |payload| @snapshots.absorb(RunLevelFacts.drained_facts(payload.reporters)) }
           if @record_dependencies
             tables = %i[dependencies analysis_reads analysis_disclosures].map do |field|
               ForkSlices.in_file_order(files, payloads.map(&field))

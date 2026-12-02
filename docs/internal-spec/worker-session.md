@@ -240,13 +240,15 @@ bytes so far, ties kept in file order; a file that cannot be stat'ed
 counts as 0 bytes and is still analysed. Each slice is analysed in file
 order, but a slice is not a contiguous run of the file list, so nothing
 the coordinator merges may follow slice order. The child records, after
-each file, how long each reporter stream is and that file's refusal
-drain (`Runner::ForkSlices::Marks`, on `WorkerPayload#file_marks`). The
-coordinator replays every child's pre-file entries, then each file's
-entries in file order, then every child's harvest-time entries, so the
-reporter rows come out in the order a sequential run records them; it
-merges the refusals the same way, and keys the path-keyed dependency,
-analysis-read, analysis-disclosure and effect tables in file order. A
-run-scoped disclosure is still first-wins in slice order: its row is
-identified by `[plugin id, key]`, and its text should not depend on the
-file that registered it.
+each file, how long each reporter stream is, that file's refusal drain,
+and the run-scoped registrations (`disclose_once`, `emit_once`) first made
+while analysing it (`Runner::ForkSlices::Marks`, on
+`WorkerPayload#file_marks`). A dead child's files are re-analysed on the
+parent in file order and marked the same way. The coordinator replays
+the pre-file reporter entries of every child and of the re-analysis, then
+each file's entries in file order, then each harvest-time remainder, so the reporter rows come
+out in the order a sequential run records them. It merges the refusals
+and the first-wins registrations the same way, so the kept registration
+is the one the earliest registering file made. It keys the path-keyed
+dependency, analysis-read, analysis-disclosure and effect tables in file
+order.

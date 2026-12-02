@@ -1057,6 +1057,63 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
     end
   end
 
+  # Issue #3513 — the coordinator's half of the file-order merge. The size-balanced cut gives child 0 the
+  # large c.rb alone and child 1 [a.rb, b.rb], so slice order and file order disagree on every drain here.
+  describe "#absorb_fork_payloads (#3513)" do
+    let(:cross_entry) { Rigor::Analysis::DependencySourceInference::BoundaryCrossReporter::Entry }
+    let(:entries) do
+      marks = Rigor::Analysis::Runner::ForkSlices::Marks
+      [
+        [fork_payload(cross: [cross_entry.new(class_name: "C", method_name: :m, gem_name: "g", rbs_display: "x")],
+                      dependencies: { "c.rb" => :c }, disclosures: [registration("c")]),
+         marks.new(start: { boundary_cross: 0 },
+                   files: { "c.rb" => [{ boundary_cross: 1 }, [], [registration("c")]] })],
+        [fork_payload(cross: [cross_entry.new(class_name: "A", method_name: :m, gem_name: "g", rbs_display: "x")],
+                      dependencies: { "a.rb" => :a, "b.rb" => :b }, disclosures: [registration("a")]),
+         marks.new(start: { boundary_cross: 0 },
+                   files: { "a.rb" => [{ boundary_cross: 1 }, [], [registration("a")]],
+                            "b.rb" => [{ boundary_cross: 1 }, [], []] })]
+      ]
+    end
+
+    def registration(name)
+      { plugin_id: "probe", key: "seen", message: "first in #{name}.rb", severity: :info, rule: "load-error" }
+    end
+
+    def fork_payload(cross:, dependencies:, disclosures:)
+      Rigor::Analysis::Runner::WorkerPayload.new(
+        results: {}, reporters: { boundary_cross: cross }, dependencies: dependencies,
+        analysis_reads: dependencies, analysis_disclosures: {}, disclosures: disclosures, refusals: [], effects: nil
+      )
+    end
+
+    it "replays reporter rows in the order their files come, not the order the children do" do
+      reporter = Rigor::Analysis::DependencySourceInference::BoundaryCrossReporter.new
+      coordinator = build_coordinator(boundary_cross_reporter: reporter)
+
+      coordinator.absorb_fork_payloads(%w[a.rb b.rb c.rb], entries)
+
+      expect(reporter.entries.map(&:class_name)).to eq(%w[A C])
+    end
+
+    it "keeps the run-scoped registration the earliest file made" do
+      coordinator = build_coordinator
+
+      coordinator.absorb_fork_payloads(%w[a.rb b.rb c.rb], entries)
+
+      expect(coordinator.collected_run_disclosures.map { |record| record[:message] }).to eq(["first in a.rb"])
+    end
+
+    it "keys the path tables in file order" do
+      coordinator = build_coordinator(record_dependencies: true)
+
+      coordinator.absorb_fork_payloads(%w[a.rb b.rb c.rb], entries)
+
+      expect(coordinator.collected_dependencies.keys).to eq(%w[a.rb b.rb c.rb])
+      expect(coordinator.collected_analysis_reads.keys).to eq(%w[a.rb b.rb c.rb])
+    end
+  end
+
   # Issue #2392 — `#reset_for_run` empties each run-accumulated table. Every table is filled through the same
   # path a pooled run uses (`#absorb_worker_payload` and the trust-refusal merge), so the precondition
   # assertions prove the reset is what clears it.
@@ -1126,14 +1183,16 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
           .to eq(Rigor::Analysis::Runner::WorkerPayload.new(
                    results: { "a.rb" => [] }, reporters: {}, dependencies: {}, analysis_reads: {},
                    analysis_disclosures: {}, disclosures: [], refusals: [], effects: nil,
-                   file_marks: Rigor::Analysis::Runner::ForkSlices::Marks.new(start: {}, files: { "a.rb" => [{}, []] })
+                   file_marks: Rigor::Analysis::Runner::ForkSlices::Marks.new(
+                     start: {}, files: { "a.rb" => [{}, [], []] }
+                   )
                  ))
       end
     end
 
     it "exit!s 1 and writes no payload when analysing the slice raises" do
       coordinator = described_class.allocate
-      session = instance_double(Rigor::Analysis::WorkerSession, reporter_snapshot: {})
+      session = instance_double(Rigor::Analysis::WorkerSession, reporter_snapshot: {}, drain_run_disclosures: [])
       allow(session).to receive(:analyze).and_raise(StandardError, "boom")
       allow(Rigor::Runtime::Jit).to receive(:rearm_after_fork)
       allow(coordinator).to receive(:exit!)
@@ -1233,6 +1292,27 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
         expect(diagnostics).to eq([])
         expect(diagnostics.map(&:rule)).not_to include("pool-degraded")
         expect(snapshots.class_decl_paths).to be_a(Hash)
+      end
+    end
+
+    # Issue #3513 — the children get the size-balanced cut: the large b.rb alone, the rest together.
+    it "hands the children the size-balanced slices" do
+      Dir.mktmpdir do |dir|
+        paths = %w[a b c].map do |name|
+          path = File.join(dir, "#{name}.rb")
+          File.write(path, name == "b" ? "x = [#{(1..300).to_a.join(', ')}]\n" : "x = 1\n")
+          path
+        end
+        coordinator, = real_coordinator(dir, workers: 2)
+        handed = nil
+        allow(coordinator).to receive(:collect_fork_results).and_wrap_original do |original, children, results|
+          handed = children.map { |child| child[:slice].map { |path| File.basename(path) } }
+          original.call(children, results)
+        end
+
+        Dir.chdir(dir) { coordinator.analyze_files_in_fork_pool(paths) }
+
+        expect(handed).to eq([%w[b.rb], %w[a.rb c.rb]])
       end
     end
 

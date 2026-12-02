@@ -40,14 +40,18 @@
 # for every entry in {ENTRIES}), log the same set of entries, and the head raises no `NameError`. Otherwise the run
 # prints the first differing rows and exits 1.
 #
-# ## Coverage: what "identical" rests on
+# ## Coverage: what "identical" rests on, enforced
 #
-# Under `--self-test` or `--coverage`, the head engine's runs record line and branch coverage of `rbs_dispatch.rb` and
-# of each `--coverage-target PATH`, and the run prints the executable lines and branch arms no corpus reached. Code no
-# corpus runs cannot differ between the engines, so "identical" says nothing about it. A move slice names its target
-# files with `--coverage-target`, and every line it moves must be covered: where one is not, the slice adds parity rows
-# (`spec/integration/fixtures/dispatch_parity/`) until it is, or states in its PR body why no fixture can reach it (a
-# `rescue` only a broken signature environment raises into, a `MemoAudit`-only path).
+# Under `--self-test`, `--coverage` or `--coverage-target`, the head engine's runs record line and branch coverage of
+# `rbs_dispatch.rb` and of each `--coverage-target PATH`, and the run prints the executable lines and branch arms no
+# corpus reached: code no corpus runs cannot differ between the engines, so "identical" says nothing about it.
+#
+# Under `--self-test` or `--coverage-target` the rule is enforced: the run fails (a problem line, exit 1) on every
+# unreached line OR branch arm of a target that no entry of `tool/dispatch_answer_census/coverage_allow.yml` names, and,
+# when the run covered all three built-in corpora, on every entry that names nothing unreached. An entry is anchored by
+# method, expression or pattern, never by line number, and carries its reason (the file's header). A move slice passes
+# `--coverage-target` for each file it moves code from or into; where its moved code has an unreached arm, it adds
+# parity rows until the arm runs, or an allow-list entry with the reason no fixture can reach it.
 #
 # ## Self-test
 #

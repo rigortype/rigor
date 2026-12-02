@@ -1104,7 +1104,12 @@ its literal. #1739 is a duplicate of #1813: `two(*[1, 2])` and `two(*xs)` alread
   reproduce it exactly. A slice may change a mutant's anchor text and never a signature, so it cannot pass
   by weakening its own control. The table starts at nineteen (eleven selection mutants, seven of the red
   team's slips, one neutral control) and gains one per `RULES` row and one planted `NameError` per moved
-  module.
+  module; #3590's review added seven slips (26). **Coverage, enforced** (#3590): gate C records line and
+  branch coverage of `rbs_dispatch.rb` and of every file the slice moves code from or into (`--coverage-target`),
+  and fails on an unreached line or branch arm that `tool/dispatch_answer_census/coverage_allow.yml` does not name.
+  The allow-list's entries are anchored by method or expression, never by line, and each gives its reason. A slice
+  whose moved code has an unreached arm adds parity rows until it runs, or an entry saying why no fixture can reach
+  it.
 - **G-O — the oracle and the `SlotDemand` rows.** `spec/rigor/inference/slot_landing_oracle_spec.rb`, its
   two layers and the sites table, as WD15 says.
 - **N — WD12's list with the `NameError` counter.** WD12's and WD9's list (Prism body identity,

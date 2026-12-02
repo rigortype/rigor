@@ -2,7 +2,7 @@
 
 Status: **Accepted, 2026-09-23.**
 
-Tracked in: #1199; WD14 #3487, #3531; WD15 #3532, #3533.
+Tracked in: #1199; WD14 #3487, #3569, #3570, #3572, #3573, #3574, #3575, #3576, #3577, #3531; WD15 #3571, #3533, #3532, #3485, #3259.
 
 Grounding: [`docs/notes/20260923-hot-file-churn-audit.md`](../notes/20260923-hot-file-churn-audit.md)
 (the 60-day churn, growth and co-change measurement, and the mechanisms M1–M6 cited below); its
@@ -1013,8 +1013,9 @@ fix deletes its row.
   moves: selection records none, and lookup, which does, precedes `Resolved`.
 - *S1 is kept, under one rule.* At ratification the maintainer kept S1, the in-place extraction of the
   two reach functions; it is justified by the interface B1, B2, B5 and E1 need, not by the measured
-  incidence. S1 is attempted once and merges only when, on its head, gate C is identical with writer
-  rows and the `NameError` count at 0, the parity spec passes unedited in both configurations, and the
+  incidence. The one-attempt rule is the v2 synthesis's §2.2 (d), in the research note. S1 is
+  attempted once and merges only when, on its head, gate C is identical with writer rows and the
+  `NameError` count at 0, the parity spec passes unedited in both configurations, and the
   self-test reproduces every pinned signature with the mutation table's diff limited to anchor text. If
   any of the three still fails when the second review round closes, the pull request is closed and
   **P1′** lands instead: `ReturnTranslation` and `BlockProbe` leave the file as the two paths are, each
@@ -1129,16 +1130,16 @@ a mutation anchor updates its text in the same pull request.
 
 | Id | Slice | Depends on | Kind and gate | Tracked in |
 | --- | --- | --- | --- | --- |
-| R0 | The `selector` Hash below `distributable_arguments?`'s early return | — | Neutral; N, expected −0.51% allocations | issue to be filed |
-| G0 | G-P and G-C: the fixture in both configurations, its spec, the census tool, the mutation table and its signatures; the I9 load-path spec. No `lib/` change. | — | Neutral; the self-test reproduces all nineteen signatures on the base engine | issue to be filed |
-| G1 | G-O: `SlotLanding`, `SlotDemand`, the oracle's two layers and the sites table (held in `spec/support/` until K1 if a gate rejects an unrequired `lib/` file) | — | Neutral; layer 1 at 0 disagreements, Q7 and Q18 as its report | issue to be filed |
-| M1 | `MethodLookup`, with its copy of `RETURN_TYPE_UNWRAP_DEPTH`; `recording_memo_parity_spec.rb` requalified | R0, G0 | Neutral; N and C | issue to be filed |
-| M2 | `TypeVarBinding` and `EnumerableSum`; the copy left on `RbsDispatch` goes | M1 | Neutral; N and C | issue to be filed |
-| M3 | `ReceiverProjection` with `DECLINED_CARRIERS` and the I1 and I6 specs; `ArrayConversion`; `BlockSignature` | M2 | Neutral; N and C | issue to be filed |
-| F1 | `Resolved` in place; the `ParameterLists` disables it removes stay removed | M3 | Neutral; N without body identity, C, P, I3; allocation A/B against R0 (Q1); the ratchet (Q11) | issue to be filed |
-| S1 | `return_reach` and `block_reach` in place, `RULES`, the I4 pin | F1 | Neutral; the S1 rule | issue to be filed |
-| P1 | `Reach`, `ReturnTranslation` and `BlockProbe` leave the file | S1 | Neutral; N, C, P | #3487 |
-| P1′ | Only if S1 stops: the two consumers and the drivers leave as they are | F1 | Neutral; N, C, P | #3487 |
+| R0 | The `selector` Hash below `distributable_arguments?`'s early return | — | Neutral; N, expected −0.51% allocations | #3569 |
+| G0 | G-P and G-C: the fixture in both configurations, its spec, the census tool, the mutation table and its signatures; the I9 load-path spec. No `lib/` change. | — | Neutral; the self-test reproduces all nineteen signatures on the base engine | #3570 |
+| G1 | G-O: `SlotLanding`, `SlotDemand`, the oracle's two layers and the sites table (held in `spec/support/` until K1 if a gate rejects an unrequired `lib/` file) | — | Neutral; layer 1 at 0 disagreements, Q7 and Q18 as its report | #3571 |
+| M1 | `MethodLookup`, with its copy of `RETURN_TYPE_UNWRAP_DEPTH`; `recording_memo_parity_spec.rb` requalified | R0, G0 | Neutral; N and C | #3572 |
+| M2 | `TypeVarBinding` and `EnumerableSum`; the copy left on `RbsDispatch` goes | M1 | Neutral; N and C | #3573 |
+| M3 | `ReceiverProjection` with `DECLINED_CARRIERS` and the I1 and I6 specs; `ArrayConversion`; `BlockSignature` | M2 | Neutral; N and C | #3574 |
+| F1 | `Resolved` in place; the `ParameterLists` disables it removes stay removed | M3 | Neutral; N without body identity, C, P, I3; allocation A/B against R0 (Q1); the ratchet (Q11) | #3575 |
+| S1 | `return_reach` and `block_reach` in place, `RULES`, the I4 pin | F1 | Neutral; the S1 rule | #3576 |
+| P1 | `Reach`, `ReturnTranslation` and `BlockProbe` leave the file | S1 | Neutral; N, C, P | #3577 |
+| P1′ | Only if S1 stops: the two consumers and the drivers leave as they are | F1 | Neutral; N, C, P | #3577, in P1's place |
 | K1 | `BlockParameterBinder` and `BlockAutoSplat` ask `SlotDemand` and `SlotLanding.fixed` | G1 | Behaviour; O, D | #3533 |
 | K2 | `MultiTargetBinder.slot_offsets`, `ForYieldSlots.slots`; `OverloadSelector.positional_params_for` only if its allocation A/B is flat | K1 | Neutral where Q7 says the site agrees; N, C, O | issue to be filed |
 | B1 | `block_reach` reads a call no overload takes as given as the return does, never `overloads.first` | S1 or P1′ | Behaviour; D | #3531 |
@@ -1154,7 +1155,8 @@ a mutation anchor updates its text in the same pull request.
 | Y2 | The `Enumerator` floor joins Y1's path | Y1, #3344's amendment | Behaviour; D | #3259 |
 | Y3 | A plugin source of `BlockSignature`, with an ADR-2 amendment | Y1 | Feature | #3166 |
 
-Y1 and Y2 are out of v0.5.0 (maintainer decision of 2026-12-02), and Y3 follows Y1. Y1 starts after
+Y1 and Y2 are out of v0.5.0 (maintainer decision of 2026-12-02): Y1 is planned for v0.5.x and Y2 for v0.6.0, and
+Y3 follows Y1. Y1 starts after
 #3359's move of the typer's block cluster has landed or #3359 has closed without one, since three of the
 typer methods Y1 edits are in that cluster. Y2 waits for #3344's statement-kind hook point, or is written
 as its first declaration.

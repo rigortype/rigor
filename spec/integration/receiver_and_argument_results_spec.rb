@@ -129,6 +129,10 @@ RSpec.describe "a call that answers its receiver or an argument aliases it (#354
         "cfg.delete(:password); host = defaults[:host]; host.upcase; end\n",
       "a true alias through each_pair, another key removed" =>
         "def m; h = { a: 'x', b: 'y' }; g = h.each_pair { }; g.delete(:b); v = h[:a]; v.upcase; end\n",
+      "a capitalized copy held by an ivar" =>
+        "def m; s = 'ab'; @k = s.capitalize; @k << '!'; c = s[0]; c.upcase; end\n",
+      "+@ on a chilled literal handed to a writing callee" =>
+        "def poke(x) = x << '!'\ndef m; s = 'ab'; t = +s; poke(t); c = s[0]; c.upcase; end\n",
       "a project to_h under a project clear" =>
         "class Box2; def to_h = { a: 'x' }; def clear = nil; end\n" \
         "def m; box = Box2.new; b = box.to_h; box.clear; v = b[:a]; v.upcase; end\n"
@@ -142,6 +146,11 @@ RSpec.describe "a call that answers its receiver or an argument aliases it (#354
     # remover took still reports, as Ruby raises.
     it "still reports a removed key read through a plain copy" do
       expect(findings("def m; h = { a: 'x' }; g = h; g.delete(:a); v = h[:a]; v.upcase; end\n"))
+        .to eq(["call.possible-nil-receiver"])
+    end
+
+    it "still reports a removed key read through an ivar holding a plain copy" do
+      expect(findings("def m; h = { a: 'x' }; @k = h; @k.delete(:a); v = h[:a]; v.upcase; end\n"))
         .to eq(["call.possible-nil-receiver"])
     end
 

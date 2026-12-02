@@ -211,6 +211,14 @@ RSpec.describe Rigor::LanguageServer::LocalRename do
       expect(same?("x = 1\nf(x:)\np x\n", "y = 1\nf(x: y)\np y\n", :y)).to be(true)
     end
 
+    it "fails when a shorthand of another name was expanded" do
+      expect(same?("x = 1\ny = 2\nf(y:)\n", "z = 1\ny = 2\nf(y: y)\n", :z)).to be(false)
+    end
+
+    it "fails when a shorthand of the local was left as it was" do
+      expect(same?("x = 1\nf(x:)\n", "y = 1\nf(x:)\n", :y)).to be(false)
+    end
+
     it "fails when a call became a local read" do
       expect(same?("x = 1\nhelper\n", "helper = 1\nhelper\n", :helper)).to be(false)
     end

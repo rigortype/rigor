@@ -209,9 +209,9 @@ RSpec.describe Rigor::LanguageServer::RequestScope do
     }
   end
 
-  # Labelled guard: this survives removing the scope, since the scope changes how often a file is parsed, not the
-  # answer. It pins that the answers the editor sees are the ones it saw before the scope existed.
-  it "answers hover, inlay hints and the signature action exactly as an unscoped request does" do
+  # Labelled guard: this survives removing the scope. Where no handle's `Module.nesting` is rehydrated (no compact
+  # `class A::B` def is reached, see the next example) the scope changes how often a file is parsed, not the answer.
+  it "answers hover, inlay hints and the signature action as an unscoped request does where no nesting is rehydrated" do
     unscoped = unscoped_answers(build_server)
     Rigor::RunScopedSlots.release
     scoped = scoped_answers(build_server)
@@ -232,5 +232,45 @@ RSpec.describe Rigor::LanguageServer::RequestScope do
     second = server.dispatch("textDocument/hover", hover_params("make"))
 
     expect([hover_type(first), hover_type(second)]).to eq(['"s"', "1"])
+  end
+
+  # Opens `rel` (written to disk first) as a second buffer and hovers the first occurrence of `needle` in it.
+  def hover_in(server, rel, text, needle)
+    write(rel, text)
+    other = "file://#{File.join(dir, rel)}"
+    server.dispatch("textDocument/didOpen", { textDocument: { uri: other, languageId: "ruby", version: 1, text: text } })
+    line = text.lines.index { |source| source.include?(needle) }
+    server.dispatch("textDocument/hover", { textDocument: { uri: other },
+                                            position: { line: line, character: text.lines[line].index(needle) + 1 } })
+  end
+
+  # The one place the scope changes an answer: inside it the resolver rehydrates the `Module.nesting` the bundle
+  # recorded for a def, so a compact `class Outer::Flat` body does not see `Outer`'s constants, as Ruby does not
+  # (`Inner` raises NameError there) and as `rigor type-of` answers. Unscoped, the peel fallback read `Inner` through
+  # `Outer` and answered 3.
+  it "answers what `rigor check` answers for a def in a compact-nested class, where the unscoped peel did not" do
+    write("lib/outer.rb", "module Outer\n  LIMIT = 3\n  class Inner\n    def lim = LIMIT\n  end\nend\n")
+    write("lib/flat.rb", "class Outer::Flat\n  def flat = Inner.new.lim\nend\n")
+    source = "Outer::Flat.new.flat\n"
+    server = build_server
+
+    expect(hover_type(hover_in(server, "lib/use_flat.rb", source, ".flat"))).to eq("Dynamic[top]")
+    position = { line: 0, character: source.index(".flat") + 1 }
+    unscoped = server.hover_provider.provide(uri: "file://#{File.join(dir, 'lib/use_flat.rb')}", **position)
+    expect(hover_type(unscoped)).to eq("3")
+  end
+
+  # The file-digest half of the scope: the seed re-walks a file whose bytes moved since its bundle was built, by its
+  # digest. Without a digest run, or with one held across requests, the edit that adds `make2` is not seen.
+  it "sees a method a sibling file gains between two requests" do
+    server = build_server
+    source = "Maker.new.make2\n"
+    first = hover_in(server, "lib/use_make2.rb", source, ".make2")
+    write("lib/maker.rb", "class Maker\n  def make = \"s\"\n  def make2 = 2\nend\n")
+    position = { line: 0, character: source.index(".make2") + 1 }
+    second = server.dispatch("textDocument/hover",
+                             { textDocument: { uri: "file://#{File.join(dir, 'lib/use_make2.rb')}" }, position: position })
+
+    expect([hover_type(first), hover_type(second)]).to eq(["Dynamic[top]", "2"])
   end
 end

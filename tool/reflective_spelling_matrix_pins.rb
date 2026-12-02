@@ -39,4 +39,5 @@ File.write(pins_path, <<~RUBY)
     }.freeze
   end
 RUBY
+SpecTmpdir.release_registered! if defined?(SpecTmpdir)
 puts "wrote #{lines.size} columns"

@@ -1,6 +1,31 @@
 # frozen_string_literal: true
 
-# Recognising rows of the source ratchet that have no column of their own, each with the column that observes it.
+# Recognising rows of the source ratchet that have no column of their own, each with the column that observes it:
+# a second constant or method of a site that already has a column.
 module ReflectiveSpellingMatrix
-  OBSERVED_ELSEWHERE = {}.freeze
+  DISPATCH = "observed by the dispatch.rb#METHOD_READERS column (one site: Dispatch.dispatch)"
+  OBSERVED_ELSEWHERE = {
+    "rigor/analysis/check_rules/rebinding_block_callees/dispatch.rb#BOUND_METHOD_READERS" => DISPATCH,
+    "rigor/analysis/check_rules/rebinding_block_callees/dispatch.rb#METHOD_OBJECT_CALLS" => DISPATCH,
+    "rigor/analysis/check_rules/rebinding_block_callees/dispatch.rb#METHOD_WRAPPERS" => DISPATCH,
+    "rigor/effects/unit_scan.rb#DEFERRED_SELECTORS" =>
+      "observed by the unit_scan.rb#REFLECTIVE_SEND column (the same per-call visit; it bites only under a " \
+      "catalogued per-class posture, which no row spells)",
+    "rigor/reflection/local_binding.rb#reflective_call?" =>
+      "observed by the local_binding.rb#NAME_DISPATCHERS column (one site: LocalBinding#reflective?)",
+    "rigor/inference/callee_write_census.rb#SENDS" => "observed by the callee_write_census.rb#OPAQUE column",
+    "rigor/inference/ivar_writer_census.rb#SINGLETON_CLASS_CALLS" =>
+      "observed by the ivar_writer_census.rb#SEND_CALLS column (the same visit; only on a `singleton_class.` " \
+      "receiver, which no row spells)",
+    "rigor/inference/opaque_mutation.rb#METHOD_OBJECT_NAMES" => "observed by the opaque_mutation.rb#SEND_NAMES column",
+    "rigor/inference/call_ladder/literal_send.rb#try_call" =>
+      "observed by the call_ladder/literal_send.rb#LITERAL_SEND_SELECTORS column",
+    "rigor/inference/last_line/self_evidence.rb#METHOD_OBJECTS" =>
+      "observed by the last_line/self_evidence.rb#SENDS column (both read by `Scan#taints_file?`)",
+    "rigor/inference/refine_census.rb#NAMING_CALLS" =>
+      "observed by the refine_census.rb#SEND_CALLS column (both read by `string_literal_call?`)",
+    "rigor/inference/repeated_or_writes.rb#METHOD_HANDLES" =>
+      "observed by the repeated_or_writes.rb#DYNAMIC_SEND column (both read by `dynamic_store?`)",
+    "rigor/inference/return_barrier.rb#block_call?" => "observed by the return_barrier.rb#SEND_CALLS column"
+  }.freeze
 end

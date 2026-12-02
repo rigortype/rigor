@@ -5,6 +5,364 @@ require_relative "reasons"
 
 module ReflectiveSpellingMatrix
   PINS = {
+    "rigor/analysis/check_rules/rebinding_block_callees.rb#SEND_CALLS" => {
+      digest: "03c680f9b179",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/analysis/check_rules/rebinding_block_callees/dispatch.rb#METHOD_READERS" => {
+      digest: "572fd304dd1e",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/analysis/check_rules/return_in_ensure_collector.rb#REFLECTIVE_SEND_CALL_NAMES" => {
+      digest: "d37bc0759e82",
+      exceptions: {
+        send_symbol: [%i[self constant local], SENDER],
+        dunder_send_symbol: [%i[self constant local], SENDER],
+        public_send_symbol: [%i[self constant local], PUBLIC_SEND],
+        send_string: [%i[self constant local], STRING_NAME],
+        public_send_string: [%i[self constant local], STRING_NAME],
+        send_invalid_bytes: [%i[implicit], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit], NO_LITERAL_NAME],
+        send_computed: [%i[implicit], NO_LITERAL_NAME],
+        send_splat: [%i[implicit], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit], NESTED],
+        public_send_send: [%i[implicit], NESTED],
+        method_call: [%i[implicit], HANDLE],
+        public_method_call: [%i[implicit], HANDLE],
+        bind_call: [%i[implicit], HANDLE],
+        bind_then_call: [%i[implicit], HANDLE],
+        symbol_block: [%i[implicit], BLOCK_PASS],
+        method_block: [%i[implicit], BLOCK_PASS],
+        own_send: [%i[self constant local], OWN_SEND]
+      }
+    },
+    "rigor/analysis/check_rules/ruby_deprecations.rb#SEND_NAMES" => {
+      digest: "f9cc1d5b7ec5",
+      exceptions: {
+        send_symbol: [%i[constant], SENDER],
+        dunder_send_symbol: [%i[constant], SENDER],
+        public_send_symbol: [%i[implicit self], PUBLIC_SEND],
+        send_string: [%i[implicit self], STRING_NAME],
+        public_send_string: [%i[implicit self], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self], NESTED],
+        public_send_send: [%i[implicit self], NESTED],
+        method_call: [%i[implicit self], HANDLE],
+        public_method_call: [%i[implicit self], HANDLE],
+        bind_call: [%i[implicit self], HANDLE],
+        bind_then_call: [%i[implicit self], HANDLE],
+        symbol_block: [%i[implicit self], BLOCK_PASS],
+        method_block: [%i[implicit self], BLOCK_PASS],
+        own_send: [%i[constant], OWN_SEND]
+      }
+    },
+    "rigor/analysis/reachability/scan.rb#SENDS" => {
+      digest: "07fa3b7fd5e6",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/effects/unit_scan.rb#REFLECTIVE_SEND" => {
+      digest: "4f020f1c894b",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/alias_mutation_floor.rb#SEND_NAMES" => {
+      digest: "db0f1b5dee2c",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/alias_mutation_floor/site_collector.rb#KEEPING_CALLS" => {
+      digest: "270081380404",
+      exceptions: {
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/call_ladder/literal_send.rb#LITERAL_SEND_SELECTORS" => {
+      digest: "33e7f94507aa",
+      exceptions: {
+        send_string: [%i[implicit self constant local], STRING_NAME],
+        public_send_string: [%i[implicit self constant local], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS],
+        own_send: [%i[implicit self local], OWN_SEND]
+      }
+    },
+    "rigor/inference/call_ladder/refined.rb#REFINED_NAMING_CALLS" => {
+      digest: "44dd094f5509",
+      exceptions: {
+        send_symbol: [%i[constant local], SENDER],
+        dunder_send_symbol: [%i[constant local], SENDER],
+        public_send_symbol: [%i[constant local], PUBLIC_SEND],
+        send_string: [%i[constant local], STRING_NAME],
+        public_send_string: [%i[constant local], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[local], NO_LITERAL_NAME],
+        send_computed: [%i[local], NO_LITERAL_NAME],
+        send_splat: [%i[local], NO_LITERAL_NAME],
+        send_public_send: [%i[local], NESTED],
+        public_send_send: [%i[local], NESTED],
+        method_call: [%i[local], HANDLE],
+        public_method_call: [%i[local], HANDLE],
+        bind_call: [%i[local], HANDLE],
+        bind_then_call: [%i[local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[local], BLOCK_PASS],
+        own_send: [%i[constant local], OWN_SEND]
+      }
+    },
+    "rigor/inference/callee_write_census.rb#OPAQUE" => {
+      digest: "7c46d12bcd3f",
+      exceptions: {
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE]
+      }
+    },
+    "rigor/inference/census_foreign_block.rb#SEND_CALLS" => {
+      digest: "780bb1671573",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self], NESTED],
+        public_send_send: [%i[implicit self], NESTED],
+        method_call: [%i[implicit self], HANDLE],
+        public_method_call: [%i[implicit self], HANDLE],
+        bind_call: [%i[implicit self], HANDLE],
+        bind_then_call: [%i[implicit self], HANDLE],
+        symbol_block: [%i[implicit self], BLOCK_PASS],
+        method_block: [%i[implicit self], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/construction_escape.rb#SEND_CALLS" => {
+      digest: "09eb6c2a07be",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/global_write_census.rb#SEND_CALLS" => {
+      digest: "a1b5e8c9e20d",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/global_writer_reach.rb#SEND_CALLS" => {
+      digest: "0db870683c6e",
+      exceptions: {
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED]
+      }
+    },
+    "rigor/inference/guard_rebinding.rb#CODE_RUNNING_NAMES" => {
+      digest: "c4572255bc9f",
+      exceptions: {
+        send_symbol: [%i[local], SENDER],
+        dunder_send_symbol: [%i[local], SENDER],
+        public_send_symbol: [%i[local], PUBLIC_SEND],
+        send_string: [%i[local], STRING_NAME],
+        public_send_string: [%i[local], STRING_NAME],
+        send_invalid_bytes: [%i[local], NO_LITERAL_NAME],
+        send_interpolated: [%i[local], NO_LITERAL_NAME],
+        send_computed: [%i[local], NO_LITERAL_NAME],
+        send_splat: [%i[local], NO_LITERAL_NAME],
+        send_public_send: [%i[local], NESTED],
+        public_send_send: [%i[local], NESTED],
+        method_call: [%i[local], HANDLE],
+        public_method_call: [%i[local], HANDLE],
+        bind_call: [%i[local], HANDLE],
+        bind_then_call: [%i[local], HANDLE],
+        symbol_block: [%i[local], BLOCK_PASS],
+        method_block: [%i[local], BLOCK_PASS],
+        own_send: [%i[local], OWN_SEND]
+      }
+    },
+    "rigor/inference/ivar_writer_census.rb#SEND_CALLS" => {
+      digest: "100761fdbddf",
+      exceptions: {
+        send_symbol: [%i[implicit self], SENDER],
+        dunder_send_symbol: [%i[implicit self], SENDER],
+        public_send_symbol: [%i[implicit self], PUBLIC_SEND],
+        send_string: [%i[implicit self], STRING_NAME],
+        public_send_string: [%i[implicit self], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[constant local], NESTED],
+        public_send_send: [%i[constant local], NESTED],
+        method_call: [%i[constant local], HANDLE],
+        public_method_call: [%i[constant local], HANDLE],
+        bind_call: [%i[constant local], HANDLE],
+        bind_then_call: [%i[constant local], HANDLE],
+        symbol_block: [%i[constant local], BLOCK_PASS],
+        method_block: [%i[constant local], BLOCK_PASS],
+        own_send: [%i[implicit self], OWN_SEND]
+      }
+    },
+    "rigor/inference/last_line.rb#SENDS" => {
+      digest: "9cc1959b418b",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/last_line/self_evidence.rb#NAMING_CALLS" => {
+      digest: "1df73d60f634",
+      exceptions: {
+        send_symbol: [%i[implicit self], SENDER],
+        dunder_send_symbol: [%i[implicit self], SENDER],
+        public_send_symbol: [%i[implicit self], PUBLIC_SEND],
+        send_string: [%i[implicit self], STRING_NAME],
+        public_send_string: [%i[implicit self], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self], HANDLE],
+        public_method_call: [%i[implicit self], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self], BLOCK_PASS],
+        method_block: [%i[implicit self], BLOCK_PASS],
+        own_send: [%i[implicit self], OWN_SEND]
+      }
+    },
+    "rigor/inference/last_line/self_evidence.rb#SENDS" => {
+      digest: "50ffaec02cd3",
+      exceptions: {
+        send_symbol: [%i[implicit self], SENDER],
+        dunder_send_symbol: [%i[implicit self], SENDER],
+        public_send_symbol: [%i[implicit self], PUBLIC_SEND],
+        send_string: [%i[implicit self], STRING_NAME],
+        public_send_string: [%i[implicit self], STRING_NAME],
+        send_invalid_bytes: [%i[self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self], NO_LITERAL_NAME],
+        send_public_send: [%i[self constant local], NESTED],
+        public_send_send: [%i[self constant local], NESTED],
+        method_call: [%i[implicit self], HANDLE],
+        public_method_call: [%i[implicit self], HANDLE],
+        bind_call: [%i[implicit self], HANDLE],
+        bind_then_call: [%i[implicit self], HANDLE],
+        symbol_block: [%i[self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self], BLOCK_PASS],
+        own_send: [%i[implicit self], OWN_SEND]
+      }
+    },
     "rigor/inference/last_status.rb#SENDS" => {
       digest: "09eb6c2a07be",
       exceptions: {
@@ -20,6 +378,169 @@ module ReflectiveSpellingMatrix
         bind_then_call: [%i[implicit self constant local], HANDLE],
         symbol_block: [%i[implicit self constant local], BLOCK_PASS],
         method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/match_rebinding/calls.rb#SENDS" => {
+      digest: "80565934f03f",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/match_rebinding/self_calls.rb#SENDS" => {
+      digest: "14b118f8bd79",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/module_function_state/spellings.rb#SEND_CALLS" => {
+      digest: "db2043595271",
+      exceptions: {
+        public_send_symbol: [%i[implicit self], PUBLIC_SEND],
+        public_send_string: [%i[implicit self], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self], NESTED],
+        public_send_send: [%i[implicit self], NESTED],
+        method_call: [%i[implicit self], HANDLE],
+        public_method_call: [%i[implicit self], HANDLE],
+        bind_call: [%i[implicit self], HANDLE],
+        bind_then_call: [%i[implicit self], HANDLE],
+        symbol_block: [%i[implicit self], BLOCK_PASS],
+        method_block: [%i[implicit self], BLOCK_PASS],
+        own_send: [%i[implicit self constant local], OWN_SEND]
+      }
+    },
+    "rigor/inference/opaque_mutation.rb#SEND_NAMES" => {
+      digest: "b1de31598f08",
+      exceptions: {
+        send_symbol: [%i[implicit self constant local], SENDER],
+        dunder_send_symbol: [%i[implicit self constant local], SENDER],
+        public_send_symbol: [%i[implicit self constant local], PUBLIC_SEND],
+        send_string: [%i[implicit self constant local], STRING_NAME],
+        public_send_string: [%i[implicit self constant local], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self local], HANDLE],
+        public_method_call: [%i[implicit self local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS],
+        own_send: [%i[implicit self constant local], OWN_SEND]
+      }
+    },
+    "rigor/inference/receiver_writer_call.rb#SEND_CALLS" => {
+      digest: "7fbccf0ab40c",
+      exceptions: {
+        send_invalid_bytes: [%i[constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[constant local], NO_LITERAL_NAME],
+        send_computed: [%i[constant local], NO_LITERAL_NAME],
+        send_splat: [%i[constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[constant local], NESTED],
+        public_send_send: [%i[constant local], NESTED],
+        method_call: [%i[constant local], HANDLE],
+        public_method_call: [%i[constant local], HANDLE],
+        bind_call: [%i[constant local], HANDLE],
+        bind_then_call: [%i[constant local], HANDLE],
+        symbol_block: [%i[constant local], BLOCK_PASS],
+        method_block: [%i[constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/recursion_rebinding.rb#REFLECTIVE_CALLS" => {
+      digest: "e14fbf9e86a4",
+      exceptions: {
+        send_symbol: [%i[implicit self constant local], SENDER],
+        dunder_send_symbol: [%i[implicit self constant local], SENDER],
+        public_send_symbol: [%i[implicit self constant local], PUBLIC_SEND],
+        send_string: [%i[implicit self constant local], STRING_NAME],
+        public_send_string: [%i[implicit self constant local], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS],
+        own_send: [%i[implicit self constant local], OWN_SEND]
+      }
+    },
+    "rigor/inference/refine_census.rb#SEND_CALLS" => {
+      digest: "ce5b00d85e6f",
+      exceptions: {
+        send_symbol: [%i[implicit self constant local], SENDER],
+        dunder_send_symbol: [%i[implicit self constant local], SENDER],
+        public_send_symbol: [%i[implicit self constant local], PUBLIC_SEND],
+        send_string: [%i[implicit self constant local], STRING_NAME],
+        public_send_string: [%i[implicit self constant local], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS],
+        own_send: [%i[implicit self constant local], OWN_SEND]
+      }
+    },
+    "rigor/inference/remover_holder_scan.rb#REFLECTIVE_CALLS" => {
+      digest: "354b65e7833d",
+      exceptions: {
+        public_method_call: [%i[local], HANDLE]
+      }
+    },
+    "rigor/inference/repeated_or_writes.rb#DYNAMIC_SEND" => {
+      digest: "20b63b72792d",
+      exceptions: {
+        send_symbol: [%i[implicit self constant], SENDER],
+        dunder_send_symbol: [%i[implicit self constant], SENDER],
+        public_send_symbol: [%i[implicit self constant], PUBLIC_SEND],
+        send_string: [%i[implicit self constant], STRING_NAME],
+        public_send_string: [%i[implicit self constant], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self constant], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant], NESTED],
+        public_send_send: [%i[implicit self constant], NESTED],
+        method_call: [%i[implicit self constant], HANDLE],
+        public_method_call: [%i[implicit self constant], HANDLE],
+        bind_call: [%i[local], HANDLE],
+        bind_then_call: [%i[local], HANDLE],
+        symbol_block: [%i[local], BLOCK_PASS],
+        method_block: [%i[implicit self constant], BLOCK_PASS],
+        own_send: [%i[implicit self constant], OWN_SEND]
       }
     },
     "rigor/inference/return_barrier.rb#SEND_CALLS" => {
@@ -41,6 +562,280 @@ module ReflectiveSpellingMatrix
         symbol_block: [%i[implicit self constant local], BLOCK_PASS],
         method_block: [%i[implicit self constant local], BLOCK_PASS],
         own_send: [%i[implicit self constant local], OWN_SEND]
+      }
+    },
+    "rigor/inference/scope_indexer.rb#DEFINER_SEND_CALLS" => {
+      digest: "b7adc006f62b",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/scope_indexer.rb#HOOK_SEND_CALLS" => {
+      digest: "91a4dc356e61",
+      exceptions: {
+        send_symbol: [%i[local], SENDER],
+        dunder_send_symbol: [%i[local], SENDER],
+        public_send_symbol: [%i[local], PUBLIC_SEND],
+        send_string: [%i[local], STRING_NAME],
+        public_send_string: [%i[local], STRING_NAME],
+        send_invalid_bytes: [%i[local], NO_LITERAL_NAME],
+        send_interpolated: [%i[local], NO_LITERAL_NAME],
+        send_computed: [%i[local], NO_LITERAL_NAME],
+        send_splat: [%i[local], NO_LITERAL_NAME],
+        send_public_send: [%i[local], NESTED],
+        public_send_send: [%i[local], NESTED],
+        method_call: [%i[local], HANDLE],
+        public_method_call: [%i[local], HANDLE],
+        bind_call: [%i[local], HANDLE],
+        bind_then_call: [%i[local], HANDLE],
+        symbol_block: [%i[local], BLOCK_PASS],
+        method_block: [%i[local], BLOCK_PASS],
+        own_send: [%i[local], OWN_SEND]
+      }
+    },
+    "rigor/inference/scope_indexer.rb#SEND_CALL_NAMES" => {
+      digest: "0c4e639c4e70",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant], NESTED],
+        public_send_send: [%i[implicit self constant], NESTED],
+        method_call: [%i[implicit self constant], HANDLE],
+        public_method_call: [%i[implicit self constant], HANDLE],
+        bind_call: [%i[implicit self constant], HANDLE],
+        bind_then_call: [%i[implicit self constant], HANDLE],
+        symbol_block: [%i[implicit self constant], BLOCK_PASS],
+        method_block: [%i[implicit self constant], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/scope_indexer.rb#SURFACE_SEND_CALLS" => {
+      digest: "f568a8b75db2",
+      exceptions: {
+        send_symbol: [%i[implicit self], SENDER],
+        dunder_send_symbol: [%i[implicit self], SENDER],
+        public_send_symbol: [%i[implicit self], PUBLIC_SEND],
+        send_string: [%i[implicit self], STRING_NAME],
+        public_send_string: [%i[implicit self], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self], NESTED],
+        public_send_send: [%i[implicit self], NESTED],
+        method_call: [%i[implicit self constant], HANDLE],
+        public_method_call: [%i[implicit self constant], HANDLE],
+        bind_call: [%i[implicit self constant], HANDLE],
+        bind_then_call: [%i[implicit self constant], HANDLE],
+        symbol_block: [%i[implicit self constant], BLOCK_PASS],
+        method_block: [%i[implicit self constant], BLOCK_PASS],
+        own_send: [%i[implicit self constant local], OWN_SEND]
+      }
+    },
+    "rigor/inference/scope_indexer.rb#VISIBILITY_SEND_CALLS" => {
+      digest: "f255038f0fbc",
+      exceptions: {
+        public_send_symbol: [%i[implicit self], PUBLIC_SEND],
+        public_send_string: [%i[implicit self], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self], NESTED],
+        public_send_send: [%i[implicit self], NESTED],
+        method_call: [%i[implicit self], HANDLE],
+        public_method_call: [%i[implicit self], HANDLE],
+        bind_call: [%i[implicit self], HANDLE],
+        bind_then_call: [%i[implicit self], HANDLE],
+        symbol_block: [%i[implicit self], BLOCK_PASS],
+        method_block: [%i[implicit self], BLOCK_PASS],
+        own_send: [%i[implicit self constant local], OWN_SEND]
+      }
+    },
+    "rigor/inference/scope_indexer.rb#constant_public_class_method_names" => {
+      digest: "937ec913e099",
+      exceptions: {
+        send_invalid_bytes: [%i[constant], NO_LITERAL_NAME],
+        send_interpolated: [%i[constant], NO_LITERAL_NAME],
+        send_computed: [%i[constant], NO_LITERAL_NAME],
+        send_splat: [%i[constant], NO_LITERAL_NAME],
+        send_public_send: [%i[constant], NESTED],
+        public_send_send: [%i[constant], NESTED],
+        method_call: [%i[constant], HANDLE],
+        public_method_call: [%i[constant], HANDLE],
+        bind_call: [%i[constant], HANDLE],
+        bind_then_call: [%i[constant], HANDLE],
+        symbol_block: [%i[constant], BLOCK_PASS],
+        method_block: [%i[constant], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/scope_indexer/class_ivar_index.rb#SEND_CALLS" => {
+      digest: "2a33c244c986",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/scope_indexer/mixin_tables.rb#toplevel_include_owner" => {
+      digest: "ad2da48f4724",
+      exceptions: {
+        public_send_symbol: [%i[implicit self], PUBLIC_SEND],
+        public_send_string: [%i[implicit self], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self constant], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant], NESTED],
+        public_send_send: [%i[implicit self constant], NESTED],
+        method_call: [%i[implicit self constant], HANDLE],
+        public_method_call: [%i[implicit self constant], HANDLE],
+        bind_call: [%i[implicit self constant], HANDLE],
+        bind_then_call: [%i[implicit self constant], HANDLE],
+        symbol_block: [%i[implicit self constant], BLOCK_PASS],
+        method_block: [%i[implicit self constant], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/singleton_hook_definers.rb#OPAQUE_CALLS" => {
+      digest: "688e19ff7f9d",
+      exceptions: {
+        send_symbol: [%i[implicit self constant local], SENDER],
+        dunder_send_symbol: [%i[implicit self constant local], SENDER],
+        public_send_symbol: [%i[implicit self constant local], PUBLIC_SEND],
+        send_string: [%i[implicit self constant local], STRING_NAME],
+        public_send_string: [%i[implicit self constant local], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        method_call: [%i[implicit self constant local], HANDLE],
+        public_method_call: [%i[local], HANDLE],
+        bind_call: [%i[local], HANDLE],
+        bind_then_call: [%i[local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS],
+        own_send: [%i[implicit self constant local], OWN_SEND]
+      }
+    },
+    "rigor/inference/statement_evaluator.rb#DISPATCHING_CALLS" => {
+      digest: "77e82e4d6b84",
+      exceptions: {
+        method_call: [%i[local], HANDLE],
+        public_method_call: [%i[local], HANDLE],
+        bind_call: [%i[local], HANDLE],
+        bind_then_call: [%i[local], HANDLE],
+        symbol_block: [%i[local], BLOCK_PASS],
+        method_block: [%i[local], BLOCK_PASS]
+      }
+    },
+    "rigor/inference/statement_evaluator.rb#SEND_HAND_OFFS" => {
+      digest: "1ea7d9c7cb10",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
+        method_block: [%i[implicit self constant local], BLOCK_PASS],
+        own_send: [%i[implicit self], OWN_SEND]
+      }
+    },
+    "rigor/inference/synthetic_method_scanner.rb#CONCERN_SEND_CALLS" => {
+      digest: "dbf0fb55beb8",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self], NESTED],
+        public_send_send: [%i[implicit self], NESTED],
+        method_call: [%i[implicit self], HANDLE],
+        public_method_call: [%i[implicit self], HANDLE],
+        bind_call: [%i[implicit self], HANDLE],
+        bind_then_call: [%i[implicit self], HANDLE],
+        symbol_block: [%i[implicit self], BLOCK_PASS],
+        method_block: [%i[implicit self], BLOCK_PASS]
+      }
+    },
+    "rigor/language_server/inlay_hint_provider.rb#FORWARDING_CALLS" => {
+      digest: "395038b67403",
+      exceptions: {
+        send_symbol: [%i[constant local], SENDER],
+        dunder_send_symbol: [%i[constant local], SENDER],
+        public_send_symbol: [%i[constant local], PUBLIC_SEND],
+        send_string: [%i[constant local], STRING_NAME],
+        public_send_string: [%i[constant local], STRING_NAME],
+        send_invalid_bytes: [%i[constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[constant local], NO_LITERAL_NAME],
+        send_computed: [%i[constant local], NO_LITERAL_NAME],
+        send_splat: [%i[constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[constant local], NESTED],
+        public_send_send: [%i[constant local], NESTED],
+        method_call: [%i[constant local], HANDLE],
+        public_method_call: [%i[constant local], HANDLE],
+        bind_call: [%i[constant local], HANDLE],
+        bind_then_call: [%i[constant local], HANDLE],
+        symbol_block: [%i[constant local], BLOCK_PASS],
+        method_block: [%i[constant local], BLOCK_PASS],
+        own_send: [%i[constant local], OWN_SEND]
+      }
+    },
+    "rigor/reflection/local_binding.rb#NAME_DISPATCHERS" => {
+      digest: "5f1174f72e09",
+      exceptions: {
+        send_string: [%i[implicit self constant local], STRING_NAME],
+        public_send_string: [%i[implicit self constant local], STRING_NAME],
+        send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self constant local], NESTED],
+        public_send_send: [%i[implicit self constant local], NESTED],
+        public_method_call: [%i[implicit self constant local], HANDLE],
+        bind_call: [%i[implicit self constant local], HANDLE],
+        bind_then_call: [%i[implicit self constant local], HANDLE],
+        symbol_block: [%i[implicit self constant local], BLOCK_PASS]
+      }
+    },
+    "rigor/sig_gen/generator.rb#SEND_NAMES" => {
+      digest: "231aa60b91ae",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self], NO_LITERAL_NAME],
+        send_interpolated: [%i[implicit self], NO_LITERAL_NAME],
+        send_computed: [%i[implicit self], NO_LITERAL_NAME],
+        send_splat: [%i[implicit self], NO_LITERAL_NAME],
+        send_public_send: [%i[implicit self], NESTED],
+        public_send_send: [%i[implicit self], NESTED],
+        method_call: [%i[implicit self], HANDLE],
+        public_method_call: [%i[implicit self], HANDLE],
+        bind_call: [%i[implicit self], HANDLE],
+        bind_then_call: [%i[implicit self], HANDLE],
+        symbol_block: [%i[implicit self], BLOCK_PASS],
+        method_block: [%i[implicit self], BLOCK_PASS]
       }
     }
   }.freeze

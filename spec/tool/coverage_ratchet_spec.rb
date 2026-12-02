@@ -55,7 +55,7 @@ RSpec.describe "tool/coverage_ratchet.rb" do
     ok, text = judge(summary(dynamic_call_count: 50_200))
     expect(ok).to be(false)
     expect(text).to include(
-      "dynamic_call_share is 0.20 points worse than its pin, past the 0.10 points slack",
+      "dynamic_call_share is 0.200 points worse than its pin, past the 0.100 points slack by 100 call site(s)",
       "measured against the pin, not against this change's base",
       'git archive "$base" exe lib sig data plugins .rigor.dist.yml .rigor.gates.yml',
       "bundle exec exe/rigor coverage --config .rigor.gates.yml --format json lib > tmp/ratchet-head.json",
@@ -67,7 +67,8 @@ RSpec.describe "tool/coverage_ratchet.rb" do
   end
 
   it "fails a precision ratio worse than its pin past the slack" do
-    expect(judge(summary(precise_count: 239_000))).to match([false, /precision is 0\.25 points worse than its pin/])
+    expect(judge(summary(precise_count: 239_000)))
+      .to match([false, /precision is 0\.250 points worse than its pin, past the 0\.100 points slack by 600 expr/])
   end
 
   # M-A's shape (#3556): a floor that turns shapes into their nominal erasure leaves `precise_count` where it was.
@@ -75,10 +76,15 @@ RSpec.describe "tool/coverage_ratchet.rb" do
     ok, text = judge(summary(shaped_count: 19_165))
     expect(ok).to be(false)
     expect(text).to include("precision: 60.0% (240000 / 400000)",
-                            "shaped_share is 0.21 points worse than its pin, past the 0.02 points slack",
-                            "for shaped_share, `by_tier.shaped`",
+                            "shaped_share is 0.209 points worse than its pin, past the 0.020 points slack by 755 " \
+                            "expression(s)",
+                            "If the shapes lost went to `refined`, `constant` or `bot`, the types got more precise",
+                            "put the `by_tier` deltas in the PR as the evidence",
+                            "If they went to `nominal` or a Dynamic tier, the change erased shapes",
+                            "If the erasure is deliberate, moving the pin the worse way is a `gate-row` decision",
                             "shaped_share.pin: 0.0479 # 19165 / 400000")
     expect(text).not_to match(/precision is .* worse/)
+    expect(text).not_to include("declare in sig/")
   end
 
   it "passes a shaped share worse than its pin within the slack" do
@@ -89,9 +95,9 @@ RSpec.describe "tool/coverage_ratchet.rb" do
     ok, text = judge(summary(dynamic_call_count: 49_800, precise_count: 241_000))
     expect(ok).to be(true)
     expect(text).to include(
-      "notice: dynamic_call_share is 0.20 points better than its pin",
+      "notice: dynamic_call_share is 0.200 points better than its pin",
       "dynamic_call_share.pin: 0.498 # 49800 / 100000",
-      "notice: precision is 0.25 points better than its pin",
+      "notice: precision is 0.250 points better than its pin",
       "precision.pin: 0.6025 # 241000 / 400000",
       "ratchet OK"
     )
@@ -106,8 +112,8 @@ RSpec.describe "tool/coverage_ratchet.rb" do
 
   it "fails a move past max_step in either direction as an instrument change" do
     expect(judge(summary(dynamic_call_count: 0)))
-      .to match([false, /dynamic_call_share moved 50\.00 points from its pin, more than max_step.*Fix the instrument/])
-    expect(judge(summary(dynamic_call_count: 53_000))).to match([false, /moved 3\.00 points from its pin/])
+      .to match([false, /dynamic_call_share moved 50\.000 points from its pin, more than max_step.*Fix the instrument/])
+    expect(judge(summary(dynamic_call_count: 53_000))).to match([false, /moved 3\.000 points from its pin/])
   end
 
   it "fails a scan under either floor" do
@@ -208,7 +214,7 @@ RSpec.describe "tool/coverage_ratchet.rb" do
       let(:scan_summary) { summary(shaped_count: 19_165) }
 
       it "exits 1" do
-        expect(run_ratchet("--config", gates_config, "lib")).to match([1, /shaped_share is 0\.21 points worse/])
+        expect(run_ratchet("--config", gates_config, "lib")).to match([1, /shaped_share is 0\.209 points worse/])
       end
     end
 
@@ -246,6 +252,18 @@ RSpec.describe "tool/coverage_ratchet.rb" do
                                  "dynamic_call_share:\n  pin: 0.498 # 49800 / 100000\n")
         expect(after.lines - before.lines).to eq(["  pin: 0.6025 # 241000 / 400000\n",
                                                   "  pin: 0.498 # 49800 / 100000\n"])
+      end
+    end
+
+    context "when the scan's shaped share is better than its pin" do
+      # #3556 review: the tighten pattern finds the `shaped_share:` block's pin line like the other two.
+      let(:scan_summary) do
+        summary(expressions_typed: 414_143, precise_count: 248_486, shaped_count: 22_463)
+      end
+
+      it "rewrites the shaped_share pin line with --tighten" do
+        expect(run_ratchet("--config", gates_config, "--tighten", "lib")).to match([0, /tightened .*shaped_share/])
+        expect(File.read(pins_path)).to include("shaped_share:\n  pin: 0.0542 # 22463 / 414143\n")
       end
     end
 

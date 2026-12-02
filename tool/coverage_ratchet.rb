@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# `make coverage` (#3315): runs `rigor coverage --format json` in-process over Rigor's own `lib/` and holds two of
-# its figures to the pins in `tool/coverage_ratchet.yml` — the precision ratio, the share of Dynamic call sites, and
+# `make coverage` (#3315): runs `rigor coverage --format json` in-process over Rigor's own `lib/` and holds three
+# of its figures to the pins in `tool/coverage_ratchet.yml` — the precision ratio, the share of Dynamic call sites, and
 # the shaped share (#3556): the expressions in the `shaped` tier over every expression counted, which `precision`
 # cannot see because it counts a shaped type and its nominal erasure alike.
 # The ratchet is one-sided: a figure worse than its pin by more than the slack fails; a figure better than its pin by
@@ -136,7 +136,10 @@ module CoverageRatchet
                      "(#{points(pins.fetch('max_step'))}): the scan's classification or the tally changed, not the " \
                      "types. Fix the instrument; a deliberate instrument change re-pins (#{pin_line}) and says so"]
     end
-    return [:fail, worse_text(name, worse_by, slack, pin_line, pins)] if worse_by > slack + EPSILON
+    if worse_by > slack + EPSILON
+      past = ((worse_by - slack) * denominator - EPSILON).ceil
+      return [:fail, worse_text(name, worse_by, slack, past, pin_line, pins)]
+    end
     if -worse_by > slack + EPSILON
       return [:notice, "#{name} is #{points(worse_by)} better than its pin, past the #{points(slack)} slack. " \
                        "Tighten it in tool/coverage_ratchet.yml (or run `make coverage-tighten`): #{pin_line}"]
@@ -145,17 +148,32 @@ module CoverageRatchet
     [worse_by.negative? ? :better : :ok, nil]
   end
 
-  def worse_text(name, worse_by, slack, pin_line, pins)
-    "#{name} is #{points(worse_by)} worse than its pin, past the #{points(slack)} slack. The distance is measured " \
-      "against the pin, not against this change's base, so part of it may be earlier changes' drift. This change's " \
-      "own delta is the `summary` (for shaped_share, `by_tier.shaped`) of tmp/ratchet-head.json against " \
-      "tmp/ratchet-base.json after: #{DELTA_COMMAND}. " \
-      "(1) If the delta is this change's, declare in sig/ what it left untyped (`rigor sig-gen --print PATH` " \
-      "proposes it; the `by_file` rows of the two files show where). (2) Otherwise, or if the loss is deliberate, " \
-      "moving the pin the worse way is a `gate-row` decision: an approval-queue.d/ entry of class gate-row " \
-      "(docs/agents/contribution-flow.md § \"Decisions and the approval queue\"). With no earlier such move in " \
-      "#{File.basename(PINS)} as precedent it is serious: ask the maintainer first. The new pin would be " \
+  def worse_text(name, worse_by, slack, past, pin_line, pins)
+    unit = name == "dynamic_call_share" ? "call site(s)" : "expression(s)"
+    "#{name} is #{points(worse_by)} worse than its pin, past the #{points(slack)} slack by #{past} #{unit}. The " \
+      "distance is measured against the pin, not against this change's base, so part of it may be earlier changes' " \
+      "drift. This change's own delta is the `summary` and `by_tier` of tmp/ratchet-head.json against " \
+      "tmp/ratchet-base.json after: #{DELTA_COMMAND}. #{remedy(name, pin_line, pins)} The new pin would be " \
       "#{pin_line} (config #{pins.fetch('config')})"
+  end
+
+  # What to do about a figure worse than its pin. A shaped type that becomes refined, constant or bot is a gain the
+  # shaped share counts as a loss, so its first step is the tier the shapes went to.
+  def remedy(name, pin_line, pins)
+    gate_row = "moving the pin the worse way is a `gate-row` decision: an approval-queue.d/ entry of class gate-row " \
+               "(docs/agents/contribution-flow.md § \"Decisions and the approval queue\"). With no earlier such move " \
+               "in #{File.basename(PINS)} as precedent it is serious: ask the maintainer first."
+    if name == "shaped_share"
+      return "(1) Compare `by_tier` base to head. If the shapes lost went to `refined`, `constant` or `bot`, the " \
+             "types got more precise, not less: re-pin (#{pin_line}) and put the `by_tier` deltas in the PR as the " \
+             "evidence. (2) If they went to `nominal` or a Dynamic tier, the change erased shapes: find the erasure " \
+             "(the `by_file` rows of the two files show where) and keep the shape. (3) If the erasure is deliberate, " \
+             "#{gate_row}"
+    end
+
+    "(1) If the delta is this change's, declare in sig/ what it left untyped (`rigor sig-gen --print PATH` " \
+      "proposes it; the `by_file` rows of the two files show where). (2) Otherwise, or if the loss is deliberate, " \
+      "#{gate_row}"
   end
 
   # Rewrites the `pin:` line of each figure in `better` (from {judge}) in the pins file at `path`.
@@ -185,7 +203,7 @@ module CoverageRatchet
 
   def percent(ratio) = "#{(ratio * 100).round(2)}%"
 
-  def points(ratio) = "#{format('%.2f', (ratio * 100).abs)} points"
+  def points(ratio) = "#{format('%.3f', (ratio * 100).abs)} points"
 
   def parse_argv(argv)
     options = { pins: PINS, config: nil, tighten: false, paths: [] }

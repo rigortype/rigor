@@ -377,6 +377,11 @@ output looks right, but it acted on the wrong input or measured the wrong thing.
   patch on `56b1b2e9f` turned 835, 824 and 117 shapes nominal in its three arms and left precision where it was
   (`docs/notes/20261202-v050-design-mut.md` Appendix B); this figure reads exactly those deltas from the arms'
   scans. Its slack, 0.0002 (about 83 expressions), is provisional until it is calibrated over fifteen merged PRs.
+  The figure also drops when a type gets *more* precise: a union is classified by its worst member and `refined`
+  ranks above `shaped`, so refining a sibling moves the union out of the tier, and a `Tuple` that folds to a
+  `Constant` leaves it too. A failure of this figure therefore starts with `by_tier` from base to head. If the lost
+  shapes went to `refined`, `constant` or `bot`, the move is legitimate and the PR re-pins with those deltas as its
+  evidence. If they went to `nominal` or a Dynamic tier, find the erasure.
 
 The ratchet is one-sided. A figure worse than its pin by more than `slack` fails. A figure better than its pin by
 more than `slack` passes and prints a notice with the tighter pin lines. Nobody is failed for a gain. The counts are

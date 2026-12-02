@@ -36,6 +36,9 @@ dynamic_call_share:
 # `HashShape`, a range carrier, an `App`, a struct or data instance or a bound method. `precision` counts a shaped type
 # and its nominal erasure alike, so a change that floors `[1, 2]` to `Array[Integer]` moves only this figure: M-A's
 # floor patch on 56b1b2e9f turned 835, 824 and 117 shapes nominal in its three arms and left precision at 0.5992.
+# A shaped type that becomes refined, constant or bot (a refined union member, a Tuple folded to a Constant) leaves
+# the tier too and trips the gate, though it is a gain: that is a legitimate pin move, made by the PR that causes it
+# with the `by_tier` deltas from base to head as its evidence. A loss to nominal or Dynamic is an erasure to find.
 # The slack is provisional: 0.0002 is about 83 expressions, under M-A's smallest arm. Calibrate it over the next
 # fifteen merged PRs, as the review of #3356 did for the other two. The pin is floored to four decimals, so the
 # effective slack against the measured count is 0.0002 to 0.0003.

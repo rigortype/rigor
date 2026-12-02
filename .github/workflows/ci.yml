@@ -1043,8 +1043,8 @@ jobs:
           bundler-cache: true
 
       # Self-typing ratchet (#3315): `tool/coverage_ratchet.rb` fails when the
-      # precision ratio or the Dynamic call share on Rigor's own source is worse
-      # than its pin in tool/coverage_ratchet.yml. See the Makefile's `coverage` target.
+      # precision ratio, the Dynamic call share or the shaped share (#3556) on
+      # Rigor's own source is worse than its pin in tool/coverage_ratchet.yml. See the Makefile's `coverage` target.
       - name: Run precision coverage gate
         run: make coverage
 

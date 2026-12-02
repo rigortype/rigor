@@ -84,7 +84,7 @@ carries no `documentation_url`.
 | <a id="rule-suppression-unknown-rule"></a>`suppression.unknown-rule` | A `# rigor:disable[-file]` comment names a rule that does not exist (typically a typo), so the suppression silently does nothing. `plugin.`-prefixed tokens are never flagged. | high |
 | <a id="rule-suppression-empty"></a>`suppression.empty` | A `# rigor:disable[-file]` comment lists no rules, so it suppresses nothing. | high |
 | <a id="rule-suppression-unknown-marker"></a>`suppression.unknown-marker` | A comment uses a suppression marker Rigor does not recognise — typically the RuboCop reflex `# rigor:disable-next-line <rule>` or `# rigor:enable <rule>`. Rigor's only markers are `# rigor:disable <rules>` (suppresses on its own line) and `# rigor:disable-file <rules>`, so the comment suppresses nothing. | high |
-| <a id="rule-suppression-unused"></a>`suppression.unused` | A `# rigor:disable[-file]` comment, or one rule in it, suppressed nothing in this run. Only rules the run could have reported at that place are judged: a rule that is disabled or `off`, `all`, a `plugin.` or `pre-eval` token, and the rules reported after per-file analysis (`effect.*`, `rbs.contradicting-signature`) stay silent. Only a marker naming `suppression.unused` itself silences it. | high |
+| <a id="rule-suppression-unused"></a>`suppression.unused` | A `# rigor:disable[-file]` comment, or one rule in it, suppressed nothing in this run. Only rules the run could have reported at that place are judged: a rule that is disabled or `off`, `all`, a `plugin.` or `pre-eval` token, the rules reported after per-file analysis (`effect.*`, `rbs.contradicting-signature`), and `call.self-undefined-method` (a worker pool never reports it, [#3520](https://github.com/rigortype/rigor/issues/3520)) stay silent. Only a marker naming `suppression.unused` itself silences it. | high |
 | <a id="rule-rbs_extended-unsatisfied-conformance"></a>`rbs_extended.unsatisfied-conformance` | A class declares `%a{rigor:v1:conforms-to _Interface}` in its RBS but is missing a method the interface requires. Presence-based: only definitively-absent required methods fire. | — |
 | <a id="rule-assert-type-mismatch"></a>`assert.type-mismatch` | An `assert_type` expectation does not match the inferred type. | high |
 | <a id="rule-dump-type"></a>`dump.type` | A `dump_type` call — informational, prints the inferred type. | — |
@@ -306,7 +306,11 @@ nothing in the file. When some rules in the marker are still
 needed, only the idle ones are reported, each at its own
 column. It judges only what the run could have reported: a rule
 turned off by `disable:` or the severity profile, `all`, a
-`plugin.` token, and a family with such a member stay silent.
+`plugin.` token, the rules reported after per-file analysis
+(`effect.*`, `rbs.contradicting-signature`),
+`call.self-undefined-method` (a worker pool never reports it,
+[#3520](https://github.com/rigortype/rigor/issues/3520)), and a
+family with such a member stay silent.
 `all` and the `suppression` family do not silence it — name
 `suppression.unused` in the marker to keep an idle one on
 purpose.

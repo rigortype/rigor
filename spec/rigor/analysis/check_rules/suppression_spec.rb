@@ -271,6 +271,18 @@ RSpec.describe "diagnostic suppression", type: :runner do
       expect(unused_rows(source, config: { "target_ruby" => "4.1" }).size).to eq(1)
     end
 
+    # The deprecation rows join after the dead-arm filter, so they are credited separately from the other rows.
+    it "credits a marker with the deprecation row it suppressed" do
+      source = <<~RUBY
+        def m(*args) = args
+        ruby2_keywords :m # rigor:disable call.deprecated-ruby2-keywords
+      RUBY
+      config = { "target_ruby" => "4.1" }
+      expect(unused_rows(source, config: config)).to be_empty
+      expect(rules_for(source.sub(" # rigor:disable call.deprecated-ruby2-keywords", ""), config: config))
+        .to include("call.deprecated-ruby2-keywords")
+    end
+
     it "is a warning under the strict profile and can be turned off" do
       source = %(1 + 2 # rigor:disable call.wrong-arity\n)
       expect(unused_rows(source, config: { "severity_profile" => "strict" }).map(&:severity)).to eq([:warning])

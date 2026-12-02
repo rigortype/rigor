@@ -60,17 +60,20 @@ module Rigor
       # or to an element of it (`x = a[i]`, 1; `x = a[i][j]`, 2; `c = [x]` links `x` as `c`'s element). `deferred`
       # lists the `[start, end)` ranges of the closures that may run later. `memo` and `named_memo` keep each call's and
       # each read's targets for the run: a loop or block body is evaluated more than once.
-      Facts = Data.define(:held, :held_part, :links, :foreign, :entry, :deferred, :memo, :named_memo)
+      # `certain` is the same facts without the may-aliases ({.each_may_be}), or nil when the body made none: the links
+      # and held sites that went through a call read by its name alone, which {.may_names} floors only gradually.
+      Facts = Data.define(:held, :held_part, :links, :foreign, :entry, :deferred, :memo, :named_memo, :certain)
       # Depths ({.reach}): the mutated object is the local's object itself, or one of its elements.
       FULL = 0
       PART = 1
       NO_KEYS = {}.freeze
       NO_LINKS = [].freeze
+      NO_NAMES = Set.new.freeze
       ALL = :all
       NUMBERED_PARAMETER = /\A_[1-9]\z/
       SEND_NAMES = %i[send public_send __send__].to_set.freeze
       ELEMENT_READS = %i[[] first last fetch dig].to_set.freeze
-      private_constant :FULL, :PART, :NO_KEYS, :NO_LINKS, :ALL, :NUMBERED_PARAMETER,
+      private_constant :FULL, :PART, :NO_KEYS, :NO_LINKS, :NO_NAMES, :ALL, :NUMBERED_PARAMETER,
                        :SEND_NAMES, :ELEMENT_READS
       private_constant :Memos
 
@@ -89,8 +92,12 @@ module Rigor
         return scope if targets.empty?
 
         whole = !targets.equal?(ALL)
-        floor_targets(scope, targets, yield) do |type, kind|
-          unknown_store(call_node, type, removed_keys: whole && kind == FULL)
+        may = may_names(facts, targets) do |certain|
+          call_targets(certain, call_node) { receiver_targets(call_node.receiver, certain, call_node) }
+        end
+        floor_targets(scope, targets, yield, may) do |type, kind, gradual|
+          floored = unknown_store(call_node, type, removed_keys: whole && kind == FULL && !gradual)
+          gradual && floored ? gradual_floor(floored, type) : floored
         end
       end
 
@@ -116,7 +123,10 @@ module Rigor
         targets = read_targets(facts, read) { targets(name, facts, aliased_at(facts, call_node), call_node) }
         return scope if targets.empty?
 
-        floor_targets(scope, targets, name) { |type| callee_floor(type) }
+        may = may_names(facts, targets) do |certain|
+          read_targets(certain, read) { targets(name, certain, aliased_at(certain, call_node), call_node) }
+        end
+        floor_targets(scope, targets, name, may) { |type, _, gradual| gradual_callee_floor(type, gradual) }
       end
 
       # `type` after `call_node`'s unknown store ({UnknownStoreWidening.widen_store}), memoised per call site for the
@@ -191,7 +201,9 @@ module Rigor
         facts = facts_for(scope)
         return scope if facts.nil?
 
-        floor_targets(scope, holder_targets(facts, call_node), nil) { |type| callee_floor(type) }
+        targets = holder_targets(facts, call_node)
+        may = may_names(facts, targets) { |certain| holder_targets(certain, call_node) }
+        floor_targets(scope, targets, nil, may) { |type, _, gradual| gradual_callee_floor(type, gradual) }
       end
 
       def holder_targets(facts, call_node)
@@ -267,13 +279,14 @@ module Rigor
         if result.equal?(ALL)
           foreign, entry = ForeignLocals.collect(body, parameters)
           return Facts.new(held: ALL, held_part: NO_KEYS, links: NO_LINKS, foreign:, entry:, deferred: NO_LINKS,
-                           memo: {}.compare_by_identity, named_memo: {}.compare_by_identity)
+                           memo: {}.compare_by_identity, named_memo: {}.compare_by_identity, certain: nil)
         end
 
         foreign, entry = ForeignLocals.finish(parameters, collector.foreign, collector.written)
-        Facts.new(held: collector.held.freeze, held_part: collector.held_part.freeze, links: collector.links.freeze,
-                  foreign:, entry:, deferred: collector.deferred.freeze,
-                  memo: {}.compare_by_identity, named_memo: {}.compare_by_identity)
+        facts = Facts.new(held: collector.held.freeze, held_part: collector.held_part.freeze,
+                          links: collector.links.freeze, foreign:, entry:, deferred: collector.deferred.freeze,
+                          memo: {}.compare_by_identity, named_memo: {}.compare_by_identity, certain: nil)
+        with_certain(facts, collector.held_certain)
       end
 
       # Where a site has handed its locals on: a call's block may receive them as soon as it starts.
@@ -313,7 +326,7 @@ module Rigor
       # Each target but `except` takes what the block answers for its binding and the depth it was reached at. A target
       # reached only below its own object (a depth past {FULL}) is floored only when its binding can hold a mutable
       # element.
-      def floor_targets(scope, targets, except)
+      def floor_targets(scope, targets, except, may = NO_NAMES)
         acc = scope
         each_target(scope, targets) do |name, kind|
           next if excepted?(except, name)
@@ -321,7 +334,7 @@ module Rigor
           current = acc.local(name)
           next if current.nil? || (kind > FULL && !mutable_parts?(current))
 
-          floored = yield(current, kind)
+          floored = yield(current, kind, may.include?(name))
           acc = acc.with_mutated_local(name, floored) unless floored.nil? || floored == current
         end
         acc

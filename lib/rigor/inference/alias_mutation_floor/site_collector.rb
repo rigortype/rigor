@@ -52,18 +52,23 @@ module Rigor
       # of a body, a call that answers its receiver (`a.tap { }`, `a.to_ary`, `a.each { }`) and a call that answers
       # one of its arguments (`h.fetch(:k, a)`, `Array(a)`), both as {CalleeWriteCensus} reads them (issue #3540);
       # anything else as {ReceiverAlias.candidates} reads it. A nest deeper than {SELECTION_DEPTH} reads as no local.
-      def each_may_be(node, depth = 0, &)
+      #
+      # The block also receives whether the read was reached through a call read by its name alone
+      # ({CalleeWriteCensus.may_result?}): such a call may answer a new object (a project `each`, `+@` on a frozen
+      # String, `fetch` of a present key), so the link it makes is a may-alias, which floors only gradually.
+      def each_may_be(node, depth = 0, may: false, &)
         node = RemoverHolderScan.unparenthesised(node)
         return if node.nil? || depth > SELECTION_DEPTH
 
-        argument = CalleeWriteCensus.argument_result(node)
-        each_may_be(argument, depth + 1, &) if argument
-        return each_may_be(node.receiver, depth + 1, &) if CalleeWriteCensus.receiver_result?(node)
+        CalleeWriteCensus.argument_results(node).each { |argument| each_may_be(argument, depth + 1, may: true, &) }
+        if CalleeWriteCensus.receiver_result?(node)
+          return each_may_be(node.receiver, depth + 1, may: may || CalleeWriteCensus.may_result?(node), &)
+        end
 
         branches = selection_branches(node)
-        return ReceiverAlias.candidates(node).each(&) if branches.nil?
+        return ReceiverAlias.candidates(node).each { |read| yield read, may } if branches.nil?
 
-        branches.each { |branch| each_may_be(branch, depth + 1, &) }
+        branches.each { |branch| each_may_be(branch, depth + 1, may:, &) }
       end
 
       SELECTION_DEPTH = 6
@@ -125,10 +130,11 @@ module Rigor
                        Prism::LocalVariableAndWriteNode].to_set.freeze
 
         attr_writer :site
-        attr_reader :held, :held_part, :links, :deferred, :foreign, :written
+        attr_reader :held, :held_certain, :held_part, :links, :deferred, :foreign, :written
 
         def initialize
           @held = {}
+          @held_certain = {}
           @held_part = {}
           @links = []
           @site = nil
@@ -145,14 +151,19 @@ module Rigor
         # `super`'s parameter.
         def <<(name)
           note(@held, name)
+          note(@held_certain, name)
           self
         end
 
         # A value position another holder keeps (an element, an argument of a keeping call, an index or attribute
         # write's value): each local the value may be is handed on, and the root of an element read hands on a part.
         def value_held(node)
-          AliasMutationFloor.each_may_be(node) do |read|
-            note(@held, AliasMutationFloor.local_name(read)) if local?(read)
+          AliasMutationFloor.each_may_be(node) do |read, may|
+            next unless local?(read)
+
+            name = AliasMutationFloor.local_name(read)
+            note(@held, name)
+            note(@held_certain, name) unless may
           end
           root, = AliasMutationFloor.element_root(node)
           note(@held_part, root.name) if root
@@ -222,13 +233,16 @@ module Rigor
         end
 
         def bind(name, value)
-          AliasMutationFloor.each_may_be(value) do |read|
+          AliasMutationFloor.each_may_be(value) do |read, may|
             next unless local?(read)
 
             other = AliasMutationFloor.local_name(read)
-            @links << [name, other, key, 0] unless other == name
+            @links << link(name, other, 0, may) unless other == name
           end
-          note(@held, name) if NON_LOCAL_READS.include?(AliasMutationFloor.element_path(value).first.class)
+          if NON_LOCAL_READS.include?(AliasMutationFloor.element_path(value).first.class)
+            note(@held, name)
+            note(@held_certain, name)
+          end
           root, depth = AliasMutationFloor.element_root(value)
           @links << [name, root.name, key, depth] if root && root.name != name
           link_elements(name, value)
@@ -241,11 +255,14 @@ module Rigor
           elements = value.elements if value.is_a?(Prism::ArrayNode)
           elements = value.elements.grep(Prism::AssocNode).map(&:value) if value.is_a?(Prism::HashNode)
           elements&.each do |element|
-            AliasMutationFloor.each_may_be(element) do |read|
-              @links << [AliasMutationFloor.local_name(read), name, key, 1] if local?(read)
+            AliasMutationFloor.each_may_be(element) do |read, may|
+              @links << link(AliasMutationFloor.local_name(read), name, 1, may) if local?(read)
             end
           end
         end
+
+        # `[child, parent, key, levels]`, with a trailing `true` for a may-alias ({AliasMutationFloor.each_may_be}).
+        def link(child, parent, levels, may) = may ? [child, parent, key, levels, true] : [child, parent, key, levels]
 
         def note_deferred(node, parent)
           return unless node.is_a?(Prism::LambdaNode) ||

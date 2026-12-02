@@ -68,17 +68,87 @@ RSpec.describe "a call that answers its receiver or an argument aliases it (#354
     end
   end
 
-  # The callee write census reads the same table: a callee that writes through such a result writes its parameter.
+  # A callee that writes its parameter through a receiver result: the census reads the parameter as written through
+  # `x.to_ary`, as it did before #3540, since it counts a write to a part of the parameter too. Guards.
   {
     "a receiver result" => "def poke(x) = x.to_ary << 's'",
-    "a block-form receiver result" => "def poke(x) = x.each { } << 's'",
-    "an argument result" => "def poke(x) = {}.fetch(:k, x) << 's'",
-    # A hand-off is followed only for a value that IS the parameter, which a receiver result now is.
-    "a receiver result it hands on" => "def helper(y) = y << 's'\ndef poke(x); other = x.to_ary; helper(other); end",
-    "a block-form receiver result it hands on" => "def helper(y) = y << 's'\ndef poke(x) = helper(x.each { })"
+    "a block-form receiver result" => "def poke(x) = x.each { } << 's'"
   }.each do |label, callee|
     it "stays silent after a callee writes its parameter through #{label}" do
       expect(findings("#{callee}\ndef m; a = [1]; poke(a); a.last.bytesize; end\n")).to eq([])
+    end
+  end
+
+  # Known limit. The callee write census reads no new receiver or argument result: a parameter it reads as written
+  # takes the caller's precise floor, and through a may-alias that put a finding on correct code (the next example).
+  # So a callee that hands a receiver result on to a writing helper, or writes an argument result, still reports where
+  # Ruby's write reached the caller's object. Flip these when the census has a gradual channel for a may-alias.
+  {
+    "an argument result" => "def poke(x) = {}.fetch(:k, x) << 's'",
+    "a receiver result it hands on" => "def helper(y) = y << 's'\ndef poke(x); other = x.to_ary; helper(other); end",
+    "a block-form receiver result it hands on" => "def helper(y) = y << 's'\ndef poke(x) = helper(x.each { })"
+  }.each do |label, callee|
+    it "still reports after a callee writes its parameter through #{label}" do
+      expect(findings("#{callee}\ndef m; a = [1]; poke(a); a.last.bytesize; end\n")).to eq(["call.undefined-method"])
+    end
+  end
+
+  it "reports nothing when a callee hands a copy made by capitalize to a writing helper" do
+    source = <<~RUBY
+      def helper(y) = y << "!"
+      def poke(x) = helper(x.capitalize)
+      def m; name = +"world"; poke(name); f = name[0]; f.upcase; end
+    RUBY
+    expect(findings(source)).to eq([])
+  end
+
+  # A link the scan reads by a call's name alone is a may-alias: the call may answer a new object. Its target floors
+  # only gradually, never to a precise answer a read can report on: no optional-key Hash shape after a remover, no
+  # literal String floored to `String`. Each body runs to its end under Ruby. (Review round 1 of #3594.)
+  describe "a may-alias" do
+    {
+      "a capitalized copy under the magic comment" =>
+        "# frozen_string_literal: true\ndef m; name = 'world'; title = name.capitalize; title << '!'; " \
+        "first = name[0]; first.upcase; end\n",
+      "a capitalized copy of a chilled literal" =>
+        "def m; name = 'world'; title = name.capitalize; title << '!'; first = name[0]; first.upcase; end\n",
+      "+@ on a chilled literal, read by index" => "def m; s = 'ab'; t = +s; t << 'c'; c = s[0]; c.upcase; end\n",
+      "+@ on a chilled literal, read by search" => "def m; s = 'ab'; t = +s; t << 'c'; i = s.index('b'); i + 1; end\n",
+      "a project each under a project remover" =>
+        "class Box; def each = { a: 'x' }; def delete(_) = nil; end\n" \
+        "def m; box = Box.new; b = box.each { }; box.delete(:zz); v = b[:a]; v.upcase; end\n",
+      "to_hash of a parameter under a remover" =>
+        "def m(reg); snapshot = reg.to_hash; reg.delete(:port); host = snapshot[:host]; host.upcase; end\n" \
+        "m({ host: 'h', port: 1 })\n",
+      "to_set of a Hash under clear" => "def m; h = { a: 'x' }; s = h.to_set; s.clear; v = h[:a]; v.upcase; end\n",
+      "a reduce memo under a remover" =>
+        "def m(list); defaults = { host: 'h', password: 'p' }; merged = list.reduce(defaults) { |m, e| m.merge(e) }; " \
+        "merged.delete(:password); host = defaults[:host]; host.upcase; end\n",
+      "a fetch default under a remover" =>
+        "def m(opts); defaults = { host: 'h', password: 'p' }; cfg = opts.fetch(:db, defaults); " \
+        "cfg.delete(:password); host = defaults[:host]; host.upcase; end\n",
+      "a true alias through each_pair, another key removed" =>
+        "def m; h = { a: 'x', b: 'y' }; g = h.each_pair { }; g.delete(:b); v = h[:a]; v.upcase; end\n",
+      "a project to_h under a project clear" =>
+        "class Box2; def to_h = { a: 'x' }; def clear = nil; end\n" \
+        "def m; box = Box2.new; b = box.to_h; box.clear; v = b[:a]; v.upcase; end\n"
+    }.each do |label, source|
+      it "reports nothing after a write through #{label}" do
+        expect(findings(source)).to eq([])
+      end
+    end
+
+    # The control: a plain copy is a certain alias, which keeps the optional-key shape, so a read of the key the
+    # remover took still reports, as Ruby raises.
+    it "still reports a removed key read through a plain copy" do
+      expect(findings("def m; h = { a: 'x' }; g = h; g.delete(:a); v = h[:a]; v.upcase; end\n"))
+        .to eq(["call.possible-nil-receiver"])
+    end
+
+    # Known limit, the precision the rule costs: `a.to_set` is a new Set, so Ruby raises on `a.last.bytesize`, but the
+    # write through the may-alias floors `a` gradually and the finding is lost.
+    it "loses a finding where the may-alias was a new object" do
+      expect(findings("def m; a = [1]; s = a.to_set; s << 'x'; a.last.bytesize; end\n")).to eq([])
     end
   end
 

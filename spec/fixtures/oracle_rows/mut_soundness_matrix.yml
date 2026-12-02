@@ -1258,14 +1258,14 @@ rows:
     correction: "Appendix A marks D2 FP; silent since #3594, which reads `+@` as answering its receiver (CalleeWriteCensus::RECEIVER_RESULTS)"
     route: unfrozen +x is x
     observes: "t == \"ab\" folds while the alias write appended to t"
-    dumps: ["String"]
+    dumps: ["\"ab\" | Dynamic[top]"]
     mutation: ["u << \"c\""]
-    state: sound
+    state: withheld(unknown-store-floor)
     program: |
       t = "ab".dup
       u = +t
       u << "c"
-      dump_type(t.dup)
+      dump_type(t)
       puts "same" if t == "ab"
   - id: rt-f1-guard-lambda
     group: red-team

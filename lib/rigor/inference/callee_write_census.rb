@@ -68,35 +68,46 @@ module Rigor
       UNWRAP = %i[part part same].freeze
       # The mode of a mutator symbol block's record: every status counts, since the elements take the mutator.
       ANY = :any
-      # Issue #3540 — the calls whose result may be their receiver, the one table {AliasMutationFloor} reads too:
-      # `:always` for a call that answers the receiver in every form, `:with_block` for one that answers it only when
-      # given a block (`a.each { }` is `a`, `a.each` a new Enumerator). The names come from a Ruby identity oracle over
-      # the public methods Array, Hash, Set and String define or inherit, empty receivers included
-      # (`spec/rigor/inference/callee_write_census_receiver_results_spec.rb`): every non-mutating call whose result is
-      # `equal?` to its receiver in some form. A name is read on any receiver, as `to_a` always was: `to_a`, `to_h` and
-      # `to_s` answer the receiver on one core class and a copy on another, `+@` only on an unfrozen String,
-      # `capitalize` only on an empty one, and a project class may define `each` to answer anything. Reading the
-      # receiver where the call answered a new object only widens more.
+      # Issue #3540 — the calls whose result may be their receiver: `:always` for a call that answers the receiver in
+      # every form, `:with_block` for one that answers it only when given a block (`a.each { }` is `a`, `a.each` a new
+      # Enumerator). The names come from a Ruby identity oracle over the public methods Array, Hash, Set and String
+      # define or inherit, `Kernel`'s included, on populated and empty receivers and under Array, Hash, String,
+      # Regexp and Module arguments (`spec/rigor/inference/callee_write_census_receiver_results_spec.rb`): every call
+      # that does not refuse a frozen receiver and whose result is `equal?` to its receiver in some form. `extend`
+      # refuses a frozen receiver but has no widening of its own, so it is listed by hand. A name is read on any
+      # receiver: `to_a`, `to_h` and `to_s` answer the receiver on one core class and a copy on another, `+@` only on
+      # an unfrozen String, `capitalize` only on an empty one, `clamp` only within its bounds, and a project class may
+      # define `each` to answer anything. So every name but the {IDENTITY_RESULTS} makes a may-alias, which
+      # {AliasMutationFloor} floors only gradually.
       RECEIVER_RESULTS = {
         always: %i[
-          tap itself freeze to_a to_h to_s to_ary to_hash to_str to_set deconstruct deconstruct_keys +@ capitalize
-          scrub!
+          tap itself freeze extend to_a to_h to_s to_ary to_hash to_str to_set deconstruct deconstruct_keys +@
+          capitalize scrub! clamp unicode_normalize
         ],
         with_block: %i[
           each each_index each_key each_pair each_value each_entry each_with_index each_slice each_cons reverse_each
           combination permutation product repeated_combination repeated_permutation
           each_byte each_char each_codepoint each_grapheme_cluster each_line bytes chars codepoints grapheme_clusters
-          lines split
+          lines split scan upto
         ]
       }.transform_values { |names| names.to_set.freeze }.freeze
-      # Issue #3540 — the calls whose result may be one of their arguments, by that argument's index: `Hash#fetch` and
-      # `Array#fetch`'s default, `sum`'s initial value on an empty receiver, `tally`'s target hash, a memo iterator's
-      # memo on an empty receiver, and `Kernel#Array` / `Hash` / `String` and `try_convert` on an argument already of
-      # the class. Read on any receiver, as {RECEIVER_RESULTS} is.
+      # Issue #3540 — the calls whose result may be one of their arguments, by those arguments' indices: `fetch`'s
+      # default, `sum`'s initial value on an empty receiver, `tally`'s target hash, a memo iterator's memo on an empty
+      # receiver, `clamp`'s bound, and `Kernel#Array` / `Hash` / `String` and `try_convert` on an argument already of
+      # the class. The same oracle finds the instance methods; the rest are witnessed by hand. Read on any receiver,
+      # as {RECEIVER_RESULTS} is, so every one is a may-alias.
       ARGUMENT_RESULTS = {
-        fetch: 1, sum: 0, tally: 0, each_with_object: 0, inject: 0, reduce: 0,
-        Array: 0, Hash: 0, String: 0, try_convert: 0
-      }.freeze
+        fetch: [1], sum: [0], tally: [0], each_with_object: [0], inject: [0], reduce: [0], clamp: [0, 1],
+        Array: [0], Hash: [0], String: [0], try_convert: [0]
+      }.transform_values(&:freeze).freeze
+      # The {RECEIVER_RESULTS} that answer their receiver on every receiver: `Kernel#tap` / `#itself` and `freeze`. A
+      # link through any other name is a may-alias ({.may_result?}), which {AliasMutationFloor} floors only gradually.
+      IDENTITY_RESULTS = %i[tap itself freeze].to_set.freeze
+      # The receiver results this census reads as the receiver itself, as it did before #3540. A parameter the census
+      # reads as written takes its caller's precise floor, with no gradual channel for a may-alias, so it reads no
+      # other name: a hand-off of `x.capitalize` to a writing helper would floor the caller's literal String to
+      # `String`, and a later `name[0].upcase` would report. `to_a` / `to_h` / `to_s` stay as they were.
+      CENSUS_RECEIVER_RESULTS = (IDENTITY_RESULTS | %i[to_a to_h to_s]).freeze
       # Calls whose block parameter is the receiver, and calls whose result is the block's value.
       SELF_YIELDERS = %i[tap then yield_self].to_set.freeze
       BLOCK_RETURNERS = %i[then yield_self].to_set.freeze
@@ -172,12 +183,19 @@ module Rigor
           (!node.block.nil? && RECEIVER_RESULTS.fetch(:with_block).include?(name))
       end
 
-      # The argument node `node`'s result may be ({ARGUMENT_RESULTS}), or nil.
-      def argument_result(node)
-        return nil unless node.is_a?(Prism::CallNode)
+      # Whether a {.receiver_result?} or {.argument_results} call answers the receiver or argument only on some
+      # receivers: every name but the {IDENTITY_RESULTS}.
+      def may_result?(node) = !IDENTITY_RESULTS.include?(node.name)
 
-        index = ARGUMENT_RESULTS[node.name]
-        index && node.arguments&.arguments&.[](index)
+      # The argument nodes `node`'s result may be ({ARGUMENT_RESULTS}): none for any other call.
+      def argument_results(node)
+        return NONE unless node.is_a?(Prism::CallNode)
+
+        indices = ARGUMENT_RESULTS[node.name]
+        arguments = node.arguments&.arguments
+        return NONE if indices.nil? || arguments.nil?
+
+        indices.filter_map { |index| arguments[index] }
       end
 
       # True when a `send` / `public_send` / `__send__` call names its target with a literal (`send(:poke, h)`,
@@ -348,15 +366,7 @@ module Rigor
           if BLOCK_RETURNERS.include?(name) && node.block.is_a?(Prism::BlockNode)
             acc = sources(node.block.body, depth + 1, acc, step)
           end
-          result_sources(node, depth, acc, step)
-        end
-
-        # Any other call's result: an argument it may answer ({ARGUMENT_RESULTS}), and the receiver itself
-        # ({RECEIVER_RESULTS}) or a part of it.
-        def result_sources(node, depth, acc, step)
-          argument = CalleeWriteCensus.argument_result(node)
-          acc = sources(argument, depth, acc, step) if argument
-          inner = CalleeWriteCensus.receiver_result?(node) ? step : CalleeWriteCensus.compose(step, UNWRAP)
+          inner = CENSUS_RECEIVER_RESULTS.include?(name) ? step : CalleeWriteCensus.compose(step, UNWRAP)
           sources(node.receiver, depth, acc, inner)
         end
 

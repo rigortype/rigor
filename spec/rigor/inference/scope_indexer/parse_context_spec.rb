@@ -108,6 +108,9 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ParseContext do
       expect(context("def m = 1\n")).to eq(context("def m = 2\n"))
       # A comment on line 1 that is no magic comment: read only behind a byte-order mark.
       expect(context("# one\nX = 1\n")).to eq(context("# two\nX = 1\n"))
+      # Behind the mark only the two lines an encoding comment is honoured on are read.
+      expect(context("\xEF\xBB\xBF#\n#\n# one\nX = 1\n")).to eq(context("\xEF\xBB\xBF#\n#\n# two\nX = 1\n"))
+      expect(context("\xEF\xBB\xBF#\n# one\nX = 1\n")).not_to eq(context("\xEF\xBB\xBF#\n# two\nX = 1\n"))
     end
 
     it "lists a key in any case, with `-` for `_`, and no other" do

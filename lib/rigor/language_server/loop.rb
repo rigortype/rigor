@@ -148,7 +148,9 @@ module Rigor
         uri = message.dig(:params, :textDocument, :uri)
         return false if uri.nil?
 
-        pending.any? { |queued| queued[:method] == DID_CHANGE_METHOD && queued.dig(:params, :textDocument, :uri) == uri }
+        pending.any? do |queued|
+          queued[:method] == DID_CHANGE_METHOD && queued.dig(:params, :textDocument, :uri) == uri
+        end
       end
 
       # Reading stopped and every message read before it has been handled: a malformed frame is answered, any

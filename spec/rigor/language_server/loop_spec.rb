@@ -202,6 +202,16 @@ RSpec.describe Rigor::LanguageServer::Loop do
         end
       end
     end
+    let(:opening) do
+      [
+        { jsonrpc: "2.0", id: 1, method: "initialize", params: { capabilities: {} } },
+        { jsonrpc: "2.0", method: "initialized", params: {} },
+        did_open(uri, "a = 1\n")
+      ]
+    end
+    let(:closing) do
+      [{ jsonrpc: "2.0", id: 99, method: "shutdown" }, { jsonrpc: "2.0", method: "exit" }]
+    end
 
     def build_server
       buffer_table = Rigor::LanguageServer::BufferTable.new
@@ -272,18 +282,6 @@ RSpec.describe Rigor::LanguageServer::Loop do
 
     def cancel(id)
       { jsonrpc: "2.0", method: "$/cancelRequest", params: { id: id } }
-    end
-
-    let(:opening) do
-      [
-        { jsonrpc: "2.0", id: 1, method: "initialize", params: { capabilities: {} } },
-        { jsonrpc: "2.0", method: "initialized", params: {} },
-        did_open(uri, "a = 1\n")
-      ]
-    end
-
-    let(:closing) do
-      [{ jsonrpc: "2.0", id: 99, method: "shutdown" }, { jsonrpc: "2.0", method: "exit" }]
     end
 
     it "answers RequestCancelled for a hover cancelled while it was queued behind a slow request, without running it" do

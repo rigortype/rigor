@@ -1,0 +1,131 @@
+# frozen_string_literal: true
+
+# ADR-116 WD14 G-C — the mutation table `tool/dispatch_answer_census.rb --self-test` applies to an engine (#3570).
+#
+# Each mutant is one edit to the RBS tier. Its signature, in `signatures.yml` beside this file, is what the edit
+# changes on the parity fixture (`spec/integration/fixtures/dispatch_parity/`), recorded on the base engine. A slice
+# of the WD14 chain may change a mutant's anchor (`find`, `replace`, `count`) when it moves the code an anchor names;
+# it never changes a signature, so it cannot pass by weakening its own control. A mutant whose anchor no longer
+# matches fails the self-test until its anchor is updated.
+#
+# - `find` is a list of alternatives. Exactly one alternative matches, in exactly one file under
+#   `lib/rigor/inference/`, exactly `count` times (default 1); its `replace` (a `String#gsub` replacement) is applied
+#   to every match. The search covers the whole directory so a pure move keeps the anchor matching.
+# - `rule` names the `Reach::RULES` row (`spec/rigor/inference/method_dispatcher/dispatch_parity_spec.rb`) or the
+#   slip the mutant stands for. The letters A to K are the design record's eleven selection mutants
+#   (`docs/notes/20261202-v050-design-rbs-dispatch.md` § "What the corpora see"), M1 to S1 the red team's slips.
+module DispatchAnswerCensus
+  SELECTOR_HASH = / +selector = \{ self_type:[^}]*\}\n/
+  DISTRIBUTABLE_EXIT = / +return NOT_DISTRIBUTED unless distributable_arguments\?\(method_definition, args, call_node\)\n\n/
+  PROBE_DEFINITION = /( +)method_definition = probe_definition\([^\n]*\n +return \[\] unless method_definition\n/
+
+  MUTANTS = [
+    {
+      id: "control",
+      rule: "Neutral: the `selector` Hash on the other side of `distributed_argument_return`'s early return (R0, " \
+            "in whichever order the engine has it)",
+      find: [
+        [/(#{SELECTOR_HASH})(#{DISTRIBUTABLE_EXIT})/o, "\\2\\1"],
+        [/(#{DISTRIBUTABLE_EXIT})(#{SELECTOR_HASH})/o, "\\2\\1"]
+      ]
+    },
+    {
+      id: "A",
+      rule: "union_or_supertype_argument: `distributed_argument_return` never distributes (#2379)",
+      find: [[/^( +)per_list = argument_distribution_matches\(method_definition, chosen, args, lists, selector\)\n/,
+              "\\1per_list = nil\n"]]
+    },
+    {
+      id: "B",
+      rule: "keyword_trigger: the return path skips keyword distribution",
+      find: [[/if keywords_last && args\.last\.is_a\?\(Type::HashShape\)/,
+              "if false && keywords_last && args.last.is_a?(Type::HashShape)"]]
+    },
+    {
+      id: "C",
+      rule: "keyword_trigger: the probe skips its keyword branch",
+      find: [[/( +)if keywords_last\n( +return agreed_keyword_block_params)/, "\\1if false\n\\2"]]
+    },
+    {
+      id: "D",
+      rule: "faceted_argument / splat: the probe skips its facet and splat branch",
+      find: [[/if positional_splat \|\| FacetDistribution\.faceted\?\(args\)/, "if false"]]
+    },
+    {
+      id: "E",
+      rule: "no_overload_takes_call: the probe takes #2429's block fallback",
+      find: [[/block_fallback: false/, "block_fallback: true"]]
+    },
+    {
+      id: "F",
+      rule: "self_substitution: the probe ignores the `SelfSubstitute` verdict",
+      find: [[/^ +self_type = Type::Combinator\.nominal_of\(class_name, type_args: receiver_args\) if substitute\n/,
+              ""]]
+    },
+    {
+      id: "G",
+      rule: "method_level_variable_positions: the probe skips `singleton(T)` binding",
+      find: [[/(def compose_singleton_arg_type_vars\([^\n]*\n)/, "\\1            return type_vars\n"]]
+    },
+    {
+      id: "H",
+      rule: "imprecise_argument: the return path joins only the first candidate",
+      find: [[/join_candidate_returns\(\n( +)candidates,\n/, "join_candidate_returns(\n\\1candidates.first(1),\n"]]
+    },
+    {
+      id: "I",
+      rule: "splat: `splat_indices` answers nil",
+      find: [[/(def splat_indices\(call_node, args\)\n)/, "\\1            return nil\n"]]
+    },
+    {
+      id: "J",
+      rule: "block_required: the return path selects with `block_required: false`",
+      find: [[/block_required: !block_type\.nil\?,(\n +environment: environment\n +\)\n +if candidates\.empty\?)/,
+              "block_required: false,\\1"]]
+    },
+    {
+      id: "K",
+      rule: "union_receiver: the probe takes a union receiver's first member",
+      find: [[/^ +return \[\] unless results\.all\? \{ \|r\| r == results\.first \}\n/, ""]]
+    },
+    {
+      id: "M1",
+      rule: "Slip: `mentions_class?` loses `RETURN_TYPE_UNWRAP_DEPTH` (the rescue in `returns_the_walked_ancestry?` " \
+            "declines)",
+      find: [[/(return false if type\.nil\? \|\| depth > )RETURN_TYPE_UNWRAP_DEPTH/,
+              "\\1RETURN_TYPE_UNWRAP_DEPTH_LOST"]]
+    },
+    {
+      id: "M2",
+      rule: "Slip: `mentions_variable?` loses `RETURN_TYPE_UNWRAP_DEPTH` (the rescue in `dispatch_one` declines)",
+      find: [[/(return true if depth > )RETURN_TYPE_UNWRAP_DEPTH/, "\\1RETURN_TYPE_UNWRAP_DEPTH_LOST"]]
+    },
+    {
+      id: "F1-verdict",
+      rule: "Slip: the return path reads the probe's block-less `SelfSubstitute` verdict",
+      find: [[/SelfSubstitute\.for\(receiver, receiver_args, method_name, args, block_type\)/,
+              "SelfSubstitute.for(receiver, receiver_args, method_name, args, nil)"]]
+    },
+    {
+      id: "F1-inferred",
+      rule: "Slip: the probe declines an `inferred-return` member",
+      find: [[PROBE_DEFINITION, "\\0\\1return [] if RbsExtended.inferred_return?(method_definition)\n"]]
+    },
+    {
+      id: "F1-override",
+      rule: "Slip: the probe declines on a return override",
+      find: [[PROBE_DEFINITION, "\\0\\1return [] if merged_return_type(method_definition, environment: environment)\n"]]
+    },
+    {
+      id: "F1-selector-self",
+      rule: "Slip: the probe's `selector_self` from the class rather than the receiver",
+      find: [[/selector_self = self_type\.is_a\?\(Type::Dynamic\) \? self_type\.static_facet : self_type\n( +)if keywords_last/,
+              "selector_self = instance_type\n\\1if keywords_last"]]
+    },
+    {
+      id: "S1-provenance",
+      rule: "Slip: provenance recorded when one or two overloads were reached",
+      find: [[/if overloads\.size == 1\n/, "if overloads.size <= 2\n", 2]]
+    }
+  ].freeze
+end

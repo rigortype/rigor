@@ -1,0 +1,87 @@
+class P0
+end
+class P1
+end
+class P2
+end
+class P3
+end
+
+module Rigor
+  module Plugin
+    interface _ParityPos
+      def pos: (Integer) { (P0) -> void } -> :r0
+             | (String) { (P1) -> void } -> :r1
+    end
+
+    class Base
+      def self.node_rule: (singleton(P0)) { (P0) -> void } -> void
+                        | (untyped) { (P1) -> void } -> void
+    end
+  end
+end
+
+class Src
+  def int_or_str: () -> (Integer | String)
+  def numeric: () -> Numeric
+  def ints: () -> Array[Integer]
+  def sym_ints: () -> Hash[Symbol, Integer]
+  def box_int: () -> Box[Integer]
+  def box_str: () -> Box[String]
+  def iface: () -> Rigor::Plugin::_ParityPos
+  def each3: () -> Each3
+  def pr: () -> ^(P0) -> void
+end
+
+class K
+  def self.cpos: (Integer) { (P0) -> void } -> :r0
+               | (String) { (P1) -> void } -> :r1
+  def pos: (Integer) { (P0) -> void } -> :r0
+         | (String) { (P1) -> void } -> :r1
+  def gra: (Integer, Integer) { (P0) -> void } -> :r0
+         | (String, Integer) { (P1) -> void } -> :r1
+         | (Symbol) { (P2) -> void } -> :r2
+  def flo: (Integer) { (P0) -> void } -> :r0
+         | (Float) { (P1) -> void } -> :r1
+  def mk_sealed: (Integer) -> Integer
+               | (Float) -> Float
+  def mk_unsealed: (Integer) -> Integer
+                 | (String) -> String
+  def kw: (k: Integer) { (P0) -> void } -> :r0
+        | (k: String) { (P1) -> void } -> :r1
+  def kwp: (Integer, k: Integer) { (P0) -> void } -> :r0
+         | (String, k: Integer) { (P1) -> void } -> :r1
+  def blk: (Integer) -> :r0
+         | (Integer) { (P1) -> void } -> :r1
+  def opt: (Integer) ?{ (P0) -> void } -> :r0
+         | (String) ?{ (P1) -> void } -> :r1
+  def sng: [T] (singleton(T)) { (T) -> void } -> T
+  def me: () { (self) -> void } -> self
+  def vt: [T] (T, T) -> T
+  def fold: [T] (T) { (Integer) -> T } -> T
+  %a{rigor:v1:inferred-return}
+  def inf: () { (P0) -> void } -> untyped
+  %a{rigor:v1:return: non-empty-string}
+  def ovr: () { (P0) -> void } -> String
+  private def priv: () { (P0) -> void } -> :r0
+  def vs: (Integer) -> void
+        | (String) -> Integer
+  def kvs: (k: Integer) -> void
+         | (k: String) -> Integer
+  def vsb: (Integer) { () -> void } -> void
+         | (String) { () -> void } -> Integer
+end
+
+class K2
+  def pos: (Integer) { (P2) -> void } -> :r2
+end
+
+class Box[T]
+  def me: () { (self) -> void } -> self
+  def same: (self) { (P0) -> void } -> :r0
+          | (untyped) { (P1) -> void } -> :r1
+end
+
+class Each3
+  def each: () { (Integer, String, Symbol) -> void } -> void
+end

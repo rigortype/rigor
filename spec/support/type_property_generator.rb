@@ -19,6 +19,7 @@ module TypePropertyGenerator
   class Gen
     C = Rigor::Type::Combinator
 
+    SEQUENCE = "Enumerator::ArithmeticSequence"
     NOMINALS = %w[Integer Float String Symbol NilClass TrueClass Numeric Comparable Object Array Hash].freeze
     # `0.0`, `-0.0` and NaN: the Float values whose `Constant` identity is stricter than Ruby `==` (#1513).
     LITERALS = [0, 1, -1, 7, 1.0, 1.5, 0.0, -0.0, Float::NAN, "", "a", "B", :sym, :other, nil, true, false].freeze
@@ -77,10 +78,13 @@ module TypePropertyGenerator
     end
 
     def widen_nominal(type)
-      return C.nominal_of(SEQUENCE) if type.class_name == SEQUENCE && !type.type_args.empty?
-      return C.nominal_of("Array", type_args: [widen(type.type_args.first)]) if type.class_name == "Array" && !type.type_args.empty?
+      return C.top if type.type_args.empty?
 
-      C.top
+      case type.class_name
+      when SEQUENCE then C.nominal_of(SEQUENCE)
+      when "Array" then C.nominal_of("Array", type_args: [widen(type.type_args.first)])
+      else C.top
+      end
     end
 
     def leaf_nominal = C.nominal_of(pick(NOMINALS))
@@ -107,8 +111,6 @@ module TypePropertyGenerator
       C.nominal_of(SEQUENCE, type_args: [pick([C.nominal_of("Integer"), C.nominal_of("Float"), C.constant_of(1)])])
     end
 
-    SEQUENCE = "Enumerator::ArithmeticSequence"
-
     def leaf_dynamic
       @random.rand(2).zero? ? C.untyped : C.dynamic(leaf_nominal)
     end
@@ -122,22 +124,26 @@ module TypePropertyGenerator
   # chain of `n` successive {Gen#widen}s of the first draw, from a generator of its own so the draws stay in step
   # with the twin's.
   def for_all_types(arity, gradual: true, depth: 2, twin: false, widened: 0)
-    gen = Gen.new(Random.new(TypePropertyGenerator.seed), gradual: gradual)
-    twin_gen = Gen.new(Random.new(TypePropertyGenerator.seed), gradual: gradual) if twin
-    widen_gen = Gen.new(Random.new(TypePropertyGenerator.seed + 1), gradual: gradual)
+    seed = TypePropertyGenerator.seed
+    gens = [seed, (seed if twin), seed + 1].map { |each_seed| each_seed && Gen.new(Random.new(each_seed), gradual:) }
     TypePropertyGenerator::CASES.times do |index|
-      types = Array.new(arity) { gen.type(depth) }
-      types += Array.new(arity) { twin_gen.type(depth) } if twin
-      chain = [types.first]
-      widened.times { chain << widen_gen.widen(chain.last) }
-      types += chain.drop(1)
+      types = draw_property_case(*gens, arity, depth, widened)
       begin
         yield(*types)
       rescue RSpec::Expectations::ExpectationNotMetError => e
         drawn = types.map { |type| type.describe(:short) }.join(" ; ")
-        raise e.class, "#{e.message}\n  property case #{index}, RIGOR_PROPERTY_SEED=#{TypePropertyGenerator.seed}, " \
-                       "types: #{drawn}"
+        raise e.class, "#{e.message}\n  property case #{index}, RIGOR_PROPERTY_SEED=#{seed}, types: #{drawn}"
       end
     end
+  end
+
+  private
+
+  def draw_property_case(gen, twin_gen, widen_gen, arity, depth, widened)
+    types = Array.new(arity) { gen.type(depth) }
+    types += Array.new(arity) { twin_gen.type(depth) } if twin_gen
+    chain = [types.first]
+    widened.times { chain << widen_gen.widen(chain.last) }
+    types + chain.drop(1)
   end
 end

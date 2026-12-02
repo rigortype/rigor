@@ -450,8 +450,9 @@ restored (ctime still moves on APFS); a cross-file mixin case; the example `rigo
 `config/routes.yml` triggers a full analysis; `.rigor.yml` `paths:` and `pre_eval:` glob changes, digested via
 `configuration.to_h` (`configuration.rb:202`, `:293`); and `__FILE__`, `__LINE__`, `__dir__`, which do not fold to
 constants, so WD9's spec pin is load-bearing. A side finding outside the design:
-`Class.new(String) do def foo = 1 end.new.foo` reports `undefined method 'foo' for String` on correct code; no issue
-was filed for it.
+the red team reported that `Class.new(String) do def foo = 1 end.new.foo` draws `undefined method 'foo' for String`
+on correct code. It did not reproduce on master `f3caad620` (no diagnostics), and #2847, which tracks the shape,
+gives none there either, so #2847 may already be fixed.
 
 Issues filed from the red team:
 

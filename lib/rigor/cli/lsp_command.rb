@@ -329,6 +329,9 @@ module Rigor
           definition_provider: LanguageServer::DefinitionProvider.new(
             buffer_table: buffer_table, project_context: project_context
           ),
+          rename_provider: LanguageServer::RenameProvider.new(
+            buffer_table: buffer_table, project_context: project_context
+          ),
           code_action_provider: LanguageServer::CodeActionProvider.new(
             buffer_table: buffer_table, project_context: project_context,
             published_version: publisher.method(:published_version)

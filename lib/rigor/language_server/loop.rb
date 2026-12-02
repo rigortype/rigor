@@ -41,6 +41,7 @@ module Rigor
       POSITION_REQUESTS = %w[
         textDocument/hover textDocument/inlayHint textDocument/codeAction textDocument/signatureHelp
         textDocument/completion textDocument/documentSymbol textDocument/selectionRange textDocument/definition
+        textDocument/prepareRename textDocument/rename
       ].freeze
 
       # Lifecycle requests keep their meaning whatever the client cancels.

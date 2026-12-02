@@ -175,8 +175,8 @@ RSpec.describe Rigor::LanguageServer::Loop do
     let(:uri) { "file:///tmp/rigor_loop_cancel.rb" }
     let(:other_uri) { "file:///tmp/rigor_loop_other.rb" }
 
-    # Answers with the buffer text it ran against, so a response shows which version it saw. It serves both hover and
-    # definition.
+    # Answers with the buffer text it ran against, so a response shows which version it saw. It serves hover,
+    # definition, prepareRename and rename.
     let(:text_provider_class) do
       Class.new do
         attr_reader :calls
@@ -190,6 +190,8 @@ RSpec.describe Rigor::LanguageServer::Loop do
           @calls << [uri, line, character]
           { contents: { kind: "plaintext", value: @buffer_table[uri]&.bytes.to_s } }
         end
+        alias_method :prepare, :provide
+        alias_method :rename, :provide
       end
     end
 
@@ -234,7 +236,8 @@ RSpec.describe Rigor::LanguageServer::Loop do
       hover = text_provider_class.new(buffer_table)
       slow = slow_provider_class.new
       server = Rigor::LanguageServer::Server.new(
-        buffer_table: buffer_table, hover_provider: hover, definition_provider: hover, folding_range_provider: slow,
+        buffer_table: buffer_table, hover_provider: hover, definition_provider: hover, rename_provider: hover,
+        folding_range_provider: slow,
         log: ->(_) {}
       )
       [server, hover, slow]
@@ -353,6 +356,20 @@ RSpec.describe Rigor::LanguageServer::Loop do
       expect(frames[2]).to include(id: 3)
       expect(frames[2][:error]).to include(code: -32_801)
       expect(provider.calls).to be_empty
+    end
+
+    # Issue #3565 — textDocument/prepareRename and textDocument/rename are position requests.
+    %w[textDocument/prepareRename textDocument/rename].each do |method|
+      it "answers ContentModified for a #{method} with a didChange of its document queued behind it" do
+        request = { jsonrpc: "2.0", id: 3, method: method,
+                    params: { textDocument: { uri: uri }, position: { line: 0, character: 0 }, newName: "b" } }
+        bytes, provider = run_scripted(opening + [slow(2, uri), request, did_change(uri, 2, "b = 2\n")] + closing)
+        frames = read_frames(StringIO.new(bytes))
+
+        expect(frames[2]).to include(id: 3)
+        expect(frames[2][:error]).to include(code: -32_801)
+        expect(provider.calls).to be_empty
+      end
     end
 
     it "answers a hover whose queued didChange is for another document" do

@@ -730,4 +730,71 @@ RSpec.describe Rigor::LanguageServer::Server do
         .to eq(described_class::ERROR_METHOD_NOT_FOUND)
     end
   end
+
+  # Issue #3565 — textDocument/prepareRename and textDocument/rename.
+  describe "textDocument/rename" do
+    let(:provider) do
+      Class.new do
+        attr_reader :calls
+
+        def initialize = @calls = []
+
+        def prepare(**args)
+          @calls << [:prepare, args]
+          nil
+        end
+
+        def rename(**args)
+          @calls << [:rename, args]
+          nil
+        end
+      end.new
+    end
+    let(:params) { { textDocument: { uri: "file:///a.rb" }, position: { line: 1, character: 2 } } }
+    let(:versioned) { { workspace: { workspaceEdit: { documentChanges: true } } } }
+
+    it "advertises renameProvider as a boolean to a client without prepareSupport" do
+      server = described_class.new(rename_provider: provider)
+
+      expect(server.dispatch("initialize", { capabilities: {} }).dig(:capabilities, :renameProvider)).to be(true)
+    end
+
+    it "advertises prepareProvider to a client that declares prepareSupport" do
+      server = described_class.new(rename_provider: provider)
+      capabilities = { textDocument: { rename: { prepareSupport: true } } }
+
+      expect(server.dispatch("initialize", { capabilities: capabilities }).dig(:capabilities, :renameProvider))
+        .to eq(prepareProvider: true)
+    end
+
+    it "routes both requests with the position, the new name and whether the client applies documentChanges" do
+      server = described_class.new(rename_provider: provider)
+      server.dispatch("initialize", { capabilities: versioned })
+      server.dispatch("textDocument/prepareRename", params)
+      server.dispatch("textDocument/rename", params.merge(newName: "total"))
+
+      expect(provider.calls).to eq(
+        [[:prepare, { uri: "file:///a.rb", line: 1, character: 2, versioned_edits: true }],
+         [:rename, { uri: "file:///a.rb", line: 1, character: 2, new_name: "total", versioned_edits: true }]]
+      )
+    end
+
+    it "tells the provider when the client does not apply documentChanges" do
+      server = described_class.new(rename_provider: provider)
+      server.dispatch("initialize", { capabilities: {} })
+      server.dispatch("textDocument/rename", params.merge(newName: "total"))
+
+      expect(provider.calls.last.last).to include(versioned_edits: false)
+    end
+
+    it "advertises nothing, and answers MethodNotFound, without a provider" do
+      bare = described_class.new
+
+      expect(bare.dispatch("initialize", {})[:capabilities]).not_to include(:renameProvider)
+      %w[textDocument/prepareRename textDocument/rename].each do |method|
+        expect(bare.dispatch(method, params.merge(newName: "x")).dig(:error, :code))
+          .to eq(described_class::ERROR_METHOD_NOT_FOUND)
+      end
+    end
+  end
 end

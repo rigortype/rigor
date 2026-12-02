@@ -23,6 +23,7 @@ design + capability matrix lives in
 | `textDocument/hover` | Type-aware markdown. Per-node-class dispatch surfaces receiver type + RBS signature for method calls, FQN + singleton type + defined-in path for constants, narrowed type + bound-at for locals, canonical refinement names (`non-empty-string`, …) for `Refined` / `Difference` carriers. |
 | `textDocument/completion` | Method completion after `.` (driven by inferred receiver type), constant-path completion after `::`. Composite receivers (Union → intersection of methods, Tuple / HashShape → ancestor nominal, Refined → underlying nominal) handled. Parse-recovery sentinel makes mid-edit `obj.` / `Foo::` buffers work. |
 | `textDocument/definition` | [Go to definition](#go-to-definition) for a local variable, a parameter or a block parameter: where it is declared. Methods and constants are not answered yet. |
+| `textDocument/rename` / `prepareRename` | [Rename](#rename) for a local variable, a parameter or a block parameter, within the open file. A rename that could change what the program does is refused with the reason. Methods and constants are not renamed yet. |
 | `textDocument/documentSymbol` | Outline tree from Prism AST: `class` / `module` / `def` with nesting. |
 | `textDocument/inlayHint` | [Inferred types and parameter names](#inlay-hints) inline: a local's type where it is first assigned, a block parameter's type, an unsigned `def`'s return type, and the parameter name before a positional argument. |
 | `textDocument/codeAction` | [Quick fixes](#code-actions) on a Rigor diagnostic: suppress it on its line or in the file, or open its rule's documentation. On a method nothing declares, a refactoring that writes its inferred signature to `sig/`. |
@@ -312,6 +313,36 @@ logged with its reason in the server's output (`definition: null
 at once on any project size. The exact rules are in the
 [language-server specification](../internal-spec/language-server.md#locals).
 
+## Rename
+
+On a local variable, a parameter or a block parameter, rename changes
+every place the open file spells it: its declaration, its reads and
+writes, and its uses inside blocks that capture it. A shorthand pair
+keeps its key, so renaming `x` to `total` turns `{x:}` into
+`{x: total}`. Strings, comments and symbols are left alone.
+
+Rigor renames only when it can show the program means the same
+afterwards. Otherwise the editor shows why, for example:
+
+- the scope calls `binding`, `eval`, `local_variables` or a relative,
+  which can reach a local by its name;
+- the name is a keyword parameter (callers pass it) or is assigned by
+  a regexp named capture;
+- the new name is not a valid local name, is already a local in the
+  same scope, or would capture a method call or another local;
+- the target is the implicit `it`, a numbered parameter (`_1`) or an
+  anonymous parameter;
+- the file has a syntax error.
+
+On a method name the answer is that method rename is not available
+yet. Rename needs an editor that applies versioned document edits
+(`workspace.workspaceEdit.documentChanges`). Not seen by rename, and
+so not protected: code elsewhere that reads a block's `binding`, and code
+that reads parameter names through `Method#parameters`. A comment that
+names the variable, a type annotation comment included, is not
+updated. The exact rules are in the
+[language-server specification](../internal-spec/language-server.md#rename).
+
 ## Code actions
 
 On a Rigor diagnostic, the editor's quick-fix menu offers:
@@ -418,7 +449,7 @@ Cold start is dominated by RBS environment build; warm starts
 LSP v1 + v2 landed in v0.1.6 and ship in the `0.1.x` line. Queued
 follow-ups (`textDocument/signatureHelp`, hash-key completion,
 `textDocument/definition` for methods and constants, Ractor pool dispatch,
-rename / semanticTokens)
+method rename / semanticTokens)
 are demand-driven; the current queue is the open
 [`area:editor` issues](https://github.com/rigortype/rigor/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Aeditor).
 

@@ -55,7 +55,7 @@ module Rigor
                   :hover_provider, :document_symbol_provider, :completion_provider,
                   :signature_help_provider, :folding_range_provider,
                   :selection_range_provider, :inlay_hint_provider, :code_action_provider, :definition_provider,
-                  :project_context,
+                  :rename_provider, :project_context,
                   :editor_settings
 
       # @param completion_provider —
@@ -70,6 +70,8 @@ module Rigor
       # @param code_action_provider — resolves `textDocument/codeAction` (#2728) and owns the commands
       #   `workspace/executeCommand` runs. Nil → `MethodNotFound` for both.
       # @param definition_provider — resolves `textDocument/definition` (#3561). Nil → `MethodNotFound`.
+      # @param rename_provider — resolves `textDocument/prepareRename` and `textDocument/rename` (#3565). Nil →
+      #   `MethodNotFound` for both.
       # @param writer — where the server sends its own requests to the client (`window/showDocument`); the writer the
       #   loop answers through. Nil → a command that needs it does nothing.
       # @param log — receives one line per ignored editor setting (#2726). Defaults to `warn`: the server's
@@ -79,7 +81,7 @@ module Rigor
                      completion_provider: nil, signature_help_provider: nil,
                      folding_range_provider: nil, selection_range_provider: nil,
                      inlay_hint_provider: nil, code_action_provider: nil, definition_provider: nil,
-                     project_context: nil, writer: nil,
+                     rename_provider: nil, project_context: nil, writer: nil,
                      log: ->(message) { warn "rigor-lsp: #{message}" })
         @state = :uninitialized
         @exit_code = nil
@@ -94,6 +96,7 @@ module Rigor
         @inlay_hint_provider = inlay_hint_provider
         @code_action_provider = code_action_provider
         @definition_provider = definition_provider
+        @rename_provider = rename_provider
         @project_context = project_context
         @writer = writer
         @client_capabilities = {}
@@ -129,7 +132,7 @@ module Rigor
 
       private
 
-      def route(method, params) # rubocop:disable Metrics/CyclomaticComplexity
+      def route(method, params) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/AbcSize
         case method
         when "initialize"             then handle_initialize(params)
         when "initialized"            then handle_initialized
@@ -148,6 +151,8 @@ module Rigor
         when "textDocument/inlayHint"           then handle_inlay_hint(params)
         when "textDocument/codeAction"          then handle_code_action(params)
         when "textDocument/definition"          then handle_definition(params)
+        when "textDocument/prepareRename"       then handle_prepare_rename(params)
+        when "textDocument/rename"              then handle_rename(params)
         when "workspace/executeCommand"         then handle_execute_command(params)
         when "workspace/didChangeWatchedFiles"  then handle_did_change_watched_files(params)
         when "workspace/didChangeConfiguration" then handle_did_change_configuration(params)
@@ -238,7 +243,7 @@ module Rigor
         caps[:foldingRangeProvider] = true if @folding_range_provider
         caps[:selectionRangeProvider] = true if @selection_range_provider
         caps[:inlayHintProvider] = true if @inlay_hint_provider
-        caps[:definitionProvider] = true if @definition_provider
+        caps.merge!(navigation_capabilities)
         if @code_action_provider
           caps[:codeActionProvider] = { codeActionKinds: CodeActionProvider::KINDS }
           caps[:executeCommandProvider] = { commands: CodeActionProvider::COMMANDS }
@@ -403,6 +408,45 @@ module Rigor
           line: pos.fetch(:line),
           character: pos.fetch(:character),
           link_support: client_capability(:textDocument, :definition, :linkSupport) == true
+        )
+      end
+
+      def navigation_capabilities
+        caps = {}
+        caps[:definitionProvider] = true if @definition_provider
+        caps[:renameProvider] = rename_capability if @rename_provider
+        caps
+      end
+
+      # `RenameOptions` is legal only for a client that declares `textDocument.rename.prepareSupport` (LSP 3.17
+      # § "Rename Request"); any other client gets the boolean and sends `textDocument/rename` unprepared.
+      def rename_capability
+        return true unless client_capability(:textDocument, :rename, :prepareSupport) == true
+
+        { prepareProvider: true }
+      end
+
+      # textDocument/prepareRename REQUEST (#3565): `{ range, placeholder }`, null, or a `RequestFailed` refusal.
+      def handle_prepare_rename(params)
+        return method_not_found("textDocument/prepareRename") unless @rename_provider
+
+        pos = params.fetch(:position)
+        @rename_provider.prepare(
+          uri: params.fetch(:textDocument).fetch(:uri), line: pos.fetch(:line), character: pos.fetch(:character),
+          versioned_edits: client_capability(:workspace, :workspaceEdit, :documentChanges) == true
+        )
+      end
+
+      # textDocument/rename REQUEST (#3565). The answer is recomputed from the buffer; nothing `prepareRename`
+      # answered is trusted. The edit is a versioned `documentChanges`, so a client that has moved on refuses it.
+      def handle_rename(params)
+        return method_not_found("textDocument/rename") unless @rename_provider
+
+        pos = params.fetch(:position)
+        @rename_provider.rename(
+          uri: params.fetch(:textDocument).fetch(:uri), line: pos.fetch(:line), character: pos.fetch(:character),
+          new_name: params.fetch(:newName),
+          versioned_edits: client_capability(:workspace, :workspaceEdit, :documentChanges) == true
         )
       end
 

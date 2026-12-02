@@ -2,7 +2,7 @@
 
 Status: **Proposed, 2026-12-02.**
 
-Tracked in: #601, #3331, #3351, #3534, #3539, #3540, #3541, #3517, #2494, #2700, #3124, #1288, #409.
+Tracked in: #3555, #3556, #3557, #3558, #3559, #3578, #3553, #601, #3331, #3351, #3534, #3539, #3540, #3541, #3517, #2494, #2700, #3124, #1288, #409.
 
 Grounding: `docs/notes/20261202-v050-design-mut.md`, the design record of the v0.5.0 programme for this
 topic: two independent proposals, their cross-critiques, a synthesis, a red-team pass of 37 correct programs
@@ -294,7 +294,7 @@ in the same PR and takes effect on acceptance:
 | § Fact stability and mutation, opening | Stays, and states WD1 with "content fact" defined. |
 | § Targeted invalidation, the two MAY clauses | For content facts: MUST floor unless the use is a borrow. "MUST NOT invalidate every local binding fact" stays. |
 | § Empty seeds of heap slots, idiom paragraph | "A local keeps its flow precision" is replaced by a pointer to WD1; the untracked slot mutation becomes a known deviation (WD10, S6). |
-| § Mutations a call site does not spell | The MUST list becomes examples of the rule. "Not covered" becomes a list of known deviations, each a stale matrix cell, deleted when its cell turns sound. The frozen-literal bullet goes with WD11. |
+| § Mutations a call site does not spell | The MUST list becomes examples of the rule. "Not covered" becomes a list of known deviations, each a stale matrix cell, deleted when its cell turns sound. The frozen-`yield` bullet is a precision limit, so it moves out of the list; WD11 removes it. |
 | § Proof obligations for stronger fact retention | The two proofs of WD1, normative. |
 | § Purity policy | Stays; the receiver drift (#3541) is a known deviation until S3. |
 | `inference-engine.md`, the `empty?` narrowing bullet | The stale `pop` answer of #3351 is a known deviation until S8, not an accepted trade. |
@@ -351,19 +351,19 @@ floors is filed only with a corpus row. The reviewer and lane skills say so.
 ## Slices
 
 One pull request per slice. "Neutral" means an empty diagnostic diff on the survey corpus and `lib` and a
-neutral allocation A/B. The issue map per slice is in the note's § 4.
+neutral allocation A/B. The issue map per slice is in the note's § "The 84-issue map".
 
 | Slice | What lands | Depends on | Kind | Tracked in |
 |---|---|---|---|---|
 | S0 | This ADR as a Draft PR, with WD14's spec text and the reviewer and lane skill wording. | — | Docs | this PR |
-| M0 | The runtime soundness matrix (I4, I5, I7) at today's answers, with the closed-issue rows (#3340; #2608's rounds; #2555 L3; the opaque-mutation shapes) and the red team's fixtures. | — | Neutral, tests | issue to be filed |
-| G0 | `shaped_share` in `rigor coverage` and the ratchet (decision #10). | — | Neutral, tooling | issue to be filed |
+| M0 | The runtime soundness matrix (I4, I5, I7) at today's answers, with the closed-issue rows (#3340; #2608's rounds; #2555 L3; the opaque-mutation shapes) and the red team's fixtures. | — | Neutral, tests | #3555 |
+| G0 | `shaped_share` in `rigor coverage` and the ratchet (decision #10). | — | Neutral, tooling | #3556 |
 | DF | The Set mutators and the self- and argument-returning results on today's seams, from oracles over inherited methods; `mutators: set` in the effect catalogue. Called 135-F1 in the v0.5.0 plan. | — | Behaviour: false positives removed | #3539, #3540 |
-| M1 | The seeded-bug run (I12) and the red team's fixtures against a prototype of S3's rule. | M0 | Measurement | issue to be filed |
-| S1 | The whole table; every legacy constant a projection; the oracles; the generated-method rules; I3 at today's count. | DF | Neutral | issue to be filed |
+| M1 | The seeded-bug run (I12) and the red team's fixtures against a prototype of S3's rule. | M0 | Measurement | #3557 |
+| S1 | The whole table; every legacy constant a projection; the oracles; the generated-method rules; I3 at today's count. | DF | Neutral | #3559 |
 | S2 | Floor and table corrections: the single member-wise floor; kinds (a grower keeps the non-empty witness, a remover keeps the element type); deferred enumerators; acceptance-based tuple stores. | S1 | Behaviour, small | #3517 |
-| S3 | Call positions of locals: a non-borrow receiver or argument use floors, rowless and unresolved included; frame access as an event; voiding by owner and per object; the frozen proof with its slot floor; unique-borrow over copies. Deletes no seam. | Acceptance, M0, DF, G0, M1 | Behaviour | #3331, #3541, #2494, #2700; D4 (`eval` and ERB `binding`): issue to be filed. The unique-borrow part may land first as #3534. |
-| S4a | Remaining positions, the part rule, holder reads at the floor, the block and slot reading of a last expression, captures and the *sole* grant, `withheld` causes, the measurement switch. | S3, S2, G0 | Behaviour | #601 |
+| S3 | Call positions of locals: a non-borrow receiver or argument use floors, rowless and unresolved included; frame access as an event; voiding by owner and per object; the frozen proof with its slot floor; unique-borrow over copies. Deletes no seam. | Acceptance, M0, DF, G0, M1 | Behaviour | #3558; #3331, #3541, #2494, #2700; D4 (`eval` and ERB `binding`): #3578. The unique-borrow part may land first as #3534. |
+| S4a | Remaining positions, the part rule, holder reads at the floor, the block and slot reading of a last expression, captures and the *sole* grant, `withheld` causes, the measurement switch. | S3, S2, G0, H-C4 (#3553) | Behaviour | #601 |
 | S4b | Alias groups (WD9); then one neutral PR per seam under I13. Deferred mutation is not deleted here. | S4a | Neutral against S4a | issue to be filed |
 | S5 | Parameter summaries replace the callee write census's walk (WD8). | S4a, ADR-134 S4 | Behaviour | issue to be filed |
 | S6 | Non-local holders (WD10). | S4a, O2, ADR-134 S6c | Behaviour | #3124 |

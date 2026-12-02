@@ -58,9 +58,6 @@ bullet under Set up, which no brief loosens.
   goes on the `Scope expansion` line, where the coordinator routes it
   (`docs/agents/parallel-lanes.md` step 9). Search the open issues for one that already tracks its
   mechanism and name it when one does.
-- **A stale content fact is a matrix row.** A spelling that keeps a stale shape, witness or literal value
-  after a mutation or escape is a row of the soundness matrix on #601, not a new issue. A spelling that
-  floors is reported only with a corpus row (ADR-135 WD15).
 - **Delta rounds** come back to you by message. Re-check every earlier finding with its original
   repro, then hunt for regressions the fix introduced, around the fix and in the code next to it.
 

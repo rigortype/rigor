@@ -42,7 +42,9 @@ module AdrStatus
   # the rest of that one line only.
   PARTIAL_MARK = /^\s*> \*\*Partially superseded by\b(.*)$/
   PARTIAL_SUPERSEDES = /\bpartially supersedes \[?ADR-(\d+)\b/i
-  DATED_HEADING = /\A#+ (?:Amendment|Status as of)\b/
+  DATED_HEADING = /\A#+ Amendment\b/
+  # ADR-133 § Amendment 2026-12-02 (A1): an ADR keeps no progress history of its own.
+  HISTORY_HEADING = /\A## Status as of\b/
   # WD4 item 4. A Rigor reference is a `#N` that no other tracker's word precedes, or a link into
   # rigortype/rigor; the phrases are only the ones that state an issue's state.
   RIGOR_REFERENCE = %r{(?<!Bug |Feature |Misc )(?<![\w/&])#\d{2,}\b|rigortype/rigor/(?:issues|pull)/\d+}
@@ -134,9 +136,14 @@ module AdrStatus
 
   def status_line_errors(adr)
     m = adr.wd1_match
-    return ["the status line is not WD1's `Status: **<Accepted|Proposed|Superseded>, <YYYY-MM-DD>.**`"] unless m
+    return ["the status line is not WD1's `Status: **<Accepted|Superseded>, <YYYY-MM-DD>.**`"] unless m
 
     errors = []
+    # ADR-133 § Amendment 2026-12-02 (A2): a proposal stays in its Draft PR; master holds only decided ADRs.
+    errors << "a converted ADR is never Proposed; the proposal stays in its Draft PR until decided" if m[1] == "Proposed"
+    if adr.lines.any? { |line| line.match?(HISTORY_HEADING) }
+      errors << "a `## Status as of` section: the history of what landed belongs to git and the issues"
+    end
     errors << "#{m[2]} is not a calendar date" unless Date.valid_date?(*m[2].split("-").map { |s| Integer(s, 10) })
     errors << "only a Superseded ADR names a successor" if adr.successor && m[1] != "Superseded"
     errors << "the successor link names ADR-#{m[3]} but points at #{m[4]}-…" if m[3] && m[3] != m[4]
@@ -307,6 +314,9 @@ module AdrStatus
   def plan_conversion(adr, all, legacy: legacy_numbers, date_override: nil, offline: false, issue_state: nil)
     raise ArgumentError, "ADR-#{adr.number} is not on the legacy list" unless legacy.include?(adr.number)
     raise ArgumentError, "ADR-#{adr.number} is already converted" if converted?(adr)
+    if legacy_status_word(adr.text) == "Proposed"
+      raise ArgumentError, "ADR-#{adr.number} is Proposed: the maintainer accepts or withdraws it first (#3506)"
+    end
 
     header_index = adr.block.index { |line| line.match?(LEGACY_HEADER) } or
       raise ArgumentError, "ADR-#{adr.number} has no Status: header"
@@ -377,7 +387,7 @@ module AdrStatus
     is_pr == "false" && state == "open"
   end
 
-  def apply_conversion(adr, plan, all, today)
+  def apply_conversion(adr, plan, all, _today = nil)
     status = "Status: **#{plan.word}, #{plan.date}.**"
     if plan.superseded_by
       target = all.fetch(plan.superseded_by)
@@ -386,13 +396,9 @@ module AdrStatus
     block = [status, ""]
     block += ["Tracked in: #{plan.tracked.map { |n| "##{n}" }.join(', ')}.", ""] unless plan.tracked.empty?
     plan.kept.each { |para| block += para + [""] }
-    preamble = "The status block as it stood when this ADR was converted to ADR-133's shape, kept verbatim as " \
-               "history. Read its open items as of that date"
-    preamble += plan.tracked.empty? ? "." : "; the `Tracked in` issues say what is open now."
-    history = ["", "## Status as of #{today}", "", preamble, ""]
-    plan.moved.each { |para| history += para + [""] }
-    history.pop
-    lines = [adr.lines.first, ""] + block + adr.lines[adr.block_range.end..] + history
+    # A1: the rest of the old block is removed, not kept as dated history; `report` prints it so the person
+    # converting copies its decision text into a `## Summary`, and git keeps the whole of it.
+    lines = [adr.lines.first, ""] + block + adr.lines[adr.block_range.end..]
     File.write(adr.path, "#{lines.join("\n")}\n")
   end
 
@@ -455,6 +461,10 @@ module AdrStatus
     puts "ADR-#{plan.number}: #{plan.word}, #{plan.date}#{' (proposed from git; confirm)' unless plan.date_confirmed}; " \
          "tracked: #{plan.tracked.empty? ? 'none' : plan.tracked.map { |n| "##{n}" }.join(', ')}"
     shape_errors(converted).each { |error| puts "  shape: #{error}" }
+    unless plan.moved.empty?
+      puts "  removed status block (copy its decision text into ## Summary; git keeps it all):"
+      plan.moved.each { |para| para.each { |line| puts "    | #{line}" } }
+    end
     lint_hits(converted).each { |sentence| puts "  lint: #{sentence}" }
   end
 end

@@ -81,6 +81,11 @@ RSpec.describe AdrStatus do
       end
     end
 
+    it "rejects a converted ADR that reads Proposed" do
+      text = converted_text.sub("Accepted, 2026-09-26", "Proposed, 2026-09-26")
+      expect(described_class.shape_errors(adr("7-a.md", text)).join).to include("never Proposed")
+    end
+
     it "rejects a state word in Tracked in" do
       text = converted_text.sub("Tracked in: WD1 #1366; #1426.", "Tracked in: #1366 (open).")
       expect(described_class.shape_errors(adr("7-a.md", text)).join).to include("Tracked in")
@@ -129,7 +134,7 @@ RSpec.describe AdrStatus do
       expect(described_class.lint_hits(adr("7-a.md", text)).size).to eq(1)
     end
 
-    it "ignores another tracker's number, code spans and dated sections at either level" do
+    it "ignores another tracker's number, code spans and Amendment sections at any level" do
       text = converted_text.sub("Body.", <<~MD.chomp)
         Fixed upstream as Bug #22260, not yet released. The phrase `#12 stays open` is quoted.
 
@@ -140,12 +145,14 @@ RSpec.describe AdrStatus do
         ## Amendment 2026-10-01
 
         #1366 stays open.
-
-        ## Status as of 2026-12-02
-
-        #1426 is next.
       MD
       expect(described_class.lint_hits(adr("7-a.md", text))).to be_empty
+    end
+
+    it "no longer exempts a `## Status as of` section, which the shape rejects outright" do
+      a = adr("7-a.md", converted_text.sub("Body.", "Body.\n\n## Status as of 2026-12-02\n\n#1426 is next."))
+      expect(described_class.lint_hits(a)).to eq(["#1426 is next."])
+      expect(described_class.shape_errors(a).join).to include("Status as of")
     end
   end
 
@@ -208,7 +215,7 @@ RSpec.describe AdrStatus do
       MD
     end
 
-    it "moves the whole status block verbatim, keeps Grounding, and lands in WD1 shape" do
+    it "removes the old status block, keeps Grounding, and lands in WD1 shape with no history section" do
       legacy = adr("5-legacy.md", legacy_text)
       plan = described_class.plan_conversion(legacy, { 5 => legacy }, legacy: [5], offline: true)
       expect([plan.word, plan.date, plan.date_confirmed]).to eq(["Accepted", "2026-06-01", true])
@@ -219,9 +226,9 @@ RSpec.describe AdrStatus do
       expect(described_class.lint_hits(converted)).to be_empty
       text = File.read(legacy.path)
       expect(text).to include("Grounding: the note.\n\n## Context")
-      expect(text).to include("## Status as of 2026-12-02")
-      expect(text).to include("| WD3 | #1427 |")
-      expect(text).to include("WD2 is open in #1366, and #1426 is next.")
+      expect(text).not_to include("Status as of")
+      expect(text).not_to include("WD2 is open in #1366")
+      expect(plan.moved.flatten).to include("| WD3 | #1427 |")
     end
 
     it "keeps only open issues online, and treats a number GitHub does not know as not open" do
@@ -372,9 +379,15 @@ RSpec.describe AdrStatus do
     end
 
     it "takes a header date next to a parenthetical as the decision's" do
-      text = legacy_text.sub("Accepted, 2026-06-01.**", "Proposed (evaluation), 2026-05-19.**")
+      text = legacy_text.sub("Accepted, 2026-06-01.**", "Accepted (evaluation), 2026-05-19.**")
       plan = described_class.plan_conversion(adr("5-l.md", text), {}, legacy: [5], offline: true)
-      expect([plan.word, plan.date, plan.date_confirmed]).to eq(["Proposed", "2026-05-19", true])
+      expect([plan.word, plan.date, plan.date_confirmed]).to eq(["Accepted", "2026-05-19", true])
+    end
+
+    it "refuses a Proposed legacy ADR until the maintainer decides it" do
+      text = legacy_text.sub("Accepted, 2026-06-01.**", "Proposed, 2026-06-01.**")
+      expect { described_class.plan_conversion(adr("5-l.md", text), {}, legacy: [5], offline: true) }
+        .to raise_error(ArgumentError, /Proposed/)
     end
   end
 

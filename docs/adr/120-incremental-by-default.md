@@ -262,11 +262,3 @@ The maintainer accepted this ADR on 2026-12-02 (#3506). Accepting it flips nothi
 changes only in the PR that clears WD7's gates (G1–G4), after WD8's preview. That PR changes a
 default users see, so it goes back to the maintainer before it lands. At acceptance, #1561 and #980
 were the open G1 issues among the eleven WD7 names. WD1–WD5, G3 and G4 were not implemented.
-
-## Status as of 2026-12-02
-
-The status block as it stood when this ADR was accepted and converted to ADR-133's shape, kept verbatim
-as history.
-
-Status: **Proposed, 2026-10-01.** Answers #120 for the maintainer. Accepting it flips nothing: the
-default changes only in the PR that clears WD7's gates, after WD8's preview.

@@ -68,6 +68,10 @@ that owns it.
 
 ### WD1 — `Status:` is the decision and nothing else
 
+> **Amended 2026-12-02 (A2, [§ Amendment 2026-12-02](#amendment-2026-12-02--history-stays-in-git-proposals-stay-in-draft-prs)).** Master holds only decided ADRs: the status word is
+> `Accepted` or `Superseded`. A proposal stays in its Draft PR until the maintainer decides, and is never
+> merged as `Proposed`.
+
 `Status: **<Accepted|Proposed|Superseded>, <YYYY-MM-DD>.**`, optionally followed by `Superseded by ADR-N.`
 
 The status block carries no progress, no issue numbers and no "what remains":
@@ -97,6 +101,9 @@ numbers only, never PR numbers, and no state words.
 - Whether an issue is open is GitHub's to say, and it costs one `gh issue view`.
 
 ### WD3 — The body is the decision as of its dates
+
+> **Amended 2026-12-02 (A1, [§ Amendment 2026-12-02](#amendment-2026-12-02--history-stays-in-git-proposals-stay-in-draft-prs)).** An ADR keeps no progress history of its own: no
+> `## Status as of` section. What landed when is in `git log`, the issues, the PRs and the changelog.
 
 The body changes by dated `## Amendment YYYY-MM-DD` sections, a form eight ADRs already use. ADR-49's in-place
 `> **Partially superseded by …**` blockquote marks a section that a later decision overtook. A "Deferred" table
@@ -134,6 +141,10 @@ ADRs keep today's axes, so nothing is checked less during the migration.
 5. **Premises are decided.** `AGENTS.md`'s premise list names only `Accepted` ADRs.
 
 ### WD5 — Conversion behind a shrink-only legacy list
+
+> **Amended 2026-12-02 (A1, A2, [§ Amendment 2026-12-02](#amendment-2026-12-02--history-stays-in-git-proposals-stay-in-draft-prs)).** Step 2 no longer writes a `## Status as of` section:
+> the old status block is removed, and its decision text goes into a `## Summary` after the status block (step
+> 3). A `Proposed` legacy ADR converts only after the maintainer decides it (step 4).
 
 1. **Land the gate with a legacy list** naming every unconverted ADR. The list may only shrink. Legacy ADRs keep
    today's checks and hand-written README cells. From acceptance on, every new ADR uses the WD1 shape. That
@@ -191,7 +202,8 @@ The effect on each failure mode:
 - **Lost.** The narrative "where things stand" paragraph as a live resume bookmark. "What is still open" costs
   one `gh` call per pointer. The old block survives verbatim, under a heading that dates it.
 - **Residual risk.** A reader, or an agent, acts on a `## Status as of` section as if it were current. The date
-  label is the only defence, and the first trigger below measures whether it works.
+  label is the only defence, and the first trigger below measures whether it works. *(Removed by A1 of
+  § Amendment 2026-12-02: there is no such section.)*
 - **Rules that change on acceptance:**
   - ADR-49 axis 6's scoring text ("Does the Status line tell the truth at slice granularity"; score 2 = "what
     landed in which version, what remains"). It becomes "Status is the decision; progress is pointers and
@@ -209,7 +221,8 @@ Any of these:
 1. The first corpus audit after the legacy list empties (v0.5.0, or 2027-03 at the latest) finds, in more than
    10% of converted ADRs, a high- or medium-severity false claim outside a dated section.
 2. That audit finds an issue, PR or session that acted on a `## Status as of` item already closed when it acted.
-   This measures whether the date label works. If it does not, revisit the ledger alternative.
+   This measures whether the date label works. If it does not, revisit the ledger alternative. *(Replaced by
+   § Amendment 2026-12-02's trigger: there is no such section.)*
 3. After the migration, WD4 item 4 flags decision text that is not a state claim more than twice per release.
 
 ## Relationship to other ADRs
@@ -227,3 +240,44 @@ Any of these:
   `Proposed` flip in WD5 step 4, goes to the maintainer directly, not through the approval queue.
 - **[ADR-50](50-release-engineering-and-stability-strategy.md)** — WD4 item 5 asks for its acceptance, or its
   removal from `AGENTS.md`'s premise list, once ADR-50 leaves the legacy list.
+
+## Amendment 2026-12-02 — history stays in git; proposals stay in Draft PRs
+
+Grounding: [mattpocock/skills#1507](https://github.com/mattpocock/skills/pull/1507), which resolves
+[#822](https://github.com/mattpocock/skills/issues/822). That issue reports the failure this ADR addresses, in
+another project: of 72 ADRs, 11 were superseded but still present, 5 of 7 `Proposed` had shipped, and an agent
+reasoned from one of them. The PR holds that the code is the source of truth for what the app does and an ADR adds
+why. A changed decision gets a new ADR, the old one is deleted ("Git keeps it"), and the Status field goes. The
+maintainer adopted two of its ideas on 2026-12-02, after the first conversion batch (#3509) showed their cost.
+
+**A1 — An ADR keeps no progress history; git does.** WD5 as first written moved each old status block verbatim
+into a `## Status as of` section. Across 130 ADRs that is 1,975 lines, 4.4% of the corpus, of dated text every
+reader of an ADR also reads. Sorting it cost 46 files of judgment, and the review still found progress that had
+leaked into the undated `## Summary`. Under A1:
+- conversion removes the old status block;
+- the person converting copies its decision text into a `## Summary` after the status block (WD5 step 3);
+- progress is left to `git log`, the issues, the PRs and the changelog.
+
+Lossless now means lossless in git, which also keeps the conversion revertible. ADR-133's residual risk, a
+reader acting on a dated section as if it were current, goes away with the section.
+
+**A2 — Master holds only decided ADRs.** A new ADR decision already waits in a Draft PR for the maintainer
+(ADR-123). A2 makes that the only place a proposal lives, so `Proposed` never reaches master:
+- The status word is `Accepted` (a decision to defer included) or `Superseded`.
+- A proposal the maintainer rejects is never merged; one already on master is deleted.
+- A deleted or withdrawn number stays listed in the README's § "Withdrawn numbers", so a citation of it
+  still resolves. ADR-118 is the first entry.
+
+F6 is then removed by construction, and the gate checks it: a converted ADR that reads `Proposed` fails. The
+`Proposed` ADRs still on the legacy list (#3506) leave it only when the maintainer accepts or withdraws them.
+
+**Not adopted from #1507:**
+- **Deleting a superseded ADR.** Here supersession is almost always partial: only ADR-111 is whole. ADR numbers are
+  cited 5,676 times across 1,398 files under `lib/`, `plugins/`, `spec/`, `sig/`, `tool/` and the skills. Deleting
+  would strand those citations, which is what #822's own thread ends up working around with a retired-number list.
+- **Dropping the status field entirely.** `Superseded` and the decision date stay, because the generated cell
+  and the symmetry check read them.
+- **Leaving it to instruction.** ADR-97 criterion 2 holds, and the gate carries A1 and A2.
+
+**Re-evaluation trigger** (replaces trigger 2): the first audit after the legacy list empties finds decision text a
+reader needed that a conversion dropped, so it had to be restored from git, in more than 5% of converted ADRs.

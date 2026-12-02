@@ -33,7 +33,9 @@ RSpec.describe "Set mutation widening", type: :runner do
       "replace" => ["s = Set[1]\ns.replace([\"z\"])", "Set[Dynamic[top] | String]"],
       "map!" => ["s = Set[1]\ns.map! { |e| e.to_s }", "Set[Dynamic[top]]"],
       "clear" => ["s = Set[\"a\"]\ns.clear", "Set[Dynamic[top] | String]"],
-      "delete" => ["s = Set[1, 2]\ns.delete(1)", "Set[Dynamic[top] | Integer]"]
+      "delete" => ["s = Set[1, 2]\ns.delete(1)", "Set[Dynamic[top] | Integer]"],
+      "compare_by_identity" => ["s = Set[\"a\"]\ns.compare_by_identity", "Set[Dynamic[top] | String]"],
+      "reset" => ["s = Set[\"a\"]\ns.reset", "Set[Dynamic[top] | String]"]
     }.each do |label, (body, expected)|
       it "widens the element after #{label}" do
         expect(dumped("#{body}\ndump_type(s)")).to eq([expected])
@@ -155,7 +157,10 @@ RSpec.describe "Set mutation widening", type: :runner do
       "add on a hash value" => %(h = { k: Set["a"] }\nh[:k].add(1)\nputs 1 if h[:k].include?(1)),
       "merge on a string-keyed hash value" =>
         %(h = { "k" => Set["a"] }\nh["k"].merge([1])\nputs 1 if h["k"].include?(1)),
-      "subtract on a hash value" => %(h = { k: Set["a"] }\nh[:k].subtract(["a"])\nputs 1 if h[:k].include?("a"))
+      "subtract on a hash value" => %(h = { k: Set["a"] }\nh[:k].subtract(["a"])\nputs 1 if h[:k].include?("a")),
+      # Issue #3539. Ruby prints only `out`: under identity comparison the second `"a"` literal is another object.
+      "compare_by_identity" =>
+        %(s = Set["a"]\ns.compare_by_identity\nputs "in" if s.include?("a")\nputs "out" unless s.include?("a"))
     }.each do |label, source|
       it "does not fold a membership test after #{label}" do
         expect(errors(source)).to eq([])
@@ -205,6 +210,50 @@ RSpec.describe "Set mutation widening", type: :runner do
     # The Set gate reads the collection's type: an iterator over Hash rows has no Set element for `merge` to mutate.
     it "keeps a Hash row tuple through Hash#merge when the rows hold no set" do
       expect(dumped("rows = [{ a: 1 }]\nrows.each { |r| r.merge(b: 2) }\ndump_type(rows)")).to eq(["[{ a: 1 }]"])
+    end
+  end
+
+  # Issue #3539 — an oracle that needs no list of names, as the Hash and String tables' drift guards are: every public
+  # method Set defines is called on a frozen receiver under a handful of argument shapes, and the ones that raise
+  # `FrozenError` are receiver mutators, which {Rigor::Inference::SetMutation::MUTATORS} must list. `flatten!` is in the
+  # table though only a Set holding a Set reaches its frozen check, so the receivers include one.
+  describe "the Set mutator set" do
+    let(:mutators) { Rigor::Inference::SetMutation::MUTATORS }
+
+    it "lists every method that refuses a frozen receiver" do
+      argument_shapes = [[], [1], ["a"], [[1]], [Set[2]]]
+      refusing = CoreMethods.public_instance_methods(Set).select do |name|
+        [Set[1, "a"], Set[], Set[Set[1]]].any? do |receiver|
+          argument_shapes.any? do |arguments|
+            block = arguments.empty? ? proc {} : nil
+            receiver.dup.freeze.public_send(name, *arguments, &block)
+            false
+          rescue FrozenError
+            true
+          rescue StandardError, NotImplementedError
+            false
+          end
+        end
+      end
+
+      expect(refusing - mutators.to_a).to eq([])
+      expect(refusing).to include(:compare_by_identity, :reset, :flatten!)
+    end
+
+    # ADR-103 WD3: the effect catalogue's `mutators: set` and the classifier's Set branch read this table, so a Set
+    # mutation is a receiver mutation in an effect summary as it is for the widening.
+    it "is the set the effect classifier and the effect catalogue read" do
+      expect(Rigor::Effects::Catalog::MUTATOR_SETS.fetch("set")).to equal(mutators)
+
+      classifier = Rigor::Effects::MutationClassifier.new(singleton: false, parameters: [], owned_locals: [])
+      call = ->(name) { Prism.parse("s.#{name}(x)").value.statements.body.first }
+      expect(mutators.reject { |name| classifier.mutating?(call.call(name), "Set") }).to be_empty
+      expect(classifier.mutating?(call.call(:compare_by_identity?), "Set")).to be(false)
+
+      catalog = Rigor::Effects::Catalog.default
+      expect(catalog.lookup("Set", "compare_by_identity").mutates_receiver?).to be(true)
+      expect(catalog.lookup("Set", "reset").mutates_receiver?).to be(true)
+      expect(catalog.lookup("Set", "include?").mutates_receiver?).to be(false)
     end
   end
 end

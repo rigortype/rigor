@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../typing_state"
+require_relative "callee_write_census"
 require_relative "../source/node_children"
 require_relative "closure_escape_analyzer"
 require_relative "element_read_widening"
@@ -65,15 +66,11 @@ module Rigor
       PART = 1
       NO_KEYS = {}.freeze
       NO_LINKS = [].freeze
-      # Calls whose result is their receiver (or, for `to_a` / `to_h` / `to_s`, may be on one core class), as
-      # {CalleeWriteCensus} reads them.
-      SELF_RETURNERS = %i[tap itself freeze to_a to_h to_s].to_set.freeze
-
       ALL = :all
       NUMBERED_PARAMETER = /\A_[1-9]\z/
       SEND_NAMES = %i[send public_send __send__].to_set.freeze
       ELEMENT_READS = %i[[] first last fetch dig].to_set.freeze
-      private_constant :FULL, :PART, :NO_KEYS, :NO_LINKS, :SELF_RETURNERS, :ALL, :NUMBERED_PARAMETER,
+      private_constant :FULL, :PART, :NO_KEYS, :NO_LINKS, :ALL, :NUMBERED_PARAMETER,
                        :SEND_NAMES, :ELEMENT_READS
       private_constant :Memos
 

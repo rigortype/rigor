@@ -32,12 +32,16 @@ module Rigor
     # arguments the block-capture seam did not type joins only that floor: the store happened, and a Set has no
     # block content join to add it afterwards. An adder called with no arguments changes nothing.
     module SetMutation
-      # Receiver-mutating Set methods. The non-bang siblings (`map` vs `map!`, `select` vs `select!`) and the
-      # algebra (`|`, `+`, `-`, `&`, `^`) return a new Set and stay precise.
+      # Receiver-mutating Set methods: every one refuses a frozen Set with `FrozenError`, and the Set oracle in
+      # `spec/integration/set_mutation_widening_spec.rb` finds no other that does. The non-bang siblings (`map` vs
+      # `map!`, `select` vs `select!`) and the algebra (`|`, `+`, `-`, `&`, `^`) return a new Set and stay precise.
+      # `compare_by_identity` changes what `include?` answers, so a membership fact read before it is stale; `reset`
+      # only rehashes, but it is a write to the receiver all the same (issue #3539).
       MUTATORS = %i[
         << add add? merge replace
         map! collect! flatten!
         clear delete delete? delete_if keep_if select! filter! reject! subtract
+        compare_by_identity reset
       ].to_set.freeze
 
       # The {MUTATORS} that put elements in. `<<` / `add` / `add?` store their argument; `merge` stores every

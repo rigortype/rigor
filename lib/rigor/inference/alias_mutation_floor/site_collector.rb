@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "../callee_write_census"
 require_relative "../element_read_widening"
 require_relative "../mutation_widening"
 require_relative "../receiver_alias"
@@ -48,12 +49,16 @@ module Rigor
 
       # Each local or ivar read `node` may evaluate to: through the branches of an `if` / `unless` / ternary, `case`,
       # `case`/`in`, `begin` (its body, rescue and else clauses), `rescue` modifier and `||` / `&&`, the last statement
-      # of a body, and a call that answers its receiver (`a.tap { }`, `a.itself`, `a.freeze`, `a.to_a`); anything else
-      # as {ReceiverAlias.candidates} reads it. A nest deeper than {SELECTION_DEPTH} reads as no local.
+      # of a body, a call that answers its receiver (`a.tap { }`, `a.to_ary`, `a.each { }`) and a call that answers
+      # one of its arguments (`h.fetch(:k, a)`, `Array(a)`), both as {CalleeWriteCensus} reads them (issue #3540);
+      # anything else as {ReceiverAlias.candidates} reads it. A nest deeper than {SELECTION_DEPTH} reads as no local.
       def each_may_be(node, depth = 0, &)
         node = RemoverHolderScan.unparenthesised(node)
         return if node.nil? || depth > SELECTION_DEPTH
-        return each_may_be(node.receiver, depth + 1, &) if self_returning_call?(node)
+
+        argument = CalleeWriteCensus.argument_result(node)
+        each_may_be(argument, depth + 1, &) if argument
+        return each_may_be(node.receiver, depth + 1, &) if CalleeWriteCensus.receiver_result?(node)
 
         branches = selection_branches(node)
         return ReceiverAlias.candidates(node).each(&) if branches.nil?
@@ -62,8 +67,6 @@ module Rigor
       end
 
       SELECTION_DEPTH = 6
-
-      def self_returning_call?(node) = node.is_a?(Prism::CallNode) && SELF_RETURNERS.include?(node.name)
 
       # The sub-expressions a selection's value is one of, or nil for a node that selects nothing.
       def selection_branches(node)

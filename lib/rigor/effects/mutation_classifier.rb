@@ -68,6 +68,7 @@ module Rigor
         when "Array" then Inference::MutationWidening::ARRAY_MUTATORS.include?(name)
         when "Hash" then HASH_MUTATORS.include?(name)
         when "String" then Inference::StringMutation::MUTATORS.include?(name)
+        when "Set" then Inference::SetMutation::MUTATORS.include?(name)
         else false
         end
       end

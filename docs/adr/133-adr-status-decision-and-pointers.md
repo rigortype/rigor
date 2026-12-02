@@ -13,7 +13,8 @@ Grounding:
 - Two adversarial review rounds on [#3503](https://github.com/rigortype/rigor/pull/3503).
 - Accepted by the maintainer on 2026-12-02, with full conversion (WD5) chosen over the new-ADRs-only fallback.
 - ADR-49 archetype: deliberative. Stakes: mid. The change is docs and gates only. WD5 keeps every removed
-  paragraph verbatim, so it can be undone, but it binds every future ADR.
+  paragraph verbatim, so it can be undone, but it binds every future ADR. (Under A1 of § Amendment 2026-12-02,
+  git is what keeps the removed paragraphs.)
 
 ## Context
 
@@ -59,6 +60,9 @@ offers a label and a narrow lint, and says so in Consequences.
 **A document states in the present tense only what its own merges control. A claim that another merge can
 falsify is written either as dated history or as a pointer to the surface whose state machine that merge
 updates.**
+
+> **Amended 2026-12-02 (A1, § Amendment 2026-12-02).** For progress, only the pointer remains: what landed when is not
+> written into the ADR at all. Dated history stays the form for a changed decision (`## Amendment`).
 
 This is [ADR-98](98-development-flow-document-roles.md)'s "a work item is issue-shaped, not document-shaped"
 applied to the ADRs. It is the mirror of [ADR-92](92-normative-status-fidelity.md): present tense about the
@@ -108,7 +112,8 @@ numbers only, never PR numbers, and no state words.
 The body changes by dated `## Amendment YYYY-MM-DD` sections, a form eight ADRs already use. ADR-49's in-place
 `> **Partially superseded by …**` blockquote marks a section that a later decision overtook. A "Deferred" table
 written at acceptance is history once the work lands. What landed when is owned by the issue, the PR, the
-changelog and `git log`, and an ADR records it only as dated history.
+changelog and `git log`, and an ADR records it only as dated history. (Under A1 of § Amendment 2026-12-02, an ADR does
+not record it at all; an `## Amendment` records a changed decision, never progress.)
 
 ### WD4 — The gate, offline, in `make docs-check`
 
@@ -131,8 +136,9 @@ ADRs keep today's axes, so nothing is checked less during the migration.
    - A `> **Partially superseded by ADR-N …**` blockquote in ADR-X requires ADR-N to name ADR-X.
    - An ADR-N sentence "partially supersedes ADR-X" requires ADR-X to carry the blockquote.
    - A non-ADR target (ADR-49 allows a named contract document) is exempt from the reverse check.
-4. **Body state lint.** A sentence outside `Amendment` and `Status as of` sections (at any heading level, and
-   including the status block's grounding) fails when it pairs a
+4. **Body state lint.** *(Amended by A1 of § Amendment 2026-12-02: a `Status as of` section no longer exists and fails
+   item 1, so only `Amendment` sections are exempt.)* A sentence outside `Amendment` and `Status as of` sections
+   (at any heading level, and including the status block's grounding) fails when it pairs a
    Rigor issue reference with an open-state phrase. A Rigor issue reference is a `#N` not preceded by another
    tracker's word, such as `Bug #`, or a `rigortype/rigor/issues/` link. The open-state phrases are
    `stays open`, `remains open`, `is next` and `not yet`. Its recall is low. Today it would catch the phrasing
@@ -176,7 +182,7 @@ ADRs keep today's axes, so nothing is checked less during the migration.
 | Alternative | Why not |
 | --- | --- |
 | A fifth audit, or audits on a cadence | Four audits, no convergence; ADR-97 criterion 2 — an economy rule with no gate is a temporary state. |
-| WD1 for new ADRs only, a header length cap and no `#N` in the header; no conversion | The cheapest option, and the fallback if the maintainer prefers it. It leaves 39 headers with about 150 issue numbers, plus the continuation paragraphs, speaking in the present tense where every reader looks first. The conversion is scripted, lossless and per-file revertible, so the label on that text costs little. |
+| WD1 for new ADRs only, a header length cap and no `#N` in the header; no conversion | The cheapest option, and the fallback if the maintainer prefers it. (Revertible in git after A1 of § Amendment 2026-12-02.) It leaves 39 headers with about 150 issue numbers, plus the continuation paragraphs, speaking in the present tense where every reader looks first. The conversion is scripted, lossless and per-file revertible, so the label on that text costs little. |
 | Progress in an append-only, evidenced `## Ledger` per ADR, a gate resolving the ledger's code anchors, and a release-time issue sync (this ADR's first draft) | Most of the cost for a guarantee it does not deliver. Anchors can only be paths and constants, so it would not have stopped `517722484`, which deleted the *method* `flow_contribution_for`. An in-file ledger is a conflict hotspot, against the `changelog.d/` / `approval-queue.d/` fragment precedent. Issues closed with no linked PR (#940, #943) leave a sync no evidence to write. |
 | Keep progress in the header as the single source, and gate the body's open items against it with vocabulary regexes | Keeps a falsifiable present tense in the file merges do not touch, and the regexes misread deferred-as-decision rows (ADR-86, ADR-95). This ADR takes that proposal's symmetry check. |
 | Require issue PRs to update every ADR that cites the issue | Instruction without a gate (`db8d01bf` regressed 8.7× in seven weeks), and finding the ADRs that cite a closing issue needs the network. |
@@ -199,15 +205,19 @@ The effect on each failure mode:
 | F6 `Proposed` overloaded | the backlog is cleared once (WD5 step 4); afterwards it is a definition, not a check | a `Proposed` ADR whose issues all close is not detected offline |
 | F7 code facts | removed | reframed as dated history |
 
+*(A1 of § Amendment 2026-12-02: "reframed as dated history" in the Body column means the body's decision text,
+written as of its dates. Progress is no longer kept in the body at all.)*
+
 - **Lost.** The narrative "where things stand" paragraph as a live resume bookmark. "What is still open" costs
-  one `gh` call per pointer. The old block survives verbatim, under a heading that dates it.
+  one `gh` call per pointer. The old block survives verbatim, under a heading that dates it. *(Under A1 of
+  § Amendment 2026-12-02, it survives in git only.)*
 - **Residual risk.** A reader, or an agent, acts on a `## Status as of` section as if it were current. The date
   label is the only defence, and the first trigger below measures whether it works. *(Removed by A1 of
   § Amendment 2026-12-02: there is no such section.)*
 - **Rules that change on acceptance:**
   - ADR-49 axis 6's scoring text ("Does the Status line tell the truth at slice granularity"; score 2 = "what
     landed in which version, what remains"). It becomes "Status is the decision; progress is pointers and
-    dated history".
+    dated history" (since A1 of § Amendment 2026-12-02: "progress is pointers, and git holds what landed").
   - ADR-49's hazard-table row "Plan or backlog in the decision".
   - ADR-97 WD2, since the cell becomes generated.
   - The README's "How to Read".
@@ -245,15 +255,15 @@ Any of these:
 
 Grounding: [mattpocock/skills#1507](https://github.com/mattpocock/skills/pull/1507), which resolves
 [#822](https://github.com/mattpocock/skills/issues/822). That issue reports the failure this ADR addresses, in
-another project: of 72 ADRs, 11 were superseded but still present, 5 of 7 `Proposed` had shipped, and an agent
+another project: of 72 ADRs, 11 were superseded or rejected but still present, 5 of 7 `Proposed` had shipped, and an agent
 reasoned from one of them. The PR holds that the code is the source of truth for what the app does and an ADR adds
 why. A changed decision gets a new ADR, the old one is deleted ("Git keeps it"), and the Status field goes. The
 maintainer adopted two of its ideas on 2026-12-02, after the first conversion batch (#3509) showed their cost.
 
 **A1 — An ADR keeps no progress history; git does.** WD5 as first written moved each old status block verbatim
-into a `## Status as of` section. Across 130 ADRs that is 1,975 lines, 4.4% of the corpus, of dated text every
-reader of an ADR also reads. Sorting it cost 46 files of judgment, and the review still found progress that had
-leaked into the undated `## Summary`. Under A1:
+into a `## Status as of` section. In #3509's first batch that came to 1,919 lines in 131 files, 4.3% of the ADR
+corpus's 44,512 lines, of dated text every reader of an ADR also reads. Sorting it meant judging 137 paragraphs
+from 66 ADRs, and the review still found progress that had leaked into the undated `## Summary`. Under A1:
 - conversion removes the old status block;
 - the person converting copies its decision text into a `## Summary` after the status block (WD5 step 3);
 - progress is left to `git log`, the issues, the PRs and the changelog.
@@ -261,15 +271,28 @@ leaked into the undated `## Summary`. Under A1:
 Lossless now means lossless in git, which also keeps the conversion revertible. ADR-133's residual risk, a
 reader acting on a dated section as if it were current, goes away with the section.
 
+An `## Amendment` records a changed decision, never progress. The gate cannot tell the two apart under an
+Amendment heading, because the lint exempts it so that an amendment may cite the issues it closed. The reviewer
+checks this.
+
 **A2 — Master holds only decided ADRs.** A new ADR decision already waits in a Draft PR for the maintainer
 (ADR-123). A2 makes that the only place a proposal lives, so `Proposed` never reaches master:
 - The status word is `Accepted` (a decision to defer included) or `Superseded`.
-- A proposal the maintainer rejects is never merged; one already on master is deleted.
+- In its Draft PR a proposal reads `Proposed`. The gate fails `Proposed` only where a change lands: the merge
+  queue and a push to master (`GITHUB_EVENT_NAME` `merge_group` or `push`). A Draft stays green, and
+  `Proposed` cannot land through the queue. A Markdown-only direct push to master skips CI, and is the one way
+  past it.
+- A proposal the maintainer rejects is never merged. One already on master is deleted, or superseded with the
+  reason when a later ADR rules the other way, as ADR-111 was.
+- An ADR already on master that the maintainer leaves undecided moves off master. Its file is deleted, its
+  text lives on in git and in its issue or Draft PR, and its number joins § "Withdrawn numbers". This is how
+  the legacy list still empties by v0.5.0.
 - A deleted or withdrawn number stays listed in the README's § "Withdrawn numbers", so a citation of it
   still resolves. ADR-118 is the first entry.
 
-F6 is then removed by construction, and the gate checks it: a converted ADR that reads `Proposed` fails. The
-`Proposed` ADRs still on the legacy list (#3506) leave it only when the maintainer accepts or withdraws them.
+F6 is then removed by construction, and the gate checks it at landing. The `Proposed` ADRs still on the
+legacy list (#3506) leave it when the maintainer accepts them, withdraws them, or leaves them undecided, in which
+case they move off master as above.
 
 **Not adopted from #1507:**
 - **Deleting a superseded ADR.** Here supersession is almost always partial: only ADR-111 is whole. ADR numbers are

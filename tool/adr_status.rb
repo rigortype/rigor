@@ -8,7 +8,7 @@ require "open3"
 # to that shape (WD5 step 2). The gate runs offline; only `convert` asks GitHub, to keep pull requests and
 # closed issues out of `Tracked in`.
 #
-#   ruby tool/adr_status.rb convert N [N ...] [--date N=YYYY-MM-DD] [--today YYYY-MM-DD] [--offline]
+#   ruby tool/adr_status.rb convert N [N ...] [--date N=YYYY-MM-DD] [--offline]
 #   ruby tool/adr_status.rb index        # regenerate the README cells of every converted ADR
 #   ruby tool/adr_status.rb check N      # print the gate's findings for one ADR
 module AdrStatus
@@ -43,8 +43,11 @@ module AdrStatus
   PARTIAL_MARK = /^\s*> \*\*Partially superseded by\b(.*)$/
   PARTIAL_SUPERSEDES = /\bpartially supersedes \[?ADR-(\d+)\b/i
   DATED_HEADING = /\A#+ Amendment\b/
-  # ADR-133 § Amendment 2026-12-02 (A1): an ADR keeps no progress history of its own.
-  HISTORY_HEADING = /\A## Status as of\b/
+  # ADR-133 § Amendment 2026-12-02 (A1): an ADR keeps no progress history of its own, at any heading level.
+  HISTORY_HEADING = /\A#+ Status as of\b/
+  # A2: a proposal reads `Proposed` in its Draft PR and must not land. The gate fails it only where a change
+  # lands: the merge queue and a push to master. A Markdown-only direct push skips CI and is the one way past.
+  LANDING_EVENTS = %w[merge_group push].freeze
   # WD4 item 4. A Rigor reference is a `#N` that no other tracker's word precedes, or a link into
   # rigortype/rigor; the phrases are only the ones that state an issue's state.
   RIGOR_REFERENCE = %r{(?<!Bug |Feature |Misc )(?<![\w/&])#\d{2,}\b|rigortype/rigor/(?:issues|pull)/\d+}
@@ -114,11 +117,13 @@ module AdrStatus
   end
 
   # WD4 item 1. Status first; then at most one `Tracked in:` paragraph; everything else grounding.
-  def shape_errors(adr)
+  def landing_event? = LANDING_EVENTS.include?(ENV.fetch("GITHUB_EVENT_NAME", nil))
+
+  def shape_errors(adr, landing: landing_event?)
     paras = adr.paragraphs
     return ["no status block"] if paras.empty?
 
-    errors = status_line_errors(adr)
+    errors = status_line_errors(adr, landing: landing)
     rest = paras.drop(1)
     tracked, rest = rest.partition { |para| para.first.start_with?("Tracked in:") }
     errors << "more than one `Tracked in:` paragraph" if tracked.size > 1
@@ -134,15 +139,17 @@ module AdrStatus
     errors
   end
 
-  def status_line_errors(adr)
+  def status_line_errors(adr, landing: landing_event?)
     m = adr.wd1_match
     return ["the status line is not WD1's `Status: **<Accepted|Superseded>, <YYYY-MM-DD>.**`"] unless m
 
     errors = []
     # ADR-133 § Amendment 2026-12-02 (A2): a proposal stays in its Draft PR; master holds only decided ADRs.
-    errors << "a converted ADR is never Proposed; the proposal stays in its Draft PR until decided" if m[1] == "Proposed"
-    if adr.lines.any? { |line| line.match?(HISTORY_HEADING) }
-      errors << "a `## Status as of` section: the history of what landed belongs to git and the issues"
+    if landing && m[1] == "Proposed"
+      errors << "a Proposed ADR is landing; the proposal stays in its Draft PR until the maintainer decides"
+    end
+    if history_heading?(adr)
+      errors << "a `Status as of` section: the history of what landed belongs to git and the issues"
     end
     errors << "#{m[2]} is not a calendar date" unless Date.valid_date?(*m[2].split("-").map { |s| Integer(s, 10) })
     errors << "only a Superseded ADR names a successor" if adr.successor && m[1] != "Superseded"
@@ -150,7 +157,16 @@ module AdrStatus
     errors
   end
 
-  def converted?(adr) = shape_errors(adr).empty?
+  def converted?(adr) = shape_errors(adr, landing: false).empty?
+
+  # A `Status as of` heading at any level, outside fenced code.
+  def history_heading?(adr)
+    fenced = false
+    adr.lines.any? do |line|
+      fenced = !fenced if line.start_with?("```")
+      !fenced && line.match?(HISTORY_HEADING)
+    end
+  end
 
   # The text after "Partially superseded by" in each in-place mark. A target that wraps to the mark's next
   # blockquote line is read from there.
@@ -222,7 +238,7 @@ module AdrStatus
   end
 
   # The whole file outside fenced code, with inline code spans blanked, as [dated?, line] pairs. A line is
-  # dated when it sits under an `Amendment` or `Status as of` heading at any level.
+  # dated when it sits under an `Amendment` heading at any level.
   def body_lines(adr)
     headings = {}
     fenced = false
@@ -340,7 +356,7 @@ module AdrStatus
 
     kept, moved = partition_status_paragraphs(adr.paragraphs)
     # ADR-49 tags written as items of a tight status list (ADR-60's `- Archetype:` / `- Stakes:`) stay too;
-    # the verbatim history keeps the whole list.
+    # git keeps the whole list.
     tags = adr.paragraphs.first.slice_before { |line| line.start_with?("- ") }
               .select { |item| item.first.match?(/\A- (?:Archetype|Stakes)\b/) }.flatten
     kept.unshift(tags) unless tags.empty?
@@ -387,7 +403,7 @@ module AdrStatus
     is_pr == "false" && state == "open"
   end
 
-  def apply_conversion(adr, plan, all, _today = nil)
+  def apply_conversion(adr, plan, all)
     status = "Status: **#{plan.word}, #{plan.date}.**"
     if plan.superseded_by
       target = all.fetch(plan.superseded_by)
@@ -411,11 +427,7 @@ module AdrStatus
   end
 
   def parse_options(argv)
-    options = { offline: !argv.delete("--offline").nil?, today: Time.now.strftime("%F"), dates: {} }
-    if (i = argv.index("--today"))
-      argv.delete_at(i)
-      options[:today] = argv.delete_at(i)
-    end
+    options = { offline: !argv.delete("--offline").nil?, dates: {} }
     while (i = argv.index("--date"))
       argv.delete_at(i)
       number, date = argv.delete_at(i).split("=")
@@ -431,7 +443,7 @@ module AdrStatus
     plans = numbers.map do |n|
       plan_conversion(all.fetch(n), all, legacy: legacy, date_override: options[:dates][n], offline: options[:offline])
     end
-    plans.each { |plan| apply_conversion(all.fetch(plan.number), plan, all, options[:today]) }
+    plans.each { |plan| apply_conversion(all.fetch(plan.number), plan, all) }
     remove_from_legacy(numbers)
     converted = corpus
     missing = write_index(converted, legacy_numbers)

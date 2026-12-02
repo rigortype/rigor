@@ -96,8 +96,9 @@ change must read small. ADR-40 / ADR-33 are the length targets.
 ### Evaluation / proposal (e.g. ADR-21, 41, 30, 42)
 
 Same skeleton. While the decision awaits the maintainer the ADR stays in its
-Draft PR; it merges as `Accepted` once decided, a decision to defer behind a
-trigger included, and is never merged as `Proposed`
+Draft PR and reads `Status: **Proposed, <date>.**`, which the gate passes on a
+Draft and fails in the merge queue. Once decided, it merges as `Accepted`, a
+decision to defer behind a trigger included, never as `Proposed`
 ([ADR-133](../../../docs/adr/133-adr-status-decision-and-pointers.md) WD1 and
 § Amendment 2026-12-02).
 There is no shipped measurement yet (ADR-49 exempts the evidence sub-part of axis 5 — survey

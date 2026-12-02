@@ -1,0 +1,3 @@
+- **[check]** A warm `rigor check --incremental` run now re-checks a file's dependents when only a magic comment of the file changed. ([#3600](https://github.com/rigortype/rigor/pull/3600))
+  - Changing `# encoding: utf-8` to `# encoding: binary` changes the encoding of every string literal below it and no other byte, so the incremental run kept the old answer for a reader of such a literal: `"\xFF".valid_encoding?` stayed `false` where a full run says `true`.
+  - `encoding` and `coding` (in the Emacs and Vim spellings too), `frozen_string_literal`, `shareable_constant_value` and `rbs_inline` comments now count as a change to every method of the file. The first `--incremental` run after upgrading rebuilds its snapshot.

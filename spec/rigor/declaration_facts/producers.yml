@@ -811,6 +811,11 @@ lib/rigor/language_server/inlay_hint_provider.rb:
   producers:
     Rigor::LanguageServer::InlayHintProvider::Collector: 'issue #2727, the inlay-hint walk resets its set of bound local names at a class, module or singleton-class body (Ruby''s local scopes) and places no return hint inside class << self; it re-derives DeclarationWalk::Context''s singleton_cref rule (a def inside class << self) only to suppress a hint, and the class a def adds to comes from the def''s Scope self_type'
     Rigor::LanguageServer::InlayHintProvider::Collector#visit: 'issue #2727, the inlay-hint walk resets its set of bound local names at a class, module or singleton-class body (Ruby''s local scopes) and places no return hint inside class << self; it re-derives DeclarationWalk::Context''s singleton_cref rule (a def inside class << self) only to suppress a hint, and the class a def adds to comes from the def''s Scope self_type'
+lib/rigor/language_server/local_rename/tree.rb:
+  computes: which local scope encloses which, and the nodes evaluated in one local scope, for local rename
+  producers:
+    Rigor::LanguageServer::LocalRename::Tree#outer_children: 'issue #3565, the local-rename tree walk tells a class, module, singleton-class or def body (Ruby''s local scopes) from its header, which is read in the enclosing scope, to check a local''s occurrences against Prism''s depth; it names no class and derives no declaration context'
+    Rigor::LanguageServer::LocalRename::Tree#scope?: 'issue #3565, the local-rename tree walk tells a class, module, singleton-class or def body (Ruby''s local scopes) from its header, which is read in the enclosing scope, to check a local''s occurrences against Prism''s depth; it names no class and derives no declaration context'
 lib/rigor/lens/file_reader.rb:
   computes: the owner, scope and visibility of each declaration site `rigor lens` reports, as the file writes it
   producers:

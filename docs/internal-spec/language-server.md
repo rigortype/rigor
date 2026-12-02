@@ -428,8 +428,8 @@ A local, a parameter or a block parameter answers its declaration, read from the
 - The declaration is the declaring occurrence with the smallest offset: a parameter of any kind, a block-local
   `|;x|`, a write, an operator write (`x ||= 1` as the first write), or an assignment target (multiple assignment,
   `for x in`, `rescue => e`, a pattern capture, a regexp named capture when the literal regexp is on the left of
-  `=~`). The order is source order by design; it differs from the parser's only where a heredoc's interpolation is
-  read after the code that follows its opener. A pin `^x` reads the binding it pins. A cursor on a declaration
+  `=~`). The order is source order by design; it differs from the parser's only where a heredoc is involved: the
+  parser reads a heredoc body's interpolation before the code that follows the heredoc's opener on its line. A pin `^x` reads the binding it pins. A cursor on a declaration
   answers that declaration's binding.
 - A named capture's declaration is its name inside the regexp. Where Prism gives the whole regexp as the target's
   location (a regexp with an escape), the name is found in the regexp's text as `(?<x>` or `(?'x'`; when that text
@@ -564,12 +564,14 @@ otherwise the new-name reasons.
 | `local.would-shadow-call` | The re-parse differs and the local's scope, or a block inside it, calls the new name without a receiver | each call |
 | `local.rebinds` | The re-parse differs and neither of the two reasons above applies | none |
 
-**`local.reflective`.** The spellings are: a call, on any receiver, of `binding`, `local_variables`,
-`local_variable_get`, `local_variable_set`, `local_variable_defined?`, `eval`, `instance_eval`, `class_eval` or
-`module_eval`; a symbol or a string literal whose value is one of those names (what `send`, `method` and
-`&:binding` take); and, for a local of the program scope, the constant `TOPLEVEL_BINDING` anywhere in the file. A
-nested `def`, `class` or `module` body is another scope: a spelling there does not refuse an outer local, and a
-spelling in the scope around a block does not refuse the block's own locals.
+**`local.reflective`.** The local is refused when `Reflection::LocalBinding#reflective?` holds for it: its
+scope, or a block or lambda inside it, calls `binding`, `local_variables`, `local_variable_get`,
+`local_variable_set`, `local_variable_defined?` or `eval` on any receiver; calls `instance_eval`, `class_eval` or
+`module_eval` with an argument (the block form reads no local by name and does not refuse); or names one of those
+by a literal symbol or string given to `send`, `__send__`, `public_send` or `method`. A local of the program scope
+is also refused when the file names `TOPLEVEL_BINDING`, `::TOPLEVEL_BINDING` or `Object::TOPLEVEL_BINDING`. A nested `def`, `class` or `module` body is another scope: a call
+there does not refuse an outer local, and a call in the scope around a block does not refuse the block's own
+locals.
 
 **The re-parse.** Before an edit is offered, the edited buffer MUST parse without error to the original tree with
 the new name at the local's occurrences and in its scope's `locals` and nothing else changed: every node class,
@@ -579,8 +581,9 @@ refuse exactly when the rename would change what some name resolves to. Shadowin
 so that renaming back is offered too (gate 5).
 
 **Limits.** These reach a local by a spelling the buffer does not hold, and are not refused: a callee that reads
-the `Proc#binding` of a block it was given; a `binding` or `eval` reached through a computed name
-(`send(name)`); `TOPLEVEL_BINDING` read from another file; and a reader of parameter names
+the `Proc#binding` of a block it was given; a `binding` or `eval` reached through a name that is not a literal
+symbol or string given to one of the four calls above (`send(name)`, `&:binding`); `TOPLEVEL_BINDING` read from
+another file or through another spelling; and a reader of parameter names
 (`Method#parameters`, `Proc#parameters`). A comment that names the local, an RBS-inline annotation included, is
 not edited.
 

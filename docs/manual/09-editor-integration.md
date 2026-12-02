@@ -324,8 +324,9 @@ keeps its key, so renaming `x` to `total` turns `{x:}` into
 Rigor renames only when it can show the program means the same
 afterwards. Otherwise the editor shows why, for example:
 
-- the scope calls `binding`, `eval`, `local_variables` or a relative,
-  which can reach a local by its name;
+- the scope calls `binding`, `eval`, `local_variables` or a relative
+  (`instance_eval` and `class_eval` only when given a string), which
+  can reach a local by its name;
 - the name is a keyword parameter (callers pass it) or is assigned by
   a regexp named capture;
 - the new name is not a valid local name, is already a local in the

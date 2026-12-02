@@ -236,7 +236,8 @@ RSpec.describe Rigor::Reflection::LocalBinding do
       "binding", "local_variables", "local_variable_get(:x)", "local_variable_set(:x, 1)",
       "local_variable_defined?(:x)", 'eval("x")', 'instance_eval("x")', 'class_eval("x")', 'module_eval("x")',
       "send(:binding)", '__send__(:eval, "x")', "public_send(:local_variables)", 'send(:instance_eval, "x")',
-      "method(:eval)", "method(:binding)", "method(:instance_eval)"
+      "method(:eval)", "method(:binding)", "method(:instance_eval)",
+      'send("eval", "x")', 'public_send("binding")', '__send__("class_eval", "x")', 'method("eval")'
     ].each do |call|
       it "is true for x = 1; #{call}" do
         expect(reflective?("x = 1; #{call}")).to be(true)
@@ -245,7 +246,7 @@ RSpec.describe Rigor::Reflection::LocalBinding do
 
     [
       "instance_eval {}", "class_eval do end", "module_eval {}", "send(:instance_eval)", "send(name)", "method(:puts)",
-      "foo(:binding)"
+      "foo(:binding)", 'send("puts")', 'send("instance_eval")', 'foo("binding")'
     ].each do |call|
       it "is false for x = 1; #{call}" do
         expect(reflective?("x = 1; #{call}")).to be(false)
@@ -255,6 +256,8 @@ RSpec.describe Rigor::Reflection::LocalBinding do
     it "is true for the program scope's locals when the file names TOPLEVEL_BINDING, anywhere" do
       expect(reflective?("x = 1; def m = TOPLEVEL_BINDING")).to be(true)
       expect(reflective?("x = 1; def m = ::TOPLEVEL_BINDING")).to be(true)
+      expect(reflective?("x = 1; def m = Object::TOPLEVEL_BINDING")).to be(true)
+      expect(reflective?("x = 1; def m = ::Object::TOPLEVEL_BINDING")).to be(true)
       expect(reflective?("def m; x = 1; end; TOPLEVEL_BINDING")).to be(false)
       expect(reflective?("x = 1; Foo::TOPLEVEL_BINDING")).to be(false)
     end

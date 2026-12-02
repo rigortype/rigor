@@ -13,8 +13,9 @@ module Rigor
     # a block parameter shadows an outer local, a write in a block to an outer local is an occurrence of the outer
     # binding, and a `def` or `class` body sees nothing outside it. The declaration is the binding's declaring
     # occurrence (a parameter, a block-local `|;x|`, a write, an operator write, an assignment target) with the
-    # smallest offset. That is source order by design: it is the order Ruby's parser reads a scope in, except where
-    # Prism reads a heredoc's interpolation after the code that follows the heredoc's opener on its line.
+    # smallest offset. That is source order by design: it is the order Ruby's parser reads a scope in, except that
+    # the parser reads a heredoc body's interpolation before the code that follows the heredoc's opener on its line
+    # (in `foo(<<~A, y)` whose body holds `#{y = 2}`, the argument `y` already reads the local).
     #
     # A regexp named capture (`/(?<x>.)/ =~ s`) declares `x` at the name inside the regexp. Prism gives the name's
     # location only for a regexp with no escape; otherwise the name is found in the regexp's text, and when that text
@@ -61,8 +62,8 @@ module Rigor
       }.freeze
 
       # Calls that may read or write a local by name, or run code that does. Matched by method name whatever the
-      # receiver, so a `Proc#binding` call marks the scope too. Also matched: the same name as a literal symbol given
-      # to `send`, `__send__`, `public_send` or `method`.
+      # receiver, so a `Proc#binding` call marks the scope too. Also matched: the same name as a literal symbol or
+      # string given to `send`, `__send__`, `public_send` or `method`.
       REFLECTIVE_CALLS = %i[
         binding local_variables local_variable_get local_variable_set local_variable_defined? eval
       ].freeze
@@ -141,7 +142,7 @@ module Rigor
       end
 
       # True when the owning scope, or a block or lambda inside it, calls a {REFLECTIVE_CALLS} name, a
-      # {CODE_EVALUATORS} name with an argument, or either by a literal symbol given to `send`, `__send__`,
+      # {CODE_EVALUATORS} name with an argument, or either by a literal symbol or string given to `send`, `__send__`,
       # `public_send` or `method`; and for the program scope, when the file names `TOPLEVEL_BINDING`. The scope's
       # locals may then be read or written by a name no occurrence spells.
       def reflective? = @reflective
@@ -336,7 +337,7 @@ module Rigor
           return false unless NAME_DISPATCHERS.include?(name) || name == :method
 
           arguments = node.arguments&.arguments || []
-          return false unless arguments.first.is_a?(Prism::SymbolNode)
+          return false unless arguments.first.is_a?(Prism::SymbolNode) || arguments.first.is_a?(Prism::StringNode)
 
           named = arguments.first.unescaped.to_sym
           return true if REFLECTIVE_CALLS.include?(named)
@@ -344,12 +345,22 @@ module Rigor
           CODE_EVALUATORS.include?(named) && (name == :method || arguments.size > 1)
         end
 
-        # `TOPLEVEL_BINDING`, anywhere in the file, reaches the program scope's locals.
+        # `TOPLEVEL_BINDING`, `::TOPLEVEL_BINDING` or `Object::TOPLEVEL_BINDING`, anywhere in the file, reaches the
+        # program scope's locals.
         def toplevel_binding(node)
           return unless node.name == :TOPLEVEL_BINDING
-          return if node.is_a?(Prism::ConstantPathNode) && !node.parent.nil?
+          return if node.is_a?(Prism::ConstantPathNode) && !object_or_root?(node.parent)
 
           @frames.first.reflective = true
+        end
+
+        def object_or_root?(parent)
+          case parent
+          when nil then true
+          when Prism::ConstantReadNode then parent.name == :Object
+          when Prism::ConstantPathNode then parent.name == :Object && parent.parent.nil?
+          else false
+          end
         end
 
         # A reflective call marks every scope from the current one out to the nearest hard scope: a block's

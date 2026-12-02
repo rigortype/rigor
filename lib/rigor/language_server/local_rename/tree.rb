@@ -42,8 +42,8 @@ module Rigor
         TOPLEVEL_BINDING = :TOPLEVEL_BINDING
 
         REFLECTIVE_NAMES = Reflection::LocalBinding::REFLECTIVE_CALLS
-        REFLECTIVE_SPELLINGS = REFLECTIVE_NAMES.map(&:to_s).freeze
-        private_constant :REFLECTIVE_NAMES, :REFLECTIVE_SPELLINGS
+        CODE_EVALUATORS = Reflection::LocalBinding::CODE_EVALUATORS
+        private_constant :REFLECTIVE_NAMES, :CODE_EVALUATORS
 
         def initialize(root)
           @root = root
@@ -79,9 +79,10 @@ module Rigor
         # The end of the `x:` key when `node` is the implicit value of a shorthand pair, else nil.
         def shorthand_key_end(node) = @shorthand_key_ends[node]
 
-        # Where the local scope `scope_node`, or a block inside it, spells a name that can read or write a local by
-        # name: a call of one of {Reflection::LocalBinding::REFLECTIVE_CALLS}, a symbol or string naming one (what
-        # `send`, `method` or `&:binding` takes), and for the program scope `TOPLEVEL_BINDING` anywhere in the file.
+        # Where the local scope `scope_node`, or a block inside it, spells what {Reflection::LocalBinding#reflective?}
+        # reports: a call of a reflective name, a string evaluator called with an argument, a literal symbol or string
+        # naming either, and for the program scope `TOPLEVEL_BINDING` anywhere in the file. These are the sites a
+        # refusal shows; whether to refuse is `reflective?`'s answer, not this list's.
         def reflective_sites(scope_node)
           sites = scope_node.is_a?(Prism::ProgramNode) ? @toplevel_binding_sites.dup : []
           each_in_scope(scope_node) do |node|
@@ -103,8 +104,9 @@ module Rigor
         end
 
         # The spellings on which Prism's own `depth` and the binding walk disagree: a node Prism resolves to the
-        # binding's scope that is not one of its occurrences, an occurrence Prism resolves elsewhere, and an
-        # occurrence of a node kind this class does not know. Empty when the walk is closed over the binding.
+        # binding's scope that is not one of its occurrences, an occurrence Prism resolves elsewhere, an occurrence
+        # of a node kind this class does not know, and a shorthand the two do not both see. Empty when the walk is
+        # closed over the binding.
         def unclassified_sites(binding)
           occurrences = {}.compare_by_identity
           binding.occurrences.each { |occ| occurrences[occ.node] = occ }
@@ -117,7 +119,8 @@ module Rigor
             sites << range(node.location) unless occurrences.key?(node)
           end
           occurrences.each do |node, occ|
-            next if resolved.key?(node) || DECLARING_NODES.include?(node.class)
+            classified = resolved.key?(node) || DECLARING_NODES.include?(node.class)
+            next if classified && occ.shorthand == @shorthand_key_ends.key?(node)
 
             sites << [occ.start_offset, occ.end_offset]
           end
@@ -141,7 +144,7 @@ module Rigor
           when Prism::AssocNode then shorthand(node)
           when Prism::CallNode then @method_names << range(node.message_loc) if node.message_loc
           when Prism::DefNode then @method_names << range(node.name_loc)
-          when Prism::ConstantReadNode
+          when Prism::ConstantReadNode, Prism::ConstantPathNode
             @toplevel_binding_sites << range(node.location) if node.name == TOPLEVEL_BINDING
           end
         end
@@ -173,9 +176,12 @@ module Rigor
         def reflective_site(node)
           case node
           when Prism::CallNode
-            range(node.message_loc || node.location) if REFLECTIVE_NAMES.include?(node.name)
+            reflective = REFLECTIVE_NAMES.include?(node.name) ||
+                         (CODE_EVALUATORS.include?(node.name) && !node.arguments.nil?)
+            range(node.message_loc || node.location) if reflective
           when Prism::SymbolNode, Prism::StringNode
-            range(node.location) if REFLECTIVE_SPELLINGS.include?(node.unescaped)
+            name = node.unescaped.to_sym
+            range(node.location) if REFLECTIVE_NAMES.include?(name) || CODE_EVALUATORS.include?(name)
           end
         end
 

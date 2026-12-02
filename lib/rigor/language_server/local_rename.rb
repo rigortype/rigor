@@ -113,7 +113,7 @@ module Rigor
       end
 
       def occurrence_at(binding, offset)
-        occurrences = binding.occurrences
+        occurrences = binding.occurrences.reject(&:approximate)
         occurrences.find { |occ| occ.start_offset <= offset && offset < occ.end_offset } ||
           occurrences.find { |occ| occ.end_offset == offset }
       end
@@ -132,10 +132,9 @@ module Rigor
       end
 
       def reflective_reason(binding)
-        sites = tree.reflective_sites(binding.scope_node)
-        return nil if sites.empty? && !binding.reflective?
+        return nil unless binding.reflective?
 
-        Reason.new(code: "local.reflective", sites: sites,
+        Reason.new(code: "local.reflective", sites: tree.reflective_sites(binding.scope_node),
                    message: "the scope of `#{binding.name}` can read or write a local by name " \
                             "(`binding`, `eval`, `local_variable_get`, …)")
       end
@@ -149,7 +148,7 @@ module Rigor
       end
 
       def named_capture_reason(binding)
-        sites = binding.occurrences.select { |occ| tree.named_capture?(occ.node) }
+        sites = binding.occurrences.select { |occ| occ.approximate || tree.named_capture?(occ.node) }
                        .map { |occ| [occ.start_offset, occ.end_offset] }
         return nil if sites.empty?
 
@@ -247,8 +246,10 @@ module Rigor
       # A shorthand `x:` (a hash, keyword arguments, a hash pattern) keeps its key and gains the new name as its
       # value; every other occurrence replaces the name.
       def edit_for(occurrence, new_name)
-        key_end = tree.shorthand_key_end(occurrence.node)
-        return Edit.new(start_offset: key_end, end_offset: key_end, text: " #{new_name}") if key_end
+        if occurrence.shorthand
+          key_end = tree.shorthand_key_end(occurrence.node)
+          return Edit.new(start_offset: key_end, end_offset: key_end, text: " #{new_name}")
+        end
 
         Edit.new(start_offset: occurrence.start_offset, end_offset: occurrence.end_offset, text: new_name)
       end

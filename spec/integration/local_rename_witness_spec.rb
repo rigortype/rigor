@@ -244,6 +244,15 @@ RSpec.describe Rigor::LanguageServer::LocalRename do # rubocop:disable RSpec/Spe
       end
       p f
     RUBY
+    ok.call("a scope that calls class_eval and instance_eval with a block", <<~RUBY, "greeting", "text"),
+      greeting = "hi"
+      String.class_eval { define_method(:greet) { greeting + self } }
+      puts "!".greet, Object.new.instance_eval { greeting }
+    RUBY
+    ok.call("the new name is a method the local is only ever an argument of", <<~RUBY, "x = 1", "puts"),
+      x = 1
+      puts x
+    RUBY
     ok.call("a lexer-sensitive read", <<~RUBY, "x = 4", "y")
       x = 4
       p x /2
@@ -283,6 +292,24 @@ RSpec.describe Rigor::LanguageServer::LocalRename do # rubocop:disable RSpec/Spe
     no.call("a top-level local read through TOPLEVEL_BINDING", <<~RUBY, "x = 1", "y", "local.reflective"),
       x = 1
       def peek = TOPLEVEL_BINDING.local_variable_get(:x)
+      p peek, x
+    RUBY
+    no.call("a string given to instance_eval", <<~RUBY, "x = 1", "y", "local.reflective"),
+      x = 1
+      p Object.new.instance_eval("x + 1")
+    RUBY
+    no.call("a named capture in a regexp with an escape", <<~'RUBY', "year,", "y", "local.named-capture"),
+      if /\A(?<year>\d+)\z/ =~ "2026"
+        p year, $~[:year]
+      end
+    RUBY
+    no.call("eval reached through send with a string name", <<~RUBY, "x = 1", "y", "local.reflective"),
+      x = 1
+      p send("eval", "x + 1")
+    RUBY
+    no.call("a top-level local read through Object::TOPLEVEL_BINDING", <<~RUBY, "x = 1", "y", "local.reflective"),
+      x = 1
+      def peek = Object::TOPLEVEL_BINDING.local_variable_get(:x)
       p peek, x
     RUBY
     no.call("a keyword parameter of a def", <<~RUBY, "k:", "v", "local.keyword-parameter"),

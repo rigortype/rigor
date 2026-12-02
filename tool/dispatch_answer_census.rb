@@ -25,7 +25,10 @@
 # - the two side-table writers the tier feeds, `Scope#record_void_origin` and `Scope#record_optimistic_origin`.
 #
 # A row is `entry  path:line:column  value`, keyed by the call node; a call with no node (a `for` loop's
-# `block_signature`, `def_declaration`) is keyed by its path and its ordinal among that entry's node-less rows.
+# `block_signature`, `def_declaration`) is keyed by its path and its ordinal among that entry's node-less rows. The path
+# is the file being analysed, or the file a node's parse named; a node typed outside any file's analysis from a parse
+# that named none (a project-wide pre-pass, a parsed snippet) keys under `-`. The comparison is a multiset, so such
+# rows still count; only their attribution is coarse.
 # Values are written field by field by {.census_dump}, never `inspect`, which prints the class paths a move changes;
 # a carrier it does not know aborts the run. A `TracePoint(:raise)` counts every `NameError` raised under
 # `inference/method_dispatcher/` or in the WD15 `Inference::` files ({NAME_ERROR_PATHS}), rescued or not.
@@ -97,6 +100,7 @@ module DispatchAnswerCensus
     @unknown = Set.new
     @name_errors = Hash.new(0)
     @files = Set.new
+    @sources = ObjectSpace::WeakMap.new
 
     class << self
       attr_reader :rows, :unknown, :name_errors, :files
@@ -123,11 +127,27 @@ module DispatchAnswerCensus
 
       def location(name, node, key)
         if node.respond_to?(:location) && node.location
-          "#{@path}:#{node.location.start_line}:#{node.location.start_column}"
+          "#{path_of(node)}:#{node.location.start_line}:#{node.location.start_column}"
         else
           ordinal = (@nodeless[[name, @path]] += 1)
           "#{@path}##{ordinal}#{" #{key}" if key}"
         end
+      end
+
+      # The file a parse came from, for a node typed outside {PathInstrument}'s file (a project-wide pre-pass).
+      def parsed(result, filepath)
+        @sources[result.source] = relative(filepath) if filepath && result.respond_to?(:source)
+        result
+      end
+
+      def relative(filepath)
+        path = filepath.to_s.delete_prefix("./")
+        path.start_with?("#{Dir.pwd}/") ? path.delete_prefix("#{Dir.pwd}/") : path
+      end
+
+      def path_of(node)
+        source = node.location.respond_to?(:source) ? node.location.source : nil
+        (source && @sources[source]) || @path
       end
 
       def name_error(path)
@@ -159,6 +179,13 @@ module DispatchAnswerCensus
     def array_conversion_free?(class_name, scope)
       Log.entry("array_conversion_free?", nil, class_name.to_s) { super }
     end
+  end
+
+  # Prepended over `Prism`'s singleton class: which file each parse came from.
+  module ParseInstrument
+    def parse(source, **options) = Log.parsed(super, options[:filepath])
+
+    def parse_file(filepath, **options) = Log.parsed(super, filepath)
   end
 
   # Prepended over `Rigor::Scope`: the two side tables the tier writes.
@@ -247,6 +274,7 @@ module DispatchAnswerCensus
     owner_of(:array_conversion_free?, dispatch, nil).each { |owner| owner.prepend(ArrayConversionInstrument) }
     Rigor::Scope.prepend(WriterInstrument)
     Rigor::Analysis::Runner.prepend(PathInstrument)
+    Prism.singleton_class.prepend(ParseInstrument)
   end
 
   # The singleton classes that define `name`: the tier, its nested `nested` module after a move, and

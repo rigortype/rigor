@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
 # The fixtures of `spec/integration/definition_witness_spec.rb` (ADR-119, amendment 2026-12-02): the seeds of the
-# list rules and the red team's attacks on them, re-created from the design record
-# (`docs/notes/20261202-v050-design-definition.md`, Appendix B), whose originals were scratch.
+# list rules and the red team's attacks on them (`docs/notes/20261202-v050-design-definition.md`, Appendix B). The
+# red team's fixtures are carried over shape for shape under the design record's names (`h1`…`h8`, `g1`, `r3a`…,
+# `D1`…, `ty2`, `mp`, `es`, and its fixtures A–G), reduced to the classes each question needs.
 #
 # Each fixture is a small project. `files` is what Rigor reads and Ruby runs, in order; `prelude` is Ruby the
 # child loads first and Rigor never sees (a gem, or an `ActiveSupport::Concern` stand-in). The question is the
@@ -41,6 +42,8 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
   GEM_MOD = "module GemMod; def greet = :gem; end\n"
   CONCERN_AND_MACRO = "#{CONCERN_PRELUDE}class Module; def rescue_with(*) = nil; end\n".freeze
   OPENING = "#{CONCERN_PRELUDE}class Module; def helper_module = Module.new; end\n".freeze
+  GEM_HELPERS = "module Helpers; def greet = :gem; end\n"
+  CONCERN_AND_HELPERS = "#{CONCERN_PRELUDE}#{GEM_HELPERS}".freeze
   DELEGATE = "class Module; def delegate(name, to:) = define_method(name) { send(to).send(name) }; end\n"
   CORE_EXT = "module Enumerable; def index_by = :core_ext; end\n"
   BODY_OF_BASE = "C.instance_method(:greet).source_location == Base.instance_method(:greet).source_location ? Base : C"
@@ -225,12 +228,23 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
       module Concern6; define_singleton_method(:included) { |base| base.prepend(Over6) }; end
       class C; def greet = :c; include Concern6; end
     RUBY
-    fixture("h7", <<~RUBY, closed: false, tainted: %i[set_unknown_mark hook_on_chain]),
+    fixture("h7", <<~RUBY, closed: false),
+      module Tracker
+        def inherited(sub)
+          super
+          sub.prepend(Loud7)
+        end
+      end
+      module Loud7; def greet = :loud; end
+      class Base; extend Tracker; end
+      class C < Base; def greet = :c; end
+    RUBY
+    fixture("h7b", <<~RUBY, closed: false, tainted: %i[set_unknown_mark hook_on_chain]),
       module P7; def greet = :p; end
       class Base; def self.inherited(sub) = sub.prepend(P7); end
       class C < Base; def greet = :c; end
     RUBY
-    fixture("h7b", <<~RUBY, closed: false),
+    fixture("h7b_class_eval", <<~RUBY, closed: false),
       module P7; def greet = :p; end
       class Base; def self.inherited(sub) = sub.class_eval { prepend P7 }; end
       class C < Base; def greet = :c; end
@@ -296,6 +310,128 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
         def run(y)
           def y.greet = :own
           y
+        end
+      end
+    RUBY
+    fixture("h8", <<~RUBY, closed: false, prelude: CONCERN_PRELUDE),
+      module ConcB; def greet = :b; end
+      module ConcA
+        extend ActiveSupport::Concern
+        included do
+          include ConcB
+        end
+        def greet = :a
+      end
+      class C; include ConcA; end
+    RUBY
+    fixture("A_hook_prepend", <<~RUBY, closed: false),
+      module Loud
+        def self.included(base) = base.prepend(Overrides)
+        module Overrides; def greet = :loud; end
+      end
+      class C; include Loud; def greet = :c; end
+    RUBY
+    fixture("B_hook_class_eval_prepend", <<~RUBY, closed: false),
+      module Conc
+        def self.included(base) = base.class_eval { prepend Wrap }
+        module Wrap; def greet = :wrapped; end
+      end
+      class C; include Conc; def greet = :c; end
+    RUBY
+    fixture("C_splat_prepend", <<~RUBY, closed: false),
+      module Shout; def greet = :shout; end
+      class C
+        MODS = [Shout].freeze
+        prepend(*MODS)
+        def greet = :c
+      end
+    RUBY
+    fixture("D_hook_defines", <<~RUBY, expect: :unowned, closed: false),
+      module Stamps; def self.included(base) = base.class_eval { def greet = :stamped }; end
+      class C; def greet = :c; include Stamps; end
+    RUBY
+    fixture("E_nonconst_include", <<~RUBY),
+      module Polite; def greet = :polite; end
+      class C
+        HELPER = Polite
+        include HELPER
+        def greet = :c
+      end
+    RUBY
+    fixture("E2_nonconst_include_alone", <<~RUBY, expect: :refuses, note: "engine issue #3583"),
+      module Polite; def greet = :polite; end
+      class C
+        HELPER = Polite
+        include HELPER
+      end
+    RUBY
+    fixture("F_hook_include", <<~RUBY, closed: false),
+      module Routes
+        def self.included(base) = base.include(Extra)
+        module Extra; def greet = :extra; end
+      end
+      class C; include Routes; def greet = :c; end
+    RUBY
+    fixture("G_hook_include_behind", <<~RUBY, closed: false),
+      module Routes
+        def self.included(base) = base.include(Extra)
+        module Extra; def greet = :extra; end
+      end
+      class Base; def greet = :base; end
+      class C < Base; include Routes; end
+    RUBY
+    fixture("sf_hook_extend", <<~RUBY, name: :build, side: :singleton, expect: :refuses, note: "Q3"),
+      module ConcSH
+        def self.included(base) = base.extend(ClassMethods)
+        module ClassMethods; def build = :cm; end
+      end
+      class Base; def self.build = :base; end
+      class C < Base; include ConcSH; end
+    RUBY
+    fixture("r3d", <<~RUBY, prelude: "require 'forwardable'\n"),
+      module Greeting
+        extend Forwardable
+        def_delegators :greeter, :greet
+      end
+      class Base; def greet = :base; end
+      class C < Base; include Greeting; end
+    RUBY
+    fixture("r3f", <<~RUBY, known: false),
+      module Greeting; module_eval "def greet = :evaled", __FILE__, __LINE__; end
+      class Base; def greet = :base; end
+      class C < Base; include Greeting; end
+    RUBY
+    fixture("r3g", <<~RUBY, klass: "Admin::Foo", expect: :refuses, prelude: GEM_HELPERS),
+      class Base; def greet = :base; end
+      module Admin; module Helpers; end; end
+      class Admin::Foo < Base; include Helpers; end
+    RUBY
+    fixture("r3h", <<~RUBY, klass: "Admin::Foo"),
+      module Helpers; def greet = :top; end
+      module Admin; module Helpers; def greet = :admin; end; end
+      class Admin::Foo; include Helpers; end
+    RUBY
+    fixture("r3i",
+            <<~RUBY, klass: "Admin::KZ", expect: :refuses, prelude: CONCERN_AND_HELPERS),
+              module Admin; module Helpers; end; end
+              module Admin::Conc
+                extend ActiveSupport::Concern
+                included do
+                  include Helpers
+                end
+              end
+              class Base; def greet = :base; end
+              module Admin; class KZ < Base; include Admin::Conc; end; end
+            RUBY
+    fixture("D3_alias_then_def", "class C; def hello = :h; alias_method :greet, :hello; def greet = :c; end\n"),
+    fixture("D9", "class C\n  def greet = :c\n  private\n  attr_writer :greet\n  alias greet greet\nend\n"),
+    fixture("real_conditional_singleton_defs", <<~RUBY, klass: "Sync", name: :barrier, side: :singleton),
+      module Sync
+        case
+        when ENV["Q"]
+          def self.barrier = :one
+        else
+          def self.barrier = :two
         end
       end
     RUBY

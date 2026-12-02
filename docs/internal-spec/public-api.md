@@ -131,6 +131,10 @@ pins instance and singleton method sets for:
   `Rigor::Reflection::DeclaredCall` values (`node`, `owner`: the class or
   module the call sits in). It is the entry point `rigor-alba` and `rigor-typelizer` use
   in place of `Rigor::Inference::DeclarationWalk`, which stays internal.
+  The snapshot also pins `method_definers(class_name, method_name, kind:, scope:)`
+  ([#3560](https://github.com/rigortype/rigor/issues/3560)) as a change detector.
+  It is engine-facing, for the language server and the references ledger, and is
+  **not** plugin API: its value names engine-internal types.
 - `Rigor::Trinary` — the value `Reflection.project_method_defined` returns:
   `yes?` / `no?` / `maybe?`, `and`, `or`, `negate`, `value`, `==` and the
   `Trinary.yes` / `.no` / `.maybe` / `.from_symbol` constructors.

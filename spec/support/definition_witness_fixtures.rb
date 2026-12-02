@@ -1,0 +1,256 @@
+# frozen_string_literal: true
+
+# The fixtures of `spec/integration/definition_witness_spec.rb` (ADR-119, amendment 2026-12-02): the seeds of the
+# list rules and the red team's attacks on them, re-created from the design record
+# (`docs/notes/20261202-v050-design-definition.md`, Appendix B), whose originals were scratch.
+#
+# Each fixture is a small project. `files` is what Rigor reads and Ruby runs, in order; `prelude` is Ruby the
+# child loads first and Rigor never sees (a gem, or an `ActiveSupport::Concern` stand-in). The question is the
+# method `name` on `klass`'s `side`, and `truth` is the Ruby expression whose value is the owner Ruby finds
+# (`:none` where it finds no method). A fixture whose source reads `ENV["Q"]` is run in both worlds.
+#
+# `expect` says what the owner-level witness holds the candidate set to:
+#
+# - `:contains` — the candidate owners contain Ruby's owner in every world;
+# - `:refuses` — the set declines (`incomplete`, or an external entry that is `:unknown`);
+# - `:unowned` — Ruby's definer is a `def` discovery files under no owner, which only the site reader can name:
+#   `Reflection.method_definers` reports `unowned_def?` and is not `closed?`;
+# - `:residual` — a named limit of the amendment (A9): the set answers a single owner that is not Ruby's. Adding
+#   a fixture to this class is a reviewed change.
+#
+# `known`, `closed` and `tainted` are asserted where a fixture states them.
+module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
+  Fixture = Data.define(:id, :files, :prelude, :klass, :name, :side, :truth, :expect, :known, :closed, :tainted,
+                        :note)
+
+  CONCERN_PRELUDE = <<~RUBY
+    module ActiveSupport
+      module Concern
+        def self.extended(base) = base.instance_variable_set(:@_blocks, [])
+        def included(base = nil, &block)
+          return @_blocks << block if base.nil?
+
+          @_blocks.each { |body| base.class_eval(&body) }
+          base.extend(const_get(:ClassMethods)) if const_defined?(:ClassMethods)
+        end
+      end
+    end
+  RUBY
+
+  GEM_LOUD = "module GemLoud; def greet = :gem; end\n"
+  GEM_MOD = "module GemMod; def greet = :gem; end\n"
+  CONCERN_AND_MACRO = "#{CONCERN_PRELUDE}class Module; def rescue_with(*) = nil; end\n".freeze
+  DELEGATE = "class Module; def delegate(name, to:) = define_method(name) { send(to).send(name) }; end\n"
+  CORE_EXT = "module Enumerable; def index_by = :core_ext; end\n"
+  NO_METHOD = "(C.instance_method(:greet).owner rescue :none)"
+  THROUGH_RUNNER = "Runner.new.run(C.new).method(:greet).owner"
+  CHAIN_OF_102 = "#{(0..101).map { |i| "class K#{i}#{" < K#{i - 1}" if i.positive?}; end" }.join("\n")}\n".freeze
+
+  DEFAULTS = { files: nil, prelude: nil, klass: "C", name: :greet, side: :instance, truth: nil, expect: :contains,
+               known: nil, closed: nil, tainted: nil, note: nil }.freeze
+
+  def self.fixture(id, source, **stated)
+    options = DEFAULTS.merge(stated)
+    owner_of = options[:side] == :singleton ? "method" : "instance_method"
+    options[:truth] ||= "#{options[:klass]}.#{owner_of}(:#{options[:name]}).owner"
+    options[:files] ||= { "a.rb" => source }
+    Fixture.new(id: id, **options)
+  end
+
+  SEEDS = [
+    fixture("own_def", "class C; def greet = :c; end\n", known: true, closed: true, tainted: []),
+    fixture("override", "class Base; def greet = :base; end\nclass C < Base; def greet = :c; end\n",
+            known: true, closed: true),
+    fixture("inherited", "class Base; def greet = :base; end\nclass C < Base; end\n", known: true, closed: true),
+    fixture("included", "module M; def greet = :m; end\nclass C; include M; end\n", known: true, closed: true),
+    fixture("prepended", "module P; def greet = :p; end\nclass C; prepend P; def greet = :c; end\n", known: true),
+    fixture("nested_mixin", "module B; def greet = :b; end\nmodule A; include B; end\nclass C; include A; end\n",
+            known: true),
+    fixture("conditional_mixin", <<~RUBY, known: false, closed: false),
+      module Q; def greet = :q; end
+      class Base; def greet = :base; end
+      class C < Base; include Q if ENV["Q"]; end
+    RUBY
+    fixture("possible_def", <<~RUBY, known: false, closed: false),
+      class Base; def greet = :base; end
+      class C < Base
+        def greet = :c if ENV["Q"]
+      end
+    RUBY
+    fixture("attr_reader", "class C; attr_reader :greet; end\n", known: true),
+    fixture("literal_define_method", "class C; define_method(:greet) { :c }; end\n", known: true),
+    fixture("alias", "class C; def hello = :c; alias greet hello; end\n", known: true),
+    fixture("def_then_attr", "class C; def greet = :c; attr_reader :greet; end\n", note: "D1"),
+    fixture("def_then_alias", "class C; def hello = :h; def greet = :c; alias_method :greet, :hello; end\n",
+            note: "D2"),
+    fixture("def_then_define_method", "class C; def greet = :c; define_method(:greet) { :d }; end\n", note: "D7"),
+    fixture("conditional_defs", <<~RUBY, note: "d6b"),
+      class C
+        if ENV["Q"]
+          def greet = :one
+        else
+          def greet = :two
+        end
+      end
+    RUBY
+    fixture("two_files", nil, known: true,
+                              files: { "a.rb" => "class C; def greet = :first; end\n",
+                                       "b.rb" => "class C; def greet = :second; end\n" },
+                              note: "the Paperclip shape: one key defined in two files; never pair the def tables"),
+    fixture("module_function_extender", nil, klass: "Thumb", name: :shell_quote, side: :singleton, known: true,
+                                             files: { "a.rb" => "module Shell\n  module_function\n  " \
+                                                                "def shell_quote(text) = text\nend\n",
+                                                      "b.rb" => "class Thumb\n  extend Shell\nend\n" },
+                                             note: "E16: the extender is never the owner"),
+    fixture("module_function_own", "module Shell\n  module_function\n  def shell_quote(text) = text\nend\n",
+            klass: "Shell", name: :shell_quote, side: :singleton, known: true),
+    fixture("extend_self", "module ES\n  extend self\n  def helper = :instance\n  def self.helper = :singleton\nend\n",
+            klass: "ES", name: :helper, side: :singleton, note: "es"),
+    fixture("external_declares", <<~RUBY, name: :between?, known: false),
+      class Base; def between?(low, high) = false; end
+      class C < Base; include Comparable; end
+    RUBY
+    fixture("external_lacks", <<~RUBY, known: true),
+      class Base; def greet = :base; end
+      class C < Base; include Comparable; end
+    RUBY
+    fixture("external_unknown", <<~RUBY, expect: :refuses, known: false, prelude: GEM_LOUD, note: "fx3"),
+      class Base; def greet = :base; end
+      class C < Base; include GemLoud; end
+    RUBY
+    fixture("project_declared_concern", <<~RUBY, known: false, prelude: CONCERN_AND_MACRO, note: "R3"),
+      module Handling
+        extend ActiveSupport::Concern
+        included { rescue_with :handler }
+      end
+      class Base; def greet = :base; end
+      class C < Base; include Handling; end
+    RUBY
+    fixture("truncated_chain", "#{CHAIN_OF_102}class K0; def greet = :root; end\n",
+            klass: "K101", expect: :refuses, known: false)
+  ].freeze
+
+  RED_TEAM = [
+    fixture("h1", nil, expect: :unowned, closed: false,
+                       files: { "a.rb" => "module Concern1; def self.included(base) = Helper1.patch(base); end\n" \
+                                          "class C; def greet = :c; end\n",
+                                "b.rb" => "module Helper1\n  def self.patch(base) = " \
+                                          "base.class_eval { def greet = :helper }\n" \
+                                          "end\nclass C; include Concern1; end\n" }),
+    fixture("h2", <<~RUBY, expect: :unowned, closed: false),
+      module E2; def self.extended(base) = base.class_eval { def greet = :hook }; end
+      class C; def greet = :c; extend E2; end
+    RUBY
+    fixture("h3", <<~RUBY, expect: :unowned, closed: false, prelude: CONCERN_PRELUDE),
+      module Blk
+        extend ActiveSupport::Concern
+        included do
+          def greet = :block
+        end
+      end
+      class C; def greet = :c; include Blk; end
+    RUBY
+    fixture("h4", <<~RUBY, expect: :unowned, closed: false),
+      module Hook4; def self.included(base) = base.prepend(Module.new { def greet = :anonymous }); end
+      class C; def greet = :c; include Hook4; end
+    RUBY
+    fixture("h4_named", <<~RUBY, closed: false, tainted: %i[set_unknown_mark hook_on_chain]),
+      BUILT = Module.new { def greet = :built }
+      module Hook4; def self.included(base) = base.prepend(BUILT); end
+      class C; def greet = :c; include Hook4; end
+    RUBY
+    fixture("h5", <<~RUBY, known: true, closed: false, tainted: [:hook_on_chain]),
+      module Installer
+        module Overrides; def greet = :over; end
+        def self.install(base) = base.prepend(Overrides)
+      end
+      module Concern5; def self.included(base) = Installer.install(base); end
+      class C; def greet = :c; include Concern5; end
+    RUBY
+    fixture("h6", <<~RUBY, closed: false, tainted: [:hook_on_chain]),
+      module Over6; def greet = :over; end
+      module Concern6; define_singleton_method(:included) { |base| base.prepend(Over6) }; end
+      class C; def greet = :c; include Concern6; end
+    RUBY
+    fixture("h7", <<~RUBY, closed: false),
+      module P7; def greet = :p; end
+      class Base; def self.inherited(sub) = sub.prepend(P7); end
+      class C < Base; def greet = :c; end
+    RUBY
+    fixture("h7b", <<~RUBY, closed: false),
+      module P7; def greet = :p; end
+      class Base; def self.inherited(sub) = sub.class_eval { prepend P7 }; end
+      class C < Base; def greet = :c; end
+    RUBY
+    fixture("singleton_prepend_splat", <<~RUBY, side: :singleton, expect: :refuses, closed: false),
+      module SP; def greet = :sp; end
+      MODS = [SP].freeze
+      class C
+        def self.greet = :c
+        singleton_class.prepend(*MODS)
+      end
+    RUBY
+    fixture("g1_project", <<~RUBY, known: false, closed: false, tainted: [:set_unknown_mark]),
+      module Loud; def greet = :loud; end
+      MODS = [Loud].freeze
+      class Base; def greet = :base; end
+      class C < Base; include(*MODS); end
+    RUBY
+    fixture("g1", <<~RUBY, expect: :residual, known: false, closed: false, prelude: GEM_LOUD),
+      MODS = [GemLoud].freeze
+      class Base; def greet = :base; end
+      class C < Base; include(*MODS); end
+    RUBY
+    fixture("r3a", <<~RUBY, known: false, prelude: GEM_MOD, note: "the site reader's body test refuses it, A7"),
+      module GemMod; VERSION = 1; end
+      class Base; def greet = :base; end
+      class C < Base; include GemMod; end
+    RUBY
+    fixture("r3b", <<~RUBY, expect: :residual, prelude: GEM_MOD),
+      module GemMod; def extra = 1; end
+      class Base; def greet = :base; end
+      class C < Base; include GemMod; end
+    RUBY
+    fixture("r3c", <<~RUBY, known: false, prelude: DELEGATE),
+      module Delegating; delegate :greet, to: :itself_proxy; end
+      class Base; def greet = :base; end
+      class C < Base; include Delegating; end
+    RUBY
+    fixture("r3e", <<~RUBY, known: false),
+      module Computed; %w[greet].each { |name| define_method(name) { :computed } }; end
+      class Base; def greet = :base; end
+      class C < Base; include Computed; end
+    RUBY
+    fixture("D8", <<~RUBY, known: true, closed: false, tainted: [:removal]),
+      class Base; def greet = :base; end
+      class C < Base
+        def greet = :c
+        remove_method :greet
+      end
+    RUBY
+    fixture("D8_undef", <<~RUBY, closed: false, tainted: [:removal], truth: NO_METHOD),
+      class Base; def greet = :base; end
+      class C < Base; undef greet; end
+    RUBY
+    fixture("ty2_extend", <<~RUBY, known: true, closed: false, tainted: [:object_extension], truth: THROUGH_RUNNER),
+      module Loud; def greet = :loud; end
+      class C; def greet = :c; end
+      class Runner; def run(x) = x.extend(Loud); end
+    RUBY
+    fixture("ty2_singleton_def", <<~RUBY, expect: :unowned, closed: false, truth: THROUGH_RUNNER),
+      class C; def greet = :c; end
+      class Runner
+        def run(y)
+          def y.greet = :own
+          y
+        end
+      end
+    RUBY
+    fixture("mp", <<~RUBY, expect: :residual, name: :index_by, prelude: CORE_EXT)
+      class Base; def index_by = :base; end
+      class C < Base; include Enumerable; end
+    RUBY
+  ].freeze
+
+  ALL = (SEEDS + RED_TEAM).freeze
+end

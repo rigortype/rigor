@@ -216,6 +216,14 @@ module Rigor
       # prepend M` taints the order alone.
       def unnamed_mixin? = @marks.any? { |mark| mark.listed.include?(Relevance::UNNAMED) }
 
+      # Whether the chain carries a mark of any kind: a candidate-set read that does not settle on a marked chain
+      # declines for its marks, on an unmarked one for its forks.
+      def marked? = !@marks.empty?
+
+      # Issue #1730 — whether a class on the chain extends a module that may mix into it through a hook (the
+      # `:extend_hook` mark), so the chain may hold a module it does not list.
+      def extend_hook_marked? = @marks.any? { |mark| mark.kind == :extend_hook }
+
       # Issue #1592 — whether a class object on the chain has hook-extended modules whose order against its own
       # `extend`s, or among themselves, is not a fact ({Builder#singleton_mixins}).
       def hook_order_marked? = @marks.any? { |mark| mark.kind == :hook_order }

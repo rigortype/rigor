@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "definer_candidates"
+
 module Rigor
   module Inference
     # ADR-119 WD2 — the candidate-set read over {Scope::ResolutionChain}, for a reader that can decline. It is
@@ -29,7 +31,7 @@ module Rigor
     # singleton; the override lints (C1c) and the C2 typing sites (`CallLadder::UserMethod.resolve_typing_def_with_owner`,
     # `StatementEvaluator::PatternBindings.own_definer_node`) read the instance side;
     # `RefinedDispatch::OwnMethod.certain_owner?` and `CheckRules::VisibilityMismatch` pass the side they hold.
-    module DefinerResolution
+    module DefinerResolution # rubocop:disable Metrics/ModuleLength
       Known = Data.define(:answer, :owner)
       UnknownResult = Data.define
       AbsentResult = Data.define
@@ -38,9 +40,11 @@ module Rigor
 
       # One candidate definer as a per-chain answer function reports it: the `answer` to the question, the
       # `owner` entry's name, the `index` of that entry on the chain and its `side` (`:instance` or `:singleton`).
-      Hit = Data.define(:answer, :owner, :index, :side)
+      Hit = DefinerCandidates::Hit
+      # What {.candidate_set} returns ({DefinerCandidates::Candidates} documents the members).
+      Candidates = DefinerCandidates::Candidates
 
-      QUESTIONS = %i[definer visibility arity override own_side].freeze
+      QUESTIONS = %i[definer visibility arity override own_side site].freeze
       # The questions whose answer reads a recorded visibility: only they treat a contested visibility slot as a
       # possible definer ({#possible?}).
       VISIBILITY_QUESTIONS = %i[visibility override].freeze
@@ -64,17 +68,45 @@ module Rigor
         chain = Scope::ResolutionChain.for(scope, class_name.to_s, side, flavor)
 
         reads_visibility = VISIBILITY_QUESTIONS.include?(question) ? question : nil
+        hits = standing_hits(scope, chain, method_name, from, answer_in, reads_visibility)
+        hits.is_a?(Symbol) ? UNKNOWN : collapse(hits)
+      end
+
+      # ADR-119, amendment 2026-12-02 (A1) — the candidate set as a value, for a reader that lists or edits
+      # definitions (`Reflection.method_definers` is the one caller). `known` is the verdict of {.resolve} under
+      # `question: :site` on the same arguments, computed by the same functions; the rest of the set is
+      # {DefinerCandidates.build}'s, which also reads the entries a decline hides.
+      #
+      # The result is a plain value with no truthiness trap, so the `case/in` contract of {.resolve} does not
+      # bind it. A consumer that lists MUST NOT take the first candidate (A5).
+      def candidate_set(scope, class_name, method_name, side, from: 0)
+        chain = Scope::ResolutionChain.for(scope, class_name.to_s, side, :methods)
+        hits = standing_hits(scope, chain, method_name, from, site_answer(scope, method_name), nil)
+        declined = hits.is_a?(Symbol) ? hits : collapse_cause(hits)
+        implicit = -> { implicit_object_answers?(scope, chain, method_name) }
+        DefinerCandidates.build(scope, chain, method_name, from, declined, implicit) do |hit|
+          possible?(scope, hit, method_name, nil)
+        end
+      end
+
+      # The candidate set the chain stands for, or the cause of the decline as a Symbol: `:stray_copy`,
+      # `:chain_truncated`, `:external`, `:implicit_object` ({.candidates}), `:unsettled_marks` or `:fork` (the
+      # chain does not settle for the name), `:singleton_hook`. The order of the tests is {.resolve}'s contract and
+      # {.candidate_set} reports the first that fires.
+      def standing_hits(scope, chain, method_name, from, answer_in, reads_visibility)
         hits = candidates(scope, chain, method_name, from, answer_in, reads_visibility)
-        return UNKNOWN if hits.nil?
+        return hits if hits.is_a?(Symbol)
 
         verdict = chain.settle(scope, outcomes(hits), owner: hits.first&.owner, unknown_for: method_name) do |retro|
           retro_from = retro_position(chain, retro, from)
           outcomes(retro_from && candidates(scope, retro, method_name, retro_from, answer_in, reads_visibility))
         end
-        return UNKNOWN unless verdict == :chain
-        return UNKNOWN if side == :singleton && SingletonHookDecline.decline?(scope, chain, method_name, from, hits)
+        return chain.marked? ? :unsettled_marks : :fork unless verdict == :chain
+        if chain.side == :singleton && SingletonHookDecline.decline?(scope, chain, method_name, from, hits)
+          return :singleton_hook
+        end
 
-        collapse(hits)
+        hits
       end
 
       # The `:override` question's answer function, built from the caller's block: that block is NOT a per-chain
@@ -111,17 +143,17 @@ module Rigor
       # The first definer and, while that definer is `possible`, the next; a nil joins the set when nothing
       # follows (the absent candidate). A cut chain, and a chain on which an external ancestor ahead of the
       # candidate (or, with no candidate, the implicit `Object`) may define the name, is a decline, answered by
-      # nil instead of a set.
+      # its cause (a Symbol) instead of a set.
       def candidates(scope, chain, method_name, from, answer_in, reads_visibility)
         hits = []
         position = from
         loop do
           hit = answer_in.call(chain, position)
           hit = past_fold_copies(scope, chain, method_name, hit, answer_in) if chain.side == :singleton
-          return nil if hit.equal?(STRAY)
+          return :stray_copy if hit.equal?(STRAY)
 
           raise ArgumentError, "answer function went backwards" if hit && hit.index < position
-          return nil if hit.nil? && chain.truncated?
+          return :chain_truncated if hit.nil? && chain.truncated?
 
           hits << hit
           if hit.nil? || !possible?(scope, hit, method_name, reads_visibility)
@@ -147,13 +179,17 @@ module Rigor
       end
 
       def decided(scope, chain, method_name, from, hits)
-        external_may_answer?(scope, chain, method_name, from, hits.last) ? nil : hits
+        last = hits.last
+        return :external if external_ahead?(scope, chain, method_name, from, last)
+        return :implicit_object if last.nil? && implicit_object_answers?(scope, chain, method_name)
+
+        hits
       end
 
       # An external entry ahead of the last candidate that RBS does not know, or knows and declares the name in,
       # may be the definer Ruby calls; with no candidate, so may the implicit `Object` (`Kernel`, for the object
       # that every class is). Both decline. Each tested external files the negative class edge on its spelling.
-      def external_may_answer?(scope, chain, method_name, from, last)
+      def external_ahead?(scope, chain, method_name, from, last)
         stop = last.nil? ? chain.entries.size : last.index
         recording = Analysis::DependencyRecorder.active?
         (from...stop).any? do |index|
@@ -162,7 +198,7 @@ module Rigor
 
           Analysis::DependencyRecorder.read_missing(:class, entry.raw.to_s.split("::").last) if recording
           !external_lacks?(scope, entry.candidates, entry.side, method_name)
-        end || (last.nil? && implicit_object_answers?(scope, chain, method_name))
+        end
       end
 
       # The implicit tail after a chain's last project superclass: `Object` (with `Kernel` and `BasicObject`) on the
@@ -203,7 +239,7 @@ module Rigor
 
       # What a candidate set says, for {Scope::ResolutionChain#settle} to compare across worlds.
       def outcomes(hits)
-        return NONE if hits.nil?
+        return NONE unless hits.is_a?(Array)
 
         hits.map { |hit| hit.nil? ? NONE : hit.answer }
       end
@@ -214,6 +250,15 @@ module Rigor
         return UNKNOWN if hits.any?(&:nil?) || hits.any? { |hit| hit.answer != first.answer }
 
         Known.new(first.answer, first.owner)
+      end
+
+      # Why {.collapse} does not answer {Known} for a standing set: `:absent` where it answers {ABSENT}, `:possible`
+      # where several candidates stand; nil where it answers {Known}.
+      def collapse_cause(hits)
+        return :absent if hits.all?(&:nil?)
+
+        first = hits.first
+        hits.any?(&:nil?) || hits.any? { |hit| hit.answer != first.answer } ? :possible : nil
       end
 
       # A definer that rests on a fact the walk could not prove executes: the member's `possible` sibling, or a
@@ -249,6 +294,7 @@ module Rigor
         case question
         when :definer then definer_answer(scope, method_name)
         when :visibility then visibility_answer(scope, method_name)
+        when :site then site_answer(scope, method_name)
         else raise ArgumentError, "question #{question.inspect} needs an answer function"
         end
       end
@@ -266,6 +312,16 @@ module Rigor
                    end
             [node, entry.name] if node
           end
+        end
+      end
+
+      # ADR-119, amendment 2026-12-02 (A2) — the first project entry that records the name
+      # ({DefinerCandidates.records?}: a `def` or a row of the existence table), answering the entry's name. On the
+      # singleton side {.candidates} asks past an extender's fold copy, so the module that wrote a `module_function`
+      # method is the owner and never the class that extends it.
+      def site_answer(scope, method_name)
+        lambda do |chain, from|
+          first_hit(chain, scope, from) { |entry| entry.name if DefinerCandidates.records?(scope, entry, method_name) }
         end
       end
 
@@ -354,10 +410,10 @@ module Rigor
         found
       end
 
-      private_class_method :override_answer, :retro_position, :candidates, :past_fold_copies, :decided,
-                           :external_may_answer?, :implicit_object_answers?, :project_tail_defines?, :external_lacks?,
-                           :outcomes, :collapse, :possible?,
-                           :default_answer, :definer_answer, :visibility_answer, :side_visibility,
+      private_class_method :override_answer, :retro_position, :standing_hits, :candidates, :past_fold_copies,
+                           :decided, :external_ahead?, :implicit_object_answers?, :project_tail_defines?,
+                           :external_lacks?, :outcomes, :collapse, :collapse_cause, :possible?,
+                           :default_answer, :definer_answer, :visibility_answer, :site_answer, :side_visibility,
                            :self_extended_copy_visibility, :module_function_row?, :visibility_slot, :first_hit
     end
   end

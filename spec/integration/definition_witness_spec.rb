@@ -1,0 +1,184 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "fileutils"
+require "tmpdir"
+require "rigor/protection/discovery_seed"
+require_relative "../support/ruby_run"
+require_relative "../support/definition_witness_fixtures"
+require_relative "../support/definer_site_invariant"
+
+# ADR-119, amendment 2026-12-02 (#143 S0) — the owner-level witness of the candidate set. Each fixture is run in a
+# child Ruby, in both worlds where it reads `ENV["Q"]`, and the owner Ruby reports is held against
+# `Inference::DefinerResolution.candidate_set` read through `Reflection.method_definers`: the candidate owners
+# contain it, or the set declines, or the fixture is one of the amendment's named residuals. Positions are the
+# later slices' (`Reflection::DefinitionSites`); a definer discovery files under no owner is witnessed here only
+# as "not closed".
+RSpec.describe "definition witness (owner level)" do
+  let(:project_dirs) { [] }
+
+  after { project_dirs.each { |dir| FileUtils.rm_rf(dir) } }
+
+  def project_scope(files)
+    dir = Dir.mktmpdir("rigor-definition-witness-")
+    project_dirs << dir
+    paths = files.map { |name, source| File.join(dir, name).tap { |path| File.write(path, source) } }
+    tables = Rigor::Protection::DiscoverySeed.discovery_tables(paths)
+    base = Rigor::Scope.empty
+    base.with_discovery(base.discovery.with(**tables))
+  end
+
+  def worlds(fixture) = fixture.files.values.any? { |source| source.include?('ENV["Q"]') } ? [false, true] : [false]
+
+  # The owner Ruby finds, by name: `#<Class:K>` is `K`'s singleton, spelled `K`.
+  def ruby_owners(fixture)
+    worlds(fixture).map do |world|
+      program = "#{'ENV["Q"] = "1"' if world}\n#{fixture.files.values.join("\n")}\nputs(#{fixture.truth})\n"
+      RubyRun.stdout(program, prelude: fixture.prelude).chomp.sub(/\A#<Class:([A-Z][\w:]*)>\z/, '\1')
+    end
+  end
+
+  def definers(fixture)
+    scope = project_scope(fixture.files)
+    Rigor::Reflection.method_definers(fixture.klass, fixture.name, kind: fixture.side, scope: scope)
+  end
+
+  # Every name the set stands behind: the project candidates, and each external entry that declares the name or
+  # that the project declares, under the name it resolves to.
+  def candidate_names(definers, scope)
+    set = definers.candidate_set
+    externals = set.externals.flat_map do |entry, standing|
+      standing == :unknown ? [] : [entry.declared_name(scope), *entry.candidates].compact
+    end
+    set.owners + externals
+  end
+
+  def refuses?(set) = !set.incomplete.nil? || set.externals.any? { |_entry, standing| standing == :unknown }
+
+  DefinitionWitnessFixtures::ALL.each do |fixture|
+    describe fixture.id do
+      let(:scope) { project_scope(fixture.files) }
+      let(:definers) do
+        Rigor::Reflection.method_definers(fixture.klass, fixture.name, kind: fixture.side, scope: scope)
+      end
+      let(:set) { definers.candidate_set }
+
+      it "is #{fixture.expect} against Ruby's owner#{" (#{fixture.note})" if fixture.note}" do
+        truth = ruby_owners(fixture) - ["none"]
+        names = candidate_names(definers, scope)
+        case fixture.expect
+        when :contains
+          expect(refuses?(set)).to be(false)
+          expect(truth - names).to be_empty
+        when :refuses then expect(refuses?(set)).to be(true)
+        when :unowned
+          expect(definers.unowned_def?).to be(true)
+          expect(definers.closed?).to be(false)
+        when :residual
+          expect(refuses?(set)).to be(false)
+          expect(truth).not_to be_empty
+          expect(names & truth).to be_empty
+        else raise "unknown expectation #{fixture.expect.inspect}"
+        end
+      end
+
+      it "states its verdicts" do
+        stated = { known: fixture.known, closed: fixture.closed, tainted: fixture.tainted }.compact
+        actual = { known: definers.known?, closed: definers.closed?, tainted: set.tainted }.slice(*stated.keys)
+        expect(actual).to eq(stated)
+        expect(definers.closed? && !definers.known?).to be(false)
+      end
+
+      it "keeps `known` equal to the `:site` read's `Known` for every class, name and side" do
+        expect(DefinerSiteInvariant.violations(scope)).to be_empty
+      end
+    end
+  end
+
+  describe "the candidates as symbols" do
+    def fixture(id) = DefinitionWitnessFixtures::ALL.find { |candidate| candidate.id == id }
+
+    def targets(id) = definers(fixture(id)).targets.map(&:to_s)
+
+    it "names the module, never the extender, for a `module_function` method reached through `extend`" do
+      expect(targets("module_function_extender")).to eq(["Shell#shell_quote"])
+      expect(targets("module_function_own")).to eq(["Shell.shell_quote"])
+    end
+
+    it "asks past a removal, so the next definer joins" do
+      expect(targets("D8")).to eq(["C#greet", "Base#greet"])
+    end
+
+    it "lists every recording entry where an order mark stands for the name" do
+      expect(targets("conditional_mixin")).to eq(["Q#greet", "Base#greet"])
+    end
+
+    it "lists the next entry behind a possible definer" do
+      expect(targets("possible_def")).to eq(["C#greet", "Base#greet"])
+    end
+
+    it "reports the off-chain modules beside the hits under a hook, and only there" do
+      expect(targets("h5")).to eq(["C#greet", "Installer::Overrides#greet"])
+      expect(targets("override")).to eq(["C#greet"])
+    end
+
+    it "reports them under a mark that says the set of mixins is unknown" do
+      expect(targets("g1_project")).to eq(["Base#greet", "Loud#greet"])
+    end
+
+    it "reports an object-extended module that records the name" do
+      expect(targets("ty2_extend")).to eq(["C#greet", "Loud#greet"])
+    end
+
+    it "keeps one owner for a key two files define" do
+      expect(targets("two_files")).to eq(["C#greet"])
+    end
+
+    it "classifies the external entries that may answer" do
+      standings = %w[external_declares external_unknown project_declared_concern r3a external_lacks].to_h do |id|
+        [id, definers(fixture(id)).candidate_set.externals.map { |entry, standing| [entry.raw.to_s, standing] }]
+      end
+      expect(standings).to eq("external_declares" => [["Comparable", :declares]],
+                              "external_unknown" => [["GemLoud", :unknown]],
+                              "project_declared_concern" => [["Handling", :project_declared]],
+                              "r3a" => [["GemMod", :project_declared]], "external_lacks" => [])
+    end
+
+    it "reports the implicit tail where no entry answers a name `Object` declares, and only there" do
+      scope = project_scope(fixture("own_def").files)
+      sets = %i[to_s nope greet].to_h do |name|
+        set = Rigor::Reflection.method_definers("C", name, kind: :instance, scope: scope).candidate_set
+        [name, [set.implicit_tail, set.declined]]
+      end
+      expect(sets).to eq(to_s: [true, :implicit_object], nope: [false, :absent], greet: [false, nil])
+    end
+
+    it "names why a set may miss a definer on the chain" do
+      incomplete = %w[truncated_chain singleton_prepend_splat own_def].to_h do |id|
+        [id, definers(fixture(id)).candidate_set.incomplete]
+      end
+      expect(incomplete).to eq("truncated_chain" => :chain_truncated, "singleton_prepend_splat" => :singleton_hook,
+                               "own_def" => nil)
+    end
+
+    it "spells a symbol as ADR-46 does and compares by spelling" do
+      id = Rigor::Reflection::SymbolId.new("A::B", "greet", :singleton)
+      expect([id.to_s, id.owner, id.name, id.side]).to eq(["A::B.greet", "A::B", :greet, :singleton])
+      expect(id).to eq(Rigor::Reflection::SymbolId.new("A::B", :greet, :singleton))
+      expect(id).not_to eq(Rigor::Reflection::SymbolId.new("A::B", :greet, :instance))
+    end
+
+    it "raises on a kind that is neither side" do
+      expect { Rigor::Reflection.method_definers("C", :greet, kind: :both, scope: Rigor::Scope.empty) }
+        .to raise_error(ArgumentError, /unknown kind/)
+    end
+
+    it "says why the `:site` read is not known" do
+      causes = %w[own_def conditional_mixin possible_def external_unknown truncated_chain].to_h do |id|
+        [id, definers(fixture(id)).candidate_set.declined]
+      end
+      expect(causes).to eq("own_def" => nil, "conditional_mixin" => :unsettled_marks, "possible_def" => :possible,
+                           "external_unknown" => :external, "truncated_chain" => :chain_truncated)
+    end
+  end
+end

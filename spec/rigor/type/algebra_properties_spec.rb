@@ -41,9 +41,10 @@ RSpec.describe "Rigor type algebra properties" do
     end
 
     # § "Determinism": a normalised union fed back through normalisation is unchanged.
+    # The join overlaps its operands so the inner union's members meet the outer operand's again.
     it "is idempotent as a normalisation" do
-      for_all_types(2) do |a, b|
-        joined = combinator.union(a, b)
+      for_all_types(3) do |a, b, c|
+        joined = combinator.union(c, combinator.union(a, b), a)
         members = joined.is_a?(Rigor::Type::Union) ? joined.members : [joined]
         expect(combinator.union(*members)).to eq(joined)
       end

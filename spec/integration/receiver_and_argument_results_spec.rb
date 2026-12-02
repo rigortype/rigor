@@ -68,6 +68,17 @@ RSpec.describe "a call that answers its receiver or an argument aliases it (#354
     end
   end
 
+  # The callee write census reads the same table: a callee that writes through such a result writes its parameter.
+  {
+    "a receiver result" => "def poke(x) = x.to_ary << 's'",
+    "a block-form receiver result" => "def poke(x) = x.each { } << 's'",
+    "an argument result" => "def poke(x) = {}.fetch(:k, x) << 's'"
+  }.each do |label, callee|
+    it "stays silent after a callee writes its parameter through #{label}" do
+      expect(findings("#{callee}\ndef m; a = [1]; poke(a); a.last.bytesize; end\n")).to eq([])
+    end
+  end
+
   # Ruby 4.0.5: `+s` answers `s` itself when `s` is not frozen, and a new String when it is (a chilled literal
   # included). The table reads `+@` as the receiver either way, so a frozen receiver is floored too: no finding, only
   # less precision (the PR's Known limits).

@@ -412,6 +412,11 @@ flat_fixture_audit_spec=spec/rigor/typing_state_reachability_spec.rb
 self_check_suppressions_spec=spec/rigor/self_check_suppressions_spec.rb
 # The variant-B split (#3324): which Makefile targets and acceptance-* job steps read `.rigor.gates.yml`.
 self_check_gates_spec=spec/rigor/self_check_gates_config_spec.rb
+# 135-M0's runtime soundness matrix (#3555) runs the engine over its rows, and no spec mirrors the seams it
+# pins: an edit to a mutation, alias, escape or census seam, or to the matrix's data or readers, selects it. The
+# oracle-row helper and registry (H-F0, #3554) also select their own spec.
+mut_matrix_spec=spec/integration/mut_soundness_matrix_spec.rb
+oracle_rows_spec=spec/tool/oracle_rows_spec.rb
 engine_drift_specs=(
   "$snapshot_gate_spec"
   "$self_check_suppressions_spec"
@@ -443,6 +448,19 @@ for path in ${changed[@]+"${changed[@]}"}; do
   case "$path" in
     lib/rigor/inference/expression_typer/* | lib/rigor/inference/call_ladder/*)
       for spec in "${call_ladder_specs[@]}"; do add_spec "$spec"; done
+      ;;
+  esac
+  case "$path" in
+    lib/rigor/inference/*mutation*.rb | lib/rigor/inference/alias_mutation_floor/* | \
+      lib/rigor/inference/*census*.rb | lib/rigor/inference/*escape*.rb | lib/rigor/inference/remover_*.rb | \
+      lib/rigor/inference/receiver_alias.rb | lib/rigor/inference/unknown_store_widening.rb | \
+      lib/rigor/inference/*rejoin.rb | lib/rigor/inference/captured_locals.rb | lib/rigor/inference/content_join.rb | \
+      spec/support/mut_soundness_matrix.rb | spec/support/described_type_admission.rb)
+      add_spec "$mut_matrix_spec"
+      ;;
+    spec/support/oracle_rows.rb | spec/fixtures/oracle_rows/* | tool/oracle_rows.rb)
+      add_spec "$mut_matrix_spec"
+      add_spec "$oracle_rows_spec"
       ;;
   esac
   case "$path" in

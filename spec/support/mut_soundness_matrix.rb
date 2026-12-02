@@ -101,6 +101,35 @@ module MutSoundnessMatrix
 
   def fired_rules(row) = engine(row)[:fires].map { |_, rule, _| rule }.uniq.sort
 
+  # Each finding as `rule@line`, the line counted in the row's own `program`.
+  def fired_at(row)
+    offset = HEADER.lines.size
+    engine(row)[:fires].map { |line, rule, _| "#{rule}@#{line - offset}" }.uniq.sort
+  end
+
+  # The control: the row's program with each `mutation` (a substring the program holds once) replaced by `nil`, run
+  # under the engine only. A silent row whose answer the control does not move could not have reported a stale fact.
+  def control(row)
+    MutSoundnessMatrix.memo[[:control, row["id"]]] ||= begin
+      program = Array(row["mutation"]).reduce(row.fetch("program")) do |text, mutation|
+        raise ArgumentError, "#{row['id']}: #{mutation.inspect} is not in the program once" if text.scan(mutation).size != 1
+
+        text.sub(mutation, "nil")
+      end
+      engine(row.merge("id" => "#{row['id']} (control)", "program" => program))
+    end
+  end
+
+  # Whether every dump answers exactly the value Ruby printed: such an answer is refutable as it stands, so the row
+  # needs no control.
+  def exact_dumps?(row)
+    pairs = engine(row)[:dumps].zip(witness(row)[:dumps])
+    !pairs.empty? && pairs.all? do |answer, value|
+      claimed = DescribedTypeAdmission.literal_value(answer)
+      !claimed.equal?(DescribedTypeAdmission::NONE) && claimed == DescribedTypeAdmission.literal_value(value.to_s)
+    end
+  end
+
   # Per `dump_type`, the engine's answer against Ruby's value (spec/support/described_type_admission.rb):
   # `:refuted` when the answer rejects the value, `:withheld` when it admits it through a gradual part, `:sound`
   # when it admits it otherwise, and `:unread` when either side is beyond the reader (a row must not dump those).

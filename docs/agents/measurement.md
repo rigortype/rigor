@@ -228,12 +228,16 @@ proves every pin against both runs. The helper fails a row whose state is spelle
 `withheld` row naming a rule the registry does not list. A harness spec must also prove it ran:
 that the witness reached the program's end, that the engine analysed the file (a sentinel it must
 report), and that each `stale` row really disagrees. The first adopter,
-`spec/integration/mut_soundness_matrix_spec.rb` (135-M0), shows each.
+`spec/integration/mut_soundness_matrix_spec.rb` (135-M0), shows each. A `withheld` row's rule is an
+attribution by the row's route, checked only against the registry's list: no harness asks the engine
+which rule floored the answer.
 
 The registry is the network-free copy of "this issue is open", so it needs keeping current:
 
 - `spec/tool/oracle_rows_spec.rb` fails on a pinned issue no `stale` row cites and on a listed rule no
   row names, so the PR that flips a row to `sound` drops the issue with it;
+- a PR that closes an issue `registry.yml` pins runs `tool/oracle_rows.rb --check-issues` and repins
+  the rows citing it, in the same PR;
 - an issue closed for another reason (a duplicate, a re-scope) leaves a pinned issue that is no longer
   open. `nix develop --command ruby tool/oracle_rows.rb --check-issues` asks `gh` about every pinned
   issue and exits 1 naming the closed ones and the rows citing them: re-point each row to the open

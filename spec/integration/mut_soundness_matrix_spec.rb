@@ -33,10 +33,14 @@ RSpec.describe "the runtime soundness matrix for local content facts (135-M0)", 
       expect(dump_verdicts(row)).not_to include(:unread), explain(row)
       expect(computed_kind(row)).to eq(row["parsed_state"].kind), explain(row)
       expect(engine(row)[:dumps]).to eq(row["dumps"]), explain(row) if row.key?("dumps")
-      next unless row["parsed_state"].kind == :stale
-
-      expect(fired_rules(row)).to eq(Array(row["fires"]).sort), explain(row)
-      expect(disagreement_failures(row)).to eq([]), explain(row)
+      if row["parsed_state"].kind == :stale
+        expect(row["program"]).not_to match(/\brescue\b/), "a stale row's program must not rescue what it reports"
+        expect(fired_at(row)).to eq(Array(row["fires"]).sort), explain(row)
+        expect(disagreement_failures(row)).to eq([]), explain(row)
+      elsif row.key?("mutation")
+        expect(control(row)[:dumps]).not_to eq(engine(row)[:dumps]),
+                                             "the control (no mutation) answers the same: #{explain(row)}"
+      end
     end
   end
 
@@ -45,11 +49,21 @@ RSpec.describe "the runtime soundness matrix for local content facts (135-M0)", 
       expect(rows.map { |row| row["parsed_state"].kind }.uniq).to contain_exactly(:sound, :stale, :withheld)
     end
 
-    # A row that pins neither `fires` nor a `dump_type` could only ever be `sound`, so every such row names, in
-    # `observes`, the use that reports when the engine keeps the stale fact.
-    it "gives every row an observation" do
-      blind = rows.reject { |row| row.key?("fires") || row.key?("dumps") || !row["observes"].to_s.strip.empty? }
+    # A silent row's state rests on its dumps, so it dumps the carrier it is about, or says why it cannot.
+    it "dumps the carrier of every silent row" do
+      silent = rows.reject { |row| row["parsed_state"].kind == :stale }
+      blind = silent.reject { |row| row.key?("dumps") || !row["no_dump"].to_s.strip.empty? }
       expect(blind.map { |row| row["id"] }).to eq([])
+    end
+
+    # A silent row is live only if the engine's answer depends on the mutation: it names the mutation, whose
+    # removal the per-row example shows moves the answer; or its dumps answer Ruby's value exactly; or it says why.
+    it "gives every silent row a control" do
+      silent = rows.reject { |row| row["parsed_state"].kind == :stale }
+      uncontrolled = silent.reject do |row|
+        row.key?("mutation") || exact_dumps?(row) || !row["no_control"].to_s.strip.empty?
+      end
+      expect(uncontrolled.map { |row| row["id"] }).to eq([])
     end
 
     it "pins the dump of every row that dumps, so a precision move is visible" do

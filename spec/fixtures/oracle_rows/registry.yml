@@ -31,6 +31,7 @@ open_issues:
   2675: "Callee floor: a self-call captured in a callee's lambda is not followed"
   2695: "Alias floor: a part floor applies the trigger's own mutator to the container"
   2700: "Alias floor: an argument kept by a call the scan does not count as keeping"
+  2701: "Alias floor: a local copied from a method parameter a callee writes"
   2702: "Alias floor: a mutation by name leaves a non-local holder, Hash value or block parameter stale"
   2703: "Alias floor: a conversion or bound-method receiver is not traced to the local"
   2913: Constant[Set] is not widened by closure, &:sym, method(...), instance_eval or def-mutated-global escapes
@@ -52,13 +53,17 @@ open_issues:
 # Rules a `withheld(rule)` row may name: the floor that gave up the precise fact.
 withheld_rules:
   unknown-store-floor: >-
-    A store the engine sees but cannot replay precisely joins Dynamic into the carrier: MutationWidening's unknown
-    store, the alias floor's store through another holder, and OpaqueMutation's one store for a variable handed to
-    code the engine cannot read (a computed send, instance_eval, a yield).
-  escaping-closure-floor: ADR-56. A capture an escaping closure may mutate floors to its bare nominal.
+    A store or in-place mutation the engine sees (directly, through an alias, a block parameter, a literal send or
+    Method, a frame access it follows, a loop back edge or a rescue entry) but does not replay precisely: the carrier
+    floors, an element joining Dynamic or the whole falling to its bare nominal.
+  opaque-floor: >-
+    A variable handed to code the engine cannot read (a computed send, instance_eval or instance_exec, a yield, a
+    block-passed Symbol) takes the gradual floor of what it held (Inference::OpaqueMutation).
+  escaping-closure-floor: ADR-56. A capture a closure called later may mutate floors to its bare or gradual nominal.
   callee-write-census: >-
-    ADR-57. An argument a callee may write floors at the call (the callee write census and the statement floor).
-  construction-escape: >-
-    #2555 L3. A synthesised carrier that may escape anywhere in its body has no construction fact, so its growth
-    takes the gradual floor (Inference::ConstructionEscape, flow-insensitive: #2613).
+    ADR-57. An argument a resolved callee may write floors at the call (the callee write census and the statement
+    floor).
+  slot-census: >-
+    An instance variable reads as the join of every write its class makes (the ivar census), so it carries no
+    content fact to keep.
   grown-floor: "#2555. A synthesised carrier under a remover nothing narrows takes the :grown floor."

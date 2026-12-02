@@ -223,6 +223,8 @@ RSpec.describe Rigor::LanguageServer::RequestScope do
     expect(scoped[:actions].map { |action| action[:kind] }).to eq(["refactor.rewrite"])
   end
 
+  # Labelled guard against a scope that outlives its request: with the two requests inside one held-open scope the
+  # second answers the first's `"s"` from the resolver's memo of `maker.rb`'s first parse.
   it "reads a sibling file edited between two requests on the second one" do
     server = build_server
     first = server.dispatch("textDocument/hover", hover_params("make"))

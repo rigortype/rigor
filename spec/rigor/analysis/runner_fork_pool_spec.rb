@@ -146,6 +146,32 @@ RSpec.describe "Rigor::Analysis::Runner with fork pool (ADR-15 Amendment)" do
       end
     end
 
+    # Issue #3520 — the pool worker indexed without {SelfCallResolutionRecorder}, so
+    # `call.self-undefined-method` (opt-in via `severity_overrides:`) fired under `--workers 0` and
+    # vanished under `--workers N`. The rule ships `:off`; this fixture opts in and pins stream parity.
+    it "matches sequential call.self-undefined-method when the rule is opted in (workers: 2)" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "code.rb")
+        File.write(path, <<~RUBY)
+          class Widget
+            def price
+              compute_totl
+            end
+
+            def compute_total
+              100
+            end
+          end
+        RUBY
+        config = { "severity_overrides" => { "call.self-undefined-method" => "warning" } }
+        sequential = run_check(dir, [path], config: config, cache_store: nil)
+        pool = run_check(dir, [path], config: config, cache_store: nil, workers: 2)
+
+        expect(sequential.map(&:rule)).to include("call.self-undefined-method")
+        expect(diag_keys(pool)).to eq(diag_keys(sequential))
+      end
+    end
+
     it "preserves original path order even when workers complete out of order" do
       Dir.mktmpdir do |dir|
         paths = Array.new(8) do |i|

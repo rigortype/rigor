@@ -20,6 +20,7 @@ require_relative "../inference/method_dispatcher/file_folding"
 require_relative "check_rules"
 require_relative "crash_signature"
 require_relative "dependency_recorder"
+require_relative "self_call_resolution_recorder"
 require_relative "run_disclosure_credit"
 require_relative "dependency_source_inference"
 require_relative "diagnostic"
@@ -84,7 +85,7 @@ module Rigor
       #   session with no plugin contributions.
       # @param explain — when true, `#analyze` additionally emits one `:info` `fallback` diagnostic
       #   per directly-unrecognised node, mirroring {Rigor::Analysis::Runner#explain_diagnostics}.
-      def initialize(configuration:, cache_store: nil, # rubocop:disable Metrics/MethodLength,Metrics/ParameterLists
+      def initialize(configuration:, cache_store: nil, # rubocop:disable Metrics/MethodLength,Metrics/ParameterLists,Metrics/AbcSize
                      plugin_blueprints: [], explain: false, buffer: nil,
                      synthetic_method_index: nil, project_patched_methods: nil,
                      project_scope_seed: {}, source_files: [], record_dependencies: false,
@@ -102,6 +103,10 @@ module Rigor
         # normal `--workers N` run leaves it false and pays nothing (the recorder's disabled fast path).
         @record_dependencies = record_dependencies
         @file_dependencies = {}
+        # Memoised activation decision for `call.self-undefined-method` (nil = not yet computed). Same
+        # gate as {Runner#self_undefined_rule_active?} so a pool worker records only when the sequential
+        # path would (#3520).
+        @self_undefined_rule_active = nil
         # ADR-103 WD13 — effect collection, derived from the configuration exactly as `Runner` derives it,
         # so a worker and the parent agree without a flag to keep in sync. Records marshal back through
         # {#drain_effects}.
@@ -242,12 +247,19 @@ module Rigor
       end
 
       # The main pass over `root`, which the ADR-129 stage-3 shadow ({TypeOfMemo}) counts apart from the rule walk
-      # that follows it.
-      def index_main_pass(root, scope)
+      # that follows it. Returns `[index, self_call_misses]` — the misses feed `call.self-undefined-method`
+      # and are empty when recording is inactive (the common path).
+      def index_main_pass(path, root, scope)
         TypeOfMemo.begin_file
-        index = Inference::ScopeIndexer.index(root, default_scope: scope, widen_clauses: true)
+        index = nil
+        # ADR-24 slice 4a/4 / #3520 — record unresolved implicit-self calls during the typing pass ONLY
+        # (not CheckRules), matching {Runner#analyze_file_body}. Without this the pool path never fires
+        # `call.self-undefined-method` even when the project opted in.
+        self_call_record = with_self_call_recording(path) do
+          index = Inference::ScopeIndexer.index(root, default_scope: scope, widen_clauses: true)
+        end
         TypeOfMemo.phase!(:rule)
-        index
+        [index, self_call_record ? self_call_record.calls : []]
       end
 
       def analyze_body(path)
@@ -261,14 +273,17 @@ module Rigor
         root = parse_result.value
         Effects::Collector.record_root(root)
         scope = seeded_scope(path)
-        index = index_main_pass(root, scope)
+        index, self_call_misses = index_main_pass(path, root, scope)
         # ADR-53 B4 — built-in collectors + plugin node rules share one walk.
         node_collectors = built_in_collectors(path, index, root)
         node_results = node_rule_results_by_plugin(path, root, scope, node_collectors, index)
+        # {CheckRules.diagnose} kwargs match {Runner#rule_and_plugin_diagnostics}: the only gap was
+        # `self_call_misses:` (#3520); every other keyword was already aligned.
         diagnostics = CheckRules.diagnose(
           path: path,
           root: root,
           scope_index: index,
+          self_call_misses: self_call_misses,
           comments: parse_result.comments,
           disabled_rules: @configuration.disabled_rules,
           node_collectors: node_collectors,
@@ -285,6 +300,41 @@ module Rigor
         TypeOfMemo.end_file
       end
       private :analyze_body
+
+      # ADR-24 slice 4a / #3520 — runs `block` (the typing pass) with the self-call recorder active when
+      # `call.self-undefined-method` resolves to a firing severity. Returns the frozen
+      # {SelfCallResolutionRecorder::Record}, or nil when recording is inactive. Mirrors
+      # {Runner#with_self_call_recording} without the test-only `record_self_calls:` flag (pool workers
+      # never take that flag; the sequential path alone uses it in specs).
+      def with_self_call_recording(path, &)
+        unless self_undefined_rule_active?
+          yield
+          return nil
+        end
+
+        SelfCallResolutionRecorder.record_for(path, &)
+      end
+      private :with_self_call_recording
+
+      # Memoised: the rule fires only when its resolved severity is not `:off` and it is not in `disable:`.
+      # Default profiles map it to `:off`, so a normal run never activates the recorder. Mirrors
+      # {Runner#self_undefined_rule_active?}.
+      def self_undefined_rule_active?
+        return @self_undefined_rule_active unless @self_undefined_rule_active.nil?
+
+        rule = CheckRules::RULE_SELF_UNDEFINED_METHOD
+        @self_undefined_rule_active =
+          if @configuration.disabled_rules.include?(rule) || @configuration.disabled_rules.include?("call")
+            false
+          else
+            Configuration::SeverityProfile.resolve(
+              rule: rule, authored_severity: :warning,
+              profile: @configuration.severity_profile, overrides: @configuration.severity_overrides,
+              bleeding_edge_overrides: @configuration.bleeding_edge_severity_overrides
+            ) != :off
+          end
+      end
+      private :self_undefined_rule_active?
 
       # The built-in collectors for one file; `plugin.api-surface`'s joins only when the rule can report.
       def built_in_collectors(path, index, root)

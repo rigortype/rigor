@@ -1,0 +1,1 @@
+- **[engine]** An opted-in `call.self-undefined-method` now fires under `--workers N` the same as under `--workers 0`. ([#3523](https://github.com/rigortype/rigor/pull/3523))

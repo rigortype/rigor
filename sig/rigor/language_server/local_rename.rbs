@@ -1,0 +1,86 @@
+module Rigor
+  module LanguageServer
+    # Local-variable and block-parameter rename over one buffer (#3565, ADR-136).
+    class LocalRename
+      # One reason a rename is refused.
+      class Reason < Data
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader code: String
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader message: String
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader sites: Array[[Integer, Integer]]
+
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+        def self.new: (code: String, message: String, sites: Array[[Integer, Integer]]) -> instance
+                    | (String code, String message, Array[[Integer, Integer]] sites) -> instance
+      end
+
+      class Refusal < Data
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader reasons: Array[Reason]
+
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+        def self.new: (reasons: Array[Reason]) -> instance
+                    | (Array[Reason] reasons) -> instance
+      end
+
+      class Target < Data
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader name: String
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader start_offset: Integer
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader end_offset: Integer
+
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+        def self.new: (name: String, start_offset: Integer, end_offset: Integer) -> instance
+                    | (String name, Integer start_offset, Integer end_offset) -> instance
+      end
+
+      class Edit < Data
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader start_offset: Integer
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader end_offset: Integer
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader text: String
+
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+        def self.new: (start_offset: Integer, end_offset: Integer, text: String) -> instance
+                    | (Integer start_offset, Integer end_offset, String text) -> instance
+      end
+
+      class Plan < Data
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader edits: Array[Edit]
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader text: String
+
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+        def self.new: (edits: Array[Edit], text: String) -> instance
+                    | (Array[Edit] edits, String text) -> instance
+      end
+
+      def initialize: (String source, ?version: String?) -> void
+      def prepare: (Integer offset) -> (Refusal | Target | nil)
+      def rename: (Integer offset, String? new_name) -> (Plan | Refusal | nil)
+
+      # What local rename reads from one Prism tree besides `Reflection::LocalBinding`.
+      class Tree
+        def initialize: (Prism::Node root) -> void
+        def sees?: (Prism::Node? from, Prism::Node owner) -> bool
+        def named_capture?: (Prism::Node node) -> bool
+        def reflective_sites: (Prism::Node scope_node) -> Array[untyped]
+        def bare_calls: (Prism::Node scope_node, Symbol name) -> Array[untyped]
+        def unclassified_sites: (Reflection::LocalBinding binding) -> Array[untyped]
+      end
+
+      # ADR-136 WD9 gate 4: the edited tree equals the original with the name substituted.
+      class Isomorphism
+        def initialize: (Reflection::LocalBinding binding, Symbol new_name) -> void
+        def same?: (Prism::Node original, Prism::Node edited) -> bool
+      end
+    end
+  end
+end

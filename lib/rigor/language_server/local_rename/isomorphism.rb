@@ -21,7 +21,7 @@ module Rigor
         end
 
         def same?(original, edited)
-          original = original.value if expanded_shorthand?(original, edited)
+          original = original.value if original.is_a?(Prism::ImplicitNode) && expanded_shorthand?(original, edited)
           return false unless original.instance_of?(edited.class)
 
           Prism::Reflection.fields_for(original.class).all? do |field|
@@ -33,8 +33,7 @@ module Rigor
         private
 
         def expanded_shorthand?(original, edited)
-          original.is_a?(Prism::ImplicitNode) && !edited.is_a?(Prism::ImplicitNode) &&
-            @occurrence_nodes.key?(original.value)
+          !edited.is_a?(Prism::ImplicitNode) && @occurrence_nodes.key?(original.value)
         end
 
         def same_field?(field, node, before, after)

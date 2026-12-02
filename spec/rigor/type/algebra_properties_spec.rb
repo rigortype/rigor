@@ -80,7 +80,7 @@ RSpec.describe "Rigor type algebra properties" do
   # member by member against the union before the union's own members are asked, and no union member accepts
   # `non-empty-string` or `lowercase-string` alone, so the union answers `no` for a value it holds.
   it "accepts an intersection operand of a union" do
-    skip "counterexample: (Integer | non-empty-lowercase-string).accepts(non-empty-lowercase-string) is no; see #TBD"
+    skip "counterexample: (Integer | non-empty-lowercase-string).accepts(non-empty-lowercase-string) is no; see #3515"
     intersection = combinator.non_empty_lowercase_string
     joined = combinator.union(combinator.nominal_of("Integer"), intersection)
     expect(joined.accepts(intersection).trinary).to eq(Rigor::Trinary.yes)

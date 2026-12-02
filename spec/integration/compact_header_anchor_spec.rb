@@ -43,7 +43,7 @@ RSpec.describe "a compact header the fold re-anchored (#3538)" do
     Dir.mktmpdir("rigor-compact-anchor-") { |dir| Dir.chdir(dir) { example.run } }
   end
 
-  let(:outer) { "class Outer\n  def helper = 1\nend\n" }
+  let(:outer) { "class Outer\n  def helper = 1\n  class Leaf\n    SHARED = :shared\n  end\nend\n" }
   let(:leaf) do
     <<~RUBY
       module Wrap
@@ -54,16 +54,19 @@ RSpec.describe "a compact header the fold re-anchored (#3538)" do
           def initialize
             @name = "n"
           end
+          def self.bump = (@@count = 1)
           def run = 2
           def again
             Rigor::Testing.dump_type(self)
             Rigor::Testing.dump_type(run)
             Rigor::Testing.dump_type(COMPUTED)
             Rigor::Testing.dump_type(@name)
+            Rigor::Testing.dump_type(@@count)
             Rigor::Testing.dump_type(HELP)
           end
           class Inner
             Rigor::Testing.dump_type(self)
+            def shared = Rigor::Testing.dump_type(SHARED)
           end
         end
       end
@@ -72,7 +75,8 @@ RSpec.describe "a compact header the fold re-anchored (#3538)" do
 
   it "names `self` in the body, in a def and in a nested class as the class Ruby reopens" do
     expect(dumps_for("outer.rb" => outer, "leaf.rb" => leaf))
-      .to eq(["singleton(Outer::Leaf)", "Outer::Leaf", "2", "[2, 3]", '"n"', ":help", "singleton(Outer::Leaf::Inner)"])
+      .to eq(["singleton(Outer::Leaf)", "Outer::Leaf", "2", "[2, 3]", '"n"', "1", ":help",
+              "singleton(Outer::Leaf::Inner)", ":shared"])
   end
 
   # The nesting's own namespace is declared, so the fold settles no row and the header keeps its per-node name.
@@ -80,8 +84,8 @@ RSpec.describe "a compact header the fold re-anchored (#3538)" do
     wrap = "module Wrap\n  class Outer\n  end\nend\n"
 
     expect(dumps_for("outer.rb" => outer, "wrap.rb" => wrap, "leaf.rb" => leaf))
-      .to eq(["singleton(Wrap::Outer::Leaf)", "Wrap::Outer::Leaf", "2", "[2, 3]", '"n"', ":help",
-              "singleton(Wrap::Outer::Leaf::Inner)"])
+      .to eq(["singleton(Wrap::Outer::Leaf)", "Wrap::Outer::Leaf", "2", "[2, 3]", '"n"', "1", ":help",
+              "singleton(Wrap::Outer::Leaf::Inner)", "Dynamic[top]"])
   end
 
   it "keeps the nested name when the project declares no top-level class to fall through to" do

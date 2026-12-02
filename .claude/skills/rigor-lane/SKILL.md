@@ -79,6 +79,9 @@ brief that contradicts this skill wins for that lane.
   coordinator to route". Re-send the line with a fix-round reply whenever it changes. An ordinary
   fallback for a shape the issue never asked about is not a known limit, and neither is one nobody
   will lift: say that in the spec instead.
+- **Stale content facts.** A spelling that keeps a stale shape, witness or literal value goes on the
+  soundness matrix on #601 as a row, not into a new issue; one that floors is filed only with a corpus
+  row (ADR-135 WD15).
 - **Closing keywords.** `Fixes #N` only when the PR closes all of #N, on its own line, in the PR body
   and commit messages alike; otherwise `Refs #N`. Start every GitHub body with a one-line note that it
   was AI-generated.

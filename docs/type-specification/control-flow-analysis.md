@@ -394,6 +394,10 @@ An implicit-self or `self.` call whose callee is proven to write no narrowed ins
 
 Flow facts are valid only while the analyzer can trust the path they describe. Rigor MUST invalidate or weaken facts when Ruby behavior can mutate, replace, or escape the observed target.
 
+A *content fact* is what a type says about the contents of a mutable object: a tuple's arity and slots, a hash shape's keys, a String or Set literal's value, an emptiness witness, a slot or key narrowing, a refinement over content, a remover-narrowed or value-pinned element, and the inferred type arguments of an allocation the analyzer saw made. A type MUST NOT carry a content fact unless the analyzer holds positive proof that code it did not model cannot have changed the object ([ADR-135](../adr/135-mutable-value-floor.md)). The proof is one of the two in [Proof obligations for stronger fact retention](#proof-obligations-for-stronger-fact-retention). Any other use of the binding floors it at that point: a shape or size fact widens to the nominal, an element or value fact to its class beside a gradual member, and an emptiness witness drops. Every spelling the analyzer does not recognise, and every access that names no variable (`binding`, a string `eval`, zero-argument `super`), is such a use. A class-level fact (`x.is_a?(Array)`) is a binding fact, and a declared type is a contract; neither is floored.
+
+As of this writing the analyzer does not meet this rule on every route. The routes where a content fact can still go stale are known deviations, not accepted scope; they are listed under [Mutations a call site does not spell](#mutations-a-call-site-does-not-spell), and each names its issue.
+
 Facts MUST carry a target and a stability reason. The first implementation distinguishes at least:
 
 - **local binding facts**, such as "local `x` currently refers to a non-nil value";
@@ -407,16 +411,16 @@ Facts MUST carry a target and a stability reason. The first implementation disti
 Local binding facts are stable across ordinary method calls until assignment to that local. A call MAY mutate the object referenced by the local, but it MUST NOT rebind the local variable itself unless the local is captured by a closure that writes it. Therefore:
 
 - `x.is_a?(String)` remains a local binding fact after an unknown call that cannot write `x`;
-- `x[:key]` or `x.foo` shape facts MAY be weakened by a call that can mutate `x` or escape it;
+- content facts about `x` (`x[:key]`, a tuple's slots, an emptiness witness) MUST be floored at a call that can mutate `x` or escape it, which is every use of `x` the object-effects table does not list as a borrow;
 - facts about instance variables, class variables, globals, and constants are heap or global-storage facts and are invalidated more aggressively.
 
-Unknown method calls remain conservative for heap facts. They MAY invalidate object-shape, hash-entry, instance-variable, constant-object, and global-storage facts for any target that may have escaped to the call. They MUST NOT invalidate every local binding fact in the current scope. A guard's narrowing of a global or constant is restored by the rule in [Guards on globals and constants](#guards-on-globals-and-constants).
+Unknown method calls remain conservative for heap facts. They MUST floor the content facts of any target that may have escaped to the call, and MAY invalidate instance-variable, constant-object, and global-storage facts for such a target. As of this writing a call on a local that no mutator or reader table lists leaves the receiver's content fact in place ([#3541](https://github.com/rigortype/rigor/issues/3541)), and so does a local handed to a call on an untyped receiver ([#3331](https://github.com/rigortype/rigor/issues/3331)); both are deviations from this rule. They MUST NOT invalidate every local binding fact in the current scope. A guard's narrowing of a global or constant is restored by the rule in [Guards on globals and constants](#guards-on-globals-and-constants).
 
 ### Empty seeds of heap slots
 
 A heap slot (an instance, class or global variable, or a constant) written with an empty literal is usually an accumulator: code the analyzer may not see fills it later, such as a subclass, a mixin, another file, a memoised accessor's caller or an `attr_reader` caller ([#2499](https://github.com/rigortype/rigor/issues/2499)). An empty seed is therefore never proof that the slot is still empty. When the program-wide census seeds such a slot from `""`, `+""`, `[]` or `{}`, from a `.dup` of one (`"".dup`), from a chained write whose innermost value is one (`@a = @b = ""`), or from the matching element of a multiple assignment for a flat (non-nested) target before any splat (`@a, @b = {}, []`), it records the write's nominal (`String`, `Array[untyped]`, `Hash[untyped, untyped]`) and not the empty value, so a read of the slot in another method MUST NOT fold `length > 0`, `size > 0`, `empty?` or `== ""` from that seed. `String.new`, `Array.new` and `Hash.new` already type as their nominal. A frozen spelling (`[].freeze`, and `[].freeze.dup` with it), a nested multiple-assignment target (`(@a, @b), @c = [[], ""], {}`) and an empty value reached any other way (`@s = some_method`) are not empty seeds.
 
-The rule is shaped by the idiom, not by a uniform escape analysis. A non-empty literal seed keeps its exact type: `@order = "asc"`, `MODES = %w[a b]` and `@opts = { a: 1 }` are modes and config tables, and an RBS parameter typed `"asc" | "desc"` still accepts them. A mutation of such a slot from code the census does not see is not tracked. A local keeps its flow precision.
+The rule is shaped by the idiom, not by a uniform escape analysis. A non-empty literal seed keeps its exact type: `@order = "asc"`, `MODES = %w[a b]` and `@opts = { a: 1 }` are modes and config tables, and an RBS parameter typed `"asc" | "desc"` still accepts them. As of this writing a mutation of such a slot from code the census does not see is not tracked; that is a deviation from [Fact stability and mutation](#fact-stability-and-mutation), under which a slot reachable through a reader or nameable from another file is frozen or floored at the store ([#3124](https://github.com/rigortype/rigor/issues/3124)). A local's content facts follow that section's rule.
 
 Some stdlib calls fill a String argument in place. After `io.read(n, buf)`, `io.readpartial(n, buf)`, `io.sysread(n, buf)` and `io.read_nonblock(n, buf)`, the buffer argument is widened as an in-place `replace` would widen it. After `StringIO.new(s)` or `::StringIO.new(s)`, `s` is widened, because later writes through the StringIO land in it. Both apply when the argument is a local, instance, class or global variable read whose current type is a String literal, the `String` nominal or a union of those; any other argument, such as the options Hash of `Rails.cache.read(key, opts)`, keeps its type. The catalogue is keyed by method name and argument position, not by the receiver's type, so a same-named method of another class only loses precision on that argument.
 
@@ -433,7 +437,7 @@ Nothing else narrows: `pop`, `shift`, `slice!`, `subtract`, `clear` and `delete`
 
 ### Mutations a call site does not spell
 
-What a binding says about the contents of its object, a literal's shape or the `non-empty-array[T]` an emptiness guard leaves, holds only until code that may mutate the object runs ([#3340](https://github.com/rigortype/rigor/issues/3340)). Besides a mutator called on the variable, on an alias of it or inside a block, the fact MUST be dropped:
+What a binding says about the contents of its object, a literal's shape or the `non-empty-array[T]` an emptiness guard leaves, holds only until code that may mutate the object runs ([#3340](https://github.com/rigortype/rigor/issues/3340)). The forms below are examples of the rule in [Fact stability and mutation](#fact-stability-and-mutation), not its extent. Besides a mutator called on the variable, on an alias of it or inside a block, the fact MUST be dropped:
 
 - at a lambda literal whose body calls a mutator on the variable (`f = -> { xs.clear }`), as at a `proc` or `lambda` block;
 - on entry to a `Kernel#loop` body that mutates the variable, since a later run reads what an earlier one left. A `loop` block that can empty a local also counts as a closure that may run later, below, so the guard does not narrow that local in the first place;
@@ -447,7 +451,7 @@ So after `return if xs.empty?`, each of these leaves `xs.size` a `non-negative-i
 
 A closure that may run later is a standing way to mutate the object, so an emptiness guard MUST NOT narrow a local that such a closure in the same method, class or file body can empty: `f = -> { xs.clear }; return if xs.empty?; f.call; xs.size` reads a `non-negative-int`, wherever the closure is made relative to the guard. The closures are a lambda literal and a block that may run after its call returns (`proc`, `lambda`, `define_method`, `define_singleton_method`, a callback); the ways to empty are a mutator that can leave a non-empty Array empty (`clear`, `pop`, `shift`, `delete`, `replace`, `reject!`, …) called on the local, and the forms above that hand it to unread code. A closure that only reads the local or only appends to it (`<<`, `push`), a block a catalogued iterator ran and finished, and the closure the guard itself sits in leave the guard's narrowing in place. The last assumes that closure does not call itself.
 
-The emptiness fact, and a literal's shape, are dropped where the engine sees the mutation or the escape; a mutation through an alias the engine does not link can leave them stale. Not covered:
+As of this writing the emptiness fact, and a literal's shape, are dropped only where the engine sees the mutation or the escape, so a mutation through an alias the engine does not link can leave them stale. Each route below is a known deviation from [Fact stability and mutation](#fact-stability-and-mutation), not accepted scope ([#3351](https://github.com/rigortype/rigor/issues/3351), [#601](https://github.com/rigortype/rigor/issues/601)), and leaves this list when the route floors. Not covered:
 
 - a closure that empties the object through a holder made outside it (`ys = xs; f = -> { ys.clear }`, an element of a container holding it, an instance variable holding it), through an alias made inside it, or through a callee it passes the local to;
 - a closure that holds the guard and calls itself, so re-enters past the guard: the exemption for the guard's own closure assumes it does not;
@@ -457,7 +461,7 @@ The emptiness fact, and a literal's shape, are dropped where the engine sees the
 - a `Method` object kept in a variable and called later (`m = xs.method(:clear); m.call`), and a block passed as a value over a literal Array of locals (`[xs].each(&blk)`);
 - any of the opaque forms written as an operand of another call (`puts(yield(xs))`, `log(xs.send(name))`);
 - a literal assigned to the local after an emptying closure is made, and a capture a `Kernel#loop` body rebinds;
-- a String literal passed to `yield` in a file under `# frozen_string_literal: true`, which the block cannot mutate and which still widens to `String` (a precision limit, not a stale fact).
+- a String literal passed to `yield` in a file under `# frozen_string_literal: true`, which the block cannot mutate and which still widens to `String` (a precision limit, not a stale fact; the frozen proof of [Proof obligations for stronger fact retention](#proof-obligations-for-stronger-fact-retention) removes it).
 
 ### An argument another slot of the call can reach
 
@@ -520,13 +524,16 @@ The catalogue is built in, like the closure-escape catalogue, and names `(owner,
 
 ### Proof obligations for stronger fact retention
 
-The first implementation can use these proof obligations for stronger fact retention:
+A content fact about a mutable object ([Fact stability and mutation](#fact-stability-and-mutation)) is retained only under one of two proofs ([ADR-135](../adr/135-mutable-value-floor.md)):
+
+- **frozen**: the value expression is proven frozen (`.freeze` on a fresh literal, or a String literal the parser marks frozen under the file's magic comment). This proves the container's own shape (a tuple's arity, a hash shape's keys, a String's value) and nothing below it: a slot or member whose type is itself a content carrier floors at any escape of the container, and a Data or Struct instance proves nothing about its members' content. `dup`, `String.new`, an interpolated string and a chilled literal are not frozen, and `+x` is `x` itself unless `x` is frozen;
+- **sole possession**: the binding was bound to a freshly allocated value, and every use since is a borrow: a use the object-effects table lists as reading without keeping or returning the object, a condition or discarded statement, or a call into project definitions whose parameter summary says borrowed. A capture by a closure that may run later, frame access, and a use the table does not list withdraw it until the binding is rebound to a fresh value.
+
+A type MAY keep a binding fact under these obligations:
 
 - a local binding has not been assigned and is not writable by an escaping closure;
 - the value is an immutable singleton or immediate value, such as `nil`, `true`, `false`, a symbol, or an integer;
-- the value is proven frozen for the relevant operation;
-- the value is freshly allocated, has not escaped, and has not been passed to a call that may mutate or store it;
-- a RBS, `RBS::Extended`, or plugin effect declares that the call is read-only, pure for the relevant target, or mutates only specific receivers or arguments.
+- a RBS, `RBS::Extended`, or plugin effect declares that the call is read-only, pure for the relevant target, or mutates only specific receivers or arguments. For a content fact such a declaration is a row of the object-effects table and counts toward sole possession; it is not a third proof.
 
 Plugins MAY return explicit mutation, escape, call-timing, purity, or invalidation effects rather than mutating `Scope` directly. The bundle schema is in [rbs-extended.md](rbs-extended.md).
 
@@ -543,7 +550,7 @@ The first implementation pairs a category-bucketed fact store with immutable per
 
 The pre-plugin purity policy controls how method-call results are remembered or forgotten across re-invocations:
 
-- Methods are treated as **impure by default**. Calling an impure method on a receiver invalidates the receiver's object-content bucket and discards remembered value facts for prior calls to the same receiver.
+- Methods are treated as **impure by default**. Calling an impure method on a receiver invalidates the receiver's object-content bucket and discards remembered value facts for prior calls to the same receiver. As of this writing a receiver call that no mutator or reader table lists leaves the receiver's content fact in place ([#3541](https://github.com/rigortype/rigor/issues/3541)), a deviation from this default.
 - Purity becomes effective only when an authoritative source declares it: core Ruby and stdlib RBS distributed with Rigor, accepted ordinary RBS files, or explicit `%a{pure}` annotations on `RBS::Extended`. Generated signatures and plugin contributions MAY refine purity within their tier. The purity annotation is `%a{pure}` — the ecosystem's existing spelling, read as the empty effect envelope tolerating `mutate.local` ([effect-labels.md](effect-labels.md)). `rigor:v1:pure` was the spelling this section originally named; it was never implemented and is dropped in favour of `%a{pure}` ([ADR-103](../adr/103-effect-labels.md) WD14).
 - A configuration switch makes the default look more like PHPStan's "value-returning is pure unless declared impure" policy for projects that want stronger narrowing across repeated calls. The switch flips the default but never overrides explicit `pure` or mutation declarations.
 - `pure` combined with any receiver-mutation, argument-mutation, or fact-invalidation effect is a contract conflict, as specified in [rbs-extended.md](rbs-extended.md).

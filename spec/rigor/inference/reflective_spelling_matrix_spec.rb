@@ -57,7 +57,7 @@ RSpec.describe "the reflective spelling matrix (ADR-132 WD5)" do
 
   it "gives every exception a reason" do
     reasons = ReflectiveSpellingMatrix::PINS.values.flat_map { |pin| pin.fetch(:exceptions).values.map(&:last) }
-    expect(reasons).to all(be_a(String).and(satisfy { !it.empty? }))
+    expect(reasons).to all(be_a(String).and(satisfy { !it.empty? && it != "TODO" }))
   end
 
   it "pins exactly the declared columns" do

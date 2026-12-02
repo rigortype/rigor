@@ -104,7 +104,8 @@ RSpec.describe Rigor::Source::ReflectiveCall do
 
     [
       "o.push(1)", "send", "o.send", "a.call(1)", "proc.call", "r.method.call", "r.method(:m) { }.call",
-      "r.method(:m, 1).call", "r.method(:m).curry.call(1)", "r.method(:m).unbind.bind(o).call",
+      "r.method(:m, 1).call", "C.instance_method(:m).bind(o, x).call", "r.method(:m).curry.call(1)",
+      "r.method(:m).unbind.bind(o).call",
       "M.instance_method(:m).call(1)", "r.method(:m).bind_call(o)", "M.instance_method(:m).bind_call", "1 + 2"
     ].each do |source|
       it "reads #{source} as no reflective invocation" do
@@ -196,7 +197,9 @@ RSpec.describe Rigor::Source::ReflectiveCall do
       ["o.send(:\"x_\#{m}\")", :x_y] => true, ["o.send(:\"x_\#{m}\")", :y_x] => false,
       # The pattern could spell `send`, which would forward to the next argument.
       ["o.send(\"\#{m}send\", :push)", :push] => true, ["o.send(\"\#{m}send\")", :push] => false,
-      ['o.send("\xff")', :push] => false
+      ['o.send("\xff")', :push] => false,
+      # A fragment with invalid bytes is compared as bytes, not raised on.
+      ["o.send(\"\\xff\#{x}\")", :push] => false, ["o.send(\"\\xff\#{x}\")", :ÿ] => false
     }.each do |(source, name), expected|
       it "answers #{expected} for #{source} and #{name.inspect}" do
         expect(described_class.may_name?(view(source), name)).to be(expected)

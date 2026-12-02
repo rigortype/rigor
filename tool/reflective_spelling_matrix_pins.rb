@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 # Rewrites `spec/support/reflective_spelling_matrix/pins.rb` from the columns' answers today, keeping every reason
-# already written for a row that still differs. Run after a deliberate move, and review the diff:
+# already written for a row that still differs. A new exception gets the reason "TODO", which the matrix spec fails
+# on until a person writes one (a constant of reasons.rb, or a String naming the issue). Run after a deliberate move,
+# and review the diff:
 #
 #   bundle exec ruby -Ilib tool/reflective_spelling_matrix_pins.rb
 require "rigor"
@@ -12,15 +14,20 @@ Dir[File.join(SUPPORT, "columns/*.rb")].each { |path| require path }
 pins_path = File.join(SUPPORT, "pins.rb")
 require pins_path if File.exist?(pins_path)
 
+# Every String constant of reasons.rb by its value, so a reason written as a constant stays one.
+REASON_NAMES = ReflectiveSpellingMatrix.constants.filter_map do |name|
+  value = ReflectiveSpellingMatrix.const_get(name)
+  [value, name] if value.is_a?(String)
+end.to_h
+
 existing = defined?(ReflectiveSpellingMatrix::PINS) ? ReflectiveSpellingMatrix::PINS : {}
 lines = ReflectiveSpellingMatrix.columns.sort_by(&:site).map do |column|
   answers = ReflectiveSpellingMatrix.answers(column)
   old = existing.dig(column.site, :exceptions) || {}
   exceptions = ReflectiveSpellingMatrix.divergences(answers).map do |row, receivers|
     reason = old.dig(row, 1)
-    named = ReflectiveSpellingMatrix::CATEGORY_REASONS.values.find { ReflectiveSpellingMatrix.const_get(it) == reason }
-    category = ReflectiveSpellingMatrix::ROWS.fetch(row)[1]
-    reason = named&.to_s || reason&.inspect || ReflectiveSpellingMatrix::CATEGORY_REASONS.fetch(category).to_s
+    named = REASON_NAMES[reason]
+    reason = named&.to_s || reason&.inspect || '"TODO"'
     "        #{row}: [%i[#{receivers.join(' ')}], #{reason}]"
   end
   body = exceptions.empty? ? "{}" : "{\n#{exceptions.join(",\n")}\n      }"

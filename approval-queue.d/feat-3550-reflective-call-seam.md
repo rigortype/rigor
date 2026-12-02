@@ -29,9 +29,9 @@ selectors.
 
 - The table holds the WD4 roles plus `INSTANCE_EVALUATORS` / `MODULE_EVALUATORS` (whose union is
   `BLOCK_EVALUATORS`), `FRAME_ACCESSORS`, `REMOVERS`, `ATTRIBUTE_DEFINERS`, `ATTRIBUTE_WRITERS`, `IVAR_READERS`,
-  `CONST_READERS`, `CONST_REMOVERS`, `CLASS_VISIBILITY_SETTERS`, `CONST_VISIBILITY_SETTERS`, `MIXERS` and
+  `IVAR_REMOVERS`, `CVAR_WRITERS`, `CONST_READERS`, `CONST_REMOVERS`, `CLASS_VISIBILITY_SETTERS`, `CONST_VISIBILITY_SETTERS`, `MIXERS` and
   `NAME_QUERIES`. Each member is the spelling some site in `lib/` recognises today for that role, and a spec
-  witnesses that Ruby 4.0.5 defines it.
+  witnesses that Ruby 4.0.5 defines it. `class_variable_get` has no role: no site reads it today.
 - `DEFINERS` is `{define_method}`; `SINGLETON_DEFINERS` is `{define_singleton_method}`.
 - A chain is read through `bind` only; `curry`, `unbind` and `to_proc` end it (the ADR's criterion names the first
   two; `to_proc` is left out until a consumer needs it). `Method` has no `yield`, so the invokers are `call`, `[]`
@@ -45,6 +45,11 @@ selectors.
 
 - `spec/rigor/declaration_facts/producers.yml` gains a row for `ReflectiveCall::Spellings` saying it holds names
   only and derives no declaration context, as [#1811](https://github.com/rigortype/rigor/pull/1811) recorded `RefineCensus::VISIBILITY_CALLS`.
+
+- WD5's paired-column assertion (#2167: the ivar census and the block-self narrowing must answer alike) is
+  deferred to 132-S4. `DefineMethodBlockSelf` recognises no `send`, so it has no ratchet row and no column to pair
+  with `CensusForeignBlock`'s; S4 is the slice that teaches it `send(:define_method)`, and adds the column and the
+  pair together.
 
 ## To undo
 

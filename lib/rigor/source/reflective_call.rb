@@ -121,7 +121,7 @@ module Rigor
           name_node.unescaped.b == name.name.b
         when Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode
           pattern = fragment_pattern(name_node)
-          pattern.match?(name.name) || (forwarding_possible?(inv) && SENDERS.any? { pattern.match?(it.name) })
+          pattern.match?(name.name.b) || (forwarding_possible?(inv) && SENDERS.any? { pattern.match?(it.name.b) })
         else
           true
         end
@@ -268,12 +268,14 @@ module Rigor
           (inv.node.arguments&.arguments || NO_ARGUMENTS).size > offset
         end
 
-        # The interpolated name as an anchored pattern: each literal fragment is itself, anything else any text.
+        # The interpolated name as an anchored pattern over bytes: each literal fragment is itself, anything else any
+        # text. Built and matched on binary Strings, so a fragment with invalid bytes (`"\xff#{x}"`) is compared as
+        # bytes instead of raising.
         def fragment_pattern(node)
           source = node.parts.map do |part|
-            part.is_a?(Prism::StringNode) ? Regexp.escape(part.unescaped) : ".*"
-          end.join
-          Regexp.new("\\A#{source}\\z", Regexp::MULTILINE)
+            part.is_a?(Prism::StringNode) ? Regexp.escape(part.unescaped.b) : ".*"
+          end
+          Regexp.new(["\\A", *source, "\\z"].map(&:b).join, Regexp::MULTILINE)
         end
       end
 
@@ -305,6 +307,9 @@ module Rigor
         ATTRIBUTE_WRITERS = Set[:attr_writer, :attr_accessor].freeze
         IVAR_READERS = Set[:instance_variable_get].freeze
         IVAR_WRITERS = Set[:instance_variable_set].freeze
+        IVAR_REMOVERS = Set[:remove_instance_variable].freeze
+        # `class_variable_set` only: no site reads `class_variable_get` today, so it has no role yet.
+        CVAR_WRITERS = Set[:class_variable_set].freeze
         CONST_READERS = Set[:const_get].freeze
         CONST_WRITERS = Set[:const_set].freeze
         CONST_REMOVERS = Set[:remove_const].freeze

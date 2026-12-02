@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "digest"
-require "json"
 require "prism"
 
 # ADR-132 WD5 — the spelling matrix behind `spec/rigor/inference/reflective_spelling_matrix_spec.rb`.
@@ -33,10 +32,17 @@ module ReflectiveSpellingMatrix
     public_send_symbol: ["%<r>spublic_send(:%<t>s%<a>s)", :public_send],
     send_string: ["%<r>ssend(\"%<t>s\"%<a>s)", :string_name],
     public_send_string: ["%<r>spublic_send(\"%<t>s\"%<a>s)", :string_name],
+    dunder_send_string: ["%<r>s__send__(\"%<t>s\"%<a>s)", :string_name],
     send_invalid_bytes: ["%<r>ssend(\"\\xff\"%<a>s)", :no_literal_name],
     send_interpolated: ["%<r>ssend(\"\#{prefix}%<t>s\"%<a>s)", :no_literal_name],
     send_computed: ["%<r>ssend(name%<a>s)", :no_literal_name],
     send_splat: ["%<r>ssend(*names)", :no_literal_name],
+    dunder_send_invalid_bytes: ["%<r>s__send__(\"\\xff\"%<a>s)", :no_literal_name],
+    dunder_send_interpolated: ["%<r>s__send__(\"\#{prefix}%<t>s\"%<a>s)", :no_literal_name],
+    dunder_send_computed: ["%<r>s__send__(name%<a>s)", :no_literal_name],
+    public_send_invalid_bytes: ["%<r>spublic_send(\"\\xff\"%<a>s)", :no_literal_name],
+    public_send_interpolated: ["%<r>spublic_send(\"\#{prefix}%<t>s\"%<a>s)", :no_literal_name],
+    send_send: ["%<r>ssend(:send, :%<t>s%<a>s)", :nested],
     send_public_send: ["%<r>ssend(:public_send, :%<t>s%<a>s)", :nested],
     public_send_send: ["%<r>spublic_send(:send, :%<t>s%<a>s)", :nested],
     method_call: ["%<r>smethod(:%<t>s).call(%<b>s)", :handle],
@@ -45,6 +51,7 @@ module ReflectiveSpellingMatrix
     bind_then_call: ["Mod.instance_method(:%<t>s).bind(%<s>s).call(%<b>s)", :handle],
     symbol_block: ["[%<s>s].each(&:%<t>s)", :block_pass],
     method_block: ["items.each(&%<r>smethod(:%<t>s))", :block_pass],
+    public_method_block: ["items.each(&%<r>spublic_method(:%<t>s))", :block_pass],
     own_send: ["%<r>ssend(:%<t>s%<a>s)", :own_send]
   }.freeze
 
@@ -53,8 +60,8 @@ module ReflectiveSpellingMatrix
 
   # One site. `program` is a format string with `%<call>s` where the call goes and `%<prelude>s` where a definition
   # of `send` may go (both required); `observe` is called with the program text and the node the call parsed to (the
-  # outermost node at the call's span), and maps them to a value that compares with `==` and serialises to JSON
-  # (true/false, a Symbol, an Array of Strings, …).
+  # outermost node at the call's span), and maps them to a value that compares with `==` and whose `inspect` is the same
+  # in every run (true/false, a Symbol, an Array of Strings, …).
   Column = Data.define(:site, :target, :args, :program, :observe)
 
   @columns = []
@@ -142,7 +149,8 @@ module ReflectiveSpellingMatrix
     end
 
     # A short digest of every answer, so a cell that changes from one divergent answer to another still moves the pin.
-    def digest(answers) = Digest::SHA256.hexdigest(JSON.generate(answers.sort.to_h))[0, 12]
+    # Over `inspect`, which spells an answer holding invalid bytes (an effects edge named `"\xFF"`) where JSON raises.
+    def digest(answers) = Digest::SHA256.hexdigest(answers.sort.to_h.inspect)[0, 12]
 
     # Parses `source` and answers the first `Prism::CallNode` named `name` (pre-order), or nil.
     def first_call(source, name)

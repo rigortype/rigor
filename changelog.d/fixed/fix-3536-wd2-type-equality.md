@@ -1,0 +1,3 @@
+- **[check]** A warm `rigor check --incremental` run now re-checks the callers of a method whose return type changed to one that prints the same. ([#3585](https://github.com/rigortype/rigor/pull/3585))
+  - The incremental run decided whether an edited method's callers could be skipped by comparing how its return type prints, so an edit from `Struct.new(:x)` to `Struct.new(:x, keyword_init: true)`, or from `"\xFF"` to `"\xFF".b`, kept the callers' old diagnostics.
+  - Return types are now compared by an exact key of the type. The first `--incremental` run after upgrading rebuilds its snapshot.

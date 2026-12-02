@@ -13,7 +13,12 @@ module Rigor
     # a block parameter shadows an outer local, a write in a block to an outer local is an occurrence of the outer
     # binding, and a `def` or `class` body sees nothing outside it. The declaration is the binding's declaring
     # occurrence (a parameter, a block-local `|;x|`, a write, an operator write, an assignment target) with the
-    # smallest offset: the one Ruby's parser met first.
+    # smallest offset. That is source order by design: it is the order Ruby's parser reads a scope in, except where
+    # Prism reads a heredoc's interpolation after the code that follows the heredoc's opener on its line.
+    #
+    # A regexp named capture (`/(?<x>.)/ =~ s`) declares `x` at the name inside the regexp. Prism gives the name's
+    # location only for a regexp with no escape; otherwise the name is found in the regexp's text, and when that text
+    # does not hold `(?<x>` or `(?'x'` exactly once the occurrence is the whole regexp, marked `approximate`.
     #
     # The implicit block parameters are not bindings: the implicit `it` (an `ItLocalVariableReadNode`, by node type,
     # never by name) and the numbered parameters `_1`..`_9` answer `:implicit_local` from {.at}. An `it` that reads
@@ -31,7 +36,12 @@ module Rigor
       # Prism node it was read from, whose location is the whole construct (`x = 1`, `o: 1`). `role` is one of
       # `:parameter`, `:block_local`, `:write`, `:operator_write`, `:target`, `:read`, `:forwarding`. `depth` is the
       # number of block or lambda scopes between the occurrence and the owning scope: 0 in the scope itself.
-      Occurrence = Data.define(:node, :role, :start_offset, :end_offset, :depth) do
+      # `shorthand` is true for a name that is also a hash key: `f(x:)` reads `x`, `in {a:}` targets `a`.
+      # `approximate` is true when the range is not the name: a named capture whose name the regexp's text does not
+      # locate, whose range is the whole regexp. {.at} never matches an approximate occurrence under a cursor.
+      Occurrence = Data.define(:node, :role, :start_offset, :end_offset, :depth, :shorthand, :approximate) do
+        def initialize(shorthand: false, approximate: false, **) = super
+
         def declaring? = DECLARING_ROLES.include?(role)
       end
 
@@ -51,11 +61,21 @@ module Rigor
       }.freeze
 
       # Calls that may read or write a local by name, or run code that does. Matched by method name whatever the
-      # receiver, so a `Proc#binding` call refuses too.
+      # receiver, so a `Proc#binding` call marks the scope too. Also matched: the same name as a literal symbol given
+      # to `send`, `__send__`, `public_send` or `method`.
       REFLECTIVE_CALLS = %i[
-        binding local_variables local_variable_get local_variable_set local_variable_defined?
-        eval instance_eval class_eval module_eval
+        binding local_variables local_variable_get local_variable_set local_variable_defined? eval
       ].freeze
+
+      # Calls that run a string of code in the caller's binding: reflective only with an argument, since the block
+      # form reads no local by name. A `method(:instance_eval)` handle is reflective whatever it is called with.
+      CODE_EVALUATORS = %i[instance_eval class_eval module_eval].freeze
+
+      # The calls that take a method name as their first argument.
+      NAME_DISPATCHERS = %i[send __send__ public_send].freeze
+
+      # Not seen: a binding that leaves the scope (a proc's `.binding` passed to a method that reads it), and a
+      # reflective name the source does not spell as a literal (`send(name)`).
 
       # The scopes a local cannot be seen across. A block or lambda scope can see its enclosing scope's locals.
       HARD_SCOPES = [Prism::ProgramNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode,
@@ -65,6 +85,9 @@ module Rigor
       NUMBERED_PARAMETER = /\A_[1-9]\z/
       private_constant :NUMBERED_PARAMETER
 
+      ANONYMOUS_NAMES = %i[... * ** &].freeze
+      private_constant :ANONYMOUS_NAMES
+
       attr_reader :name, :scope_node
 
       # Every binding of the tree under `root`, in the order their first occurrence was met.
@@ -72,19 +95,23 @@ module Rigor
 
       # What the name under byte `offset` of the tree under `root` refers to: a {LocalBinding}, `:implicit_local` for
       # the implicit `it` or a numbered parameter, or nil when no local, parameter or block parameter is under it.
-      # An offset at the end of a name addresses that name, as a cursor right after a word does.
+      # An offset at the end of an identifier addresses that name, as a cursor right after a word does; the anonymous
+      # `*`, `**`, `&` and `...` are addressed only from inside.
       def self.at(root, offset)
         walker = Walker.new
         bindings = walker.walk(root)
-        name_at(bindings, walker.implicit) { |start, finish| start <= offset && offset < finish } ||
-          name_at(bindings, walker.implicit) { |_start, finish| finish == offset }
+        name_at(bindings, walker.implicit) { |start, finish, _| start <= offset && offset < finish } ||
+          name_at(bindings, walker.implicit) { |_start, finish, identifier| identifier && finish == offset }
       end
 
       def self.name_at(bindings, implicit)
-        return :implicit_local if implicit.any? { |range| yield(range.begin, range.end) }
+        return :implicit_local if implicit.any? { |range| yield(range.begin, range.end, true) }
 
         bindings.find do |binding|
-          binding.occurrences.any? { |occ| yield(occ.start_offset, occ.end_offset) }
+          identifier = !ANONYMOUS_NAMES.include?(binding.name)
+          binding.occurrences.any? do |occ|
+            !occ.approximate && yield(occ.start_offset, occ.end_offset, identifier)
+          end
         end
       end
       private_class_method :name_at
@@ -113,7 +140,9 @@ module Rigor
         PARAMETER_KINDS.fetch(declared.node.class, :local)
       end
 
-      # True when the owning scope, or a block or lambda inside it, calls a {REFLECTIVE_CALLS} name: the scope's
+      # True when the owning scope, or a block or lambda inside it, calls a {REFLECTIVE_CALLS} name, a
+      # {CODE_EVALUATORS} name with an argument, or either by a literal symbol given to `send`, `__send__`,
+      # `public_send` or `method`; and for the program scope, when the file names `TOPLEVEL_BINDING`. The scope's
       # locals may then be read or written by a name no occurrence spells.
       def reflective? = @reflective
 
@@ -136,6 +165,7 @@ module Rigor
           @bindings = []
           @frames = []
           @implicit = []
+          @shorthand = false
         end
 
         def walk(root)
@@ -163,6 +193,10 @@ module Rigor
           when Prism::SingletonClassNode
             visit(node.expression)
             scoped(node) { visit(node.body) }
+          when Prism::ImplicitNode then shorthand { visit(node.value) }
+          when Prism::MatchWriteNode
+            visit(node.call)
+            node.targets.each { |target| named_capture(target, node.call.receiver) }
           else
             record(node)
             visit_all(node.compact_child_nodes)
@@ -170,6 +204,41 @@ module Rigor
         end
 
         def visit_all(nodes) = nodes.each { |child| visit(child) }
+
+        def shorthand
+          @shorthand = true
+          yield
+        ensure
+          @shorthand = false
+        end
+
+        # A regexp named capture. Prism locates the name only in a regexp with no escape; otherwise the target's
+        # location is the whole regexp, and the name is looked up in the regexp's text.
+        def named_capture(target, regexp)
+          location = target.location
+          return by_depth(target, :target, location.start_offset) if location.slice == target.name.to_s
+
+          starts = capture_name_starts(regexp.content_loc, target.name.to_s)
+          return by_depth(target, :target, starts.first) if starts.size == 1
+
+          frame = @frames[-1 - target.depth]
+          add(frame, target.name, target, :target, location.start_offset, location.end_offset, target.depth,
+              approximate: true)
+        end
+
+        # The byte offsets of `name` in each `(?<name>` and `(?'name'` of a regexp's text.
+        def capture_name_starts(content, name)
+          text = content.slice
+          ["(?<#{name}>", "(?'#{name}'"].flat_map do |opener|
+            found = []
+            at = text.byteindex(opener)
+            while at
+              found << (content.start_offset + at + 3)
+              at = text.byteindex(opener, at + 1)
+            end
+            found
+          end
+        end
 
         def scoped(node)
           @frames << Frame.new(node, {}, false, HARD_SCOPES.include?(node.class))
@@ -190,7 +259,8 @@ module Rigor
           when Prism::BlockLocalVariableNode then declare(node, node.name, :block_local, node.location.start_offset)
           when *PARAMETER_KINDS.keys then parameter(node)
           when Prism::ForwardingArgumentsNode then forwarding(node)
-          when Prism::CallNode then reflective_call if REFLECTIVE_CALLS.include?(node.name)
+          when Prism::CallNode then mark_reflective if reflective_call?(node)
+          when Prism::ConstantReadNode, Prism::ConstantPathNode then toplevel_binding(node)
           end
         end
 
@@ -243,16 +313,40 @@ module Rigor
           add(frame, node.name, node, role, start, start + node.name.to_s.bytesize, node.depth)
         end
 
-        def add(frame, name, node, role, start, finish, depth)
+        def add(frame, name, node, role, start, finish, depth, approximate: false) # rubocop:disable Metrics/ParameterLists
           binding = frame.bindings[name] ||= LocalBinding.new(name: name, scope_node: frame.node).tap do |created|
             @bindings << created
           end
-          binding.add(Occurrence.new(node: node, role: role, start_offset: start, end_offset: finish, depth: depth))
+          binding.add(Occurrence.new(node: node, role: role, start_offset: start, end_offset: finish, depth: depth,
+                                     shorthand: @shorthand, approximate: approximate))
+        end
+
+        def reflective_call?(node)
+          name = node.name
+          return true if REFLECTIVE_CALLS.include?(name)
+          return !node.arguments.nil? if CODE_EVALUATORS.include?(name)
+          return false unless NAME_DISPATCHERS.include?(name) || name == :method
+
+          arguments = node.arguments&.arguments || []
+          return false unless arguments.first.is_a?(Prism::SymbolNode)
+
+          named = arguments.first.unescaped.to_sym
+          return true if REFLECTIVE_CALLS.include?(named)
+
+          CODE_EVALUATORS.include?(named) && (name == :method || arguments.size > 1)
+        end
+
+        # `TOPLEVEL_BINDING`, anywhere in the file, reaches the program scope's locals.
+        def toplevel_binding(node)
+          return unless node.name == :TOPLEVEL_BINDING
+          return if node.is_a?(Prism::ConstantPathNode) && !node.parent.nil?
+
+          @frames.first.reflective = true
         end
 
         # A reflective call marks every scope from the current one out to the nearest hard scope: a block's
         # `binding` sees the locals of the scopes around it.
-        def reflective_call
+        def mark_reflective
           @frames.reverse_each do |frame|
             frame.reflective = true
             break if frame.hard

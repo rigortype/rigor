@@ -50,6 +50,10 @@ RSpec.describe Rigor::Reflection::LocalBinding do
       expect(declaration_of("def m(⟨*) = f(*)")).to eq(["*", 6])
     end
 
+    it "does not address an anonymous parameter from the position right after it" do
+      expect(at("def m(*⟨) = f(*)")).to be_nil
+    end
+
     it "answers nothing on `**nil`, which declares no local" do
       expect(at("def m(**⟨nil); end")).to be_nil
     end
@@ -83,6 +87,28 @@ RSpec.describe Rigor::Reflection::LocalBinding do
         expect(declaration_of(marked)).to eq(expected)
         expect(at(marked).kind).to eq(kind)
       end
+    end
+
+    it "answers a named capture's name in a regexp with an escape, where Prism locates the whole regexp" do
+      expect(declaration_of('if /(?<yr>\\d+)-(?<mo>\\d+)/ =~ "2020-01"; p yr, ⟨mo; end')).to eq(["mo", 18])
+      expect(declaration_of('if /(?<yr>\\d+)-(?<mo>\\d+)/ =~ "2020-01"; p yr, mo; end'.sub("(?<yr", "(?<⟨yr")))
+        .to eq(["yr", 7])
+    end
+
+    it "answers a named capture's name in an extended-mode regexp across lines" do
+      expect(declaration_of("%r{\n  (?'year'\\d+)\n}x =~ s; ⟨year")).to eq(["year", 9])
+    end
+
+    it "answers nothing for a cursor on the regexp's opening around an escaped capture" do
+      expect(at('if ⟨/(?<yr>\\d+)/ =~ "2020"; p yr; end')).to be_nil
+    end
+
+    it "answers the whole regexp, approximate, for a capture name the regexp's text holds twice" do
+      root, source = parse('/(?<a>\\d)|(?<a>x)/ =~ s; a')
+      declared = described_class.at(root, source.bytesize).declaration
+
+      expect([source.byteslice(declared.start_offset...declared.end_offset), declared.approximate])
+        .to eq(['/(?<a>\\d)|(?<a>x)/', true])
     end
 
     it "does not read a named capture when the regexp is on the right" do
@@ -125,6 +151,10 @@ RSpec.describe Rigor::Reflection::LocalBinding do
 
     it "answers the outer local in a superclass expression" do
       expect(declaration_of("x = 1; class C < (⟨x ? Object : Object); end")).to eq(["x", 0])
+    end
+
+    it "answers the outer local in a class << x expression" do
+      expect(declaration_of("a = 1; class << ⟨a; end")).to eq(["a", 0])
     end
 
     it "answers the outer local in a def receiver" do
@@ -184,7 +214,49 @@ RSpec.describe Rigor::Reflection::LocalBinding do
     end
   end
 
+  describe "Occurrence#shorthand" do
+    it "is true for a shorthand hash argument and a shorthand hash pattern key, and false otherwise" do
+      root, = parse("x = 1; f(x:); f(x: x); case {}; in {a:} then a; end")
+      flags = described_class.index(root).to_h do |binding|
+        [binding.name, binding.occurrences.map { |occ| [occ.role, occ.shorthand] }]
+      end
+
+      expect(flags).to eq(x: [[:write, false], [:read, true], [:read, false]], a: [[:target, true], [:read, false]])
+    end
+  end
+
   describe "#reflective?" do
+    def reflective?(source)
+      root, = parse(source)
+      described_class.index(root).find { |binding| binding.name == :x }.reflective?
+    end
+
+    [
+      "binding", "local_variables", "local_variable_get(:x)", "local_variable_set(:x, 1)",
+      "local_variable_defined?(:x)", 'eval("x")', 'instance_eval("x")', 'class_eval("x")', 'module_eval("x")',
+      "send(:binding)", '__send__(:eval, "x")', "public_send(:local_variables)", 'send(:instance_eval, "x")',
+      "method(:eval)", "method(:binding)", "method(:instance_eval)"
+    ].each do |call|
+      it "is true for x = 1; #{call}" do
+        expect(reflective?("x = 1; #{call}")).to be(true)
+      end
+    end
+
+    [
+      "instance_eval {}", "class_eval do end", "module_eval {}", "send(:instance_eval)", "send(name)", "method(:puts)",
+      "foo(:binding)"
+    ].each do |call|
+      it "is false for x = 1; #{call}" do
+        expect(reflective?("x = 1; #{call}")).to be(false)
+      end
+    end
+
+    it "is true for the program scope's locals when the file names TOPLEVEL_BINDING, anywhere" do
+      expect(reflective?("x = 1; def m = TOPLEVEL_BINDING")).to be(true)
+      expect(reflective?("x = 1; def m = ::TOPLEVEL_BINDING")).to be(true)
+      expect(reflective?("def m; x = 1; end; TOPLEVEL_BINDING")).to be(false)
+    end
+
     it "is true when the scope, or a block in it, calls binding" do
       root, = parse("x = 1; [1].each { binding }; y = 2; def m; z = 1; end")
       reflective = described_class.index(root).to_h { |binding| [binding.name, binding.reflective?] }

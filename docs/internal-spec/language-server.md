@@ -428,7 +428,12 @@ A local, a parameter or a block parameter answers its declaration, read from the
 - The declaration is the declaring occurrence with the smallest offset: a parameter of any kind, a block-local
   `|;x|`, a write, an operator write (`x ||= 1` as the first write), or an assignment target (multiple assignment,
   `for x in`, `rescue => e`, a pattern capture, a regexp named capture when the literal regexp is on the left of
-  `=~`). A pin `^x` reads the binding it pins. A cursor on a declaration answers that declaration's binding.
+  `=~`). The order is source order by design; it differs from the parser's only where a heredoc's interpolation is
+  read after the code that follows its opener. A pin `^x` reads the binding it pins. A cursor on a declaration
+  answers that declaration's binding.
+- A named capture's declaration is its name inside the regexp. Where Prism gives the whole regexp as the target's
+  location (a regexp with an escape), the name is found in the regexp's text as `(?<x>` or `(?'x'`; when that text
+  does not hold it exactly once, the declaration is the whole regexp, and a cursor on the regexp addresses nothing.
 - `...` as an argument answers the `...` parameter. An anonymous `*`, `**` or `&` parameter answers itself; an
   anonymous argument and `**nil` answer `no_target`.
 - The implicit `it` (by node type) and a numbered parameter answer `implicit_local`. An `it` that reads a local
@@ -436,7 +441,8 @@ A local, a parameter or a block parameter answers its declaration, read from the
 - A name no local declares answers `no_target`: a symbol given to `local_variable_set`, a name only such a call or
   an `eval` string assigns, any position inside a string. A local whose scope calls `binding` or `eval` still
   answers its Prism declaration: those calls cannot add a local the parser reads.
-- A position counts a cursor right after a name as on that name.
+- A position counts a cursor right after an identifier as on that name; not after an anonymous `*`, `**`, `&` or
+  `...`.
 - `Location.range`, and a `LocationLink`'s `targetSelectionRange`, is the declared name; `targetRange` is the whole
   declaring node (`x = 1`, `o: 1`); `originSelectionRange` is the name under the cursor.
 - The buffer is the open buffer. A document not open, or one the server could not keep in sync, answers

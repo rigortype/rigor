@@ -1,0 +1,2 @@
+- **[check]** `call.self-undefined-method` now reports under `--workers N` as it does under `--workers 0`, when a project opts in to the rule. ([#3527](https://github.com/rigortype/rigor/pull/3527))
+  - The pool worker records unresolved implicit-self calls under the same activation gate as the sequential runner, and installs no recorder when the rule is off.

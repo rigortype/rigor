@@ -154,8 +154,8 @@ RSpec.describe Rigor::LanguageServer::LocalRename do
         .to eq([["local.would-shadow-call", [[13, 19]]]])
     end
 
-    it "does not name a local of another def as taken" do
-      source = "def a\n  helper = 1\nend\ndef b\n  x = 1\n  helper\nend\n"
+    it "does not name a local outside the def as taken" do
+      source = "helper = 1\ndef b\n  x = 1\n  helper\nend\n"
 
       expect(codes(rename(source, "x", "helper"))).to eq(["local.would-shadow-call"])
     end
@@ -215,8 +215,13 @@ RSpec.describe Rigor::LanguageServer::LocalRename do
       expect(same?("x = 1\nhelper\n", "helper = 1\nhelper\n", :helper)).to be(false)
     end
 
-    it "fails when another name changed" do
-      expect(same?("x = 1\ny = 2\n", "z = 1\nw = 2\n", :z)).to be(false)
+    it "fails when a name that is not the local's changed" do
+      expect(same?("x = 1\nfoo(x)\n", "y = 1\nbar(y)\n", :y)).to be(false)
+    end
+
+    it "fails when a node of the same fields changed its class" do
+      expect(same?("x = true\n", "y = false\n", :y)).to be(false)
+      expect(same?("x = 1\nx ||= 2\n", "y = 1\ny &&= 2\n", :y)).to be(false)
     end
 
     it "fails when an occurrence kept its old name" do

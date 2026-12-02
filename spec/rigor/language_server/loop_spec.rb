@@ -325,6 +325,26 @@ RSpec.describe Rigor::LanguageServer::Loop do
       expect(frames.last).to include(id: 3, result: nil)
     end
 
+    it "answers a request while the client keeps its end open" do
+      in_r, in_w = IO.pipe
+      out_r, out_w = IO.pipe
+      server, = build_server
+      runner = Thread.new do
+        described_class.new(
+          reader: LanguageServer::Protocol::Transport::Io::Reader.new(in_r),
+          writer: LanguageServer::Protocol::Transport::Io::Writer.new(out_w), server: server
+        ).run
+      end
+      write_frame(in_w, { jsonrpc: "2.0", id: 1, method: "initialize", params: { capabilities: {} } })
+
+      ready = out_r.wait_readable(10)
+      in_w.close
+      runner.join(10)
+      expect(ready).not_to be_nil
+    ensure
+      [in_r, in_w, out_r, out_w].each { |io| io.close unless io.closed? }
+    end
+
     it "gives byte-identical responses to a serial loop when nothing is cancelled or modified" do
       script = opening + [
         did_change(uri, 2, "a = 2\n"), did_open(other_uri, "x = 1\n"), hover(2, uri), slow(3, uri),

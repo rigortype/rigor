@@ -15,8 +15,8 @@ Related notes: [v1.0 horizon and v0.5.0 roadmap](20261202-v050-design-horizon.md
 Two independent consults (Opus 5.5 at xhigh effort and Fable 5.2) each proposed a design and critiqued the other's.
 A Fable synthesis at xhigh effort reconciled them and ran its own probes; a measurement pass settled the
 disagreements on two private corpora (Appendix A); an adversarial red team (Opus 5.5) attacked the synthesis with
-runnable fixtures (Appendix B); a v2 synthesis folded in the red team. Nothing in the repository, issues or PRs was
-changed by the programme. The probe scripts, fixtures and raw runs were scratch and are not preserved; the fixtures
+runnable fixtures (Appendix B); a v2 synthesis folded in the red team. The programme changed nothing in the repository; it
+filed issues for the engine defects and slices it found (§ "Slices"). The probe scripts, fixtures and raw runs were scratch and are not preserved; the fixtures
 are described well enough to re-create in the witness spec.
 
 Corpora: private copies of mastodon (1,367 files) and redmine (364 files). Ground truth is a Ruby oracle on a booted
@@ -294,7 +294,7 @@ are the files whose bundle's `methods` table holds it, after compact-header rena
 `ClassDeclarations.collect_class_decls`; member sites from one `DeclarationWalk` collector, the only new recogniser,
 held by a parity gate. No cache: a request reads 1 to 54 files at about 1 ms each [P]. The provider classifies the
 token under the cursor and reaches the scope index through one method, `scope_index_for(path, entry)`, so the
-position-index cache of proposed ADR-134 (Draft) (see the [incremental note](20261202-v050-design-incremental.md))
+position-index cache of ADR-134 (see the [incremental note](20261202-v050-design-incremental.md))
 replaces that method's body and nothing else. `textDocument/definition` joins `Loop::POSITION_REQUESTS`
 (`loop.rb:41-44` [V]). `SymbolId` is spelled as [ADR-46](../adr/46-incremental-dependency-graph.md) spells a symbol.
 
@@ -343,7 +343,7 @@ typed, hover + 15 ms.
 #2730 is recorded in the [rename note](20261202-v050-design-rename.md). The first synthesis told it to gate an edit on
 `closed`; the red team found ten fixtures where the set is `Known` and the single answer is not what Ruby calls.
 
-- **C1. `Known` is evidence, not a proof.** Proposed ADR-136 (Draft) must not word a rule as "the read is closed,
+- **C1. `Known` is evidence, not a proof.** ADR-136 must not word a rule as "the read is closed,
   therefore the family is whole". Its "bound iff the candidate set is closed" (WD3) and "rename proceeds only on
   closed" (WD8) read `Reflection.method_definers(...).closed?`, as one refusal condition among its own.
 - **C2. Each counterexample is refused by a named reason, with its fixture in rename's must-not-break corpus.**
@@ -398,10 +398,11 @@ Each row is one PR. No slice depends on #3493's cache. "Neutral" means no diagno
   attributes", or it refuses the 128 block `def`s of E12.
 
 **Engine issues filed, not fixed** (none blocks S0–S4): (1) the chain holds a concern-shaped project module as
-external (319 mastodon calls); (2) `include` / `prepend` on a local outside a hook leaves no mark (Q10); (3) the mixin
-walk does not read a splat of a literal array constant (`g1`); (4) the chain does not follow a constant bound to a
-module (`HELPER = Polite; include HELPER`); (5) the constant census does not record `X.const_set(:N, …)` or
-`remove_const`, and the engine types the constant from the stale write (`co`).
+external (319 mastodon calls; #3282); (2) `include` / `prepend` on a local outside a hook leaves no mark (Q10); (3) the mixin
+walk does not read a splat of a literal array constant (`g1`; #3582); (4) the chain does not follow a constant bound to a
+module (`HELPER = Polite; include HELPER`; #3583); (5) the constant census does not record `X.const_set(:N, …)` or
+`remove_const`, and the engine types the constant from the stale write (`co`; #2386).
+Slices S0–S4 are #3560–#3564; S4 closes #143.
 
 ## Shape-constraint check
 
@@ -413,7 +414,7 @@ identity is ADR-46's spelling; the order is #143, then references, then rename. 
 possible definer is listed, not refused (ratified decision 2), with `known`, `tainted` and `closed?` as three separate
 facts. Reads through fact readers holds only in half: owner and envelope reads go through `Scope` and
 `DefinerResolution`, while site reads take bundles from the fold view; nothing is cached in v0.5.0, and the `Fold`
-accessors are where site reads become positional rows later. Proposed ADR-134's WD7 makes the same fold-view change,
+accessors are where site reads become positional rows later. ADR-134's WD7 makes the same fold-view change,
 so whichever lands second reuses the first.
 
 ## Risks

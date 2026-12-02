@@ -1,8 +1,9 @@
 # One read ledger for incremental runs, memos and the language server's index cache
 
-Status: research note, no design commitments. Written 2026-12-02 against Rigor v0.4.9, code and ADRs read at
-`origin/master` `56b1b2e9f`. § "The decision" is the draft of proposed ADR-134 (Draft); it is not ratified and stays
-`Proposed` until its Draft PR is accepted.
+Status: design record. Written 2026-12-02 against Rigor v0.4.9, code and ADRs read at `origin/master` `56b1b2e9f`.
+§ "The decision" is the draft of ADR-134, which the maintainer accepted on 2026-12-02 with WD1 and WD5–WD8 decided
+and the rest deferred (§ "Decisions ratified 2026-12-02"). Everything else is a research note with no design
+commitments.
 
 Related notes: [v1.0 horizon and v0.5.0 roadmap](20261202-v050-design-horizon.md),
 [mutable-value floor](20261202-v050-design-mut.md), [references and rename](20261202-v050-design-rename.md),
@@ -11,7 +12,7 @@ Related notes: [v1.0 horizon and v0.5.0 roadmap](20261202-v050-design-horizon.md
 
 ## How this was produced
 
-Two independent consults (Opus 5.5 at xhigh effort and Fable 5.2) wrote design proposals for #3366, and each
+Two independent consults (Opus 5.5 at xhigh effort and Fable 5.2) wrote design proposals for #3493, and each
 critiqued the other. A Fable 5.2 synthesis at xhigh effort merged them into a first ADR draft. An adversarial red
 team (Opus 5.5) attacked that draft with two-version fixtures run warm and cold on master, and a v2 synthesis folded
 the red team in. This note records v2; § "Appendix: red team" summarises the attacks. The programme changed nothing
@@ -21,6 +22,16 @@ The probe scripts, fixtures and raw runs were scratch and are not preserved.
 Evidence markers: **[V]** verified by the synthesis (a `file:line` at `56b1b2e9f`, a `git grep`, or a probe it ran);
 **[P]** a proposal's or pull request's measurement, not re-run; **[R]** reproduced by the red team; **[RC]** read in
 code by the red team; **[I]** inferred.
+
+## Decisions ratified 2026-12-02
+
+Ratified by the maintainer in chat (see the [horizon note](20261202-v050-design-horizon.md), decisions 5, 6 and 12):
+
+- ADR-134 is the read ledger, and it is **accepted**, not held in Draft for the open measurements.
+- Decided: WD1 and WD5–WD8.
+- Deferred behind gate G-A: WD2, WD3, WD4 and WD10. Deferred behind O9: WD9.
+- 134-F1–F4, S1 and S4 proceed.
+- 134-S5a moves out of v0.5.0 to v0.5.x (#3552).
 
 ## Summary
 
@@ -113,13 +124,14 @@ The first draft's O10 and O11 are answered by E13 and E1, hence the gap in numbe
 
 ## The decision, as an ADR draft
 
-Proposed ADR-134 (Draft). The highest ADR on `origin/master` is
-[ADR-133](../adr/133-adr-status-decision-and-pointers.md) and no open PR adds a 134 [V]. It partially supersedes
+ADR-134, accepted 2026-12-02 with the deferrals above. When the synthesis was written the highest ADR on
+`origin/master` was [ADR-133](../adr/133-adr-status-decision-and-pointers.md). It partially supersedes
 [ADR-46](../adr/46-incremental-dependency-graph.md), generalises [ADR-84](../adr/84-cross-file-return-memo-scoping.md)
 WD2, changes [ADR-89](../adr/89-semantic-propagation-gates.md) WD2's comparison and later removes its WD1 def line,
 and adds a cache to [ADR-124](../adr/124-editor-publish-cross-file-discovery.md)'s server.
-[ADR-120](../adr/120-incremental-by-default.md) is not amended; this is the route to its G1. Under ADR-133 the draft
-stays `Proposed` in its Draft PR, and each partial-supersession mark lands with the slice that makes it true.
+[ADR-120](../adr/120-incremental-by-default.md) is not amended; this is the route to its G1. The synthesis proposed
+holding the draft `Proposed`; the ratification accepted it instead, with the deferred clauses decided later, and each
+partial-supersession mark lands with the slice that makes it true.
 Tracked in #3493, #1538, #3181, #1634, #1654, #3200, #2930, #2092, #2100, #3442, #2457, #3535–#3538. Archetype:
 deliberative ([ADR-49](../adr/49-adr-authoring-guidelines.md)). Stakes: high; a wrong reuse decision is a wrong
 answer on a correct program.
@@ -356,8 +368,8 @@ mechanism keeps. All four are proposed for v0.5.0.
 | **S9** | Server tiers 2 and 3 | S5a, O7 | S1's battery under the diff with the magic-comment, annotation, compact-header and `pre_eval:` shapes | None | No |
 | **S10** | Per-entry plugin fact rows (ADR-88 WD5); producer caches as carrying caches | S6 | One each | #1565 | No |
 
-F1–F4, S1, S2 and S3 can start together. The proposed v0.5.0 commitment is F1–F4 and S1–S4; S5a joins if G-A
-passes, and S5b is the deciding slice. The wave cut is in the [horizon note](20261202-v050-design-horizon.md). No
+F1–F4, S1, S2 and S3 can start together. The v0.5.0 commitment is F1–F4 and S1–S4. S5a moved out to v0.5.x
+(#3552, ratified decision 12); S5b is the deciding slice. The wave cut is in the [horizon note](20261202-v050-design-horizon.md). No
 slice closes #1586 or #1561; they stay with ADR-87.
 
 ## Check against the horizon constraints
@@ -463,4 +475,4 @@ Issues filed from the red team:
 | #3537 | Changing only a magic encoding comment is not seen by warm incremental | A5 | F3 |
 | #3538 | Warm incremental misses a reader when another file re-anchors a compact class header | A6 | F4 |
 
-A12 and A13b were read from code, not reproduced, and stay unfiled until O16 and O17 run.
+A12 and A13b were read from code, not reproduced, and were filed afterwards as #3579 and #3580; O16 and O17 decide them.

@@ -6,9 +6,9 @@ v0.4.9); the T1 measurement ran at `f3caad620`.
 
 Related notes (this is the hub of the v0.5.0 design programme):
 
-- [Read ledger and incremental reuse (#3366, proposed ADR-134)](20261202-v050-design-incremental.md)
+- [Read ledger and incremental reuse (#3493, ADR-134, accepted 2026-12-02)](20261202-v050-design-incremental.md)
 - [The mutable-value floor (proposed ADR-135)](20261202-v050-design-mut.md)
-- [References and rename (#2730, proposed ADR-136)](20261202-v050-design-rename.md)
+- [References and rename (#2730, ADR-136, accepted 2026-12-02; proposed in PR #3544)](20261202-v050-design-rename.md)
 - [Go to definition (#143, ADR-119 amendment)](20261202-v050-design-definition.md)
 - [RbsDispatch restructuring (#3487, ADR-116 WD14/WD15)](20261202-v050-design-rbs-dispatch.md)
 - [Context-free return measurements (T1, X1, T2)](20261202-v050-design-callee-summary.md)
@@ -23,8 +23,8 @@ M-A (variants of a mutable-value floor). Five per-topic designs each went throug
 Fable synthesis at xhigh effort, and either an adversarial red team with a v2 revision (incremental, rename,
 RbsDispatch) or a revision folding in measurement (MUT, definition). A Fable 5.2 synthesis then read the two horizon
 consults, their cross-critiques, the four measurement reports (T1, X1, T2, M-A) and the five per-topic syntheses and
-red teams; this note condenses it. Nothing in the repository, on an issue or on a pull request was changed by the
-programme. The probe scripts and raw runs were scratch and are not preserved.
+red teams; this note condenses it. The programme changed nothing in the repository; it filed issues for the defects
+and slices it found, and the plan issue #3547 maps each slice to its issue. The probe scripts and raw runs were scratch and are not preserved.
 
 **Claim legend.** **[V]** verified by the synthesis (a `file:line` at `56b1b2e9f`, a `gh` read, or a re-run of a
 measurement's recorded data). **[M]** a figure from one of the four measurement reports. **[S]** a per-topic design's
@@ -44,7 +44,7 @@ only the horizon asks for.
 3. **#409 is not held behind the mutator vocabulary** (§ 3.3). The Opus consult's premise is false at master. One
    small slice, 135-F1, must precede the flip, and one, 135-S7, must follow it.
 4. **ADR-132 is a prerequisite of less than assumed** (§ 3.4). Every v0.5.0 commitment abstains from new
-   recognisers; its seam gates only 2730-R5a and R5b. It has no tracking issue.
+   recognisers; its seam gates only 2730-R5a and R5b. It had no tracking issue; #3549 was filed afterwards.
 5. **Three horizon constraints have no owner** (§ 2.3): cause by construction, the event-kinds table, and the
    corpus convention. 135-S3, as the MUT design orders it, violates the first.
 6. **Every design that was attacked broke, and two were never attacked** (§ 2.2). The red teams found five stale
@@ -76,7 +76,7 @@ stay. What changes is that the engine has one of each thing it now has many of.
 | **B3** | **A position is its own fact.** The def's start line leaves the declaration comparable. | Changes ADR-89 WD1. | Agreed, open on safety. | 134 O9. An anonymous class's name still embeds its position [S]. |
 | **C1** | **Returns are typed per call context**, as today. | Continues [ADR-5](../adr/5-robustness-principle.md) and [ADR-84](../adr/84-cross-file-return-memo-scoping.md). | Settled by evidence. | § 1.2. |
 | **C2** | **One summary per def exists as data**: the edge digest, the floor a budget cut reads, the editor's answer, the one reader for sig-gen, annotate and lens, the carrier of per-parameter effects. | Changes [ADR-89](../adr/89-semantic-propagation-gates.md) WD2; ADR-41, #158. | Agreed after critique, open on configuration. | F-6. #2710 found 154 of 2,814 Mastodon defs disagreeing with the main pass [S]. |
-| **D1** | **One reuse rule.** A cached answer is fresh when the rows it read do not meet the rows a world diff moved. No consumer keeps a key list. | Proposed ADR-134; generalises ADR-84 WD2. | Agreed. | The file-keyed edge is behind #3181 and #1634 [S]. `generation` is not a key: a round noticing changed inputs does not bump it (`project_context.rb:208-209` [V]). |
+| **D1** | **One reuse rule.** A cached answer is fresh when the rows it read do not meet the rows a world diff moved. No consumer keeps a key list. | ADR-134; generalises ADR-84 WD2. | Agreed. | The file-keyed edge is behind #3181 and #1634 [S]. `generation` is not a key: a round noticing changed inputs does not bump it (`project_context.rb:208-209` [V]). |
 | **D2** | **Reuse is sound by gate, not by construction.** | Corrects both consults. | Settled by evidence. | Five stale answers on master: three move an answer without moving a table entry (#3535, #3537, #3538); the cutoff's key is a display string two unequal types share (#3536; `analysis/runner.rb:881` [V]). Gates: 134's I3, I5b, the file-access spy, the edit battery. |
 | **D3** | **The conversion goes family by family** behind gate G-A and a stop rule. | — | Open. | 134 O3, O4, O6, O12, O15. If the stop rule fires, ADR-46's edges stay and D1 holds for caches only. |
 | **E1** | **A content fact about a mutable object needs positive proof**: the object is frozen, or every use since the fact was born is a borrow on a closed list. Anything else, including any unrecognised spelling, floors the binding. | Proposed ADR-135. Changes ADR-56, ADR-76, ADR-101, `control-flow-analysis.md`. A change of direction. | Agreed by four blind proposals; settled for locals at call positions. | M-A `unclassified_only`: 0 of 4,608 rows added or removed on `lib`, Redmine, Mastodon; allocations ±0.8% [M]. Shaped 22,283 → 22,166 (−117), against −835 when every literal floors [V]. |
@@ -85,7 +85,7 @@ stay. What changes is that the engine has one of each thing it now has many of.
 | **E4** | **The same rule covers non-local holders, declarations, non-local writes and the match frame.** | Would change ADR-58, ADR-119. | Open. | Non-local holders unmeasured. For declarations the cheap discharge is unsound on three fixtures [S]. No design for the other two. |
 | **F1** | **Every `Dynamic` the typing code builds takes a cause**; `withheld` is a cause family. No `Todo` member. | Tightens ADR-75, ADR-82, ADR-83. | Agreed. | 16 call lines record an origin; 330 code lines in 82 files build a `Dynamic` [V]. Unattributed share unmeasured (F-3). |
 | **G1** | **Architecture buys edit latency, not cold start.** No cold-run target. | — | Agreed after critique. | The Opus consult's 24 s and 21 s targets were withdrawn. T1 cut Mastodon allocations 3.9% with no wall-time separation [M]. |
-| **G2** | **The editor answers from a per-request scope and a per-buffer index cache.** | ADR-124; proposed ADR-134 WD7. | Settled for the scope, open for the cache. | #3530: hover on a 2,351-line file went from 2.49 s and 8,887 parses to 0.62 s and 42 [S]. |
+| **G2** | **The editor answers from a per-request scope and a per-buffer index cache.** | ADR-124; ADR-134 WD7. | Settled for the scope, open for the cache. | #3530: hover on a 2,351-line file went from 2.49 s and 8,887 parses to 0.62 s and 42 [S]. |
 | **G3** | **The editor re-types one def after an edit inside it.** | — | Open. | F-6. |
 
 Two claims from the consults are **not** in the v1.0 engine: the Opus consult's layer L5 ("rules read the main pass's
@@ -142,7 +142,7 @@ changed something.
 | **D5** | Only the reach module names a selection entry; the first-arm policy is visible at the caller. *"One landing for selection and binding" is the end state, not v0.5.0.* |
 | **D6** | Dispatch adds no path into a user method's body. |
 | **D7** | #3487 delivers the yield side; the call side is its own design. *On evidence: a splat reaches the tier as `Dynamic[top]` and three sites disagree with CRuby [S].* |
-| **R1** | (proposed ADR-134) One row schema and one validity rule; the persisted record is the recorder's ledger. *Not the ADR-129 journal, which empties with its capture and keys on nodes.* |
+| **R1** | (ADR-134) One row schema and one validity rule; the persisted record is the recorder's ledger. *Not the ADR-129 journal, which empties with its capture and keys on nodes.* |
 | **R2** | A row names a fact by the table's own key objects, with no path, line or node identity; absence, whole-table reads and site reads are expressible. |
 | **R3** | The schema admits `summary(owner, side, name)`. |
 | **R4** | Recording off costs nothing measurable; on stays within ADR-120 G3. |
@@ -189,7 +189,8 @@ accepted, with any debt named.
 **Mutable-value floor ([note](20261202-v050-design-mut.md)), as revised after M-A.**
 
 - X3 — **violation**: 135-S3 floors through the existing uncaused gradual member; `withheld` arrives only at 135-S4a,
-  so the flip's Dynamic-share move would land unattributed. Action: H-C4 (neutral, no dependency) lands before 135-S3.
+  so the flip's Dynamic-share move would land unattributed. Action: H-C4 (neutral, no dependency; #3553) gates 135-S4a,
+  which the mut note's slice table lists it under as cause-taking `Dynamic` constructors; 135-S3 does not wait for it.
 - X4 — debt: 135-S3 leaves argument rows in the new table and receiver rows in legacy constants until 135-S1. Action:
   the ratchet at today's count lands with 135-S3.
 - X5 — accepted on a condition: `Source::ObjectUse`'s kinds are the first rows of the event-kinds table (H-EV), landed
@@ -221,7 +222,7 @@ corpus seeded with the 24 fixtures, and a second red-team round as 2730-R6's ent
   attributed by a handle. It should read "a `def` no handle attributes" in 2730-R5b.
 - L2 with #143 — the definition design refutes the discharge that would have widened `closed`, so every class under a
   hook-bearing module refuses.
-- X4 — the roles sit in ADR-132's table, which v2 asks for two new roles and removers; 132-S0 has no issue.
+- X4 — the roles sit in ADR-132's table, which v2 asks for two new roles and removers; 132-S0 had no issue (filed afterwards as #3550).
 - 2730-R5a generates the protocol table from `references/ruby`, and a closure spec reads `references/rbs`, both
   read-only; see [`measurement.md`](../agents/measurement.md) § "Specs and gates that pass without checking".
 - 2730-R1 (local rename) was not attacked and needs a red-team pass in its own review.
@@ -258,7 +259,7 @@ corpus seeded with the 24 fixtures, and a second red-team round as 2730-R6's ent
    - **H-F0**: item 3's convention.
 
    The shaped-tier ratchet figure gained an owner: 135-G0 (§ 4.1).
-5. **ADR-132's role table has three claimants and no issue**: #2730 adds roles, #143 reads the seam for `send(:foo)`,
+5. **ADR-132's role table has three claimants and had no issue** (#3549 since): #2730 adds roles, #143 reads the seam for `send(:foo)`,
    ADR-135 later routes reflective spellings through it. Accepted 2026-11-12; nothing has landed and no
    `lib/rigor/source/reflective_call.rb` exists [V].
 6. **One summary row, three writers.** 135-S5's parameter summary, ADR-89 WD2's return summary and claim C2 all write
@@ -281,11 +282,11 @@ scope; open when the synthesis was written, merged since; it is 134-S0).
 
 | Order | Decision | Blocks |
 | --- | --- | --- |
-| 1 | Proposed ADR-134 (Draft), restructured for ADR-133 A2 | 134-S3's contract sentence; 134-S5a onward |
+| 1 | ADR-134, accepted 2026-12-02 (decision 6), restructured for ADR-133 A2 | 134-S3's contract sentence; 134-S5a onward |
 | 2 | Proposed ADR-135 (Draft), which is 135-S0 | 135-S3 |
 | 3 | #143's three calls; the ADR-119 amendment rides 143-S0 | — |
 | 4 | The ADR-116 amendment for #3487, with the ruling on slice S1 | 3487-F1 onward |
-| 5 | Proposed ADR-136 (Draft) for #2730, which is 2730-R0 | 2730-R3 |
+| 5 | ADR-136 for #2730, which is 2730-R0; accepted 2026-12-02, proposed in PR #3544 | 2730-R3 |
 
 **Wave 1: no dependency. Start together.**
 
@@ -305,7 +306,7 @@ scope; open when the synthesis was written, merged since; it is 134-S0).
 | H-C4 | Cause-taking constructors, the `withheld` family, the unattributed share in `rigor coverage`. | N | — |
 | H-F0 | The row-state convention and its published count, with 135-M0. | T | — |
 | 135-M0 | The runtime soundness matrix pinned at today's answers. | T | re-probes #1285, #2425, #2672 |
-| 135-F1 | `Set#compare_by_identity` and `Set#reset` as mutators; `mutators: set` in the effect catalogue; 18 more self-returning non-mutators. | B | two unfiled defects |
+| 135-F1 | `Set#compare_by_identity` and `Set#reset` as mutators; `mutators: set` in the effect catalogue; 18 more self-returning non-mutators. | B | #3539, #3540 |
 | #3534 | The unique-borrow rule, its own pull request. | B | #3534 |
 | 143-S0 | `candidate_set`, the `:site` question, `SymbolId`. | N | — |
 | 143-S1 | `LocalBinding`; the provider for locals; the capability. | B | — |
@@ -320,16 +321,16 @@ scope; open when the synthesis was written, merged since; it is 134-S0).
 | 3487-M1 → M2 → M3: lookup, type-variable binding, projection out as pure moves, one a day; dispatch fix lanes wait | 3487-R0, **3487-G0** | N | — |
 | 3487-K1: block-parameter landing through the kernel | 3487-G1 | B | #3533 |
 | 3487-B3: type-variable binding through the kernel | 3487-M2, 3487-G1 | B | #3532 |
-| 135-S3: call positions of locals; the frozen proof; `Source::ObjectUse`; the table file; H-EV's text | ADR-135, 135-M0, 135-F1, 135-G0, **H-C4**; F-1 first | B | 13 issues, #3457 [S] |
+| 135-S3: call positions of locals; the frozen proof; `Source::ObjectUse`; the table file; H-EV's text | ADR-135, 135-M0, 135-F1, 135-G0; F-1 first | B | 13 issues, #3457 [S] |
 | 143-S2: the fold view; `DefinitionSites` | 143-S0; sequenced with 134-S1 | N | — |
 | 2730-R2: `OccurrenceScan`, byte coverage over every text file of the checkout | 2730-R0's fixtures | N | — |
+| 135-S1: the whole table, every legacy constant a projection; proceeds without ADR-135 (decision 7) | 135-F1 (DF) | N | — |
 
 **Wave 3.**
 
 | Slice | Depends on | Kind | Closes |
 | --- | --- | --- | --- |
 | 134-S4: the carrying cache; the return memo moves onto it | 134-S2, 134 O5 | B | #1654 |
-| 135-S1: the whole table, every legacy constant a projection | 135-S3 | N | — |
 | 143-S3: the syntactic lane | 143-S1, 143-S2; red team of 143-S0 | B | — |
 | 143-S4: the typed lane | 143-S3; F-11 first | B | #143 |
 | 2730-R3: the family, the typed verdict, `textDocument/references`, partial and labelled | 2730-R2, 143-S0, 143-S2, the token | B | — |
@@ -365,9 +366,9 @@ proposed ADR-135 WD1). Ratified as decision 4.
 Proposed ADR-135: no (`send` has no row and escapes until the view exists). #143: no (a cursor on `send(:foo)`'s symbol
 answers "no target" until then). #2730 R0–R4: no (to references a symbol is a mention). **#2730 R5a and R5b: yes** —
 the generated protocol table and the full predicate, so the census that decides whether method rename is built.
-Proposed ADR-134 and #3487: no. 132-S0 still belongs in wave 1, because 2730-R5b is rename's decision gate, the role
-table is cheaper to widen before consumers exist, and the ADR has had no issue for three weeks. File the tracking issue
-first.
+ADR-134 and #3487: no. 132-S0 still belongs in wave 1, because 2730-R5b is rename's decision gate, the role
+table is cheaper to widen before consumers exist, and the ADR has had no issue for three weeks. The tracking issue
+was filed afterwards as #3549, and 132-S0 as #3550.
 
 ### 3.5 What v0.5.0 must not start
 
@@ -413,7 +414,7 @@ are mostly disjoint by file. Three chains are serial:
 6. 135-S1.
 
 Never cut 134-F1 to F4, 135-F1, 135-G0 or H-C4: each is a defect fix or what a later flip is measured against.
-134-S5a, 3487-Y1 and 3487-Y2 leave v0.5.0 now.
+134-S5a (#3552), 3487-Y1 (#3485) and 3487-Y2 (#3259) leave v0.5.0 now.
 
 ## 4. Milestones from v0.5.x to v1.0
 
@@ -519,12 +520,15 @@ Numbered as in the synthesis's list of thirteen; its items 1, 2 and 8 are the #2
   ADR-135 and ADR-136 (Draft), opened as Draft pull requests in that order. #143 is an ADR-119 amendment; #3487 is
   [ADR-116](../adr/116-hot-file-restructuring.md) WD14/WD15. A rejected number goes to "Withdrawn numbers", as
   ADR-118's did.
-- **6. Proposed ADR-134.** Accept it with WD5–WD8 decided and WD2–WD4 as decisions deferred behind gate G-A. Do not
-  hold it in Draft for six measurements. 134-F1 to F4, S1 and S4 proceed.
+- **6. ADR-134.** Accept it with WD5–WD8 decided and WD2–WD4 as decisions deferred behind gate G-A. Do not
+  hold it in Draft for six measurements. 134-F1 to F4, S1 and S4 proceed. As accepted: WD1 and WD5–WD8 are decided;
+  WD2–WD4 and WD10 are deferred behind G-A, and WD9 behind O9 (see the [incremental note](20261202-v050-design-incremental.md)).
 - **7. Proposed ADR-135** (revised after the red team). Keep it Draft. Accept when three things hold: 135-M0 is on
   master (closed-issue rows plus red-team fixtures), the F15 seeded-bug number is in its Consequences, and the
   red-team fixtures have run against a 135-S3 prototype. 135-M0, 135-G0, the defect fixes, 135-S1 and #3534 proceed
   without the ADR.
+- **ADR-136** (references and rename, 2730-R0) was accepted by the maintainer on 2026-12-02; its file is proposed in
+  PR #3544.
 - **9. #3487.** Accept WD14 and WD15. The call side is a separate design. Close #1739 as a duplicate of #1813. Decide
   slice 3487-S1 at ratification; the fallback is 3487-P1′.
 - **10. Ratchet.** Add `shaped_share` now via 135-G0 (first reading 0.0537). Whether ADR-135's acceptance authorises

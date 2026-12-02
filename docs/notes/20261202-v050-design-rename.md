@@ -2,7 +2,7 @@
 
 Status: design record. The decisions in § "Decisions ratified 2026-12-02" were ratified by the maintainer; everything
 else is a research note with no design commitments. Written 2026-12-02 against `origin/master` `56b1b2e9f` (Rigor
-v0.4.9). The ADR draft below is proposed ADR-136 (Draft); no ADR-136 file exists on master.
+v0.4.9). The ADR draft below became ADR-136, accepted by the maintainer on 2026-12-02; its file is proposed in PR #3544.
 
 Related notes: [horizon and v0.5.0 roadmap](20261202-v050-design-horizon.md),
 [read ledger](20261202-v050-design-incremental.md), [mutable-value floor](20261202-v050-design-mut.md),
@@ -14,7 +14,8 @@ Related notes: [horizon and v0.5.0 roadmap](20261202-v050-design-horizon.md),
 Two independent consults (Opus 5.5 at xhigh effort and Fable 5.2) each proposed a design for #2730, then critiqued
 the other (cross-critique). A Fable synthesis at xhigh effort reconciled them; an adversarial red team attacked the
 synthesis with runnable fixtures; a v2 synthesis folded the red team in. This note condenses v2, with the red team's
-attack table as the appendix. Nothing in the repository, issues or PRs was changed by the programme. The probe
+attack table as the appendix. The programme changed nothing in the repository; the slices were filed as issues
+afterwards (R1–R3 as #3565–#3567, R4–R5b and the method-rename gate as #3568). The probe
 scripts, survey runs and red-team fixtures were scratch and are not preserved; slice R0 is where the fixtures enter
 the repository.
 
@@ -125,7 +126,8 @@ Partial M1 (30 of ~64 sites, read, not run [V]): one in-source construction the 
 
 ## Proposed ADR-136: references and rename read one name ledger; rename refuses unless it is closed
 
-Proposed ADR-136 (Draft). Stakes: high, since a wrong rename breaks a correct program without a diagnostic.
+The ADR-136 draft as the v2 synthesis wrote it; ADR-136 was accepted on 2026-12-02 and its file is proposed in
+PR #3544. Stakes: high, since a wrong rename breaks a correct program without a diagnostic.
 
 **Context.** `rigor lsp` has no `references`, lens or `rename` (#2730). A rename that skips unresolved sites breaks the
 program there, the false positive AGENTS.md weighs most. Discovery has known gaps (80 open DECL-cluster issues [P]),
@@ -182,7 +184,7 @@ class, or a module with a closed includer set holding no class related to H; oth
 For a call-shaped row, RT is each receiver class plus its project descendants; for implicit `self` in a module body,
 the includers and extenders when closed, else `site.open-mixin-self` (A5c).
 
-- **bound** iff every lookup from RT lands in F, at least one does, and #143's `candidate_set` is `closed`.
+- **bound** iff every lookup from RT lands in F, at least one does, and `Reflection.method_definers(...).closed?` holds for it (ADR-119 A6).
 - **foreign** iff the first definer on the chain lies outside F, no descendant defines `n` in F, the chain is
   untruncated, no unnamed mixin sits ahead (`DiscoveryIndex.unnamed_mixin_on_chain?`, `:398`), and no module in F has
   an open includer set.
@@ -372,7 +374,7 @@ The first three rows are not #2730's; their placement is in the [horizon note](2
 | # | Slice | Depends on | v0.5.0 |
 | --- | --- | --- | --- |
 | — | ADR-132 S0; #143 S0–S2; the #3493 token slice | — | Yes |
-| R0 | Proposed ADR-136 and the must-not-break corpus with gate 1(a) (25 differing runs [V]) | ADR acceptance | Yes |
+| R0 | ADR-136 (PR #3544) and the must-not-break corpus with gate 1(a) (25 differing runs [V]) | ADR acceptance | Yes |
 | R1 | Local-variable and block-parameter rename; a method target answers "not available yet". Gates 3–5, one fixture per `local.*` code, a red-team pass in review. | `LocalBinding` | Yes |
 | R2 | `References::OccurrenceScan`: WD1 corpus, tiers 0–1, WD6 invariants; A4's files read as Ruby | — | Yes |
 | R3 | Family, reverse ancestry, WD3 verdicts with `super` rows, partial `references`; a fixture per verdict and `site.*` reason; a latency table | R2; #143 S0, S2 | Yes if #143 lands; else v0.6 |

@@ -178,6 +178,43 @@ RSpec.describe "pre_eval constant publication — incremental carried part" do
     expect(analysed).to include("user.rb")
   end
 
+  # The publication names a constant by its qualified name; a reader's edge is keyed on the last segment alone,
+  # whichever spelling it read the constant by.
+  it "re-checks the readers of a namespaced constant, by its qualified name and from inside the namespace" do
+    write("lib/builder.rb", builder_int)
+    write("lib/ra.rb", "Rigor::Testing.dump_type(A::LIMIT)\n")
+    write("lib/rb.rb", "Rigor::Testing.dump_type(B::LIMIT)\n")
+    write("lib/rc.rb", "module A\n  class In\n    def f\n      Rigor::Testing.dump_type(LIMIT)\n    end\n  end\nend\n")
+    pre = "module A\n  LIMIT = Builder.limit\nend\n\nmodule B\n  LIMIT = 1\nend\n"
+    config = config_for([write("config/pre.rb", pre)])
+    first, = process_run(config)
+    expect(dumped(first)).to eq([%w[ra.rb Integer], %w[rb.rb Integer], %w[rc.rb Integer]].map do |file, type|
+      [file, "dump_type: #{type}"]
+    end)
+
+    write("lib/builder.rb", builder_str)
+    second, warm, = process_run(config)
+    expect(second).to eq(cold_run(config))
+    expect(dumped(second)).to eq([%w[ra.rb String], %w[rb.rb Integer], %w[rc.rb String]].map do |file, type|
+      [file, "dump_type: #{type}"]
+    end)
+    expect(warm).to be(true)
+  end
+
+  it "re-checks the reader when the method appears and the constant starts being published" do
+    write("lib/user.rb", user)
+    write("lib/builder.rb", "class Builder\nend\n")
+    config = config_for([write("config/pre.rb", "LIMIT = Builder.limit\n")])
+    first, = process_run(config)
+    expect(dumped(first)).not_to include(["user.rb", "dump_type: Integer"])
+
+    write("lib/builder.rb", builder_int)
+    second, warm, = process_run(config)
+    expect(second).to eq(cold_run(config))
+    expect(dumped(second)).to eq([["user.rb", "dump_type: Integer"]])
+    expect(warm).to be(true)
+  end
+
   it "runs cold when the pre_eval: list changes" do
     config = write_issue_fixture
     process_run(config)

@@ -47,6 +47,8 @@ module Rigor
           return nil if stale.nil?
           return run if stale.empty?
 
+          # The termination guard is `& served.to_set` in {#stale_readers}: without it a moved name's readers stay
+          # stale after they are analysed, and the rounds never end.
           affected = (run[0] | stale).freeze
         end
       end

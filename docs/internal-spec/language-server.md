@@ -1,8 +1,8 @@
 # `rigor lsp`: the language server
 
 Status: **Draft, binding on the implementation.** This page holds the contracts of `rigor lsp` that a
-client or a later change must keep: positions (#2795), the editor settings (#2726), inlay hints (#2727) and code
-actions (#2728). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
+client or a later change must keep: positions (#2795), request order and cancellation (#3493), the editor settings
+(#2726), inlay hints (#2727) and code actions (#2728). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
 and [ADR-19](../adr/19-language-server-packaging.md). The user-facing guide is
 [manual ch. 9](../manual/09-editor-integration.md). A change to the behaviour below updates this page in the
 same pull request.
@@ -33,6 +33,34 @@ server converts at the boundary with one conversion (`LineIndex`).
 `rigor check` keeps printing byte columns. The VS Code extension's check task converts them against the file as
 it is on disk when the run ends, by the same rules, taking an open document's text as the client's; a contributed
 problem matcher cannot convert.
+
+## Request order and cancellation
+
+The server handles messages one at a time, in the order it read them. It reads ahead while a request runs, so it
+knows the messages queued behind that request (#3493).
+
+- Every request MUST get exactly one response, and a notification none. Notifications (`didOpen`, `didChange`,
+  `didSave`, `didClose`, `workspace/didChangeConfiguration`, …) MUST be handled, in the order read; none is
+  dropped or moved.
+- A `$/cancelRequest` for a request still queued MUST keep that request from running; the request is answered with
+  `RequestCancelled` (-32800) when the server reaches it. A cancel for a request already running, already answered
+  or never received changes nothing: a running request is not interrupted. `initialize` and `shutdown` are never
+  cancelled.
+- A position request — `hover`, `inlayHint`, `codeAction`, `signatureHelp`, `completion`, `documentSymbol`,
+  `selectionRange` — with a `didChange` for its document read after it MUST NOT be answered against any text but
+  the version the client asked about. The server answers it with `ContentModified` (-32801) without running it, and
+  then applies the `didChange`.
+- Both answers apply once the server is initialized. Before `initialize` and after `shutdown`, a request gets the
+  state error it got before.
+- A frame whose body is not valid JSON stops reading: the messages read before it are handled first, then the
+  `ParseError` (-32700) is written.
+- A `$/cancelRequest` is consumed only as a notification whose `params` is an object with an Integer or String
+  `id`. Any other `$/cancelRequest` is handled as before: sent with an `id`, it is answered `MethodNotFound`
+  (-32601). A request or `didChange` whose `params.textDocument` is not an object is handled as before and
+  withholds nothing.
+
+*Implementation:* `Rigor::LanguageServer::Loop`. *Pinned:* `spec/rigor/language_server/loop_spec.rb` § "queued
+requests".
 
 ## Editor settings
 
@@ -144,8 +172,8 @@ withholding every local a block writes would catch it.
 | `returnTypes` | After a `def`'s parameter list (or its name, when it has none) | `-> T`, the return `rigor sig-gen` would write: the same inferred type, elaborated and erased to RBS and parenthesised as a union | The `def` is declared: an RBS signature for the method on its class (its own or inherited), or an rbs-inline annotation (`#:` or `# @rbs`) in the comment block right above it or on its line. A top-level `def`, a `def` on an object other than `self`, and `initialize`. |
 | `parameterNames` | Before a positional argument | `name:` | The call has fewer than two positional arguments; it has a splat or `...`; the argument is a local or method call spelled as the parameter; the receiver's type does not name one class whose RBS declares the method (a `Dynamic` or union receiver); the overloads that take that many positional arguments disagree on the name, name none, or bind the argument to a rest; the call is `send`, `public_send` or `__send__`, or a method not called by name: `[]`, `[]=`, an attribute writer or an operator. Keyword and block arguments never get a hint. |
 
-Each kind defaults off: the server answers requests serially on its loop, cannot cancel one, and types the whole
-file for each, so the requests an editor sends on its own (on open, after an edit, on scroll) would hold hover and
+Each kind defaults off: the server answers requests serially on its loop, cannot interrupt one that is running,
+and types the whole file for each, so the requests an editor sends on its own (on open, after an edit, on scroll) would hold hover and
 completion behind them on a large file. An editor switches a kind with the `inlayHints` setting; a project switches one off with
 `lsp.inlay_hints` (§ "Precedence over the project").
 

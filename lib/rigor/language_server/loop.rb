@@ -16,10 +16,40 @@ module Rigor
     #   for a request maps to `result: null` per the LSP shutdown contract.
     # - Notification (`id` absent) → NEVER gets a response. The dispatcher's return value is discarded.
     #
+    # Messages are still handled one at a time, in arrival order, on the thread that calls {#run}. A reader
+    # thread reads ahead into a queue, so while one request runs the ones behind it are already known (#3493):
+    #
+    # - `$/cancelRequest` marks a request still queued; when the loop reaches it, it answers `RequestCancelled`
+    #   (-32800) without dispatching it. A request already running is not interrupted, and a cancel for one is
+    #   dropped. `initialize` and `shutdown` are never cancelled.
+    # - A position request (see {POSITION_REQUESTS}) whose document has a `didChange` queued behind it answers
+    #   `ContentModified` (-32801) instead of typing text the client has already replaced.
+    #
+    # Both apply only once the server is initialized; any other request or notification is dispatched as before.
+    #
     # JSON parse errors at the framing boundary surface as an LSP `ParseError` (-32700) response with
-    # `id: null` per JSON-RPC spec § 5.1. The parse happens inside the reader's own read loop, so the exception
-    # unwinds it and `#run` returns after writing the error; the loop does not resume reading.
+    # `id: null` per JSON-RPC spec § 5.1, written after the messages read before the malformed frame are
+    # handled. Reading stops at the parse error, as it stops at EOF.
     class Loop
+      ERROR_REQUEST_CANCELLED = -32_800
+      ERROR_CONTENT_MODIFIED  = -32_801
+
+      CANCEL_METHOD = "$/cancelRequest"
+      DID_CHANGE_METHOD = "textDocument/didChange"
+
+      # Requests answered against one document's text at the version the client sent them for.
+      POSITION_REQUESTS = %w[
+        textDocument/hover textDocument/inlayHint textDocument/codeAction textDocument/signatureHelp
+        textDocument/completion textDocument/documentSymbol textDocument/selectionRange
+      ].freeze
+
+      # Lifecycle requests keep their meaning whatever the client cancels.
+      UNCANCELLABLE_REQUESTS = %w[initialize shutdown].freeze
+
+      # What the reader thread puts on the inbox besides a message.
+      EndOfInput = Struct.new(:error)
+      private_constant :EndOfInput
+
       def initialize(reader:, writer:, server:)
         @reader = reader
         @writer = writer
@@ -27,27 +57,131 @@ module Rigor
       end
 
       def run
-        @reader.read do |request|
-          handle(request)
+        inbox = Thread::Queue.new
+        reader_thread = start_reader(inbox)
+        pending = []
+        cancelled = {}
+        loop do
+          end_of_input = fill(inbox, pending, cancelled)
+          message = pending.shift
+          break finish(end_of_input) if message.nil?
+
+          handle(message, pending, cancelled)
           break if @server.exited?
         end
-      rescue JSON::ParserError => e
-        @writer.write(id: nil, error: { code: Server::ERROR_PARSE_ERROR, message: e.message })
+      ensure
+        reader_thread&.kill if reader_thread&.alive?
       end
 
       private
 
-      def handle(request)
-        method = request[:method]
-        params = request[:params]
-        id = request[:id]
+      def start_reader(inbox)
+        thread = Thread.new do
+          @reader.read { |message| inbox << message }
+          inbox << EndOfInput.new(nil)
+        rescue StandardError => e
+          inbox << EndOfInput.new(e)
+        end
+        thread.report_on_exception = false
+        thread
+      end
+
+      # Moves what the reader has queued onto `pending`, blocking for one message only when nothing is pending.
+      # A cancel is applied here, so it reaches a request queued before it. Returns the end-of-input marker once
+      # the reader has stopped; it is kept on the inbox so later calls see it too.
+      def fill(inbox, pending, cancelled)
+        loop do
+          item = pending.empty? ? inbox.pop : inbox.pop(true)
+          if item.is_a?(EndOfInput)
+            inbox << item
+            return item
+          end
+          take(item, pending, cancelled)
+        rescue ThreadError # the inbox is empty and something is pending
+          return nil
+        end
+      end
+
+      # A well-formed cancel notification is consumed here. Anything else is queued for {#handle}, a malformed
+      # cancel included: it is answered, or ignored, as the server answered it before #3493.
+      def take(message, pending, cancelled)
+        id = cancel_target(message)
+        if id.nil?
+          pending << message
+        elsif pending.any? { |queued| queued.is_a?(Hash) && queued[:id] == id && cancellable?(queued) }
+          cancelled[id] = true
+        end
+      end
+
+      # The request id a `$/cancelRequest` notification names, or nil when the message is not one: it is not a
+      # notification, its params are not an object, or its `id` is not an Integer or a String.
+      def cancel_target(message)
+        return nil unless message.is_a?(Hash) && message[:method] == CANCEL_METHOD && !message.key?(:id)
+
+        params = message[:params]
+        return nil unless params.is_a?(Hash)
+
+        id = params[:id]
+        id if id.is_a?(Integer) || id.is_a?(String)
+      end
+
+      def cancellable?(message)
+        !message[:method].nil? && !UNCANCELLABLE_REQUESTS.include?(message[:method])
+      end
+
+      def handle(message, pending, cancelled)
+        method = message[:method]
+        params = message[:params]
+        id = message[:id]
         # A response to a request the server sent (`window/showDocument`, #2728): nothing waits on it.
         return if method.nil? && !id.nil?
+
+        unless id.nil?
+          error = withheld(message, pending, cancelled.delete(id))
+          return @writer.write(id: id, error: error) if error && @server.state == :initialized
+        end
 
         result = @server.dispatch(method, params)
         return if id.nil? # notification — no response.
 
         write_response(id, result)
+      end
+
+      # The error a queued request answers instead of running, or nil when it runs.
+      def withheld(message, pending, cancelled_request)
+        if cancelled_request
+          { code: ERROR_REQUEST_CANCELLED, message: "request #{message[:id].inspect} was cancelled" }
+        elsif content_modified?(message, pending)
+          { code: ERROR_CONTENT_MODIFIED, message: "the document changed after this request was sent" }
+        end
+      end
+
+      def content_modified?(message, pending)
+        return false unless POSITION_REQUESTS.include?(message[:method])
+
+        uri = document_uri(message)
+        return false if uri.nil?
+
+        pending.any? do |queued|
+          queued.is_a?(Hash) && queued[:method] == DID_CHANGE_METHOD && document_uri(queued) == uri
+        end
+      end
+
+      # `params.textDocument.uri` when each step is an object, so a malformed message is left to {Server#dispatch}.
+      def document_uri(message)
+        params = message[:params]
+        document = params[:textDocument] if params.is_a?(Hash)
+        document[:uri] if document.is_a?(Hash)
+      end
+
+      # Reading stopped and every message read before it has been handled: a malformed frame is answered, any
+      # other reader failure is raised from {#run}, as it was when the loop read on its own thread.
+      def finish(end_of_input)
+        error = end_of_input.error
+        return if error.nil?
+        raise error unless error.is_a?(JSON::ParserError)
+
+        @writer.write(id: nil, error: { code: Server::ERROR_PARSE_ERROR, message: error.message })
       end
 
       # Maps the dispatcher's return value to a JSON-RPC response envelope. `Server#dispatch` returns one of

@@ -7,7 +7,8 @@ require "tmpdir"
 require "yaml"
 
 # Every in-source suppression marker under `lib/` is a row of `rows` below, and every row still hides a finding.
-# Rigor has no unused-suppression diagnostic, so this spec is that check for Rigor's own source:
+# `suppression.unused` (#2545) judges markers within one run of `rigor check`; this spec also ties every marker to a
+# reason and proves its finding comes back when the marker goes:
 #
 # - the markers (Prism comments that open with `rigor:disable`, the shape the engine honours; prose and strings
 #   that merely quote one are not markers) must be exactly the rows, matched by file, line and rule;

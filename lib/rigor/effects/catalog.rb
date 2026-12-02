@@ -24,7 +24,7 @@ module Rigor
     #    do not taint — which stays the reading for project and gem classes.
     # 2. **Argument-dependent narrowing.** A row's `narrow:` names a {Narrowing} handler, which reads
     #    the call's own argument literals.
-    # 3. **Mutator sets by reference.** A value class names `mutators: array | hash | string` and the
+    # 3. **Mutator sets by reference.** A value class names `mutators: array | hash | string | set` and the
     #    loader resolves it to the set the widening rules and the mutation classifier already maintain,
     #    so the two can never drift. The YAML never re-spells a mutator list.
     #
@@ -46,7 +46,8 @@ module Rigor
       MUTATOR_SETS = {
         "array" => Inference::MutationWidening::ARRAY_MUTATORS,
         "hash" => MutationClassifier::HASH_MUTATORS,
-        "string" => Inference::StringMutation::MUTATORS
+        "string" => Inference::StringMutation::MUTATORS,
+        "set" => Inference::SetMutation::MUTATORS
       }.freeze
 
       NO_MUTATORS = Set[].freeze

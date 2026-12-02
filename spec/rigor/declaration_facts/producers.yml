@@ -132,6 +132,11 @@ lib/rigor/inference/call_ladder/project_singleton.rb:
   computes: the call ladder's project-singleton rung, a call on a class object or a constant's singleton object typed from the singleton def the project wrote (ADR-116 WD12)
   producers:
     Rigor::Inference::CallLadder::ProjectSingleton#hidden_hook_definer?: 'a consumer, not a declaration producer (#1592); it reads the recorded visibility of the module a hook extends the class with, and the class''s own extends through Scope#singleton_extends_of, to withhold a class-side answer Ruby refuses, and writes no table'
+lib/rigor/inference/callee_write_census.rb:
+  computes: the parameters a def writes, and the table of calls whose result may be their receiver or an argument
+  producers:
+    Rigor::Inference::CalleeWriteCensus: 'issue #3540, a consumer, not a declaration producer; `:extend` is one name in RECEIVER_RESULTS, the calls whose result may be their receiver (`a.extend(M)` answers `a`), which the alias floor reads to link two locals, and it derives no declaration context'
+    Rigor::Inference::CalleeWriteCensus#receiver_result?: 'issue #3540, a consumer, not a declaration producer; it answers whether a call is in RECEIVER_RESULTS (`extend` among them) so the alias floor links the call''s result to its receiver, and derives no declaration context'
 lib/rigor/inference/captured_locals.rb:
   computes: the outer locals a block body can rebind
   producers:

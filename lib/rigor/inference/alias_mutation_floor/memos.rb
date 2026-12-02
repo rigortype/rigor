@@ -78,7 +78,7 @@ module Rigor
           MemoAudit.check("alias floor unknown store", per_mode[type], call_node, type, &)
         end
 
-        def audited(facts) = facts.with(memo: nil, named_memo: nil)
+        def audited(facts) = facts.with(memo: nil, named_memo: nil, certain: facts.certain && audited(facts.certain))
       end
     end
   end

@@ -114,6 +114,54 @@ module Rigor
 
         union(group, aliased.slice(*facts.foreign))
       end
+
+      # `facts` with {Facts#certain} set: the same facts without the may-alias links and held sites, or `facts` itself
+      # when the body made none.
+      def with_certain(facts, held_certain)
+        certain_links = facts.links.select { |link| link.size == 4 }
+        return facts if certain_links.size == facts.links.size && held_certain == facts.held
+
+        facts.with(certain: facts.with(held: held_certain.freeze, links: certain_links.freeze,
+                                       memo: {}.compare_by_identity, named_memo: {}.compare_by_identity))
+      end
+
+      # Issue #3540 — the targets a write reaches only through a may-alias: absent from what the certain facts reach
+      # (the block answers it from {Facts#certain}), or reached there only deeper. Such a link may join two different
+      # objects (`b = box.each { }` on a project `each`, `t = +s` on a frozen String, `h.fetch(:k, a)` of a present
+      # key), so its target's floor joins `Dynamic` rather than claiming a precise answer: no optional-key Hash shape
+      # ({.removed_keys_shape}), no literal String floored to `String`. Either could put a finding on code whose object
+      # the write never reached.
+      def may_names(facts, targets)
+        return NO_NAMES if facts.certain.nil? || targets.equal?(ALL)
+
+        certain = yield(facts.certain)
+        certain = NO_KEYS if certain.equal?(ALL)
+        names = targets.each_key.reject { |name| (depth = certain[name]) && depth <= targets[name] }
+        names.empty? ? NO_NAMES : names.to_set
+      end
+
+      # A floor through a may-alias. A container's unknown store already joins `Dynamic[top]` into its elements and
+      # stands. A class-level answer with no gradual part (`String` for a literal String) is not taken: `current`, the
+      # binding before the write, joins `Dynamic[top]` instead, so a read of it answers what it did or anything, and
+      # reports nothing it did not report before (`s = "ab"; t = +s; t << "c"; s[0].upcase`).
+      def gradual_floor(floored, current)
+        return floored unless precise_floor?(floored)
+
+        Type::Combinator.union(current, Type::Combinator.untyped)
+      end
+
+      def precise_floor?(type)
+        case type
+        when Type::Union then type.members.any? { |member| precise_floor?(member) }
+        when Type::Nominal then type.type_args.empty?
+        else false
+        end
+      end
+
+      def gradual_callee_floor(type, gradual)
+        floored = callee_floor(type)
+        gradual && floored ? gradual_floor(floored, type) : floored
+      end
     end
   end
 end

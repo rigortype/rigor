@@ -20,7 +20,7 @@
 #   ClassName:
 #     posture: <key of `defaults:`>   # what an UNCATALOGUED method of this class contributes
 #     kind: object                    # the constant names an object, not a class (ENV, STDOUT, …)
-#     mutators: array | hash | string # the receiver-mutator set, BY REFERENCE — never re-spelt here
+#     mutators: array | hash | string | set # the receiver-mutator set, BY REFERENCE — never re-spelt here
 #     why: "one line"
 #     methods:            { name: { effects: [...], narrow: handler, mutates: receiver, why: "…" } }
 #     singleton_methods:  { … }
@@ -260,7 +260,8 @@ classes:
   Enumerable: { posture: value, why: "a mixin over value receivers; a block argument joins by containment" }
   Set:
     posture: value
-    why: "a value class; its mutators are not in a shared set yet, so only the universal writer rule claims them"
+    mutators: set
+    why: "a value class; mutation is ownership-classified from `SetMutation::MUTATORS`"
   Proc:
     posture: value
     why: "a value class — but `Proc#call` is deliberately NOT rowed: the collector defers `call` to the opaque-callable taint, which is the more specific reading of an uninspectable body"

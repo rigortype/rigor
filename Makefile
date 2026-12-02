@@ -163,15 +163,17 @@ check-json:
 	bundle exec exe/rigor check --format=json lib
 
 # The self-typing ratchet (#3315): one `rigor coverage --format json lib` scan,
-# run in-process by tool/coverage_ratchet.rb, holds two figures to the pins in
-# tool/coverage_ratchet.yml — the precision ratio and the share of call sites
-# whose result is Dynamic. It is one-sided: a figure WORSE than its pin by more
+# run in-process by tool/coverage_ratchet.rb, holds three figures to the pins in
+# tool/coverage_ratchet.yml — the precision ratio, the share of call sites
+# whose result is Dynamic, and the share of expressions in the shaped tier
+# (#3556), which precision cannot see because it counts a shape and its
+# nominal erasure alike. It is one-sided: a figure WORSE than its pin by more
 # than the slack fails (declare what the change left untyped in sig/, or move
 # the pin through an approval-queue gate-row entry); a figure BETTER than its
 # pin by more than the slack passes with a notice that prints the tighter pin
 # lines. `make coverage-tighten` writes every gain into the pins file and never
 # loosens one; a typing batch's PR runs it, and so does release prep. The tool
-# refuses a run under another config, a summary without the call-site fields,
+# refuses a run under another config, a summary without the fields it reads,
 # a scan under the floors, and a move past `max_step` either way.
 #
 # This replaced a one-sided `--threshold 0.58`, calibrated in 2026-08 with ~2

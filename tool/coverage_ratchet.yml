@@ -1,5 +1,5 @@
-# Pins for `make coverage` (tool/coverage_ratchet.rb, #3315): two figures of the precision scan over Rigor's own
-# `lib/`. The ratchet is one-sided:
+# Pins for `make coverage` (tool/coverage_ratchet.rb, #3315, #3556): three figures of the precision scan over Rigor's
+# own `lib/`. The ratchet is one-sided:
 #
 # - A figure worse than its pin by more than `slack` fails: declare what the change left untyped in `sig/`, or move
 #   the pin the worse way through an approval-queue.d/ entry of class `gate-row` (docs/agents/contribution-flow.md
@@ -31,6 +31,20 @@ precision:
 dynamic_call_share:
   pin: 0.4956 # 51350 / 103628
   slack: 0.0010
+
+# `by_tier.shaped.count` / `expressions_typed` (#3556, ADR-135 WD15): expressions whose type is a `Tuple`, a
+# `HashShape`, a range carrier, an `App`, a struct or data instance or a bound method. `precision` counts a shaped type
+# and its nominal erasure alike, so a change that floors `[1, 2]` to `Array[Integer]` moves only this figure: M-A's
+# floor patch on 56b1b2e9f turned 835, 824 and 117 shapes nominal in its three arms and left precision at 0.5992.
+# A shaped type that becomes refined, constant or bot (a refined union member, a Tuple folded to a Constant) leaves
+# the tier too and trips the gate, though it is a gain: that is a legitimate pin move, made by the PR that causes it
+# with the `by_tier` deltas from base to head as its evidence. A loss to nominal or Dynamic is an erasure to find.
+# The slack is provisional: 0.0002 is about 83 expressions, under M-A's smallest arm. Calibrate it over the next
+# fifteen merged PRs, as the review of #3356 did for the other two. The pin is floored to four decimals, so the
+# effective slack against the measured count is 0.0002 to 0.0003.
+shaped_share:
+  pin: 0.0537 # 22263 / 414143
+  slack: 0.0002
 
 # A scan that counted fewer than these visited the wrong tree or lost files, and its ratios prove nothing.
 floors:

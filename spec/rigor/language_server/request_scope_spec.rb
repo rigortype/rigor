@@ -78,18 +78,18 @@ RSpec.describe Rigor::LanguageServer::RequestScope do
     File.write(path, text)
   end
 
-  def configuration
+  def configuration(extra = {})
     Rigor::Configuration.new(
-      "paths" => ["lib"], "signature_paths" => ["sig"],
+      **extra, "paths" => ["lib"], "signature_paths" => ["sig"],
       "plugins" => [{ "gem" => File.join(dir, "rigor-lsp-trait-demo.rb"), "id" => "lsp-trait-demo" }]
     )
   end
 
   # A server wired as `rigor lsp` wires its typing providers, initialized for a client that applies versioned,
   # annotated edits, with every inlay-hint kind switched on and `lib/main.rb` open.
-  def build_server
+  def build_server(config = configuration)
     table = Rigor::LanguageServer::BufferTable.new
-    context = Rigor::LanguageServer::ProjectContext.new(configuration: configuration)
+    context = Rigor::LanguageServer::ProjectContext.new(configuration: config)
     providers = %i[hover_provider inlay_hint_provider signature_help_provider completion_provider]
                 .to_h { |key| [key, provider_class(key).new(buffer_table: table, project_context: context)] }
     server = Rigor::LanguageServer::Server.new(
@@ -272,5 +272,22 @@ RSpec.describe Rigor::LanguageServer::RequestScope do
                              { textDocument: { uri: "file://#{File.join(dir, 'lib/use_make2.rb')}" }, position: position })
 
     expect([hover_type(first), hover_type(second)]).to eq(["Dynamic[top]", "2"])
+  end
+
+  # The digest run is also what carries the project's `cache.validation` into the request: `digest` makes every
+  # freshness check re-hash, and only an installed run says so. The digest counts alone cannot pin the run here, since
+  # a request hashes each of this fixture's files once with or without it.
+  it "validates with the configuration's cache.validation mode inside the request" do
+    server = build_server(configuration("cache" => { "validation" => "digest" }))
+    strict = []
+    allow(Rigor::Cache::FileDigest).to receive(:hexdigest).and_wrap_original do |original, path|
+      strict << Rigor::Cache::FileDigest.strict_validation?
+      original.call(path)
+    end
+
+    server.dispatch("textDocument/hover", hover_params("make"))
+
+    expect(strict).not_to be_empty
+    expect(strict).to all(be(true))
   end
 end

@@ -42,8 +42,8 @@ module Rigor
 
         module_function
 
-        # @param parsed [Prism::ParseResult]
-        # @return [String] a hex digest; equal for two parses whose parse context is the same.
+        # The context of one parse (a `Prism::ParseResult`): a hex digest, equal for two parses whose parse context
+        # is the same.
         def of(parsed)
           source = parsed.source.source
           digest = Digest::SHA256.new

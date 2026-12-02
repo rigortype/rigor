@@ -11,6 +11,7 @@ require_relative "../cache/store"
 require_relative "../cache/rbs_descriptor"
 require_relative "../cache/file_digest"
 require_relative "../cache/incremental_snapshot"
+require_relative "../cache/value_digest"
 require_relative "run_cache_key"
 require_relative "path_expansion"
 require_relative "require_relative_closure"
@@ -807,7 +808,7 @@ module Rigor
       # ADR-89 WD2 — the per-method observed-key return summaries the run's ADR-84 return memo just captured.
       # For each project method the run observed, a bounded `{ keys:, returns:, effects:, guard_constants: }` summary
       # the incremental session persists: `keys` the observed `[receiver, arg_types]` type tuples, `returns` their
-      # `describe(:short)` descriptors, `effects` the content-mutated parameter positions (a caller-visible
+      # return types' keys ({#return_type_key}), `effects` the content-mutated parameter positions (a caller-visible
       # arg-flooring surface), `guard_constants` the published-constant spellings its body reads ({#guard_constants}).
       # Only meaningful right after a run populated the memo (baseline / recheck),
       # before the bucket rolls. Keys are held live here; the session Marshals them for the snapshot.
@@ -878,7 +879,7 @@ module Rigor
         return nil if Inference::ExpressionTyper.return_memo_refused?(@return_memo, node)
 
         { keys: entries.map { |entry| return_summary_key(entry) },
-          returns: entries.map { |entry| entry.result.describe(:short) },
+          returns: entries.map { |entry| return_type_key(entry.result) },
           effects: content_effects(effects_evaluator, node),
           guard_constants: guard_constants(node) }
       end
@@ -917,6 +918,17 @@ module Rigor
       def return_summary_key(entry)
         key = [entry.receiver, entry.arg_types]
         entry.positionals_unknown ? key << true : key
+      end
+
+      # Issue #3536 — what the ADR-89 WD2 gate stores and compares in place of a return type: its
+      # {Cache::ValueDigest.exact_digest}, which two types share only when they are the same type field for field
+      # (`describe(:short)` is not that: it drops a `Struct`'s `keyword_init`, a String's encoding, an anonymous
+      # class's position and an `App`'s bound). nil for a type with no such key (a carrier holding state the walk
+      # cannot read), and for one whose walk raises; nil never compares equal, so it keeps the def's readers.
+      def return_type_key(type)
+        Cache::ValueDigest.exact_digest(type)
+      rescue StandardError
+        nil
       end
 
       # The content-mutated parameter positions of `node`, or `[]` if the computation raises (defensive: the
@@ -1023,7 +1035,7 @@ module Rigor
           returns = spec[:keys].map do |(receiver, arg_types, positionals_unknown)|
             result = scope.user_method_return(node, receiver, arg_types,
                                               positionals_unknown: positionals_unknown || false)
-            result&.describe(:short)
+            result && return_type_key(result)
           end
         end
         returns

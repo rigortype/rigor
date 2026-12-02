@@ -1833,6 +1833,8 @@ module Rigor
       end
 
       # Whether the probe's `descriptors` are `pair`'s stored returns, key for key, none of them a memo refusal.
+      # Issue #3536 — a descriptor is the return type's {Cache::ValueDigest.exact_digest}, or nil for a type that
+      # has none, so equal descriptors mean the same type and a nil on either side reads as moved.
       def returns_unmoved?(pair, descriptors)
         expected = @return_summaries[pair][:returns]
         return false if descriptors.nil? || descriptors.length != expected.length

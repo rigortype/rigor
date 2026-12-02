@@ -262,7 +262,9 @@ RSpec.describe "a key? guard with a non-literal key withholds the nil-receiver r
           if h.key?(k)
             x.clear
             v = h[k]
-            v.upcase # fires
+            # Not marked since #3594: `to_h` is read by name on any receiver, a may-alias, so `x.clear` floors `h`
+            # only gradually. Ruby raises here (a Hash's `to_h` is itself); a pinned true-positive loss.
+            v.upcase
           end
         end
 

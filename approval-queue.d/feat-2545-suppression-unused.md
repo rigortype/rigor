@@ -3,7 +3,7 @@
 - **PR:** [#PRNUM](https://github.com/rigortype/rigor/pull/PRNUM)
 - **Issue:** [#2545](https://github.com/rigortype/rigor/issues/2545)
 - **Class:** open-choice
-- **Precedent:** the three existing `suppression.*` rules (`suppression.unknown-rule`, `suppression.empty`, `suppression.unknown-marker`), and ty's unused-ignore-comment rule
+- **Precedent:** [#110](https://github.com/rigortype/rigor/pull/110)
 - **Decided:** 2026-12-02
 
 ## Background
@@ -26,6 +26,8 @@ severities, and whether the rule is opt-in.
 - `error` anywhere: an idle marker is clutter, not a defect in the program, so it should not fail a build by default.
 
 ## Decision
+
+The precedent is #110, which shipped `suppression.unknown-marker` at `warning` in every profile beside the two other `suppression.*` rules.
 
 `info` / `info` / `warning`. Enabled by default because the false-positive discipline is in the rule itself (it
 judges only tokens the run could have reported at that place), so the cost of a row is a comment to delete. `strict`

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require "stringio"
 require "rigor/language_server"
 require "language_server-protocol"
 
@@ -145,6 +146,196 @@ RSpec.describe Rigor::LanguageServer::Loop do
       # expected.
       expect(frames.size).to eq(2)
       expect(frames.map { |f| f[:id] }).to eq([1, 2])
+    end
+  end
+
+  # Issue #3493 — a reader thread reads ahead while a request runs, so a request queued behind a slow one can be
+  # cancelled, and a position request whose document changed behind it answers ContentModified instead of running.
+  describe "queued requests" do
+    # Signals once the wrapped reader has read every inbound frame, so a slow request can hold the loop until the
+    # messages behind it are queued: the order the specs below script is then the order the loop sees.
+    let(:reader_wrapper) do
+      Class.new do
+        attr_reader :done
+
+        def initialize(inner)
+          @inner = inner
+          @done = Thread::Queue.new
+        end
+
+        def read(&)
+          @inner.read(&)
+        ensure
+          @done << true
+        end
+      end
+    end
+
+    let(:uri) { "file:///tmp/rigor_loop_cancel.rb" }
+    let(:other_uri) { "file:///tmp/rigor_loop_other.rb" }
+
+    # Answers with the buffer text it ran against, so a response shows which version it saw.
+    let(:text_provider_class) do
+      Class.new do
+        attr_reader :calls
+
+        def initialize(buffer_table)
+          @buffer_table = buffer_table
+          @calls = []
+        end
+
+        def provide(uri:, line:, character:)
+          @calls << [uri, line, character]
+          { contents: { kind: "plaintext", value: @buffer_table[uri]&.bytes.to_s } }
+        end
+      end
+    end
+
+    # A request that does not return until the reader has read every frame.
+    let(:slow_provider_class) do
+      Class.new do
+        attr_accessor :gate
+
+        def provide(_uri)
+          gate&.pop(timeout: 10)
+          []
+        end
+      end
+    end
+
+    def build_server
+      buffer_table = Rigor::LanguageServer::BufferTable.new
+      hover = text_provider_class.new(buffer_table)
+      slow = slow_provider_class.new
+      server = Rigor::LanguageServer::Server.new(
+        buffer_table: buffer_table, hover_provider: hover, folding_range_provider: slow, log: ->(_) {}
+      )
+      [server, hover, slow]
+    end
+
+    def frames_bytes(messages)
+      io = StringIO.new
+      messages.each { |msg| write_frame(io, msg) }
+      io.string
+    end
+
+    def run_scripted(messages, gated: true)
+      server, hover, slow = build_server
+      reader = reader_wrapper.new(LanguageServer::Protocol::Transport::Io::Reader.new(StringIO.new(frames_bytes(messages))))
+      slow.gate = reader.done if gated
+      out = StringIO.new
+      described_class.new(
+        reader: reader, writer: LanguageServer::Protocol::Transport::Io::Writer.new(out), server: server
+      ).run
+      [out.string, hover]
+    end
+
+    # The loop as it was before #3493: one message read, dispatched and answered at a time.
+    def run_serial(messages)
+      server, = build_server
+      out = StringIO.new
+      writer = LanguageServer::Protocol::Transport::Io::Writer.new(out)
+      LanguageServer::Protocol::Transport::Io::Reader.new(StringIO.new(frames_bytes(messages))).read do |message|
+        next if message[:method].nil?
+
+        result = server.dispatch(message[:method], message[:params])
+        unless message[:id].nil?
+          if result.is_a?(Hash) && result.key?(:error)
+            writer.write(id: message[:id], error: result[:error])
+          else
+            writer.write(id: message[:id], result: result)
+          end
+        end
+        break if server.exited?
+      end
+      out.string
+    end
+
+    def did_open(doc_uri, text)
+      { jsonrpc: "2.0", method: "textDocument/didOpen",
+        params: { textDocument: { uri: doc_uri, languageId: "ruby", version: 1, text: text } } }
+    end
+
+    def did_change(doc_uri, version, text)
+      { jsonrpc: "2.0", method: "textDocument/didChange",
+        params: { textDocument: { uri: doc_uri, version: version }, contentChanges: [{ text: text }] } }
+    end
+
+    def hover(id, doc_uri)
+      { jsonrpc: "2.0", id: id, method: "textDocument/hover",
+        params: { textDocument: { uri: doc_uri }, position: { line: 0, character: 0 } } }
+    end
+
+    def slow(id, doc_uri)
+      { jsonrpc: "2.0", id: id, method: "textDocument/foldingRange", params: { textDocument: { uri: doc_uri } } }
+    end
+
+    def cancel(id)
+      { jsonrpc: "2.0", method: "$/cancelRequest", params: { id: id } }
+    end
+
+    let(:opening) do
+      [
+        { jsonrpc: "2.0", id: 1, method: "initialize", params: { capabilities: {} } },
+        { jsonrpc: "2.0", method: "initialized", params: {} },
+        did_open(uri, "a = 1\n")
+      ]
+    end
+
+    let(:closing) do
+      [{ jsonrpc: "2.0", id: 99, method: "shutdown" }, { jsonrpc: "2.0", method: "exit" }]
+    end
+
+    it "answers RequestCancelled for a hover cancelled while it was queued behind a slow request, without running it" do
+      bytes, hover_provider = run_scripted(opening + [slow(2, uri), hover(3, uri), cancel(3), hover(4, uri)] + closing)
+      frames = read_frames(StringIO.new(bytes))
+
+      expect(frames.map { |f| f[:id] }).to eq([1, 2, 3, 4, 99])
+      expect(frames[2][:error]).to include(code: -32_800)
+      expect(frames[3][:result][:contents][:value]).to eq("a = 1\n")
+      expect(hover_provider.calls.size).to eq(1)
+    end
+
+    it "answers ContentModified for a hover with a didChange of its document queued behind it" do
+      bytes, hover_provider = run_scripted(
+        opening + [slow(2, uri), hover(3, uri), did_change(uri, 2, "b = 2\n"), hover(4, uri)] + closing
+      )
+      frames = read_frames(StringIO.new(bytes))
+
+      expect(frames.map { |f| f[:id] }).to eq([1, 2, 3, 4, 99])
+      expect(frames[2][:error]).to include(code: -32_801)
+      # The didChange still applies, in order: the hover after it sees the new text.
+      expect(frames[3][:result][:contents][:value]).to eq("b = 2\n")
+      expect(hover_provider.calls.size).to eq(1)
+    end
+
+    it "answers a hover whose queued didChange is for another document" do
+      bytes, = run_scripted(
+        opening + [did_open(other_uri, "c = 3\n"), slow(2, uri), hover(3, uri), did_change(other_uri, 2, "d = 4\n")] +
+          closing
+      )
+      frames = read_frames(StringIO.new(bytes))
+
+      expect(frames[2][:result][:contents][:value]).to eq("a = 1\n")
+    end
+
+    it "never cancels shutdown" do
+      bytes, = run_scripted(opening + [slow(2, uri), { jsonrpc: "2.0", id: 3, method: "shutdown" }, cancel(3),
+                                       { jsonrpc: "2.0", method: "exit" }])
+      frames = read_frames(StringIO.new(bytes))
+
+      expect(frames.last).to include(id: 3, result: nil)
+    end
+
+    it "gives byte-identical responses to a serial loop when nothing is cancelled or modified" do
+      script = opening + [
+        did_change(uri, 2, "a = 2\n"), did_open(other_uri, "x = 1\n"), hover(2, uri), slow(3, uri),
+        hover(4, other_uri), cancel(42),
+        { jsonrpc: "2.0", method: "textDocument/didClose", params: { textDocument: { uri: other_uri } } },
+        hover(5, uri), hover(6, other_uri)
+      ] + closing
+
+      expect(run_scripted(script, gated: false).first).to eq(run_serial(script))
     end
   end
 end

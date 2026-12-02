@@ -286,17 +286,7 @@ module Rigor
         # ADR-53 B4 — built-in collectors + plugin node rules share one walk.
         node_collectors = built_in_collectors(path, index, root)
         node_results = node_rule_results_by_plugin(path, root, scope, node_collectors, index)
-        diagnostics = CheckRules.diagnose(
-          path: path,
-          root: root,
-          scope_index: index,
-          self_call_misses: self_call_misses,
-          comments: parse_result.comments,
-          disabled_rules: @configuration.disabled_rules,
-          node_collectors: node_collectors,
-          stated_runtime_ruby: @configuration.stated_runtime_ruby,
-          inactive_rules: suppression_inactive_rules
-        )
+        diagnostics = built_in_diagnostics(path, parse_result, index, self_call_misses, node_collectors)
         plugin_rows = plugin_emitted_diagnostics(path, root, scope, node_results)
         diagnostics += CheckRules.filter_plugin_suppressed(plugin_rows, path: path, comments: parse_result.comments)
         diagnostics + explain_diagnostics(path, parse_result.value, scope)
@@ -308,6 +298,22 @@ module Rigor
         TypeOfMemo.end_file
       end
       private :analyze_body
+
+      # `CheckRules.diagnose` with the inputs `Runner#rule_and_plugin_diagnostics` passes, input for input.
+      def built_in_diagnostics(path, parse_result, index, self_call_misses, node_collectors)
+        CheckRules.diagnose(
+          path: path,
+          root: parse_result.value,
+          scope_index: index,
+          self_call_misses: self_call_misses,
+          comments: parse_result.comments,
+          disabled_rules: @configuration.disabled_rules,
+          node_collectors: node_collectors,
+          stated_runtime_ruby: @configuration.stated_runtime_ruby,
+          inactive_rules: suppression_inactive_rules
+        )
+      end
+      private :built_in_diagnostics
 
       # Issue #2545 — the same set the sequential runner passes ({Runner#suppression_inactive_rules}).
       def suppression_inactive_rules

@@ -1,22 +1,6 @@
 # ADR-55 — Recursive-method return-type precision (constant-arg bounded unroll + fixpoint return summaries)
 
-Status: **Accepted, 2026-06-11. Slice 1 (constant-arg bounded unroll)
-and slice 2 (fixpoint return summaries) both implemented 2026-06-11.**
-Both are precision-additive — no new diagnostic, no false-positive
-surface; every exhaustion path degrades to today's behaviour. Slice 1
-ships the fuel-bounded value-keyed guard (`RECURSION_UNROLL_FUEL = 32`,
-64-node value-size cap), the `BudgetTrace::RECURSION_UNROLL_FUEL`
-counter, and the value-pinned self-call adoption that lets a folded
-constant frame surface inside a method body (`factorial(5) →
-Constant[120]`). Slice 2 ships the Kleene fixpoint return summary
-(`RECURSION_FIXPOINT_CAP = 3`, value-pinned widening on the final
-iteration, the `BudgetTrace::RECURSION_FIXPOINT_CAP` counter): the
-in-cycle re-entry returns the assumed summary (seeded `bot`) instead of
-`Dynamic[top]`, so a recursive String builder called with a
-non-constant arg returns `String` and `factorial(x : Integer)` returns
-`1 | Integer` — neither carries a `Dynamic[top]` contribution. Both
-Mastodon `app/models` and haml `lib` are byte-identical to the
-pre-slice-2 baseline.
+Status: **Accepted, 2026-06-11.**
 
 Archetype: deliberative. Stakes: mid (engine return-inference core; the
 mechanisms are FP-neutral by construction but touch the recursion

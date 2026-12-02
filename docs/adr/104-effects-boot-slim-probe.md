@@ -1,9 +1,6 @@
 # ADR-104 — Boot-slim probe for the effects surfaces
 
-Status: **Accepted, 2026-08-26.** Implemented for `rigor effects` and the four snapshot verbs
-(`Analysis::EffectsCacheProbe`), on top of the #482 entry split this ADR's slice absorbed. Grounded
-in the 2026-08-25 feature warm/cold campaign
-([`docs/notes/20260825-feature-warm-cold-corpus-perf.md`](../notes/20260825-feature-warm-cold-corpus-perf.md)).
+Status: **Accepted, 2026-08-26.**
 
 ## Context
 

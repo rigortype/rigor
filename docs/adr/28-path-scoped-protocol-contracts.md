@@ -1,7 +1,8 @@
 # ADR-28 — Path-scoped method-protocol contracts
 
-Status: **Accepted, 2026-05-23; implemented in the same commit
-cluster (commits 481d810, a54cd2d).**
+Status: **Accepted, 2026-05-23.**
+
+## Summary
 
 Records the decision to add a
 plugin extension point that lets a plugin make a *behavioural*
@@ -12,9 +13,7 @@ opting in. The mechanism is a new `Manifest` field
 value objects, consumed at two engine sites: parameter-type
 **provision** in `Inference::MethodParameterBinder` and method
 presence + return-type **check** in the contributing plugin's
-`#diagnostics_for_file` hook. Two worked consumers ship:
-`examples/rigor-web/` (RigWeb framework tutorial) and
-`plugins/rigor-hanami/` (production Hanami plugin).
+`#diagnostics_for_file` hook.
 
 ## Context
 

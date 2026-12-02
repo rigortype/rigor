@@ -1,17 +1,6 @@
 # ADR-33 — MCP Server packaging
 
-Status: **Accepted (2026-05-27); implemented in v0.1.10.** WD10 (serving `skills/`) was
-accepted on 2026-11-27.
-
-The
-`rigor mcp --transport stdio` subcommand ships a pure-Ruby JSON-RPC
-2.0 MCP server exposing seven tools — `rigor_check`, `rigor_type_of`,
-`rigor_triage`, `rigor_annotate`, `rigor_sig_gen`, `rigor_explain`,
-`rigor_coverage`; `rigor_lens` joined them in v0.4.4. HTTP transport and
-per-session environment caching remain deferred. What the server speaks
-and serves is specified in
-[`docs/internal-spec/mcp.md`](../internal-spec/mcp.md), which binds; this
-ADR keeps the reasons.
+Status: **Accepted, 2026-05-29.**
 
 ## Context
 

@@ -1,15 +1,6 @@
 # ADR-11 — Sorbet input as a plugin adapter
 
-Status: **Accepted, 2026-05-09; implemented in v0.1.4** as
-`plugins/rigor-sorbet/` (production plugin, not under `examples/`).
-The as-built surface differs from the design below in two ways
-(2026-12-01). The contract surface moved under ADR-52: the hook
-became `dynamic_return` / `narrowing_facts`, and no fact is
-published (marked at § "Plugin contract surface"). Four of the five
-planned identifiers were never built (marked at § "Diagnostic prefix
-family"). Among them, no `dynamic.sorbet.*` diagnostic exists: where
-§ "Translation table", § "Constructs that degrade", the slicing and
-WD4 name that family, the construct degrades silently.
+Status: **Accepted, 2026-05-23.**
 
 ## Context
 

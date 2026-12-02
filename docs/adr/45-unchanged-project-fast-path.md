@@ -1,8 +1,14 @@
 # ADR-45 — Unchanged-project fast path (run-result cache)
 
-Status: **Accepted — record-and-validate run cache landed. The naive pre-analysis fingerprint was rejected (proven unsound by the `pundit_plugin_spec` cross-process regression); the sound record-and-validate design is implemented and verified — an unchanged Mastodon `app/models` (248 files) drops 11.6 s → 1.8 s (~6×), diagnostics byte-identical, `make verify` green.**
+Status: **Accepted, 2026-06-04.**
 
-`rigor check` re-runs the **entire per-file inference** on every
+Grounding: the profiles in
+[`docs/notes/20260604-gitlab-plugin-contribution-allocation.md`](../notes/20260604-gitlab-plugin-contribution-allocation.md)
+and the cache architecture in [ADR-6](6-cache-persistence-backend.md).
+
+## Summary
+
+As of 2026-06-04, `rigor check` re-runs the **entire per-file inference** on every
 invocation, even when nothing in the project has changed. The persistent
 cache (`.rigor/cache`, ADR-6) holds only intermediate artefacts — the RBS
 environment and per-producer plugin tables — keyed by content-addressed
@@ -15,9 +21,7 @@ full to reproduce a byte-identical result. On GitLab's configured subset
 This ADR designs a fast path that serves an unchanged project's whole
 result from cache, and records why the obvious implementation is unsound.
 
-Grounding: the profiles in
-[`docs/notes/20260604-gitlab-plugin-contribution-allocation.md`](../notes/20260604-gitlab-plugin-contribution-allocation.md)
-and the cache architecture in [ADR-6](6-cache-persistence-backend.md).
+The naive pre-analysis fingerprint was rejected (proven unsound by the `pundit_plugin_spec` cross-process regression); the sound record-and-validate design is implemented and verified — an unchanged Mastodon `app/models` (248 files) drops 11.6 s → 1.8 s (~6×), diagnostics byte-identical, `make verify` green.**
 
 ## Context — what a run's diagnostics depend on
 

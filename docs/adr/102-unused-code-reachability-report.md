@@ -1,15 +1,21 @@
 # ADR-102 — The unused-code reachability report is a report, not a diagnostic
 
-Status: **Accepted, 2026-08-15 — implemented; `rigor unused` shipped in v0.3.4.** Fixes the decisions the
-`rigor unused` slices build against ([#344](https://github.com/rigortype/rigor/issues/344)
-umbrella; [#347](https://github.com/rigortype/rigor/issues/347) tracer bullet). All eight
-working decisions are settled — WD5 and WD8 were carried open for one revision and closed
-on 2026-08-15.
+Status: **Accepted, 2026-09-10.**
+
+Tracked in: #344.
 
 Grounding: [`docs/notes/20260813-unused-constant-fp-baseline.md`](../notes/20260813-unused-constant-fp-baseline.md)
 (three-project corpus measurement, redmine adjudicated in full) and
 [ADR-21](21-rubydex-evaluation.md), which already settled what Rigor consumes from
 Shopify's rubydex rather than becomes.
+
+## Summary
+
+Fixes the decisions the
+`rigor unused` slices build against ([#344](https://github.com/rigortype/rigor/issues/344)
+umbrella; [#347](https://github.com/rigortype/rigor/issues/347) tracer bullet). All eight
+working decisions are settled — WD5 and WD8 were carried open for one revision and closed
+on 2026-08-15.
 
 ## Context
 

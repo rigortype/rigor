@@ -1,61 +1,12 @@
 # ADR-37 — Plugin interface segregation (narrow extension protocols)
 
-Status: **Accepted, 2026-06-02; Slices 1–3 implemented; `flow_contribution_for` REMOVED 2026-06-11 (ADR-52 WD3).** Validated
-against the full bundled-plugin set: every diagnostic-emitting plugin is
-migrated off the `diagnostics_for_file` walker onto `node_rule`
-(`rigor-actionpack`, the last and most complex — 4 phases,
-namespace-qualification-sensitive — landed via the `NodeContext`
-ancestors), the `flow_contribution_for` split (`dynamic_return` /
-`type_specifier`) carries its cleanly-fitting consumers, and the
-machine-readable capability catalogue (`rigor plugins --capabilities`)
-ships. **`flow_contribution_for` was deleted as of ADR-52 WD3
-(2026-06-11)** — all five production users migrated to the
-`dynamic_return` / `type_specifier` DSL (receivers: Array/callable,
-methods: Array/callable, file_methods: callable); the hook now raises
-`ArgumentError` at load time if still defined. See CHANGELOG
-`### Removed` for the full migration table. The `diagnostics_for_file`
-escape valve remains.
-**Deferred (non-gating, demand-driven):** the author-helper boilerplate-reduction
-follow-ons (`Base#suggest`, `config_schema` defaults, `Plugin::Inflector`
-— [boilerplate plan](../design/20260602-plugin-boilerplate-reduction-plan.md)
-Phase 0c–0e). The per-interface test harnesses (`NodeRuleTest` /
-`DynamicReturnTest`) named below are likewise deferred until a plugin
-author needs them; per-node testability is already reachable through the
-`Analyzer.*_violations_for` split the migrations established.
+Status: **Accepted, 2026-06-02.**
 
-**Slice 1 implemented (2026-06-02):** the `node_rule` class DSL on
-`Plugin::Base` + `Base#node_rule_diagnostics` (the engine-owned walk) +
-runner / worker-session wiring. A plugin declares
-`node_rule(Prism::CallNode) { |node, scope, path| … }`; the engine walks each
-file's AST once (via `Source::NodeWalker`) and dispatches every reachable
-node to the rules whose `node_type` it satisfies, `instance_exec`'d on the
-plugin instance, so authors never hand-roll a traversal. It runs alongside
-the legacy `diagnostics_for_file` (now conceptually the `FileRule` escape
-valve), is a zero-cost no-op for plugins that declare no rules, and is
-isolated by the same per-plugin `rescue` boundary. Slice 1c adds
-`node_file_context` for two-pass (collect-then-validate) plugins. The slice-1
-working decisions are pinned below. Slice 1d adds `NodeContext` (lexical
-context for node rules). The **slice 2 design** (`flow_contribution_for` →
-`dynamic_return` + `type_specifier`) is recorded below, and its **engine
-surface is implemented** (the two DSLs + the two runner methods + the
-receiver-class / method-name gating, consulted at both dispatch sites
-alongside the deprecated `flow_contribution_for` fan-out — fully
-back-compatible, every existing consumer unchanged and green). Slice 2b
-migrated every cleanly-fitting consumer (`rigor-mangrove` → `dynamic_return`;
-`rigor-minitest` and `rigor-rspec`'s matcher narrowing → `type_specifier`);
-the rest legitimately stay on the deprecated `flow_contribution_for` escape
-valve (two contribution shapes the narrow DSLs do not express — `rigor-rspec`'s
-`let`-binding, `rigor-sorbet`, `rigor-activerecord`, `rigor-activestorage`; see
-the slice 2 § "Outcome"). **Slice 3 (2026-06-02):** the `FactProvider`
-naming + the machine-readable capability catalogue
-(`rigor plugins --capabilities`, see § "Machine-readable capability
-catalogue") landed, and `rigor-actionpack` — the last and most complex
-`diagnostics_for_file` walker — migrated onto `node_rule`, so **every
-bundled diagnostic-emitting plugin is now off the legacy walker**
-(fourteen on `node_rule`). **Not yet done (non-gating, demand-driven):**
-the deferred `dynamic_return` generalisation that would let the four
-escape-valve consumers migrate, and the author-helper boilerplate-reduction
-follow-ons (Phase 0c–0e).
+Grounding review:
+[`docs/design/20260601-plugin-mechanism-pre-1.0-review.md`](../design/20260601-plugin-mechanism-pre-1.0-review.md)
+§6 (the cross-plugin audit that motivated this ADR).
+
+## Summary
 
 Records the decision to finish the interface-segregation work that
 [ADR-2](2-extension-api.md) started: split the two remaining *imperative*
@@ -65,10 +16,6 @@ following PHPStan's gate/payload invariant. The fat `Plugin::Base` hooks
 remain as a deprecated escape valve for backward compatibility. This ADR
 revises the *hook model* of ADR-2; it does not change the flow-contribution
 semantics ADR-1 owns.
-
-Grounding review:
-[`docs/design/20260601-plugin-mechanism-pre-1.0-review.md`](../design/20260601-plugin-mechanism-pre-1.0-review.md)
-§6 (the cross-plugin audit that motivated this ADR).
 
 ## Context
 

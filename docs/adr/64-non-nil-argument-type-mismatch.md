@@ -1,18 +1,6 @@
 # ADR-64 — Non-nil argument-type-mismatch and the coerce barrier
 
-Status: **Accepted — the non-nil channel is built and gated.** The `nil`
-channel shipped FP-safely earlier this cycle (`a2775c7b` multi-overload,
-`0afc65ea` interface-alias; [ADR-62](62-mutation-testing-teeth-measurement.md)
-teeth sweep over CRuby `lib/`). The non-nil (`type_swap`) channel — the single
-largest remaining false-negative cluster, deferred behind Ruby's `coerce`
-protocol — now ships for **multi-overload** methods (WD1+WD2+WD3 below): the
-coerce-dispatch operators are excluded, and acceptance is decided on the RBS
-parameter type (`param_accepts_arg_class?`) over a single concrete RBS-known
-argument class. It met the gate it set for itself — **zero new firings across
-31 `rigor-survey` projects (including Mastodon's `app` + `lib`), with the
-mutation-teeth `type_swap` kill count rising** (kramdown 5 → 9, liquid 0 → 7). The pre-existing single-overload
-per-argument acceptance check is unchanged; the comparison operators it covers
-(`Integer#< : (Numeric)` is single-overload) keep their prior behaviour.
+Status: **Accepted, 2026-06-14.**
 
 Grounding: [`docs/notes/20260613-mutation-teeth-harness.md`](../notes/20260613-mutation-teeth-harness.md)
 (the sweep + the nil-channel landings), [ADR-62](62-mutation-testing-teeth-measurement.md).

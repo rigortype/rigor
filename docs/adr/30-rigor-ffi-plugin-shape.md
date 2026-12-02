@@ -2,6 +2,12 @@
 
 Status: **Accepted, 2026-09-03.**
 
+Grounding survey lives at
+[`docs/notes/20260525-ffi-library-survey.md`](../notes/20260525-ffi-library-survey.md)
+(five real `ffi` consumers + the four-repo tenderlove addendum).
+
+## Summary
+
 Records the decision to ship a
 core `rigor-ffi` plugin covering the common `ffi` gem machinery
 plus a family of per-library sub-plugins (`rigor-rbnacl`,
@@ -9,10 +15,6 @@ plus a family of per-library sub-plugins (`rigor-rbnacl`,
 boundary that lets the same core also serve projects targeting
 tenderlove's `ffx` gem (a strict FFI subset that transpiles to a
 C extension at gem install time).
-
-Grounding survey lives at
-[`docs/notes/20260525-ffi-library-survey.md`](../notes/20260525-ffi-library-survey.md)
-(five real `ffi` consumers + the four-repo tenderlove addendum).
 
 ## Context
 

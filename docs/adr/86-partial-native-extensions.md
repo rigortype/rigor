@@ -1,15 +1,13 @@
 # ADR-86 — Partial native extensions for residual hot paths (rejected; rigor-rs owns native speed)
 
-Status: **Accepted, 2026-07-14 — a standing REJECTION.** Replacing the remaining
-hot paths with C / Rust / Go extensions was evaluated against the v0.3.0
-campaign's closing profile and rejected: no residual kernel passes the
-criterion below, and native-speed demand routes to the rigor-rs sibling port.
-One demand-gated non-native candidate is recorded (WD4). Re-evaluation
-triggers are explicit; this ADR exists so the question is not re-litigated
-from zero.
+Status: **Accepted, 2026-07-14.**
 
 Grounding: [`20260713-corpus-perf-campaign.md`](../notes/20260713-corpus-perf-campaign.md)
 § "Closing re-profile" (the residual-profile bucketing this decision reads).
+
+## Summary
+
+Replacing the remaining hot paths with C / Rust / Go extensions was evaluated against the v0.3.0 campaign's closing profile and rejected: no residual kernel passes the criterion below, and native-speed demand routes to the rigor-rs sibling port.
 
 ## Context
 

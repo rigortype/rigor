@@ -1,23 +1,20 @@
 # ADR-97 — Index entries are not summaries: the ADR-index budgets and their gate
 
-Status: **Accepted, 2026-07-17 — implemented.** The agent contract's ADR list
-becomes a **premise set** — the foundation / conceptual core plus the standing
-policies, 10 entries against a cap of 12, everything else reached via the README.
-It lives in `AGENTS.md`, which `CLAUDE.md` pulls in with `@AGENTS.md`; the two
-files together fell from 163,981 → ~10,900 bytes of per-session context, and now
-carry the contract, which the auto-loaded file previously did not.
-`docs/adr/README.md` stays the complete index, its status column restored to a
-≤ 200-character status (141,169 → 17,061), with five long-standing blank rows
-that had been silently breaking the table's markdown rendering removed.
-`rigor-prior-art` is repointed at the ADR bodies, the `rigor-adr-author` density
-instruction is replaced by the membership rule + caps, and
-`spec/docs/agent_index_spec.rb` gates all of it under the existing
-`make docs-check`.
+Status: **Accepted, 2026-07-17.**
 
 Grounding: the measurements in § Context; commit `db8d01bf` (2026-05-29,
 "Compress CLAUDE.md and tidy AGENTS.md") — the same audit, the same fix, and the
 regression that motivates the gate; and the eight-ADR sample adjudication of the
 README's status cells recorded in § Context.
+
+## Summary
+
+The agent contract's ADR list
+becomes a **premise set** — the foundation / conceptual core plus the standing
+policies, 10 entries as of 2026-07-17 against a cap of 12, everything else reached via the README.
+`docs/adr/README.md` stays the complete index, its status column restored to a
+≤ 200-character status (141,169 → 17,061), with five long-standing blank rows
+that had been silently breaking the table's markdown rendering removed.
 
 ## Context
 

@@ -1,6 +1,8 @@
 # ADR-29 — Browser playground
 
-Status: **Accepted, 2026-05-23; implemented in v0.1.10–0.1.11.**
+Status: **Accepted, 2026-05-29.**
+
+## Summary
 
 Records the decision to build a browser-based Rigor playground — a
 text editor that shows real-time diagnostics and `annotate`-style
@@ -8,13 +10,7 @@ type comments — and how it should be hosted. Two approaches were
 evaluated: a fully in-browser WASM runtime (`ruby.wasm`) and a
 server-side API fronted by a static site. The **server-side API** is
 the accepted short-term path; a concrete set of gating conditions
-(WD6) defines when migration to in-browser WASM becomes viable. The
-server-side API + static frontend shipped as the
-`apps/rigor-playground/` plugin and the `rigor playground`
-command (local serving, with `rigor-rbs-inline` loaded at
-`require_magic_comment: false` per WD4 / ADR-32 WD10); deploying it
-to Cloudflare Pages / Fly.io is an ops step, and the ruby.wasm
-migration stays gated on WD6.
+(WD6) defines when migration to in-browser WASM becomes viable.
 
 **Amended 2026-05-25**: WD4 flips the default plugin set from
 empty to `rigor-rbs-inline` enabled (per [ADR-32](32-rbs-inline-comment-ingestion.md)
@@ -31,39 +27,6 @@ the equivalent per-rule override) so the new
 `:warning` — surfacing it, but de-emphasising exactly the example
 most likely to be the user's first interaction with the
 Playground.
-
-**Re-evaluated 2026-06-14**: the Option-A blockers below were
-assessed on 2026-05-23; the `ruby.wasm` ecosystem has since moved.
-`ruby/ruby.wasm` now publishes Ruby 4.0 builds (the
-`@ruby/4.0-wasm-wasi` package), and `rbwasm`'s from-source build
-links a bundle's gem C extensions — so the `prism`/`rbs` blocker is
-now a *build-and-verify* task, not a missing-upstream one. WD6 is
-revised with per-condition status; **WD8** records the concrete
-`rbwasm` build pipeline and **WD9** the in-browser transport, both
-implemented as the `apps/rigor-playground/wasm/` scaffolding.
-Crucially, the [try.ruby-lang.org](https://try.ruby-lang.org/playground/)
-hosting model (the wasm module served as a *static asset*)
-sidesteps blocker 4 entirely: the ~1 MB cap is a Cloudflare
-*Workers* script limit, not a Pages / static-CDN one — a 15 MB+
-wasm is just a cached file there, exactly as try.ruby ships it.
-This re-evaluation does **not** flip the production default: Option
-B remains the deployed backend until WD6 conditions ② and ③ are
-verified green. It moves the open work from "wait for upstream" to
-"run the gating `rbwasm` build spike."
-
-**Shipped 2026-06-14/15**: the gating build spike succeeded — the
-`psych`/`libyaml` static-link blocker was resolved
-(`Fix the psych/libyaml link so the playground wasm build is green`),
-the module now runs correctly in the browser VM (WD6 ③,
-`Make the playground wasm run correctly in the browser VM`), and the
-artifact is shrunk (strip + size-optimize + brotli pre-compress) and
-**published to Cloudflare R2 on release tags** (the
-`.github/workflows/playground-wasm.yml` `tags: v*` trigger is live),
-with a stable `-latest` pointer. The docs site
-(`rigor.typedduck.fail`) fetches and serves it as a static asset, so
-the public playground now runs **fully in-browser** with no backend.
-The local `rigor playground` CLI command keeps the Option-B Rack
-backend.
 
 ## Context
 

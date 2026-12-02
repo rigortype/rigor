@@ -1,6 +1,8 @@
 # ADR-8: Steep-inspired Improvements
 
-Status: **Accepted (working decisions).**
+Status: **Accepted, 2026-05-06.**
+
+## Summary
 
 Companion to the Rigor self-analysis
 report (informal) and the v0.0.5 Steep cross-check triage at

@@ -1,7 +1,14 @@
 # ADR-130 — Plugin-interface values: member dispatch, and `untyped` everywhere else
 
-Status: **Accepted, 2026-11-04, ratified by the maintainer.** Implemented: slice 1a landed in #2808, slice 1b in
-#2815, and slice 2 (#2686) in #2822.
+Status: **Accepted, 2026-11-04.**
+
+Tracked in: #929.
+
+Grounding: [`docs/notes/20261104-interface-types-prototype-measurement.md`](../notes/20261104-interface-types-prototype-measurement.md)
+(per-target deltas for all three drafts, the parity differential, sig-gen and lens output, the fixtures,
+allocation attribution). Ratified by the maintainer.
+
+## Summary
 
 The ADR covers only part of #929's value half: values typed by the plugin-facing interfaces under
 `Rigor::Plugin`. Three things are deferred, each with a re-entry condition:
@@ -21,10 +28,6 @@ The prototype was measured on `lib`, 48 plugin and example trees, and fourteen s
 Three review rounds reproduced findings on earlier drafts: eleven false positives and two structural
 divergences, nested tuple and hash-shape joins. All of them are fixtures. The false positives are silent
 under this draft, and the joins match master.
-
-Grounding: [`docs/notes/20261104-interface-types-prototype-measurement.md`](../notes/20261104-interface-types-prototype-measurement.md)
-(per-target deltas for all three drafts, the parity differential, sig-gen and lens output, the fixtures,
-allocation attribution).
 
 ## Context
 
@@ -261,7 +264,7 @@ Open questions that move with it:
 - Its consumers are half B, role inference and `hint.role-generalization.*`, and none of them is built.
 - `conforms-to _Reader` already resolves through `ConformanceChecker` without it.
 
-#929 stays open for all three.
+#929 tracks all three.
 
 ## Rejected alternatives
 
@@ -289,7 +292,7 @@ Open questions that move with it:
   with a changelog line.
 - **Negative:** the facet is lost at every join with another `untyped` value, and wherever ADR-67 WD3
   overrides it.
-- **Negative:** most of #929 stays open, and the general facet waits on its own measurement.
+- **Negative:** most of #929 is left to later work, and the general facet waits on its own measurement.
 - **Measured:**
   - +0.085% allocations on `lib` at the round-3 head. Before the nested merge, the draft 3 head measured
     +0.007% on `lib` and +0.005% on Mastodon `app`.

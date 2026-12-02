@@ -1,6 +1,6 @@
 # ADR-85 — Per-file seed bundles and lazy def-node handles (pre-pass incrementalization)
 
-Status: **Accepted — WD1 (incremental plugin-prepare cache threading) landed in [PR #81](https://github.com/rigortype/rigor/pull/81); WD2/WD3 (seed bundles + lazy handles) implemented in [PR #82](https://github.com/rigortype/rigor/pull/82); WD5 (the recorded def nesting carried on the handle) in [#707](https://github.com/rigortype/rigor/issues/707).** Completes the warm/incremental arc [PR #77](https://github.com/rigortype/rigor/pull/77) opened: a cache HIT already skips the discovery pre-pass; this ADR removes it from the MISS path — an `--incremental` recheck re-derives cross-file discovery from cached per-file bundles and parses only the files whose def bodies are actually demanded.
+Status: **Accepted, 2026-07-13.**
 
 Grounding: [`20260714-p6-seed-cache-recon.md`](../notes/20260714-p6-seed-cache-recon.md) (the measurement basis: cost split, ADR-54 test, demand statistics, merge-semantics audit) + [`20260713-corpus-perf-campaign.md`](../notes/20260713-corpus-perf-campaign.md) (the arc's origin).
 

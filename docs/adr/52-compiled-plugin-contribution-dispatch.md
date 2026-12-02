@@ -1,87 +1,20 @@
 # ADR-52 — Compiled plugin contribution dispatch
 
-Status: **Accepted — slices 1–6 implemented 2026-06-10/11; the full WD
-surface is complete** (remaining work demand-driven; the per-slice record
-follows). Slice 1 (WD1) landed 2026-06-10 (commits
-`67a552de` + `1deecb2f`: the compiled contribution table + the six engine
-call-site rewirings; gated per WD6 on byte-identical diagnostics over the
-Mastodon 6-plugin and GitLab 11-plugin corpora — the first GitLab sweep
-caught a real regression, a nameless `&:symbol` BlockArgumentNode raising in
-the new name gate and silently nil-ing the block type, fixed + pinned by
-regression specs in the second commit). Wall time is neutral at this slice,
-as designed: the global gate stays inert while legacy `flow_contribution_for`
-plugins are loaded, so the throughput win arrives with the WD3 migrations.
-**Slice 2 (WD2 static receiver-less form) implemented 2026-06-10** (`c3550b00`
-+ `cd5d5990`: `receivers:` optional, gate on `methods:` alone; migrated
-`rigor-units`). The **audit's slice-2 plugin targets were wrong** — see "Audit
-correction". **Slice 3 (run-time receiver-set callable) partly implemented**
-(`fb5aea04`/`0f1a64b2` engine + `be4c532c` rigor-activestorage, GitLab-corpus
-byte-identical); **rigor-activerecord is blocked** on the receiver-type gate
-(class-side paths are AST/`self_type`-keyed, model constants type as `Dynamic` —
-a migration attempt was made and reverted; see "rigor-activerecord blocker").
-**Slice 4 (run-time method-name-set callable) partly implemented**
-(`79dc790d` engine + `46b14280` rigor-lisp-eval / rigor-pattern examples,
-end-to-end-spec + demo byte-identical). **rigor-sorbet migrated 2026-06-11**:
-its `flow_contribution_for` became a `dynamic_return methods:` callable (the
-static assertion vocabulary ∪ `:absurd` ∪ a new `Catalog#method_names`
-enumerator) plus a `type_specifier methods: [:bind]` carrying `T.bind`'s
-self-narrowing fact (the dispatcher path only consumes `return_type` from the
-merge and the statement path only `post_return_facts`, so the split is
-behaviour-preserving — `T.absurd`'s `exceptional: :raises` slot was already
-dropped by the dispatcher's `Merger.merge(...).return_type`, the `bot` return
-carries the unreachability); side effects (absurd/reveal/assert-type
-recording, sigil gate) moved into the rule block; gated on the 63-example
-end-to-end integration spec + byte-identical `rigor check` on the strap and
-dependabot-core sorbet corpora. The migration also delivered the first big
-WD3 throughput win: dependabot-core (20 sig-heavy files) 1262.6s → 33.4s
-(~38×) — the ungated hook ran a catalog chain lookup (incl. a per-dispatch
-receiver re-type via `scope.type_of`) on every named call. **Slice 5a
-(per-file name-set gate + rigor-rspec) implemented 2026-06-11**: the last
-WD2 DSL form — `dynamic_return file_methods:` takes a callable receiving the
-file path, memoised per `(rule, path)`, mutually exclusive with `methods:`
-(one name gate, two scopes), nil-path fail-closed; rigor-rspec's let-binding
-`flow_contribution_for` migrated onto it (gate set = `LetScopeIndex#let_names`,
-a safe over-approximation of the block's line-scoped `let_block_at`), gated on
-the end-to-end integration spec + byte-identical demo + GitLab corpus.
-**rigor-activerecord migrated 2026-06-11 — the blocker is RESOLVED, and no new
-gate form was needed**: the 2026-06-11 blocker analysis fixated on `receivers:`
-gating (which the Dynamic-typed model constants defeat), but a **run-time
-`methods:` name gate never reads the receiver type** — the rule block keeps
-AR's own AST-constant / `self_type` / `type_of` resolution (the rigor-sorbet
-shape). The gate set is exactly the union of names AR's four paths can type:
-the static finder names ∪ every scope, association, and column name (+
-`column?` predicates) from the model index — so gating on it is byte-identical
-to the ungated hook by construction. The previously-proposed option A
-(Singleton-typing discovered constants) and option B (AST-keyed gate form) are
-both unnecessary and rejected. Gated on AR's 93-example end-to-end integration
-spec (the suite that caught the reverted `receivers:` attempt) + the GitLab
-corpus. **All five legacy users migrated; slice 5b (hook deletion) implemented
-2026-06-11**: `Plugin::Base#flow_contribution_for` deleted, both engine
-collectors' legacy branches removed, the `ContributionIndex` flow set +
-legacy-disables-global-gate rule removed, and a **load-time `ArgumentError`**
-raised for any plugin still defining the hook (silently-never-called is the
-worst failure mode for a third-party author) — pointing at the CHANGELOG
-migration note that maps each legacy idiom to its WD2 successor; ADR-2/ADR-37
-status lines, the plugin-author skill, internal-spec, and the READMEs swept.
-**Partially supersedes [ADR-34](34-toplevel-unresolved-self-call-default.md)**'s
-open questions, which still name `flow_contribution_for` as the toplevel-DSL
-registration mechanism a Rake/`bin/*` fix would use.
-**Slice 6 (single node-rule walk) implemented 2026-06-11**: an engine-owned
-`Plugin::NodeRuleWalk` does one `each_with_ancestors` pass per file dispatching
-to every matching `(plugin, rule)` — per-plugin `node_file_context` runs once
-before its rules, `is_a?` node-type matching preserved via a per-concrete-class
-memo, diagnostics bucketed per plugin and emitted in the old plugin-major order
-(byte-identical), isolation envelope reproduced. The WD surface is complete;
-remaining work is demand-driven (node-major re-sort deliberately not taken).
-Archetype: deliberative. Stakes: mid-high (touches the plugin contract and the
-engine's hottest path; precision-neutral by construction — the acceptance gate
-is byte-identical diagnostics).
+Status: **Accepted, 2026-06-10.**
 
 Grounding: [plugin-architecture structural audit
 (2026-06-10)](../notes/20260610-plugin-architecture-perf-audit.md), building on
 the [Mastodon](../notes/20260604-mastodon-allocation-profile.md) /
 [GitLab](../notes/20260604-gitlab-plugin-contribution-allocation.md) allocation
 profiles and the ADR-44 landings.
+
+Archetype: deliberative. Stakes: mid-high (touches the plugin contract and the
+engine's hottest path; precision-neutral by construction — the acceptance gate
+is byte-identical diagnostics).
+
+## Summary
+
+The previously-proposed option A (Singleton-typing discovered constants) and option B (AST-keyed gate form) are both unnecessary and rejected. **Partially supersedes [ADR-34](34-toplevel-unresolved-self-call-default.md)**'s open questions, which still name `flow_contribution_for` as the toplevel-DSL registration mechanism a Rake/`bin/*` fix would use.
 
 ## Context
 

@@ -1,19 +1,17 @@
 # ADR-101 — The branch elision may not rest on an optimistically nil-free carrier
 
-Status: **Accepted — implemented 2026-08-06.** `Inference::OptimisticOrigin` marks a value whose
-nil-freeness rests on the `%a{implicitly-returns-nil}` that `RbsDispatch` deliberately reads past, and
-the `if`/`unless` branch elision declines a certainty verdict carried by such a value. Measured over
-eleven projects: 47 of 2,060 verdicts are affected, diagnostics are byte-identical on every target in
-both directions, and a reproducible false positive on correct code is removed.
-
-**Follow-up (2026-09-24, [PR #1278](https://github.com/rigortype/rigor/pull/1278)) — literal hashes are no longer the example.** The Context's `MAP = { a: "x", b: "y" }.freeze; MAP[key]` no longer produces an optimistic carrier: a closed, non-empty `HashShape` now answers a computed key itself with the values `| nil` (`docs/internal-spec/inference-engine.md`, shape tier), so the read is honestly nilable. The decision is unchanged and still binds the reads that stay optimistic — a `Hash[K, V]` nominal, an open or empty shape, `Array#first`, a computed-index `Array#[]` — and the guard specs now build their carrier from those.
-
-**Follow-up (2026-09-24, [PR #1295](https://github.com/rigortype/rigor/pull/1295)) — the mark follows a destructure and a safe-navigation call.** Part of the deferred "further chains" row below is taken, on a reproducible false positive rather than corpus demand: `k, v = pairs.first` marks every fixed slot (a miss binds `nil` to each), a literal right-hand side marks slot by element, and `recv&.m` resolves to `recv`'s mark (it is `nil` whenever `recv` is). An element read stays outside — `pairs.first.last`, and `pairs.first&.last.abs`, since `&.` skips only one call — because it raises on a miss rather than producing a value. Measured over 19 survey targets plus Rigor's own tree: the new paths mark 49 distinct sites, diagnostics (7,335) and declined verdicts (285) are unchanged on every target. The binding rules are in `docs/internal-spec/inference-engine.md` (§ "That deferred-to answer…" and § Multi-Target Binder).
+Status: **Accepted, 2026-08-06.**
 
 Grounding: the [shape census](../notes/20260805-issue-286-if-unless-truthiness-elision-census.md) that
 found the third consumer, and the [provenance census](../notes/20260806-issue-286-optimistic-carrier-provenance-census.md)
 that measured it and retired the carrier-shape option. Both for
 [issue #286](https://github.com/rigortype/rigor/issues/286).
+
+## Summary
+
+**Follow-up (2026-09-24, [PR #1278](https://github.com/rigortype/rigor/pull/1278)) — literal hashes are no longer the example.** The Context's `MAP = { a: "x", b: "y" }.freeze; MAP[key]` no longer produces an optimistic carrier: a closed, non-empty `HashShape` now answers a computed key itself with the values `| nil` (`docs/internal-spec/inference-engine.md`, shape tier), so the read is honestly nilable. The decision is unchanged and still binds the reads that stay optimistic — a `Hash[K, V]` nominal, an open or empty shape, `Array#first`, a computed-index `Array#[]` — and the guard specs now build their carrier from those.
+
+**Follow-up (2026-09-24, [PR #1295](https://github.com/rigortype/rigor/pull/1295)) — the mark follows a destructure and a safe-navigation call.** Part of the deferred "further chains" row below is taken, on a reproducible false positive rather than corpus demand: `k, v = pairs.first` marks every fixed slot (a miss binds `nil` to each), a literal right-hand side marks slot by element, and `recv&.m` resolves to `recv`'s mark (it is `nil` whenever `recv` is). An element read stays outside — `pairs.first.last`, and `pairs.first&.last.abs`, since `&.` skips only one call — because it raises on a miss rather than producing a value. Measured over 19 survey targets plus Rigor's own tree: the new paths mark 49 distinct sites, diagnostics (7,335) and declined verdicts (285) are unchanged on every target. The binding rules are in `docs/internal-spec/inference-engine.md` (§ "That deferred-to answer…" and § Multi-Target Binder).
 
 ## Context
 

@@ -1,21 +1,6 @@
 # ADR-72 — Gemfile.lock-gated bundled RBS overlays
 
-Status: **Accepted — implemented 2026-06-17.** When a gem is locked in
-the project's `Gemfile.lock` but ships no RBS through any resolution
-path (the `:missing` coverage class), Rigor auto-loads a bundled
-per-gem RBS overlay for its core-class extensions, so a Rails project
-stops seeing a systematic false `call.undefined-method` on
-`3.minutes` / `"x".underscore` / `hash.symbolize_keys` while a project
-WITHOUT the gem still sees the genuine diagnostic. ActiveSupport is the
-first (v1: only) bundled overlay. Precision-additive in the FP-safe
-direction: the overlay can only *remove* a diagnostic, and only where
-the gem is actually loaded (so the method is real at runtime). Twin of
-the opt-in [`rigor-activesupport-core-ext`](../../plugins/rigor-activesupport-core-ext/)
-plugin, which it stands down for when loaded. **Amended 2026-12-01 to
-record what later work changed** (marked at WD1, WD2 and WD5): a second
-overlay (`addressable`, #2857) loads under a different gate, and WD2's
-"can only remove a diagnostic" holds only because the engine opens the
-receivers a partial overlay declares (#632).
+Status: **Accepted, 2026-06-17.**
 
 Grounding: the 2026-06-17 `evidence_tier` calibration feedback. A
 downstream consumer trusting `evidence_tier == "high"` as a true-positive

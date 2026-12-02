@@ -1,34 +1,8 @@
 # ADR-39 — Plugins may invoke their target library's safe methods directly
 
-Status: **Accepted, 2026-06-02.** The rule + harness are implemented and
-validated: `Rigor::Plugin::Inflector` (slice 2) invokes the real
-`ActiveSupport::Inflector` through the allow-list + rescue harness and
-carries **no built-in approximation** (an approximation would emit wrong
-facts → false positives; when the gem is absent it raises and the
-caller's isolation boundary degrades to silence), and the three
-consumers — `rigor-actionpack`,
-`rigor-activerecord`, `rigor-rails-routes` (slice 4) — are migrated onto
-it, deleting their hand-rolled inflection. Validated behaviour-preserving
-against every plugin's golden-master integration spec **and** both
-headline OSS corpora (Redmine and Mastodon `app + lib` rails-routes
-diagnostics byte-identical before/after). A follow-up audit applied the
-same rule to two more inflection reimplementations (`rigor-actionmailer`
-view-path `underscore`, `rigor-factorybot` factory `camelize`) and to a
-non-inflection case — `rigor-rspec-rails` now validates
-`have_http_status(:symbol)` against the **real
-`Rack::Utils::SYMBOL_TO_STATUS_CODE`** instead of a vendored snapshot
-(declining when Rack is absent), confirming the rule generalises beyond
-inflection to any target-library *fact* (data table) a plugin would
-otherwise approximate. **Deferred (follow-on):** slice
-3 (static ingestion of `config/initializers/inflections.rb` for
-project-custom inflections — the default ActiveSupport ruleset already
-covers the common cases; custom-rule isolation across projects in a
-long-lived LSP process is the open design point), the `Ruby::Box`
-isolation layer (slice 5 — the **chosen first-priority** isolation for
-target-library invocation; see § "Isolation of target-library
-invocation"), and the exact-version provisioning fallback (only if a
-cross-version behavioural difference is
-observed).
+Status: **Accepted, 2026-06-02.**
+
+## Summary
 
 Records the decision to let a Rigor plugin **load and invoke the pure,
 allow-listed methods of the library it targets**, through the same

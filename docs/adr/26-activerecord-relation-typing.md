@@ -1,6 +1,8 @@
 # ADR-26 — ActiveRecord relation typing
 
-Status: **Accepted, 2026-05-22 — implemented.**
+Status: **Accepted, 2026-05-22.**
+
+## Summary
 
 Records the design
 for typing `ActiveRecord::Relation`-returning call sites in
@@ -9,9 +11,7 @@ after a first implementation attempt regressed the project's
 false-positive discipline and was reverted. The decision is a
 four-part design whose only engine-side change is a narrow
 `call.undefined-method` exemption for plugin-declared "open" receiver
-classes. All five implementation slices landed; re-verified against
-Mastodon's `app/models` (237 models) with zero scope-on-relation
-false positives.
+classes.
 
 ## Context
 

@@ -1,13 +1,11 @@
 # ADR-94 — The inline-RBS reader: `RBS::InlineParser` and the rbs 3.x floor
 
-Status: **Accepted, 2026-07-16; WD2 corrected and closed 2026-07-17.** rbs 4.0 absorbed the
-inline implementation, which dissolves the premise
-[ADR-32](32-rbs-inline-comment-ingestion.md) chose its plugin boundary on. Migrating there is
-the right direction and is **deferred**: it costs the rbs 3.x floor, and dropping that floor
-is not planned for v0.3.0 or the versions near it. The `rigor-rbs-inline` plugin stays the
-reader. WD2's `UntypedFunction` defect was real and independent of the migration, as recorded
-— but this ADR misidentified its site and its symptom, and re-adjudication found it wider
-than a hand-written `.rbs`. It is fixed; see WD2 for what was actually true.
+Status: **Accepted, 2026-07-16.**
+
+Grounding: [`docs/notes/20260716-dspec-formal-spec-substrate-evaluation.md`](../notes/20260716-dspec-formal-spec-substrate-evaluation.md)
+§ "ADR-93 WD1 の実装" and the measurements below.
+
+## Summary
 
 > **Partially superseded by [ADR-32 WD11](32-rbs-inline-comment-ingestion.md#wd11--the-rbs-inline-gem-stays-the-reader-rbsinlineparser-is-not-yet-a-superset)
 > (2026-07-30).** This ADR's deferral premise — that migrating to
@@ -18,9 +16,6 @@ than a hand-written `.rbs`. It is fixed; see WD2 for what was actually true.
 > reason (`class << self` misattribution and four lost constructs in the
 > built-in parser). Read this ADR's deferral rationale as corrected by WD11,
 > not as still resting on a 3.x floor.
-
-Grounding: [`docs/notes/20260716-dspec-formal-spec-substrate-evaluation.md`](../notes/20260716-dspec-formal-spec-substrate-evaluation.md)
-§ "ADR-93 WD1 の実装" and the measurements below.
 
 ## Context
 

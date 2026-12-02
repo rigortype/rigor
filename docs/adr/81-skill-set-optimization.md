@@ -1,6 +1,12 @@
 # ADR-81 — Skill-set optimization: per-skill freshness + the `waza` evaluation stance
 
-Status: **Accepted — implemented 2026-07-05; routing-description audit 2026-09-16; `waza` review gate 2026-09-28; Links narrowed 2026-11-13.** Two standing decisions about how the user-facing `skills/` set is optimized and maintained: (1) the ADR-73 WD1 freshness criterion is generalized from the entry point to *every* skill body, realized by a "First: load the version-current copy" directive + a new `rigor skill --full <name>`; (2) a policy on which `waza` (the bundled skill evaluator) advisories are acted on. The mechanism detail for (1) lives in the [ADR-73](73-skill-driven-user-experience.md) amendment of the same date; this ADR records the reusable *criteria* and the evaluation stance.
+Status: **Accepted, 2026-07-05.**
+
+Grounding: the [ADR-73](73-skill-driven-user-experience.md) 2026-07-05 amendment; `CLAUDE.md` § "Evaluating skills with `waza`"; [ADR-74](74-offline-doc-access-and-llms-txt.md) (`rigor docs`); [ADR-50](50-release-engineering-and-stability-strategy.md) WD1 (v1.0 vocabulary freeze).
+
+## Summary
+
+Two standing decisions about how the user-facing `skills/` set is optimized and maintained: (1) the ADR-73 WD1 freshness criterion is generalized from the entry point to *every* skill body, realized by a "First: load the version-current copy" directive + a new `rigor skill --full <name>`; (2) a policy on which `waza` (the bundled skill evaluator) advisories are acted on. The mechanism detail for (1) lives in the [ADR-73](73-skill-driven-user-experience.md) amendment of the same date; this ADR records the reusable *criteria* and the evaluation stance.
 
 **Amendment (2026-09-16) — concise routing descriptions.** A review prompted by OpenAI's GPT-6 Astra guidance audited all 30 bundled contributor and user-facing skill descriptions. Each now states the owned action, a concrete trigger, and only a non-obvious routing boundary; implementation detail and example lists remain in the body or references. This applies WD4's per-skill judgment across the current set without introducing the blanket ≤60-word rule that WD4 rejects.
 
@@ -9,8 +15,6 @@ Status: **Accepted — implemented 2026-07-05; routing-description audit 2026-09
 > **Revisited 2026-11-13 — the Links half is narrowed by the Amendment below.** `waza check`'s Links section does not bind on a link that leaves the skill's own directory.
 
 **Amendment (2026-11-13) — Links binds on the target, not on the escape.** `waza check`'s Links section fails every relative link that leaves the skill's own directory, and stops there: it never resolves the target, so a renamed ADR reads exactly like a healthy link. Nine of the fifteen contributor skills cite `docs/` that way, so the 2026-09-28 amendment's "Links binds" would have meant deleting those citations or carrying a permanent failure. `link escapes skill directory` is therefore not a defect in `.claude/skills/`. What replaces it is a check that resolves: `spec/docs/link_integrity_spec.rb` covers both skill trees, under `make docs-check`. Links still binds on a target `waza` does resolve — one that stays inside the skill directory. In `skills/`, a repository link in a `SKILL.md` or its `references/` remains a defect, independently of `waza`: a user-facing skill names no repository paths at all, because the vendored copy is read far from this repository (§ Context). That tree's `README.md` is a contributor-facing index, is not packaged, and is not a skill.
-
-Grounding: the [ADR-73](73-skill-driven-user-experience.md) 2026-07-05 amendment; `CLAUDE.md` § "Evaluating skills with `waza`"; [ADR-74](74-offline-doc-access-and-llms-txt.md) (`rigor docs`); [ADR-50](50-release-engineering-and-stability-strategy.md) WD1 (v1.0 vocabulary freeze).
 
 ## Context
 

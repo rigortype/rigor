@@ -1,12 +1,8 @@
 # ADR-121 — Typing calls through Ruby refinements, and `Proc#refined`
 
-Status: **Accepted, 2026-10-09; implemented 2026-10-10; amended 2026-10-11 (WD7, positive
-knowledge).** Landed under #1670: the redefined-method decline (#1685), the include expansion (#1684),
-gem refine bodies (#1686), the query (#1729), the typed arm (#1747), and for Ruby 4.1's
-`Proc#refined` the signature (#1711), refined literals (#1738) and the `BlockAsMethod` field (#1744).
-WD7 closes #1796 and #1799, and with the own-definer proof #1740 and #1797's refinement cases. Open:
-the carry-overs under Consequences, #1669, and gem modules that gem source inference could make known
-(#1814). The normative rules are in `docs/internal-spec/inference-engine.md` § "Ruby refinements".
+Status: **Accepted, 2026-10-09.**
+
+Tracked in: #1670, #1669, #1814.
 
 Grounding: the design session of 2026-10-09 on #1664 and #1667, probes on master `54da094f0` and
 `7baff7b1f` (listed in #1670), CRuby `334b4ffa7f`'s `doc/syntax/refinements.rdoc` and

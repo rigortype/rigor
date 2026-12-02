@@ -1,14 +1,15 @@
 # ADR-132 — One reflective-call view for every analysis
 
-Status: **Accepted, 2026-11-12; no slice landed yet.** The maintainer ratified D1–D5 as
-recommended. The first slice (S0: the seam, its unit spec, the spelling matrix and the source
-ratchet at today's counts) changes no behaviour. Archetype: deliberative.
-Stakes: high — the seam is engine-wide and every behaviour slice moves diagnostics on correct code, though
-each slice is reversible on its own.
+Status: **Accepted, 2026-11-12.**
 
 Grounding: [`docs/notes/20261112-reflective-call-inventory.md`](../notes/20261112-reflective-call-inventory.md)
 (the 36-site inventory, a 14-project frequency survey, and the corrections two independent design consults
-made to it).
+made to it). The maintainer ratified D1–D5 as
+recommended.
+
+Archetype: deliberative.
+Stakes: high — the seam is engine-wide and every behaviour slice moves diagnostics on correct code, though
+each slice is reversible on its own.
 
 ## Context
 

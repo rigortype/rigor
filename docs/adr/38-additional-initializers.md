@@ -1,15 +1,13 @@
 # ADR-38 — Plugin-declared additional initializers
 
-Status: **Accepted, 2026-06-02.** The def-form
-`additional_initializers:` field + the `ScopeIndexer` nil-soundness-gate
-wiring are implemented, with `rigor-minitest` shipping the first
-declarations (`Minitest::Test` / `ActiveSupport::TestCase` /
-`Test::Unit::TestCase` → `setup`). The block-form variant (RSpec
-`before { }` / `let { }`, whose ivar writes live in a call block rather
-than a `DefNode`) has since been implemented too: the ivar
-write-collector descends declared call blocks behind
-`ScopeIndexer#block_initializer?`, and `rigor-rspec` ships the
-declarations.
+Status: **Accepted, 2026-06-02.**
+
+Grounding review:
+[`docs/design/20260601-plugin-mechanism-pre-1.0-review.md`](../design/20260601-plugin-mechanism-pre-1.0-review.md)
+§7.2 (selected as the highest-ROI, smallest extension-type to adopt from
+PHPStan).
+
+## Summary
 
 Records the decision to add a plugin `Manifest` field,
 `additional_initializers:`, that lets a plugin declare which non-`initialize`
@@ -20,11 +18,6 @@ The field feeds one existing engine gate (`ScopeIndexer`'s read-before-write
 nil soundness gate) so that ivars set in framework lifecycle methods
 (`setup`, `after_initialize`, dependency-injection setters) stop being widened
 with `nil` in sibling method bodies.
-
-Grounding review:
-[`docs/design/20260601-plugin-mechanism-pre-1.0-review.md`](../design/20260601-plugin-mechanism-pre-1.0-review.md)
-§7.2 (selected as the highest-ROI, smallest extension-type to adopt from
-PHPStan).
 
 ## Context
 

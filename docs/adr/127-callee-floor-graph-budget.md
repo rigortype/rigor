@@ -1,10 +1,8 @@
 # ADR-127 — The callee mutation floor answers a graph property, not a walk
 
-Status: **Accepted, 2026-11-01, with K = 64.** Implemented in [#2564](https://github.com/rigortype/rigor/pull/2564). The prototype measurements below were taken
-on `a53b68c4d` with an env-switched prototype and a reference patch. The work closes
-[#2520](https://github.com/rigortype/rigor/issues/2520) and leaves
-[#2521](https://github.com/rigortype/rigor/issues/2521) and
-[#2522](https://github.com/rigortype/rigor/issues/2522) open (WD4).
+Status: **Accepted, 2026-11-01.**
+
+Tracked in: #2521.
 
 Grounding: the #2104 bullet in [`inference-engine.md`](../internal-spec/inference-engine.md). The
 memo-key defects fixed in [#2516](https://github.com/rigortype/rigor/pull/2516),

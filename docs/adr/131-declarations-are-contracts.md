@@ -1,20 +1,22 @@
 # ADR-131 — Declarations are contracts: documented intent as an RBS authoring source
 
-Status: **Accepted, 2026-11-11 — implemented by [#3061](https://github.com/rigortype/rigor/pull/3061).** Ships `skills/rigor-rbs-contract/` (body, five `references/`, an eval
-suite) and amends the `rigor-type-oracle` skill and its `AGENTS.md` fragment so the two agree. Nothing in
-the engine changes. Archetype: deliberative. Stakes: mid — guidance only and reversible in one docs PR,
-but it decides what agents write into adopting projects' `sig/` and into RBS sent to
-`ruby/gem_rbs_collection`.
-
-**Amended 2026-11-11, after a field trial on rgl 0.6.7.** A witness counts only once its negative
-control has failed (WD7), and the skill gains a path for a new declaration set. Grounding:
-[`docs/notes/20261111-rbs-contract-field-trial-rgl.md`](../notes/20261111-rbs-contract-field-trial-rgl.md).
+Status: **Accepted, 2026-11-11.**
 
 Grounding: the collection audits
 ([2026-11-06](../notes/20261106-gem-rbs-collection-audit.md),
 [2026-11-10](../notes/20261110-gem-rbs-collection-audit-rerun.md)) and the pull requests they produced:
 ruby/gem_rbs_collection#1126 (retryable), #1129 (sidekiq) and #1130 (marcel). Also `50f4750fe`, which
 added § "Respect a declared `void`" to `docs/agents/type-authoring.md` for this repository only.
+
+Archetype: deliberative. Stakes: mid — guidance only and reversible in one docs PR,
+but it decides what agents write into adopting projects' `sig/` and into RBS sent to
+`ruby/gem_rbs_collection`.
+
+## Summary
+
+**Amended 2026-11-11, after a field trial on rgl 0.6.7.** A witness counts only once its negative
+control has failed (WD7), and the skill gains a path for a new declaration set. Grounding:
+[`docs/notes/20261111-rbs-contract-field-trial-rgl.md`](../notes/20261111-rbs-contract-field-trial-rgl.md).
 
 ## Context
 

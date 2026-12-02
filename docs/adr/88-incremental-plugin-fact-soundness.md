@@ -1,17 +1,6 @@
 # ADR-88 — Incremental plugin-fact soundness
 
-Status: **Accepted — WD1–WD4 implemented ([PR #89](https://github.com/rigortype/rigor/pull/89)); WD5 (per-consumer
-plugin-read tracking) deferred.** The `--incremental` snapshot's global fingerprint
-(config / gems / RBS env / `signature_paths:`) does NOT capture the values a plugin
-computes from files OUTSIDE those inputs — a Sorbet catalog built from an `.rbi`
-tree under `rbi_paths:`, an ActiveRecord model index from `db/schema.rb`. Editing
-such a file changes the types unchanged call sites resolve without moving any
-analyzed file, so the recheck serves a stale cached diagnostic. WD1 fingerprints
-the plugin **fact surface** (ADR-9 facts + ADR-60 producer values + an optional
-hook) and invalidates the snapshot when it moves. WD2 producer-izes the Sorbet
-catalog. WD3 records the `user_def_site_for` dependency edge. WD4 hardens the gate
-— and root-causes the pre-existing gitlab `--verify-incremental` red to a
-plugin-loader idempotency bug, not the hypothesized producer nondeterminism.
+Status: **Accepted, 2026-07-14.**
 
 Grounding: [`20260714-incremental-plugin-fact-audit.md`](../notes/20260714-incremental-plugin-fact-audit.md)
 (the recorder / catalog / snapshot-fingerprint map this ADR reads).

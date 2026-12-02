@@ -1,33 +1,8 @@
 # ADR-119 — Certainty on discovery facts, candidate-set reads over the resolution chain
 
-Status: **Accepted, 2026-10-01** (proposed 2026-09-28, revised to v16 on 2026-10-01), with every default in
-§ Open questions. Landed
-ahead of it, each on its own merits: #1551 (the layered def-nesting lookup) and #1563 (the
-`module_function` readings behind one helper, `lib/rigor/inference/module_function_state.rb`), both
-byte-identical; the gates of WD4–WD6 (#1566, `spec/rigor/declaration_facts/`); the
-`unpositioned_mixins` member (#1584, data only, nothing read it); and the resolution chain
-(#1578, `lib/rigor/scope/resolution_chain.rb`), an ADR-24 amendment that fixes #1567, #1568, #1571 and
-#1587 and is the first behaviour change in this line; #1593 (2026-10-01), which records the
-provably-run block shapes of #1592 (§ The chain); #1597 (witness fixtures for #1570, #1572, #1573 and
-#1594 that flip with their fixes); #1598 (#1548 closed: a seeded file's deferred ranges are re-walked
-and compared); #1600, which carries WD1's sibling pairs beside their members on every copy path, so
-WD1 is implemented with every sibling empty; and #1599, the cross-commit `call.wrong-arity`
-differential with its fixtures and CI job. **After acceptance (2026-10-01 to 2026-10-08), WD3 and all
-of WD2 but one typing site landed** through PR C's split (§ Migration):
-- WD2's candidate-set read: C1a #1602 (with #1610); its readers C1b #1605 (`SourceArity`, fixes
-  #1570), C1c #1606 (the relationship lints, instance side); the singleton side of the read, C2-a
-  #1621, and `SourceArity`'s singleton side, C2-c #1632; and the instance typing sites, C2-b1 #1629
-  (return inference) and C2-e #1620 (a pattern subject's `deconstruct`).
-- WD3's `possible` facts: C1d0 #1617, C1d-a #1623 (`lib/rigor/inference/scope_indexer/certainty.rb`),
-  C1d-b #1631 and C1d-c #1630.
+Status: **Accepted, 2026-10-01.**
 
-Not landed: C2's singleton typing site. `CallLadder::ProjectSingleton` still answers from
-`Scope#singleton_def_through_ancestors`, with only #1572's external-ahead decline in front of it (#3502).
-PR D (hook facts per includer) is deferred to a follow-up ADR. Other open follow-ups include #1651 (recover
-or accept C2-b1's typing loss before v0.5.0), #1573, #1591, #1609 and #1626. **Citation baseline:** `file:line` cites are at `origin/master` `fd10d71a7` (#1599
-merged); SI is
-`lib/rigor/inference/scope_indexer.rb`, RC is `lib/rigor/scope/resolution_chain.rb`, MA is
-`lib/rigor/inference/scope_indexer/mixin_accumulator.rb`.
+Tracked in: #1573, #3502, #1651, #1591, #1609, #1626.
 
 Grounding: the design-review rounds on #1531 and #1507, the fourteen drafts of this ADR reviewed
 adversarially on #1562, #1578's measurements (a Ruby witness suite, an 8,000-program fuzz, a mixin
@@ -37,8 +12,10 @@ allocation sweep, #1593's review, and the probes named in Context and WD2, each 
 own answer beside it. ADR-49 archetype: deliberative; stakes: high (the false-positive envelope of
 every ancestry read).
 
+## Summary
+
 **Scope.** Three decisions, three documents, each the smallest that holds. The **resolution chain** is
-ADR-24's (§ "Amendment 2026-09-28", landed): Ruby's linearisation, when it stands, and its dependency
+ADR-24's (§ "Amendment 2026-09-28", landed as of 2026-09-30): Ruby's linearisation, when it stands, and its dependency
 contract. **This ADR** owns the gates, certainty on facts, and candidate-set reads over that chain. A
 **follow-up ADR** owns concern hooks instantiated per includer. § The chain restates only what this ADR
 relies on.
@@ -848,8 +825,8 @@ Errata (2026-10-08), C2 splits and C2-b1 lands (the instance typing site; lane 2
   (the absent rule is moot at a typing site: no definer and an unsettled chain both fall through to `Dynamic`). The
   existence reads (`instance_self_answers?`, `self_call_method_known?`, the self-purity scan) stay on the union memo,
   because an existence read turning false adds `call.self-undefined-method` records; the recorder spec pins it.
-- *Pins.* #1594's pending example passes and is now a positive example; #1572's reads `UNKNOWN` at C2-b1 (`Dynamic`,
-  not yet typed from `Enumerable`); the conditional-include shapes are `[]`, tp-lost by design (Ruby with the
+- *Pins.* #1594's pending example passes and is now a positive example; #1572's reads `UNKNOWN` at C2-b1 (`Dynamic`;
+  C2-b1 did not type it from `Enumerable`); the conditional-include shapes are `[]`, tp-lost by design (Ruby with the
   condition unset raises, the other world's String is `M#foo`'s).
 - *The `bot` exception (adopted by the maintainer, 2026-10-08).* `Unknown` types `Dynamic`, except that where every
   project definer the chain holds types `bot`, the call types `bot`: `bot` reports nothing about a value, and the

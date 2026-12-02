@@ -1,17 +1,6 @@
 # ADR-78 — Reflexive over-fold and the `flow.always-truthy-condition` envelope
 
-Status: **Accepted — fully implemented 2026-06-26.** WD2 (`REFLECTIVE_SEND_METHODS` guard in `ConstantFolding.try_dispatch`, 2026-06-25) + the WD1 carry-over (the block-form over-fold guard in `ShapeDispatch.try_dispatch`) + WD3 (shape-carrier preservation for both `HashShape` and `Tuple`). `flow.always-truthy-condition`
-concludes a predicate is provably truthy when it folds to a
-`Type::Constant`. That conclusion is unsound when the constant came from
-an **over-fold** — a fold whose soundness holds only for a narrower form
-than the actual runtime expression. The concrete case is a reflective
-dispatch `receiver.public_send(method_name)` with a *runtime-variable*
-method name that folds to a single `Type::Constant` once the receiver
-keeps a foldable shape carrier. This ADR fixes the over-fold at its source
-(decline the reflective-send fold on a non-literal method name) rather than
-suppressing the rule, which both removes the false positive and **unblocks
-[ADR-76](76-effect-modeling-freeze-dup-shape-preservation.md) WD2**
-(shape-carrier preservation through `freeze` / `dup`).
+Status: **Accepted, 2026-06-26.**
 
 Grounding: the [2026-06-14 precision-foldgap recon note](../notes/20260614-precision-foldgap-recon.md)
 § "The one real fold gap" — the ADR-76 WD2 shape-preservation tier was

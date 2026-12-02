@@ -1,25 +1,18 @@
 # ADR-96 — Plugin target-gem declaration, the plugin-gap advisory, and presence-gated umbrella expansion
 
-Status: **Accepted, 2026-07-17. WD1 and WD2 implemented 2026-09-10 (#925).** `target_gems:`
-is a validated manifest field declared by the 34 bundled plugins that model a gem, read
-through `Plugin::BundledCatalog`; `rigor doctor` and `rigor skill describe` route their gap
-advisory through `Rigor::PluginGapAdvisory` and the two Rails-only constant tables are
-deleted. The advisory generalised the preserved `:fail` with them: it fires when the project
-locks gems Rigor models and enables **none** of the plugins that model them — today's Rails
-condition, stated over every framework rather than one. **WD3 (presence-gated umbrella
-expansion) remains proposed**, on the sequencing argument below. WD5 settles
-`plugins/rigor-rails/`'s status without deciding its future: the dead Gemfile framing
-comes out of the docs now, the meta-gem itself stays.
-
-Prompted by a question with no answer in the corpus: *when the next Rails major ships
-`ActionFoobar` as a core feature and Rigor adds `rigor-actionfoobar`, does an existing
-Rails project ever find out?* Today it does not — and the investigation found that the
-gap is neither hypothetical nor Rails-specific.
+Status: **Accepted, 2026-07-17.**
 
 Grounding:
 [`docs/notes/20260717-install-channel-evaluation.md`](../notes/20260717-install-channel-evaluation.md)
 § 6 (which flagged `rigor-rails`'s stale Gemfile framing as a loose end; this ADR is
 where that thread landed).
+
+## Summary
+
+Prompted by a question with no answer in the corpus: *when the next Rails major ships
+`ActionFoobar` as a core feature and Rigor adds `rigor-actionfoobar`, does an existing
+Rails project ever find out?* As of 2026-07-17, it does not — and the investigation found that the
+gap is neither hypothetical nor Rails-specific.
 
 ## Context
 

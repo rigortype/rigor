@@ -1,12 +1,6 @@
 # ADR-89 — Semantic propagation gates: declaration-shape and observed-key return summaries
 
-Status: **Accepted — WD1 (declaration-shape gate for ancestry / file-level dependents) + WD2 (observed-key
-return-summary gate for symbol dependents) implemented ([PR #90](https://github.com/rigortype/rigor/pull/90)).
-WD1's comment-ingesting-plugin off-switch replaced by a per-file source-RBS output digest (Amendment
-2026-09-28, [#1536](https://github.com/rigortype/rigor/issues/1536)).**
-Extends PR #88's B1 comment-only gate to BODY edits: a dependent is re-analyzed only when something it can
-consume actually changed. Sound only on top of ADR-88 — the plugin-fact value fingerprints are what make
-"the plugin-visible surface is unchanged" a checkable premise.
+Status: **Accepted, 2026-07-14.**
 
 Grounding: [`20260714-edit-shape-recon.md`](../notes/20260714-edit-shape-recon.md) (closure shapes; the S5a
 class-method edit → 341-file ancestry closure; `diags_changed = 0` across every comment shape) +

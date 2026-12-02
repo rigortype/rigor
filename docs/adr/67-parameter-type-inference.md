@@ -1,30 +1,18 @@
 # ADR-67 — Parameter type inference (the M3 frontier): call-site and in-body, precision-additive only
 
-Status: **Accepted — WD1 + WD3 + WD5 (capped fixpoint) implemented 2026-06-16; WD3
-argument-shape coverage extended 2026-07-06; the `check`-walk wiring (WD6, addendum below —
-its demand gate fired on a three-codebase protection scout) implemented 2026-07-19 behind the
-opt-in `parameter_inference:` gate; WD2 in-body inference stays deferred.** Re-opens the algorithm-corpora
-survey's "M3 — untyped-param → whole-method Dynamic: **EXCUSED, do not pursue**" verdict
-on new **protection-coverage** evidence. Method / ctor parameters default to `untyped`
-today (the gradual entry point); the pilot shows a param flowing into an ivar or
-receiver is the **dominant remaining protection hole on real apps**. The reconciliation
-with the robustness principle is the whole decision: inference may **sharpen downstream
-precision** but **never tighten a diagnostic at the parameter boundary**.
+Status: **Accepted, 2026-06-16.**
 
-The landed slice is the **substrate**: a call-site argument-union collector
-(`Inference::ParameterInferenceCollector`) keyed by `[class, method, kind]`, a
-`param_inferred_types` `DiscoveryIndex` side-table, and consumption in
-`build_method_entry_scope` (an undeclared parameter is seeded with its inferred type;
-an RBS-declared parameter wins). It runs as a **capped fixpoint** (WD5): each round
-re-types the project with the previous round's inferred parameters seeded, so a parameter
-passed *another* parameter is typed one hop further per round (cap 3, the `BodyFixpoint`
-convention, early-stop on convergence; round 1 alone is the single-level pass). A call
-site whose argument is a not-yet-typed parameter poisons the parameter *that round* (WD4),
-and it may type in a later round once its own argument resolves. It is wired into
-**`coverage --protection` only**: the `check` walk leaves the table empty, so its
-diagnostics are byte-identical and WD1's "never fire at the parameter boundary" holds *by
-construction* (an inferred type is a body local, never an RBS contract, and the boundary
-rules consult RBS).
+Grounding: the algorithm-corpora survey
+([`docs/notes/20260612-algorithm-corpora-survey.md`](../notes/20260612-algorithm-corpora-survey.md)
+M3 row — excused on *precision* grounds: leaf sort/number scripts have no call sites and
+a signature-less param IS the gradual entry point); the 2026-06-16 protection-uplift pilot
+([`docs/design/20260616-act-on-coverage-skill.md`](../design/20260616-act-on-coverage-skill.md)
+— M3 is the top `add_a_type_here` on faraday/haml/parser, the hand-typed `compile(node)` /
+`@template = template` wins); and the TypeProf-internals prior-art survey
+([`docs/notes/20260531-typeprof-internals-survey.md`](../notes/20260531-typeprof-internals-survey.md)
+— a param's type as "the union of every actual-argument type across all call sites").
+
+## Summary
 
 **Measured caveat (the 2026-06-16 verification, do not re-litigate):** the two ADRs cited
 as the headline cases are *not* moved, even with the fixpoint. parser's `unary_num`
@@ -59,15 +47,7 @@ holes are reached by dynamic dispatch / framework callbacks (`before_action`, mi
 which call-site inference fundamentally cannot see — the ceiling that motivates the still-
 deferred WD2 (in-body structural) inference for params with no resolvable call site.
 
-Grounding: the algorithm-corpora survey
-([`docs/notes/20260612-algorithm-corpora-survey.md`](../notes/20260612-algorithm-corpora-survey.md)
-M3 row — excused on *precision* grounds: leaf sort/number scripts have no call sites and
-a signature-less param IS the gradual entry point); the 2026-06-16 protection-uplift pilot
-([`docs/design/20260616-act-on-coverage-skill.md`](../design/20260616-act-on-coverage-skill.md)
-— M3 is the top `add_a_type_here` on faraday/haml/parser, the hand-typed `compile(node)` /
-`@template = template` wins); and the TypeProf-internals prior-art survey
-([`docs/notes/20260531-typeprof-internals-survey.md`](../notes/20260531-typeprof-internals-survey.md)
-— a param's type as "the union of every actual-argument type across all call sites").
+The reconciliation with the robustness principle is the whole decision: inference may **sharpen downstream precision** but **never tighten a diagnostic at the parameter boundary**.
 
 ## Context
 

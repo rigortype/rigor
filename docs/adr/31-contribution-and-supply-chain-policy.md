@@ -1,11 +1,10 @@
 # ADR-31 — Contribution and supply-chain policy
 
-Status: **Accepted, 2026-05-25; in force.**
+Status: **Accepted, 2026-05-29.**
 
-The policy is reflected
-in [`CONTRIBUTING.md`](../../CONTRIBUTING.md), `AGENTS.md`, and the
-`rigor-plugin-author` / `rigor-ffi-plugin-author` SKILLs (Phase 0.5
-routing). Records the project-wide contribution policy, organised by
+## Summary
+
+Records the project-wide contribution policy, organised by
 **change magnitude**:
 
 - **Minor focused changes anywhere in the repo** — code,

@@ -1,6 +1,7 @@
 # ADR-60: Pre-freeze plugin contract consolidation
 
-- Status: Accepted (2026-06-13)
+Status: **Accepted, 2026-06-13.**
+
 - Archetype: mechanical-policy (WD1, WD2, WD4, WD5) + deliberative (WD3)
 - Stakes: moderate — three deliberate pre-1.0 BC breaks, but every affected
   consumer is bundled in this repository and the ADR-52 slice-5b migration

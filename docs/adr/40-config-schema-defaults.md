@@ -1,22 +1,18 @@
 # ADR-40 — `config_schema` declared defaults (`{kind:, default:}`)
 
-Status: **Accepted, 2026-06-02.** The `{kind:, default:}` extended
-`config_schema` value form + the `Manifest#config_defaults` accessor +
-the `Plugin::Base#config` default-merge are implemented, with
-`rigor-statesman` / `rigor-pundit` / `rigor-actioncable` (and further
-plugins, incrementally) migrated off the `DEFAULT_*`-constant idiom.
-Back-compatible: the bare-kind value form (`"key" => :string`) is
-unchanged.
+Status: **Accepted, 2026-06-02.**
+
+Grounding plan:
+[`docs/design/20260602-plugin-boilerplate-reduction-plan.md`](../design/20260602-plugin-boilerplate-reduction-plan.md)
+§ Phase 0d (the `config.fetch` + `DEFAULT_*` duplication, count 17).
+
+## Summary
 
 Records the decision to let a plugin's `config_schema` declare a
 **default value** alongside the value kind, so the engine merges
 declared defaults under the user config and the `DEFAULT_*`-constant +
 `config.fetch("key", DEFAULT_KEY)` idiom — repeated in ~17 bundled
 plugins — retires.
-
-Grounding plan:
-[`docs/design/20260602-plugin-boilerplate-reduction-plan.md`](../design/20260602-plugin-boilerplate-reduction-plan.md)
-§ Phase 0d (the `config.fetch` + `DEFAULT_*` duplication, count 17).
 
 ## Context
 

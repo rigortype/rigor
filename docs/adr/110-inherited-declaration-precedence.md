@@ -1,16 +1,14 @@
 # ADR-110 — An inherited declaration does not outrank the receiver's own `def`
 
-Status: **Accepted, 2026-09-09 — implemented by [#856](https://github.com/rigortype/rigor/issues/856).**
-This ADR answers [#744](https://github.com/rigortype/rigor/issues/744) half 2, the question
-[#745](https://github.com/rigortype/rigor/pull/745) deliberately left open when it fixed half 1. WD1 and
-WD3 landed together with WD5's corpus measurement, recorded under WD5 below; Clause A gained a third
-condition during implementation, marked as an amendment where it is stated. Archetype:
-deliberative. Stakes: high — it moves a precedence the whole dispatcher rests on, its blast radius is
-every project whose classes override a signed ancestor method, and it sits directly on the
-false-positive envelope.
+Status: **Accepted, 2026-09-09.**
 
 Grounding: [#744](https://github.com/rigortype/rigor/issues/744) (repro, and the four live redmine
 sites), [#745](https://github.com/rigortype/rigor/pull/745) (half 1, measured 82 → 6 on redmine).
+
+Archetype:
+deliberative. Stakes: high — it moves a precedence the whole dispatcher rests on, its blast radius is
+every project whose classes override a signed ancestor method, and it sits directly on the
+false-positive envelope.
 
 ## Context
 

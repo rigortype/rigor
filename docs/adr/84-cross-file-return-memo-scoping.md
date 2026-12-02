@@ -1,6 +1,6 @@
 # ADR-84 — Cross-file return-memo scoping and the taint-precise store gate
 
-Status: **Accepted — WD1 (memo profile counters + recording-soundness pin) landed in [PR #79](https://github.com/rigortype/rigor/pull/79); WD2 (run-scoped bucket + dependency cache-and-replay) and WD3 (event-taint store gate) implemented (this PR, gates below), each gated on byte-identical corpus diagnostics + the WD1 counters showing the targeted refusal mass converting to hits.** Two designs this ADR-cycle produced were killed by their own measurement and are recorded in WD4 so they are not re-chased. WD6 (the top-result exemption that bounds a mutually recursive component's walk) landed for [#872](https://github.com/rigortype/rigor/issues/872).
+Status: **Accepted, 2026-07-13.**
 
 Grounding: [`20260713-corpus-perf-campaign.md`](../notes/20260713-corpus-perf-campaign.md) (mail +2.05M / +10.8% attributed to per-call-site callee evaluation at PR #62) + the [PR #79](https://github.com/rigortype/rigor/pull/79) counter tables (reproduced in § Context — the decision evidence).
 

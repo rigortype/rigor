@@ -1,8 +1,13 @@
 # ADR-44 — Per-dispatch / per-narrow allocation churn (Scope, CallContext)
 
-Status: **Accepted — body-scope chain collapse + allocation hygiene landed; mutable pooling rejected; field-regrouping downgraded (object-shape benchmark shows it cuts size, not allocation count).**
+Status: **Accepted, 2026-06-04.**
 
-After the plugin-contribution path was de-churned (ADR-37 collectors:
+Grounding: [`docs/notes/20260604-gitlab-plugin-contribution-allocation.md`](../notes/20260604-gitlab-plugin-contribution-allocation.md)
+and [`docs/notes/20260604-mastodon-allocation-profile.md`](../notes/20260604-mastodon-allocation-profile.md).
+
+## Summary
+
+As of 2026-06-04, after the plugin-contribution path was de-churned (ADR-37 collectors:
 `dynamic_returns` snapshot memo, lazy accumulation, and the
 `Registry#contribution_index`), profiling `rigor check` on a plugin-heavy
 real app (GitLab FOSS, `app/{controllers,mailers,workers,services}` =
@@ -15,9 +20,6 @@ This ADR records why the tempting structural rewrite (mutable, pooled
 scope / context) is **rejected** on false-positive-discipline grounds,
 what incremental allocation hygiene **landed**, and the **sanctioned**
 (but deferred) field-regrouping direction.
-
-Grounding: [`docs/notes/20260604-gitlab-plugin-contribution-allocation.md`](../notes/20260604-gitlab-plugin-contribution-allocation.md)
-and [`docs/notes/20260604-mastodon-allocation-profile.md`](../notes/20260604-mastodon-allocation-profile.md).
 
 ## Context
 

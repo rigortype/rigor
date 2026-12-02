@@ -1,21 +1,6 @@
 # ADR-111 — Where a refinement is written in a `.rb` file: one carrier, no Rigor-only comment dialect
 
-Status: **Superseded by [ADR-112](112-extrbs-comment-channel.md), 2026-09-19.** The maintainer ruled
-#996 the other way: Rigor reads a `# @extrbs` channel, and Rigor itself writes the `%a{}` into the
-generated signature. The measurements below are that ADR's grounding and stay valid. The
-recommendation and WD1–WD4 do not stand. The text below is the Proposed draft as it was.
-
-Original status: **Proposed, 2026-09-12; revised the same day with the Steep measurement.** Rules on
-[#996](https://github.com/rigortype/rigor/issues/996). Recommends **reaffirming** that Rigor has no
-comment dialect of its own: a refinement in a `.rb` file rides the `%a{rigor:v1:…}` annotation the RBS
-grammar already defines, beside a plain type position that states its erasure, and never inside one.
-Nothing is implemented. The precondition the first draft left open — Steep — is now measured, and it
-moved one thing: the own-line `%a{}` form the manual documents is a hard error under Steep's inline
-mode, so the **same-line** form is the only spelling this ADR recommends, and
-[#998](https://github.com/rigortype/rigor/issues/998) — Rigor's own reader dropped that form until
-[PR #1018](https://github.com/rigortype/rigor/pull/1018) — is the
-prerequisite for recommending it, not a follow-up. Re-evaluation trigger (i) has half-fired; WD5 says
-what the other half now means. The maintainer decides.
+Status: **Superseded, 2026-09-19.** Superseded by [ADR-112](112-extrbs-comment-channel.md).
 
 Grounding:
 [`docs/notes/20260912-inline-refinement-carrier-probe.md`](../notes/20260912-inline-refinement-carrier-probe.md)
@@ -24,6 +9,13 @@ Steep 2.0.0 in inline mode, with the probe script and the Steepfile;
 [#997](https://github.com/rigortype/rigor/issues/997) for the two failure modes of the naive spelling,
 independent of this ruling and in flight as [PR #1005](https://github.com/rigortype/rigor/pull/1005);
 #998 for the defect WD5 makes the prerequisite, open with no PR at the time of writing.
+
+## Summary
+
+The maintainer ruled
+#996 the other way: Rigor reads a `# @extrbs` channel, and Rigor itself writes the `%a{}` into the
+generated signature. The measurements below are that ADR's grounding and stay valid. The
+recommendation and WD1–WD4 do not stand. The text below is the Proposed draft as it was.
 
 ## Context
 

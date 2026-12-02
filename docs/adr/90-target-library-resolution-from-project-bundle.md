@@ -1,15 +1,6 @@
 # ADR-90 — Target-library resolution from the analyzed project's bundle
 
-Status: **Accepted, 2026-07-16.** Implemented: the ADR-39 isolation layer
-(`lib/rigor/plugin/isolation.rb`) falls back to requiring a target library
-from the analyzed project's bundler install tree when Rigor's own gem
-environment does not carry it (WD1); the isolation worker's rescue
-clauses are `::`-qualified so a failed require declines cleanly instead of
-killing the worker (WD2, the EOFError regression); and `rigor plugins`
-probes `Plugin::Inflector.available?` when an inflection-consuming plugin
-is loaded, warning on silent degradation (WD3). Verified end-to-end
-against a standalone `gem install rigortype` run on a Rails app both with
-and without an installed project bundle.
+Status: **Accepted, 2026-07-16.**
 
 Grounding: the 2026-07-16 standalone-install scenario run (a fresh
 `GEM_HOME`, no Bundler context, `rigor check` on a Rails app), where

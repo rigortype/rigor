@@ -1,15 +1,14 @@
 # ADR-83 — Dynamic-origin algebra: keep union arms over absorbing into `Dynamic`
 
-Status: **Accepted, 2026-07-11.** The founding-era dynamic-origin **join** algebra in
-[`value-lattice.md`](../type-specification/value-lattice.md) (`T | Dynamic[U] = Dynamic[T | U]`) is
-**superseded** — the engine deliberately does not implement it, and a spike confirmed implementing it has
-zero user-visible value and points the wrong way (it absorbs concrete union arms into `Dynamic`). The
-normative behaviour becomes what the engine actually does: `union` keeps distinct arms, and flow narrowing
-concretizes a guarded `Dynamic`. The spec is revised to match in the same change.
+Status: **Accepted, 2026-07-11.**
 
 Grounding: [2026-07-11 dynamic-facet algebra spike](../notes/20260711-dynamic-facet-algebra-spike.md)
 (measurement) + the [2026-07-11 spec audit ledger](../notes/20260711-docs-audit-type-spec.md) that surfaced
 the divergence.
+
+## Summary
+
+The founding-era dynamic-origin **join** algebra in [`value-lattice.md`](../type-specification/value-lattice.md) (`T | Dynamic[U] = Dynamic[T | U]`) is **superseded** — the engine deliberately does not implement it, and a spike confirmed implementing it has zero user-visible value and points the wrong way (it absorbs concrete union arms into `Dynamic`).
 
 ## Context
 

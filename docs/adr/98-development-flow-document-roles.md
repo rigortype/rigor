@@ -1,13 +1,6 @@
 # ADR-98 — Development-flow document roles: handoff, issues, changelog
 
-Status: **Accepted, 2026-07-17 — implemented.** The backlog moves to GitHub Issues
-(45 issues migrated after per-item adjudication, triage vocabulary + `area:*`
-labels created, `v0.3.0` / `v1.0.0` Milestones opened); `docs/ROADMAP.md` is
-**deleted**; `docs/CURRENT_WORK.md` becomes a full-replace session handoff
-(75,344 → ~4,100 bytes over the day, two rewrites); `CHANGELOG.md` is unchanged.
-The engineering-skills configuration lands under `docs/agents/` with a root
-`CONTEXT.md` glossary. Gated in `spec/docs/agent_index_spec.rb` under
-`make docs-check`.
+Status: **Accepted, 2026-07-17.**
 
 Grounding: the same-day autopsies of both files (below), and
 [ADR-97](97-adr-index-budgets.md)'s two criteria, which this ADR extends from

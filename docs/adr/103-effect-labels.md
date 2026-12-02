@@ -1,17 +1,8 @@
 # ADR-103 — Effect labels: an opt-in, snapshot-first effect system
 
-Status: **Accepted, 2026-08-16 — implemented; the effect system shipped as the v0.3.4 headline (`rigor effects`, `rigor effects update`, `rigor effects check`), with 13 of the 18 implementation issues under [#376](https://github.com/rigortype/rigor/issues/376) closed.** Records the decisions reached while designing the effect system in
-[`docs/design/20260816-effect-labels.md`](../design/20260816-effect-labels.md) (the design note;
-its § 13 lists the choices, this ADR fixes them as working decisions; WD13, coexistence with
-`rigor check`, was added the same day; WD14, the pre-implementation decisions, and WD15, the
-v0.4.0 default-on ruling and its preconditions, both on 2026-08-17; WD16, which resolves five of
-those six preconditions, on 2026-08-22 — the sixth is the release-notes migration note, written at
-the release, so nothing about the default changes before the flip; WD17, which rules that the declared
-lane is never judged and names the snapshot gate as what enforces it, on 2026-08-24; WD18, which moves the
-flip from v0.4.0 to v0.5.0, on 2026-10-26). Two items remain open, both
-deferrable to the view slices. Implementation is sliced as GitHub issues under the umbrella
-[#376](https://github.com/rigortype/rigor/issues/376) (18 tracer-bullet slices, #377–#394; tracker
-convention: [ADR-98](98-development-flow-document-roles.md)).
+Status: **Accepted, 2026-09-10.**
+
+Tracked in: #376, #394.
 
 Grounding: Steins' implemented model
 ([why-effects](https://github.com/rigortype/steins/blob/master/docs/why-effects.md),
@@ -23,6 +14,20 @@ and the repository facts gathered on 2026-08-16 (design note § 14) — chiefly 
 method-level call graph, that `rigor:v1:pure` is spec'd but unimplemented, and that the
 2026-07-15 PHPStan-rules re-survey rejected inferred-purity rules as high-FP
 ([`docs/notes/20260715-phpstan-rules-survey-rigor-reevaluation.md`](../notes/20260715-phpstan-rules-survey-rigor-reevaluation.md)).
+
+## Summary
+
+Records the decisions reached while designing the effect system in
+[`docs/design/20260816-effect-labels.md`](../design/20260816-effect-labels.md) (the design note;
+its § 13 lists the choices, this ADR fixes them as working decisions; WD13, coexistence with
+`rigor check`, was added the same day; WD14, the pre-implementation decisions, and WD15, the
+v0.4.0 default-on ruling and its preconditions, both on 2026-08-17; WD16, which resolves five of
+those six preconditions, on 2026-08-22 — the sixth is the release-notes migration note, written at
+the release, so nothing about the default changes before the flip; WD17, which rules that the declared
+lane is never judged and names the snapshot gate as what enforces it, on 2026-08-24; WD18, which moves the
+flip from v0.4.0 to v0.5.0, on 2026-10-26). Implementation is sliced as GitHub issues under the umbrella
+[#376](https://github.com/rigortype/rigor/issues/376) (18 tracer-bullet slices, #377–#394; tracker
+convention: [ADR-98](98-development-flow-document-roles.md)).
 
 ## Context
 
@@ -355,8 +360,8 @@ should not need a plugin before it can write one. What changes is the claim — 
 table called that layer "shared" and its spelling agreement a MUST, which Steins does not today
 support, so the row becomes Rigor-owned and proposed upstream. Alignment is therefore not a blocker
 in either direction: a spelling Steins later insists on lands through `retired:` plus a vocabulary
-bump, which is the mechanism that exists for exactly this, and #378 stays open as the upstream
-conversation rather than as a gate.
+bump, which is the mechanism that exists for exactly this, and #378 is the upstream conversation
+rather than a gate.
 
 **3 — The WD13 budget: the CI `effect-budget` job is the arbiter.** The 2026-08-19 local measurement
 that reported the budget failing was retracted against a fuller, quieter measurement two days older;

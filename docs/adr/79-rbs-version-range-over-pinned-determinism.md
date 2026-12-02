@@ -1,11 +1,6 @@
 # ADR-79 — RBS version-range fidelity over checker-pinned determinism
 
-Status: **Accepted, 2026-06-26.** Rigor keeps reading core/stdlib RBS from the `rbs`
-gem the project resolves within the gemspec's `rbs >= 3.0, < 5.0`; version-driven diagnostic
-variation is treated as correct-by-construction, not a determinism defect. Determinism is
-bought tactically (the rbs-compat CI matrix + the `core_overlay` / `gem_overlay` escape
-hatches), and a Rigor-held bundled core RBS is recorded as a **deferred, opt-in** option —
-not adopted.
+Status: **Accepted, 2026-06-26.**
 
 Grounding: upstream [rigortype/rigor#22](https://github.com/rigortype/rigor/pull/22)
 ("Fix RBS 3.x compatibility", fixes #21) which added the `Gemfile.rbs-compat` CI job running

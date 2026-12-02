@@ -1,12 +1,10 @@
 # ADR-23 — Diagnostic triage command (`rigor triage`)
 
-Status: **Accepted, 2026-05-20; slices 1+2+3+4 implemented in v0.1.9.
-WD6 (info excluded from the volume views by default) implemented in
-v0.2.3.**
+Status: **Accepted, 2026-05-23.**
 
-`lib/rigor/triage/` carries the catalogue; `rigor triage` is a
-production subcommand. Plugin-contributed recognisers (WD2 extension
-point) remain deferred. Records the design of a `check`-derived
+## Summary
+
+Records the design of a `check`-derived
 subcommand that summarises a project's diagnostic stream — rule-ID
 distribution, per-file hotspots, and heuristic "why" hints. Companion
 to [ADR-22](22-baseline-and-project-onboarding.md): ADR-22 records

@@ -1,11 +1,8 @@
 # ADR-13 — `TypeNode` resolver plugin hook + TypeScript-utility-type adapter
 
-Status: **Accepted, 2026-05-11; implemented in v0.1.4.**
+Status: **Accepted, 2026-05-23.**
 
-`lib/rigor/type_node/` carries the resolver infrastructure;
-`plugins/rigor-typescript-utility-types/` is the production
-plugin. ADR-16 follow-up (resolver-chain wiring for the
-synthetic-method tier) remains demand-driven.
+## Summary
 
 Three parts of the design below were not built as written
 (2026-12-01). The plugin maps only the five shape projections, and

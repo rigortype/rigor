@@ -1,13 +1,6 @@
 # ADR-49 — ADR authoring guidelines (a rubric for necessary-and-sufficient ADRs)
 
-Status: **Accepted — in force (living rubric), 2026-06-05.** Establishes a
-shared, archetype-aware rubric for writing and scoring Rigor's ADRs. Its
-purpose is operational: drive the authoring (including semi-automated
-drafting) of ADRs that carry **necessary and sufficient** information —
-neither thin enough to send the next implementer back to a full code
-read, nor padded past what the decision's stakes justify. The rubric is a
-living document; refine the axes when the corpus teaches us a new failure
-mode.
+Status: **Accepted, 2026-06-05.**
 
 Grounding: the in-repo ADR corpus itself (ADR-0 … ADR-48), scored against
 this rubric in
@@ -19,6 +12,17 @@ systematic drift). The high-water exemplars cited below —
 [ADR-43](43-rbs-complete-ancestor-resolution.md),
 [ADR-46](46-incremental-dependency-graph.md) — and the appropriately
 concise [ADR-40](40-config-schema-defaults.md) are the calibration set.
+
+## Summary
+
+Establishes a
+shared, archetype-aware rubric for writing and scoring Rigor's ADRs. Its
+purpose is operational: drive the authoring (including semi-automated
+drafting) of ADRs that carry **necessary and sufficient** information —
+neither thin enough to send the next implementer back to a full code
+read, nor padded past what the decision's stakes justify. The rubric is a
+living document; refine the axes when the corpus teaches us a new failure
+mode.
 
 ## Context
 
@@ -127,8 +131,8 @@ N/A is not zero: an exempted axis is **removed from the denominator** (§4).
    > WD1 status, `Tracked in` pointers with no state words, a changed decision as a
    > dated `## Amendment`, and no progress history in the ADR. *1*: a state word or a progress clause left in the
    > status block. *0*: the status block or an undated body sentence presents a
-   > falsifiable claim as current. The text above still scores the ADRs not yet
-   > converted, which #3505's gate lists, until that list is empty.
+   > falsifiable claim as current. The text above still scores the ADRs on
+   > #3505's legacy list, until that list is empty.
 7. **Connectedness.** Cross-references that place the ADR in the design web —
    adjacent ADRs, duals, the binding spec. *2*: names neighbours and their
    relation (ADR-43 ↔ ADR-26 as inverse knobs; → ADR-24's

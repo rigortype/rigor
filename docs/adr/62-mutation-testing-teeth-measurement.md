@@ -1,12 +1,6 @@
 # ADR-62 — Mutation-testing the analyzer (false-negative / teeth measurement)
 
-Status: **Accepted — harness + first fixes landed 2026-06-13; the methodology and its
-adjudication discipline are in force; the remaining backlog is demand-gated.** A dev-only
-mutation harness (`tool/mutation/`) breaks analyzed code in type-visible ways and reads
-*surviving* mutants as false-negative candidates — the dual of Rigor's anti-false-positive
-discipline. A `lib/rigor` sweep produced a ranked backlog; two fixes have landed from it
-(union-receiver undefined-method teeth; RBS class-alias resolution), one candidate was
-adjudicated as *deliberate silence* and deferred, and the rest is recorded below.
+Status: **Accepted, 2026-06-13.**
 
 Grounding: [`docs/notes/20260613-mutation-teeth-harness.md`](../notes/20260613-mutation-teeth-harness.md)
 (mechanism, the sweep tables, per-cluster triage).

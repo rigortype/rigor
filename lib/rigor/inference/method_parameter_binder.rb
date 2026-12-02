@@ -304,7 +304,8 @@ module Rigor
         # overriding one of its hooks binds the hook's declared parameters, as an empty RBS declaration of the
         # subclass would through RBS's own inheritance.
         kind = def_node.receiver.is_a?(Prism::SelfNode) || @singleton ? :singleton : :instance
-        MethodDispatcher::RbsDispatch.def_declaration(@environment, @class_path, kind, method_name, @scope)
+        MethodDispatcher::RbsDispatch::MethodLookup.def_declaration(@environment, @class_path, kind, method_name,
+                                                                    @scope)
       end
 
       # Bind each parameter slot to the union of the matching parameter types across every

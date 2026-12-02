@@ -23,7 +23,7 @@ module Rigor
     # `record_dependencies:`. The implicit-self veto genuinely READ the ancestor's declaration sites to
     # decide a binding, so its walk records them. A dispatch lookup asking "does some ancestor happen to
     # declare this?" did not, and filing an edge for it would mislabel the lookup as an ancestry edge —
-    # which is why `RbsDispatch.each_source_ancestor_candidate` read the raw discovery tables instead of
+    # which is why `RbsDispatch::MethodLookup.each_source_ancestor_candidate` read the raw discovery tables instead of
     # this walk. The suppression is #992's {Analysis::DependencyRecorder.withhold} around the walk, NOT
     # a flag threaded into `Scope`: an ADR-2 plugin-facing bypass of dependency recording would produce
     # a silently stale warm cache that no diagnostic diff can show.

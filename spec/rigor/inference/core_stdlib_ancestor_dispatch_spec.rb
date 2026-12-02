@@ -8,7 +8,7 @@ require "spec_helper"
 # `class SubHash < Hash` answering `Dynamic[top]` to `has_key?` while `{}.has_key?` folded was the
 # largest single opacity family in the 2026-09-01 corpus sweep (oj's `Oj::EasyHash`, 26 sites;
 # kramdown's `Kramdown::Utils::StringScanner < ::StringScanner`, 26 more). The resolution goes into
-# `RbsDispatch.lookup_method` rather than a new tier, because `dispatch_one` keys `self`, `instance`,
+# `RbsDispatch::MethodLookup.lookup_method` rather than a new tier, because `dispatch_one` keys `self`, `instance`,
 # the type-variable map and `SelfSubstitute` on the RECEIVER's class name.
 #
 # ADR-114 states the decline conditions and the false-positive boundary this file pins from the outside.

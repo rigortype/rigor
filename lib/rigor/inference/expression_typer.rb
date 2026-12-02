@@ -2035,7 +2035,7 @@ module Rigor
       # when a sixth table joins the walk.
       #
       # ONE slot, replaced rather than accumulated — the same shape, and now the same key, as
-      # {MethodDispatcher::RbsDispatch}'s `core_stdlib_memo`. `ExpressionTyper` is rebuilt per
+      # {MethodDispatcher::RbsDispatch::MethodLookup}'s `core_stdlib_memo`. `ExpressionTyper` is rebuilt per
       # `Scope#type_of`, so the slot lives in the thread's {TypingState} rather than on `self`. A `Scope` merges
       # its file's discovery with the project pre-pass, so every analysed file arrives with a fresh index: an
       # identity-keyed *store* grew one bucket per file and, because the keys ARE the tables, pinned every
@@ -2163,8 +2163,8 @@ module Rigor
       # the two keys switch the same 113 times, so correctness here is free.
       #
       # ONE slot, replaced rather than accumulated — the same shape as
-      # {MethodDispatcher::RbsDispatch}'s `core_stdlib_memo`. A `Scope` merges its file's discovery with the
-      # project pre-pass, so every analysed file gets a fresh index: an identity-keyed *store* grew one
+      # {MethodDispatcher::RbsDispatch::MethodLookup}'s `core_stdlib_memo`. A `Scope` merges its file's discovery with
+      # the project pre-pass, so every analysed file gets a fresh index: an identity-keyed *store* grew one
       # bucket per file and, because the key IS the index, pinned every file's whole discovery index for the
       # length of the run — 109 live buckets over `lib`+`plugins`, one per distinct trio at every key level,
       # holding 418 answers between them (211 instance, 207 singleton).

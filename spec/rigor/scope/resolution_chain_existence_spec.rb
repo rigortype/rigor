@@ -95,7 +95,7 @@ RSpec.describe "existence probes over a contested resolution chain" do
     expect(ownership.send(:source_defines?, "S", :build, :singleton, scope)).to be(true)
     expect(ownership.defines?("C", :foo, :instance, scope)).to be(true)
     expect(ownership.defines?("C", :with, :instance, scope)).to be(true)
-    rbs_dispatch = Rigor::Inference::MethodDispatcher::RbsDispatch
+    rbs_dispatch = Rigor::Inference::MethodDispatcher::RbsDispatch::MethodLookup
     expect(rbs_dispatch.send(:source_declares_through_ancestors?, scope, "C", :foo)).to be(true)
   end
 

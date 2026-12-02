@@ -2,7 +2,7 @@
 
 Status: **Accepted, 2026-10-01.**
 
-Tracked in: #1573, #3502, #1651, #1591, #1609, #1626, #143.
+Tracked in: #1573, #3502, #1651, #1591, #1609, #1626, #143, #3560, #3561, #3562, #3563, #3564.
 
 Grounding: the design-review rounds on #1531 and #1507, the fourteen drafts of this ADR reviewed
 adversarially on #1562, #1578's measurements (a Ruby witness suite, an 8,000-program fuzz, a mixin
@@ -1102,11 +1102,11 @@ Each row is one PR; none depends on #3493's cache.
 
 | # | Slice | Depends on | In v0.5.0 | Tracked in |
 | --- | --- | --- | --- | --- |
-| S0 | `candidate_set` with `known` and `tainted`; the removal ask-past; unnamed mixins under a mark or a hook; object extensions; `:site` asking past fold copies; `Reflection.method_definers`, `SymbolId`; `inference-engine.md` | — | Yes | issue to be filed |
-| S1 | `Reflection::LocalBinding`; the provider for locals; the capability; the position-request and request-scope lists; the reason log | — | Yes | issue to be filed |
-| S2 | The fold view; `DefinitionSites` (A8's strict read, every `def` row, the member-reader condition, block and unattributed definitions, A7's test, header sites); `closed?` | S0 | Yes | issue to be filed |
-| S3 | The syntactic lane: constants, `def` and header names, self calls in a `def` outside blocks, both sides for a self-extending module, the refinement predicate; `tool/definition_census.rb` | S1, S2 | Yes | issue to be filed |
-| S4 | The typed lane: explicit receivers, self calls in blocks, unions, `&.`, `Foo.new` | S3; #3530 | Yes | issue to be filed |
+| S0 | `candidate_set` with `known` and `tainted`; the removal ask-past; unnamed mixins under a mark or a hook; object extensions; `:site` asking past fold copies; `Reflection.method_definers`, `SymbolId`; `inference-engine.md` | — | Yes | #3560 |
+| S1 | `Reflection::LocalBinding`; the provider for locals; the capability; the position-request and request-scope lists; the reason log | — | Yes | #3561 |
+| S2 | The fold view; `DefinitionSites` (A8's strict read, every `def` row, the member-reader condition, block and unattributed definitions, A7's test, header sites); `closed?` | S0 | Yes | #3562 |
+| S3 | The syntactic lane: constants, `def` and header names, self calls in a `def` outside blocks, both sides for a self-extending module, the refinement predicate; `tool/definition_census.rb` | S1, S2 | Yes | #3563 |
+| S4 | The typed lane: explicit receivers, self calls in blocks, unions, `&.`, `Foo.new` | S3; #3530 | Yes | #3564 |
 | S5 | RBS sites; externals that declare the name; no hit under order-only marks; `textDocument/declaration` | S3 | Stretch | issue to be filed |
 | S6 | Member sites: `attr_*`, aliases, literal `define_method`, `Struct` / `Data` members, Forwardable | S3 | Stretch | issue to be filed |
 | S7+ | `super` in a class's `def`; `_1` and `it`; `singleton_hook` with named targets | S4–S6 | No | issue to be filed |
@@ -1117,14 +1117,13 @@ functions it describes.
 Engine issues this design names and does not fix; none blocks S0–S4:
 
 1. The chain holds a concern-shaped project module as external, so `resolve` declines behind it (319 mastodon
-   self calls). Issue to be filed.
+   self calls). #3282.
 2. `include` or `prepend` on a local receiver outside a hook leaves no mark, where `extend` does (the F3
-   remainder). Issue to be filed.
-3. The mixin walk does not read a splat of a literal array constant (`g1`). Issue to be filed.
-4. The chain does not follow a constant the census binds to a module (`HELPER = Polite; include HELPER`). Issue
-   to be filed.
+   remainder). #3581.
+3. The mixin walk does not read a splat of a literal array constant (`g1`). #3582.
+4. The chain does not follow a constant the census binds to a module (`HELPER = Polite; include HELPER`). #3583.
 5. The constant census does not record a receiver-form `X.const_set(:N, …)` or `remove_const`, and the engine
-   types the constant from the stale write. S6's value constants wait for it. Issue to be filed.
+   types the constant from the stale write. S6's value constants wait for it. #2386.
 
 ### Open measurements
 

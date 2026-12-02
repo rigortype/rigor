@@ -354,10 +354,11 @@ index; an answer on a candidate set that is not closed, under the rules below; n
 - An answer MUST hold every site of every candidate. The server MUST NOT answer part of a candidate set, MUST NOT
   choose among candidates, and MUST NOT cap a list. Order is presentation: path, then offset; for a class or
   module, headers with a superclass clause first.
-- The server MUST answer whether or not the candidate set is closed. `Reflection.method_definers` reports two
-  verdicts: `known?`, ADR-119's `Known`, and `closed?`, which is `known?` with no taint (an unknown-mixins mark, a
-  mixin hook on the chain, a removal, an object extension) and no block or unattributed `def` of the name. The
-  provider answers on neither alone; `closed?` is what a feature that edits reads.
+- The server MUST answer whether or not the candidate set is closed. As the slices land,
+  `Reflection.method_definers` reports two verdicts: `known?`, ADR-119's `Known`, and `closed?`, which is
+  `known?` with no taint (an unknown-mixins mark, a mixin hook on the chain, a removal, an object extension) and
+  no block or unattributed `def` of the name. The provider answers on neither alone; `closed?` is what a feature
+  that edits reads.
 - Every `null` MUST be logged as one line on standard error naming its reason. The reasons are a closed list:
   `no_target`, `syntax_error`, `buffer_unsynced`, `implicit_local`, `opaque_receiver`, `unknown_self`,
   `chain_truncated`, `stray_copy`, `singleton_hook`, `external_unknown`, `unsettled_no_definer`, `no_definer`,
@@ -462,7 +463,8 @@ bytes; the discovery tables cannot answer it. A statement of any other kind refu
 - A constant, a header, a `def` name and an implicit-self call written in a `def` and outside every block MUST NOT
   type the file. The call's owner and side are those discovery recorded for the enclosing `def`; a `def` it
   recorded no owner for goes to the typed lane.
-- Every other target types the buffer once, through the one entry the position-index cache also serves.
+- Every other target types the buffer once per request. As of this writing no position-index cache exists; when
+  one does, the typed lane MUST go through the one entry it also serves.
 
 *Implementation:* `Rigor::LanguageServer::DefinitionProvider`, `Rigor::Reflection::DefinitionSites`,
 `Rigor::Reflection::LocalBinding`, `Rigor::Reflection.method_definers`. *Pinned:*

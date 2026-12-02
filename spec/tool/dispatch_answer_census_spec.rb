@@ -117,9 +117,11 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
       expect(blind.keys).to be_empty
     end
 
-    it "keys every row by a label the fixture still has" do
+    it "keys every row by a label the fixture still has, or by line for a crash report" do
       labels = DispatchAnswerCensus.fixture_labels(File.join(root, DispatchAnswerCensus::FIXTURE)).values
-      named = pinned.values.flat_map { |signature| signature.fetch("rows").keys.map { |key| key.split(":")[1] } }
+      # A row off every label is allowed only as an engine crash's report, which names no rule (`rescue-dropped`).
+      keys = pinned.values.flat_map { |signature| signature.fetch("rows").keys.map { |key| key.split(":") } }
+      named = keys.reject { |_, label, rule| label.start_with?("line") && rule.to_s.empty? }.map { |key| key[1] }
       expect(named.uniq - labels).to be_empty
     end
   end

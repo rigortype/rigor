@@ -31,10 +31,12 @@ across the paths would fail on `master` before any WD14 code moves.
 The split. `spec/rigor/typing_state_load_paths_spec.rb` checks the names across the five paths in CI;
 `tool/dispatch_answer_census.rb --base REV --head REV --load-paths` compares each path's order between the engines.
 It keeps what the merge-queue head can check and moves the order check to where a moved `require` actually shows,
-which is WD12's precedent. Whether the three different orders on `master` matter at all (nothing found persists slot
-indices across processes) is left for the coordinator to route.
+which is WD12's precedent. The PR's review confirmed that nothing indexes a slot by position across processes or load
+paths (slot constants are per process, nothing marshals them, and the fork pool inherits them), so the three orders
+on `master` are harmless. The coordinator ruled to amend I9 accordingly, in ADR-116's invariant table and the design
+note, in the same PR. A slot reorder is then caught only by gate C, which is not in CI; every move slice runs it.
 
 ## To undo
 
-Add an order assertion to the spec once the engine's whole-engine paths agree, and drop `--load-paths` from the tool.
-Nothing else depends on the split.
+Add an order assertion to the spec once the engine's whole-engine paths agree, drop `--load-paths` from the tool, and
+restore I9's "same order under every load path" wording in ADR-116 and the design note.

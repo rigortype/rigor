@@ -26,10 +26,18 @@ fixture line numbers", says a slice may edit a mutant's anchor text and never it
 
 ## Decision
 
-Labels, plus census and `NameError` counts. The control's anchor matches the `selector` Hash and the early return in
+Labels, plus census and `NameError` counts, each held to what a neutral slice keeps still (review round 1): a dump
+row by its type, any other diagnostic by its rule alone (present or absent, not its message), a census key by the set
+of answers it logged (not how many times), and `NameError`s by distinct raise site. The control's anchor matches the `selector` Hash and the early return in
 either order and swaps them, so it is R0 before #3584 and R0's inverse after it, neutral either way. Anchors search
 every file under `lib/rigor/inference/`, so a pure move keeps them matching; a mutant must match in exactly one file,
 the stated number of times, or the self-test fails until its anchor is updated.
+
+Signatures were recorded on `master`'s engine in this PR, and re-recorded once when its review added rows and four
+slips; the never-edit rule starts when it lands. After that, a change that is not a WD14 slice and moves a signature
+(a fix that changes a fixture row's answer, say) re-records with `--record-signatures` on that change's base, in its
+own PR, with the self-test's mismatch output and the reason for each moved row in the PR body; the coordinator
+reviews it. A WD14 slice never re-records.
 
 ## To undo
 

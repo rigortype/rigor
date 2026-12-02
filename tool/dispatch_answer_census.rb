@@ -36,18 +36,37 @@
 # ## Verdict
 #
 # Identical when, on every corpus, the two engines log the same rows (a multiset, answers and writer rows alike),
-# analyse the same positive number of files, and the head raises no `NameError`. Otherwise the run prints the first
-# differing rows and exits 1.
+# analyse the same positive number of files, both log at least one row (and, on the parity fixture, at least one row
+# for every entry in {ENTRIES}), log the same set of entries, and the head raises no `NameError`. Otherwise the run
+# prints the first differing rows and exits 1.
+#
+# ## Coverage: what "identical" rests on
+#
+# Under `--self-test` or `--coverage`, the head engine's runs record line and branch coverage of `rbs_dispatch.rb` and
+# of each `--coverage-target PATH`, and the run prints the executable lines and branch arms no corpus reached. Code no
+# corpus runs cannot differ between the engines, so "identical" says nothing about it. A move slice names its target
+# files with `--coverage-target`, and every line it moves must be covered: where one is not, the slice adds parity rows
+# (`spec/integration/fixtures/dispatch_parity/`) until it is, or states in its PR body why no fixture can reach it (a
+# `rescue` only a broken signature environment raises into, a `MemoAudit`-only path).
 #
 # ## Self-test
 #
 # `--self-test` applies each mutant of `tool/dispatch_answer_census/mutants.rb` to the head engine and runs the parity
-# fixture in both its configurations. The rows the mutant changes (each fixture diagnostic by its `# row:` label, and
-# the number of census rows and `NameError`s) must equal its signature in `tool/dispatch_answer_census/signatures.yml`,
-# recorded on the base engine with `--record-signatures`. A slice runs `--self-test` and never `--record-signatures`.
+# fixture in both its configurations. What the mutant changes (each fixture row by its `# row:` label: a dump by its
+# type, any other diagnostic by its rule's presence; the census keys whose set of answers changed; the distinct
+# `NameError` sites) must equal its signature in `tool/dispatch_answer_census/signatures.yml`, recorded on the base
+# engine with `--record-signatures`. A WD14 slice runs `--self-test` and never `--record-signatures`; a slice that
+# re-anchors a mutant runs `--self-test` in the same pull request. The self-test is not in CI (it runs about fifty
+# engines); `spec/tool/dispatch_answer_census_spec.rb` checks in CI only that every anchor still matches.
+#
+# Re-recording. The signatures were recorded on `master`'s engine by #3590. After it, a change that is not a WD14 slice
+# and moves a signature (a behaviour fix that changes a fixture row's answer) re-records with `--record-signatures` on
+# its own base, in its own pull request, with the self-test's mismatch output and the reason for each moved row in the
+# PR body, for the coordinator to review.
 #
 # Usage:
-#   ruby tool/dispatch_answer_census.rb --base REV --head REV [--corpus NAME]... [--corpus-dir DIR]... [--self-test]
+#   ruby tool/dispatch_answer_census.rb --base REV --head REV [--corpus NAME]... [--corpus-dir DIR]... [--load-paths]
+#                                       [--self-test] [--coverage] [--coverage-target PATH]...
 #   ruby tool/dispatch_answer_census.rb --head REV --self-test            # the self-test alone
 #   ruby tool/dispatch_answer_census.rb --head REV --record-signatures    # base engine only; writes signatures.yml
 #   ruby tool/dispatch_answer_census.rb --measure ENGINE_DIR CORPUS_DIR CENSUS_FILE CONFIG TARGET...  # internal

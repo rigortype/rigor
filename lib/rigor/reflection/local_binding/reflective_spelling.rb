@@ -28,11 +28,11 @@ module Rigor
 
         # A literal symbol or string of one of these names is a handle on the method, wherever it stands: what
         # `send`, `method`, `instance_method`, `&:binding` and `alias_method` take.
-        NAMES = (CALLS + CODE_EVALUATORS).map(&:to_s).freeze
+        NAMES = Ractor.make_shareable((CALLS + CODE_EVALUATORS).map(&:to_s))
 
         # Calls, and literals naming them, that hand a frame's binding to code outside the frame.
         FRAME_READERS = %i[set_trace_func binding_of_caller of_caller].freeze
-        FRAME_READER_NAMES = FRAME_READERS.map(&:to_s).freeze
+        FRAME_READER_NAMES = Ractor.make_shareable(FRAME_READERS.map(&:to_s))
 
         # Constants that hand a frame's binding to code outside the frame (`TracePoint#binding`,
         # `RubyVM::DebugInspector`).

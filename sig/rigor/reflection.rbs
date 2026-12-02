@@ -98,7 +98,6 @@ module Rigor
       def kind: () -> (:block_local | :local | Symbol)
       def reflective?: () -> bool
       def add: (Occurrence occurrence) -> void
-      def reflective_sites: () -> Array[[Integer, Integer]]
       def mark_reflective!: (?Array[[Integer, Integer]] sites) -> true
 
       # One spelling of a binding, as `LocalBinding#occurrences` lists it.

@@ -447,12 +447,12 @@ A candidate that is a plugin-generated or synthetic method with no literal the r
 The declaring-body test in the fifth row reads each declaring file's direct body statements, parsed from its
 bytes; the discovery tables cannot answer it. A statement of any other kind refuses.
 
-*Known limits.* The answer can be a wrong single location. The classes are the `residual` fixtures of the
-witness, listed with their fixtures in [`inference-engine.md`](inference-engine.md) (the `candidate_set` entry,
-"Residuals"): beside the three shapes below, an object extended or a module mixed in where the tables file no
-mark, a lexical shadow by a member-less nested module, an object-extended module that reaches outside the
-project, and a removal or a definition spelled under no literal name. The three the amendment names:
-
+*Known limits.* The answer can be a wrong single location wherever the program does something the discovery
+tables do not record; the set of such shapes is open-ended. The witness holds `residual` fixtures as examples of
+the classes found so far, described in [`inference-engine.md`](inference-engine.md) (the `candidate_set` entry,
+"Residuals"): an object extended or a module mixed in where the tables file no mark, a removal or a definition on
+a receiver that is not a constant, a lexical shadow by a member-less nested module, and the shapes a taint marks
+without the tables being able to name the owner. Three of them the amendment names:
 - a module that is not the project's is mixed in by a call the tables cannot name (`include(*MODS)`) and defines a
   name the chain also defines (`g1`);
 - a project module on the chain reopens a library module, and the library's body defines the name (`r3b`);

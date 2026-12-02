@@ -50,6 +50,27 @@ put `L0#greet` ahead of the class with the set closed. `extended` now walks the 
 `:object_extension` is also set when that chain is cut or holds an external entry that may answer the name (2
 redmine calls lose `closed?` for it).
 
+Review round 2 showed three more families closed and wrong, and the coordinator ruled that each is tainted from
+the facts the tables already hold, with "when in doubt, taint" as the rule:
+
+- **A dynamic surface anywhere on the chain**, not only up to the last hit, because such a body can define the
+  entry's own mixin hook (`class_eval "def self.inherited(k) = k.prepend(M)"`); and, for an instance-side read,
+  anywhere on the class object's chain, where a class macro of a superclass or an extended module leaves it.
+- **An object-extended module, or a module it includes or prepends, with a dynamic surface or a mixin hook**
+  taints `:object_extension` for every class and every name: the mark says some object is extended and not which.
+- **A name a class body files an opaque envelope for and does not record** (`delegate :greet`); **the dynamic mark
+  on a constant the project writes that is no class** (`K = C; K.remove_method`), which taints the whole project;
+  and **a singleton method on such a constant** (`X.extend(L)`, `class << X; def greet`).
+
+Cost, with the real function over the same calls. `closed?` falls from 862 to **0** of 906 known calls on redmine
+and from 5,337 to 3,487 of 5,485 on mastodon. Redmine's zero has one cause: two of its 36 object-extended names
+(`Redmine::Acts::Event::ClassMethods`, `Redmine::Acts::Watchable::ClassMethods`, both extended onto a class by a
+hook's `base.extend(ClassMethods)`) reach a module with the dynamic mark, which taints every read. Mastodon's
+1,932 calls are the dynamic mark elsewhere on the chain or on the class object's chain. No answer changes between
+a single, a list and a refusal, and the Ruby oracle on redmine still finds no wrong single among 1,597 keys. The
+alternative, a fact that tells a hook's `base.extend(M)` on a class from `x.extend(M)` on an object, is an indexer
+change (#3606) and was ruled out of this slice.
+
 ## Decision
 
 The fact, with both neighbours. The design record's model counted `closed` the same way (its "no longer closed"

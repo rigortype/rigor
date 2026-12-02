@@ -89,19 +89,71 @@ module Rigor
                        declined: declined, incomplete: incomplete(scope, chain, name, walk, open))
       end
 
-      # `[:removal, :object_extension, :dynamic_surface]`, each true or false. The removal and the dynamic surface
-      # are read on the project entries from the chain's head through the last hit (the chain's end when the walk
-      # ran off it): an entry in that span that removes the name without recording it (`undef greet` in a
-      # subclass), or that may define or remove it under a name no table holds, changes what Ruby finds; one
-      # behind the last hit does not.
+      # `[:removal, :object_extension, :dynamic_surface]`, each true or false.
+      #
+      # The removal is read on the project entries from the chain's head through the last hit (the chain's end
+      # when the walk ran off it): an entry in that span that removes the name without recording it (`undef greet`
+      # in a subclass) changes what Ruby finds; one behind the last hit does not. So is a name an entry of that
+      # span files an opaque envelope for and does not record ({.unrecorded_name?}).
+      #
+      # The dynamic surface is read on every entry, wherever it sits: a body that rewrites its method table under
+      # no literal name can define the entry's own mixin hook (`class_eval "def self.inherited(k) = k.prepend(M)"`),
+      # which places a module ahead of any hit.
       def surface_taints(scope, chain, name, walk, object_extension)
         reach = walk.ran_off ? chain.entries.size - 1 : walk.hits.last.index
-        buckets = (0..reach).filter_map do |index|
+        near = (0..reach).filter_map do |index|
           entry = chain.entries[index]
-          [scope.parameter_envelopes_of(entry.name), entry.side] unless entry.external?
+          [scope.parameter_envelopes_of(entry.name), entry] unless entry.external?
         end
-        [buckets.any? { |bucket, _side| removes?(bucket, name) }, object_extension,
-         buckets.any? { |bucket, side| dynamic?(bucket, side) }]
+        dynamic = near.any? { |bucket, entry| unrecorded_name?(scope, bucket, entry, name) } ||
+                  dynamic_chain?(scope, chain) || foreign_dynamic?(scope)
+        [near.any? { |bucket, _entry| removes?(bucket, name) }, object_extension, dynamic]
+      end
+
+      # Whether the entry's body names the method in a call the tables cannot read as a definer: a class macro
+      # with a literal name (`delegate :greet`, `mk :greet`) files an opaque envelope for the name on both sides
+      # and no `def` or existence row. An entry that records the name answers for itself.
+      # Every macro spelling probed files the name on both sides; the two keys are read because either alone
+      # would say the same.
+      def unrecorded_name?(scope, bucket, entry, name)
+        opaque = Source::ParameterEnvelope::OPAQUE
+        return false if removes?(bucket, name) || records?(scope, entry, name)
+
+        bucket[[:instance, name]] == opaque || bucket[[:singleton, name]] == opaque
+      end
+
+      # Whether an entry of the chain has a dynamic surface ({.dynamic?}); an external entry the project declares
+      # is read under its declared name (a class whose body is one `class_eval` records nothing else). For an
+      # instance-side read the class object's own chain is read too: a class macro of a superclass or of an
+      # extended module that removes or defines under no literal name (`strip!`) leaves its mark there.
+      def dynamic_chain?(scope, chain)
+        chains = [chain, Scope::ResolutionChain.for(scope, chain.root, :singleton, :methods)]
+        chains.any? do |each|
+          each.entries.any? do |entry|
+            owner = entry.external? ? entry.declared_name(scope) : entry.name
+            owner && dynamic?(scope.parameter_envelopes_of(owner), entry.side)
+          end
+        end
+      end
+
+      # Whether the dynamic mark sits on a name that is no project class or module: a constant bound to a class
+      # (`K = C; K.remove_method(:greet)`) or to an object (`X.extend(M)` at the top level). No table says which
+      # class such a constant stands for, so it taints every read.
+      def foreign_dynamic?(scope)
+        scope.discovered_parameter_envelopes.any? do |owner, bucket|
+          bucket.key?(Scope::DiscoveryIndex::ENVELOPE_DYNAMIC_MARK) && foreign_owner?(scope, owner)
+        end
+      end
+
+      # A bucket owner that is a constant the project writes (the constant census holds it, exactly or under a
+      # `*::` wildcard) and no class or module it declares: `K = C`, `X = C.new`. A gem's constant the project
+      # only calls (`Paperclip::Attachment.send(…)`) and the synthetic owners (a `class_methods do` block's module,
+      # an anonymous class) are not written, and stand for themselves. The wildcard arm follows
+      # `Entry#constant_written?`; no fixture produces a wildcard for a marked owner, so it is untested.
+      def foreign_owner?(scope, owner)
+        return false if scope.discovered_classes.key?(owner)
+
+        scope.bound_constant_names(owner).any? { |written| written == owner || written.start_with?("*::") }
       end
 
       # The hits: every recording entry where the order is open, else the first and, while the last one
@@ -161,13 +213,14 @@ module Rigor
       # with the existence row, and only `hook_extend_open` and the existence row decide a verdict alone. All are
       # kept, since a hook missed is a taint missed.
       def defines_hook?(scope, owner)
-        kinds = [Scope::DiscoveryIndex::ENVELOPE_HOOK_DEF_KIND, Scope::DiscoveryIndex::ENVELOPE_HOOK_EXTEND_OPEN_KIND]
-        return true if scope.parameter_envelopes_of(owner).any? do |key, _value|
-          key.is_a?(Array) && kinds.include?(key.first)
-        end
+        index = Scope::DiscoveryIndex
+        kinds = [index::ENVELOPE_HOOK_DEF_KIND, index::ENVELOPE_HOOK_EXTEND_OPEN_KIND]
+        bucket = scope.parameter_envelopes_of(owner)
+        return true if bucket.any? { |key, _value| key.is_a?(Array) && kinds.include?(key.first) }
 
         Scope::ResolutionChain::Relevance::HOOKS.any? do |hook|
-          scope.singleton_def_for(owner, hook) || scope.discovered_method?(owner, hook, :singleton)
+          bucket.key?([index::ENVELOPE_OBJECT_SINGLETON_KIND, hook]) ||
+            scope.singleton_def_for(owner, hook) || scope.discovered_method?(owner, hook, :singleton)
         end
       end
 
@@ -181,24 +234,44 @@ module Rigor
       # `[modules, opaque]`: the modules an object may carry ahead of its class, because some method body passes
       # the module to `extend` (or prepends it to an object's singleton class), or because such a module includes
       # or prepends it, whose instance side records the name and that are not an instance-side hit already; and
-      # whether a marked module's own chain is cut, or holds an entry outside the project that may answer the name.
+      # whether an extended object may answer from outside those modules' tables: a marked module's own chain is
+      # cut, holds an entry outside the project that may answer the name, or holds an entry with a dynamic surface
+      # or a mixin hook (`def self.extended(o) = wire(o)`), or a constant that is no class answers the name on its
+      # singleton ({.foreign_singleton?}).
       def object_extended(scope, name, hits)
         Analysis::DependencyRecorder.read_name(:mark, "*") if Analysis::DependencyRecorder.active?
         reached = {}
-        opaque = false
+        opaque = foreign_singleton?(scope, name)
         scope.discovered_parameter_envelopes.each do |owner, bucket|
           next unless bucket.key?(Scope::DiscoveryIndex::ENVELOPE_OBJECT_EXTENDED_MARK)
 
           chain = Scope::ResolutionChain.for(scope, owner, :instance, :methods)
-          opaque ||= chain.truncated?
-          chain.entries.each do |entry|
-            next reached[entry.name] = true unless entry.external?
-
-            opaque ||= !external_standing(scope, entry, name).nil?
-          end
+          chain.entries.each { |entry| reached[entry.name] = true unless entry.external? }
+          opaque ||= opaque_chain?(scope, chain, name)
         end
         owners = hits.filter_map { |hit| hit.owner if hit.side == :instance }
         [recording_modules(scope, name) { |owner| reached.key?(owner) && !owners.include?(owner) }, opaque]
+      end
+
+      # Whether an object-extended module's chain may answer the name from outside its modules' tables.
+      def opaque_chain?(scope, chain, name)
+        return true if chain.truncated?
+
+        chain.entries.any? do |entry|
+          next !external_standing(scope, entry, name).nil? if entry.external?
+
+          dynamic?(scope.parameter_envelopes_of(entry.name), :instance) || defines_hook?(scope, entry.name)
+        end
+      end
+
+      # Whether a constant that is no project class or module has a singleton method of the name: an object
+      # extended at the top level or in a class body (`X = C.new; X.extend(L)`, where the extends fold copies
+      # `L`'s methods onto `X`), or `class << X; def greet`. Either leaves an existence row. The object's class is
+      # in no table, so it taints the name for every class.
+      def foreign_singleton?(scope, name)
+        scope.discovered_parameter_envelopes.any? do |owner, _bucket|
+          foreign_owner?(scope, owner) && scope.discovered_method?(owner, name, :singleton)
+        end
       end
 
       # The names carrying the module mark whose instance side records `name` and that the block accepts, sorted.
@@ -253,9 +326,10 @@ module Rigor
         SingletonHookDecline.decline?(scope, chain, name, 0, [last]) ? :singleton_hook : nil
       end
 
-      private_class_method :walk, :removes?, :dynamic?, :surface_taints, :hook_on_chain?, :defines_hook?,
-                           :off_chain_modules, :object_extended, :recording_modules, :externals,
-                           :external_standing, :rbs_known?, :incomplete
+      private_class_method :walk, :removes?, :dynamic?, :surface_taints, :unrecorded_name?, :dynamic_chain?,
+                           :foreign_dynamic?, :foreign_owner?, :foreign_singleton?, :opaque_chain?,
+                           :hook_on_chain?, :defines_hook?, :off_chain_modules, :object_extended,
+                           :recording_modules, :externals, :external_standing, :rbs_known?, :incomplete
     end
   end
 end

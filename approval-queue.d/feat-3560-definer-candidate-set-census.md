@@ -35,6 +35,10 @@ read was. `spec/rigor/declaration_facts/producers.yml` follows the same move: th
 `definer_resolution.rb` (`visibility_answer`, "a consumer, not a declaration producer") is now
 `DefinerAnswers#visibility` under `definer_answers.rb`, with its reason unchanged.
 
+Review round 3 added one more row: `definer_candidates.rb` under `discovered_classes`, for the test that a
+constant carrying the dynamic mark is no class or module the project declares. `Scope#discovered_classes` is
+the reader; the census counts the whole-table read all the same.
+
 ## Decision
 
 Record the two reads, regenerated with `RIGOR_REGENERATE_GATES=1`. The census is an inventory that a new reader

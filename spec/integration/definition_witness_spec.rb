@@ -263,23 +263,32 @@ RSpec.describe "definition witness (owner level)" do
         .to eq([["defines:greet"], ["defines:other", "mark:*"], ["defines:greet"]])
     end
 
-    # The reviewed list: every fixture whose answer leaves Ruby's owner out. `closed` is true where a reader that
-    # edits would be wrong as well. Review a change to either list.
+    # The reviewed fixtures whose answer leaves Ruby's owner out. `closed` is true where a reader that edits would
+    # be wrong as well. They are examples of classes, not the classes: `closed?` is bounded by what the tables
+    # record, and a shape that leaves no fact is closed and wrong whether or not a fixture here shows it. The
+    # pin makes a fixture entering or leaving either list a reviewed change.
     it "holds exactly the reviewed residuals" do
       residual = DefinitionWitnessFixtures::ALL.select { |candidate| candidate.expect == :residual }
       closed, listed = residual.partition { |candidate| definers(candidate).closed? }
-      expect(closed.map(&:id)).to eq(%w[r3b mp extend_at_top_level extend_in_a_class_body extend_in_a_block
-                                        extend_in_a_lambda extend_in_define_method extend_by_send
-                                        extend_with_a_variable singleton_class_include singleton_def_at_top_level
+      expect(closed.map(&:id)).to eq(%w[r3b mp extend_in_a_block extend_in_a_lambda extend_in_define_method
+                                        extend_by_send extend_with_a_variable singleton_class_include
                                         prepend_in_an_iterator prepend_in_a_lambda prepend_through_const_get
-                                        delegate_in_a_class_body lexical_shadow])
-      expect(listed.map(&:id)).to eq(%w[g1 extended_module_chain_cut extended_module_includes_external removal_by_send
-                                        removal_on_the_constant removal_by_send_on_the_constant
+                                        lexical_shadow removal_on_a_local removal_through_const_get
+                                        removal_through_self_class attr_reader_on_a_local mixin_by_an_extended_macro])
+      expect(listed.map(&:id)).to eq(%w[g1 extended_module_chain_cut extended_module_includes_external
+                                        removal_by_send removal_on_the_constant removal_by_send_on_the_constant
                                         removal_of_a_constant_name removal_in_an_iterator removal_in_another_class
-                                        define_method_in_an_iterator define_method_in_a_class_macro attr_reader_splat
-                                        computed_alias_method def_delegators_splat
+                                        define_method_in_an_iterator define_method_in_a_class_macro
+                                        attr_reader_splat computed_alias_method def_delegators_splat
                                         singleton_define_method_in_an_iterator singleton_attr_reader_splat
-                                        string_class_eval])
+                                        string_class_eval extend_at_top_level extend_in_a_class_body
+                                        singleton_def_at_top_level delegate_in_a_class_body
+                                        hook_from_a_string_class_eval hook_from_an_iterator
+                                        included_hook_from_a_string_class_eval
+                                        extended_module_defines_in_an_iterator extended_module_string_class_eval
+                                        extended_module_hook macro_on_a_superclass macro_in_an_extended_module
+                                        removal_by_an_extended_macro removal_on_an_alias_constant
+                                        extend_on_a_self_scoped_constant singleton_class_attr_reader])
     end
 
     it "spells a symbol as ADR-46 does, normalises its members and is a value" do

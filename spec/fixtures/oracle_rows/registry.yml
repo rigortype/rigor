@@ -1,0 +1,69 @@
+# H-F0 (#3554): what a CRuby-oracle row may name, pinned so that no spec needs the network
+# (spec/support/oracle_rows.rb). docs/agents/measurement.md § "CRuby-oracle row states" says how it stays current:
+# a PR that flips a row to sound drops an issue no row cites any more, and `tool/oracle_rows.rb --check-issues`
+# (release prep) fails on any pinned issue GitHub reports closed.
+
+# Issues a `stale(#N)` row may name. Each was open when its row was pinned.
+open_issues:
+  601: "Aliasing optimism: mutation and escape evidence updates exactly one binding (umbrella)"
+  1298: Escaping-closure content floor drops the Array member of a mixed Array | Hash seed
+  1311: Closure-escape catalogue treats lazily invoked chunk / slice_* blocks as non-escaping
+  2376: Callee mutation floor misses shrinking mutators, send(:[]=), and a lambda the callee calls
+  2393: Element mutation widening misses ivar roots, readers outside ELEMENT_READERS, element-read iterator receivers
+  2396: "Loop element mutation: block-local shadowing, each_slice/zip receivers, ivar index roots"
+  2401: "Callee floor in caller blocks: walk foreign class_eval and define_method blocks"
+  2416: each_with_object memo still reads empty for numbered/optional params and a non-literal memo variable
+  2431: "Missed stores leave a carrier's element stale: an accumulator passed as a local, an alias, fill with a block"
+  2434: Literal Tuple carrier admits a store by class, so a pop returned against Array["x"] reports a mismatch
+  2494: A String/Array passed to anything but a resolved self-call is never floored after the call
+  2495: Value aliasing of mutable literals is not tracked (locals, containers, self-returning calls)
+  2498: Data.define members keep a String Constant / non-empty Tuple across in-place mutation
+  2499: "Tracking: mutable literals pinned as Constant survive in-place mutation"
+  2609: "Callee floor: hand-offs through method_missing, define_method, ivar, call-result and class-object receivers"
+  2612: "Callee floor: post parameters and writes through core methods (bind_call, Proc#call) are not followed"
+  2633: "Callee floor: a receiver built by an overridden self.new is not followed"
+  2639: Callee census misses a mutator passed as a symbol to reduce/inject
+  2640: Callee census does not flow a call's arguments into its result
+  2641: Callee census does not follow a part of the parameter handed to another method
+  2642: Callee census misses Set adders through an alias
+  2667: "Callee floor: a block-level definer of an Object-declared name behind a self-call is not followed"
+  2673: "Callee floor: define_method with a computed name is not followed"
+  2675: "Callee floor: a self-call captured in a callee's lambda is not followed"
+  2695: "Alias floor: a part floor applies the trigger's own mutator to the container"
+  2700: "Alias floor: an argument kept by a call the scan does not count as keeping"
+  2701: "Alias floor: a local copied from a method parameter a callee writes"
+  2702: "Alias floor: a mutation by name leaves a non-local holder, Hash value or block parameter stale"
+  2703: "Alias floor: a conversion or bound-method receiver is not traced to the local"
+  2913: Constant[Set] is not widened by closure, &:sym, method(...), instance_eval or def-mutated-global escapes
+  3109: An in-place mutation of a narrowed slot's value keeps the stale slot narrowing
+  3124: Shrinking or reordering mutators in a block are not ADR-56 content mutators
+  3125: Element-rooted or aliased in-place mutation of a captured non-local is not seen
+  3126: Plain-storage builtin globals ($;, $_) keep stale contents after a block mutates them
+  3134: String-form instance_eval/class_eval that mutates a cvar is invisible
+  3136: A cvar or global that a block only rewrites (map!) keeps its pre-call contents
+  3172: Non-local content mutation is missed through an alias, an element receiver, an argument pass, or a def
+  3331: "Callee floor: a hash shape handed to a call on an untyped receiver keeps its shape, lone or in a union"
+  3351: "Known limitation: the non-empty-array fact can be stale after a mutation through an unlinked alias"
+  3534: A precise argument stays precise in the callee although another slot of the same call mutates it
+  3539: Set#compare_by_identity is missing from SetMutation::MUTATORS, so a Set keeps a stale content fact
+  3540: 18 CRuby self-returners are not in the alias floor, so 5 aliased calls give false positives
+  3541: A receiver call the mutator tables do not list keeps the receiver's content fact
+  3578: A string eval or an ERB template given binding keeps every local's content fact
+
+# Rules a `withheld(rule)` row may name: the floor that gave up the precise fact.
+withheld_rules:
+  unknown-store-floor: >-
+    A store or in-place mutation the engine sees (directly, through an alias, a block parameter, a literal send or
+    Method, a frame access it follows, a loop back edge or a rescue entry) but does not replay precisely: the carrier
+    floors, an element joining Dynamic or the whole falling to its bare nominal.
+  opaque-floor: >-
+    A variable handed to code the engine cannot read (a computed send, instance_eval or instance_exec, a yield, a
+    block-passed Symbol) takes the gradual floor of what it held (Inference::OpaqueMutation).
+  escaping-closure-floor: ADR-56. A capture a closure called later may mutate floors to its bare or gradual nominal.
+  callee-write-census: >-
+    ADR-57. An argument a resolved callee may write floors at the call (the callee write census and the statement
+    floor).
+  slot-census: >-
+    An instance variable reads as the join of every write its class makes (the ivar census), so it carries no
+    content fact to keep.
+  grown-floor: "#2555. A synthesised carrier under a remover nothing narrows takes the :grown floor."

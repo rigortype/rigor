@@ -836,6 +836,13 @@ lib/rigor/reflection/declaration_collectors.rb:
     Rigor::Reflection::DeclarationCallCollector: a DeclarationWalk collector, so the owner name comes from DeclarationWalk::Context#prefix; it computes no context itself
     Rigor::Reflection::DeclarationCollector: a DeclarationWalk collector, so the class name and Module.nesting come from DeclarationWalk::Context#prefix; it computes no context itself
     Rigor::Reflection::DeclarationCollector#on_declaration: reports each class header under the walk's body-context prefix and the enclosing context's nesting to a plugin; it decides nothing about nesting
+lib/rigor/reflection/local_binding.rb:
+  computes: the Prism local scope each local, parameter and block parameter belongs to, for go-to-definition and local rename
+  producers:
+    Rigor::Reflection::LocalBinding: 'issue #3561, the local-binding walk opens a new local scope at a class, module or singleton-class body (Ruby''s local scopes) and reads the header, superclass and class << x expression in the enclosing one; it names no class and derives no declaration context'
+    Rigor::Reflection::LocalBinding::Walker#scoped: 'issue #3561, the local-binding walk opens a new local scope at a class, module or singleton-class body (Ruby''s local scopes) and reads the header, superclass and class << x expression in the enclosing one; it names no class and derives no declaration context'
+    Rigor::Reflection::LocalBinding::Walker#visit: 'issue #3561, the local-binding walk opens a new local scope at a class, module or singleton-class body (Ruby''s local scopes) and reads the header, superclass and class << x expression in the enclosing one; it names no class and derives no declaration context'
+    Rigor::Reflection::LocalBinding::Walker#visit_body_scope: 'issue #3561, the local-binding walk opens a new local scope at a class, module or singleton-class body (Ruby''s local scopes) and reads the header, superclass and class << x expression in the enclosing one; it names no class and derives no declaration context'
 lib/rigor/scope/resolution_chain.rb:
   computes: the ancestor order of a project class or module from the mixin tables, and whether that order is a fact
   producers:

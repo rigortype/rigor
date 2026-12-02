@@ -47,7 +47,7 @@ knows the messages queued behind that request (#3493).
   or never received changes nothing: a running request is not interrupted. `initialize` and `shutdown` are never
   cancelled.
 - A position request — `hover`, `inlayHint`, `codeAction`, `signatureHelp`, `completion`, `documentSymbol`,
-  `selectionRange` — with a `didChange` for its document read after it MUST NOT be answered against any text but
+  `selectionRange`, `definition` — with a `didChange` for its document read after it MUST NOT be answered against any text but
   the version the client asked about. The server answers it with `ContentModified` (-32801) without running it, and
   then applies the `didChange`.
 - Both answers apply once the server is initialized. Before `initialize` and after `shutdown`, a request gets the
@@ -64,8 +64,8 @@ requests".
 
 ## The request scope
 
-A request that types its buffer — `hover`, `inlayHint`, `codeAction`, `signatureHelp`, `completion` — runs inside
-a request scope: the file-digest and def-node resolver run scopes `rigor check` types in (#3493).
+A request that types its buffer — `hover`, `inlayHint`, `codeAction`, `signatureHelp`, `completion`, and
+`definition`, whose local lane types nothing but whose later lanes do — runs inside a request scope: the file-digest and def-node resolver run scopes `rigor check` types in (#3493).
 
 - Inside the scope a file that a discovery handle names MUST be parsed at most once per request, as it is once per
   `rigor check` run.
@@ -342,7 +342,9 @@ inputs (no `source_files:`, the project scan's synthetic-method and dependency-s
 or `null`. A client cannot tell a guessed location from a resolved one, so a single wrong location is the worst
 answer, a list is better, and `null` is better than a list that leaves a candidate out.
 
-As of this writing the server does not declare `definitionProvider`. This section binds the slices that build it;
+The server declares `definitionProvider`. As of this writing it answers locals, parameters and block parameters
+(§ "Locals"); every other target answers `null` with `no_target` until the slices that build it land. This section
+binds those slices too;
 the decisions and their reasons are [ADR-119](../adr/119-discovery-fact-certainty.md) § "Amendment 2026-12-02",
 which quotes the maintainer's three rulings: a projection over the request's fold and def handles, not a standing
 index; an answer on a candidate set that is not closed, under the rules below; no cap on a list.
@@ -413,6 +415,41 @@ singleton method on. A block whose `self` is unknown: `unknown_self`.
 An implicit-self call in a `def` of a module that extends itself, or that `module_function` covers, answers the
 union of the instance-side and the singleton-side sets.
 
+### Locals
+
+A local, a parameter or a block parameter answers its declaration, read from the buffer's Prism tree by
+`Reflection::LocalBinding`:
+
+- A binding is a name in one local scope: the program, a `def`, a `class`, `module` or `class << x` body, a block
+  or a lambda. A read or a write belongs to the scope Prism's `depth` names, so a write in a block to an outer local
+  answers the outer declaration, a block parameter shadows an outer local, and a `def` or `class` body sees no outer
+  local (a name there that the outer scope declares is a method call: `no_target`). A `def`'s receiver and a
+  `class`'s superclass are read in the outer scope.
+- The declaration is the declaring occurrence with the smallest offset: a parameter of any kind, a block-local
+  `|;x|`, a write, an operator write (`x ||= 1` as the first write), or an assignment target (multiple assignment,
+  `for x in`, `rescue => e`, a pattern capture, a regexp named capture when the literal regexp is on the left of
+  `=~`). The order is source order by design; it differs from the parser's only where a heredoc's interpolation is
+  read after the code that follows its opener. A pin `^x` reads the binding it pins. A cursor on a declaration
+  answers that declaration's binding.
+- A named capture's declaration is its name inside the regexp. Where Prism gives the whole regexp as the target's
+  location (a regexp with an escape), the name is found in the regexp's text as `(?<x>` or `(?'x'`; when that text
+  does not hold it exactly once, the declaration is the whole regexp, and a cursor on the regexp addresses nothing.
+- `...` as an argument answers the `...` parameter. An anonymous `*`, `**` or `&` parameter answers itself; an
+  anonymous argument and `**nil` answer `no_target`.
+- The implicit `it` (by node type) and a numbered parameter answer `implicit_local`. An `it` that reads a local
+  named `it` answers that local.
+- A name no local declares answers `no_target`: a symbol given to `local_variable_set`, a name only such a call or
+  an `eval` string assigns, any position inside a string. A local whose scope calls `binding` or `eval` still
+  answers its Prism declaration: those calls cannot add a local the parser reads.
+- A position counts a cursor right after an identifier as on that name; not after an anonymous `*`, `**`, `&` or
+  `...`.
+- `Location.range`, and a `LocationLink`'s `targetSelectionRange`, is the declared name; `targetRange` is the whole
+  declaring node (`x = 1`, `o: 1`); `originSelectionRange` is the name under the cursor.
+- The buffer is the open buffer. A document not open, or one the server could not keep in sync, answers
+  `buffer_unsynced`; a buffer that does not parse, `syntax_error`.
+
+The log line is `definition: null (<reason>) for <uri>`.
+
 ### The candidates of a method
 
 For a class, a side and a name, the candidates are:
@@ -473,4 +510,4 @@ without the tables being able to name the owner. Three of them the amendment nam
 `Rigor::Reflection::LocalBinding`, `Rigor::Reflection.method_definers`. *Pinned:*
 `spec/integration/definition_witness_spec.rb` (each fixture in a child Ruby: the answer contains the location Ruby
 reports for a `def`, an `attr_*` and a `define_method`, or is `null`; an alias, a delegator and a `Struct` member
-answer their marked line), `spec/rigor/language_server/definition_provider_spec.rb`.
+answer their marked line), `spec/rigor/language_server/definition_provider_spec.rb`, `spec/rigor/reflection/local_binding_spec.rb`.

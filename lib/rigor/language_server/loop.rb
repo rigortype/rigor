@@ -40,7 +40,7 @@ module Rigor
       # Requests answered against one document's text at the version the client sent them for.
       POSITION_REQUESTS = %w[
         textDocument/hover textDocument/inlayHint textDocument/codeAction textDocument/signatureHelp
-        textDocument/completion textDocument/documentSymbol textDocument/selectionRange
+        textDocument/completion textDocument/documentSymbol textDocument/selectionRange textDocument/definition
       ].freeze
 
       # Lifecycle requests keep their meaning whatever the client cancels.

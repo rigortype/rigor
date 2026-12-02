@@ -89,5 +89,61 @@ module Rigor
       def self.[]: (node: Prism::CallNode, owner: String?) -> instance
                  | (Prism::CallNode node, String? owner) -> instance
     end
+
+    class LocalBinding
+      def self.index: (Prism::Node root) -> Array[LocalBinding]
+      attr_reader name: Symbol
+      attr_reader scope_node: Prism::Node
+      def initialize: (name: Symbol, scope_node: Prism::Node) -> void
+      def kind: () -> (:block_local | :local | Symbol)
+      def reflective?: () -> bool
+      def add: (Occurrence occurrence) -> void
+      def mark_reflective!: () -> true
+
+      # One spelling of a binding, as `LocalBinding#occurrences` lists it.
+      class Occurrence < Data
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader node: Prism::Node
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader role: Symbol
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader start_offset: Integer
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader end_offset: Integer
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader depth: Integer
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader shorthand: bool
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader approximate: bool
+
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+        def self.new: (node: Prism::Node, role: Symbol, start_offset: Integer, end_offset: Integer, depth: Integer, ?shorthand: bool, ?approximate: bool) -> instance
+                    | (Prism::Node node, Symbol role, Integer start_offset, Integer end_offset, Integer depth, bool shorthand, bool approximate) -> instance
+        def declaring?: () -> bool
+      end
+
+      class Walker
+        # sig-gen gap: #2302 — the array is grown by `<<`, so sig-gen reads it as `Array[untyped]`.
+        attr_reader implicit: Array[Range[Integer]]
+        # sig-gen gap: #2302 — the array is grown by `<<`, so sig-gen reads it as `Array[untyped]`.
+        def walk: (Prism::Node root) -> Array[LocalBinding]
+
+        private
+
+        def visit: (Prism::Node? node) -> void
+        def visit_all: (Array[Prism::Node?] nodes) -> void
+        def record: (Prism::Node node) -> void
+        def read: (Prism::LocalVariableReadNode node) -> void
+        def parameter: (Prism::Node node) -> void
+        def forwarding: (Prism::ForwardingArgumentsNode node) -> void
+        def declare: (Prism::Node node, Symbol name, Symbol role, Integer start) -> void
+        def by_depth: (Prism::LocalVariableReadNode | Prism::LocalVariableWriteNode | Prism::LocalVariableOrWriteNode | Prism::LocalVariableAndWriteNode | Prism::LocalVariableOperatorWriteNode | Prism::LocalVariableTargetNode node, Symbol role, Integer start) -> void
+        def add: (untyped frame, Symbol name, Prism::Node node, Symbol role, Integer start, Integer finish, Integer depth, ?approximate: bool) -> void
+        def named_capture: (Prism::LocalVariableTargetNode target, Prism::RegularExpressionNode regexp) -> void
+        def mark_reflective: () -> void
+        def toplevel_binding: (Prism::ConstantReadNode | Prism::ConstantPathNode node) -> void
+      end
+    end
   end
 end

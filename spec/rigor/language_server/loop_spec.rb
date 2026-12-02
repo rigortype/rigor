@@ -175,7 +175,8 @@ RSpec.describe Rigor::LanguageServer::Loop do
     let(:uri) { "file:///tmp/rigor_loop_cancel.rb" }
     let(:other_uri) { "file:///tmp/rigor_loop_other.rb" }
 
-    # Answers with the buffer text it ran against, so a response shows which version it saw.
+    # Answers with the buffer text it ran against, so a response shows which version it saw. It serves both hover and
+    # definition.
     let(:text_provider_class) do
       Class.new do
         attr_reader :calls
@@ -185,7 +186,7 @@ RSpec.describe Rigor::LanguageServer::Loop do
           @calls = []
         end
 
-        def provide(uri:, line:, character:)
+        def provide(uri:, line:, character:, **)
           @calls << [uri, line, character]
           { contents: { kind: "plaintext", value: @buffer_table[uri]&.bytes.to_s } }
         end
@@ -233,7 +234,8 @@ RSpec.describe Rigor::LanguageServer::Loop do
       hover = text_provider_class.new(buffer_table)
       slow = slow_provider_class.new
       server = Rigor::LanguageServer::Server.new(
-        buffer_table: buffer_table, hover_provider: hover, folding_range_provider: slow, log: ->(_) {}
+        buffer_table: buffer_table, hover_provider: hover, definition_provider: hover, folding_range_provider: slow,
+        log: ->(_) {}
       )
       [server, hover, slow]
     end
@@ -339,6 +341,18 @@ RSpec.describe Rigor::LanguageServer::Loop do
       # The didChange still applies, in order: the hover after it sees the new text.
       expect(frames[3][:result][:contents][:value]).to eq("b = 2\n")
       expect(hover_provider.calls.size).to eq(1)
+    end
+
+    # Issue #3561 — textDocument/definition is a position request.
+    it "answers ContentModified for a definition with a didChange of its document queued behind it" do
+      definition = { jsonrpc: "2.0", id: 3, method: "textDocument/definition",
+                     params: { textDocument: { uri: uri }, position: { line: 0, character: 0 } } }
+      bytes, provider = run_scripted(opening + [slow(2, uri), definition, did_change(uri, 2, "b = 2\n")] + closing)
+      frames = read_frames(StringIO.new(bytes))
+
+      expect(frames[2]).to include(id: 3)
+      expect(frames[2][:error]).to include(code: -32_801)
+      expect(provider.calls).to be_empty
     end
 
     it "answers a hover whose queued didChange is for another document" do

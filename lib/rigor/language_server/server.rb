@@ -44,16 +44,18 @@ module Rigor
       PRE_INITIALIZE_METHODS = %w[initialize shutdown exit].freeze
 
       # Issue #3493 — the requests that type a buffer, each dispatched inside its own {RequestScope}: the run scope
-      # `rigor check` types in, opened and released per request.
+      # `rigor check` types in, opened and released per request. `textDocument/definition` (#3561) is one: its local
+      # lane types nothing, and the later lanes of #143 do.
       TYPED_REQUESTS = %w[
         textDocument/hover textDocument/inlayHint textDocument/codeAction textDocument/signatureHelp
-        textDocument/completion
+        textDocument/completion textDocument/definition
       ].freeze
 
       attr_reader :state, :exit_code, :buffer_table, :publisher,
                   :hover_provider, :document_symbol_provider, :completion_provider,
                   :signature_help_provider, :folding_range_provider,
-                  :selection_range_provider, :inlay_hint_provider, :code_action_provider, :project_context,
+                  :selection_range_provider, :inlay_hint_provider, :code_action_provider, :definition_provider,
+                  :project_context,
                   :editor_settings
 
       # @param completion_provider —
@@ -67,6 +69,7 @@ module Rigor
       #   compatibility).
       # @param code_action_provider — resolves `textDocument/codeAction` (#2728) and owns the commands
       #   `workspace/executeCommand` runs. Nil → `MethodNotFound` for both.
+      # @param definition_provider — resolves `textDocument/definition` (#3561). Nil → `MethodNotFound`.
       # @param writer — where the server sends its own requests to the client (`window/showDocument`); the writer the
       #   loop answers through. Nil → a command that needs it does nothing.
       # @param log — receives one line per ignored editor setting (#2726). Defaults to `warn`: the server's
@@ -75,7 +78,8 @@ module Rigor
                      hover_provider: nil, document_symbol_provider: nil,
                      completion_provider: nil, signature_help_provider: nil,
                      folding_range_provider: nil, selection_range_provider: nil,
-                     inlay_hint_provider: nil, code_action_provider: nil, project_context: nil, writer: nil,
+                     inlay_hint_provider: nil, code_action_provider: nil, definition_provider: nil,
+                     project_context: nil, writer: nil,
                      log: ->(message) { warn "rigor-lsp: #{message}" })
         @state = :uninitialized
         @exit_code = nil
@@ -89,6 +93,7 @@ module Rigor
         @selection_range_provider = selection_range_provider
         @inlay_hint_provider = inlay_hint_provider
         @code_action_provider = code_action_provider
+        @definition_provider = definition_provider
         @project_context = project_context
         @writer = writer
         @client_capabilities = {}
@@ -142,6 +147,7 @@ module Rigor
         when "textDocument/selectionRange"      then handle_selection_range(params)
         when "textDocument/inlayHint"           then handle_inlay_hint(params)
         when "textDocument/codeAction"          then handle_code_action(params)
+        when "textDocument/definition"          then handle_definition(params)
         when "workspace/executeCommand"         then handle_execute_command(params)
         when "workspace/didChangeWatchedFiles"  then handle_did_change_watched_files(params)
         when "workspace/didChangeConfiguration" then handle_did_change_configuration(params)
@@ -232,6 +238,7 @@ module Rigor
         caps[:foldingRangeProvider] = true if @folding_range_provider
         caps[:selectionRangeProvider] = true if @selection_range_provider
         caps[:inlayHintProvider] = true if @inlay_hint_provider
+        caps[:definitionProvider] = true if @definition_provider
         if @code_action_provider
           caps[:codeActionProvider] = { codeActionKinds: CodeActionProvider::KINDS }
           caps[:executeCommandProvider] = { commands: CodeActionProvider::COMMANDS }
@@ -381,6 +388,21 @@ module Rigor
           range: range.is_a?(Hash) ? range : nil,
           versioned_edits: client_capability(:workspace, :workspaceEdit, :documentChanges) == true,
           signature_client: signature_client
+        )
+      end
+
+      # textDocument/definition REQUEST (#3561). The answer is `LocationLink[]` for a client that declares
+      # `textDocument.definition.linkSupport`, else `Location[]`, or null.
+      def handle_definition(params)
+        return method_not_found("textDocument/definition") unless @definition_provider
+
+        doc = params.fetch(:textDocument)
+        pos = params.fetch(:position)
+        @definition_provider.provide(
+          uri: doc.fetch(:uri),
+          line: pos.fetch(:line),
+          character: pos.fetch(:character),
+          link_support: client_capability(:textDocument, :definition, :linkSupport) == true
         )
       end
 

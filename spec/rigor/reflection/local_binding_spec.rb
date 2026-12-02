@@ -1,0 +1,281 @@
+# frozen_string_literal: true
+
+require "prism"
+require "rigor/reflection/local_binding"
+
+# Issue #3561 (#143 S1) — the Prism-scoped declaration of a local, a parameter or a block parameter. Each example puts
+# the cursor on a marked occurrence (`⟨`, before the name it addresses) and names the declaration by its byte offset in
+# the source with the marks removed.
+RSpec.describe Rigor::Reflection::LocalBinding do
+  def parse(marked)
+    source = marked.delete("⟨")
+    [Prism.parse(source, version: "4.0").tap { |result| expect(result.errors).to be_empty }.value, source]
+  end
+
+  def at(marked)
+    root, = parse(marked)
+    described_class.at(root, marked.index("⟨").then { |char| marked[0, char].bytesize })
+  end
+
+  # The declaration's name as it stands in the source, with the offset it starts at.
+  def declaration_of(marked)
+    _, source = parse(marked)
+    binding = at(marked)
+    expect(binding).to be_a(described_class)
+    declared = binding.declaration
+    [source.byteslice(declared.start_offset...declared.end_offset), declared.start_offset]
+  end
+
+  describe ".at, every parameter kind" do
+    let(:source) { "def m(a, (b, c), o = 1, *r, d, k:, ko: 2, **kw, &blk) = [a, b, c, o, r, d, k, ko, kw, blk]" }
+
+    {
+      "a" => [:required, 6], "b" => [:required, 10], "c" => [:required, 13], "o" => [:optional, 17],
+      "r" => [:rest, 25], "d" => [:required, 28], "k" => [:keyword_required, 31], "ko" => [:keyword_optional, 35],
+      "kw" => [:keyword_rest, 44], "blk" => [:block, 49]
+    }.each do |name, (kind, offset)|
+      it "answers the #{kind} parameter #{name} from a read in the body" do
+        read = source.index("[") + source[source.index("[")..].index(/\b#{name}\b/)
+        binding = described_class.at(Prism.parse(source).value, read)
+
+        expect([binding.declaration.start_offset, binding.kind]).to eq([offset, kind])
+      end
+    end
+
+    it "answers `...` from a forwarding argument" do
+      expect(declaration_of("def m(...) = f(⟨...)")).to eq(["...", 6])
+    end
+
+    it "answers an anonymous rest parameter from itself" do
+      expect(declaration_of("def m(⟨*) = f(*)")).to eq(["*", 6])
+    end
+
+    it "does not address an anonymous parameter from the position right after it" do
+      expect(at("def m(*⟨) = f(*)")).to be_nil
+    end
+
+    it "answers nothing on `**nil`, which declares no local" do
+      expect(at("def m(**⟨nil); end")).to be_nil
+    end
+
+    it "answers a block parameter of a define_method block" do
+      expect(declaration_of("define_method(:z) { |q| ⟨q }")).to eq(["q", 21])
+    end
+
+    it "answers a lambda parameter" do
+      expect(declaration_of("->(y) { ⟨y }")).to eq(["y", 3])
+    end
+  end
+
+  describe ".at, declarations that are not parameters" do
+    {
+      "a block-local |;x|" => ["[1].each { |a; b| b = 1; ⟨b }", ["b", 15], :block_local],
+      "rescue => e" => ["begin; rescue => e; ⟨e; end", ["e", 17], :local],
+      "for x in" => ["for i in [1]; end; ⟨i", ["i", 4], :local],
+      "an array pattern capture" => ["case 1; in [w] then ⟨w; end", ["w", 12], :local],
+      "a hash pattern capture" => ["case 1; in {a: v} then ⟨v; end", ["v", 15], :local],
+      "a hash pattern shorthand" => ["case 1; in {a:} then ⟨a; end", ["a", 12], :local],
+      "a => capture" => ["case 1; in [w] => z then ⟨z; end", ["z", 18], :local],
+      "a rightward pattern capture" => ["1 => q; ⟨q", ["q", 5], :local],
+      "a regexp named capture" => ["/(?<cap>.)/ =~ s; ⟨cap", ["cap", 4], :local],
+      "multiple assignment" => ["a, (b, c) = 1; ⟨c", ["c", 7], :local],
+      "an op-assign as the first write" => ["x ||= 1; ⟨x", ["x", 0], :local],
+      "a body written before its loop condition" => ["begin; y = 1; end while ⟨y", ["y", 7], :local],
+      "a modifier body written before its condition's write" => ["x = 1 if (x = 2); ⟨x", ["x", 0], :local]
+    }.each do |label, (marked, expected, kind)|
+      it "answers #{label}" do
+        expect(declaration_of(marked)).to eq(expected)
+        expect(at(marked).kind).to eq(kind)
+      end
+    end
+
+    it "answers a named capture's name in a regexp with an escape, where Prism locates the whole regexp" do
+      expect(declaration_of('if /(?<yr>\\d+)-(?<mo>\\d+)/ =~ "2020-01"; p yr, ⟨mo; end')).to eq(["mo", 18])
+      expect(declaration_of('if /(?<yr>\\d+)-(?<mo>\\d+)/ =~ "2020-01"; p yr, mo; end'.sub("(?<yr", "(?<⟨yr")))
+        .to eq(["yr", 7])
+    end
+
+    it "answers a named capture's name in an extended-mode regexp across lines" do
+      expect(declaration_of("%r{\n  (?'year'\\d+)\n}x =~ s; ⟨year")).to eq(["year", 9])
+    end
+
+    it "answers nothing for a cursor on the regexp's opening around an escaped capture" do
+      expect(at('if ⟨/(?<yr>\\d+)/ =~ "2020"; p yr; end')).to be_nil
+    end
+
+    it "answers the whole regexp, approximate, for a capture name the regexp's text holds twice" do
+      root, source = parse('/(?<a>\\d)|(?<a>x)/ =~ s; a')
+      declared = described_class.at(root, source.bytesize).declaration
+
+      expect([source.byteslice(declared.start_offset...declared.end_offset), declared.approximate])
+        .to eq(['/(?<a>\\d)|(?<a>x)/', true])
+      expect(at('⟨/(?<a>\\d)|(?<a>x)/ =~ s; a')).to be_nil
+    end
+
+    it "does not read a named capture when the regexp is on the right" do
+      expect(at("s =~ /(?<cap>.)/; ⟨cap")).to be_nil
+    end
+
+    it "answers the outer binding for a pin" do
+      expect(declaration_of("x = 1; case 2; in ^⟨x then 1; end")).to eq(["x", 0])
+    end
+
+    it "answers a declaration from itself" do
+      expect(declaration_of("x = 1; ⟨x = 2; x")).to eq(["x", 0])
+    end
+
+    it "addresses the name a cursor stands right after" do
+      expect(declaration_of("x = 1; p(x⟨)")).to eq(["x", 0])
+    end
+  end
+
+  describe ".at, nested scopes" do
+    it "answers the outer local for a write inside a block" do
+      expect(declaration_of("x = 1; [1].each { ⟨x = 2 }")).to eq(["x", 0])
+    end
+
+    it "answers a block-local for a write in a block that comes before the outer one" do
+      expect(declaration_of("[1].each { ⟨x = 2 }; x = 3")).to eq(["x", 11])
+    end
+
+    it "answers the block parameter that shadows an outer local" do
+      expect(declaration_of("x = 1; [1].each { |x| ⟨x }")).to eq(["x", 19])
+    end
+
+    it "answers nothing for a name in a def that the outer scope declares" do
+      expect(at("x = 1; def m; ⟨x; end")).to be_nil
+    end
+
+    it "answers nothing for a name in a class body that the outer scope declares" do
+      expect(at("x = 1; class C; ⟨x; end")).to be_nil
+    end
+
+    it "answers the outer local in a superclass expression" do
+      expect(declaration_of("x = 1; class C < (⟨x ? Object : Object); end")).to eq(["x", 0])
+    end
+
+    it "answers the outer local in a class << x expression" do
+      expect(declaration_of("a = 1; class << ⟨a; end")).to eq(["a", 0])
+    end
+
+    it "answers the outer local in a def receiver" do
+      expect(declaration_of("o = Object.new; def ⟨o.m; end")).to eq(["o", 0])
+    end
+  end
+
+  describe ".at, implicit block parameters" do
+    it "refuses the implicit it" do
+      expect(at("[1].each { ⟨it }")).to eq(:implicit_local)
+    end
+
+    it "refuses a numbered parameter" do
+      expect(at("[1].each { ⟨_1 }")).to eq(:implicit_local)
+    end
+
+    it "answers the outer local an it reads" do
+      expect(declaration_of("it = 5; [1].each { ⟨it }")).to eq(["it", 0])
+    end
+  end
+
+  describe ".at, names no local declares" do
+    it "answers nothing for a local_variable_set symbol, or for the call it does not make a local" do
+      expect(at("binding.local_variable_set(⟨:y, 2); y")).to be_nil
+      expect(at("binding.local_variable_set(:y, 2); ⟨y")).to be_nil
+    end
+
+    it "answers nothing inside an eval string" do
+      expect(at("eval('⟨y = 1'); y")).to be_nil
+      expect(at("eval('y = 1'); ⟨y")).to be_nil
+    end
+  end
+
+  describe "#occurrences" do
+    it "lists every read, write, op-assign and capture of the binding in source order, with its depth" do
+      root, = parse("x = 1; x += 1; [1].each { x ||= 2; -> { x } }; x")
+      binding = described_class.index(root).find { |candidate| candidate.name == :x }
+
+      expect(binding.occurrences.map { |occ| [occ.role, occ.start_offset, occ.depth] }).to eq(
+        [[:write, 0, 0], [:operator_write, 7, 0], [:operator_write, 26, 1], [:read, 40, 2], [:read, 47, 0]]
+      )
+    end
+
+    it "keeps a shadowing block parameter out of the outer binding" do
+      root, = parse("x = 1; [1].each { |x| x }; x")
+      outer, inner = described_class.index(root).select { |candidate| candidate.name == :x }
+
+      expect(outer.occurrences.map(&:start_offset)).to eq([0, 27])
+      expect(inner.occurrences.map(&:start_offset)).to eq([19, 22])
+    end
+
+    it "measures a multibyte name in bytes" do
+      root, = parse("名前 = 1; 名前")
+      binding = described_class.index(root).first
+
+      expect(binding.occurrences.map { |occ| [occ.start_offset, occ.end_offset] }).to eq([[0, 6], [12, 18]])
+    end
+  end
+
+  describe "Occurrence#shorthand" do
+    it "is true for a shorthand hash argument and a shorthand hash pattern key, and false otherwise" do
+      root, = parse("x = 1; f(x:); f(x: x); case {}; in {a:} then a; end")
+      flags = described_class.index(root).to_h do |binding|
+        [binding.name, binding.occurrences.map { |occ| [occ.role, occ.shorthand] }]
+      end
+
+      expect(flags).to eq(x: [[:write, false], [:read, true], [:read, false]], a: [[:target, true], [:read, false]])
+    end
+  end
+
+  describe "#reflective?" do
+    def reflective?(source)
+      root, = parse(source)
+      described_class.index(root).find { |binding| binding.name == :x }.reflective?
+    end
+
+    [
+      "binding", "local_variables", "local_variable_get(:x)", "local_variable_set(:x, 1)",
+      "local_variable_defined?(:x)", 'eval("x")', 'instance_eval("x")', 'class_eval("x")', 'module_eval("x")',
+      "send(:binding)", '__send__(:eval, "x")', "public_send(:local_variables)", 'send(:instance_eval, "x")',
+      "method(:eval)", "method(:binding)", "method(:instance_eval)"
+    ].each do |call|
+      it "is true for x = 1; #{call}" do
+        expect(reflective?("x = 1; #{call}")).to be(true)
+      end
+    end
+
+    [
+      "instance_eval {}", "class_eval do end", "module_eval {}", "send(:instance_eval)", "send(name)", "method(:puts)",
+      "foo(:binding)"
+    ].each do |call|
+      it "is false for x = 1; #{call}" do
+        expect(reflective?("x = 1; #{call}")).to be(false)
+      end
+    end
+
+    it "is true for the program scope's locals when the file names TOPLEVEL_BINDING, anywhere" do
+      expect(reflective?("x = 1; def m = TOPLEVEL_BINDING")).to be(true)
+      expect(reflective?("x = 1; def m = ::TOPLEVEL_BINDING")).to be(true)
+      expect(reflective?("def m; x = 1; end; TOPLEVEL_BINDING")).to be(false)
+      expect(reflective?("x = 1; Foo::TOPLEVEL_BINDING")).to be(false)
+    end
+
+    it "is true when the scope, or a block in it, calls binding" do
+      root, = parse("x = 1; [1].each { binding }; y = 2; def m; z = 1; end")
+      reflective = described_class.index(root).to_h { |binding| [binding.name, binding.reflective?] }
+
+      expect(reflective).to eq(x: true, y: true, z: false)
+    end
+
+    it "is false for the outer scope's locals when the call is in a def" do
+      root, = parse("x = 1; def m; binding; end")
+
+      expect(described_class.index(root).first.reflective?).to be(false)
+    end
+
+    it "is false for a block's own local when the call is in the enclosing scope" do
+      root, = parse("eval(''); [1].each { |a| a }")
+
+      expect(described_class.index(root).first.reflective?).to be(false)
+    end
+  end
+end

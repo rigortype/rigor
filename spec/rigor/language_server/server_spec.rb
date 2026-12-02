@@ -687,4 +687,47 @@ RSpec.describe Rigor::LanguageServer::Server do
       expect(publisher.buffer_publishes).to eq(["file:///a.rb", "file:///a.rb"])
     end
   end
+
+  # Issue #3561 — textDocument/definition.
+  describe "textDocument/definition" do
+    let(:provider) do
+      Class.new do
+        attr_reader :calls
+
+        def initialize = @calls = []
+
+        def provide(**args)
+          @calls << args.merge(scoped: Rigor::Inference::DefNodeResolver.run_scope?)
+          []
+        end
+      end.new
+    end
+    let(:params) { { textDocument: { uri: "file:///a.rb" }, position: { line: 1, character: 2 } } }
+
+    it "advertises definitionProvider and routes the position inside a request scope" do
+      server = described_class.new(definition_provider: provider)
+
+      expect(server.dispatch("initialize", { capabilities: {} }).dig(:capabilities, :definitionProvider)).to be(true)
+      expect(server.dispatch("textDocument/definition", params)).to eq([])
+      expect(provider.calls).to eq(
+        [{ uri: "file:///a.rb", line: 1, character: 2, link_support: false, scoped: true }]
+      )
+    end
+
+    it "asks for LocationLinks from a client that declares linkSupport" do
+      server = described_class.new(definition_provider: provider)
+      server.dispatch("initialize", { capabilities: { textDocument: { definition: { linkSupport: true } } } })
+      server.dispatch("textDocument/definition", params)
+
+      expect(provider.calls.last).to include(link_support: true)
+    end
+
+    it "advertises nothing, and answers MethodNotFound, without a provider" do
+      bare = described_class.new
+
+      expect(bare.dispatch("initialize", {})[:capabilities]).not_to include(:definitionProvider)
+      expect(bare.dispatch("textDocument/definition", params).dig(:error, :code))
+        .to eq(described_class::ERROR_METHOD_NOT_FOUND)
+    end
+  end
 end

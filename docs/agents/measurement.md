@@ -364,13 +364,19 @@ output looks right, but it acted on the wrong input or measured the wrong thing.
 ### The self-typing ratchet
 
 `make coverage` runs `tool/coverage_ratchet.rb --config .rigor.gates.yml lib` (#3315). That is one in-process
-`rigor coverage --format json` scan, and it holds two of the summary's figures to the pins in
+`rigor coverage --format json` scan, and it holds three of its figures to the pins in
 `tool/coverage_ratchet.yml`:
 
 - **precision**: `precise_count / expressions_typed`.
 - **Dynamic call share**: `dynamic_call_count / call_sites`. A call site is a `Prism::CallNode`. It is Dynamic when
   `PrecisionScanner` classifies its result as `dynamic_top` or `dynamic_specific`: a whole `Dynamic`, or a union
   whose worst member is one. A `Top` result does not count, and neither does a union of `Dynamic` and `Top`.
+- **shaped share** (#3556): `by_tier.shaped.count / expressions_typed`. The shaped tier is a `Tuple`, a `HashShape`,
+  a range carrier, an `App`, a struct or data instance, or a bound method; `Array[Integer]` is nominal. Precision
+  counts both tiers alike, so a change that floors `[1, 2]` to `Array[Integer]` moves only this figure. M-A's floor
+  patch on `56b1b2e9f` turned 835, 824 and 117 shapes nominal in its three arms and left precision where it was
+  (`docs/notes/20261202-v050-design-mut.md` Appendix B); this figure reads exactly those deltas from the arms'
+  scans. Its slack, 0.0002 (about 83 expressions), is provisional until it is calibrated over fifteen merged PRs.
 
 The ratchet is one-sided. A figure worse than its pin by more than `slack` fails. A figure better than its pin by
 more than `slack` passes and prints a notice with the tighter pin lines. Nobody is failed for a gain. The counts are
@@ -379,12 +385,13 @@ gave identical counts, and so did `RIGOR_RACTOR_WORKERS=4`: the key-off scan for
 the only part of the precision lens that forks). The slack is therefore the drift ordinary changes may carry against
 the pin, not noise margin. Ordinary refactors moved a figure by 0.02 to 0.047 points each, measured over 17 merged
 PRs, and the pins file records the rest. The tool also fails a run under any config other than the pinned one, a
-summary without the call-site fields, a parse error, a scan under the floors, and a move from the pin larger than
+scan without the fields it reads, a parse error, a scan under the floors, and a move from the pin larger than
 `max_step` in either direction, which only an instrument change produces.
 
 **A failure is measured against the pin, not against the change's base.** Part of the distance can be earlier
 changes' drift. To see the change's own delta, run the same scan at the merge base, with that commit's own engine,
-and at `HEAD`. Then compare the two `summary` objects, and the `by_file` rows to find where the delta is:
+and at `HEAD`. Then compare the two `summary` objects (and `by_tier.shaped` for the shaped share), and the
+`by_file` rows to find where the delta is:
 
 ```sh
 base=$(git merge-base HEAD origin/master) && rm -rf tmp/ratchet-base && mkdir -p tmp/ratchet-base &&

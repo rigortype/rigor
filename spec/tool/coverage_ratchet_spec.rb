@@ -8,10 +8,10 @@ require "tmpdir"
 require "yaml"
 require_relative "../../tool/coverage_ratchet"
 
-# #3315 — `make coverage`'s judge. The scan itself is `rigor coverage --format json` (its call-site fields are pinned in
-# spec/rigor/cli/coverage_command_spec.rb); this holds the verdict over a summary: a figure worse than its pin past the
-# slack fails, a better one passes with a notice, and a run under another config, without the fields, under the floors
-# or past `max_step` cannot pass.
+# #3315 and #3556 — `make coverage`'s judge. The scan itself is `rigor coverage --format json` (its call-site fields
+# are pinned in spec/rigor/cli/coverage_command_spec.rb); this holds the verdict over a summary: a figure worse than its
+# pin past the slack fails, a better one passes with a notice, and a run under another config, without the fields,
+# under the floors or past `max_step` cannot pass.
 RSpec.describe "tool/coverage_ratchet.rb" do
   let(:pins) do
     {
@@ -19,16 +19,17 @@ RSpec.describe "tool/coverage_ratchet.rb" do
       "parameter_inference" => false,
       "precision" => { "pin" => 0.6, "slack" => 0.001 },
       "dynamic_call_share" => { "pin" => 0.5, "slack" => 0.001 },
+      "shaped_share" => { "pin" => 0.05, "slack" => 0.0002 },
       "floors" => { "expressions" => 350_000, "call_sites" => 90_000 },
       "max_step" => 0.02
     }
   end
   let(:config) { { "path" => ".rigor.gates.yml", "parameter_inference" => false } }
 
-  # 400,000 expressions at 60 % precise; 100,000 call sites at 50 % Dynamic, both on their pins.
+  # 400,000 expressions at 60 % precise and 5 % shaped; 100,000 call sites at 50 % Dynamic, all on their pins.
   def summary(**overrides)
     {
-      "expressions_typed" => 400_000, "precise_count" => 240_000,
+      "expressions_typed" => 400_000, "precise_count" => 240_000, "shaped_count" => 20_000,
       "call_sites" => 100_000, "dynamic_call_count" => 50_000, "parse_errors" => 0
     }.merge(overrides.transform_keys(&:to_s))
   end
@@ -69,6 +70,21 @@ RSpec.describe "tool/coverage_ratchet.rb" do
     expect(judge(summary(precise_count: 239_000))).to match([false, /precision is 0\.25 points worse than its pin/])
   end
 
+  # M-A's shape (#3556): a floor that turns shapes into their nominal erasure leaves `precise_count` where it was.
+  it "fails a shaped share worse than its pin past the slack, while precision does not move" do
+    ok, text = judge(summary(shaped_count: 19_165))
+    expect(ok).to be(false)
+    expect(text).to include("precision: 60.0% (240000 / 400000)",
+                            "shaped_share is 0.21 points worse than its pin, past the 0.02 points slack",
+                            "for shaped_share, `by_tier.shaped`",
+                            "shaped_share.pin: 0.0479 # 19165 / 400000")
+    expect(text).not_to match(/precision is .* worse/)
+  end
+
+  it "passes a shaped share worse than its pin within the slack" do
+    expect(judge(summary(shaped_count: 19_920))).to match([true, %r{shaped_share: 4\.98% \(19920 / 400000\)}])
+  end
+
   it "passes a figure better than its pin past the slack, with a notice that prints the tighter pin line" do
     ok, text = judge(summary(dynamic_call_count: 49_800, precise_count: 241_000))
     expect(ok).to be(true)
@@ -101,6 +117,22 @@ RSpec.describe "tool/coverage_ratchet.rb" do
       .to match([false, /counted 349999 expressions, under the floor of 350000/])
   end
 
+  it "fails a summary without the shaped count" do
+    expect(judge(summary.except("shaped_count"))).to match([false, /lacks shaped_count/])
+  end
+
+  describe ".reading" do
+    it "lifts the shaped tier's count from by_tier into the summary" do
+      document = { "summary" => { "expressions_typed" => 10 }, "by_tier" => { "shaped" => { "count" => 3 } } }
+      expect(CoverageRatchet.reading(document)).to eq("expressions_typed" => 10, "shaped_count" => 3)
+    end
+
+    it "leaves the count out when the document has no shaped tier, so the judge refuses it" do
+      expect(CoverageRatchet.reading({ "summary" => { "expressions_typed" => 10 } }))
+        .to eq("expressions_typed" => 10)
+    end
+  end
+
   it "fails a summary without the call-site fields" do
     ok, text = judge(summary.except("call_sites", "dynamic_call_count"))
     expect(ok).to be(false)
@@ -123,6 +155,7 @@ RSpec.describe "tool/coverage_ratchet.rb" do
     expect(committed).to include("config" => ".rigor.gates.yml", "parameter_inference" => false)
     expect(committed.dig("precision", "pin")).to be_between(0.5, 0.7)
     expect(committed.dig("dynamic_call_share", "pin")).to be_between(0.3, 0.6)
+    expect(committed.dig("shaped_share", "pin")).to be_between(0.03, 0.08)
     expect(committed.keys).to include("floors", "max_step")
   end
 
@@ -137,9 +170,12 @@ RSpec.describe "tool/coverage_ratchet.rb" do
 
     before do
       File.write(pins_path, File.read(CoverageRatchet::PINS)
-        .sub(/^(precision:\n  pin: )\S+.*$/, '\10.6 # x').sub(/^(dynamic_call_share:\n  pin: )\S+.*$/, '\10.5 # y'))
+        .sub(/^(precision:\n  pin: )\S+.*$/, '\10.6 # x').sub(/^(dynamic_call_share:\n  pin: )\S+.*$/, '\10.5 # y')
+        .sub(/^(shaped_share:\n  pin: )\S+.*$/, '\10.05 # z'))
       allow(Rigor::CLI).to receive(:start) do |_argv, out:|
-        out.write(JSON.generate({ "summary" => scan_summary }))
+        # The shaped count reaches the judge from `by_tier`, as `rigor coverage --format json` prints it.
+        shaped = { "shaped" => { "count" => scan_summary.fetch("shaped_count") } }
+        out.write(JSON.generate({ "summary" => scan_summary.except("shaped_count"), "by_tier" => shaped }))
         scan_status
       end
     end
@@ -165,6 +201,14 @@ RSpec.describe "tool/coverage_ratchet.rb" do
 
       it "exits 1" do
         expect(run_ratchet("--config", gates_config, "lib")).to match([1, /worse than its pin/])
+      end
+    end
+
+    context "when the scan's shaped tier is worse than its pin" do
+      let(:scan_summary) { summary(shaped_count: 19_165) }
+
+      it "exits 1" do
+        expect(run_ratchet("--config", gates_config, "lib")).to match([1, /shaped_share is 0\.21 points worse/])
       end
     end
 

@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 # `make coverage` (#3315): runs `rigor coverage --format json` in-process over Rigor's own `lib/` and holds two of
-# its figures to the pins in `tool/coverage_ratchet.yml` — the precision ratio and the share of Dynamic call sites.
+# its figures to the pins in `tool/coverage_ratchet.yml` — the precision ratio, the share of Dynamic call sites, and
+# the shaped share (#3556): the expressions in the `shaped` tier over every expression counted, which `precision`
+# cannot see because it counts a shaped type and its nominal erasure alike.
 # The ratchet is one-sided: a figure worse than its pin by more than the slack fails; a figure better than its pin by
 # more than the slack passes with a notice that prints the tighter pin lines. `--tighten` writes every figure that is
 # better than its pin into the pins file, and never moves a pin the worse way.
@@ -22,8 +24,9 @@ module CoverageRatchet
   PINS = File.expand_path("coverage_ratchet.yml", __dir__)
   ROOT = File.expand_path("..", __dir__)
 
-  # `rigor coverage --format json`'s `summary` keys the judge reads.
-  FIELDS = %w[expressions_typed precise_count call_sites dynamic_call_count parse_errors].freeze
+  # The keys the judge reads: `rigor coverage --format json`'s `summary` fields, plus `shaped_count`, which {reading}
+  # lifts from `by_tier.shaped.count`.
+  FIELDS = %w[expressions_typed precise_count shaped_count call_sites dynamic_call_count parse_errors].freeze
 
   # Ratios are compared with this tolerance, so a figure exactly on the edge of its slack does not fail on float noise.
   EPSILON = 1e-9
@@ -39,7 +42,15 @@ module CoverageRatchet
 
   module_function
 
-  # @param summary — the `summary` object of `rigor coverage --format json` (string keys).
+  # The judge's input from a whole `rigor coverage --format json` document: its `summary`, with the shaped tier's
+  # count from `by_tier` added as `shaped_count` (left out when the document has no such tier).
+  def reading(document)
+    summary = document.fetch("summary", {})
+    shaped = document.dig("by_tier", "shaped", "count")
+    shaped.nil? ? summary : summary.merge("shaped_count" => shaped)
+  end
+
+  # @param summary — {reading} of `rigor coverage --format json` (string keys).
   # @param config — `{ "path" => <config file, relative to the repository root>, "parameter_inference" => <value> }`.
   # @param pins — the parsed pins file.
   # @return `[ok, lines, better]`: whether the run passes, what to print, and the figures better than their pins
@@ -79,6 +90,7 @@ module CoverageRatchet
   def metrics(summary)
     {
       "precision" => [summary["precise_count"], summary["expressions_typed"], :down],
+      "shaped_share" => [summary["shaped_count"], summary["expressions_typed"], :down],
       "dynamic_call_share" => [summary["dynamic_call_count"], summary["call_sites"], :up]
     }
   end
@@ -136,7 +148,8 @@ module CoverageRatchet
   def worse_text(name, worse_by, slack, pin_line, pins)
     "#{name} is #{points(worse_by)} worse than its pin, past the #{points(slack)} slack. The distance is measured " \
       "against the pin, not against this change's base, so part of it may be earlier changes' drift. This change's " \
-      "own delta is the `summary` of tmp/ratchet-head.json against tmp/ratchet-base.json after: #{DELTA_COMMAND}. " \
+      "own delta is the `summary` (for shaped_share, `by_tier.shaped`) of tmp/ratchet-head.json against " \
+      "tmp/ratchet-base.json after: #{DELTA_COMMAND}. " \
       "(1) If the delta is this change's, declare in sig/ what it left untyped (`rigor sig-gen --print PATH` " \
       "proposes it; the `by_file` rows of the two files show where). (2) Otherwise, or if the loss is deliberate, " \
       "moving the pin the worse way is a `gate-row` decision: an approval-queue.d/ entry of class gate-row " \
@@ -212,7 +225,7 @@ module CoverageRatchet
     json = StringIO.new
     status = Rigor::CLI.start(["coverage", "--config", options[:config], "--format", "json", *options[:paths]],
                               out: json)
-    ok, lines, better = judge(summary: JSON.parse(json.string).fetch("summary", {}), config: config, pins: pins)
+    ok, lines, better = judge(summary: reading(JSON.parse(json.string)), config: config, pins: pins)
     lines.each { |line| out.puts(line) }
     if ok && options[:tighten] && !better.empty?
       tighten(options[:pins], better)

@@ -71,8 +71,9 @@ the full dependent set (sound, coarse); only a **same-line** body edit collapses
 literal). The finer per-site precision is deferred. The `--verify-incremental` line-shift spec (ADR-88 WD3)
 stays green through THIS gate, and the WD4 line-shift case asserts the site consumer re-checks.
 
-> **Amended 2026-12-02 ([ADR-134](134-read-ledger.md) WD9).** The start line leaves the def comparison once a
-> differential shows every cross-file position read is a site row (ADR-134's S7). Until then it stays.
+> **Amended 2026-12-02 ([ADR-134](134-read-ledger.md) WD9).** ADR-134 WD9 would drop the start line from the def
+> comparison once a differential shows every cross-file position read is a site row (ADR-134's S7). WD9 waits
+> for that measurement (O9) and for ratification, and until both the line stays.
 
 ### WD2 — observed-key return-summary gate
 

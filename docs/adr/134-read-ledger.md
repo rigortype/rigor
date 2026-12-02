@@ -10,7 +10,8 @@ Grounding: the v0.5.0 incremental design record, `docs/notes/20261202-v050-desig
 independent proposals, their cross-critiques, a synthesis, a red-team pass with fourteen fixtures (five reproduce
 stale answers on master), and a revised synthesis. Measurements on `parser`, Rigor `lib` and Mastodon; the request
 scope's figures are in its pull request, #3530. Accepted by the maintainer on 2026-12-02 with WD5–WD8 decided and
-WD2–WD4 deferred behind gate G-A (§ "Gate G-A"). ADR-49 archetype: deliberative. Stakes: high. A wrong reuse
+WD2–WD4 deferred behind gate G-A (§ "Gate G-A"). WD9 and WD10 were not part of that ratification and
+await it, behind O9 and G-A respectively. ADR-49 archetype: deliberative. Stakes: high. A wrong reuse
 decision is a wrong answer on a correct program.
 
 ## Context
@@ -60,8 +61,8 @@ What is decided now:
 | WD1 rows and receipts | Decided. It is the vocabulary WD5–WD8 use. |
 | WD2 the recording view, WD3 the world registry, WD4 the footprint | Deferred behind gate G-A. The text below is the design G-A tests. G-A's outcome is recorded as an amendment. |
 | WD5 carrying caches, WD6 plugin reads, WD7 the server's position-index cache, WD8 the closure and its comparison | Decided |
-| WD9 positions | Decided, with O9 as its trigger |
-| WD10 what stays out | Decided |
+| WD9 positions | Deferred behind its own trigger, O9. It awaits ratification and is not decided. |
+| WD10 what stays out | Deferred behind G-A. It awaits ratification and is not decided. |
 
 ### WD1 — Rows and receipts
 
@@ -226,7 +227,7 @@ is today. A stale external row is ADR-120 WD1's case, a full baseline.
   be warm-equal-to-cold under rows first.
 - Unconverted families keep ADR-46's edges.
 
-### WD9 — Positions
+### WD9 — Positions *(deferred behind O9)*
 
 The def's start line stays in the def-slot comparable until a differential (O9) shows that every cross-file
 position read is a site row. Then it leaves, which is the line ADR-89 WD1 put into the declaration signature. A
@@ -234,7 +235,7 @@ body cannot observe its own position through a type, and a spec pins that. An an
 position, so a row whose key holds such a name counts as positional until anonymous classes are named without
 one.
 
-### WD10 — What stays out
+### WD10 — What stays out *(deferred behind G-A)*
 
 - A Frame missing from an in-run memo key (#2782 and its relatives): ADR-129's key audit owns it.
 - Stat and validation races (#1561, #1586). The cache uses ADR-87's tier and adds no race class. It does widen
@@ -245,7 +246,7 @@ one.
 
 ### Gate G-A
 
-WD2–WD4 are decided when G-A passes: F4 has landed, and O1, O3, O4, O6, O12 and O15 are measured (§ "Open
+WD2–WD4 and WD10 are decided when G-A passes and the maintainer ratifies them: F4 has landed, and O1, O3, O4, O6, O12 and O15 are measured (§ "Open
 measurements"). A failed measurement amends the decision it bears on: O1 selects WD2's fallback, and a build step
 that fails O4 gets a projection or triggers the stop rule.
 
@@ -387,7 +388,7 @@ position-index cache to `docs/internal-spec/language-server.md` § "The request 
 - [ADR-87](87-null-build-floor.md): WD7's first tier is its stat tier.
 - [ADR-88](88-incremental-plugin-fact-soundness.md): the fact digest validates `surface` rows.
 - [ADR-89](89-semantic-propagation-gates.md): amended. WD2's cutoff stays and compares by equality (WD8, F1); WD1's
-  def line leaves the declaration signature under WD9 (S7).
+  def line would leave the declaration signature under WD9 (S7), which awaits O9 and ratification.
 - [ADR-116](116-hot-file-restructuring.md): `Scope`'s keyed readers stay; the validator registry is one more
   attribute beside WD2's member declarations.
 - [ADR-120](120-incremental-by-default.md): unchanged. This ADR is the route to its G1, and G3 is its cost bound.

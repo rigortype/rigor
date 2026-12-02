@@ -469,6 +469,7 @@ module Rigor
         @project_discovered_extends = {}.freeze
         @project_unpositioned_mixins = {}.freeze
         @project_discovered_deferred_ranges = {}.freeze
+        @project_parse_contexts = {}.freeze
         # Issue #1120 — `{refined class => {method => [refining modules]}}`, every `refine X do … end` body.
         @project_discovered_refinements = {}.freeze
         # Issue #1367 — the project's `Inference::GlobalWriteCensus`, which the `global.*` write rules read.
@@ -742,7 +743,12 @@ module Rigor
             # file) is sliced as before. This is the only value-deref consumer of the def-node table besides the
             # three accessor choke points.
             result[path]["#{class_name}#{separator}#{method_sym}"] =
-              node.is_a?(Inference::DefHandle) ? node.fingerprint : Digest::SHA256.hexdigest(node.location.slice)
+              if node.is_a?(Inference::DefHandle)
+                node.fingerprint
+              else
+                # Issue #3537 — under the file's parse context, as the bundle row and the recheck scan take it.
+                Inference::ScopeIndexer::ParseContext.def_fingerprint(node, @project_parse_contexts[path])
+              end
           end
         end
       end
@@ -1872,6 +1878,8 @@ module Rigor
         @project_unpositioned_mixins = discovery.unpositioned_mixins
         # Issue #1752 — the files that open `class << Const`, read only by {#class_declarations}.
         @project_singleton_class_sources = discovery.singleton_class_sources
+        # Issue #3537 — each file's parse context, read only by {#symbol_fingerprints}.
+        @project_parse_contexts = discovery.parse_contexts
       end
 
       # Internal: builds the deferred cross-file discovery tables at most once per run and adopts them.

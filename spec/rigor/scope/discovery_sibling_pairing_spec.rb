@@ -182,7 +182,7 @@ RSpec.describe "DiscoveryIndex sibling pairing (ADR-119 WD1)" do
 
     it "builds a bundle from a live file index that holds non-empty siblings, and reads it back" do
       path = write_project(project).first
-      file_index = indexer.build_file_index(path, Prism.parse(File.read(path), filepath: path).value)
+      file_index = indexer.build_file_index(path, Prism.parse(File.read(path), filepath: path))
                           .merge(siblings: injected)
 
       bundle = indexer.build_seed_bundle(file_index, {}, "digest", "fingerprint")

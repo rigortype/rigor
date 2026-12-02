@@ -1073,7 +1073,7 @@ the next keystroke anyway.
 Payload :: Data[
   cache, sources, digests, analyzed,          # per-file diagnostics, read-sets, content digests, analyzed set
   symbol_sources, ancestry_sources,           # the ADR-46 dependency edges (method-symbol and class-ancestry)
-  symbol_fingerprints,                        # path -> { "Class#method" => sha256 } — per-method source fingerprints
+  symbol_fingerprints,                        # path -> { "Class#method" => sha256 } — per-method fingerprints: the def's source under its file's parse context (#3537, below)
   missing, class_decls, constant_decls,        # name-keyed edges + per-file declared-class sets / constant publication census
   seed_bundles,                               # ADR-85 per-file pre-pass contribution (plain data + def-node handles)
   plugin_fact_digest,                         # ADR-88 plugin-fact surface fingerprint (see below)
@@ -1325,9 +1325,66 @@ discovery-index pairs (ADR-119 WD1, [`inference-engine.md`](inference-engine.md)
 `44` added `synthetic_surface_digest` ([#2286](https://github.com/rigortype/rigor/pull/2286), below);
 `45` added the ivar-writer rows (`ivar_set`, `ivar_set_class`, `own_write`) to each seed bundle's `global_write_census` ([#1154](https://github.com/rigortype/rigor/issues/1154));
 `53` replaced each `return_summaries` return's `describe(:short)` string with the exact key of its type ([#3536](https://github.com/rigortype/rigor/issues/3536), below);
-`54` added `pre_eval_publication` ([#3535](https://github.com/rigortype/rigor/issues/3535), below).
+`54` added `pre_eval_publication` ([#3535](https://github.com/rigortype/rigor/issues/3535), below);
+`55` gave each seed bundle a `parse_contexts` row and took every def fingerprint and declaration signature under it ([#3537](https://github.com/rigortype/rigor/issues/3537), below).
 A blob from an older schema mismatches the `SCHEMA` gate and loads as `nil` — a
 clean cold rebuild, never a migration.
+
+### The parse context of a def fingerprint ([#3537](https://github.com/rigortype/rigor/issues/3537))
+
+A magic comment lies outside every `def` and every declaration and changes
+what the code below it parses to: `# encoding: binary` in place of
+`# encoding: utf-8` keeps each def's bytes and line and changes the encoding
+of every string literal in them. A def fingerprint taken from the def's
+source slice alone therefore compares two different defs equal
+([ADR-134](../adr/134-read-ledger.md) WD3, slice F3).
+
+`Inference::ScopeIndexer::ParseContext.of(parse_result)` is one digest per
+file, stored in the file's seed bundle as `parse_contexts` (`{path =>
+digest}`). It MUST move whenever a magic comment that the parser honours, or
+that Rigor reads, changes what the file means, and MAY move when none does:
+a moved context re-checks the file's dependents and is never a wrong answer.
+It is derived from what Prism reports for the parse, not from a second scan
+of the text:
+
+- `ParseResult#encoding`, which follows an encoding comment in any spelling,
+  the Vim one (`# vim: set fileencoding=…`) included, which Prism lists
+  under no magic comment;
+- for a source that starts with a byte-order mark, the source bytes through
+  the end of line 2. Behind the mark Prism reports UTF-8 whatever an
+  encoding comment says while the literals take the comment's encoding, so
+  the encoding alone does not tell two such files apart. An encoding comment
+  is honoured only on line 1 with nothing but whitespace ahead of it, or on
+  line 2 under a shebang, and in spellings Prism lists under no magic
+  comment; the bytes of the two lines hold the text, the line and what
+  precedes it;
+- the source bytes from the start of the file to the end of the last listed
+  magic comment: one whose key is `frozen_string_literal`,
+  `shareable_constant_value` or `rbs_inline` anywhere in the file, or
+  `encoding` or `coding` on line 1 or 2 (compared case-insensitively, with
+  `-` read as `_`). The prefix, not the `[key, value]` pairs, because
+  whether such a comment is honoured depends on what precedes it:
+  `frozen_string_literal` only ahead of the first token,
+  `shareable_constant_value` only alone on its line and for the constant
+  writes below it. An `encoding` or `coding` comment below line 2 is never
+  honoured and does not extend the prefix.
+
+`warn_indent` is not listed: it adds a parse warning to the file itself,
+which is re-analysed whenever its bytes change, and nothing another file
+reads. A listed comment below the leading lines (a mid-file
+`shareable_constant_value`) makes every edit above it move the context.
+
+Two comparables carry the context:
+
+- **Every def fingerprint** is `ParseContext.def_fingerprint(node, context)`,
+  the SHA-256 of the context and the def's source slice. The three places
+  that take one MUST take it the same way, or an unchanged def reads as a
+  changed pair: a seed bundle's def rows, `Runner#symbol_fingerprints` over
+  live nodes, and the recheck's scan of the changed files.
+- **The declaration signature** ends with the context, so a file whose
+  context moved is declaration-unstable and its ancestry and file-level
+  dependents are re-checked. This is the half that covers a literal no
+  `def` slice holds.
 
 ### `discovery_digests` — path arguments under a configured path ([#1583](https://github.com/rigortype/rigor/issues/1583))
 

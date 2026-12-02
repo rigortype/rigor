@@ -50,6 +50,15 @@ RSpec.describe Rigor::Inference::ScopeIndexer::DeclarationSignature do
       )
     end
 
+    # ADR-134 slice F3, issue #3537.
+    it "ends with the file's parse context" do
+      index = { class_sources: { "C" => 1 }, siblings: { possible_discovered_methods: { "C" => { m: :instance } } },
+                parse_contexts: { "a.rb" => "ctx" } }
+
+      expect(signature(**index)).to eq(digest_of("c:C", "P:C#m=instance", "pc:ctx"))
+      expect(signature(parse_contexts: { "a.rb" => "ctx" })).not_to eq(signature(parse_contexts: { "a.rb" => "other" }))
+    end
+
     it "names each declared class, superclass and member layout, each table sorted by class name" do
       index = { class_sources: { "B" => 1, "A" => 1 }, superclasses: { "B" => "A", "A" => "Object" },
                 data_member_layouts: { "P" => %i[x y], "D" => [] }, struct_member_layouts: { "S" => [:a], "R" => [] } }

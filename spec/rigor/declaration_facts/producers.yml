@@ -599,6 +599,7 @@ lib/rigor/inference/scope_indexer/declaration_signature.rb:
     Rigor::Inference::ScopeIndexer::DeclarationSignature#append_def_signatures: grandfathered
     Rigor::Inference::ScopeIndexer::DeclarationSignature#append_envelope_signature: grandfathered
     Rigor::Inference::ScopeIndexer::DeclarationSignature#append_mixin_signature: renders the mixin lists and the unpositioned table into the declaration signature; it derives no declaration context
+    Rigor::Inference::ScopeIndexer::DeclarationSignature#append_parse_context_signature: 'issue #3537, renders the file''s parse-context digest (ScopeIndexer::ParseContext) into the declaration signature; it derives no declaration context'
 lib/rigor/inference/scope_indexer/declared_param_writes.rb:
   computes: the ivar writes in one instance def whose value reads only parameters with a declared type
   producers:

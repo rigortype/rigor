@@ -249,6 +249,7 @@ RSpec.describe Rigor::Analysis::Runner::ProjectPrePasses do
           data_member_layouts: :data_member_layouts_marker,
           struct_member_layouts: :struct_member_layouts_marker,
           deferred_ranges: :deferred_ranges_marker,
+          parse_contexts: :parse_contexts_marker,
           refinements: :refinements_marker,
           global_write_census: :global_write_census_marker,
           siblings: :siblings_marker
@@ -259,6 +260,7 @@ RSpec.describe Rigor::Analysis::Runner::ProjectPrePasses do
       discovery = pre_passes.build_discovery(index)
 
       expect(discovery.discovered_classes).to eq(:classes_marker)
+      expect(discovery.parse_contexts).to eq(:parse_contexts_marker)
       expect(discovery.discovered_def_nodes).to eq(:def_nodes_marker)
       expect(discovery.discovered_def_nestings).to eq(:def_nestings_marker)
       expect(discovery.discovered_singleton_def_nodes).to eq(:singleton_def_nodes_marker)

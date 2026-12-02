@@ -56,6 +56,7 @@ require_relative "scope_indexer/ivar_contributions"
 require_relative "scope_indexer/empty_seed"
 require_relative "scope_indexer/mutated_element_census"
 require_relative "scope_indexer/declaration_signature"
+require_relative "scope_indexer/parse_context"
 require_relative "scope_indexer/program_globals"
 require_relative "declaration_walk/rules"
 require_relative "scope_indexer/class_declarations"
@@ -5887,8 +5888,8 @@ module Rigor
         acc = new_def_index_accumulator
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
-          root = Prism.parse(File.read(physical), filepath: path).value
-          fold_file_index(acc, build_file_index(path, root)) # all or nothing per file (#2455)
+          parsed = Prism.parse(File.read(physical), filepath: path)
+          fold_file_index(acc, build_file_index(path, parsed)) # all or nothing per file (#2455)
         rescue DeclarationWalk::ContractError
           raise # a broken walk contract, not an unreadable file: skipping it would hide the failure
         rescue StandardError, SystemStackError => e
@@ -5923,7 +5924,7 @@ module Rigor
           physical = buffer ? buffer.resolve(path) : path
           source = File.read(physical)
           parsed = Prism.parse(source, filepath: path)
-          file_index = build_file_index(path, parsed.value)
+          file_index = build_file_index(path, parsed)
           fold_file_index(acc, file_index)
           code_fingerprints[path] = code_fingerprint(source, parsed.comments)
           declaration_signatures[path] = DeclarationSignature.declaration_signature(file_index)
@@ -6029,15 +6030,16 @@ module Rigor
         acc = new_def_index_accumulator
         paths.each do |path|
           physical = buffer ? buffer.resolve(path) : path
-          root = Prism.parse(File.read(physical), filepath: path).value
+          parsed = Prism.parse(File.read(physical), filepath: path)
+          root = parsed.value
           # All or nothing per file, as the incremental loop below: both tables are built in isolation and folded only
           # once the whole file walked, so a file that overflows the stack contributes none of either (#2455).
           file_classes = {}
           ClassDeclarations.collect_class_decls(root, [], file_classes)
           file_index = if uncertain.include?(path)
-                         without_written_slots(build_file_index(path, root, uncertain: true), acc)
+                         without_written_slots(build_file_index(path, parsed, uncertain: true), acc)
                        else
-                         build_file_index(path, root)
+                         build_file_index(path, parsed)
                        end
           fold_file_index(acc, file_index)
           classes.merge!(file_classes)
@@ -6118,7 +6120,7 @@ module Rigor
             source = File.read(physical)
             parsed = Prism.parse(source, filepath: path)
             root = parsed.value
-            file_index = build_file_index(path, root, uncertain: walked)
+            file_index = build_file_index(path, parsed, uncertain: walked)
             file_classes = {}
             ClassDeclarations.collect_class_decls(root, [], file_classes)
             fingerprint = code_fingerprint(source, parsed.comments)
@@ -6139,10 +6141,13 @@ module Rigor
 
       # Builds ONE file's isolated def-index contribution (live `Prism::DefNode`s) by folding it into a fresh
       # accumulator — recon Q2(a)'s "constructible in isolation" property. Shared by the cold-baseline bundle
-      # build and the incremental changed-file re-walk.
-      def build_file_index(path, root, uncertain: false)
+      # build and the incremental changed-file re-walk. Takes the parse result, not its root: the file's
+      # {ParseContext} is read off the result, and a caller holding only the root would build an index with none
+      # (ADR-134 slice F3, issue #3537).
+      def build_file_index(path, parsed, uncertain: false)
         file_acc = new_def_index_accumulator
-        accumulate_project_index(file_acc, path, root, uncertain: uncertain)
+        accumulate_project_index(file_acc, path, parsed.value, uncertain: uncertain)
+        file_acc[:parse_contexts][path] = ParseContext.of(parsed)
         file_acc
       end
 
@@ -6197,6 +6202,8 @@ module Rigor
         # Issue #1097 — keyed by file path, so the merge is a plain union (a bundle-restored file
         # contributes exactly the ranges its cold walk recorded).
         acc[:deferred_ranges].merge!(file_index[:deferred_ranges] || {})
+        # Issue #3537 — keyed by file path as well, one context per file.
+        acc[:parse_contexts].merge!(file_index[:parse_contexts] || {})
         fold_refinements(acc, file_index[:refinements])
         # Issue #1367 — a union, so the fold is order-independent; a pre-29 bundle carries no key.
         acc[:global_write_census].merge(file_index[:global_write_census] || GlobalWriteCensus::EMPTY)
@@ -6504,7 +6511,7 @@ module Rigor
       # bundle: the plain-data tables verbatim, the def-node tables re-expressed as `[node_id, name,
       # fingerprint]` triples (the path is the bundle key), the class-source names (path implicit), and the
       # content digest that gates the bundle's reuse.
-      def build_seed_bundle(file_index, file_classes, digest, code_fingerprint) # rubocop:disable Metrics/AbcSize -- one read per bundle slot
+      def build_seed_bundle(file_index, file_classes, digest, code_fingerprint)
         {
           digest: digest,
           # B1 — the comment-stripped code fingerprint, so a recheck can prove this file's edit was
@@ -6517,8 +6524,7 @@ module Rigor
           declaration_signature: DeclarationSignature.declaration_signature(file_index),
           classes: file_classes,
           extends: file_index[:extends],
-          def_nodes: live_defs_to_bundle(file_index[:def_nodes], file_index[:def_nestings]),
-          singleton_def_nodes: live_defs_to_bundle(file_index[:singleton_def_nodes], file_index[:def_nestings]),
+          **seed_bundle_def_rows(file_index),
           def_sources: file_index[:def_sources],
           singleton_def_sources: file_index[:singleton_def_sources],
           superclasses: file_index[:superclasses],
@@ -6599,6 +6605,8 @@ module Rigor
           # Issue #1097 — a pre-24 bundle lacks the key; the SCHEMA bump makes such a blob a cold
           # rebuild, but default so any in-flight fold stays total.
           deferred_ranges: bundle[:deferred_ranges] || {},
+          # Issue #3537 — absent from a pre-55 bundle, which the SCHEMA bump rebuilds cold; the fold defaults it.
+          parse_contexts: bundle[:parse_contexts],
           # Issue #1120 — absent from a pre-28 bundle, which the SCHEMA bump rebuilds cold.
           refinements: bundle[:refinements],
           # Issue #1367 — absent from a pre-29 bundle, which the SCHEMA bump rebuilds cold.
@@ -6608,15 +6616,27 @@ module Rigor
         }
       end
 
+      # The def-row slots of {#build_seed_bundle}, and the parse context their fingerprints are taken under
+      # (issue #3537): `parse_contexts` is `{path => context}` for this one file, so the first value is the file's.
+      def seed_bundle_def_rows(file_index)
+        contexts = file_index[:parse_contexts]
+        context = contexts.each_value.first
+        nestings = file_index[:def_nestings]
+        { parse_contexts: contexts,
+          def_nodes: live_defs_to_bundle(file_index[:def_nodes], nestings, context),
+          singleton_def_nodes: live_defs_to_bundle(file_index[:singleton_def_nodes], nestings, context) }
+      end
+
       # `{class => {method => Prism::DefNode}}` → `{class => {method => [node_id, name, fingerprint,
       # nesting]}}`. Issue #707 — `nestings` is this file's identity-keyed `{DefNode => Module.nesting}` table,
       # read here while the live nodes are still in hand, because it is the LAST moment the two can be paired:
       # the bundle's reader has only the row. Issue #716 — `[]` for a top-level def, which records the empty
-      # chain; nil only for a def no declaration walk reached.
-      def live_defs_to_bundle(defs, nestings)
+      # chain; nil only for a def no declaration walk reached. Issue #3537 — `parse_context` is the file's
+      # {ParseContext}, which the fingerprint is taken under.
+      def live_defs_to_bundle(defs, nestings, parse_context)
         defs.transform_values do |methods|
           methods.transform_values do |node|
-            [node.node_id, node.name.to_s, Digest::SHA256.hexdigest(node.location.slice), nestings[node]]
+            [node.node_id, node.name.to_s, ParseContext.def_fingerprint(node, parse_context), nestings[node]]
           end
         end
       end
@@ -6639,6 +6659,8 @@ module Rigor
           method_visibilities: {},
           methods: {},
           deferred_ranges: {},
+          # Issue #3537 — `{path => ParseContext.of}`, the context each of the file's def fingerprints is taken under.
+          parse_contexts: {},
           parameter_envelopes: {}, class_sources: {}, singleton_class_sources: {},
           # Issue #722 residue 2 — compact-header re-anchor candidates, adjudicated in {#finalize_def_index}.
           compact_headers: {},

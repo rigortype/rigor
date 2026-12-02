@@ -62,7 +62,7 @@ module Rigor
           :unpositioned_mixins, :discovered_class_sources, :constant_values, :constant_sources, :constant_writes,
           :discovered_method_visibilities, :discovered_methods, :discovered_parameter_envelopes, :data_member_layouts,
           :struct_member_layouts, :discovered_deferred_ranges, :discovered_refinements, :siblings,
-          :discovered_global_write_census, :singleton_class_sources
+          :discovered_global_write_census, :singleton_class_sources, :parse_contexts
         )
 
         # Internal: drives every EAGER project-wide pre-pass — the ones whose products feed the RBS
@@ -200,6 +200,8 @@ module Rigor
             # Issue #1097 — per-file def / block / lambda body ranges, the execution-timing table the
             # `*_def_shadows_call?` predicates order `sig`-shadowing defs against.
             discovered_deferred_ranges: def_index.fetch(:deferred_ranges),
+            # Issue #3537 — each file's parse context, for `Runner#symbol_fingerprints` alone.
+            parse_contexts: def_index.fetch(:parse_contexts),
             discovered_refinements: def_index.fetch(:refinements), # Issue #1120
             # Issue #1367 — the census; ADR-119 WD1 — `{sibling name => table}` for `DiscoveryIndex::SIBLINGS`.
             discovered_global_write_census: def_index.fetch(:global_write_census), siblings: def_index.fetch(:siblings)

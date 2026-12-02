@@ -61,16 +61,22 @@ RSpec.describe Rigor::Inference::ScopeIndexer do
   # IDENTITY, so a bundle can only carry it ON the row, and a fold that dropped it would still compare equal
   # on every other table while a warm run resolved a different constant than a cold one. For a live node the
   # chain comes from the index's own `def_nestings` table; for a handle, off the handle.
-  def normalize_defs(table, nestings)
-    table.transform_values do |methods|
-      methods.transform_values do |value|
-        if value.is_a?(Rigor::Inference::DefHandle)
-          [value.node_id, value.name, value.fingerprint, value.nesting]
-        else
-          [value.node_id, value.name.to_s, Digest::SHA256.hexdigest(value.location.slice), nestings[value]]
-        end
-      end
+  # Issue #3537 — a live node's fingerprint is taken under its file's parse context, as the bundle row's was. The
+  # node does not name its file, so the path comes from the def's `sources` row, as `Runner#symbol_fingerprints`
+  # reads it.
+  def normalize_defs(index, key)
+    sources = index[key == :def_nodes ? :def_sources : :singleton_def_sources]
+    index[key].to_h do |class_name, methods|
+      [class_name, methods.to_h { |name, value| [name, normalize_def(index, value, sources.dig(class_name, name))] }]
     end
+  end
+
+  def normalize_def(index, value, source)
+    return [value.node_id, value.name, value.fingerprint, value.nesting] if value.is_a?(Rigor::Inference::DefHandle)
+
+    context = index[:parse_contexts][source.to_s.split(":", 2).first]
+    fingerprint = Rigor::Inference::ScopeIndexer::ParseContext.def_fingerprint(value, context)
+    [value.node_id, value.name.to_s, fingerprint, index[:def_nestings][value]]
   end
 
   # Issue #724 — derive the plain tables from the accumulator rather than restating them by hand,
@@ -95,8 +101,7 @@ RSpec.describe Rigor::Inference::ScopeIndexer do
   end
 
   def expect_def_tables_equivalent(actual, reference, key)
-    expect(normalize_defs(actual[key], actual[:def_nestings]))
-      .to eq(normalize_defs(reference[key], reference[:def_nestings])), "#{key} diverged"
+    expect(normalize_defs(actual, key)).to eq(normalize_defs(reference, key)), "#{key} diverged"
   end
 
   # Issue #682 — the value the parity above is carrying, spelled out: the compact `class Shop::Compact` in

@@ -1477,26 +1477,29 @@ module Rigor
         return {} if index.nil?
 
         result = Hash.new { |h, k| h[k] = {} }
-        fold_symbol_fingerprints(result, index[:def_sources], index[:def_nodes], "#")
+        contexts = index[:parse_contexts] || {}
+        fold_symbol_fingerprints(result, index[:def_sources], index[:def_nodes], "#", contexts)
         # ADR-46 slice 4 (singleton) — mirror the instance fold over the singleton tables so a `def self.x`
         # body edit yields a changed `"Class.method"` pair, matching the `Runner#symbol_fingerprints` key that
         # the recorded singleton symbol edges (`singleton_def_for`) invert against.
-        fold_symbol_fingerprints(result, index[:singleton_def_sources], index[:singleton_def_nodes], ".")
+        fold_symbol_fingerprints(result, index[:singleton_def_sources], index[:singleton_def_nodes], ".", contexts)
         result.transform_values(&:freeze).freeze
       end
 
       # Folds one `(sources, nodes)` table pair from the re-parse index into `result` under `separator`
       # (`#` instance / `.` singleton). Nodes here are always LIVE (a fresh parse of the changed paths), so
       # the fingerprint is the def's source slice; `sources` supplies the `"path:line"` a `Prism::Location`
-      # hides.
-      def fold_symbol_fingerprints(result, sources, nodes, separator)
+      # hides. Issue #3537 — and `contexts` the file's parse context, which the fingerprint is taken under as the
+      # bundle's and the runner's are.
+      def fold_symbol_fingerprints(result, sources, nodes, separator, contexts)
         sources.each do |class_name, methods|
           methods.each do |method_sym, path_line|
             path = path_line.split(":", 2).first
             node = nodes.dig(class_name, method_sym)
             next unless node
 
-            result[path]["#{class_name}#{separator}#{method_sym}"] = Digest::SHA256.hexdigest(node.location.slice)
+            result[path]["#{class_name}#{separator}#{method_sym}"] =
+              Inference::ScopeIndexer::ParseContext.def_fingerprint(node, contexts[path])
           end
         end
       end

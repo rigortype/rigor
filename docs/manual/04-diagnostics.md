@@ -84,6 +84,7 @@ carries no `documentation_url`.
 | <a id="rule-suppression-unknown-rule"></a>`suppression.unknown-rule` | A `# rigor:disable[-file]` comment names a rule that does not exist (typically a typo), so the suppression silently does nothing. `plugin.`-prefixed tokens are never flagged. | high |
 | <a id="rule-suppression-empty"></a>`suppression.empty` | A `# rigor:disable[-file]` comment lists no rules, so it suppresses nothing. | high |
 | <a id="rule-suppression-unknown-marker"></a>`suppression.unknown-marker` | A comment uses a suppression marker Rigor does not recognise — typically the RuboCop reflex `# rigor:disable-next-line <rule>` or `# rigor:enable <rule>`. Rigor's only markers are `# rigor:disable <rules>` (suppresses on its own line) and `# rigor:disable-file <rules>`, so the comment suppresses nothing. | high |
+| <a id="rule-suppression-unused"></a>`suppression.unused` | A `# rigor:disable[-file]` comment, or one rule in it, suppressed nothing in this run. Only rules the run could have reported at that place are judged: a rule that is disabled or `off`, `all`, a `plugin.` or `pre-eval` token, the rules reported after per-file analysis (`effect.*`, `rbs.contradicting-signature`), and `call.self-undefined-method` (a worker pool never reports it, [#3520](https://github.com/rigortype/rigor/issues/3520)) stay silent. Only a marker naming `suppression.unused` itself silences it. | high |
 | <a id="rule-rbs_extended-unsatisfied-conformance"></a>`rbs_extended.unsatisfied-conformance` | A class declares `%a{rigor:v1:conforms-to _Interface}` in its RBS but is missing a method the interface requires. Presence-based: only definitively-absent required methods fire. | — |
 | <a id="rule-assert-type-mismatch"></a>`assert.type-mismatch` | An `assert_type` expectation does not match the inferred type. | high |
 | <a id="rule-dump-type"></a>`dump.type` | A `dump_type` call — informational, prints the inferred type. | — |
@@ -131,7 +132,7 @@ re-stamps it for the run. Three profiles, set with the
 | --- | --- |
 | `lenient` | Only proven diagnostics are errors; uncertain ones drop to `warning` / `info`. For incremental adoption on legacy code. |
 | `balanced` *(default)* | Most rules `error`; `dump.type` `info`; uncertain rules `warning`. |
-| `strict` | Nearly every rule is an `error`. The exceptions: `call.self-undefined-method`, `static.value-use.void` and `plugin.api-surface` stay `off` (all three opt-in only), `flow.unreachable-clause` stays `warning` pending its false-positive gate, and the three `suppression.*` rules stay `warning` — a stale suppression comment is worth telling you about, but it is not a reason to fail a build. CI-friendly. |
+| `strict` | Nearly every rule is an `error`. The exceptions: `call.self-undefined-method`, `static.value-use.void` and `plugin.api-surface` stay `off` (all three opt-in only), `flow.unreachable-clause` stays `warning` pending its false-positive gate, and the four `suppression.*` rules stay `warning` — a stale suppression comment is worth telling you about, but it is not a reason to fail a build. CI-friendly. |
 
 Under `balanced`, the rules that do **not** emit as `error`
 are:
@@ -139,7 +140,7 @@ are:
 | Severity | Rules |
 | --- | --- |
 | `warning` | `call.unresolved-toplevel`, `def.ivar-write-mismatch`, `def.return-type-mismatch`, `def.override-visibility-reduced`, `def.override-return-widened`, `def.override-param-narrowed`, `flow.unreachable-branch`, `flow.always-truthy-condition`, `flow.dead-assignment`, `flow.duplicate-hash-key`, `flow.return-in-ensure`, `flow.shadowed-rescue-clause`, `suppression.unknown-rule`, `suppression.empty`, `suppression.unknown-marker`, `effect.envelope-exceeded`, `effect.liskov-widened` |
-| `info` | `flow.unreachable-clause`, `dump.type`, `effect.unknown-label`, `effect.annotations-unchecked` |
+| `info` | `flow.unreachable-clause`, `dump.type`, `suppression.unused`, `effect.unknown-label`, `effect.annotations-unchecked` |
 | `off` | `call.self-undefined-method`, `static.value-use.void`, `plugin.api-surface` |
 
 Everything else emits as `error`. For one rule under all three
@@ -296,6 +297,23 @@ fires
 prefix are never flagged (plugin rule vocabularies load
 dynamically), and the surveillance diagnostics are themselves
 suppressible like any other rule.
+
+A marker that worked once but no longer suppresses anything
+fires [`suppression.unused`](#rule-suppression-unused) (`info`,
+`warning` under `strict`): a line marker whose rule reported
+nothing on its line, or a file marker whose rule reported
+nothing in the file. When some rules in the marker are still
+needed, only the idle ones are reported, each at its own
+column. It judges only what the run could have reported: a rule
+turned off by `disable:` or the severity profile, `all`, a
+`plugin.` token, the rules reported after per-file analysis
+(`effect.*`, `rbs.contradicting-signature`),
+`call.self-undefined-method` (a worker pool never reports it,
+[#3520](https://github.com/rigortype/rigor/issues/3520)), and a
+family with such a member stay silent.
+`all` and the `suppression` family do not silence it — name
+`suppression.unused` in the marker to keep an idle one on
+purpose.
 
 **In-source, whole file.** `# rigor:disable-file <rules>`
 anywhere in a file suppresses those rules for every line;

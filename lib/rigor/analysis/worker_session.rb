@@ -272,7 +272,8 @@ module Rigor
           comments: parse_result.comments,
           disabled_rules: @configuration.disabled_rules,
           node_collectors: node_collectors,
-          stated_runtime_ruby: @configuration.stated_runtime_ruby
+          stated_runtime_ruby: @configuration.stated_runtime_ruby,
+          inactive_rules: suppression_inactive_rules
         )
         plugin_rows = plugin_emitted_diagnostics(path, root, scope, node_results)
         diagnostics += CheckRules.filter_plugin_suppressed(plugin_rows, path: path, comments: parse_result.comments)
@@ -285,6 +286,12 @@ module Rigor
         TypeOfMemo.end_file
       end
       private :analyze_body
+
+      # Issue #2545 — the same set the sequential runner passes ({Runner#suppression_inactive_rules}).
+      def suppression_inactive_rules
+        @suppression_inactive_rules ||= CheckRules::UnusedSuppression.inactive_rules(@configuration)
+      end
+      private :suppression_inactive_rules
 
       # The built-in collectors for one file; `plugin.api-surface`'s joins only when the rule can report.
       def built_in_collectors(path, index, root)

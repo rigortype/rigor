@@ -40,6 +40,8 @@ module Rigor
       RULE_SUPPRESSION_UNKNOWN_RULE = "suppression.unknown-rule"
       RULE_SUPPRESSION_EMPTY = "suppression.empty"
       RULE_SUPPRESSION_UNKNOWN_MARKER = "suppression.unknown-marker"
+      # Issue #2545 — a marker, or one rule token in it, that suppressed nothing in the run that read it.
+      RULE_SUPPRESSION_UNUSED = "suppression.unused"
       # ADR-100 — the first `static.value-use.*` id: a value recovered from an author-declared `-> void`
       # return, used in value context. Authored `:warning`, resolved `:off` by every profile and promoted to
       # `:warning` only by the `use-of-void-value` bleeding-edge feature.
@@ -118,6 +120,7 @@ module Rigor
         RULE_SUPPRESSION_UNKNOWN_RULE,
         RULE_SUPPRESSION_EMPTY,
         RULE_SUPPRESSION_UNKNOWN_MARKER,
+        RULE_SUPPRESSION_UNUSED,
         RULE_VALUE_USE_VOID,
         RULE_EFFECT_ENVELOPE_EXCEEDED,
         RULE_EFFECT_LISKOV_WIDENED,

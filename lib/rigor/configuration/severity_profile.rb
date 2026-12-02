@@ -70,6 +70,8 @@ module Rigor
           "suppression.unknown-rule" => :warning,
           "suppression.empty" => :warning,
           "suppression.unknown-marker" => :warning,
+          # Issue #2545 — an idle marker is clutter, not a defect: `:info` by default, a notch up under strict.
+          "suppression.unused" => :info,
           # ADR-100 — a new required diagnostic (ADR-50 WD1), so it is `:off` in every shipped profile and
           # reaches a user only through the `use-of-void-value` bleeding-edge feature, which overrides this
           # to `:warning`.
@@ -131,6 +133,7 @@ module Rigor
           "suppression.unknown-rule" => :warning,
           "suppression.empty" => :warning,
           "suppression.unknown-marker" => :warning,
+          "suppression.unused" => :info,
           "static.value-use.void" => :off,
           "plugin.api-surface" => :off,
           "effect.envelope-exceeded" => :warning,
@@ -173,6 +176,7 @@ module Rigor
           "suppression.unknown-rule" => :warning,
           "suppression.empty" => :warning,
           "suppression.unknown-marker" => :warning,
+          "suppression.unused" => :warning,
           # `:off` even under strict: the gate is `bleeding_edge:`, not the profile (ADR-50 WD1 / ADR-100).
           "static.value-use.void" => :off,
           "plugin.api-surface" => :off,

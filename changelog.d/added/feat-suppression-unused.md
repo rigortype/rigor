@@ -1,0 +1,4 @@
+- **[rigor check]** A `# rigor:disable` or `# rigor:disable-file` marker that suppressed nothing, or one idle rule in it, is now reported as `suppression.unused`. ([#3522](https://github.com/rigortype/rigor/pull/3522))
+  - It is `info` by default and `warning` under the `strict` profile.
+  - It judges only rules that could have fired there in the run. A rule turned off by `disable:` or the severity profile is not judged, and neither are `all`, `plugin.` tokens, the `effect.*` rules, or `call.self-undefined-method` (a worker pool never reports it, [#3520](https://github.com/rigortype/rigor/issues/3520)).
+  - `all` and the `suppression` family do not silence it. To keep an idle marker on purpose, name `suppression.unused` in it.

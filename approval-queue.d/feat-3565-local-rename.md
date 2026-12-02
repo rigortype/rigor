@@ -44,10 +44,10 @@ This entry is for the maintainer.
    `&:binding`, `instance_method(:eval)`, `send(:send, :eval, …)` and `alias`. Refusing on any literal symbol or
    string of such a name in the scope also refuses a hash key `binding:` and a string `"eval"` that is only data.
    `ERB#result` evaluates in `TOPLEVEL_BINDING` unless given a binding.
-8. **A rename that adds a `ruby -w` warning.** `_unused` to `unused`, for a local nothing reads, makes Ruby warn.
-   Refusing it only in that direction leaves the opposite rename (the usual way to silence the warning) offered,
-   and makes it the one rename that cannot be undone by renaming back, against ADR-136 gate 5's wording.
-   Refusing both directions keeps gate 5 and takes the useful rename away.
+8. **A rename that changes a `ruby -w` warning.** For a local nothing reads, `_unused` to `unused` makes Ruby warn
+   and `unused` to `_unused` stops it. Refusing only the first leaves the second offered and not undoable, against
+   ADR-136 gate 5. Refusing both keeps gate 5 and takes away the rename people use to silence the warning; they
+   edit the name by hand instead.
 
 ## Decision
 
@@ -68,8 +68,8 @@ This entry is for the maintainer.
    `NameError#local_variables` is a stated limit.
 7. Any literal symbol or string naming a reflective method refuses the locals of the scope it stands in. A file
    that names `ERB` refuses the program scope's locals, as `TOPLEVEL_BINDING` does.
-8. A sixth code, `local.warning-change`, refuses only the rename that drops the underscore of an unread local.
-   The opposite direction is offered; the internal spec states the gate 5 exception.
+8. A sixth code, `local.warning-change`, refuses both directions: adding or dropping the leading underscore of a
+   local with no read occurrence.
 
 ## To undo
 
@@ -84,4 +84,4 @@ This entry is for the maintainer.
 6. Drop the `:file` reach from `LocalBinding::ReflectiveSpelling`.
 7. Restore the first-argument test for literals in `ReflectiveSpelling.literal`, and drop `ERB` from its
    program-scope constants.
-8. Remove `LocalRename#warning_reason`; or refuse both directions to restore gate 5 without exception.
+8. Remove `LocalRename#warning_reason`.

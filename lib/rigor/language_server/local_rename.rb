@@ -173,15 +173,16 @@ module Rigor
       end
 
       # A local nothing reads is silent under `ruby -w` only while its name starts with `_`: dropping the underscore
-      # adds an "assigned but unused variable" warning.
+      # adds an "assigned but unused variable" warning and adding it removes one. Either way the warnings change, so
+      # both directions refuse, which also keeps every offered rename undoable.
       def warning_reason(binding, new_name)
-        return nil unless binding.name.start_with?("_") && !new_name.start_with?("_")
+        return nil if binding.name.start_with?("_") == new_name.start_with?("_")
         return nil if binding.occurrences.any? { |occ| occ.role == :read }
 
         declaration = binding.declaration || binding.occurrences.first
         Reason.new(code: "local.warning-change", sites: [[declaration.start_offset, declaration.end_offset]],
-                   message: "nothing reads `#{binding.name}`; without the leading underscore Ruby warns that " \
-                            "it is unused")
+                   message: "nothing reads `#{binding.name}`; adding or dropping its leading underscore changes " \
+                            "whether Ruby warns that it is unused")
       end
 
       # Asked of the parser: `<name> = nil` is one statement, a local-variable write whose name is the whole text. A

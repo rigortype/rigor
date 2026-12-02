@@ -522,12 +522,26 @@ RSpec.describe Rigor::LanguageServer::LocalRename do # rubocop:disable RSpec/Spe
       expect(warnings(unchecked_rename(source, offset, "unused")).first).to include("assigned but unused variable")
     end
 
-    it "offers the same rename once the local is read, and the rename that adds the underscore" do
-      read = "def work\n  _used = 1\n  _used\nend\np work\n"
-      unread = "def work\n  unused = 1\n  2\nend\np work\n"
+    it "refuses to add the underscore to a local nothing reads, which ruby -w would then stop warning about" do
+      source = "def work\n  unused = 1\n  2\nend\np work\n"
+      offset = offset_of(source, "unused")
+      result = described_class.new(source).rename(offset, "_unused")
 
-      expect(described_class.new(read).rename(offset_of(read, "_used"), "used")).to be_a(described_class::Plan)
-      expect(described_class.new(unread).rename(offset_of(unread, "unused"), "_unused"))
+      expect(result).to be_a(described_class::Refusal)
+      expect(result.reasons.map(&:code)).to eq(["local.warning-change"])
+      expect(warnings(source).first).to include("assigned but unused variable")
+      expect(warnings(unchecked_rename(source, offset, "_unused"))).to eq(["", true])
+    end
+
+    it "offers both renames once the local is read, and a rename that keeps the underscore" do
+      with = "def work\n  _used = 1\n  _used\nend\np work\n"
+      without = "def work\n  used = 1\n  used\nend\np work\n"
+      unread = "def work\n  _unused = 1\n  2\nend\np work\n"
+
+      expect(described_class.new(with).rename(offset_of(with, "_used"), "used")).to be_a(described_class::Plan)
+      expect(described_class.new(without).rename(offset_of(without, "used"), "_used"))
+        .to be_a(described_class::Plan)
+      expect(described_class.new(unread).rename(offset_of(unread, "_unused"), "_ignored"))
         .to be_a(described_class::Plan)
     end
   end

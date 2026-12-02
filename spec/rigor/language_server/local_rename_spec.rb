@@ -132,7 +132,7 @@ RSpec.describe Rigor::LanguageServer::LocalRename do
 
     it "accepts a multibyte name and an underscore" do
       expect(rename("x = 1\n", "x", "名前").text).to eq("名前 = 1\n".b)
-      expect(rename("x = 1\n", "x", "_").text).to eq("_ = 1\n")
+      expect(rename("x = 1\np x\n", "x", "_").text).to eq("_ = 1\np _\n")
     end
 
     it "answers no edits when the new name is the current name" do

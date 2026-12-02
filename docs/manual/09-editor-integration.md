@@ -332,8 +332,8 @@ afterwards. Otherwise the editor shows why, for example:
 - the file uses `TracePoint`, `set_trace_func` or `binding_of_caller`,
   which can read any frame's locals (every local in the file is then
   refused), or uses `ERB` or `TOPLEVEL_BINDING` (top-level locals are);
-- nothing reads the variable and the new name drops its leading
-  underscore, which would add an unused-variable warning;
+- nothing reads the variable and the new name adds or drops a leading
+  underscore, which would change Ruby's unused-variable warning;
 - the name is a keyword parameter (callers pass it) or is assigned by
   a regexp named capture;
 - the new name is not a valid local name, is already a local in the

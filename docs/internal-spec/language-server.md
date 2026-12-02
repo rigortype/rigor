@@ -563,7 +563,7 @@ otherwise the new-name reasons.
 | `local.new-name-invalid` | The new name is not a local's name: `<name> = nil` does not parse as one local-variable write of it (a keyword, a constant, a numbered parameter, `x?`, an empty or spaced word), or it is `it` | none |
 | `local.new-name-taken` | The re-parse differs (below) and the local's scope, a scope enclosing it or a scope nested in it has a local of the new name | each such local's declaration |
 | `local.would-shadow-call` | The re-parse differs and the local's scope, or a block inside it, calls the new name without a receiver | each call |
-| `local.warning-change` | The local has a leading underscore, nothing reads it, and the new name has none (below) | its declaration |
+| `local.warning-change` | Nothing reads the local, and the new name adds or drops a leading underscore (below) | its declaration |
 | `local.rebinds` | The re-parse differs and neither of the two reasons above applies | none |
 
 **`local.reflective`.** The local is refused when `Reflection::LocalBinding#reflective?` holds for it; the sites are
@@ -589,9 +589,9 @@ spelling in the scope around a block does not refuse the block's own locals. Two
   from any scope under another name. A comment is not a mention.
 
 **`local.warning-change`.** A local nothing reads (no occurrence with the role `read`; an operator write is not a
-read) is refused a new name without a leading underscore when its name has one: `ruby -w` would then report it as
-assigned but unused. The opposite rename, which removes the warning, is offered, so this is the one rename that
-cannot be undone by renaming back.
+read) is refused a new name that adds or drops a leading underscore: `ruby -w` reports such a local as assigned but
+unused only while its name has none, so either rename changes the warnings. A rename that keeps the underscore, or
+keeps its absence, is not refused by this row.
 
 **The re-parse.** Before an edit is offered, the edited buffer MUST parse without error to the original tree with
 the new name at the local's occurrences and in its scope's `locals` and nothing else changed: every node class,

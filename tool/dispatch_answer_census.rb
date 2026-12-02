@@ -548,9 +548,17 @@ module DispatchAnswerCensus
       problems.concat(load_path_problems(File.join(scratch, "base"), head_dir, File.join(tree, FIXTURE))) if
         options[:base] && options[:load_paths]
       problems.concat(self_test_problems(head_dir, File.join(tree, FIXTURE), scratch)) if options[:self_test]
-      puts(problems.empty? ? "dispatch answer census: identical" : problems)
+      puts(problems.empty? ? verdict(options) : problems)
       problems.empty? ? 0 : 1
     end
+  end
+
+  def verdict(options)
+    passed = []
+    passed << "census identical" if options[:base]
+    passed << "TypingState.slots identical per load path" if options[:base] && options[:load_paths]
+    passed << "all #{MUTANTS.size} pinned signatures reproduced" if options[:self_test]
+    "dispatch answer census: #{passed.join('; ')}"
   end
 
   # The corpus tree: what the built-in corpora read, at `rev` (or the working tree's copy, nested paths kept).

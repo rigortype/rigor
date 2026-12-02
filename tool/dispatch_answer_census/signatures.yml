@@ -1,0 +1,1984 @@
+# Pinned by `tool/dispatch_answer_census.rb --record-signatures` on the base engine (#3570).
+# A slice never edits this file; see tool/dispatch_answer_census/mutants.rb.
+recorded_on: e16c5f591280186df93916c87a85fa504f9fc06a
+signatures:
+  control:
+    rows: {}
+    census_rows: 0
+    name_errors: 0
+  A:
+    rows:
+      bleeding_edge:optional_block_union:dump.type:0:
+      - ":r0 | :r1"
+      - Dynamic[top]
+      bleeding_edge:pos_union:dump.type:0:
+      - ":r0 | :r1"
+      - Dynamic[top]
+      bleeding_edge:provenance_vs:static.value-use.void:0:
+      -
+      - present
+      bleeding_edge:provenance_vsb:dump.type:0:
+      - top
+      - Dynamic[top]
+      default:optional_block_union:dump.type:0:
+      - ":r0 | :r1"
+      - Dynamic[top]
+      default:pos_union:dump.type:0:
+      - ":r0 | :r1"
+      - Dynamic[top]
+      default:provenance_vsb:dump.type:0:
+      - top
+      - Dynamic[top]
+    census_rows: 8
+    name_errors: 0
+  B:
+    rows:
+      bleeding_edge:kw_dynamic_union:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:kw_facet:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
+      bleeding_edge:kw_union:dump.type:0:
+      - ":r0 | :r1"
+      - Dynamic[top]
+      bleeding_edge:provenance_kvs:static.value-use.void:0:
+      -
+      - present
+      default:kw_dynamic_union:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:kw_facet:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
+      default:kw_union:dump.type:0:
+      - ":r0 | :r1"
+      - Dynamic[top]
+    census_rows: 10
+    name_errors: 0
+  C:
+    rows:
+      bleeding_edge:kw_any:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:kw_dynamic_union:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:kw_facet:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:kw_over_limit:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:kw_union:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:kwp_union:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:kw_any:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:kw_dynamic_union:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:kw_facet:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:kw_over_limit:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:kw_union:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:kwp_union:dump.type:1:
+      - Dynamic[top]
+      - P0
+    census_rows: 12
+    name_errors: 0
+  D:
+    rows:
+      bleeding_edge:facet_sealed:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:pos_splat:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:facet_sealed:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:pos_splat:dump.type:1:
+      - Dynamic[top]
+      - P0
+    census_rows: 4
+    name_errors: 0
+  E:
+    rows:
+      bleeding_edge:optional_block_union:dump.type:1:
+      - P0
+      - Dynamic[top]
+      bleeding_edge:pos_sym:dump.type:1:
+      - P0
+      - Dynamic[top]
+      bleeding_edge:pos_union:dump.type:1:
+      - P0
+      - Dynamic[top]
+      bleeding_edge:probe_no_match:dump.type:1:
+      - Dynamic[top]
+      - P1
+      bleeding_edge:probe_no_match_symbol:dump.type:1:
+      - Dynamic[top]
+      - P1
+      bleeding_edge:sup_numeric:dump.type:1:
+      - P0
+      - Dynamic[top]
+      default:optional_block_union:dump.type:1:
+      - P0
+      - Dynamic[top]
+      default:pos_sym:dump.type:1:
+      - P0
+      - Dynamic[top]
+      default:pos_union:dump.type:1:
+      - P0
+      - Dynamic[top]
+      default:probe_no_match:dump.type:1:
+      - Dynamic[top]
+      - P1
+      default:probe_no_match_symbol:dump.type:1:
+      - Dynamic[top]
+      - P1
+      default:sup_numeric:dump.type:1:
+      - P0
+      - Dynamic[top]
+    census_rows: 12
+    name_errors: 0
+  F:
+    rows:
+      bleeding_edge:selector_self_other:dump.type:1:
+      - P1
+      - P0
+      bleeding_edge:self_generic:dump.type:1:
+      - Box[Integer]
+      - Box
+      default:selector_self_other:dump.type:1:
+      - P1
+      - P0
+      default:self_generic:dump.type:1:
+      - Box[Integer]
+      - Box
+    census_rows: 4
+    name_errors: 0
+  G:
+    rows:
+      bleeding_edge:singleton_t:dump.type:1:
+      - P3
+      - Dynamic[top]
+      bleeding_edge:singleton_twice:dump.type:1:
+      - P2 | P3
+      - Dynamic[top]
+      default:singleton_t:dump.type:1:
+      - P3
+      - Dynamic[top]
+      default:singleton_twice:dump.type:1:
+      - P2 | P3
+      - Dynamic[top]
+    census_rows: 4
+    name_errors: 0
+  H:
+    rows:
+      bleeding_edge:facet_sealed:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:facet_sealed:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:gra_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:kw_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:kw_dynamic_union:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:kw_dynamic_union:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:kw_facet:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
+      bleeding_edge:kw_facet:dump.type:1:
+      - Dynamic[top]
+      - P0
+      bleeding_edge:kw_splat:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:pos_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:pos_splat:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:facet_sealed:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:facet_sealed:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:gra_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:kw_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:kw_dynamic_union:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:kw_dynamic_union:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:kw_facet:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
+      default:kw_facet:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:kw_splat:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:pos_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:pos_splat:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+    census_rows: 32
+    name_errors: 0
+  I:
+    rows:
+      bleeding_edge:pos_splat:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:pos_splat:dump.type:1:
+      - Dynamic[top]
+      - P0
+    census_rows: 2
+    name_errors: 0
+  J:
+    rows:
+      bleeding_edge:blk_given:dump.type:0:
+      - ":r1"
+      - ":r0"
+      bleeding_edge:core_block:dump.type:0:
+      - SubIO
+      - Enumerator[String, SubIO]
+      bleeding_edge:facet_sealed:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:gra_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:kw_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:kw_splat:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:kw_union_faceted_positional:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
+      bleeding_edge:kwp_union:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
+      bleeding_edge:pos_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:pos_splat:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      bleeding_edge:pos_str:dump.type:0:
+      - ":r1"
+      - ":r0"
+      bleeding_edge:pos_sym:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
+      bleeding_edge:probe_no_match:dump.type:0:
+      - ":r1"
+      - ":r0"
+      bleeding_edge:probe_no_match_symbol:dump.type:0:
+      - ":r1"
+      - ":r0"
+      bleeding_edge:selector_self_other:dump.type:0:
+      - ":r1"
+      - ":r0"
+      bleeding_edge:sequence_element:dump.type:0:
+      - Array[Dynamic[top]]
+      - Enumerator[Integer, Array[Dynamic[top]]]
+      bleeding_edge:sum_enum_float_member:dump.type:0:
+      - Dynamic[top]
+      - Integer
+      bleeding_edge:sum_enum_float_seed:dump.type:0:
+      - Dynamic[top]
+      - Float
+      bleeding_edge:sum_enum_unranked:dump.type:0:
+      - String
+      - Dynamic[top]
+      bleeding_edge:sup_numeric:dump.type:0:
+      - Dynamic[top]
+      - ":r0 | :r1"
+      default:blk_given:dump.type:0:
+      - ":r1"
+      - ":r0"
+      default:core_block:dump.type:0:
+      - SubIO
+      - Enumerator[String, SubIO]
+      default:facet_sealed:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:gra_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:kw_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:kw_splat:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:kw_union_faceted_positional:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
+      default:kwp_union:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
+      default:pos_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:pos_splat:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      - ":r0"
+      default:pos_str:dump.type:0:
+      - ":r1"
+      - ":r0"
+      default:pos_sym:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
+      default:probe_no_match:dump.type:0:
+      - ":r1"
+      - ":r0"
+      default:probe_no_match_symbol:dump.type:0:
+      - ":r1"
+      - ":r0"
+      default:selector_self_other:dump.type:0:
+      - ":r1"
+      - ":r0"
+      default:sequence_element:dump.type:0:
+      - Array[Dynamic[top]]
+      - Enumerator[Integer, Array[Dynamic[top]]]
+      default:sum_enum_float_member:dump.type:0:
+      - Dynamic[top]
+      - Integer
+      default:sum_enum_float_seed:dump.type:0:
+      - Dynamic[top]
+      - Float
+      default:sum_enum_unranked:dump.type:0:
+      - String
+      - Dynamic[top]
+      default:sup_numeric:dump.type:0:
+      - Dynamic[top]
+      - ":r0 | :r1"
+    census_rows: 40
+    name_errors: 0
+  K:
+    rows:
+      bleeding_edge:union_receiver:dump.type:1:
+      - Dynamic[top]
+      - P0
+      default:union_receiver:dump.type:1:
+      - Dynamic[top]
+      - P0
+    census_rows: 2
+    name_errors: 0
+  M1:
+    rows:
+      bleeding_edge:core_ancestor:dump.type:0:
+      - String
+      - Dynamic[top]
+      bleeding_edge:core_block:dump.type:0:
+      - SubIO
+      - Dynamic[top]
+      bleeding_edge:core_block:dump.type:1:
+      - String
+      - Dynamic[top]
+      bleeding_edge:mixin_block:dump.type:0:
+      - ":r0"
+      - Dynamic[top]
+      bleeding_edge:mixin_block:dump.type:1:
+      - P0
+      - Dynamic[top]
+      default:core_ancestor:dump.type:0:
+      - String
+      - Dynamic[top]
+      default:core_block:dump.type:0:
+      - SubIO
+      - Dynamic[top]
+      default:core_block:dump.type:1:
+      - String
+      - Dynamic[top]
+      default:mixin_block:dump.type:0:
+      - ":r0"
+      - Dynamic[top]
+      default:mixin_block:dump.type:1:
+      - P0
+      - Dynamic[top]
+    census_rows: 10
+    name_errors: 2
+  M2:
+    rows:
+      bleeding_edge:fold_integer_range:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      bleeding_edge:fold_refined:dump.type:0:
+      - String
+      - Dynamic[top]
+      bleeding_edge:fold_second_absent:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      bleeding_edge:fold_trailing:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      bleeding_edge:sum_block:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      bleeding_edge:sum_enum_unranked:dump.type:0:
+      - String
+      - Dynamic[top]
+      bleeding_edge:type_var_fold:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      default:fold_integer_range:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      default:fold_refined:dump.type:0:
+      - String
+      - Dynamic[top]
+      default:fold_second_absent:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      default:fold_trailing:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      default:sum_block:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      default:sum_enum_unranked:dump.type:0:
+      - String
+      - Dynamic[top]
+      default:type_var_fold:dump.type:0:
+      - Integer
+      - Dynamic[top]
+    census_rows: 40
+    name_errors: 2
+  F1-verdict:
+    rows:
+      bleeding_edge:merge_block:dump.type:0:
+      - Hash
+      - Hash[Symbol, Integer]
+      default:merge_block:dump.type:0:
+      - Hash
+      - Hash[Symbol, Integer]
+    census_rows: 2
+    name_errors: 0
+  F1-inferred:
+    rows:
+      bleeding_edge:decline_inferred:dump.type:0:
+      - P0
+      - Dynamic[top]
+      default:decline_inferred:dump.type:0:
+      - P0
+      - Dynamic[top]
+    census_rows: 2
+    name_errors: 0
+  F1-override:
+    rows:
+      bleeding_edge:decline_override:dump.type:1:
+      - P0
+      - Dynamic[top]
+      default:decline_override:dump.type:1:
+      - P0
+      - Dynamic[top]
+    census_rows: 2
+    name_errors: 0
+  F1-selector-self:
+    rows:
+      bleeding_edge:selector_self_other:dump.type:1:
+      - P1
+      - P0
+      default:selector_self_other:dump.type:1:
+      - P1
+      - P0
+    census_rows: 2
+    name_errors: 0
+  S1-provenance:
+    rows:
+      bleeding_edge:provenance_kvs:static.value-use.void:0:
+      -
+      - present
+      bleeding_edge:provenance_vs:static.value-use.void:0:
+      -
+      - present
+      bleeding_edge:provenance_vsb:static.value-use.void:0:
+      -
+      - present
+    census_rows: 6
+    name_errors: 0
+  sentinel-copy:
+    rows:
+      bleeding_edge:fall_through_kn:dump.type:0:
+      - ":r0"
+      - Dynamic[top]
+      bleeding_edge:fall_through_step:dump.type:0:
+      - Enumerator::ArithmeticSequence
+      - Dynamic[top]
+      default:fall_through_kn:dump.type:0:
+      - ":r0"
+      - Dynamic[top]
+      default:fall_through_step:dump.type:0:
+      - Enumerator::ArithmeticSequence
+      - Dynamic[top]
+    census_rows: 4
+    name_errors: 2
+  rescue-dropped:
+    rows:
+      bleeding_edge:blk_given:dump.type:0:
+      - ":r1"
+      -
+      bleeding_edge:blk_given:dump.type:1:
+      - P1
+      -
+      bleeding_edge:blk_none:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:block_pass:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:class_keyed:dump.type:0:
+      - P2
+      -
+      bleeding_edge:class_keyed_any:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:conv_ancestor_pre_eval_hook:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      bleeding_edge:conv_ancestor_source_hook:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      bleeding_edge:conv_core:dump.type:0:
+      - "[Integer, nil]"
+      -
+      bleeding_edge:conv_core_hooked:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      bleeding_edge:conv_module:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      bleeding_edge:conv_object:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      bleeding_edge:conv_project:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      bleeding_edge:conv_rbs:dump.type:0:
+      - "[K, nil]"
+      -
+      bleeding_edge:conv_to_ary:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      bleeding_edge:core_ancestor:dump.type:0:
+      - String
+      -
+      bleeding_edge:core_ancestor_dynamic_surface:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:core_ancestor_dynamic_surface:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:core_ancestor_not_core:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:core_block:dump.type:0:
+      - SubIO
+      -
+      bleeding_edge:core_block:dump.type:1:
+      - String
+      -
+      bleeding_edge:declared_new_array:dump.type:0:
+      - Array[singleton(W)]
+      -
+      bleeding_edge:declared_new_inferred:dump.type:0:
+      - W2
+      -
+      bleeding_edge:declared_new_self:dump.type:0:
+      - singleton(W)
+      -
+      bleeding_edge:declared_new_tuple:dump.type:0:
+      - "[singleton(V), V]"
+      -
+      bleeding_edge:decline_inferred:dump.type:0:
+      - P0
+      -
+      bleeding_edge:decline_override:dump.type:0:
+      - non-empty-string
+      -
+      bleeding_edge:decline_override:dump.type:1:
+      - P0
+      -
+      bleeding_edge:decline_private:dump.type:0:
+      - P0
+      -
+      bleeding_edge:def_declaration_bridge:dump.type:0:
+      - Dynamic[top] | singleton(P0)
+      -
+      bleeding_edge:def_declaration_object_surface:dump.type:0:
+      - MyRuleOverride
+      -
+      bleeding_edge:extend_bridge:dump.type:0:
+      - nil
+      -
+      bleeding_edge:extend_bridge_early_def:dump.type:0:
+      - ":mine"
+      -
+      bleeding_edge:extend_bridge_late_def:dump.type:0:
+      - nil
+      -
+      bleeding_edge:extend_owner_stop:dump.type:0:
+      - ":own"
+      -
+      bleeding_edge:facet_sealed:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      bleeding_edge:facet_sealed:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:facet_unsealed:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:facet_unsealed:dump.type:1:
+      - P0
+      -
+      bleeding_edge:fall_through_kn:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:fall_through_step:dump.type:0:
+      - Enumerator::ArithmeticSequence
+      -
+      bleeding_edge:falsey_arms_optional:dump.type:0:
+      - Array[Integer[2..]]
+      -
+      bleeding_edge:falsey_arms_redefined:dump.type:0:
+      - Array[Dynamic[top]]
+      -
+      bleeding_edge:falsey_arms_true:dump.type:0:
+      - Array[Dynamic[top]]
+      -
+      bleeding_edge:falsey_arms_union:dump.type:0:
+      - Array[Integer[2..]]
+      -
+      bleeding_edge:fold_absent:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:fold_block_self:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:fold_classes_differ:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:fold_float_range:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:fold_integer_range:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:fold_keyword:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:fold_nested:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:fold_open_class:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:fold_post:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:fold_refined:dump.type:0:
+      - String
+      -
+      bleeding_edge:fold_rest:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:fold_second_absent:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:fold_splat:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:fold_trailing:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:for_rest_head:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:for_rest_tail:dump.type:0:
+      - "[String, Symbol]"
+      -
+      bleeding_edge:for_single:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:gra_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      bleeding_edge:gra_any:dump.type:1:
+      - P0
+      -
+      bleeding_edge:identity_spaceship:dump.type:0:
+      - Integer?
+      -
+      bleeding_edge:identity_spaceship_singleton:dump.type:0:
+      - "-1 | 0 | 1 | nil"
+      -
+      bleeding_edge:interface_generic:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:interface_nilable_block_pass:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:interface_nilable_disagree:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:interface_receiver:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:interface_receiver:dump.type:1:
+      - P0
+      -
+      bleeding_edge:it_param:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:it_param:dump.type:1:
+      - P0
+      -
+      bleeding_edge:kw_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      bleeding_edge:kw_any:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:kw_dynamic_union:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      bleeding_edge:kw_dynamic_union:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:kw_facet:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:kw_facet:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:kw_int:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:kw_int:dump.type:1:
+      - P0
+      -
+      bleeding_edge:kw_nominal_hash:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:kw_nominal_hash:dump.type:1:
+      - P0
+      -
+      bleeding_edge:kw_over_limit:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:kw_over_limit:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:kw_splat:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      bleeding_edge:kw_splat:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:kw_union:dump.type:0:
+      - ":r0 | :r1"
+      -
+      bleeding_edge:kw_union:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:kw_union_faceted_positional:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:kw_union_faceted_positional:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:kwp_union:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:kwp_union:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:line1::0:
+      -
+      - present
+      bleeding_edge:merge_block:dump.type:0:
+      - Hash
+      -
+      bleeding_edge:merge_blockless:dump.type:0:
+      - Hash[Symbol, Integer]
+      -
+      bleeding_edge:mixin_block:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:mixin_block:dump.type:1:
+      - P0
+      -
+      bleeding_edge:mixin_dynamic_surface:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:mixin_patched:dump.type:0:
+      - Dynamic[1]
+      -
+      bleeding_edge:mixin_returns_ancestry:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:numbered:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:numbered:dump.type:1:
+      - P0
+      -
+      bleeding_edge:optimistic_first:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:optimistic_hash_read:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:optional_block_none:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:optional_block_union:dump.type:0:
+      - ":r0 | :r1"
+      -
+      bleeding_edge:optional_block_union:dump.type:1:
+      - P0
+      -
+      bleeding_edge:patched_ancestor:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:plugin_ancestor:dump.type:0:
+      - P0
+      -
+      bleeding_edge:plugin_ancestor_attr_ahead:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:plugin_ancestor_project_ahead:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:plugin_ancestor_rbs_ahead:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:plugin_ancestor_unsettled:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:pos_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      bleeding_edge:pos_any:dump.type:1:
+      - P0
+      -
+      bleeding_edge:pos_int:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:pos_int:dump.type:1:
+      - P0
+      -
+      bleeding_edge:pos_splat:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      bleeding_edge:pos_splat:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:pos_str:dump.type:0:
+      - ":r1"
+      -
+      bleeding_edge:pos_str:dump.type:1:
+      - P1
+      -
+      bleeding_edge:pos_sym:call.argument-type-mismatch:0:
+      - present
+      -
+      bleeding_edge:pos_sym:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:pos_sym:dump.type:1:
+      - P0
+      -
+      bleeding_edge:pos_union:dump.type:0:
+      - ":r0 | :r1"
+      -
+      bleeding_edge:pos_union:dump.type:1:
+      - P0
+      -
+      bleeding_edge:probe_no_match:call.argument-type-mismatch:0:
+      - present
+      -
+      bleeding_edge:probe_no_match:dump.type:0:
+      - ":r1"
+      -
+      bleeding_edge:probe_no_match:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:probe_no_match_block_pass:dump.type:0:
+      - ":r1"
+      -
+      bleeding_edge:probe_no_match_symbol:call.argument-type-mismatch:0:
+      - present
+      -
+      bleeding_edge:probe_no_match_symbol:dump.type:0:
+      - ":r1"
+      -
+      bleeding_edge:probe_no_match_symbol:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:provenance_kone:dump.type:0:
+      - top
+      -
+      bleeding_edge:provenance_kone:static.value-use.void:0:
+      - present
+      -
+      bleeding_edge:provenance_kvs:dump.type:0:
+      - top
+      -
+      bleeding_edge:provenance_vs:dump.type:0:
+      - top
+      -
+      bleeding_edge:provenance_vsb:dump.type:0:
+      - top
+      -
+      bleeding_edge:range_class_param:dump.type:0:
+      - '"s"'
+      -
+      bleeding_edge:range_concrete_param:dump.type:0:
+      - '"s"'
+      -
+      bleeding_edge:range_literal_element:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:range_nominal:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:range_not_range:call.argument-type-mismatch:0:
+      - present
+      -
+      bleeding_edge:range_not_range:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:range_pair:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:range_union:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:range_union_element:dump.type:0:
+      - Float | Integer
+      -
+      bleeding_edge:reach_arms_guard:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:receiver_bound_method:dump.type:0:
+      - bool
+      -
+      bleeding_edge:receiver_data:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:receiver_data_class:dump.type:0:
+      - bool
+      -
+      bleeding_edge:receiver_data_class_members:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:receiver_hash_shape:dump.type:0:
+      - bool
+      -
+      bleeding_edge:receiver_integer_range:dump.type:0:
+      - bool
+      -
+      bleeding_edge:receiver_refined:dump.type:0:
+      - bool
+      -
+      bleeding_edge:receiver_struct:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:receiver_struct_class:dump.type:0:
+      - bool
+      -
+      bleeding_edge:receiver_struct_class_members:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:receiver_tuple:dump.type:0:
+      - bool
+      -
+      bleeding_edge:selector_self_other:dump.type:0:
+      - ":r1"
+      -
+      bleeding_edge:selector_self_other:dump.type:1:
+      - P1
+      -
+      bleeding_edge:selector_self_same:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:selector_self_same:dump.type:1:
+      - P0
+      -
+      bleeding_edge:self_generic:dump.type:0:
+      - Box[Integer]
+      -
+      bleeding_edge:self_generic:dump.type:1:
+      - Box[Integer]
+      -
+      bleeding_edge:self_plain:dump.type:0:
+      - K
+      -
+      bleeding_edge:self_plain:dump.type:1:
+      - K
+      -
+      bleeding_edge:sequence_element:dump.type:0:
+      - Array[Dynamic[top]]
+      -
+      bleeding_edge:sequence_element:dump.type:1:
+      - Integer
+      -
+      bleeding_edge:shape_union_dig:dump.type:0:
+      - 1 | 2
+      -
+      bleeding_edge:shape_union_first:dump.type:0:
+      - '"s" | 1'
+      -
+      bleeding_edge:shape_union_key:dump.type:0:
+      - '"s" | 1'
+      -
+      bleeding_edge:singleton_block_argument:dump.type:0:
+      - P2
+      -
+      bleeding_edge:singleton_class_factory:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:singleton_concrete:dump.type:0:
+      - '1'
+      -
+      bleeding_edge:singleton_concrete:dump.type:1:
+      - P0
+      -
+      bleeding_edge:singleton_namespaced:dump.type:0:
+      - '1'
+      -
+      bleeding_edge:singleton_nested_factory:call.argument-type-mismatch:0:
+      - present
+      -
+      bleeding_edge:singleton_nested_factory:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:singleton_receiver:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:singleton_receiver:dump.type:1:
+      - P0
+      -
+      bleeding_edge:singleton_redefined:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:singleton_redefined:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:singleton_rooted_factory:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:singleton_t:dump.type:0:
+      - P3
+      -
+      bleeding_edge:singleton_t:dump.type:1:
+      - P3
+      -
+      bleeding_edge:singleton_twice:dump.type:0:
+      - P2 | P3
+      -
+      bleeding_edge:singleton_twice:dump.type:1:
+      - P2 | P3
+      -
+      bleeding_edge:sum_block:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:sum_enum_float_member:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sum_enum_float_seed:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sum_enum_float_seed_no_block:dump.type:0:
+      - Float
+      -
+      bleeding_edge:sum_enum_no_seed:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:sum_enum_open_member:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sum_enum_rational_no_block:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sum_enum_rational_seed:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sum_enum_two_seeds:call.wrong-arity:0:
+      - present
+      -
+      bleeding_edge:sum_enum_two_seeds:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:sum_enum_unranked:dump.type:0:
+      - String
+      -
+      bleeding_edge:sum_float_literal:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sum_float_over_ints:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sum_float_seed:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sum_int_seed_floats:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sum_no_seed:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sum_range:dump.type:0:
+      - '6'
+      -
+      bleeding_edge:sum_range_float_seed:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sum_rational_over_floats:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sum_rational_seed:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sup_numeric:call.argument-type-mismatch:0:
+      - present
+      -
+      bleeding_edge:sup_numeric:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:sup_numeric:dump.type:1:
+      - P0
+      -
+      bleeding_edge:type_var_bound:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:type_var_class_param:dump.type:0:
+      - '"s"'
+      -
+      bleeding_edge:type_var_fold:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:type_var_interface_bound:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:type_var_interface_bound_singleton:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:type_var_interface_bound_singleton:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:type_var_range:dump.type:0:
+      - Integer
+      -
+      bleeding_edge:type_var_top_level_def:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:type_var_vt:dump.type:0:
+      - 1 | 2
+      -
+      bleeding_edge:union_receiver:dump.type:0:
+      - ":r0 | :r2"
+      -
+      bleeding_edge:union_receiver:dump.type:1:
+      - Dynamic[top]
+      -
+      bleeding_edge:union_receiver_agrees:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:union_receiver_agrees:dump.type:1:
+      - P0
+      -
+      default:blk_given:dump.type:0:
+      - ":r1"
+      -
+      default:blk_given:dump.type:1:
+      - P1
+      -
+      default:blk_none:dump.type:0:
+      - ":r0"
+      -
+      default:block_pass:dump.type:0:
+      - ":r0"
+      -
+      default:class_keyed:dump.type:0:
+      - P2
+      -
+      default:class_keyed_any:dump.type:0:
+      - Dynamic[top]
+      -
+      default:conv_ancestor_pre_eval_hook:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      default:conv_ancestor_source_hook:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      default:conv_core:dump.type:0:
+      - "[Integer, nil]"
+      -
+      default:conv_core_hooked:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      default:conv_module:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      default:conv_object:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      default:conv_project:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      default:conv_rbs:dump.type:0:
+      - "[K, nil]"
+      -
+      default:conv_to_ary:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      -
+      default:core_ancestor:dump.type:0:
+      - String
+      -
+      default:core_ancestor_dynamic_surface:dump.type:0:
+      - Dynamic[top]
+      -
+      default:core_ancestor_dynamic_surface:dump.type:1:
+      - Dynamic[top]
+      -
+      default:core_ancestor_not_core:dump.type:0:
+      - Dynamic[top]
+      -
+      default:core_block:dump.type:0:
+      - SubIO
+      -
+      default:core_block:dump.type:1:
+      - String
+      -
+      default:declared_new_array:dump.type:0:
+      - Array[singleton(W)]
+      -
+      default:declared_new_inferred:dump.type:0:
+      - W2
+      -
+      default:declared_new_self:dump.type:0:
+      - singleton(W)
+      -
+      default:declared_new_tuple:dump.type:0:
+      - "[singleton(V), V]"
+      -
+      default:decline_inferred:dump.type:0:
+      - P0
+      -
+      default:decline_override:dump.type:0:
+      - non-empty-string
+      -
+      default:decline_override:dump.type:1:
+      - P0
+      -
+      default:decline_private:dump.type:0:
+      - P0
+      -
+      default:def_declaration_bridge:dump.type:0:
+      - Dynamic[top] | singleton(P0)
+      -
+      default:def_declaration_object_surface:dump.type:0:
+      - MyRuleOverride
+      -
+      default:extend_bridge:dump.type:0:
+      - nil
+      -
+      default:extend_bridge_early_def:dump.type:0:
+      - ":mine"
+      -
+      default:extend_bridge_late_def:dump.type:0:
+      - nil
+      -
+      default:extend_owner_stop:dump.type:0:
+      - ":own"
+      -
+      default:facet_sealed:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      default:facet_sealed:dump.type:1:
+      - Dynamic[top]
+      -
+      default:facet_unsealed:dump.type:0:
+      - ":r0"
+      -
+      default:facet_unsealed:dump.type:1:
+      - P0
+      -
+      default:fall_through_kn:dump.type:0:
+      - ":r0"
+      -
+      default:fall_through_step:dump.type:0:
+      - Enumerator::ArithmeticSequence
+      -
+      default:falsey_arms_optional:dump.type:0:
+      - Array[Integer[2..]]
+      -
+      default:falsey_arms_redefined:dump.type:0:
+      - Array[Dynamic[top]]
+      -
+      default:falsey_arms_true:dump.type:0:
+      - Array[Dynamic[top]]
+      -
+      default:falsey_arms_union:dump.type:0:
+      - Array[Integer[2..]]
+      -
+      default:fold_absent:dump.type:0:
+      - Integer
+      -
+      default:fold_block_self:dump.type:0:
+      - Dynamic[top]
+      -
+      default:fold_classes_differ:dump.type:0:
+      - Dynamic[top]
+      -
+      default:fold_float_range:dump.type:0:
+      - Dynamic[top]
+      -
+      default:fold_integer_range:dump.type:0:
+      - Integer
+      -
+      default:fold_keyword:dump.type:0:
+      - Dynamic[top]
+      -
+      default:fold_nested:dump.type:0:
+      - Dynamic[top]
+      -
+      default:fold_open_class:dump.type:0:
+      - Dynamic[top]
+      -
+      default:fold_post:dump.type:0:
+      - Dynamic[top]
+      -
+      default:fold_refined:dump.type:0:
+      - String
+      -
+      default:fold_rest:dump.type:0:
+      - Dynamic[top]
+      -
+      default:fold_second_absent:dump.type:0:
+      - Integer
+      -
+      default:fold_splat:dump.type:0:
+      - Dynamic[top]
+      -
+      default:fold_trailing:dump.type:0:
+      - Integer
+      -
+      default:for_rest_head:dump.type:0:
+      - Integer
+      -
+      default:for_rest_tail:dump.type:0:
+      - "[String, Symbol]"
+      -
+      default:for_single:dump.type:0:
+      - Integer
+      -
+      default:gra_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      default:gra_any:dump.type:1:
+      - P0
+      -
+      default:identity_spaceship:dump.type:0:
+      - Integer?
+      -
+      default:identity_spaceship_singleton:dump.type:0:
+      - "-1 | 0 | 1 | nil"
+      -
+      default:interface_generic:dump.type:0:
+      - Integer
+      -
+      default:interface_nilable_block_pass:dump.type:0:
+      - ":r0"
+      -
+      default:interface_nilable_disagree:dump.type:0:
+      - Dynamic[top]
+      -
+      default:interface_receiver:dump.type:0:
+      - ":r0"
+      -
+      default:interface_receiver:dump.type:1:
+      - P0
+      -
+      default:it_param:dump.type:0:
+      - ":r0"
+      -
+      default:it_param:dump.type:1:
+      - P0
+      -
+      default:kw_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      default:kw_any:dump.type:1:
+      - Dynamic[top]
+      -
+      default:kw_dynamic_union:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      default:kw_dynamic_union:dump.type:1:
+      - Dynamic[top]
+      -
+      default:kw_facet:dump.type:0:
+      - Dynamic[top]
+      -
+      default:kw_facet:dump.type:1:
+      - Dynamic[top]
+      -
+      default:kw_int:dump.type:0:
+      - ":r0"
+      -
+      default:kw_int:dump.type:1:
+      - P0
+      -
+      default:kw_nominal_hash:dump.type:0:
+      - ":r0"
+      -
+      default:kw_nominal_hash:dump.type:1:
+      - P0
+      -
+      default:kw_over_limit:dump.type:0:
+      - Dynamic[top]
+      -
+      default:kw_over_limit:dump.type:1:
+      - Dynamic[top]
+      -
+      default:kw_splat:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      default:kw_splat:dump.type:1:
+      - Dynamic[top]
+      -
+      default:kw_union:dump.type:0:
+      - ":r0 | :r1"
+      -
+      default:kw_union:dump.type:1:
+      - Dynamic[top]
+      -
+      default:kw_union_faceted_positional:dump.type:0:
+      - Dynamic[top]
+      -
+      default:kw_union_faceted_positional:dump.type:1:
+      - Dynamic[top]
+      -
+      default:kwp_union:dump.type:0:
+      - Dynamic[top]
+      -
+      default:kwp_union:dump.type:1:
+      - Dynamic[top]
+      -
+      default:line1::0:
+      -
+      - present
+      default:merge_block:dump.type:0:
+      - Hash
+      -
+      default:merge_blockless:dump.type:0:
+      - Hash[Symbol, Integer]
+      -
+      default:mixin_block:dump.type:0:
+      - ":r0"
+      -
+      default:mixin_block:dump.type:1:
+      - P0
+      -
+      default:mixin_dynamic_surface:dump.type:0:
+      - Dynamic[top]
+      -
+      default:mixin_patched:dump.type:0:
+      - Dynamic[1]
+      -
+      default:mixin_returns_ancestry:dump.type:0:
+      - Dynamic[top]
+      -
+      default:numbered:dump.type:0:
+      - ":r0"
+      -
+      default:numbered:dump.type:1:
+      - P0
+      -
+      default:optimistic_first:dump.type:0:
+      - Integer
+      -
+      default:optimistic_hash_read:dump.type:0:
+      - Integer
+      -
+      default:optional_block_none:dump.type:0:
+      - ":r0"
+      -
+      default:optional_block_union:dump.type:0:
+      - ":r0 | :r1"
+      -
+      default:optional_block_union:dump.type:1:
+      - P0
+      -
+      default:patched_ancestor:dump.type:0:
+      - Dynamic[top]
+      -
+      default:plugin_ancestor:dump.type:0:
+      - P0
+      -
+      default:plugin_ancestor_attr_ahead:dump.type:0:
+      - Dynamic[top]
+      -
+      default:plugin_ancestor_project_ahead:dump.type:0:
+      - Dynamic[top]
+      -
+      default:plugin_ancestor_rbs_ahead:dump.type:0:
+      - Dynamic[top]
+      -
+      default:plugin_ancestor_unsettled:dump.type:0:
+      - Dynamic[top]
+      -
+      default:pos_any:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      default:pos_any:dump.type:1:
+      - P0
+      -
+      default:pos_int:dump.type:0:
+      - ":r0"
+      -
+      default:pos_int:dump.type:1:
+      - P0
+      -
+      default:pos_splat:dump.type:0:
+      - Dynamic[:r0 | :r1]
+      -
+      default:pos_splat:dump.type:1:
+      - Dynamic[top]
+      -
+      default:pos_str:dump.type:0:
+      - ":r1"
+      -
+      default:pos_str:dump.type:1:
+      - P1
+      -
+      default:pos_sym:call.argument-type-mismatch:0:
+      - present
+      -
+      default:pos_sym:dump.type:0:
+      - Dynamic[top]
+      -
+      default:pos_sym:dump.type:1:
+      - P0
+      -
+      default:pos_union:dump.type:0:
+      - ":r0 | :r1"
+      -
+      default:pos_union:dump.type:1:
+      - P0
+      -
+      default:probe_no_match:call.argument-type-mismatch:0:
+      - present
+      -
+      default:probe_no_match:dump.type:0:
+      - ":r1"
+      -
+      default:probe_no_match:dump.type:1:
+      - Dynamic[top]
+      -
+      default:probe_no_match_block_pass:dump.type:0:
+      - ":r1"
+      -
+      default:probe_no_match_symbol:call.argument-type-mismatch:0:
+      - present
+      -
+      default:probe_no_match_symbol:dump.type:0:
+      - ":r1"
+      -
+      default:probe_no_match_symbol:dump.type:1:
+      - Dynamic[top]
+      -
+      default:provenance_kone:dump.type:0:
+      - top
+      -
+      default:provenance_kvs:dump.type:0:
+      - top
+      -
+      default:provenance_vs:dump.type:0:
+      - top
+      -
+      default:provenance_vsb:dump.type:0:
+      - top
+      -
+      default:range_class_param:dump.type:0:
+      - '"s"'
+      -
+      default:range_concrete_param:dump.type:0:
+      - '"s"'
+      -
+      default:range_literal_element:dump.type:0:
+      - Dynamic[top]
+      -
+      default:range_nominal:dump.type:0:
+      - Integer
+      -
+      default:range_not_range:call.argument-type-mismatch:0:
+      - present
+      -
+      default:range_not_range:dump.type:0:
+      - Dynamic[top]
+      -
+      default:range_pair:dump.type:0:
+      - Integer
+      -
+      default:range_union:dump.type:0:
+      - Dynamic[top]
+      -
+      default:range_union_element:dump.type:0:
+      - Float | Integer
+      -
+      default:reach_arms_guard:dump.type:0:
+      - Dynamic[top]
+      -
+      default:receiver_bound_method:dump.type:0:
+      - bool
+      -
+      default:receiver_data:dump.type:0:
+      - Dynamic[top]
+      -
+      default:receiver_data_class:dump.type:0:
+      - bool
+      -
+      default:receiver_data_class_members:dump.type:0:
+      - Dynamic[top]
+      -
+      default:receiver_hash_shape:dump.type:0:
+      - bool
+      -
+      default:receiver_integer_range:dump.type:0:
+      - bool
+      -
+      default:receiver_refined:dump.type:0:
+      - bool
+      -
+      default:receiver_struct:dump.type:0:
+      - Dynamic[top]
+      -
+      default:receiver_struct_class:dump.type:0:
+      - bool
+      -
+      default:receiver_struct_class_members:dump.type:0:
+      - Dynamic[top]
+      -
+      default:receiver_tuple:dump.type:0:
+      - bool
+      -
+      default:selector_self_other:dump.type:0:
+      - ":r1"
+      -
+      default:selector_self_other:dump.type:1:
+      - P1
+      -
+      default:selector_self_same:dump.type:0:
+      - ":r0"
+      -
+      default:selector_self_same:dump.type:1:
+      - P0
+      -
+      default:self_generic:dump.type:0:
+      - Box[Integer]
+      -
+      default:self_generic:dump.type:1:
+      - Box[Integer]
+      -
+      default:self_plain:dump.type:0:
+      - K
+      -
+      default:self_plain:dump.type:1:
+      - K
+      -
+      default:sequence_element:dump.type:0:
+      - Array[Dynamic[top]]
+      -
+      default:sequence_element:dump.type:1:
+      - Integer
+      -
+      default:shape_union_dig:dump.type:0:
+      - 1 | 2
+      -
+      default:shape_union_first:dump.type:0:
+      - '"s" | 1'
+      -
+      default:shape_union_key:dump.type:0:
+      - '"s" | 1'
+      -
+      default:singleton_block_argument:dump.type:0:
+      - P2
+      -
+      default:singleton_class_factory:dump.type:0:
+      - Dynamic[top]
+      -
+      default:singleton_concrete:dump.type:0:
+      - '1'
+      -
+      default:singleton_concrete:dump.type:1:
+      - P0
+      -
+      default:singleton_namespaced:dump.type:0:
+      - '1'
+      -
+      default:singleton_nested_factory:call.argument-type-mismatch:0:
+      - present
+      -
+      default:singleton_nested_factory:dump.type:0:
+      - Dynamic[top]
+      -
+      default:singleton_receiver:dump.type:0:
+      - ":r0"
+      -
+      default:singleton_receiver:dump.type:1:
+      - P0
+      -
+      default:singleton_redefined:dump.type:0:
+      - Dynamic[top]
+      -
+      default:singleton_redefined:dump.type:1:
+      - Dynamic[top]
+      -
+      default:singleton_rooted_factory:dump.type:0:
+      - Dynamic[top]
+      -
+      default:singleton_t:dump.type:0:
+      - P3
+      -
+      default:singleton_t:dump.type:1:
+      - P3
+      -
+      default:singleton_twice:dump.type:0:
+      - P2 | P3
+      -
+      default:singleton_twice:dump.type:1:
+      - P2 | P3
+      -
+      default:sum_block:dump.type:0:
+      - Integer
+      -
+      default:sum_enum_float_member:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sum_enum_float_seed:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sum_enum_float_seed_no_block:dump.type:0:
+      - Float
+      -
+      default:sum_enum_no_seed:dump.type:0:
+      - Integer
+      -
+      default:sum_enum_open_member:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sum_enum_rational_no_block:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sum_enum_rational_seed:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sum_enum_two_seeds:call.wrong-arity:0:
+      - present
+      -
+      default:sum_enum_two_seeds:dump.type:0:
+      - Integer
+      -
+      default:sum_enum_unranked:dump.type:0:
+      - String
+      -
+      default:sum_float_literal:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sum_float_over_ints:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sum_float_seed:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sum_int_seed_floats:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sum_no_seed:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sum_range:dump.type:0:
+      - '6'
+      -
+      default:sum_range_float_seed:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sum_rational_over_floats:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sum_rational_seed:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sup_numeric:call.argument-type-mismatch:0:
+      - present
+      -
+      default:sup_numeric:dump.type:0:
+      - Dynamic[top]
+      -
+      default:sup_numeric:dump.type:1:
+      - P0
+      -
+      default:type_var_bound:dump.type:0:
+      - Integer
+      -
+      default:type_var_class_param:dump.type:0:
+      - '"s"'
+      -
+      default:type_var_fold:dump.type:0:
+      - Integer
+      -
+      default:type_var_interface_bound:dump.type:0:
+      - Dynamic[top]
+      -
+      default:type_var_interface_bound_singleton:dump.type:0:
+      - Dynamic[top]
+      -
+      default:type_var_interface_bound_singleton:dump.type:1:
+      - Dynamic[top]
+      -
+      default:type_var_range:dump.type:0:
+      - Integer
+      -
+      default:type_var_top_level_def:dump.type:0:
+      - Dynamic[top]
+      -
+      default:type_var_vt:dump.type:0:
+      - 1 | 2
+      -
+      default:union_receiver:dump.type:0:
+      - ":r0 | :r2"
+      -
+      default:union_receiver:dump.type:1:
+      - Dynamic[top]
+      -
+      default:union_receiver_agrees:dump.type:0:
+      - ":r0"
+      -
+      default:union_receiver_agrees:dump.type:1:
+      - P0
+      -
+    census_rows: 976
+    name_errors: 2
+  rescue-probe-swallow:
+    rows:
+      bleeding_edge:class_keyed:dump.type:0:
+      - P2
+      - Dynamic[top]
+      bleeding_edge:plugin_ancestor:dump.type:0:
+      - P0
+      - Dynamic[top]
+      bleeding_edge:singleton_receiver:dump.type:1:
+      - P0
+      - Dynamic[top]
+      default:class_keyed:dump.type:0:
+      - P2
+      - Dynamic[top]
+      default:plugin_ancestor:dump.type:0:
+      - P0
+      - Dynamic[top]
+      default:singleton_receiver:dump.type:1:
+      - P0
+      - Dynamic[top]
+    census_rows: 10
+    name_errors: 2
+  declared-singleton-kind:
+    rows:
+      bleeding_edge:declared_new_array:dump.type:0:
+      - Array[singleton(W)]
+      - Array[W]
+      bleeding_edge:declared_new_self:dump.type:0:
+      - singleton(W)
+      - W
+      bleeding_edge:declared_new_tuple:dump.type:0:
+      - "[singleton(V), V]"
+      - "[V, V]"
+      default:declared_new_array:dump.type:0:
+      - Array[singleton(W)]
+      - Array[W]
+      default:declared_new_self:dump.type:0:
+      - singleton(W)
+      - W
+      default:declared_new_tuple:dump.type:0:
+      - "[singleton(V), V]"
+      - "[V, V]"
+    census_rows: 6
+    name_errors: 0
+  conv-core-order:
+    rows:
+      bleeding_edge:conv_core_hooked:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      - "[Regexp, nil]"
+      default:conv_core_hooked:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      - "[Regexp, nil]"
+    census_rows: 2
+    name_errors: 0
+  conv-source-owner:
+    rows:
+      bleeding_edge:conv_ancestor_source_hook:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      - "[ConvKid, nil]"
+      default:conv_ancestor_source_hook:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      - "[ConvKid, nil]"
+    census_rows: 2
+    name_errors: 0
+  conv-pre-eval-owner:
+    rows:
+      bleeding_edge:conv_ancestor_pre_eval_hook:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      - "[ConvKid2, nil]"
+      default:conv_ancestor_pre_eval_hook:dump.type:0:
+      - "[Dynamic[top], Dynamic[top]]"
+      - "[ConvKid2, nil]"
+    census_rows: 4
+    name_errors: 0
+  sum-seedless-lost:
+    rows:
+      bleeding_edge:sum_enum_two_seeds:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      default:sum_enum_two_seeds:dump.type:0:
+      - Integer
+      - Dynamic[top]
+    census_rows: 2
+    name_errors: 2

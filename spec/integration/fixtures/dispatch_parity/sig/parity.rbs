@@ -1,0 +1,231 @@
+class P0
+end
+class P1
+end
+class P2
+end
+class P3
+end
+
+module Rigor
+  module Plugin
+    interface _ParityPos
+      def pos: (Integer) { (P0) -> void } -> :r0
+             | (String) { (P1) -> void } -> :r1
+      def opt: (Integer) ?{ (P0) -> void } -> :r0
+      def two: () -> :r0
+             | () { (P0) -> void } -> :r1
+    end
+
+    interface _ParityBox[T]
+      def get: () -> T
+    end
+
+    class Base
+      def self.node_rule: (singleton(P0)) { (P0) -> void } -> void
+                        | (untyped) { (P1) -> void } -> void
+      def to_s: () -> String
+    end
+  end
+end
+
+class Src
+  def int_or_str: () -> (Integer | String)
+  def numeric: () -> Numeric
+  def ints: () -> Array[Integer]
+  def sym_ints: () -> Hash[Symbol, Integer]
+  def box_int: () -> Box[Integer]
+  def box_str: () -> Box[String]
+  def iface: () -> Rigor::Plugin::_ParityPos
+  def each3: () -> Each3
+  def pr: () -> ^(P0) -> void
+  def obj: () -> Object
+  def int: () -> Integer
+  def mixin: () -> Mixin
+  def gen: () -> Gen
+  def ibox: () -> Rigor::Plugin::_ParityBox[Integer]
+  def floats: () -> Array[Float]
+  def range_mixed: () -> Range[Integer | Float]
+  def range_lit: () -> Range[:a]
+  def strs: () -> Array[String]
+end
+
+class K
+  def self.cpos: (Integer) { (P0) -> void } -> :r0
+               | (String) { (P1) -> void } -> :r1
+  def pos: (Integer) { (P0) -> void } -> :r0
+         | (String) { (P1) -> void } -> :r1
+  def gra: (Integer, Integer) { (P0) -> void } -> :r0
+         | (String, Integer) { (P1) -> void } -> :r1
+         | (Symbol) { (P2) -> void } -> :r2
+  def flo: (Integer) { (P0) -> void } -> :r0
+         | (Float) { (P1) -> void } -> :r1
+  def mk_sealed: (Integer) -> Integer
+               | (Float) -> Float
+  def mk_unsealed: (Integer) -> Integer
+                 | (String) -> String
+  def kw: (k: Integer) { (P0) -> void } -> :r0
+        | (k: String) { (P1) -> void } -> :r1
+  def kwp: (Integer, k: Integer) { (P0) -> void } -> :r0
+         | (String, k: Integer) { (P1) -> void } -> :r1
+  def blk: (Integer) -> :r0
+         | (Integer) { (P1) -> void } -> :r1
+  def opt: (Integer) ?{ (P0) -> void } -> :r0
+         | (String) ?{ (P1) -> void } -> :r1
+  def sng: [T] (singleton(T)) { (T) -> void } -> T
+  def me: () { (self) -> void } -> self
+  def vt: [T] (T, T) -> T
+  def fold: [T] (T) { (Integer) -> T } -> T
+  %a{rigor:v1:inferred-return}
+  def inf: () { (P0) -> void } -> untyped
+  %a{rigor:v1:return: non-empty-string}
+  def ovr: () { (P0) -> void } -> String
+  private def priv: () { (P0) -> void } -> :r0
+  def vs: (Integer) -> void
+        | (String) -> Integer
+  def kvs: (k: Integer) -> void
+         | (k: String) -> Integer
+  def vsb: (Integer) { () -> void } -> void
+         | (String) { () -> void } -> Integer
+  def kn: (k: Integer, j: Integer) -> :r0
+        | (k: Integer, j: String) -> :r1
+end
+
+interface _Named
+  def name: () -> String
+end
+
+class Nm
+  def self.name: () -> String
+end
+
+class K
+  def ib: [T < _Named] (singleton(T)) { (T) -> void } -> T
+end
+
+class K2
+  def pos: (Integer) { (P2) -> void } -> :r2
+end
+
+class Box[T]
+  def me: () { (self) -> void } -> self
+  def same: (self) { (P0) -> void } -> :r0
+          | (untyped) { (P1) -> void } -> :r1
+end
+
+class Each3
+  def each: () { (Integer, String, Symbol) -> void } -> void
+end
+
+# Reach rows (#3570 review round 1): branches of the tier no other row runs.
+module Mixin
+  def mix: (Integer) { (P0) -> void } -> :r0
+         | (String) { (P1) -> void } -> :r1
+end
+
+class Conv
+  def to_ary: () -> [Integer, String]
+end
+
+class ConvSrc
+end
+
+class W
+  def self.new: (Integer) -> self
+              | (String) -> Array[self]
+end
+
+class V
+  def self.new: (String) -> [self, instance]
+end
+
+module Mixin2
+  def node_rule: (untyped) { (P3) -> void } -> void
+end
+
+class KTwin
+  def pos: (Integer) { (P0) -> void } -> :r0
+         | (String) { (P1) -> void } -> :r1
+end
+
+class Gen
+  def kone: (k: Integer | String) -> void
+          | (k: Symbol) -> Integer
+  def rng: [A] (Range[A]) -> A
+  def fm: [U] () { (Integer) -> (U | nil | false) } -> Array[U]
+  def fo: [U] () { (Integer) -> U? } -> Array[U]
+  def bounded: [N < Numeric] (N) -> N
+  def maybe_pr: () -> (^(P0) -> void)?
+  %a{rigor:v1:return: non-empty-string}
+  def nes: () -> String
+  %a{rigor:v1:return: finite-float}
+  def ffloat: () -> Float
+  %a{rigor:v1:return: positive-int}
+  def pint: () -> Integer
+  def re: () -> Regexp
+end
+
+# The conversion hooks a project adds on an RBS ancestor, in source (`ConvBase`) and in `pre_eval:` (`ConvBase2`); the
+# receivers (`ConvKid`, `ConvKid2`) are RBS-only, so only the ancestor walk sees the hook.
+class ConvBase
+end
+
+class ConvKid < ConvBase
+end
+
+class ConvBase2
+end
+
+class ConvKid2 < ConvBase2
+end
+
+# Reach rows, review round 2: the arms gate C's coverage rule found unreached.
+class W2
+  %a{rigor:v1:inferred-return}
+  def self.new: (Integer) -> self
+end
+
+module Mixin
+  def mixret: () -> Mixin
+end
+
+class GenR
+  def fm: [U] () { (Integer) -> (U | nil | false) } -> Array[U]
+end
+
+class FoldsR
+  def sngr: [T] (singleton(T)) { (T) -> void } -> T
+end
+
+class Box[T]
+  def mixt: [U] (T, U) -> U
+  def rngt: [U] (Range[T], U) -> U
+end
+
+class K
+  def kw4: (a: Integer, b: Integer, c: Integer, d: Integer) { (P0) -> void } -> :r0
+         | (a: String, b: String, c: String, d: String) { (P1) -> void } -> :r1
+end
+
+class GenT
+  def fmt: [U] () { (Integer) -> (U | nil | true) } -> Array[U]
+end
+
+class Folds
+  def fold_post: [T] (T, *Integer, Integer) { (Integer) -> T } -> T
+  def fold_rest: [T] (T, *T) { (Integer) -> T } -> T
+  def fold_two: [T] (Integer, ?T) { (Integer) -> T } -> T
+  def sngm: [T] (singleton(P0), T) { (P0) -> void } -> T
+  def sngns: [T] (singleton(Rigor::Plugin::Base), T) -> T
+  def rngi: [A] (Range[Integer], A) -> A
+  def tdef: [T] (T) -> T
+  def ibound: [T < Rigor::Plugin::_ParityBox[Integer]] (T) -> T
+  def fold: [T] (T) { (Integer) -> T } -> T
+  def fold_tail: [T] (T, Integer) { (Integer) -> T } -> T
+  def fold_kw: [T] (T, k: T) { (Integer) -> T } -> T
+  def fold_nested: [T] (Array[T]) { (Integer) -> T } -> T
+  def fold_opt: [T] (?T) { (Integer) -> T } -> T
+  def fold_self: [T] (T) { () [self: T] -> T } -> T
+  def sng2: [T] (singleton(T), singleton(T)) { (T) -> void } -> T
+  def rng_pair: [A, B] (Range[A]) -> A
+end

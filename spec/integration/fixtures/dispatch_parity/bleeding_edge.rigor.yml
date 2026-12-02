@@ -1,0 +1,11 @@
+# The parity fixture's second configuration: `.rigor.yml` with every bleeding-edge rule on, so a provenance slip
+# (`static.value-use.void`) shows.
+paths:
+  - lib
+signature_paths:
+  - sig
+bleeding_edge: true
+pre_eval:
+  - pre_eval/patches.rb
+plugins:
+  - rigor-sorbet

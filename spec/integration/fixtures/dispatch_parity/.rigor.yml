@@ -1,0 +1,10 @@
+# ADR-116 WD14 G-P: the RBS tier's parity fixture. Checked from inside this directory by
+# `spec/rigor/inference/method_dispatcher/dispatch_parity_spec.rb` and `tool/dispatch_answer_census.rb`.
+paths:
+  - lib
+signature_paths:
+  - sig
+pre_eval:
+  - pre_eval/patches.rb
+plugins:
+  - rigor-sorbet

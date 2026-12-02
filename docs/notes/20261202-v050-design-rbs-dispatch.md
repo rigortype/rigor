@@ -434,7 +434,7 @@ guard-rebinding scan, and type-variable binding's strict mode.
 | I6 | Every `Rigor::Type` carrier is a `receiver_descriptor` arm or a `DECLINED_CARRIERS` row with a reason or issue. | Prism read against `lib/rigor/type.rb`. |
 | I7 | Landing agrees with CRuby at kernel, projection and every site. | G-O and the sites table. |
 | I8 | `SlotLanding` requires nothing; `SlotDemand` names Prism and RBS only; `block_probe.rb` names neither. | Hygiene spec after [ADR-132](../adr/132-reflective-call-view.md) WD2. |
-| I9 | `TypingState.slots` has one order under every load path. | Five-load-path spec in CI. |
+| I9 | `TypingState.slots` has the same slot-name set under every load path, and per load path the same order between base and head. | Five-load-path spec in CI for the set; gate C `--load-paths` (WD12's guardrail) for the order, the only place a reorder is caught. Amended at #3590: the whole-engine paths order the same names differently on `master`, and nothing indexes a slot by position across processes. |
 | I10 | `rbs_dispatch.rb`'s budget row drops each slice and goes under 1,000 lines; no new file passes 800. | `lib_file_budgets_spec.rb`. |
 | I11 | Moved code raises no `NameError`, swallowed or not. | Gate C count; planted errors (Q16). |
 | I12 | No moved name is still defined in `rbs_dispatch.rb` (not a rule across siblings, which share nineteen names today). | Prism, gate N. |

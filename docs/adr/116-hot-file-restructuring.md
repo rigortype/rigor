@@ -1075,7 +1075,7 @@ its literal. #1739 is a duplicate of #1813: `two(*[1, 2])` and `two(*xs)` alread
 | I6 | Every `Rigor::Type` carrier is a `receiver_descriptor` arm or a `DECLINED_CARRIERS` row with a reason or an issue. | A Prism read against the carriers `lib/rigor/type.rb` requires. |
 | I7 | Positional landing agrees with CRuby at the kernel, at the projection and at every site. | G-O and the sites table. |
 | I8 | `SlotLanding` has no `require` and names only its own constants; `SlotDemand` names Prism and RBS and nothing of the engine; `block_probe.rb` names neither and no Prism parameter node. | A hygiene spec in the manner of ADR-132 WD2's. |
-| I9 | `TypingState.slots` has the same names in the same order under every load path. | A spec comparing the five load paths with one another, so CI checks the merge-queue head. |
+| I9 | `TypingState.slots` declares the same slot-name set under every load path, and per load path the same order between base and head. | The set: a spec comparing the five load paths with one another, in CI. The order: gate C's `--load-paths` (WD12's guardrail), run by every move slice; a reorder is caught only there, since on `master` the whole-engine load paths already order the same names differently and nothing indexes a slot by position across processes or load paths ([`approval-queue.d/spec-3570-i9-load-paths.md`](../../approval-queue.d/spec-3570-i9-load-paths.md)). |
 | I10 | `rbs_dispatch.rb`'s budget row falls with each slice and goes under 1,000 lines; no new file gets a row, and a file that would pass 800 lines is split first. | `spec/docs/lib_file_budgets_spec.rb`. |
 | I11 | Moved code raises no `NameError`, swallowed or not. | The `NameError` counter in gates N and C, and a planted `NameError` per moved module in G-C's self-test. |
 | I12 | No name a slice moved is still defined in `rbs_dispatch.rb`. | Prism, in gate N. It is not a rule across sibling modules, which share nineteen private names today. |
@@ -1104,7 +1104,12 @@ its literal. #1739 is a duplicate of #1813: `two(*[1, 2])` and `two(*xs)` alread
   reproduce it exactly. A slice may change a mutant's anchor text and never a signature, so it cannot pass
   by weakening its own control. The table starts at nineteen (eleven selection mutants, seven of the red
   team's slips, one neutral control) and gains one per `RULES` row and one planted `NameError` per moved
-  module.
+  module; #3590's review added seven slips (26). **Coverage, enforced** (#3590): gate C records line and
+  branch coverage of `rbs_dispatch.rb` and of every file the slice moves code from or into (`--coverage-target`),
+  and fails on an unreached line or branch arm that `tool/dispatch_answer_census/coverage_allow.yml` does not name.
+  The allow-list's entries are anchored by method or expression, never by line, and each gives its reason. A slice
+  whose moved code has an unreached arm adds parity rows until it runs, or an entry saying why no fixture can reach
+  it.
 - **G-O — the oracle and the `SlotDemand` rows.** `spec/rigor/inference/slot_landing_oracle_spec.rb`, its
   two layers and the sites table, as WD15 says.
 - **N — WD12's list with the `NameError` counter.** WD12's and WD9's list (Prism body identity,
@@ -1131,7 +1136,7 @@ a mutation anchor updates its text in the same pull request.
 | Id | Slice | Depends on | Kind and gate | Tracked in |
 | --- | --- | --- | --- | --- |
 | R0 | The `selector` Hash below `distributable_arguments?`'s early return | — | Neutral; N, expected −0.51% allocations | #3569 |
-| G0 | G-P and G-C: the fixture in both configurations, its spec, the census tool, the mutation table and its signatures; the I9 load-path spec. No `lib/` change. | — | Neutral; the self-test reproduces all nineteen signatures on the base engine | #3570 |
+| G0 | G-P and G-C: the fixture in both configurations, its spec, the census tool, the mutation table and its signatures; the I9 load-path spec. No `lib/` change. | — | Neutral; the self-test reproduces every pinned signature on the base engine (nineteen, and four slips #3590's review added) | #3570 |
 | G1 | G-O: `SlotLanding`, `SlotDemand`, the oracle's two layers and the sites table (held in `spec/support/` until K1 if a gate rejects an unrequired `lib/` file) | — | Neutral; layer 1 at 0 disagreements, Q7 and Q18 as its report | #3571 |
 | M1 | `MethodLookup`, with its copy of `RETURN_TYPE_UNWRAP_DEPTH`; `recording_memo_parity_spec.rb` requalified | R0, G0 | Neutral; N and C | #3572 |
 | M2 | `TypeVarBinding` and `EnumerableSum`; the copy left on `RbsDispatch` goes | M1 | Neutral; N and C | #3573 |

@@ -89,7 +89,8 @@ RSpec.describe "diagnostic suppression", type: :runner do
         # rigor:disable-file call.wrong-arity
         "x".no_method
       RUBY
-      expect(rules_for(source)).to contain_exactly("call.undefined-method")
+      # The idle marker is itself reported (issue #2545), which is not what this example is about.
+      expect(rules_for(source) - ["suppression.unused"]).to contain_exactly("call.undefined-method")
     end
   end
 
@@ -196,6 +197,88 @@ RSpec.describe "diagnostic suppression", type: :runner do
     it "leaves the diagnostic the unknown token failed to name" do
       source = %("x".no_method # rigor:disable call.bogus-rule suppression.unknown-rule\n)
       expect(rules_for(source)).to contain_exactly("call.undefined-method")
+    end
+  end
+
+  # Issue #2545 — `suppression.unused`. Each report is paired with the used marker beside it, so a silence can
+  # only mean the marker was credited.
+  describe "`suppression.unused`" do
+    def unused_rows(source, config: {})
+      analyze(source, config: config).diagnostics.select { |d| d.rule == "suppression.unused" }
+    end
+
+    it "reports an own-line marker over a line that fires, since a marker binds its own line" do
+      rows = unused_rows(<<~RUBY)
+        # rigor:disable call.undefined-method
+        "x".no_method
+      RUBY
+      expect(rows.map(&:line)).to eq([1])
+      expect(rows.first.severity).to eq(:info)
+      expect(rows.first.message).to include("`call.undefined-method`")
+    end
+
+    it "reports a marker whose rule is silent on its line and not one whose rule fired" do
+      expect(unused_rows(%(1 + 2 # rigor:disable call.undefined-method\n)).size).to eq(1)
+      expect(unused_rows(%("x".no_method # rigor:disable call.undefined-method\n))).to be_empty
+    end
+
+    it "reports only the idle rule of a marker whose other rule suppressed something" do
+      rows = unused_rows(%("x".no_method # rigor:disable call.undefined-method, call.wrong-arity\n))
+      expect(rows.map(&:column)).to eq([54])
+      expect(rows.first.message).to include("`call.wrong-arity`")
+    end
+
+    it "credits both a file marker and the line marker that repeats it" do
+      source = <<~RUBY
+        # rigor:disable-file call.undefined-method
+        "x".no_method # rigor:disable call.undefined-method
+      RUBY
+      expect(unused_rows(source)).to be_empty
+      expect(unused_rows(source.sub('"x".no_method', "1 + 2")).map(&:line)).to contain_exactly(1, 2)
+    end
+
+    it "credits a marker whose diagnostic a dead version-guard arm dropped" do
+      source = <<~RUBY
+        # rigor:disable-file call.undefined-method
+        if RUBY_VERSION < "2.0"
+          "x".no_method
+        end
+      RUBY
+      expect(unused_rows(source)).to be_empty
+      expect(unused_rows(source.sub('"x".no_method', "1 + 2")).map(&:line)).to eq([1])
+    end
+
+    it "does not report an idle marker inside a dead version-guard arm, as in a live one" do
+      dead = <<~RUBY
+        if RUBY_VERSION < "2.0"
+          1 + 2 # rigor:disable call.undefined-method
+        end
+      RUBY
+      expect(unused_rows(dead)).to be_empty
+      expect(unused_rows(dead.sub("RUBY_VERSION < ", "RUBY_VERSION >= ")).map(&:line)).to eq([2])
+    end
+
+    it "stays silent for a rule `disable:` or the severity profile turns off" do
+      source = %(1 + 2 # rigor:disable call.wrong-arity\n)
+      expect(unused_rows(source).size).to eq(1)
+      expect(unused_rows(source, config: { "disable" => ["call.wrong-arity"] })).to be_empty
+      expect(unused_rows(source, config: { "severity_overrides" => { "call.wrong-arity" => "off" } })).to be_empty
+    end
+
+    it "stays silent for the deprecation rule unless the stated Ruby runs it" do
+      source = %(1 + 2 # rigor:disable call.deprecated-ruby2-keywords\n)
+      expect(unused_rows(source)).to be_empty
+      expect(unused_rows(source, config: { "target_ruby" => "4.1" }).size).to eq(1)
+    end
+
+    it "is a warning under the strict profile and can be turned off" do
+      source = %(1 + 2 # rigor:disable call.wrong-arity\n)
+      expect(unused_rows(source, config: { "severity_profile" => "strict" }).map(&:severity)).to eq([:warning])
+      expect(unused_rows(source, config: { "severity_overrides" => { "suppression.unused" => "off" } })).to be_empty
+    end
+
+    it "does not double-report a token `suppression.unknown-rule` already flags" do
+      expect(rules_for(%(1 + 2 # rigor:disable call.undefined-metod\n))).to eq(["suppression.unknown-rule"])
     end
   end
 

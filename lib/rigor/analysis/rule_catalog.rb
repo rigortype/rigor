@@ -860,6 +860,39 @@ module Rigor
           since: "0.3.0"
         ),
 
+        CheckRules::RULE_SUPPRESSION_UNUSED => Entry.new(
+          id: CheckRules::RULE_SUPPRESSION_UNUSED,
+          summary: "A `# rigor:disable[-file]` comment, or one rule in it, suppressed nothing in this run.",
+          fires_when: [
+            "A `# rigor:disable` marker names a rule that reported nothing on the marker's line, or a " \
+            "`# rigor:disable-file` marker names one that reported nothing anywhere in the file.",
+            "When every rule in the marker is idle the comment is reported once; otherwise each idle rule " \
+            "is reported at its own column and the rules that did suppress something are not."
+          ],
+          does_not_fire_when: [
+            "The rule cannot report in this run: it is in `disable:`, resolved `:off` by the severity " \
+            "profile, `severity_overrides:` or `bleeding_edge:`, or (`call.deprecated-ruby2-keywords`) " \
+            "not run for the stated `target_ruby`.",
+            "The token is `all`, `pre-eval`, any `plugin.`-prefixed id, or a non-catalogue engine id, or a " \
+            "family with a member that cannot be judged per file: the `effect.*` and " \
+            "`rbs.contradicting-signature` rows (produced after per-file analysis), " \
+            "`call.self-undefined-method` (recorded only without a worker pool) and `suppression.unused` " \
+            "itself. An unknown token is `suppression.unknown-rule`'s.",
+            "The file was not analysed (a parse error, a crash) or the marker sits in a dead version-guard arm.",
+            "The marker matched a row that a later step dropped (a dead version-guard arm, deduplication, " \
+            "the severity profile, the baseline): matching happens where the marker is applied."
+          ],
+          suppression: "Delete the idle rule or marker. Only a marker naming `suppression.unused` itself " \
+                       "(on the line, or `# rigor:disable-file suppression.unused`) or `disable:` silences " \
+                       "it; `all` and the `suppression` family do not.",
+          severity_authored: :info,
+          severity_by_profile: { lenient: :info, balanced: :info, strict: :warning },
+          # A pure comparison of the marker against the rows the same pass produced, restricted to the rules
+          # whose every row that pass sees.
+          evidence_tier: :high,
+          since: "0.4.9"
+        ),
+
         CheckRules::RULE_VALUE_USE_VOID => Entry.new(
           id: CheckRules::RULE_VALUE_USE_VOID,
           summary: "A value recovered from an author-declared `-> void` return is used in value context.",

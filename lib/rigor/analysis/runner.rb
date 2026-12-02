@@ -2730,7 +2730,8 @@ module Rigor
           comments: parse_result.comments,
           disabled_rules: @configuration.disabled_rules,
           node_collectors: node_collectors,
-          stated_runtime_ruby: @configuration.stated_runtime_ruby
+          stated_runtime_ruby: @configuration.stated_runtime_ruby,
+          inactive_rules: suppression_inactive_rules
         )
         plugin_rows = plugin_emitted_diagnostics(path, root, scope, node_results)
         diagnostics + CheckRules.filter_plugin_suppressed(plugin_rows, path: path, comments: parse_result.comments)
@@ -2753,6 +2754,12 @@ module Rigor
 
       def self_call_recording_active?
         @record_self_calls || self_undefined_rule_active?
+      end
+
+      # Issue #2545 — the catalogue ids that cannot report under this runner's configuration, which
+      # `suppression.unused` never reports a token for. Memoised: the configuration is fixed for the runner's life.
+      def suppression_inactive_rules
+        @suppression_inactive_rules ||= CheckRules::UnusedSuppression.inactive_rules(@configuration)
       end
 
       # Memoised: the rule fires only when its resolved severity is not `:off` and it is not in `disable:`.

@@ -38,6 +38,7 @@ require_relative "check_rules/ruby_deprecations"
 require_relative "check_rules/plugin_api_surface"
 require_relative "check_rules/receiver_predicates"
 require_relative "check_rules/suppression"
+require_relative "check_rules/unused_suppression"
 require_relative "check_rules/argument_type"
 require_relative "check_rules/undefined_method"
 require_relative "check_rules/return_type"
@@ -94,8 +95,12 @@ module Rigor
       #
       # @param stated_runtime_ruby — {Configuration#stated_runtime_ruby}: the explicit `target_ruby`, or nil. Only
       #   {RubyDeprecations} reads it, and it walks the file only when the stated Ruby deprecates something.
+      #
+      # @param inactive_rules — {UnusedSuppression.inactive_rules} for the run's configuration: the catalogue ids that
+      #   cannot report in this run. nil (a direct caller that does not know the configuration) turns
+      #   `suppression.unused` off for the file, which is the false-positive-safe default.
       def diagnose(path:, root:, scope_index:, self_call_misses: [], comments: [], disabled_rules: [], # rubocop:disable Metrics/ParameterLists
-                   node_collectors: nil, stated_runtime_ruby: nil)
+                   node_collectors: nil, stated_runtime_ruby: nil, inactive_rules: nil)
         collectors = node_collectors || run_node_collectors(path, root, scope_index)
         diagnostics = collectors[:main_pass].results.dup
         diagnostics.concat(SelfUndefinedMethod.diagnostics(path, self_call_misses, root, scope_index))
@@ -103,6 +108,9 @@ module Rigor
           collector = OPTIONAL_COLLECTOR_ROLES.include?(role) ? collectors[role] : collectors.fetch(role)
           diagnostics.concat(builder.diagnostics(path, collector.results)) if collector
         end
+        # Issue #2545 — every row produced for the file, the dead-arm rows below included, is what a marker is
+        # credited with: a marker the dead arm alone made idle is needed on the Ruby that runs that arm.
+        produced = diagnostics.dup
         # ADR-47 WD5 — the dead arm of a decidable version guard (#627) reports nothing: it cannot run on
         # the Ruby being checked with, so a diagnostic there is a false positive. Applied before
         # `suppression.*` joins the list, which stays reportable inside a dead arm — a malformed
@@ -110,12 +118,29 @@ module Rigor
         diagnostics = DeadVersionGuardArms.filter(diagnostics, root)
         # The ADR-47 WD5 amendment (#1692) — joined after that filter: the deprecation rule reads each version guard
         # against the stated Ruby itself, and the analyzer's own Ruby says nothing about where the call runs.
-        diagnostics.concat(RubyDeprecations.diagnostics(path, root, scope_index, stated_runtime_ruby))
+        deprecations = RubyDeprecations.diagnostics(path, root, scope_index, stated_runtime_ruby)
+        diagnostics.concat(deprecations)
         # Suppression-marker validation (`suppression.*`) runs BEFORE the filter so its own diagnostics are
         # suppressible like any other rule — `# rigor:disable suppression.unknown-rule` on the offending
         # comment's line works, with no regress (the token itself is known, so it never re-fires).
-        diagnostics.concat(Suppression.suppression_marker_diagnostics(path, comments))
-        Suppression.filter_suppressed(diagnostics, comments: comments, disabled_rules: disabled_rules)
+        marker_rows = Suppression.suppression_marker_diagnostics(path, comments)
+        diagnostics.concat(marker_rows)
+        kept = Suppression.filter_suppressed(diagnostics, comments: comments, disabled_rules: disabled_rules)
+        # Issue #2545 — joined after the filter, which a blanket token must not reach (see the method).
+        kept + unused_marker_rows(path, root, comments, produced + deprecations + marker_rows, inactive_rules)
+      end
+
+      # The `suppression.unused` rows for one file, outside a dead version-guard arm: an idle marker there is
+      # the same false positive as any other row there. Matched by line, not by {DeadVersionGuardArms.filter}'s
+      # position: a trailing marker sits after the end of the arm's last statement.
+      def unused_marker_rows(path, root, comments, produced, inactive_rules)
+        rows = UnusedSuppression.unused_suppression_diagnostics(
+          path, comments, produced: produced, inactive_rules: inactive_rules
+        )
+        return rows if rows.empty?
+
+        arms = DeadVersionGuardArms.scan(root)
+        rows.reject { |row| arms.any? { |arm| (arm.start_line..arm.end_line).cover?(row.line) } }
       end
 
       # The per-collector diagnostic builders {.diagnose} folds over, in the historical emission order

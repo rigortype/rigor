@@ -143,6 +143,7 @@ module Rigor
       # sig-gen gap: #1150 — `Data.define` members carry no type, as for every other row in this class.
       attr_reader discovered_parameter_envelopes: Hash[String, Hash[untyped, untyped]]
       attr_reader discovered_superclasses: Hash[String, String]
+      # sig-gen gap: #1150 — as above.
       attr_reader header_anchors: Hash[String, String]
       attr_reader discovered_includes: Hash[String, Array[String]]
       attr_reader discovered_prepends: Hash[String, Array[String]]

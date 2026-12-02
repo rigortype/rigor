@@ -69,9 +69,10 @@ module Rigor
         # Issue #2196 — a project class whose ancestry reaches a core or stdlib class before `Object` (`class FL <
         # Array`) answers a name that class declares from that class, not from `Object` / `Kernel`: Ruby dispatches
         # `select { … }` on an `FL` to `Array#select`, never to the private `Kernel#select` (`-> Array[String]`). The
-        # ancestor tiers decline such a name where they cannot type it (`RbsDispatch#returns_the_walked_ancestry?`),
-        # and the `Object` fallback then fabricated `Kernel#select`'s answer, so `fields.detect { |f| f.errors }` read
-        # `f` as `String`. The fallback declines the name instead, which leaves the call `Dynamic[top]`.
+        # ancestor tiers decline such a name where they cannot type it
+        # (`RbsDispatch::MethodLookup.returns_the_walked_ancestry?`), and the `Object` fallback then fabricated
+        # `Kernel#select`'s answer, so `fields.detect { |f| f.errors }` read `f` as `String`. The fallback
+        # declines the name instead, which leaves the call `Dynamic[top]`.
         # {ExternalAncestorResolution.resolve} answers nil for a name only `Object`, `Kernel` or `BasicObject` declares,
         # so `puts` and `raise` keep resolving.
         def declared_by_external_ancestor?(receiver_type, environment, context)
@@ -178,9 +179,9 @@ module Rigor
         )
         private_constant :EXTERNAL_ANCESTOR_MEMO
 
-        # One slot per discovery index and environment, as `RbsDispatch#ancestor_memo_slot` keeps its own: the answer
-        # reads only the frozen discovery tables and the RBS environment, and its walk is withheld from dependency
-        # recording, so it may be served again for the same pair.
+        # One slot per discovery index and environment, as `RbsDispatch::MethodLookup.ancestor_memo_slot` keeps its own:
+        # the answer reads only the frozen discovery tables and the RBS environment, and its walk is withheld from
+        # dependency recording, so it may be served again for the same pair.
         def external_ancestor_memo(scope, environment)
           discovery = scope.discovery
           state = TypingState.current

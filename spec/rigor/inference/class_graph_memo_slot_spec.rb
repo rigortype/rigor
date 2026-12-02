@@ -11,7 +11,7 @@ require "tmpdir"
 # answers stay correct and the run just holds more, which is why it survived until it was measured.
 #
 # These examples pin the shape instead: ONE slot, keyed on the `DiscoveryIndex` identity. The sibling
-# memos bounded the same way (`MethodDispatcher::RbsDispatch`'s `core_stdlib_memo`,
+# memos bounded the same way (`MethodDispatcher::RbsDispatch::MethodLookup`'s `core_stdlib_memo`,
 # `Reflection.ancestor_constant_scopes`) have the same invariant.
 #
 # The slot is read by name ({TypingStateSlots}) because `CLASS_GRAPH_CACHE` is a `private_constant` — the

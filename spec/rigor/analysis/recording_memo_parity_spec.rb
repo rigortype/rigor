@@ -10,7 +10,7 @@ require "tmpdir"
 # this pins the recorded dependencies of a memoised run to those of a run that recomputes every answer,
 # record for record, in order and byte for byte.
 RSpec.describe "ADR-46 recording through the dispatch and constant-ancestor memos" do
-  let(:dispatch) { Rigor::Inference::MethodDispatcher::RbsDispatch }
+  let(:dispatch) { Rigor::Inference::MethodDispatcher::RbsDispatch::MethodLookup }
 
   # `Bag` reaches the core-ancestor arm and `Box` the included-module arm, each once with a declaration
   # (whose probes record an edge) and once without (which records nothing). `Child`'s core-constant reads

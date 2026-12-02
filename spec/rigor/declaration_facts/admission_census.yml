@@ -298,7 +298,7 @@ members:
     - lib/rigor/analysis/worker_session.rb
     - lib/rigor/inference/last_line/implicit_self.rb
     - lib/rigor/inference/macro_block_self_type.rb
-    - lib/rigor/inference/method_dispatcher/rbs_dispatch.rb
+    - lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb
     - lib/rigor/inference/refined_dispatch/class_object.rb
     - lib/rigor/inference/refined_dispatch/constructed_class.rb
     - lib/rigor/inference/refined_dispatch/own_method.rb
@@ -350,7 +350,7 @@ members:
     reads:
     - lib/rigor/analysis/runner.rb
     - lib/rigor/analysis/worker_session.rb
-    - lib/rigor/inference/method_dispatcher/rbs_dispatch.rb
+    - lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb
     - lib/rigor/inference/refined_dispatch/constructed_class.rb
     - lib/rigor/inference/singleton_hook_decline.rb
     - lib/rigor/reflection/constant_ancestors.rb
@@ -376,7 +376,7 @@ members:
     - lib/rigor/inference/definer_answers.rb
     - lib/rigor/inference/last_line/implicit_self.rb
     - lib/rigor/inference/macro_block_self_type.rb
-    - lib/rigor/inference/method_dispatcher/rbs_dispatch.rb
+    - lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb
     - lib/rigor/inference/refined_dispatch/class_object.rb
     - lib/rigor/inference/refined_dispatch/constructed_class.rb
     - lib/rigor/inference/singleton_hook_decline.rb

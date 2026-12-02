@@ -7,7 +7,7 @@ require "spec_helper"
 #
 # Ruby inserts an included module into the ancestor chain outright, so adopting the module's RBS
 # declaration is the dispatch the runtime performs. The walk lives in
-# `RbsDispatch.lookup_method` — `dispatch_one` keys `self`, `instance`, the type-variable map and
+# `RbsDispatch::MethodLookup.lookup_method` — `dispatch_one` keys `self`, `instance`, the type-variable map and
 # `SelfSubstitute` on the RECEIVER's class name, so `-> self` answers the includer and a
 # method-level `[A] (A) -> A` binds its variable from the call's arguments (#1173's headline).
 #

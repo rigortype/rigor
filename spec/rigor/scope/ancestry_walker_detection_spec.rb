@@ -87,9 +87,9 @@ ALLOWED_ANCESTRY_WALKERS = {
   "lib/rigor/inference/macro_block_self_type.rb#source_ancestors_reach?" =>
     "reachability of a DSL constraint class along the superclass chain, continued through RBS inheritance; " \
     "order-independent",
-  "lib/rigor/inference/method_dispatcher/rbs_dispatch.rb#allowed_rbs_complete_extended_module" =>
+  "lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb#allowed_rbs_complete_extended_module" =>
     "the dispatch twin of `singleton_extends_reach?`: interleaves RBS-declared extends and files no ADR-46 edge",
-  "lib/rigor/inference/method_dispatcher/rbs_dispatch.rb#each_source_ancestor_candidate" =>
+  "lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb#each_source_ancestor_candidate" =>
     "yields every candidate spelling to three shadow guards and files no ADR-46 edge; two guards are unions, " \
     "the third (`allowed_rbs_complete_ancestor`) finds the allow-listed ancestor breadth-first and confirms it on " \
     "the chain in Ruby's order (#1572)",

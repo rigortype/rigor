@@ -165,7 +165,7 @@ module Rigor
       end
       private_class_method :singleton_function?
 
-      # Asked of both tables a project method lands in, as `RbsDispatch#source_declares_through_ancestors?`
+      # Asked of both tables a project method lands in, as `RbsDispatch::MethodLookup.source_declares_through_ancestors?`
       # does: `discovered_methods` withholds a plain `def` written in another file, which is exactly where a
       # top-level `include` usually finds its module. The chain already expands each module's own ancestry, so
       # one entry's own tables are asked.

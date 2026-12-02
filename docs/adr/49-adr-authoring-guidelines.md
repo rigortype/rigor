@@ -131,8 +131,8 @@ N/A is not zero: an exempted axis is **removed from the denominator** (§4).
    > WD1 status, `Tracked in` pointers with no state words, a changed decision as a
    > dated `## Amendment`, and no progress history in the ADR. *1*: a state word or a progress clause left in the
    > status block. *0*: the status block or an undated body sentence presents a
-   > falsifiable claim as current. The text above still scores the ADRs on
-   > #3505's legacy list, until that list is empty.
+   > falsifiable claim as current. The text above scored the ADRs on #3505's legacy
+   > list, which emptied on 2026-12-02, so it no longer scores any ADR.
 7. **Connectedness.** Cross-references that place the ADR in the design web —
    adjacent ADRs, duals, the binding spec. *2*: names neighbours and their
    relation (ADR-43 ↔ ADR-26 as inverse knobs; → ADR-24's

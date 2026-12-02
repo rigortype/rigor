@@ -165,10 +165,6 @@ fails a cell that differs from the generated one.
 | ADR-133 | [Present tense belongs to the state's owner: an ADR's status is its decision and its pointers](133-adr-status-decision-and-pointers.md) | Accepted, 2026-12-02; partially supersedes ADR-49 and ADR-97 |
 ```
 
-Rows of ADRs on `tool/adr_status_legacy.txt` (not yet converted, #3505)
-keep their hand-written cell; leave them alone unless you are converting
-that ADR.
-
 ### 4c. `AGENTS.md` — **usually nothing to do**
 
 `AGENTS.md` is loaded into context at the start of every session, so its

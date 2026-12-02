@@ -1,0 +1,5 @@
+- **[lsp]** `rigor lsp` renames a local variable, a parameter or a block parameter within the open file (`textDocument/rename` and `textDocument/prepareRename`). ([#3616](https://github.com/rigortype/rigor/pull/3616))
+  - Every place the file spells the local is edited, uses inside blocks that capture it included; a shorthand pair keeps its key, so renaming `x` to `total` turns `{x:}` into `{x: total}`.
+  - A rename that could change what the program does is refused with its reason: a scope that calls `binding` or `eval`, a keyword parameter, a regexp named capture, a new name that is not a local's name or would capture another local or a method call, the implicit `it`, and a file with a syntax error.
+  - A method name answers that method rename is not available yet.
+  - It needs an editor that applies versioned document edits (`workspace.workspaceEdit.documentChanges`).

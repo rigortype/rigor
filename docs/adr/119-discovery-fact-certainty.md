@@ -1055,7 +1055,7 @@ needs more than `Known`, and reads `closed?`.
   binds, and never by taking the first candidate.
 - **A6. `known` and `closed?` are two facts.** `known` is this ADR's verdict, computed by `resolve`'s own code,
   and nothing widens or narrows it. `closed?` is `known`, no taint (`:set_unknown_mark`, `:hook_on_chain`,
-  `:removal`, `:object_extension`), and no block or unattributed `def` of the name. It is computed in
+  `:removal`, `:object_extension`, `:dynamic_surface`), and no block or unattributed `def` of the name. It is computed in
   `Reflection.method_definers`, the only place that holds both layers, and it is what an editing feature reads:
 
   | Layer | Reads | Computes |
@@ -1079,13 +1079,17 @@ needs more than `Known`, and reads `closed?`.
   for a key are the handle's node and every `def` row of that owner, name and side; they are the file's whole site
   set only when the handle names a `def` of that name and the slot is neither possible nor contested, else the
   member reader supplies the rest or the answer refuses.
-- **A9. Named residual limits.** Three shapes can still answer a wrong single location, and the spec names them:
-  `g1`, a module that is not the project's mixed in through a call the tables cannot name (`include(*MODS)`);
-  `r3b`, a project module on the chain that reopens a library module (read as wholly the project's); `mp`, a
-  library method on a core module with neither a signature nor its plugin (with
-  `rigor-activesupport-core-ext` configured, the core module's external entry declares the name and joins the
-  answer). On redmine all 391 closed self-call keys with a `def` site equal Ruby's `source_location`; the
-  three are constructed, and each has an open measurement below.
+- **A9. Named residual limits.** The set can still answer with Ruby's owner outside it. The classes and their
+  fixtures are listed in [`docs/internal-spec/inference-engine.md`](../internal-spec/inference-engine.md) (the
+  `candidate_set` entry, "Residuals"), in two lists: 16 fixtures in 7 classes where the set is `closed?` and
+  wrong, so a reader that edits is wrong too, and 17 fixtures where the set is tainted and only a reader that
+  lists is wrong. The first list holds `r3b` (a project module on the chain that reopens a library module) and
+  `mp` (a library method on a core module with neither a signature nor its plugin); the second holds `g1` (a
+  module that is not the project's, mixed in through a call the tables cannot name). Both lists are pinned by the
+  "holds exactly the reviewed residuals" example of `spec/integration/definition_witness_spec.rb`, so a class
+  enters or leaves them by a reviewed change. On redmine all 391 closed self-call keys with a `def` site equal
+  Ruby's `source_location`; every residual is constructed, and `g1`, `r3b` and `mp` each have an open
+  measurement below.
 
 **Not changed.** `settle`, the relevance rule, and every existing question's answer.
 
@@ -1094,7 +1098,7 @@ needs more than `Known`, and reads `closed?`.
 | Invariant | Gate |
 | --- | --- |
 | `known == (resolve(question: :site) in Known)` | A spec over every witness fixture (S0) |
-| The candidate owners contain Ruby's owner, or the read declines, or the fixture is a named residual | `spec/integration/definition_witness_spec.rb`, per mechanism, with a reviewed `residual` list (`g1`, `r3b`, `mp` without its plugin) |
+| The candidate owners contain Ruby's owner, or the read declines, or the fixture is a named residual | `spec/integration/definition_witness_spec.rb`, per mechanism, with the reviewed `residual` lists of A9 |
 | The `module_function` extender is not named as an owner | A witness fixture (S0) |
 | No position is persisted, cached or keyed | The internal spec's MUST NOT, pinned in `definition_provider_spec.rb` (S2) |
 | Every `null` names a reason from a closed list | `definition_provider_spec.rb` (S1) |

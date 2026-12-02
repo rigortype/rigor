@@ -47,6 +47,11 @@ module Rigor
     # `backtrace` cannot hide a field. An object that defines `marshal_dump` or `_dump` digests as what that
     # returns, which is what Marshal keeps of it.
     #
+    # {.exact_digest} is the stricter function a comparison of TYPES needs (issue #3536): it also writes the encoding
+    # of an ASCII-only String, a Regexp's source included (a Regexp's encoding is its source's, and `/a/u == /a/e`
+    # is false). `"a" == "a".b` holds, yet the two are different values to a type
+    # that pins one (`"a".b.encoding`), so a key that stands for a type must not fold them.
+    #
     # A value that cannot be digested this way raises {Uncanonicalisable}: an object whose state lives outside
     # its instance variables (a Proc, an IO, a Mutex: what `Marshal.dump` refuses), a Hash with a default proc, an
     # anonymous class, or a structure nested more than {MAX_DEPTH} deep, which is what a cycle becomes. A caller
@@ -59,11 +64,26 @@ module Rigor
       # deep, so this is also the cycle check, and it fires well before the Ruby stack would.
       MAX_DEPTH = 256
 
+      # The buffer an {.exact_digest} walk starts with. A type's encoding is a few hundred bytes, and one walk is
+      # made per stored return, so it does not reserve the fact-sized buffer {.hexdigest} does.
+      EXACT_CAPACITY = 512
+
       module_function
 
       # The hex SHA-256 of `value`'s canonical encoding.
       def hexdigest(value)
         Encoder.new.hexdigest(value)
+      rescue SystemStackError
+        raise Uncanonicalisable, "#{value.class} is nested too deeply to digest"
+      end
+
+      # Issue #3536 — the binary SHA-256 of `value`'s canonical encoding with every String's encoding written (a
+      # Regexp's is its source's), so two values share a digest only when no Ruby program can tell them apart by
+      # value: the same classes, the same bytes in the same encodings, the same Float down to the sign of a zero,
+      # the same order. It is finer than `==` wherever `==` converts or ignores (`1 == 1.0`, `"a" == "a".b`,
+      # `(1..2) == (1.0..2.0)`, two `Time`s at one instant in different zones), never coarser.
+      def exact_digest(value)
+        Encoder.new(exact: true, capacity: EXACT_CAPACITY).digest(value)
       rescue SystemStackError
         raise Uncanonicalisable, "#{value.class} is nested too deeply to digest"
       end
@@ -74,9 +94,12 @@ module Rigor
         FLUSH_AT = 64 * 1024
         private_constant :FLUSH_AT
 
-        def initialize
+        # @param exact — write the encoding of every String, an ASCII-only one included ({.exact_digest}).
+        # @param capacity — the bytes the output buffer reserves up front.
+        def initialize(exact: false, capacity: FLUSH_AT * 2)
+          @exact = exact
           @sha = Digest::SHA256.new
-          @out = String.new(capacity: FLUSH_AT * 2, encoding: Encoding::BINARY)
+          @out = String.new(capacity: capacity, encoding: Encoding::BINARY)
           @depth = 0
           @objects = {}.compare_by_identity # object => the SHA-256 of its encoding
           @symbols = {} # Symbol => its encoding
@@ -94,6 +117,13 @@ module Rigor
           write(value)
           @sha.update(@out)
           @sha.hexdigest
+        end
+
+        # The 32 raw bytes of the same SHA-256.
+        def digest(value)
+          write(value)
+          @sha.update(@out)
+          @sha.digest
         end
 
         private
@@ -127,7 +157,7 @@ module Rigor
 
         # The common case, an ASCII-only plain String, is written inline: it is most of the nodes of a large fact.
         def write_string(value)
-          if value.ascii_only? && value.instance_of?(String)
+          if !@exact && value.ascii_only? && value.instance_of?(String)
             @out.append_as_bytes("s:", value.bytesize.to_s, ":", value)
           else
             write_subclass(value, String)
@@ -138,13 +168,13 @@ module Rigor
 
         # A tag and a String's bytes, length-prefixed. The encoding is written only for a String with non-ASCII
         # bytes: ASCII-only Strings compare equal whatever their encoding, and one built from a Symbol is
-        # US-ASCII.
+        # US-ASCII. An exact walk writes it always.
         def write_bytes(tag, string)
           @out.append_as_bytes(encoded(tag, string))
         end
 
         def encoded(tag, string)
-          encoding = string.ascii_only? ? "" : string.encoding.name
+          encoding = !@exact && string.ascii_only? ? "" : string.encoding.name
           "#{tag}#{encoding}:#{string.bytesize}:".b.append_as_bytes(string)
         end
 

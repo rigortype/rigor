@@ -3579,6 +3579,74 @@ end
       end
     end
 
+    # Issue #3536 — the gate compares a stored return with the re-evaluated one, and two unequal types must never
+    # compare equal. Each row is an edit that moves the callee's return between two types `describe(:short)`
+    # renders alike, read by a file whose answer depends on which of the two it is. The gate has to keep the reader:
+    # skipping it serves the answer of the type the def no longer returns.
+    describe "an edit between two return types that render alike (#3536)" do
+      def write_callee(dir, body)
+        File.write(File.join(dir, "callee.rb"), "class Callee\n  def self.make\n    #{body}\n  end\nend\n")
+      end
+
+      def reader_dump(diagnostics)
+        diagnostics.select { |diagnostic| File.basename(diagnostic.path) == "user.rb" }.map(&:message)
+                   .grep(/dump_type/)
+      end
+
+      {
+        "a Struct class gaining keyword_init" => {
+          before: "Struct.new(:x)", after: "Struct.new(:x, keyword_init: true)",
+          reader: "Rigor.dump_type(Callee.make.new(1))\n    Callee.make.new(1).x.upcase",
+          warm: "Dynamic[top]"
+        },
+        "a String constant changing encoding" => {
+          before: '"\\xFF"', after: '"\\xFF".b',
+          reader: "Rigor.dump_type(Callee.make.valid_encoding?)\n    Callee.make.valid_encoding? ? :ok : :bad",
+          warm: "true"
+        }
+      }.each do |desc, row|
+        it "re-checks the reader of #{desc}, as a full run answers" do
+          Dir.mktmpdir do |dir|
+            user = File.join(dir, "user.rb")
+            File.write(user, "class User\n  def run\n    #{row[:reader]}\n  end\nend\n")
+            write_callee(dir, row[:before])
+            session = session_for(configuration(dir))
+            before = reader_dump(guarded_baseline(session))
+
+            write_callee(dir, row[:after])
+            recheck = guarded_recheck(session)
+
+            expect(recheck.affected).to include(user)
+            expect(sorted(recheck.diagnostics)).to eq(sorted(full_run(dir)))
+            # The positive control: the reader's answer is one the edit moves, to the type a cold run names.
+            expect(reader_dump(recheck.diagnostics)).to contain_exactly(a_string_including(row[:warm]))
+            expect(reader_dump(recheck.diagnostics)).not_to eq(before)
+          end
+        end
+      end
+    end
+
+    # Issue #3536 — a return type with no exact key is stored as nil, and nil equals nothing. The edit is the
+    # return-preserving refactor the gate passes in the first example above; with no key to compare, it cannot.
+    it "keeps the reader when a return type has no exact key, even on a return-preserving refactor" do
+      Dir.mktmpdir do |dir|
+        user = File.join(dir, "user.rb")
+        write_wd2_tree(dir, body: 'prefix = "tag-"; prefix + value')
+        allow(Rigor::Cache::ValueDigest).to receive(:exact_digest)
+          .and_raise(Rigor::Cache::ValueDigest::Uncanonicalisable, "no key")
+        session = session_for(configuration(dir))
+        guarded_baseline(session)
+        expect(session.instance_variable_get(:@return_summaries).fetch([File.join(dir, "fmt.rb"), "Fmt.label"]))
+          .to include(returns: [nil])
+
+        write_wd2_tree(dir, body: 'pre = "tag-"; pre + value')
+        recheck = guarded_recheck(session)
+
+        expect(recheck.affected).to include(user)
+        expect(sorted(recheck.diagnostics)).to eq(sorted(full_run(dir)))
+      end
+    end
+
     it "propagates a mutation-effect change (a param the callee starts mutating) to symbol dependents" do
       Dir.mktmpdir do |dir|
         # An eligible def that mutates its array argument's content, and a caller that reads the argument

@@ -1320,7 +1320,8 @@ discovery-index pairs (ADR-119 WD1, [`inference-engine.md`](inference-engine.md)
 `41` added `discovery_digests` ([#1583](https://github.com/rigortype/rigor/issues/1583), below);
 `43` added `plugin_disclosures` ([#2020](https://github.com/rigortype/rigor/issues/2020), below);
 `44` added `synthetic_surface_digest` ([#2286](https://github.com/rigortype/rigor/pull/2286), below);
-`45` added the ivar-writer rows (`ivar_set`, `ivar_set_class`, `own_write`) to each seed bundle's `global_write_census` ([#1154](https://github.com/rigortype/rigor/issues/1154)).
+`45` added the ivar-writer rows (`ivar_set`, `ivar_set_class`, `own_write`) to each seed bundle's `global_write_census` ([#1154](https://github.com/rigortype/rigor/issues/1154));
+`53` replaced each `return_summaries` return's `describe(:short)` string with the exact key of its type ([#3536](https://github.com/rigortype/rigor/issues/3536), below).
 A blob from an older schema mismatches the `SCHEMA` gate and loads as `nil` — a
 clean cold rebuild, never a migration.
 
@@ -1580,6 +1581,24 @@ Two persisted summaries prove "nothing changed":
   its symbol dependents. Fewer keys are not the conservative direction: a
   missing key skips the reader that observes the def under it.
 
+  A stored return is compared by equality of types, never by how a type
+  prints ([#3536](https://github.com/rigortype/rigor/issues/3536),
+  [ADR-134](../adr/134-read-ledger.md) WD8). The summary holds, per key, the
+  `Cache::ValueDigest.exact_digest` of the return type: the SHA-256 of an
+  encoding that writes the class and every field of every carrier in the
+  type, and each value a `Constant` pins with its class, its bytes, its
+  encoding (an ASCII-only String's included, and so a Regexp source's), the sign of a
+  Float zero and the order of a Hash or Set. Two types MUST share a key only
+  when they are the same type field for field. The key MAY tell apart two
+  types the carriers' `==` folds (`"a"` and `"a".b`, `1..2` and `1.0..2.0`,
+  one instant in two time zones, a Hash shape's key order); it MUST NOT fold
+  two that `==` tells apart. A return type with no such key (a carrier
+  holding state the encoding cannot read, or one whose encoding raises) is
+  stored as nil, and nil MUST compare unequal to every key, itself included,
+  so the def keeps its symbol dependents. `describe(:short)` is not a key:
+  it leaves out a `Struct` class's `keyword_init`, a String's encoding, the
+  position in an anonymous class's name and an `App`'s bound.
+
   A reader the gate skips is not re-analysed, yet through the edited def it
   now reaches whatever that def reaches: a callee the def did not call
   before, or one it calls under another key
@@ -1672,8 +1691,9 @@ Two persisted summaries prove "nothing changed":
   refused to store, a def past `RETURN_SUMMARY_TOTAL_CAP`, and every def
   after a pool run (its workers' memos never reach the session, so a pooled
   run leaves no summary and the gate is inert under `--workers`). Snapshot
-  SCHEMA 52 (50 for the key rule; 51 for the skipped readers' edges and keys;
-  52 for `guard_constants` and the skipped readers' plugin rows).
+  SCHEMA 53 (50 for the key rule; 51 for the skipped readers' edges and keys;
+  52 for `guard_constants` and the skipped readers' plugin rows; 53 for the
+  return keys below).
   A key a splat call observed ([#1237](https://github.com/rigortype/rigor/issues/1237)) is stored as
   `(receiver, args, true)` and re-evaluated the way that call bound it, with no
   positional correspondence ([`inference-engine.md`](inference-engine.md)); snapshot SCHEMA 48.

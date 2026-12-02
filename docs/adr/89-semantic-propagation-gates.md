@@ -79,7 +79,8 @@ stays green through THIS gate, and the WD4 line-shift case asserts the site cons
 
 > **Amended 2026-12-02 ([ADR-134](134-read-ledger.md) WD8).** The cutoff compares by equality. The persisted
 > summary is the return type, or a key shown injective; a `describe(:short)` string is neither, since two unequal
-> types can share one (#3536).
+> types can share one (#3536). Implemented as `Cache::ValueDigest.exact_digest` of the return type, snapshot SCHEMA
+> 53; the paragraph below is the decision as first written.
 
 Persist per-file observed keys, bounded: `RETURN_SUMMARY_KEYS_PER_DEF` (8) keys per def,
 `RETURN_SUMMARY_TOTAL_CAP` (4000) defs, `describe(:short)` return descriptors + the effects set. They are

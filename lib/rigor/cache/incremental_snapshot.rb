@@ -220,7 +220,11 @@ module Rigor
       # spellings the truthiness rule's one hop reads in the def's body, and a gate-skipped reader holds the plugin
       # reads and run-scoped registrations the gate's probe made. A pre-52 snapshot's skipped readers lack those
       # plugin rows, so a warm run would serve them past an edit of what the plugin read.
-      SCHEMA = 52
+      # 53: issue #3536 — a `return_summaries` entry's `returns` are {ValueDigest.exact_digest} keys of the return
+      # types (nil for a type with none) in place of their `describe(:short)` strings, which two unequal types can
+      # share. A pre-53 summary holds the strings, and a string compares equal to no key, so a warm run over one
+      # would only lose the gate; the bump drops it rather than carry the two forms side by side.
+      SCHEMA = 53
 
       # The persisted per-file state.
       # `cache` maps an analyzed file to its diagnostics.
@@ -253,7 +257,8 @@ module Rigor
       # `return_summaries` maps a `[path, "Class#method" | "Class.method"]` to the callee's persisted
       # behavioural surface `{ keys:, returns:, effects:, guard_constants: }` — the observed `[receiver, arg_types]`
       # call keys (issue #1237: `[receiver, arg_types, true]` for a key a splat call observed)
-      # (Marshal-clean type tuples), their `describe(:short)` return descriptors, the content-mutated
+      # (Marshal-clean type tuples), the {ValueDigest.exact_digest} key of each return type (issue #3536; nil for
+      # a type with no key, which never compares equal), the content-mutated
       # parameter positions, and (issue #3186) the published-constant spellings the body reads.
       # A recheck re-evaluates a declaration-stable changed callee at these keys and,
       # when every return, the effects and the spellings are unchanged, skips its symbol dependents.

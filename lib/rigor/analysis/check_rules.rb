@@ -127,7 +127,7 @@ module Rigor
         diagnostics.concat(marker_rows)
         kept = Suppression.filter_suppressed(diagnostics, comments: comments, disabled_rules: disabled_rules)
         # Issue #2545 — joined after the filter, which a blanket token must not reach (see the method).
-        kept + unused_marker_rows(path, root, comments, produced + deprecations + marker_rows, inactive_rules)
+        kept.concat(unused_marker_rows(path, root, comments, produced + deprecations + marker_rows, inactive_rules))
       end
 
       # The `suppression.unused` rows for one file, outside a dead version-guard arm: an idle marker there is

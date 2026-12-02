@@ -1,0 +1,10 @@
+module Rigor
+  module Analysis
+    module CheckRules
+      module UnusedSuppression
+        def self?.unused_suppression_diagnostics: (String path, Array[Prism::Comment] comments, produced: Array[Diagnostic], inactive_rules: Set[String]?) -> Array[Diagnostic]
+        def self?.drop_acknowledged_unused: (Array[Diagnostic] rows, Array[[Prism::Comment, Symbol, MatchData]] markers) -> Array[Diagnostic]
+      end
+    end
+  end
+end

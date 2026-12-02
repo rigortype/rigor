@@ -1,6 +1,6 @@
 # Pinned by `tool/dispatch_answer_census.rb --record-signatures` on the base engine (#3570).
 # A slice never edits this file; see tool/dispatch_answer_census/mutants.rb.
-recorded_on: 5e4146a9689d90cd504150d41b573a8f05acbea5
+recorded_on: e16c5f591280186df93916c87a85fa504f9fc06a
 signatures:
   control:
     rows: {}
@@ -1140,6 +1140,12 @@ signatures:
       bleeding_edge:sum_enum_rational_seed:dump.type:0:
       - Dynamic[top]
       -
+      bleeding_edge:sum_enum_two_seeds:call.wrong-arity:0:
+      - present
+      -
+      bleeding_edge:sum_enum_two_seeds:dump.type:0:
+      - Integer
+      -
       bleeding_edge:sum_enum_unranked:dump.type:0:
       - String
       -
@@ -1189,6 +1195,12 @@ signatures:
       - Integer
       -
       bleeding_edge:type_var_interface_bound:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:type_var_interface_bound_singleton:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:type_var_interface_bound_singleton:dump.type:1:
       - Dynamic[top]
       -
       bleeding_edge:type_var_range:dump.type:0:
@@ -1800,6 +1812,12 @@ signatures:
       default:sum_enum_rational_seed:dump.type:0:
       - Dynamic[top]
       -
+      default:sum_enum_two_seeds:call.wrong-arity:0:
+      - present
+      -
+      default:sum_enum_two_seeds:dump.type:0:
+      - Integer
+      -
       default:sum_enum_unranked:dump.type:0:
       - String
       -
@@ -1851,6 +1869,12 @@ signatures:
       default:type_var_interface_bound:dump.type:0:
       - Dynamic[top]
       -
+      default:type_var_interface_bound_singleton:dump.type:0:
+      - Dynamic[top]
+      -
+      default:type_var_interface_bound_singleton:dump.type:1:
+      - Dynamic[top]
+      -
       default:type_var_range:dump.type:0:
       - Integer
       -
@@ -1872,7 +1896,7 @@ signatures:
       default:union_receiver_agrees:dump.type:1:
       - P0
       -
-    census_rows: 964
+    census_rows: 976
     name_errors: 2
   rescue-probe-swallow:
     rows:
@@ -1948,3 +1972,13 @@ signatures:
       - "[ConvKid2, nil]"
     census_rows: 4
     name_errors: 0
+  sum-seedless-lost:
+    rows:
+      bleeding_edge:sum_enum_two_seeds:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      default:sum_enum_two_seeds:dump.type:0:
+      - Integer
+      - Dynamic[top]
+    census_rows: 2
+    name_errors: 2

@@ -101,6 +101,19 @@ RSpec.describe "call.self-undefined-method across run shapes" do
       expect(active?({})).to be(false)
     end
 
+    # No shipped bleeding-edge feature turns the rule on, so a double carries the overlay to show the gate reads it.
+    it "is on when the bleeding-edge overlay resolves the rule to a firing severity" do
+      base = Rigor::Configuration.new({})
+      configuration = instance_double(
+        Rigor::Configuration,
+        disabled_rules: base.disabled_rules, severity_profile: base.severity_profile,
+        severity_overrides: base.severity_overrides,
+        bleeding_edge_severity_overrides: { "call.self-undefined-method" => :warning }
+      )
+
+      expect(Rigor::Analysis::CheckRules::SelfUndefinedMethod.active?(configuration)).to be(true)
+    end
+
     it "is off when the rule or its group is disabled" do
       expect(active?(opted_in.merge("disable" => ["call.self-undefined-method"]))).to be(false)
       expect(active?(opted_in.merge("disable" => ["call"]))).to be(false)

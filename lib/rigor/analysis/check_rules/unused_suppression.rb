@@ -23,8 +23,9 @@ module Rigor
         # - the `effect.*` rows and `rbs.contradicting-signature` are produced after per-file analysis, by the
         #   envelope pass and the run-level aggregator, and run their own suppression there; the `effects:` block
         #   is not even part of the per-file cache identity;
-        # - `call.self-undefined-method` is recorded by the sequential runner only, so a worker pool never
-        #   produces it and the answer would depend on `--workers`;
+        # - `call.self-undefined-method`, a deliberate deferral: it was exempt because only the sequential runner
+        #   recorded it, and since #3520 the worker pool records it too. Lifting the exemption means dropping the
+        #   id here and pinning its `suppression.unused` answer in the run-shape spec, as #2545 did for the rest;
         # - `suppression.unused` itself, whose rows exist only after this check.
         UNUSED_UNKNOWABLE_RULES = [
           RULE_EFFECT_ENVELOPE_EXCEEDED, RULE_EFFECT_LISKOV_WIDENED, RULE_EFFECT_UNKNOWN_LABEL,

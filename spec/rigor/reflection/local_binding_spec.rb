@@ -109,6 +109,7 @@ RSpec.describe Rigor::Reflection::LocalBinding do
 
       expect([source.byteslice(declared.start_offset...declared.end_offset), declared.approximate])
         .to eq(['/(?<a>\\d)|(?<a>x)/', true])
+      expect(at('⟨/(?<a>\\d)|(?<a>x)/ =~ s; a')).to be_nil
     end
 
     it "does not read a named capture when the regexp is on the right" do
@@ -255,6 +256,7 @@ RSpec.describe Rigor::Reflection::LocalBinding do
       expect(reflective?("x = 1; def m = TOPLEVEL_BINDING")).to be(true)
       expect(reflective?("x = 1; def m = ::TOPLEVEL_BINDING")).to be(true)
       expect(reflective?("def m; x = 1; end; TOPLEVEL_BINDING")).to be(false)
+      expect(reflective?("x = 1; Foo::TOPLEVEL_BINDING")).to be(false)
     end
 
     it "is true when the scope, or a block in it, calls binding" do

@@ -40,10 +40,14 @@ This entry is for the maintainer.
    any frame's binding to code outside it. Finding which frames they reach is not possible from one buffer.
    Refusing every local of a file that names one is cheap and refuses renames in files that only trace calls.
    `NameError#local_variables` reads names only, and its reader is usually in another file.
-7. **Literals naming a reflective method.** Matching only the first argument of `send` or `method` misses
-   `&:binding`, `instance_method(:eval)`, `send(:send, :eval, …)` and `alias`. Refusing on any literal symbol or
-   string of such a name in the scope also refuses a hash key `binding:` and a string `"eval"` that is only data.
-   `ERB#result` evaluates in `TOPLEVEL_BINDING` unless given a binding.
+7. **Literals naming a reflective method.** A literal symbol or string of such a name is a handle on the method
+   (`method(:eval)`, `instance_method(:eval)`, `alias`, `define_method(:eval, &body)`), and a handle runs in
+   whatever frame calls it. Refusing only the scope the literal stands in missed three shapes the second review
+   round ran: a handle called in a nested block, one held in a constant and bound in another `def`, and a proc
+   that calls `super` given to `define_method(:eval)`. Refusing the whole file closes them and also refuses every
+   rename in a file with a hash key `binding:` or a string `"eval"` that is only data. A `def` named after such a
+   method reaches its own locals through `super` and `super_method`. `ERB#result` evaluates in
+   `TOPLEVEL_BINDING` unless given a binding.
 8. **A rename that changes a `ruby -w` warning.** For a local nothing reads, `_unused` to `unused` makes Ruby warn
    and `unused` to `_unused` stops it. Refusing only the first leaves the second offered and not undoable, against
    ADR-136 gate 5. Refusing both keeps gate 5 and takes away the rename people use to silence the warning; they
@@ -63,11 +67,12 @@ This entry is for the maintainer.
 5. A computed `send(name)` does not refuse. It is a stated limit in the internal spec, with a block's
    `Proc#binding` read by a callee and readers of parameter names.
 
-6. Every local of a file that names `TracePoint`, `DebugInspector`, `set_trace_func`, `binding_of_caller` or
-   `of_caller`, or that aliases a reflective method, is refused with `local.reflective`.
+6. Every local of a file that names `TracePoint`, `DebugInspector`, `set_trace_func`, `add_trace_func`,
+   `binding_of_caller` or `of_caller`, as a constant, a call or a literal, is refused with `local.reflective`.
    `NameError#local_variables` is a stated limit.
-7. Any literal symbol or string naming a reflective method refuses the locals of the scope it stands in. A file
-   that names `ERB` refuses the program scope's locals, as `TOPLEVEL_BINDING` does.
+7. Any literal symbol or string naming a reflective method refuses every local of the file. Every local of a
+   `def` named after one is refused. A file that names `ERB` refuses the program scope's locals, as
+   `TOPLEVEL_BINDING` does. A direct call (`binding`, `eval(…)`) keeps the reach of its own scope.
 8. A sixth code, `local.warning-change`, refuses both directions: adding or dropping the leading underscore of a
    local with no read occurrence.
 
@@ -82,6 +87,6 @@ This entry is for the maintainer.
 5. Mark a scope reflective in `LocalBinding` on a dispatcher whose first argument is not a literal. Go to
    definition does not read the flag; rename does.
 6. Drop the `:file` reach from `LocalBinding::ReflectiveSpelling`.
-7. Restore the first-argument test for literals in `ReflectiveSpelling.literal`, and drop `ERB` from its
-   program-scope constants.
+7. Give a literal the `:scope` reach in `ReflectiveSpelling.named` (the three shapes above then break again), drop
+   `Walker#reflective_def`, and drop `ERB` from the program-scope constants.
 8. Remove `LocalRename#warning_reason`.

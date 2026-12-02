@@ -378,6 +378,61 @@ RSpec.describe Rigor::LanguageServer::LocalRename do # rubocop:disable RSpec/Spe
       def render = ERB.new("<%= total %>").result
       puts render, total
     RUBY
+    no.call("a handle on eval made in one scope and called in a nested block",
+            <<~RUBY, "total = 42", "sum", "local.reflective"),
+              ev = Kernel.method(:eval)
+              [1].each do
+                total = 42
+                p ev.call("total")
+              end
+            RUBY
+    no.call("an unbound eval held in a constant and bound in another def",
+            <<~RUBY, "total = 42", "sum", "local.reflective"),
+              EV = Kernel.instance_method(:eval)
+              def work
+                total = 42
+                EV.bind_call(self, "total + 1")
+              end
+              p work
+            RUBY
+    no.call("a proc that calls super, given to define_method(:eval)", <<~RUBY, "total = 42", "sum", "local.reflective"),
+      class Sandbox
+        body = proc do |code|
+          total = 42
+          super(code)
+        end
+        define_method(:eval, &body)
+      end
+      p Sandbox.new.eval("total")
+    RUBY
+    no.call("Thread#add_trace_func reading another frame's local", <<~RUBY, "total = 42", "sum", "local.reflective"),
+      got = []
+      tracer = proc { |event, _file, _line, _id, frame, _klass| got << frame.local_variable_get(:total) if event == "return" && frame.local_variable_defined?(:total) }
+      def work
+        total = 42
+        total
+      end
+      Thread.current.add_trace_func(tracer)
+      work
+      Thread.current.set_trace_func(nil)
+      p got
+    RUBY
+    no.call("super_method of a def named eval", <<~RUBY, "total = 42", "sum", "local.reflective"),
+      class Sandbox
+        def eval(code)
+          total = 42
+          method(__method__).super_method.call(code)
+        end
+      end
+      p Sandbox.new.eval("total")
+    RUBY
+    no.call("eval named by adjacent string literals", <<~RUBY, "total = 42", "sum", "local.reflective"),
+      def work
+        total = 42
+        send("ev" "al", "total + 1")
+      end
+      p work
+    RUBY
     no.call("a keyword parameter of a def", <<~RUBY, "k:", "v", "local.keyword-parameter"),
       def f(k:) = k
       p f(k: 1)

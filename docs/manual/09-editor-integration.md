@@ -325,13 +325,15 @@ Rigor renames only when it can show the program means the same
 afterwards. Otherwise the editor shows why, for example:
 
 - the scope calls `binding`, `eval`, `local_variables` or a relative
-  (`instance_eval` and `class_eval` only when given a string), names
-  one as a symbol or string (`send(:eval, …)`), or calls `super`
-  inside a method of such a name, any of which can reach a local by
-  its name;
-- the file uses `TracePoint`, `set_trace_func` or `binding_of_caller`,
-  which can read any frame's locals (every local in the file is then
-  refused), or uses `ERB` or `TOPLEVEL_BINDING` (top-level locals are);
+  (`instance_eval` and `class_eval` only when given a string), or the
+  method itself is named after one, any of which can reach a local
+  by its name;
+- the file names one of those methods as a symbol or string
+  (`method(:eval)`, `send(:binding)`), or uses `TracePoint`,
+  `set_trace_func` or `binding_of_caller`: each can read any frame's
+  locals, so every local in the file is then refused;
+- the file uses `ERB` or `TOPLEVEL_BINDING` (top-level locals are
+  refused);
 - nothing reads the variable and the new name adds or drops a leading
   underscore, which would change Ruby's unused-variable warning;
 - the name is a keyword parameter (callers pass it) or is assigned by

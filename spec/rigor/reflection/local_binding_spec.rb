@@ -271,29 +271,44 @@ RSpec.describe Rigor::Reflection::LocalBinding do
       described_class.index(root).to_h { |binding| [binding.name, binding.reflective?] }
     end
 
-    # #3565: `super` runs the inherited method in this frame.
-    it "is true for the locals of a def named after a reflective method that calls super" do
+    # #3565: inside a def of a reflective name, `super` and `method(__method__).super_method` are the inherited
+    # method running in this frame.
+    it "is true for every local of a def named after a reflective method, blocks inside it included" do
       expect(reflective_locals("def eval(code); total = 42; super; end")).to eq(code: true, total: true)
       expect(reflective_locals("def instance_eval(code, *rest); super; end")).to eq(code: true, rest: true)
       expect(reflective_locals("def binding; total = 42; super(); end")).to eq(total: true)
-      expect(reflective_locals("def eval(code); [1].each { |n| super }; end")).to eq(code: true, n: true)
+      expect(reflective_locals("def eval(code); [1].each { |n| -> (m) { m } }; end")).to eq(code: true, n: true,
+                                                                                            m: true)
+      expect(reflective_locals("def self.eval(code); method(__method__).super_method.call(code); end"))
+        .to eq(code: true)
     end
 
-    it "is true for the locals of a define_method block of a reflective name that calls super" do
-      expect(reflective_locals("define_method(:eval) { |code| total = 1; super(code) }"))
-        .to eq(code: true, total: true)
-      expect(reflective_locals('define_method("local_variables") { total = 1; super() }')).to eq(total: true)
-    end
-
-    it "is false for super in a method of another name, and for a reflective def that does not call super" do
+    it "is false for a def of another name, and for the locals around a reflective def" do
       expect(reflective_locals("def run(code); total = 42; super; end")).to eq(code: false, total: false)
-      expect(reflective_locals("def eval(code); total = 42; end")).to eq(code: false, total: false)
-      expect(reflective_locals("define_method(:run) { |code| super(code) }")).to eq(code: false)
+      expect(reflective_locals("x = 1; def eval(code); end")).to eq(x: false, code: true)
+      expect(reflective_locals("def eval(code); def inner(y); end; end")).to eq(code: true, y: false)
+    end
+
+    # #3565: a literal naming a reflective method is a handle, and a handle runs in whatever frame calls it.
+    it "is true for every local of a file that holds a literal naming a reflective method" do
+      ["EV = Kernel.method(:eval)", "Kernel.instance_method('binding')", "define_method(:eval, &body)",
+       "define_method(:eval) { super() }", "foo(binding: 1)", "%i[local_variables]",
+       'send("ev" "al", "1")', "foo(:\"bind\" \"ing\")"].each do |handle|
+        expect(reflective_locals("#{handle}; def m; z = 1; end; [1].each { |a| a }")).to eq(z: true, a: true),
+                                                                                         handle
+      end
+    end
+
+    it "is false for a literal that only resembles one, and for an interpolated string" do
+      ["foo(:evaluate)", 'foo("the binding")', %{foo("ev1al")}, 'foo("ev" "il")'].each do |literal|
+        expect(reflective_locals("#{literal}; def m; z = 1; end")).to eq(z: false), literal
+      end
     end
 
     it "is true for every local of a file that names a frame reader" do
       ["TracePoint.new(:line) {}", "RubyVM::DebugInspector.open {}", "set_trace_func(nil)",
-       'require "binding_of_caller"', "foo.of_caller(1)"].each do |reader|
+       "Thread.current.add_trace_func(tracer)", 'require "binding_of_caller"', "foo.of_caller(1)",
+       "Object.const_get(:TracePoint)", 'const_get("DebugInspector")', "send(:add_trace_func, tracer)"].each do |reader|
         expect(reflective_locals("#{reader}; def m; z = 1; end; [1].each { |a| a }")).to eq(z: true, a: true)
       end
     end
@@ -308,6 +323,8 @@ RSpec.describe Rigor::Reflection::LocalBinding do
       expect(reflective_locals("x = 1; def m; z = 1; ERB.new('').result; end")).to eq(x: true, z: false)
       expect(reflective_locals("x = 1; ::ERB; Foo::ERB")).to eq(x: true)
       expect(reflective_locals("x = 1; Foo::ERB")).to eq(x: false)
+      expect(reflective_locals("x = 1; def m; z = 1; Object.const_get(:ERB); end")).to eq(x: true, z: false)
+      expect(reflective_locals('x = 1; def m; z = 1; const_get("TOPLEVEL_BINDING"); end')).to eq(x: true, z: false)
     end
 
     it "lists the spellings it holds for, in source order" do

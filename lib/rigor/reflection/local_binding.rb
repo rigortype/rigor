@@ -70,10 +70,6 @@ module Rigor
       # Calls that run a string of code in the caller's binding: as a call, reflective only with an argument.
       CODE_EVALUATORS = ReflectiveSpelling::CODE_EVALUATORS
 
-      # Calls that define a method from a block: a `super` in the block is a call of the method they name.
-      BLOCK_DEFINERS = %i[define_method define_singleton_method].freeze
-      private_constant :BLOCK_DEFINERS
-
       # Not seen: a binding that leaves the scope (a proc's `.binding` passed to a method that reads it), a reflective
       # name the source does not spell as a literal (`send(name)`), and a reader of local names in another file
       # (`NameError#local_variables`, a `TracePoint` or `ERB` set up elsewhere).
@@ -142,16 +138,16 @@ module Rigor
         PARAMETER_KINDS.fetch(declared.node.class, :local)
       end
 
-      # True when the binding's locals may be read or written by a name no occurrence spells. That holds when the
-      # owning scope, or a block or lambda inside it,
-      # - calls a {REFLECTIVE_CALLS} name, or a {CODE_EVALUATORS} name with an argument, on any receiver;
-      # - holds a literal symbol or string naming either (`send(:eval, …)`, `method(:binding)`, `&:local_variables`);
-      # - calls `super` inside a `def`, or a `define_method` block, of such a name: the inherited method runs in
-      #   that frame.
-      #
-      # It also holds for the program scope's locals when the file names `TOPLEVEL_BINDING` or `ERB`, and for every
-      # local of a file that names `TracePoint`, `DebugInspector`, `set_trace_func`, `binding_of_caller` or
-      # `of_caller`, or that aliases a reflective method.
+      # True when the binding's locals may be read or written by a name no occurrence spells. That holds
+      # - when the owning scope, or a block or lambda inside it, calls a {REFLECTIVE_CALLS} name, or a
+      #   {CODE_EVALUATORS} name with an argument, on any receiver;
+      # - for every local of a `def` named after one of those methods, blocks inside it included: `super` and
+      #   `method(__method__).super_method` there are the inherited method running in that frame;
+      # - for the program scope's locals, when the file names `TOPLEVEL_BINDING` or `ERB`, as a constant or as a
+      #   literal symbol or string;
+      # - for every local of the file, when it holds a literal symbol or string naming one of those methods (a
+      #   handle on it: `method(:eval)`, `alias`, `define_method(:eval, …)`), or names a frame reader (`TracePoint`,
+      #   `DebugInspector`, `set_trace_func`, `add_trace_func`, `binding_of_caller`, `of_caller`).
       def reflective? = @reflective
 
       # The byte ranges of the spellings {#reflective?} holds for, in source order; empty when it does not hold.
@@ -172,7 +168,9 @@ module Rigor
         # The byte ranges of the implicit `it` and the numbered parameters.
         attr_reader :implicit
 
-        Frame = Struct.new(:node, :bindings, :sites, :hard)
+        # `whole` is the name site of a `def` named after a reflective method, for the def's frame and every block
+        # frame inside it: every local there is reflective.
+        Frame = Struct.new(:node, :bindings, :sites, :hard, :whole)
         private_constant :Frame
 
         def initialize
@@ -181,7 +179,6 @@ module Rigor
           @implicit = []
           @shorthand = false
           @file_sites = []
-          @block_methods = {}.compare_by_identity
         end
 
         def walk(root)
@@ -266,7 +263,9 @@ module Rigor
         end
 
         def scoped(node)
-          @frames << Frame.new(node, {}, [], HARD_SCOPES.include?(node.class))
+          hard = HARD_SCOPES.include?(node.class)
+          whole = hard ? reflective_def(node) : @frames.last&.whole
+          @frames << Frame.new(node, {}, whole ? [whole] : [], hard, whole)
           yield
           frame = @frames.pop
           frame.bindings.each_value { |binding| binding.mark_reflective!(frame.sites) } unless frame.sites.empty?
@@ -284,7 +283,6 @@ module Rigor
           when Prism::BlockLocalVariableNode then declare(node, node.name, :block_local, node.location.start_offset)
           when *PARAMETER_KINDS.keys then parameter(node)
           when Prism::ForwardingArgumentsNode then forwarding(node)
-          when Prism::SuperNode, Prism::ForwardingSuperNode then reflective_super(node)
           else reflective(node)
           end
         end
@@ -347,7 +345,6 @@ module Rigor
         end
 
         def reflective(node)
-          block_method(node) if node.is_a?(Prism::CallNode)
           reach, site = ReflectiveSpelling.of(node)
           case reach
           when :scope then mark_reflective(site)
@@ -356,32 +353,12 @@ module Rigor
           end
         end
 
-        # `define_method(:eval) { … }`: the block is the body of a method of that name.
-        def block_method(node)
-          block = node.block
-          name = node.arguments&.arguments&.first
-          return unless BLOCK_DEFINERS.include?(node.name) && block.is_a?(Prism::BlockNode)
-          return unless name.is_a?(Prism::SymbolNode) || name.is_a?(Prism::StringNode)
+        # The name site of a `def` named after a reflective method, else nil.
+        def reflective_def(node)
+          return nil unless node.is_a?(Prism::DefNode) && ReflectiveSpelling.method_name?(node.name)
 
-          @block_methods[block] = name.unescaped
-        end
-
-        # `super` calls the inherited method of the enclosing method's name, in this frame: inside `def eval`, it is
-        # `Kernel#eval` reading this scope's locals.
-        def reflective_super(node)
-          name = enclosing_method_name
-          return if name.nil? || !ReflectiveSpelling.method_name?(name)
-
-          start = node.location.start_offset
-          mark_reflective([start, start + "super".bytesize])
-        end
-
-        def enclosing_method_name
-          @frames.reverse_each do |frame|
-            return frame.node.name if frame.node.is_a?(Prism::DefNode)
-            return @block_methods[frame.node] if @block_methods.key?(frame.node)
-          end
-          nil
+          location = node.name_loc
+          [location.start_offset, location.end_offset]
         end
 
         # A reflective spelling marks every scope from the current one out to the nearest hard scope: a block's

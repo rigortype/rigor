@@ -567,26 +567,30 @@ otherwise the new-name reasons.
 | `local.rebinds` | The re-parse differs and neither of the two reasons above applies | none |
 
 **`local.reflective`.** The local is refused when `Reflection::LocalBinding#reflective?` holds for it; the sites are
-`#reflective_sites`. It holds when the local's scope, or a block or lambda inside it,
+`#reflective_sites`. The nine *reflective methods* are `binding`, `local_variables`, `local_variable_get`,
+`local_variable_set`, `local_variable_defined?`, `eval`, `instance_eval`, `class_eval` and `module_eval`. Each
+spelling has a reach:
 
-- calls `binding`, `local_variables`, `local_variable_get`, `local_variable_set`, `local_variable_defined?` or
-  `eval` on any receiver, or calls `instance_eval`, `class_eval` or `module_eval` with an argument (the block form
-  reads no local by name and does not refuse);
-- holds a literal symbol or string whose value is one of those nine names, wherever it stands: an argument of
-  `send`, `method` or `instance_method`, `&:binding`, a hash key `binding:`;
-- calls `super` inside a `def`, or a `define_method` / `define_singleton_method` block with a literal name, of one
-  of those nine names: the inherited method runs in that frame.
+- **The scope.** A call of one of the first six on any receiver, or of one of the last three with an argument (the
+  block form reads no local by name and does not refuse), refuses the locals of the scope it stands in and of every
+  scope around it up to the nearest `def`, `class` or `module` body. A call in a nested `def` does not refuse an
+  outer local, and a call in the scope around a block does not refuse the block's own locals.
+- **The def.** Every local of a `def` named after a reflective method is refused, blocks inside it included:
+  `super` and `method(__method__).super_method` there are the inherited method running in that frame.
+- **The program scope.** A local of the program scope is refused when the file names `TOPLEVEL_BINDING` or `ERB`,
+  as a constant (bare, `::` or `Object::`) or as a literal symbol or string (`const_get(:ERB)`): `ERB#result`
+  evaluates in `TOPLEVEL_BINDING` by default.
+- **The file.** Every local of the file is refused when the file holds
+  - a literal symbol or string whose value is one of the nine names, wherever it stands. It is a handle on the
+    method (`method(:eval)`, `instance_method(:eval)`, `send(:eval, …)`, `&:binding`, `alias mine eval`,
+    `define_method(:eval, &body)`, a hash key `binding:`), and a handle runs in whatever frame calls it;
+  - the constant `TracePoint` or `DebugInspector`, a call of `set_trace_func`, `add_trace_func`,
+    `binding_of_caller` or `of_caller`, or a literal symbol or string of one of those six names
+    (`require "binding_of_caller"`, `const_get(:TracePoint)`): each hands a frame's binding to code outside the
+    frame.
 
-A nested `def`, `class` or `module` body is another scope: a spelling there does not refuse an outer local, and a
-spelling in the scope around a block does not refuse the block's own locals. Two reaches are wider:
-
-- A local of the program scope is also refused when the file names `TOPLEVEL_BINDING` or `ERB` (bare, `::` or
-  `Object::`): `ERB#result` evaluates in `TOPLEVEL_BINDING` by default.
-- Every local of the file is refused when the file names the constant `TracePoint` or `DebugInspector`, calls
-  `set_trace_func`, `binding_of_caller` or `of_caller`, holds a literal symbol or string of one of those three
-  names (`require "binding_of_caller"`), or aliases one of the nine names (`alias mine eval`, `alias_method`
-  with a literal). Each hands a frame's binding to code outside the frame, or makes a reflective method callable
-  from any scope under another name. A comment is not a mention.
+Adjacent string literals (`"ev" "al"`) are joined before the value is compared; a string with an interpolated part
+has no known value. A comment is not a mention.
 
 **`local.warning-change`.** A local nothing reads (no occurrence with the role `read`; an operator write is not a
 read) is refused a new name that adds or drops a leading underscore: `ruby -w` reports such a local as assigned but
@@ -606,7 +610,8 @@ refuses.
 **Limits.** These reach a local by a spelling the buffer does not hold, and are not refused: a callee that reads
 the `Proc#binding` of a block it was given; a `binding` or `eval` reached through a name that is not a literal
 (`send(name)`); `NameError#local_variables`, which lists the names of the frame that raised and is usually read
-in another file; `TOPLEVEL_BINDING`, `ERB`, a `TracePoint` or another frame reader set up in another file; and a
+in another file; `TOPLEVEL_BINDING`, `ERB`, a `TracePoint`, another frame reader or a handle on a reflective method
+set up in another file; and a
 reader of parameter names (`Method#parameters`, `Proc#parameters`). A comment that names the local, an RBS-inline
 annotation included, is not edited.
 

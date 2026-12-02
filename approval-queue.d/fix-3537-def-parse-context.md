@@ -35,7 +35,7 @@ re-evaluates the def and drops the pair. That is right for a body edit and is wh
   cases above, each a stale answer once the comment's effect is typed.
 - **The pairs with a position (line, column, "leading" flag).** Closes some of them and needs a rule per key for
   when a comment is honoured, restated from Prism's source and wrong the day Prism changes one.
-- **The source prefix up to the last listed magic comment, the encoding, and the leading comments behind a
+- **The source prefix up to the last listed magic comment, the encoding, and the first two lines behind a
   byte-order mark (taken).** Everything that decides whether a comment is honoured precedes it, so the prefix holds
   it with no per-key rule. The cost is precision: a listed comment below the leading lines (a mid-file
   `shareable_constant_value`) makes every edit above it move the context, and so does an edit to a header comment
@@ -53,8 +53,11 @@ re-evaluates the def and drops the pair. That is right for a body edit and is wh
 
 ## Decision
 
-`ScopeIndexer::ParseContext.of` digests the parse's encoding, the comments on lines 1–2 of a source behind a
-byte-order mark, and the source up to the end of the last listed magic comment. Every def fingerprint is taken under
+`ScopeIndexer::ParseContext.of` digests the parse's encoding, the first two lines of a source behind a byte-order
+mark, and the source up to the end of the last listed magic comment. Review of #3600 changed two details: behind
+the mark it is the bytes of the two lines and not the comments' text, which did not say whether a comment was
+honoured; and an `encoding` or `coding` comment counts toward the prefix on lines 1 and 2 only, since one further
+down is never honoured. Every def fingerprint is taken under
 it and the declaration signature ends with it. Snapshot SCHEMA 55.
 
 The precedent is #3585 (slice F1 of the same ADR), which made the neighbouring comparable exact at the price of

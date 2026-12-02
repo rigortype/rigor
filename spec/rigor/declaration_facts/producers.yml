@@ -859,6 +859,10 @@ lib/rigor/scope/resolution_chain/relevance.rb:
   producers:
     Rigor::Scope::ResolutionChain::Relevance::Context#edge_names: a consumer, not a declaration producer; it reads the marked node's own edges on the side the mark covers and writes no table
     Rigor::Scope::ResolutionChain::Relevance::Context#wildcard_listed?: a consumer, not a declaration producer; it reads whether a closure entry lists `"*"` on the instance side or the mark's, and writes no table
+lib/rigor/source/reflective_call.rb:
+  computes: the syntax-only reading of a reflective call (`send`, a method handle, a block-pass) and the selector roles consumers check after unwrapping it (ADR-132 WD1, WD4)
+  producers:
+    Rigor::Source::ReflectiveCall::Spellings: ADR-132 WD4, VISIBILITY_SETTERS and MIXERS name the selectors (`private`, `public`, `protected`, `module_function`, `include`, `prepend`, `extend`) a consumer checks a call by after the view unwraps it; the table holds names only, has no consumer yet (132-S0), and derives no owner, side or declaration context
 lib/rigor/sig_gen/generator.rb:
   computes: the defs, attribute readers and ivar observations sig-gen emits per qualified class
   producers:

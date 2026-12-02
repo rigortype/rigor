@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "../../configuration/severity_profile"
 require_relative "../diagnostic"
 require_relative "receiver_predicates"
 require_relative "self_closedness_scanner"
@@ -14,6 +15,22 @@ module Rigor
       # and {SelfClosednessScanner} and calls nothing else in `CheckRules`.
       module SelfUndefinedMethod
         module_function
+
+        # Whether the rule can report in a run under `configuration`: it is not in `disable:` (by id or by its
+        # `call` group) and its resolved severity is not `:off`. Default profiles map it to `:off`, so a normal
+        # run never activates the recorder (pending the external WD4 corpus FP gate — see ADR-24 § "Slice 4"); a
+        # project opts in via `severity_overrides:`. The one gate both the sequential runner and the pool worker
+        # read (#3520), so the two paths record the same misses under the same configuration.
+        def active?(configuration)
+          disabled = configuration.disabled_rules
+          return false if disabled.include?(RULE_SELF_UNDEFINED_METHOD) || disabled.include?("call")
+
+          Configuration::SeverityProfile.resolve(
+            rule: RULE_SELF_UNDEFINED_METHOD, authored_severity: :warning,
+            profile: configuration.severity_profile, overrides: configuration.severity_overrides,
+            bleeding_edge_overrides: configuration.bleeding_edge_severity_overrides
+          ) != :off
+        end
 
         # ADR-24 slice 4 — `call.self-undefined-method`. Consumes the engine's
         # recorded unresolved implicit-self calls

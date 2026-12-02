@@ -11,7 +11,7 @@ require "rigor/configuration"
 # one table. `spec/integration/fixtures/dispatch_parity/` is checked from inside its directory under its two
 # configurations (`.rigor.yml` and `bleeding_edge.rigor.yml`); every call there is a `# row:` of {DispatchParity::ROWS},
 # which pins the row's `dump.type` diagnostics in column order (the call's return, then the block parameter) and any
-# other diagnostic on its line, the same in both configurations.
+# other diagnostic on its line, the same in both configurations except `bleeding_edge_diagnostics:`.
 #
 # A marker row (`relation:`) calls a `K` method whose overload i returns `:r<i>` and yields `P<i>`, so its two dumps
 # name the overloads each path read. Its relation is computed: *parity* when the probe binds nothing, or binds the one
@@ -22,6 +22,7 @@ require "rigor/configuration"
 # {DispatchParity::RULES} is the starting content of `RbsDispatch::Reach::RULES` (the design record
 # `docs/notes/20261202-v050-design-rbs-dispatch.md` § "`Reach` and `RULES`"), kept here until slice S1 or P1′ gives it
 # a home in the engine.
+# rubocop:disable-next Metrics/ModuleLength -- two data tables, RULES and ROWS, grow by a row per fixture call
 module DispatchParity
   FIXTURE = File.expand_path("../../../integration/fixtures/dispatch_parity", __dir__)
   SOURCE = "lib/parity.rb"
@@ -99,7 +100,9 @@ module DispatchParity
     },
     lookup_call_node: {
       kind: :unclassified, question: "Q5", return: "lookup given `call_node`", probe: "lookup without it",
-      unobserved: "no measured call answers differently (design record Ev17, Q5)"
+      unobserved: "only the extend bridge reads `call_node` (`singleton_def_shadows_call?`; the return path's side " \
+                  "is row `extend_bridge_late_def`), and no `rbs_complete_extends:` module declares a block with " \
+                  "parameters for the probe to bind (design record Ev17, Q5)"
     },
     class_keyed_block_params: {
       kind: :drift, issue: 2823, return: "-", probe: "`ClassKeyedBlockParams.rebind` applied"
@@ -166,7 +169,60 @@ module DispatchParity
     optional_block_none: { dumps: [":r0"], rule: :block_required },
     optional_block_union: { dumps: [":r0 | :r1", "P0"], relation: :drift, rule: :union_or_supertype_argument },
     class_keyed: { dumps: ["P2"], rule: :class_keyed_block_params },
-    class_keyed_any: { dumps: ["Dynamic[top]"], rule: :class_keyed_block_params }
+    class_keyed_any: { dumps: ["Dynamic[top]"], rule: :class_keyed_block_params },
+    # Reach rows (review round 1): branches of the tier no row above runs. Gate C's coverage report names what is
+    # still unreached; a move slice adds rows here until the code it moves is covered.
+    extend_bridge: { dumps: ["nil"] },
+    extend_bridge_early_def: { dumps: [":mine"] },
+    extend_bridge_late_def: { dumps: ["nil"] },
+    extend_owner_stop: { dumps: [":own"] },
+    fall_through_kn: { dumps: [":r0"], rule: :keyword_fall_through },
+    fall_through_step: { dumps: ["Enumerator::ArithmeticSequence"], rule: :keyword_fall_through },
+    conv_rbs: { dumps: ["[K, nil]"] },
+    conv_to_ary: { dumps: ["[Dynamic[top], Dynamic[top]]"] },
+    conv_object: { dumps: ["[Dynamic[top], Dynamic[top]]"] },
+    conv_core: { dumps: ["[Integer, nil]"] },
+    conv_module: { dumps: ["[Dynamic[top], Dynamic[top]]"] },
+    conv_project: { dumps: ["[Dynamic[top], Dynamic[top]]"] },
+    mixin_block: { dumps: [":r0", "P0"], relation: :parity },
+    core_block: { dumps: %w[SubIO String] },
+    patched_ancestor: { dumps: ["Dynamic[top]"] },
+    plugin_ancestor: { dumps: ["P0"] },
+    declared_new_self: { dumps: ["singleton(W)"] },
+    declared_new_array: { dumps: ["Array[singleton(W)]"] },
+    declared_new_tuple: { dumps: ["[singleton(V), V]"] },
+    plugin_ancestor_project_ahead: { dumps: ["Dynamic[top]"] },
+    plugin_ancestor_rbs_ahead: { dumps: ["Dynamic[top]"] },
+    shape_union_key: { dumps: ["\"s\" | 1"] },
+    shape_union_first: { dumps: ["\"s\" | 1"] },
+    shape_union_dig: { dumps: ["1 | 2"] },
+    interface_nilable_block_pass: { dumps: [":r0"] },
+    receiver_tuple: { dumps: ["bool"] },
+    receiver_hash_shape: { dumps: ["bool"] },
+    receiver_data: { dumps: ["Dynamic[top]"] },
+    receiver_data_class: { dumps: ["bool"] },
+    receiver_struct: { dumps: ["Dynamic[top]"] },
+    receiver_struct_class: { dumps: ["bool"] },
+    receiver_bound_method: { dumps: ["bool"] },
+    receiver_refined: { dumps: ["bool"] },
+    receiver_integer_range: { dumps: ["bool"] },
+    provenance_kone: {
+      dumps: ["top"],
+      bleeding_edge_diagnostics: ["static.value-use.void: value use of `void': `Gen#kone' declares `-> void', so its " \
+                                  "return recovers to `top' and should not be used as a value"]
+    },
+    type_var_range: { dumps: ["Integer"] },
+    falsey_arms_union: { dumps: ["Array[Integer[2..]]"] },
+    falsey_arms_optional: { dumps: ["Array[Integer[2..]]"] },
+    type_var_bound: { dumps: ["Integer"] },
+    sum_float_seed: { dumps: ["Dynamic[top]"] },
+    sum_range: { dumps: ["6"] },
+    sum_float_literal: { dumps: ["Dynamic[top]"] },
+    sum_block: { dumps: ["Integer"] },
+    optimistic_first: { dumps: ["Integer"] },
+    optimistic_hash_read: { dumps: ["Integer"] },
+    union_receiver_agrees: { dumps: [":r0", "P0"], relation: :parity, rule: :union_receiver },
+    kw_facet: { dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :faceted_argument }
   }.freeze
 
   module_function
@@ -189,10 +245,12 @@ module DispatchParity
   end
 
   # `label => { dumps:, diagnostics: }` from a diagnostics list, in column order; rows off a labelled line under
-  # `nil`.
+  # `nil`, and so are rows in any other file (a signature or `pre_eval:` file).
   def observed(diagnostics, labels)
     diagnostics.sort_by { |d| [d.line, d.column] }.each_with_object({}) do |diagnostic, rows|
-      row = rows[labels[diagnostic.line]] ||= { dumps: [], diagnostics: [] }
+      path = diagnostic.path.to_s
+      label = path == SOURCE || path.end_with?("/#{SOURCE}") ? labels[diagnostic.line] : nil
+      row = rows[label] ||= { dumps: [], diagnostics: [] }
       if diagnostic.rule == "dump.type"
         row[:dumps] << diagnostic.message.delete_prefix("dump_type: ")
       else
@@ -233,7 +291,8 @@ RSpec.describe "ADR-116 WD14 G-P: the RBS tier's return path and block probe agr
 
       it "answers every row as pinned (#{name})" do
         drift = DispatchParity::ROWS.filter_map do |label, row|
-          want = { dumps: row[:dumps], diagnostics: row.fetch(:diagnostics, []) }
+          extra = name == :bleeding_edge ? row.fetch(:bleeding_edge_diagnostics, []) : []
+          want = { dumps: row[:dumps], diagnostics: row.fetch(:diagnostics, []) + extra }
           got = observed.fetch(label, { dumps: [], diagnostics: [] })
           next if got == want
 

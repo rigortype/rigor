@@ -4,3 +4,7 @@ paths:
   - lib
 signature_paths:
   - sig
+pre_eval:
+  - pre_eval/patches.rb
+plugins:
+  - rigor-sorbet

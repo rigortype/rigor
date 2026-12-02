@@ -8,7 +8,7 @@
 # it never changes a signature, so it cannot pass by weakening its own control. A mutant whose anchor no longer
 # matches fails the self-test until its anchor is updated.
 #
-# - `find` is a list of alternatives. Exactly one alternative matches, in exactly one file under
+# - `find` is a list of alternatives (or `edits:`, a list of `{ find: }`, for a slip that takes several edits). Exactly one alternative matches, in exactly one file under
 #   `lib/rigor/inference/`, exactly `count` times (default 1); its `replace` (a `String#gsub` replacement) is applied
 #   to every match. The search covers the whole directory so a pure move keeps the anchor matching.
 # - `rule` names the `Reach::RULES` row (`spec/rigor/inference/method_dispatcher/dispatch_parity_spec.rb`) or the
@@ -126,6 +126,39 @@ module DispatchAnswerCensus
       id: "S1-provenance",
       rule: "Slip: provenance recorded when one or two overloads were reached",
       find: [[/if overloads\.size == 1\n/, "if overloads.size <= 2\n", 2]]
+    },
+    # Review round 1 (#3590): slips a move can make that the first nineteen did not reach.
+    {
+      id: "sentinel-copy",
+      rule: "Slip: a moved `distributed_keyword_matches` compares against its own copy of `NOT_DISTRIBUTED` " \
+            "(#1746 / #1779 fall-through)",
+      edits: [
+        { find: [[/^( +)private_constant :NOT_DISTRIBUTED\n/,
+                  "\\0\\1NOT_DISTRIBUTED_COPY = Object.new.freeze\n"]] },
+        { find: [[/return arg_types\.equal\?\(args\) \? NOT_DISTRIBUTED : nil if matches\.empty\?/,
+                  "return arg_types.equal?(args) ? NOT_DISTRIBUTED_COPY : nil if matches.empty?"]] }
+      ]
+    },
+    {
+      id: "rescue-dropped",
+      rule: "Slip: `dispatch_one`'s rescue no longer catches, and moved code raises (M2's lost constant)",
+      edits: [
+        { find: [[/^( +)rescue StandardError\n( +# Defensive: if RBS' definition builder raises)/,
+                  "\\1rescue NoMatchingPatternError\n\\2"]] },
+        { find: [[/(return true if depth > )RETURN_TYPE_UNWRAP_DEPTH/, "\\1RETURN_TYPE_UNWRAP_DEPTH_LOST"]] }
+      ]
+    },
+    {
+      id: "rescue-probe-swallow",
+      rule: "Slip: a constant the probe's moved `block_self_type` loses, swallowed by the probe's rescue",
+      find: [[/when :singleton then Type::Combinator\.singleton_of\(class_name\)\n( +)when :interface then receiver/,
+              "when :singleton then BLOCK_SELF_LOST.singleton_of(class_name)\n\\1when :interface then receiver"]]
+    },
+    {
+      id: "declared-singleton-kind",
+      rule: "Slip: `declared_singleton_return` translates the declared `new` as an instance member",
+      find: [[/class_name: class_name, kind: :singleton, method_name: context\.method_name/,
+              "class_name: class_name, kind: :instance, method_name: context.method_name"]]
     }
   ].freeze
 end

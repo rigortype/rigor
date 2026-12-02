@@ -93,3 +93,130 @@ class Rows
     Rigor::Plugin::Base.node_rule(any) { |node| Rigor.dump_type(node) } # row: class_keyed_any
   end
 end
+
+class Incl
+  include Mixin
+end
+
+class SubIO < IO; end
+class Conv; end
+
+class ConvSrc
+  def to_ary = [1, 2]
+end
+
+class W; end
+class V; end
+class Middle < Hash; end
+class Leaf < Middle; end
+
+class MyRule < Rigor::Plugin::Base; end
+
+class Sigged
+  extend T::Sig
+
+  Rigor.dump_type(sig { void }) # row: extend_bridge
+end
+
+class SiggedEarly
+  extend T::Sig
+
+  def self.sig(*) = :mine
+
+  Rigor.dump_type(sig { void }) # row: extend_bridge_early_def
+end
+
+class SiggedLate
+  extend T::Sig
+
+  Rigor.dump_type(sig { void }) # row: extend_bridge_late_def
+
+  def self.sig(*) = :mine
+end
+
+module RuleHelpers
+  def node_rule(*) = :helper
+end
+
+class MyRuleShadowed < Rigor::Plugin::Base
+  extend RuleHelpers
+end
+
+class MyRuleRbsAhead < Rigor::Plugin::Base
+  extend Mixin2
+end
+
+module MySig
+  def sig(*) = :own
+end
+
+class SigStop
+  extend T::Sig
+  extend MySig
+
+  Rigor.dump_type(sig { void }) # row: extend_owner_stop
+end
+
+class KTwin; end
+class Gen; end
+DataRow = Data.define(:a)
+StructRow = Struct.new(:a)
+
+class Reach
+  def reach(flag, any)
+    src = Src.new
+    k = K.new
+    u = src.int_or_str
+    Rigor.dump_type(k.kn(k: u, j: 1)) # row: fall_through_kn
+    Rigor.dump_type(1.step(10, by: (flag ? 1 : 2.0))) # row: fall_through_step
+    conv_k_a, conv_k_b = k
+    Rigor.dump_type([conv_k_a, conv_k_b]) # row: conv_rbs
+    conv_c_a, conv_c_b = Conv.new
+    Rigor.dump_type([conv_c_a, conv_c_b]) # row: conv_to_ary
+    conv_o_a, conv_o_b = src.obj
+    Rigor.dump_type([conv_o_a, conv_o_b]) # row: conv_object
+    conv_i_a, conv_i_b = src.int
+    Rigor.dump_type([conv_i_a, conv_i_b]) # row: conv_core
+    conv_m_a, conv_m_b = src.mixin
+    Rigor.dump_type([conv_m_a, conv_m_b]) # row: conv_module
+    conv_s_a, conv_s_b = ConvSrc.new
+    Rigor.dump_type([conv_s_a, conv_s_b]) # row: conv_project
+    Rigor.dump_type(Incl.new.mix(1) { |v| Rigor.dump_type(v) }) # row: mixin_block
+    Rigor.dump_type(SubIO.new(1).each_line { |line| Rigor.dump_type(line) }) # row: core_block
+    Rigor.dump_type(Leaf.new.key?(1)) # row: patched_ancestor
+    MyRule.node_rule(P0) { |node| Rigor.dump_type(node) } # row: plugin_ancestor
+    Rigor.dump_type(W.new(1)) # row: declared_new_self
+    Rigor.dump_type(W.new("s")) # row: declared_new_array
+    Rigor.dump_type(V.new("s")) # row: declared_new_tuple
+    MyRuleShadowed.node_rule(P0) { |node| Rigor.dump_type(node) } # row: plugin_ancestor_project_ahead
+    MyRuleRbsAhead.node_rule(P0) { |node| Rigor.dump_type(node) } # row: plugin_ancestor_rbs_ahead
+    Rigor.dump_type((flag ? { a: 1 } : { a: "s" })[:a]) # row: shape_union_key
+    Rigor.dump_type((flag ? [1] : ["s"]).first) # row: shape_union_first
+    Rigor.dump_type((flag ? { a: { b: 1 } } : { a: { b: 2 } }).dig(:a, :b)) # row: shape_union_dig
+    gen = src.gen
+    Rigor.dump_type(src.iface.opt(1, &gen.maybe_pr)) # row: interface_nilable_block_pass
+    Rigor.dump_type([1, "s"].frozen?) # row: receiver_tuple
+    Rigor.dump_type({ a: 1 }.frozen?) # row: receiver_hash_shape
+    Rigor.dump_type(DataRow.new(a: 1).frozen?) # row: receiver_data
+    Rigor.dump_type(DataRow.frozen?) # row: receiver_data_class
+    Rigor.dump_type(StructRow.new(1).frozen?) # row: receiver_struct
+    Rigor.dump_type(StructRow.frozen?) # row: receiver_struct_class
+    Rigor.dump_type(method(:puts).frozen?) # row: receiver_bound_method
+    Rigor.dump_type(gen.nes.frozen?) # row: receiver_refined
+    Rigor.dump_type(gen.pint.frozen?) # row: receiver_integer_range
+    Rigor.dump_type(gen.kone(k: u)) # row: provenance_kone
+    Rigor.dump_type(gen.rng(1..3)) # row: type_var_range
+    Rigor.dump_type(gen.fm { |x| x > 1 ? x : nil }) # row: falsey_arms_union
+    Rigor.dump_type(gen.fo { |x| x > 1 ? x : nil }) # row: falsey_arms_optional
+    Rigor.dump_type(gen.bounded(1)) # row: type_var_bound
+    Rigor.dump_type(src.ints.sum(0.0)) # row: sum_float_seed
+    Rigor.dump_type((1..3).sum) # row: sum_range
+    Rigor.dump_type(src.ints.sum(0.5)) # row: sum_float_literal
+    Rigor.dump_type(src.ints.each.sum(1) { |x| x }) # row: sum_block
+    Rigor.dump_type(src.ints.first) # row: optimistic_first
+    Rigor.dump_type(src.sym_ints[:a]) # row: optimistic_hash_read
+    twin = flag ? k : KTwin.new
+    Rigor.dump_type(twin.pos(1) { |v| Rigor.dump_type(v) }) # row: union_receiver_agrees
+    Rigor.dump_type(k.kw(k: k.mk_sealed(any)) { |v| Rigor.dump_type(v) }) # row: kw_facet
+  end
+end

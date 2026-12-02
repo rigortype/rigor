@@ -5,3 +5,7 @@ paths:
 signature_paths:
   - sig
 bleeding_edge: true
+pre_eval:
+  - pre_eval/patches.rb
+plugins:
+  - rigor-sorbet

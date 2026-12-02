@@ -89,6 +89,12 @@ module DispatchAnswerCensus
     "inference" => [".", EngineAllocAB::GATES_CONFIG, ["lib/rigor/inference"]]
   }.freeze
   CONFIG_NONE = "-"
+  # Every entry the instrument logs; the parity fixture reaches each of them.
+  ENTRIES = %w[try_dispatch block_param_types block_signature declared_singleton_return def_declaration
+               array_conversion_free? record_void_origin record_optimistic_origin].freeze
+  # Set in a `--measure` child's environment to the comma-separated files whose coverage it reports.
+  COVERAGE_ENV = "RIGOR_DISPATCH_CENSUS_COVERAGE"
+  DEFAULT_COVERAGE_TARGETS = ["lib/rigor/inference/method_dispatcher/rbs_dispatch.rb"].freeze
   TREE_PATHS = ["spec/integration/fixtures", "lib", "sig", ".rigor.dist.yml", EngineAllocAB::GATES_CONFIG].freeze
 
   # The child's log. One per process.
@@ -120,6 +126,9 @@ module DispatchAnswerCensus
       def writer(name, node, value)
         record(name, node, nil, value)
       end
+
+      # Rows logged per entry name.
+      def entries = @rows.each_with_object(Hash.new(0)) { |row, counts| counts[row[0, row.index("\t")]] += 1 }
 
       def record(name, node, key, value)
         @rows << "#{name}\t#{location(name, node, key)}\t#{DispatchAnswerCensus.census_dump(value, @unknown)}"
@@ -165,6 +174,10 @@ module DispatchAnswerCensus
     end
 
     def block_signature(context) = Log.entry("block_signature", context.call_node) { super }
+
+    def declared_singleton_return(context, method_definition, class_name)
+      Log.entry("declared_singleton_return", context.call_node) { super }
+    end
   end
 
   # Prepended over whichever module defines `def_declaration`.
@@ -207,7 +220,7 @@ module DispatchAnswerCensus
 
     def analyze_file(path, environment)
       previous = Log.path
-      Log.path = path.to_s.delete_prefix("./")
+      Log.path = Log.relative(path)
       Log.files << Log.path
       super
     ensure
@@ -243,6 +256,11 @@ module DispatchAnswerCensus
   # ---- the child ----
 
   def measure(engine_dir, corpus_dir, census_file, config, targets)
+    coverage_targets = ENV.fetch(COVERAGE_ENV, nil)&.split(",")
+    if coverage_targets
+      require "coverage"
+      Coverage.start(lines: true, branches: true)
+    end
     $LOAD_PATH.unshift(File.join(engine_dir, "lib"))
     require "rigor/cli"
     require "rigor/inference/method_dispatcher"
@@ -263,8 +281,27 @@ module DispatchAnswerCensus
     abort("census_dump knows no carrier for #{Log.unknown.to_a.sort.join(', ')}") unless Log.unknown.empty?
 
     File.write(census_file, Log.rows.join("\n"))
-    { "diagnostics" => diagnostic_rows(document), "census_rows" => Log.rows.size, "files" => Log.files.size,
-      "name_errors" => Log.name_errors }
+    result = { "diagnostics" => diagnostic_rows(document), "census_rows" => Log.rows.size,
+               "files" => Log.files.size, "name_errors" => Log.name_errors, "entries" => Log.entries }
+    result["coverage"] = coverage_of(Coverage.result, coverage_targets) if coverage_targets
+    result
+  end
+
+  # `{ path => { "lines" => [count or nil], "branches" => { arm => count } } }` for each target (a path relative to
+  # the engine), from `Coverage.result`. An arm is `line:type/arm@line:column`.
+  def coverage_of(raw, targets)
+    targets.to_h do |target|
+      _, entry = raw.find { |path, _| path.end_with?("/#{target}") }
+      next [target, nil] if entry.nil?
+
+      branches = {}
+      (entry[:branches] || {}).each do |(type, _, line, *), arms|
+        arms.each do |(arm, _, arm_line, arm_column, *), count|
+          branches["#{line}:#{type}/#{arm}@#{arm_line}:#{arm_column}"] = count
+        end
+      end
+      [target, { "lines" => entry[:lines], "branches" => branches }]
+    end
   end
 
   def instrument
@@ -366,16 +403,60 @@ module DispatchAnswerCensus
   # ---- the parent ----
 
   # One child run; `{ "diagnostics", "census_rows", "files", "name_errors", "census" }` with the census lines read back.
-  def run_child(engine_dir, corpus_dir, config, targets, scratch)
+  def run_child(engine_dir, corpus_dir, config, targets, scratch, coverage: nil)
     census_file = File.join(scratch, "census-#{Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)}.tsv")
     command = [RbConfig.ruby, File.expand_path(__FILE__), "--measure", engine_dir, corpus_dir, census_file,
                config || CONFIG_NONE, *targets]
-    raw, stderr, status = Open3.capture3(*command, chdir: ROOT)
+    env = coverage ? { COVERAGE_ENV => coverage.targets.join(",") } : {}
+    raw, stderr, status = Open3.capture3(env, *command, chdir: ROOT)
     abort("engine run for #{engine_dir} over #{corpus_dir} failed (#{status.inspect}):\n#{stderr}") unless status.success?
     result = JSON.parse(raw.lines.last)
     result["census"] = File.read(census_file).split("\n")
     File.delete(census_file)
+    coverage&.add(result["coverage"])
     result
+  end
+
+  # What the head engine's runs covered of the target files, summed over every run that reported it.
+  class CoverageTally
+    attr_reader :targets
+
+    def initialize(targets)
+      @targets = targets
+      @tally = {}
+    end
+
+    def add(report)
+      report&.each do |target, entry|
+        next if entry.nil?
+
+        into = (@tally[target] ||= { "lines" => entry["lines"].map { |count| count && 0 }, "branches" => Hash.new(0) })
+        entry["lines"].each_with_index { |count, index| into["lines"][index] += count if count }
+        entry["branches"].each { |arm, count| into["branches"][arm] += count }
+      end
+    end
+
+    # One line per target: the executable lines and branch arms no run reached.
+    def report
+      @targets.map do |target|
+        entry = @tally[target]
+        next "coverage #{target}: not loaded by any run" if entry.nil?
+
+        lines = entry["lines"]
+        missed = lines.each_index.select { |index| lines[index]&.zero? }.map { |index| index + 1 }
+        executable = lines.count { |count| !count.nil? }
+        arms = entry["branches"].select { |_, count| count.zero? }.keys
+        "coverage #{target}: #{missed.size} of #{executable} lines and #{arms.size} of " \
+          "#{entry['branches'].size} branch arms never ran\n  lines: #{DispatchAnswerCensus.ranges(missed)}\n" \
+          "  arms: #{arms.sort_by { |arm| arm.to_i }.join(' ')}"
+      end
+    end
+  end
+
+  # `[1, 2, 3, 7]` as `1-3, 7`.
+  def ranges(numbers)
+    numbers.slice_when { |a, b| b != a + 1 }.map { |run| run.size == 1 ? run.first.to_s : "#{run.first}-#{run.last}" }
+           .join(", ")
   end
 
   # The rows only one side has, multiset-exact: `{ added:, removed: }`.
@@ -397,11 +478,12 @@ module DispatchAnswerCensus
   # column among the line's rows of one rule) => message. `labels` maps a fixture line to its `# row:` label; a row on
   # an unlabelled line keys by its line number, so the fixture spec can refuse it.
   def fixture_keys(config, rows, labels)
+    rows = rows.select { |path, *| path.to_s.delete_prefix("./") == FIXTURE_SOURCE }
     rows.group_by do |_path, line, _column, rule, _message|
       [line, rule]
     end.each_with_object({}) do |((line, rule), group), keys|
       group.sort_by { |row| row[2] }.each_with_index do |row, index|
-        keys["#{config}:#{labels.fetch(line, "line#{line}")}:#{rule}:#{index}"] = message_of(row[4])
+        keys["#{config}:#{labels.fetch(line, "line#{line}")}:#{rule}:#{index}"] = rule == "dump.type" ? message_of(row[4]) : "present"
       end
     end
   end
@@ -417,7 +499,11 @@ module DispatchAnswerCensus
   end
 
   # What a mutant changed against the unmutated engine: `{ "rows" => { key => [before, after] }, "census_rows" =>
-  # changed census lines, "name_errors" => count }`. Pure, so the spec drives it.
+  # census keys whose answers changed, "name_errors" => raise sites }`. Pure, so the spec drives it.
+  #
+  # Kept to what a neutral slice holds still and an unrelated change to `master` rarely moves: a `dump.type` row by
+  # its type, any other diagnostic by its rule alone (present or absent, never its message), a census key (entry and
+  # location) by the SET of answers it logged (not how many times), and `NameError`s by distinct raise site.
   def signature(clean, mutant)
     keys = (clean[:keys].keys | mutant[:keys].keys).sort
     rows = keys.filter_map do |key|
@@ -425,14 +511,36 @@ module DispatchAnswerCensus
       after = mutant[:keys][key]
       [key, [before, after]] unless before == after
     end.to_h
-    census = diff(clean[:census], mutant[:census])
-    { "rows" => rows, "census_rows" => census[:added].size + census[:removed].size,
+    { "rows" => rows, "census_rows" => changed_census_keys(clean[:census], mutant[:census]),
       "name_errors" => mutant[:name_errors] }
   end
 
-  # `text` with `mutant` applied, or raises with why its anchor does not hold. `files` maps a path to its text.
+  # The number of census keys (entry and location) whose set of logged answers differs between the two logs.
+  def changed_census_keys(clean, mutant)
+    a = answer_sets(clean)
+    b = answer_sets(mutant)
+    (a.keys | b.keys).count { |key| a[key] != b[key] }
+  end
+
+  def answer_sets(lines)
+    lines.each_with_object(Hash.new { |hash, key| hash[key] = Set.new }) do |line, sets|
+      key, _, value = line.rpartition("\t")
+      sets[key] << value
+    end
+  end
+
+  # `{ path => mutated text }` with every edit of `mutant` applied (one `find:`, or several under `edits:`), or raises
+  # with why an anchor does not hold. `files` maps a path to its text.
   def apply_mutant(mutant, files)
-    hits = mutant.fetch(:find).flat_map do |pattern, replacement, count|
+    edits = mutant[:edits] || [{ find: mutant.fetch(:find) }]
+    edits.each_with_object({}) do |edit, mutated|
+      path, text = apply_edit(mutant[:id], edit.fetch(:find), files.merge(mutated))
+      mutated[path] = text
+    end
+  end
+
+  def apply_edit(id, alternatives, files)
+    hits = alternatives.flat_map do |pattern, replacement, count|
       files.filter_map do |path, text|
         found = text.scan(pattern).size
         [path, pattern, replacement, count || 1, found] if found.positive?
@@ -440,13 +548,13 @@ module DispatchAnswerCensus
     end
     unless hits.size == 1 && hits.first[4] == hits.first[3]
       found = hits.map { |path, _, _, count, n| "#{path} (#{n} of #{count})" }
-      raise ArgumentError, "mutant #{mutant[:id]}: anchor must match in exactly one file, the stated number of times; " \
+      raise ArgumentError, "mutant #{id}: anchor must match in exactly one file, the stated number of times; " \
                            "found #{found.empty? ? 'nothing' : found.join(', ')}"
     end
 
     path, pattern, replacement = hits.first
     mutated = files.fetch(path).gsub(pattern, replacement)
-    raise ArgumentError, "mutant #{mutant[:id]}: the edit changes nothing" if mutated == files.fetch(path)
+    raise ArgumentError, "mutant #{id}: the edit changes nothing" if mutated == files.fetch(path)
 
     [path, mutated]
   end
@@ -458,29 +566,29 @@ module DispatchAnswerCensus
   end
 
   # The parity fixture under one engine, both configurations: `{ keys:, census:, name_errors: }`.
-  def fixture_run(engine_dir, fixture_dir, scratch)
+  def fixture_run(engine_dir, fixture_dir, scratch, coverage: nil)
     labels = fixture_labels(fixture_dir)
     keys = {}
     census = []
     name_errors = 0
     FIXTURE_CONFIGS.each do |name, config|
-      result = run_child(engine_dir, fixture_dir, config, [], scratch)
+      result = run_child(engine_dir, fixture_dir, config, [], scratch, coverage: coverage)
       keys.merge!(fixture_keys(name, result["diagnostics"], labels))
       census.concat(result["census"].map { |line| "#{name}\t#{line}" })
-      name_errors += result["name_errors"].values.sum
+      name_errors += result["name_errors"].size
     end
     { keys: keys, census: census, name_errors: name_errors }
   end
 
   # Each mutant's signature on `engine_dir`.
-  def signatures(engine_dir, fixture_dir, scratch)
-    clean = fixture_run(engine_dir, fixture_dir, scratch)
+  def signatures(engine_dir, fixture_dir, scratch, coverage: nil)
+    clean = fixture_run(engine_dir, fixture_dir, scratch, coverage: coverage)
     files = mutation_files(engine_dir)
     MUTANTS.to_h do |mutant|
-      path, mutated = apply_mutant(mutant, files)
+      mutated = apply_mutant(mutant, files)
       mutant_dir = File.join(scratch, "mutant-#{mutant[:id]}")
       FileUtils.cp_r(engine_dir, mutant_dir)
-      File.write(File.join(mutant_dir, path), mutated)
+      mutated.each { |path, text| File.write(File.join(mutant_dir, path), text) }
       result = signature(clean, fixture_run(mutant_dir, fixture_dir, scratch))
       FileUtils.rm_rf(mutant_dir)
       warn "  #{mutant[:id]}: #{result['rows'].size} fixture rows, #{result['census_rows']} census rows, " \
@@ -502,8 +610,17 @@ module DispatchAnswerCensus
     end
   end
 
-  def compare_corpus(name, base, head)
+  # `required`: the entries each side must have logged at least once (every entry, on the parity fixture).
+  def compare_corpus(name, base, head, required: [])
     problems = []
+    [["base", base], ["head", head]].each do |side, run|
+      problems << "#{name}: #{side} logged no census row" unless run["census"].size.positive?
+      missing = required.reject { |entry| run.fetch("entries", {}).fetch(entry, 0).positive? }
+      problems << "#{name}: #{side} logged nothing for #{missing.join(', ')}" unless missing.empty?
+    end
+    logged = base.fetch("entries", {}).keys | head.fetch("entries", {}).keys
+    one_sided = logged.reject { |entry| base.fetch("entries", {}).key?(entry) && head.fetch("entries", {}).key?(entry) }
+    problems << "#{name}: only one side logged #{one_sided.join(', ')}" unless one_sided.empty?
     census = diff(base["census"], head["census"])
     unless census[:added].empty? && census[:removed].empty?
       problems << "#{name}: census differs (#{census[:removed].size} rows only at base, #{census[:added].size} only " \
@@ -544,10 +661,12 @@ module DispatchAnswerCensus
       return record(head_dir, File.join(tree, FIXTURE), scratch, options) if options[:record]
 
       problems = []
-      problems.concat(census_problems(options, head_dir, tree, scratch)) if options[:base]
+      coverage = CoverageTally.new(options[:coverage_targets]) if options[:coverage] || options[:self_test]
+      problems.concat(census_problems(options, head_dir, tree, scratch, coverage)) if options[:base]
       problems.concat(load_path_problems(File.join(scratch, "base"), head_dir, File.join(tree, FIXTURE))) if
         options[:base] && options[:load_paths]
-      problems.concat(self_test_problems(head_dir, File.join(tree, FIXTURE), scratch)) if options[:self_test]
+      problems.concat(self_test_problems(head_dir, File.join(tree, FIXTURE), scratch, coverage)) if options[:self_test]
+      puts coverage.report if coverage
       puts(problems.empty? ? verdict(options) : problems)
       problems.empty? ? 0 : 1
     end
@@ -572,21 +691,21 @@ module DispatchAnswerCensus
     end
   end
 
-  def census_problems(options, head_dir, tree, scratch)
+  def census_problems(options, head_dir, tree, scratch, coverage)
     base_dir = File.join(scratch, "base")
     EngineAllocAB.materialise(options.fetch(:base), base_dir, EngineAllocAB::ENGINE_PATHS)
     corpus_runs(options, tree).flat_map do |name, dir, config, targets|
       base = run_child(base_dir, dir, config, targets, scratch)
-      head = run_child(head_dir, dir, config, targets, scratch)
+      head = run_child(head_dir, dir, config, targets, scratch, coverage: coverage)
       warn "  #{name}: #{base['census_rows']} census rows at base, #{head['census_rows']} at head; " \
            "#{base['files']} files; NameErrors base #{base['name_errors'].values.sum}, head " \
            "#{head['name_errors'].values.sum}"
-      compare_corpus(name, base, head)
+      compare_corpus(name, base, head, required: name.start_with?("parity/") ? ENTRIES : [])
     end
   end
 
-  def self_test_problems(head_dir, fixture_dir, scratch)
-    compare_signatures(load_signatures, signatures(head_dir, fixture_dir, scratch))
+  def self_test_problems(head_dir, fixture_dir, scratch, coverage)
+    compare_signatures(load_signatures, signatures(head_dir, fixture_dir, scratch, coverage: coverage))
   end
 
   # The revision a recording names: a commit, or the working tree on top of its `HEAD`.
@@ -597,7 +716,9 @@ module DispatchAnswerCensus
   end
 
   def record(head_dir, fixture_dir, scratch, options)
-    observed = signatures(head_dir, fixture_dir, scratch)
+    coverage = CoverageTally.new(options[:coverage_targets])
+    observed = signatures(head_dir, fixture_dir, scratch, coverage: coverage)
+    puts coverage.report
     document = { "recorded_on" => recorded_on(options.fetch(:head)),
                  "signatures" => observed }
     File.write(SIGNATURES, "# Pinned by `tool/dispatch_answer_census.rb --record-signatures` on the base engine (#3570).\n" \
@@ -615,7 +736,7 @@ if $PROGRAM_NAME == __FILE__
     exit 0
   end
 
-  options = { corpora: [], corpus_dirs: [] }
+  options = { corpora: [], corpus_dirs: [], coverage_targets: [] }
   OptionParser.new do |parser|
     parser.on("--base REV") { |v| options[:base] = v }
     parser.on("--head REV") { |v| options[:head] = v }
@@ -623,9 +744,12 @@ if $PROGRAM_NAME == __FILE__
     parser.on("--corpus-dir DIR") { |v| options[:corpus_dirs] << v }
     parser.on("--self-test") { options[:self_test] = true }
     parser.on("--load-paths") { options[:load_paths] = true }
+    parser.on("--coverage") { options[:coverage] = true }
+    parser.on("--coverage-target PATH") { |v| options[:coverage_targets] << v }
     parser.on("--record-signatures") { options[:record] = true }
   end.parse!
   abort("--head is required") unless options[:head]
+  options[:coverage_targets] = DispatchAnswerCensus::DEFAULT_COVERAGE_TARGETS if options[:coverage_targets].empty?
   abort("--base, --self-test or --record-signatures is required") unless options[:base] || options[:self_test] ||
                                                                          options[:record]
   options[:corpora] = %w[parity fixtures inference] if options[:corpora].empty? && options[:corpus_dirs].empty?

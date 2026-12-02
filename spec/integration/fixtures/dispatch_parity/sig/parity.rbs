@@ -12,6 +12,7 @@ module Rigor
     interface _ParityPos
       def pos: (Integer) { (P0) -> void } -> :r0
              | (String) { (P1) -> void } -> :r1
+      def opt: (Integer) ?{ (P0) -> void } -> :r0
     end
 
     class Base
@@ -31,6 +32,10 @@ class Src
   def iface: () -> Rigor::Plugin::_ParityPos
   def each3: () -> Each3
   def pr: () -> ^(P0) -> void
+  def obj: () -> Object
+  def int: () -> Integer
+  def mixin: () -> Mixin
+  def gen: () -> Gen
 end
 
 class K
@@ -70,6 +75,8 @@ class K
          | (k: String) -> Integer
   def vsb: (Integer) { () -> void } -> void
          | (String) { () -> void } -> Integer
+  def kn: (k: Integer, j: Integer) -> :r0
+        | (k: Integer, j: String) -> :r1
 end
 
 class K2
@@ -84,4 +91,49 @@ end
 
 class Each3
   def each: () { (Integer, String, Symbol) -> void } -> void
+end
+
+# Reach rows (#3570 review round 1): branches of the tier no other row runs.
+module Mixin
+  def mix: (Integer) { (P0) -> void } -> :r0
+         | (String) { (P1) -> void } -> :r1
+end
+
+class Conv
+  def to_ary: () -> [Integer, String]
+end
+
+class ConvSrc
+end
+
+class W
+  def self.new: (Integer) -> self
+              | (String) -> Array[self]
+end
+
+class V
+  def self.new: (String) -> [self, instance]
+end
+
+module Mixin2
+  def node_rule: (untyped) { (P3) -> void } -> void
+end
+
+class KTwin
+  def pos: (Integer) { (P0) -> void } -> :r0
+         | (String) { (P1) -> void } -> :r1
+end
+
+class Gen
+  def kone: (k: Integer | String) -> void
+          | (k: Symbol) -> Integer
+  def rng: [A] (Range[A]) -> A
+  def fm: [U] () { (Integer) -> (U | nil | false) } -> Array[U]
+  def fo: [U] () { (Integer) -> U? } -> Array[U]
+  def bounded: [N < Numeric] (N) -> N
+  def maybe_pr: () -> (^(P0) -> void)?
+  %a{rigor:v1:return: non-empty-string}
+  def nes: () -> String
+  %a{rigor:v1:return: positive-int}
+  def pint: () -> Integer
 end

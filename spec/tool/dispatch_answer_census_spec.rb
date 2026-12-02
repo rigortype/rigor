@@ -30,22 +30,31 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
   end
 
   describe ".fixture_keys" do
-    it "keys each row by configuration, label, rule and its column order on the line" do
+    it "keys each row by configuration, label, rule and its column order, a dump by its type, any other rule by " \
+       "its presence, and leaves out other files" do
       rows = [["lib/parity.rb", 3, 40, "dump.type", "dump_type: P0"],
               ["lib/parity.rb", 3, 11, "dump.type", "dump_type: :r0"],
-              ["lib/parity.rb", 9, 1, "call.x", "m"]]
+              ["lib/parity.rb", 9, 1, "call.x", "message text"],
+              ["sig/parity.rbs", 1, 1, "rbs.y", "m"]]
       keys = DispatchAnswerCensus.fixture_keys("default", rows, { 3 => "pos_int" })
       expect(keys).to eq("default:pos_int:dump.type:0" => ":r0", "default:pos_int:dump.type:1" => "P0",
-                         "default:line9:call.x:0" => "m")
+                         "default:line9:call.x:0" => "present")
     end
   end
 
   describe ".signature" do
-    it "lists the rows a mutant changed, the census rows it moved and its NameErrors" do
-      clean = { keys: { "a" => "1", "b" => "2" }, census: %w[x y], name_errors: 0 }
-      mutant = { keys: { "a" => "1", "b" => "3", "c" => "4" }, census: %w[x z], name_errors: 2 }
+    it "lists the rows a mutant changed, the census keys whose answers changed, and its NameError sites" do
+      clean = { keys: { "a" => "1", "b" => "2" }, census: ["e\tf:1:1\tx", "e\tf:2:1\ty"], name_errors: 0 }
+      mutant = { keys: { "a" => "1", "b" => "3", "c" => "4" }, census: ["e\tf:1:1\tx", "e\tf:2:1\tz"],
+                 name_errors: 2 }
       expect(DispatchAnswerCensus.signature(clean, mutant))
-        .to eq("rows" => { "b" => %w[2 3], "c" => [nil, "4"] }, "census_rows" => 2, "name_errors" => 2)
+        .to eq("rows" => { "b" => %w[2 3], "c" => [nil, "4"] }, "census_rows" => 1, "name_errors" => 2)
+    end
+
+    it "reads a census key by the set of answers it logged, not how many times" do
+      clean = { keys: {}, census: ["e\tf:1:1\tx"], name_errors: 0 }
+      mutant = { keys: {}, census: ["e\tf:1:1\tx", "e\tf:1:1\tx"], name_errors: 0 }
+      expect(DispatchAnswerCensus.signature(clean, mutant)["census_rows"]).to eq(0)
     end
 
     it "is empty for an engine the mutant did not change" do
@@ -59,9 +68,11 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
     let(:files) { DispatchAnswerCensus.mutation_files(root) }
 
     DispatchAnswerCensus::MUTANTS.each do |mutant|
-      it "finds mutant #{mutant[:id]}'s anchor once in this engine, and the edit changes the file" do
-        path, mutated = DispatchAnswerCensus.apply_mutant(mutant, files)
-        expect(mutated).not_to eq(files.fetch(path))
+      it "finds mutant #{mutant[:id]}'s anchor once in this engine, and the edit changes the file " \
+         "(re-anchoring needs a --self-test run in the same PR)" do
+        mutated = DispatchAnswerCensus.apply_mutant(mutant, files)
+        expect(mutated).not_to be_empty
+        mutated.each { |path, text| expect(text).not_to eq(files.fetch(path)) }
       end
     end
 
@@ -93,8 +104,8 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
       expect(pinned.keys).to match_array(DispatchAnswerCensus::MUTANTS.map { |mutant| mutant[:id] })
     end
 
-    it "pins nineteen mutants" do
-      expect(pinned.size).to eq(19)
+    it "pins twenty-three mutants" do
+      expect(pinned.size).to eq(23)
     end
 
     it "pins the control as changing nothing" do
@@ -122,7 +133,7 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
   end
 
   describe ".compare_corpus" do
-    let(:side) { { "census" => %w[a b], "files" => 3, "name_errors" => {} } }
+    let(:side) { { "census" => %w[a b], "files" => 3, "name_errors" => {}, "entries" => { "try_dispatch" => 2 } } }
 
     it "passes two identical runs" do
       expect(DispatchAnswerCensus.compare_corpus("c", side, side)).to be_empty
@@ -142,6 +153,21 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
       expect(DispatchAnswerCensus.compare_corpus("c", side.merge("files" => 0),
                                                  side.merge("files" => 0))).not_to be_empty
       expect(DispatchAnswerCensus.compare_corpus("c", side, side.merge("files" => 4))).not_to be_empty
+    end
+
+    it "fails a side that logged no census row" do
+      empty = side.merge("census" => [], "entries" => {})
+      expect(DispatchAnswerCensus.compare_corpus("c", empty, empty).join).to include("logged no census row")
+    end
+
+    it "fails a required entry either side never logged" do
+      problems = DispatchAnswerCensus.compare_corpus("c", side, side, required: %w[try_dispatch block_signature])
+      expect(problems.join).to include("logged nothing for block_signature")
+    end
+
+    it "fails an entry only one side logged" do
+      head = side.merge("entries" => { "try_dispatch" => 2, "def_declaration" => 1 })
+      expect(DispatchAnswerCensus.compare_corpus("c", side, head).join).to include("only one side logged")
     end
   end
 end

@@ -21,6 +21,7 @@ require_relative "check_rules"
 require_relative "crash_signature"
 require_relative "dependency_recorder"
 require_relative "run_disclosure_credit"
+require_relative "self_call_resolution_recorder"
 require_relative "dependency_source_inference"
 require_relative "diagnostic"
 require_relative "erb_template_detector"
@@ -242,13 +243,33 @@ module Rigor
       end
 
       # The main pass over `root`, which the ADR-129 stage-3 shadow ({TypeOfMemo}) counts apart from the rule walk
-      # that follows it.
-      def index_main_pass(root, scope)
+      # that follows it. Returns `[index, self_call_misses]`: ADR-24 slice 4a — the unresolved implicit-self calls
+      # are recorded during the typing pass ONLY (not `CheckRules`, whose own `type_of` queries would re-trigger
+      # the choke-point), exactly as `Runner#analyze_file_body` records them (#3520). The recorder is installed
+      # only when `call.self-undefined-method` can report, so a default run pays nothing; each file gets its own
+      # accumulator, so one file's misses never reach another's diagnostics.
+      def index_main_pass(path, root, scope)
         TypeOfMemo.begin_file
-        index = Inference::ScopeIndexer.index(root, default_scope: scope, widen_clauses: true)
+        index = nil
+        index_pass = -> { index = Inference::ScopeIndexer.index(root, default_scope: scope, widen_clauses: true) }
+        misses = []
+        if self_undefined_rule_active?
+          misses = SelfCallResolutionRecorder.record_for(path, &index_pass).calls
+        else
+          index_pass.call
+        end
         TypeOfMemo.phase!(:rule)
-        index
+        [index, misses]
       end
+
+      # The gate `Runner#self_undefined_rule_active?` reads ({CheckRules::SelfUndefinedMethod.active?}), memoised
+      # here for the same reason: the configuration is fixed for the session's life.
+      def self_undefined_rule_active?
+        return @self_undefined_rule_active unless @self_undefined_rule_active.nil?
+
+        @self_undefined_rule_active = CheckRules::SelfUndefinedMethod.active?(@configuration)
+      end
+      private :self_undefined_rule_active?
 
       def analyze_body(path)
         parse_result = parse_source(path)
@@ -261,7 +282,7 @@ module Rigor
         root = parse_result.value
         Effects::Collector.record_root(root)
         scope = seeded_scope(path)
-        index = index_main_pass(root, scope)
+        index, self_call_misses = index_main_pass(path, root, scope)
         # ADR-53 B4 — built-in collectors + plugin node rules share one walk.
         node_collectors = built_in_collectors(path, index, root)
         node_results = node_rule_results_by_plugin(path, root, scope, node_collectors, index)
@@ -269,6 +290,7 @@ module Rigor
           path: path,
           root: root,
           scope_index: index,
+          self_call_misses: self_call_misses,
           comments: parse_result.comments,
           disabled_rules: @configuration.disabled_rules,
           node_collectors: node_collectors,

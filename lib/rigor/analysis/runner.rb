@@ -2762,23 +2762,12 @@ module Rigor
         @suppression_inactive_rules ||= CheckRules::UnusedSuppression.inactive_rules(@configuration)
       end
 
-      # Memoised: the rule fires only when its resolved severity is not `:off` and it is not in `disable:`.
-      # Default profiles map it to `:off`, so a normal run never activates the recorder (pending the
-      # external WD4 corpus FP gate — see ADR-24 § "Slice 4"); a project opts in via `severity_overrides:`.
+      # Memoised: the configuration is fixed for the runner's life. The gate itself is
+      # {CheckRules::SelfUndefinedMethod.active?}, shared with {WorkerSession} (#3520).
       def self_undefined_rule_active?
         return @self_undefined_rule_active unless @self_undefined_rule_active.nil?
 
-        rule = CheckRules::RULE_SELF_UNDEFINED_METHOD
-        @self_undefined_rule_active =
-          if @configuration.disabled_rules.include?(rule) || @configuration.disabled_rules.include?("call")
-            false
-          else
-            Configuration::SeverityProfile.resolve(
-              rule: rule, authored_severity: :warning,
-              profile: @configuration.severity_profile, overrides: @configuration.severity_overrides,
-              bleeding_edge_overrides: @configuration.bleeding_edge_severity_overrides
-            ) != :off
-          end
+        @self_undefined_rule_active = CheckRules::SelfUndefinedMethod.active?(@configuration)
       end
 
       # v0.0.2 #10 — fail-soft fallback explanation. When `--explain` is set the runner additionally walks

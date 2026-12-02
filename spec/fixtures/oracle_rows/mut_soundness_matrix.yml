@@ -1,0 +1,2530 @@
+# 135-M0 (#3555): the runtime soundness matrix for local content facts, ADR-135's I4, I5 and I7, pinned at today's
+# answers. spec/integration/mut_soundness_matrix_spec.rb runs every program under CRuby and under the engine and holds
+# each pinned state; the states are H-F0's (#3554, spec/support/oracle_rows.rb). Design record:
+# docs/notes/20261202-v050-design-mut.md.
+#
+# A row:
+#   id        unique; the spec names its example after it.
+#   from      where the row comes from: an issue number, `red-team`, `opaque-mutation` (the shapes
+#             lib/rigor/inference/opaque_mutation.rb names), or `i7` (a definer route ADR-135 I7 asks for).
+#   group     reprobe | defect | closed-seam | red-team | definer-route | open-issue.
+#   route     the way the program reaches the object.
+#   record    a red-team row and its "Today" cell in the design record's Appendix A, which the spec reproduces.
+#   modelled  the id of the row that spells the same mutation directly (an I5 pair).
+#   observes  the use that reports if the engine keeps the stale fact, on a row that pins neither `fires` nor `dumps`.
+#   state     sound | stale(#N) | withheld(rule).
+#   fires     the rules the engine reports on a stale row, sorted.
+#   dumps     what each `dump_type` answers, in order.
+#   sig       signature files the engine reads; `ruby_prelude` is Ruby-only code loaded before the program (a gem's
+#             method outside the analysed paths).
+#   program   correct Ruby: CRuby runs it to the end.
+#
+# Not rows: the red team's K3 and L1 are axioms (a file outside the analysed paths mutates a project constant or
+# prepends to a core class; ADR-135 WD4 states them and checks none), M1 and M2 are seeded bugs and an exposure scan
+# (slice M1, #3557's I12), and L2's `using` half was not re-run (its `extend` half is i7-extend). Of the issue map's
+# open issues, #2698 (cost), #1288 (an effects ownership question), #2674 (a cross-file over-floor), and #3088 and
+# #3089 (refinements a signature carries) have no content-fact cell to run.
+harness: mut-soundness-matrix
+required_sources: [1285, 2425, 2672, 3539, 3540, 3541, 3578, 3340, 2608, 2621, 2555, opaque-mutation, red-team, i7, 601, 2374, 2401, 2416, 2494, 2632, 2633, 2639, 2667, 2673, 2700, 2703, 2704, 3331, 2396, 2431, 2495, 2613, 2625, 2695, 2697, 2701, 2702, 2913, 3109, 3351, 1008, 2376, 2609, 2612, 2634, 2640, 2641, 2642, 2669, 2675, 2393, 2498, 2499, 3124, 3125, 3126, 3134, 3136, 3172, 1251, 1298, 1311, 2434, 2629, 3457]
+red_team_rows: [A1, A2, A3, A4, B1, B2, B3, B4, C1, C2, C3, D1, D2, E1, E2, F1, G1, G2, G3, H1, H2, I1, I2, I3, J1, J2, J3, K1, K2, K4]
+rows:
+  # --- Re-probes (#3555 § Gate): the design found these fixed (E11). ---
+  - id: reprobe-1285-callee-clear
+    from: [1285]
+    group: reprobe
+    route: a resolved callee empties its parameter
+    observes: a.size == 1 folds while the callee has emptied a
+    dumps: ["Array"]
+    state: withheld(callee-write-census)
+    program: |
+      def drain(a) = a.clear
+      a = [1]
+      drain(a)
+      puts "one" if a.size == 1
+      dump_type(a.dup)
+  - id: reprobe-1285-lambda-clear
+    from: [1285]
+    group: reprobe
+    route: a called lambda empties a capture
+    observes: y.size == 1 folds while the lambda has emptied y
+    dumps: ["Array[Integer]"]
+    state: sound
+    program: |
+      y = [1]
+      g = -> { y.clear }
+      g.call
+      puts "one" if y.size == 1
+      dump_type(y.dup)
+  - id: reprobe-1285-callee-slice
+    from: [1285]
+    group: reprobe
+    route: a resolved callee rewrites a String in place
+    observes: d == "ab" folds while the callee has cut d
+    dumps: ["String"]
+    state: sound
+    program: |
+      def cut(s) = s.slice!(0)
+      d = +"ab"
+      cut(d)
+      puts "same" if d == "ab"
+      dump_type(d.dup)
+  - id: reprobe-2425-tap
+    from: [2425]
+    group: reprobe
+    route: a tap block parameter stores into the receiver
+    state: withheld(unknown-store-floor)
+    dumps: ["Array[Dynamic[top] | Integer]"]
+    program: |
+      g = [1]
+      g.tap { |x| x << "s" }
+      puts g.last.bytesize
+      dump_type(g.dup)
+  - id: reprobe-2425-send
+    from: [2425]
+    group: reprobe
+    route: a literal-symbol send of a mutator
+    state: withheld(unknown-store-floor)
+    dumps: ["Array[Dynamic[top] | Integer]"]
+    program: |
+      g = [1]
+      g.send(:<<, "s")
+      puts g.last.bytesize
+      dump_type(g.dup)
+  - id: reprobe-2672-caller-yield
+    from: [2672]
+    group: reprobe
+    route: a caller-level yield of a local hash
+    observes: options[:format] == "json" folds while the block wrote the key
+    dumps: ["Hash[Dynamic[Symbol], Dynamic[String]]"]
+    state: withheld(unknown-store-floor)
+    program: |
+      def build
+        options = { format: "text" }
+        yield options
+        puts "json" if options[:format] == "json"
+        dump_type(options.dup)
+      end
+      build { |o| o[:format] = "json" }
+
+  # --- The programme's defects D1 to D4 (#3539, #3540, #3541, #3578). ---
+  - id: d1-set-compare-by-identity
+    from: [3539]
+    group: defect
+    route: Set#compare_by_identity, a mutator SetMutation does not list
+    state: stale(#3539)
+    fires: [flow.always-truthy-condition]
+    program: |
+      require "set"
+      s = Set["a"]
+      s.compare_by_identity
+      puts "in" if s.include?("a")
+      puts "out" unless s.include?("a")
+  - id: d2-to-ary
+    from: [3540]
+    group: defect
+    route: a self-returner (to_ary) result written
+    state: stale(#3540)
+    fires: [call.undefined-method]
+    program: |
+      def to_ary_alias
+        a = [1]
+        b = a.to_ary
+        b << "s"
+        a.last.bytesize
+      end
+      puts to_ary_alias
+  - id: d2-each-block
+    from: [3540]
+    group: defect
+    route: a self-returner (each with a block) result written
+    state: stale(#3540)
+    fires: [call.undefined-method]
+    program: |
+      def each_block_alias
+        a = [1]
+        b = a.each { }
+        b << "s"
+        a.last.bytesize
+      end
+      puts each_block_alias
+  - id: d2-product-block
+    from: [3540]
+    group: defect
+    route: a self-returner (product with a block) result written
+    state: stale(#3540)
+    fires: [call.undefined-method]
+    program: |
+      def product_block_alias
+        a = [1]
+        b = a.product([2]) { }
+        b << "s"
+        a.last.bytesize
+      end
+      puts product_block_alias
+  - id: d2-to-hash
+    from: [3540]
+    group: defect
+    route: a self-returner (to_hash) result written
+    state: stale(#3540)
+    fires: [call.undefined-method]
+    program: |
+      def to_hash_alias
+        h = { a: 1 }
+        g = h.to_hash
+        g[:a] = "s"
+        h[:a].bytesize
+      end
+      puts to_hash_alias
+  - id: d2-to-set
+    from: [3540]
+    group: defect
+    route: a self-returner (Set#to_set) result written
+    state: stale(#3540)
+    fires: [flow.always-truthy-condition]
+    program: |
+      require "set"
+      def to_set_alias
+        s = Set[1]
+        t = s.to_set
+        t << "s"
+        s.include?("s") ? "s is in" : "s is not in"
+      end
+      puts to_set_alias
+  - id: d3-project-def-on-core
+    from: [3541]
+    group: defect
+    route: "I7: a project def on a core class (reopen adding a mutator)"
+    state: stale(#3541)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class Hash
+        def frob! = clear
+      end
+      h = { a: true }
+      h.frob!
+      puts(h[:a] ? "kept" : "cleared")
+  - id: d3-reopen-reader
+    from: [3541]
+    group: defect
+    route: "I7: a core reader redefined by reopen"
+    state: stale(#3541)
+    fires: [call.undefined-method]
+    program: |
+      class Array
+        def first = (self << "s"; self[0])
+      end
+      a = [1]
+      a.first
+      puts a.last.bytesize
+  - id: d3-prepend-reader
+    from: [3541]
+    group: defect
+    route: "I7: a core reader redefined by prepend"
+    state: stale(#3541)
+    fires: [call.undefined-method]
+    program: |
+      module Loud
+        def first = (self << "s"; super)
+      end
+      Array.prepend(Loud)
+      a = [1]
+      a.first
+      puts a.last.bytesize
+  - id: d3-refine-reader
+    from: [3541]
+    group: defect
+    route: "I7: a core reader redefined by refine"
+    state: stale(#3541)
+    fires: [call.undefined-method]
+    program: |
+      module R
+        refine Array do
+          def first = (self << "s"; self[0])
+        end
+      end
+      using R
+      a = [1]
+      a.first
+      puts a.last.bytesize
+  - id: d3-method-missing
+    from: [3541]
+    group: defect
+    route: "I7: method_missing on the core class"
+    state: stale(#3541)
+    fires: [call.undefined-method]
+    program: |
+      class Array
+        def method_missing(name, *args) = name == :grow ? (self << "s") : super
+        def respond_to_missing?(name, priv = false) = name == :grow || super
+      end
+      a = [1]
+      a.grow
+      puts a.last.bytesize
+  - id: d3-signature-only
+    from: [3541]
+    group: defect
+    route: "I7: a core extension declared only in a signature (the gem outside the paths)"
+    state: stale(#3541)
+    fires: [flow.always-truthy-condition]
+    sig:
+      core_ext.rbs: |
+        class Hash[unchecked out K, unchecked out V]
+          def stringify_keys!: () -> self
+        end
+    ruby_prelude: |
+      class Hash
+        def stringify_keys! = transform_keys!(&:to_s)
+      end
+    program: |
+      h = { a: 1 }
+      h.stringify_keys!
+      puts(h[:a] ? "sym" : "str")
+  - id: d3-undefined-method
+    from: [3541]
+    group: defect
+    route: a method with no definition or signature the engine reads (a gem's)
+    state: stale(#3541)
+    fires: [call.undefined-method, flow.always-truthy-condition]
+    ruby_prelude: |
+      class Hash
+        def deep_stringify_keys! = transform_keys!(&:to_s)
+      end
+    program: |
+      h = { a: 1 }
+      h.deep_stringify_keys!
+      puts(h[:a] ? "sym" : "str")
+  - id: d4-string-eval
+    from: [3578]
+    group: defect
+    record: E2 FP
+    route: "frame access: a string eval"
+    state: stale(#3578)
+    fires: [call.undefined-method]
+    program: |
+      def via_eval
+        a = [1]
+        eval("a << 's'")
+        a.last.bytesize
+      end
+      p via_eval
+  - id: d4-erb-binding
+    from: [3578]
+    group: defect
+    record: E2 FP
+    route: "frame access: ERB#result(binding)"
+    state: stale(#3578)
+    fires: [call.undefined-method]
+    program: |
+      require "erb"
+      def via_erb
+        b = [1]
+        ERB.new("<% b << 's' %>").result(binding)
+        b.last.bytesize
+      end
+      p via_erb
+  - id: d4-local-variable-set-computed
+    from: [3578]
+    group: defect
+    route: "frame access: binding.local_variable_set with a computed name"
+    state: stale(#3578)
+    fires: [call.undefined-method]
+    program: |
+      def via_set
+        a = [1]
+        name = %i[a].first
+        binding.local_variable_set(name, [1, "s"])
+        a.last.bytesize
+      end
+      p via_set
+  - id: d4-instance-eval-string
+    from: [3578]
+    group: defect
+    route: "frame access: instance_eval of a string naming the local"
+    state: stale(#3578)
+    fires: [call.undefined-method]
+    program: |
+      def via_instance_eval
+        a = [1]
+        instance_eval("a << 's'")
+        a.last.bytesize
+      end
+      p via_instance_eval
+  - id: d4-local-variable-get-literal
+    from: [3578]
+    group: defect
+    record: E1 silent
+    route: "binding.local_variable_get with a literal name, which today's seam follows"
+    observes: "a.last.bytesize"
+    state: sound
+    program: |
+      def via_get
+        a = [1]
+        binding.local_variable_get(:a) << "s"
+        a.last.bytesize
+      end
+      p via_get
+
+  # --- Closed issues whose seams a later slice deletes: #3340 (the emptiness witness). ---
+  - id: closed-3340-lambda
+    from: [3340]
+    group: closed-seam
+    record: F1 silent
+    route: a lambda capturing the local, called after the guard
+    observes: xs.size == 0 folds always falsey while the lambda emptied xs
+    state: sound
+    program: |
+      def m
+        xs = ARGV + ["a"]
+        clear_it = -> { xs.clear }
+        return if xs.empty?
+        clear_it.call
+        puts "emptied" if xs.size == 0
+      end
+      m
+  - id: closed-3340-define-method
+    from: [3340]
+    group: closed-seam
+    route: a define_method body capturing the local
+    observes: xs.size == 0
+    state: sound
+    program: |
+      class Drainer
+        def run
+          xs = ARGV + ["a"]
+          self.class.define_method(:drain) { xs.clear }
+          return if xs.empty?
+          drain
+          puts "emptied" if xs.size == 0
+        end
+      end
+      Drainer.new.run
+  - id: closed-3340-kernel-loop
+    from: [3340]
+    group: closed-seam
+    route: the back edge of Kernel#loop
+    observes: xs.size == 0
+    state: sound
+    program: |
+      def m
+        xs = ARGV + ["a"]
+        return if xs.empty?
+        loop do
+          xs.pop
+          break if xs.empty?
+        end
+        puts "emptied" if xs.size == 0
+      end
+      m
+  - id: closed-3340-rescue-entry
+    from: [3340]
+    group: closed-seam
+    route: a rescue clause entered after the begin body emptied the array
+    observes: xs.size == 0
+    state: sound
+    program: |
+      def m
+        xs = ARGV + ["a"]
+        return if xs.empty?
+        begin
+          xs.clear
+          raise "x"
+        rescue StandardError
+          puts "emptied" if xs.size == 0
+        end
+      end
+      m
+  - id: closed-3340-ivar-self-call
+    from: [3340]
+    group: closed-seam
+    route: an ivar emptied by a method on self
+    observes: "@xs.size == 0"
+    state: sound
+    program: |
+      class Work
+        def initialize = (@xs = ARGV + ["a"])
+        def reset! = @xs.clear
+        def run
+          return if @xs.empty?
+          reset!
+          puts "emptied" if @xs.size == 0
+        end
+      end
+      Work.new.run
+  - id: closed-3340-yield
+    from: [3340]
+    group: closed-seam
+    route: the guarded local yielded to a block
+    observes: xs.size == 0
+    state: sound
+    program: |
+      def m
+        xs = ARGV + ["a"]
+        return if xs.empty?
+        yield xs
+        puts "emptied" if xs.size == 0
+      end
+      m { |a| a.clear }
+  - id: closed-3340-each-symbol-proc
+    from: [3340]
+    group: closed-seam
+    route: "[xs].each(&:clear)"
+    observes: xs.size == 0
+    state: sound
+    program: |
+      def m
+        xs = ARGV + ["a"]
+        return if xs.empty?
+        [xs].each(&:clear)
+        puts "emptied" if xs.size == 0
+      end
+      m
+  - id: closed-3340-method-object
+    from: [3340]
+    group: closed-seam
+    route: xs.method(:clear).call
+    observes: xs.size == 0
+    state: sound
+    program: |
+      def m
+        xs = ARGV + ["a"]
+        return if xs.empty?
+        xs.method(:clear).call
+        puts "emptied" if xs.size == 0
+      end
+      m
+  - id: closed-3340-instance-eval
+    from: [3340]
+    group: closed-seam
+    route: "xs.instance_eval { clear }"
+    observes: xs.size == 0
+    state: sound
+    program: |
+      def m
+        xs = ARGV + ["a"]
+        return if xs.empty?
+        xs.instance_eval { clear }
+        puts "emptied" if xs.size == 0
+      end
+      m
+  - id: closed-3340-dynamic-send
+    from: [3340]
+    group: closed-seam
+    route: xs.send(name) with a computed name
+    observes: xs.size == 0
+    state: sound
+    program: |
+      def m(name)
+        xs = ARGV + ["a"]
+        return if xs.empty?
+        xs.send(name)
+        puts "emptied" if xs.size == 0
+      end
+      m(:clear)
+
+  # --- #2608's rounds as landed in #2621: the remover holder scan. Each narrows `a` by `compact!`, then another ---
+  # --- holder puts nil back. ---
+  - id: closed-2621-narrowed
+    from: [2608, 2621]
+    group: closed-seam
+    route: compact! with no other holder (the narrowing itself)
+    state: sound
+    dumps: ["1"]
+    program: |
+      a = [1, nil]
+      a.compact!
+      dump_type(a.first)
+  - id: closed-2621-copy
+    from: [2608, 2621]
+    group: closed-seam
+    route: a copy written after the remover
+    observes: a.last.nil? folds while the copy put nil back
+    state: withheld(unknown-store-floor)
+    dumps: ["Array[Dynamic[top] | Integer | nil]"]
+    program: |
+      def m
+        a = [1, nil]
+        b = a
+        a.compact!
+        b << nil
+        puts "nil" if a.last.nil?
+        dump_type(a.dup)
+      end
+      m
+  - id: closed-2621-lambda
+    from: [2608, 2621]
+    group: closed-seam
+    route: a lambda capture written after the remover
+    observes: a.last.nil?
+    state: withheld(escaping-closure-floor)
+    dumps: ["Array"]
+    program: |
+      def m
+        a = [1, nil]
+        f = -> { a << nil }
+        a.compact!
+        f.call
+        puts "nil" if a.last.nil?
+        dump_type(a.dup)
+      end
+      m
+  - id: closed-2621-container
+    from: [2608, 2621]
+    group: closed-seam
+    route: a Hash value holding the local, written after the remover
+    observes: a.last.nil?
+    state: withheld(unknown-store-floor)
+    dumps: ["Array[Dynamic[top] | Integer | nil]"]
+    program: |
+      def m
+        a = [1, nil]
+        h = { k: a }
+        a.compact!
+        h[:k] << nil
+        puts "nil" if a.last.nil?
+        dump_type(a.dup)
+      end
+      m
+  - id: closed-2621-zero-arg-super
+    from: [2608, 2621]
+    group: closed-seam
+    route: "forwarding: a zero-argument super after the remover"
+    observes: a.last.nil?
+    state: withheld(callee-write-census)
+    dumps: ["Dynamic[top]"]
+    program: |
+      class P
+        def m(a) = a << nil
+      end
+      class Q < P
+        def m(a)
+          a.compact!
+          super
+          puts "nil" if a.last.nil?
+          dump_type(a.dup)
+        end
+      end
+      Q.new.m([1, nil])
+  - id: closed-2621-send
+    from: [2608, 2621]
+    group: closed-seam
+    route: a literal send of a mutator on the receiver
+    observes: a.last.nil?
+    state: sound
+    dumps: ["Array[Integer?]"]
+    program: |
+      def m
+        a = [1, nil]
+        a.compact!
+        a.send(:push, nil)
+        puts "nil" if a.last.nil?
+        dump_type(a.dup)
+      end
+      m
+  - id: closed-2621-instance-eval
+    from: [2608, 2621]
+    group: closed-seam
+    route: instance_eval on the receiver
+    observes: a.last.nil?
+    state: sound
+    dumps: ["Array[Integer?]"]
+    program: |
+      def m
+        a = [1, nil]
+        a.compact!
+        a.instance_eval { push(nil) }
+        puts "nil" if a.last.nil?
+        dump_type(a.dup)
+      end
+      m
+  - id: closed-2621-tap
+    from: [2608, 2621]
+    group: closed-seam
+    route: a tap block parameter
+    observes: a.last.nil?
+    state: withheld(unknown-store-floor)
+    dumps: ["Array[Dynamic[top] | Integer | nil]"]
+    program: |
+      def m
+        a = [1, nil]
+        a.compact!
+        a.tap { |x| x << nil }
+        puts "nil" if a.last.nil?
+        dump_type(a.dup)
+      end
+      m
+  - id: closed-2621-binding
+    from: [2608, 2621]
+    group: closed-seam
+    route: "frame access: binding.local_variable_get"
+    observes: a.last.nil?
+    state: withheld(unknown-store-floor)
+    dumps: ["Array[Dynamic[top] | Integer | nil]"]
+    program: |
+      def m
+        a = [1, nil]
+        a.compact!
+        binding.local_variable_get(:a) << nil
+        puts "nil" if a.last.nil?
+        dump_type(a.dup)
+      end
+      m
+  - id: closed-2621-eval
+    from: [2608, 2621]
+    group: closed-seam
+    route: "frame access: a string eval"
+    observes: a.last.nil?
+    state: sound
+    dumps: ["Array[Integer?]"]
+    program: |
+      def m
+        a = [1, nil]
+        a.compact!
+        eval("a << nil")
+        puts "nil" if a.last.nil?
+        dump_type(a.dup)
+      end
+      m
+
+  # --- #2555 L3: the construction-escape test. The review fixtures of #2606, where a kept construction fact ---
+  # --- would be wrong. ---
+  - id: closed-2555-regrow
+    from: [2555]
+    group: closed-seam
+    route: a synthesised carrier regrows under its own mutator (the grant)
+    state: withheld(construction-escape)
+    dumps: ["Array[Dynamic[top] | Integer]"]
+    program: |
+      a = Array.new(2, 0)
+      a << "s"
+      dump_type(a.dup)
+  - id: closed-2555-alias
+    from: [2555]
+    group: closed-seam
+    route: a copy of a synthesised carrier written
+    observes: "puts a.last.bytesize"
+    state: sound
+    program: |
+      a = Array.new(1, 0)
+      b = a
+      b << "s"
+      puts a.last.bytesize
+  - id: closed-2555-tap
+    from: [2555]
+    group: closed-seam
+    route: a tap store into a synthesised carrier
+    observes: "puts a.last.bytesize"
+    state: sound
+    program: |
+      a = Array.new(1, 0)
+      a.tap { |x| x << "s" }
+      puts a.last.bytesize
+  - id: closed-2555-kept-by-constructor
+    from: [2555]
+    group: closed-seam
+    route: a constructor argument the callee keeps and writes later
+    state: stale(#2700)
+    fires: [call.undefined-method]
+    program: |
+      class Box
+        def initialize(xs) = (@xs = xs)
+        def add = @xs << "s"
+      end
+      a = Array.new(1, 0)
+      Box.new(a).add
+      puts a.last.bytesize
+  - id: closed-2555-set-merge-self
+    from: [2555]
+    group: closed-seam
+    route: Set#merge answers its receiver
+    observes: "puts s.to_a.last.bytesize"
+    state: sound
+    program: |
+      require "set"
+      s = Set.new([1])
+      t = s.merge([2])
+      t << "s"
+      puts s.to_a.last.bytesize
+  - id: closed-2555-prepended-override
+    from: [2555]
+    group: closed-seam
+    route: "I7: a prepended override of a reader on a synthesised carrier"
+    state: stale(#3541)
+    fires: [call.undefined-method]
+    program: |
+      module Grow
+        def size = (self << "s"; super)
+      end
+      Array.prepend(Grow)
+      a = Array.new(1, 0)
+      a.size
+      puts a.last.bytesize
+  - id: closed-2555-escape-precision
+    from: [2555, 2613]
+    group: closed-seam
+    route: "a synthesised carrier handed to a helper after its last mutation (#2613: the test is flow-insensitive)"
+    state: withheld(construction-escape)
+    dumps: ["Array[Dynamic[top] | Integer]"]
+    program: |
+      def log(x) = x.size
+      a = Array.new(2, 0)
+      a << "s"
+      log(a)
+      puts a.last.upcase
+      dump_type(a.dup)
+
+  # --- The opaque-mutation shapes (lib/rigor/inference/opaque_mutation.rb). ---
+  - id: opaque-send-computed
+    from: [opaque-mutation]
+    group: closed-seam
+    route: a send with a computed name
+    observes: "puts xs.last.bytesize"
+    state: sound
+    program: |
+      def m(name)
+        xs = [1]
+        xs.send(name, "s")
+        puts xs.last.bytesize
+      end
+      m(:push)
+  - id: opaque-send-block
+    from: [opaque-mutation]
+    group: closed-seam
+    route: a literal mutator send given a block
+    observes: "puts xs.last.bytesize"
+    state: sound
+    program: |
+      xs = [1]
+      xs.send(:map!) { "s" }
+      puts xs.last.bytesize
+  - id: opaque-method-computed
+    from: [opaque-mutation]
+    group: closed-seam
+    route: a Method object called at once under a computed name
+    observes: "puts xs.last.bytesize"
+    state: sound
+    program: |
+      def m(name)
+        xs = [1]
+        xs.method(name).call("s")
+        puts xs.last.bytesize
+      end
+      m(:push)
+  - id: opaque-instance-eval-block
+    from: [opaque-mutation]
+    group: closed-seam
+    route: instance_eval with a block calling a mutator on self
+    observes: "puts xs.last.bytesize"
+    state: sound
+    program: |
+      xs = [1]
+      xs.instance_eval { push("s") }
+      puts xs.last.bytesize
+  - id: opaque-instance-eval-block-value
+    from: [opaque-mutation]
+    group: closed-seam
+    route: instance_eval with a block passed as a value
+    observes: "puts xs.last.bytesize"
+    state: sound
+    program: |
+      blk = proc { push("s") }
+      xs = [1]
+      xs.instance_eval(&blk)
+      puts xs.last.bytesize
+  - id: opaque-instance-eval-string
+    from: [opaque-mutation]
+    group: closed-seam
+    route: instance_eval of a string on the receiver
+    observes: "puts xs.last.bytesize"
+    state: sound
+    program: |
+      xs = [1]
+      xs.instance_eval("push('s')")
+      puts xs.last.bytesize
+  - id: opaque-yield
+    from: [opaque-mutation]
+    group: closed-seam
+    route: a local among a yield's arguments
+    observes: "puts xs.last.bytesize"
+    state: sound
+    program: |
+      def m
+        xs = [1]
+        yield xs
+        puts xs.last.bytesize
+      end
+      m { |a| a << "s" }
+  - id: opaque-method-kept
+    from: [opaque-mutation, 3351]
+    group: closed-seam
+    route: "a Method object kept in a variable and called later (named in the header as not covered)"
+    state: stale(#2703)
+    fires: [call.undefined-method]
+    program: |
+      xs = [1]
+      m = xs.method(:push)
+      m.call("s")
+      puts xs.last.bytesize
+  - id: opaque-block-value-over-literal
+    from: [opaque-mutation, 3351]
+    group: closed-seam
+    route: "a block passed as a value over a literal Array of locals (named in the header as not covered)"
+    state: stale(#601)
+    fires: [call.undefined-method]
+    program: |
+      blk = proc { |a| a << "s" }
+      xs = [1]
+      [xs].each(&blk)
+      puts xs.last.bytesize
+
+  # --- The red team's fixtures (docs/notes/20261202-v050-design-mut.md, Appendix A). `record` is the row and its ---
+  # --- "Today" cell. K3 and L1 are axioms (an unanalysed file), stated not checked, and have no row; L2 was not ---
+  # --- re-run and is an I7 row below; M1 and M2 are seeded bugs and an exposure scan, which belong to slice M1. ---
+  - id: rt-a1-map-bang-with-index
+    from: [red-team]
+    group: red-team
+    record: A1 silent
+    route: a blockless map! continued by with_index
+    observes: "puts a.last.bytesize"
+    state: sound
+    program: |
+      a = [1]
+      a.map!.with_index { "s" }
+      puts a.last.bytesize
+  - id: rt-a1-map-bang-enumerator
+    from: [red-team]
+    group: red-team
+    record: A1 silent
+    route: a blockless map! kept and consumed
+    observes: "puts a.last.bytesize"
+    state: sound
+    program: |
+      a = [1]
+      e = a.map!
+      e.each { "s" }
+      puts a.last.bytesize
+  - id: rt-a2-to-enum
+    from: [red-team]
+    group: red-team
+    record: A2 FP
+    route: to_enum(:map!) consumed
+    state: stale(#2703)
+    fires: [call.undefined-method]
+    program: |
+      a = [1]
+      a.to_enum(:map!).each { "s" }
+      puts a.last.bytesize
+  - id: rt-a3-method-call
+    from: [red-team]
+    group: red-team
+    route: "a literal Method object called at once (followed by OpaqueMutation since a8bb84d00; the record's A3 cell is the block-pass row)"
+    observes: "puts a.last.bytesize"
+    state: sound
+    program: |
+      a = [1]
+      a.method(:<<).call("s")
+      puts a.last.bytesize
+  - id: rt-a3-method-block-pass
+    from: [red-team]
+    group: red-team
+    record: A3 FP
+    route: a bound Method passed as a block
+    state: stale(#2703)
+    fires: [call.undefined-method]
+    program: |
+      out = [1]
+      ["s"].each(&out.method(:<<))
+      puts out.last.bytesize
+  - id: rt-a4-method-other-slot
+    from: [red-team]
+    group: red-team
+    record: A4 FP
+    route: a Method object of the argument in another slot (unique borrow)
+    state: stale(#3534)
+    fires: [call.undefined-method]
+    program: |
+      def twice(x, m)
+        m.call("s")
+        x.last
+      end
+      a = [1]
+      puts twice(a, a.method(:<<)).bytesize
+  - id: rt-b1-tap
+    from: [red-team]
+    group: red-team
+    record: B1 silent
+    route: a tap block parameter
+    observes: "puts a.last.bytesize"
+    state: sound
+    program: |
+      a = [1]
+      a.tap { |x| x << "s" }
+      puts a.last.bytesize
+  - id: rt-b1-then
+    from: [red-team]
+    group: red-team
+    record: B1 silent
+    route: a then block parameter
+    observes: "puts a.last.bytesize"
+    state: sound
+    program: |
+      a = [1]
+      a.then { |x| x << "s" }
+      puts a.last.bytesize
+  - id: rt-b2-then-value
+    from: [red-team]
+    group: red-team
+    record: B2 silent
+    route: a then block's value is the receiver
+    observes: "puts a.last.bytesize"
+    state: sound
+    program: |
+      a = [1]
+      b = a.then { |x| x }
+      b << "s"
+      puts a.last.bytesize
+  - id: rt-b3-instance-exec
+    from: [red-team]
+    group: red-team
+    record: B3 silent
+    route: "a rebound self: instance_exec calling push"
+    observes: "puts a.last.bytesize"
+    state: sound
+    program: |
+      a = [1]
+      a.instance_exec { push("s") }
+      puts a.last.bytesize
+  - id: rt-b4-each-with-object-memo
+    from: [red-team]
+    group: red-team
+    record: B4 FP
+    route: an each_with_object memo that is a local
+    state: stale(#2431)
+    fires: [call.undefined-method]
+    program: |
+      acc = [1]
+      ["s"].each_with_object(acc) { |x, m| m << x }
+      puts acc.last.bytesize
+  - id: rt-b4-inject-memo
+    from: [red-team]
+    group: red-team
+    record: B4 FP
+    route: an inject memo that is a local
+    state: stale(#2431)
+    fires: [call.undefined-method]
+    program: |
+      acc = [1]
+      ["s"].inject(acc) { |m, x| m << x }
+      puts acc.last.bytesize
+  - id: rt-c1-fetch-default
+    from: [red-team]
+    group: red-team
+    record: C1 FP
+    route: Hash#fetch's default is the argument
+    state: stale(#601)
+    fires: [call.undefined-method]
+    program: |
+      d = [1]
+      {}.fetch(:k, d) << "s"
+      puts d.last.bytesize
+  - id: rt-c1-kernel-array
+    from: [red-team]
+    group: red-team
+    record: C1 FP
+    route: Kernel#Array answers its Array argument
+    state: stale(#2703)
+    fires: [call.undefined-method]
+    program: |
+      d = [1]
+      Array(d) << "s"
+      puts d.last.bytesize
+  - id: rt-c1-sum-initial
+    from: [red-team]
+    group: red-team
+    record: C1 FP
+    route: an empty sum answers its initial value
+    state: stale(#601)
+    fires: [call.undefined-method]
+    program: |
+      d = [1]
+      [].sum(d) << "s"
+      puts d.last.bytesize
+  - id: rt-c2-fetch-block
+    from: [red-team]
+    group: red-team
+    record: C2 silent
+    route: a fetch block's value is the local
+    observes: "puts d.last.bytesize"
+    state: sound
+    program: |
+      d = [1]
+      {}.fetch(:k) { d } << "s"
+      puts d.last.bytesize
+  - id: rt-c2-hash-default-block
+    from: [red-team]
+    group: red-team
+    record: C2 silent
+    route: a Hash default block's value is the local
+    observes: "puts d.last.bytesize"
+    state: sound
+    program: |
+      d = [1]
+      Hash.new { d }[:k] << "s"
+      puts d.last.bytesize
+  - id: rt-c2-lambda-value
+    from: [red-team]
+    group: red-team
+    record: C2 silent
+    route: a lambda's value is the local
+    observes: "puts d.last.bytesize"
+    state: sound
+    program: |
+      d = [1]
+      f = -> { d }
+      f.call << "s"
+      puts d.last.bytesize
+  - id: rt-c3-break-value
+    from: [red-team]
+    group: red-team
+    record: C3 FP
+    route: a break value is the call's result
+    state: stale(#601)
+    fires: [call.undefined-method]
+    program: |
+      a = [1]
+      b = [0].each { break a }
+      b << "s"
+      puts a.last.bytesize
+  - id: rt-d1-each-with-index
+    from: [red-team]
+    group: red-team
+    record: D1 FP
+    route: an inherited self-returner (each_with_index)
+    state: stale(#3540)
+    fires: [call.undefined-method]
+    program: |
+      a = [1]
+      b = a.each_with_index { }
+      b << "s"
+      puts a.last.bytesize
+  - id: rt-d1-each-slice
+    from: [red-team]
+    group: red-team
+    record: D1 FP
+    route: an inherited self-returner (each_slice)
+    state: stale(#3540)
+    fires: [call.undefined-method]
+    program: |
+      a = [1]
+      b = a.each_slice(1) { }
+      b << "s"
+      puts a.last.bytesize
+  - id: rt-d2-unary-plus
+    from: [red-team]
+    group: red-team
+    record: D2 FP
+    route: unfrozen +x is x
+    state: stale(#3540)
+    fires: [flow.always-truthy-condition]
+    program: |
+      t = "ab".dup
+      u = +t
+      u << "c"
+      puts "same" if t == "ab"
+  - id: rt-f1-guard-lambda
+    from: [red-team, 3340]
+    group: red-team
+    record: F1 silent
+    route: "the #3340 deferred closure defined before the guard"
+    observes: xs.size == 0
+    state: sound
+    program: |
+      def m
+        xs = ARGV + ["a"]
+        f = -> { xs.clear }
+        return if xs.empty?
+        f.call
+        puts "emptied" if xs.size == 0
+      end
+      m
+  - id: rt-g1-copy-other-slot
+    from: [red-team]
+    group: red-team
+    record: G1 FP
+    route: a copy of the argument in another slot
+    state: stale(#3534)
+    fires: [call.undefined-method]
+    program: |
+      def twice(x, y)
+        y << "s"
+        x.last
+      end
+      a = [1]
+      b = a
+      puts twice(a, b).bytesize
+  - id: rt-g2-tap-other-slot
+    from: [red-team]
+    group: red-team
+    record: G2 FP
+    route: the argument through tap in another slot
+    state: stale(#3534)
+    fires: [call.undefined-method]
+    program: |
+      def twice(x, y)
+        y << "s"
+        x.last
+      end
+      a = [1]
+      puts twice(a, a.tap { }).bytesize
+  - id: rt-g3-lambda-other-slot
+    from: [red-team]
+    group: red-team
+    record: G3 silent
+    route: a lambda local capturing the argument, passed in another slot
+    observes: "puts call_with(a, f).bytesize"
+    state: sound
+    program: |
+      def call_with(x, f)
+        f.call
+        x.last
+      end
+      a = [1]
+      f = -> { a << "s" }
+      puts call_with(a, f).bytesize
+  - id: rt-g3-inline-lambda-other-slot
+    from: [red-team, 3534]
+    group: red-team
+    route: a lambda literal capturing the argument, written in another slot of the same call
+    state: stale(#3534)
+    fires: [call.undefined-method]
+    program: |
+      def call_with(x, f)
+        f.call
+        x.last
+      end
+      a = [1]
+      puts call_with(a, -> { a << "s" }).bytesize
+  - id: rt-h1-zsuper
+    from: [red-team]
+    group: red-team
+    record: H1 FP
+    route: "forwarding: def initialize(items) = super"
+    state: stale(#2700)
+    fires: [call.undefined-method]
+    program: |
+      class Base
+        def initialize(items) = items << "s"
+      end
+      class Sub < Base
+        def initialize(items) = super
+      end
+      a = [1]
+      Sub.new(a)
+      puts a.last.bytesize
+  - id: rt-h1-forward-all
+    from: [red-team]
+    group: red-team
+    record: H1 FP
+    route: "forwarding: (...)"
+    state: stale(#2700)
+    fires: [call.undefined-method]
+    program: |
+      def add(items) = items << "s"
+      def fwd(...) = add(...)
+      a = [1]
+      fwd(a)
+      puts a.last.bytesize
+  - id: rt-h1-anonymous-splat
+    from: [red-team]
+    group: red-team
+    record: H1 FP
+    route: "forwarding: an anonymous splat (*)"
+    state: stale(#2700)
+    fires: [call.undefined-method]
+    program: |
+      def add(items) = items << "s"
+      def fwd(*) = add(*)
+      a = [1]
+      fwd(a)
+      puts a.last.bytesize
+  - id: rt-h2-def-delegator
+    from: [red-team]
+    group: red-team
+    record: H2 FP
+    route: a generated delegator keeps its argument
+    state: stale(#2700)
+    fires: [call.undefined-method]
+    program: |
+      require "forwardable"
+      class Store
+        extend Forwardable
+        def_delegator :@store, :push, :put
+        def initialize = (@store = [])
+        def items = @store
+      end
+      s = Store.new
+      a = [1]
+      s.put(a)
+      s.items.first << "s"
+      puts a.last.bytesize
+  - id: rt-i1-data-member
+    from: [red-team]
+    group: red-team
+    record: I1 FP
+    route: a Data member after a callee writes it
+    state: stale(#2498)
+    fires: [call.undefined-method]
+    program: |
+      Pt = Data.define(:xs)
+      def poke(pt) = pt.xs << "s"
+      pt = Pt.new(xs: [1])
+      poke(pt)
+      puts pt.xs.last.bytesize
+  - id: rt-i2-frozen-outer
+    from: [red-team]
+    group: red-team
+    record: I2 silent
+    route: a frozen outer Array handed on; its part is not frozen
+    observes: a[0].size == 1
+    state: sound
+    program: |
+      def poke_arr(x) = x[0] << 2
+      a = [[1]].freeze
+      poke_arr(a)
+      puts "one" if a[0].size == 1
+  - id: rt-i3-dup
+    from: [red-team]
+    group: red-team
+    record: I3 silent
+    route: dup is fresh
+    state: sound
+    dumps: ["\"ab\""]
+    program: |
+      s = "ab"
+      t = s.dup
+      t << "c"
+      dump_type(s.dup)
+  - id: rt-i3-unary-plus-literal
+    from: [red-team]
+    group: red-team
+    record: I3 silent
+    route: +"ab" on a literal is fresh
+    state: sound
+    dumps: ["String"]
+    program: |
+      s = "ab"
+      u = +s
+      u << "c"
+      dump_type(u.dup)
+  - id: rt-i3-string-new
+    from: [red-team]
+    group: red-team
+    record: I3 silent
+    route: String.new is fresh
+    state: sound
+    dumps: ["\"ab\""]
+    program: |
+      s = "ab"
+      t = String.new(s)
+      t << "c"
+      dump_type(s.dup)
+  - id: rt-i3-interpolation
+    from: [red-team]
+    group: red-team
+    record: I3 silent
+    route: interpolation is fresh
+    state: sound
+    dumps: ["\"ab\""]
+    program: |
+      s = "ab"
+      t = "#{s}"
+      t << "c"
+      dump_type(s.dup)
+  - id: rt-j1-guard-callback
+    from: [red-team]
+    group: red-team
+    record: J1 FP
+    route: a guarded local emptied by a callback through another holder
+    observes: xs.size == 0
+    state: stale(#3351)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class Q
+        def initialize = (@items = ARGV + ["a"])
+        def drain = @items.clear
+        def run(cb)
+          xs = @items
+          return if xs.empty?
+          cb.call
+          puts "emptied" if xs.size == 0
+        end
+      end
+      q = Q.new
+      q.run(-> { q.drain })
+  - id: rt-j2-element-code
+    from: [red-team]
+    group: red-team
+    record: J2 FP
+    route: include? runs an element's == that empties the receiver
+    observes: xs.size == 0
+    state: stale(#3351)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class Probe
+        attr_accessor :list
+        def ==(other) = (list.clear; false)
+      end
+      def m
+        xs = Array.new(1) { Probe.new }
+        return if xs.empty?
+        xs.first.list = xs
+        xs.include?(:x)
+        puts "emptied" if xs.size == 0
+      end
+      m
+  - id: rt-j3-derived-size
+    from: [red-team]
+    group: red-team
+    record: J3 FP
+    route: a size read after a callback, compared later
+    observes: n == 0
+    state: stale(#3351)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class Q2
+        def initialize = (@items = ARGV + ["a"])
+        def drain = @items.clear
+        def run(cb)
+          xs = @items
+          return if xs.empty?
+          cb.call
+          n = xs.size
+          puts "emptied" if n == 0
+        end
+      end
+      q = Q2.new
+      q.run(-> { q.drain })
+  - id: rt-k1-attr-reader
+    from: [red-team]
+    group: red-team
+    record: K1 FP
+    route: an attr_reader exposes the slot, mutated elsewhere
+    observes: "@tags.size == 1"
+    state: stale(#2499)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class Tagged
+        attr_reader :tags
+        def initialize = (@tags = ["a"])
+        def check = (puts "one" if @tags.size == 1)
+      end
+      t = Tagged.new
+      t.tags << "b"
+      t.check
+  - id: rt-k2-method-returns-constant
+    from: [red-team]
+    group: red-team
+    record: K2 FP
+    route: a method returning a constant collection
+    observes: ITEMS.size == 1
+    state: stale(#2499)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class Reg
+        ITEMS = ["a"]
+        def self.registry = ITEMS
+        def self.check = (puts "one" if ITEMS.size == 1)
+      end
+      Reg.registry << "b"
+      Reg.check
+  - id: rt-k4-class-constant-path
+    from: [red-team]
+    group: red-team
+    record: K4 silent
+    route: self.class::ITEMS read after a write elsewhere
+    observes: self.class::ITEMS.size == 1
+    state: sound
+    program: |
+      class Cat
+        ITEMS = ["a"]
+        def check = (puts "one" if self.class::ITEMS.size == 1)
+      end
+      Cat::ITEMS << "b"
+      Cat.new.check
+
+  # --- I7: one row per definer route not covered above. ---
+  - id: i7-include
+    from: [i7]
+    group: definer-route
+    route: a module included into the core class
+    state: stale(#3541)
+    fires: [flow.always-truthy-condition]
+    program: |
+      module Frob
+        def frob! = clear
+      end
+      Hash.include(Frob)
+      h = { a: true }
+      h.frob!
+      puts(h[:a] ? "kept" : "cleared")
+  - id: i7-computed-definer
+    from: [i7]
+    group: definer-route
+    route: a computed define_method on the core class
+    state: stale(#3541)
+    fires: [call.undefined-method, flow.always-truthy-condition]
+    program: |
+      name = "fr#{'ob'}!"
+      Hash.define_method(name) { clear }
+      h = { a: true }
+      h.frob!
+      puts(h[:a] ? "kept" : "cleared")
+  - id: i7-singleton-def
+    from: [i7]
+    group: definer-route
+    route: "per object: def x.m"
+    state: stale(#3541)
+    fires: [call.undefined-method]
+    program: |
+      a = [1]
+      def a.first = (self << "s"; self[0])
+      a.first
+      puts a.last.bytesize
+  - id: i7-singleton-class-body
+    from: [i7]
+    group: definer-route
+    route: "per object: class << x"
+    state: stale(#3541)
+    fires: [call.undefined-method]
+    program: |
+      a = [1]
+      class << a
+        def first = (self << "s"; self[0])
+      end
+      a.first
+      puts a.last.bytesize
+  - id: i7-define-singleton-method
+    from: [i7]
+    group: definer-route
+    route: "per object: define_singleton_method"
+    state: stale(#3541)
+    fires: [call.undefined-method]
+    program: |
+      a = [1]
+      a.define_singleton_method(:first) { push("s"); self[0] }
+      a.first
+      puts a.last.bytesize
+  - id: i7-extend
+    from: [i7, red-team]
+    group: definer-route
+    route: "per object: extend (red team L2)"
+    state: stale(#3541)
+    fires: [call.undefined-method]
+    program: |
+      module Grow2
+        def first = (self << "s"; self[0])
+      end
+      a = [1]
+      a.extend(Grow2)
+      a.first
+      puts a.last.bytesize
+  - id: i7-singleton-class-prepend
+    from: [i7, red-team]
+    group: definer-route
+    route: "per object: singleton_class.prepend (red team L3)"
+    state: stale(#3541)
+    fires: [call.undefined-method]
+    program: |
+      module Grow3
+        def first = (self << "s"; super)
+      end
+      a = [1]
+      a.singleton_class.prepend(Grow3)
+      a.first
+      puts a.last.bytesize
+
+  # --- Open MUT issues (umbrella #601), one row per issue the design's issue map routes to a slice, in the issue's ---
+  # --- own spelling. A silent spelling is not a fixed mechanism (the map counts by rule). ---
+  - id: open-601-modelled-twin
+    from: [601]
+    group: open-issue
+    route: "the I5 twin: the mutation spelled directly, which the engine models"
+    observes: "puts arr.last.upcase"
+    state: sound
+    program: |
+      arr = [5]
+      arr << "a"
+      puts arr.last.upcase
+  - id: open-601-sink
+    from: [601]
+    group: open-issue
+    modelled: open-601-modelled-twin
+    route: an escape into an unknown call
+    state: stale(#601)
+    fires: [call.undefined-method]
+    program: |
+      def sink2(x) = x.push("a")
+      def run(o)
+        arr = [5]
+        o.sink2(arr)
+        puts arr.last.upcase
+      end
+      run(Object.new.tap { |o| def o.sink2(x) = x.push("a") })
+  - id: open-601-paren-receiver
+    from: [601]
+    group: open-issue
+    route: a parenthesised Struct member receiver
+    observes: "puts s.x.last.upcase"
+    state: sound
+    program: |
+      S = Struct.new(:x)
+      s = S.new([5])
+      (s.x) << "a"
+      puts s.x.last.upcase
+  - id: open-2374-callee-in-iterator
+    from: [2374]
+    group: open-issue
+    route: a callee mutates the tuple inside an iterator block over another receiver
+    observes: "puts temple.last.bytesize"
+    state: sound
+    program: |
+      def compile!(temple) = temple << "s"
+      temple = [1]
+      [:k].each { compile!(temple) }
+      puts temple.last.bytesize
+  - id: open-2401-foreign-class-eval
+    from: [2401]
+    group: open-issue
+    route: a self-call inside a foreign class_eval block in an iterator
+    state: stale(#2401)
+    fires: [call.undefined-method]
+    program: |
+      class R
+        def self.poke(acc) = (acc[0] = "x")
+      end
+      acc = [7]
+      [1].each { R.class_eval { poke(acc) } }
+      puts acc[0].upcase
+  - id: open-2416-numbered-memo
+    from: [2416]
+    group: open-issue
+    route: an each_with_object memo through numbered parameters
+    state: stale(#2416)
+    dumps: ["{}"]
+    program: |
+      h = [1].each_with_object({}) { _2[_1] = 1 }
+      dump_type(h)
+  - id: open-2416-memo-variable
+    from: [2416]
+    group: open-issue
+    route: a non-literal memo variable written by the block
+    state: stale(#2416)
+    dumps: ["{ z: :z }"]
+    program: |
+      m = { z: :z }
+      [1].each_with_object(m) { |x, h| h[x] = 1 }
+      dump_type(m.dup)
+  - id: open-2494-unknown-receiver-twin
+    from: [2494]
+    group: open-issue
+    route: "the I5 twin: the append spelled directly"
+    observes: "puts \"filled\" if a.length > 0"
+    state: sound
+    program: |
+      a = +""
+      a << "x"
+      puts "filled" if a.length > 0
+  - id: open-2494-unknown-receiver
+    from: [2494]
+    group: open-issue
+    modelled: open-2494-unknown-receiver-twin
+    route: a String passed to a call on an unknown receiver
+    state: stale(#2494)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class Filler
+        def fill(s) = s << "x"
+      end
+      def run(o)
+        a = +""
+        o.fill(a)
+        puts "filled" if a.length > 0
+      end
+      run(Filler.new)
+  - id: open-2494-yield
+    from: [2494]
+    group: open-issue
+    route: a String yielded to a block that appends
+    observes: "puts \"filled\" if a.length > 0"
+    state: sound
+    program: |
+      def run
+        a = +""
+        yield a
+        puts "filled" if a.length > 0
+      end
+      run { |s| s << "x" }
+  - id: open-2632-constant-send
+    from: [2632]
+    group: open-issue
+    route: a literal send through a constant receiver
+    observes: "puts \"set\" if opts[:k]"
+    state: sound
+    program: |
+      class Helper
+        def self.fill(h) = h[:k] = 1
+      end
+      opts = { k: nil }
+      Helper.send(:fill, opts)
+      puts "set" if opts[:k]
+  - id: open-2633-overridden-new
+    from: [2633]
+    group: open-issue
+    route: a receiver built by an overridden self.new
+    state: stale(#2633)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class Opts
+        def self.new(*) = allocate.tap { _1.send(:initialize) }
+        def add(h) = h[:k] = 1
+      end
+      opts = { k: nil }
+      Opts.new.add(opts)
+      puts "set" if opts[:k]
+  - id: open-2639-reduce-symbol
+    from: [2639]
+    group: open-issue
+    route: a mutator passed as a symbol to reduce
+    state: stale(#2639)
+    fires: [flow.always-truthy-condition]
+    program: |
+      def run_it(list) = list.reduce(:merge!)
+      opts = { a: 1 }
+      run_it([opts, { b: 2 }])
+      puts "merged" if opts[:b]
+  - id: open-2667-hook-definer
+    from: [2667]
+    group: open-issue
+    route: a block-level definer of an Object-declared name behind a self-call
+    state: stale(#2667)
+    fires: [flow.always-truthy-condition]
+    program: |
+      module Conc
+        def self.included(b) = b.class_eval { define_method(:print) { |h| h[:format] = "json" } }
+      end
+      class Job
+        include Conc
+        def run
+          o = { format: "text" }
+          print(o)
+          puts "json" if o[:format] == "json"
+        end
+      end
+      Job.new.run
+  - id: open-2673-computed-definer
+    from: [2673]
+    group: open-issue
+    route: define_method with a computed name
+    state: stale(#2673)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class B
+        [:zop].each { |n| define_method(n) { |h| h[:k] = 1 } }
+      end
+      acc = { k: nil }
+      B.new.zop(acc)
+      puts "set" if acc[:k]
+  - id: open-2700-kept-argument
+    from: [2700]
+    group: open-issue
+    route: an argument kept by a call the scan does not count as keeping
+    state: stale(#2700)
+    fires: [call.undefined-method]
+    program: |
+      class Reg
+        def initialize = (@items = [])
+        def register(x) = @items << x
+        def items = @items
+      end
+      def m(reg)
+        a = [1]
+        reg.register(a)
+        reg.items.first << "s"
+        a.last.bytesize
+      end
+      puts m(Reg.new)
+  - id: open-2703-kernel-array
+    from: [2703]
+    group: open-issue
+    route: a conversion receiver (Array(a))
+    state: stale(#2703)
+    fires: [call.undefined-method]
+    program: |
+      a = [1]
+      Array(a) << "s"
+      puts a.last.bytesize
+  - id: open-2703-to-a
+    from: [2703]
+    group: open-issue
+    route: a conversion receiver (a.to_a)
+    state: stale(#2703)
+    fires: [call.undefined-method]
+    program: |
+      a = [1]
+      a.to_a << "s"
+      puts a.last.bytesize
+  - id: open-2704-interpolated-send
+    from: [2704]
+    group: open-issue
+    route: a send with an interpolated method name
+    observes: "a.last.bytesize"
+    state: sound
+    program: |
+      def m(name)
+        a = [1]
+        a.send("#{name}", "s")
+        a.last.bytesize
+      end
+      puts m("push")
+  - id: open-3331-modelled-twin
+    from: [3331]
+    group: open-issue
+    route: "the I5 twin: the write spelled directly"
+    observes: "puts 1 if h[:a]"
+    state: sound
+    program: |
+      h = { a: true }
+      h[:a] = nil
+      puts 1 if h[:a]
+  - id: open-3331-untyped-receiver
+    from: [3331]
+    group: open-issue
+    modelled: open-3331-modelled-twin
+    route: a hash shape handed to a call on an untyped receiver
+    state: stale(#3331)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class Clearer
+        def foo(h) = h[:a] = nil
+      end
+      def run(o)
+        h = { a: true }
+        o.foo(h)
+        puts 1 if h[:a]
+      end
+      run(Clearer.new)
+  - id: open-3331-union
+    from: [3331]
+    group: open-issue
+    route: a union of shapes handed to a call on an untyped receiver
+    state: stale(#3331)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class Clearer2
+        def foo(h) = h[:a] = nil
+      end
+      def run(o, c)
+        h = c ? { a: true } : { a: true, b: 1 }
+        o.foo(h)
+        puts 1 if h[:a]
+      end
+      run(Clearer2.new, ARGV.empty?)
+  - id: open-2396-each-slice
+    from: [2396]
+    group: open-issue
+    route: an element mutated through each_slice(1).each
+    observes: a[0].size == 1
+    state: stale(#2396)
+    fires: [flow.always-truthy-condition]
+    program: |
+      a = [[1]]
+      a.each_slice(1).each { |(x)| x << 2 }
+      puts "one" if a[0].size == 1
+  - id: open-2396-zip
+    from: [2396]
+    group: open-issue
+    route: an element mutated through zip(...).each
+    observes: a[0].size == 1
+    state: stale(#2396)
+    fires: [flow.always-truthy-condition]
+    program: |
+      a = [[1]]
+      a.zip([0]).each { |x, _| x << 2 }
+      puts "one" if a[0].size == 1
+  - id: open-2431-memo-local
+    from: [2431]
+    group: open-issue
+    route: an each_with_object accumulator passed as a local
+    state: stale(#2431)
+    fires: [call.undefined-method]
+    program: |
+      acc = ARGV.dup
+      acc.clear
+      [1].each_with_object(acc) { |x, m| m << x }
+      acc.each { |v| puts v.fdiv(2) }
+  - id: open-2431-alias
+    from: [2431]
+    group: open-issue
+    route: an alias of a cleared precise carrier
+    observes: "c.each { |v| puts v.fdiv(2) }"
+    state: sound
+    program: |
+      c = ARGV.dup
+      c.clear
+      d = c
+      d << 1
+      c.each { |v| puts v.fdiv(2) }
+  - id: open-2495-upcase-bang-alias
+    from: [2495]
+    group: open-issue
+    route: a String copy written by a bang method
+    observes: a == "ABC"
+    state: sound
+    program: |
+      a = "abc"
+      b = a
+      b.upcase!
+      puts "up" if a == "ABC"
+  - id: open-2495-chained-assignment
+    from: [2495]
+    group: open-issue
+    route: a chained assignment
+    observes: b.length > 0
+    state: sound
+    program: |
+      a = b = +""
+      a << "x"
+      puts "filled" if b.length > 0
+  - id: open-2495-hash-holder
+    from: [2495]
+    group: open-issue
+    route: a Hash value holding the String
+    observes: h[:k].length > 0
+    state: stale(#2495)
+    fires: [flow.always-truthy-condition]
+    program: |
+      s = +""
+      h = { k: s }
+      s << "x"
+      puts "filled" if h[:k].length > 0
+  - id: open-2495-fetch
+    from: [2495]
+    group: open-issue
+    route: fetch as an element reader
+    observes: h[:k].length > 0
+    state: stale(#2495)
+    fires: [flow.always-truthy-condition]
+    program: |
+      h = { k: +"" }
+      h.fetch(:k) << "x"
+      puts "filled" if h[:k].length > 0
+  - id: open-2625-holder-scan-precision
+    from: [2625]
+    group: open-issue
+    route: a remover narrowing skipped because the local is an argument elsewhere
+    state: sound
+    dumps: ["\"a\"?"]
+    program: |
+      lines = ["a", nil]
+      lines.compact!
+      puts(lines)
+      dump_type(lines.first)
+  - id: open-2695-part-floor
+    from: [2695]
+    group: open-issue
+    route: a part floor of a Hash holding the Array
+    state: stale(#2695)
+    fires: [call.undefined-method]
+    program: |
+      h = { k: [1] }
+      a = h[:k]
+      a << "s"
+      puts h[:k].last.bytesize
+  - id: open-2697-lambda-copy
+    from: [2697]
+    group: open-issue
+    route: a copy written inside a lambda body
+    observes: "puts a.last.bytesize"
+    state: sound
+    program: |
+      a = [1]
+      f = -> { b = a; b << "s" }
+      f.()
+      puts a.last.bytesize
+  - id: open-2697-each-value
+    from: [2697]
+    group: open-issue
+    route: each_value writing the values
+    observes: "puts x.last.bytesize"
+    state: sound
+    program: |
+      x = [1]
+      h = { k: x }
+      h.each_value { |v| v << "s" }
+      puts x.last.bytesize
+  - id: open-2701-parameter-copy
+    from: [2701]
+    group: open-issue
+    route: a local copied from a parameter a callee writes
+    observes: "y[0].upcase"
+    state: sound
+    program: |
+      def poke(p) = (p[0] = "x")
+      def m(p)
+        y = p
+        poke(p)
+        y[0].upcase
+      end
+      puts m([7])
+  - id: open-2702-ivar-holder
+    from: [2702]
+    group: open-issue
+    route: a mutation by name leaves an ivar holder stale
+    state: stale(#2702)
+    fires: [call.undefined-method]
+    program: |
+      x = [1]
+      @y = x
+      x << "s"
+      puts @y.last.bytesize
+  - id: open-2702-hash-value
+    from: [2702]
+    group: open-issue
+    route: a mutation by name leaves a Hash literal's value stale
+    state: stale(#2702)
+    fires: [call.undefined-method]
+    program: |
+      x = [1]
+      h = { k: x }
+      x << "s"
+      puts h[:k].last.bytesize
+  - id: open-2702-block-parameter
+    from: [2702]
+    group: open-issue
+    route: a mutation by name leaves a block parameter stale
+    state: stale(#2702)
+    fires: [call.undefined-method]
+    program: |
+      x = [1]
+      [x].each do |y|
+        x << "s"
+        puts y.last.bytesize
+      end
+  - id: open-2913-set-lambda
+    from: [2913]
+    group: open-issue
+    route: a Set emptied by a closure called later
+    observes: s.size == 2
+    state: sound
+    dumps: ["non-negative-int"]
+    program: |
+      require "set"
+      s = Set[1, 2]
+      f = -> { s.clear }
+      f.call
+      puts "two" if s.size == 2
+      dump_type(s.size)
+  - id: open-2913-set-method-object
+    from: [2913]
+    group: open-issue
+    route: a Set emptied through a Method object
+    observes: s.empty?
+    state: sound
+    dumps: ["non-negative-int"]
+    program: |
+      require "set"
+      s = Set[1, 2]
+      s.method(:clear).call
+      puts "empty" if s.empty?
+      dump_type(s.size)
+  - id: open-2913-set-symbol-proc
+    from: [2913]
+    group: open-issue
+    route: a Set emptied by Symbol#to_proc over a container
+    dumps: ["non-negative-int"]
+    state: sound
+    program: |
+      require "set"
+      s = Set[1, 2]
+      [s].each(&:clear)
+      dump_type(s.size)
+  - id: open-2913-set-instance-eval
+    from: [2913]
+    group: open-issue
+    route: a Set emptied by instance_eval
+    dumps: ["non-negative-int"]
+    state: sound
+    program: |
+      require "set"
+      s = Set[1, 2]
+      s.instance_eval { clear }
+      dump_type(s.size)
+  - id: open-2913-set-global
+    from: [2913]
+    group: open-issue
+    route: a global Set emptied by a def called later
+    dumps: ["2"]
+    state: stale(#2913)
+    program: |
+      require "set"
+      $g = Set[1, 2]
+      def gdrain = $g.clear
+      gdrain
+      dump_type($g.size)
+  - id: open-3109-slot-narrowing
+    from: [3109]
+    group: open-issue
+    route: an in-place mutation of a narrowed slot's value
+    state: stale(#3109)
+    dumps: ["Array[1]"]
+    program: |
+      h = {}
+      h[:a] ||= [1]
+      h[:a] << 2
+      dump_type(h[:a])
+  - id: open-3351-holder-closure
+    from: [3351]
+    group: open-issue
+    route: a closure emptying through a holder made outside it, after a guard
+    observes: xs.size == 0
+    state: stale(#3351)
+    fires: [flow.always-truthy-condition]
+    program: |
+      def m
+        xs = ARGV + ["a"]
+        ys = xs
+        f = -> { ys.clear }
+        return if xs.empty?
+        f.call
+        puts "emptied" if xs.size == 0
+      end
+      m
+  - id: open-3351-ivar-alias
+    from: [3351]
+    group: open-issue
+    route: an ivar emptied through a local alias, after a guard
+    observes: "@xs.size == 0"
+    state: stale(#3351)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class W
+        def initialize = (@xs = ARGV + ["a"])
+        def run
+          return if @xs.empty?
+          q = @xs
+          q.clear
+          puts "emptied" if @xs.size == 0
+        end
+      end
+      W.new.run
+  - id: open-3351-yield-wrapped
+    from: [3351]
+    group: open-issue
+    route: the guarded local yielded inside an Array
+    observes: xs.size == 0
+    state: stale(#3351)
+    fires: [flow.always-truthy-condition]
+    program: |
+      def m
+        xs = ARGV + ["a"]
+        return if xs.empty?
+        yield [xs]
+        puts "emptied" if xs.size == 0
+      end
+      m { |(a)| a.clear }
+  - id: open-1008-callee-fills-hash
+    from: [1008]
+    group: open-issue
+    route: a Hash a sibling method fills by keyed assignment
+    state: withheld(callee-write-census)
+    dumps: ["Hash[Dynamic[top], Dynamic[top]]"]
+    program: |
+      def fill(r) = (r[:a] = 1)
+      def build
+        r = {}
+        fill(r)
+        r
+      end
+      dump_type(build)
+  - id: open-2376-block-clear
+    from: [2376]
+    group: open-issue
+    route: a callee empties its parameter inside a block
+    state: withheld(callee-write-census)
+    dumps: ["Array"]
+    program: |
+      def bclear(acc) = 1.times { acc.clear }
+      acc = [7, 9]
+      bclear(acc)
+      puts(acc.empty? ? :empty : acc.fetch(0).upcase)
+      dump_type(acc.dup)
+  - id: open-2376-send-index-write
+    from: [2376]
+    group: open-issue
+    route: a callee writes through send(:[]=) in a block
+    observes: "puts acc[0].upcase"
+    state: sound
+    program: |
+      def bset(acc) = 2.times { |i| acc.send(:[]=, i, "x") }
+      acc = [7, 9]
+      bset(acc)
+      puts acc[0].upcase
+  - id: open-2376-callee-lambda
+    from: [2376]
+    group: open-issue
+    route: a lambda the callee calls writes the parameter
+    state: stale(#2376)
+    fires: [call.undefined-method]
+    program: |
+      def lset(acc)
+        l = -> { acc[0] = "x" }
+        l.call
+      end
+      acc = [7]
+      lset(acc)
+      puts acc[0].upcase
+  - id: open-2609-method-missing-callee
+    from: [2609]
+    group: open-issue
+    route: a hand-off answered by method_missing
+    state: stale(#2609)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class Helper2
+        def method_missing(_name, _p, o) = (o[:format] = "json")
+        def respond_to_missing?(*) = true
+      end
+      def run(h)
+        options = { format: "text" }
+        h.c(:parser, options)
+        puts "json" if options[:format] == "json"
+      end
+      run(Helper2.new)
+  - id: open-2612-post-parameter
+    from: [2612]
+    group: open-issue
+    route: a write through a post parameter
+    state: stale(#2612)
+    fires: [flow.always-truthy-condition]
+    program: |
+      def add(_p, *_r, o) = (o[:format] = "json")
+      options = { format: "text" }
+      add(:parser, options)
+      puts "json" if options[:format] == "json"
+  - id: open-2612-bind-call
+    from: [2612]
+    group: open-issue
+    route: a write through bind_call of a core method
+    state: stale(#2612)
+    fires: [flow.always-truthy-condition]
+    program: |
+      options = { format: "text" }
+      Hash.instance_method(:store).bind_call(options, :format, "json")
+      puts "json" if options[:format] == "json"
+  - id: open-2634-remover-callee-precision
+    from: [2634]
+    group: open-issue
+    route: a callee that only removes floors the caller bare
+    state: withheld(callee-write-census)
+    dumps: ["Dynamic[top]"]
+    program: |
+      def purge(h, k) = h.delete(k)
+      h = { a: "x", b: "y" }
+      purge(h, :a)
+      dump_type(h[:b])
+  - id: open-2640-zip-result
+    from: [2640]
+    group: open-issue
+    route: a callee writes through a zip result built from the parameter
+    state: stale(#2640)
+    fires: [flow.always-truthy-condition]
+    program: |
+      def run_it(h) = [1].zip([h]).each { |_, e| e[:format] = "json" }
+      options = { format: "text" }
+      run_it(options)
+      puts "json" if options[:format] == "json"
+  - id: open-2641-part-hand-off
+    from: [2641]
+    group: open-issue
+    route: a part of the parameter handed to a writing method
+    state: stale(#2641)
+    fires: [call.undefined-method]
+    program: |
+      def poke(l) = l << "s"
+      def run_it(h) = poke(h[:list])
+      opts = { list: [1] }
+      run_it(opts)
+      puts opts[:list].last.bytesize
+  - id: open-2642-set-adder-alias
+    from: [2642]
+    group: open-issue
+    route: a callee adds to a Set parameter through an alias
+    observes: s.include?(2)
+    state: stale(#2642)
+    fires: [flow.always-truthy-condition]
+    program: |
+      require "set"
+      def grow(set)
+        s = set
+        s.add(2)
+      end
+      t = Set[1]
+      grow(t)
+      puts "two" if t.include?(2)
+  - id: open-2669-returned-parameter-precision
+    from: [2669]
+    group: open-issue
+    route: a callee returning its parameter floors at a dropped call
+    state: withheld(callee-write-census)
+    dumps: ["Hash"]
+    program: |
+      def ident(x) = x
+      options = { format: "text" }
+      ident(options)
+      dump_type(options.dup)
+  - id: open-2675-callee-lambda-self-call
+    from: [2675]
+    group: open-issue
+    route: a self-call captured in a callee's lambda
+    state: stale(#2675)
+    fires: [flow.always-truthy-condition]
+    program: |
+      def poke(h) = (h[:format] = "json")
+      def run(h) = (l = -> { poke(h) }; l.call)
+      options = { format: "text" }
+      run(options)
+      puts "json" if options[:format] == "json"
+  - id: open-2393-fetch-reader
+    from: [2393]
+    group: open-issue
+    route: an element read through fetch, then added to
+    observes: hf[:k].include?(1)
+    state: stale(#2393)
+    fires: [flow.always-truthy-condition]
+    program: |
+      require "set"
+      hf = { k: Set["a"] }
+      hf.fetch(:k).add(1)
+      puts "in" if hf[:k].include?(1)
+  - id: open-2393-ivar-root
+    from: [2393]
+    group: open-issue
+    route: an element path rooted at an ivar
+    observes: "@h[:s].include?(1)"
+    state: stale(#2393)
+    fires: [flow.always-truthy-condition]
+    program: |
+      require "set"
+      @h = { s: Set["x"] }
+      @h[:s].add(1)
+      puts "in" if @h[:s].include?(1)
+  - id: open-2498-data-member
+    from: [2498]
+    group: open-issue
+    route: Data members mutated in place
+    observes: a.items.size == 1
+    state: stale(#2498)
+    fires: [flow.always-truthy-condition]
+    program: |
+      A = Data.define(:items, :name)
+      a = A.new(items: [1], name: +"ab")
+      a.items << 2
+      a.name.upcase!
+      puts "one" if a.items.size == 1
+      puts "ab" if a.name == "ab"
+  - id: open-2499-memoised-reader
+    from: [2499]
+    group: open-issue
+    route: a memoised reader hides the mutation
+    observes: "@names.size == 1"
+    state: sound
+    program: |
+      class Names
+        def initialize = (@names = ["a"])
+        def names = (@names ||= [])
+        def check = (puts "one" if @names.size == 1)
+      end
+      n = Names.new
+      n.names << "b"
+      n.check
+  - id: open-3124-global-shift
+    from: [3124]
+    group: open-issue
+    route: a shrinking mutator on a global in a block
+    observes: "$r.size == 1"
+    state: stale(#3124)
+    fires: [flow.always-truthy-condition]
+    program: |
+      $r = [0, 1]
+      [1].each { $r.shift }
+      puts "a" if $r.size == 1
+  - id: open-3125-global-element
+    from: [3125]
+    group: open-issue
+    route: an element-rooted mutation of a captured global
+    state: stale(#3125)
+    dumps: ["{ a: [0] }"]
+    program: |
+      $h = { a: [0] }
+      [1].each { |x| $h[:a] << x }
+      dump_type($h)
+  - id: open-3126-special-global
+    from: [3126]
+    group: open-issue
+    route: a plain-storage builtin global mutated in a block
+    observes: '$; == ",y"'
+    state: stale(#3126)
+    fires: [flow.always-truthy-condition]
+    program: |
+      $; = +","
+      [1].each { $; << "y" }
+      puts "a" if $; == ",y"
+  - id: open-3134-string-instance-eval
+    from: [3134]
+    group: open-issue
+    route: a string instance_eval mutates a cvar
+    observes: "@@s.last == 5"
+    state: stale(#3134)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class C
+        @@s = [0]
+        instance_eval("@@s << 5")
+        puts "a" if @@s.last == 5
+      end
+  - id: open-3136-cvar-map-bang
+    from: [3136]
+    group: open-issue
+    route: a block that only rewrites a cvar
+    observes: "@@a.first == 1"
+    state: stale(#3136)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class C2
+        @@a = ["x"]
+        [1].each { @@a.map! { 1 } }
+        puts "a" if @@a.first == 1
+      end
+  - id: open-3172-cvar-alias
+    from: [3172]
+    group: open-issue
+    route: a cvar mutated through an alias in a block
+    observes: "@@a.last == 1"
+    state: stale(#3172)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class C3
+        @@a = [0]
+        [1].each { b = @@a; b << 1 }
+        puts "a" if @@a.last == 1
+      end
+  - id: open-3172-def-then-call
+    from: [3172]
+    group: open-issue
+    route: a def written in a method body, then called
+    observes: "@@a.last == 1"
+    state: stale(#3172)
+    fires: [flow.always-truthy-condition]
+    program: |
+      class C4
+        @@a = [0]
+        def self.setup
+          def self.h = (@@a << 1)
+          h
+        end
+        setup
+        puts "a" if @@a.last == 1
+      end
+  - id: open-1251-string-union
+    from: [1251]
+    group: open-issue
+    route: a union of String constants under a callee replace
+    observes: c.size == 0
+    state: sound
+    dumps: ["non-negative-int"]
+    program: |
+      def reset(s) = s.replace("")
+      c = ["ab", "cd"].sample.dup
+      reset(c)
+      puts "empty" if c.size == 0
+      dump_type(c.size)
+  - id: open-1298-mixed-seed
+    from: [1298]
+    group: open-issue
+    route: a mixed Array | Hash seed mutated in an escaping closure
+    state: stale(#1298)
+    dumps: ["Hash"]
+    program: |
+      x = ARGV.empty? ? [1] : { a: 1 }
+      pr = -> { x << 2 if x.is_a?(Array) }
+      pr.call
+      dump_type(x.dup)
+  - id: open-1311-chunk-deferred
+    from: [1311]
+    group: open-issue
+    route: a chunk block run only when the enumerator is consumed
+    observes: "hit ? :yes : :no"
+    state: stale(#1311)
+    fires: [flow.always-truthy-condition]
+    program: |
+      def array_chunk_hit?
+        armed = false
+        hit = false
+        chunks = %w[a b c].chunk { |_l| hit = armed }
+        armed = true
+        chunks.to_a
+        hit ? :yes : :no
+      end
+      p array_chunk_hit?
+  - id: open-2434-tuple-return
+    from: [2434]
+    group: open-issue
+    route: a literal tuple admitting a store by class, returned against a literal signature
+    state: stale(#2434)
+    fires: [def.return-type-mismatch]
+    sig:
+      foo.rbs: |
+        class Foo
+          def r: () -> Array["x"]
+        end
+    program: |
+      class Foo
+        def r
+          s = ["x"]
+          s << "y"
+          s.pop
+          s
+        end
+      end
+      p Foo.new.r
+  - id: open-2629-positional-remover-precision
+    from: [2629]
+    group: open-issue
+    route: a positional remover floors a grown synthesised carrier
+    state: withheld(grown-floor)
+    dumps: ["\"a\" | Dynamic[top] | String"]
+    program: |
+      a = Array.new(2, "a")
+      a << (ARGV.empty? ? nil : "b")
+      a.pop
+      dump_type(a.first)
+  - id: open-3457-probe-widens
+    from: [3457]
+    group: open-issue
+    route: a dump_type probe widens the probed local for a later read
+    state: sound
+    dumps: ["[1, 2] | [3]","2 | 3"]
+    program: |
+      def tup(flag) = flag ? [1, 2] : [3]
+      t = tup(ARGV.empty?)
+      dump_type(t)
+      dump_type(t[1])
+  - id: open-3457-no-probe
+    from: [3457]
+    group: open-issue
+    route: "the same read without the probe before it (the #3457 control)"
+    dumps: ["2 | 3"]
+    state: sound
+    program: |
+      def tup(flag) = flag ? [1, 2] : [3]
+      t = tup(ARGV.empty?)
+      dump_type(t[1])

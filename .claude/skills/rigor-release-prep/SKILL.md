@@ -540,6 +540,12 @@ RIGOR_RELEASE_APPROVED=1 bin/land-pr <pr> <reviewed-head-sha>   # in the backgro
 # prints that merge commit.
 ```
 
+The PR body carries, after the summary, the CRuby-oracle row count:
+`nix develop --command ruby tool/oracle_rows.rb --check-issues` prints it as a
+Markdown table, one row per harness ([`measurement.md`](../../../docs/agents/measurement.md)
+§ "CRuby-oracle row states"). A non-zero exit names a pinned issue that has
+closed; re-point its rows on `master` first.
+
 The release PR is created `--draft` like every other PR and marked ready at
 once, so the CI it waits on is the full run rather than the Draft's light
 gate. It lands by this skill's own rule, which `docs/agents/contribution-flow.md`
@@ -688,6 +694,7 @@ The development-loop post-mortem recurs after every release ([#2333](https://git
 - `[Unreleased]` / `[x.y.z]` compare links resolve.
 - `make verify` passed.
 - `make coverage-tighten` was run on the release branch and any tightened pins in `tool/coverage_ratchet.yml` committed.
+- The release PR body carries `tool/oracle_rows.rb --check-issues`'s table, and the run exited 0.
 - `gem build rigortype.gemspec` succeeded and the produced `.gem` is not
   committed.
 - The final commit message follows `Bump up version to x.y.z`.

@@ -210,6 +210,41 @@ The same failure inside the suite: a green example that would stay green with th
   defined` to find the spec that polluted shared state; v0.4.3's `lens_spec` failed only after a spec
   that required the plugin directly, which left the plugin loader's gem-to-id memo unrecorded.
 
+## CRuby-oracle row states
+
+A harness that asks Ruby for the truth runs each row's program under CRuby (the witness) and under the
+engine, and reports every row in one of three states (H-F0, #3554):
+
+- `sound`: the engine's answer admits what Ruby computed;
+- `stale(#N)`: it rejects it (a finding on correct code, or a type Ruby refutes), and open issue #N
+  tracks the mechanism;
+- `withheld(rule)`: it admits it only because the named rule gave up the precise fact.
+
+The harnesses stay separate; each tests its own observable. What they share is
+`spec/support/oracle_rows.rb`. A harness keeps its rows and their pinned states in
+`spec/fixtures/oracle_rows/<harness>.yml`, loads them with `OracleRows.load_harness`, and its spec
+proves every pin against both runs. The helper fails a row whose state is spelled any other way, a
+`stale` row naming an issue `spec/fixtures/oracle_rows/registry.yml` does not hold open, and a
+`withheld` row naming a rule the registry does not list. A harness spec must also prove it ran:
+that the witness reached the program's end, that the engine analysed the file (a sentinel it must
+report), and that each `stale` row really disagrees. The first adopter,
+`spec/integration/mut_soundness_matrix_spec.rb` (135-M0), shows each.
+
+The registry is the network-free copy of "this issue is open", so it needs keeping current:
+
+- `spec/tool/oracle_rows_spec.rb` fails on a pinned issue no `stale` row cites and on a listed rule no
+  row names, so the PR that flips a row to `sound` drops the issue with it;
+- an issue closed for another reason (a duplicate, a re-scope) leaves a pinned issue that is no longer
+  open. `nix develop --command ruby tool/oracle_rows.rb --check-issues` asks `gh` about every pinned
+  issue and exits 1 naming the closed ones and the rows citing them: re-point each row to the open
+  issue that now tracks its mechanism, or to #601 for a content-fact row with none.
+
+**The published count.** `ruby tool/oracle_rows.rb` prints the pinned states by state and by harness
+as a Markdown table. It runs nothing: the counts are true because CI holds every pin. Release prep
+runs it with `--check-issues` and puts the table in the release PR's body
+([`rigor-release-prep`](../../.claude/skills/rigor-release-prep/SKILL.md)), so each release states
+the false-positive corpus as one number per state and harness.
+
 ## Shell commands that answer wrong silently
 
 These hold for any shell work, not only measurement; `AGENTS.md` points here. The command runs and its

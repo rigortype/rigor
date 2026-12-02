@@ -14,11 +14,11 @@ RSpec.describe Rigor::Analysis::Runner::ForkSlices do
 
   describe ".partition" do
     it "gives the large file a slice of its own instead of an equal share of the count" do
-      sizes = { "big.rb" => 10, **(1..10).to_h { |i| ["s#{i}.rb", 1] } }
+      sizes = { **(1..10).to_h { |i| ["s#{i}.rb", 1] }, "z_big.rb" => 10 }
 
       slices = partition(sizes, 2)
 
-      expect(slices).to eq([["big.rb"], (1..10).map { |i| "s#{i}.rb" }])
+      expect(slices).to eq([["z_big.rb"], (1..10).map { |i| "s#{i}.rb" }])
       expect(slices.map { |slice| load_of(slice, sizes) }).to eq([10, 10])
     end
 

@@ -117,7 +117,7 @@ module Rigor
         def self?.plugin_member_answers?: (untyped node, Type::t? receiver, Symbol method_name, Scope scope) -> bool
         def self?.instance_self_answers?: (String? class_name, Symbol method_name, ExpressionTyper typer) -> bool
         def self?.rbs_ancestor_answers?: (String class_name, Symbol method_name, Scope scope) -> bool
-        def self?.singleton_self_answers?: (String? class_name, Symbol method_name, Scope scope) -> untyped
+        def self?.singleton_self_answers?: (String? class_name, Symbol method_name, Scope scope) -> bool
         def self?.meta_member?: (String class_name, Symbol method_name, Scope scope) -> bool
       end
 

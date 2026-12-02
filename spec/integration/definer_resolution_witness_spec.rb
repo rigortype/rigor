@@ -5,6 +5,7 @@ require "fileutils"
 require "tmpdir"
 require "rigor/protection/discovery_seed"
 require_relative "../support/ruby_run"
+require_relative "../support/definer_site_invariant"
 
 # ADR-119 WD2 / WD5 (PR C1a) — the read-level witness for `Inference::DefinerResolution`, called directly (no
 # production reader passes `settle`'s `unknown_for:` yet). Each fixture is a program with a conditional mixin
@@ -13,10 +14,11 @@ require_relative "../support/ruby_run"
 RSpec.describe Rigor::Inference::DefinerResolution do # rubocop:disable RSpec/SpecFilePathFormat
   let(:resolution) { described_class }
   let(:project_dirs) { [] }
+  let(:witnessed_scopes) { [] }
 
   def scope_for(source)
     root = Prism.parse(source).value
-    Rigor::Inference::ScopeIndexer.index(root, default_scope: Rigor::Scope.empty)[root]
+    Rigor::Inference::ScopeIndexer.index(root, default_scope: Rigor::Scope.empty)[root].tap { witnessed_scopes << it }
   end
 
   # The files stay on disk until the example ends: a declared module's body is read from them.
@@ -28,10 +30,16 @@ RSpec.describe Rigor::Inference::DefinerResolution do # rubocop:disable RSpec/Sp
     end
     tables = Rigor::Protection::DiscoverySeed.discovery_tables(paths)
     base = Rigor::Scope.empty
-    base.with_discovery(base.discovery.with(**tables))
+    base.with_discovery(base.discovery.with(**tables)).tap { witnessed_scopes << it }
   end
 
-  after { project_dirs.each { |dir| FileUtils.rm_rf(dir) } }
+  # ADR-119, amendment 2026-12-02 — every fixture of this witness also holds the candidate set to its verdict:
+  # `candidate_set(...).known` is `resolve(..., question: :site)`'s `Known`, for every class, name and side.
+  after do
+    violations = witnessed_scopes.flat_map { DefinerSiteInvariant.violations(it) }
+    project_dirs.each { |dir| FileUtils.rm_rf(dir) }
+    raise "candidate_set disagrees with the :site read:\n  #{violations.join("\n  ")}" unless violations.empty?
+  end
 
   # `expression`'s printed value in the world where `ENV["Q"]` is unset (`false`) or set (`true`).
   def ruby_says(source, expression, world, prelude: nil)

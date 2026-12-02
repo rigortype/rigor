@@ -319,6 +319,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     instance_definition(req:class_name,key:scope,key:environment)
     instance_method_definition(req:class_name,req:method_name,key:scope,key:environment)
     lexical_nesting_chain(req:scope)
+    method_definers(req:class_name,req:method_name,keyreq:kind,keyreq:scope)
     nominal_for_name(req:class_name,key:scope)
     project_declared_class?(req:class_name,key:scope,key:environment)
     project_method_defined(req:class_name,req:method_name,keyreq:kind,keyreq:source,keyreq:scope)

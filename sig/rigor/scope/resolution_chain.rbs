@@ -1,0 +1,63 @@
+module Rigor
+  class Scope
+    # Ruby's linearised ancestor list for a project class or module (ADR-24, ADR-119).
+    class ResolutionChain
+      attr_reader root: String
+      attr_reader side: :instance | :singleton
+      attr_reader entries: Array[Entry]
+      attr_reader flavor: Symbol
+      attr_reader forks: Integer
+
+      def initialize: (root: String, side: :instance | :singleton, entries: Array[Entry], level_starts: Array[Integer], level_classes: Array[String?], levels_end: Integer, truncated: bool, ?forks: Integer, ?marks: Array[Mark], ?flavor: Symbol, ?retro: ResolutionChain?) -> void
+      # sig-gen gap: #2326 — the chain is read back from the per-index memo Hash (`chains[class_name]`), which reads
+      # as `Dynamic[top]`, so sig-gen skips the factory.
+      def self.for: (Scope scope, String class_name, Symbol side, Symbol flavor) -> ResolutionChain
+      def truncated?: () -> bool
+      def unsettled?: () -> bool
+      def marked?: () -> bool
+      def unnamed_mixin?: () -> bool
+      def wildcard_mixin?: () -> bool
+      def extend_hook_marked?: () -> bool
+      def order_marks: () -> Array[Mark]
+
+      # One ancestor on a chain; `name` is nil on an external entry.
+      class Entry < Data
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        # A String, and nil on an external entry. Left `untyped`: callers test `external?` first, which the engine
+        # does not narrow `name` on, so `String?` would report every such read.
+        attr_reader name: untyped
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader side: :instance | :singleton
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader raw: String | Symbol
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader candidates: Array[String]
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader superclass_edge: bool
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader owner: String?
+
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+        def self.new: (name: String?, side: :instance | :singleton, raw: String | Symbol, candidates: Array[String], superclass_edge: bool, last_segment: String?, owner: String?) -> instance
+                    | (String? name, :instance | :singleton side, String | Symbol raw, Array[String] candidates, bool superclass_edge, String? last_segment, String? owner) -> instance
+        def external?: () -> bool
+      end
+
+      # What marked a chain unsettled.
+      class Mark < Data
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader node: String
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader kind: Symbol
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader listed: Array[String]
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader multi_file: bool
+
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+        def self.new: (node: String, kind: Symbol, listed: Array[String], multi_file: bool) -> instance
+                    | (String node, Symbol kind, Array[String] listed, bool multi_file) -> instance
+      end
+    end
+  end
+end

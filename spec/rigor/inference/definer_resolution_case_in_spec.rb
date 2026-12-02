@@ -67,6 +67,13 @@ RSpec.describe "DefinerResolution call sites" do
       expect(sources.map { |source| violations_in(source).empty? }).to all(be(false))
     end
 
+    it "accepts a candidate_set call in any position, and nothing else reached through it" do
+      set_call = "DefinerResolution.candidate_set(scope, 'C', :foo, :instance)"
+      expect(violations_in("set = Rigor::Inference::#{set_call}\nset.hits.size\n")).to be_empty
+      expect(violations_in("DefinerResolution.public_send(:candidate_set, 1)\n")).not_to be_empty
+      expect(violations_in("#{set_call}\nx = DefinerResolution::UNKNOWN\n")).not_to be_empty
+    end
+
     it "flags a result assigned to a local, stored in an instance variable, truth-tested or returned" do
       sources = ["found = #{call}\n", "@found = #{call}\n", "puts 1 if #{call}\n", "def f = #{call}\n"]
       expect(sources.map { |source| violations_in(source).empty? }).to all(be(false))

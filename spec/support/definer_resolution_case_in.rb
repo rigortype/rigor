@@ -7,6 +7,9 @@ require "prism"
 # exactly the arms `Known(...)`, `UNKNOWN` and `ABSENT`, and no `else`. It also reports any other reference to the
 # `DefinerResolution` constant (an `include`, an `extend`, `DefinerResolution.method(:resolve)`, a stored `UNKNOWN`)
 # that is neither the receiver of such a call nor a pattern constant, and any `send(:resolve)` family call.
+#
+# `DefinerResolution.candidate_set` (ADR-119, amendment 2026-12-02) is the one other approved reference: it returns a
+# plain value whose members a caller reads, with no decline that is truthy, so the `case/in` shape does not bind it.
 module DefinerResolutionCaseIn
   ARMS = %i[Known UNKNOWN ABSENT].freeze
   REACHING_CALLS = %i[send public_send __send__ method instance_method].freeze
@@ -74,6 +77,7 @@ module DefinerResolutionCaseIn
     end
 
     def visit_call_node(node)
+      @allowed[node.receiver] = true if candidate_set_call?(node)
       if resolve_call?(node) && !@blessed[node]
         @violations << "#{@path}:#{node.location.start_line}: DefinerResolution.resolve is not a case/in predicate"
       end
@@ -97,8 +101,12 @@ module DefinerResolutionCaseIn
       first.is_a?(Prism::SymbolNode) && first.unescaped == "resolve"
     end
 
-    def resolve_call?(node)
-      return false unless node.is_a?(Prism::CallNode) && node.name == :resolve
+    def resolve_call?(node) = module_call?(node, :resolve)
+
+    def candidate_set_call?(node) = module_call?(node, :candidate_set)
+
+    def module_call?(node, name)
+      return false unless node.is_a?(Prism::CallNode) && node.name == name
 
       receiver = node.receiver
       receiver.respond_to?(:name) && receiver.name == :DefinerResolution

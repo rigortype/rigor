@@ -22,8 +22,41 @@ module Rigor
     def self?.project_method_defined: (String | Symbol? class_name, String | Symbol method_name, kind: :instance | :singleton, source: :def | :discovered | :either, scope: Scope) -> Trinary
     def self?.rbs_method_defined: (String | Symbol? class_name, String | Symbol method_name, kind: :instance | :singleton, scope: Scope) -> Trinary
     def self?.ancestry_reaches: (String | Symbol? class_name, Array[String | Symbol] ancestor_names, kind: :instance | :singleton, scope: Scope) -> Trinary
+    def self?.method_definers: (String | Symbol class_name, String | Symbol method_name, kind: :instance | :singleton, scope: Scope) -> MethodDefiners
     # sig-gen gap: #2302 — the collector's `@classes = []` is grown by `<<`, so sig-gen reads the array as `Array[untyped]`.
     def self?.class_declarations_in: (Prism::Node root) ?{ (DeclaredCall call) -> void } -> Array[ClassDeclaration]
+
+    # One method of one owner, as `method_definers` names a candidate (ADR-119, amendment 2026-12-02); `to_s`
+    # spells it `Owner#name` or `Owner.name`.
+    class SymbolId < Data
+      # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+      attr_reader owner: String
+      # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+      attr_reader name: Symbol
+      # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+      attr_reader side: :instance | :singleton
+
+      # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+      def self.new: (owner: String | Symbol, name: String | Symbol, side: :instance | :singleton) -> instance
+      def to_s: () -> String
+    end
+
+    # What `method_definers` answers: the candidate set, its project candidates as `SymbolId`s, and the two
+    # verdicts a reader keeps apart (`known?`, and `closed?` for a reader that edits).
+    class MethodDefiners < Data
+      # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+      attr_reader candidate_set: Inference::DefinerCandidates::Candidates
+      # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+      attr_reader targets: Array[SymbolId]
+      # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+      attr_reader unowned_def: bool
+
+      # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+      def self.new: (candidate_set: Inference::DefinerCandidates::Candidates, targets: Array[SymbolId], unowned_def: bool) -> instance
+      def known?: () -> bool
+      def unowned_def?: () -> bool
+      def closed?: () -> bool
+    end
 
     # One `class` header of a parsed file, as `class_declarations_in` reports it.
     class ClassDeclaration < Data

@@ -1,13 +1,15 @@
 # ADR-115 — Multi-model agent harness via pi (own-software first)
 
-Status: **Proposed, 2026-09-21.** Records the standing shape for a
-pi.dev-based, role-bound multi-model harness aimed at Rigor’s own
-development flows (and later Steins). Thin stubs under
-`agents/pi-harness/` land with this amendment; the decision stays
-Proposed until the parallel acceptance path (WD6) works once.
+Status: **Accepted, 2026-12-02.**
 
 Grounding: [`docs/notes/20260921-takt-trial-setup.md`](../notes/20260921-takt-trial-setup.md)
-(TAKT trial setup + outcome on #1090 / PR #1144).
+(TAKT trial setup + outcome on #1090 / PR #1144). Accepted by the maintainer on 2026-12-02 (#3506).
+
+## Summary
+
+Records the standing shape for a pi.dev-based, role-bound multi-model harness aimed at Rigor's own
+development flows (and later Steins). Accepted on 2026-12-02 before the WD6 end-to-end run, which remains v1's
+success criterion.
 
 ## Context
 

@@ -35,7 +35,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-18 | [Substrate Per-Call-Site Return Type](18-substrate-per-call-site-return-type.md) | Accepted, 2026-05-29 |
 | ADR-19 | [Language Server Packaging](19-language-server-packaging.md) | Accepted, 2026-05-17 |
 | ADR-20 | [Lightweight HKT](20-lightweight-hkt.md) | Accepted, 2026-05-18 |
-| ADR-21 | [Rubydex Evaluation](21-rubydex-evaluation.md) | Proposed (Track 3 premise partially superseded by ADR-102 — declaration substrate now present; #143 chose the native route) |
+| ADR-21 | [Rubydex Evaluation](21-rubydex-evaluation.md) | Accepted, 2026-12-02; partially superseded by ADR-102 |
 | ADR-22 | [Baseline and Project Onboarding](22-baseline-and-project-onboarding.md) | Accepted, 2026-05-23 |
 | ADR-23 | [Diagnostic Triage Command](23-diagnostic-triage-command.md) | Accepted, 2026-05-23 |
 | ADR-24 | [Self Method Call Resolution](24-self-method-call-resolution.md) | Accepted, 2026-05-23 |
@@ -55,8 +55,8 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-38 | [Plugin-declared Additional Initializers](38-additional-initializers.md) | Accepted, 2026-06-02 |
 | ADR-39 | [Plugins may invoke their target library's safe methods directly](39-plugin-target-library-invocation.md) | Accepted, 2026-06-02 |
 | ADR-40 | [`config_schema` declared defaults (`{kind:, default:}`)](40-config-schema-defaults.md) | Accepted, 2026-06-02 |
-| ADR-41 | [Inference budget design (wiring, on-hit policy, measurement-gated defaults)](41-inference-budget-design.md) | Proposed (Layer 1 doc/spec hygiene landed; Layer 2 budget wiring demand-deferred) |
-| ADR-42 | [Plugin-contributed binary-operator return types (coerce-direction)](42-plugin-binary-operator-return-types.md) | Proposed (low priority, demand-gated; self/left-operand case already works via dynamic_return) |
+| ADR-41 | [Inference budget design (wiring, on-hit policy, measurement-gated defaults)](41-inference-budget-design.md) | Accepted, 2026-12-02; partially superseded by ADR-55 |
+| ADR-42 | [Plugin-contributed binary-operator return types (coerce-direction)](42-plugin-binary-operator-return-types.md) | Accepted, 2026-12-02 |
 | ADR-43 | [RBS-complete ancestor resolution (allow-list inherited-method dispatch)](43-rbs-complete-ancestor-resolution.md) | Accepted, 2026-06-03; partially superseded by ADR-114 |
 | ADR-44 | [Per-dispatch / per-narrow allocation churn (Scope, CallContext)](44-dispatch-allocation-churn.md) | Accepted, 2026-06-04 |
 | ADR-45 | [Unchanged-project fast path (run-result cache)](45-unchanged-project-fast-path.md) | Accepted, 2026-06-04 |
@@ -64,12 +64,12 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-47 | [Narrowing-driven clause reachability (`flow.unreachable-clause`)](47-narrowing-driven-clause-reachability.md) | Accepted, 2026-06-05; partially superseded by ADR-117 |
 | ADR-48 | [Struct / Data value folding (member-shape carriers)](48-data-struct-value-folding.md) | Accepted, 2026-06-05 |
 | ADR-49 | [ADR authoring guidelines (a rubric for necessary-and-sufficient ADRs)](49-adr-authoring-guidelines.md) | Accepted, 2026-06-05; partially superseded by ADR-133 |
-| ADR-50 | [Release engineering and stability strategy (v0.2.0 → v1.0.0)](50-release-engineering-and-stability-strategy.md) | Proposed (v0.2.0 release-engineering trial; v1.0.0 hard contract freeze) |
+| ADR-50 | [Release engineering and stability strategy (v0.2.0 → v1.0.0)](50-release-engineering-and-stability-strategy.md) | Accepted, 2026-12-02 |
 | ADR-51 | [CI-native diagnostic output formats](51-ci-diagnostic-output-formats.md) | Accepted, 2026-06-06 |
 | ADR-52 | [Compiled plugin contribution dispatch](52-compiled-plugin-contribution-dispatch.md) | Accepted, 2026-06-10; partially supersedes ADR-11, ADR-34 and ADR-37 |
 | ADR-53 | [Scope discovery-index separation + check-rule walk consolidation](53-scope-discovery-index-separation.md) | Accepted, 2026-06-11; partially superseded by ADR-116 |
 | ADR-54 | [Cache slimming: definitions-blob retirement, payload compression, default eviction](54-cache-slimming.md) | Accepted, 2026-06-10; partially supersedes ADR-6 and ADR-7 |
-| ADR-55 | [Recursive-method return-type precision](55-recursive-return-precision.md) | Accepted, 2026-06-11 |
+| ADR-55 | [Recursive-method return-type precision](55-recursive-return-precision.md) | Accepted, 2026-06-11; partially supersedes ADR-41 |
 | ADR-56 | [Block-captured local write-back and loop-body fixpoint](56-block-captured-local-mutation.md) | Accepted, 2026-06-11 |
 | ADR-57 | [Opening the implicit-self call return-adoption gate](57-self-call-return-adoption.md) | Accepted, 2026-06-12 |
 | ADR-58 | [Instance-variable field typing](58-ivar-field-typing.md) | Accepted, 2026-06-12; partially superseded by [`docs/internal-spec/inference-engine.md`](../internal-spec/inference-engine.md) |
@@ -80,12 +80,12 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-63 | [User-facing type-protection coverage](63-type-protection-coverage.md) | Accepted, 2026-06-14 |
 | ADR-64 | [Non-nil argument-type-mismatch and the coerce barrier](64-non-nil-argument-type-mismatch.md) | Accepted, 2026-06-14 |
 | ADR-65 | [Diagnostic evidence tier and documentation URL](65-diagnostic-evidence-tier-and-doc-url.md) | Accepted, 2026-06-15 |
-| ADR-66 | [Discriminated-union member typing (tag-keyed narrowing)](66-discriminated-union-member-typing.md) | Proposed (not implemented; demand-gated) |
+| ADR-66 | [Discriminated-union member typing (tag-keyed narrowing)](66-discriminated-union-member-typing.md) | Accepted, 2026-12-02 |
 | ADR-67 | [Parameter type inference (the M3 frontier)](67-parameter-type-inference.md) | Accepted, 2026-06-16 |
-| ADR-68 | [Plugin-declarable class-builder folding](68-class-builder-folding.md) | Proposed (demand-gated) |
+| ADR-68 | [Plugin-declarable class-builder folding](68-class-builder-folding.md) | Accepted, 2026-12-02 |
 | ADR-69 | [Pluggable mutation substrate (kill-oracle + operator seam)](69-pluggable-mutation-substrate.md) | Accepted, 2026-06-17 |
 | ADR-70 | [Fused static∪dynamic protection coverage](70-fused-protection-coverage.md) | Accepted, 2026-06-17 |
-| ADR-71 | [Type-guided external incremental mutation testing](71-type-guided-external-mutation-testing.md) | Proposed (deferred / demand-gated; nothing implemented) |
+| ADR-71 | [Type-guided external incremental mutation testing](71-type-guided-external-mutation-testing.md) | Accepted, 2026-12-02 |
 | ADR-72 | [Gemfile.lock-gated bundled RBS overlays](72-gemfile-lock-gated-rbs-overlays.md) | Accepted, 2026-06-17 |
 | ADR-73 | [SKILL-driven Rigor user experience](73-skill-driven-user-experience.md) | Accepted, 2026-06-20 |
 | ADR-74 | [Offline doc access (`rigor docs`) + `llms.txt` linkage](74-offline-doc-access-and-llms-txt.md) | Accepted, 2026-06-20 |
@@ -109,7 +109,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-92 | [Normative status fidelity: the founding-era stratum and the declare-or-mark gate](92-normative-status-fidelity.md) | Accepted, 2026-07-16 |
 | ADR-93 | [Default rbs-inline ingestion: reconciling ADR-32's opt-in with the always-parse spec](93-default-rbs-inline-ingestion.md) | Accepted, 2026-07-18; partially supersedes ADR-32 |
 | ADR-94 | [The inline-RBS reader: `RBS::InlineParser` and the rbs 3.x floor](94-rbs-inline-reader-and-the-rbs-3x-floor.md) | Accepted, 2026-07-16; partially superseded by ADR-32 |
-| ADR-95 | [Homebrew distribution: deferred behind the single binary](95-homebrew-tap-deferral.md) | Proposed (deferred, trigger-gated; nothing implemented) |
+| ADR-95 | [Homebrew distribution: deferred behind the single binary](95-homebrew-tap-deferral.md) | Accepted, 2026-12-02 |
 | ADR-96 | [Plugin target-gem declaration, the plugin-gap advisory, and presence-gated umbrella expansion](96-plugin-target-gems.md) | Accepted, 2026-07-17 |
 | ADR-97 | [Index entries are not summaries: the ADR-index budgets and their gate](97-adr-index-budgets.md) | Accepted, 2026-07-17; partially superseded by ADR-133 |
 | ADR-98 | [Development-flow document roles: handoff, issues, changelog](98-development-flow-document-roles.md) | Accepted, 2026-07-17 |
@@ -129,13 +129,13 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-112 | [`@extrbs`: a Rigor-read comment channel for what RBS cannot say](112-extrbs-comment-channel.md) | Accepted, 2026-09-19; partially supersedes ADR-32 |
 | ADR-113 | [`rigor lens`: a declaration map with type provenance, for agents and tools](113-rigor-lens.md) | Accepted, 2026-09-19 |
 | ADR-114 | [Inherited dispatch into core and stdlib RBS](114-core-stdlib-ancestor-dispatch.md) | Accepted, 2026-09-20; partially supersedes ADR-43 |
-| ADR-115 | [Multi-model agent harness via pi (own-software first)](115-pi-multi-model-harness.md) | Proposed (thin `agents/pi-harness/` stubs; WD6 parallel path unproven) |
+| ADR-115 | [Multi-model agent harness via pi (own-software first)](115-pi-multi-model-harness.md) | Accepted, 2026-12-02 |
 | ADR-116 | [Restructuring the engine's hot files: declare each growing kind once, walk each traversal once](116-hot-file-restructuring.md) | Accepted, 2026-09-23; partially supersedes ADR-53 |
 | ADR-117 | [Standard streams: typed by idiom, checked by runtime contract](117-standard-streams-typed-by-idiom.md) | Accepted, 2026-09-26; partially supersedes ADR-47 and ADR-101 |
 | ADR-119 | [Certainty on discovery facts, candidate-set reads over the resolution chain](119-discovery-fact-certainty.md) | Accepted, 2026-10-01 |
 | ADR-120 | [`--incremental` as the default local `check` route](120-incremental-by-default.md) | Accepted, 2026-12-02 |
 | ADR-121 | [Typing calls through Ruby refinements, and `Proc#refined`](121-ruby-refinement-typing.md) | Accepted, 2026-10-09 |
-| ADR-122 | [Precision-monotonic RBS refinement and layout-stable code emission](122-precision-monotonic-rbs-refinement.md) | Proposed (addresses #1487, #1488, and #1489) |
+| ADR-122 | [Precision-monotonic RBS refinement and layout-stable code emission](122-precision-monotonic-rbs-refinement.md) | Accepted, 2026-12-02 |
 | ADR-123 | [Merge-queue landing and post-hoc approval](123-merge-queue-and-post-hoc-approval.md) | Accepted, 2026-10-19 |
 | ADR-124 | [The editor publish seeds cross-file discovery](124-editor-publish-cross-file-discovery.md) | Accepted, 2026-10-20 |
 | ADR-125 | [Plugin-declared per-invocation classes](125-per-invocation-classes.md) | Accepted, 2026-10-22 |

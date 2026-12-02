@@ -1,25 +1,24 @@
 # ADR-42 — Plugin-contributed binary-operator return types (coerce-direction)
 
-Status: **Proposed (low priority, demand-gated), 2026-06-03.** Records the
-design space for letting a plugin contribute the result type of a Ruby binary
-operation when the plugin-owned type is the **right-hand (coerced) operand** —
-the one case a PHPStan-parity audit of Rigor's type algebra found genuinely
-unsupported. **A 2026-06-03 demand re-evaluation — backed by an integration
-spec — lowered this ADR's priority** (see "Demand re-evaluation" below): the
-self/left case already works via `dynamic_return`, and the coerce direction
-produces only a **narrow false positive** (the `scalar <op> custom` minority
-pattern, where `1 + money` types left-biased as `Integer`). The cheapest fix
-is an engine mitigation (WD-D, type that case as `Dynamic` — no plugin hook);
-precision is best served by the ADR-20 lightweight-HKT / RBS route that
-`examples/rigor-units` already points to. Nothing here is implemented; this ADR
-captures the decision and its rejected alternatives so the work stays
-demand-gated, and **prefers WD-D / the HKT route over a new operator hook
-unless a real consumer proves otherwise**.
+Status: **Accepted, 2026-12-02.**
 
 Grounding:
 [`docs/notes/20260603-phpstan-type-algebra-comparison.md`](../notes/20260603-phpstan-type-algebra-comparison.md)
 (the full PHPStan ↔ Rigor type-algebra comparison, the code spike that
-narrowed the gap to the coerce direction, and the §3/§5 demand re-evaluation).
+narrowed the gap to the coerce direction, and the §3/§5 demand re-evaluation). Accepted by the maintainer on 2026-12-02 (#3506).
+
+## Summary
+
+Records the design space for letting a plugin contribute the result type of a Ruby binary operation when
+the plugin-owned type is the **right-hand (coerced) operand** — the one case a PHPStan-parity audit of Rigor's
+type algebra found genuinely unsupported. **A 2026-06-03 demand re-evaluation — backed by an integration spec —
+lowered this ADR's priority** (see "Demand re-evaluation" below): the self/left case already worked via
+`dynamic_return`, and the coerce direction produced only a **narrow false positive** (the `scalar <op> custom`
+minority pattern, where `1 + money` types left-biased as `Integer`). The cheapest fix is an engine mitigation
+(WD-D, type that case as `Dynamic` — no plugin hook); precision is best served by the ADR-20 lightweight-HKT /
+RBS route that `examples/rigor-units` points to. This ADR captures the decision and its rejected alternatives
+so the work stays demand-gated, and **prefers WD-D / the HKT route over a new operator hook unless a real
+consumer proves otherwise**.
 
 ## Context
 
@@ -130,6 +129,10 @@ modest, not the pattern's existence.
 
 ## Decision
 
+> **Amended 2026-12-02 ([#3506](https://github.com/rigortype/rigor/issues/3506)).** The maintainer accepted this ADR
+> as written: its decision is a demand-gated design that prefers WD-D and the HKT route. Read "Proposed" and
+> "stays Proposed" below as the status when this was written; the gate on implementation is unchanged.
+
 **Proposed, low priority.** If and when the coerce-direction gap is closed,
 add an engine dispatch path so that, for a binary-operator `CallNode` whose
 **receiver type is a core built-in** but whose **argument type is a
@@ -227,7 +230,7 @@ that this ADR stays Proposed indefinitely and the HKT route is tried first.
   code. This aligns with the project's top-tier "the program works" value.
 - **Demand-gated.** No engine work lands without a real consumer in the same
   change set; until then this ADR stays Proposed and the comparison note is
-  the operative record.
+  the operative record. *(Accepted 2026-12-02; see the note under § Decision.)*
 - **Parity is mostly already met.** With G1a/G1b documented, Rigor matches
   PHPStan's `OperatorTypeSpecifyingExtension` for the common (self/left)
   case; this ADR closes the one remaining asymmetry (coerce direction).

@@ -91,7 +91,11 @@ RSpec.describe Rigor::Source::ReflectiveCall do
       # A handle that names a sender unwraps through the call's own arguments.
       "r.method(:send).call(:push, 1)" =>
         { name: :push, name_node: ":push", offset: 1, self: "r", owner: nil, via: :send, public_only: false,
-          arguments: ["1"] }
+          arguments: ["1"] },
+      # With nothing to unwrap, the handle calls `send` itself.
+      "r.method(:send).call" =>
+        { name: :send, name_node: ":send", offset: 0, self: "r", owner: nil, via: :method, public_only: false,
+          arguments: [] }
     }.each do |source, expected|
       it "reads #{source}" do
         expect(facts(view(source))).to eq(expected)

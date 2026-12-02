@@ -510,6 +510,8 @@ module Rigor
         # (sequential + fork-worker) through `project_scope_seed_tables`. Empty unless the project lists
         # `pre_eval:` files that declare publishable constants, so a project without one is byte-identical.
         @project_pre_eval_constants = {}.freeze
+        # Issue #3535 — nil until {#seed_pre_eval_constants} has run; see {#pre_eval_publication_keys}.
+        @pre_eval_publication_keys = nil
         # Issue #663 — the listed set {ScopeSeed.publishable_pre_eval_constants} asks "is this writer one of ours?"
         # against; a function of the configuration alone, so it outlives every discovery rebuild.
         @pre_eval_path_set = nil
@@ -785,6 +787,15 @@ module Rigor
       def param_inferred_types
         @project_param_inferred_types
       end
+
+      # Issue #3535 (ADR-134 slice F2) — the `pre_eval:` constant publication this run typed, as the incremental
+      # session carries it: `{qualified name => key}`, the key being the published type's
+      # {Cache::ValueDigest.exact_digest} ({#return_type_key}; nil for a type with none, which never compares
+      # equal). The publication is typed against the project's own definitions, so it moves with an edit to a file
+      # the `pre_eval:` list does not name; the session diffs this against the copy the served files were analysed
+      # under. `{}` for a run that published nothing, and nil for a run whose pre-pass never ran (a result-cache
+      # hit), which the session reads as unknown.
+      attr_reader :pre_eval_publication_keys
 
       # ADR-67 WD6c lift — computes the whole-project inferred-param table without running an analysis.
       # The incremental session calls this BEFORE deciding its re-analyse closure: the table's diff against
@@ -1340,6 +1351,8 @@ module Rigor
         # only on the analysis (miss) path. No `pre_eval:` entry → no-op, and `environment` passes through
         # untouched so its lazy build timing is unchanged.
         environment = seed_pre_eval_constants(expansion, environment)
+        @pre_eval_publication_keys =
+          @project_pre_eval_constants.transform_values { |type| return_type_key(type) }.freeze
         diagnostics = @diagnostic_aggregator.pre_file_diagnostics(expansion)
         # #392 — a template transform that raised, a template that could not be read, or a unit naming a
         # file it was not offered. Reported through the same `:plugin_loader` `runtime-error` envelope a

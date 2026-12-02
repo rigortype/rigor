@@ -224,7 +224,11 @@ module Rigor
       # types (nil for a type with none) in place of their `describe(:short)` strings, which two unequal types can
       # share. A pre-53 summary holds the strings, and a string compares equal to no key, so a warm run over one
       # would only lose the gate; the bump drops it rather than carry the two forms side by side.
-      SCHEMA = 53
+      # 54: issue #3535 — the payload gains `pre_eval_publication`, the `pre_eval:` constant publication the run's
+      # files were analysed under (`{qualified name => exact type key}`), which a recheck diffs against the one it
+      # types to re-check the readers of a constant that moved. A pre-54 blob carries none, which reads as unknown
+      # and so re-analyses the project; the gate rejects it and the next run is cold.
+      SCHEMA = 54
 
       # The persisted per-file state.
       # `cache` maps an analyzed file to its diagnostics.
@@ -296,20 +300,27 @@ module Rigor
       # run-scoped plugin rows ({Plugin::Base#disclose_once} / {Plugin::Base#emit_once}) from its last analysis, which a
       # recheck replays for the files it serves, and `reads`, the boundary rows per `[plugin id, key]` that make one
       # stale.
+      # Issue #3535 (ADR-134 slice F2) — `pre_eval_publication` is the `pre_eval:` constant publication as a carried
+      # part: `{qualified constant name => key}` for every constant the listed files published at the run that wrote
+      # the snapshot, the key being the published type's {ValueDigest.exact_digest} (nil for a type with no key,
+      # which never compares equal). `{}` when nothing was published. The publication is typed against the
+      # project's definitions, so the fingerprint's `pre_eval:` part (the listed files' bytes) does not bound it; a
+      # recheck types it again and re-checks the `constant:` readers of every name whose key moved, appeared or
+      # vanished. nil in a payload built without it reads as unknown, and the recheck re-analyses the project.
       Payload = Data.define(:cache, :sources, :digests, :analyzed,
                             :symbol_sources, :ancestry_sources, :symbol_fingerprints,
                             :missing, :class_decls, :constant_decls, :seed_bundles, :plugin_fact_digest,
                             :return_summaries, :param_table,
                             :effect_collections, :effects_identity, :run_level_rows,
                             :effect_plugin_digest, :plugin_reads, :discovery_digests, :plugin_disclosures,
-                            :synthetic_surface_digest) do
+                            :synthetic_surface_digest, :pre_eval_publication) do
         # `effect_plugin_digest` defaults to nil so a payload built without it (an older caller, a spec fixture)
         # reads as "unknown", which the session treats as moved. `plugin_reads` defaults to no reads, and
         # `discovery_digests` to no discovery-only files, and `plugin_disclosures` (#2020) to no replayed rows.
         # `synthetic_surface_digest` defaults to nil, the empty index's digest: a run that builds a non-empty one
-        # reads it as moved.
+        # reads it as moved. `pre_eval_publication` (#3535) defaults to nil, unknown: a recheck re-analyses the project.
         def initialize(effect_plugin_digest: nil, plugin_reads: {}, discovery_digests: {}, plugin_disclosures: {},
-                       synthetic_surface_digest: nil, **rest)
+                       synthetic_surface_digest: nil, pre_eval_publication: nil, **rest)
           super
         end
       end
@@ -584,7 +595,8 @@ module Rigor
           plugin_reads: data[:plugin_reads] || {},
           plugin_disclosures: data.fetch(:plugin_disclosures, {}),
           discovery_digests: data.fetch(:discovery_digests, {}),
-          synthetic_surface_digest: data[:synthetic_surface_digest]
+          synthetic_surface_digest: data[:synthetic_surface_digest],
+          pre_eval_publication: data[:pre_eval_publication]
         )
       end
       private :payload_from
@@ -593,27 +605,7 @@ module Rigor
       # never sees a half-written snapshot. Returns true on success, false on any failure (never raises).
       def save(fingerprint:, payload:)
         FileUtils.mkdir_p(File.dirname(@path))
-        raw = Marshal.dump(
-          schema: SCHEMA, fingerprint: fingerprint,
-          cache: payload.cache, sources: payload.sources,
-          digests: payload.digests, analyzed: payload.analyzed,
-          symbol_sources: payload.symbol_sources,
-          ancestry_sources: payload.ancestry_sources,
-          symbol_fingerprints: payload.symbol_fingerprints,
-          missing: payload.missing,
-          class_decls: payload.class_decls,
-          constant_decls: payload.constant_decls,
-          seed_bundles: payload.seed_bundles,
-          plugin_fact_digest: payload.plugin_fact_digest,
-          return_summaries: payload.return_summaries,
-          param_table: payload.param_table,
-          effect_collections: payload.effect_collections,
-          effects_identity: payload.effects_identity,
-          run_level_rows: payload.run_level_rows,
-          effect_plugin_digest: payload.effect_plugin_digest,
-          plugin_reads: payload.plugin_reads, plugin_disclosures: payload.plugin_disclosures,
-          discovery_digests: payload.discovery_digests, synthetic_surface_digest: payload.synthetic_surface_digest
-        )
+        raw = Marshal.dump(payload.to_h.merge(schema: SCHEMA, fingerprint: fingerprint))
         # #1507 — every `--incremental` run that analysed anything rewrites this whole blob, so its deflate is
         # on the edit path; see {Store::DEFLATE_LEVEL}.
         blob = Zlib::Deflate.deflate(raw, Store::DEFLATE_LEVEL)

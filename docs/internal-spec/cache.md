@@ -880,7 +880,9 @@ full run, so the snapshot can never wedge or stale an analysis.
    file (its path is in the configuration; a file outside the analysed paths
    would otherwise leave the snapshot stale) — but **not** the analyzed source
    contents. A missing `pre_eval:` file digests as absent, so creating one also
-   drops the snapshot. A run under `--explain` adds an `explain:true` part (none
+   drops the snapshot. The bytes bound the listed files' own text and nothing they
+   are typed against: the constants they publish are a carried part of the payload
+   (§ "`pre_eval_publication`"). A run under `--explain` adds an `explain:true` part (none
    otherwise, so a plain run's fingerprint is unchanged): the per-file cache
    holds the `:info` fallback rows, so a snapshot primed without the flag must
    not serve a run with it, nor the reverse ([#1533](https://github.com/rigortype/rigor/issues/1533)).
@@ -1065,7 +1067,7 @@ never in. A session that cannot reuse an existing snapshot therefore
 declines rather than running a baseline — nothing it computed could warm
 the next keystroke anyway.
 
-### `Payload` (current `SCHEMA = 45`)
+### `Payload` (current `SCHEMA = 54`)
 
 ```
 Payload :: Data[
@@ -1083,7 +1085,8 @@ Payload :: Data[
   plugin_reads,                               # #1553 path -> the plugin reads its last analysis made (see below)
   discovery_digests,                          # #1583 discovered-not-analysed path -> packed stat digest (see below)
   plugin_disclosures,                         # #2020 path -> the run-scoped plugin rows its last analysis registered (see below)
-  synthetic_surface_digest                    # PR #2286 the ADR-16 synthetic-method index the cache was built under (see below)
+  synthetic_surface_digest,                   # PR #2286 the ADR-16 synthetic-method index the cache was built under (see below)
+  pre_eval_publication                        # #3535 qualified constant name -> exact key of the type `pre_eval:` published (see below)
 ]
 ```
 
@@ -1321,7 +1324,8 @@ discovery-index pairs (ADR-119 WD1, [`inference-engine.md`](inference-engine.md)
 `43` added `plugin_disclosures` ([#2020](https://github.com/rigortype/rigor/issues/2020), below);
 `44` added `synthetic_surface_digest` ([#2286](https://github.com/rigortype/rigor/pull/2286), below);
 `45` added the ivar-writer rows (`ivar_set`, `ivar_set_class`, `own_write`) to each seed bundle's `global_write_census` ([#1154](https://github.com/rigortype/rigor/issues/1154));
-`53` replaced each `return_summaries` return's `describe(:short)` string with the exact key of its type ([#3536](https://github.com/rigortype/rigor/issues/3536), below).
+`53` replaced each `return_summaries` return's `describe(:short)` string with the exact key of its type ([#3536](https://github.com/rigortype/rigor/issues/3536), below);
+`54` added `pre_eval_publication` ([#3535](https://github.com/rigortype/rigor/issues/3535), below).
 A blob from an older schema mismatches the `SCHEMA` gate and loads as `nil` — a
 clean cold rebuild, never a migration.
 
@@ -1547,6 +1551,33 @@ The call site's path and line are left out, so an edit that only moves the `devi
 A recheck compares its own runner's digest after the run (the index is built by the run's pre-pass)
 and re-baselines when it moved and the recheck served any file, which `--incremental` reports as
 cold. The comparison is the same in pool mode: the coordinator builds the index.
+
+### `pre_eval_publication` — the `pre_eval:` constant publication ([#3535](https://github.com/rigortype/rigor/issues/3535))
+
+A constant a `pre_eval:` file declares is typed under a project-seeded scope
+([`inference-engine.md`](inference-engine.md) § "Cross-file value constants"), so `LIMIT = Builder.limit`
+publishes whatever `Builder.limit` returns in the analysed tree. The fingerprint's `pre_eval:` part digests
+the listed file's bytes, which an edit to `lib/builder.rb` does not move, and no dependency edge runs from a
+reader of `LIMIT` to `lib/builder.rb`. The publication is therefore a carried part of the snapshot
+([ADR-134](../adr/134-read-ledger.md) slice F2): `pre_eval_publication` maps each published qualified name to
+`Cache::ValueDigest.exact_digest` of its published type, as the run that wrote the snapshot typed it. A type
+with no such key stores nil. `{}` when nothing is published.
+
+Every run types the publication in its pre-pass, a narrowed run included. A recheck compares the one its
+runner typed with the stored one after the run, since the publication is typed inside it. A name has moved
+when its two keys differ, when either side lacks it, or when either key is nil: equal non-nil keys are the
+only proof that it did not. Each file the run served whose `missing` set holds `constant:<last segment>` for
+a moved name joins the closure, and the narrowed run is made again; a reader records that key at every
+constant reference, resolved or not ([#644](https://github.com/rigortype/rigor/issues/644)), under the file
+being analysed, so a file that reads the constant only through another file's method holds it too. The
+rounds end when a run serves no such reader, and each takes at least one file out of the served set. A name
+moved for a reason other than its key (nil keys on both sides) re-checks its readers on every recheck that
+serves one.
+
+A payload with no publication (nil), or a runner that never typed one, is unknown: when the recheck served
+any file it re-baselines, which `--incremental` reports as cold. The publication is typed by the coordinator
+before the pool splits, so the comparison is the same in pool mode. A change to the `pre_eval:` list itself
+moves the configuration hash and drops the snapshot at the fingerprint.
 
 ### `return_summaries` — semantic propagation gates ([ADR-89](../adr/89-semantic-propagation-gates.md))
 

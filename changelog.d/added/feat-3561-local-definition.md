@@ -1,0 +1,3 @@
+- **[lsp]** `rigor lsp` answers go to definition on a local variable, a parameter or a block parameter with where it is declared. ([#3608](https://github.com/rigortype/rigor/pull/3608))
+  - A write inside a block to a local of the enclosing scope goes to the enclosing declaration, and a block parameter that shadows a local goes to the block parameter.
+  - The implicit `it`, a numbered parameter, a method call and a constant answer nothing yet; each case is logged with its reason in the server's output.

@@ -1,16 +1,18 @@
 # ADR-71 — Type-guided external incremental mutation testing
 
-Status: **Proposed — deferred / demand-gated; nothing implemented.** Evaluates whether
-Rigor's mutation substrate should grow into an **external** library that drives RSpec /
-minitest as a smarter mutation-testing framework, pruning the mutation space with Rigor's
-type information and cross-file dependency graph. Verdict: **defer.** The headline pitch
-("types prune the mutation space → smarter/faster than ordinary mutation testing") is
-**overstated**; the surviving, genuinely-novel wedge is **incremental / CI-scoped** mutation
-testing built on [ADR-46](46-incremental-dependency-graph.md), not smart pruning. Build only
-when demand and ADR-46 both arrive.
+Status: **Accepted, 2026-12-02.**
 
 Grounding: [`docs/notes/20260617-type-guided-mutation-testing-strategy.md`](../notes/20260617-type-guided-mutation-testing-strategy.md)
-(the full two-sided analysis — expansive and critical — this records the verdict of).
+(the full two-sided analysis — expansive and critical — this records the verdict of). Accepted by the maintainer on 2026-12-02 (#3506).
+
+## Summary
+
+Evaluates whether Rigor's mutation substrate should grow into an **external** library that drives RSpec /
+minitest as a smarter mutation-testing framework, pruning the mutation space with Rigor's type information and
+cross-file dependency graph. Verdict: **defer.** The headline pitch ("types prune the mutation space →
+smarter/faster than ordinary mutation testing") is **overstated**; the surviving, genuinely-novel wedge is
+**incremental / CI-scoped** mutation testing built on [ADR-46](46-incremental-dependency-graph.md), not smart
+pruning. Build only when demand and ADR-46 both arrive.
 
 ## Context
 

@@ -1,17 +1,22 @@
 # ADR-68 — Plugin-declarable class-builder folding (member-shape carriers beyond Struct / Data)
 
-Status: **Proposed — demand-gated.** Generalize the [ADR-48](48-data-struct-value-folding.md)
-member-shape carrier substrate from the two hard-coded builders (`Struct.new` /
-`Data.define`) to a **declared** family of Struct-like class builders, so a constant
-assigned from a custom builder — faraday's `ConnectionOptions = Options.new(:a, :b, …)` —
-types as a named member-shape class tied to the constant instead of falling to `Dynamic`.
-Recognition is the only new mechanism; the carriers and folding tiers already exist.
+Status: **Accepted, 2026-12-02.**
+
+Tracked in: #932.
 
 Grounding: the 2026-06-16 protection-uplift pilot
 ([`docs/design/20260616-act-on-coverage-skill.md`](../design/20260616-act-on-coverage-skill.md)
 — faraday's protection ceiling (~31%) is gated by `Options.new`-built constants
 (`Env`/`ConnectionOptions`/`RequestOptions`/`ProxyOptions`) typing as dynamic class objects
-Rigor cannot connect to the RBS namespace).
+Rigor cannot connect to the RBS namespace). Accepted by the maintainer on 2026-12-02 (#3506).
+
+## Summary
+
+Generalize the [ADR-48](48-data-struct-value-folding.md) member-shape carrier substrate from the two hard-coded
+builders (`Struct.new` / `Data.define`) to a **declared** family of Struct-like class builders, so a constant
+assigned from a custom builder — faraday's `ConnectionOptions = Options.new(:a, :b, …)` — types as a named
+member-shape class tied to the constant instead of falling to `Dynamic`. Recognition is the only new mechanism;
+the carriers and folding tiers already exist. Accepted as a demand-gated deferral.
 
 ## Context
 

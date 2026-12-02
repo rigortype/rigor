@@ -1,18 +1,20 @@
 # ADR-95 — Homebrew distribution: deferred behind the single binary
 
-Status: **Proposed (deferred, trigger-gated), 2026-07-17.** Nothing is implemented and
-nothing is planned. Rigor does not ship a Homebrew formula — not in homebrew-core (it
-would not clear notability today) and not as a third-party tap (the tap is cheap to
-write and expensive to keep alive, for a reason that disappears on its own if
-[ADR-27](27-tool-distribution-model.md) WD5 lands). This ADR exists because the question
-was live and the corpus had **no answer at all**: ADR-27 enumerated the distribution
-channels in 2026-05 and never mentioned Homebrew, so each time it is asked the research
-is redone. Recorded here with its re-evaluation triggers so the next asking is cheap.
+Status: **Accepted, 2026-12-02.**
 
 Grounding:
 [`docs/notes/20260717-install-channel-evaluation.md`](../notes/20260717-install-channel-evaluation.md)
 § 5 (the Homebrew findings; the note also carries the mise / Bundler evaluation that ran
-alongside).
+alongside). Accepted by the maintainer on 2026-12-02 (#3506).
+
+## Summary
+
+Rigor does not ship a Homebrew formula — not in homebrew-core (as of 2026-07-17 it would not clear
+notability) and not as a third-party tap (the tap is cheap to write and expensive to keep alive, for a reason
+that disappears on its own if [ADR-27](27-tool-distribution-model.md) WD5 lands). This ADR exists because the
+question was live and the corpus had **no answer at all**: ADR-27 enumerated the distribution channels in
+2026-05 and never mentioned Homebrew, so each time it was asked the research was redone. Recorded here with its
+re-evaluation triggers so the next asking is cheap.
 
 ## Context
 

@@ -1,17 +1,21 @@
 # ADR-66 — Discriminated-union member typing (tag-keyed narrowing)
 
-Status: **Proposed — not implemented; demand-gated.** Narrow a polymorphic
-member field (e.g. `kramdown::Element#value`) by its sibling **discriminant tag**
-field (`Element#type`), so AST/visitor/converter code — where the payload type is
-a function of a tag — types its payload reads instead of falling to `Dynamic`. A
-staged, FP-safe design; the cheap tier is bounded, the tier that pays on real code
-is the hardest.
+Status: **Accepted, 2026-12-02.**
+
+Tracked in: #933.
 
 Grounding: the 2026-06-16 protection-uplift pilot
 ([`docs/design/20260616-act-on-coverage-skill.md`](../design/20260616-act-on-coverage-skill.md)
 § "Multi-repo pilot"), where this was the **largest intractable remaining
 protection hole** (kramdown's #2 cluster, 121–165 sites; recurs in every
-parser/template/linter).
+parser/template/linter). Accepted by the maintainer on 2026-12-02 (#3506).
+
+## Summary
+
+Narrow a polymorphic member field (e.g. `kramdown::Element#value`) by its sibling **discriminant tag** field
+(`Element#type`), so AST/visitor/converter code — where the payload type is a function of a tag — types its
+payload reads instead of falling to `Dynamic`. A staged, FP-safe design; the cheap tier is bounded, the tier that
+pays on real code is the hardest. Accepted as a demand-gated deferral.
 
 ## Context
 

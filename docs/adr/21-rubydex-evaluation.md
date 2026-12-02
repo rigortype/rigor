@@ -1,14 +1,17 @@
 # ADR-21 — Rubydex evaluation (foundation, backend, or tool?)
 
-Status: **Proposed (evaluation), 2026-05-19.**
+Status: **Accepted, 2026-12-02.**
 
-Records the
-project's stance on Shopify's [`rubydex`][rubydex] across three
-candidate roles — implementation foundation, swappable backend,
-and supplementary tool — so future "should we just use rubydex?"
-questions resolve against a written premise instead of being
-re-litigated each cycle. **No core changes are scheduled** by
-this ADR; it sets the discipline and the re-evaluation triggers.
+Tracked in: #143.
+
+Grounding: Accepted by the maintainer on 2026-12-02 (#3506).
+
+## Summary
+
+Records the project's stance on Shopify's [`rubydex`][rubydex] across three candidate roles —
+implementation foundation, swappable backend, and supplementary tool — so future "should we just use
+rubydex?" questions resolve against a written premise instead of being re-litigated each cycle. **No core
+changes are scheduled** by this ADR; it sets the discipline and the re-evaluation triggers.
 
 [rubydex]: https://github.com/Shopify/rubydex
 

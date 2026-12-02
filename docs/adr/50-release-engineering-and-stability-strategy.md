@@ -1,24 +1,25 @@
 # ADR-50 — Release engineering and stability strategy (v0.2.0 → v1.0.0)
 
-Status: **Proposed, 2026-06-05.** Records the strategy for taking Rigor
-from the v0.1.x feature-development line to an enterprise-safe stable
-product, with **v0.2.0 as the release-engineering trial milestone** (not a
-contract freeze) and **v1.0.0 as the hard contract freeze**. The governing
-axis is enterprise adoption: **no breaking change and no performance
-regression** within a release line, at a quality the user can pin and
-trust. The reference model throughout is **PHPStan** — Rigor already
-mirrors its plugin/type architecture (ADR-0/1/2), so mirroring its release
-engineering (the `bleedingEdge` opt-in, the `N.x` support-branch model) is
-the coherent continuation. Implementation is staged (the perf gate, the
-bleeding-edge flag, the support-line policy, the public-surface document);
-this ADR pins the decisions, not the code.
+Status: **Accepted, 2026-12-02.**
 
-Several of the working decisions below propose a *concrete shape* (the
-bleeding-edge overlay, the perf thresholds, the backport/Ruby interaction)
-that is open to adjustment — flagged **(proposed shape)** where so. The
-ADR follows its own trial-then-freeze model: it **stays `Proposed`
-through the v0.2.0 line** (which is the rehearsal that informs the final
-shape) and is **ratified at v1.0.0**, when the contract is fixed.
+Tracked in: #927.
+
+Grounding: Accepted by the maintainer on 2026-12-02 (#3506).
+
+## Summary
+
+Records the strategy for taking Rigor from the v0.1.x feature-development line to an enterprise-safe stable
+product, with **v0.2.0 as the release-engineering trial milestone** (not a contract freeze) and **v1.0.0 as the
+hard contract freeze**. The governing axis is enterprise adoption: **no breaking change and no performance
+regression** within a release line, at a quality the user can pin and trust. The reference model throughout is
+**PHPStan** — Rigor already mirrors its plugin/type architecture (ADR-0/1/2), so mirroring its release
+engineering (the `bleedingEdge` opt-in, the `N.x` support-branch model) is the coherent continuation. This ADR
+pins the decisions, not the code.
+
+Several of the working decisions below propose a *concrete shape* (the bleeding-edge overlay, the perf
+thresholds, the backport/Ruby interaction) that is open to adjustment — flagged **(proposed shape)** where so.
+The ADR first planned to stay `Proposed` through the v0.2.0 line and be ratified at v1.0.0; it was accepted on
+2026-12-02 instead, with its machinery in daily use, and the v1.0.0 freeze obligations are #927.
 
 ## Context
 
@@ -264,8 +265,8 @@ idiomatic corpus → it is a strengthening, not a new discipline.
   a GitLab `app/{controllers,services,…}` subset — the trees ADR-44/45/46
   already profile), `--no-cache`, fixed worker count.
 
-  > **Partially superseded by the "Corpus" bullet below (amended by
-  > [#1515](https://github.com/rigortype/rigor/pull/1515), 2026-09-27).** The
+  > **Amended 2026-09-27 by [#1515](https://github.com/rigortype/rigor/pull/1515): see the "Corpus" bullet
+  > below.** The
   > implemented harness measures Rigor's own `lib` at the previous release's
   > tag, not these external corpora.
 - **Corpus (amended for #1507):** the implemented gate runs the release

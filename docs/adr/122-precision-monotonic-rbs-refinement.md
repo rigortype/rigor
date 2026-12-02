@@ -1,8 +1,15 @@
 # ADR-122 — Precision-monotonic RBS refinement and layout-stable code emission
 
-Status: **Proposed, 2026-10-12.** Addresses #1487, #1488, and #1489. Establishes the precision-monotonicity and layout-stable contracts for Rigor's signature generation and existing-RBS refinement (`rigor sig-refine`).
+Status: **Accepted, 2026-12-02.**
 
-Grounding: the Alba dogfooding pilot in [`docs/notes/20261012-alba-onboarding-rbs-inline-pilot.md`](../notes/20261012-alba-onboarding-rbs-inline-pilot.md); the open defects #1487 (tighter-return candidates widening existing precise parameters to `untyped`), #1488 (`DuplicatedMethodDefinitionError` on reopened modules), and #1489 (singleton method parameter types inferred from literal call arguments); and the Steep mutable instance variable narrowing boundary.
+Tracked in: #1487.
+
+Grounding: the Alba dogfooding pilot in [`docs/notes/20261012-alba-onboarding-rbs-inline-pilot.md`](../notes/20261012-alba-onboarding-rbs-inline-pilot.md); the open defects #1487 (tighter-return candidates widening existing precise parameters to `untyped`), #1488 (`DuplicatedMethodDefinitionError` on reopened modules), and #1489 (singleton method parameter types inferred from literal call arguments); and the Steep mutable instance variable narrowing boundary. Accepted by the maintainer on 2026-12-02 (#3506).
+
+## Summary
+
+Establishes the precision-monotonicity and layout-stable contracts for Rigor's signature generation and
+existing-RBS refinement (`rigor sig-refine`). It addresses #1487, #1488 and #1489.
 
 ## Context
 

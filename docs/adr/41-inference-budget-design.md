@@ -1,20 +1,21 @@
 # ADR-41 — Inference budget design (wiring, on-hit policy, measurement-gated defaults)
 
-Status: **Proposed, 2026-06-03.** Records the target design for Rigor's
-inference budgets after a survey established that the spec's `budgets:`
-table is normative-for-v1 but largely **unwired**, and that the
-categories that drive real cost on large apps are exactly the unwired
-ones. The work is sequenced as Layer 1 (doc/spec hygiene) and Layer 2
-(wire the load-bearing budgets) below: Layer 1 landed, and Layer 2 is
-demand-deferred — the large-app cost cliff that motivated it turned out
-to be a retained-string leak, not a budget (see "Net effect on Layer 2").
+Status: **Accepted, 2026-12-02.**
 
 Grounding:
 [`docs/notes/20260603-inference-budget-reality-survey.md`](../notes/20260603-inference-budget-reality-survey.md)
 (the Rigor measurement) and
 [`docs/notes/20260603-inference-cutoff-prior-art.md`](../notes/20260603-inference-cutoff-prior-art.md)
 (how six other checkers solve it). Normative spec:
-[`docs/type-specification/inference-budgets.md`](../type-specification/inference-budgets.md).
+[`docs/type-specification/inference-budgets.md`](../type-specification/inference-budgets.md). Accepted by the maintainer on 2026-12-02 (#3506).
+
+## Summary
+
+Records the target design for Rigor's inference budgets after a survey established that the spec's
+`budgets:` table is normative-for-v1 but largely **unwired**, and that the categories that drive real cost on
+large apps are exactly the unwired ones. The work is sequenced as Layer 1 (doc/spec hygiene) and Layer 2 (wire
+the load-bearing budgets) below. Layer 2 is deferred until demand: the large-app cost cliff that motivated it
+turned out to be a retained-string leak, not a budget (see "Net effect on Layer 2").
 
 ## Context
 

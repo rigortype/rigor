@@ -1,12 +1,2 @@
 # ADR-133's legacy list (WD5): every ADR not yet in its status shape, one number per line.
 # It only shrinks. `ruby tool/adr_status.rb convert N` removes N. Tracked in #3505.
-21
-41
-42
-50
-66
-68
-71
-95
-115
-122

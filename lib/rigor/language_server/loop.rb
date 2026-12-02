@@ -102,13 +102,27 @@ module Rigor
         end
       end
 
+      # A well-formed cancel notification is consumed here. Anything else is queued for {#handle}, a malformed
+      # cancel included: it is answered, or ignored, as the server answered it before #3493.
       def take(message, pending, cancelled)
-        if message[:method] == CANCEL_METHOD
-          id = message.dig(:params, :id)
-          cancelled[id] = true if !id.nil? && pending.any? { |queued| queued[:id] == id && cancellable?(queued) }
-        else
+        id = cancel_target(message)
+        if id.nil?
           pending << message
+        elsif pending.any? { |queued| queued.is_a?(Hash) && queued[:id] == id && cancellable?(queued) }
+          cancelled[id] = true
         end
+      end
+
+      # The request id a `$/cancelRequest` notification names, or nil when the message is not one: it is not a
+      # notification, its params are not an object, or its `id` is not an Integer or a String.
+      def cancel_target(message)
+        return nil unless message.is_a?(Hash) && message[:method] == CANCEL_METHOD && !message.key?(:id)
+
+        params = message[:params]
+        return nil unless params.is_a?(Hash)
+
+        id = params[:id]
+        id if id.is_a?(Integer) || id.is_a?(String)
       end
 
       def cancellable?(message)
@@ -145,12 +159,19 @@ module Rigor
       def content_modified?(message, pending)
         return false unless POSITION_REQUESTS.include?(message[:method])
 
-        uri = message.dig(:params, :textDocument, :uri)
+        uri = document_uri(message)
         return false if uri.nil?
 
         pending.any? do |queued|
-          queued[:method] == DID_CHANGE_METHOD && queued.dig(:params, :textDocument, :uri) == uri
+          queued.is_a?(Hash) && queued[:method] == DID_CHANGE_METHOD && document_uri(queued) == uri
         end
+      end
+
+      # `params.textDocument.uri` when each step is an object, so a malformed message is left to {Server#dispatch}.
+      def document_uri(message)
+        params = message[:params]
+        document = params[:textDocument] if params.is_a?(Hash)
+        document[:uri] if document.is_a?(Hash)
       end
 
       # Reading stopped and every message read before it has been handled: a malformed frame is answered, any

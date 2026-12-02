@@ -52,8 +52,12 @@ knows the messages queued behind that request (#3493).
   then applies the `didChange`.
 - Both answers apply once the server is initialized. Before `initialize` and after `shutdown`, a request gets the
   state error it got before.
-- A malformed frame stops reading; the messages read before it are handled first, then the `ParseError` (-32700) is
-  written.
+- A frame whose body is not valid JSON stops reading: the messages read before it are handled first, then the
+  `ParseError` (-32700) is written.
+- A `$/cancelRequest` is consumed only as a notification whose `params` is an object with an Integer or String
+  `id`. Any other `$/cancelRequest` is handled as before: sent with an `id`, it is answered `MethodNotFound`
+  (-32601). A request or `didChange` whose `params.textDocument` is not an object is handled as before and
+  withholds nothing.
 
 *Implementation:* `Rigor::LanguageServer::Loop`. *Pinned:* `spec/rigor/language_server/loop_spec.rb` § "queued
 requests".

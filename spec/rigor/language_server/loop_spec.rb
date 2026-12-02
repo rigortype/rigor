@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "delegate"
 require "json"
 require "stringio"
 require "rigor/language_server"
@@ -196,8 +197,9 @@ RSpec.describe Rigor::LanguageServer::Loop do
       Class.new do
         attr_accessor :gate
 
+        # The gate opens once and stays open, so every slow request after the first returns at once.
         def provide(_uri)
-          gate&.pop(timeout: 10)
+          gate << gate.pop(timeout: 10) if gate
           []
         end
       end
@@ -211,6 +213,19 @@ RSpec.describe Rigor::LanguageServer::Loop do
     end
     let(:closing) do
       [{ jsonrpc: "2.0", id: 99, method: "shutdown" }, { jsonrpc: "2.0", method: "exit" }]
+    end
+    # Holds the server's first dispatch until the reader has read every frame, so a script with no slow request
+    # (one sent before `initialize`) still reaches the loop in the scripted order.
+    let(:first_dispatch_gate_class) do
+      Class.new(SimpleDelegator) do
+        attr_accessor :gate
+
+        def dispatch(...)
+          gate&.pop(timeout: 10)
+          self.gate = nil
+          __getobj__.dispatch(...)
+        end
+      end
     end
 
     def build_server
@@ -229,10 +244,14 @@ RSpec.describe Rigor::LanguageServer::Loop do
       io.string
     end
 
-    def run_scripted(messages, gated: true)
+    def run_scripted(messages, gated: true, gate_first_dispatch: false)
       server, hover, slow = build_server
       reader = reader_wrapper.new(LanguageServer::Protocol::Transport::Io::Reader.new(StringIO.new(frames_bytes(messages))))
       slow.gate = reader.done if gated
+      if gate_first_dispatch
+        server = first_dispatch_gate_class.new(server)
+        server.gate = reader.done
+      end
       out = StringIO.new
       described_class.new(
         reader: reader, writer: LanguageServer::Protocol::Transport::Io::Writer.new(out), server: server
@@ -323,6 +342,55 @@ RSpec.describe Rigor::LanguageServer::Loop do
       frames = read_frames(StringIO.new(bytes))
 
       expect(frames.last).to include(id: 3, result: nil)
+    end
+
+    it "answers a request outside the position requests although a didChange of its document is queued behind it" do
+      bytes, = run_scripted(opening + [slow(2, uri), slow(3, uri), did_change(uri, 2, "b = 2\n")] + closing)
+      frames = read_frames(StringIO.new(bytes))
+
+      expect(frames[2]).to include(id: 3, result: [])
+    end
+
+    it "answers as before initialize, where nothing is cancelled or modified" do
+      script = [
+        { jsonrpc: "2.0", method: "initialized", params: {} },
+        hover(2, uri), cancel(2), hover(3, uri), did_change(uri, 2, "b = 2\n"),
+        { jsonrpc: "2.0", id: 1, method: "initialize", params: { capabilities: {} } }
+      ] + closing
+
+      expect(run_scripted(script, gated: false, gate_first_dispatch: true).first).to eq(run_serial(script))
+    end
+
+    it "answers a $/cancelRequest sent with an id as before, with MethodNotFound" do
+      script = opening + [slow(2, uri),
+                          { jsonrpc: "2.0", id: 7, method: "$/cancelRequest", params: { id: 2 } }] + closing
+      frames = read_frames(StringIO.new(run_scripted(script).first))
+
+      expect(frames.find { |f| f[:id] == 7 }[:error]).to include(code: -32_601)
+      expect(run_scripted(script).first).to eq(run_serial(script))
+    end
+
+    it "leaves a $/cancelRequest whose params are not an object to the server, as before" do
+      script = opening + [slow(2, uri), hover(3, uri), hover(4, uri),
+                          { jsonrpc: "2.0", method: "$/cancelRequest", params: [4] }] + closing
+
+      expect(run_scripted(script).first).to eq(run_serial(script))
+    end
+
+    it "leaves a position request whose textDocument is not an object to the server, as before" do
+      completion = { jsonrpc: "2.0", id: 3, method: "textDocument/completion",
+                     params: { textDocument: "not an object", position: { line: 0, character: 0 } } }
+      script = opening + [slow(2, uri), completion, did_change(uri, 2, "b = 2\n")] + closing
+
+      expect(run_scripted(script).first).to eq(run_serial(script))
+    end
+
+    it "skips a queued didChange whose textDocument is not an object, as before" do
+      malformed = { jsonrpc: "2.0", method: "textDocument/didChange",
+                    params: { textDocument: "not an object", contentChanges: [] } }
+      script = opening + [slow(2, uri), hover(3, uri), malformed] + closing
+
+      expect(run_scripted(script).first).to eq(run_serial(script))
     end
 
     it "answers a request while the client keeps its end open" do

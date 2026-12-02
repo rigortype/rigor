@@ -45,8 +45,6 @@ open_issues:
   3331: "Callee floor: a hash shape handed to a call on an untyped receiver keeps its shape, lone or in a union"
   3351: "Known limitation: the non-empty-array fact can be stale after a mutation through an unlinked alias"
   3534: A precise argument stays precise in the callee although another slot of the same call mutates it
-  3539: Set#compare_by_identity is missing from SetMutation::MUTATORS, so a Set keeps a stale content fact
-  3540: 18 CRuby self-returners are not in the alias floor, so 5 aliased calls give false positives
   3541: A receiver call the mutator tables do not list keeps the receiver's content fact
   3578: A string eval or an ERB template given binding keeps every local's content fact
 

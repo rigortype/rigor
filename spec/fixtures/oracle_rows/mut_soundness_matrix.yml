@@ -127,26 +127,32 @@ rows:
   - id: d1-set-compare-by-identity
     from: [3539]
     group: defect
-    route: Set#compare_by_identity, a mutator SetMutation does not list
-    state: stale(#3539)
-    fires: [flow.always-truthy-condition@4, flow.always-truthy-condition@5]
+    route: Set#compare_by_identity, a Set mutator (in SetMutation::MUTATORS since #3594)
+    observes: "s.include?(\"a\") folds while compare_by_identity has changed what it answers"
+    dumps: ["non-negative-int"]
+    mutation: ["s.compare_by_identity"]
+    state: sound
     program: |
       require "set"
       s = Set["a"]
       s.compare_by_identity
+      dump_type(s.size)
       puts "in" if s.include?("a")
       puts "out" unless s.include?("a")
   - id: d2-to-ary
     from: [3540]
     group: defect
     route: a self-returner (to_ary) result written
-    state: stale(#3540)
-    fires: [call.undefined-method@5]
+    observes: a.last.bytesize reports on 1 while the alias write appended "s"
+    dumps: ["Array[Dynamic[top] | Integer]"]
+    mutation: ["b << \"s\""]
+    state: withheld(unknown-store-floor)
     program: |
       def to_ary_alias
         a = [1]
         b = a.to_ary
         b << "s"
+        dump_type(a.dup)
         a.last.bytesize
       end
       puts to_ary_alias
@@ -154,13 +160,16 @@ rows:
     from: [3540]
     group: defect
     route: a self-returner (each with a block) result written
-    state: stale(#3540)
-    fires: [call.undefined-method@5]
+    observes: a.last.bytesize reports on 1 while the alias write appended "s"
+    dumps: ["Array[Dynamic[top] | Integer]"]
+    mutation: ["b << \"s\""]
+    state: withheld(unknown-store-floor)
     program: |
       def each_block_alias
         a = [1]
         b = a.each { }
         b << "s"
+        dump_type(a.dup)
         a.last.bytesize
       end
       puts each_block_alias
@@ -168,13 +177,16 @@ rows:
     from: [3540]
     group: defect
     route: a self-returner (product with a block) result written
-    state: stale(#3540)
-    fires: [call.undefined-method@5]
+    observes: a.last.bytesize reports on 1 while the alias write appended "s"
+    dumps: ["Array[Dynamic[top] | Integer]"]
+    mutation: ["b << \"s\""]
+    state: withheld(unknown-store-floor)
     program: |
       def product_block_alias
         a = [1]
         b = a.product([2]) { }
         b << "s"
+        dump_type(a.dup)
         a.last.bytesize
       end
       puts product_block_alias
@@ -182,13 +194,16 @@ rows:
     from: [3540]
     group: defect
     route: a self-returner (to_hash) result written
-    state: stale(#3540)
-    fires: [call.undefined-method@5]
+    observes: h[:a].bytesize reports on 1 while the alias write stored "s"
+    dumps: ["Hash[Dynamic[top] | Symbol, Dynamic[top] | Integer]"]
+    mutation: ["g[:a] = \"s\""]
+    state: withheld(unknown-store-floor)
     program: |
       def to_hash_alias
         h = { a: 1 }
         g = h.to_hash
         g[:a] = "s"
+        dump_type(h.dup)
         h[:a].bytesize
       end
       puts to_hash_alias
@@ -196,14 +211,17 @@ rows:
     from: [3540]
     group: defect
     route: a self-returner (Set#to_set) result written
-    state: stale(#3540)
-    fires: [flow.always-truthy-condition@6]
+    observes: "s.include?(\"s\") folds while the alias write added \"s\""
+    dumps: ["non-negative-int"]
+    mutation: ["t << \"s\""]
+    state: sound
     program: |
       require "set"
       def to_set_alias
         s = Set[1]
         t = s.to_set
         t << "s"
+        dump_type(s.size)
         s.include?("s") ? "s is in" : "s is not in"
       end
       puts to_set_alias
@@ -1204,38 +1222,50 @@ rows:
   - id: rt-d1-each-with-index
     from: [red-team]
     group: red-team
-    record: D1 FP
+    record: D1 silent
+    correction: "Appendix A marks D1 FP; silent since #3594, which reads `each_with_index` as answering its receiver (CalleeWriteCensus::RECEIVER_RESULTS)"
     route: an inherited self-returner (each_with_index)
-    state: stale(#3540)
-    fires: [call.undefined-method@4]
+    observes: a.last.bytesize reports on 1 while the alias write appended "s"
+    dumps: ["Array[Dynamic[top] | Integer]"]
+    mutation: ["b << \"s\""]
+    state: withheld(unknown-store-floor)
     program: |
       a = [1]
       b = a.each_with_index { }
       b << "s"
+      dump_type(a.dup)
       puts a.last.bytesize
   - id: rt-d1-each-slice
     from: [red-team]
     group: red-team
-    record: D1 FP
+    record: D1 silent
+    correction: "Appendix A marks D1 FP; silent since #3594, which reads `each_slice` as answering its receiver (CalleeWriteCensus::RECEIVER_RESULTS)"
     route: an inherited self-returner (each_slice)
-    state: stale(#3540)
-    fires: [call.undefined-method@4]
+    observes: a.last.bytesize reports on 1 while the alias write appended "s"
+    dumps: ["Array[Dynamic[top] | Integer]"]
+    mutation: ["b << \"s\""]
+    state: withheld(unknown-store-floor)
     program: |
       a = [1]
       b = a.each_slice(1) { }
       b << "s"
+      dump_type(a.dup)
       puts a.last.bytesize
   - id: rt-d2-unary-plus
     from: [red-team]
     group: red-team
-    record: D2 FP
+    record: D2 silent
+    correction: "Appendix A marks D2 FP; silent since #3594, which reads `+@` as answering its receiver (CalleeWriteCensus::RECEIVER_RESULTS)"
     route: unfrozen +x is x
-    state: stale(#3540)
-    fires: [flow.always-truthy-condition@4]
+    observes: "t == \"ab\" folds while the alias write appended to t"
+    dumps: ["String"]
+    mutation: ["u << \"c\""]
+    state: sound
     program: |
       t = "ab".dup
       u = +t
       u << "c"
+      dump_type(t.dup)
       puts "same" if t == "ab"
   - id: rt-f1-guard-lambda
     group: red-team

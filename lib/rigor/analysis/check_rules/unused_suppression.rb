@@ -25,13 +25,11 @@ module Rigor
         #   is not even part of the per-file cache identity;
         # - `call.self-undefined-method` is recorded by the sequential runner only, so a worker pool never
         #   produces it and the answer would depend on `--workers`;
-        # - `plugin.api-surface` shares the `plugin.` prefix with a plugin's own rows, which a separate filter
-        #   matches;
         # - `suppression.unused` itself, whose rows exist only after this check.
         UNUSED_UNKNOWABLE_RULES = [
           RULE_EFFECT_ENVELOPE_EXCEEDED, RULE_EFFECT_LISKOV_WIDENED, RULE_EFFECT_UNKNOWN_LABEL,
           RULE_EFFECT_ANNOTATIONS_UNCHECKED, RULE_CONTRADICTING_SIGNATURE, RULE_SELF_UNDEFINED_METHOD,
-          RULE_PLUGIN_API_SURFACE, RULE_SUPPRESSION_UNUSED
+          RULE_SUPPRESSION_UNUSED
         ].to_set.freeze
         private_constant :UNUSED_UNKNOWABLE_RULES
 
@@ -115,7 +113,9 @@ module Rigor
 
         # The catalogue ids `token` stands for when a per-file pass can say it matched nothing, else nil.
         def reportable_rules(token, inactive_rules)
-          return nil if token == "all" || token.start_with?(PLUGIN_FAMILY_PREFIX)
+          # `plugin.api-surface` is a catalogue id, but the token is also the whole-plugin token of a plugin named
+          # `api-surface`, whose rows a separate filter matches. `all` resolves to nil below.
+          return nil if token.start_with?(PLUGIN_FAMILY_PREFIX)
 
           rules = CheckRules.resolve_rule_token(token)
           return nil if rules.nil? || rules.empty?

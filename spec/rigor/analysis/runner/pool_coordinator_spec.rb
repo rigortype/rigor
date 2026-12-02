@@ -995,34 +995,35 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
       )
     end
 
-    it "merges a successful child's results into results_by_path and reports no degraded slice" do
+    it "merges a successful child's results into results_by_path and returns its payload" do
       Dir.mktmpdir do |dir|
         coordinator = build_coordinator
         out_path = File.join(dir, "worker-0")
-        pid = spawn_child(out_path: out_path, payload: empty_reporters_payload(results: { "a.rb" => [] }))
+        payload = empty_reporters_payload(results: { "a.rb" => [] })
+        pid = spawn_child(out_path: out_path, payload: payload)
         results_by_path = {}
 
-        degraded = coordinator.send(
+        entries = coordinator.send(
           :collect_fork_results, [{ pid: pid, slice: ["a.rb"], out_path: out_path }], results_by_path
         )
 
-        expect(degraded).to eq([])
+        expect(entries.map(&:first)).to eq([payload])
         expect(results_by_path).to eq({ "a.rb" => [] })
       end
     end
 
-    it "reports a crashed child's whole slice as degraded and leaves it out of results_by_path" do
+    it "returns no entry for a crashed child and leaves its slice out of results_by_path" do
       Dir.mktmpdir do |dir|
         coordinator = build_coordinator
         out_path = File.join(dir, "worker-0")
         pid = spawn_child(out_path: out_path, exit_code: 1)
         results_by_path = {}
 
-        degraded = coordinator.send(
+        entries = coordinator.send(
           :collect_fork_results, [{ pid: pid, slice: ["broken.rb"], out_path: out_path }], results_by_path
         )
 
-        expect(degraded).to eq(["broken.rb"])
+        expect(entries).to eq([])
         expect(results_by_path).to eq({})
       end
     end
@@ -1034,7 +1035,8 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
         payload = empty_reporters_payload(results: { "a.rb" => [] }, dependencies: { "a.rb" => :fake_record })
         pid = spawn_child(out_path: out_path, payload: payload)
 
-        coordinator.send(:collect_fork_results, [{ pid: pid, slice: ["a.rb"], out_path: out_path }], {})
+        entries = coordinator.send(:collect_fork_results, [{ pid: pid, slice: ["a.rb"], out_path: out_path }], {})
+        coordinator.absorb_fork_payloads(["a.rb"], entries)
 
         expect(coordinator.collected_dependencies).to eq({ "a.rb" => :fake_record })
       end
@@ -1047,7 +1049,8 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
         payload = empty_reporters_payload(results: { "a.rb" => [] }, dependencies: { "a.rb" => :fake_record })
         pid = spawn_child(out_path: out_path, payload: payload)
 
-        coordinator.send(:collect_fork_results, [{ pid: pid, slice: ["a.rb"], out_path: out_path }], {})
+        entries = coordinator.send(:collect_fork_results, [{ pid: pid, slice: ["a.rb"], out_path: out_path }], {})
+        coordinator.absorb_fork_payloads(["a.rb"], entries)
 
         expect(coordinator.collected_dependencies).to eq({})
       end
@@ -1108,7 +1111,7 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
       session = instance_double(
         Rigor::Analysis::WorkerSession, analyze: [], drain_reporters: {}, drain_dependencies: {},
                                         drain_analysis_reads: {}, drain_analysis_disclosures: {},
-                                        drain_run_disclosures: [], drain_trust_refusals: []
+                                        drain_run_disclosures: [], drain_trust_refusals: [], reporter_snapshot: {}
       )
       allow(Rigor::Runtime::Jit).to receive(:rearm_after_fork)
       allow(coordinator).to receive(:exit!)
@@ -1122,14 +1125,15 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
         expect(Marshal.load(File.binread(out_path))) # rubocop:disable Security/MarshalLoad
           .to eq(Rigor::Analysis::Runner::WorkerPayload.new(
                    results: { "a.rb" => [] }, reporters: {}, dependencies: {}, analysis_reads: {},
-                   analysis_disclosures: {}, disclosures: [], refusals: [], effects: nil
+                   analysis_disclosures: {}, disclosures: [], refusals: [], effects: nil,
+                   marks: Rigor::Analysis::Runner::ForkSlices::Marks.new(start: {}, files: { "a.rb" => [{}, []] })
                  ))
       end
     end
 
     it "exit!s 1 and writes no payload when analysing the slice raises" do
       coordinator = described_class.allocate
-      session = instance_double(Rigor::Analysis::WorkerSession)
+      session = instance_double(Rigor::Analysis::WorkerSession, reporter_snapshot: {})
       allow(session).to receive(:analyze).and_raise(StandardError, "boom")
       allow(Rigor::Runtime::Jit).to receive(:rearm_after_fork)
       allow(coordinator).to receive(:exit!)

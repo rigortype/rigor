@@ -159,6 +159,43 @@ RSpec.describe "Rigor::Analysis::Runner with fork pool (ADR-15 Amendment)" do
     end
   end
 
+  # Issue #3513 — the slices are balanced by byte size, so the large file gets a slice to itself and the
+  # small ones around it share another: no slice is a contiguous run of the file list. The stream must still
+  # be the sequential one, row for row and in order (not sorted, unlike `diag_keys`).
+  describe "size-balanced slices (issue #3513)" do
+    def write_skewed_fixture(dir)
+      %w[a b c d e].map do |name|
+        path = File.join(dir, "#{name}.rb")
+        body = %("#{name}".no_such_method_#{name}\n)
+        body += "padding_#{name} = [#{(1..400).to_a.join(', ')}]\n" if name == "b"
+        File.write(path, body)
+        path
+      end
+    end
+
+    it "interleaves the files across slices" do
+      Dir.mktmpdir do |dir|
+        paths = write_skewed_fixture(dir)
+
+        slices = Rigor::Analysis::Runner::ForkSlices.partition(paths, 2)
+
+        expect(slices.map { |slice| slice.map { |path| File.basename(path) } })
+          .to eq([%w[b.rb], %w[a.rb c.rb d.rb e.rb]])
+      end
+    end
+
+    it "emits the sequential diagnostic stream, in the sequential order" do
+      Dir.mktmpdir do |dir|
+        paths = write_skewed_fixture(dir)
+        sequential = run_check(dir, paths, cache_store: nil)
+        pool = run_check(dir, paths, cache_store: nil, workers: 2)
+
+        expect(sequential.map(&:rule)).to include("call.undefined-method")
+        expect(pool.map(&:to_h)).to eq(sequential.map(&:to_h))
+      end
+    end
+  end
+
   # Issue #798 — `PoolCoordinator#analyze_files_in_fork_pool` never called
   # the signature-state snapshot, so the project-signature state (`synthesized-namespace`,
   # `quarantined-signature`, `definition-build-failed`) — which has no per-file producer, only a snapshot
@@ -316,7 +353,7 @@ RSpec.describe "Rigor::Analysis::Runner with fork pool (ADR-15 Amendment)" do
       instance_double(
         Rigor::Analysis::WorkerSession, analyze: [], drain_reporters: {}, drain_dependencies: {},
                                         drain_analysis_reads: {}, drain_analysis_disclosures: {},
-                                        drain_run_disclosures: [], drain_trust_refusals: []
+                                        drain_run_disclosures: [], drain_trust_refusals: [], reporter_snapshot: {}
       )
     end
 

@@ -71,7 +71,15 @@ the full dependent set (sound, coarse); only a **same-line** body edit collapses
 literal). The finer per-site precision is deferred. The `--verify-incremental` line-shift spec (ADR-88 WD3)
 stays green through THIS gate, and the WD4 line-shift case asserts the site consumer re-checks.
 
+> **Pending, noted 2026-12-02 ([ADR-134](134-read-ledger.md) WD9).** Nothing here changes yet. ADR-134 WD9
+> proposes dropping the start line from the def comparison once a differential shows every cross-file position
+> read is a site row (ADR-134's S7). It waits for that measurement (O9) and for ratification.
+
 ### WD2 — observed-key return-summary gate
+
+> **Amended 2026-12-02 ([ADR-134](134-read-ledger.md) WD8).** The cutoff compares by equality. The persisted
+> summary is the return type, or a key shown injective; a `describe(:short)` string is neither, since two unequal
+> types can share one (#3536).
 
 Persist per-file observed keys, bounded: `RETURN_SUMMARY_KEYS_PER_DEF` (8) keys per def,
 `RETURN_SUMMARY_TOTAL_CAP` (4000) defs, `describe(:short)` return descriptors + the effects set. They are

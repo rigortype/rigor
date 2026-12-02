@@ -1495,11 +1495,11 @@ module Rigor
           def distributed_argument_return(method_definition, chosen, self_type, instance_type, type_vars, args,
                                           block_type, scope, call_node, call_site, environment)
             # rubocop:enable Metrics/ParameterLists
+            return NOT_DISTRIBUTED unless distributable_arguments?(method_definition, args, call_node)
+
             selector = { self_type: self_type.is_a?(Type::Dynamic) ? self_type.static_facet : self_type,
                          instance_type: instance_type, type_vars: type_vars, block_required: !block_type.nil?,
                          environment: environment }
-            return NOT_DISTRIBUTED unless distributable_arguments?(method_definition, args, call_node)
-
             lists = ArgumentDistribution.lists(args)
             return Type::Combinator.untyped if lists.equal?(ArgumentDistribution::OVER_LIMIT)
 

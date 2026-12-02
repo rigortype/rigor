@@ -32,12 +32,21 @@ module TypePropertyGenerator
     def type(depth = 2)
       return leaf if depth <= 0 || @random.rand(3).zero?
 
-      case @random.rand(4)
+      case @random.rand(5)
       when 0 then C.tuple_of(*Array.new(@random.rand(1..2)) { type(depth - 1) })
-      when 1 then C.hash_shape_of({ a: type(depth - 1), b: type(depth - 1) }.first(@random.rand(1..2)).to_h)
+      when 1 then hash_shape(depth - 1)
       when 2 then C.nominal_of("Array", type_args: [type(depth - 1)])
+      when 3 then C.nominal_of("Hash", type_args: [type(depth - 1), type(depth - 1)])
       else C.union(*Array.new(@random.rand(2..3)) { type(depth - 1) })
       end
+    end
+
+    # A closed shape of one or two keys; with two, `b` is optional half the time.
+    def hash_shape(depth)
+      pairs = { a: type(depth), b: type(depth) }.first(@random.rand(1..2)).to_h
+      return C.hash_shape_of(pairs) unless pairs.size == 2 && @random.rand(2).zero?
+
+      C.hash_shape_of(pairs, optional_keys: [:b])
     end
 
     def leaf
@@ -58,11 +67,24 @@ module TypePropertyGenerator
       when Rigor::Type::FloatRange then C.nominal_of("Float")
       when Rigor::Type::Refined, Rigor::Type::Difference then type.base
       when Rigor::Type::Tuple then C.tuple_of(*widen_one(type.elements))
-      when Rigor::Type::HashShape then C.hash_shape_of(type.pairs.keys.zip(widen_one(type.pairs.values)).to_h)
+      when Rigor::Type::HashShape then widen_hash_shape(type)
       when Rigor::Type::Union then C.union(*widen_one(type.members))
       when Rigor::Type::Nominal then widen_nominal(type)
       else C.top
       end
+    end
+
+    # The literals whose membership Ruby decides without Rigor's stricter Float identity: no signed zero, no NaN.
+    MEMBERSHIP_LITERALS = (LITERALS - [0.0, -0.0]).reject { |value| value.is_a?(Float) && value.nan? }.freeze
+
+    # A value for the membership law, and a type whose membership Ruby can decide for it: a bare nominal core
+    # class, an integer or float range, a literal, or a union of those.
+    def member_value = pick(MEMBERSHIP_LITERALS)
+
+    def membership_type
+      return C.union(*Array.new(@random.rand(2..3)) { membership_leaf }) if @random.rand(3).zero?
+
+      membership_leaf
     end
 
     LEAVES = %i[nominal nominal literal literal literal range refinement sequence singleton top bot dynamic].freeze
@@ -71,6 +93,14 @@ module TypePropertyGenerator
     private
 
     def pick(list) = list[@random.rand(list.size)]
+
+    def membership_leaf
+      case @random.rand(3)
+      when 0 then leaf_nominal
+      when 1 then leaf_range
+      else C.constant_of(member_value)
+      end
+    end
 
     def widen_one(types)
       index = @random.rand(types.size)
@@ -82,9 +112,16 @@ module TypePropertyGenerator
 
       case type.class_name
       when SEQUENCE then C.nominal_of(SEQUENCE)
-      when "Array" then C.nominal_of("Array", type_args: [widen(type.type_args.first)])
+      when "Array", "Hash" then C.nominal_of(type.class_name, type_args: widen_one(type.type_args))
       else C.top
       end
+    end
+
+    # The same spine (key set and key policy) with one value widened.
+    def widen_hash_shape(shape)
+      C.hash_shape_of(shape.pairs.keys.zip(widen_one(shape.pairs.values)).to_h,
+                      required_keys: shape.required_keys, optional_keys: shape.optional_keys,
+                      read_only_keys: shape.read_only_keys, extra_keys: shape.extra_keys)
     end
 
     def leaf_nominal = C.nominal_of(pick(NOMINALS))

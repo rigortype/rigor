@@ -35,9 +35,9 @@ RSpec.describe "Rigor type algebra properties" do
       for_all_types(1) { |a| expect(combinator.union(a, combinator.bot)).to eq(a) }
     end
 
-    # value-lattice.md: `T | top = top`.
+    # value-lattice.md: `T | top = top`, on static draws: `untyped` is outside the ordinary value lattice.
     it "has top as its absorbing element" do
-      for_all_types(1) { |a| expect(combinator.union(a, combinator.top)).to eq(combinator.top) }
+      for_all_types(1, gradual: false) { |a| expect(combinator.union(a, combinator.top)).to eq(combinator.top) }
     end
 
     # § "Determinism": a normalised union fed back through normalisation is unchanged.
@@ -104,13 +104,17 @@ RSpec.describe "Rigor type algebra properties" do
     children.any? { |child| holds_intersection?(child) }
   end
 
+  # value-lattice.md binds `T & top = T` and `T & bot = bot` for the ordinary value lattice, which `Dynamic` is
+  # outside, so the identities run on static draws.
   describe "intersection normalisation (normalization.md, value-lattice.md)" do
     it "has top as its identity" do
-      for_all_types(1) { |a| expect(combinator.intersection(a, combinator.top)).to eq(a) }
+      for_all_types(1, gradual: false) { |a| expect(combinator.intersection(a, combinator.top)).to eq(a) }
     end
 
     it "has bot as its absorbing element" do
-      for_all_types(1) { |a| expect(combinator.intersection(a, combinator.bot)).to eq(combinator.bot) }
+      for_all_types(1, gradual: false) do |a|
+        expect(combinator.intersection(a, combinator.bot)).to eq(combinator.bot)
+      end
     end
 
     it "is commutative" do
@@ -121,6 +125,9 @@ RSpec.describe "Rigor type algebra properties" do
   end
 
   describe "subtyping on static types (relations-and-certainty.md)" do
+    # Acceptance answers `yes` for structurally equal types before any carrier rule
+    # (`Inference::Acceptance.accepts`, the structural-equality short-circuit), so this law covers that
+    # short-circuit and no per-carrier logic.
     it "is reflexive" do
       for_all_types(1, gradual: false) { |a| expect(a.accepts(a).trinary).to eq(Rigor::Trinary.yes) }
     end
@@ -165,6 +172,42 @@ RSpec.describe "Rigor type algebra properties" do
 
         expect(top_type.accepts(bottom).trinary).to eq(Rigor::Trinary.yes)
       end
+    end
+  end
+
+  # relations-and-certainty.md: subtyping is value-set inclusion, and `yes` and `no` are reserved for proven
+  # results. So for a literal value and a type whose membership Ruby decides (a core class, an integer or float
+  # range, a literal, a union of those), `yes` means Ruby says member and `no` means Ruby says not; `maybe` is
+  # free either way. This is the refusal side the laws above do not reach.
+  describe "acceptance soundness against Ruby membership" do
+    def ruby_member?(type, value)
+      case type
+      when Rigor::Type::Union then type.members.any? { |member| ruby_member?(member, value) }
+      when Rigor::Type::Nominal then value.is_a?(Object.const_get(type.class_name))
+      when Rigor::Type::IntegerRange then value.is_a?(Integer) && value.between?(type.lower, type.upper)
+      when Rigor::Type::FloatRange
+        value.is_a?(Float) && Range.new(type.min, type.max, type.exclude_end?).cover?(value)
+      when Rigor::Type::Constant then value.instance_of?(type.value.class) && value == type.value
+      else raise ArgumentError, "no Ruby membership for #{type.describe(:short)}"
+      end
+    end
+
+    it "agrees with Ruby on every yes and no" do
+      gen = TypePropertyGenerator::Gen.new(Random.new(TypePropertyGenerator.seed))
+      verdicts = Hash.new(0)
+      TypePropertyGenerator::CASES.times do
+        type = gen.membership_type
+        value = gen.member_value
+        result = type.accepts(combinator.constant_of(value))
+        verdicts[result.trinary] += 1
+        next if result.maybe?
+
+        expect(result.yes?).to eq(ruby_member?(type, value)),
+                               "#{type.describe(:short)} accepts #{value.inspect}: #{result.trinary.inspect}, " \
+                               "Ruby membership #{ruby_member?(type, value)}, " \
+                               "RIGOR_PROPERTY_SEED=#{TypePropertyGenerator.seed}"
+      end
+      expect([verdicts[Rigor::Trinary.yes], verdicts[Rigor::Trinary.no]]).to all(be_positive)
     end
   end
 

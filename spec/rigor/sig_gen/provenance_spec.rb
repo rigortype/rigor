@@ -487,7 +487,9 @@ SIG_PROVENANCE_PARAMETER_ONLY = {
   # precise expressions and 3 call sites of `refined.rb`, measured with and without. `refined_receiver_class_name`,
   # which takes no scope or typer and for which sig-gen renders no return either, is left undeclared: its
   # declaration moved 1 precise expression and no call site, measured.
-  "sig/rigor/inference.rbs" => { unmarked: 30, marked: 0 },
+  # -1 (#3560): `Scope::ResolutionChain` gained a signature, so `TopLevelDef.singleton_self_answers?` became
+  # renderable and its declared `untyped` return is now the generated `bool`.
+  "sig/rigor/inference.rbs" => { unmarked: 29, marked: 0 },
   # Both rows were marked `unrenderable` rows before the class existed.
   "sig/rigor/scope.rbs" => { unmarked: 0, marked: 2 }
 }.freeze

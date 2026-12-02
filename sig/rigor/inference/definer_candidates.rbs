@@ -1,6 +1,36 @@
 module Rigor
   module Inference
     module DefinerCandidates
+      def self?.records?: (Scope scope, Scope::ResolutionChain::Entry entry, Symbol method_name) -> (Prism::DefNode | bool)
+      def self?.build: (Scope scope, Scope::ResolutionChain chain, Symbol method_name, Symbol? declined, bool open, ^() -> boolish implicit) { (Hit hit) -> boolish } -> Candidates
+      def self?.surface_taints: (Scope scope, Scope::ResolutionChain chain, Symbol name, Walk walk, bool object_extension) -> [bool, bool, bool]
+      def self?.dynamic_chain?: (Scope scope, Scope::ResolutionChain chain) -> bool
+      def self?.foreign_dynamic?: (Scope scope) -> bool
+      def self?.foreign_owner?: (Scope scope, String owner) -> bool
+      def self?.walk: (Scope scope, Scope::ResolutionChain chain, Symbol name, bool open) { (Hit hit) -> boolish } -> Walk
+      def self?.removes?: (Hash[untyped, untyped] bucket, Symbol name) -> bool
+      def self?.dynamic?: (Hash[untyped, untyped] bucket, Symbol side) -> bool
+      def self?.hook_on_chain?: (Scope scope, Scope::ResolutionChain chain) -> bool
+      def self?.off_chain_modules: (Scope scope, Scope::ResolutionChain chain, Symbol name) -> Array[untyped]
+      def self?.object_extended: (Scope scope, Symbol name, Array[Hit] hits) -> [Array[untyped], bool]
+      def self?.opaque_chain?: (Scope scope, Scope::ResolutionChain chain, Symbol name) -> bool
+      def self?.foreign_singleton?: (Scope scope, Symbol name) -> bool
+      def self?.recording_modules: (Scope scope, Symbol name) { (String owner) -> boolish } -> Array[untyped]
+      def self?.externals: (Scope scope, Scope::ResolutionChain chain, Symbol name, Array[Hit] hits, bool open) -> Array[Array[untyped]]
+      def self?.external_standing: (Scope scope, Scope::ResolutionChain::Entry entry, Symbol name) -> (:declares | :project_declared | :unknown | nil)
+      def self?.rbs_known?: (Scope scope, Scope::ResolutionChain::Entry entry) -> bool
+      def self?.incomplete: (Scope scope, Scope::ResolutionChain chain, Symbol name, Walk walk, bool open) -> (:chain_truncated | :singleton_hook | :stray_copy | nil)
+
+      # The walk's working state.
+      class Walk < Struct[untyped]
+        # sig-gen gap: #1183 — sig-gen emits `Struct.new` member readers and writers untyped; the shape is hand-written.
+        attr_accessor hits: Array[Hit]
+        # sig-gen gap: #1183 — sig-gen emits `Struct.new` member readers and writers untyped; the shape is hand-written.
+        attr_accessor stray: bool
+        # sig-gen gap: #1183 — sig-gen emits `Struct.new` member readers and writers untyped; the shape is hand-written.
+        attr_accessor ran_off: bool
+      end
+
       # One candidate definer on a resolution chain.
       class Hit < Data
         # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
@@ -26,7 +56,7 @@ module Rigor
         # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
         attr_reader extended: Array[String]
         # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
-        attr_reader externals: Array[[untyped, :declares | :project_declared | :unknown]]
+        attr_reader externals: Array[[Scope::ResolutionChain::Entry, :declares | :project_declared | :unknown]]
         # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
         attr_reader implicit_tail: bool
         # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
@@ -39,7 +69,7 @@ module Rigor
         attr_reader incomplete: Symbol?
 
         # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
-        def self.new: (hits: Array[Hit], unnamed: Array[String], extended: Array[String], externals: Array[[untyped, :declares | :project_declared | :unknown]], implicit_tail: bool, known: bool, tainted: Array[Symbol], declined: Symbol?, incomplete: Symbol?) -> instance
+        def self.new: (hits: Array[Hit], unnamed: Array[String], extended: Array[String], externals: Array[[Scope::ResolutionChain::Entry, :declares | :project_declared | :unknown]], implicit_tail: bool, known: bool, tainted: Array[Symbol], declined: Symbol?, incomplete: Symbol?) -> instance
       end
     end
   end

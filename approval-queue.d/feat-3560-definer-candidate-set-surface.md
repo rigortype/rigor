@@ -28,6 +28,18 @@ not a `resolve` call in the three-arm `case/in` shape, which a `candidate_set` c
   `candidate_set`'s result as a `case/in` value, which the amendment's A1 (a value with members) rules out. The
   gate exists because `UNKNOWN` and `ABSENT` are truthy; `Candidates` has no decline that reads as an answer.
 
+- **The self-typing ratchet.** The new files called into untyped surfaces and took the Dynamic call share past its
+  pin (this PR's own delta was +0.047 points on a master already 0.090 over). The coordinator chose signatures
+  over waiting for master: `DefinerCandidates`' functions with the returns sig-gen renders, and a first
+  signature for `Scope::ResolutionChain` (typed constructor, readers, predicates, `Entry` and `Mark`). Three
+  hand-written points in it: `Entry#name` is `untyped`, since it is nil on an external entry and callers test
+  `external?` first, which the engine does not narrow on (`String?` reported eight reads in `lib/`); `self.for`
+  carries `# sig-gen gap: #2326` (the chain comes back from a memo Hash); the `Walk` struct members carry
+  `#1183`. Typing the chain also made `TopLevelDef.singleton_self_answers?` renderable, so its declared
+  `untyped` became the generated `bool` and the `parameter_only` pin of `sig/rigor/inference.rbs` went from 30 to
+  29, the direction the gate asks for. The ratchet pins were not moved: the head is 0.353 points better than the
+  call-share pin and 0.226 better than the precision pin, and tightening is left to the maintainer.
+
 ## Decision
 
 `method_definers` is on `Reflection`, pinned in the drift snapshot, and documented in `reflection.md` and

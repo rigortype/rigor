@@ -16,13 +16,15 @@ module Rigor
       #
       # What it reads is what Prism reports for the parse, never a second scan of the text for magic comments:
       #
-      # - `ParseResult#encoding`, the encoding the parser settled on. It follows an encoding comment in any spelling,
-      #   the Vim one (`# vim: set fileencoding=…`) included, which `magic_comments` does not list.
-      # - For a source that starts with a byte-order mark, the text of each comment that starts on line 1 or 2, the
-      #   only lines an encoding comment is honoured on. Behind the mark Prism reports UTF-8 whatever the comment
-      #   says while the literals take the comment's encoding, so the encoding above does not tell two such files
-      #   apart.
-      # - The source up to the end of the last magic comment whose key is in {KEYS}. A prefix rather than the
+      # - `ParseResult#encoding`, the encoding the parser settled on. It follows an honoured encoding comment in any
+      #   spelling, the Vim one (`# vim: set fileencoding=…`) included, which `magic_comments` does not list.
+      # - For a source that starts with a byte-order mark, the source through the end of line 2. A Prism quirk makes
+      #   this necessary: behind the mark `ParseResult#encoding` is UTF-8 whatever an encoding comment says, while
+      #   the string literals still take the comment's encoding, so the encoding above does not tell two such files
+      #   apart. An encoding comment is honoured only on line 1 with nothing but whitespace ahead of it, or on line 2
+      #   under a shebang, and in spellings `magic_comments` does not list (`# foo coding: binary bar`); the bytes of
+      #   the two lines hold the text, the line and what precedes it, where the comments' text alone does not.
+      # - The source up to the end of the last listed magic comment ({.listed?}). A prefix rather than the
       #   `[key, value]` pairs because whether a comment is honoured depends on what precedes it
       #   (`frozen_string_literal` only before the first token, `shareable_constant_value` only alone on its line and
       #   for the constant writes below it), and the prefix holds all of that. In a file whose magic comments are its
@@ -37,6 +39,10 @@ module Rigor
         # `rbs_inline` is the RBS::Inline switch the `rigor-rbs-inline` plugin reads.
         KEYS = %w[encoding coding frozen_string_literal shareable_constant_value rbs_inline].freeze
 
+        # The keys of {KEYS} that are honoured on the first two lines only. Further down such a comment is prose (a
+        # doc comment's `#   encoding: utf-8`), and counting it would make every edit above it move the context.
+        ENCODING_KEYS = %w[encoding coding].freeze
+
         # The last line an encoding magic comment is honoured on.
         ENCODING_COMMENT_LAST_LINE = 2
 
@@ -45,25 +51,24 @@ module Rigor
         # The context of one parse (a `Prism::ParseResult`): a hex digest, equal for two parses whose parse context
         # is the same.
         def of(parsed)
-          source = parsed.source.source
+          source = parsed.source
+          bytes = source.source
+          prefix_end = listed_prefix_end(parsed.magic_comments)
+          prefix_end = [prefix_end, leading_lines_end(source)].max if byte_order_mark?(bytes)
           digest = Digest::SHA256.new
           digest << parsed.encoding.name << "\x00"
-          add_leading_comments(digest, parsed.comments) if byte_order_mark?(source)
-          digest << "\x00"
-          prefix_end = listed_prefix_end(parsed.magic_comments)
-          digest << source.byteslice(0, prefix_end) if prefix_end.positive?
+          digest << bytes.byteslice(0, prefix_end) if prefix_end.positive?
           digest.hexdigest
         end
 
-        def byte_order_mark?(source)
-          source.getbyte(0) == 0xEF && source.getbyte(1) == 0xBB && source.getbyte(2) == 0xBF
+        def byte_order_mark?(bytes)
+          bytes.getbyte(0) == 0xEF && bytes.getbyte(1) == 0xBB && bytes.getbyte(2) == 0xBF
         end
 
-        def add_leading_comments(digest, comments)
-          comments.each do |comment|
-            location = comment.location
-            digest << location.slice << "\x00" if location.start_line <= ENCODING_COMMENT_LAST_LINE
-          end
+        # Byte offset just past line {ENCODING_COMMENT_LAST_LINE}: the start of the line after it, or the end of a
+        # shorter source.
+        def leading_lines_end(source)
+          source.offsets[ENCODING_COMMENT_LAST_LINE] || source.source.bytesize
         end
 
         # The fingerprint a def slot compares: the def's source slice under its file's parse `context` ({.of}; nil
@@ -76,7 +81,7 @@ module Rigor
         def listed_prefix_end(magic_comments)
           finish = 0
           magic_comments.each do |magic|
-            next unless listed?(magic.key)
+            next unless listed?(magic.key, magic.key_loc.start_line)
 
             offset = magic.value_loc.end_offset
             finish = offset if offset > finish
@@ -84,8 +89,14 @@ module Rigor
           finish
         end
 
-        def listed?(key)
-          KEYS.include?(key.downcase.tr("-", "_"))
+        # Whether a magic comment with `key`, starting on `line`, counts toward the prefix: a key of {KEYS}, and for
+        # an encoding key only on the lines one is honoured on (`ParseResult#encoding` already tells an honoured
+        # one's value apart).
+        def listed?(key, line)
+          normalised = key.downcase.tr("-", "_")
+          return false unless KEYS.include?(normalised)
+
+          line <= ENCODING_COMMENT_LAST_LINE || !ENCODING_KEYS.include?(normalised)
         end
       end
     end

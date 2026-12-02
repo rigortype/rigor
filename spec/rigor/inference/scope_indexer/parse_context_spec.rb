@@ -42,7 +42,16 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ParseContext do
       "a comment that moves from line 3 to the line under the shebang" =>
         ["#!/usr/bin/env ruby\n\n# coding: binary\n#{literal}", "#!/usr/bin/env ruby\n# coding: binary\n\n#{literal}"],
       "the Vim spelling behind a byte-order mark, where the parse's encoding stays UTF-8" =>
-        ["#{bom}# vim: set fileencoding=utf-8 :\n#{literal}", "#{bom}# vim: set fileencoding=binary :\n#{literal}"]
+        ["#{bom}# vim: set fileencoding=utf-8 :\n#{literal}", "#{bom}# vim: set fileencoding=binary :\n#{literal}"],
+      # Behind the mark, the same comment text honoured in one source and not in the other.
+      "behind a byte-order mark, a Vim comment that moves from line 2 to line 1" =>
+        ["#{bom}\n# vim: set fileencoding=binary :\n#{literal}",
+         "#{bom}# vim: set fileencoding=binary :\n\n#{literal}"],
+      "behind a byte-order mark, a Vim comment behind code, then behind spaces of the same width" =>
+        ["#{bom}x = 1 # vim: set fileencoding=binary :\n#{literal}",
+         "#{bom}      # vim: set fileencoding=binary :\n#{literal}"],
+      "behind a byte-order mark, a `coding` inside other words that moves from line 2 to line 1" =>
+        ["#{bom}\n# foo coding: binary bar\n#{literal}", "#{bom}# foo coding: binary bar\n\n#{literal}"]
     }.each do |label, (before, after)|
       it "moves when the literals' encoding does: #{label}" do
         expect(literal_encoding(before)).not_to eq(literal_encoding(after))
@@ -113,12 +122,27 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ParseContext do
       expect(context("\xEF\xBB\xBF#\n# one\nX = 1\n")).not_to eq(context("\xEF\xBB\xBF#\n# two\nX = 1\n"))
     end
 
+    # An encoding comment is honoured on the first two lines only; further down it is prose, and the parse's
+    # encoding already tells an honoured one's value apart.
+    it "counts an `encoding` or `coding` comment toward the prefix on lines 1 and 2 only" do
+      head = "# frozen_string_literal: true\n"
+
+      expect(context("#{head}# one\nX = 1\n# coding: utf-8\n")).to eq(context("#{head}# two\nX = 2\n# coding: utf-8\n"))
+      expect(context("#{head}X = 1\n#   encoding: utf-8\n")).to eq(context("#{head}X = 2\n#   encoding: utf-8\n"))
+      expect(%w[encoding coding].map { |key| [described_class.listed?(key, 2), described_class.listed?(key, 3)] })
+        .to eq([[true, false], [true, false]])
+      expect(described_class.listed?("frozen_string_literal", 3)).to be(true)
+      # The other keys keep the whole prefix: an edit above a `shareable_constant_value` comment moves the context.
+      expect(context("X = 1\n# shareable_constant_value: literal\n"))
+        .not_to eq(context("X = 2\n# shareable_constant_value: literal\n"))
+    end
+
     it "lists a key in any case, with `-` for `_`, and no other" do
       listed = %w[encoding Coding FROZEN-STRING-LITERAL shareable_constant_value rbs_inline]
       unlisted = %w[warn_indent typed vim steep]
 
-      expect(listed.select { |key| described_class.listed?(key) }).to eq(listed)
-      expect(unlisted.select { |key| described_class.listed?(key) }).to eq([])
+      expect(listed.select { |key| described_class.listed?(key, 1) }).to eq(listed)
+      expect(unlisted.select { |key| described_class.listed?(key, 1) }).to eq([])
     end
   end
 

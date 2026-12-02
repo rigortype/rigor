@@ -56,7 +56,16 @@ RSpec.describe "a file's parse context — incremental (#3537)" do
                                        "# vim: set fileencoding=binary :\n#{sep}"],
     "a Vim `fileencoding` comment behind a byte-order mark" =>
       ["\xEF\xBB\xBF# vim: set fileencoding=utf-8 :\n#{sep}".b,
-       "\xEF\xBB\xBF# vim: set fileencoding=binary :\n#{sep}".b]
+       "\xEF\xBB\xBF# vim: set fileencoding=binary :\n#{sep}".b],
+    # Behind the mark, one comment text that Prism honours in the second source and not in the first.
+    "a Vim comment behind a byte-order mark that moves from line 2 to line 1" =>
+      ["\xEF\xBB\xBF\n# vim: set fileencoding=binary :\n#{sep}".b,
+       "\xEF\xBB\xBF# vim: set fileencoding=binary :\n\n#{sep}".b],
+    "a Vim comment behind a byte-order mark and code, then behind spaces" =>
+      ["\xEF\xBB\xBFx = 1 # vim: set fileencoding=binary :\n#{sep}".b,
+       "\xEF\xBB\xBF      # vim: set fileencoding=binary :\n#{sep}".b],
+    "a `coding` inside other words behind a byte-order mark that moves from line 2 to line 1" =>
+      ["\xEF\xBB\xBF\n# foo coding: binary bar\n#{sep}".b, "\xEF\xBB\xBF# foo coding: binary bar\n\n#{sep}".b]
   }.each do |label, (before, after)|
     [0, 2].each do |workers|
       it "answers as a full run after an edit to #{label} (workers: #{workers})" do
@@ -121,6 +130,23 @@ RSpec.describe "a file's parse context — incremental (#3537)" do
       expect(recheck.changed.to_a).to eq([File.join(dir, "lib.rb")])
       expect(recheck.reused).to include(user)
       expect(sorted(recheck.diagnostics)).to eq(sorted(full_run(dir)))
+    end
+  end
+
+  [0, 2].each do |workers|
+    it "keeps the reader when a comment changes above a `coding` comment below line 2 (workers: #{workers})" do
+      skip "fork is unavailable on this platform" if workers.positive? && !Process.respond_to?(:fork)
+      Dir.mktmpdir do |dir|
+        head = "# frozen_string_literal: true\n"
+        body = "class Lib\n  def self.sep\n    \"\\xFF\"\n  end\nend\n"
+        tail = "# coding: utf-8\n"
+        user, _baseline, recheck, = edit(dir, "#{head}# one\n#{body}#{tail}", "#{head}# two\n#{body}#{tail}",
+                                         ["Lib.sep.valid_encoding?"], workers: workers)
+
+        expect(recheck.changed.to_a).to eq([File.join(dir, "lib.rb")])
+        expect(recheck.reused).to include(user)
+        expect(sorted(recheck.diagnostics)).to eq(sorted(full_run(dir)))
+      end
     end
   end
 

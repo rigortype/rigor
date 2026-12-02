@@ -1350,19 +1350,24 @@ of the text:
 - `ParseResult#encoding`, which follows an encoding comment in any spelling,
   the Vim one (`# vim: set fileencoding=…`) included, which Prism lists
   under no magic comment;
-- for a source that starts with a byte-order mark, the text of every comment
-  that starts on line 1 or 2, the only lines an encoding comment is honoured
-  on. Behind the mark Prism reports UTF-8 whatever the comment says while
-  the literals take the comment's encoding, so the encoding alone does not
-  tell two such files apart;
-- the source bytes from the start of the file to the end of the last magic
-  comment whose key is `encoding`, `coding`, `frozen_string_literal`,
-  `shareable_constant_value` or `rbs_inline` (compared case-insensitively,
-  with `-` read as `_`). The prefix, not the `[key, value]` pairs, because
+- for a source that starts with a byte-order mark, the source bytes through
+  the end of line 2. Behind the mark Prism reports UTF-8 whatever an
+  encoding comment says while the literals take the comment's encoding, so
+  the encoding alone does not tell two such files apart. An encoding comment
+  is honoured only on line 1 with nothing but whitespace ahead of it, or on
+  line 2 under a shebang, and in spellings Prism lists under no magic
+  comment; the bytes of the two lines hold the text, the line and what
+  precedes it;
+- the source bytes from the start of the file to the end of the last listed
+  magic comment: one whose key is `frozen_string_literal`,
+  `shareable_constant_value` or `rbs_inline` anywhere in the file, or
+  `encoding` or `coding` on line 1 or 2 (compared case-insensitively, with
+  `-` read as `_`). The prefix, not the `[key, value]` pairs, because
   whether such a comment is honoured depends on what precedes it:
   `frozen_string_literal` only ahead of the first token,
   `shareable_constant_value` only alone on its line and for the constant
-  writes below it.
+  writes below it. An `encoding` or `coding` comment below line 2 is never
+  honoured and does not extend the prefix.
 
 `warn_indent` is not listed: it adds a parse warning to the file itself,
 which is re-analysed whenever its bytes change, and nothing another file

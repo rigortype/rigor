@@ -31,6 +31,7 @@ RSpec.describe "ADR-116 WD14 I9: TypingState.slots under every load path" do
 
   let(:names) { self.class.names }
 
+  # Guard: `TypingState.declare` raises on a name declared twice, so no engine edit that still loads fails this.
   it "declares each slot once under every load path" do
     duplicated = names.transform_values { |list| list.tally.select { |_, count| count > 1 }.keys }.reject do |_, d|
       d.empty?
@@ -47,6 +48,8 @@ RSpec.describe "ADR-116 WD14 I9: TypingState.slots under every load path" do
     expect(differing).to be_empty, differing.join("\n")
   end
 
+  # Guard: `require "rigor"` reaches every file the two partial paths load by more than one require, so no single
+  # removed require fails this today (dropping `rigor/plugin` from `lib/rigor.rb` passes).
   it "declares under a partial load path only slots the whole engine declares" do
     whole = names.fetch("rigor")
     stray = TypingStateLoadPaths::PARTIAL.to_h { |path| [path, names.fetch(path) - whole] }.reject { |_, extra| extra.empty? }

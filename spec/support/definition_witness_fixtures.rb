@@ -161,7 +161,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
         extend Q if ENV["Q"]
       end
     RUBY
-    fixture("truncated_chain", "#{CHAIN_OF_102}class K0; def greet = :root; end\n",
+    fixture("truncated_chain", "#{CHAIN_OF_102}class K0; def greet = :root; end\nclass K101; def near = 1; end\n",
             klass: "K101", expect: :refuses, known: false)
   ].freeze
 

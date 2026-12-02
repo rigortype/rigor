@@ -204,6 +204,12 @@ RSpec.describe "definition witness (owner level)" do
                                "stray_copy_behind_the_read" => %i[stray_copy unsettled_marks])
     end
 
+    it "stands behind a hit ahead of the cut on a truncated chain" do
+      scope = project_scope(fixture("truncated_chain").files)
+      near = Rigor::Reflection.method_definers("K101", :near, kind: :instance, scope: scope)
+      expect([near.candidate_set.incomplete, near.known?, near.targets.map(&:to_s)]).to eq([nil, true, ["K101#near"]])
+    end
+
     it "spells a symbol as ADR-46 does and compares by spelling" do
       id = Rigor::Reflection::SymbolId.new("A::B", "greet", :singleton)
       expect([id.to_s, id.owner, id.name, id.side]).to eq(["A::B.greet", "A::B", :greet, :singleton])

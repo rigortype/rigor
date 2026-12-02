@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 # ADR-133 WD4: an ADR's status block is its decision and its pointers, and the README cell is generated from
-# it. Converted ADRs are held to that shape here; the ADRs on tool/adr_status_legacy.txt keep the older shape
-# and spec/docs/agent_index_spec.rb's parity axes until #3505 empties the list.
+# it. Every ADR is held to that shape here. The legacy list that exempted unconverted ADRs during the migration
+# emptied on 2026-12-02 (#3505) and must stay empty: an ADR put back on it would escape every check below.
 
 require "spec_helper"
 require_relative "../../tool/adr_status"
@@ -21,8 +21,8 @@ RSpec.describe "ADR status shape (ADR-133)" do
       expect(legacy.tally.select { |_, count| count > 1 }.keys).to be_empty
     end
 
-    it "only shrinks: no ADR newer than ADR-133 is legacy" do
-      expect(legacy.select { |n| n >= 133 }).to be_empty
+    it "is empty: every ADR is in ADR-133's shape (#3505)" do
+      expect(legacy).to be_empty
     end
 
     it "drops an ADR once it is converted" do

@@ -9,9 +9,9 @@
 #     It is a **premise set**, not an index: only the ADRs an agent would otherwise get wrong without
 #     knowing to look them up (the foundation / conceptual core, and the standing policies). Every
 #     other ADR is a lookup, reached via docs/adr/README.md.
-#   - `docs/adr/README.md` is the complete index, and its third column is headed **Status**. That
-#     README's own "How to Read" declares the contract: `Accepted` / `Proposed` / `Superseded`, plus a
-#     parenthetical for an in-flight implementation. It is a status, not a summary.
+#   - `docs/adr/README.md` is the complete index, and its third column is headed **Status**. Each cell is
+#     generated from its ADR (ADR-133 WD4, spec/docs/adr_status_spec.rb): the status word, the date and the
+#     supersession marks. It is a status, not a summary.
 #
 # These axes exist because the rule regressed once already without one. Commit db8d01bf (2026-05-29)
 # applied the identical CLAUDE.md compression by hand and left it to instruction; within seven weeks the
@@ -21,7 +21,6 @@
 # a decision, so the gate is part of ADR-97 rather than a follow-up to it.
 
 require "spec_helper"
-require "tmpdir"
 
 AGENT_INDEX_AGENTS_MD = File.expand_path("../../AGENTS.md", __dir__)
 AGENT_INDEX_ADR_README = File.expand_path("../../docs/adr/README.md", __dir__)
@@ -174,10 +173,10 @@ RSpec.describe "ADR index budgets (ADR-97)" do
       over = readme.select { |e| e[:status].length > AGENT_INDEX_STATUS_MAX }
       detail = over.map { |e| "  ADR-#{e[:number]}: #{e[:status].length} chars (cap #{AGENT_INDEX_STATUS_MAX})" }
       expect(over).to be_empty,
-                      "This column is headed Status, and the README's own \"How to Read\" declares its contract:\n  " \
-                      "Accepted / Proposed / Superseded, plus a parenthetical for an in-flight implementation.\n" \
-                      "It is a status, not a summary — the criteria, rationale and measurements live in the ADR " \
-                      "body (ADR-97 WD2). Over the cap:\n#{detail.join("\n")}"
+                      "This column is headed Status, and each cell is generated from its ADR (ADR-133 WD4):\n  " \
+                      "the status word, the date and the supersession marks. Regenerate it with\n  " \
+                      "`ruby tool/adr_status.rb index`; a cell over the cap means too many marks. It is a status, " \
+                      "not a summary (ADR-97 WD2). Over the cap:\n#{detail.join("\n")}"
     end
 
     it "starts every status cell with a declared status word" do

@@ -1,7 +1,7 @@
 # `rigor lsp`: the language server
 
 Status: **Draft, binding on the implementation.** This page holds the contracts of `rigor lsp` that a
-client or a later change must keep: positions (#2795), request order and cancellation (#3493), the editor settings
+client or a later change must keep: positions (#2795), request order and cancellation (#3493), the request scope (#3493), the editor settings
 (#2726), inlay hints (#2727) and code actions (#2728). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
 and [ADR-19](../adr/19-language-server-packaging.md). The user-facing guide is
 [manual ch. 9](../manual/09-editor-integration.md). A change to the behaviour below updates this page in the
@@ -61,6 +61,24 @@ knows the messages queued behind that request (#3493).
 
 *Implementation:* `Rigor::LanguageServer::Loop`. *Pinned:* `spec/rigor/language_server/loop_spec.rb` § "queued
 requests".
+
+## The request scope
+
+A request that types its buffer — `hover`, `inlayHint`, `codeAction`, `signatureHelp`, `completion` — runs inside
+a request scope: the file-digest and def-node resolver run scopes `rigor check` types in (#3493).
+
+- Inside the scope a file that a discovery handle names MUST be parsed at most once per request, as it is once per
+  `rigor check` run.
+- The scope MUST NOT outlive its request. It is opened when the server dispatches the request and closed when the
+  request returns or raises, and the thread's run-scoped slots are released then. Nothing is reused from one
+  request to the next, so a file edited on disk between two requests is read again by the second, and no parse
+  is reused across buffer versions.
+- The scope changes how often a file is parsed, not what a request answers: a request answers what it answered
+  with no scope.
+- A request the server withholds (`RequestCancelled`, `ContentModified`) is not dispatched, so it opens no scope.
+
+*Implementation:* `Rigor::LanguageServer::RequestScope`, entered from `Server#dispatch`. *Pinned:*
+`spec/rigor/language_server/request_scope_spec.rb`.
 
 ## Editor settings
 

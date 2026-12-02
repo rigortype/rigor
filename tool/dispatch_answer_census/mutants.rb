@@ -176,6 +176,12 @@ module DispatchAnswerCensus
       id: "conv-pre-eval-owner",
       rule: "Slip: the `pre_eval:` hook is asked of the receiver's class, not of each owner",
       find: [[/patched&\.lookup\(class_name: owner,/, "patched&.lookup(class_name: name,"]]
+    },
+    {
+      id: "sum-seedless-lost",
+      rule: "Slip: a moved `sum_seed_classes` loses `SUM_DEFAULT_SEED` on its seedless-overload exit",
+      find: [[/return SUM_DEFAULT_SEED if fun\.required_positionals\.empty\? && fun\.optional_positionals\.empty\?/,
+              "return SUM_DEFAULT_SEED_LOST if fun.required_positionals.empty? && fun.optional_positionals.empty?"]]
     }
   ].freeze
 end

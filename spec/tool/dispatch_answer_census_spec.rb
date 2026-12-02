@@ -106,8 +106,8 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
       expect(pinned.keys).to match_array(DispatchAnswerCensus::MUTANTS.map { |mutant| mutant[:id] })
     end
 
-    it "pins twenty-six mutants" do
-      expect(pinned.size).to eq(26)
+    it "pins twenty-seven mutants" do
+      expect(pinned.size).to eq(27)
     end
 
     it "pins the control as changing nothing" do
@@ -205,6 +205,16 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
         File.write(path, YAML.dump([{ "method" => "m" }]))
         expect { DispatchAnswerCensus.load_allow(path) }.to raise_error(ArgumentError, /without a reason/)
       end
+    end
+
+    it "is enforced only for a run over every built-in corpus that asks for it" do
+      full = { base: "b", corpora: %w[parity fixtures inference], self_test: true }
+      expect(DispatchAnswerCensus.coverage_enforced?(full)).to be true
+      expect(DispatchAnswerCensus.coverage_enforced?(full.merge(corpora: %w[parity]))).to be false
+      expect(DispatchAnswerCensus.coverage_enforced?(full.merge(base: nil))).to be_nil
+      expect(DispatchAnswerCensus.coverage_enforced?(full.merge(self_test: false))).to be_nil
+      expect(DispatchAnswerCensus.coverage_enforced?(full.merge(self_test: false, explicit_coverage_targets: true)))
+        .to be true
     end
 
     it "loads the checked-in allow-list, every entry with a reason and an anchor" do

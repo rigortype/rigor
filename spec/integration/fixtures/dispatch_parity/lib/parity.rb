@@ -223,6 +223,7 @@ class FoldsR
 end
 
 class GenT; end
+class Nm; end
 
 def tdef(*) = nil
 
@@ -378,6 +379,8 @@ class Reach
     Rigor.dump_type(xs.each.sum(1r) { |x| x }) # row: sum_enum_rational_seed
     Rigor.dump_type(k.opt("s", &gen.maybe_pr)) # row: probe_no_match_block_pass
     Rigor.dump_type(k.blk(:sym) { |v| Rigor.dump_type(v) }) # row: probe_no_match_symbol
+    Rigor.dump_type(xs.each.sum(0, 1)) # row: sum_enum_two_seeds
+    Rigor.dump_type(k.ib(Nm) { |v| Rigor.dump_type(v) }) # row: type_var_interface_bound_singleton
     Rigor.dump_type(flag) # row: reach_arms_guard
   end
 end

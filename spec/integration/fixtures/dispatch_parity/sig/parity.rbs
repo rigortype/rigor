@@ -91,6 +91,18 @@ class K
         | (k: Integer, j: String) -> :r1
 end
 
+interface _Named
+  def name: () -> String
+end
+
+class Nm
+  def self.name: () -> String
+end
+
+class K
+  def ib: [T < _Named] (singleton(T)) { (T) -> void } -> T
+end
+
 class K2
   def pos: (Integer) { (P2) -> void } -> :r2
 end

@@ -104,23 +104,12 @@
   reason: >-
     A class revisited by the extend walk. Only a superclass cycle or a diamond in the superclass chain revisits one,
     and Ruby has neither.
-- method: sum_seed_classes
-  expression: fun.required_positionals.empty? && fun.optional_positionals.empty?
-  reason: >-
-    An `Enumerable#sum` overload with no positional parameter selected by a call that passes a seed. Selection never
-    pairs a seed argument with the seedless overload.
 - method: extract_block_param_types
   expression: return [] unless method_type
   reason: >-
     The probe's selection answering no overload. With `block_fallback: false` the no-match fallback
     (`no_match_fallback.rb`) answers the first overload that takes no block, or the first, whenever the method
     declares one.
-- method: within_upper_bound?
-  expression: bound.is_a?(RBS::Types::ClassInstance)
-  reason: >-
-    A method type variable bounded by something other than a class (an interface). No fixture call reached the bound
-    check with one; an interface-bounded variable called with a nominal argument and with an interface value were
-    both tried.
 - method: distributed_keyword_return
   expression: selector_self =
   reason: >-

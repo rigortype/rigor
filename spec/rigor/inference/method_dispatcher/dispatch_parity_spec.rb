@@ -313,6 +313,11 @@ module DispatchParity
       dumps: [":r1", "Dynamic[top]"],
       diagnostics: ["call.argument-type-mismatch: argument type mismatch at `blk' on K: expected Integer, got :sym"]
     },
+    sum_enum_two_seeds: {
+      dumps: ["Integer"],
+      diagnostics: ["call.wrong-arity: wrong number of arguments to `sum' on Enumerator (given 2, expected 0..1)"]
+    },
+    type_var_interface_bound_singleton: { dumps: ["Dynamic[top]", "Dynamic[top]"] },
     reach_arms_guard: { dumps: ["Dynamic[top]"] }
   }.freeze
 

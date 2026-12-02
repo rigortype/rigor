@@ -46,10 +46,12 @@
 # `rbs_dispatch.rb` and of each `--coverage-target PATH`, and the run prints the executable lines and branch arms no
 # corpus reached: code no corpus runs cannot differ between the engines, so "identical" says nothing about it.
 #
-# Under `--self-test` or `--coverage-target` the rule is enforced: the run fails (a problem line, exit 1) on every
-# unreached line OR branch arm of a target that no entry of `tool/dispatch_answer_census/coverage_allow.yml` names, and,
-# when the run covered all three built-in corpora, on every entry that names nothing unreached. An entry is anchored by
-# method, expression or pattern, never by line number, and carries its reason (the file's header). A move slice passes
+# The rule is enforced when the run asks for it (`--self-test` or `--coverage-target`) and its head covered every
+# built-in corpus (`--base`, with `parity`, `fixtures` and `inference`, the default): the run fails (a problem line, exit
+# 1) on every unreached line OR branch arm of a target that no entry of `tool/dispatch_answer_census/coverage_allow.yml`
+# names, and on every entry that names nothing unreached. With fewer corpora (`--self-test` alone, or `--corpus parity`)
+# the same lines print as advisory and the run says the rule was not enforced. An entry is anchored by method,
+# expression or pattern, never by line number, and carries its reason (the file's header). A move slice passes
 # `--coverage-target` for each file it moves code from or into; where its moved code has an unreached arm, it adds
 # parity rows until the arm runs, or an allow-list entry with the reason no fixture can reach it.
 #
@@ -71,7 +73,7 @@
 # Usage:
 #   ruby tool/dispatch_answer_census.rb --base REV --head REV [--corpus NAME]... [--corpus-dir DIR]... [--load-paths]
 #                                       [--self-test] [--coverage] [--coverage-target PATH]...
-#   ruby tool/dispatch_answer_census.rb --head REV --self-test            # the self-test alone
+#   ruby tool/dispatch_answer_census.rb --head REV --self-test            # the self-test alone; coverage advisory
 #   ruby tool/dispatch_answer_census.rb --head REV --record-signatures    # base engine only; writes signatures.yml
 #   ruby tool/dispatch_answer_census.rb --measure ENGINE_DIR CORPUS_DIR CENSUS_FILE CONFIG TARGET...  # internal
 #
@@ -787,9 +789,13 @@ module DispatchAnswerCensus
       problems.concat(self_test_problems(head_dir, File.join(tree, FIXTURE), scratch, coverage)) if options[:self_test]
       if coverage
         puts coverage.report
-        if options[:self_test] || options[:explicit_coverage_targets]
-          full = options[:base] && (%w[parity fixtures inference] - options[:corpora]).empty?
-          problems.concat(coverage_problems(coverage, load_allow, head_dir, stale: full))
+        if coverage_enforced?(options)
+          problems.concat(coverage_problems(coverage, load_allow, head_dir, stale: true))
+        else
+          advisory = coverage_problems(coverage, load_allow, head_dir)
+          puts "coverage rule: advisory, not enforced (enforced only with --base over all three built-in corpora); " \
+               "#{advisory.size} unreached lines or arms the allow-list does not name"
+          puts advisory.map { |line| "  #{line}" }
         end
       end
       puts(problems.empty? ? verdict(options) : problems)
@@ -797,12 +803,19 @@ module DispatchAnswerCensus
     end
   end
 
+  # The coverage rule binds only a run whose head covered every built-in corpus: an arm the parity fixture alone
+  # leaves unreached may be reached by `spec/integration/fixtures` or `lib/rigor/inference`.
+  def coverage_enforced?(options)
+    (options[:self_test] || options[:explicit_coverage_targets]) && options[:base] &&
+      (%w[parity fixtures inference] - options[:corpora]).empty?
+  end
+
   def verdict(options)
     passed = []
     passed << "census identical" if options[:base]
     passed << "TypingState.slots identical per load path" if options[:base] && options[:load_paths]
     passed << "all #{MUTANTS.size} pinned signatures reproduced" if options[:self_test]
-    passed << "every unreached line and arm allow-listed" if options[:self_test] || options[:explicit_coverage_targets]
+    passed << "every unreached line and arm allow-listed" if coverage_enforced?(options)
     "dispatch answer census: #{passed.join('; ')}"
   end
 

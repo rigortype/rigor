@@ -1,6 +1,6 @@
 # The CRuby-oracle row states share one spec helper and a pinned issue registry, and their count is printed by a tool and published in the release PR
 
-- **PR:** none
+- **PR:** [#3586](https://github.com/rigortype/rigor/pull/3586)
 - **Issue:** [#3554](https://github.com/rigortype/rigor/issues/3554)
 - **Class:** open-choice
 - **Precedent:** [#3356](https://github.com/rigortype/rigor/pull/3356)

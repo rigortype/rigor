@@ -3,6 +3,7 @@
 require_relative "../version"
 require_relative "buffer_table"
 require_relative "code_action_provider"
+require_relative "request_scope"
 require_relative "editor_settings"
 require_relative "uri"
 require_relative "../analysis/rule_catalog"
@@ -41,6 +42,13 @@ module Rigor
       # sequence like `initialize → shutdown → exit` (the conformance harness) round-trips even when the
       # client skips real work.
       PRE_INITIALIZE_METHODS = %w[initialize shutdown exit].freeze
+
+      # Issue #3493 — the requests that type a buffer, each dispatched inside its own {RequestScope}: the run scope
+      # `rigor check` types in, opened and released per request.
+      TYPED_REQUESTS = %w[
+        textDocument/hover textDocument/inlayHint textDocument/codeAction textDocument/signatureHelp
+        textDocument/completion
+      ].freeze
 
       attr_reader :state, :exit_code, :buffer_table, :publisher,
                   :hover_provider, :document_symbol_provider, :completion_provider,
@@ -107,9 +115,16 @@ module Rigor
       #   - the response result Hash for request methods,
       #   - nil for notification methods,
       #   - { error: { code:, message: } } for state / shape errors.
-      def dispatch(method, params = nil) # rubocop:disable Metrics/CyclomaticComplexity
+      def dispatch(method, params = nil)
         return state_violation_response(method) unless method_allowed_in_state?(method)
+        return route(method, params) unless TYPED_REQUESTS.include?(method)
 
+        RequestScope.run(@project_context&.configuration) { route(method, params) }
+      end
+
+      private
+
+      def route(method, params) # rubocop:disable Metrics/CyclomaticComplexity
         case method
         when "initialize"             then handle_initialize(params)
         when "initialized"            then handle_initialized
@@ -134,8 +149,6 @@ module Rigor
           method_not_found(method)
         end
       end
-
-      private
 
       def method_allowed_in_state?(method)
         case @state

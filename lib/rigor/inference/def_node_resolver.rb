@@ -112,7 +112,8 @@ module Rigor
       # `Reflection.lexical_nesting_chain`'s peel fallback — the same gradual answer that path already gives.
       # Every entry point that CONSUMES a handle runs inside `with_run`; `spec/rigor/inference/
       # def_node_resolver_spec.rb` pins that, so a new one added outside a run scope fails there rather than
-      # silently reverting to the peel.
+      # silently reverting to the peel. The language server's typing requests enter it per request
+      # (`LanguageServer::RequestScope`, #3493), pinned in `spec/rigor/language_server/request_scope_spec.rb`.
       def self.rehydrated_nesting(node)
         memo = TypingState.current[RUN_MEMO]
         memo && memo[:nestings][node]

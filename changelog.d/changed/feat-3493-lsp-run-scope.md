@@ -1,0 +1,4 @@
+- **[lsp]** Hover, inlay hints, code actions, signature help and completion now parse each file another file's def lives in once per request instead of once per lookup, which cuts a hover on a large file by about four times. ([#3530](https://github.com/rigortype/rigor/pull/3530))
+  - Measured on parser's 2,351-line `builders/default.rb`: one hover went from 8,887 file parses to 42 and from about 2.5 s to about 0.6 s, with the same answers.
+  - Nothing is kept between requests, so a file edited on disk is read again by the next request.
+  - A def in a compact-nested class (`class Outer::Flat`) now types as `rigor check` types it: its body no longer reads `Outer`'s constants through lexical scope, which Ruby does not do either.

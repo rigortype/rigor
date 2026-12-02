@@ -112,7 +112,8 @@ module MutSoundnessMatrix
   def control(row)
     MutSoundnessMatrix.memo[[:control, row["id"]]] ||= begin
       program = Array(row["mutation"]).reduce(row.fetch("program")) do |text, mutation|
-        raise ArgumentError, "#{row['id']}: #{mutation.inspect} is not in the program once" if text.scan(mutation).size != 1
+        once = text.scan(mutation).size == 1
+        raise ArgumentError, "#{row['id']}: #{mutation.inspect} is not in the program once" unless once
 
         text.sub(mutation, "nil")
       end

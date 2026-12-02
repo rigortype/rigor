@@ -39,7 +39,7 @@ RSpec.describe "the runtime soundness matrix for local content facts (135-M0)", 
         expect(disagreement_failures(row)).to eq([]), explain(row)
       elsif row.key?("mutation")
         expect(control(row)[:dumps]).not_to eq(engine(row)[:dumps]),
-                                             "the control (no mutation) answers the same: #{explain(row)}"
+                                            "the control (no mutation) answers the same: #{explain(row)}"
       end
     end
   end

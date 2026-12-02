@@ -78,10 +78,21 @@ module Rigor
       end
 
       # Issue #3536 — the binary SHA-256 of `value`'s canonical encoding with every String's encoding written (a
-      # Regexp's is its source's), so two values share a digest only when no Ruby program can tell them apart by
-      # value: the same classes, the same bytes in the same encodings, the same Float down to the sign of a zero,
-      # the same order. It is finer than `==` wherever `==` converts or ignores (`1 == 1.0`, `"a" == "a".b`,
-      # `(1..2) == (1.0..2.0)`, two `Time`s at one instant in different zones), never coarser.
+      # Regexp's is its source's). It is the key the ADR-89 WD2 gate compares return types by, and the property that
+      # use relies on is narrower than "equal digests, indistinguishable values": over the types the engine builds
+      # (the carriers under `Rigor::Type`, and the values a `Type::Constant` pins), the digest is finer than every
+      # fold `==` makes there (`1 == 1.0`, `"a" == "a".b`, `(1..2) == (1.0..2.0)`, two `Time`s at one instant in
+      # different zones, the order of a Hash or Set) and never folds two that `==` tells apart.
+      #
+      # Known non-goals, none of which a carrier reaches today. Each is a pair this function digests alike although
+      # a program can tell the two apart:
+      #
+      # - two Regexps that differ only in their `timeout:`;
+      # - `Time.local` against `Time.utc` for one instant where the local zone is UTC (same offset, same zone name);
+      # - a Range subclass instance against a Range with the same ends (a subclass of String, Array, Hash or Set is
+      #   tagged; a Range's is not);
+      # - a String, Array, Hash or Set against one carrying instance variables, as for {.hexdigest};
+      # - an object whose `marshal_dump` or `_dump` leaves out a field, which digests as what the hook returns.
       def exact_digest(value)
         Encoder.new(exact: true, capacity: EXACT_CAPACITY).digest(value)
       rescue SystemStackError

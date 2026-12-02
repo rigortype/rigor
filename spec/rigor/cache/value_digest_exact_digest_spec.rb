@@ -5,10 +5,24 @@ require "date"
 require "rigor/cache/value_digest"
 
 # The types the `.exact_digest` property below is taken over, as recipes: each builds its type afresh, so no two
-# compared objects are the same object. `scalars` are the values a `Constant` pins; `recipes` are every carrier, bare
-# and inside each kind of container.
+# compared objects are the same object. `scalars` are the values a `Constant` pins; `recipes` are every carrier
+# class defined under `Rigor::Type` (at any depth), bare and inside each kind of container. A carrier class defined
+# anywhere else, a plugin's included, has no recipe here and nothing below speaks for it.
 module ExactDigestTypeRecipes
   module_function
+
+  # Every class under `Rigor::Type`, however deeply nested, that defines `describe`: the carriers the guards cover.
+  def carrier_classes(namespace = Rigor::Type, seen = {}.compare_by_identity)
+    return [] if seen[namespace]
+
+    seen[namespace] = true
+    namespace.constants(false).flat_map do |name|
+      const = namespace.const_get(name, false)
+      next [] unless const.is_a?(Module)
+
+      (const.is_a?(Class) && const.method_defined?(:describe) ? [const] : []) + carrier_classes(const, seen)
+    end
+  end
 
   def scalars
     @scalars ||= build.first
@@ -220,16 +234,54 @@ RSpec.describe Rigor::Cache::ValueDigest, ".exact_digest" do
   let(:scalars) { ExactDigestTypeRecipes.scalars }
   let(:recipes) { ExactDigestTypeRecipes.recipes }
 
-  it "covers every type carrier and every class a Constant carries" do
-    carrier_classes = t.constants.map { |name| t.const_get(name) }
-                       .select { |const| const.is_a?(Class) && const.method_defined?(:describe) }
+  # What the two guards below cover is the carrier classes under `Rigor::Type`, nested ones included. A carrier
+  # defined outside that namespace is keyed the same way (its class name and instance variables) but is in neither.
+  it "covers every carrier class under Rigor::Type and every class a Constant carries" do
     built = recipes.values.map { |build| build.call.class }.uniq
 
-    expect(built).to match_array(carrier_classes)
+    expect(built).to match_array(ExactDigestTypeRecipes.carrier_classes)
     expect(t::Constant::SCALAR_CLASSES - [Date, Time]).to all(
       satisfy { |klass| scalars.values.any? { |value| value.call.instance_of?(klass) } }
     )
     expect(scalars.values.map(&:call)).to include(an_instance_of(Date), an_instance_of(DateTime), an_instance_of(Time))
+  end
+
+  it "finds a carrier class nested below Rigor::Type" do
+    stub_const("Rigor::Type::Deep", Module.new)
+    stub_const("Rigor::Type::Deep::Nested", Class.new { def describe(_verbosity = :short) = "nested" })
+
+    expect(ExactDigestTypeRecipes.carrier_classes).to include(Rigor::Type::Deep::Nested)
+  end
+
+  # The key of an object that defines `marshal_dump` or `_dump` is the key of what that returns, so a carrier
+  # whose hook left a field out would share a key across values of that field. No carrier defines one.
+  def carriers_with_a_dump_hook
+    ExactDigestTypeRecipes.carrier_classes.select do |klass|
+      %i[marshal_dump _dump].any? { |hook| klass.method_defined?(hook) || klass.private_method_defined?(hook) }
+    end
+  end
+
+  it "finds no carrier class under Rigor::Type that defines marshal_dump or _dump" do
+    expect(carriers_with_a_dump_hook).to eq([])
+  end
+
+  it "would find one that did, a private hook included, and such a hook does fold two values" do
+    hooked = Class.new do
+      def initialize(kept, dropped)
+        @kept = kept
+        @dropped = dropped
+      end
+
+      def describe(_verbosity = :short) = "hooked"
+
+      private
+
+      def marshal_dump = [@kept]
+    end
+    stub_const("Rigor::Type::Hooked", hooked)
+
+    expect(carriers_with_a_dump_hook).to eq([hooked])
+    expect(key(hooked.new(1, :a))).to eq(key(hooked.new(1, :b)))
   end
 
   it "gives two of #{ExactDigestTypeRecipes.recipes.size} generated types one key exactly when they are one type" do

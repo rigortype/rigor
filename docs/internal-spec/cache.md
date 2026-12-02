@@ -1588,11 +1588,20 @@ Two persisted summaries prove "nothing changed":
   encoding that writes the class and every field of every carrier in the
   type, and each value a `Constant` pins with its class, its bytes, its
   encoding (an ASCII-only String's included, and so a Regexp source's), the sign of a
-  Float zero and the order of a Hash or Set. Two types MUST share a key only
-  when they are the same type field for field. The key MAY tell apart two
-  types the carriers' `==` folds (`"a"` and `"a".b`, `1..2` and `1.0..2.0`,
-  one instant in two time zones, a Hash shape's key order); it MUST NOT fold
-  two that `==` tells apart. A return type with no such key (a carrier
+  Float zero and the order of a Hash or Set. Over the types the engine
+  builds (the carriers under `Rigor::Type` and the values a `Constant` can
+  pin), two types MUST share a key only when they are the same type field for
+  field: the key MUST NOT fold two such types that the carriers' `==` tells
+  apart, and it MAY tell apart two that `==` folds (`"a"` and `"a".b`, `1..2`
+  and `1.0..2.0`, one instant in two time zones, a Hash shape's key order).
+  The encoding is not exact for every Ruby value. It is known to fold two
+  Regexps that differ only in `timeout:`, `Time.local` and `Time.utc` at one
+  instant where the local zone is UTC, a Range subclass instance and a Range
+  with the same ends, a String with instance variables and one without, and
+  two objects whose `marshal_dump` or `_dump` hides the field they differ in.
+  No carrier holds such a pair today; a change that lets one reach a return
+  type MUST close the fold in the encoding first. A carrier class MUST NOT
+  define `marshal_dump` or `_dump`. A return type with no such key (a carrier
   holding state the encoding cannot read, or one whose encoding raises) is
   stored as nil, and nil MUST compare unequal to every key, itself included,
   so the def keeps its symbol dependents. `describe(:short)` is not a key:

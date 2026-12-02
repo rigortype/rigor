@@ -36,7 +36,8 @@ module Rigor
       ANONYMOUS_NAMES = %i[* ** & ...].freeze
       KEYWORD_KINDS = %i[keyword_required keyword_optional].freeze
       # A word: ASCII letters, digits and `_`, and every character outside ASCII (Ruby reads those as identifier
-      # characters). Whether the word is a local's name is then asked of the parser.
+      # characters). Whether the word is a local's name is then asked of the parser, which alone already refuses
+      # every non-word the specs try; this is a guard in front of interpolating the name into source.
       WORD = /\A[A-Za-z0-9_[^\x00-\x7F]]+\z/
       # Valid local names this class does not rename to: `it` is the implicit block parameter in a block without
       # parameters.
@@ -77,8 +78,7 @@ module Rigor
         return Refusal.new(reasons: reasons) unless reasons.empty?
         return Plan.new(edits: [], text: @source) if new_name.to_s.b == binding.name.to_s.b
 
-        reasons = new_name_reasons(binding, new_name)
-        return Refusal.new(reasons: reasons) unless reasons.empty?
+        return Refusal.new(reasons: [invalid_name(new_name)]) unless valid_local_name?(new_name)
 
         plan(binding, new_name.to_s.b)
       end
@@ -166,14 +166,6 @@ module Rigor
                    message: "a spelling of `#{binding.name}` is not classified")
       end
 
-      def new_name_reasons(binding, new_name)
-        return [invalid_name(new_name)] unless valid_local_name?(new_name)
-
-        name = symbol(new_name)
-        same_scope = related_bindings(binding, name).select { |other| other.scope_node.equal?(binding.scope_node) }
-        [taken_reason(binding, name, same_scope)].compact
-      end
-
       def symbol(name) = name.to_s.b.force_encoding(Encoding::UTF_8).to_sym
 
       def invalid_name(new_name)
@@ -229,10 +221,9 @@ module Rigor
       end
 
       # The edit is offered only when the edited buffer re-parses to the original tree with the name substituted
-      # (ADR-136 WD9 gate 4). A local of the new name in the same scope refuses before that; a local of the new name
-      # in an enclosing or nested scope, and a method call of the new name, refuse exactly when the re-parse shows
-      # one of them now resolves differently, and are then the reason named. Shadowing that changes nothing is
-      # offered, so a rename can be undone by renaming back.
+      # (ADR-136 WD9 gate 4). A local of the new name in the same, an enclosing or a nested scope, and a method call
+      # of the new name, refuse exactly when the re-parse shows a name now resolves differently, and are then the
+      # reasons named. Shadowing that changes nothing is offered, so a rename can be undone by renaming back.
       def plan(binding, new_name)
         edits = binding.occurrences.map { |occ| edit_for(occ, new_name) }
         text = apply(edits)

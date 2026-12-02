@@ -560,7 +560,7 @@ otherwise the new-name reasons.
 | `local.named-capture` | A regexp named capture assigns the local: the group's name is its name | each capture |
 | `local.unclassified` | Prism's `depth` resolves a spelling to the local's scope that `Reflection::LocalBinding` did not list as an occurrence, or the reverse | each spelling |
 | `local.new-name-invalid` | The new name is not a local's name: `<name> = nil` does not parse as one local-variable write of it (a keyword, a constant, a numbered parameter, `x?`, an empty or spaced word), or it is `it` | none |
-| `local.new-name-taken` | The local's own scope already has a local of the new name; or the re-parse differs (below) and a scope enclosing it or nested in it has one | each such local's declaration |
+| `local.new-name-taken` | The re-parse differs (below) and the local's scope, a scope enclosing it or a scope nested in it has a local of the new name | each such local's declaration |
 | `local.would-shadow-call` | The re-parse differs and the local's scope, or a block inside it, calls the new name without a receiver | each call |
 | `local.rebinds` | The re-parse differs and neither of the two reasons above applies | none |
 
@@ -576,7 +576,7 @@ locals.
 **The re-parse.** Before an edit is offered, the edited buffer MUST parse without error to the original tree with
 the new name at the local's occurrences and in its scope's `locals` and nothing else changed: every node class,
 every non-location field and every `depth` equal (ADR-136 WD9 gate 4). A shorthand pair the edit expanded compares
-as its value. A local of the new name in an enclosing or nested scope, and a method call of the new name, therefore
+as its value. A local of the new name in the same, an enclosing or a nested scope, and a method call of the new name, therefore
 refuse exactly when the rename would change what some name resolves to. Shadowing that changes nothing is offered,
 so that renaming back is offered too (gate 5).
 

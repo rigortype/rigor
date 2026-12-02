@@ -148,10 +148,16 @@ RSpec.describe Rigor::LanguageServer::LocalRename do
     end
 
     it "refuses a name the scope calls without a receiver, naming the call" do
-      refusal = rename("x = 1\nputs x\nhelper\n", "x", "helper")
+      refusal = rename("x = 1\nputs x\nhelper\nself.helper\n", "x", "helper")
 
       expect(refusal.reasons.map { |reason| [reason.code, reason.sites] })
         .to eq([["local.would-shadow-call", [[13, 19]]]])
+    end
+
+    it "does not name a local of another def as taken" do
+      source = "def a\n  helper = 1\nend\ndef b\n  x = 1\n  helper\nend\n"
+
+      expect(codes(rename(source, "x", "helper"))).to eq(["local.would-shadow-call"])
     end
 
     it "offers a name that is only called with a receiver, as a symbol or as a label" do
@@ -191,6 +197,38 @@ RSpec.describe Rigor::LanguageServer::LocalRename do
       refusal = described_class.new(source).rename(0, "y")
 
       expect(refusal.reasons.map { |reason| [reason.code, reason.sites] }).to eq([["local.unclassified", [[8, 9]]]])
+    end
+  end
+
+  describe Rigor::LanguageServer::LocalRename::Isomorphism do
+    def same?(original, edited, new_name)
+      root = Prism.parse(original).value
+      binding = Rigor::Reflection::LocalBinding.at(root, 0)
+      described_class.new(binding, new_name).same?(root, Prism.parse(edited).value)
+    end
+
+    it "holds for the name substituted at the occurrences, a shorthand expanded" do
+      expect(same?("x = 1\nf(x:)\np x\n", "y = 1\nf(x: y)\np y\n", :y)).to be(true)
+    end
+
+    it "fails when a call became a local read" do
+      expect(same?("x = 1\nhelper\n", "helper = 1\nhelper\n", :helper)).to be(false)
+    end
+
+    it "fails when another name changed" do
+      expect(same?("x = 1\ny = 2\n", "z = 1\nw = 2\n", :z)).to be(false)
+    end
+
+    it "fails when an occurrence kept its old name" do
+      expect(same?("x = 1\nx = 2\n", "z = 1\nx = 2\n", :z)).to be(false)
+    end
+
+    it "fails when a depth changed" do
+      expect(same?("x = 1\nf { y = 2 }\n", "y = 1\nf { y = 2 }\n", :y)).to be(false)
+    end
+
+    it "fails when a literal changed" do
+      expect(same?("x = 1\n", "y = 2\n", :y)).to be(false)
     end
   end
 

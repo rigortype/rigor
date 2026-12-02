@@ -2,7 +2,7 @@
 
 Status: **Accepted, 2026-09-23.**
 
-Tracked in: #1199.
+Tracked in: #1199; WD14 #3487, #3569, #3570, #3572, #3573, #3574, #3575, #3576, #3577, #3531; WD15 #3571, #3533, #3532, #3485, #3259.
 
 Grounding: [`docs/notes/20260923-hot-file-churn-audit.md`](../notes/20260923-hot-file-churn-audit.md)
 (the 60-day churn, growth and co-change measurement, and the mechanisms M1–M6 cited below); its
@@ -920,6 +920,300 @@ public list is pinned (`spec/rigor/inference/declaration_walk/rules_spec.rb`), t
 landed, and every cluster left is named, the fold and the codec as WD2's. WD10 is handed on to
 #3401.
 
+## Amendment, 2026-12-02 — WD14 and WD15: the RBS tier's seam, and one slot arithmetic (#3487)
+
+[#3487](https://github.com/rigortype/rigor/issues/3487) asks how `RbsDispatch` is taken apart before it
+takes more dispatch fixes. This section is the interface WD5's amendment rule requires before any of its
+code moves. The maintainer accepted it on 2026-12-02. The evidence, the two proposals, the red team's 32
+rows and the open measurements are in the research note
+`docs/notes/20261202-v050-design-rbs-dispatch.md`. Below, `rbs_dispatch.rb` is
+`lib/rigor/inference/method_dispatcher/rbs_dispatch.rb` (2,600 lines), and a bare `:N` is a line of it at
+`master` `4f53223bf`.
+
+### What was measured
+
+- **The recurring defect is two selection drivers that drift.** The tier selects overloads twice for a
+  call with a block: the return path (`dispatch_one` to `translate_return_type`) and the block-parameter
+  probe (`probe_block_param_types`). The two trees differ in eight places, among them the keyword trigger
+  (`:1348` against `:2394`), the keyword fall-through, facet and splat routing and `block_required`. A
+  20-row marker fixture, in which overload *i* returns `:r<i>` and yields `P<i>`, finds five rows on
+  master where the probe binds from overloads the return did not read.
+- **The precedent gate cannot see this refactor.** Of 11 one-line selection mutants, the
+  `spec/integration/fixtures` diagnostics see 4, a log of every answer the tier gives sees 7, and the
+  marker fixture sees 11. On seven survey targets no diagnostics change under the four mutants the
+  fixtures corpus misses.
+- **A pure move of this file is not safe by construction.** Three `rescue StandardError` sites (`:489`,
+  `:1030`, `:2358`) turn a `NameError` in moved code into a decline, and thirteen constants are defined
+  inside `class << self`, where a nested module's lexical scope does not reach. A move that loses
+  `RETURN_TYPE_UNWRAP_DEPTH` leaves the diagnostics JSON byte-identical on `lib/rigor/inference` while
+  1,143 answer lines change and 83 `NameError`s are swallowed; Prism body identity passes too.
+- **The paths diverge rarely on real code.** Over 3,813 paired block-call sites the probe binds from
+  overloads whose block clauses disagree with the return's at seven, and binds where the return declines
+  at one. Six are outside the fixtures' own rows, and all eight are #2823 or #3531.
+- **Three slot sites disagree with CRuby.** `{ |a, *r, z| }` over `(Integer, String, Symbol)` binds `z`
+  to `String` (`block_parameter_binder.rb`, `block_auto_splat.rb`); `[T] (?T, Integer) -> T?` with
+  `opt_t(1)` binds `T` from the trailing `Integer`'s argument (`arg_type_var_bindings`,
+  `singleton_bindings`). A 20-line integer function agrees with CRuby 4.0.5 on 1,344 positional shapes,
+  3,024 keyword-supply shapes and 1,188 single-Array shapes.
+- **Allocation.** The `selector` Hash at `:1498` is built before an early return that does not read it;
+  moving it below saves 267,310 and 268,434 objects in two runs, −0.51% on `lib/rigor/inference`, output
+  identical.
+
+### Decision
+
+**WD14 — Resolve once per path, reach twice.** `RbsDispatch` is cut along its measured call graph.
+Method lookup, type-variable binding, the receiver projection and array conversion leave as pure moves
+behind their entries. What is left becomes *resolve, reach, translate* on each path. Each path builds its
+own frozen `Resolved` value after its own lookup. Two reach functions sit side by side in one module and
+are the only code that asks a selector. The two consumers, the return translation and the block probe,
+apply their own policy to what was reached. `Reach::RULES` declares every difference between the paths,
+each as a *design* row with its reason or a *drift* row with its issue, and a parity fixture holds the
+code to the table.
+
+The criterion: two paths that answer about one call may differ only where a table row says so, and a
+fix deletes its row.
+
+- *The module map.* A module only the RBS tier reaches nests under `RbsDispatch`; a module binders call
+  lives at `Inference::`.
+
+  | Module | Holds | Slice |
+  | --- | --- | --- |
+  | `RbsDispatch::MethodLookup` | `lookup_method` and its arms, the three lookup memos (declared `TypingState` slots), the extend bridge, `def_declaration` | M1 |
+  | `RbsDispatch::TypeVarBinding`, `RbsDispatch::EnumerableSum` | The type-variable cluster; the `sum` reading | M2 |
+  | `RbsDispatch::ReceiverProjection` | `receiver_descriptor` and its helpers, with a new `DECLINED_CARRIERS` | M3 |
+  | `Inference::ArrayConversion`, `Inference::BlockSignature` | `array_conversion_free?`; the yield shape, moved out of the tier | M3 |
+  | `RbsDispatch::Resolved` | The per-path value | F1 |
+  | `RbsDispatch::Reach` | `return_reach`, `block_reach`, `RULES` | S1 in place, P1 as a file |
+  | `RbsDispatch::ReturnTranslation`, `RbsDispatch::BlockProbe` | The two consumers | P1 |
+
+  `rbs_dispatch.rb` keeps the tier entry, union and per-member dispatch, interface dispatch, the
+  spaceship envelope, `method_private?`, `block_param_types` and `block_signature`: about 400 lines.
+- *No resolver object, no per-overload `Match`.* The lookup memos are already declared slots keyed on
+  discovery, environment and recording; an object would be one allocation per lookup or a second cache
+  of the same key. Selection stays in `OverloadSelector`.
+- *`Resolved`.* A plain frozen class built with twelve keywords (one allocation per `new` on Ruby 4.0.5,
+  where `Data.new` takes three). It has two builders. `for_return` is built after the return path's three
+  member declines and its override exit, so a decline allocates nothing. `for_block` is built in the
+  probe after the probe's own lookup and asks none of those declines, so a block still binds on an
+  `inferred-return`, overridden or private member, as it does today. Each builder calls
+  `SelfSubstitute.for` with its own block argument (the call's block on the return path, none in the
+  probe): a block can add values the receiver's type arguments do not cover, so the two verdicts can
+  differ, and the value holds a `self_type`, never a verdict. It holds no `args`, `block_type` or
+  `block_required`: a distributed call translates each argument list on its own.
+- *`Reach`.* `return_reach(resolved, args, block_required)` and `block_reach(resolved, args)` each answer
+  the matching arms: the candidate Array the selector answered, the distributed lists with the
+  overloads each selects, `OVER_LIMIT` or `UNMATCHED`. The policy over them stays with the caller. `RULES`
+  starts with eighteen rows, seven of them drift or unclassified; a flagged single driver is therefore
+  not the starting point. One driver is where the table may end once the drift rows are gone, as one
+  more neutral slice outside #3487.
+- *The moves.* A value constant two modules read is copied into each (`RETURN_TYPE_UNWRAP_DEPTH`, an
+  Integer, in M1). An identity sentinel is never copied: it has one owner and is read by qualified name
+  (`NOT_DISTRIBUTED` is compared with `equal?`). Each move's report lists every constant its bodies read
+  and where that constant lives after the move. No delegators stay on `RbsDispatch`. No ADR-46 edge
+  moves: selection records none, and lookup, which does, precedes `Resolved`.
+- *S1 is kept, under one rule.* At ratification the maintainer kept S1, the in-place extraction of the
+  two reach functions; it is justified by the interface B1, B2, B5 and E1 need, not by the measured
+  incidence. The one-attempt rule is the v2 synthesis's §2.2 (d), in the research note. S1 is
+  attempted once and merges only when, on its head, gate C is identical with writer rows and the
+  `NameError` count at 0, the parity spec passes unedited in both configurations, and the
+  self-test reproduces every pinned signature with the mutation table's diff limited to anchor text. If
+  any of the three still fails when the second review round closes, the pull request is closed and
+  **P1′** lands instead: `ReturnTranslation` and `BlockProbe` leave the file as the two paths are, each
+  reading `Resolved`; the driver functions that already answer matches without translating leave as
+  `Reach`; `RULES` lands as data held by the parity spec and by I4's per-file checks. The stop is
+  recorded in `approval-queue.d/`. The file leaves its budget either way.
+
+**WD15 — The `SlotLanding` kernel held to CRuby, with the `SlotDemand` projection.**
+
+- *`Inference::SlotLanding`* answers where *n* positional values land in `(required, optional, rest,
+  post)`: `fixed` for a known count, `range` for a varying one, `auto_splat?`, and
+  `keyword_value_lands?` (rule K: a keyword Hash is one more positional value exactly when the callee
+  declares no keyword; demand `:none`, `:declared` or `:forbidden`, supply `:present`, `:absent` or
+  `:maybe`). It takes integers and symbols only: no type, no Prism node, no `Scope`, no `require`.
+  `strict: true` is a method or a lambda called directly; `strict: false` is a proc, a multiple
+  assignment or a `for` index, and its leniency is positional only. A lambda passed as a block is out of
+  scope, since where it lands depends on how the yielder yields.
+- *`Inference::SlotDemand`* projects a Prism block parameter list, numbered parameters (the highest index
+  used), `it`, or an RBS function onto those integers and a keyword kind. It is the only one of the two
+  that names Prism or RBS. It replaces `BlockAutoSplat::ParameterShape.of` and `.of_arity`, which read a
+  trailing comma as a rest in both modes.
+- *The oracle* (`spec/rigor/inference/slot_landing_oracle_spec.rb`) builds real callees with `eval`,
+  passes sentinels and compares where each landed. Layer 1 asks the kernel from integers; layer 2 asks
+  `SlotDemand` and the kernel from source text (`|a,|` in a proc against a lambda, `_2` alone, block
+  locals, nested groups, `**nil`, required keywords). The host interpreter is the semantics, so a Ruby
+  bump re-runs it.
+- *The sites table*, beside the oracle, has one row per place that computes a landing: *kernel*,
+  *agrees*, *drift* with an open issue, or *outside* with the design that owns it. A site that disagrees
+  with CRuby without a drift row fails, and so does a corrected site whose drift row was not deleted.
+  Adoption is a behaviour slice where a site is wrong today; a kernel with bug-compatible flags is not
+  an option. Consumers keep every policy they have (optimistic marks, `to_ary` freedom, the ADR-57/101
+  softening, the `Dynamic[top]` floor) and ask only where values land.
+- *`Inference::BlockSignature` is the one currency* from every block-parameter source to every binder:
+  `MethodDispatcher.expected_block_signature` becomes one ordered query (a plugin source, then
+  `IteratorDispatch`, then `BlockProbe`), and the flat `expected_block_param_types` list goes in Y1.
+- *Scope.* #3487 delivers the yield side: block literals, numbered parameters and `it`, `for` indexes,
+  the guard-rebinding scan, and type-variable binding's strict mode.
+
+**The call side is a separate design.** #1813, #3161, #3221 and #3233 need one argument shape computed
+where a call's arguments are typed (the trailing hash's kind, splat positions and their `Tuple`
+expansion, forwarding), read by `Resolved`'s builders, the user-method binder and the ADR-84 return-memo
+key, and landed through `SlotLanding` in strict mode. A splat reaches the tier as `Dynamic[top]`, and a
+tier may not type anything, so that shape cannot be built inside `RbsDispatch`. It needs G1 and not
+WD14's chain, and #1813 and #3233 also need the mutation floor's answer on when a local's `Tuple` is still
+its literal. #1739 is a duplicate of #1813: `two(*[1, 2])` and `two(*xs)` already answer alike, so only
+#1813's gate is left.
+
+### Invariants and their gates
+
+| # | Invariant | Gate |
+| --- | --- | --- |
+| I1 | The modules form a declared graph: `MethodLookup`, `TypeVarBinding`, `EnumerableSum` and `ReceiverProjection` name nothing of `RbsDispatch`, and `Reach` names no consumer. | `rbs_dispatch_layering_spec.rb`: each file's constant references, read with Prism, against a frozen edge table. |
+| I2 | Each module's public list may shrink and never grows without an amendment. | One pin per mirror spec, as `Rules` is pinned. |
+| I3 | `Resolved` is frozen, has only its two builders and no `args`, `block_type`, `block_required` or verdict reader; the probe's path names none of the return path's declines; each builder names `SelfSubstitute.for` itself. | A Prism scan, the reader list pinned in its spec, and the fixture's decline and `merge!` rows. |
+| I4 | Only `Reach` (before P1, the two reach functions and their drivers) names a selection entry, `InterfaceShape.accepting` apart at its two listed sites; each reach function names the entries its `RULES` column says; every `RULES` row names fixture rows that match its kind. | A Prism pin after `call_ladder`'s, and G-P. Q10 decides whether the middle check stays. |
+| I5 | A neutral slice changes no answer and no side-table write, and the gate that says so can say no. | G-C with its self-test. |
+| I6 | Every `Rigor::Type` carrier is a `receiver_descriptor` arm or a `DECLINED_CARRIERS` row with a reason or an issue. | A Prism read against the carriers `lib/rigor/type.rb` requires. |
+| I7 | Positional landing agrees with CRuby at the kernel, at the projection and at every site. | G-O and the sites table. |
+| I8 | `SlotLanding` has no `require` and names only its own constants; `SlotDemand` names Prism and RBS and nothing of the engine; `block_probe.rb` names neither and no Prism parameter node. | A hygiene spec in the manner of ADR-132 WD2's. |
+| I9 | `TypingState.slots` has the same names in the same order under every load path. | A spec comparing the five load paths with one another, so CI checks the merge-queue head. |
+| I10 | `rbs_dispatch.rb`'s budget row falls with each slice and goes under 1,000 lines; no new file gets a row, and a file that would pass 800 lines is split first. | `spec/docs/lib_file_budgets_spec.rb`. |
+| I11 | Moved code raises no `NameError`, swallowed or not. | The `NameError` counter in gates N and C, and a planted `NameError` per moved module in G-C's self-test. |
+| I12 | No name a slice moved is still defined in `rbs_dispatch.rb`. | Prism, in gate N. It is not a rule across sibling modules, which share nineteen private names today. |
+| I13 | An identity sentinel has one owner and is read by qualified name; only an immediate value is copied between modules. | I1's edge table lists each sentinel and its owner. |
+| I14 | Code that leaves a file the ADR-129 closure spec covers stays covered. | A row per new file in `typing_state_closure_spec.rb`, in the slice that creates it. |
+
+**The gates, each with its own spec.**
+
+- **G-P — the parity fixture.** `spec/integration/fixtures/dispatch_parity/`, checked from inside that
+  directory in its default configuration and under `bleeding_edge: true`, and
+  `spec/rigor/inference/method_dispatcher/dispatch_parity_spec.rb`, one row per call with its two dumps and
+  its `RULES` key. A marker row's relation is computed: *parity* when the probe's overloads are inside the
+  return's and agree where the return has more than one; otherwise the row is *drift* with an open issue
+  or *design* with a reason. A rule with no marker reading has a pinned row: the core-ancestor lookup arm,
+  type-variable binding, the `SelfSubstitute` verdict with and without a block, the three member declines,
+  `selector_self`, provenance under distribution, and `for`. A fix flips a row and fails the spec until its
+  `RULES` row is deleted in the same pull request.
+- **G-C — the answer census, with pinned mutant signatures.** `tool/dispatch_answer_census.rb`, with
+  `spec/tool/dispatch_answer_census_spec.rb`, after `tool/typing_census.rb`'s method. It runs each engine
+  from its own archive in a fresh process and logs every answer of the tier's stable entries and both
+  side-table writers (`record_void_origin`, `record_optimistic_origin`). Values are written field by field
+  through one `census_dump` per carrier, never through `inspect`; a row is keyed by path, line and column,
+  or by its ordinal where there is no call node. "Identical" covers answer and writer rows. `--self-test`
+  applies a mutation table to the head: each mutant has a **signature** (the fixture rows it changes and
+  what each becomes) recorded on the base engine and stored beside the table, and the head's mutant must
+  reproduce it exactly. A slice may change a mutant's anchor text and never a signature, so it cannot pass
+  by weakening its own control. The table starts at nineteen (eleven selection mutants, seven of the red
+  team's slips, one neutral control) and gains one per `RULES` row and one planted `NameError` per moved
+  module.
+- **G-O — the oracle and the `SlotDemand` rows.** `spec/rigor/inference/slot_landing_oracle_spec.rb`, its
+  two layers and the sites table, as WD15 says.
+- **N — WD12's list with the `NameError` counter.** WD12's and WD9's list (Prism body identity,
+  byte-identical diagnostics at two worker counts, `sig-gen`, the allocation A/B, the ratchet, the gate
+  files in the same pull request, mirror specs with a removal table, review, landing within the day),
+  plus: a `TracePoint(:raise)` count of `NameError`s under `method_dispatcher/` and the new `Inference::`
+  files, at 0; I12's check; a closure-spec row per new file; the diagnostics runs repeated under
+  `bleeding_edge: true`; the load-path spec of I9; and each spec that stubs or `send`s a moved method
+  requalified through its `let`, under `verify_partial_doubles` (Q19 decides how wide).
+- **D** — `tool/engine_diag_diff.rb` over `lib`, `plugins/*/lib`, `examples/*/lib`, the fixtures and the
+  qualified survey targets, in both configurations, with an adjudication file, for behaviour slices.
+
+Every slice of WD14's chain carries gate C, the three pure moves included: the diagnostics JSON and body
+identity do not see a lost constant. A survey target counts for a slice only for the rule families whose
+mutant changes an answer on it; a slice report names the rules that rest on the fixture alone.
+
+### Slices, in order
+
+R0 goes first and alone, so that F1's allocation delta is measured against it. G0 and G1 start beside it.
+M1 waits for R0 and G0, because it carries gate C. A slice that edits `rbs_dispatch.rb` branches from the
+previous slice's head; fix lanes on dispatch issues that edit the file wait for M3. Every slice that moves
+a mutation anchor updates its text in the same pull request.
+
+| Id | Slice | Depends on | Kind and gate | Tracked in |
+| --- | --- | --- | --- | --- |
+| R0 | The `selector` Hash below `distributable_arguments?`'s early return | — | Neutral; N, expected −0.51% allocations | #3569 |
+| G0 | G-P and G-C: the fixture in both configurations, its spec, the census tool, the mutation table and its signatures; the I9 load-path spec. No `lib/` change. | — | Neutral; the self-test reproduces all nineteen signatures on the base engine | #3570 |
+| G1 | G-O: `SlotLanding`, `SlotDemand`, the oracle's two layers and the sites table (held in `spec/support/` until K1 if a gate rejects an unrequired `lib/` file) | — | Neutral; layer 1 at 0 disagreements, Q7 and Q18 as its report | #3571 |
+| M1 | `MethodLookup`, with its copy of `RETURN_TYPE_UNWRAP_DEPTH`; `recording_memo_parity_spec.rb` requalified | R0, G0 | Neutral; N and C | #3572 |
+| M2 | `TypeVarBinding` and `EnumerableSum`; the copy left on `RbsDispatch` goes | M1 | Neutral; N and C | #3573 |
+| M3 | `ReceiverProjection` with `DECLINED_CARRIERS` and the I1 and I6 specs; `ArrayConversion`; `BlockSignature` | M2 | Neutral; N and C | #3574 |
+| F1 | `Resolved` in place; the `ParameterLists` disables it removes stay removed | M3 | Neutral; N without body identity, C, P, I3; allocation A/B against R0 (Q1); the ratchet (Q11) | #3575 |
+| S1 | `return_reach` and `block_reach` in place, `RULES`, the I4 pin | F1 | Neutral; the S1 rule | #3576 |
+| P1 | `Reach`, `ReturnTranslation` and `BlockProbe` leave the file | S1 | Neutral; N, C, P | #3577 |
+| P1′ | Only if S1 stops: the two consumers and the drivers leave as they are | F1 | Neutral; N, C, P | #3577, in P1's place |
+| K1 | `BlockParameterBinder` and `BlockAutoSplat` ask `SlotDemand` and `SlotLanding.fixed` | G1 | Behaviour; O, D | #3533 |
+| K2 | `MultiTargetBinder.slot_offsets`, `ForYieldSlots.slots`; `OverloadSelector.positional_params_for` only if its allocation A/B is flat | K1 | Neutral where Q7 says the site agrees; N, C, O | issue to be filed |
+| B1 | `block_reach` reads a call no overload takes as given as the return does, never `overloads.first` | S1 or P1′ | Behaviour; D | #3531 |
+| B2 | Gradual matches: the probe takes their agreement, or their union if Q3 says so | B1 | Behaviour; D | #2823 |
+| B3 | `TypeVarBinding`'s two zips land through `SlotLanding.fixed(strict: true)` and decline on a splat | M2, G1 | Behaviour; O, D | #3532 |
+| B4 | The selector reads a method-level variable's upper bound | M2 | Behaviour; D | #3033 |
+| B5 | Binding reads the argument list that selected a facet member's overload | S1 or P1′ | Behaviour; D | #1369 |
+| B6 | Positional and keyword lists compose under one cap | S1 or P1′ | Behaviour; D | #1869 item 3, #2388 |
+| B7 | Overloads with identical parameter lists join | S1 or P1′ | Behaviour; D | #1462 |
+| B8 | A constant `Range` or `Set` carries its element type, probe then return | M3 | Behaviour; D | #3207, #1712 |
+| E1 | Effect targets read the reached overloads through a new `RbsDispatch` entry | S1 or P1′, B3 | Behaviour; D | #1435 |
+| Y1 | `BlockSignature` reaches the block literal; `ClassKeyedBlockParams.rebind` ported; the flat list deleted | K1, P1 or P1′, #3359 | Behaviour; O, D, Q8, Q9 | #3485 |
+| Y2 | The `Enumerator` floor joins Y1's path | Y1, #3344's amendment | Behaviour; D | #3259 |
+| Y3 | A plugin source of `BlockSignature`, with an ADR-2 amendment | Y1 | Feature | #3166 |
+
+Y1 and Y2 are out of v0.5.0 (maintainer decision of 2026-12-02): Y1 is planned for v0.5.x and Y2 for v0.6.0, and
+Y3 follows Y1. Y1 starts after
+#3359's move of the typer's block cluster has landed or #3359 has closed without one, since three of the
+typer methods Y1 edits are in that cluster. Y2 waits for #3344's statement-kind hook point, or is written
+as its first declaration.
+
+*Done when* (#3487): `rbs_dispatch.rb` has no budget row; the parity spec and the sites table have no
+drift row without an open issue; nothing outside `reach.rb` names a selection entry but the two
+`InterfaceShape.accepting` sites (under P1′, outside `reach.rb`, `return_translation.rb` and
+`block_probe.rb`); the code map and `inference-engine.md` name the modules; and gate C was identical
+across M1–P1 with every pinned signature reproduced.
+
+### Open measurements
+
+None blocks R0, G0, G1 or M1–M3. The note gives each its exact procedure.
+
+| # | Question | Decides |
+| --- | --- | --- |
+| Q1 | Does `Resolved` cost allocations on the probe? | Whether F1 builds the probe's value only past its early exits |
+| Q3 | What B2 costs in precision (bounded by Q2's five real sites) | Agreement, union or `Dynamic[top]` |
+| Q4 | Is the keyword-trigger difference drift? | Its `RULES` kind |
+| Q5 | Does the probe's lookup without `call_node` change an answer? | Whether a fixture row lands, or `RULES` records no difference |
+| Q6 | Which carriers decline at `receiver_descriptor` in practice? | Reason or issue per `DECLINED_CARRIERS` row |
+| Q7 | Which slot sites disagree with CRuby, and where? | The sites table's drift rows; which K2 slices are neutral |
+| Q8, Q9 | `BlockSignature`'s allocation form; what Y1 costs in precision | Y1's shape |
+| Q10 | Does the Prism half of the `RULES` pin catch what the parity spec misses? | Whether I4's middle check stays |
+| Q11 | Does `Resolved` move the self-typing ratchet? | `sig/` rows from `rigor sig-gen` in F1 |
+| Q12 | Does the binding zip reach diagnostics? | B3's priority |
+| Q13, Q15 | Which survey targets see which rule families and slips | Gate C's survey list, and what a slice may cite |
+| Q14 | #1356 answers `Dynamic[top]`, not the issue's union | Re-triage before a slice cites it |
+| Q16 | Does each moved module's planted `NameError` change the census on a named corpus? | A fixture row before that move lands |
+| Q17 | Is the probe binding a private member's block design or drift? | Its `RULES` kind |
+| Q18 | Does `range` agree with CRuby on a varying supply? | Whether Y1 asks `range` or `fixed` per count |
+| Q19 | Do the touched specs pass under `verify_partial_doubles`? | Its scope |
+
+### Spec text
+
+`docs/internal-spec/inference-engine.md` said in two places (§ "Composite receivers" and § "Block
+Parameter Binding") that the probe and the return path share one `SelfSubstitute` decision. The probe passes no block (`:2390`) and the return path passes the
+call's (`:486`), so both sentences are corrected in this amendment's pull request. Two binding rules this
+amendment calls wrong change with the slices that change the behaviour: the type-variable zip
+("required, then optional, zipped against the call's argument types") with B3, and the head-first
+block-parameter fill with K1. The dispatch sections name the new modules in P1, and the block-binding
+query in Y1.
+
+### Consequences of this amendment
+
+- A rule added to one dispatch path is either added to the other or becomes a `RULES` row, and the
+  fixture fails until it does. A pure move that loses a constant fails gate C, not a later bug report.
+- Every slot site answers to CRuby rather than to the other sites, and #3533, #3532 and #3531 close as
+  point fixes on modules sized for them.
+- Cost: a fixture, a census tool with a self-test and an oracle land before any code moves, and each
+  slice carries a heavier gate than WD12's. M1–P1 must each land within the day: `rbs_dispatch.rb`
+  took about 0.6 first-parent merges a day, and dispatch fix lanes on it wait for M3.
+- S1 is a judgement. If B1, B2, B5 and E1 turn out simpler on P1′'s modules, S1 was the dearer path;
+  the S1 rule bounds that cost to one attempt.
+- The fixture sees only the rules someone listed. A `RULES` row with no fixture row and no mutant
+  fails I4 and the self-test, which is what keeps that gap visible.
+
 ## Rejected / deferred alternatives
 
 | Candidate | Status | Reason |
@@ -941,6 +1235,13 @@ landed, and every cluster left is named, the fold and the codec as WD2's. WD10 i
 | Re-home the def-owner and factory-member recognisers into `DeclarationWalk::Rules` so that the shared-walk tables can leave (2026-11-25) | Rejected | It grows the list the `Rules` pin says may only shrink, to move one cluster. The cluster meets the cut-off with what moves beside it, or stays. |
 | A module of the call-shape recognisers (`attr_macro`, `literal_method_name`, `statements_of`, …) for the walkers left in the file (2026-11-25) | Rejected | 20 entries for 22 `def`s, and 107 call sites to edit: the shape `LeafNodes` went back for in #3319. |
 | A `Context` reader wrapping the two rule calls in `member_layouts_collector.rb` (2026-11-25) | Rejected | One caller, on the plugin-reachable `Context`, and WD9 does not need it. |
+| A resolver object for method lookup (#3487, 2026-12-02) | Rejected | The three lookup memos are already declared `TypingState` slots; an object is one allocation per lookup or a second cache of the same key. |
+| One shared resolve step for the return path and the block probe (#3487, 2026-12-02) | Rejected | The probe runs before the block is typed and the return after it, and the paths make different declines and `SelfSubstitute` verdicts. A shared step carries one path's decline into the other. |
+| One selection driver with flags, from the start (#3487, 2026-12-02) | Rejected | The two trees differ in eight places, and seven of the eighteen `RULES` rows are drift. One driver may follow once B1, B2 and Q4 have deleted the drift rows. |
+| A per-overload `Match` value, or unification inside `Acceptance` (#3487, 2026-12-02) | Rejected | Selection and binding share data, not an object; `positional_params_for` has a no-copy fast path on the hot path. |
+| Adopt the slot kernel at every site in neutral slices (#3487, 2026-12-02) | Rejected | Three sites disagree with CRuby today, so a neutral adoption needs bug-compatible flags in a kernel the oracle holds to CRuby. Each fix is its own behaviour slice. |
+| The call side (`ArgumentShape`) inside #3487 (2026-12-02) | Rejected | A splat reaches the tier as `Dynamic[top]` and a tier may not type anything; the facts are produced where arguments are typed, and #1813 and #3233 need the mutation floor's answer. It is a separate design. |
+| A diagnostics diff as the neutrality gate for the RBS tier (2026-12-02) | Rejected | It saw 4 of 11 selection mutants on the fixtures corpus and none of the four it missed on seven survey targets. |
 
 ## Consequences
 
@@ -972,7 +1273,10 @@ Carry-over: after WD2 and WD3, re-run the audit's co-change query. The pairs
   - Its Theme B deferral is partially superseded by WD5 (marked in place there).
 - [ADR-52](52-compiled-plugin-contribution-dispatch.md) — its engine-owned plugin walk is the
   one-walk model WD5 applies to indexing.
-- [ADR-46](46-incremental-dependency-graph.md) — the recorder choke point in the guardrails.
+- [ADR-46](46-incremental-dependency-graph.md) — the recorder choke point in the guardrails. WD14 moves no
+  dependency edge: selection records none.
+- [ADR-129](129-type-of-result-memo.md) — the closure spec every new WD14 file joins (I14).
+- [ADR-2](2-extension-api.md) — WD15's Y3 adds a plugin source of block signatures by amendment.
 - [ADR-85](85-seed-bundles-and-lazy-def-node-handles.md) — the seed bundles WD2's codecs serialize.
 - [ADR-15](15-ractor-concurrency.md) — the shareability constraint on declarations.
 - [ADR-97](97-adr-index-budgets.md) — the budget-gate precedent for WD0.

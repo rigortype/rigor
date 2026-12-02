@@ -325,8 +325,15 @@ Rigor renames only when it can show the program means the same
 afterwards. Otherwise the editor shows why, for example:
 
 - the scope calls `binding`, `eval`, `local_variables` or a relative
-  (`instance_eval` and `class_eval` only when given a string), which
-  can reach a local by its name;
+  (`instance_eval` and `class_eval` only when given a string), names
+  one as a symbol or string (`send(:eval, …)`), or calls `super`
+  inside a method of such a name, any of which can reach a local by
+  its name;
+- the file uses `TracePoint`, `set_trace_func` or `binding_of_caller`,
+  which can read any frame's locals (every local in the file is then
+  refused), or uses `ERB` or `TOPLEVEL_BINDING` (top-level locals are);
+- nothing reads the variable and the new name drops its leading
+  underscore, which would add an unused-variable warning;
 - the name is a keyword parameter (callers pass it) or is assigned by
   a regexp named capture;
 - the new name is not a valid local name, is already a local in the
@@ -338,7 +345,8 @@ afterwards. Otherwise the editor shows why, for example:
 On a method name the answer is that method rename is not available
 yet. Rename needs an editor that applies versioned document edits
 (`workspace.workspaceEdit.documentChanges`). Not seen by rename, and
-so not protected: code elsewhere that reads a block's `binding`, and code
+so not protected: code elsewhere that reads a block's `binding`, code that
+lists a frame's names through `NameError#local_variables`, and code
 that reads parameter names through `Method#parameters`. A comment that
 names the variable, a type annotation comment included, is not
 updated. The exact rules are in the

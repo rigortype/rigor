@@ -183,7 +183,7 @@ RSpec.describe Rigor::LanguageServer::LocalRename do
     end
 
     it "refuses with local.rebinds when the edited buffer does not parse" do
-      expect(codes(rename("f { |_a, _a| }\n", "_a", "b"))).to eq(["local.rebinds"])
+      expect(codes(rename("f { |_a, _a| _a }\n", "_a", "b"))).to eq(["local.rebinds"])
     end
 
     it "refuses with local.unclassified when Prism resolves a spelling the binding walk did not list" do

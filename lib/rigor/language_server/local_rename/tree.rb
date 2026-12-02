@@ -40,20 +40,12 @@ module Rigor
         # The occurrence nodes that declare a local in the scope they stand in, without a `depth`.
         DECLARING_NODES = [*Reflection::LocalBinding::PARAMETER_KINDS.keys, Prism::BlockLocalVariableNode].freeze
 
-        # A constant through which any code can reach the main script's top-level locals.
-        TOPLEVEL_BINDING = :TOPLEVEL_BINDING
-
-        REFLECTIVE_NAMES = Reflection::LocalBinding::REFLECTIVE_CALLS
-        CODE_EVALUATORS = Reflection::LocalBinding::CODE_EVALUATORS
-        private_constant :REFLECTIVE_NAMES, :CODE_EVALUATORS
-
         def initialize(root)
           @root = root
           @parents = {}.compare_by_identity
           @named_captures = {}.compare_by_identity
           @shorthand_key_ends = {}.compare_by_identity
           @method_names = []
-          @toplevel_binding_sites = []
           index(root, nil)
         end
 
@@ -80,19 +72,6 @@ module Rigor
 
         # The end of the `x:` key when `node` is the implicit value of a shorthand pair, else nil.
         def shorthand_key_end(node) = @shorthand_key_ends[node]
-
-        # Where the local scope `scope_node`, or a block inside it, spells what {Reflection::LocalBinding#reflective?}
-        # reports: a call of a reflective name, a string evaluator called with an argument, a literal symbol or string
-        # naming either, and for the program scope `TOPLEVEL_BINDING` anywhere in the file. These are the sites a
-        # refusal shows; whether to refuse is `reflective?`'s answer, not this list's.
-        def reflective_sites(scope_node)
-          sites = scope_node.is_a?(Prism::ProgramNode) ? @toplevel_binding_sites.dup : []
-          each_in_scope(scope_node) do |node|
-            site = reflective_site(node)
-            sites << site if site
-          end
-          sites.sort
-        end
 
         # The receiverless calls of `name` in the local scope `scope_node` or a block inside it.
         def bare_calls(scope_node, name)
@@ -146,8 +125,6 @@ module Rigor
           when Prism::AssocNode then shorthand(node)
           when Prism::CallNode then @method_names << range(node.message_loc) if node.message_loc
           when Prism::DefNode then @method_names << range(node.name_loc)
-          when Prism::ConstantReadNode, Prism::ConstantPathNode
-            @toplevel_binding_sites << range(node.location) if node.name == TOPLEVEL_BINDING
           end
         end
 
@@ -173,18 +150,6 @@ module Rigor
           yield node
           children = scope?(node) && !SOFT_SCOPES.include?(node.class) ? outer_children(node) : node.compact_child_nodes
           children.each { |child| each_visible(child, &) }
-        end
-
-        def reflective_site(node)
-          case node
-          when Prism::CallNode
-            reflective = REFLECTIVE_NAMES.include?(node.name) ||
-                         (CODE_EVALUATORS.include?(node.name) && !node.arguments.nil?)
-            range(node.message_loc || node.location) if reflective
-          when Prism::SymbolNode, Prism::StringNode
-            name = node.unescaped.to_sym
-            range(node.location) if REFLECTIVE_NAMES.include?(name) || CODE_EVALUATORS.include?(name)
-          end
         end
 
         # Yields each `depth` node spelling `name` with the scope node Prism's `depth` resolves it to.

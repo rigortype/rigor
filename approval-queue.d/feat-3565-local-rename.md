@@ -1,4 +1,4 @@
-# Local rename decides a name collision by re-parsing, adds five refusal codes, and refuses two correct renames
+# Local rename decides a name collision by re-parsing, adds six refusal codes, and refuses some correct renames
 
 - **PR:** [#3616](https://github.com/rigortype/rigor/pull/3616)
 - **Issue:** [#3565](https://github.com/rigortype/rigor/issues/3565)
@@ -13,7 +13,9 @@ codes (`local.reflective`, `local.keyword-parameter`, `local.named-capture`, `lo
 `local.would-shadow-call`, `local.rebinds`) and gates 3 to 5, and leaves five things open: how a new name is found
 to collide, what to answer for targets and states the table does not list, what to do for a client that cannot
 apply a versioned edit, whether `it` may be a new name, and whether a computed `send(name)` refuses. The lane made
-each call and the coordinator accepted all five on 2026-12-03; this entry is for the maintainer.
+each call and the coordinator accepted all five on 2026-12-03. The red-team review of the PR then found that a
+local can be reached by reflection the first rule did not see, and the coordinator ruled on three more (6 to 8).
+This entry is for the maintainer.
 
 ## Options and trade-offs
 
@@ -34,6 +36,19 @@ each call and the coordinator accepted all five on 2026-12-03; this entry is for
    through a computed name, and refuses most renames in code that dispatches dynamically. Not refusing leaves
    that path open.
 
+6. **Frame readers.** `TracePoint#binding`, `set_trace_func`, `binding_of_caller` and the debug inspector hand
+   any frame's binding to code outside it. Finding which frames they reach is not possible from one buffer.
+   Refusing every local of a file that names one is cheap and refuses renames in files that only trace calls.
+   `NameError#local_variables` reads names only, and its reader is usually in another file.
+7. **Literals naming a reflective method.** Matching only the first argument of `send` or `method` misses
+   `&:binding`, `instance_method(:eval)`, `send(:send, :eval, …)` and `alias`. Refusing on any literal symbol or
+   string of such a name in the scope also refuses a hash key `binding:` and a string `"eval"` that is only data.
+   `ERB#result` evaluates in `TOPLEVEL_BINDING` unless given a binding.
+8. **A rename that adds a `ruby -w` warning.** `_unused` to `unused`, for a local nothing reads, makes Ruby warn.
+   Refusing it only in that direction leaves the opposite rename (the usual way to silence the warning) offered,
+   and makes it the one rename that cannot be undone by renaming back, against ADR-136 gate 5's wording.
+   Refusing both directions keeps gate 5 and takes the useful rename away.
+
 ## Decision
 
 1. The re-parse decides. `local.new-name-taken` and `local.would-shadow-call` are reported when it differs and a
@@ -48,6 +63,14 @@ each call and the coordinator accepted all five on 2026-12-03; this entry is for
 5. A computed `send(name)` does not refuse. It is a stated limit in the internal spec, with a block's
    `Proc#binding` read by a callee and readers of parameter names.
 
+6. Every local of a file that names `TracePoint`, `DebugInspector`, `set_trace_func`, `binding_of_caller` or
+   `of_caller`, or that aliases a reflective method, is refused with `local.reflective`.
+   `NameError#local_variables` is a stated limit.
+7. Any literal symbol or string naming a reflective method refuses the locals of the scope it stands in. A file
+   that names `ERB` refuses the program scope's locals, as `TOPLEVEL_BINDING` does.
+8. A sixth code, `local.warning-change`, refuses only the rename that drops the underscore of an unread local.
+   The opposite direction is offered; the internal spec states the gate 5 exception.
+
 ## To undo
 
 1. Add the visibility rule in `LocalRename#rename` before the plan is built, and drop the fixtures that rename
@@ -58,3 +81,7 @@ each call and the coordinator accepted all five on 2026-12-03; this entry is for
    would be captured.
 5. Mark a scope reflective in `LocalBinding` on a dispatcher whose first argument is not a literal. Go to
    definition does not read the flag; rename does.
+6. Drop the `:file` reach from `LocalBinding::ReflectiveSpelling`.
+7. Restore the first-argument test for literals in `ReflectiveSpelling.literal`, and drop `ERB` from its
+   program-scope constants.
+8. Remove `LocalRename#warning_reason`; or refuse both directions to restore gate 5 without exception.

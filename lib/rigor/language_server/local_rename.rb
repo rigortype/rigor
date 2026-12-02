@@ -30,20 +30,16 @@ module Rigor
       CODES = %w[
         local.unparsed local.implicit local.anonymous-parameter local.reflective local.keyword-parameter
         local.named-capture local.new-name-invalid local.new-name-taken local.would-shadow-call local.unclassified
-        local.rebinds target.method
+        local.rebinds local.warning-change target.method
       ].freeze
 
       ANONYMOUS_NAMES = %i[* ** & ...].freeze
       KEYWORD_KINDS = %i[keyword_required keyword_optional].freeze
-      # A word: ASCII letters, digits and `_`, and every character outside ASCII (Ruby reads those as identifier
-      # characters). Whether the word is a local's name is then asked of the parser, which alone already refuses
-      # every non-word the specs try; this is a guard in front of interpolating the name into source.
-      WORD = /\A[A-Za-z0-9_[^\x00-\x7F]]+\z/
       # Valid local names this class does not rename to: `it` is the implicit block parameter in a block without
       # parameters.
       RESERVED_NEW_NAMES = %w[it].freeze
 
-      private_constant :ANONYMOUS_NAMES, :KEYWORD_KINDS, :WORD, :RESERVED_NEW_NAMES
+      private_constant :ANONYMOUS_NAMES, :KEYWORD_KINDS, :RESERVED_NEW_NAMES
 
       # @param source — the buffer's text; read as bytes.
       # @param version — the Ruby version Prism parses for; nil for Prism's default.
@@ -79,6 +75,9 @@ module Rigor
         return Plan.new(edits: [], text: @source) if new_name.to_s.b == binding.name.to_s.b
 
         return Refusal.new(reasons: [invalid_name(new_name)]) unless valid_local_name?(new_name)
+
+        warning = warning_reason(binding, new_name)
+        return Refusal.new(reasons: [warning]) if warning
 
         plan(binding, new_name.to_s.b)
       end
@@ -134,7 +133,7 @@ module Rigor
       def reflective_reason(binding)
         return nil unless binding.reflective?
 
-        Reason.new(code: "local.reflective", sites: tree.reflective_sites(binding.scope_node),
+        Reason.new(code: "local.reflective", sites: binding.reflective_sites,
                    message: "the scope of `#{binding.name}` can read or write a local by name " \
                             "(`binding`, `eval`, `local_variable_get`, …)")
       end
@@ -173,13 +172,26 @@ module Rigor
                    message: "#{new_name.to_s.scrub.inspect} is not a name a local variable can have")
       end
 
-      # Asked of the parser: `<name> = nil` is one local-variable write of that name. A keyword, a constant, a
-      # numbered parameter and a method-shaped name (`x?`) are not.
+      # A local nothing reads is silent under `ruby -w` only while its name starts with `_`: dropping the underscore
+      # adds an "assigned but unused variable" warning.
+      def warning_reason(binding, new_name)
+        return nil unless binding.name.start_with?("_") && !new_name.start_with?("_")
+        return nil if binding.occurrences.any? { |occ| occ.role == :read }
+
+        declaration = binding.declaration || binding.occurrences.first
+        Reason.new(code: "local.warning-change", sites: [[declaration.start_offset, declaration.end_offset]],
+                   message: "nothing reads `#{binding.name}`; without the leading underscore Ruby warns that " \
+                            "it is unused")
+      end
+
+      # Asked of the parser: `<name> = nil` is one statement, a local-variable write whose name is the whole text. A
+      # keyword, a constant, a numbered parameter and a method-shaped name (`x?`) are not, and neither is any text
+      # that is more than one identifier: the name the parser reads would not be the text.
       def valid_local_name?(new_name)
         return false unless new_name.is_a?(String)
 
         text = new_name.b.force_encoding(Encoding::UTF_8)
-        return false unless text.valid_encoding? && WORD.match?(text) && !RESERVED_NEW_NAMES.include?(text)
+        return false unless text.valid_encoding? && !RESERVED_NEW_NAMES.include?(text)
 
         result = Prism.parse("#{text} = nil", **@options)
         statements = result.value.statements.body

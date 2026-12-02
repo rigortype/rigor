@@ -312,6 +312,72 @@ RSpec.describe Rigor::LanguageServer::LocalRename do # rubocop:disable RSpec/Spe
       def peek = Object::TOPLEVEL_BINDING.local_variable_get(:x)
       p peek, x
     RUBY
+    no.call("super inside a def named eval", <<~RUBY, "total = 42", "sum", "local.reflective"),
+      class Sandbox
+        def eval(code)
+          total = 42
+          super
+        end
+      end
+      p Sandbox.new.eval("total")
+    RUBY
+    no.call("super inside a def named instance_eval", <<~RUBY, "code,", "source", "local.reflective"),
+      class Box
+        def instance_eval(code, *rest)
+          super
+        end
+      end
+      p Box.new.instance_eval("code.size")
+    RUBY
+    no.call("super() inside a def named binding", <<~RUBY, "total = 42", "sum", "local.reflective"),
+      class Frame
+        def binding
+          total = 42
+          super()
+        end
+      end
+      p Frame.new.binding.local_variable_get(:total)
+    RUBY
+    no.call("super inside a define_method block named eval", <<~RUBY, "total = 42", "sum", "local.reflective"),
+      class Sandbox
+        define_method(:eval) do |code|
+          total = 42
+          super(code)
+        end
+      end
+      p Sandbox.new.eval("total")
+    RUBY
+    no.call("a TracePoint that reads another frame's local", <<~RUBY, "total = 42", "sum", "local.reflective"),
+      got = []
+      trace = TracePoint.new(:return) { |tp| got << tp.binding.local_variable_get(:total) }
+      def work
+        total = 42
+        total
+      end
+      trace.enable { work }
+      p got
+    RUBY
+    no.call("an alias of eval called from another scope", <<~RUBY, "total = 42", "sum", "local.reflective"),
+      alias run_code eval
+      def work
+        total = 42
+        run_code("total + 1")
+      end
+      p work
+    RUBY
+    no.call("eval taken as an unbound method", <<~RUBY, "total = 42", "sum", "local.reflective"),
+      def work
+        total = 42
+        Kernel.instance_method(:eval).bind_call(self, "total + 1")
+      end
+      p work
+    RUBY
+    no.call("ERB evaluating in the top-level binding", <<~RUBY, "total = 42", "sum", "local.reflective"),
+      require "erb"
+      total = 42
+      def render = ERB.new("<%= total %>").result
+      puts render, total
+    RUBY
     no.call("a keyword parameter of a def", <<~RUBY, "k:", "v", "local.keyword-parameter"),
       def f(k:) = k
       p f(k: 1)
@@ -375,7 +441,7 @@ RSpec.describe Rigor::LanguageServer::LocalRename do # rubocop:disable RSpec/Spe
       p f(nil.to_a.size)
     RUBY
     no.call("two underscore parameters of one name", <<~RUBY, "_a,", "b", "local.rebinds")
-      [[1, 2]].each { |_a, _a| puts "ran" }
+      [[1, 2]].each { |_a, _a| puts _a }
     RUBY
   ]
 
@@ -432,6 +498,37 @@ RSpec.describe Rigor::LanguageServer::LocalRename do # rubocop:disable RSpec/Spe
 
       expect(there.text).to eq("y = 1\np({x: y})\n")
       expect(back.text).to eq("x = 1\np({x: x})\n")
+    end
+  end
+
+  describe "local.warning-change" do
+    def warnings(source)
+      Dir.mktmpdir("rigor-local-rename-") do |dir|
+        path = File.join(dir, "fixture.rb")
+        File.binwrite(path, source)
+        _out, err, status = RubyRun.capture("-w", path)
+        [err.gsub(path, "fixture.rb"), status.success?]
+      end
+    end
+
+    it "refuses to drop the underscore of a local nothing reads, which ruby -w would then warn about" do
+      source = "def work\n  _unused = 1\n  2\nend\np work\n"
+      offset = offset_of(source, "_unused")
+      result = described_class.new(source).rename(offset, "unused")
+
+      expect(result).to be_a(described_class::Refusal)
+      expect(result.reasons.map(&:code)).to eq(["local.warning-change"])
+      expect(warnings(source)).to eq(["", true])
+      expect(warnings(unchecked_rename(source, offset, "unused")).first).to include("assigned but unused variable")
+    end
+
+    it "offers the same rename once the local is read, and the rename that adds the underscore" do
+      read = "def work\n  _used = 1\n  _used\nend\np work\n"
+      unread = "def work\n  unused = 1\n  2\nend\np work\n"
+
+      expect(described_class.new(read).rename(offset_of(read, "_used"), "used")).to be_a(described_class::Plan)
+      expect(described_class.new(unread).rename(offset_of(unread, "unused"), "_unused"))
+        .to be_a(described_class::Plan)
     end
   end
 

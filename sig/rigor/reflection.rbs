@@ -98,7 +98,8 @@ module Rigor
       def kind: () -> (:block_local | :local | Symbol)
       def reflective?: () -> bool
       def add: (Occurrence occurrence) -> void
-      def mark_reflective!: () -> true
+      def reflective_sites: () -> Array[[Integer, Integer]]
+      def mark_reflective!: (?Array[[Integer, Integer]] sites) -> true
 
       # One spelling of a binding, as `LocalBinding#occurrences` lists it.
       class Occurrence < Data
@@ -141,8 +142,7 @@ module Rigor
         def by_depth: (Prism::LocalVariableReadNode | Prism::LocalVariableWriteNode | Prism::LocalVariableOrWriteNode | Prism::LocalVariableAndWriteNode | Prism::LocalVariableOperatorWriteNode | Prism::LocalVariableTargetNode node, Symbol role, Integer start) -> void
         def add: (untyped frame, Symbol name, Prism::Node node, Symbol role, Integer start, Integer finish, Integer depth, ?approximate: bool) -> void
         def named_capture: (Prism::LocalVariableTargetNode target, Prism::RegularExpressionNode regexp) -> void
-        def mark_reflective: () -> void
-        def toplevel_binding: (Prism::ConstantReadNode | Prism::ConstantPathNode node) -> void
+        def mark_reflective: ([Integer, Integer] site) -> void
       end
     end
   end

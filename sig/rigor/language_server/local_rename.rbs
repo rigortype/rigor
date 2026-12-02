@@ -71,7 +71,6 @@ module Rigor
         def initialize: (Prism::Node root) -> void
         def sees?: (Prism::Node? from, Prism::Node owner) -> bool
         def named_capture?: (Prism::Node node) -> bool
-        def reflective_sites: (Prism::Node scope_node) -> Array[untyped]
         def bare_calls: (Prism::Node scope_node, Symbol name) -> Array[untyped]
         def unclassified_sites: (Reflection::LocalBinding binding) -> Array[untyped]
       end

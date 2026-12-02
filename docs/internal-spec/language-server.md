@@ -553,6 +553,7 @@ otherwise the new-name reasons.
 | `local.buffer-unsynced` | The document is not open, or the server could not keep it in sync | none |
 | `client.cannot-apply` | The client does not declare `workspace.workspaceEdit.documentChanges` | none |
 | `local.unparsed` | The buffer has a syntax error | none |
+| `target.method` | The target is a method name (a call's message, a `def`'s name): method rename is not available yet | the name |
 | `local.implicit` | The target is the implicit `it` or a numbered parameter | none |
 | `local.anonymous-parameter` | The target is an anonymous `*`, `**` or `&` parameter, or `...` | the parameter |
 | `local.reflective` | The local's scope, or a block or lambda inside it, can read or write a local by name (below) | each such spelling |
@@ -577,8 +578,11 @@ locals.
 the new name at the local's occurrences and in its scope's `locals` and nothing else changed: every node class,
 every non-location field and every `depth` equal (ADR-136 WD9 gate 4). A shorthand pair the edit expanded compares
 as its value. A local of the new name in the same, an enclosing or a nested scope, and a method call of the new name, therefore
-refuse exactly when the rename would change what some name resolves to. Shadowing that changes nothing is offered,
-so that renaming back is offered too (gate 5).
+refuse exactly when the rename would change what some name resolves to. There is no separate visibility rule: a
+collision is what the re-parse shows, and nothing else. Shadowing that changes nothing is offered, so that
+renaming back is offered too (gate 5); so is a new name the scope calls only with arguments that stay a call
+(`x = 1; puts x` to `puts` gives `puts = 1; puts puts`, which prints the same), while a bare `puts` in the scope
+refuses.
 
 **Limits.** These reach a local by a spelling the buffer does not hold, and are not refused: a callee that reads
 the `Proc#binding` of a block it was given; a `binding` or `eval` reached through a name that is not a literal

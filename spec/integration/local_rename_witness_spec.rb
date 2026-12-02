@@ -414,7 +414,6 @@ RSpec.describe Rigor::LanguageServer::LocalRename do # rubocop:disable RSpec/Spe
       end
       Thread.current.add_trace_func(tracer)
       work
-      Thread.current.set_trace_func(nil)
       p got
     RUBY
     no.call("super_method of a def named eval", <<~RUBY, "total = 42", "sum", "local.reflective"),

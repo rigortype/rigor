@@ -438,7 +438,7 @@ module Rigor
       end
 
       module DeclarationArtifacts
-        def self?.build_declaration_artifacts: (untyped root, ?untyped declared_names) -> [Hash[untyped, Type::t], Hash[String, Type::t]]
+        def self?.build_declaration_artifacts: (untyped root, ?Hash[String, String] anchors) -> [Hash[untyped, Type::t], Hash[String, Type::t]]
         def self?.record_declarations: (untyped node, Array[String] qualified_prefix, Hash[untyped, Type::t] identity_table, Hash[String, Type::t] discovered, ?untyped renames, ?untyped self_prefix, ?singleton_cref: untyped) -> void
       end
 

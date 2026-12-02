@@ -44,7 +44,7 @@ module OracleRows
 
   module_function
 
-  # @raise Error on anything but the three spellings.
+  # @raise Error — on anything but the three spellings.
   def parse(text)
     match = FORM.match(text.to_s.strip)
     raise Error, "#{text.inspect} is not sound, stale(#N) or withheld(rule)" if match.nil?
@@ -86,7 +86,7 @@ module OracleRows
     Dir[File.join(dir, "*.yml")].reject { |path| path == File.join(dir, "registry.yml") }
   end
 
-  # @raise Error on a file without a harness name, a duplicate row id, or a state the registry refuses.
+  # @raise Error — on a file without a harness name, a duplicate row id, or a state the registry refuses.
   def load_harness(path, registry: self.registry)
     data = YAML.safe_load_file(path)
     harness = data["harness"]

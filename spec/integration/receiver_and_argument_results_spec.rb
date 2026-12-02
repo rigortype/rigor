@@ -149,6 +149,20 @@ RSpec.describe "a call that answers its receiver or an argument aliases it (#354
         .to eq(["call.possible-nil-receiver"])
     end
 
+    # The holder-call path: `grow` mutates the ivar holding the may-alias, and `s` floors only gradually.
+    it "reports nothing after a self call mutates the ivar holding +@ of a chilled literal" do
+      source = <<~RUBY
+        # frozen_string_literal: true
+        class Me
+          def initialize = @kept = nil
+          def grow = @kept << "!"
+          def run; s = "ab"; @kept = +s; grow; c = s[0]; c.upcase; end
+          def run2; s = "ab"; t = +s; @kept = t; grow; c = s[0]; c.upcase; end
+        end
+      RUBY
+      expect(findings(source)).to eq([])
+    end
+
     it "still reports a removed key read through an ivar holding a plain copy" do
       expect(findings("def m; h = { a: 'x' }; @k = h; @k.delete(:a); v = h[:a]; v.upcase; end\n"))
         .to eq(["call.possible-nil-receiver"])

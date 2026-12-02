@@ -4,6 +4,7 @@ require "spec_helper"
 require "fileutils"
 require "tmpdir"
 require "rigor/protection/discovery_seed"
+require "rigor/language_server/project_context"
 require_relative "../support/ruby_run"
 require_relative "../support/definition_witness_fixtures"
 require_relative "../support/definer_site_invariant"
@@ -105,6 +106,25 @@ RSpec.describe "definition witness (owner level)" do
       expect(targets("module_function_own")).to eq(["Shell.shell_quote"])
     end
 
+    # The language server's seeded scope serves an unchanged file's `def` as a handle, whose nesting and identity
+    # exist only inside a resolver run scope: the read installs one, so the fold copy on the extender is seen.
+    it "names the module from a seeded scope whose defs are handles, with no run scope around the call" do
+      fixture = fixture("module_function_extender")
+      dir = Dir.mktmpdir("rigor-definition-witness-")
+      project_dirs << dir
+      fixture.files.each { |name, source| File.write(File.join(dir, name), source) }
+      File.write(File.join(dir, ".rigor.yml"), "paths:\n  - .\n")
+      configuration = Rigor::Configuration.load(File.join(dir, ".rigor.yml"))
+      context = Rigor::LanguageServer::ProjectContext.new(configuration: configuration)
+      path = File.join(dir, "b.rb")
+      scope = context.seeded_scope_for(path: path, bytes: File.read(path))
+      expect(scope.discovery.discovered_singleton_def_nodes.fetch("Thumb").fetch(:shell_quote))
+        .to be_a(Rigor::Inference::DefHandle)
+      expect(Rigor::Inference::DefNodeResolver.run_scope?).to be(false)
+      definers = Rigor::Reflection.method_definers("Thumb", :shell_quote, kind: :singleton, scope: scope)
+      expect([definers.targets.map(&:to_s), definers.known?]).to eq([["Shell#shell_quote"], true])
+    end
+
     it "asks past a removal, so the next definer joins" do
       expect(targets("D8")).to eq(["C#greet", "Base#greet"])
     end
@@ -126,7 +146,7 @@ RSpec.describe "definition witness (owner level)" do
       expect(targets("unsettled_fork")).to eq(["Base#greet", "M#greet"])
     end
 
-    it "leaves a module of the chain behind the hit out of the off-chain modules" do
+    it "leaves a module of the chain behind the hit, and a class, out of the off-chain modules" do
       expect(targets("hook_with_chain_module")).to eq(["C#greet", "Installer::Overrides#greet"])
     end
 
@@ -168,6 +188,9 @@ RSpec.describe "definition witness (owner level)" do
         [name, [set.implicit_tail, set.declined]]
       end
       expect(sets).to eq(to_s: [true, :implicit_object], nope: [false, :absent], greet: [false, nil])
+      own = project_scope("a.rb" => "class C; def to_s = 'c'; end\n")
+      closing = Rigor::Reflection.method_definers("C", :to_s, kind: :instance, scope: own)
+      expect(closing.candidate_set.implicit_tail).to be(false)
     end
 
     it "names why a set may miss a definer on the chain" do

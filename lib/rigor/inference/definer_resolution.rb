@@ -79,7 +79,16 @@ module Rigor
       #
       # The result is a plain value with no truthiness trap, so the `case/in` contract of {.resolve} does not
       # bind it. A consumer that lists MUST NOT take the first candidate (A5).
+      #
+      # The read runs inside a {DefNodeResolver} run scope, its own when the caller has none. A fold copy is told
+      # from a class's own `def` by the nesting recorded for the node and by the node's identity, and a `def`
+      # served from a seed bundle's handle has both only inside a run scope: outside one, the extender of a
+      # `module_function` module would be named as the owner (A2).
       def candidate_set(scope, class_name, method_name, side, from: 0)
+        unless DefNodeResolver.run_scope?
+          return DefNodeResolver.with_run { candidate_set(scope, class_name, method_name, side, from: from) }
+        end
+
         chain = Scope::ResolutionChain.for(scope, class_name.to_s, side, :methods)
         hits = standing_hits(scope, chain, method_name, from, site_answer(scope, method_name), nil)
         declined = hits.is_a?(Symbol) ? hits : collapse_cause(hits)

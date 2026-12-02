@@ -199,6 +199,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
       end
       module Concern5; def self.included(base) = Installer.install(base); end
       module Behind; def greet = :behind; end
+      class Unrelated; def greet = :unrelated; end
       class C; def greet = :c; include Behind; include Concern5; end
     RUBY
     fixture("hook_on_declared_external", <<~RUBY, known: false, tainted: [:hook_on_chain], prelude: OPENING),

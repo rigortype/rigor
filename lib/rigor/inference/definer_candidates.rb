@@ -83,7 +83,7 @@ module Rigor
         open = order_open?(scope, chain, name, declined)
         walk = walk(scope, chain, name, from, open, &)
         hits = walk.hits
-        set_unknown = chain.unnamed_mixin? || !chain.unnamed_prepend_nodes.empty?
+        set_unknown = chain.unnamed_mixin?
         hooked = hook_on_chain?(scope, chain)
         unnamed = set_unknown || hooked ? off_chain_modules(scope, chain, name) : EMPTY
         extended = object_extended(scope, name, hits)

@@ -70,7 +70,7 @@ module Rigor
       # Calls that run a string of code in the caller's binding: as a call, reflective only with an argument.
       CODE_EVALUATORS = ReflectiveSpelling::CODE_EVALUATORS
 
-      # Not seen: a binding that leaves the scope (a proc's `.binding` passed to a method that reads it), a reflective
+      # Not seen: a proc's `.binding` read in another file, a reflective
       # name the source does not spell as a literal (`send(name)`), and a reader of local names in another file
       # (`NameError#local_variables`, a `TracePoint` or `ERB` set up elsewhere).
 
@@ -146,8 +146,9 @@ module Rigor
       # - for the program scope's locals, when the file names `TOPLEVEL_BINDING` or `ERB`, as a constant or as a
       #   literal symbol or string;
       # - for every local of the file, when it holds a literal symbol or string naming one of those methods (a
-      #   handle on it: `method(:eval)`, `alias`, `define_method(:eval, …)`), or names a frame reader (`TracePoint`,
-      #   `DebugInspector`, `set_trace_func`, `add_trace_func`, `binding_of_caller`, `of_caller`).
+      #   handle on it: `method(:eval)`, `alias`, `define_method(:eval, …)`), names a frame reader (`TracePoint`,
+      #   `DebugInspector`, `set_trace_func`, `add_trace_func`, `binding_of_caller`, `of_caller`), or calls `binding`
+      #   on a receiver other than `self` (`Proc#binding`).
       def reflective? = @reflective
 
       # The byte ranges of the spellings {#reflective?} holds for, in source order; empty when it does not hold.

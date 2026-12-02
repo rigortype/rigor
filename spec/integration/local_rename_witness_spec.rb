@@ -432,6 +432,13 @@ RSpec.describe Rigor::LanguageServer::LocalRename do # rubocop:disable RSpec/Spe
       end
       p work
     RUBY
+    no.call("Proc#binding reaching the frame the proc was made in", <<~RUBY, "total = 5", "sum", "local.reflective"),
+      def make
+        total = 5
+        -> {}
+      end
+      p make.binding.local_variable_get(:total)
+    RUBY
     no.call("a keyword parameter of a def", <<~RUBY, "k:", "v", "local.keyword-parameter"),
       def f(k:) = k
       p f(k: 1)

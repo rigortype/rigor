@@ -313,6 +313,18 @@ RSpec.describe Rigor::Reflection::LocalBinding do
       end
     end
 
+    # #3565: `Proc#binding` is the binding of the frame the proc was made in.
+    it "is true for every local of a file that calls binding on a receiver" do
+      ["make.binding", "blk.binding.local_variable_get(:z)", "proc {}.binding", "@blk&.binding"].each do |call|
+        expect(reflective_locals("#{call}; def m; z = 1; end; [1].each { |a| a }")).to eq(z: true, a: true), call
+      end
+    end
+
+    it "keeps a bare binding, and self.binding, to its own scope" do
+      expect(reflective_locals("x = 1; binding; def m; z = 1; end")).to eq(x: true, z: false)
+      expect(reflective_locals("x = 1; self.binding; def m; z = 1; end")).to eq(x: true, z: false)
+    end
+
     it "is true for every local of a file that aliases a reflective method" do
       expect(reflective_locals("alias mine eval; def m; z = 1; end")).to eq(z: true)
       expect(reflective_locals("alias_method :mine, :binding; def m; z = 1; end")).to eq(z: true)

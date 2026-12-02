@@ -65,11 +65,12 @@ This entry is for the maintainer.
    `documentChanges` (#2728).
 4. `it` is refused with `local.new-name-invalid`.
 5. A computed `send(name)` does not refuse. It is a stated limit in the internal spec, with a block's
-   `Proc#binding` read by a callee and readers of parameter names.
+   `Proc#binding` read in another file and readers of parameter names.
 
 6. Every local of a file that names `TracePoint`, `DebugInspector`, `set_trace_func`, `add_trace_func`,
    `binding_of_caller` or `of_caller`, as a constant, a call or a literal, is refused with `local.reflective`.
-   `NameError#local_variables` is a stated limit.
+   So is a file that calls `binding` on a receiver other than `self`: `Proc#binding` reaches the frame the proc
+   was made in. `NameError#local_variables` is a stated limit.
 7. Any literal symbol or string naming a reflective method refuses every local of the file. Every local of a
    `def` named after one is refused. A file that names `ERB` refuses the program scope's locals, as
    `TOPLEVEL_BINDING` does. A direct call (`binding`, `eval(…)`) keeps the reach of its own scope.

@@ -16,7 +16,8 @@ module Rigor
       #   whose `result` evaluates in `TOPLEVEL_BINDING` by default).
       # - `:file`: every local of the file. A literal symbol or string naming a reflective method is a handle on it
       #   (`method(:eval)`, `instance_method(:eval)`, `alias`, `define_method(:eval, &body)`), and a handle runs in
-      #   whatever frame calls it; a frame reader is handed other frames' bindings.
+      #   whatever frame calls it; a frame reader is handed other frames' bindings; `binding` on a receiver is the
+      #   binding of the frame a proc was made in.
       module ReflectiveSpelling
         # Methods that read or write a local by name, or run code that does, in their caller's frame.
         CALLS = %i[
@@ -64,10 +65,17 @@ module Rigor
         def call(node)
           name = node.name
           site = range(node.message_loc || node.location)
-          return [:file, site] if FRAME_READERS.include?(name)
+          return [:file, site] if FRAME_READERS.include?(name) || foreign_binding?(node)
           return [:scope, site] if CALLS.include?(name)
 
           [:scope, site] if CODE_EVALUATORS.include?(name) && !node.arguments.nil?
+        end
+
+        # `blk.binding`, `make.binding`: `Proc#binding` is the binding of the frame the proc was made in, which may be
+        # any frame of the file. A bare `binding` (or `self.binding`) is the caller's own frame.
+        def foreign_binding?(node)
+          receiver = node.receiver
+          node.name == :binding && !receiver.nil? && !receiver.is_a?(Prism::SelfNode)
         end
 
         def named(value, node)

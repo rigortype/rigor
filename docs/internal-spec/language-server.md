@@ -588,6 +588,9 @@ spelling has a reach:
     `binding_of_caller` or `of_caller`, or a literal symbol or string of one of those six names
     (`require "binding_of_caller"`, `const_get(:TracePoint)`): each hands a frame's binding to code outside the
     frame.
+  - a call of `binding` on a receiver other than `self` (`blk.binding`, `make.binding`): `Proc#binding` is the
+    binding of the frame the proc was made in, which may be any frame of the file. A bare `binding` and
+    `self.binding` keep the scope reach.
 
 Adjacent string literals (`"ev" "al"`) are joined before the value is compared; a string with an interpolated part
 has no known value. A comment is not a mention.
@@ -608,7 +611,7 @@ renaming back is offered too (gate 5); so is a new name the scope calls only wit
 refuses.
 
 **Limits.** These reach a local by a spelling the buffer does not hold, and are not refused: a callee that reads
-the `Proc#binding` of a block it was given; a `binding` or `eval` reached through a name that is not a literal
+the `Proc#binding` of a block it was given, in another file (in the same file the `binding` call refuses); a `binding` or `eval` reached through a name that is not a literal
 (`send(name)`); `NameError#local_variables`, which lists the names of the frame that raised and is usually read
 in another file; `TOPLEVEL_BINDING`, `ERB`, a `TracePoint`, another frame reader or a handle on a reflective method
 set up in another file; and a

@@ -347,7 +347,7 @@ afterwards. Otherwise the editor shows why, for example:
 On a method name the answer is that method rename is not available
 yet. Rename needs an editor that applies versioned document edits
 (`workspace.workspaceEdit.documentChanges`). Not seen by rename, and
-so not protected: code elsewhere that reads a block's `binding`, code that
+so not protected: code in another file that reads a block's `binding`, code that
 lists a frame's names through `NameError#local_variables`, and code
 that reads parameter names through `Method#parameters`. A comment that
 names the variable, a type annotation comment included, is not

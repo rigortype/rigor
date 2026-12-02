@@ -22,6 +22,7 @@ design + capability matrix lives in
 | `textDocument/publishDiagnostics` | Pushed on every `didChange`, 200ms debounced. Severity / rule / source map directly to Rigor's diagnostic taxonomy; the rule is the qualified id, `plugin.<id>.<rule>` for a plugin's diagnostic, as `rigor check` prints it. |
 | `textDocument/hover` | Type-aware markdown. Per-node-class dispatch surfaces receiver type + RBS signature for method calls, FQN + singleton type + defined-in path for constants, narrowed type + bound-at for locals, canonical refinement names (`non-empty-string`, …) for `Refined` / `Difference` carriers. |
 | `textDocument/completion` | Method completion after `.` (driven by inferred receiver type), constant-path completion after `::`. Composite receivers (Union → intersection of methods, Tuple / HashShape → ancestor nominal, Refined → underlying nominal) handled. Parse-recovery sentinel makes mid-edit `obj.` / `Foo::` buffers work. |
+| `textDocument/definition` | [Go to definition](#go-to-definition) for a local variable, a parameter or a block parameter: where it is declared. Methods and constants are not answered yet. |
 | `textDocument/documentSymbol` | Outline tree from Prism AST: `class` / `module` / `def` with nesting. |
 | `textDocument/inlayHint` | [Inferred types and parameter names](#inlay-hints) inline: a local's type where it is first assigned, a block parameter's type, an unsigned `def`'s return type, and the parameter name before a positional argument. |
 | `textDocument/codeAction` | [Quick fixes](#code-actions) on a Rigor diagnostic: suppress it on its line or in the file, or open its rule's documentation. On a method nothing declares, a refactoring that writes its inferred signature to `sig/`. |
@@ -290,6 +291,27 @@ show them with `vim.lsp.inlay_hint.enable(true)`. In VS Code, set
 turns every kind on (or off) for the session without touching
 `editor.inlayHints.enabled`, which would hide every extension's.
 
+## Go to definition
+
+On a local variable, a parameter or a block parameter, go to definition
+jumps to where it is declared: the parameter, the block parameter, or
+the first assignment Ruby's parser reads as creating it (a plain or
+operator assignment, multiple assignment, `for x in`, `rescue => e`, a
+pattern capture, or a named capture of a literal regexp on the left of
+`=~`). A write inside a block to a local of the enclosing scope jumps
+to the enclosing declaration, and a block parameter that shadows a
+local jumps to the block parameter. `...` passed on as an argument
+jumps to the `...` parameter.
+
+Nothing is answered for the implicit block parameter `it` or a numbered
+parameter (`_1`), for a method call or a constant (later releases add
+those), while the file has a syntax error, or while the server's copy
+of the file has fallen out of step with the editor's. Each case is
+logged with its reason in the server's output (`definition: null
+(implicit_local) for …`). It reads the open file only, so it answers
+at once on any project size. The exact rules are in the
+[language-server specification](../internal-spec/language-server.md#locals).
+
 ## Code actions
 
 On a Rigor diagnostic, the editor's quick-fix menu offers:
@@ -395,7 +417,7 @@ Cold start is dominated by RBS environment build; warm starts
 
 LSP v1 + v2 landed in v0.1.6 and ship in the `0.1.x` line. Queued
 follow-ups (`textDocument/signatureHelp`, hash-key completion,
-`textDocument/definition`, Ractor pool dispatch,
+`textDocument/definition` for methods and constants, Ractor pool dispatch,
 rename / semanticTokens)
 are demand-driven; the current queue is the open
 [`area:editor` issues](https://github.com/rigortype/rigor/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Aeditor).

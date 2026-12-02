@@ -326,6 +326,9 @@ module Rigor
           inlay_hint_provider: LanguageServer::InlayHintProvider.new(
             buffer_table: buffer_table, project_context: project_context
           ),
+          definition_provider: LanguageServer::DefinitionProvider.new(
+            buffer_table: buffer_table, project_context: project_context
+          ),
           code_action_provider: LanguageServer::CodeActionProvider.new(
             buffer_table: buffer_table, project_context: project_context,
             published_version: publisher.method(:published_version)

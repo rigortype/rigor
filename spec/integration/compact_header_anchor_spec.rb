@@ -92,10 +92,34 @@ RSpec.describe "a compact header the fold re-anchored (#3538)" do
     expect(dumps_for("leaf.rb" => leaf).first).to eq("singleton(Wrap::Outer::Leaf)")
   end
 
+  # One file opens the class by both spellings, so the per-file ivar table holds an entry under each name.
+  it "joins the ivars of a class the file opens by its own name and by the re-anchored header" do
+    both = <<~RUBY
+      class Outer::Leaf
+        def initialize
+          @direct = 1
+        end
+      end
+      module Wrap
+        class Outer::Leaf
+          def setup
+            @anchored = :a
+          end
+          def read
+            Rigor::Testing.dump_type(@direct)
+            Rigor::Testing.dump_type(@anchored)
+          end
+        end
+      end
+    RUBY
+
+    expect(dumps_for("outer.rb" => "class Outer\nend\n", "leaf.rb" => both)).to eq(["1", ":a?"])
+  end
+
   # ADR-134 I4, for the names: the classes a per-file index gives the file's own headers are the ones the fold
-  # filed the file under. The last project is the one the two adjudications disagreed on: `Wrap::Outer` is declared
-  # nowhere, but another file's compact name implies it (#528), so the class table a per-file scope carries holds
-  # it and the fold's raw declared set does not.
+  # filed the file under. In the last project the class names a per-file scope carries would settle the header
+  # another way than the fold did: `X`'s header is itself re-anchored to `Wrap::Outer`, which the fold's raw
+  # declared set does not hold and the settled class table does. The example pins the agreement, not the name.
   describe "name agreement with the fold" do
     def fold_names(index, path)
       index.fetch(:def_index).fetch(:class_sources).select { |_name, paths| paths.include?(path) }.keys.sort
@@ -115,7 +139,9 @@ RSpec.describe "a compact header the fold re-anchored (#3538)" do
         { "outer.rb" => "class Outer; end\n", "wrap.rb" => "module Wrap; class Outer; end; end\n" },
       "a header with no top-level class to fall through to" => {},
       "a namespace only another file's compact name implies" =>
-        { "outer.rb" => "class Outer; end\n", "other.rb" => "class Wrap::Outer::Other; end\n" }
+        { "outer.rb" => "class Outer; end\n", "other.rb" => "class Wrap::Outer::Other; end\n" },
+      "a namespace another re-anchored header names" =>
+        { "outer.rb" => "class Outer; end\n", "x.rb" => "module X\n  class Wrap::Outer; end\nend\n" }
     }.each do |label, others|
       it "holds for #{label}" do
         header = "module Wrap\n  class Outer::Leaf\n    class Inner; end\n  end\n  class Plain; end\nend\n"

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "date"
+require "json"
 require "open3"
 
 # ADR-133: an ADR's status block is its decision and its pointers. This file holds the shape the gate
@@ -8,7 +9,7 @@ require "open3"
 # to that shape (WD5 step 2). The gate runs offline; only `convert` asks GitHub, to keep pull requests and
 # closed issues out of `Tracked in`.
 #
-#   ruby tool/adr_status.rb convert N [N ...] [--date N=YYYY-MM-DD] [--today YYYY-MM-DD] [--offline]
+#   ruby tool/adr_status.rb convert N [N ...] [--date N=YYYY-MM-DD] [--offline]
 #   ruby tool/adr_status.rb index        # regenerate the README cells of every converted ADR
 #   ruby tool/adr_status.rb check N      # print the gate's findings for one ADR
 module AdrStatus
@@ -42,7 +43,10 @@ module AdrStatus
   # the rest of that one line only.
   PARTIAL_MARK = /^\s*> \*\*Partially superseded by\b(.*)$/
   PARTIAL_SUPERSEDES = /\bpartially supersedes \[?ADR-(\d+)\b/i
-  DATED_HEADING = /\A#+ (?:Amendment|Status as of)\b/
+  DATED_HEADING = /\A#+ Amendment\b/
+  # ADR-133 § Amendment 2026-12-02 (A1): an ADR keeps no progress history of its own, at any heading level.
+  HISTORY_HEADING = /\A#+ Status as of\b/
+
   # WD4 item 4. A Rigor reference is a `#N` that no other tracker's word precedes, or a link into
   # rigortype/rigor; the phrases are only the ones that state an issue's state.
   RIGOR_REFERENCE = %r{(?<!Bug |Feature |Misc )(?<![\w/&])#\d{2,}\b|rigortype/rigor/(?:issues|pull)/\d+}
@@ -111,12 +115,28 @@ module AdrStatus
     [kept, moved]
   end
 
+  # ADR-133 § Amendment 2026-12-02 (A2): a proposal reads `Proposed` in its Draft PR and must not land. The gate
+  # passes `Proposed` only where nothing can land from: a draft `pull_request` run in CI, or a local run outside
+  # Actions. Every other CI run that executes the gate fails it, the ready PR run included, so the attestation
+  # the merge queue reuses is never green for a `Proposed` ADR.
+  def proposed_allowed?
+    return true unless ENV.fetch("GITHUB_ACTIONS", nil) == "true"
+    return false unless ENV.fetch("GITHUB_EVENT_NAME", nil) == "pull_request"
+
+    path = ENV.fetch("GITHUB_EVENT_PATH", nil)
+    return false unless path && File.file?(path)
+
+    JSON.parse(File.read(path)).dig("pull_request", "draft") == true
+  rescue JSON::ParserError
+    false
+  end
+
   # WD4 item 1. Status first; then at most one `Tracked in:` paragraph; everything else grounding.
-  def shape_errors(adr)
+  def shape_errors(adr, allow_proposed: proposed_allowed?)
     paras = adr.paragraphs
     return ["no status block"] if paras.empty?
 
-    errors = status_line_errors(adr)
+    errors = status_line_errors(adr, allow_proposed: allow_proposed)
     rest = paras.drop(1)
     tracked, rest = rest.partition { |para| para.first.start_with?("Tracked in:") }
     errors << "more than one `Tracked in:` paragraph" if tracked.size > 1
@@ -132,18 +152,34 @@ module AdrStatus
     errors
   end
 
-  def status_line_errors(adr)
+  def status_line_errors(adr, allow_proposed: proposed_allowed?)
     m = adr.wd1_match
     return ["the status line is not WD1's `Status: **<Accepted|Proposed|Superseded>, <YYYY-MM-DD>.**`"] unless m
 
     errors = []
+    # ADR-133 § Amendment 2026-12-02 (A2): a proposal stays in its Draft PR; master holds only decided ADRs.
+    if !allow_proposed && m[1] == "Proposed"
+      errors << "a Proposed ADR outside a Draft PR; it lands only once the maintainer decides (Accepted)"
+    end
+    if history_heading?(adr)
+      errors << "a `Status as of` section: the history of what landed belongs to git and the issues"
+    end
     errors << "#{m[2]} is not a calendar date" unless Date.valid_date?(*m[2].split("-").map { |s| Integer(s, 10) })
     errors << "only a Superseded ADR names a successor" if adr.successor && m[1] != "Superseded"
     errors << "the successor link names ADR-#{m[3]} but points at #{m[4]}-…" if m[3] && m[3] != m[4]
     errors
   end
 
-  def converted?(adr) = shape_errors(adr).empty?
+  def converted?(adr) = shape_errors(adr, allow_proposed: true).empty?
+
+  # A `Status as of` heading at any level, outside fenced code.
+  def history_heading?(adr)
+    fenced = false
+    adr.lines.any? do |line|
+      fenced = !fenced if line.start_with?("```")
+      !fenced && line.match?(HISTORY_HEADING)
+    end
+  end
 
   # The text after "Partially superseded by" in each in-place mark. A target that wraps to the mark's next
   # blockquote line is read from there.
@@ -215,7 +251,7 @@ module AdrStatus
   end
 
   # The whole file outside fenced code, with inline code spans blanked, as [dated?, line] pairs. A line is
-  # dated when it sits under an `Amendment` or `Status as of` heading at any level.
+  # dated when it sits under an `Amendment` heading at any level.
   def body_lines(adr)
     headings = {}
     fenced = false
@@ -307,6 +343,9 @@ module AdrStatus
   def plan_conversion(adr, all, legacy: legacy_numbers, date_override: nil, offline: false, issue_state: nil)
     raise ArgumentError, "ADR-#{adr.number} is not on the legacy list" unless legacy.include?(adr.number)
     raise ArgumentError, "ADR-#{adr.number} is already converted" if converted?(adr)
+    if legacy_status_word(adr.text) == "Proposed"
+      raise ArgumentError, "ADR-#{adr.number} is Proposed: the maintainer accepts or withdraws it first (#3506)"
+    end
 
     header_index = adr.block.index { |line| line.match?(LEGACY_HEADER) } or
       raise ArgumentError, "ADR-#{adr.number} has no Status: header"
@@ -330,7 +369,7 @@ module AdrStatus
 
     kept, moved = partition_status_paragraphs(adr.paragraphs)
     # ADR-49 tags written as items of a tight status list (ADR-60's `- Archetype:` / `- Stakes:`) stay too;
-    # the verbatim history keeps the whole list.
+    # git keeps the whole list.
     tags = adr.paragraphs.first.slice_before { |line| line.start_with?("- ") }
               .select { |item| item.first.match?(/\A- (?:Archetype|Stakes)\b/) }.flatten
     kept.unshift(tags) unless tags.empty?
@@ -377,7 +416,7 @@ module AdrStatus
     is_pr == "false" && state == "open"
   end
 
-  def apply_conversion(adr, plan, all, today)
+  def apply_conversion(adr, plan, all)
     status = "Status: **#{plan.word}, #{plan.date}.**"
     if plan.superseded_by
       target = all.fetch(plan.superseded_by)
@@ -386,13 +425,9 @@ module AdrStatus
     block = [status, ""]
     block += ["Tracked in: #{plan.tracked.map { |n| "##{n}" }.join(', ')}.", ""] unless plan.tracked.empty?
     plan.kept.each { |para| block += para + [""] }
-    preamble = "The status block as it stood when this ADR was converted to ADR-133's shape, kept verbatim as " \
-               "history. Read its open items as of that date"
-    preamble += plan.tracked.empty? ? "." : "; the `Tracked in` issues say what is open now."
-    history = ["", "## Status as of #{today}", "", preamble, ""]
-    plan.moved.each { |para| history += para + [""] }
-    history.pop
-    lines = [adr.lines.first, ""] + block + adr.lines[adr.block_range.end..] + history
+    # A1: the rest of the old block is removed, not kept as dated history; `report` prints it so the person
+    # converting copies its decision text into a `## Summary`, and git keeps the whole of it.
+    lines = [adr.lines.first, ""] + block + adr.lines[adr.block_range.end..]
     File.write(adr.path, "#{lines.join("\n")}\n")
   end
 
@@ -405,11 +440,7 @@ module AdrStatus
   end
 
   def parse_options(argv)
-    options = { offline: !argv.delete("--offline").nil?, today: Time.now.strftime("%F"), dates: {} }
-    if (i = argv.index("--today"))
-      argv.delete_at(i)
-      options[:today] = argv.delete_at(i)
-    end
+    options = { offline: !argv.delete("--offline").nil?, dates: {} }
     while (i = argv.index("--date"))
       argv.delete_at(i)
       number, date = argv.delete_at(i).split("=")
@@ -425,7 +456,7 @@ module AdrStatus
     plans = numbers.map do |n|
       plan_conversion(all.fetch(n), all, legacy: legacy, date_override: options[:dates][n], offline: options[:offline])
     end
-    plans.each { |plan| apply_conversion(all.fetch(plan.number), plan, all, options[:today]) }
+    plans.each { |plan| apply_conversion(all.fetch(plan.number), plan, all) }
     remove_from_legacy(numbers)
     converted = corpus
     missing = write_index(converted, legacy_numbers)
@@ -455,6 +486,10 @@ module AdrStatus
     puts "ADR-#{plan.number}: #{plan.word}, #{plan.date}#{' (proposed from git; confirm)' unless plan.date_confirmed}; " \
          "tracked: #{plan.tracked.empty? ? 'none' : plan.tracked.map { |n| "##{n}" }.join(', ')}"
     shape_errors(converted).each { |error| puts "  shape: #{error}" }
+    unless plan.moved.empty?
+      puts "  removed status block (copy its decision text into ## Summary; git keeps it all):"
+      plan.moved.each { |para| para.each { |line| puts "    | #{line}" } }
+    end
     lint_hits(converted).each { |sentence| puts "  lint: #{sentence}" }
   end
 end

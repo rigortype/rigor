@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "fileutils"
+require "json"
 require "tmpdir"
 require_relative "../../tool/adr_status"
 
@@ -81,6 +82,36 @@ RSpec.describe AdrStatus do
       end
     end
 
+    it "lets a Proposed ADR through only where nothing can land, and counts it as converted regardless" do
+      a = adr("7-a.md", converted_text.sub("Accepted, 2026-09-26", "Proposed, 2026-09-26"))
+      expect(described_class.shape_errors(a, allow_proposed: true)).to be_empty
+      expect(described_class.shape_errors(a, allow_proposed: false).join).to include("Proposed ADR outside a Draft PR")
+      allow(described_class).to receive(:proposed_allowed?).and_return(false)
+      expect(described_class.converted?(a)).to be(true)
+      # The gate calls shape_errors without the keyword; its default must read proposed_allowed?.
+      expect(described_class.shape_errors(a).join).to include("Proposed ADR outside a Draft PR")
+      allow(described_class).to receive(:proposed_allowed?).and_return(true)
+      expect(described_class.shape_errors(a)).to be_empty
+    end
+
+    it "allows Proposed in a local run and on a draft pull_request run, and on no other CI run" do
+      event = File.join(dir, "event.json")
+      env = lambda do |actions, name, draft|
+        File.write(event, JSON.generate({ "pull_request" => { "draft" => draft } })) unless draft.nil?
+        File.delete(event) if draft.nil? && File.exist?(event)
+        allow(ENV).to receive(:fetch).and_call_original
+        allow(ENV).to receive(:fetch).with("GITHUB_ACTIONS", nil).and_return(actions)
+        allow(ENV).to receive(:fetch).with("GITHUB_EVENT_NAME", nil).and_return(name)
+        allow(ENV).to receive(:fetch).with("GITHUB_EVENT_PATH", nil).and_return(event)
+        described_class.proposed_allowed?
+      end
+      expect(env.call(nil, nil, nil)).to be(true)
+      expect(env.call("true", "pull_request", true)).to be(true)
+      expect(env.call("true", "pull_request", false)).to be(false)
+      expect(env.call("true", "pull_request", nil)).to be(false)
+      %w[merge_group push schedule].each { |name| expect(env.call("true", name, true)).to be(false), name }
+    end
+
     it "rejects a state word in Tracked in" do
       text = converted_text.sub("Tracked in: WD1 #1366; #1426.", "Tracked in: #1366 (open).")
       expect(described_class.shape_errors(adr("7-a.md", text)).join).to include("Tracked in")
@@ -129,7 +160,7 @@ RSpec.describe AdrStatus do
       expect(described_class.lint_hits(adr("7-a.md", text)).size).to eq(1)
     end
 
-    it "ignores another tracker's number, code spans and dated sections at either level" do
+    it "ignores another tracker's number, code spans and Amendment sections at any level" do
       text = converted_text.sub("Body.", <<~MD.chomp)
         Fixed upstream as Bug #22260, not yet released. The phrase `#12 stays open` is quoted.
 
@@ -140,12 +171,21 @@ RSpec.describe AdrStatus do
         ## Amendment 2026-10-01
 
         #1366 stays open.
-
-        ## Status as of 2026-12-02
-
-        #1426 is next.
       MD
       expect(described_class.lint_hits(adr("7-a.md", text))).to be_empty
+    end
+
+    it "rejects a `Status as of` heading at any level, but not one quoted in a fence" do
+      deeper = adr("7-a.md", converted_text.sub("Body.", "Body.\n\n### Status as of 2026-12-02\n\nWD2 landed."))
+      expect(described_class.shape_errors(deeper).join).to include("Status as of")
+      quoted = adr("7-a.md", converted_text.sub("Body.", "Body.\n\n```markdown\n## Status as of 2026-12-02\n```"))
+      expect(described_class.shape_errors(quoted)).to be_empty
+    end
+
+    it "no longer exempts a `## Status as of` section, which the shape rejects outright" do
+      a = adr("7-a.md", converted_text.sub("Body.", "Body.\n\n## Status as of 2026-12-02\n\n#1426 is next."))
+      expect(described_class.lint_hits(a)).to eq(["#1426 is next."])
+      expect(described_class.shape_errors(a).join).to include("Status as of")
     end
   end
 
@@ -208,20 +248,22 @@ RSpec.describe AdrStatus do
       MD
     end
 
-    it "moves the whole status block verbatim, keeps Grounding, and lands in WD1 shape" do
+    it "removes the old status block, keeps Grounding, and lands in WD1 shape with no history section" do
       legacy = adr("5-legacy.md", legacy_text)
       plan = described_class.plan_conversion(legacy, { 5 => legacy }, legacy: [5], offline: true)
       expect([plan.word, plan.date, plan.date_confirmed]).to eq(["Accepted", "2026-06-01", true])
       expect(plan.tracked).to eq(%w[1366 1426 1427])
-      described_class.apply_conversion(legacy, plan, { 5 => legacy }, "2026-12-02")
+      described_class.apply_conversion(legacy, plan, { 5 => legacy })
       converted = described_class.load(legacy.path)
       expect(described_class.shape_errors(converted)).to be_empty
       expect(described_class.lint_hits(converted)).to be_empty
       text = File.read(legacy.path)
       expect(text).to include("Grounding: the note.\n\n## Context")
-      expect(text).to include("## Status as of 2026-12-02")
-      expect(text).to include("| WD3 | #1427 |")
-      expect(text).to include("WD2 is open in #1366, and #1426 is next.")
+      expect(text).not_to include("Status as of")
+      expect(text).not_to include("WD2 is open in #1366")
+      expect(plan.moved.flatten).to include("| WD3 | #1427 |")
+      expect { described_class.report(plan, converted) }
+        .to output(/removed status block.*WD2 is open in #1366.*\| \| WD3 \| #1427 \|/m).to_stdout
     end
 
     it "keeps only open issues online, and treats a number GitHub does not know as not open" do
@@ -246,7 +288,7 @@ RSpec.describe AdrStatus do
       all = { 11 => old, 12 => successor }
       plan = described_class.plan_conversion(old, all, legacy: [11], date_override: "2026-09-26", offline: true)
       expect([plan.word, plan.superseded_by]).to eq(["Superseded", 12])
-      described_class.apply_conversion(old, plan, all, "2026-12-02")
+      described_class.apply_conversion(old, plan, all)
       expect(File.read(old.path)).to include("Status: **Superseded, 2026-09-26.** Superseded by [ADR-12](12-t.md).")
     end
 
@@ -365,16 +407,22 @@ RSpec.describe AdrStatus do
       status_list = "- Status: Accepted (2026-06-13)\n- Archetype: x\n- Stakes: y, but\n  wrapped"
       tight = adr("60-t.md", "# ADR-60: T\n\n#{status_list}\n\n## C\n")
       plan = described_class.plan_conversion(tight, { 60 => tight }, legacy: [60], offline: true)
-      described_class.apply_conversion(tight, plan, { 60 => tight }, "2026-12-02")
+      described_class.apply_conversion(tight, plan, { 60 => tight })
       converted = described_class.load(tight.path)
       expect(described_class.shape_errors(converted)).to be_empty
       expect(converted.block.join("\n")).to include("- Archetype: x\n- Stakes: y, but\n  wrapped")
     end
 
     it "takes a header date next to a parenthetical as the decision's" do
-      text = legacy_text.sub("Accepted, 2026-06-01.**", "Proposed (evaluation), 2026-05-19.**")
+      text = legacy_text.sub("Accepted, 2026-06-01.**", "Accepted (evaluation), 2026-05-19.**")
       plan = described_class.plan_conversion(adr("5-l.md", text), {}, legacy: [5], offline: true)
-      expect([plan.word, plan.date, plan.date_confirmed]).to eq(["Proposed", "2026-05-19", true])
+      expect([plan.word, plan.date, plan.date_confirmed]).to eq(["Accepted", "2026-05-19", true])
+    end
+
+    it "refuses a Proposed legacy ADR until the maintainer decides it" do
+      text = legacy_text.sub("Accepted, 2026-06-01.**", "Proposed, 2026-06-01.**")
+      expect { described_class.plan_conversion(adr("5-l.md", text), {}, legacy: [5], offline: true) }
+        .to raise_error(ArgumentError, /Proposed/)
     end
   end
 

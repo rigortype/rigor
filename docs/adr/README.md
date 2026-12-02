@@ -7,7 +7,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 - **ADR-0** is the foundation document — start here for the project's core principles and architecture.
 - **ADR-1** through **ADR-3** define the type model, extension API, and type representation — the analyzer's conceptual core.
 - Higher-numbered ADRs build on the foundation and can be read as needed.
-- Each ADR has a **Status** field: `Accepted`, `Proposed`, or `Superseded`. Under [ADR-133](133-adr-status-decision-and-pointers.md) it is the decision word and a date (plus `Superseded by ADR-N` for a whole-document successor), and nothing else. Every new ADR uses this shape. `Accepted` includes a decision to defer behind a trigger, and `Proposed` means only "awaiting the maintainer's decision". Progress is a `Tracked in:` line of state-free issue pointers, and the body's past is dated (`## Amendment`, `## Status as of`). ADRs not yet converted (#3505) still carry the older shape, with a parenthetical for in-flight implementation (e.g. *partially implemented*, *slice N deferred*). Read such a parenthetical as history, and check its issues before relying on it. A legacy `Proposed` may still mean "deferred" or "built" until #3506 is decided.
+- Each ADR has a **Status** field: `Accepted`, `Proposed`, or `Superseded`. Under [ADR-133](133-adr-status-decision-and-pointers.md) it is the decision word and a date (plus `Superseded by ADR-N` for a whole-document successor), and nothing else. Every new ADR uses this shape. `Accepted` includes a decision to defer behind a trigger. A proposal reads `Proposed` in its Draft PR and never lands that way: the gate fails it on every CI run but a draft's, so a ready PR with a `Proposed` ADR is red (ADR-133 § Amendment 2026-12-02). Progress is a `Tracked in:` line of state-free issue pointers. The body changes by dated `## Amendment` sections, and the history of what landed is in `git log`, the issues and the PRs, not in the ADR. ADRs not yet converted (#3505) still carry the older shape, with a parenthetical for in-flight implementation (e.g. *partially implemented*, *slice N deferred*). Read such a parenthetical as history, and check its issues before relying on it. A legacy `Proposed` may still mean "deferred" or "built" until #3506 is decided.
 - Only ADR-111 carries the whole-document `Superseded` status: it was a Proposed recommendation, and ADR-112 ruled the other way. Every other supersession in the corpus is **partial**: one working decision, slice, or rejected-alternative row overtaken while the rest of the ADR stands. A partial supersession does not change the status word. It is marked in place, on both sides, as `> **Partially superseded by [ADR-N](N-slug.md) (§ X / WDn).** <what changed>` — see [ADR-49](49-adr-authoring-guidelines.md)'s axis-6 note.
 
 ## Index
@@ -147,6 +147,12 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-131 | [Declarations are contracts: documented intent as an RBS authoring source](131-declarations-are-contracts.md) | Accepted (`rigor-rbs-contract` skill and the ADR-108 amendment to `rigor-type-oracle` landed in #3061; the audit surface is #3062) |
 | ADR-132 | [One reflective-call view for every analysis](132-reflective-call-view.md) | Accepted (no slice landed yet; S0 is next) |
 | ADR-133 | [Present tense belongs to the state's owner: an ADR's status is its decision and its pointers](133-adr-status-decision-and-pointers.md) | Accepted, 2026-12-02; partially supersedes ADR-49 and ADR-97 |
+
+## Withdrawn numbers
+
+A number here was used for an ADR that never landed or was deleted, and stays reserved, so a citation of it still resolves (ADR-133 § Amendment 2026-12-02).
+
+- **ADR-118** — a draft traversal-contract ADR, withdrawn under #1531 before it reached `master`; its text is on the `walk-statement-sequences-prototype` branch.
 
 ## Adding a New ADR
 

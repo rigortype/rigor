@@ -123,9 +123,9 @@ N/A is not zero: an exempted axis is **removed from the denominator** (§4).
 
    > **Partially superseded by [ADR-133](133-adr-status-decision-and-pointers.md) (WD1–WD3), 2026-12-02.** For an ADR in
    > ADR-133's shape, axis 6 reads "the Status line is the decision; progress is
-   > pointers and dated history". *2*: a WD1 status, `Tracked in` pointers with
-   > no state words, and a body whose past is dated (`## Amendment`,
-   > `## Status as of`). *1*: a state word or a progress clause left in the
+   > pointers, and git holds what landed" (ADR-133 § Amendment 2026-12-02). *2*: a
+   > WD1 status, `Tracked in` pointers with no state words, a changed decision as a
+   > dated `## Amendment`, and no progress history in the ADR. *1*: a state word or a progress clause left in the
    > status block. *0*: the status block or an undated body sentence presents a
    > falsifiable claim as current. The text above still scores the ADRs not yet
    > converted, which #3505's gate lists, until that list is empty.
@@ -178,7 +178,8 @@ contradict axes 3 and 6.
 > **Partially superseded by [ADR-133](133-adr-status-decision-and-pointers.md) (WD1), 2026-12-02.** For an ADR in
 > ADR-133's shape, the "Plan or backlog in the decision" row no longer exempts
 > the `Status:` block's "what landed in which version, what remains". In ADR-133's shape that progress is a
-> `Tracked in` pointer or dated history, never present-tense status text. The
+> `Tracked in` pointer, and git holds what landed (ADR-133 § Amendment 2026-12-02), never present-tense
+> status text. The
 > rest of the row stands.
 
 ### 4. Scoring & the don't-over-penalize rule

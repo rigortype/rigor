@@ -67,7 +67,7 @@ archetype shape on top:
 ```markdown
 # ADR-N — <title>
 
-Status: **<Accepted|Proposed|Superseded>, <YYYY-MM-DD>.**
+Status: **<Accepted|Superseded>, <YYYY-MM-DD>.**
 
 Tracked in: <issue numbers, optionally keyed by WD; omit the line if none>.
 
@@ -95,9 +95,13 @@ change must read small. ADR-40 / ADR-33 are the length targets.
 
 ### Evaluation / proposal (e.g. ADR-21, 41, 30, 42)
 
-Same skeleton. The Status is `Proposed` only while the decision awaits the
-maintainer; a decision to defer behind a trigger is `Accepted`
-([ADR-133](../../../docs/adr/133-adr-status-decision-and-pointers.md) WD1).
+Same skeleton. While the decision awaits the maintainer the ADR stays in its
+Draft PR and reads `Status: **Proposed, <date>.**`, which the gate passes on a
+Draft and fails on every other CI run, the ready PR's included. Once decided,
+flip it to `Accepted` before `gh pr ready`; it merges as `Accepted`, a
+decision to defer behind a trigger included, never as `Proposed`
+([ADR-133](../../../docs/adr/133-adr-status-decision-and-pointers.md) WD1 and
+§ Amendment 2026-12-02).
 There is no shipped measurement yet (ADR-49 exempts the evidence sub-part of axis 5 — survey
 grounding still counts; a shipped benchmark does not exist yet). State the
 **re-evaluation triggers** explicitly (these are the guardrails). Watch
@@ -122,9 +126,9 @@ discipline, concretely:
   ([ADR-133](../../../docs/adr/133-adr-status-decision-and-pointers.md)).
   `Status:` is the decision word and the date it was set. Open work goes in
   `Tracked in:` as issue numbers with no state words ("open", "next",
-  "remains"). A pointer stays true after its issue closes. If you later need
-  to record that something landed, add a dated `## Amendment YYYY-MM-DD`
-  section; never rewrite the status line to say it. `make docs-check` gates this shape
+  "remains"). A pointer stays true after its issue closes. A changed decision
+  gets a dated `## Amendment YYYY-MM-DD` section. What landed when belongs to
+  the issue, the PR and `git log`, never to the ADR. `make docs-check` gates this shape
   (`spec/docs/adr_status_spec.rb`).
 - **Anchor to real code** where you can (file + approx. line + the
   surrounding real symbols) — this is ADR-43 WD2's `rbs_dispatch.rb ~L270`

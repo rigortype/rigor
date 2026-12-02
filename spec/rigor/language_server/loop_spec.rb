@@ -408,6 +408,8 @@ RSpec.describe Rigor::LanguageServer::Loop do
       expect(run_scripted(script).first).to eq(run_serial(script))
     end
 
+    # Guard: a Float id is never `eql?` to the Integer id a request is answered under, so this passes without the
+    # Integer-or-String check too; it pins the answer, not the check.
     it "leaves a $/cancelRequest whose id is neither an Integer nor a String to the server, as before" do
       script = opening + [slow(2, uri), hover(3, uri),
                           { jsonrpc: "2.0", method: "$/cancelRequest", params: { id: 3.0 } }] +

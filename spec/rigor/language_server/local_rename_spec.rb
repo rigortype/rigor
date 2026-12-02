@@ -123,6 +123,13 @@ RSpec.describe Rigor::LanguageServer::LocalRename do
       end
     end
 
+    # Each parses as one local-variable write, of a name that is not the whole text.
+    it "refuses text the parser reads a shorter name from" do
+      ["x ", " x", "a=b", "x#", "x;"].each do |name|
+        expect(codes(rename("x = 1\n", "x", name))).to eq(["local.new-name-invalid"])
+      end
+    end
+
     it "accepts a multibyte name and an underscore" do
       expect(rename("x = 1\n", "x", "名前").text).to eq("名前 = 1\n".b)
       expect(rename("x = 1\n", "x", "_").text).to eq("_ = 1\n")

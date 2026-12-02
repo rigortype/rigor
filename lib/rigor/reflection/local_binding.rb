@@ -380,7 +380,6 @@ module Rigor
           @frames.reverse_each do |frame|
             return frame.node.name if frame.node.is_a?(Prism::DefNode)
             return @block_methods[frame.node] if @block_methods.key?(frame.node)
-            return nil if frame.hard
           end
           nil
         end

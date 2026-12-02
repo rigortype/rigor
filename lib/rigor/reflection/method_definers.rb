@@ -92,12 +92,13 @@ module Rigor
       (hits + modules).uniq
     end
 
-    # A range row with a name and neither a side nor an owner is a `def` (or a literal `define_method`) written
-    # in a block. The answer reads every file's rows, so a recording files the name edge `defines:<name>`.
+    # A range row with a name and no side is a `def` (or a literal `define_method`) written in a block; a
+    # top-level `def` has a side. The answer reads every file's rows, so a recording files the name edge
+    # `defines:<name>`.
     def unowned_def?(scope, name)
       Analysis::DependencyRecorder.read_name(:defines, name.to_s) if Analysis::DependencyRecorder.active?
       scope.discovered_deferred_ranges.each_value.any? do |rows|
-        rows.any? { |(_start, _finish, row_name, kind, owner)| row_name == name && kind.nil? && owner.nil? }
+        rows.any? { |(_start, _finish, row_name, kind, _owner)| row_name == name && kind.nil? }
       end
     end
 

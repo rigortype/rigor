@@ -40,8 +40,10 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
   GEM_LOUD = "module GemLoud; def greet = :gem; end\n"
   GEM_MOD = "module GemMod; def greet = :gem; end\n"
   CONCERN_AND_MACRO = "#{CONCERN_PRELUDE}class Module; def rescue_with(*) = nil; end\n".freeze
+  OPENING = "#{CONCERN_PRELUDE}class Module; def helper_module = Module.new; end\n".freeze
   DELEGATE = "class Module; def delegate(name, to:) = define_method(name) { send(to).send(name) }; end\n"
   CORE_EXT = "module Enumerable; def index_by = :core_ext; end\n"
+  BODY_OF_BASE = "C.instance_method(:greet).source_location == Base.instance_method(:greet).source_location ? Base : C"
   NO_METHOD = "(C.instance_method(:greet).owner rescue :none)"
   THROUGH_RUNNER = "Runner.new.run(C.new).method(:greet).owner"
   CHAIN_OF_102 = "#{(0..101).map { |i| "class K#{i}#{" < K#{i - 1}" if i.positive?}; end" }.join("\n")}\n".freeze
@@ -126,6 +128,29 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
       class Base; def greet = :base; end
       class C < Base; include Handling; end
     RUBY
+    # Ruby files the visibility change as a method entry on C (`owner` answers C); its body is still Base's `def`.
+    fixture("bare_private", "class Base; def greet = :base; end\nclass C < Base; private :greet; end\n",
+            known: true, closed: true, truth: BODY_OF_BASE, note: "a recorded visibility is not a definer"),
+    fixture("toplevel_def_of_the_name", "def greet = :top\nclass C; def greet = :c; end\n", known: true, closed: true),
+    fixture("unsettled_fork", <<~RUBY, known: false, closed: false),
+      module M; def greet = :m; end
+      class Base; include M; def greet = :base; end
+      class C < Base; include M; end
+    RUBY
+    fixture("open_order_external",
+            <<~RUBY, expect: :refuses, prelude: GEM_LOUD, note: "an order mark covers a prepend"),
+              module Q; def greet = :q; end
+              class C; def greet = :c; include GemLoud; include Q if ENV["Q"]; end
+            RUBY
+    fixture("open_order_external_declares", <<~RUBY, name: :between?, known: false),
+      module Q; def between?(low, high) = :q; end
+      class C; def between?(low, high) = :c; include Comparable; include Q if ENV["Q"]; end
+    RUBY
+    fixture("stray_copy", <<~RUBY, side: :singleton, expect: :refuses, known: false, note: "#1607"),
+      module M; def greet(x) = x; end
+      class Base; extend M; def self.greet = 1; end
+      class C < Base; extend M; end
+    RUBY
     fixture("truncated_chain", "#{CHAIN_OF_102}class K0; def greet = :root; end\n",
             klass: "K101", expect: :refuses, known: false)
   ].freeze
@@ -137,7 +162,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
                                 "b.rb" => "module Helper1\n  def self.patch(base) = " \
                                           "base.class_eval { def greet = :helper }\n" \
                                           "end\nclass C; include Concern1; end\n" }),
-    fixture("h2", <<~RUBY, expect: :unowned, closed: false),
+    fixture("h2", <<~RUBY, expect: :unowned, closed: false, tainted: %i[set_unknown_mark hook_on_chain]),
       module E2; def self.extended(base) = base.class_eval { def greet = :hook }; end
       class C; def greet = :c; extend E2; end
     RUBY
@@ -167,12 +192,29 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
       module Concern5; def self.included(base) = Installer.install(base); end
       class C; def greet = :c; include Concern5; end
     RUBY
+    fixture("hook_with_chain_module", <<~RUBY, known: true, closed: false, tainted: [:hook_on_chain]),
+      module Installer
+        module Overrides; def greet = :over; end
+        def self.install(base) = base.prepend(Overrides)
+      end
+      module Concern5; def self.included(base) = Installer.install(base); end
+      module Behind; def greet = :behind; end
+      class C; def greet = :c; include Behind; include Concern5; end
+    RUBY
+    fixture("hook_on_declared_external", <<~RUBY, known: false, tainted: [:hook_on_chain], prelude: OPENING),
+      module Opening
+        extend ActiveSupport::Concern
+        included { extend(helper_module) }
+      end
+      class Base; def greet = :base; end
+      class C < Base; include Opening; end
+    RUBY
     fixture("h6", <<~RUBY, closed: false, tainted: [:hook_on_chain]),
       module Over6; def greet = :over; end
       module Concern6; define_singleton_method(:included) { |base| base.prepend(Over6) }; end
       class C; def greet = :c; include Concern6; end
     RUBY
-    fixture("h7", <<~RUBY, closed: false),
+    fixture("h7", <<~RUBY, closed: false, tainted: %i[set_unknown_mark hook_on_chain]),
       module P7; def greet = :p; end
       class Base; def self.inherited(sub) = sub.prepend(P7); end
       class C < Base; def greet = :c; end
@@ -182,7 +224,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
       class Base; def self.inherited(sub) = sub.class_eval { prepend P7 }; end
       class C < Base; def greet = :c; end
     RUBY
-    fixture("singleton_prepend_splat", <<~RUBY, side: :singleton, expect: :refuses, closed: false),
+    fixture("singleton_prepend_splat", <<~RUBY, side: :singleton, expect: :refuses, tainted: [:set_unknown_mark]),
       module SP; def greet = :sp; end
       MODS = [SP].freeze
       class C

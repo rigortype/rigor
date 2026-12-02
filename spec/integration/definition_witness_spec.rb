@@ -122,6 +122,20 @@ RSpec.describe "definition witness (owner level)" do
       expect(targets("override")).to eq(["C#greet"])
     end
 
+    it "lists every recording entry where a fork does not settle" do
+      expect(targets("unsettled_fork")).to eq(["Base#greet", "M#greet"])
+    end
+
+    it "leaves a module of the chain behind the hit out of the off-chain modules" do
+      expect(targets("hook_with_chain_module")).to eq(["C#greet", "Installer::Overrides#greet"])
+    end
+
+    it "does not report an object-extended module beside itself" do
+      fixture = fixture("ty2_extend")
+      definers = Rigor::Reflection.method_definers("Loud", :greet, kind: :instance, scope: project_scope(fixture.files))
+      expect([definers.targets.map(&:to_s), definers.candidate_set.tainted]).to eq([["Loud#greet"], []])
+    end
+
     it "reports them under a mark that says the set of mixins is unknown" do
       expect(targets("g1_project")).to eq(["Base#greet", "Loud#greet"])
     end
@@ -135,13 +149,16 @@ RSpec.describe "definition witness (owner level)" do
     end
 
     it "classifies the external entries that may answer" do
-      standings = %w[external_declares external_unknown project_declared_concern r3a external_lacks].to_h do |id|
+      ids = %w[external_declares external_unknown project_declared_concern r3a external_lacks
+               open_order_external_declares]
+      standings = ids.to_h do |id|
         [id, definers(fixture(id)).candidate_set.externals.map { |entry, standing| [entry.raw.to_s, standing] }]
       end
       expect(standings).to eq("external_declares" => [["Comparable", :declares]],
                               "external_unknown" => [["GemLoud", :unknown]],
                               "project_declared_concern" => [["Handling", :project_declared]],
-                              "r3a" => [["GemMod", :project_declared]], "external_lacks" => [])
+                              "r3a" => [["GemMod", :project_declared]], "external_lacks" => [],
+                              "open_order_external_declares" => [["Comparable", :declares]])
     end
 
     it "reports the implicit tail where no entry answers a name `Object` declares, and only there" do
@@ -154,11 +171,11 @@ RSpec.describe "definition witness (owner level)" do
     end
 
     it "names why a set may miss a definer on the chain" do
-      incomplete = %w[truncated_chain singleton_prepend_splat own_def].to_h do |id|
+      incomplete = %w[truncated_chain singleton_prepend_splat own_def stray_copy].to_h do |id|
         [id, definers(fixture(id)).candidate_set.incomplete]
       end
       expect(incomplete).to eq("truncated_chain" => :chain_truncated, "singleton_prepend_splat" => :singleton_hook,
-                               "own_def" => nil)
+                               "own_def" => nil, "stray_copy" => :stray_copy)
     end
 
     it "spells a symbol as ADR-46 does and compares by spelling" do
@@ -174,11 +191,14 @@ RSpec.describe "definition witness (owner level)" do
     end
 
     it "says why the `:site` read is not known" do
-      causes = %w[own_def conditional_mixin possible_def external_unknown truncated_chain].to_h do |id|
+      causes = %w[own_def conditional_mixin possible_def external_unknown truncated_chain unsettled_fork
+                  stray_copy singleton_prepend_splat].to_h do |id|
         [id, definers(fixture(id)).candidate_set.declined]
       end
       expect(causes).to eq("own_def" => nil, "conditional_mixin" => :unsettled_marks, "possible_def" => :possible,
-                           "external_unknown" => :external, "truncated_chain" => :chain_truncated)
+                           "external_unknown" => :external, "truncated_chain" => :chain_truncated,
+                           "unsettled_fork" => :fork, "stray_copy" => :stray_copy,
+                           "singleton_prepend_splat" => :unsettled_marks)
     end
   end
 end

@@ -281,7 +281,7 @@ module DispatchAnswerCensus
     abort("census_dump knows no carrier for #{Log.unknown.to_a.sort.join(', ')}") unless Log.unknown.empty?
 
     File.write(census_file, Log.rows.join("\n"))
-    result = { "diagnostics" => diagnostic_rows(document), "census_rows" => Log.rows.size,
+    result = { "diagnostics" => diagnostic_rows(document, File.realpath(corpus_dir)), "census_rows" => Log.rows.size,
                "files" => Log.files.size, "name_errors" => Log.name_errors, "entries" => Log.entries }
     result["coverage"] = coverage_of(Coverage.result, coverage_targets) if coverage_targets
     result
@@ -353,9 +353,12 @@ module DispatchAnswerCensus
     nil
   end
 
-  def diagnostic_rows(document)
+  # A row's path is made relative to the corpus: a configuration with `pre_eval:` makes `rigor check` print absolute
+  # paths.
+  def diagnostic_rows(document, corpus_dir)
     document.fetch("diagnostics").map do |row|
-      [row["path"].to_s.delete_prefix("./"), row["line"], row["column"], row["rule"], row["message"]]
+      path = row["path"].to_s.delete_prefix("./").delete_prefix("#{corpus_dir}/")
+      [path, row["line"], row["column"], row["rule"], row["message"]]
     end
   end
 

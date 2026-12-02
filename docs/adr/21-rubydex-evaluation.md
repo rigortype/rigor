@@ -428,6 +428,10 @@ non-trivial.
 
 ### WD1 — Why "evaluation" status, not "rejected" or "accepted"?
 
+> **Amended 2026-12-02 ([#3506](https://github.com/rigortype/rigor/issues/3506)).** Under ADR-133 WD1, `Accepted`
+> covers a settled evaluation whose tracks are declined or deferred, so the maintainer accepted this ADR. The
+> verdicts per track stand as written below.
+
 The three sub-decisions land differently (reject / defer / conditional accept). A single
 status would either oversimplify (label all three "rejected" and lose Track 3's
 conditional accept) or overcommit (label "accepted" when the foundation question
@@ -459,7 +463,7 @@ designing the provider in advance is premature.
 Per the project's typical ADR flow (ADR-11 / ADR-13 / ADR-15 / ADR-16 / ADR-17
 / ADR-18 / ADR-20 are all proposed-status ADRs that pre-date implementation),
 implementation slicing follows ADR acceptance. The proposed status is the
-work product here; the PoC would commit Rigor to integration work the triggers
+work product here *(as written; accepted 2026-12-02, which schedules no Track 3 work: [ADR-102](102-unused-code-reachability-report.md) and #143 overtook it)*; the PoC would commit Rigor to integration work the triggers
 say isn't justified yet.
 
 ### WD5 — Why isn't this a `Plugin::Base` extension?

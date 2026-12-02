@@ -2,6 +2,8 @@
 
 Status: **Accepted, 2026-12-02.**
 
+Tracked in: #158.
+
 Grounding:
 [`docs/notes/20260603-inference-budget-reality-survey.md`](../notes/20260603-inference-budget-reality-survey.md)
 (the Rigor measurement) and
@@ -154,6 +156,10 @@ not. Redefine:
   recursion for precision (TypeProf widens to `any` at depth 5 with no
   precision claim), so unrolling is a **deferred, demand-driven**
   refinement, not part of the floor.
+
+  > **Partially superseded by [ADR-55](55-recursive-return-precision.md) (slices 1–2), 2026-06-11.** The precision
+  > unroll this WD defers was instantiated by ADR-55: value-pinned arguments unroll up to fuel 32, and the
+  > in-cycle re-entry reads a fixpoint return summary.
 
 Align the documented `recursion_depth` default to the implemented reality
 (1) and document the two meanings separately.

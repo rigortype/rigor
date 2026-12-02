@@ -55,7 +55,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-38 | [Plugin-declared Additional Initializers](38-additional-initializers.md) | Accepted, 2026-06-02 |
 | ADR-39 | [Plugins may invoke their target library's safe methods directly](39-plugin-target-library-invocation.md) | Accepted, 2026-06-02 |
 | ADR-40 | [`config_schema` declared defaults (`{kind:, default:}`)](40-config-schema-defaults.md) | Accepted, 2026-06-02 |
-| ADR-41 | [Inference budget design (wiring, on-hit policy, measurement-gated defaults)](41-inference-budget-design.md) | Accepted, 2026-12-02 |
+| ADR-41 | [Inference budget design (wiring, on-hit policy, measurement-gated defaults)](41-inference-budget-design.md) | Accepted, 2026-12-02; partially superseded by ADR-55 |
 | ADR-42 | [Plugin-contributed binary-operator return types (coerce-direction)](42-plugin-binary-operator-return-types.md) | Accepted, 2026-12-02 |
 | ADR-43 | [RBS-complete ancestor resolution (allow-list inherited-method dispatch)](43-rbs-complete-ancestor-resolution.md) | Accepted, 2026-06-03; partially superseded by ADR-114 |
 | ADR-44 | [Per-dispatch / per-narrow allocation churn (Scope, CallContext)](44-dispatch-allocation-churn.md) | Accepted, 2026-06-04 |
@@ -69,7 +69,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-52 | [Compiled plugin contribution dispatch](52-compiled-plugin-contribution-dispatch.md) | Accepted, 2026-06-10; partially supersedes ADR-11, ADR-34 and ADR-37 |
 | ADR-53 | [Scope discovery-index separation + check-rule walk consolidation](53-scope-discovery-index-separation.md) | Accepted, 2026-06-11; partially superseded by ADR-116 |
 | ADR-54 | [Cache slimming: definitions-blob retirement, payload compression, default eviction](54-cache-slimming.md) | Accepted, 2026-06-10; partially supersedes ADR-6 and ADR-7 |
-| ADR-55 | [Recursive-method return-type precision](55-recursive-return-precision.md) | Accepted, 2026-06-11 |
+| ADR-55 | [Recursive-method return-type precision](55-recursive-return-precision.md) | Accepted, 2026-06-11; partially supersedes ADR-41 |
 | ADR-56 | [Block-captured local write-back and loop-body fixpoint](56-block-captured-local-mutation.md) | Accepted, 2026-06-11 |
 | ADR-57 | [Opening the implicit-self call return-adoption gate](57-self-call-return-adoption.md) | Accepted, 2026-06-12 |
 | ADR-58 | [Instance-variable field typing](58-ivar-field-typing.md) | Accepted, 2026-06-12; partially superseded by [`docs/internal-spec/inference-engine.md`](../internal-spec/inference-engine.md) |

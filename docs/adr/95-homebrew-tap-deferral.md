@@ -2,6 +2,8 @@
 
 Status: **Accepted, 2026-12-02.**
 
+Tracked in: #926.
+
 Grounding:
 [`docs/notes/20260717-install-channel-evaluation.md`](../notes/20260717-install-channel-evaluation.md)
 § 5 (the Homebrew findings; the note also carries the mise / Bundler evaluation that ran

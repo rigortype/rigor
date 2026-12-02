@@ -15,7 +15,7 @@ parser/template/linter). Accepted by the maintainer on 2026-12-02 (#3506).
 Narrow a polymorphic member field (e.g. `kramdown::Element#value`) by its sibling **discriminant tag** field
 (`Element#type`), so AST/visitor/converter code — where the payload type is a function of a tag — types its
 payload reads instead of falling to `Dynamic`. A staged, FP-safe design; the cheap tier is bounded, the tier that
-pays on real code is the hardest. Accepted as a demand-gated deferral.
+pays on real code is the hardest. Accepted; implementation is demand-gated (the triggers are below, and #933 tracks them).
 
 ## Context
 

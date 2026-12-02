@@ -19,7 +19,7 @@ pins the decisions, not the code.
 Several of the working decisions below propose a *concrete shape* (the bleeding-edge overlay, the perf
 thresholds, the backport/Ruby interaction) that is open to adjustment — flagged **(proposed shape)** where so.
 The ADR first planned to stay `Proposed` through the v0.2.0 line and be ratified at v1.0.0; it was accepted on
-2026-12-02 instead, with its machinery in daily use, and the v1.0.0 freeze obligations are #927.
+2026-12-02 instead, and the v1.0.0 freeze obligations are #927.
 
 ## Context
 

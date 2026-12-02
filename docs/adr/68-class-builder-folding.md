@@ -16,7 +16,7 @@ Generalize the [ADR-48](48-data-struct-value-folding.md) member-shape carrier su
 builders (`Struct.new` / `Data.define`) to a **declared** family of Struct-like class builders, so a constant
 assigned from a custom builder — faraday's `ConnectionOptions = Options.new(:a, :b, …)` — types as a named
 member-shape class tied to the constant instead of falling to `Dynamic`. Recognition is the only new mechanism;
-the carriers and folding tiers already exist. Accepted as a demand-gated deferral.
+the carriers and folding tiers already exist. Accepted; implementation is demand-gated (the triggers are below, and #932 tracks them).
 
 ## Context
 

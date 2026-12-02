@@ -4,7 +4,7 @@ Status: **Accepted, 2026-12-02.**
 
 Tracked in: #1487.
 
-Grounding: the Alba dogfooding pilot in [`docs/notes/20261012-alba-onboarding-rbs-inline-pilot.md`](../notes/20261012-alba-onboarding-rbs-inline-pilot.md); the open defects #1487 (tighter-return candidates widening existing precise parameters to `untyped`), #1488 (`DuplicatedMethodDefinitionError` on reopened modules), and #1489 (singleton method parameter types inferred from literal call arguments); and the Steep mutable instance variable narrowing boundary. Accepted by the maintainer on 2026-12-02 (#3506).
+Grounding: the Alba dogfooding pilot in [`docs/notes/20261012-alba-onboarding-rbs-inline-pilot.md`](../notes/20261012-alba-onboarding-rbs-inline-pilot.md); the defects (open on 2026-10-12) #1487 (tighter-return candidates widening existing precise parameters to `untyped`), #1488 (`DuplicatedMethodDefinitionError` on reopened modules), and #1489 (singleton method parameter types inferred from literal call arguments); and the Steep mutable instance variable narrowing boundary. Accepted by the maintainer on 2026-12-02 (#3506).
 
 ## Summary
 

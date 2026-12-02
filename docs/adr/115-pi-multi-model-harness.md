@@ -8,7 +8,8 @@ Grounding: [`docs/notes/20260921-takt-trial-setup.md`](../notes/20260921-takt-tr
 ## Summary
 
 Records the standing shape for a pi.dev-based, role-bound multi-model harness aimed at Rigor's own
-development flows (and later Steins).
+development flows (and later Steins). Accepted on 2026-12-02 before the WD6 end-to-end run, which remains v1's
+success criterion.
 
 ## Context
 

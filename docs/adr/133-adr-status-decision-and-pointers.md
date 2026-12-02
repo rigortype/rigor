@@ -108,8 +108,14 @@ changelog and `git log`, and an ADR records it only as dated history.
 For converted ADRs (WD5), these checks replace `spec/docs/agent_index_spec.rb`'s status parity axes. Legacy
 ADRs keep today's axes, so nothing is checked less during the migration.
 
-1. **Status block shape.** The text between the title and the first `##` holds only a WD1 `Status:` line, an
-   optional `Tracked in:` paragraph, and a `Grounding:` paragraph.
+1. **Status block shape.** The text between the title and the first `##` holds only:
+   - a WD1 `Status:` line;
+   - an optional `Tracked in:` paragraph;
+   - grounding, in the corpus's spellings, with ADR-49's tags. A loose list is allowed only directly after a
+     grounding paragraph ending in a colon.
+
+   The gate cannot tell a grounding sentence that cites another ADR's history ("shipped v0.1.13 per ADR-22
+   WD8") from this ADR's own progress, so the reviewer checks that.
 2. **README cell is generated.** It is built from the status word, the date, `Superseded by`, and each canonical
    partial-supersession blockquote's target, in either direction, in ascending order and joined as in prose:
    `Accepted, 2026-09-26; partially supersedes ADR-47`, `… partially supersedes ADR-49 and ADR-97`. It is capped at 200 characters and compared byte-for-byte with a regeneration. It carries
@@ -118,7 +124,8 @@ ADRs keep today's axes, so nothing is checked less during the migration.
    - A `> **Partially superseded by ADR-N …**` blockquote in ADR-X requires ADR-N to name ADR-X.
    - An ADR-N sentence "partially supersedes ADR-X" requires ADR-X to carry the blockquote.
    - A non-ADR target (ADR-49 allows a named contract document) is exempt from the reverse check.
-4. **Body state lint.** A sentence outside `## Amendment` and `## Status as of` sections fails when it pairs a
+4. **Body state lint.** A sentence outside `Amendment` and `Status as of` sections (at any heading level, and
+   including the status block's grounding) fails when it pairs a
    Rigor issue reference with an open-state phrase. A Rigor issue reference is a `#N` not preceded by another
    tracker's word, such as `Bug #`, or a `rigortype/rigor/issues/` link. The open-state phrases are
    `stays open`, `remains open`, `is next` and `not yet`. Its recall is low. Today it would catch the phrasing
@@ -143,6 +150,9 @@ ADRs keep today's axes, so nothing is checked less during the migration.
    - Add the missing reverse supersession marks (item 3).
    - Rewrite any body sentence item 4 flags. Today that is 12 sentences in 9 ADRs, several of them correct
      decision text that only needs rewording.
+   - Move back into the body any decision text the script carried into `## Status as of`. Examples are
+     ADR-1's authority split, ADR-92's amendment and ADR-119's "**Scope.**" paragraph, which sit in their
+     status blocks today but state the decision, not progress.
 4. **Bring the `Proposed` backlog to the maintainer directly.** This means one `ready-for-human` issue listing
    the built ADRs (41, 50, 115, 122, possibly 21) and the deferred-by-decision ones (42, 66, 68, 71, 95),
    with each flip as a Draft PR. A new ADR decision is serious (ADR-123), so the approval queue, which holds

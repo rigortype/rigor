@@ -67,9 +67,11 @@ archetype shape on top:
 ```markdown
 # ADR-N — <title>
 
-Status: **<state>, <date>.** <one-paragraph what-landed / what-remains.>
+Status: **<Accepted|Proposed|Superseded>, <YYYY-MM-DD>.**
 
-Grounding: <links to the note(s) / spike(s) this rests on, if any>
+Tracked in: <issue numbers, optionally keyed by WD; omit the line if none>.
+
+Grounding: <links to the note(s) / spike(s) this rests on; ADR-49 tags>
 
 ## Context        — the problem, the gap, why now (intent lives here)
 ## Decision       — the decision + the discriminating CRITERION (the reusable rule)
@@ -93,8 +95,10 @@ change must read small. ADR-40 / ADR-33 are the length targets.
 
 ### Evaluation / proposal (e.g. ADR-21, 41, 30, 42)
 
-Same skeleton, but the **Status is "Proposed"** and there is no shipped
-measurement yet (ADR-49 exempts the evidence sub-part of axis 5 — survey
+Same skeleton. The Status is `Proposed` only while the decision awaits the
+maintainer; a decision to defer behind a trigger is `Accepted`
+([ADR-133](../../../docs/adr/133-adr-status-decision-and-pointers.md) WD1).
+There is no shipped measurement yet (ADR-49 exempts the evidence sub-part of axis 5 — survey
 grounding still counts; a shipped benchmark does not exist yet). State the
 **re-evaluation triggers** explicitly (these are the guardrails). Watch
 economy hardest here: a "defer / demand-gate this" decision paying
@@ -114,10 +118,14 @@ discipline, concretely:
   tables or survey dumps belong in `docs/notes/`, cited as grounding (the
   ADR-1 / ADR-16 over-length pattern the audit flagged). Keep the ADR the
   *decision*, not the *research*.
-- **The dense landed-status opening paragraph is a sanctioned trade.** A
-  one-paragraph "what landed / what remains" status block (ADR-46, ADR-24)
-  doubles as a resume bookmark — keep it even though it costs a little
-  economy; do not trim a load-bearing status block to chase brevity.
+- **The status block is the decision and its pointers, never progress**
+  ([ADR-133](../../../docs/adr/133-adr-status-decision-and-pointers.md)).
+  `Status:` is the decision word and the date it was set. Open work goes in
+  `Tracked in:` as issue numbers with no state words ("open", "next",
+  "remains"). A pointer stays true after its issue closes. If you later need
+  to record that something landed, add a dated `## Amendment YYYY-MM-DD`
+  section; never rewrite the status line to say it. `make docs-check` gates this shape
+  (`spec/docs/adr_status_spec.rb`).
 - **Anchor to real code** where you can (file + approx. line + the
   surrounding real symbols) — this is ADR-43 WD2's `rbs_dispatch.rb ~L270`
   shape, and it is what makes an ADR implementable rather than aspirational.
@@ -144,21 +152,18 @@ before the previous row. (This ordering is the easy slip: anchor the edit
 on the *last* table row + the heading, not on the previous-number row.)
 Row shape: `| ADR-N | [Title](N-slug.md) | <status> |`.
 
-The third column is headed **Status** and carries exactly that — the
-README's own "How to Read" is the contract: `Accepted` / `Proposed` /
-`Superseded`, plus one parenthetical for an in-flight implementation
-(which WD/slice landed, what remains, a version or PR). **Cap: 200
-characters**, one line, no `|`. Derive it from your ADR's own `Status:`
-block so the two cannot disagree — that block is canonical (ADR-92).
-
-Not a summary: no criteria, no rationale, no rejected alternatives, no
-measurements. They are in the ADR body, and duplicating them here is what
-grew this column to 5,195 characters a cell before
-[ADR-97](../../../docs/adr/97-adr-index-budgets.md) capped it.
+The third column is **generated**: put any text in the new row, then run
+`nix develop --command ruby tool/adr_status.rb index`, which writes the status word, the date and
+the partial-supersession marks on both sides. Never hand-edit it. The spec
+fails a cell that differs from the generated one.
 
 ```
-| ADR-40 | [`config_schema` declared defaults](40-config-schema-defaults.md) | Accepted (mechanism + 13 plugins migrated off the `DEFAULT_*` idiom) |
+| ADR-133 | [Present tense belongs to the state's owner: an ADR's status is its decision and its pointers](133-adr-status-decision-and-pointers.md) | Accepted, 2026-12-02; partially supersedes ADR-49 and ADR-97 |
 ```
+
+Rows of ADRs on `tool/adr_status_legacy.txt` (not yet converted, #3505)
+keep their hand-written cell; leave them alone unless you are converting
+that ADR.
 
 ### 4c. `AGENTS.md` — **usually nothing to do**
 
@@ -217,8 +222,10 @@ code, fold it into that slice's commit).
 - **Length is proportional to stakes** — reference dumps moved to a note;
   not over-written for a low-stakes / evaluation decision.
 - `docs/adr/README.md` row inserted in **ascending** position (after the
-  last row, before `## Adding a New ADR`) — status only, ≤ 200 chars,
-  derived from your ADR's own `Status:` block (ADR-97).
+  last row, before `## Adding a New ADR`), its cell written by
+  `nix develop --command ruby tool/adr_status.rb index` (ADR-133 WD4).
+- `Status:` is the decision word and a date; open work is in `Tracked in:`
+  as state-free issue numbers (ADR-133).
 - `AGENTS.md` — confirmed the ADR is a *lookup*, so no line added (the
   normal case); or it is a new standing policy and earns one (ADR-97).
 - `make docs-check` green — it gates both lists.

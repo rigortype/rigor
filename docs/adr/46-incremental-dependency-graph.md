@@ -65,6 +65,11 @@ file (`merge_discovered_defs` already does this for methods).
 
 ### 1. Record per-file dependencies at the accessor choke point
 
+> **Partially superseded by [ADR-134](134-read-ledger.md) (WD1, WD8), 2026-12-02.** An edge that names a source
+> file is replaced, one table family at a time, by a row that names the fact read, `(member, key)`, checked
+> against an entrywise diff of the old and new worlds. A file-keyed edge names the first-seen contributor while
+> the value read can come from another file (#3181, #1634). Families not yet converted keep the edges below.
+
 Thread a lightweight **dependency recorder** through `analyze_file(A)`.
 Every time A's analysis resolves a cross-file symbol through a `Scope`
 accessor, the recorder notes the **source file** of the resolved entry

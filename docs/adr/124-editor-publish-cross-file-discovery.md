@@ -35,6 +35,10 @@ The per-buffer publish seeds the project's discovery tables through the existing
 - **WD2 — only the publishing buffer is read from its bytes.** Other open, dirty buffers are read from disk. This is the publish invariant the language-server design already states: "each URI's markers come from the last analysis that saw that URI's current bytes".
 - **WD3 — no cache format change.** The bundles are the ADR-85 seed bundles (Marshal-clean def handles, not live nodes), held in process, built and dropped with the generation, and never written. A fork batch builds them in the parent first, so the children inherit them.
 
+> **Amended 2026-12-02 ([ADR-134](134-read-ledger.md) WD7).** The server also keeps an in-process position-index
+> cache: one entry per open document, validated by ADR-87's stat tier against every file the fold read, inside
+> the request scope. WD3 still holds for the bundles; the cache is not persisted.
+
 ## Rejected alternatives
 
 | Alternative | Why not |
@@ -66,4 +70,5 @@ The per-buffer publish seeds the project's discovery tables through the existing
 
 - [ADR-19](19-language-server-packaging.md): the language server.
 - [ADR-85](85-seed-bundles-and-lazy-def-node-handles.md): the discovery bundles this re-folds.
+- [ADR-134](134-read-ledger.md): the position-index cache over this ADR's per-request fold.
 - [ADR-62](62-mutation-testing-teeth-measurement.md): the Tier 2 oracle that first used the `discovery_seed:` seam, for the same reason.

@@ -60,7 +60,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-43 | [RBS-complete ancestor resolution (allow-list inherited-method dispatch)](43-rbs-complete-ancestor-resolution.md) | Accepted, 2026-06-03; partially superseded by ADR-114 |
 | ADR-44 | [Per-dispatch / per-narrow allocation churn (Scope, CallContext)](44-dispatch-allocation-churn.md) | Accepted, 2026-06-04 |
 | ADR-45 | [Unchanged-project fast path (run-result cache)](45-unchanged-project-fast-path.md) | Accepted, 2026-06-04 |
-| ADR-46 | [Incremental analysis via a cross-file dependency graph](46-incremental-dependency-graph.md) | Accepted, 2026-06-05 |
+| ADR-46 | [Incremental analysis via a cross-file dependency graph](46-incremental-dependency-graph.md) | Accepted, 2026-06-05; partially superseded by ADR-134 |
 | ADR-47 | [Narrowing-driven clause reachability (`flow.unreachable-clause`)](47-narrowing-driven-clause-reachability.md) | Accepted, 2026-06-05; partially superseded by ADR-117 |
 | ADR-48 | [Struct / Data value folding (member-shape carriers)](48-data-struct-value-folding.md) | Accepted, 2026-06-05 |
 | ADR-49 | [ADR authoring guidelines (a rubric for necessary-and-sufficient ADRs)](49-adr-authoring-guidelines.md) | Accepted, 2026-06-05; partially superseded by ADR-133 |
@@ -147,6 +147,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-131 | [Declarations are contracts: documented intent as an RBS authoring source](131-declarations-are-contracts.md) | Accepted, 2026-11-11 |
 | ADR-132 | [One reflective-call view for every analysis](132-reflective-call-view.md) | Accepted, 2026-11-12 |
 | ADR-133 | [Present tense belongs to the state's owner: an ADR's status is its decision and its pointers](133-adr-status-decision-and-pointers.md) | Accepted, 2026-12-02; partially supersedes ADR-49 and ADR-97 |
+| ADR-134 | [One read ledger: fact rows, a world diff, and reuse decided from what was read](134-read-ledger.md) | Accepted, 2026-12-02; partially supersedes ADR-46 |
 
 ## Withdrawn numbers
 

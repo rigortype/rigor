@@ -1,13 +1,8 @@
 # ADR-129 — Remember `type_of` results under a closed typing state
 
-Status: **Accepted, 2026-11-04; stopped at stage 4, 2026-11-06.** A design for
-[#2709](https://github.com/rigortype/rigor/issues/2709), accepted by the maintainer after three adversarial review
-rounds. Stage 0 measured the ceiling. Stages 1–3 landed: `Rigor::TypingState` (WD1's working name was
-`Rigor::Inference::TypingState`) with the four kinds, the journal, G1–G4, and the `type_of` memo as a shadow and audit
-tool (`RIGOR_TYPE_OF_SHADOW`). Stage 4 stopped at WD6's trigger: `engine-warm` on Mastodon did not separate, so
-nothing is live (WD6, "Stage 4 outcome"). This is the third design: the first two each had a key that
-missed an input. Sharing call facts across the rules ("option 2", § Alternatives) landed independently as
-[#2786](https://github.com/rigortype/rigor/issues/2786).
+Status: **Accepted, 2026-11-04.**
+
+Tracked in: #2709.
 
 Grounding:
 - [`20261104-work-multiplier-census.md`](../notes/20261104-work-multiplier-census.md): where `rigor check` repeats
@@ -16,7 +11,7 @@ Grounding:
   independent design reviews agreed on;
 - [#2773](https://github.com/rigortype/rigor/pull/2773) and [#2782](https://github.com/rigortype/rigor/issues/2782):
   the same defect class in the ADR-84 return memo.
-
+ Accepted by the maintainer after three adversarial review rounds.
 ## Context
 
 Profiling-driven tuning ran out in [#1507](https://github.com/rigortype/rigor/issues/1507). A census then found the

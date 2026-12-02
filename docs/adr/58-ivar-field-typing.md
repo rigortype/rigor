@@ -1,33 +1,6 @@
 # ADR-58 — Instance-variable field typing: declaration-sourced nil policy, homogeneous-write reads, ctor definite assignment
 
-Status: **Accepted, 2026-06-12.** WD1 partially implemented (binding-
-provenance subset, 2026-06-12; the method-return-transit residual, WD1b, was
-re-adjudicated to demand-gated earned conservatism — see the WD1b
-adjudication under WD2). WD2 resolved as already-realized
-(2026-06-12 — the flow-insensitive write-union already produces
-`join(writes) | nil`; corpus yield ~zero, bounded by untyped-param /
-recursive-return Dynamic sources per the WD2 status). WD3 implemented
-(2026-06-12 — ctor definite assignment credited through unconditional
-same-class calls; closes the ipaddr `@mask_addr` 6-site cluster, see
-WD3 status). WD5 implemented
-(2026-07-19 — a `MultiWriteNode` ivar target in `initialize` was
-recorded into the class-ivar type union but not into `init_writes`, so
-the read-before-write nil gate re-injected a spurious `nil` at every
-sibling read; `detect_read_before_write` now counts massign targets as
-writes, see WD5 status. The `||=`-seeding stretch is
-**deferred-with-reason** there). WD2 amended (2026-09-26, #541 — an
-`attr_writer` / `attr_accessor` declaration now counts as an untyped
-write, see the WD2 amendment). WD2 amended again (2026-10-20, #1154 —
-a write from a declared parameter records the declared type, held on
-2026-10-21 to parity with a literal write; and 2026-10-21, #1406 — a
-declared ivar type wins over the writes). Amendment proposed
-2026-10-28 (#2079 / #2170 — another file's and the chain's writes join
-existing census entries, coarsely typed; see the amendment before
-"Rejected / deferred alternatives"). Archetype:
-deliberative. Stakes: high — this governs when `possible-nil-receiver`
-may fire on ivar-sourced optionality, the single largest FP class on
-idiomatic data-structure Ruby (94 % of possible-nil errors across the
-algorithm corpora), and the FP-discipline value binds.
+Status: **Accepted, 2026-06-12.**
 
 Grounding:
 [`docs/notes/20260612-algorithm-corpora-survey.md`](../notes/20260612-algorithm-corpora-survey.md)
@@ -36,6 +9,12 @@ mechanism confirmed via `type-of`: `attr_accessor` + `@x = nil` ctor seed
 → reads type `Dynamic[top] | nil`, the `nil` fires) and the CRuby-stdlib
 survey's deferred C2 cluster
 ([`20260612-cruby-stdlib-survey.md`](../notes/20260612-cruby-stdlib-survey.md)).
+
+Archetype:
+deliberative. Stakes: high — this governs when `possible-nil-receiver`
+may fire on ivar-sourced optionality, the single largest FP class on
+idiomatic data-structure Ruby (94 % of possible-nil errors across the
+algorithm corpora), and the FP-discipline value binds.
 
 ## Context
 

@@ -2,6 +2,10 @@
 
 Status: **Accepted, 2026-05-17.**
 
+Tracked in: #935.
+
+## Summary
+
 Decides the packaging shape for
 Rigor's Language Server implementation so future LSP work
 (refactoring features, additional capabilities, ecosystem

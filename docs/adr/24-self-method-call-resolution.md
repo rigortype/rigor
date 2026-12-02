@@ -1,24 +1,8 @@
 # ADR-24 — Implicit-self method-call resolution
 
-Status: **Accepted, 2026-05-20 (slice 4 gated — separate FP evaluation
-required). Slices 1+3 implemented 2026-05-20, slice 2 implemented
-2026-05-21. Slice 4 attempt 1 (check-rules reimplementation) prototyped
-and reverted 2026-06-05 — 135 false positives on Rigor's own `lib`. Slice
-4a (the evaluation-time recorder) + the `call.self-undefined-method` rule
-(standalone-class gate, shipped `:off`) implemented 2026-06-05 — mini-corpus
-467→15 recorder misses, attempt-1 FP classes to zero, the rule FP-clean on
-Rigor's own `lib` (and it caught a real latent bug). The external WD4
-corpus FP gate ran 2026-06-14
-([note](../notes/20260614-adr24-slice4-self-undefined-fp-eval.md)): the rule
-**stays `:off` — NOT promotable**. ~454 corpus firings, ~all false positives;
-the dominant `Object`/`BasicObject` self-type-fallback class (287) is now
-excluded, but the abstract / template-method base-class pattern (a base calls
-a method its subclasses implement) is an unaddressed false-positive under the
-current per-class gate. Gate widening to superclass/include chains is deferred
-(it would only enlarge that class). Subclass-aware gating has since shipped
-(`CheckRules#method_defined_on_known_subclass?`); the rule still ships `:off`.
-See slice 4 below. Amended 2026-09-28: the resolution order is Ruby's
-linearisation, read from one chain.**
+Status: **Accepted, 2026-05-23.**
+
+## Summary
 
 **Amended 2026-09-28**
 ([#1567](https://github.com/rigortype/rigor/issues/1567),
@@ -34,17 +18,21 @@ tables itself. The rules, the counted skips a skipped `include` leaves
 (no skip keeps the chain, one skip keeps it only where a second world
 agrees, two or more take master's answer, so #1570's shape is not fixed
 here but by ADR-119's PR C), and what the tables cannot express are in §
-"Amendment 2026-09-28 — Ruby's resolution order, one chain" below. It carries no
-certainty yet: the proposed ADR-119 adds `possible` facts on top of
-this chain.
+"Amendment 2026-09-28 — Ruby's resolution order, one chain" below.
 
 Records the project's decision to resolve implicit-self method calls
 (a call written with no explicit receiver, inside a method body)
 against the enclosing class/module's method set — its own
 definitions, its ancestors, and cross-file project classes — so the
 resolved method's inferred return type and parameter contract become
-visible at the call site. Today such calls type as `Dynamic[top]`,
-which is a foundational precision gap.
+visible at the call site.
+
+The external WD4 corpus FP gate ran on 2026-06-14 ([note](../notes/20260614-adr24-slice4-self-undefined-fp-eval.md)):
+the rule **stays `:off` — not promotable**. It found ~454 corpus firings, ~all false positives. The dominant
+`Object`/`BasicObject` self-type-fallback class (287) was then excluded, but the abstract / template-method
+base-class pattern (a base calls a method its subclasses implement) remained a false positive under the
+per-class gate. Gate widening to superclass/include chains is deferred (it would only enlarge that class).
+Subclass-aware gating shipped later (`CheckRules#method_defined_on_known_subclass?`).
 
 ## Context
 
@@ -514,7 +502,7 @@ positionals` called an undefined `required_name`, so `|a, *b, c|`-shaped
 block params raised `NoMethodError`; fixed). It is authored `:warning` but
 mapped to `:off` in every profile; `severity_overrides:` opts in.
 
-**Remaining:** the external WD4 corpus FP gate before any default-on, then
+**Remaining** (as written before the gate ran on 2026-06-14; see § Summary): the external WD4 corpus FP gate before any default-on, then
 widening the gate to superclass / include chains (each requires the
 engine to confirm the full ancestor chain resolved — record that
 completeness at the recorder, the same "collect, don't recompute" route).

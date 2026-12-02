@@ -1,22 +1,6 @@
 # ADR-65 — Diagnostic evidence tier and documentation URL
 
-Status: **Accepted — implemented 2026-06-15; `documentation_url` moved off
-the GitHub blob path to the published docs host (Amendment 2026-08-23).**
-Two additive fields on
-the public diagnostic surface: every built-in rule carries an
-**`evidence_tier`** (`high` / `medium` / `low`, or none for an
-informational helper) — Rigor's own confidence that a firing is a true
-positive — and a stable **`documentation_url`** pointing at the rule's
-anchor in the published diagnostics catalogue. Both are emitted per
-diagnostic on `rigor check --format json` and per rule on the rule
-catalogue (`rigor explain` / `rigor explain --format json`).
-Precision-additive: no new diagnostic, no severity change, the diagnostic
-set is byte-identical. Follow-up to
-[ADR-61](61-agent-friendly-diagnostic-statistics.md) (structured
-fields on the stream); this adds a *confidence* axis and a *reference*
-axis. In the same change it closes a catalogue gap — `call.unresolved-
-toplevel` had no `RuleCatalog` entry — and adds a completeness spec so
-the gap cannot recur.
+Status: **Accepted, 2026-06-15.**
 
 Grounding: the 2026-06-15 type-tool-comparison developer-feedback report
 (`rigor-developer-feedback-2026-06-15.md`, §4 + §5.1). §4 is the headline

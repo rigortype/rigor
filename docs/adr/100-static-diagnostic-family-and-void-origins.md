@@ -1,12 +1,8 @@
 # ADR-100 — The `static.*` diagnostic family shape and the `void_origins` side-table
 
-Status: **Accepted, 2026-07-18.** Fixes the *shape* of the reserved `static.*`
-family so its first identifier does not box it in, and specifies the `void_origins`
-side-table that the spec's mandated "use of void value" diagnostic needs. The
-direct-author-declared-`void` slice shipped (#187/#192), and the transitive /
-ancestor-fallback case WD4 designs shipped on 2026-07-19 as
-`Inference::VoidTailSummary`. The `static.incomplete-inference.*` budget
-identifiers ([#158](https://github.com/rigortype/rigor/issues/158) / [ADR-41](41-inference-budget-design.md)) stay deferred.
+Status: **Accepted, 2026-07-18.**
+
+Tracked in: #158.
 
 Grounding: [#162](https://github.com/rigortype/rigor/issues/162); [special-types.md](../type-specification/special-types.md) § `void` (the "use of void value" MUST); [diagnostic-policy.md](../type-specification/diagnostic-policy.md) § the `static.*` reservation; [ADR-92](92-normative-status-fidelity.md) (which resolved `void → top` and carried option (a) forward as unfinished design); [ADR-75](75-dynamic-provenance.md) (the provenance-as-side-channel precedent this mirrors).
 

@@ -1,28 +1,6 @@
 # ADR-76 — Effect modeling for `freeze` / `dup` / `clone` and shape-carrier preservation
 
-Status: **Accepted — WD1 implemented 2026-06-24 (`2751bc78`); WD2 fully
-landed 2026-06-26 (HashShape + Tuple preservation, once the ADR-78 WD1
-block-form over-fold guard removed the residual reflexive firings).**
-Records a split decision on effect / mutation modeling. The
-*conservative-invalidation* half — non-mutating calls preserve facts,
-aliased-mutation calls invalidate them — is compatibility-safe internal
-precision and **landed** as the WD1 slice: `MutationWidening` now treats
-`freeze` / `dup` / `clone` / `itself` as pure self-returners
-(`PURE_SELF_RETURNERS` + `pure_self_returner?`, early-returns in
-`widen_after_call` / `widen_for_outer_receiver`) so they preserve the
-receiver's facts instead of invalidating them, no diagnostic or vocabulary
-change, self-check clean (the 12 reflexive `always-truthy` did **not**
-reappear — the change stays in the invalidation path, not the dispatch
-return-type tier). The *shape-carrier preservation through the pure
-self-returners* (`freeze` / `dup` / `clone` / `itself`) — which closes a
-real fold gap — **fully landed 2026-06-26** for both `HashShape` and
-`Tuple` (`shape_self` in `ShapeDispatch`'s handler tables). The Tuple half
-required first fixing the residual over-fold it exposed — a block-form
-fold (`CONST = [...].freeze; CONST.any? { … }` folding the no-block result,
-ignoring the block), root-fixed by [ADR-78](78-reflexive-overfold-always-truthy.md)
-WD1's block guard in `ShapeDispatch.try_dispatch`. Diagnostic-identical to
-master on `lib` + the mail / kramdown corpora. This ADR fixed the scope
-and the ordering so the precision fix was not re-attempted cold.
+Status: **Accepted, 2026-06-24.**
 
 Grounding: the [2026-06-22 strengthening survey](../notes/20260622-rigor-0.2.x-compatibility-safe-strengthening-survey.md)
 §4 and its "Compatibility traps to avoid" entry, and the
@@ -32,6 +10,11 @@ shape-preserving fix was implemented, verified corpus-FP-safe (zero new
 firings across 8 projects incl. mail), and then **backed out** because it
 surfaced 12 reflexive `always-truthy` firings on Rigor's own
 constant-folder.
+
+## Summary
+
+Records a split decision on effect / mutation modeling. This ADR fixed the scope
+and the ordering so the precision fix was not re-attempted cold.
 
 ## Context
 

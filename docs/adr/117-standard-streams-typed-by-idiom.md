@@ -1,16 +1,8 @@
 # ADR-117 — Standard streams: typed by idiom, checked by runtime contract
 
-Status: **Accepted, 2026-09-26.** One part has held since #1405: `$stdin.gets`, `STDIN.gets`,
-`ARGF.gets` and `Kernel.gets` narrow `$_` (WD4), and a replacement the analysed code does not show is
-not modelled, so #1411 closes as by design. WD2 (#1367, PR #1448), WD5 (#1415, PR #1449) and the
-class-guard narrowing WD1 waited on (#1429, PR #1453) landed on 2026-09-26. The rest is open:
+Status: **Accepted, 2026-09-26.**
 
-| Decision | Tracked in |
-| --- | --- |
-| WD1, stream reads | #1366 (with #1362's join), after #1426 and #1427 |
-| WD3, test-scope view | #1426, #1427 |
-| WD4 gap: `def` on a stream's singleton | #1423 |
-| WD6, `$_` guardrail | binds #1366 |
+Tracked in: #1366, #1362, #1426, #1427, #1423.
 
 Grounding: the three review rounds of #1405 (issue #1359), the probes behind #1411 and #1415, and the
 review of this ADR (PR #1418).

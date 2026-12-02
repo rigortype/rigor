@@ -1,11 +1,6 @@
 # ADR-63 — User-facing type-protection coverage
 
-Status: **Accepted — Tier 1 (static proxy) IMPLEMENTED 2026-06-14 (`rigor coverage
---protection`) and Tier 2 (mutation effectiveness) IMPLEMENTED 2026-06-14 (`rigor coverage
---protection --mutation`).** WD5's act-on-coverage skill layer is implemented too, as
-[`skills/rigor-protection-uplift`](../../skills/rigor-protection-uplift/SKILL.md). Extends `rigor coverage` with a *protection* dimension: not
-"how precise are my types" but "if I introduce a bug, would Rigor catch it" — the
-user-facing surfacing of the ADR-62 teeth work.
+Status: **Accepted, 2026-06-14.**
 
 Grounding: [ADR-62](62-mutation-testing-teeth-measurement.md) (the internal teeth
 methodology this productizes) and

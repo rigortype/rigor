@@ -1,6 +1,8 @@
 # ADR-34 — Toplevel unresolved implicit-self calls warn by default
 
-Status: **Accepted, 2026-05-29; implemented in v0.1.13.**
+Status: **Accepted, 2026-05-29.**
+
+## Summary
 
 Records the
 decision to flip the current silent-`Dynamic[top]` behaviour on
@@ -9,13 +11,7 @@ visible method contributor, emitting a dedicated
 `call.unresolved-toplevel` diagnostic instead. The escape hatch — for
 projects that introduce toplevel methods via monkey-patching or
 metaprogramming — is [ADR-17](17-monkey-patch-pre-evaluation.md)'s
-`pre_eval:` config axis, which landed in the same release. The
-`call.unresolved-toplevel` rule and the `Scope#toplevel?` predicate
-ship, with severity mapped through `severity_profile:` and the
-cross-file toplevel-`def` index in place; the ADR-29 Playground
-default-severity wiring shipped too — its sandbox config
-(`apps/rigor-playground/.rigor.yml`) sets `severity_profile: strict`
-so the rule fires on pasted snippets.
+`pre_eval:` config axis, which landed in the same release.
 
 This ADR is intentionally narrow: only the **toplevel** slice flips
 default. Implicit-self calls inside `class` / `module` bodies stay
@@ -341,7 +337,8 @@ the Playground integration.
 
 ## Open questions
 
-> **Status (2026-09-10):** both open questions below name
+> **Partially superseded by [ADR-52](52-compiled-plugin-contribution-dispatch.md) (WD3), noted 2026-09-10.**
+> Both open questions below name
 > `ProjectPatchedMethods` / ADR-9's `flow_contribution_for` as the mechanism
 > a Rake or `bin/*` toplevel-DSL registration would use. That hook was
 > **deleted pre-1.0 by [ADR-52 WD3](52-compiled-plugin-contribution-dispatch.md)**

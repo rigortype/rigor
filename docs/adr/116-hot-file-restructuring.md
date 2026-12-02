@@ -1,23 +1,8 @@
 # ADR-116 — Restructuring the engine's hot files: declare each growing kind once, walk each traversal once
 
-Status: **Accepted, 2026-09-23; WD5 amended 2026-09-27 (context-rule variants, below).** WD0 (#1192) and WD1 (#1193) have landed.
-WD5 is in progress. Its first slice (#1517: the discovery-table shadow harness, the context model,
-`class_cvars`) and its second (#1522: the superclass tables, with the first variants) put two tables
-on the walk. Its third (#1527: the def-nesting and member-layout tables) makes the walk shared: it
-builds five tables in one run per file. This ADR fixes the direction, the three criteria, and the
-slice order (WD0–WD7). Each slice lands as its own PR in the `v0.4.x` milestone, tracked by
-#1192–#1199 (WD0–WD7). WD0–WD5 and WD7 preserve behaviour; WD6 changes it and carries its own corpus
-diff. **Amended 2026-11-17** after a re-measurement: criterion C4 and slices WD8–WD13 are added
-([below](#amendment-2026-11-17--what-the-re-measurement-added)). **Campaign closed 2026-11-18** at the pure
-moves; the slices not yet started are separate design tasks
-([below](#landing-point-2026-11-18--the-pure-moves-are-done-the-rest-is-design)). **Amended 2026-11-19**
-with WD12's interface, the first of those designs: the call-typing order as one declared ladder
-([below](#amendment-2026-11-19--wd12s-interface-3345)). **Amended 2026-11-25** with WD9's interface and
-how far WD10 goes before WD2
-([below](#amendment-2026-11-25--wd9s-interface-and-how-far-wd10-goes-before-wd2-3346)). WD9 has
-landed (the slices of #3387–#3397). **Re-measured 2026-11-26**: every cluster left in
-`scope_indexer.rb`, with its reason
-([below](#re-measure-2026-11-26--what-is-left-in-the-file)).
+Status: **Accepted, 2026-09-23.**
+
+Tracked in: #1199.
 
 Grounding: [`docs/notes/20260923-hot-file-churn-audit.md`](../notes/20260923-hot-file-churn-audit.md)
 (the 60-day churn, growth and co-change measurement, and the mechanisms M1–M6 cited below); its

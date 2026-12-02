@@ -1,18 +1,10 @@
 # ADR-17 — Project-side monkey-patch pre-evaluation
 
-Status: **Accepted, 2026-05-16; slices 1–4 implemented (slice 4, glob expansion, in the same
-week — `30bc2213`). Slices 5 (full-project 2-pass discovery) and 6 (plugin-API hook) remain
-open, tracked as [#129](https://github.com/rigortype/rigor/issues/129).**
+Status: **Accepted, 2026-05-29.**
 
-The
-`pre_eval:` config axis and the project-wide
-`Inference::ProjectPatchedMethods` registry ship, populated by a
-bounded pre-pass and consulted at the dispatcher tier between
-plugins and dependency-source inference, as well as by
-`call.undefined-method` / `call.unresolved-toplevel` ([ADR-34](34-toplevel-unresolved-self-call-default.md))
-emission. The "explicit list MVP" floor plus glob expansion landed;
-the plugin-API discovery hook and full-project two-pass remain
-demand-driven.
+Tracked in: #129.
+
+## Summary
 
 **Note 2026-05-29** — [ADR-34](34-toplevel-unresolved-self-call-default.md)
 elevates this mechanism from "opportunistic precision uplift" to

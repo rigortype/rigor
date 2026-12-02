@@ -1,11 +1,8 @@
 # ADR-1: Type Model and RBS Superset Strategy
 
-Status: **Accepted; implemented and shipped.**
+Status: **Accepted, 2026-05-29.**
 
-The type model is live across the
-analyzer; `docs/type-specification/`, indexed by
-[`docs/type-specification/README.md`](../type-specification/README.md), is
-authoritative for *what* the analyzer does, this ADR for *why*.
+## Summary
 
 ADR-1 records type-model design decisions and their rationale. The companion corpus `docs/type-specification/`, indexed by [`README.md`](../type-specification/README.md), is the type specification: it defines how the analyzer behaves at the level of normalization, narrowing, erasure, signature handling, and diagnostic surfaces. When the two documents discuss the same area:
 

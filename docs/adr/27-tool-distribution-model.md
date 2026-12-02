@@ -1,6 +1,8 @@
 # ADR-27 — Tool distribution and installation model
 
-Status: **Accepted, 2026-05-22; partially implemented.**
+Status: **Accepted, 2026-05-29.**
+
+## Summary
 
 Records how
 Rigor is distributed to and installed by end users. The core
@@ -10,14 +12,8 @@ The channel recommendations follow: a runtime-version manager
 (`mise` / `asdf`) is the front-line path, a copy-pasteable standalone
 CI workflow template is the CI path (Nix is an alternative, not the
 headline), and a container image plus a self-contained single binary
-are the secondary / future options. **Shipped so far:** the Nix flake
-`packages` / `apps` outputs, a published container image (`Dockerfile`
-+ `.github/workflows/container.yml`), and the machine-readable install
-guide (`docs/install.md`, v0.1.14) de-recommending the `Gemfile`
-entry, and the copy-pasteable standalone CI workflow templates — which
-landed via [ADR-51](51-ci-diagnostic-output-formats.md) WD6
-(`docs/manual/ci-templates/` + the bundled `rigor-ci-setup` skill).
-**Still queued:** the self-contained single binary. **Amended
+are the secondary / future options.
+**Amended
 2026-11-04 (#2725, decided by the maintainer):** WD9 makes a
 committed, Rigor-only pinned bundle at `.github/rigor/` a documented
 channel below the version manager, and WD10 lets the VS Code extension
@@ -325,9 +321,9 @@ Rigor-only `Gemfile` and its lockfile at **one canonical path,
 (`BUNDLE_GEMFILE=.github/rigor/Gemfile bundle exec rigor check`). The
 path is the one the CI template (WD3, manual chapter 11) and the
 `rigor-ci-setup` skill already use. WD3's CI-only `Gemfile` is meant to
-be this WD applied to CI; its template does not yet carry the `ruby`
-line or the current version constraint
-([#2759](https://github.com/rigortype/rigor/issues/2759)).
+be this WD applied to CI. Bringing its template to that shape, with the `ruby`
+line and the current version constraint, is
+[#2759](https://github.com/rigortype/rigor/issues/2759).
 
 It ranks below the version manager and above a bare `gem install`
 (WD6). What it buys: isolation from the project's bundle (Rigor's

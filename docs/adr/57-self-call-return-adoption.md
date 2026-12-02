@@ -1,23 +1,15 @@
 # ADR-57 — Opening the implicit-self call return-adoption gate (ADR-24 WD3 revisit)
 
-Status: **Accepted — gate opened 2026-06-12 (slices 1–3); overridable-
-method adoption gate added 2026-06-13 (see Addendum); WD3 (module constants in
-the cross-file discovery seed) implemented 2026-07-10; the singleton-ancestry
-chain (`extend` / `extend self` / `module_function`) shipped in v0.3.7
-([#554](https://github.com/rigortype/rigor/pull/554)).** The
-adjudication arc completed: every gate-open firing class was classified
-and the artifacts fixed at their root (slices 1–3), the residual reduced
-to genuine-or-win, and the gate opened permanently per WD2.
-`ExpressionTyper#adoptable_self_call_result?` is removed — a resolved
-user-method call unconditionally adopts the callee's inferred return.
-Archetype: evaluation-proposal. Stakes: high (the gate existed because of
-a measured FP regression; the FP-discipline value binds).
+Status: **Accepted, 2026-06-12.**
 
 Grounding: the gate-open experiment below (2026-06-12) and the
 [2026-06-12 Dynamic-fall survey](../notes/20260612-dynamic-fall-pattern-survey.md)
 (bucket B2, re-diagnosed: the survey's "non-constant param" framing was
 wrong — toplevel calls with non-constant args already type precisely;
 the actual residual is this gate).
+
+Archetype: evaluation-proposal. Stakes: high (the gate existed because of
+a measured FP regression; the FP-discipline value binds).
 
 ## Context
 

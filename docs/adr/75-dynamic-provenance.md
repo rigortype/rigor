@@ -1,16 +1,6 @@
 # ADR-75 — `Dynamic[T]` provenance and explanation
 
-Status: **Accepted — implemented 2026-06-24 (`01e291cb`).** `Dynamic[T]`
-is already the correct carrier for a value drawn from an unchecked source,
-but the engine did not record *why* a value became dynamic. This ADR adds
-a precision-additive
-**provenance** side-channel — a small fixed set of dynamic-origin causes
-carried alongside (not inside) the carrier and surfaced additively through
-`coverage --protection` labels and `--format json` metadata — so a user
-(or an agent) can tell a tractable hole (install RBS, enable a plugin)
-from an intractable one (a framework DSL boundary), without changing the
-`untyped = Dynamic[top]` relation semantics. Nothing here fires a
-diagnostic or feeds severity.
+Status: **Accepted, 2026-06-24.**
 
 Grounding: the [2026-06-22 compatibility-safe strengthening survey](../notes/20260622-rigor-0.2.x-compatibility-safe-strengthening-survey.md)
 §3 / P2 (the highest-value *explanatory* lever) and the [ADR-73](73-skill-driven-user-experience.md)

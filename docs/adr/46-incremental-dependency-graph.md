@@ -1,8 +1,15 @@
 # ADR-46 — Incremental analysis via a cross-file dependency graph
 
-Status: **Accepted — implemented (body tier). The whole-run cache ([ADR-45](45-unchanged-project-fast-path.md)) is coarse (any analyzed-file change → full re-run); this is the per-file incremental successor: edit a leaf controller → re-check that one file; edit a model → re-check the model plus the files that actually depend on it. `rigor check --incremental` ships the cross-process body tier (slices 1+2): record per-file cross-file deps → invert to `dependents` → on a run, re-analyze only `ΔF ∪ dependents[ΔF]` and serve the rest from a disk snapshot. Soundness is enforced by the mandatory `--verify-incremental` gate (incremental == full `--no-cache`, byte-identical), wired into CI. Measured on Rigor's own `lib` (262 files): warm no-change 0.75s vs 7.2s full (~9.6×), one-file leaf edit 1.15s (~6.3×), diagnostics identical. Slices 3 (structural-tier negative-dependency tracking) and slice 4 (symbol granularity) are landed, and the structural tier now covers file *addition / removal* incrementally (the snapshot fingerprint is keyed on the analysis roots, not the file list; added files re-check the consumers of their now-defined names via the negative edges, removed files re-check their positive dependents). Slice 3 also closed three warm-session soundness gaps: a missed `helper()` whose definition arrives in a later edit (`call.unresolved-toplevel`), a subclass whose superclass is defined later (`def.override-*`, whose checker reads the class graph outside the recorder's choke points), and a reader of a constant that resolves to nothing, whose receiver short-circuits before the method lookup that would have recorded an edge (#622).**
+Status: **Accepted, 2026-06-05.**
 
-ADR-45 made an *unchanged* project fast (record-and-validate whole-run
+Grounding: [ADR-45](45-unchanged-project-fast-path.md) (the whole-run
+cache + the "plugins read files during analysis" hazard) and
+[ADR-24](24-self-method-call-resolution.md) (cross-file self-call
+resolution).
+
+## Summary
+
+As of 2026-06-04, ADR-45 made an *unchanged* project fast (record-and-validate whole-run
 cache, ~42× on GitLab). It is deliberately coarse: a single changed file
 invalidates the whole entry, so editing one file costs a full re-scan
 (~113 s on GitLab). The intuition behind this ADR is exactly the user's:
@@ -16,11 +23,6 @@ This design records, per analyzed file, *what it actually read from other
 files*, inverts that into a dependents index, and on an edit re-analyzes
 only the affected closure — serving every other file's diagnostics from
 cache. Soundness (never serve a stale diagnostic) is the whole problem.
-
-Grounding: [ADR-45](45-unchanged-project-fast-path.md) (the whole-run
-cache + the "plugins read files during analysis" hazard) and
-[ADR-24](24-self-method-call-resolution.md) (cross-file self-call
-resolution).
 
 ## What a file's diagnostics actually depend on
 
@@ -333,7 +335,7 @@ trade for speed. Defenses:
    the **top-level call** (`call.unresolved-toplevel`, ADR-34): `helper()` has no
    class ancestry to walk, so a miss recorded no edge — defining `helper`
    elsewhere left the caller's diagnostic stale (a manufactured false
-   positive, caught by a probe, not yet by the spec suite). Closed by
+   positive, caught by a probe and by no spec at the time). Closed by
    instrumenting `Scope#top_level_def_for` to record a **positive**
    symbol-granularity edge on resolve (`<toplevel>#name`, so a body / removal
    edit re-checks the caller) and a **negative** `toplevel:name` edge on a

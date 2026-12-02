@@ -1,6 +1,6 @@
 # ADR-0: Foundation and Core Architecture of Rigor
 
-Status: **Accepted**
+Status: **Accepted, 2026-04-26.**
 
 ## Context
 

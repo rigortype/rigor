@@ -1,23 +1,6 @@
 # ADR-51 — CI-native diagnostic output formats
 
-Status: **Accepted, 2026-06-06; implemented in v0.1.18** — every format below, `teamcity` and `junit` included, ships in `CLI::DiagnosticFormats::FORMATS`. Six
-CI-native renderings of the existing diagnostic stream land behind
-`rigor check --format`: **`sarif`** (SARIF 2.1.0, the cross-platform
-anchor), **`github`** (GitHub Actions workflow commands), **`gitlab`**
-(GitLab Code Quality report JSON), **`checkstyle`** (Checkstyle XML — the
-reviewdog / Jenkins lint-interchange format), **`junit`** (JUnit XML —
-the broad test-report format), and **`teamcity`** (TeamCity inspection
-service messages). Each is a presentation layer over the same
-`Analysis::Diagnostic` fields `--format json` already exposes — no new
-analysis, no new diagnostic information. On top of the formats, **runtime
-CI auto-detection** (WD7) emits the platform-native form automatically on the
-default output when a first-class CI is detected. The formatters and the
-detector live in
-[`lib/rigor/cli/diagnostic_formats.rb`](../../lib/rigor/cli/diagnostic_formats.rb)
-+ [`lib/rigor/ci_detector.rb`](../../lib/rigor/ci_detector.rb); the
-copy-paste CI setup templates (ADR-27 § WD3), the
-[`rigor-ci-setup`](../../skills/rigor-ci-setup/SKILL.md) bundled skill, and
-the manual update ship in the same cut.
+Status: **Accepted, 2026-06-06.**
 
 Grounding: [ADR-27](27-tool-distribution-model.md) (distribution / CI
 channel — this ADR is its diagnostic-output sibling) and

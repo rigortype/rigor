@@ -1,24 +1,20 @@
 # ADR-70 — Fused static∪dynamic protection coverage
 
-Status: **Accepted — implemented 2026-06-17 (`coverage --protection --mutation --with-tests`),
-co-landed with [ADR-69](69-pluggable-mutation-substrate.md) Seam 1, over
-[ADR-63](63-type-protection-coverage.md).** Adds an optional **dynamic overlay**: for each
+Status: **Accepted, 2026-06-17.**
+
+Grounding: [`docs/notes/20260617-type-guided-mutation-testing-strategy.md`](../notes/20260617-type-guided-mutation-testing-strategy.md)
+(judgement step 2 — the cheap, on-mission, novel move), ADR-63 (the protection-coverage
+command this extends), ADR-69 (the oracle seam it consumes).
+
+## Summary
+
+Adds an optional **dynamic overlay**: for each
 mutant the *type* checker fails to kill, it asks whether a *test* kills it (via the ADR-69
 `Protection::TestSuiteOracle`, the runner hook = `--test-command`, default `bundle exec
 rake`) and classifies each site by **both** axes. The artifact is the fusion: a line is truly
 unprotected only when **neither** a type nor a test guards it, and the report names the
 **cheaper missing axis** ("add a type" vs "add a test"). No existing tool fuses static
 type-protection and dynamic test-protection into one map.
-
-Implemented: `Protection::MutationScanner#scan_file_fused` (the gradual short-circuit +
-three-bucket classification), `Protection::TestSuiteOracle` (`test_suite_oracle.rb`, the
-injectable-runner kill oracle that restores the file in an `ensure`), and the
-`CoverageCommand#run_fused_protection` wiring (`coverage_command.rb`) + `FusedProtectionReport`
-/ `FusedProtectionRenderer` (text + `mode: "protection-fused"` JSON).
-
-Grounding: [`docs/notes/20260617-type-guided-mutation-testing-strategy.md`](../notes/20260617-type-guided-mutation-testing-strategy.md)
-(judgement step 2 — the cheap, on-mission, novel move), ADR-63 (the protection-coverage
-command this extends), ADR-69 (the oracle seam it consumes).
 
 ## Context
 

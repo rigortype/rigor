@@ -1,16 +1,6 @@
 # ADR-61 — Agent-friendly diagnostic statistics (structured selector axis)
 
-Status: **Accepted — implemented 2026-06-13.** Two additive surfaces:
-`rigor check --format json` now carries the structured `receiver_type` /
-`method_name` fields on each diagnostic, and `rigor triage` gains a
-`selectors` section — a by-(class, method) aggregation axis beside the
-existing rule `distribution` and file `hotspots`. Both let an AI agent (or
-a `jq` pipeline) compute class/method statistics over a run **without
-parsing diagnostic message text**. Precision-additive: no new diagnostic,
-no severity change, diagnostics byte-identical. Follow-up to
-[ADR-23](23-diagnostic-triage-command.md) (which moved triage's *internals*
-off message parsing); this lifts that rule onto the public stream and adds
-the aggregation primitive.
+Status: **Accepted, 2026-06-13.**
 
 Grounding: the exchange that motivated it (an agent wanting to triage by
 class/method via `jq`), and the ADR-23 five-project survey + Mastodon

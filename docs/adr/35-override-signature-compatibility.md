@@ -1,7 +1,8 @@
 # ADR-35 — Override signature compatibility (Liskov signature rule)
 
-Status: **Accepted, 2026-05-29 (slices 1–4 done; WD9 tier 1 landed
-2026-07-18; slice 5 deferred).**
+Status: **Accepted, 2026-05-29.**
+
+## Summary
 
 Records the decision to add a new family of diagnostics that check a
 method override against the contract it inherits — the **Liskov Substitution Principle (LSP)
@@ -20,7 +21,7 @@ contract-vs-inherited-contract — and together they cover the cases
 Steep checks under `Ruby::MethodBodyTypeMismatch` and its
 override-compatibility diagnostics.
 
-The handbook appendix
+As of 2026-05-29, the handbook appendix
 [`docs/handbook/appendix-liskov.md`](../handbook/appendix-liskov.md)
 § "What Rigor does NOT check" names cross-hierarchy override
 compatibility as the first unshipped LSP obligation. This ADR is the

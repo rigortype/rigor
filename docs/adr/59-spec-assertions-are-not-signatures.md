@@ -1,14 +1,10 @@
 # ADR-59 — Spec assertions are not implementation signatures
 
-Status: **Accepted (strong form rejected), 2026-06-12.** The
-founding-era idea that RSpec assertions could serve as a type-inference
-*source for the implementation* — `expect(foo(1)).to be_a(String)` ⇒
-adopt `foo: (Integer) -> String` — is rejected as policy, not deferred.
-The three weak forms that are compatible with the false-positive
-discipline (contradiction diagnostic, `Dynamic`-interior hints, runtime
-trace → sig-gen) are recorded here as the sanctioned future paths, all
-demand-gated. README commitment #2 is reworded in the same change so the
-public framing matches what shipped.
+Status: **Accepted, 2026-06-12.**
+
+## Summary
+
+The founding-era idea that RSpec assertions could serve as a type-inference *source for the implementation* — `expect(foo(1)).to be_a(String)` ⇒ adopt `foo: (Integer) -> String` — is rejected as policy, not deferred.
 
 ## Context
 

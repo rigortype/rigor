@@ -1,15 +1,10 @@
 # ADR-32 — Inline-RBS comment ingestion as an opt-in plugin
 
-Status: **Accepted, 2026-05-25; implemented in v0.1.10; amended
-2026-09-08 with WD13 (inline-vs-`sig/` precedence); WD13's per-member
-precedence superseded 2026-09-26 by ADR-112 WD5.**
+Status: **Accepted, 2026-05-29.**
 
-The
-bundled `rigor-rbs-inline` plugin, the `source_rbs_synthesizer:`
-manifest field, the env-build synthesis hook, magic-comment gating,
-the `require_magic_comment:` config knob, and the per-file cache /
-fail-soft handling all ship; the `--treat-all-as-inline-rbs` CLI
-flag landed in the same release. Records the decision to consume
+## Summary
+
+Records the decision to consume
 the upstream [rbs-inline](https://github.com/soutaro/rbs-inline)
 comment vocabulary (`# @rbs name: T`, `#: () -> T`, `# @rbs return:
 T`, attribute `#:`, …) by shipping a `rigor-rbs-inline` plugin
@@ -556,7 +551,7 @@ silent because they are outside the same-line split:
 
 ### WD13 — A `sig/` declaration wins over an inline one, per member
 
-> **Superseded by [ADR-112](112-extrbs-comment-channel.md) WD5, implemented 2026-09-26
+> **Partially superseded by [ADR-112](112-extrbs-comment-channel.md) WD5, implemented 2026-09-26
 > ([#1075](https://github.com/rigortype/rigor/issues/1075)).** The two declarations of one member are
 > compared instead of ranked: consistent ones merge to the more precise side, a contradiction keeps the
 > `.rbs` and is reported as `rbs.contradicting-signature` (an error), and only a pair Rigor cannot rank

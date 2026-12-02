@@ -1,16 +1,14 @@
 # ADR-87 — The null-build floor: stat-then-digest validation, zero-change snapshot skip, hit-path boot slimming
 
-Status: **Accepted — WD1–WD5 implemented ([PR #85](https://github.com/rigortype/rigor/pull/85)).** Frames Rigor's warm paths
-in build-system terms — the NULL build (zero files changed) and the single-edit
-build — and removes the three measured floor components that are not intrinsic:
-digest-everything validation, an unconditional snapshot rewrite, and a hit path
-that boots the whole engine it never uses. Supersedes the
-[ADR-54](54-cache-slimming.md) "mtime fast-path — Rejected" row on new evidence
-and a stronger design; the digest remains the sole change AUTHORITY.
+Status: **Accepted, 2026-07-13.**
 
 Grounding: [`20260714-nullbuild-recon.md`](../notes/20260714-nullbuild-recon.md)
 (the phase-attribution matrix this ADR reads) +
 [`20260713-corpus-perf-campaign.md`](../notes/20260713-corpus-perf-campaign.md).
+
+## Summary
+
+Supersedes the [ADR-54](54-cache-slimming.md) "mtime fast-path — Rejected" row on new evidence and a stronger design; the digest remains the sole change AUTHORITY.
 
 ## Context
 

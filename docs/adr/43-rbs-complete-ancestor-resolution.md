@@ -1,37 +1,28 @@
 # ADR-43 — RBS-complete ancestor resolution (allow-list inherited-method dispatch)
 
-Status: **Accepted — fully landed (WD1–WD7), 2026-06-03.** WD7 and the `rbs_complete_extends:` half of WD4 landed with #1097. WD8 (block, override and reader positions) amended 2026-11-04 with #2681. The
-Decision's claim that the bridge carries the negative call rules onto a subclass receiver is
-**withdrawn, 2026-11-15 with [#3240](https://github.com/rigortype/rigor/pull/3240)** — see
-Context § "Amendment 2026-11-15"; the bridge carries precision only, which ADR-5 says is the right
-side to be on. Rejected alternative A is partially
-superseded by [ADR-114](114-core-stdlib-ancestor-dispatch.md) (2026-09-20), which narrows it to the
-gem case and keeps this ADR's allow-list as the bypass of its declines.
-Lets `rigor check` resolve a Ruby-source subclass's *inherited* method calls
-against an **allow-listed** RBS-only ancestor, so the engine warns on misuse of
-that ancestor's contract surface — the motivating case being the
-`Rigor::Plugin::Base` plugin contract itself. The allow-list resolution
-(WD1–WD3), its `scope` threading (WD2), and the FP measurement (WD5) are
-implemented and verified: on the bundled plugin **lib** tree the change adds
-**zero net diagnostics** once `manifest.rbs` is completed (the 26 FPs the
-resolution first surfaced were all `Manifest#id` / `#protocol_contracts` — a
-real gap in `Manifest`'s own RBS, now closed, the same pattern Layer 1 hit with
-`IoBoundary`). **WD6 is done**: the 16 *pre-existing* diagnostics the plugin lib
-tree carried — unrelated to this ADR (incomplete RBS for `Analysis::Diagnostic`
-singleton factories and `Plugin::AccessDeniedError`'s `< StandardError`, plus one
-`Prism::Node#block` flow-narrowing gap in `rigor-rspec` fixed by an explicit
-`is_a?(Prism::CallNode)` narrow) — are cleaned, and a `make check-plugins` target
-(chained into `make verify` and gated in CI on the cold self-check variant) keeps
-the plugin lib tree clean. A contract misuse in any bundled plugin now fails the
-build with `call.undefined-method`, verified end-to-end (injected
-`manifest.bogus` → non-zero exit). The decision, the false-positive boundary, and
-the rejected alternatives are recorded below.
+Status: **Accepted, 2026-06-03.**
 
 Grounding:
 [`docs/notes/20260603-plugin-contract-self-typing-spike.md`](../notes/20260603-plugin-contract-self-typing-spike.md)
 (the full spike: why Steep cannot enforce the plugin contract without
 per-plugin RBS, the `dump_type` probes that located this gap, and the
 `call.undefined-method` teeth-and-FP-safety findings).
+
+## Summary
+
+Lets `rigor check` resolve a Ruby-source subclass's *inherited* method calls
+against an **allow-listed** RBS-only ancestor, so the engine warns on misuse of
+that ancestor's contract surface — the motivating case being the
+`Rigor::Plugin::Base` plugin contract itself. The decision, the false-positive boundary, and
+the rejected alternatives are recorded below.
+
+The
+Decision's claim that the bridge carries the negative call rules onto a subclass receiver is
+**withdrawn, 2026-11-15 with [#3240](https://github.com/rigortype/rigor/pull/3240)** — see
+Context § "Amendment 2026-11-15"; the bridge carries precision only, which ADR-5 says is the right
+side to be on. Rejected alternative A is partially
+superseded by [ADR-114](114-core-stdlib-ancestor-dispatch.md) (2026-09-20), which narrows it to the
+gem case and keeps this ADR's allow-list as the bypass of its declines.
 
 ## Context
 
@@ -326,6 +317,9 @@ RBS omits.
   the RECEIVER. The rejection stands unchanged for a gem's RBS, which is what the
   Rails-controller wall is actually about, and for the allow-list's own role:
   ADR-114 WD5 keeps `ALLOWED_RBS_COMPLETE_ANCESTORS` as the BYPASS of its declines.
+
+  > **Partially superseded by [ADR-114](114-core-stdlib-ancestor-dispatch.md) (#527), 2026-09-20.** The
+  > rejection above now covers only a gem's RBS ancestor; a core or stdlib ancestor resolves.
 
 - **(rejected) Strict Steep target over `plugins/*`** (note § "Option A").
   Steep types `self` as the bare RBS `Base`, so it false-positives on every

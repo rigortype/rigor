@@ -1,6 +1,8 @@
 # ADR-106 — Migrating the spec suite to minitest
 
-Status: **Accepted (declined — the suite stays on RSpec), 2026-09-02.**
+Status: **Accepted, 2026-09-02.**
+
+## Summary
 
 Records the project's answer to "should new tests be written in minitest, migrating gradually and
 tolerating both frameworks in the interim?" so the question resolves against a written premise instead

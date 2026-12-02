@@ -1,29 +1,20 @@
 # ADR-2: Extension API Strategy
 
-Status: **Accepted; implemented and shipped. Amended 2026-09-26.**
+Status: **Accepted, 2026-05-29.**
 
-The v0.1.0 implementation slices
-(4 — FlowContribution wiring through internal narrowing, 5 — plugin
-diagnostic emission protocol, 6 — plugin-side cache producers),
-whose working decisions are pinned in [ADR-7](7-v0.1.0-slice-decisions.md),
-all landed. The extension API has since grown the surfaces recorded
-in [ADR-9](9-cross-plugin-api.md) (cross-plugin facts),
-[ADR-13](13-typenode-resolver-plugin.md) (TypeNode resolvers),
-[ADR-16](16-macro-expansion.md) (macro substrate),
-[ADR-25](25-plugin-contributed-rbs.md) (`signature_paths:`),
-[ADR-26](26-activerecord-relation-typing.md) (`open_receivers:`),
-[ADR-28](28-path-scoped-protocol-contracts.md) (`protocol_contracts:`),
-and [ADR-32](32-rbs-inline-comment-ingestion.md)
-(`source_rbs_synthesizer:`). The type model and spec corpus remain
-authoritative for *what* the analyzer does; this ADR records *why*.
+Tracked in: #1413.
+
+## Summary
 
 **Amended 2026-09-26** ([#700](https://github.com/rigortype/rigor/issues/700)): a plugin's
 `dynamic_return` answer takes precedence over the RBS return, silently. The engine has done this
 since v0.1.1; the ADR said an incompatible return was a conflict diagnostic, and that rule is
 withdrawn for the return type. The safeguard is a test-time consistency check with an
-`overrides_rbs:` declaration ([#1413](https://github.com/rigortype/rigor/issues/1413), not yet
-built), not a runtime diagnostic. The decision, its criterion and the rejected alternatives are in
+`overrides_rbs:` declaration ([#1413](https://github.com/rigortype/rigor/issues/1413), planned at the
+amendment), not a runtime diagnostic. The decision, its criterion and the rejected alternatives are in
 § "Amendment 2026-09-26 — a `dynamic_return` answer outranks the RBS return".
+
+The type model and spec corpus remain authoritative for *what* the analyzer does; this ADR records *why*.
 
 ## Context
 

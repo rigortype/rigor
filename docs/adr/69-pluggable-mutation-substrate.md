@@ -1,19 +1,6 @@
 # ADR-69 — Pluggable mutation substrate (kill-oracle + operator seam)
 
-Status: **Accepted — both seams implemented 2026-06-17.** Seam 1 (kill oracle) co-landed
-with [ADR-70](70-fused-protection-coverage.md); Seam 2 (site selector, surfaced as
-`--include-dynamic`) followed the same day — pulled forward from
-[ADR-71](71-type-guided-external-mutation-testing.md) when validating ADR-70 showed the fused
-overlay could not otherwise reach `Dynamic` sites (the map's most valuable cell). Generalize
-the ADR-62/63 mutation machinery so the **kill oracle** and the **site-selection strategy**
-are parameters, not assumptions baked into `Protection::MutationScanner`: the substrate now
-carries a second oracle (*"the test suite went red"*, `Protection::TestSuiteOracle`) and a
-second selector (`:all` — mutate `Dynamic`-receiver dispatch sites too, where a test is the
-only possible protection).
-
-Implemented: `diagnostic_oracle.rb` (Seam 1, the extracted ADR-62/63 behaviour),
-`Mutator#dispatch_site_mutations` (Seam 2 — every dispatch site, Dynamic included),
-`MutationScanner#initialize(oracle:, site_selector:)` + `#scan_file_fused` consuming both.
+Status: **Accepted, 2026-06-17.**
 
 Grounding: [`docs/notes/20260617-type-guided-mutation-testing-strategy.md`](../notes/20260617-type-guided-mutation-testing-strategy.md)
 (the strategy split this enables) and the current code:

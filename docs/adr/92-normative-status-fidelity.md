@@ -1,17 +1,11 @@
 # ADR-92 — Normative status fidelity: the founding-era stratum and the declare-or-mark gate
 
-Status: **Accepted — implemented 2026-07-16 (WD1–WD5) and 2026-07-25 (WD6, the corpus sweep and its
-gate); WD2's `void` verdict resolved to option (b), landed.** WD2 verdicts + WD3 markers landed
-in `special-types.md` (§ `void`, § `top`), `diagnostic-policy.md` (four family rows + the
-guidelines preamble), and `internal-type-api.md` (a document-level status block narrowing
-the method surface to what ships). WD4's gate is axis 5 of
-[`spec/docs/manual_drift_spec.rb`](../../spec/docs/manual_drift_spec.rb), load-bearing in
-both directions (removing a marker from an unimplemented family goes red; leaving a marker
-on a family that later ships goes red — the marker expires). `make docs-check` green, 246
-examples. The `void` implement-vs-narrow decision is deliberately carried over (WD2,
-measurement-gated) — **now resolved: option (b) landed** (`Bases::Void => :translate_top`),
-leaving only the distinct-`void` intent of `special-types.md` § `void` carried over. The
-prose-clause body stays ungated by design (WD1).
+Status: **Accepted, 2026-07-16.**
+
+Grounding: [`docs/notes/20260716-dspec-formal-spec-substrate-evaluation.md`](../notes/20260716-dspec-formal-spec-substrate-evaluation.md)
+§ P1 / § (b) / § 段 0 — the three findings and the probes that produced them.
+
+## Summary
 
 One in-flight correction worth recording: the gate's first run failed on `sig.*`, which the
 spec *had* marked honestly but in different words than WD3's `Reserved`. That surfaced a
@@ -21,11 +15,8 @@ surface** (`rigor sig-gen`'s JSON, not the diagnostic stream) — distinct from
 idiom, the phrase **"as of this writing"** (`inference-budgets.md`'s unwired `budgets:`
 table already used it), and admits both statuses.
 
-Grounding: [`docs/notes/20260716-dspec-formal-spec-substrate-evaluation.md`](../notes/20260716-dspec-formal-spec-substrate-evaluation.md)
-§ P1 / § (b) / § 段 0 — the three findings and the probes that produced them.
-
 **Amendment (2026-07-25) — a second class, found by finishing the sweep (WD6).** The carry-over
-above ("`internal-spec`'s other documents were not swept") was worked through
+in § Consequences ("`internal-spec`'s other documents were not swept") was worked through
 ([#163](https://github.com/rigortype/rigor/issues/163); ledger:
 [`docs/notes/20260725-internal-spec-status-fidelity-sweep.md`](../notes/20260725-internal-spec-status-fidelity-sweep.md)).
 The *claimed-but-never-implemented* class recurred exactly once —

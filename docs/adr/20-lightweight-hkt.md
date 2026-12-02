@@ -1,14 +1,6 @@
 # ADR-20: Lightweight Higher-Kinded Polymorphism (Lightweight HKT)
 
-Status: **Accepted — slices 1-6 implemented** (slices 1-3 and 6 on 2026-05-18; slices 4 and 5 in v0.3.7, the `rigor-dry-monads` `Result` / `Maybe` carriers and implicit HKT registration of recursive `type` aliases).
-
-Originally
-proposed 2026-05-18; promoted to accepted the same day after slices
-1, 2a, 2c, 2d, and 3 landed end-to-end with `JSON.parse` returning
-the recursive `json::value` union instead of `untyped` (verified
-via `rigor type-of`). The remaining open slices (§ Implementation
-slicing slices 2b, 4, 5, 6) carry no scheduling commitment and
-ship demand-driven.
+Status: **Accepted, 2026-05-18.**
 
 ## Implementation status
 

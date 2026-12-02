@@ -1,22 +1,18 @@
 # ADR-114 — Inherited dispatch into core and stdlib RBS
 
-Status: **Accepted — slice 1 landed, 2026-09-20.** A Ruby-source class whose discovered SUPERCLASS
-chain reaches a class declared by Ruby core or a stdlib library now resolves its inherited instance
-calls against that ancestor's RBS. `class SubHash < Hash` answers `has_key?` with `bool`,
-`class MyError < StandardError` answers `message` with `String`, `class S < ::StringScanner` answers
-`scan` with `String?`. (NOT `Kramdown::Utils::StringScanner`, which the 2026-09-01 sweep named: that
-class is RBS-known through kramdown's own partial `sig/`, so WD4's first decline applies to it — see
-Limitations.) The include /
-prepend side (issue #527 slice 2), any-RBS-known ancestor (slice 3), `super` (slice 5) and the
-singleton side (slice 6) are out of scope here and land, or do not, on their own measurements. This
-ADR partially supersedes [ADR-43](43-rbs-complete-ancestor-resolution.md)'s rejected alternative A —
-the part of it that reads "core / stdlib" — and leaves the rest of that rejection standing.
+Status: **Accepted, 2026-09-20.**
+
+Tracked in: #527.
 
 Grounding: the 2026-09-01 corpus opacity sweep
 ([`docs/notes/20260901-corpus-opacity-attribution.md`](../notes/20260901-corpus-opacity-attribution.md),
 harness on `origin/opacity-sweep-harness-20260901`), which located this family and sized it;
 and issue #527's design pass, which re-probed every shape at master `24661077` and found three of the
 seven already fixed.
+
+## Summary
+
+This ADR partially supersedes [ADR-43](43-rbs-complete-ancestor-resolution.md)'s rejected alternative A — the part of it that reads "core / stdlib" — and leaves the rest of that rejection standing.
 
 ## Context
 

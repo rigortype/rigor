@@ -1,13 +1,6 @@
 # ADR-56 — Block-captured local write-back and loop-body fixpoint (mutation-effect soundness)
 
-Status: **Accepted, 2026-06-11. Slices A + B implemented 2026-06-11;
-slice C (receiver-content element-type join, WD2.5) implemented 2026-06-12.**
-Sequenced as slice A (block captured-local write-back — **landed**) then
-slice B (loop-body fixpoint widening — **landed**). Unlike ADR-55 these
-are **soundness fixes, not
-precision additions** — today's results are *wrong*, not merely wide —
-so the corpus gate's "zero new diagnostics" reading is softened to
-"every new diagnostic is adjudicated" (see WD4).
+Status: **Accepted, 2026-06-11.**
 
 Archetype: deliberative. Stakes: high (flow-engine core; the current
 behaviour violates a spec MUST; the fix moves folded constants that
@@ -1243,9 +1236,9 @@ under `io.each_line` (`cvs_adapter.rb:196` and `:214`,
 `git_adapter.rb:262` and `:308`), and nothing is added. One error
 keeps its line and changes its type: `diff.rb:78` calls a method
 Redmine patches onto `Array` and now reads the receiver as
-`Array[Dynamic[top]]`, not `[]`. What stays open: `Kernel#loop` is not
-a catalogued iterator, so a `loop do … end` body keeps its entry; an
-instance variable mutated in place is still not collected (#1208).
+`Array[Dynamic[top]]`, not `[]`. Left open at the time: `Kernel#loop` was not
+a catalogued iterator, so a `loop do … end` body kept its entry; an
+instance variable mutated in place was not collected (#1208, which closed on 2026-11-12).
 
 ### WD2.14 — The loop seam reads a store's arguments where the store runs (2026-11-18, issue #3337)
 

@@ -1,10 +1,9 @@
 # ADR-6: Cache Persistence Backend
 
-Status: **Accepted.**
+Status: **Accepted, 2026-05-23.**
 
-Working decision recorded for v0.0.8 implementation;
-ratified when the RBS environment cache, per-process memo, and
-Monitor-safe thread layer landed in v0.1.4.
+Grounding: The working decision was recorded for the v0.0.8 implementation and ratified when the RBS environment cache,
+per-process memo, and Monitor-safe thread layer landed in v0.1.4.
 
 ## Context
 

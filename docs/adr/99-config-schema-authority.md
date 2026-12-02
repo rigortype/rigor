@@ -1,11 +1,6 @@
 # ADR-99 — The config schema is a source of truth: `.rigor.yml` tiers and the reserve pipeline
 
-Status: **Accepted, 2026-07-17 — implemented.** `schemas/rigor-config.schema.json` becomes a named
-source of truth for `.rigor.yml` in `docs/compatibility.md`'s frozen-surface table, and
-[`docs/internal-spec/config.md`](../internal-spec/config.md) becomes the normative statement of the
-three validation tiers, the reserved-namespace rule, and the reserve pipeline. The audit's three
-defects are fixed alongside: the `cache` nested drift and its gate blind spot, the 404 `$id`, and the
-missing `rigor_rs:` reservation.
+Status: **Accepted, 2026-07-17.**
 
 Grounding: the 2026-07-17 config consistency audit recorded in § Context — every claim below was
 reproduced against the tree, not read off a document.

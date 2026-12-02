@@ -1,20 +1,6 @@
 # ADR-93 — Default rbs-inline ingestion: reconciling ADR-32's opt-in with the always-parse spec
 
-Status: **Accepted, 2026-07-18.** Proposed 2026-07-16; WD4's first measurement ran the same
-day (§ "WD4 — first measurement"), and all three working decisions have since landed: WD1's
-default flip ([#186](https://github.com/rigortype/rigor/pull/186)), WD2's `Configuration.load`
-auto-wire with the `enabled: false` opt-out, and WD3's `rbs.coverage.inline-annotations-unsynthesized`
-routing hint. The `overview.md` § "Compatibility hierarchy" marker now records the resolved
-state (conforming wherever `rbs-inline` is present; the standalone residual carried by WD3) per
-[ADR-92](92-normative-status-fidelity.md).
-**Amended 2026-07-19** — WD5 (below) is implemented and closes the engine↔plugin version-skew hazard
-[#194](https://github.com/rigortype/rigor/issues/194) surfaced in WD2's gem-name require:
-bundled-plugin resolution anchors to the engine.
-**Amended 2026-09-08** — WD6 (below) is implemented and closes
-[#823](https://github.com/rigortype/rigor/issues/823): WD1's file gate stopped the `untyped`
-skeletons at the file boundary but not inside an annotated file, where they still displaced every
-unannotated sibling's inferred type. A defaulted type slot now carries
-`%a{rigor:v1:inferred-return}` and the dispatcher declines it.
+Status: **Accepted, 2026-07-18.**
 
 Grounding: [`docs/notes/20260716-dspec-formal-spec-substrate-evaluation.md`](../notes/20260716-dspec-formal-spec-substrate-evaluation.md)
 § "第四の事例" — the adjudication, with the timeline and the upstream `disabled`-handling

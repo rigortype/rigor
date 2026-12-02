@@ -1,16 +1,17 @@
 # ADR-107 — Checked types and typeless comments in Rigor's own tree
 
-Status: **Accepted, 2026-09-08 — implemented by [#822](https://github.com/rigortype/rigor/pull/822).**
-The corpus rewrite (`af1a0b84`) empties the type slot in every YARD tag under `lib/`, `plugins/*/lib`
-and `examples/*/lib`; the contract lands in `AGENTS.md` § "Types and Comments" and `CONTEXT.md`
-(`f1fdb845`); the gate `spec/docs/type_shaped_comments_spec.rb` lands with the same PR. G2 landed as
-`rigor check --fail-on=warning` in [#827](https://github.com/rigortype/rigor/pull/827) (closing
-[#812](https://github.com/rigortype/rigor/issues/812)); G3
-[#825](https://github.com/rigortype/rigor/issues/825) (`sig/` provenance) lands in
-[#835](https://github.com/rigortype/rigor/pull/835) — § Gates records what each one is load-bearing
-for. Archetype: deliberative. Stakes: mid — reversible in one mechanical pass, blast radius is this
+Status: **Accepted, 2026-09-08.**
+
+Grounding: the ingestion experiment on [#779](https://github.com/rigortype/rigor/pull/779)'s rebased
+head (`c523b0a3`, § "What the annotations said when Rigor read them"), the five-model authoring probe
+of 2026-09-08 (§ "What models write, with and without a rule"), and the rewrite's own diff
+(§ "What #822 changed").
+
+Archetype: deliberative. Stakes: mid — reversible in one mechanical pass, blast radius is this
 repository's own tree and the agents working in it, and it does not touch the engine's
 false-positive envelope.
+
+## Summary
 
 **Amended 2026-09-09.** Two corrections after the first day in force. (1) Inline `#:` / `# @rbs`
 are not banned from this tree: they are type sources the product checks
@@ -21,11 +22,6 @@ are documentation that is checked", and gate rule R2 is withdrawn. (2) A declare
 authored intent, not a generated type: the provenance rule gains that exception, and
 [#836](https://github.com/rigortype/rigor/issues/836) removes the seven markers the first audit
 demanded for it.
-
-Grounding: the ingestion experiment on [#779](https://github.com/rigortype/rigor/pull/779)'s rebased
-head (`c523b0a3`, § "What the annotations said when Rigor read them"), the five-model authoring probe
-of 2026-09-08 (§ "What models write, with and without a rule"), and the rewrite's own diff
-(§ "What #822 changed").
 
 ## Context
 

@@ -1,14 +1,18 @@
 # ADR-80 — Rename the `type_specifier` plugin hook to `narrowing_facts`
 
-Status: **Accepted, 2026-06-26; completed in 0.3.0.** The plugin-author DSL verb `type_specifier`
-was renamed to `narrowing_facts`, survived as a warning-emitting alias through 0.2.x, and is
-**removed in 0.3.0** (it now raises `NoMethodError` at class-definition time). The bundled
-minitest / sorbet / rspec plugins are migrated. The **carry-over this ADR deferred was decided at
-that removal, in favour of full consistency** — see the 0.3.0 addendum below.
+Status: **Accepted, 2026-06-26.**
 
 Grounding: the 2026-06-26 rigor-rs port feedback (item 5 — the name misleads), cross-checked
 against the contract freeze in [ADR-60](60-pre-freeze-plugin-contract-consolidation.md) and the
 v1.0 vocabulary freeze in [ADR-50](50-release-engineering-and-stability-strategy.md) WD1.
+
+## Summary
+
+The plugin-author DSL verb `type_specifier` was renamed to `narrowing_facts`, survived as a warning-emitting
+alias through 0.2.x, and was **removed in 0.3.0** (after which it raised `NoMethodError` at class-definition
+time). The bundled minitest / sorbet / rspec plugins were migrated.
+
+The **carry-over this ADR deferred was decided at that removal, in favour of full consistency** — see the 0.3.0 addendum below.
 
 ## Context
 

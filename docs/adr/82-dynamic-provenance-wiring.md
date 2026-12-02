@@ -1,29 +1,15 @@
 # ADR-82 — `Dynamic[T]` provenance wiring: breaking the catch-all on real apps
 
-Status: **Accepted, 2026-07-06 — WD1+WD2+WD3+WD6+WD7+WD8 implemented 2026-07-06; WD9 (external-gem constant ownership) implemented 2026-07-11.** [ADR-75](75-dynamic-provenance.md) added the `Dynamic[T]`
-provenance side-channel and surfaced it through `coverage --protection`
-tractability labels, but a field measurement on Mastodon shows the labels are
-**uninformative on a real Rails app**: 84% of unprotected dispatch sites carry
-the catch-all `unsupported_syntax` (→ `engine_gap`) cause and another 14% carry
-no cause at all, while the two *user-actionable* causes the label exists to
-surface — `framework_dsl_boundary` (→ enable a plugin) and
-`external_gem_without_rbs` (→ add RBS) — fire on **zero** sites. This ADR wires
-the provenance recording and lookup so the catch-all breaks into the actionable
-buckets a user (or agent) can act on. It is precision-additive throughout — no
-type, diagnostic, or severity changes, per ADR-75's side-channel contract.
+Status: **Accepted, 2026-07-06.**
 
-**WD5 measurement outcome (2026-07-06):** WD2+WD3 landed the cheap recording
-slices — a new `inferred_return_untyped` cause recorded at the discovered-method
-and user-class-fallback tiers. On Mastodon app+lib they re-bucket **211 sites**
-(unsupported_syntax 17,727→17,565, null 2,921→2,872) out of 21,119 unprotected —
-~1%, protection ratio unchanged (precision-additive confirmed). Spot-adjudicated:
-the moved sites are `<user-method>.foo` chains where the receiver is a resolved
-memoized/attribute method whose return the engine cannot infer (`parsed_uri.path`
-with `def parsed_uri`, `media_attachment_file.path`), correctly attributed. The
-small size **confirms the G1 diagnosis**: the dominant 84% has local/ivar-read
-receivers whose origin the call-node record does not reach, so **WD1 (lookup
-propagation) is required, not demand-gated** — the measurement resolves WD5's
-open question in favour of building WD1.
+Grounding: the [2026-07-06 Mastodon coverage/provenance note](../notes/20260706-mastodon-coverage-provenance-and-siggen-rbs-validity.md)
+§2 (measurement + the two engine gaps G1/G2) and the
+[2026-07-04 Rails onboarding note](../notes/20260704-rails-coverage-onboarding-carrier-trap.md)
+§O5, which first named the catch-all mislabel as a lever but left it unimplemented
+while that session's work went to the coverage-scope fixes (plugin-aware +
+discovery-seed).
+
+## Summary
 
 **WD1 outcome (2026-07-06) — implemented, perf-neutral, and honestly modest.**
 WD1 propagates a local / ivar binding's origin to a later bare `x` / `@x`
@@ -50,13 +36,6 @@ halves the residual null bucket (2,550→1,356). But it buys provenance
 WD6 is enriching those roots (see the WD6 working decision). WD1 is retained: it
 is correct, precision-additive, perf-neutral, and the binding-propagation half of
 the lookup WD6 shares.
-
-Grounding: the [2026-07-06 Mastodon coverage/provenance note](../notes/20260706-mastodon-coverage-provenance-and-siggen-rbs-validity.md)
-§2 (measurement + the two engine gaps G1/G2) and the
-[2026-07-04 Rails onboarding note](../notes/20260704-rails-coverage-onboarding-carrier-trap.md)
-§O5, which first named the catch-all mislabel as a lever but left it unimplemented
-while that session's work went to the coverage-scope fixes (plugin-aware +
-discovery-seed).
 
 ## Context
 

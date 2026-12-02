@@ -1,8 +1,6 @@
 # ADR-125 — Plugin-declared per-invocation classes
 
-Status: **Accepted, 2026-10-22.** The maintainer chose this design (option A) for v0.4.6 on #575. Two
-manifest fields, the `Registry` aggregates, the narrowed `def.ivar-write-mismatch` and rigor-actionpack's
-declarations land together for #575. rigor-actionmailer's declaration followed in #2308.
+Status: **Accepted, 2026-10-22.**
 
 Archetype: deliberative. Stakes: mid. The change is additive to the plugin contract and only ever
 withholds a finding, but it widens what plugins can say to an engine rule.

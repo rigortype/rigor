@@ -1,6 +1,6 @@
 # ADR-124 — The editor publish seeds cross-file discovery
 
-Status: **Accepted, 2026-10-20** (the maintainer approved the recommended option). Implemented in [#2164](https://github.com/rigortype/rigor/pull/2164); the limits listed under § "Consequences" are follow-ups.
+Status: **Accepted, 2026-10-20.**
 
 Grounding: [#2147](https://github.com/rigortype/rigor/issues/2147); the measurement in § "Consequences".
 

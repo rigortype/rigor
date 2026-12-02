@@ -1,11 +1,6 @@
 # ADR-105 — PR landing flow: sequential merges and changelog fragments
 
-Status: **Accepted, 2026-09-01.** Both halves land with this ADR: the sequential-landing norm is in
-`AGENTS.md` § "Commit and PR Etiquette", and the `changelog.d/` fragment mechanism ships here (the
-directory, the gate `spec/docs/changelog_fragments_spec.rb`, and the consolidation step in the
-`rigor-release-prep` skill). The `merge=union` attribute from
-[PR #500](https://github.com/rigortype/rigor/pull/500) is retained as prep-time insurance; the
-expectation it encoded is corrected below.
+Status: **Accepted, 2026-09-01.**
 
 ## Context
 

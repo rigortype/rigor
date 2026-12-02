@@ -1,24 +1,18 @@
 # ADR-108 — Type provenance for agents: the `rigor-type-oracle` skill and the adopting project's contract
 
-Status: **Accepted, 2026-09-08 — implemented by [#826](https://github.com/rigortype/rigor/pull/826).**
-Ships `skills/rigor-type-oracle/` (body + three `references/` + a four-case eval suite), the contract
-paragraph `rigor-project-init` installs into an adopting project's `AGENTS.md` / `CLAUDE.md` (Phase 8a,
-`references/06-agent-contract.md`),
-and the catalogue wiring (`CATALOG_ORDER` in
-[`lib/rigor/cli/skill_describe.rb`](../../lib/rigor/cli/skill_describe.rb), `skills/README.md`, and the
-manual's "Start here", which goes from two skills to remember to three). ADR-107 is the repo-side twin:
-the same rule turned inward on Rigor's own tree, where it additionally forbids type-shaped comments.
-Nothing in the engine changes.
-
-**Amended by [ADR-131](131-declarations-are-contracts.md), 2026-11-11.** A fourth,
-contract-scoped source: what a declaration promises is settled by the library's documentation or the
-owner's answer, cited, and a declared `void` is not tightened to the body's value. The skill and its
-`AGENTS.md` fragment gain the matching section and bullet.
+Status: **Accepted, 2026-09-08.**
 
 Grounding: the five-model probe of 2026-09-08 recorded in § "Evidence" below, run over what is now
 `skills/rigor-type-oracle/evals/fixtures/budget_ledger.rb`;
 the oracle's own answers on that fixture, verified against the installed CLI and recorded in
 `references/01-oracle-commands.md`.
+
+## Summary
+
+**Amended by [ADR-131](131-declarations-are-contracts.md), 2026-11-11.** A fourth,
+contract-scoped source: what a declaration promises is settled by the library's documentation or the
+owner's answer, cited, and a declared `void` is not tightened to the body's value. The skill and its
+`AGENTS.md` fragment gain the matching section and bullet.
 
 ## Context
 

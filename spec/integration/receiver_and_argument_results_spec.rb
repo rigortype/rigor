@@ -72,7 +72,10 @@ RSpec.describe "a call that answers its receiver or an argument aliases it (#354
   {
     "a receiver result" => "def poke(x) = x.to_ary << 's'",
     "a block-form receiver result" => "def poke(x) = x.each { } << 's'",
-    "an argument result" => "def poke(x) = {}.fetch(:k, x) << 's'"
+    "an argument result" => "def poke(x) = {}.fetch(:k, x) << 's'",
+    # A hand-off is followed only for a value that IS the parameter, which a receiver result now is.
+    "a receiver result it hands on" => "def helper(y) = y << 's'\ndef poke(x); other = x.to_ary; helper(other); end",
+    "a block-form receiver result it hands on" => "def helper(y) = y << 's'\ndef poke(x) = helper(x.each { })"
   }.each do |label, callee|
     it "stays silent after a callee writes its parameter through #{label}" do
       expect(findings("#{callee}\ndef m; a = [1]; poke(a); a.last.bytesize; end\n")).to eq([])
@@ -96,7 +99,8 @@ RSpec.describe "a call that answers its receiver or an argument aliases it (#354
   end
 
   # Without a block each of these answers a new Enumerator, so `b` is no second name for `a`: the alias is recorded
-  # only for the block form, and `a` keeps its literal.
+  # only for the block form, and `a` keeps its literal. Guards: an Enumerator has no shape mutator for an alias to
+  # floor through, so these hold either way; `.receiver_result?`'s unit spec pins the block check itself.
   describe "the blockless form" do
     %w[each product([2]) combination(1) each_with_index each_slice(1)].each do |call|
       it "keeps the receiver's literal after a write through a blockless #{call}" do

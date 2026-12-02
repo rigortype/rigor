@@ -5,6 +5,7 @@ require_relative "incremental"
 require_relative "incremental_run_slot"
 require_relative "incremental_run_slot/write_guard"
 require_relative "plugin_fact_fingerprint"
+require_relative "pre_eval_publication"
 require_relative "run_disclosure_ledger"
 require_relative "source_rbs_gate"
 require_relative "../cache/file_digest"
@@ -124,6 +125,7 @@ module Rigor
         # Diffed on a recheck to find every constant whose PUBLISHED answer could have moved, which satisfies
         # the `constant:` edges a reader records at every reference, resolved or not.
         @constant_decls = {}
+        @pre_eval_publication = PreEvalPublication.new(nil) # issue #3535 — unknown until a run or a restore
         # ADR-89 WD2 — per-def observed-key return summaries: [path, symbol] => { keys:, returns:, effects:,
         # guard_constants: }.
         # Harvested from the ADR-84 return memo after each run; drives the behavioural-stability gate.
@@ -275,7 +277,7 @@ module Rigor
         @effect_collections = runner.effect_collections_by_path
         @effects_identity = current_effects_identity
         @effect_plugin_digest = effect_plugin_digest_of(runner)
-        @synthetic_surface_digest = synthetic_surface_digest_of(runner)
+        adopt_run_surfaces(runner)
         @cache = per_file(runner.per_file_diagnostics)
         @plugin_reads = plugin_reads_of(runner, @analyzed)
         @plugin_disclosures = RunDisclosureLedger.from(runner.analysis_disclosures.slice(*@analyzed))
@@ -302,11 +304,13 @@ module Rigor
         fresh_params = fresh_param_table(current, changed, added, removed)
         param_files, param_pairs = param_seed_invalidation(fresh_params)
         affected = affected_closure(changed, added, removed, param_files, param_pairs)
+        # Issue #3535 — and again while it serves a reader of a `pre_eval:` constant whose published type moved.
         affected, analyze_set, runner, merged, reused =
-          run_settled_closure(affected, [current, previous, removed], fresh_params)
-        if served_effects_stale?(runner, reused) || synthetic_surface_moved?(runner, reused)
-          return rebaseline_recheck(changed, added, removed)
-        end
+          @pre_eval_publication.settle(affected, @negative_dependents) do |closure|
+            run = run_settled_closure(closure, [current, previous, removed], fresh_params)
+            run unless served_effects_stale?(run[2], run[4]) || synthetic_surface_moved?(run[2], run[4])
+          end
+        return rebaseline_recheck(changed, added, removed) if runner.nil?
 
         absorb(runner, current, analyze_set, removed)
         @param_table = fresh_params
@@ -1088,6 +1092,7 @@ module Rigor
         @plugin_reads = payload.plugin_reads
         @plugin_disclosures = RunDisclosureLedger.load(payload.plugin_disclosures)
         @synthetic_surface_digest = payload.synthetic_surface_digest # the plugin-built ADR-16 index (PR #2286 M1)
+        @pre_eval_publication = PreEvalPublication.new(payload.pre_eval_publication)
       end
 
       # ADR-46 slice 3 / issue #644 — the structural tier's negative-edge state: the per-consumer missed
@@ -1116,6 +1121,7 @@ module Rigor
           run_level_rows: @run_level_rows,
           effect_plugin_digest: @effect_plugin_digest,
           synthetic_surface_digest: @synthetic_surface_digest,
+          pre_eval_publication: @pre_eval_publication.keys,
           plugin_reads: @plugin_reads,
           plugin_disclosures: @plugin_disclosures.to_h,
           discovery_digests: @discovery_digests
@@ -1243,7 +1249,7 @@ module Rigor
         # Issues #796 / #794 — the recheck's own snapshots already carry the replayed rows folded together
         # with anything its closure demanded for itself, so this is the same union the next run replays.
         @run_level_rows = runner.run_level_rows
-        @synthetic_surface_digest = synthetic_surface_digest_of(runner)
+        adopt_run_surfaces(runner)
         refresh_gated_state(runner, analyze_set)
         refresh_effect_collections(runner, analyze_set)
       end
@@ -1968,6 +1974,11 @@ module Rigor
 
       def synthetic_surface_digest_of(runner)
         runner.synthetic_method_index&.surface_digest
+      end
+
+      def adopt_run_surfaces(runner)
+        @synthetic_surface_digest = synthetic_surface_digest_of(runner)
+        @pre_eval_publication = PreEvalPublication.of(runner)
       end
 
       # The answer {#recheck} gives when {#discovery_moved?}, {#served_effects_stale?} or {#synthetic_surface_moved?}:

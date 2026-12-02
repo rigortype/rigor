@@ -76,7 +76,8 @@ RSpec.describe Rigor::Reflection::LocalBinding do
       "a regexp named capture" => ["/(?<cap>.)/ =~ s; ⟨cap", ["cap", 4], :local],
       "multiple assignment" => ["a, (b, c) = 1; ⟨c", ["c", 7], :local],
       "an op-assign as the first write" => ["x ||= 1; ⟨x", ["x", 0], :local],
-      "a body written before its loop condition" => ["begin; y = 1; end while ⟨y", ["y", 7], :local]
+      "a body written before its loop condition" => ["begin; y = 1; end while ⟨y", ["y", 7], :local],
+      "a modifier body written before its condition's write" => ["x = 1 if (x = 2); ⟨x", ["x", 0], :local]
     }.each do |label, (marked, expected, kind)|
       it "answers #{label}" do
         expect(declaration_of(marked)).to eq(expected)
@@ -189,6 +190,12 @@ RSpec.describe Rigor::Reflection::LocalBinding do
       reflective = described_class.index(root).to_h { |binding| [binding.name, binding.reflective?] }
 
       expect(reflective).to eq(x: true, y: true, z: false)
+    end
+
+    it "is false for the outer scope's locals when the call is in a def" do
+      root, = parse("x = 1; def m; binding; end")
+
+      expect(described_class.index(root).first.reflective?).to be(false)
     end
 
     it "is false for a block's own local when the call is in the enclosing scope" do

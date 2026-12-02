@@ -2,6 +2,11 @@
 
 Status: **Accepted, 2026-05-29.**
 
+## Summary
+
+What the server speaks and serves is specified in [`docs/internal-spec/mcp.md`](../internal-spec/mcp.md),
+which binds; this ADR keeps the reasons.
+
 ## Context
 
 Rigor already ships a Language Server (`rigor lsp`, ADR-19) that exposes its analysis

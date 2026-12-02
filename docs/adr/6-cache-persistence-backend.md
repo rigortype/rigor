@@ -2,6 +2,9 @@
 
 Status: **Accepted, 2026-05-23.**
 
+Grounding: The working decision was recorded for the v0.0.8 implementation and ratified when the RBS environment cache,
+per-process memo, and Monitor-safe thread layer landed in v0.1.4.
+
 ## Context
 
 [ADR-2 § "Registration, Configuration, and Caching"](2-extension-api.md)

@@ -16,7 +16,7 @@ idiom, the phrase **"as of this writing"** (`inference-budgets.md`'s unwired `bu
 table already used it), and admits both statuses.
 
 **Amendment (2026-07-25) — a second class, found by finishing the sweep (WD6).** The carry-over
-above ("`internal-spec`'s other documents were not swept") was worked through
+in § Consequences ("`internal-spec`'s other documents were not swept") was worked through
 ([#163](https://github.com/rigortype/rigor/issues/163); ledger:
 [`docs/notes/20260725-internal-spec-status-fidelity-sweep.md`](../notes/20260725-internal-spec-status-fidelity-sweep.md)).
 The *claimed-but-never-implemented* class recurred exactly once —

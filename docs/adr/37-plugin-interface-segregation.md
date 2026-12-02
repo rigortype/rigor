@@ -17,6 +17,11 @@ remain as a deprecated escape valve for backward compatibility. This ADR
 revises the *hook model* of ADR-2; it does not change the flow-contribution
 semantics ADR-1 owns.
 
+> **Partially superseded by [ADR-52](52-compiled-plugin-contribution-dispatch.md) (WD3), 2026-06-11.**
+> `flow_contribution_for` was deleted: all five production users migrated to the `dynamic_return` /
+> `type_specifier` DSL (`type_specifier` was later renamed `narrowing_facts`, ADR-80), and the hook raises
+> `ArgumentError` at load time if still defined.
+
 ## Context
 
 Rigor's plugin contract has grown two coexisting extension styles:

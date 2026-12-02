@@ -15,6 +15,15 @@ deliberative. Stakes: high
 (state-carrier restructure in the inference engine + traversal changes under
 correctness-critical rules; every slice gates on byte-identical diagnostics).
 
+## Summary
+
+Built-ins keep exact-node-class dispatch; plugin rules keep `is_a?` memo matching; the two accumulate into
+separate buckets (per-collector `results` / per-plugin `Result`s) assembled by their own diagnostic builders,
+so ordering and per-plugin error isolation are preserved by construction. The legacy per-collector `#collect`
+oracles, the main pass's inline `NodeWalker.each` oracle, and the standalone `RuleWalk` walk are RETAINED — the
+equivalence spec (extended to drive the converged walk, the main pass included) and `RIGOR_SHADOW_RULE_WALK=1`
+both depend on them.
+
 ## Context
 
 The pre-release architecture re-review found the engine's foundation sound

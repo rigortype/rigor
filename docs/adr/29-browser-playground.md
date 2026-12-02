@@ -8,7 +8,7 @@ Records the decision to build a browser-based Rigor playground — a
 text editor that shows real-time diagnostics and `annotate`-style
 type comments — and how it should be hosted. Two approaches were
 evaluated: a fully in-browser WASM runtime (`ruby.wasm`) and a
-server-side API fronted by a static site. The **server-side API** is
+server-side API fronted by a static site. The **server-side API** was, on 2026-05-23,
 the accepted short-term path; a concrete set of gating conditions
 (WD6) defines when migration to in-browser WASM becomes viable.
 
@@ -27,6 +27,10 @@ the equivalent per-rule override) so the new
 `:warning` — surfacing it, but de-emphasising exactly the example
 most likely to be the user's first interaction with the
 Playground.
+
+Since the `ruby.wasm` build shipped on 2026-06-14/15, the docs site (`rigor.typedduck.fail`) fetches and
+serves it as a static asset, so the public playground runs **fully in-browser** with no backend. The local
+`rigor playground` CLI command keeps the Option-B Rack backend.
 
 ## Context
 

@@ -9,6 +9,34 @@ Grounding: the [2026-07-06 Mastodon coverage/provenance note](../notes/20260706-
 while that session's work went to the coverage-scope fixes (plugin-aware +
 discovery-seed).
 
+## Summary
+
+**WD1 outcome (2026-07-06) — implemented, perf-neutral, and honestly modest.**
+WD1 propagates a local / ivar binding's origin to a later bare `x` / `@x`
+receiver read (`Scope#local_origins` / `#ivar_origins` side-tables, set at
+assignment, consulted by `ProtectionScanner` when the receiver's own node has no
+origin). It is perf-neutral — Mastodon `lib` allocations move +0.1% (27.54M vs
+master's 27.51M; the `make bench-perf` gate fails only because its committed
+baseline, 19.77M / 16.6s wall, is stale — master itself fails it at the same
+27.5M / 7.2s). But the coverage payoff is **smaller than the "primary lever"
+framing predicted**: on Mastodon app+lib it moves ~**322 sites out of the null
+(no-cause) bucket** (null 2,872→2,550), ratio unchanged. The reason, found by
+adjudicating the residual: the dominant catch-all receivers are **not** bare
+local/ivar reads (those are the small null bucket WD1 addresses) but
+**intermediate-expression / chain receivers** — `signed_request_account.uri[…]`
+(the `[]` receiver is a call chain), `account_id_param.present?` (the receiver is
+a method call), `Status.tagged_with(tag.id)`. A chain link's `.foo` dispatched on
+a `Dynamic` receiver recorded *nothing* on its result and lost the upstream cause.
+So the evidenced next lever, **WD6 — chain-origin inheritance** (a dispatch on a
+`Dynamic` receiver inheriting the receiver's origin onto its result, so provenance
+survives a method chain), **then landed too** — perf-neutral, and it more than
+halves the residual null bucket (2,550→1,356). But it buys provenance
+*completeness*, not tractability *actionability*: most propagated causes are
+`unsupported_syntax` because the chain roots record it, so the next lever after
+WD6 is enriching those roots (see the WD6 working decision). WD1 is retained: it
+is correct, precision-additive, perf-neutral, and the binding-propagation half of
+the lookup WD6 shares.
+
 ## Context
 
 `coverage --protection` ([ADR-63](63-type-protection-coverage.md)) ranks the

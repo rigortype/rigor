@@ -11,7 +11,7 @@ Grounding:
   independent design reviews agreed on;
 - [#2773](https://github.com/rigortype/rigor/pull/2773) and [#2782](https://github.com/rigortype/rigor/issues/2782):
   the same defect class in the ADR-84 return memo.
-
+ Accepted by the maintainer after three adversarial review rounds.
 ## Context
 
 Profiling-driven tuning ran out in [#1507](https://github.com/rigortype/rigor/issues/1507). A census then found the

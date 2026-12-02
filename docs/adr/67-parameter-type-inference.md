@@ -24,8 +24,8 @@ arguments. **Measured** (`coverage --protection`, `lib`): faraday 0.2129 → 0.2
 protected sites; +6 of them from the fixpoint over single-level), haml 0.3188 → 0.3842
 (+105 sites; +6 from the fixpoint) — haml's `compile(node)`-style compiler chain (methods
 called with constructed AST nodes) is the sweet spot, the cited `env` / `numeric` clusters
-are not. The `check`-walk wiring (and with it the WD1 in-body provenance *mark*) is the
-remaining follow-up, budget-gated per the cost discussion below.
+are not. The `check`-walk wiring (and with it the WD1 in-body provenance *mark*) was, as of
+2026-06-16, the remaining follow-up, budget-gated per the cost discussion below.
 
 **WD3 argument-shape extension (2026-07-06).** The original collector only inferred a
 method whose parameter list was *entirely* required-positional

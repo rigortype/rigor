@@ -51,7 +51,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-34 | [Toplevel Unresolved Implicit-self Calls Warn by Default](34-toplevel-unresolved-self-call-default.md) | Accepted, 2026-05-29; partially superseded by ADR-52 |
 | ADR-35 | [Override Signature Compatibility (Liskov signature rule)](35-override-signature-compatibility.md) | Accepted, 2026-05-29 |
 | ADR-36 | [Macro-substrate Nested-class Emission Tier (Mangrove `Enum`)](36-mangrove-enum-nested-class-emission.md) | Accepted, 2026-05-30 |
-| ADR-37 | [Plugin Interface Segregation (narrow extension protocols)](37-plugin-interface-segregation.md) | Accepted, 2026-06-02 |
+| ADR-37 | [Plugin Interface Segregation (narrow extension protocols)](37-plugin-interface-segregation.md) | Accepted, 2026-06-02; partially superseded by ADR-52 |
 | ADR-38 | [Plugin-declared Additional Initializers](38-additional-initializers.md) | Accepted, 2026-06-02 |
 | ADR-39 | [Plugins may invoke their target library's safe methods directly](39-plugin-target-library-invocation.md) | Accepted, 2026-06-02 |
 | ADR-40 | [`config_schema` declared defaults (`{kind:, default:}`)](40-config-schema-defaults.md) | Accepted, 2026-06-02 |
@@ -66,7 +66,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-49 | [ADR authoring guidelines (a rubric for necessary-and-sufficient ADRs)](49-adr-authoring-guidelines.md) | Accepted, 2026-06-05; partially superseded by ADR-133 |
 | ADR-50 | [Release engineering and stability strategy (v0.2.0 → v1.0.0)](50-release-engineering-and-stability-strategy.md) | Proposed (v0.2.0 release-engineering trial; v1.0.0 hard contract freeze) |
 | ADR-51 | [CI-native diagnostic output formats](51-ci-diagnostic-output-formats.md) | Accepted, 2026-06-06 |
-| ADR-52 | [Compiled plugin contribution dispatch](52-compiled-plugin-contribution-dispatch.md) | Accepted, 2026-06-10; partially supersedes ADR-11 and ADR-34 |
+| ADR-52 | [Compiled plugin contribution dispatch](52-compiled-plugin-contribution-dispatch.md) | Accepted, 2026-06-10; partially supersedes ADR-11, ADR-34 and ADR-37 |
 | ADR-53 | [Scope discovery-index separation + check-rule walk consolidation](53-scope-discovery-index-separation.md) | Accepted, 2026-06-11; partially superseded by ADR-116 |
 | ADR-54 | [Cache slimming: definitions-blob retirement, payload compression, default eviction](54-cache-slimming.md) | Accepted, 2026-06-10; partially supersedes ADR-6 and ADR-7 |
 | ADR-55 | [Recursive-method return-type precision](55-recursive-return-precision.md) | Accepted, 2026-06-11 |

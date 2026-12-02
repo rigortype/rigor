@@ -8,6 +8,10 @@ v1.0 vocabulary freeze in [ADR-50](50-release-engineering-and-stability-strategy
 
 ## Summary
 
+The plugin-author DSL verb `type_specifier` was renamed to `narrowing_facts`, survived as a warning-emitting
+alias through 0.2.x, and was **removed in 0.3.0** (after which it raised `NoMethodError` at class-definition
+time). The bundled minitest / sorbet / rspec plugins were migrated.
+
 The **carry-over this ADR deferred was decided at that removal, in favour of full consistency** — see the 0.3.0 addendum below.
 
 ## Context

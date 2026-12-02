@@ -21,7 +21,7 @@ full to reproduce a byte-identical result. On GitLab's configured subset
 This ADR designs a fast path that serves an unchanged project's whole
 result from cache, and records why the obvious implementation is unsound.
 
-The naive pre-analysis fingerprint was rejected (proven unsound by the `pundit_plugin_spec` cross-process regression); the sound record-and-validate design is implemented and verified — an unchanged Mastodon `app/models` (248 files) drops 11.6 s → 1.8 s (~6×), diagnostics byte-identical, `make verify` green.**
+The naive pre-analysis fingerprint was rejected (proven unsound by the `pundit_plugin_spec` cross-process regression); the sound record-and-validate design was implemented and verified at acceptance — an unchanged Mastodon `app/models` (248 files) dropped 11.6 s → 1.8 s (~6×), diagnostics byte-identical, `make verify` green.
 
 ## Context — what a run's diagnostics depend on
 

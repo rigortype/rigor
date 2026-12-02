@@ -7,7 +7,7 @@ Grounding:
 — fourteen spellings plus controls through the `rbs-inline` gem, rbs 4.2.0's `RBS::InlineParser`, and
 Steep 2.0.0 in inline mode, with the probe script and the Steepfile;
 [#997](https://github.com/rigortype/rigor/issues/997) for the two failure modes of the naive spelling,
-independent of this ruling and in flight as [PR #1005](https://github.com/rigortype/rigor/pull/1005);
+independent of this ruling and then in flight as [PR #1005](https://github.com/rigortype/rigor/pull/1005);
 #998 for the defect WD5 makes the prerequisite, open with no PR at the time of writing.
 
 ## Summary

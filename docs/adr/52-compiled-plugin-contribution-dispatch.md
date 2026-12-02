@@ -16,6 +16,9 @@ is byte-identical diagnostics).
 
 The previously-proposed option A (Singleton-typing discovered constants) and option B (AST-keyed gate form) are both unnecessary and rejected. **Partially supersedes [ADR-34](34-toplevel-unresolved-self-call-default.md)**'s open questions, which still name `flow_contribution_for` as the toplevel-DSL registration mechanism a Rake/`bin/*` fix would use.
 
+The node-major re-sort that WD4 describes was deliberately not taken: diagnostic order stays plugin-major
+(slice 6).
+
 ## Context
 
 Per-call plugin consultation is the engine's top plugin-related cost on
@@ -223,7 +226,7 @@ single `NodeWalker.each_with_ancestors` pass per file, allocating one
 `NodeContext` per node (today: one per matching rule,
 `plugin/base.rb` ~L419-427). Per-plugin `node_file_context` builders still run
 once per (plugin, file); rule blocks still `instance_exec` on their own plugin.
-Diagnostic order changes from plugin-major to node-major — the runner sorts
+Diagnostic order changes from plugin-major to node-major (not taken; see § Summary) — the runner sorts
 per-file plugin diagnostics before emission (they are already
 location-sorted downstream), keeping output stable.
 

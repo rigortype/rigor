@@ -10,6 +10,10 @@ Grounding: the design session of 2026-10-09 on #1664 and #1667, probes on master
 ADR-49 archetype: deliberative; stakes: mid (the false-positive envelope of every refined call, plus a
 public plugin-manifest field).
 
+## Summary
+
+The normative rules are in `docs/internal-spec/inference-engine.md` § "Ruby refinements".
+
 ## Context
 
 #1120 taught Rigor where a Ruby refinement is in effect, but only to **silence**

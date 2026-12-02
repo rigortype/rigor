@@ -27,6 +27,13 @@ definitions, its ancestors, and cross-file project classes — so the
 resolved method's inferred return type and parameter contract become
 visible at the call site.
 
+The external WD4 corpus FP gate ran on 2026-06-14 ([note](../notes/20260614-adr24-slice4-self-undefined-fp-eval.md)):
+the rule **stays `:off` — not promotable**. It found ~454 corpus firings, ~all false positives. The dominant
+`Object`/`BasicObject` self-type-fallback class (287) was then excluded, but the abstract / template-method
+base-class pattern (a base calls a method its subclasses implement) remained a false positive under the
+per-class gate. Gate widening to superclass/include chains is deferred (it would only enlarge that class).
+Subclass-aware gating shipped later (`CheckRules#method_defined_on_known_subclass?`).
+
 ## Context
 
 Confirmed empirically with `rigor type-of` against
@@ -495,7 +502,7 @@ positionals` called an undefined `required_name`, so `|a, *b, c|`-shaped
 block params raised `NoMethodError`; fixed). It is authored `:warning` but
 mapped to `:off` in every profile; `severity_overrides:` opts in.
 
-**Remaining:** the external WD4 corpus FP gate before any default-on, then
+**Remaining** (as written before the gate ran on 2026-06-14; see § Summary): the external WD4 corpus FP gate before any default-on, then
 widening the gate to superclass / include chains (each requires the
 engine to confirm the full ancestor chain resolved — record that
 completeness at the recorder, the same "collect, don't recompute" route).

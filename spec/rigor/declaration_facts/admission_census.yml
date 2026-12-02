@@ -249,6 +249,7 @@ members:
     - lib/rigor/analysis/check_rules/wrong_arity.rb
     - lib/rigor/analysis/incremental_session.rb
     - lib/rigor/analysis/runner.rb
+    - lib/rigor/inference/definer_candidates.rb
     - lib/rigor/inference/definer_resolution.rb
     - lib/rigor/inference/refined_dispatch/class_object.rb
     - lib/rigor/inference/refined_dispatch/constructed_class.rb
@@ -268,6 +269,8 @@ members:
       - existence
       lib/rigor/analysis/runner.rb:
       - paired_copy
+      lib/rigor/inference/definer_candidates.rb:
+      - existence
       lib/rigor/inference/definer_resolution.rb:
       - consults_contested
       lib/rigor/inference/refined_dispatch/class_object.rb:
@@ -308,6 +311,7 @@ members:
     - lib/rigor/analysis/runner.rb
     - lib/rigor/inference/definer_resolution.rb
     - lib/rigor/inference/self_call_ivar_writes.rb
+    - lib/rigor/reflection/method_definers.rb
     copies:
     - lib/rigor/inference/project_seed_tables.rb
   discovered_refinements:

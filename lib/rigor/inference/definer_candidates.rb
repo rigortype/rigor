@@ -53,10 +53,8 @@ module Rigor
       end
 
       TAINTS = %i[set_unknown_mark hook_on_chain removal object_extension].freeze
-      # The causes after which {Scope::ResolutionChain#settle} has stood, so a fork is not in doubt.
-      SETTLED_CAUSES = [nil, :possible, :absent, :singleton_hook].freeze
       EMPTY = [].freeze
-      private_constant :SETTLED_CAUSES, :EMPTY
+      private_constant :EMPTY
 
       # The walk's working state for one `(chain, name)`.
       Walk = Struct.new(:hits, :stray, :ran_off)
@@ -68,19 +66,19 @@ module Rigor
       # the existence table (an `attr_*`, an alias, a literal `define_method`). A bare `private :foo` is not a
       # definer. It is the `:site` question's predicate.
       def records?(scope, entry, method_name)
+        owner = entry.name
         if entry.side == :singleton
-          scope.singleton_def_for(entry.name,
-                                  method_name) || scope.discovered_method?(entry.name, method_name, :singleton)
+          scope.singleton_def_for(owner, method_name) || scope.discovered_method?(owner, method_name, :singleton)
         else
-          scope.user_def_for(entry.name, method_name) || scope.discovered_method?(entry.name, method_name, :instance)
+          scope.user_def_for(owner, method_name) || scope.discovered_method?(owner, method_name, :instance)
         end
       end
 
-      # `declined` is the `:site` read's verdict on the same arguments, `implicit` answers whether the implicit
-      # tail may define the name, and the block answers whether a hit is a possible definer.
-      def build(scope, chain, method_name, from, declined, implicit, &)
+      # `declined` is the `:site` read's verdict on the same arguments and `open` whether the chain's order is not
+      # a fact for the name (both are {DefinerResolution}'s to decide: they read `settle`'s inputs). `implicit`
+      # answers whether the implicit tail may define the name, and the block whether a hit is a possible definer.
+      def build(scope, chain, method_name, from, declined, open, implicit, &)
         name = method_name.to_sym
-        open = order_open?(scope, chain, name, declined)
         walk = walk(scope, chain, name, from, open, &)
         hits = walk.hits
         set_unknown = chain.unnamed_mixin?
@@ -93,15 +91,6 @@ module Rigor
                        implicit_tail: walk.ran_off && implicit.call, known: declined.nil?,
                        tainted: TAINTS.select.with_index { |_taint, index| taints[index] }.freeze,
                        declined: declined, incomplete: incomplete(scope, chain, name, from, walk, open))
-      end
-
-      # Whether the chain's order is not a fact for the name: an order mark the name does not discharge, or a fork
-      # the read did not settle. A cause that precedes the settling (`:external`, a cut, a stray copy) leaves a fork
-      # unsettled.
-      def order_open?(scope, chain, name, declined)
-        return true if chain.forks.positive? && !SETTLED_CAUSES.include?(declined)
-
-        chain.order_marks.any? { |mark| !Scope::ResolutionChain::Relevance.discharged?(scope, chain, mark, name) }
       end
 
       # The hits from `from`: every recording entry where the order is open, else the first and, while the last one
@@ -188,20 +177,12 @@ module Rigor
       # The names carrying the module mark whose instance side records `name` and that the block accepts, sorted.
       def recording_modules(scope, name)
         Analysis::DependencyRecorder.read_name(:defines, name.to_s) if Analysis::DependencyRecorder.active?
-        discovery = scope.discovery
-        found = discovery.discovered_parameter_envelopes.filter_map do |owner, bucket|
+        found = scope.discovered_parameter_envelopes.filter_map do |owner, bucket|
           next unless bucket.key?(Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK) && yield(owner, bucket)
 
-          owner if instance_recorded?(discovery, owner, name)
+          owner if scope.user_def_for(owner, name) || scope.discovered_method?(owner, name, :instance)
         end
         found.sort.freeze
-      end
-
-      def instance_recorded?(discovery, owner, name)
-        return true if discovery.discovered_def_nodes[owner]&.key?(name)
-
-        recorded = discovery.discovered_methods[owner]&.[](name)
-        [:instance, Scope::DiscoveryIndex::METHOD_KIND_BOTH].include?(recorded)
       end
 
       # Each external entry that may answer: ahead of the last hit (every entry when nothing closes the walk), and,
@@ -244,8 +225,8 @@ module Rigor
         SingletonHookDecline.decline?(scope, chain, name, from, [last]) ? :singleton_hook : nil
       end
 
-      private_class_method :order_open?, :walk, :removes?, :removal?, :hook_on_chain?, :defines_hook?,
-                           :off_chain_modules, :object_extended, :recording_modules, :instance_recorded?, :externals,
+      private_class_method :walk, :removes?, :removal?, :hook_on_chain?, :defines_hook?,
+                           :off_chain_modules, :object_extended, :recording_modules, :externals,
                            :external_standing, :rbs_known?, :incomplete
     end
   end

@@ -93,8 +93,24 @@ module Rigor
         hits = standing_hits(scope, chain, method_name, from, site_answer(scope, method_name), nil)
         declined = hits.is_a?(Symbol) ? hits : collapse_cause(hits)
         implicit = -> { implicit_object_answers?(scope, chain, method_name) }
-        DefinerCandidates.build(scope, chain, method_name, from, declined, implicit) do |hit|
+        open = order_open?(scope, chain, method_name, declined)
+        DefinerCandidates.build(scope, chain, method_name, from, declined, open, implicit) do |hit|
           possible?(scope, hit, method_name, nil)
+        end
+      end
+
+      # The causes after which {Scope::ResolutionChain#settle} has stood, so a fork is not in doubt.
+      SETTLED_CAUSES = [nil, :possible, :absent, :singleton_hook].freeze
+      private_constant :SETTLED_CAUSES
+
+      # Whether the chain's order is not a fact for the name: an order mark the name does not discharge, or a fork
+      # the read did not settle. A cause that precedes the settling (`:external`, a cut, a stray copy) leaves a fork
+      # unsettled. Where it is not, {DefinerCandidates} lists every entry that records the name.
+      def order_open?(scope, chain, method_name, declined)
+        return true if chain.forks.positive? && !SETTLED_CAUSES.include?(declined)
+
+        chain.order_marks.any? do |mark|
+          !Scope::ResolutionChain::Relevance.discharged?(scope, chain, mark, method_name)
         end
       end
 
@@ -419,11 +435,12 @@ module Rigor
         found
       end
 
-      private_class_method :override_answer, :retro_position, :standing_hits, :candidates, :past_fold_copies,
-                           :decided, :external_ahead?, :implicit_object_answers?, :project_tail_defines?,
-                           :external_lacks?, :outcomes, :collapse, :collapse_cause, :possible?,
-                           :default_answer, :definer_answer, :visibility_answer, :site_answer, :side_visibility,
-                           :self_extended_copy_visibility, :module_function_row?, :visibility_slot, :first_hit
+      private_class_method :override_answer, :retro_position, :order_open?, :standing_hits, :candidates,
+                           :past_fold_copies, :decided, :external_ahead?, :implicit_object_answers?,
+                           :project_tail_defines?, :external_lacks?, :outcomes, :collapse, :collapse_cause,
+                           :possible?, :default_answer, :definer_answer, :visibility_answer, :site_answer,
+                           :side_visibility, :self_extended_copy_visibility, :module_function_row?, :visibility_slot,
+                           :first_hit
     end
   end
 end

@@ -94,9 +94,10 @@ module Rigor
       end
 
       # The hits from `from`: every recording entry where the order is open, else the first and, while the last one
-      # found is possible or removes the name, the next. On the singleton side a class entry answering through a
-      # copy the extends fold made is skipped (the module that wrote the `def` answers at its own position), and a
-      # stray copy is kept and flagged.
+      # found is possible or removes the name, the next. The walk has run off the chain when no hit is certain (none
+      # at all, or each possible or removing the name): Ruby may then find nothing on the chain. On the singleton side
+      # a class entry answering through a copy the extends fold made is skipped (the module that wrote the `def`
+      # answers at its own position), and a stray copy is kept and flagged.
       def walk(scope, chain, name, from, open)
         walk = Walk.new([], false, true)
         entries = chain.entries
@@ -110,10 +111,10 @@ module Rigor
 
           walk.stray ||= kind == :stray
           walk.hits << hit
-          next if open || yield(hit) || removes?(scope, entry.name, name)
+          next if yield(hit) || removes?(scope, entry.name, name)
 
           walk.ran_off = false
-          break
+          break unless open
         end
         walk
       end

@@ -164,6 +164,18 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
         extend Q if ENV["Q"]
       end
     RUBY
+    fixture("singleton_hook_behind_the_read", <<~RUBY, side: :singleton, expect: :refuses, known: false),
+      module M
+        def self.included(base) = base.extend(ClassMethods)
+        module ClassMethods; def other = 1; end
+      end
+      module Q; def greet = :q; end
+      class C
+        include M
+        def self.greet = :c
+        extend Q if ENV["Q"]
+      end
+    RUBY
     fixture("truncated_chain", "#{CHAIN_OF_102}class K0; def greet = :root; end\nclass K101; def near = 1; end\n",
             klass: "K101", expect: :refuses, known: false)
   ].freeze
@@ -249,7 +261,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
       class Base; def self.inherited(sub) = sub.class_eval { prepend P7 }; end
       class C < Base; def greet = :c; end
     RUBY
-    fixture("singleton_prepend_splat", <<~RUBY, side: :singleton, expect: :refuses, tainted: [:set_unknown_mark]),
+    fixture("singleton_prepend_splat", <<~RUBY, side: :singleton, tainted: [:set_unknown_mark], note: "s1"),
       module SP; def greet = :sp; end
       MODS = [SP].freeze
       class C

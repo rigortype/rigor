@@ -194,14 +194,16 @@ RSpec.describe "definition witness (owner level)" do
     end
 
     it "names why a set may miss a definer on the chain" do
-      incomplete = %w[truncated_chain singleton_prepend_splat own_def stray_copy
-                      stray_copy_behind_the_read].to_h do |id|
+      ids = %w[truncated_chain sf_hook_extend own_def stray_copy singleton_prepend_splat stray_copy_behind_the_read
+               singleton_hook_behind_the_read]
+      incomplete = ids.to_h do |id|
         set = definers(fixture(id)).candidate_set
         [id, id.end_with?("the_read") ? [set.incomplete, set.declined] : set.incomplete]
       end
-      expect(incomplete).to eq("truncated_chain" => :chain_truncated, "singleton_prepend_splat" => :singleton_hook,
-                               "own_def" => nil, "stray_copy" => :stray_copy,
-                               "stray_copy_behind_the_read" => %i[stray_copy unsettled_marks])
+      expect(incomplete).to eq("truncated_chain" => :chain_truncated, "sf_hook_extend" => :singleton_hook,
+                               "own_def" => nil, "stray_copy" => :stray_copy, "singleton_prepend_splat" => nil,
+                               "stray_copy_behind_the_read" => %i[stray_copy unsettled_marks],
+                               "singleton_hook_behind_the_read" => %i[singleton_hook unsettled_marks])
     end
 
     it "stands behind a hit ahead of the cut on a truncated chain" do

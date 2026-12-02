@@ -18,7 +18,7 @@ module Rigor
       # unresolved `singleton(X)` keeps the translator's reading.
       #
       # {.selecting} hands the selector the overloads rewritten where a parameter needs it and maps the selected
-      # rewrites back, so the return translation and the argument binding (`RbsDispatch#singleton_param_binding`)
+      # rewrites back, so the return translation and the argument binding (`RbsDispatch::TypeVarBinding`)
       # still read the declared `singleton(T)`.
       module SingletonTypeParams
         module_function

@@ -254,7 +254,7 @@ Worked collapse (a real shape this repo produces):
   short-circuited when the subclass name is absent from the RBS environment, so
   no ancestor walk ran (the edge was recorded in `Scope#discovered_superclasses`
   but never consulted by `RbsDispatch`). The fix threads the analysis `scope`
-  into `RbsDispatch.lookup_method` and resolves against the ancestor's RBS ...
+  into `RbsDispatch::MethodLookup.lookup_method` and resolves against the ancestor's RBS ...
 
 # ✓ release-style, after the rewrite
 - **[engine]** RBS-complete ancestor resolution: `rigor check` now resolves a

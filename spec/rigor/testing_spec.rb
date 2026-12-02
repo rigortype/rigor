@@ -59,7 +59,7 @@ RSpec.describe Rigor::Testing do
     end
 
     # Issue #1173 — the documented shape: `include Rigor::Testing` on a discovered-only class, bare
-    # calls. The call resolves through the included-module arm of `RbsDispatch#lookup_method` and the
+    # calls. The call resolves through the included-module arm of `RbsDispatch::MethodLookup.lookup_method` and the
     # argument-position binding applies because that path carries the scope the old analysis assumed
     # was absent.
     it "carries the argument type through a bare call on a discovered-only includer" do

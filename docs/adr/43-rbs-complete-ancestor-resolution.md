@@ -70,8 +70,8 @@ three facts:
 ### Why the gap exists, and why it is load-bearing
 
 Located at
-[`rbs_dispatch.rb` `lookup_method`](../../lib/rigor/inference/method_dispatcher/rbs_dispatch.rb)
-(~L270): dispatch on a `Nominal[Sub]` receiver calls
+[`RbsDispatch::MethodLookup.lookup_method`](../../lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb):
+dispatch on a `Nominal[Sub]` receiver calls
 `instance_method_definition("Sub", …)`, which fails immediately because the
 Ruby-source subclass name is absent from the RBS environment's `class_decls`
 (`rbs_loader.rb` ~L968). **No ancestor walk runs** — the RBS

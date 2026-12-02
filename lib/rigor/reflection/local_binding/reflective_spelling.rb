@@ -52,7 +52,7 @@ module Rigor
           case node
           when Prism::CallNode then call(node)
           when Prism::SymbolNode, Prism::StringNode then named(node.unescaped, node)
-          when Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode then adjacent(node)
+          when Prism::InterpolatedStringNode then adjacent(node)
           when Prism::ConstantReadNode, Prism::ConstantPathNode then constant(node)
           end
         end

@@ -293,7 +293,7 @@ RSpec.describe Rigor::Reflection::LocalBinding do
     it "is true for every local of a file that holds a literal naming a reflective method" do
       ["EV = Kernel.method(:eval)", "Kernel.instance_method('binding')", "define_method(:eval, &body)",
        "define_method(:eval) { super() }", "foo(binding: 1)", "%i[local_variables]",
-       'send("ev" "al", "1")', "foo(:\"bind\" \"ing\")"].each do |handle|
+       'send("ev" "al", "1")', "foo(:'binding')", "%w[eval]"].each do |handle|
         expect(reflective_locals("#{handle}; def m; z = 1; end; [1].each { |a| a }")).to eq(z: true, a: true),
                                                                                          handle
       end

@@ -160,7 +160,7 @@ where status can rot.
 > #3505's gate lands, it is generated and a spec compares it byte-for-byte.
 > Until then it is hand-derived to that rule. Legacy rows keep this WD's
 > hand-derived cell until #3505 empties the legacy list. The 200-character cap
-> stands.
+> stands. (Both conditions were met by 2026-12-02: every cell is generated.)
 
 This index gets the looser budget because its reader is different: it is read on
 demand, by someone already looking for an ADR, and the extra ~100 characters buy

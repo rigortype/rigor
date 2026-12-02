@@ -46,9 +46,7 @@ module AdrStatus
   DATED_HEADING = /\A#+ Amendment\b/
   # ADR-133 § Amendment 2026-12-02 (A1): an ADR keeps no progress history of its own, at any heading level.
   HISTORY_HEADING = /\A#+ Status as of\b/
-  # A2: a proposal reads `Proposed` in its Draft PR and must not land. The gate passes `Proposed` only where
-  # nothing can land from: a draft `pull_request` run in CI, or a local run outside Actions. Every other CI run
-  # fails it: the ready PR run (whose attestation the merge queue reuses), merge_group, push and schedule.
+
   # WD4 item 4. A Rigor reference is a `#N` that no other tracker's word precedes, or a link into
   # rigortype/rigor; the phrases are only the ones that state an issue's state.
   RIGOR_REFERENCE = %r{(?<!Bug |Feature |Misc )(?<![\w/&])#\d{2,}\b|rigortype/rigor/(?:issues|pull)/\d+}
@@ -117,7 +115,10 @@ module AdrStatus
     [kept, moved]
   end
 
-  # WD4 item 1. Status first; then at most one `Tracked in:` paragraph; everything else grounding.
+  # ADR-133 § Amendment 2026-12-02 (A2): a proposal reads `Proposed` in its Draft PR and must not land. The gate
+  # passes `Proposed` only where nothing can land from: a draft `pull_request` run in CI, or a local run outside
+  # Actions. Every other CI run that executes the gate fails it, the ready PR run included, so the attestation
+  # the merge queue reuses is never green for a `Proposed` ADR.
   def proposed_allowed?
     return true unless ENV.fetch("GITHUB_ACTIONS", nil) == "true"
     return false unless ENV.fetch("GITHUB_EVENT_NAME", nil) == "pull_request"
@@ -130,6 +131,7 @@ module AdrStatus
     false
   end
 
+  # WD4 item 1. Status first; then at most one `Tracked in:` paragraph; everything else grounding.
   def shape_errors(adr, allow_proposed: proposed_allowed?)
     paras = adr.paragraphs
     return ["no status block"] if paras.empty?

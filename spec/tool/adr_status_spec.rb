@@ -88,6 +88,10 @@ RSpec.describe AdrStatus do
       expect(described_class.shape_errors(a, allow_proposed: false).join).to include("Proposed ADR outside a Draft PR")
       allow(described_class).to receive(:proposed_allowed?).and_return(false)
       expect(described_class.converted?(a)).to be(true)
+      # The gate calls shape_errors without the keyword; its default must read proposed_allowed?.
+      expect(described_class.shape_errors(a).join).to include("Proposed ADR outside a Draft PR")
+      allow(described_class).to receive(:proposed_allowed?).and_return(true)
+      expect(described_class.shape_errors(a)).to be_empty
     end
 
     it "allows Proposed in a local run and on a draft pull_request run, and on no other CI run" do

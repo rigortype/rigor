@@ -282,8 +282,9 @@ checks this.
 - The status word is `Accepted` (a decision to defer included) or `Superseded`.
 - In its Draft PR a proposal reads `Proposed`. The gate passes `Proposed` only where nothing can land from: a
   draft `pull_request` run (`.pull_request.draft` in `$GITHUB_EVENT_PATH`) and a local run outside Actions.
-  Every other CI run fails it: the ready PR run, merge_group, push and schedule. So the ready run, whose
-  attestation the merge queue reuses, is red, and `bin/land-pr` refuses the head. A Markdown-only direct push to
+  Every other CI run that executes the gate fails it, the ready PR run included. So the ready run, whose
+  attestation the merge queue reuses, is red, and `bin/land-pr` refuses the head; a reused or skipped run
+  inherits that. A Markdown-only direct push to
   master skips CI, and is the one way past it.
 - A proposal the maintainer rejects is never merged. One already on master is deleted, or superseded with the
   reason when a later ADR rules the other way, as ADR-111 was.

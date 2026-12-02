@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "definer_candidates"
+require_relative "definer_answers"
 
 module Rigor
   module Inference
@@ -31,7 +32,7 @@ module Rigor
     # singleton; the override lints (C1c) and the C2 typing sites (`CallLadder::UserMethod.resolve_typing_def_with_owner`,
     # `StatementEvaluator::PatternBindings.own_definer_node`) read the instance side;
     # `RefinedDispatch::OwnMethod.certain_owner?` and `CheckRules::VisibilityMismatch` pass the side they hold.
-    module DefinerResolution # rubocop:disable Metrics/ModuleLength
+    module DefinerResolution
       Known = Data.define(:answer, :owner)
       UnknownResult = Data.define
       AbsentResult = Data.define
@@ -59,11 +60,15 @@ module Rigor
       # and `:visibility` have a default; every other question supplies its own. It is called once per candidate
       # on the chain, and again on the retro world when the chain has one fork, where `from` is mapped to the
       # entry it followed.
+      #
+      # A caller outside a {DefNodeResolver} run scope reading a scope whose defs are seed-bundle handles gets the
+      # extender of a `module_function` module as the owner: the fold copy is not recognised there (every
+      # production reader runs inside one; {.candidate_set} installs its own).
       def resolve(scope, class_name, method_name, side, question:, from: 0, &answer_in)
         raise ArgumentError, "unknown question #{question.inspect}" unless QUESTIONS.include?(question)
 
-        answer_in = override_answer(scope, &answer_in) if question == :override
-        answer_in ||= default_answer(scope, method_name, question)
+        answer_in = DefinerAnswers.override(scope, &answer_in) if question == :override
+        answer_in ||= DefinerAnswers.default(scope, method_name, question)
         flavor = question == :arity ? :arity : :methods
         chain = Scope::ResolutionChain.for(scope, class_name.to_s, side, flavor)
 
@@ -84,23 +89,25 @@ module Rigor
       # from a class's own `def` by the nesting recorded for the node and by the node's identity, and a `def`
       # served from a seed bundle's handle has both only inside a run scope: outside one, the extender of a
       # `module_function` module would be named as the owner (A2).
-      def candidate_set(scope, class_name, method_name, side, from: 0)
+      def candidate_set(scope, class_name, method_name, side)
         unless DefNodeResolver.run_scope?
-          return DefNodeResolver.with_run { candidate_set(scope, class_name, method_name, side, from: from) }
+          return DefNodeResolver.with_run { candidate_set(scope, class_name, method_name, side) }
         end
 
         chain = Scope::ResolutionChain.for(scope, class_name.to_s, side, :methods)
-        hits = standing_hits(scope, chain, method_name, from, site_answer(scope, method_name), nil)
+        hits = standing_hits(scope, chain, method_name, 0, DefinerAnswers.site(scope, method_name), nil)
         declined = hits.is_a?(Symbol) ? hits : collapse_cause(hits)
         implicit = -> { implicit_object_answers?(scope, chain, method_name) }
         open = order_open?(scope, chain, method_name, declined)
-        DefinerCandidates.build(scope, chain, method_name, from, declined, open, implicit) do |hit|
+        DefinerCandidates.build(scope, chain, method_name, declined, open, implicit) do |hit|
           possible?(scope, hit, method_name, nil)
         end
       end
 
-      # The causes after which {Scope::ResolutionChain#settle} has stood, so a fork is not in doubt.
-      SETTLED_CAUSES = [nil, :possible, :absent, :singleton_hook].freeze
+      # The causes after which {Scope::ResolutionChain#settle} has stood, so a fork is not in doubt. `:absent` and
+      # `:singleton_hook` follow the settling too and are left out: with no hit there is nothing to order, and a
+      # set the hook declines is refused whatever it lists.
+      SETTLED_CAUSES = [nil, :possible].freeze
       private_constant :SETTLED_CAUSES
 
       # Whether the chain's order is not a fact for the name: an order mark the name does not discharge, or a fork
@@ -132,25 +139,6 @@ module Rigor
         end
 
         hits
-      end
-
-      # The `:override` question's answer function, built from the caller's block: that block is NOT a per-chain
-      # function but `|owner_name| value`, called on each project entry in order, and its first non-nil `value` is
-      # the entry's answer, as `[owner_name, value]` (the owner is part of the answer so that two worlds naming
-      # different parents disagree). It is the override lints' parent read: the nearest project ancestor after the
-      # class whose block answers.
-      #
-      # Issue #3156 — a class or module the project declares but whose Ruby body records no method, superclass or
-      # include (`module PMod; end`, `class AMid` / `end`) is an external entry on the chain, which only its RBS
-      # declaration speaks for. The override block answers from RBS, so such an entry is asked too, under the
-      # project name it resolves to (`ResolutionChain::Entry#declared_name`); an undeclared external is not.
-      def override_answer(scope)
-        lambda do |chain, from|
-          first_hit(chain, scope, from, askable_external: true) do |name|
-            value = yield(name)
-            [name, value] unless value.nil?
-          end
-        end
       end
 
       # `from` is a position on `chain`; the same position on the retro world is just after the entry it followed.
@@ -311,136 +299,13 @@ module Rigor
           (!(reads_visibility == :visibility && kind == :instance) &&
            discovery.contested?(nodes, [owner, method_name.to_sym])) ||
           (reads_visibility && discovery.contested?(:discovered_method_visibilities,
-                                                    [owner, visibility_slot(method_name, kind)])) ||
+                                                    [owner, DefinerAnswers.visibility_slot(method_name, kind)])) ||
           discovery.contested?(:discovered_parameter_envelopes, [owner, [kind, method_name.to_sym]])
       end
 
-      def default_answer(scope, method_name, question)
-        case question
-        when :definer then definer_answer(scope, method_name)
-        when :visibility then visibility_answer(scope, method_name)
-        when :site then site_answer(scope, method_name)
-        else raise ArgumentError, "question #{question.inspect} needs an answer function"
-        end
-      end
-
-      # The first project entry with a `def` of the name, as `[def node, owner]`.
-      def definer_answer(scope, method_name)
-        lambda do |chain, from|
-          first_hit(chain, scope, from) do |entry|
-            node = if entry.side == :singleton
-                     scope.singleton_def_for(entry.name,
-                                             method_name)
-                   else
-                     scope.user_def_for(entry.name,
-                                        method_name)
-                   end
-            [node, entry.name] if node
-          end
-        end
-      end
-
-      # ADR-119, amendment 2026-12-02 (A2) — the first project entry that records the name
-      # ({DefinerCandidates.records?}: a `def` or a row of the existence table), answering the entry's name. On the
-      # singleton side {.candidates} asks past an extender's fold copy, so the module that wrote a `module_function`
-      # method is the owner and never the class that extends it.
-      def site_answer(scope, method_name)
-        lambda do |chain, from|
-          first_hit(chain, scope, from) { |entry| entry.name if DefinerCandidates.records?(scope, entry, method_name) }
-        end
-      end
-
-      # The first project entry that records the name (a discovered method, an instance `def` the def table
-      # holds, or a visibility change such as `private :foo` recorded for it), with its visibility (`:public` where
-      # none was stated). Issue #1984 — a singleton-side entry reads its class's singleton slot
-      # (`private_class_method :new` records `new` there with no `def`), never the instance one.
-      def visibility_answer(scope, method_name)
-        lambda do |chain, from|
-          first_hit(chain, scope, from) do |entry|
-            kind = entry.side == :singleton ? :singleton : :instance
-            recorded = side_visibility(scope, entry.name, method_name, kind)
-            next unless scope.discovered_method?(entry.name, method_name, kind) || recorded ||
-                        (kind == :instance && scope.user_def_for(entry.name, method_name))
-
-            recorded || :public
-          end
-        end
-      end
-
-      def side_visibility(scope, owner, method_name, kind)
-        if kind == :singleton
-          scope.discovered_method_visibility(owner, method_name, singleton: true) ||
-            self_extended_copy_visibility(scope, owner, method_name)
-        else
-          scope.discovered_method_visibility(owner, method_name)
-        end
-      end
-
-      # Issue #2059 — a module that `extend`s itself reaches its own instance method from the singleton side, and the
-      # extends fold copies that receiverless `def` onto the module's singleton entry, where no singleton slot records
-      # it: the instance slot's visibility is what Ruby applies (`module ES; extend self; private def x` makes `ES.x`
-      # private). A module function's singleton copy is public whatever its instance copy is, so a `module_function`
-      # row for the name in any file answers nil, as does a contested instance slot.
-      def self_extended_copy_visibility(scope, owner, method_name)
-        node = scope.singleton_def_for(owner, method_name)
-        return nil if node.nil? || !node.receiver.nil?
-        return nil unless scope.discovered_extends[owner.to_s]&.include?(owner.to_s)
-        return nil if scope.discovery.contested?(:discovered_method_visibilities, [owner.to_s, method_name.to_sym])
-        return nil if module_function_row?(scope, owner, method_name)
-
-        scope.discovered_method_visibility(owner, method_name)
-      end
-
-      # Whether any file's deferred ranges carry a `module_function` row (`:both` or `:singleton`) for the name on
-      # `owner` (`ModuleFunctionState`).
-      #
-      # Issue #2161 — the answer reads every file's rows, so it records `visibility:<owner>#<name>` whichever way it
-      # answers: `ScopeIndexer.visibility_entries` carries each file's rows of this shape, so a file that starts or
-      # stops writing one fires the key. A swap from `private :x` to `module_function :x` in a reopening leaves the
-      # file's visibility table and declared classes as they were, and fires nothing else. The caller's own
-      # visibility reads record the same key today; this one keeps the reader's edge where it reads.
-      #
-      # Issue #2209 — a row named {ModuleFunctionState::ANY_ROW_NAME} (a `module_function` spelling whose names the
-      # prescan cannot read) stands for every name of its owner, so it counts too, and its key is read as well
-      # ({ModuleFunctionState.row_names}).
-      def module_function_row?(scope, owner, method_name)
-        names = ModuleFunctionState.row_names(method_name).each { Analysis::DependencyRecorder.read_visibility(owner, it) }
-        scope.discovered_deferred_ranges.each_value.any? do |rows|
-          rows.any? do |(_start, _finish, row_name, kind, row_owner)|
-            names.include?(row_name) && row_owner == owner.to_s && kind != :instance
-          end
-        end
-      end
-
-      # The key of a name's slot in the visibility table on `kind`'s side (`ScopeIndexer#visibility_slot`).
-      def visibility_slot(method_name, kind)
-        kind == :singleton ? [:singleton, method_name.to_sym] : method_name.to_sym
-      end
-
-      # The first entry at or after `from` whose block answers. The default answer functions are handed the project
-      # entry; the override one (`askable_external:`) is handed a name, and also asks an external entry the project
-      # declares.
-      def first_hit(chain, scope, from, askable_external: false)
-        index = from - 1
-        found = nil
-        chain.search(scope, from) do |entry|
-          index += 1
-          next unless (name = entry.external? ? askable_external && entry.declared_name(scope) : entry.name)
-
-          answer = yield(askable_external ? name : entry)
-          next if answer.nil?
-
-          found = Hit.new(answer, name, index, entry.side)
-        end
-        found
-      end
-
-      private_class_method :override_answer, :retro_position, :order_open?, :standing_hits, :candidates,
-                           :past_fold_copies, :decided, :external_ahead?, :implicit_object_answers?,
-                           :project_tail_defines?, :external_lacks?, :outcomes, :collapse, :collapse_cause,
-                           :possible?, :default_answer, :definer_answer, :visibility_answer, :site_answer,
-                           :side_visibility, :self_extended_copy_visibility, :module_function_row?, :visibility_slot,
-                           :first_hit
+      private_class_method :retro_position, :order_open?, :standing_hits, :candidates, :past_fold_copies, :decided,
+                           :external_ahead?, :implicit_object_answers?, :project_tail_defines?, :external_lacks?,
+                           :outcomes, :collapse, :collapse_cause, :possible?
     end
   end
 end

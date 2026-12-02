@@ -21,8 +21,9 @@ not a `resolve` call in the three-arm `case/in` shape, which a `candidate_set` c
   engine-internal types (`DefinerResolution::Candidates`, chain entries), which `public-api.md` says a public
   member must not.
 - **The drift pin.** The snapshot row and the `.rbs` line are required for the gate to pass once the method
-  exists. The `.rbs` declares the signature sig-gen renders for the return (`MethodDefiners`) with typed
-  parameters, and an empty `MethodDefiners` class; its readers are left to inference rather than hand-typed.
+  exists. `SymbolId`, `MethodDefiners` and the `Candidates` value are `Data` classes, so their members are
+  hand-written under the `# sig-gen gap: #1150` marker, as `ClassDeclaration` is in the same file; the coordinator
+  asked for the full signature in review round 1, so that the verdicts a consumer branches on are typed.
 - **The call-site gate.** Exempting `candidate_set` loosens a gate by one call name. The alternative is to shape
   `candidate_set`'s result as a `case/in` value, which the amendment's A1 (a value with members) rules out. The
   gate exists because `UNKNOWN` and `ABSENT` are truthy; `Candidates` has no decline that reads as an answer.

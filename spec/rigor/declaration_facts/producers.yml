@@ -168,10 +168,10 @@ lib/rigor/inference/declaration_walk/traversal.rb:
   computes: the shared declaration walk that hands each ScopeIndexer collector its self, cref and nesting
   producers:
     Rigor::Inference::DeclarationWalk::Traversal#walk: grandfathered
-lib/rigor/inference/definer_resolution.rb:
-  computes: the candidate-set read of a method name over a resolution chain, Known, Unknown or Absent (ADR-119 WD2)
+lib/rigor/inference/definer_answers.rb:
+  computes: the per-chain answer functions of the candidate-set read's questions (ADR-119 WD2)
   producers:
-    Rigor::Inference::DefinerResolution#visibility_answer: a consumer, not a declaration producer; `:public` is the visibility it answers for a definer with none recorded, and it writes no table
+    Rigor::Inference::DefinerAnswers#visibility: a consumer, not a declaration producer; `:public` is the visibility it answers for a definer with none recorded, and it writes no table
 lib/rigor/inference/direct_ivar_writes.rb:
   computes: the instance variables a self-call's callee visibly assigns a possibly-nil value, for the statement intervening-call reset's mark (#2039)
   producers:

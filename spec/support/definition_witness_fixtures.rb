@@ -16,8 +16,10 @@
 # - `:refuses` — the set declines (`incomplete`, or an external entry that is `:unknown`);
 # - `:unowned` — Ruby's definer is a `def` discovery files under no owner, which only the site reader can name:
 #   `Reflection.method_definers` reports `unowned_def?` and is not `closed?`;
-# - `:residual` — a named limit of the amendment (A9): the set answers a single owner that is not Ruby's. Adding
-#   a fixture to this class is a reviewed change.
+# - `:residual` — a named limit: the set answers, and Ruby's owner is not among its candidates. Each fixture
+#   states `closed`: where it is true a reader that edits is wrong too, where it is false only a reader that lists
+#   is. The classes are named in `docs/internal-spec/inference-engine.md`; adding a fixture to this class is a
+#   reviewed change.
 #
 # `known`, `closed` and `tainted` are asserted where a fixture states them.
 module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
@@ -47,10 +49,13 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
   DELEGATE = "class Module; def delegate(name, to:) = define_method(name) { send(to).send(name) }; end\n"
   CORE_EXT = "module Enumerable; def index_by = :core_ext; end\n"
   BODY_OF_BASE = "C.instance_method(:greet).source_location == Base.instance_method(:greet).source_location ? Base : C"
+  NO_SINGLETON = "(C.method(:greet).owner rescue :none)"
   NO_METHOD = "(C.instance_method(:greet).owner rescue :none)"
   THROUGH_RUNNER = "Runner.new.run(C.new).method(:greet).owner"
   CHAIN_OF_102 = "#{(0..101).map { |i| "class K#{i}#{" < K#{i - 1}" if i.positive?}; end" }.join("\n")}\n".freeze
 
+  INCLUDING_CHAIN = (1..101).map { |i| "module M#{i}; include M#{i - 1}; end" }.join("\n")
+  MODULES_OF_102 = "module M0; def greet = :deep; end\n#{INCLUDING_CHAIN}\n".freeze
   DEFAULTS = { files: nil, prelude: nil, klass: "C", name: :greet, side: :instance, truth: nil, expect: :contains,
                known: nil, closed: nil, tainted: nil, note: nil }.freeze
 
@@ -269,7 +274,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
         singleton_class.prepend(*MODS)
       end
     RUBY
-    fixture("g1_project", <<~RUBY, known: false, closed: false, tainted: [:set_unknown_mark]),
+    fixture("g1_project", <<~RUBY, known: false, closed: false, tainted: %i[set_unknown_mark dynamic_surface]),
       module Loud; def greet = :loud; end
       MODS = [Loud].freeze
       class Base; def greet = :base; end
@@ -453,5 +458,173 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
     RUBY
   ].freeze
 
-  ALL = (SEEDS + RED_TEAM).freeze
+  RUNNER = "class Runner; def run(x) = x.extend(L); end\n"
+  L_AND_C = "module L; def greet = :l; end\nclass C; def greet = :c; end\n"
+  W_AND_C = "module W; def greet = :w; end\nclass C; def greet = :c; end\n"
+  BASE = "class Base; def greet = :base; end\n"
+  RUN = "Holder.new.run(C.new).method(:greet).owner"
+  DYNAMIC = { expect: :residual, known: true, closed: false, tainted: [:dynamic_surface] }.freeze
+  UNSEEN = { expect: :residual, known: true, closed: true }.freeze
+
+  # Review round 1 on #3595: what the object-extended mark reaches.
+  EXTENDED_REACH = [
+    fixture("extended_module_includes", "module L0; def greet = :l0; end\nmodule L; include L0; end\n" \
+                                        "class C; def greet = :c; end\n#{RUNNER}",
+            truth: THROUGH_RUNNER, known: true, closed: false, tainted: [:object_extension]),
+    fixture("extended_module_prepends", "module L0; def greet = :l0; end\nmodule L; prepend L0; end\n" \
+                                        "class C; def greet = :c; end\n#{RUNNER}",
+            truth: THROUGH_RUNNER, known: true, closed: false, tainted: [:object_extension]),
+    fixture("extended_module_chain_cut", "#{MODULES_OF_102}class C; def greet = :c; end\n" \
+                                         "class Runner; def run(x) = x.extend(M101); end\n",
+            truth: THROUGH_RUNNER, expect: :residual, known: true, closed: false, tainted: [:object_extension]),
+    fixture("extended_module_includes_external",
+            "module L; include GemLoud; end\nclass C; def greet = :c; end\n#{RUNNER}",
+            truth: THROUGH_RUNNER, prelude: GEM_LOUD, expect: :residual, known: true, closed: false,
+            tainted: [:object_extension])
+  ].freeze
+
+  # A removal or a definition the class body spells without a literal name leaves the dynamic mark (or an
+  # open-names mark) on the class and no row for the name: the set is tainted, and still lists the tables' owner.
+  DYNAMIC_SURFACE = [
+    fixture("removal_by_send", "#{BASE}class C < Base\n  def greet = :c\n  send(:remove_method, :greet)\nend\n",
+            **DYNAMIC),
+    fixture("removal_on_the_constant", "#{BASE}class C < Base\n  def greet = :c\nend\nC.remove_method(:greet)\n",
+            **DYNAMIC),
+    fixture("removal_by_send_on_the_constant",
+            "#{BASE}class C < Base\n  def greet = :c\nend\nC.send(:remove_method, :greet)\n", **DYNAMIC),
+    fixture("removal_of_a_constant_name",
+            "#{BASE}class C < Base\n  N = :greet\n  def greet = :c\n  remove_method N\nend\n", **DYNAMIC),
+    fixture("removal_in_an_iterator",
+            "#{BASE}class C < Base\n  def greet = :c\n  %i[greet].each { |n| remove_method n }\nend\n", **DYNAMIC),
+    fixture("removal_in_another_class", "#{BASE}class C < Base\n  def greet = :c\nend\n" \
+                                        "class Tool\n  def self.strip = C.remove_method(:greet)\nend\nTool.strip\n",
+            **DYNAMIC),
+    fixture("define_method_in_an_iterator",
+            "#{BASE}class C < Base\n  %i[greet].each { |n| define_method(n) { :c } }\nend\n", **DYNAMIC),
+    fixture("define_method_in_a_class_macro",
+            "#{BASE}class C < Base\n  def self.mk(n) = define_method(n) { :c }\n  mk :greet\nend\n", **DYNAMIC),
+    fixture("attr_reader_splat", "#{BASE}class C < Base\n  attr_reader(*%i[greet])\nend\n", **DYNAMIC),
+    fixture("computed_alias_method",
+            "#{BASE}class C < Base\n  def hello = :h\n  [:greet].each { |n| alias_method n, :hello }\nend\n",
+            **DYNAMIC),
+    fixture("def_delegators_splat", "#{BASE}class C < Base\n  extend Forwardable\n  NAMES = %i[greet].freeze\n  " \
+                                    "def_delegators :@inner, *NAMES\nend\n",
+            prelude: "require 'forwardable'\n", expect: :residual, closed: false, tainted: [:dynamic_surface]),
+    fixture("singleton_define_method_in_an_iterator",
+            "class Base; def self.greet = :base; end\nclass C < Base\n  class << self\n    " \
+            "%i[greet].each { |n| define_method(n) { :c } }\n  end\nend\n",
+            side: :singleton, expect: :residual, closed: false, tainted: [:dynamic_surface]),
+    fixture("singleton_attr_reader_splat",
+            "class Base; def self.greet = :base; end\nclass C < Base\n  class << self\n    " \
+            "attr_reader(*%i[greet])\n  end\nend\n",
+            side: :singleton, expect: :residual, closed: false, tainted: [:dynamic_surface]),
+    fixture("dynamic_surface_behind_the_hit",
+            "class Base; def base = 1; class_eval \"def other = 1\"; end\nclass C < Base; def greet = :c; end\n",
+            known: true, closed: true, tainted: []),
+    fixture("dynamic_surface_behind_a_possible_hit",
+            "class Base; def base = 1; class_eval \"def other = 1\"; end\n" \
+            "class C < Base\n  def greet = :c if ENV[\"Q\"]\nend\n",
+            truth: NO_METHOD, known: false, tainted: [:dynamic_surface]),
+    fixture("string_class_eval", "#{BASE}class C < Base\n  class_eval \"def greet = :c\"\nend\n", **DYNAMIC)
+  ].freeze
+
+  # Shapes no table records: the set is `Known`, untainted and closed, and Ruby's owner is outside it.
+  UNSEEN_BY_THE_TABLES = [
+    fixture("extend_at_top_level", "#{L_AND_C}X = C.new\nX.extend(L)\n", truth: "X.method(:greet).owner", **UNSEEN),
+    fixture("extend_in_a_class_body", "#{L_AND_C}class Holder\n  X = C.new\n  X.extend(L)\nend\n",
+            truth: "Holder::X.method(:greet).owner", **UNSEEN),
+    fixture("extend_in_a_block", "#{L_AND_C}X = C.new\n[X].each { |x| x.extend(L) }\n",
+            truth: "X.method(:greet).owner", **UNSEEN),
+    fixture("extend_in_a_lambda", "#{L_AND_C}EXT = ->(x) { x.extend(L) }\n",
+            truth: "EXT.call(C.new).method(:greet).owner", **UNSEEN),
+    fixture("extend_in_define_method", "#{L_AND_C}class Holder\n  define_method(:run) { |x| x.extend(L) }\nend\n",
+            truth: RUN, **UNSEEN),
+    fixture("extend_by_send", "#{L_AND_C}class Holder\n  def run(x) = x.send(:extend, L)\nend\n", truth: RUN, **UNSEEN),
+    fixture("extend_with_a_variable", "#{L_AND_C}class Holder\n  def run(x, m = L) = x.extend(m)\nend\n",
+            truth: RUN, **UNSEEN),
+    fixture("singleton_class_include",
+            "#{L_AND_C}class Holder\n  def run(x) = x.tap { it.singleton_class.include(L) }\nend\n",
+            truth: RUN, **UNSEEN),
+    fixture("singleton_def_at_top_level",
+            "class C; def greet = :c; end\nX = C.new\nclass << X\n  def greet = :own\nend\n",
+            truth: "X.method(:greet).owner", **UNSEEN),
+    fixture("prepend_in_an_iterator", "#{W_AND_C}[C].each { |k| k.class_eval { prepend W } }\n", **UNSEEN),
+    fixture("prepend_in_a_lambda", "#{W_AND_C}Boot = ->(k) { k.prepend(W) }\nBoot.call(C)\n", **UNSEEN),
+    fixture("prepend_through_const_get", "#{W_AND_C}Object.const_get(:C).prepend(W)\n", **UNSEEN),
+    fixture("delegate_in_a_class_body",
+            "#{BASE}class C < Base\n  delegate :greet, to: :inner\n  def inner = Base.new\nend\n",
+            prelude: DELEGATE, **UNSEEN),
+    fixture("lexical_shadow", "module M; def greet = :m; end\n#{BASE}module NS\n  module M; end\n  " \
+                              "class C < Base; include M; end\nend\n", klass: "NS::C", **UNSEEN)
+  ].freeze
+
+  # Shapes that pin one line of the candidate set each (review round 1, M3).
+  PINS = [
+    fixture("singleton_attr_reader", "class C; class << self; attr_reader :greet; end; end\n", side: :singleton,
+                                                                                               known: true),
+    fixture("settled_fork_behind_a_possible_def", <<~RUBY, known: false),
+      module M; def other = 1; end
+      class Top; def greet = :top; end
+      class Base < Top; include M; def greet = :base; end
+      class C < Base
+        include M
+        def greet = :c if ENV["Q"]
+      end
+    RUBY
+    fixture("open_order_superclass_external", <<~RUBY, known: false, prelude: "class GemBase; end\n"),
+      module Q; def greet = :q; end
+      class C < GemBase
+        def greet = :c
+        include Q if ENV["Q"]
+      end
+    RUBY
+    fixture("possible_singleton_def_under_a_hook", <<~RUBY, side: :singleton, expect: :refuses, truth: NO_SINGLETON),
+      module Conc
+        def self.included(base) = base.extend(ClassMethods)
+        module ClassMethods; def other = 1; end
+      end
+      class Base; include Conc; end
+      class C < Base
+        def self.greet = :c if ENV["Q"]
+      end
+    RUBY
+    fixture("hook_by_singleton_alias", <<~RUBY, known: true, closed: false, tainted: [:hook_on_chain]),
+      module O; def greet = :o; end
+      module H
+        def self.setup(base) = base.prepend(O)
+        class << self; alias included setup; end
+      end
+      class C; def greet = :c; include H; end
+    RUBY
+    fixture("off_chain_attr_reader", <<~RUBY, known: true, closed: false),
+      module Installer
+        module Overrides; attr_reader :greet; end
+        def self.install(base) = base.prepend(Overrides)
+      end
+      module Concern5; def self.included(base) = Installer.install(base); end
+      class C; def greet = :c; include Concern5; end
+    RUBY
+    fixture("module_singleton_under_its_own_hook", <<~RUBY, klass: "M", side: :singleton, closed: false),
+      module M
+        def self.included(base) = nil
+        def greet = :instance
+        def self.greet = :singleton
+      end
+    RUBY
+    fixture("extended_module_singleton",
+            "module L\n  def greet = :instance\n  def self.greet = :singleton\nend\n#{RUNNER}",
+            klass: "L", side: :singleton, closed: false, tainted: [:object_extension]),
+    fixture("hook_and_object_extension",
+            <<~RUBY, known: true, closed: false, tainted: %i[hook_on_chain object_extension])
+              module Installer
+                module Overrides; def greet = :over; end
+                def self.install(base) = base.prepend(Overrides)
+              end
+              module Concern5; def self.included(base) = Installer.install(base); end
+              class C; def greet = :c; include Concern5; end
+              class Runner; def run(x) = x.extend(Installer::Overrides); end
+            RUBY
+  ].freeze
+
+  ALL = (SEEDS + RED_TEAM + EXTENDED_REACH + DYNAMIC_SURFACE + UNSEEN_BY_THE_TABLES + PINS).freeze
 end

@@ -8,59 +8,36 @@ module Rigor
   # may define a method a receiver class answers, as {SymbolId}s, with the two verdicts a consumer must keep apart.
   # It is engine-facing: no plugin contract covers it yet (`docs/internal-spec/reflection.md`).
   module Reflection
-    # One method of one owner, spelled as ADR-46 spells a symbol: `"Owner#name"` on the instance side,
-    # `"Owner.name"` on the singleton side.
-    class SymbolId
-      SEPARATORS = { instance: "#", singleton: "." }.freeze
-      private_constant :SEPARATORS
+    # One method of one owner. `to_s` spells it as ADR-46 spells a symbol: `"Owner#name"` on the instance side,
+    # `"Owner.name"` on the singleton side. `owner` is a String and `name` a Symbol whatever the caller passed.
+    SymbolId = Data.define(:owner, :name, :side) do
+      def initialize(owner:, name:, side:)
+        raise ArgumentError, "unknown side #{side.inspect}" unless METHOD_DEFINER_KINDS.include?(side)
 
-      attr_reader :owner, :name, :side
-
-      def initialize(owner, name, side)
-        @owner = owner.to_s.freeze
-        @name = name.to_sym
-        @side = side
-        @spelling = "#{@owner}#{SEPARATORS.fetch(side)}#{@name}".freeze
-        freeze
+        super(owner: owner.to_s.freeze, name: name.to_sym, side: side)
       end
 
-      def to_s = @spelling
-
-      def ==(other) = other.is_a?(SymbolId) && other.to_s == @spelling
-      alias eql? ==
-
-      def hash = @spelling.hash
-
-      def inspect = "#<Rigor::Reflection::SymbolId #{@spelling}>"
+      def to_s = "#{owner}#{side == :singleton ? '.' : '#'}#{name}"
     end
 
     # What {.method_definers} answers.
     #
-    # - {#candidate_set} — the `Inference::DefinerResolution::Candidates` value itself: the hits in chain order,
+    # - `candidate_set` — the `Inference::DefinerResolution::Candidates` value itself: the hits in chain order,
     #   the unnamed and object-extended modules, the external entries that may answer, `tainted`, `declined` and
     #   `incomplete`.
-    # - {#targets} — every project candidate as a {SymbolId}: the hits, then the unnamed mixins, then the
+    # - `targets` — every project candidate as a {SymbolId}: the hits, then the unnamed mixins, then the
     #   object-extended modules. A consumer answers all of them or none, and never the first.
     # - {#known?} — ADR-119's verdict: the tables hold one definer and nothing they record contradicts it.
     # - {#closed?} — what a feature that edits reads: {#known?}, no taint, and no `def` of the name that discovery
     #   files under no owner ({#unowned_def?}). It is never true where {#known?} is false.
-    class MethodDefiners
-      attr_reader :candidate_set, :targets
-
-      def initialize(candidate_set, targets, unowned_def)
-        @candidate_set = candidate_set
-        @targets = targets.freeze
-        @unowned_def = unowned_def
-        freeze
-      end
-
-      def known? = @candidate_set.known
+    MethodDefiners = Data.define(:candidate_set, :targets, :unowned_def) do
+      def known? = candidate_set.known
 
       # Whether some project file holds a `def` of the name in a block (`class_eval do`, `included do`, a
       # `Class.new` block), which discovery's range rows file under no owner. Such a `def` may land on any class.
-      def unowned_def? = @unowned_def
+      def unowned_def? = unowned_def
 
-      def closed? = known? && @candidate_set.tainted.empty? && !@unowned_def
+      def closed? = known? && candidate_set.tainted.empty? && !unowned_def
     end
 
     METHOD_DEFINER_KINDS = %i[instance singleton].freeze
@@ -83,13 +60,16 @@ module Rigor
 
       name = method_name.to_sym
       set = Inference::DefinerResolution.candidate_set(scope, class_name.to_s, name, kind)
-      MethodDefiners.new(set, definer_targets(set, name), unowned_def?(scope, name))
+      MethodDefiners.new(candidate_set: set, targets: definer_targets(set, name),
+                         unowned_def: unowned_def?(scope, name))
     end
 
+    # The hits keep the side of their chain entry; a module beside the set answers from its instance side. A
+    # module that is both an unnamed mixin and object-extended is one target.
     def definer_targets(set, name)
-      hits = set.hits.map { |hit| SymbolId.new(hit.owner, name, hit.side) }
-      modules = (set.unnamed + set.extended).map { |owner| SymbolId.new(owner, name, :instance) }
-      (hits + modules).uniq
+      hits = set.hits.map { |hit| SymbolId.new(owner: hit.owner, name: name, side: hit.side) }
+      modules = (set.unnamed + set.extended).map { |owner| SymbolId.new(owner: owner, name: name, side: :instance) }
+      (hits + modules).uniq.freeze
     end
 
     # A range row with a name and no side is a `def` (or a literal `define_method`) written in a block; a

@@ -27,6 +27,14 @@ a name written in a block. The census gate fails on a read it does not list.
 The other two table reads the first draft made (`discovered_methods` and `discovered_def_nodes`, by module) now
 go through `Scope#user_def_for` and `Scope#discovered_method?`, so they add no row.
 
+Review round 1 moved the answer functions of `resolve` into `lib/rigor/inference/definer_answers.rb`, so that
+`DefinerResolution` needs no length exemption. Three reads moved with them, unchanged: `discovered_extends` and
+`discovered_deferred_ranges` now list that file in place of `definer_resolution.rb`, and
+`discovered_method_visibilities` lists it beside `definer_resolution.rb`, justified `consults_contested` as the
+read was. `spec/rigor/declaration_facts/producers.yml` follows the same move: the one entry of
+`definer_resolution.rb` (`visibility_answer`, "a consumer, not a declaration producer") is now
+`DefinerAnswers#visibility` under `definer_answers.rb`, with its reason unchanged.
+
 ## Decision
 
 Record the two reads, regenerated with `RIGOR_REGENERATE_GATES=1`. The census is an inventory that a new reader

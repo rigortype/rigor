@@ -225,6 +225,7 @@ members:
     - lib/rigor/analysis/check_rules/visibility_mismatch.rb
     - lib/rigor/analysis/runner.rb
     - lib/rigor/inference/call_ladder/project_singleton.rb
+    - lib/rigor/inference/definer_answers.rb
     - lib/rigor/inference/definer_resolution.rb
     copies:
     - lib/rigor/inference/project_seed_tables.rb
@@ -240,6 +241,8 @@ members:
       lib/rigor/analysis/runner.rb:
       - paired_copy
       lib/rigor/inference/call_ladder/project_singleton.rb:
+      - consults_contested
+      lib/rigor/inference/definer_answers.rb:
       - consults_contested
       lib/rigor/inference/definer_resolution.rb:
       - consults_contested
@@ -309,7 +312,7 @@ members:
     - lib/rigor/analysis/check_rules/rebinding_block_callees.rb
     - lib/rigor/analysis/check_rules/visibility_mismatch.rb
     - lib/rigor/analysis/runner.rb
-    - lib/rigor/inference/definer_resolution.rb
+    - lib/rigor/inference/definer_answers.rb
     - lib/rigor/inference/self_call_ivar_writes.rb
     - lib/rigor/reflection/method_definers.rb
     copies:
@@ -369,7 +372,7 @@ members:
   discovered_extends:
     reads:
     - lib/rigor/analysis/runner.rb
-    - lib/rigor/inference/definer_resolution.rb
+    - lib/rigor/inference/definer_answers.rb
     - lib/rigor/inference/last_line/implicit_self.rb
     - lib/rigor/inference/macro_block_self_type.rb
     - lib/rigor/inference/method_dispatcher/rbs_dispatch.rb

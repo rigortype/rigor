@@ -51,7 +51,7 @@ RSpec.describe "definition witness (owner level)" do
     externals = set.externals.flat_map do |entry, standing|
       standing == :unknown ? [] : [entry.declared_name(scope), *entry.candidates].compact
     end
-    set.owners + externals
+    definers.targets.map(&:owner) + externals
   end
 
   def refuses?(set) = !set.incomplete.nil? || set.externals.any? { |_entry, standing| standing == :unknown }
@@ -212,11 +212,83 @@ RSpec.describe "definition witness (owner level)" do
       expect([near.candidate_set.incomplete, near.known?, near.targets.map(&:to_s)]).to eq([nil, true, ["K101#near"]])
     end
 
-    it "spells a symbol as ADR-46 does and compares by spelling" do
-      id = Rigor::Reflection::SymbolId.new("A::B", "greet", :singleton)
+    it "reaches the modules an object-extended module includes or prepends" do
+      expect(targets("extended_module_includes")).to eq(["C#greet", "L0#greet"])
+      expect(targets("extended_module_prepends")).to eq(["C#greet", "L0#greet"])
+    end
+
+    it "keeps to the first hit and the next behind a possible one where a fork settled" do
+      expect(targets("settled_fork_behind_a_possible_def")).to eq(["C#greet", "Base#greet"])
+    end
+
+    it "leaves a superclass-edge external behind the last hit out, whatever the order" do
+      expect(definers(fixture("open_order_superclass_external")).candidate_set.externals).to eq([])
+    end
+
+    it "tests the hook against the chain's end where no hit is certain" do
+      set = definers(fixture("possible_singleton_def_under_a_hook")).candidate_set
+      expect([set.hits.map(&:owner), set.incomplete]).to eq([["C"], :singleton_hook])
+    end
+
+    it "counts a module's instance side as off the chain where only its singleton is an entry" do
+      expect(targets("module_singleton_under_its_own_hook")).to eq(["M.greet", "M#greet"])
+      expect(targets("extended_module_singleton")).to eq(["L.greet", "L#greet"])
+    end
+
+    it "names a module once where it is both an unnamed mixin and object-extended" do
+      expect(targets("hook_and_object_extension")).to eq(["C#greet", "Installer::Overrides#greet"])
+    end
+
+    # ADR-46 — the two table-wide reads and the range-row read depend on every file, so each files a name edge.
+    it "files the name edges of its table-wide reads while a recording is active" do
+      scope = project_scope(fixture("ty2_extend").files)
+      record = Rigor::Analysis::DependencyRecorder.record_for("/consumer.rb") do
+        Rigor::Reflection.method_definers("C", :greet, kind: :instance, scope: scope)
+      end
+      expect(record.missing).to include("mark:*", "defines:greet")
+    end
+
+    it "files `defines:<name>` for the range-row read alone, and `mark:*` for the object-extension read alone" do
+      scope = project_scope(fixture("own_def").files)
+      rows = Rigor::Analysis::DependencyRecorder.record_for("/consumer.rb") do
+        Rigor::Reflection.send(:unowned_def?, scope, :greet)
+      end
+      set = Rigor::Analysis::DependencyRecorder.record_for("/consumer.rb") do
+        Rigor::Inference::DefinerCandidates.send(:object_extended, scope, :other, [])
+      end
+      modules = Rigor::Analysis::DependencyRecorder.record_for("/consumer.rb") do
+        Rigor::Inference::DefinerCandidates.send(:recording_modules, scope, :greet) { true }
+      end
+      expect([rows.missing.to_a, set.missing.to_a.sort, modules.missing.to_a])
+        .to eq([["defines:greet"], ["defines:other", "mark:*"], ["defines:greet"]])
+    end
+
+    # The reviewed list: every fixture whose answer leaves Ruby's owner out. `closed` is true where a reader that
+    # edits would be wrong as well. Review a change to either list.
+    it "holds exactly the reviewed residuals" do
+      residual = DefinitionWitnessFixtures::ALL.select { |candidate| candidate.expect == :residual }
+      closed, listed = residual.partition { |candidate| definers(candidate).closed? }
+      expect(closed.map(&:id)).to eq(%w[r3b mp extend_at_top_level extend_in_a_class_body extend_in_a_block
+                                        extend_in_a_lambda extend_in_define_method extend_by_send
+                                        extend_with_a_variable singleton_class_include singleton_def_at_top_level
+                                        prepend_in_an_iterator prepend_in_a_lambda prepend_through_const_get
+                                        delegate_in_a_class_body lexical_shadow])
+      expect(listed.map(&:id)).to eq(%w[g1 extended_module_chain_cut extended_module_includes_external removal_by_send
+                                        removal_on_the_constant removal_by_send_on_the_constant
+                                        removal_of_a_constant_name removal_in_an_iterator removal_in_another_class
+                                        define_method_in_an_iterator define_method_in_a_class_macro attr_reader_splat
+                                        computed_alias_method def_delegators_splat
+                                        singleton_define_method_in_an_iterator singleton_attr_reader_splat
+                                        string_class_eval])
+    end
+
+    it "spells a symbol as ADR-46 does, normalises its members and is a value" do
+      id = Rigor::Reflection::SymbolId.new(owner: :"A::B", name: "greet", side: :singleton)
       expect([id.to_s, id.owner, id.name, id.side]).to eq(["A::B.greet", "A::B", :greet, :singleton])
-      expect(id).to eq(Rigor::Reflection::SymbolId.new("A::B", :greet, :singleton))
-      expect(id).not_to eq(Rigor::Reflection::SymbolId.new("A::B", :greet, :instance))
+      same = Rigor::Reflection::SymbolId.new(owner: "A::B", name: :greet, side: :singleton)
+      other = Rigor::Reflection::SymbolId.new(owner: "A::B", name: :greet, side: :instance)
+      expect([id == same, id == other, { id => 1 }[same], other.to_s]).to eq([true, false, 1, "A::B#greet"])
+      expect { Rigor::Reflection::SymbolId.new(owner: "A", name: :b, side: :both) }.to raise_error(ArgumentError)
     end
 
     it "raises on a kind that is neither side" do

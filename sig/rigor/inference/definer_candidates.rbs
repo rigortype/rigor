@@ -1,0 +1,46 @@
+module Rigor
+  module Inference
+    module DefinerCandidates
+      # One candidate definer on a resolution chain.
+      class Hit < Data
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader answer: untyped
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader owner: String
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader index: Integer
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader side: :instance | :singleton
+
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+        def self.new: (answer: untyped, owner: String, index: Integer, side: :instance | :singleton) -> instance
+                    | (untyped answer, String owner, Integer index, :instance | :singleton side) -> instance
+      end
+
+      # The candidate set of a method name on a chain (ADR-119, amendment 2026-12-02).
+      class Candidates < Data
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader hits: Array[Hit]
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader unnamed: Array[String]
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader extended: Array[String]
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader externals: Array[[untyped, :declares | :project_declared | :unknown]]
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader implicit_tail: bool
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader known: bool
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader tainted: Array[Symbol]
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader declined: Symbol?
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+        attr_reader incomplete: Symbol?
+
+        # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
+        def self.new: (hits: Array[Hit], unnamed: Array[String], extended: Array[String], externals: Array[[untyped, :declares | :project_declared | :unknown]], implicit_tail: bool, known: bool, tainted: Array[Symbol], declined: Symbol?, incomplete: Symbol?) -> instance
+      end
+    end
+  end
+end

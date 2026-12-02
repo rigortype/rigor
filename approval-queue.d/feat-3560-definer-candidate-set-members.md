@@ -1,4 +1,4 @@
-# The candidate set carries `implicit_tail` and `incomplete`, reads an unsettled fork as an open order, and runs in a resolver run scope
+# The candidate set carries `implicit_tail` and `incomplete`, reads an unsettled fork as an open order, runs in a resolver run scope, and takes no `from:`
 
 - **PR:** [#3595](https://github.com/rigortype/rigor/pull/3595)
 - **Issue:** [#3560](https://github.com/rigortype/rigor/issues/3560)
@@ -34,12 +34,16 @@ places where that list or A3 leaves the function's behaviour open.
    `SingletonHookDecline` to read handles directly (which changes what `resolve` answers outside a run scope for
    every question).
 
+5. **`from:`.** The design record's signature has `from: 0`, for `super` in a class's `def` (S7). No caller in
+   this slice passes it, and review found the parameter unpinned in two functions. Keeping it means specs for a
+   reader that does not exist; dropping it means S7 adds it back with its own witness.
+
 ## Decision
 
 Two members beside A1's list: `incomplete` (`:stray_copy`, `:chain_truncated`, `:singleton_hook`, tested on the
 set's own walk and last hit) and `implicit_tail`. An unsettled fork opens the order as an undischarged order mark
 does. `candidate_set` installs a run scope when the caller has none, which leaves `resolve` and every existing
-question exactly as they were. Each follows the amendment's criterion that a listing reader names every candidate
+question exactly as they were. `from:` is dropped until a caller needs it. Each of the first four follows the amendment's criterion that a listing reader names every candidate
 the tables can name or refuses; none changes `known`.
 
 ## To undo

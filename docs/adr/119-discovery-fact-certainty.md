@@ -1037,6 +1037,9 @@ needs more than `Known`, and reads `closed?`.
 - **A1. A second entry returns the set.** `DefinerResolution.candidate_set` returns the hits (project entries on
   the chain that record the name, in chain order), the unnamed mixins, the object-extended modules, the external
   entries that may answer, `known`, `tainted` and `declined`. It and `resolve` run one computation.
+  The full member list as built (it adds `implicit_tail`, `incomplete` and a fifth taint, and reads an unsettled
+  fork as an open order) is in [`docs/internal-spec/inference-engine.md`](../internal-spec/inference-engine.md),
+  the `candidate_set` entry.
 - **A2. `:site` asks which entry *records* the name.** `:definer` keeps its meaning. On the singleton side the
   `:site` answer asks past the fold copies of a `module_function` method in the method table, as `resolve` asks
   past them in the def table, so an extender is never named as the owner.

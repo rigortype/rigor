@@ -1,4 +1,4 @@
-# `:hook_on_chain` and `:set_unknown_mark` are facts of the chain, reported whether or not an off-chain module records the name
+# The chain taints are facts reported whether or not a candidate exists, and a fifth taint, `:dynamic_surface`, joins the four the amendment names
 
 - **PR:** [#3595](https://github.com/rigortype/rigor/pull/3595)
 - **Issue:** [#3560](https://github.com/rigortype/rigor/issues/3560)
@@ -32,14 +32,34 @@ chain (a module the class extends may mix into it through its `extended` hook; t
 chain, so no instance-chain entry shows the hook), and an external entry the project declares, read under
 `Entry#declared_name` (a concern whose body records nothing but an `included do` block that extends).
 
+Review round 1 on the PR then showed `closed?` true with Ruby's owner outside the set for removals and
+definitions the class body spells under no literal name (`send(:remove_method, :greet)`, `C.remove_method(:greet)`
+after the class, `%i[greet].each { define_method(it) }`, `attr_reader(*NAMES)`, a string `class_eval`). The tables
+already say so: each leaves `ENVELOPE_DYNAMIC_MARK` or an open-names mark on the class and no row for the name.
+None of the four taints A6 names fits (it is neither a literal removal nor a hook), so the choice was a fifth
+taint or folding the mark into `:removal`:
+
+- **Fold into `:removal`.** Keeps A6's list. Misnames a computed `define_method`, and a reader could not tell a
+  literal removal the set asks past from a class that may do anything.
+- **A fifth taint, `:dynamic_surface`**, read on the project entries from the chain's head through the last hit.
+  Cost with the real function: 24 redmine calls (14 keys) and 82 mastodon calls (47 keys) are `Known` and lose
+  `closed?` for it alone; no answer changes from a single to a list or a refusal.
+
+The same round showed the object-extended mark read too narrowly: `x.extend(L)` with `module L; include L0; end`
+put `L0#greet` ahead of the class with the set closed. `extended` now walks the marked module's own chain, and
+`:object_extension` is also set when that chain is cut or holds an external entry that may answer the name (2
+redmine calls lose `closed?` for it).
+
 ## Decision
 
 The fact, with both neighbours. The design record's model counted `closed` the same way (its "no longer closed"
 row includes every closed call with a hook on its chain: 17 redmine and 15 mastodon calls at the engine it read),
 so the cost the record states is this reading's cost.
-`:removal` and `:object_extension` depend on the name by construction.
+`:removal` and `:object_extension` depend on the name by construction. `:dynamic_surface` is the fifth taint, not a wider `:removal`: the mark is the engine's own statement that the class's method table is not what the tables list, and the measured cost is small. A tainted set still lists the owner the tables hold, so for a reader that lists these shapes stay residuals, named with their fixtures in `docs/internal-spec/inference-engine.md`.
 
 ## To undo
+
+Drop `:dynamic_surface` from `DefinerCandidates::TAINTS` and `surface_taints`; the thirteen `DYNAMIC_SURFACE` fixtures then turn from listed residuals into closed ones.
 
 In `Inference::DefinerCandidates.build`, make the first two taints conditional on `unnamed` being non-empty, and
 drop the `extend_hook_marked?` and `declared_name` arms of `hook_on_chain?`. The witness fixtures `h1`, `h2` and

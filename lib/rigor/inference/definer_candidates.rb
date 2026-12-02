@@ -16,7 +16,7 @@ module Rigor
     #   `undef_method`) is asked past, so the next definer joins;
     # - where a mark says the set of mixins is unknown, or an entry defines a mixin hook, the project modules off
     #   the chain that record the name are reported beside the hits, and so are the modules some method body
-    #   passes to `extend`.
+    #   passes to `extend`, with the modules those include or prepend.
     #
     # It reads the chain, its marks and the envelope entries, and parses nothing. A `def` that discovery files
     # under no owner (in a `class_eval` or an `included do` block) is not in the set: only a reader that holds the
@@ -29,8 +29,8 @@ module Rigor
       # - `hits` — the project entries on the chain that record the name, in chain order.
       # - `unnamed` — the project modules off the chain whose instance side records the name, listed only under
       #   `:set_unknown_mark` or `:hook_on_chain`. Sorted.
-      # - `extended` — the project modules carrying the object-extended mark whose instance side records the name
-      #   and that are not already a hit. Sorted.
+      # - `extended` — the project modules that carry the object-extended mark, or that such a module includes or
+      #   prepends, whose instance side records the name and that are not already an instance-side hit. Sorted.
       # - `externals` — `[entry, standing]` for each external entry that may answer ahead of the last hit (anywhere
       #   among the mixins where the order is open). `standing` is `:declares` (RBS knows the entry and declares the
       #   name on it), `:project_declared` (RBS does not know it and the project declares a body-less module or
@@ -39,7 +39,7 @@ module Rigor
       # - `implicit_tail` — whether the walk ran off the chain's end and the implicit `Object` tail may answer.
       # - `known` — whether `DefinerResolution.resolve(…, question: :site)` answers `Known` for the same arguments.
       # - `tainted` — the facts that make `known` insufficient for a reader that edits, in this order:
-      #   `:set_unknown_mark`, `:hook_on_chain`, `:removal`, `:object_extension`.
+      #   `:set_unknown_mark`, `:hook_on_chain`, `:removal`, `:object_extension`, `:dynamic_surface`.
       # - `declined` — why the `:site` read is not `Known`, the first cause in `resolve`'s own order: `:stray_copy`,
       #   `:chain_truncated`, `:external`, `:implicit_object`, `:unsettled_marks`, `:fork`, `:singleton_hook`,
       #   `:possible` (several candidates stand), `:absent` (the read answers `ABSENT`); nil when it is `Known`.
@@ -47,12 +47,9 @@ module Rigor
       #   `:chain_truncated` or `:singleton_hook`, tested against this set's own last hit; nil otherwise. A reader
       #   that lists refuses on it.
       Candidates = Data.define(:hits, :unnamed, :extended, :externals, :implicit_tail, :known, :tainted, :declined,
-                               :incomplete) do
-        # The names of every project candidate: the hits' owners, then the unnamed and the object-extended modules.
-        def owners = (hits.map(&:owner) + unnamed + extended).uniq
-      end
+                               :incomplete)
 
-      TAINTS = %i[set_unknown_mark hook_on_chain removal object_extension].freeze
+      TAINTS = %i[set_unknown_mark hook_on_chain removal object_extension dynamic_surface].freeze
       EMPTY = [].freeze
       private_constant :EMPTY
 
@@ -77,32 +74,45 @@ module Rigor
       # `declined` is the `:site` read's verdict on the same arguments and `open` whether the chain's order is not
       # a fact for the name (both are {DefinerResolution}'s to decide: they read `settle`'s inputs). `implicit`
       # answers whether the implicit tail may define the name, and the block whether a hit is a possible definer.
-      def build(scope, chain, method_name, from, declined, open, implicit, &)
+      def build(scope, chain, method_name, declined, open, implicit, &)
         name = method_name.to_sym
-        walk = walk(scope, chain, name, from, open, &)
+        walk = walk(scope, chain, name, open, &)
         hits = walk.hits
-        set_unknown = chain.unnamed_mixin?
-        hooked = hook_on_chain?(scope, chain)
-        unnamed = set_unknown || hooked ? off_chain_modules(scope, chain, name) : EMPTY
-        extended = object_extended(scope, name, hits)
-        taints = [set_unknown, hooked, removal?(scope, chain, name, from, hits), !extended.empty?]
+        open_set = [chain.unnamed_mixin?, hook_on_chain?(scope, chain)]
+        unnamed = open_set.any? ? off_chain_modules(scope, chain, name) : EMPTY
+        extended, opaque = object_extended(scope, name, hits)
+        taints = open_set + surface_taints(scope, chain, name, walk, opaque || !extended.empty?)
         Candidates.new(hits: hits.freeze, unnamed: unnamed, extended: extended,
-                       externals: externals(scope, chain, name, from, hits, open),
+                       externals: externals(scope, chain, name, hits, open),
                        implicit_tail: walk.ran_off && implicit.call, known: declined.nil?,
                        tainted: TAINTS.select.with_index { |_taint, index| taints[index] }.freeze,
-                       declined: declined, incomplete: incomplete(scope, chain, name, from, walk, open))
+                       declined: declined, incomplete: incomplete(scope, chain, name, walk, open))
       end
 
-      # The hits from `from`: every recording entry where the order is open, else the first and, while the last one
+      # `[:removal, :object_extension, :dynamic_surface]`, each true or false. The removal and the dynamic surface
+      # are read on the project entries from the chain's head through the last hit (the chain's end when the walk
+      # ran off it): an entry in that span that removes the name without recording it (`undef greet` in a
+      # subclass), or that may define or remove it under a name no table holds, changes what Ruby finds; one
+      # behind the last hit does not.
+      def surface_taints(scope, chain, name, walk, object_extension)
+        reach = walk.ran_off ? chain.entries.size - 1 : walk.hits.last.index
+        buckets = (0..reach).filter_map do |index|
+          entry = chain.entries[index]
+          [scope.parameter_envelopes_of(entry.name), entry.side] unless entry.external?
+        end
+        [buckets.any? { |bucket, _side| removes?(bucket, name) }, object_extension,
+         buckets.any? { |bucket, side| dynamic?(bucket, side) }]
+      end
+
+      # The hits: every recording entry where the order is open, else the first and, while the last one
       # found is possible or removes the name, the next. The walk has run off the chain when no hit is certain (none
       # at all, or each possible or removing the name): Ruby may then find nothing on the chain. On the singleton side
       # a class entry answering through a copy the extends fold made is skipped (the module that wrote the `def`
       # answers at its own position), and a stray copy is kept and flagged.
-      def walk(scope, chain, name, from, open)
+      def walk(scope, chain, name, open)
         walk = Walk.new([], false, true)
         entries = chain.entries
-        (from...entries.size).each do |index|
-          entry = entries[index]
+        entries.each_with_index do |entry, index|
           next if entry.external? || !records?(scope, entry, name)
 
           hit = Hit.new(entry.name, entry.name, index, entry.side)
@@ -111,7 +121,7 @@ module Rigor
 
           walk.stray ||= kind == :stray
           walk.hits << hit
-          next if yield(hit) || removes?(scope, entry.name, name)
+          next if yield(hit) || removes?(scope.parameter_envelopes_of(entry.name), name)
 
           walk.ran_off = false
           break unless open
@@ -119,19 +129,18 @@ module Rigor
         walk
       end
 
-      def removes?(scope, owner, name)
-        scope.parameter_envelopes_of(owner).key?([Scope::DiscoveryIndex::ENVELOPE_REMOVED_KIND, name])
-      end
+      def removes?(bucket, name) = bucket.key?([Scope::DiscoveryIndex::ENVELOPE_REMOVED_KIND, name])
 
-      # A removal on any project entry from `from` through the last hit: an entry that removes the name without
-      # recording it (`undef greet` in a subclass) hides the hit behind it all the same.
-      def removal?(scope, chain, name, from, hits)
-        return false if hits.empty?
+      # Whether the class body rewrites its method table in a way no table names: the dynamic mark (`class_eval`, a
+      # computed `define_method` or `alias_method`, `send`, a removal whose name is not a literal or whose receiver
+      # is the constant, written anywhere in the project) or an open-names mark for the entry's side
+      # (`attr_reader(*NAMES)`, `%i[a b].each { define_method(it) }`). Such an entry may define or remove any name.
+      def dynamic?(bucket, side)
+        index = Scope::DiscoveryIndex
+        return true if bucket.key?(index::ENVELOPE_DYNAMIC_MARK) || bucket.key?(index::ENVELOPE_OPEN_NAMES_MARK)
 
-        (from..hits.last.index).any? do |index|
-          entry = chain.entries[index]
-          !entry.external? && removes?(scope, entry.name, name)
-        end
+        sided = side == :singleton ? :ENVELOPE_OPEN_SINGLETON_NAMES_MARK : :ENVELOPE_OPEN_INSTANCE_NAMES_MARK
+        bucket.key?(index.const_get(sided))
       end
 
       # Whether an entry of the chain defines a mixin hook: a `hook_def` or `hook_extend_open` envelope entry, or a
@@ -147,6 +156,10 @@ module Rigor
         end
       end
 
+      # The three signs overlap: on every spelling probed (`def self.included`, `class << self; def included`,
+      # `define_singleton_method(:included)`, a singleton `alias`), a `hook_def` entry or a singleton `def` comes
+      # with the existence row, and only `hook_extend_open` and the existence row decide a verdict alone. All are
+      # kept, since a hook missed is a taint missed.
       def defines_hook?(scope, owner)
         kinds = [Scope::DiscoveryIndex::ENVELOPE_HOOK_DEF_KIND, Scope::DiscoveryIndex::ENVELOPE_HOOK_EXTEND_OPEN_KIND]
         return true if scope.parameter_envelopes_of(owner).any? do |key, _value|
@@ -162,24 +175,37 @@ module Rigor
       # The answer reads every module's tables, so a recording files the name edge `defines:<name>`.
       def off_chain_modules(scope, chain, name)
         on_chain = chain.entries.filter_map { |entry| entry.name if entry.side == :instance }
-        recording_modules(scope, name) { |owner, _bucket| !on_chain.include?(owner) }
+        recording_modules(scope, name) { |owner| !on_chain.include?(owner) }
       end
 
-      # The modules some method body passes to `extend` (or prepends to an object's singleton class) whose
-      # instance side records the name and that are not an instance-side hit already.
+      # `[modules, opaque]`: the modules an object may carry ahead of its class, because some method body passes
+      # the module to `extend` (or prepends it to an object's singleton class), or because such a module includes
+      # or prepends it, whose instance side records the name and that are not an instance-side hit already; and
+      # whether a marked module's own chain is cut, or holds an entry outside the project that may answer the name.
       def object_extended(scope, name, hits)
         Analysis::DependencyRecorder.read_name(:mark, "*") if Analysis::DependencyRecorder.active?
-        owners = hits.filter_map { |hit| hit.owner if hit.side == :instance }
-        recording_modules(scope, name) do |owner, bucket|
-          bucket.key?(Scope::DiscoveryIndex::ENVELOPE_OBJECT_EXTENDED_MARK) && !owners.include?(owner)
+        reached = {}
+        opaque = false
+        scope.discovered_parameter_envelopes.each do |owner, bucket|
+          next unless bucket.key?(Scope::DiscoveryIndex::ENVELOPE_OBJECT_EXTENDED_MARK)
+
+          chain = Scope::ResolutionChain.for(scope, owner, :instance, :methods)
+          opaque ||= chain.truncated?
+          chain.entries.each do |entry|
+            next reached[entry.name] = true unless entry.external?
+
+            opaque ||= !external_standing(scope, entry, name).nil?
+          end
         end
+        owners = hits.filter_map { |hit| hit.owner if hit.side == :instance }
+        [recording_modules(scope, name) { |owner| reached.key?(owner) && !owners.include?(owner) }, opaque]
       end
 
       # The names carrying the module mark whose instance side records `name` and that the block accepts, sorted.
       def recording_modules(scope, name)
         Analysis::DependencyRecorder.read_name(:defines, name.to_s) if Analysis::DependencyRecorder.active?
         found = scope.discovered_parameter_envelopes.filter_map do |owner, bucket|
-          next unless bucket.key?(Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK) && yield(owner, bucket)
+          next unless bucket.key?(Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK) && yield(owner)
 
           owner if scope.user_def_for(owner, name) || scope.discovered_method?(owner, name, :instance)
         end
@@ -188,11 +214,10 @@ module Rigor
 
       # Each external entry that may answer: ahead of the last hit (every entry when nothing closes the walk), and,
       # where the order is open, any mixin behind it too. A superclass-edge entry behind the last hit stays behind.
-      def externals(scope, chain, name, from, hits, open)
+      def externals(scope, chain, name, hits, open)
         stop = hits.empty? ? chain.entries.size : hits.last.index
         found = []
-        (from...chain.entries.size).each do |index|
-          entry = chain.entries[index]
+        chain.entries.each_with_index do |entry, index|
           next unless entry.external? && (index < stop || (open && !entry.superclass_edge))
 
           standing = external_standing(scope, entry, name)
@@ -209,6 +234,8 @@ module Rigor
         entry.declared_name(scope) ? :project_declared : :unknown
       end
 
+      # The rescue mirrors `SingletonHookDecline`'s read of the same loader: an RBS environment that fails to build
+      # reads as "RBS does not know it", which leaves the entry `:project_declared` or `:unknown`, never dropped.
       def rbs_known?(scope, entry)
         entry.candidates.any? { |candidate| Rigor::Reflection.rbs_class_known?(candidate, scope: scope) }
       rescue StandardError
@@ -217,16 +244,16 @@ module Rigor
 
       # Why the set may miss a definer on the chain: the `:site` read's three tests, asked of this set's own walk
       # and last hit, which reach at least as far as the read's.
-      def incomplete(scope, chain, name, from, walk, open)
+      def incomplete(scope, chain, name, walk, open)
         return :stray_copy if walk.stray
         return :chain_truncated if chain.truncated? && (walk.ran_off || open)
         return nil unless chain.side == :singleton
 
         last = walk.ran_off ? nil : walk.hits.last
-        SingletonHookDecline.decline?(scope, chain, name, from, [last]) ? :singleton_hook : nil
+        SingletonHookDecline.decline?(scope, chain, name, 0, [last]) ? :singleton_hook : nil
       end
 
-      private_class_method :walk, :removes?, :removal?, :hook_on_chain?, :defines_hook?,
+      private_class_method :walk, :removes?, :dynamic?, :surface_taints, :hook_on_chain?, :defines_hook?,
                            :off_chain_modules, :object_extended, :recording_modules, :externals,
                            :external_standing, :rbs_known?, :incomplete
     end

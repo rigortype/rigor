@@ -180,6 +180,12 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
       expect(problems(allow, [6])).to be_empty
     end
 
+    it "does not let a rescue entry allow a line outside the rescue clause" do
+      allow = [{ "method" => "guarded", "rescue" => true, "reason" => "r" },
+               { "expression" => "x.nil?", "reason" => "r" }]
+      expect(problems(allow, [4]).join).to include("x.rb:4 line")
+    end
+
     it "does not let an entry for one method allow another" do
       allow = [{ "method" => "other", "expression" => "x.nil?", "reason" => "r" }]
       expect(problems(allow, []).join).to include("arm 2:if/then")

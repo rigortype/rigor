@@ -1,0 +1,17 @@
+module Rigor
+  # The slot declarations (#3612). The rest of the module is undeclared.
+  module TypingState
+    # authored: a declaration answers the new slot's index (`declare` returns `@slots.size` before the append) by
+    # contract; sig-gen reads the module-level `@slots` registry as untyped, so it renders no return.
+    def self.frame: (untyped name, reason: untyped, ?contents: untyped, ?read_exemption: untyped, ?memos: untyped,
+                     ?witness: untyped, ?typing_unreachable: untyped, ?typing_never_reads: untyped,
+                     ?memo_shut_while_installed: untyped) -> Integer
+    # authored: as `frame`, the new slot's index.
+    def self.table: (untyped name, reason: untyped, ?run_scoped: untyped, ?read_through: untyped, ?bound: untyped,
+                     ?computed: untyped, ?entries: untyped) -> Integer
+    # authored: as `frame`, the new slot's index.
+    def self.resource: (untyped name, reason: untyped, ?read_exemption: untyped, ?run_scoped: untyped) -> Integer
+    # authored: as `frame`, the new slot's index.
+    def self.memo: (untyped name, reason: untyped, ?run_scoped: untyped, ?audit: untyped) -> Integer
+  end
+end

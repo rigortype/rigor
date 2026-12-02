@@ -1,0 +1,16 @@
+module Rigor
+  module Inference
+    # The tracing gate and the recording calls (#3612): each recording call files a count while tracing is enabled
+    # and answers nothing a caller may use. The rest of the module is undeclared.
+    module BudgetTrace
+      def self?.enabled?: () -> bool
+      # authored: a recording call answers nothing by contract; sig-gen reads the `Mutex#synchronize` it ends on as
+      # untyped and skips the method, so it cannot see the `void`.
+      def self?.hit: (untyped category) -> void
+      # authored: as `hit`, a recording call that answers nothing.
+      def self?.observe: (untyped category, untyped value) -> void
+      # authored: as `hit`, a recording call that answers nothing.
+      def self?.observe_distinct: (untyped category, untyped bucket, untyped member) -> void
+    end
+  end
+end

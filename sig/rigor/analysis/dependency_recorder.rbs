@@ -1,9 +1,20 @@
 module Rigor
   module Analysis
-    # The process-wide gates every recording call site asks first (#3315). The rest of the module is undeclared.
+    # The process-wide gates every recording call site asks first (#3315), and the recording calls themselves: each
+    # files an edge into the current consumer's accumulator and answers nothing a caller may use (#3612). The rest of
+    # the module is undeclared.
     module DependencyRecorder
       def self?.active?: () -> bool
       def self?.recording?: () -> bool
+      def self?.read_site: (untyped path_line, ?untyped symbol) -> void
+      # authored: a recording call answers nothing by contract; sig-gen reads the accumulator it files into as
+      # untyped and skips the method, so it cannot see the `void`.
+      def self?.read_name: (untyped kind, untyped name) -> void
+      def self?.read_last_segment: (untyped kind, untyped name) -> void
+      # authored: as `read_name`, a recording call that answers nothing.
+      def self?.read_keys: (untyped keys) -> void
+      def self?.read_visibility: (untyped class_name, untyped method_name) -> void
+      def self?.read_missing: (untyped kind, untyped name) -> void
     end
   end
 end

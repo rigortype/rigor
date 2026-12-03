@@ -43,7 +43,9 @@ module Rigor
           return params unless method_name == METHOD
           return params unless method_definition.defined_in.to_s == OWNER
 
-          [instance_of(args.first), *params.drop(1)]
+          rebound = params.dup
+          rebound[0] = instance_of(args.first)
+          rebound
         end
 
         # The instances the class argument names, or `Dynamic[top]`.

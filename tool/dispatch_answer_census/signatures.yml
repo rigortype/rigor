@@ -1,6 +1,6 @@
 # Pinned by `tool/dispatch_answer_census.rb --record-signatures` on the base engine (#3570).
 # A slice never edits this file; see tool/dispatch_answer_census/mutants.rb.
-recorded_on: e16c5f591280186df93916c87a85fa504f9fc06a
+recorded_on: 76b5f6aec33af04941fdfbeaf0d90bc546b24ec8
 signatures:
   control:
     rows: {}
@@ -1224,6 +1224,12 @@ signatures:
       bleeding_edge:union_receiver_agrees:dump.type:1:
       - P0
       -
+      bleeding_edge:union_receiver_varying:dump.type:0:
+      - ":r0"
+      -
+      bleeding_edge:union_receiver_varying:dump.type:1:
+      - P0
+      -
       default:blk_given:dump.type:0:
       - ":r1"
       -
@@ -1896,7 +1902,13 @@ signatures:
       default:union_receiver_agrees:dump.type:1:
       - P0
       -
-    census_rows: 976
+      default:union_receiver_varying:dump.type:0:
+      - ":r0"
+      -
+      default:union_receiver_varying:dump.type:1:
+      - P0
+      -
+    census_rows: 984
     name_errors: 2
   rescue-probe-swallow:
     rows:

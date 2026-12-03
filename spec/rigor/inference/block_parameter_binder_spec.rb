@@ -133,6 +133,118 @@ RSpec.describe Rigor::Inference::BlockParameterBinder do
       expect(bindings).to eq(a: integer_nominal, b: string_nominal, c: integer_nominal)
     end
 
+    # ADR-116 WD15 (#3533): the values land where CRuby lands them (`SlotLanding.fixed`, lenient), not head first.
+    describe "where the supplied values land" do
+      def symbol_nominal = Rigor::Type::Combinator.nominal_of("Symbol")
+
+      def bound(source, *supplied)
+        described_class.new(expected_param_types: supplied).bind(parse_block(source))
+      end
+
+      it "binds a trailing positional after a rest from the last value" do
+        bindings = bound("foo { |a, *r, z| z }", integer_nominal, string_nominal, symbol_nominal)
+
+        expect(bindings.slice(:a, :z)).to eq(a: integer_nominal, z: symbol_nominal)
+      end
+
+      it "fills the trailing positional before an optional the values do not reach" do
+        bindings = bound("foo { |a, b = 9, c| c }", integer_nominal, string_nominal)
+
+        expect(bindings).to eq(a: integer_nominal, b: untyped, c: string_nominal)
+      end
+
+      it "fills the optionals from the left once the mandatory slots are covered" do
+        bindings = bound("foo { |a, b = 9, c = 8, d| d }", integer_nominal, string_nominal, symbol_nominal)
+
+        expect(bindings).to eq(a: integer_nominal, b: string_nominal, c: untyped, d: symbol_nominal)
+      end
+
+      it "lands the last value in a trailing positional after an optional and a rest" do
+        expect(bound("foo { |a, b = 9, *r, z| z }", integer_nominal, string_nominal))
+          .to include(a: integer_nominal, b: untyped, z: string_nominal)
+      end
+
+      it "lands a numbered-parameter block's and an `it` block's values through the same kernel" do
+        landing = Rigor::Inference::SlotLanding
+        allow(landing).to receive(:fixed).and_call_original
+
+        expect(bound("foo { _1 + _2 }", integer_nominal, string_nominal)).to eq(_1: integer_nominal, _2: string_nominal)
+        expect(bound("foo { it }", integer_nominal, string_nominal)).to eq(it: integer_nominal)
+        expect(landing).to have_received(:fixed).with(2, 2, 0, false, 0, strict: false)
+        expect(landing).to have_received(:fixed).with(2, 1, 0, false, 0, strict: false)
+      end
+
+      describe "over a list that is not a count of values (VaryingBlockSupply)" do
+        def varying(*types, fewest:, most:)
+          Rigor::Inference::VaryingBlockSupply.new(types, fewest: fewest, most: most)
+        end
+
+        def bound_over(source, supply)
+          described_class.new(expected_param_types: supply).bind(parse_block(source))
+        end
+
+        it "floors a trailing positional whose index moves with the count" do
+          # `(Integer, *String)`: `z` is the Integer at one value and a String at more.
+          expect(bound_over("foo { |a = 0, z| z }", varying(integer_nominal, fewest: 1, most: nil)))
+            .to eq(a: untyped, z: untyped)
+          # `(Integer, ?String, ?Symbol)`: `z` is the second value or the third.
+          supply = varying(integer_nominal, string_nominal, symbol_nominal, fewest: 1, most: 3)
+          expect(bound_over("foo { |a, *r, z| z }", supply)).to include(a: integer_nominal, z: untyped)
+        end
+
+        it "floors a trailing positional a count in the interval leaves empty" do
+          # `(Integer, ?String)`: `z` is the String at two values and nil at one.
+          expect(bound_over("foo { |a, *r, z| z }", varying(integer_nominal, string_nominal, fewest: 1, most: 2)))
+            .to include(a: integer_nominal, z: untyped)
+        end
+
+        it "binds the required leading positionals by position, as a fixed list does" do
+          supply = varying(integer_nominal, string_nominal, symbol_nominal, fewest: 1, most: 3)
+
+          expect(bound_over("foo { |a, b, c| a }", supply))
+            .to eq(a: integer_nominal, b: string_nominal, c: symbol_nominal)
+        end
+
+        it "floors an optional positional a count in the interval leaves to its default" do
+          # `(Integer, ?String)`: `b` is the String at two values and its default at one.
+          expect(bound_over("foo { |a, b = 0| b }", varying(integer_nominal, string_nominal, fewest: 1, most: 2)))
+            .to eq(a: integer_nominal, b: untyped)
+          # `(Integer, ?String, ?Symbol)` from two values up: `b` is always the second value.
+          supply = varying(integer_nominal, string_nominal, symbol_nominal, fewest: 2, most: 3)
+          expect(bound_over("foo { |a, b = 0| b }", supply)).to eq(a: integer_nominal, b: string_nominal)
+        end
+
+        it "reads the same types as a fixed count once the interval is one count" do
+          supply = varying(integer_nominal, string_nominal, symbol_nominal, fewest: 3, most: 3)
+
+          expect(bound_over("foo { |a, *r, z| z }", supply)).to include(a: integer_nominal, z: symbol_nominal)
+        end
+      end
+
+      it "destructures a trailing `(y, z)` group from the value that lands there" do
+        pair = Rigor::Type::Combinator.tuple_of(string_nominal, symbol_nominal)
+        bindings = bound("foo { |a, *r, (y, z)| z }", integer_nominal, integer_nominal, pair)
+
+        expect(bindings.slice(:y, :z)).to eq(y: string_nominal, z: symbol_nominal)
+      end
+
+      it "spreads a Tuple into the trailing positional before an unreached optional" do
+        tuple = Rigor::Type::Combinator.tuple_of(integer_nominal, string_nominal)
+
+        expect(bound("xs.each { |a, b = 9, c| c }", tuple)).to eq(a: integer_nominal, b: untyped, c: string_nominal)
+        expect(bound("xs.each { |a, b = 9, *r, c| c }", tuple))
+          .to include(a: integer_nominal, b: untyped, c: string_nominal)
+      end
+
+      it "lands each #bind afresh, so a reused binder does not read one block's landing in the next" do
+        tuple = Rigor::Type::Combinator.tuple_of(integer_nominal, string_nominal)
+        binder = described_class.new(expected_param_types: [tuple])
+
+        expect(binder.bind(parse_block("xs.each { |pair| pair }"))).to eq(pair: tuple)
+        expect(binder.bind(parse_block("xs.each { |a, b| a }"))).to eq(a: integer_nominal, b: string_nominal)
+      end
+    end
+
     it "binds numbered-block parameters from NumberedParametersNode" do
       # `_1` is implicit; it is bound from the per-position
       # expected_param_types array, just like an explicit `|x|`.

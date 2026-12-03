@@ -87,7 +87,8 @@ module DispatchAnswerCensus
     {
       id: "K",
       rule: "union_receiver: the probe takes a union receiver's first member",
-      find: [[/^ +return \[\] unless results\.all\? \{ \|r\| r == results\.first \}\n/, ""]]
+      find: [[/^ +return \[\] unless results\.all\? \{ \|r\| VaryingBlockSupply\.agree\?\(r, results\.first\) \}\n/,
+              ""]]
     },
     {
       id: "M1",

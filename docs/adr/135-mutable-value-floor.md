@@ -208,15 +208,16 @@ but a closed hash shape, for which S3 extends it.
 - An element or value fact floors to its class beside a gradual member with a `withheld` cause (from S4a).
 - An emptiness witness drops.
 - A frozen container keeps its arity and keys and floors each slot whose type is itself a content carrier.
-- A proven remover-only route may keep a hash shape with every key optional.
+- A proven remover-only route may keep a hash shape with every key optional. That is a transfer function on a
+  proven route, not part of the floor.
 
 **Why the floor never changes a key's presence.** Making kept keys optional reads as the more careful floor,
 since unread code may have deleted one. Measured, it puts a finding on correct code: Redmine's
 `lib/redmine/wiki_formatting.rb:33` gains a `def.return-type-mismatch`, because a method whose result is the
 floored hash no longer fits the record its inferred signature pins. Making them required is wrong the other way:
 a `{ name: String, ?age: Integer }` from a signature, floored with `age` required, draws always-truthy findings
-on `h.key?(:age)` and `h.size == 2` that today's engine does not. Keeping each presence adds no row on Redmine or
-Mastodon and stays wider than the input.
+on `h.key?(:age)` and `h.size == 2` that today's engine does not. The required-key variant added no row on
+Redmine or Mastodon; gate item 2 measures the presence-keeping floor, which stays wider than its input.
 
 **What the kept key set contradicts** (#3646, a known deviation). The key set is kept because the measurement
 favours it, not because anything proves it:
@@ -417,12 +418,20 @@ possession is `mutate.local`) and accounts for the one effects-snapshot diff acc
 
 **S3's gate.** Binding on #3558, beside the gates of I4, I10 and I12. Each item has a pass line.
 
-1. **The residue rows land first, before item 2's re-run.** Matrix rows pinned `stale(#3646)`, each a rowless
-   hand-off of a closed hash shape followed by an observation the callee makes wrong. The callees: one that adds
-   a key, one that removes a key, one that sets `default=` or `default_proc=`, one that calls
-   `compare_by_identity`. The observations: `size`, `key?`, a read of a key outside the shape, and a derived
-   `keys`. *Pass:* the rows are on master, CRuby and the type probe disagree on each, and each reads `stale` on
-   today's engine and on WD6's floor. Without them the matrix cannot tell WD6's floor from the drafted one.
+1. **The residue rows land first, before item 2's re-run.** Each row is a rowless hand-off of a closed hash
+   shape followed by an observation. Nine callee and observation pairs are those where CRuby and the type probe
+   disagree, and each is pinned `stale(#3646)`:
+   - a callee that adds a key, with each of `size`, `key?`, a read of a key outside the shape, and a derived
+     `keys`;
+   - a callee that removes a key, with `size`, `key?` and `keys`;
+   - a callee that sets `default=` or `default_proc=`, with a read of a key outside the shape;
+   - a callee that calls `compare_by_identity`, with `key?`. This row needs a String key in a file without
+     `# frozen_string_literal: true`.
+
+   One more row is expected `sound`, for an optional key: a signature's `{ name: String, ?age: Integer }`, a
+   rowless hand-off, then `key?(:age)` and `size == 2`. It covers presence-keeping, which the re-run's corpus
+   does not. *Pass:* the ten rows are on master in those states, on today's engine and on WD6's floor. Without
+   them the matrix cannot tell WD6's floor from the drafted one.
 2. **M1 is re-run on WD6's floor before S3 lands.** The prototype's nested hand-off gap is fixed first (it reads
    the statement's own call and not a call nested in a receiver chain or an argument), and the floor keeps each
    key's presence. Then I12's seeded run and the F-1 run are repeated. *Pass, all of:*
@@ -430,8 +439,8 @@ possession is `mutate.local`) and accounts for the one effects-snapshot diff acc
    - `shaped_share` within 0.0002 of base;
    - the `sig-gen --print` diff empty, or each changed line explained in S3's PR;
    - the 21 flips kept and none lost;
-   - at least 225 of the 375 rowless seeded detections kept, or, if the nested fix changes the denominator, the
-     re-run's own figure with the reason;
+   - every typo'd-key detection base reports after a rowless hand-off kept (222 of 222 today), and at least 60%
+     of all rowless detections kept (225 of 375 today);
    - the exposure of § "What would make this wrong", measured by its definition, under each of its thresholds.
 3. **The receiver-call and frame-access part ships either way.** A receiver call the core class does not answer
    or the project redefines (#3541) and frame access (#3578) floor whatever items 1 and 2 show. *Pass:* the four
@@ -547,7 +556,7 @@ callee, so its per-kind figures differ (171 at untyped receivers, 68 at implicit
   not see the difference from WD6, which keeps each presence.
 - `lib`'s own check and the `sig-gen --print` diff were not run on WD6's floor.
 
-S3's gate closes the last three before S3 lands.
+S3's gate closes the last four before S3 lands.
 
 ### What would make this wrong
 

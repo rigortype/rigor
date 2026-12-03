@@ -181,11 +181,11 @@ comparison) appears nowhere else in this index.
 | 2026-12-02 | [v0.5.0 design programme — the v1.0 engine horizon, the v0.5.0 wave cut, and the decisions ratified 2026-12-02](20261202-v050-design-horizon.md) |
 | 2026-12-02 | [v0.5.0 design — incremental checking as a read ledger (#3493, ADR-134)](20261202-v050-design-incremental.md) |
 | 2026-12-02 | [v0.5.0 design — the mutable-value floor (proposed ADR-135)](20261202-v050-design-mut.md) |
-| 2026-12-04 | [ADR-135 after slice M1 — the dual consult on the mutable-value floor](20261204-adr135-mut-floor-consult.md) |
 | 2026-12-02 | [v0.5.0 design — references and rename, with method rename deferred (#2730, ADR-136)](20261202-v050-design-rename.md) |
 | 2026-12-02 | [v0.5.0 design — go-to-definition as a projection over fold and def handles (#143, ADR-119 amendment)](20261202-v050-design-definition.md) |
 | 2026-12-02 | [v0.5.0 design — RbsDispatch seam and one slot arithmetic (#3487, ADR-116 WD14/WD15)](20261202-v050-design-rbs-dispatch.md) |
 | 2026-12-02 | [Context-free callee returns — T1/X1/T2 measurements; they stay out of the default through v1.0](20261202-v050-design-callee-summary.md) |
+| 2026-12-04 | [ADR-135 after slice M1 — the dual consult on the mutable-value floor](20261204-adr135-mut-floor-consult.md) |
 
 ## Adding a note
 

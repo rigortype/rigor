@@ -21,8 +21,6 @@ instruments as needed.
 
 ## Synthesis (the coordinator's, read by the maintainer)
 
-The full reports are fable.md and opus.md in this directory.
-
 #### Points both consultants reached independently (high confidence)
 - Do not accept ADR-135 as drafted.
 - Strike "then S3 lands with those argument rows first": rows win back only 17 detections.
@@ -90,7 +88,7 @@ hash shape's values and keeps its keys, rewrite Consequences with the figures be
 those argument rows first", which wins back 17.
 
 The ruling this revisits is #3331's (2026-11-18; its "Revisit when" weighs this floor against #2670). It is not
-###3351's: that one is a guard fact, was decided to remove a false `call.possible-nil-receiver`, and belongs to S8
+#3351's: that one is a guard fact, was decided to remove a false `call.possible-nil-receiver`, and belongs to S8
 [V: issue bodies, the note's slice table].
 
 ##### Where the 21 flips sit [V: log arm on each row, `FW/flips-log.json`]
@@ -301,12 +299,11 @@ The acceptance criteria can now be met. But the drafted trigger floors at every 
 ## The measured variant of the floor
 
 Fable's variants were loaded over the M1 prototype with `RUBYOPT=-r<this file>`, so no checkout was edited.
-`RIGOR_MUT_VOCAB=hashreq` is option 1b as measured; `hash` is 1a. Two things in it differ from what ADR-135 WD6
-now says, both from the review of 2026-12-04:
-
-- it rebuilds every kept key as required (`HashShape.new(pairs, extra_keys: :closed)`), which turns an optional
-  key required. No seeded site has an optional key, so the figures do not see it. WD6 keeps each key's presence;
-- it leaves an empty or open shape to the drafted floor, as WD6 does.
+`RIGOR_MUT_VOCAB=hashreq` is option 1b as measured; `hash` is 1a. One thing in it differs from what ADR-135 WD6
+now says, from the review of 2026-12-04: it rebuilds every kept key as required
+(`HashShape.new(pairs, extra_keys: :closed)`), which turns an optional key required. No seeded site has an
+optional key, so the figures do not see it. WD6 keeps each key's presence. Like WD6, it leaves an empty or open
+shape to the drafted floor.
 
 ```ruby
 # frozen_string_literal: true

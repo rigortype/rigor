@@ -1089,29 +1089,15 @@ module ReflectiveSpellingMatrix # rubocop:disable Metrics/ModuleLength -- a gene
         own_send: [%i[constant local], OWN_SEND]
       }
     },
-    "rigor/reflection/local_binding.rb#NAME_DISPATCHERS" => {
-      digest: "5c6c493fd116",
+    "rigor/reflection/local_binding/reflective_spelling.rb#of" => {
+      digest: "2a42eee03b18",
       exceptions: {
-        send_string: [%i[implicit self constant local], STRING_NAME],
-        public_send_string: [%i[implicit self constant local], STRING_NAME],
-        dunder_send_string: [%i[implicit self constant local], STRING_NAME],
         send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
-        send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
         send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
         send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],
         dunder_send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
-        dunder_send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
         dunder_send_computed: [%i[implicit self constant local], NO_LITERAL_NAME],
-        public_send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
-        public_send_interpolated: [%i[implicit self constant local], NO_LITERAL_NAME],
-        send_send: [%i[implicit self constant local], NESTED],
-        send_public_send: [%i[implicit self constant local], NESTED],
-        public_send_send: [%i[implicit self constant local], NESTED],
-        public_method_call: [%i[implicit self constant local], HANDLE],
-        bind_call: [%i[implicit self constant local], HANDLE],
-        bind_then_call: [%i[implicit self constant local], HANDLE],
-        symbol_block: [%i[implicit self constant local], BLOCK_PASS],
-        public_method_block: [%i[implicit self constant local], LOCAL_BINDING_PUBLIC_METHOD]
+        public_send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME]
       }
     },
     "rigor/sig_gen/generator.rb#SEND_NAMES" => {

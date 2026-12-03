@@ -50,8 +50,8 @@ RSpec.describe "reflective spellings outside the seam (ADR-132 WD5)" do
     ReflectiveSpellingRatchet::ROWS.each_value do |counts, reason|
       counts.each { |kind, count| totals[[kind, reason.nil?]] += count }
     end
-    expect(totals[[:sender, true]]).to eq(139)
-    expect(totals[[:reader, true]]).to eq(37)
+    expect(totals[[:sender, true]]).to eq(136)
+    expect(totals[[:reader, true]]).to eq(35)
     expect(totals[[:binder, true]]).to eq(2)
   end
 

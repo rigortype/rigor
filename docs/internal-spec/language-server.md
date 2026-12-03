@@ -2,7 +2,7 @@
 
 Status: **Draft, binding on the implementation.** This page holds the contracts of `rigor lsp` that a
 client or a later change must keep: positions (#2795), request order and cancellation (#3493), the request scope (#3493), the editor settings
-(#2726), inlay hints (#2727), code actions (#2728) and definition (#143). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
+(#2726), inlay hints (#2727), code actions (#2728), definition (#143) and rename (#2730). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
 and [ADR-19](../adr/19-language-server-packaging.md). The user-facing guide is
 [manual ch. 9](../manual/09-editor-integration.md). A change to the behaviour below updates this page in the
 same pull request.
@@ -47,7 +47,7 @@ knows the messages queued behind that request (#3493).
   or never received changes nothing: a running request is not interrupted. `initialize` and `shutdown` are never
   cancelled.
 - A position request — `hover`, `inlayHint`, `codeAction`, `signatureHelp`, `completion`, `documentSymbol`,
-  `selectionRange`, `definition` — with a `didChange` for its document read after it MUST NOT be answered against any text but
+  `selectionRange`, `definition`, `prepareRename`, `rename` — with a `didChange` for its document read after it MUST NOT be answered against any text but
   the version the client asked about. The server answers it with `ContentModified` (-32801) without running it, and
   then applies the `didChange`.
 - Both answers apply once the server is initialized. Before `initialize` and after `shutdown`, a request gets the
@@ -428,8 +428,8 @@ A local, a parameter or a block parameter answers its declaration, read from the
 - The declaration is the declaring occurrence with the smallest offset: a parameter of any kind, a block-local
   `|;x|`, a write, an operator write (`x ||= 1` as the first write), or an assignment target (multiple assignment,
   `for x in`, `rescue => e`, a pattern capture, a regexp named capture when the literal regexp is on the left of
-  `=~`). The order is source order by design; it differs from the parser's only where a heredoc's interpolation is
-  read after the code that follows its opener. A pin `^x` reads the binding it pins. A cursor on a declaration
+  `=~`). The order is source order by design; it differs from the parser's only where a heredoc is involved: the
+  parser reads a heredoc body's interpolation before the code that follows the heredoc's opener on its line. A pin `^x` reads the binding it pins. A cursor on a declaration
   answers that declaration's binding.
 - A named capture's declaration is its name inside the regexp. Where Prism gives the whole regexp as the target's
   location (a regexp with an escape), the name is found in the regexp's text as `(?<x>` or `(?'x'`; when that text
@@ -511,3 +511,116 @@ without the tables being able to name the owner. Three of them the amendment nam
 `spec/integration/definition_witness_spec.rb` (each fixture in a child Ruby: the answer contains the location Ruby
 reports for a `def`, an `attr_*` and a `define_method`, or is `null`; an alias, a delegator and a `Struct` member
 answer their marked line), `spec/rigor/language_server/definition_provider_spec.rb`, `spec/rigor/reflection/local_binding_spec.rb`.
+
+## Rename
+
+`textDocument/prepareRename` and `textDocument/rename` (#2730) rename a local variable, a parameter or a block
+parameter of the open buffer. The decision and its reasons are
+[ADR-136](../adr/136-references-and-rename.md): a rename is offered only when every spelling of the name is
+classified and nothing can reach the name by a spelling the source does not fix; anything else is a refusal that
+names its reason and its sites. There is no confirmation tier and no configuration key.
+
+A method name (a call's message, a `def`'s name) answers the refusal `target.method`, "method rename is not
+available yet". Every other position (a constant, an instance variable, a symbol, a keyword label at a call site,
+whitespace) answers `null`.
+
+### The answer
+
+- The server declares `renameProvider: { prepareProvider: true }` to a client that declares
+  `textDocument.rename.prepareSupport`, and `renameProvider: true` to any other.
+- `prepareRename` MUST answer `{ range, placeholder }`, the name under the cursor and its range, or `null`, or a
+  refusal. A cursor right after a name counts as on it.
+- `rename` MUST recompute everything from the buffer. It MUST NOT trust what `prepareRename` answered.
+- An edit MUST be a `WorkspaceEdit` with one `TextDocumentEdit` in `documentChanges`, carrying the buffer's
+  version. It MUST edit name tokens only, with one exception: a shorthand pair `x:` (in a hash, in keyword
+  arguments, in a hash pattern) keeps its key and gains the new name as its value (`x: total`), as an insertion
+  after the key. Every range is UTF-16, converted against the buffer's bytes (§ "Positions"). Text in a string, a
+  heredoc, a comment, a symbol or after `__END__` is never edited.
+- A new name equal to the current name answers a `TextDocumentEdit` with no edits.
+- A refusal MUST be the error `RequestFailed` (-32803). Its message is `Cannot rename: <first reason> (line
+  <n>) [<code>]`, where the line is that of the reason's first site and is left out when it has none. Its `data`
+  is the full list of reasons, each `{ code, sites }` with `sites` a list of ranges.
+- Both requests are position requests (§ "Request order and cancellation"). Neither runs the discovery fold nor
+  types the file.
+
+### The local table
+
+The reasons are a closed list. A rename is refused when any holds; `rename` reports every standing reason, and
+otherwise the new-name reasons.
+
+| Code | Refuses when | Sites |
+| --- | --- | --- |
+| `local.buffer-unsynced` | The document is not open, or the server could not keep it in sync | none |
+| `client.cannot-apply` | The client does not declare `workspace.workspaceEdit.documentChanges` | none |
+| `local.unparsed` | The buffer has a syntax error | none |
+| `target.method` | The target is a method name (a call's message, a `def`'s name): method rename is not available yet | the name |
+| `local.implicit` | The target is the implicit `it` or a numbered parameter | none |
+| `local.anonymous-parameter` | The target is an anonymous `*`, `**` or `&` parameter, or `...` | the parameter |
+| `local.reflective` | The local's scope, or a block or lambda inside it, can read or write a local by name (below) | each such spelling |
+| `local.keyword-parameter` | The local is a required or optional keyword parameter of a `def`, a block or a lambda: callers pass its name | its declaration |
+| `local.named-capture` | A regexp named capture assigns the local: the group's name is its name | each capture |
+| `local.unclassified` | Prism's `depth` resolves a spelling to the local's scope that `Reflection::LocalBinding` did not list as an occurrence, or the reverse | each spelling |
+| `local.new-name-invalid` | The new name is not a local's name: `<name> = nil` does not parse as one local-variable write of it (a keyword, a constant, a numbered parameter, `x?`, an empty or spaced word), or it is `it` | none |
+| `local.new-name-taken` | The re-parse differs (below) and the local's scope, a scope enclosing it or a scope nested in it has a local of the new name | each such local's declaration |
+| `local.would-shadow-call` | The re-parse differs and the local's scope, or a block inside it, calls the new name without a receiver | each call |
+| `local.warning-change` | Nothing reads the local, and the new name adds or drops a leading underscore (below) | its declaration |
+| `local.rebinds` | The re-parse differs and neither of the two reasons above applies | none |
+
+**`local.reflective`.** The local is refused when `Reflection::LocalBinding#reflective?` holds for it; the sites are
+`#reflective_sites`. The nine *reflective methods* are `binding`, `local_variables`, `local_variable_get`,
+`local_variable_set`, `local_variable_defined?`, `eval`, `instance_eval`, `class_eval` and `module_eval`. Each
+spelling has a reach:
+
+- **The scope.** A call of one of the first six on any receiver, or of one of the last three with an argument (the
+  block form reads no local by name and does not refuse), refuses the locals of the scope it stands in and of every
+  scope around it up to the nearest `def`, `class` or `module` body. A call in a nested `def` does not refuse an
+  outer local, and a call in the scope around a block does not refuse the block's own locals.
+- **The def.** Every local of a `def` named after a reflective method is refused, blocks inside it included:
+  `super` and `method(__method__).super_method` there are the inherited method running in that frame.
+- **The program scope.** A local of the program scope is refused when the file names `TOPLEVEL_BINDING` or `ERB`,
+  as a constant (bare, `::` or `Object::`) or as a literal symbol or string (`const_get(:ERB)`): `ERB#result`
+  evaluates in `TOPLEVEL_BINDING` by default.
+- **The file.** Every local of the file is refused when the file holds
+  - a literal symbol or string whose value is one of the nine names, wherever it stands. It is a handle on the
+    method (`method(:eval)`, `instance_method(:eval)`, `send(:eval, …)`, `&:binding`, `alias mine eval`,
+    `define_method(:eval, &body)`, a hash key `binding:`), and a handle runs in whatever frame calls it;
+  - the constant `TracePoint` or `DebugInspector`, a call of `set_trace_func`, `add_trace_func`,
+    `binding_of_caller` or `of_caller`, or a literal symbol or string of one of those six names
+    (`require "binding_of_caller"`, `const_get(:TracePoint)`): each hands a frame's binding to code outside the
+    frame.
+  - a call of `binding` on a receiver other than `self` (`blk.binding`, `make.binding`): `Proc#binding` is the
+    binding of the frame the proc was made in, which may be any frame of the file. A bare `binding` and
+    `self.binding` keep the scope reach.
+
+Adjacent string literals (`"ev" "al"`) are joined before the value is compared; a string with an interpolated part
+has no known value. A comment is not a mention.
+
+**`local.warning-change`.** A local nothing reads (no occurrence with the role `read`; an operator write is not a
+read) is refused a new name that adds or drops a leading underscore: `ruby -w` reports such a local as assigned but
+unused only while its name has none, so either rename changes the warnings. A rename that keeps the underscore, or
+keeps its absence, is not refused by this row.
+
+**The re-parse.** Before an edit is offered, the edited buffer MUST parse without error to the original tree with
+the new name at the local's occurrences and in its scope's `locals` and nothing else changed: every node class,
+every non-location field and every `depth` equal (ADR-136 WD9 gate 4). A shorthand pair the edit expanded compares
+as its value. A local of the new name in the same, an enclosing or a nested scope, and a method call of the new name, therefore
+refuse exactly when the rename would change what some name resolves to. There is no separate visibility rule: a
+collision is what the re-parse shows, and nothing else. Shadowing that changes nothing is offered, so that
+renaming back is offered too (gate 5); so is a new name the scope calls only with arguments that stay a call
+(`x = 1; puts x` to `puts` gives `puts = 1; puts puts`, which prints the same), while a bare `puts` in the scope
+refuses.
+
+**Limits.** These reach a local by a spelling the buffer does not hold, and are not refused: a callee that reads
+the `Proc#binding` of a block it was given, in another file (in the same file the `binding` call refuses); a `binding` or `eval` reached through a name that is not a literal
+(`send(name)`); `NameError#local_variables`, which lists the names of the frame that raised and is usually read
+in another file; `TOPLEVEL_BINDING`, `ERB`, a `TracePoint`, another frame reader or a handle on a reflective method
+set up in another file; and a
+reader of parameter names (`Method#parameters`, `Proc#parameters`). A comment that names the local, an RBS-inline
+annotation included, is not edited.
+
+*Implementation:* `Rigor::LanguageServer::RenameProvider`, `Rigor::LanguageServer::LocalRename`,
+`Rigor::Reflection::LocalBinding`, `Rigor::Reflection::LocalBinding::ReflectiveSpelling`. *Pinned:* `spec/integration/local_rename_witness_spec.rb` (each accepted
+fixture runs before and after in a child Ruby and prints the same, re-parses to the same tree, and renames back;
+each refused fixture's unchecked edit prints something else or does not run),
+`spec/rigor/language_server/local_rename_spec.rb` (the table, and the closure of its node tables over Prism's
+`depth` and `locals` nodes), `spec/rigor/language_server/rename_provider_spec.rb`.

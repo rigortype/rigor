@@ -12,9 +12,6 @@ module ReflectiveSpellingMatrix
   BLOCK_PASS = "S6: a block-pass is not read here as the call it makes"
   OWN_SEND = "WD3/S3: a class's own `send` is not `Kernel#send`; a site that types or reports checks the receiver"
 
-  # Site-specific reasons.
-  LOCAL_BINDING_PUBLIC_METHOD = "S6: `reflective_call?` reads a `method` handle and not a `public_method` one"
-
   CATEGORY_REASONS = {
     sender: :SENDER, public_send: :PUBLIC_SEND, string_name: :STRING_NAME, no_literal_name: :NO_LITERAL_NAME,
     nested: :NESTED, handle: :HANDLE, block_pass: :BLOCK_PASS, own_send: :OWN_SEND

@@ -110,8 +110,9 @@ module ReflectiveSpellingMatrix
     { "edges" => edges.sort, "causes" => causes.sort }
   end
 
-  # Whether the scope's locals may be read by a name no occurrence spells.
-  column "rigor/reflection/local_binding.rb#NAME_DISPATCHERS",
+  # Whether the scope's locals may be read by a name no occurrence spells: `LocalBinding::ReflectiveSpelling.of`,
+  # read through `LocalBinding#reflective?`.
+  column "rigor/reflection/local_binding/reflective_spelling.rb#of",
          target: :local_variable_get, args: ":x",
          program: "%<prelude>sdef run(o, name, names, prefix, items)\n  x = 1\n  %<call>s\nend\n" do |source, _node|
     Rigor::Reflection::LocalBinding.index(Prism.parse(source).value).find { |binding| binding.name == :x }.reflective?

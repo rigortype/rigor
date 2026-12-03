@@ -236,7 +236,12 @@ RSpec.describe Rigor::Reflection::LocalBinding do
       "binding", "local_variables", "local_variable_get(:x)", "local_variable_set(:x, 1)",
       "local_variable_defined?(:x)", 'eval("x")', 'instance_eval("x")', 'class_eval("x")', 'module_eval("x")',
       "send(:binding)", '__send__(:eval, "x")', "public_send(:local_variables)", 'send(:instance_eval, "x")',
-      "method(:eval)", "method(:binding)", "method(:instance_eval)"
+      "method(:eval)", "method(:binding)", "method(:instance_eval)",
+      'send("eval", "x")', 'public_send("binding")', '__send__("class_eval", "x")', 'method("eval")',
+      # #3565: a literal naming a reflective method is a handle on it wherever it stands.
+      "[self].map(&:binding)", "[self].map(&:local_variables)", "Kernel.instance_method(:eval)",
+      "public_method(:eval)", 'send(:send, :eval, "x")', "send(:instance_eval)", 'send("instance_eval")',
+      "foo(:binding)", 'foo("binding")', "foo(binding: 1)"
     ].each do |call|
       it "is true for x = 1; #{call}" do
         expect(reflective?("x = 1; #{call}")).to be(true)
@@ -244,8 +249,8 @@ RSpec.describe Rigor::Reflection::LocalBinding do
     end
 
     [
-      "instance_eval {}", "class_eval do end", "module_eval {}", "send(:instance_eval)", "send(name)", "method(:puts)",
-      "foo(:binding)"
+      "instance_eval {}", "class_eval do end", "module_eval {}", "send(name)", "method(:puts)", 'send("puts")',
+      'foo("the binding")', "foo(:bindings)"
     ].each do |call|
       it "is false for x = 1; #{call}" do
         expect(reflective?("x = 1; #{call}")).to be(false)
@@ -255,8 +260,91 @@ RSpec.describe Rigor::Reflection::LocalBinding do
     it "is true for the program scope's locals when the file names TOPLEVEL_BINDING, anywhere" do
       expect(reflective?("x = 1; def m = TOPLEVEL_BINDING")).to be(true)
       expect(reflective?("x = 1; def m = ::TOPLEVEL_BINDING")).to be(true)
+      expect(reflective?("x = 1; def m = Object::TOPLEVEL_BINDING")).to be(true)
+      expect(reflective?("x = 1; def m = ::Object::TOPLEVEL_BINDING")).to be(true)
       expect(reflective?("def m; x = 1; end; TOPLEVEL_BINDING")).to be(false)
       expect(reflective?("x = 1; Foo::TOPLEVEL_BINDING")).to be(false)
+    end
+
+    def reflective_locals(source)
+      root, = parse(source)
+      described_class.index(root).to_h { |binding| [binding.name, binding.reflective?] }
+    end
+
+    # #3565: inside a def of a reflective name, `super` and `method(__method__).super_method` are the inherited
+    # method running in this frame.
+    it "is true for every local of a def named after a reflective method, blocks inside it included" do
+      expect(reflective_locals("def eval(code); total = 42; super; end")).to eq(code: true, total: true)
+      expect(reflective_locals("def instance_eval(code, *rest); super; end")).to eq(code: true, rest: true)
+      expect(reflective_locals("def binding; total = 42; super(); end")).to eq(total: true)
+      expect(reflective_locals("def eval(code); [1].each { |n| -> (m) { m } }; end")).to eq(code: true, n: true,
+                                                                                            m: true)
+      expect(reflective_locals("def self.eval(code); method(__method__).super_method.call(code); end"))
+        .to eq(code: true)
+    end
+
+    it "is false for a def of another name, and for the locals around a reflective def" do
+      expect(reflective_locals("def run(code); total = 42; super; end")).to eq(code: false, total: false)
+      expect(reflective_locals("x = 1; def eval(code); end")).to eq(x: false, code: true)
+      expect(reflective_locals("def eval(code); def inner(y); end; end")).to eq(code: true, y: false)
+    end
+
+    # #3565: a literal naming a reflective method is a handle, and a handle runs in whatever frame calls it.
+    it "is true for every local of a file that holds a literal naming a reflective method" do
+      ["EV = Kernel.method(:eval)", "Kernel.instance_method('binding')", "define_method(:eval, &body)",
+       "define_method(:eval) { super() }", "foo(binding: 1)", "%i[local_variables]",
+       'send("ev" "al", "1")', "foo(:'binding')", "%w[eval]"].each do |handle|
+        expect(reflective_locals("#{handle}; def m; z = 1; end; [1].each { |a| a }")).to eq(z: true, a: true),
+                                                                                         handle
+      end
+    end
+
+    it "is false for a literal that only resembles one, and for an interpolated string" do
+      ["foo(:evaluate)", 'foo("the binding")', %{foo("ev1al")}, 'foo("ev" "il")'].each do |literal|
+        expect(reflective_locals("#{literal}; def m; z = 1; end")).to eq(z: false), literal
+      end
+    end
+
+    it "is true for every local of a file that names a frame reader" do
+      ["TracePoint.new(:line) {}", "RubyVM::DebugInspector.open {}", "set_trace_func(nil)",
+       "Thread.current.add_trace_func(tracer)", 'require "binding_of_caller"', "foo.of_caller(1)",
+       "Object.const_get(:TracePoint)", 'const_get("DebugInspector")', "send(:add_trace_func, tracer)"].each do |reader|
+        expect(reflective_locals("#{reader}; def m; z = 1; end; [1].each { |a| a }")).to eq(z: true, a: true)
+      end
+    end
+
+    # #3565: `Proc#binding` is the binding of the frame the proc was made in.
+    it "is true for every local of a file that calls binding on a receiver" do
+      ["make.binding", "blk.binding.local_variable_get(:z)", "proc {}.binding", "@blk&.binding"].each do |call|
+        expect(reflective_locals("#{call}; def m; z = 1; end; [1].each { |a| a }")).to eq(z: true, a: true), call
+      end
+    end
+
+    it "keeps a bare binding, and self.binding, to its own scope" do
+      expect(reflective_locals("x = 1; binding; def m; z = 1; end")).to eq(x: true, z: false)
+      expect(reflective_locals("x = 1; self.binding; def m; z = 1; end")).to eq(x: true, z: false)
+    end
+
+    it "is true for every local of a file that aliases a reflective method" do
+      expect(reflective_locals("alias mine eval; def m; z = 1; end")).to eq(z: true)
+      expect(reflective_locals("alias_method :mine, :binding; def m; z = 1; end")).to eq(z: true)
+      expect(reflective_locals("alias mine puts; alias_method :other, :print; def m; z = 1; end")).to eq(z: false)
+    end
+
+    it "is true for the program scope's locals, and no others, when the file names ERB" do
+      expect(reflective_locals("x = 1; def m; z = 1; ERB.new('').result; end")).to eq(x: true, z: false)
+      expect(reflective_locals("x = 1; ::ERB; Foo::ERB")).to eq(x: true)
+      expect(reflective_locals("x = 1; Foo::ERB")).to eq(x: false)
+      expect(reflective_locals("x = 1; def m; z = 1; Object.const_get(:ERB); end")).to eq(x: true, z: false)
+      expect(reflective_locals('x = 1; def m; z = 1; const_get("TOPLEVEL_BINDING"); end')).to eq(x: true, z: false)
+    end
+
+    it "lists the spellings it holds for, in source order" do
+      root, = parse("x = 1; binding; [1].each { eval('') }; def m = TOPLEVEL_BINDING; TracePoint")
+
+      expect(described_class.index(root).first.reflective_sites)
+        .to eq([[7, 14], [27, 31], [47, 63], [65, 75]])
+      expect(described_class.index(parse("x = 1").first).first.reflective_sites).to eq([])
     end
 
     it "is true when the scope, or a block in it, calls binding" do

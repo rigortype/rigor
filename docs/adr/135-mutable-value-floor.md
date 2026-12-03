@@ -2,15 +2,16 @@
 
 Status: **Accepted, 2026-12-04.**
 
-Tracked in: #3555, #3556, #3557, #3558, #3559, #3578, #3553, #601, #3331, #3351, #3534, #3539, #3540, #3541, #3517, #2494, #2700, #3124, #1288, #409.
+Tracked in: #3555, #3556, #3557, #3558, #3559, #3578, #3553, #601, #3331, #3351, #3534, #3539, #3540, #3541, #3517, #2494, #2700, #3124, #1288, #409, #3646.
 
 Grounding: `docs/notes/20261202-v050-design-mut.md`, the design record of the v0.5.0 programme for this
 topic: two independent proposals, their cross-critiques, a synthesis, a red-team pass of 37 correct programs
 against it, and the revised synthesis this ADR is written from. It holds the evidence (rows E1–E18 and R1–R7),
 the open measurements (O1–O14), the 84-issue map and the red-team dispositions. Programme context:
 `docs/notes/20261202-v050-design-horizon.md`. The maintainer ratified decisions #4, #7 and #10 of the programme
-on 2026-12-02. The detection figures are slice M1's report on #3557 (its instruments are Draft PR #3644) and the
-two consult reports of 2026-12-04 that re-ran it under other floors (§ Amendment 2026-12-04).
+on 2026-12-02. The detection figures are slice M1's report on #3557 (instruments: #3644) and the two consult
+reports of 2026-12-04 that re-ran it under other floors. `docs/notes/20261204-adr135-mut-floor-consult.md` holds
+both reports, their commands, the measured floor variant and the review's later-use scan.
 
 Archetype: deliberative.
 
@@ -62,14 +63,16 @@ spelling the engine does not recognise and every access that names no variable.*
   element, and the inferred type arguments of an allocation the engine saw made.
 - A class-level fact (`x.is_a?(Array)`) is a binding fact and is untouched. A declared type is a contract
   (ADR-131) and is untouched, literal or not.
-- **What an unproven use withdraws is certainty about values, sizes and element classes. It does not withdraw
-  the key vocabulary of a hash literal.** The keys are the names the program wrote. No false positive the floor
-  removes reads a key the literal lacks, and every typo'd-key detection needs only that the key is outside the
-  literal (§ Consequences). So a hash shape floors to its own keys with every value gradual (WD6). The floored
-  shape still states its key set, which nothing proves; § Consequences names what rests on it.
+- **What an unproven use withdraws is certainty about values and element classes, and about every size but the
+  one a kept key set implies. It does not withdraw a closed hash shape's key set.** No false positive the floor
+  removes reads a key outside the shape, and every typo'd-key detection needs only that the key is outside it
+  (§ Consequences). So a closed hash shape floors to its own keys with every value gradual (WD6).
+- **The kept key set is this ADR's one stated exception to the invariant** (#3646). It is a content fact with no
+  proof behind it. Every universal sentence below (the criterion, I5, I8, WD7, WD10, WD12) reads with that
+  exception, and WD6 lists what it contradicts.
 - The criterion this gives every later case: **a miss in the borrow list costs precision, never a false
   positive.** A wrong *entry* in the borrow list still can, which is why every entry is a row an oracle can
-  refute (WD4).
+  refute (WD4). So can a finding that rests on a kept key set (#3646).
 
 ### WD2 — One use classifier
 
@@ -192,21 +195,45 @@ kept by an in-place update, dropped by a rebind:
 ### WD6 — One floor, applied through the `Scope`
 
 The floor is one total function: member-wise on a union, the identity on anything without a content fact,
-idempotent, and wider than its input. It is today's `UnknownStoreWidening.callee_block_floor`.
+idempotent, and wider than its input. It is today's `UnknownStoreWidening.callee_block_floor` for every carrier
+but a closed hash shape, for which S3 extends it.
 
-- A closed hash shape with at least one key floors to the same keys, closed and each one required, with every
-  value gradual: `{ name: "x", age: 3 }` keeps the keys `name` and `age` and nothing about their values. An open
-  or empty hash shape floors to the nominal.
-- A tuple's shape, and any size fact, floors to the nominal. A String floors by WD13.
+- A closed hash shape with at least one key floors to the same keys, still closed, with every value gradual.
+  **Each key keeps its presence**: a required key stays required and an optional key stays optional.
+  `{ name: "x", age: 3 }` keeps the keys `name` and `age` and nothing about their values. The rule is keyed by
+  type (WD5): any such shape, whatever wrote it, a literal or a signature's return.
+- An empty closed shape is an emptiness witness, and floors to the nominal as an open shape does.
+- A tuple's shape, and any size fact but the one a kept key set implies, floors to the nominal. A String floors
+  by WD13.
 - An element or value fact floors to its class beside a gradual member with a `withheld` cause (from S4a).
 - An emptiness witness drops.
 - A frozen container keeps its arity and keys and floors each slot whose type is itself a content carrier.
 - A proven remover-only route may keep a hash shape with every key optional.
 
-**Why the kept keys are required, not optional.** Optional keys read as the more careful floor, since unread code
-may have deleted one. Measured, they put a finding on correct code: Redmine's `lib/redmine/wiki_formatting.rb:33`
-gains a `def.return-type-mismatch`, because a method whose result is the floored hash no longer fits the record
-its inferred signature pins. Required keys add no row on Redmine or Mastodon.
+**Why the floor never changes a key's presence.** Making kept keys optional reads as the more careful floor,
+since unread code may have deleted one. Measured, it puts a finding on correct code: Redmine's
+`lib/redmine/wiki_formatting.rb:33` gains a `def.return-type-mismatch`, because a method whose result is the
+floored hash no longer fits the record its inferred signature pins. Making them required is wrong the other way:
+a `{ name: String, ?age: Integer }` from a signature, floored with `age` required, draws always-truthy findings
+on `h.key?(:age)` and `h.size == 2` that today's engine does not. Keeping each presence adds no row on Redmine or
+Mastodon and stays wider than the input.
+
+**What the kept key set contradicts** (#3646, a known deviation). The key set is kept because the measurement
+favours it, not because anything proves it:
+
+- *WD1's criterion.* A rowless callee that adds or removes a key, sets `default=` or `default_proc=`, or calls
+  `compare_by_identity` is a miss that costs a finding on correct code, not precision.
+- *Sizes.* A closed shape whose keys are all required is a size fact. After the hand-off `h.length` still reads
+  `2` and `h.keys` is still a 2-tuple.
+- *Derived values.* `ks = h.keys` is a fresh value, so it takes the *sole* grant (WD5) and carries the unproven
+  key set under a proof of its own. This is the flow § Alternatives rejected holds against an optimistic mark on
+  shapes. It is accepted here for this one fact; D-g is what would remove it.
+- *WD12 and I8.* A guarded binding without the grant loses its size half at the next unmodelled call. A floored
+  shape, with no guard at all, goes on certifying its size and key presence. The floored binding therefore
+  certifies more than the guarded one.
+- *WD7 and WD10.* A holder read at the floor records the closed key set, and so does a slot floored at the store.
+- *I5.* Replacing a modelled `h[:added] = "y"` with an opaque `o.add(h)` adds a finding on `h[:added].upcase`,
+  which reads `nil`. I5's gate exempts findings that rest on a kept key set; each is a `stale(#3646)` matrix row.
 
 After a statement that holds an escaping use, and on entry to a loop, block or lambda body that holds one, the
 binding is rebound to its floor. Joins, fixpoints, `rescue` entry and `retry` carry it as any binding. There is no
@@ -215,7 +242,7 @@ second control-flow model and no site-ordered key.
 ### WD7 — Holder reads, and the unique-borrow rule
 
 A read that hands the value to a holder is typed at its binding's floor, so the holder never records the precise
-type. Two positions are exempt, because the object is still solely held when the call begins:
+type. (It does record a kept key set: WD6, #3646.) Two positions are exempt, because the object is still solely held when the call begins:
 
 - a receiver is dispatched and checked on the precise type;
 - an argument of a call that resolves to project definitions keeps the caller's type **only when no other slot of
@@ -249,7 +276,7 @@ same invariant, with two possible proofs: frozen (WD11), or an unexposed slot wi
 every use is a borrow. Generated readers, a method whose result may be the slot, and `instance_variable_get`
 expose a slot; an instance variable's record is complete only when every method of the class, its reopenings and
 its project subclasses is read with certainty; a constant or global is nameable from any file and has no complete
-record. Every other slot is floored at the store. Until S6, a slot keeps today's reading and each stale matrix
+record. Every other slot is floored at the store, by WD6's floor, a kept key set included. Until S6, a slot keeps today's reading and each stale matrix
 cell names its issue. Whether the second proof is offered at all is deferred (D-a).
 
 ### WD11 — The frozen proof
@@ -273,6 +300,8 @@ splits:
 - its *element half* stays only as nil-suppression: an element read (`first`, `last`, `pop`, `shift`, a guarded
   key) answers its non-nil type with ADR-101's optimistic mark, and no certainty judgment (the always-truthy rule,
   branch and `case` elision, the `==`/`zero?`/`positive?` folds) may rest on it.
+
+A key set WD6 keeps is outside this split until D-g is decided (WD6, "What the kept key set contradicts").
 
 This amends ADR-101: its exclusion of shape-tier reads is lifted for answers that rest on a witness. Until S8
 the fact keeps today's lifetime and the deferred-closure scan stays.
@@ -317,13 +346,17 @@ old seams are deleted.
 
 The precision cost of a slice is stated as shaped types kept and lost. The precise-expression ratio counts a shape
 and its nominal alike, so it cannot carry that number. The coverage ratchet gains `shaped_share` through slice G0
-(decision #10; first reading 0.0537). The acceptance of 2026-12-04 authorised no pin move: S3's measured delta is
-inside the slack (§ Consequences), and a slice that needs a pin to move asks for it in its own PR. The detection
+(decision #10; first reading 0.0537). The acceptance of 2026-12-04 authorised no pin move. S3's measured delta is
+inside the slack (§ Consequences), but it is a lower bound, and the slack is one budget that every v0.5.0 slice
+moving the figure draws on together. A slice that needs a pin to move asks for it in its own PR. The detection
 cost of a slice is stated from seeded bugs (I12), because a
 corpus of correct programs holds none to lose.
 
 A spelling that keeps a stale fact is a row of the soundness matrix on #601, not a new issue. A spelling that
-floors is filed only with a corpus row. The reviewer and lane skills say so.
+floors is filed only with a corpus row. `docs/agents/measurement.md` § "CRuby-oracle row states" (a content-fact
+row with no issue of its own cites #601) and `docs/agents/parallel-lanes.md` step 9 (a missed spelling is one
+more row of the existing issue) carry the rule. #3646 is not such a spelling: it is the deviation WD6 decides,
+with its own trigger and gate rows, so its rows cite it.
 
 ### Deferred decisions
 
@@ -335,7 +368,7 @@ floors is filed only with a corpus row. The reviewer and lane skills say so.
 | D-d | "A copy is an escape" instead of alias groups | The inline-fixture run shows only the four pinned rows, and the maintainer accepts re-pinning them (O1) |
 | D-e | Loop-carried value pins at an unproven back edge | Its own measurement |
 | D-f | An assumption-tier finding for the element detections WD6 gives up: the type from before the floor is kept in a per-local slot that only a separate, `strict`-only `call.undefined-method` rule reads, naming the call it assumes did nothing. No certainty judgment, elision, return type or callee typing reads the slot. | v0.6: a prototype on M1's seeded corpus, counting the 150 element detections it restores and the element-method false positives it brings back under `strict` (10 of the 21 flips read an element's class) |
-| D-g | The key set as a per-local fact beside the type (ADR-101 WD1's shape) instead of in the floored type, so that a key read outside it answers `nil` under the optimistic mark while `size`, `key?` and conditions certify nothing | The trigger in § Consequences, "What would make this wrong" |
+| D-g | The key set as a per-local fact beside the type (ADR-101 WD1's shape) instead of in the floored type, so that a key read outside it answers `nil` under the optimistic mark while `size`, `key?`, conditions and derived values certify nothing. It depends on WD12 and S8 lifting ADR-101's exclusion of shape-tier reads, and unlike D-f it reports at the default tier. A lane addition of 2026-12-04 from the consult's option 3, not part of the ruling: it awaits the maintainer's ratification with this ADR's PR. | The trigger in § Consequences, "What would make this wrong" |
 
 ## Invariants and gates
 
@@ -345,10 +378,10 @@ floors is filed only with a corpus row. The reviewer and lane skills say so.
 | I2 | A row survives CRuby. | WD4's five oracles over every public method of the four classes under the Flake's Ruby; hand rows name their samples; uncatalogued methods are printed. |
 | I3 | No mutator, reader or self-returner name is spelled outside the table. | A source ratchet in ADR-132 WD5's form over `lib/`, exact counts, down to zero. |
 | I4 | No inferred type rejects the value Ruby computes. | The runtime soundness matrix (M0): construction × route × observation, run under CRuby and the type probe; each cell `sound` or `stale(#issue)`; a `precise` column for borrow rows; non-vacuity asserted. Rows: open issues, closed issues whose seams a slice deletes, the defects, the red team's fixtures. |
-| I5 | Withholding is monotone. | Metamorphic: replacing a modelled mutation with an opaque use may only shrink the diagnostic set. |
-| I6 | One floor, total. | A property spec: idempotent, accepts its input, member-wise, identity on non-carriers; the other floor functions reach zero callers. |
+| I5 | Withholding is monotone, except for a finding that rests on a kept key set (WD6). | Metamorphic: replacing a modelled mutation with an opaque use may only shrink the diagnostic set. The exempt findings are the `stale(#3646)` rows. |
+| I6 | One floor, total. | A property spec: idempotent, accepts its input, member-wise, identity on non-carriers, each kept key's presence unchanged; the other floor functions reach zero callers. |
 | I7 | A row is void under a project definer. | One matrix row per route: reopen, prepend, include, refine, `method_missing`, a signature-only method, a computed definer, each per-object route. |
-| I8 | A guard fact without the grant certifies nothing, directly or through a derived value. | ADR-101's paired specs, each decline beside an owned control that still elides, a row per derivation. |
+| I8 | A guard fact without the grant certifies nothing, directly or through a derived value. A key set WD6 keeps is not a guard fact and is outside I8 (#3646). | ADR-101's paired specs, each decline beside an owned control that still elides, a row per derivation. |
 | I9 | A summary is a function of its key, read as a recorded read, never vacuous. | ADR-127's permutation spec; warm equals cold on callee rows; each forwarding form, frame access and generated method expects anything but "borrowed". |
 | I10 | A move changes nothing; a behaviour slice changes only what it names. | `tool/engine_diag_diff.rb` over the survey corpus and `lib`, every row adjudicated; allocation A/B neutral for moves; a behaviour slice states its shaped-tier delta. |
 | I11 | The effect catalogue opens only its own file. | ADR-103 WD3's spec, plus a line pinning that the table loads first. |
@@ -362,7 +395,7 @@ neutral allocation A/B. The issue map per slice is in the note's § "The 84-issu
 
 | Slice | What lands | Depends on | Kind | Tracked in |
 |---|---|---|---|---|
-| S0 | This ADR as a Draft PR, with WD14's spec text and the reviewer and lane skill wording. | — | Docs | this PR |
+| S0 | This ADR, with WD14's spec text. | — | Docs | #3545 |
 | M0 | The runtime soundness matrix (I4, I5, I7) at today's answers, with the closed-issue rows (#3340; #2608's rounds; #2555 L3; the opaque-mutation shapes) and the red team's fixtures. | — | Neutral, tests | #3555 |
 | G0 | `shaped_share` in `rigor coverage` and the ratchet (decision #10). | — | Neutral, tooling | #3556 |
 | DF | The Set mutators and the self- and argument-returning results on today's seams, from oracles over inherited methods; `mutators: set` in the effect catalogue. Called 135-F1 in the v0.5.0 plan. | — | Behaviour: false positives removed | #3539, #3540 |
@@ -371,8 +404,8 @@ neutral allocation A/B. The issue map per slice is in the note's § "The 84-issu
 | S2 | Floor and table corrections: the single member-wise floor; kinds (a grower keeps the non-empty witness, a remover keeps the element type); deferred enumerators; acceptance-based tuple stores. | S1 | Behaviour, small | #3517 |
 | S3 | Call positions of locals: a non-borrow receiver or argument use floors by WD6, rowless and unresolved included; frame access as an event; voiding by owner and per object; the frozen proof with its slot floor; unique-borrow over copies. Deletes no seam. | M0, DF, G0, M1, and the gate below | Behaviour | #3558; #3331, #3541, #2494, #2700; D4 (`eval` and ERB `binding`): #3578. The unique-borrow part may land first as #3534. |
 | S4a | Remaining positions, the part rule, holder reads at the floor, the block and slot reading of a last expression, captures and the *sole* grant, `withheld` causes, the measurement switch. | S3, S2, G0, H-C4 (#3553) | Behaviour | #601 |
-| S4b | Alias groups (WD9); then one neutral PR per seam under I13. Deferred mutation is not deleted here. | S4a | Neutral against S4a | issue to be filed |
-| S5 | Parameter summaries replace the callee write census's walk (WD8). | S4a, ADR-134 S4 | Behaviour | issue to be filed |
+| S4b | Alias groups (WD9); then one neutral PR per seam under I13. Deferred mutation is not deleted here. | S4a | Neutral against S4a | — |
+| S5 | Parameter summaries replace the callee write census's walk (WD8). | S4a, ADR-134 S4 | Behaviour | — |
 | S6 | Non-local holders (WD10). | S4a, O2, ADR-134 S6c | Behaviour | #3124 |
 | S7 | The effect system reads the classifier; local ownership goes. | S1, S4a, after #409 | Behaviour, `rigor effects` only | #1288 |
 | S8 | Guard facts without the grant (WD12) and the ADR-101 amendment; then the local half of deferred mutation goes under I13. | S4a, O5 | Behaviour, then neutral | #3351 |
@@ -382,19 +415,30 @@ neutral allocation A/B. The issue map per slice is in the note's § "The 84-issu
 for the flip nor holds it. S7 lands after the flip and is named in its migration note; it answers #1288 (sole
 possession is `mutate.local`) and accounts for the one effects-snapshot diff accepted for v0.6.
 
-**S3's gate.** Binding on #3558, beside the gates of I4, I10 and I12:
+**S3's gate.** Binding on #3558, beside the gates of I4, I10 and I12. Each item has a pass line.
 
-1. **The residue is on the record first.** Matrix rows for a callee that adds a key and for a callee that removes
-   a key, each after a rowless hand-off of a hash literal, pinned `stale`, land before S3 or with it. Without
-   them the matrix cannot tell WD6's floor from the drafted one.
+1. **The residue rows land first, before item 2's re-run.** Matrix rows pinned `stale(#3646)`, each a rowless
+   hand-off of a closed hash shape followed by an observation the callee makes wrong. The callees: one that adds
+   a key, one that removes a key, one that sets `default=` or `default_proc=`, one that calls
+   `compare_by_identity`. The observations: `size`, `key?`, a read of a key outside the shape, and a derived
+   `keys`. *Pass:* the rows are on master, CRuby and the type probe disagree on each, and each reads `stale` on
+   today's engine and on WD6's floor. Without them the matrix cannot tell WD6's floor from the drafted one.
 2. **M1 is re-run on WD6's floor before S3 lands.** The prototype's nested hand-off gap is fixed first (it reads
-   the statement's own call and not a call nested in a receiver chain or an argument). Then I12's seeded run and
-   the F-1 run (`lib`, Redmine, Mastodon: rows added and removed, `shaped_share`, the `sig-gen --print` diff) are
-   repeated on WD6's floor, and S3's PR states the figures beside those in § Consequences.
+   the statement's own call and not a call nested in a receiver chain or an argument), and the floor keeps each
+   key's presence. Then I12's seeded run and the F-1 run are repeated. *Pass, all of:*
+   - 0 rows added on `lib`, Redmine and Mastodon;
+   - `shaped_share` within 0.0002 of base;
+   - the `sig-gen --print` diff empty, or each changed line explained in S3's PR;
+   - the 21 flips kept and none lost;
+   - at least 225 of the 375 rowless seeded detections kept, or, if the nested fix changes the denominator, the
+     re-run's own figure with the reason;
+   - the exposure of § "What would make this wrong", measured by its definition, under each of its thresholds.
 3. **The receiver-call and frame-access part ships either way.** A receiver call the core class does not answer
-   or the project redefines (#3541) and frame access (#3578) floor whatever items 1 and 2 show: 7 of the 21 flips
-   for one seeded detection. If item 2 adds a row on correct code or moves `shaped_share` past the slack, the
-   argument hand-off part alone waits behind a gate-row decision.
+   or the project redefines (#3541) and frame access (#3578) floor whatever items 1 and 2 show. *Pass:* the four
+   #3541 rows (`d3-project-def-on-core`, `d3-reopen-reader`, `d3-method-missing`, `i7-include`) and the three
+   #3578 rows (`d4-string-eval`, `d4-local-variable-set-computed`, `d4-instance-eval-string`) turn `sound`, and
+   no diagnostic row is added on `lib`, Redmine or Mastodon. If item 2 fails, the argument hand-off part alone
+   waits behind a gate-row decision.
 
 **In v0.5.0.** M0, G0, DF, M1, S1, and S2 if S1 leaves room. S3's receiver-call and frame-access part. S3's
 argument hand-off part only if its gate holds before the freeze; otherwise it is the first slice of v0.6.
@@ -414,16 +458,17 @@ argument hand-off part only if its gate holds before the freeze; otherwise it is
 | Invalidate every fact at every call | It floors what no call can reach, and for unowned objects it adds findings. |
 | Effect summaries as the callee proof | They are method-level and consume engine types; the dependency runs the other way. |
 | The table under the builtin catalogue, or read from its fold-safety facet | ADR-103 WD3. |
-| A hash shape floored to the nominal, as first drafted | It erases the literal's key set, which none of the 21 false positives reads, and with it all 222 typo'd-key detections (§ Consequences). |
-| The kept keys optional | A finding on correct code at Redmine's `wiki_formatting.rb:33` (WD6). |
+| A hash shape floored to the nominal, as first drafted | It erases the key set, which none of the 21 false positives reads, and with it all 222 typo'd-key detections (§ Consequences). |
+| Every kept key made required | It turns a signature's optional key required and adds always-truthy findings on correct code (WD6). |
+| The kept keys made optional | A finding on correct code at Redmine's `wiki_formatting.rb:33` (WD6). |
 | Argument rows for stdlib callees before S3 | Rows for the 45 callees the run names win back 17 of the 370 detections the drafted floor loses. The losses sit at untyped receivers, implicit-self calls and constructors, which no hand-audited row reaches. |
 | S3 at receiver calls and frame access only | It keeps 7 of the 21 flips and leaves #3331, #2494, #601 and #2700 as known limitations. It is the fallback of S3's gate, not the decision. |
 | A floor only where the program shows code the engine failed to read (a definer the census cannot read on the receiver's ancestry), with untyped receivers kept as today | Unmeasured, and it needs ADR-119 definer facts per (class, selector): by name alone, 267 of 331 losses have a definer of that name somewhere in the paths. At untyped receivers it returns to the refutation stance, so the six untyped-receiver rows stay `stale`. |
 
 ## Consequences
 
-- A literal handed to code the engine cannot read loses its values, sizes and element classes for later reads; a
-  hash literal keeps its keys. The call itself is still checked, and a resolved callee is still typed with the
+- A literal handed to code the engine cannot read loses its values and element classes for later reads, and a
+  tuple its size; a closed hash shape keeps its keys, and with them its size. The call itself is still checked, and a resolved callee is still typed with the
   shape (WD7).
 - A local passed to a signature-only method is typed at the floor for that call's result.
 - A slot reachable through a reader, and every unfrozen constant collection, is floored at the store (S6).
@@ -450,7 +495,7 @@ shape to the nominal; "WD6" is the floor this ADR decides, run by the consult ov
 | ...at sites where the frame reads the local again, of 73 | 0 | 40 |
 | Detections kept after a resolved or core-reader hand-off, of 300 | 295 | 299 |
 | Rows added / removed, Redmine (1,855 rows) and Mastodon (2,752) | 0 / 0 | 0 / 0 |
-| `lib` shaped expressions (`shaped_share` slack 0.0002, about 85) | −53 | −49 |
+| `lib` shaped expressions, a lower bound (`shaped_share` slack 0.0002, about 85) | −53 | −49 |
 
 By the kind of hand-off, with the 21 false positives the floor removes beside the detections it costs:
 
@@ -475,14 +520,17 @@ callee, so its per-kind figures differ (171 at untyped receivers, 68 at implicit
   always-truthy finding that read a value at a key the literal has, a String's value or a size, and 10 quiet an
   undefined-method finding that read an Array element's class. None reads a key the literal lacks.
 - **The 150 element-class detections stay lost.** After a rowless hand-off, an undefined method on an element of
-  the handed-off literal is not reported. Nothing in v0.5.0 wins them back. Argument rows reach 17 of them. The
-  route is callee summaries (S5), starting with `X.new` and its `initialize`; D-f is the named alternative.
+  the handed-off literal is not reported. Nothing in v0.5.0 wins them back. Argument rows for the 45 stdlib
+  callees the run names reach 9 of them; the other 8 detections those rows restore are typo'd-key ones WD6 keeps
+  anyway. The route is callee summaries (S5), starting with `X.new` and its `initialize`; D-f is the named
+  alternative.
 
 **The figures are biased, and the instrument is thin where the floors differ:**
 
 - 297 of the 370 detections the drafted floor loses sit on dead locals: the frame never reads the local after the
   hand-off. The exposure where it does is 73 detections.
-- GitLab supplies about two thirds of the seeds (250 of the 375), analysed without Rails signatures, so
+- GitLab supplies 403 of the 586 rowless seeds and 250 of the 375 rowless detections today's engine reports. It
+  was analysed without Rails signatures, so
   `content_tag`, `link_to` and `perform_async` count as calls nothing answers.
 - The seeds are synthetic. A key far from every real key and a method no class answers are not typos, and a seed
   after every hand-off says nothing about how often real code has a bug there. Neither side of the trade is a
@@ -495,21 +543,32 @@ callee, so its per-kind figures differ (171 at untyped receivers, 68 at implicit
   escape. So the hand-off counts, "0 rows added" and the shaped deltas are lower bounds.
 - The matrix cannot price the floors apart. It holds no row for a callee that adds or removes a key, so the
   drafted floor, WD6 and the optional-key variant give identical cells on all 185 rows.
+- The measured variant made every kept key required. No seeded site holds an optional key, so the figures do
+  not see the difference from WD6, which keeps each presence.
 - `lib`'s own check and the `sig-gen --print` diff were not run on WD6's floor.
 
 S3's gate closes the last three before S3 lands.
 
 ### What would make this wrong
 
-- **The kept key set is stale where it matters.** After a rowless hand-off, WD6's floor still folds what rests on
-  the key set: `h.size == 2`, `h.key?(:name)`, and `if h[:added]` on a key outside the literal. A
-  callee that adds or removes a key makes each of those a finding on correct code. Today's engine folds the same
-  expressions at the same sites, so the residue is not new, and it is narrower than the drafted floor's cost is
-  wide. The measured exposure is 8 of 213 rowless hash sites: the frame later reads a literal key at 7 (every
-  read inside the literal, where the value is now gradual) and calls a size or presence method at 1.
-  **It reopens** (D-g, or the drafted floor for hashes) at the first adjudicated corpus row or user report
-  that is a key-set fold on correct code after such a hand-off; or if the gate's re-run with nested hand-offs
-  adds a row on `lib`, Redmine or Mastodon, or finds the exposure well above 8 of 213.
+- **The kept key set is stale where it matters** (#3646). After a rowless hand-off, WD6's floor still folds what
+  rests on the key set: `h.size == 2`, `h.key?(:name)`, a derived `h.keys`, and `if h[:added]` on a key outside
+  the shape. A callee that adds or removes a key makes each of those a finding on correct code. Today's engine
+  folds the same expressions at the same sites, so the residue is not new.
+
+  *Exposure* is the share of rowless hash sites where, after the hand-off, the frame (a) calls a size, emptiness
+  or key-presence method, `keys` or `values` on the hash; (b) reads a key outside the shape that the frame did
+  not write; or (c) passes it as `**h`. (a) and (b) bear a fold. Measured by the review's scan over 236 such
+  sites: 7 sites (3.0%), which are 1 of (a), a `keys` call, none of (b), and 6 of (c). The fold-bearing exposure
+  is 1 site (0.4%). The consult's earlier "8 of 213" counted 7 sites that read a key inside the literal, which
+  rests on nothing the floor keeps, and 1 size or presence call. Not counted by either scan: what happens
+  downstream of the 32 sites that pass the hash on as an argument, of the 6 `**h`, and of derived values. 48 of
+  the 236 sites read the local again at all.
+
+  **It reopens** (D-g, or the drafted floor for hashes) when a re-run measures an exposure of 7.5% or more of
+  sites, a fold-bearing exposure of 2.8% or more, or a single case of (b); at the first adjudicated corpus row or
+  user report that is a key-set fold on correct code after such a hand-off; or if the gate's re-run adds a row on
+  `lib`, Redmine or Mastodon.
 - A second adversarial pass finds the borrow clauses wrong at the first pass's rate. Then the ADR binds only WD1,
   the oracles and the matrix, and every borrow is a table row.
 - S4a's corpus diff loses many true positives. Then the decision narrows to call positions.
@@ -520,17 +579,18 @@ S3's gate closes the last three before S3 lands.
   the floor; "as strict as proven" is WD1.
 - [ADR-56](56-block-captured-local-mutation.md) and [ADR-57](57-self-call-return-adoption.md): their content
   joins stay as transfer functions; their escape floors are subsumed.
-- [ADR-101](101-optimistic-carrier-branch-elision.md): amended by WD12, its shape-tier exclusion included.
+- [ADR-101](101-optimistic-carrier-branch-elision.md): amended by WD12, its shape-tier exclusion included. The
+  amendment takes effect with S8, whose PR adds the in-place mark to ADR-101; until then ADR-101 reads as written.
 - [ADR-103](103-effect-labels.md): WD3 unchanged; the catalogue gains `mutators: set`; local ownership is
   replaced by the classifier (S7).
 - [ADR-119](119-discovery-fact-certainty.md): certainty decides voiding.
   [ADR-127](127-callee-floor-graph-budget.md): unchanged criterion, new meaning of an edge.
 - [ADR-131](131-declarations-are-contracts.md): a declaration is a contract and is not floored.
   [ADR-132](132-reflective-call-view.md): its view supplies reflective sends.
-- [ADR-133](133-adr-status-decision-and-pointers.md): A2 kept this ADR in its Draft PR until it was decided.
+- [ADR-133](133-adr-status-decision-and-pointers.md): under A2 this ADR reached master only once decided.
 - ADR-134 (the read ledger): parameter summaries and the slot record are recorded reads (S5, S6).
 
-## Amendment 2026-12-04 — accepted, with the floor keeping a hash literal's keys
+## Amendment 2026-12-04 — accepted, with the floor keeping a closed hash shape's keys
 
 The maintainer ratified this ADR as a draft on 2026-12-02 (decision #7 of the programme), to be decided once
 three things held: the soundness matrix on master (M0), the seeded-bug number in § Consequences, and the red
@@ -556,8 +616,8 @@ re-running its instruments.
 **The ruling.** The maintainer accepted the ADR on 2026-12-04, amended to option 1b. What changed against the
 draft:
 
-- WD1 and WD6: an unproven use withdraws certainty about values, sizes and element classes, not a hash literal's
-  key vocabulary. Tuples and Strings floor as drafted.
+- WD1 and WD6: an unproven use withdraws certainty about values and element classes, not a closed hash shape's
+  key set. Tuples and Strings floor as drafted.
 - § Consequences states M1's figures for both floors, the 150 element detections that stay lost, and the
   measurement's biases. "What would make this wrong" names WD6's residue and its trigger. The clause "then S3
   lands with those argument rows first, or not at all" is struck.
@@ -565,3 +625,16 @@ draft:
 - Opus's option B is recorded as D-f, deferred to v0.6, as the named alternative for the 150 element detections.
   D-g records the side-fact carrier that would close WD6's residue.
 - The ruling this ADR revisits is #3331's (2026-11-18), corrected in § Context and WD14.
+
+**The review of the amended text**, the same day, kept the floor and corrected how the ADR states it:
+
+- Each kept key keeps its presence. The amendment had said "each one required", which turns a signature's
+  optional key required and reports on correct code. Never making a literal's key optional, the reason for 1b
+  over 1a, still holds.
+- The kept key set is named as a known deviation (#3646) wherever a universal sentence would otherwise deny it:
+  WD1, WD6's list, WD7, WD10, WD12, I5, I6 and I8, and the type specification.
+- S3's gate has pass lines, four callees for its residue rows, and the rows land before the re-run.
+- § Consequences corrects three figures: rows reach 9 of the 150 element detections, not 17; GitLab's share is
+  stated against both denominators; and the exposure is restated as a rate under one definition, with the
+  thresholds that reopen the decision.
+- The consult's reports and the measured variant are kept in `docs/notes/20261204-adr135-mut-floor-consult.md`.

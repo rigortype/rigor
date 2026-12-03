@@ -160,7 +160,7 @@ class Sites
     Rigor.dump_type([1].fetch(x, nil))
   end
 
-  # `rbs_dispatch.rb`, `no_static_evidence?`: an untyped argument binds no method type variable.
+  # `rbs_dispatch/type_var_binding.rb`, `no_static_evidence?`: an untyped argument binds no method type variable.
   def type_variable(x)
     Rigor.dump_type(wrap(x))
     Rigor.dump_type([x].push(1))

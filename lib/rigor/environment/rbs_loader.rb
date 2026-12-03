@@ -2273,6 +2273,13 @@ module Rigor
         names.include?(method_name)
       end
 
+      # Issue #3541 — {#ancestor_names_for} of `class_name`, the class itself included, kept per loader: the receiver
+      # floor asks it per call on a literal-shaped local, and the uncached answer builds a new list each time.
+      def instance_ancestor_names(class_name)
+        table = (@state[:instance_ancestor_names] ||= {})
+        table[class_name] ||= ancestor_names_for(class_name)
+      end
+
       def build_outside_core_instance_methods(class_name)
         definition = instance_definition(class_name)
         names = Set.new

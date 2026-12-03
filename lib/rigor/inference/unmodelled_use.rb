@@ -208,7 +208,7 @@ module Rigor
         return true unless scope.user_def_through_ancestors(class_name, selector).first.nil?
 
         defined = false
-        scope.environment.rbs_loader.ancestor_names_for(class_name).each do |owner|
+        scope.environment.rbs_loader.instance_ancestor_names(class_name).each do |owner|
           defined ||= scope.discovered_method?(owner, selector, :instance) || !scope.user_def_for(owner, selector).nil?
         end
         defined

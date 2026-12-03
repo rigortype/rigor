@@ -1,0 +1,2 @@
+- **[plugins]** An FFI plugin listed in `plugins:` before `rigor-ffi`, such as `rigor-sassc` or `rigor-ethon`, no longer stops `rigor-ffi` from loading with "did not register any plugin". ([#3641](https://github.com/rigortype/rigor/pull/3641))
+  - The sub-plugin requires `rigor-ffi` itself, so the `rigor-ffi` entry found its `require` already satisfied. The loader now recovers a plugin gem whose file is already loaded, however it was first required.

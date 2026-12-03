@@ -35,10 +35,12 @@ module Rigor
       # the function has no optional, rest or trailing positional, so the block is yielded exactly that many
       # values.
       def self.of(function, types)
-        mandatory = function.required_positionals.size + function.trailing_positionals.size
-        return types if types.size == mandatory && function.rest_positionals.nil?
+        optional = function.optional_positionals.size
+        trailing = function.trailing_positionals.size
+        return types if optional.zero? && trailing.zero? && function.rest_positionals.nil?
 
-        most = function.rest_positionals ? nil : mandatory + function.optional_positionals.size
+        mandatory = function.required_positionals.size + trailing
+        most = function.rest_positionals ? nil : mandatory + optional
         new(types, fewest: mandatory, most: most)
       end
 

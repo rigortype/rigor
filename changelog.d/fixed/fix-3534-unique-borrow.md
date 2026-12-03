@@ -1,0 +1,3 @@
+- **[check]** A method body typed from a call no longer reads an argument's literal contents as fixed when another argument, the receiver or a block of the same call can reach the same object. ([#3628](https://github.com/rigortype/rigor/pull/3628))
+  - `a = [1]; twice(a, a).bytesize`, where `twice(x, y)` runs `y << "s"; x.last`, reported `call.undefined-method` for `bytesize` on `1`, although Ruby answers the `"s"` the other parameter appended. `with_block(a) { a << "s" }` did the same through the block.
+  - Such an argument is now typed in the method body as what it held or anything, so the body reports nothing the other route could explain. An argument nothing else in the call reaches keeps its precise type.

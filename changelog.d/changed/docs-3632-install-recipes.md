@@ -1,0 +1,2 @@
+- **[install]** The install recipes no longer replace a project's Ruby: a project on another Ruby pins Rigor in a bundle at `.github/rigor/`, and global installs are documented only for CI jobs and containers. ([#3636](https://github.com/rigortype/rigor/pull/3636))
+  - The CI templates and recipes now name a Rigor version.

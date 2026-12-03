@@ -130,8 +130,8 @@ RSpec.describe "a declared `def self.new` types `X.new` (#2884)" do
   end
 
   # ADR-116 WD14 F1 (#3575): `declared_singleton_return` reads the `RBS::Extended` return override itself, as the
-  # return path does; the plain declaration beside it is the control. Gate C has no parity row for it (the
-  # `rescue-dropped` mutant's pinned signature would move), so this example is its pin.
+  # return path does; the plain declaration beside it is the control. Gate C reaches the
+  # exit through the parity row `declared_new_override` (#3645).
   it "answers a declared `self.new`'s return override over its declared return" do
     lib = { "t.rb" => "class Widget; end\nclass Gadget; end\ndump_type(Widget.new)\ndump_type(Gadget.new)\n" }
     result = run_check(lib,

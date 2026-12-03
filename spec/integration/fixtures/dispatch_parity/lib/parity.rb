@@ -197,6 +197,7 @@ end
 
 class Folds; end
 class W2; end
+class W3; end
 
 class MyRuleOverride < Rigor::Plugin::Base
   def self.node_rule(klass, &)
@@ -390,5 +391,9 @@ class Reach
     Rigor.dump_type(k.vt(1)) # row: type_var_arity
     folds.opt_class(P2) { |v| Rigor.dump_type(v) } # row: singleton_optional_skipped
     Rigor.dump_type(flag) # row: reach_arms_guard
+    Rigor.dump_type(W3.new) # row: declared_new_override
+    Rigor.dump_type(src.ibox.label) # row: interface_return_override
+    Rigor.dump_type(folds.rest_v(1)) # row: type_var_named_in_rest
+    Rigor.dump_type(k.vt(any, 1)) # row: type_var_unread_positional
   end
 end

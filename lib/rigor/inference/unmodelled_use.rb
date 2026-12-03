@@ -57,17 +57,13 @@ module Rigor
       PER_OBJECT_DEFINERS = %i[extend define_singleton_method singleton_class].to_set.freeze
       NAME_LITERALS = [Prism::SymbolNode, Prism::StringNode].freeze
       CLOSURES = Set[Prism::BlockNode, Prism::LambdaNode].freeze
-      # A body with locals of its own: nothing in it names a local of the statement's frame.
-      FRAMES = Set[Prism::ClassNode, Prism::ModuleNode].freeze
       # The nodes whose statement list is an operand, typed as a value where it holds no write.
       VALUE_SEQUENCES = Set[Prism::ParenthesesNode, Prism::EmbeddedStatementsNode].freeze
       # `def a.m` and `class << a`, which also open a frame of their own.
       PER_OBJECT_DEFINITIONS = Set[Prism::DefNode, Prism::SingletonClassNode].freeze
       NO_ARGUMENTS = [].freeze
-      WILDCARD = "*"
       private_constant :STRING_EVALS, :FRAME_NAME_CALLS, :SEND_NAMES, :BINDING_READERS, :PER_OBJECT_DEFINERS,
-                       :NAME_LITERALS, :CLOSURES, :FRAMES, :VALUE_SEQUENCES, :PER_OBJECT_DEFINITIONS, :NO_ARGUMENTS,
-                       :WILDCARD
+                       :NAME_LITERALS, :CLOSURES, :VALUE_SEQUENCES, :PER_OBJECT_DEFINITIONS, :NO_ARGUMENTS
 
       module_function
 
@@ -81,8 +77,9 @@ module Rigor
       # `nesting` counts the blocks and lambdas between the statement and `node`. The statement list of a branch,
       # loop or `begin` outside any closure is not entered: the evaluator runs it statement by statement on the scope
       # that flows on, and asks this of each. A closure's body is entered, since its scope ends with it, and so is a
-      # `(…)` or an interpolation, which the evaluator may type as a value. A `def`, class or module body has a frame
-      # of its own.
+      # `(…)` or an interpolation, which the evaluator may type as a value. A `def` body has a frame of its own and is
+      # not entered. A class or module body in a closure is: a read there names its own locals, which the depth test
+      # in {.receiver_floor} keeps out of this frame.
       #
       # Nothing floors in a frame no local of which holds a content fact, so such a statement is not walked: the
       # walk runs once per statement the evaluator runs.
@@ -103,8 +100,6 @@ module Rigor
           scope = frame_floor(node, receiver_floor(node, scope, nesting))
         elsif PER_OBJECT_DEFINITIONS.include?(klass)
           return per_object_definition_floor(node, scope, nesting)
-        elsif FRAMES.include?(klass)
-          return scope
         end
 
         nesting += 1 if CLOSURES.include?(klass)
@@ -155,16 +150,15 @@ module Rigor
       end
 
       # Whether the project defines `selector` where a call on an instance of the core class `class_name` finds it:
-      # on the class or a module on its ancestry, or in a refinement of the class (wherever a `using` is in effect).
-      # The name is asked first: nearly every call names a method the project defines nowhere, and the ancestry
-      # walk allocates.
+      # in a refinement that reaches the class, wherever a `using` is in effect and a refine body the walk could not
+      # read included ({InEffectRefinements.refining_modules}), or on the class or a module on its ancestry. For the
+      # second the name is asked first: nearly every call names a method the project defines nowhere, and the
+      # ancestry walk allocates.
       def project_definer?(scope, class_name, selector)
-        refined = scope.discovered_refinements[class_name]
-        return true if !refined.nil? && refined.key?(WILDCARD)
+        return true unless InEffectRefinements.refining_modules(scope, class_name, selector).nil?
         return false unless scope.project_method_name?(selector)
-        return true unless scope.user_def_through_ancestors(class_name, selector).first.nil?
 
-        !refined.nil? && refined.key?(selector)
+        !scope.user_def_through_ancestors(class_name, selector).first.nil?
       end
 
       # The core class a content carrier is an instance of, or nil for a type that carries no content fact.

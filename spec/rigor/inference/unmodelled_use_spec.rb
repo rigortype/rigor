@@ -210,7 +210,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
 
-    it "floors an empty shape, a tuple and a String to the gradual nominal, and leaves a nominal alone" do
+    it "floors an empty shape and a tuple to the gradual nominal and a String to String, and leaves a nominal alone" do
       types = dumped_types(<<~RUBY)
         def run(n)
           e = {}
@@ -225,7 +225,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
         end
       RUBY
       expect(types).to eq(["Hash[Dynamic[top], Dynamic[top]]", "Array[Dynamic[Integer | String]]",
-                           "Dynamic[String]", "Array[String]"])
+                           "String", "Array[String]"])
     end
   end
 

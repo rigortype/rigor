@@ -288,9 +288,10 @@ RSpec.describe Rigor::Inference::UnknownStoreWidening do
       expect(floor(open)).not_to be_a(Rigor::Type::HashShape)
     end
 
-    it "floors a tuple to its gradual nominal and a literal String to the gradual String" do
+    it "floors a tuple to its gradual nominal and a literal String to String, as the callee floor does" do
       expect(floor(Rigor::Type::Combinator.tuple_of(c(1))).describe).to eq("Array[Dynamic[Integer]]")
-      expect(floor(c("lit")).describe).to eq("Dynamic[String]")
+      expect(floor(c("lit")).describe).to eq("String")
+      expect(floor(c("lit"))).to eq(described_class.callee_block_floor(c("lit")))
     end
 
     it "is member-wise on a union, the identity on a type that is no carrier, and idempotent" do

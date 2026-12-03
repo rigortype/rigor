@@ -132,10 +132,11 @@ module Rigor
       # the object. Member-wise on a `Union`, the identity on a type that carries no content fact, idempotent, and
       # wider than its input.
       #
-      # It is {.callee_block_floor} for every carrier but two. A closed hash shape with at least one key keeps its
+      # It is {.callee_block_floor} for every carrier but a closed hash shape with at least one key, which keeps its
       # keys, stays closed, and keeps each key's presence (a required key stays required, an optional one optional)
       # while every value goes gradual: `{ name: "x", age: 3 }` reads `{ name: Dynamic[top], age: Dynamic[top] }`.
-      # A literal String reads the gradual `Dynamic[String]` (WD13), where the callee floor answers `String`.
+      # A literal String therefore reads the nominal `String`, as it does under the callee floor. ADR-135 WD13's
+      # gradual String is not taken here: it moves the loop-store assertions of #3337, and is S3's to decide (#3558).
       # The key set is kept on measurement, not on proof (ADR-135 WD6, "What the kept key set contradicts", #3646): a
       # callee that adds or removes a key leaves it stale. An empty closed shape is an emptiness witness and an open
       # shape already says keys may be missing, so both floor as {.callee_block_floor} floors them.
@@ -144,14 +145,9 @@ module Rigor
         when Type::Union then Type::Combinator.union(*type.members.map { |member| mutable_value_floor(member) })
         when Type::HashShape
           type.closed? && !type.pairs.empty? ? gradual_values(type) : callee_block_floor(type)
-        when Type::Constant then type.value.is_a?(String) ? gradual_string : callee_block_floor(type)
         else callee_block_floor(type)
         end
       end
-
-      # ADR-135 WD13 — nothing was seen to mutate the String, so the floor forgets its value without claiming the
-      # class: a nominal `String` can fail a literal-typed parameter on correct code, a gradual one cannot.
-      def gradual_string = DynamicOrigin.dynamic(Type::Combinator.nominal_of("String"), FLOOR)
 
       # The closed shape `shape` with every value gradual and each key's presence, and read-only mark, as it was.
       def gradual_values(shape)

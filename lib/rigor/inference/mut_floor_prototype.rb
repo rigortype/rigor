@@ -46,7 +46,7 @@ module Rigor
         raw.split(/[,\n]/).map(&:strip).reject(&:empty?).to_set.freeze
       end
 
-      ESCAPES = %i[core_kept signature_only unresolved yield super receiver_rowless frame_access].to_set.freeze
+      ESCAPES = %i[core_kept signature_only unresolved yield super receiver_rowless receiver_voided frame_access].to_set.freeze
       # The engine's own probes: a `dump_type(x)` or `assert_type(t, x)` is no use of `x`.
       PROBES = %i[dump_type assert_type].to_set.freeze
       CORE_CLASSES = %w[

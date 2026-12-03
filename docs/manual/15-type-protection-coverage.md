@@ -334,7 +334,8 @@ the "Add a type here" header, and the JSON carries the same totals as
 ones a type actually catches.
 
 A hole whose receiver carries no recorded cause is **unattributed**.
-The text report prints `unattributed holes: N / M (P%)` under the
+The text report prints
+`unattributed holes: N / M  (P%; no recorded cause — experimental)` under the
 protected ratio; the JSON carries `unattributed` and
 `unattributed_share` at the top level and `unattributed` on each
 `files` entry. These fields, and the `withheld` cause and

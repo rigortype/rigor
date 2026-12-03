@@ -49,6 +49,10 @@ RSpec.describe Rigor::Inference::DynamicOrigin do
       expect(described_class.tractability(:withheld_mutation_floor)).to eq(:withheld)
     end
 
+    it "classifies exactly the causes CAUSES lists, the set the constructors accept" do
+      expect(described_class::TRACTABILITY.keys).to match_array(described_class::CAUSES)
+    end
+
     it "classifies every cause" do
       described_class::CAUSES.each do |cause|
         expect(described_class.tractability(cause)).not_to be_nil, "no tractability for #{cause}"

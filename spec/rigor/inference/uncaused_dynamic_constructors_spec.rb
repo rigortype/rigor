@@ -16,6 +16,12 @@ require "yaml"
 # - `Dynamic.new(...)` / `Type::Dynamic.new(...)`;
 # - `dynamic_top` (`ExpressionTyper#dynamic_top`, with or without a receiver) with no argument.
 #
+# A file-local alias of either constant (`C = Type::Combinator; C.untyped`) counts as the constant it names.
+#
+# Two spellings stay blind by design, each counted once at its definition rather than at every use: a constant that
+# holds a `Dynamic` value (`FLOOR_T = Type::Combinator.untyped`, then `FLOOR_T` wherever it is read), and a wrapper
+# reached through a symbol dispatch (`send(:dynamic_top)`, or a gate table's `answer: :dynamic_top`).
+#
 # `lib/rigor/type/combinator.rb` is the constructor's own body and its receiverless self-calls are not spelled
 # with a receiver, so they are not counted; its one explicit `Dynamic.new` (the eager `@untyped`) is. The caused
 # constructors' own file, which builds through the combinator once it has the cause, is left out.
@@ -55,29 +61,42 @@ module UncausedDynamicConstructors
   end
 
   def lines(source)
+    root = Prism.parse(source).value
+    aliases = { Combinator: :Combinator, Dynamic: :Dynamic }
+    collect_aliases(root, aliases)
     found = Set.new
-    walk(Prism.parse(source).value, found)
+    walk(root, found, aliases)
     found
   end
 
-  def walk(node, found)
-    found << node.location.start_line if node.is_a?(Prism::CallNode) && uncaused?(node)
-    node.compact_child_nodes.each { |child| walk(child, found) }
+  # A file-local alias (`C = Type::Combinator`) reads as the constant it names.
+  def collect_aliases(node, aliases)
+    if node.is_a?(Prism::ConstantWriteNode) && constant_reference?(node.value) && aliases.key?(node.value.name)
+      aliases[node.name] = aliases[node.value.name]
+    end
+    node.compact_child_nodes.each { |child| collect_aliases(child, aliases) }
   end
 
-  def uncaused?(call)
+  def walk(node, found, aliases)
+    found << node.location.start_line if node.is_a?(Prism::CallNode) && uncaused?(node, aliases)
+    node.compact_child_nodes.each { |child| walk(child, found, aliases) }
+  end
+
+  def uncaused?(call, aliases)
     args = call.arguments&.arguments || []
     case call.name
-    when :untyped then args.empty? && constant_named?(call.receiver, :Combinator)
-    when :dynamic then constant_named?(call.receiver, :Combinator)
-    when :new then constant_named?(call.receiver, :Dynamic)
+    when :untyped then args.empty? && constant_named?(call.receiver, :Combinator, aliases)
+    when :dynamic then constant_named?(call.receiver, :Combinator, aliases)
+    when :new then constant_named?(call.receiver, :Dynamic, aliases)
     when :dynamic_top then args.empty?
     else false
     end
   end
 
-  def constant_named?(node, name)
-    (node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)) && node.name == name
+  def constant_reference?(node) = node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+
+  def constant_named?(node, name, aliases)
+    constant_reference?(node) && aliases[node.name] == name
   end
 end
 
@@ -122,6 +141,18 @@ RSpec.describe "Uncaused Dynamic constructor lines (issue #3553)" do
         i = Type::Combinator.untyped?(t)
       RUBY
       expect(UncausedDynamicConstructors.lines(source).to_a).to eq([1, 2, 3, 4])
+    end
+
+    it "counts a call through a file-local alias of Combinator or Dynamic, and not an unrelated constant's" do
+      source = <<~RUBY
+        C = Type::Combinator
+        D = Rigor::Type::Dynamic
+        a = C.untyped
+        b = D.new(top)
+        c = Other.untyped
+        d = Type::Combinator.untyped
+      RUBY
+      expect(UncausedDynamicConstructors.lines(source).to_a).to eq([3, 4, 6])
     end
   end
 end

@@ -415,6 +415,10 @@ index; an answer on a candidate set that is not closed, under the rules below; n
   `known?` with no taint (an unknown-mixins mark, a mixin hook on the chain, a removal, an object extension) and
   no block or unattributed `def` of the name. The provider answers on neither alone; `closed?` is what a feature
   that edits reads.
+- A provider that reads sites takes them from the fold its scope was seeded from: `ProjectContext#fold_view_for`
+  answers the seeded scope and that fold (tables, per-file bundles, compact-header renames) from one fold, and
+  `Reflection::DefinitionSites.for_fold` reads the bundles ([`reflection.md`](reflection.md)). The provider MUST
+  NOT fold a second time for the bundles, and MUST hand the reader the bytes of the buffer the fold read.
 - Every `null` MUST be logged as one line on standard error naming its reason. The reasons are a closed list:
   `no_target`, `syntax_error`, `buffer_unsynced`, `implicit_local`, `opaque_receiver`, `unknown_self`,
   `chain_truncated`, `stray_copy`, `singleton_hook`, `external_unknown`, `unsettled_no_definer`, `no_definer`,

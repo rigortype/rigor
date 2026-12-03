@@ -2,6 +2,7 @@
 
 require "tmpdir"
 require "fileutils"
+require "digest"
 
 require "rigor/language_server"
 require "rigor/configuration"
@@ -9,6 +10,7 @@ require "rigor/analysis/project_scan"
 require "rigor/analysis/dependency_source_inference"
 require "rigor/inference/synthetic_method_index"
 require "rigor/analysis/buffer_binding"
+require "rigor/reflection/definition_sites"
 
 RSpec.describe Rigor::LanguageServer::ProjectContext do
   let(:configuration) { Rigor::Configuration.new("paths" => []) }
@@ -420,6 +422,85 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
                                                                  ))
         expect(comparable(context.project_tables_for(File.join(lib, "a.rb")))).to eq(comparable(expected))
         expect(context.project_tables_for(File.join(dir, "other.rb"))).to be_nil
+      end
+    end
+  end
+
+  # #143 S2 — the fold view: the bundles of the fold a buffer's scope was seeded from. Bundles and folds are compared
+  # by their small members only; a matcher's failure message would print the whole value.
+  describe "#fold_view_for" do
+    def lib_project(dir, files)
+      lib = File.join(dir, "lib")
+      FileUtils.mkdir_p(lib)
+      files.each { |name, source| File.write(File.join(lib, name), source) }
+      [lib, described_class.new(configuration: Rigor::Configuration.new("paths" => [lib]))]
+    end
+
+    it "hands back the bundles the scope was seeded from, the buffer's file under the buffer's bytes" do
+      Dir.mktmpdir("rigor-lsp-fold-view-") do |dir|
+        lib, context = lib_project(dir, "a.rb" => "class OnDisk\nend\n", "b.rb" => "class Base\nend\n")
+        path = File.join(lib, "a.rb")
+        bytes = "class InBuffer\n  def greet = 1\nend\n"
+
+        view = context.fold_view_for(path: path, bytes: bytes)
+        expect(view.scope.discovery.discovered_classes.keys).to include("Base", "InBuffer")
+        expect(view.fold.bundles.keys).to contain_exactly(path, File.join(lib, "b.rb"))
+        expect(view.fold.bundles.fetch(path).fetch(:digest)).to eq(Digest::SHA256.hexdigest(bytes))
+        expect(view.fold.bundles.fetch(path).fetch(:classes).keys).to eq(["InBuffer"])
+        expect(view.fold.renames).to eq({})
+      end
+    end
+
+    it "folds once for the scope and the bundles" do
+      Dir.mktmpdir("rigor-lsp-fold-view-") do |dir|
+        lib, context = lib_project(dir, "a.rb" => "class A\nend\n")
+        allow(Rigor::Protection::DiscoverySeed).to receive(:fold_for_buffer).and_call_original
+        context.fold_view_for(path: File.join(lib, "a.rb"), bytes: "class A\nend\n")
+        expect(Rigor::Protection::DiscoverySeed).to have_received(:fold_for_buffer).once
+      end
+    end
+
+    it "is the fold #seeded_scope_for and #discovery_seed_for answer from" do
+      Dir.mktmpdir("rigor-lsp-fold-view-") do |dir|
+        lib, context = lib_project(dir, "a.rb" => "class A\nend\n", "b.rb" => "class Base\nend\n")
+        path = File.join(lib, "a.rb")
+        bytes = "class Edited\nend\n"
+        physical = File.join(dir, "buffer.rb")
+        File.write(physical, bytes)
+        binding = Rigor::Analysis::BufferBinding.new(logical_path: path, physical_path: physical)
+
+        classes = ->(tables) { tables.fetch(:discovered_classes).keys.sort }
+        expect(classes.call(context.discovery_fold_for(binding).tables)).to eq(%w[Base Edited])
+        expect(classes.call(context.discovery_seed_for(binding))).to eq(%w[Base Edited])
+        expect(context.seeded_scope_for(path: path, bytes: bytes).discovery.discovered_classes.keys.sort)
+          .to eq(%w[Base Edited])
+      end
+    end
+
+    it "serves a site reader that reads the buffer's own `def` from the buffer's bytes" do
+      Dir.mktmpdir("rigor-lsp-fold-view-") do |dir|
+        lib, context = lib_project(dir, "a.rb" => "class C\nend\n", "b.rb" => "class C\n  def greet = :disk\nend\n")
+        path = File.join(lib, "a.rb")
+        bytes = "class C\n  def greet = :buffer\nend\n"
+        view = context.fold_view_for(path: path, bytes: bytes)
+        sites = Rigor::Reflection::DefinitionSites.for_fold(
+          view.fold, source: ->(asked) { asked == path ? bytes : File.read(asked) }
+        )
+        found = sites.method_sites("C", :greet, :instance)
+        expect([found.status, found.sites.map { |site| File.basename(site.path) }]).to eq([:whole, %w[a.rb b.rb]])
+        expect(found.sites.first.digest).to eq(Digest::SHA256.hexdigest(bytes))
+        # The file on disk is not what the fold read for the buffer's path.
+        expect(Rigor::Reflection::DefinitionSites.for_fold(view.fold).method_sites("C", :greet, :instance).status)
+          .to eq(:moved)
+      end
+    end
+
+    it "keeps the bundle of the buffer's file on disk in the context, not the buffer's" do
+      Dir.mktmpdir("rigor-lsp-fold-view-") do |dir|
+        lib, context = lib_project(dir, "a.rb" => "class OnDisk\nend\n")
+        path = File.join(lib, "a.rb")
+        context.fold_view_for(path: path, bytes: "class InBuffer\nend\n")
+        expect(context.send(:discovery_bundles).fetch(path).fetch(:classes).keys).to eq(["OnDisk"])
       end
     end
   end

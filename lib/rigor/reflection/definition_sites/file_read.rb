@@ -1,0 +1,249 @@
+# frozen_string_literal: true
+
+require "digest"
+require "prism"
+
+require_relative "../../source/node_children"
+require_relative "../../inference/declaration_walk"
+require_relative "../../inference/scope_indexer"
+
+module Rigor
+  module Reflection
+    class DefinitionSites
+      # One declaring file as {DefinitionSites} reads it: the bytes in hand, their own SHA-256, and one parse of
+      # them. {.load} answers nil unless that digest is the bundle's, so every node here was parsed from the bytes
+      # the fold's rows were measured in.
+      #
+      # Nothing here reads a project-wide table: the file's own bundle and its own parse are the only inputs.
+      class FileRead
+        CONCERN_BLOCKS = %i[included prepended class_methods].freeze
+        CONCERN_PATH = %w[ActiveSupport Concern].freeze
+        # What a constant write's value may not hold for the concern-shape test to read the write as inert: each
+        # can run code against the module (`X = define_method(:greet) { }`, `X = (def greet; end)`).
+        ACTIVE_NODES = [Prism::SelfNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode,
+                        Prism::SingletonClassNode, Prism::SuperNode, Prism::ForwardingSuperNode,
+                        Prism::YieldNode].freeze
+        ATTR_CALLS = %i[attr attr_reader attr_writer attr_accessor].freeze
+        private_constant :CONCERN_BLOCKS, :CONCERN_PATH, :ACTIVE_NODES, :ATTR_CALLS
+
+        # The `class` / `module` headers of a file under the names the declaration walk keys their bodies by, and the
+        # constant writes that create a class or module (`K = Class.new`, `S = Struct.new(:a)`).
+        class HeaderCollector
+          include Inference::DeclarationWalk::Collector
+
+          attr_reader :headers
+
+          def initialize
+            @headers = []
+          end
+
+          def on_declaration(node, _context, body_context)
+            name = body_context.prefix.join("::")
+            @headers << [name, node].freeze unless name.empty?
+            Inference::DeclarationWalk::DESCEND
+          end
+
+          def on_constant_write(node, context)
+            rules = Inference::DeclarationWalk::Rules
+            rvalue = rules.meta_new_rvalue(node)
+            if rvalue && rules.meta_new_constant_rvalue?(rvalue)
+              prefix = rules.meta_new_child_prefix(node, context.prefix, context.self_owner)
+              @headers << [prefix.join("::"), node].freeze if prefix && !prefix.empty?
+            end
+            Inference::DeclarationWalk::DESCEND
+          end
+        end
+        private_constant :HeaderCollector
+
+        attr_reader :path, :digest
+
+        # @param bytes — the bytes to read `path` as: the open buffer's, or the file's on disk.
+        # @return the read, or nil when `bytes` is nil or is not the content `digest` was taken from.
+        def self.load(path, digest, bytes)
+          return nil if bytes.nil?
+
+          own = Digest::SHA256.hexdigest(bytes)
+          own == digest ? new(path, own, bytes) : nil
+        end
+
+        def initialize(path, digest, bytes)
+          @path = path
+          @digest = digest
+          @parsed = Prism.parse(bytes, filepath: path)
+          @context = Inference::ScopeIndexer::ParseContext.of(@parsed)
+          @defs_by_id = {}
+          @defs_by_range = {}
+          @placed = {}.compare_by_identity
+          @attrs = Hash.new { |table, header| table[header] = [] }.compare_by_identity
+          index(@parsed.value, nil)
+        end
+
+        # The `def` a handle row `[node_id, name, fingerprint, nesting]` names, or nil. The node must carry the
+        # row's name, source fingerprint and lexical nesting; there is no fallback by name.
+        def strict_def(row)
+          node_id, name, fingerprint, nesting = row
+          node = @defs_by_id[node_id]
+          return nil unless node && node.name.to_s == name
+          return nil unless Inference::ScopeIndexer::ParseContext.def_fingerprint(node, @context) == fingerprint
+
+          nestings[node] == nesting ? node : nil
+        end
+
+        # The `def` whose source range is exactly `[start, finish)`, or nil (a range row over a method-name literal).
+        def def_at(start, finish) = @defs_by_range[[start, finish]]
+
+        # Whether `node` is a direct statement of an `included`, `prepended` or `class_methods` block that is
+        # itself a direct statement of a module body holding `extend ActiveSupport::Concern`: the one block whose
+        # `def`s land on a class the tables can name (an includer of the module, or its `ClassMethods`).
+        def concern_block_def?(node) = @placed.key?(node)
+
+        # Whether an `attr`, `attr_reader`, `attr_writer` or `attr_accessor` call names `base` by a literal, in a
+        # body of the class or module the file's rows call `owner`, or where no body places it (a call with a
+        # receiver, at the top level, or below a `class <<`, a `def` or a block of any class). By name only: it
+        # does not tell a reader from a writer.
+        def attr_declared?(owner, base)
+          return true if @attrs[nil].include?(base)
+
+          headers.any? { |declared, node| declared == owner && @attrs[node].include?(base) }
+        end
+
+        # `[[qualified name, node], ...]` in source order: a `Prism::ClassNode`, a `Prism::ModuleNode`, or the
+        # constant write that creates the class.
+        def headers = declaration_tables.first
+
+        # Whether every direct statement of `header`'s body is one the concern-shape test admits (a constant write
+        # of an inert value, a nested declaration, `extend ActiveSupport::Concern`, an `included` / `prepended` /
+        # `class_methods` block). Any other statement, and a body that is not a plain statement list, answers
+        # false.
+        def concern_statements?(header)
+          statements = body_statements(header)
+          return false if statements.nil?
+
+          own = header.constant_path.respond_to?(:name) ? header.constant_path.name : nil
+          statements.all? do |statement|
+            nested_declaration?(statement) || concern_extend?(statement) || concern_block?(statement) ||
+              inert_constant_write?(statement, own)
+          end
+        end
+
+        # Whether `header`'s body holds `extend ActiveSupport::Concern` as a direct statement.
+        def concern_extend_in?(header) = (body_statements(header) || EMPTY).any? { |node| concern_extend?(node) }
+
+        private
+
+        EMPTY = [].freeze
+        private_constant :EMPTY
+
+        def nestings = declaration_tables.last
+
+        # One declaration walk for both tables: the headers, and the `Module.nesting` each `def` is written under,
+        # from the collector the bundle's handle rows were recorded with.
+        def declaration_tables
+          @declaration_tables ||= begin
+            headers = HeaderCollector.new
+            nestings = Inference::ScopeIndexer::DefNestingsCollector.new
+            Inference::DeclarationWalk.run(@parsed.value, [headers, nestings],
+                                           Inference::DeclarationWalk::Context.root(nesting: EMPTY))
+            [headers.headers.freeze, nestings.table].freeze
+          end
+        end
+
+        # `body` is the `class` / `module` node whose direct body the walk is in, nil once a `class <<`, a `def` or
+        # a block stands between.
+        def index(node, body)
+          case node
+          when Prism::DefNode
+            @defs_by_id[node.node_id] = node
+            @defs_by_range[[node.location.start_offset, node.location.end_offset].freeze] = node
+            body = nil
+          when Prism::ModuleNode
+            place_block_defs(node)
+            body = node
+          when Prism::ClassNode then body = node
+          when Prism::SingletonClassNode, Prism::BlockNode, Prism::LambdaNode then body = nil
+          when Prism::CallNode then note_attr(node, body)
+          end
+          node.rigor_each_child { |child| index(child, body) }
+        end
+
+        def note_attr(call, body)
+          return unless ATTR_CALLS.include?(call.name)
+
+          names = (call.arguments&.arguments || EMPTY).filter_map do |argument|
+            argument.unescaped.to_sym if argument.is_a?(Prism::SymbolNode) || argument.is_a?(Prism::StringNode)
+          end
+          @attrs[call.receiver.nil? ? body : nil].concat(names)
+        end
+
+        def place_block_defs(header)
+          return unless concern_extend_in?(header)
+
+          body_statements(header).each do |statement|
+            next unless concern_block?(statement)
+
+            block_statements(statement.block).each { |node| @placed[node] = true if node.is_a?(Prism::DefNode) }
+          end
+        end
+
+        # The direct statements of a header's body: `[]` for no body, nil for a body with a `rescue` or `ensure`.
+        def body_statements(header)
+          body = header.body
+          return EMPTY if body.nil?
+
+          body.is_a?(Prism::StatementsNode) ? body.body : nil
+        end
+
+        def block_statements(block)
+          body = block.body
+          body.is_a?(Prism::StatementsNode) ? body.body : EMPTY
+        end
+
+        def nested_declaration?(node) = node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+
+        def concern_extend?(node)
+          return false unless receiverless_call?(node, :extend) && node.block.nil?
+
+          arguments = node.arguments&.arguments || EMPTY
+          arguments.size == 1 && constant_segments(arguments.first) == CONCERN_PATH
+        end
+
+        def concern_block?(node)
+          node.is_a?(Prism::CallNode) && node.receiver.nil? && CONCERN_BLOCKS.include?(node.name) &&
+            node.arguments.nil? && node.block.is_a?(Prism::BlockNode)
+        end
+
+        def receiverless_call?(node, name) = node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == name
+
+        # `["ActiveSupport", "Concern"]` for `ActiveSupport::Concern` and `::ActiveSupport::Concern`, else nil.
+        def constant_segments(node)
+          case node
+          when Prism::ConstantReadNode then [node.name.to_s]
+          when Prism::ConstantPathNode
+            return nil if node.name.nil?
+            return [node.name.to_s] if node.parent.nil?
+
+            parent = constant_segments(node.parent)
+            parent && (parent + [node.name.to_s])
+          end
+        end
+
+        def inert_constant_write?(node, own_name)
+          node.is_a?(Prism::ConstantWriteNode) && inert?(node.value, own_name)
+        end
+
+        # A value that calls nothing on the module: no `self`, no receiverless call, no definition, and no
+        # constant spelled as the module's own name.
+        def inert?(node, own_name)
+          return false if ACTIVE_NODES.any? { |klass| node.is_a?(klass) }
+          return false if node.is_a?(Prism::CallNode) && node.receiver.nil?
+          return false if own_name && node.respond_to?(:name) && node.name == own_name &&
+                          (node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode))
+
+          inert = true
+          node.rigor_each_child { |child| inert &&= inert?(child, own_name) }
+          inert
+        end
+      end
+    end
+  end
+end

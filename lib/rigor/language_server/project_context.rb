@@ -63,6 +63,9 @@ module Rigor
         incremental_session: nil, session_primed: nil, primed_key: nil
       }.freeze
 
+      # What {#fold_view_for} answers: the seeded `scope` and the `fold` (tables, bundles, renames) it was seeded from.
+      FoldView = Data.define(:scope, :fold)
+
       # `generation` is the invalidation counter: a long-running save round (#246) captures it on entry and
       # discards its result if it moved, so diagnostics computed against a world that has since been
       # invalidated never reach the editor.
@@ -169,7 +172,13 @@ module Rigor
       #
       # ADR-134 WD7 — the fold's refreshed bundles replace the ones held here, so a file saved once is re-walked by
       # one fold and not by every later one. The buffer's own file keeps the bundle held for its bytes on disk.
-      def discovery_seed_for(buffer)
+      def discovery_seed_for(buffer) = discovery_fold_for(buffer).tables
+
+      # #143 S2 — the fold {#discovery_seed_for} answers the tables of, whole: the tables, the per-file bundles the
+      # fold read them from, keyed by the paths it read (the buffer's file under the buffer's logical path, with the
+      # bundle of the buffer's bytes), and the compact-header renames. A site reader takes the bundles from here
+      # (`Reflection::DefinitionSites.for_fold`); nothing folds a second time for them.
+      def discovery_fold_for(buffer)
         configured = discovery_paths
         # Every entry that reaches the buffer's file is respelled, so a file configured under two roots (`lib` and a
         # symlink to it) is not folded from disk through the second.
@@ -179,7 +188,7 @@ module Rigor
                                                          constant_sources: true)
         # Skipped when the world was reset meanwhile.
         @discovery_bundles = fold.adopted(configured, spelled, held) if @discovery_bundles.equal?(held)
-        fold.tables
+        fold
       end
 
       # Issue #2282 — the base scope an editor query (hover, completion, signature help) probes with: the same
@@ -187,15 +196,21 @@ module Rigor
       # or method another file defines answers what `rigor check` would. The seed fold reads the buffer through a
       # {Analysis::BufferBinding}, so `bytes` is staged in a tempfile for the call. An empty seed (no configured
       # files, or nothing discovered) leaves the bare single-file scope every query used before.
-      def seeded_scope_for(path:, bytes:)
-        seed = Tempfile.create(["rigor-lsp-query-", ".rb"]) do |tmp|
+      def seeded_scope_for(path:, bytes:) = fold_view_for(path: path, bytes: bytes).scope
+
+      # #143 S2 — the fold view of one buffer: the seeded scope of {#seeded_scope_for}, and the fold it was seeded
+      # from ({#discovery_fold_for}), whose bundles describe the same bytes the scope's tables do. One fold answers
+      # both, so a reader of owners (the scope) and a reader of sites (the bundles) cannot see different projects.
+      def fold_view_for(path:, bytes:)
+        fold = Tempfile.create(["rigor-lsp-query-", ".rb"]) do |tmp|
           # Staged as the publisher stages them; the seed's job is to withhold the stale on-disk declarations of
           # this file, so an empty-bytes stage is not observable by design.
           tmp.write(bytes)
           tmp.flush
-          discovery_seed_for(Analysis::BufferBinding.new(logical_path: path, physical_path: tmp.path))
+          discovery_fold_for(Analysis::BufferBinding.new(logical_path: path, physical_path: tmp.path))
         end
-        Protection::DiscoverySeed.seeded_scope(environment: environment, seed: seed)
+        FoldView.new(scope: Protection::DiscoverySeed.seeded_scope(environment: environment, seed: fold.tables),
+                     fold: fold)
       end
 
       # ADR-134 WD7 — the parse of an open buffer, shared by every request that reads `entry`: one parse per buffer

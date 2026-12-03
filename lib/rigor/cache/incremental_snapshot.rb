@@ -3,6 +3,7 @@
 require "fileutils"
 require "digest"
 require "zlib"
+require "prism"
 
 require_relative "engine_source"
 require_relative "store"
@@ -378,6 +379,9 @@ module Rigor
         bundler_lock, collection_lock = Analysis::RunCacheKey.resolved_lockfile_paths(configuration)
         parts = [
           "engine:#{Rigor::VERSION}:#{SCHEMA}",
+          # #143 S2 — a seed bundle's def handles name their nodes by Prism's node ids, which are a function of the
+          # parser as well as of the bytes, so bundles written under another Prism are another snapshot.
+          "prism:#{Prism::VERSION}",
           "config:#{Digest::SHA256.hexdigest(Marshal.dump(configuration.to_h))}",
           "roots:#{Array(roots).map(&:to_s).sort.join("\n")}",
           "gems:#{digest_file_if_present(bundler_lock)}",

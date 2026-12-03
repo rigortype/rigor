@@ -698,5 +698,51 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
             closed: false, tainted: [:hook_on_chain])
   ].freeze
 
-  ALL = (SEEDS + RED_TEAM + EXTENDED_REACH + DYNAMIC_SURFACE + UNSEEN_BY_THE_TABLES + PINS + ROUND_TWO).freeze
+  GEM_WRAP = "module GemOver; def greet = :over; end\n" \
+             "module GemWrap; def self.included(base) = base.prepend(GemOver); end\n"
+
+  # Two residual classes the convergence review of #3595 named (F1, F2), each closed and wrong.
+  CONVERGENCE = [
+    # #2483 — `include ::M` below `module Ns` is read as `Ns::M` where both modules exist.
+    fixture("absolute_mixin_in_a_namespace", <<~RUBY, klass: "Ns::C", **UNSEEN),
+      module M; def greet = :top; end
+      module Ns
+        module M; def greet = :ns; end
+        class C; include ::M; end
+      end
+    RUBY
+    fixture("absolute_prepend_in_a_namespace", <<~RUBY, klass: "Ns::C", **UNSEEN),
+      module M; def greet = :top; end
+      module Ns
+        module M; def greet = :ns; end
+        class C; prepend ::M; end
+      end
+    RUBY
+    # An external entry behind the hit runs a hook that prepends ahead of it. Tainting every class with an
+    # external ancestor RBS does not know would leave no closed set in a Rails application, so this stays a limit.
+    fixture("external_hook_behind_the_hit", "class C; def greet = :c; include GemWrap; end\n",
+            prelude: GEM_WRAP, **UNSEEN)
+  ].freeze
+
+  BLOCK_CONCERN = "module M\n  extend ActiveSupport::Concern\n  included do\n    def greet = :m\n  end\nend\n" \
+                  "class C; def greet = :c; end\n"
+
+  # #3606 — a concern's `included do def` lands on a class whose chain does not hold the concern, because the
+  # `include` is spelled in a way the mixin walk does not record. Ruby's owner is the class in each; the set must
+  # not be closed, since the `def` it answers is not the one Ruby calls.
+  def self.unrecorded_concern(id, mixin)
+    fixture("concern_block_#{id}", "#{BLOCK_CONCERN}#{mixin}\n", prelude: CONCERN_PRELUDE, closed: false)
+  end
+
+  UNRECORDED_CONCERN_MIXIN = [
+    unrecorded_concern("included_in_an_iterator", "[C].each { |k| k.include(M) }"),
+    unrecorded_concern("included_through_const_get", "Object.const_get(:C).include(M)"),
+    unrecorded_concern("appended_by_send", "M.send(:append_features, C)"),
+    unrecorded_concern("included_on_a_local", "klass = C\nklass.include M"),
+    unrecorded_concern("included_by_a_helper", "def apply(k) = k.include(M)\napply(C)"),
+    unrecorded_concern("included_through_a_method_object", "C.method(:include).call(M)")
+  ].freeze
+
+  ALL = (SEEDS + RED_TEAM + EXTENDED_REACH + DYNAMIC_SURFACE + UNSEEN_BY_THE_TABLES + PINS + ROUND_TWO +
+         CONVERGENCE + UNRECORDED_CONCERN_MIXIN).freeze
 end

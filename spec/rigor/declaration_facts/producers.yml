@@ -841,6 +841,19 @@ lib/rigor/reflection/declaration_collectors.rb:
     Rigor::Reflection::DeclarationCallCollector: a DeclarationWalk collector, so the owner name comes from DeclarationWalk::Context#prefix; it computes no context itself
     Rigor::Reflection::DeclarationCollector: a DeclarationWalk collector, so the class name and Module.nesting come from DeclarationWalk::Context#prefix; it computes no context itself
     Rigor::Reflection::DeclarationCollector#on_declaration: reports each class header under the walk's body-context prefix and the enclosing context's nesting to a plugin; it decides nothing about nesting
+lib/rigor/reflection/definition_sites.rb:
+  computes: the byte ranges of a key's definitions in its declaring files, for go-to-definition and references (#3562)
+  producers:
+    Rigor::Reflection::DefinitionSites#header_site: 'issue #3562, marks a header site whose class node has a superclass clause; the header and its name come from the DeclarationWalk collector in file_read.rb'
+lib/rigor/reflection/definition_sites/file_read.rb:
+  computes: one declaring file's headers, def nestings and concern-shape facts, from one parse of the bytes a bundle was built from (#3562)
+  producers:
+    Rigor::Reflection::DefinitionSites::FileRead: 'issue #3562, the node kinds a constant write''s value may not hold for the concern-shape test to read the write as inert; a list of node classes, deriving no declaration context'
+    Rigor::Reflection::DefinitionSites::FileRead#concern_extend?: 'issue #3562, recognises the one statement extend ActiveSupport::Concern for ADR-119 A7''s concern-shape test; it files no mixin and derives no declaration context'
+    Rigor::Reflection::DefinitionSites::FileRead#index: 'issue #3562, tracks which class or module node''s direct body the walk is in (none below a class <<, a def or a block) to file an attr_* call under it, and at each module node asks whether its direct statements are a concern''s blocks; the node''s name comes from the DeclarationWalk collector or the bundle''s handle, never from this walk'
+    Rigor::Reflection::DefinitionSites::FileRead#inert?: 'issue #3562, refuses a constant write''s value that holds self, a receiverless call, a def, a class, module or class << body, super or yield, so the concern-shape test reads the write as inert; it walks one value expression and names no declaration'
+    Rigor::Reflection::DefinitionSites::FileRead#nested_declaration?: 'issue #3562, ADR-119 A7''s concern-shape test over the direct statements of a module body the walk already named; it asks what kind of statement each is and derives no declaration context'
+    Rigor::Reflection::DefinitionSites::FileRead::HeaderCollector: a DeclarationWalk collector, so each header's name comes from DeclarationWalk::Context#prefix and a class-creating constant write's from DeclarationWalk::Rules; it computes no context itself
 lib/rigor/reflection/local_binding.rb:
   computes: the Prism local scope each local, parameter and block parameter belongs to, for go-to-definition and local rename
   producers:

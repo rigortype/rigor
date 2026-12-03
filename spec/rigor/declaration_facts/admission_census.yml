@@ -58,6 +58,7 @@ members:
     - lib/rigor/inference/singleton_hook_decline.rb
     - lib/rigor/reflection.rb
     - lib/rigor/reflection/constant_ancestors.rb
+    - lib/rigor/reflection/definition_sites.rb
     - lib/rigor/scope/resolution_chain.rb
     copies:
     - lib/rigor/analysis/runner.rb
@@ -83,6 +84,7 @@ members:
     - lib/rigor/inference/block_call_timing.rb
     - lib/rigor/inference/refined_dispatch/constructed_class.rb
     - lib/rigor/lens/run.rb
+    - lib/rigor/reflection/definition_sites.rb
     - lib/rigor/sig_gen/bot_proposal_guard.rb
     copies:
     - lib/rigor/inference/project_seed_tables.rb
@@ -100,6 +102,7 @@ members:
     - lib/rigor/inference/refined_dispatch/constructed_class.rb
     - lib/rigor/inference/self_call_ivar_writes.rb
     - lib/rigor/inference/void_tail_summary.rb
+    - lib/rigor/reflection/definition_sites.rb
     - lib/rigor/scope/resolution_chain.rb
     - lib/rigor/sig_gen/bot_proposal_guard.rb
     copies:
@@ -145,6 +148,10 @@ members:
       lib/rigor/sig_gen/bot_proposal_guard.rb:
       - existence
       - identity
+      lib/rigor/reflection/definition_sites.rb:
+      - existence
+      - identity
+      - consults_contested
   discovered_def_nestings:
     reads:
     - lib/rigor/analysis/runner.rb
@@ -162,6 +169,7 @@ members:
     - lib/rigor/inference/global_writer_reach.rb
     - lib/rigor/inference/method_dispatcher/process_folding.rb
     - lib/rigor/inference/parameter_inference_collector.rb
+    - lib/rigor/reflection/definition_sites.rb
     - lib/rigor/scope/resolution_chain.rb
     - lib/rigor/sig_gen/bot_proposal_guard.rb
     copies:
@@ -202,6 +210,10 @@ members:
       lib/rigor/sig_gen/bot_proposal_guard.rb:
       - existence
       - identity
+      lib/rigor/reflection/definition_sites.rb:
+      - existence
+      - identity
+      - consults_contested
   discovered_def_sources:
     reads:
     - lib/rigor/analysis/incremental_session.rb
@@ -315,6 +327,7 @@ members:
     - lib/rigor/analysis/runner.rb
     - lib/rigor/inference/definer_answers.rb
     - lib/rigor/inference/self_call_ivar_writes.rb
+    - lib/rigor/reflection/definition_sites.rb
     - lib/rigor/reflection/method_definers.rb
     copies:
     - lib/rigor/inference/project_seed_tables.rb
@@ -468,6 +481,7 @@ members:
   data_member_layouts:
     reads:
     - lib/rigor/analysis/runner.rb
+    - lib/rigor/reflection/definition_sites.rb
     - lib/rigor/sig_gen/generator.rb
     copies:
     - lib/rigor/analysis/runner/scope_seed.rb
@@ -476,6 +490,7 @@ members:
   struct_member_layouts:
     reads:
     - lib/rigor/analysis/runner.rb
+    - lib/rigor/reflection/definition_sites.rb
     - lib/rigor/sig_gen/generator.rb
     copies:
     - lib/rigor/analysis/runner/scope_seed.rb

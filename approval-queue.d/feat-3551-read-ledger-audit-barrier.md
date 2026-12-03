@@ -13,7 +13,7 @@ The ADR describes the sealed view (WD2) and gives the registry as a table of val
 parts (WD3); both are deferred behind gate G-A, and the issue says only that the slice "records; it
 seals nothing" and "changes no answer". Seven things had to be settled to write it. None changes an
 answer or a default run: the audit is off unless `RIGOR_READ_AUDIT=1`, and the allocation A/B with it
-off measured +2,615 objects in 85.8M (+0.00%).
+off measured +2,225 objects in 85.8M (+0.00%).
 
 ## Options and trade-offs
 
@@ -23,7 +23,7 @@ off measured +2,615 objects in 85.8M (+0.00%).
    the message from its table and files it as a whole-table read under the message's name and the
    reader's site; it also answers class tests (`is_a?(Hash)`, `nil?`, `frozen?`) from the table
    without a row. The cost is that the audit cannot prove a reader would survive sealing; what it
-   buys is the list of readers to convert (59 scan sites on Rigor's `lib`).
+   buys is the list of readers to convert (62 scan sites on Rigor's `lib`).
 2. **A table handed to a consumer that takes only a real `Set`.**
    `ScopeIndexer::ProgramGlobals.union_write_census` passes the global-write census to `Set#subset?`,
    a C-level type check no view can answer. Options: rewrite that reader as point reads (a conversion,

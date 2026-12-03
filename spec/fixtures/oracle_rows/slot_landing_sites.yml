@@ -1,0 +1,107 @@
+# 3487-G1 (#3571), ADR-116 WD15: the sites table. A row per place in the engine that computes where positional values
+# land, held to `Inference::SlotLanding`, which spec/rigor/inference/slot_landing_oracle_spec.rb holds to CRuby.
+# spec/rigor/inference/slot_landing_sites_spec.rb runs one adapter per row: it drives the site with marker types,
+# reads back which marker reached which slot, and compares with the kernel's landing. The states are H-F0's (#3554,
+# spec/support/oracle_rows.rb). Design record: docs/notes/20261202-v050-design-rbs-dispatch.md § "The sites table".
+#
+# A row:
+#   id          unique; the spec's adapter has the same name.
+#   site        the method that computes the landing.
+#   mode        strict | lenient: which of the kernel's two modes the site is compared with.
+#   state       sound | stale(#N). A site that disagrees without `stale` fails, and so does a `stale` site that
+#               no longer disagrees: the PR that makes it ask the kernel flips the row and drops the pins below.
+#   shapes      how many shapes the adapter compared; pinned so an emptied adapter fails.
+#   disagrees   a stale row's count of shapes where a slot reads a value Ruby lands elsewhere, or reads none where
+#               Ruby lands one. Pinned so a partial fix shows.
+#   witness     a stale row's smallest disagreement, as the issue spells it; the spec reproduces it.
+#   unanswered  shapes where the site answers nothing for a slot the kernel lands (a variable left unbound, a slot
+#               left at `Dynamic[top]`) and is counted as agreeing: the site gives up precision, not correctness.
+#               Pinned where it is not zero.
+#   note        what the adapter does not drive.
+# `witness: kernel`: a row is an engine site compared with the kernel, not a Ruby program run under CRuby, so
+# `tool/oracle_rows.rb` prints this harness apart from the published total (`OracleRows.apart`).
+harness: slot-landing-sites
+witness: kernel
+rows:
+  - id: block-parameter-binder
+    site: "Inference::BlockParameterBinder#bind_positionals"
+    mode: lenient
+    state: "stale(#3533)"
+    shapes: 432
+    disagrees: 91
+    witness: "{ |a, *r, z| } over 3 values: z reads the second value, Ruby lands the third"
+    note: >-
+      The rest is not compared: the binder binds `Array[Dynamic[top]]` whatever lands there. The markers are not
+      Arrays, so the count-one spread is the next row's.
+  - id: block-auto-splat-tuple-table
+    site: "Inference::BlockAutoSplat.tuple_table"
+    mode: lenient
+    state: "stale(#3533)"
+    shapes: 396
+    disagrees: 62
+    witness: "{ |a, b = 9, c| } over [Integer, String]: b reads the String, Ruby lands it in c"
+    note: Driven through `BlockAutoSplat.for` over a Tuple, for the demands that spread.
+  - id: block-auto-splat-parameter-shape
+    site: "Inference::BlockAutoSplat::ParameterShape#splats?"
+    mode: lenient
+    state: sound
+    shapes: 78
+    note: >-
+      Compared with `SlotLanding.auto_splat?` over `SlotDemand.of_block(strict: false)`. The shape has no strict
+      mode: it reads a trailing comma as a rest for a lambda too.
+  - id: type-var-binding-arguments
+    site: "MethodDispatcher::RbsDispatch::TypeVarBinding.arg_type_var_bindings"
+    mode: strict
+    state: "stale(#3532)"
+    shapes: 155
+    disagrees: 36
+    unanswered: 56
+    witness: "[T] (?T, Integer) with 1 argument: T binds the argument, Ruby lands it in the Integer"
+    note: >-
+      A count that is an arity error is not a shape. A splat argument (`vt(1, *xs)`, #3532's second row) is a
+      supply the count does not state and is not driven.
+  - id: type-var-binding-singletons
+    site: "MethodDispatcher::RbsDispatch::TypeVarBinding.singleton_bindings"
+    mode: strict
+    state: "stale(#3532)"
+    shapes: 155
+    disagrees: 36
+    unanswered: 56
+    witness: "[T] (?singleton(T), Integer) with 1 argument: T binds the argument, Ruby lands it in the Integer"
+    note: A count that is an arity error is not a shape.
+  - id: multi-target-slot-offsets
+    site: "Inference::MultiTargetBinder.slot_offsets"
+    mode: lenient
+    state: sound
+    shapes: 192
+    note: A multiple assignment has no optional target, so the demand is `(front, 0, rest, back)`.
+  - id: for-yield-slots
+    site: "Inference::ForYieldSlots.slots"
+    mode: lenient
+    state: sound
+    shapes: 560
+    unanswered: 57
+    note: >-
+      The supply is a block signature's varying value list and the demand a `for` index. Driven where the block
+      always receives two or more values; below that the site asks the scope about `to_ary`, the count-one spread,
+      which is a carrier question.
+  - id: overload-selector-positional-params
+    site: "MethodDispatcher::OverloadSelector.positional_params_for, .arity_compatible?"
+    mode: strict
+    state: sound
+    shapes: 576
+    note: The inverse reading, the parameter each argument lands in; `arity_compatible?` is the strict arity error.
+
+# Sites that compute a landing and have no adapter here, with what the design record says of each. Not rows: nothing
+# in this file's spec proves them.
+not_driven:
+  - site: "MethodDispatcher::RbsDispatch::TypeVarBinding.arguments_at_variable"
+    reason: Declines on a splat or a trailing positional, so it agrees on what it answers; it shares #3532's zip.
+  - site: "Inference::GuardRebinding.block_parameter_scope"
+    reason: Partial by design, required positionals only.
+  - site: "Inference::Narrowing.lookup_positional_arg, StatementEvaluator lookup_post_return_arg"
+    reason: Drift tracked by #1435; a call-side lookup by parameter name.
+  - site: "Analysis::CheckRules::ArgumentType"
+    reason: Agrees on its eligible subset, which excludes optional, rest and trailing parameters.
+  - site: "Inference::ExpressionTyper#bind_params_from_call_types and its twin"
+    reason: The call side, a separate design (ArgumentShape); out of #3487.

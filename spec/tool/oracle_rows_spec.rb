@@ -77,6 +77,25 @@ RSpec.describe "tool/oracle_rows.rb" do
       end
     end
 
+    it "leaves a harness whose witness is not CRuby out of the total, on its own line" do
+      Dir.mktmpdir do |dir|
+        write_dir(dir, [{ "id" => "a", "state" => "sound" }, { "id" => "b", "state" => "stale(#601)" }])
+        File.write(File.join(dir, "beta.yml"), YAML.dump("harness" => "beta", "witness" => "kernel",
+                                                         "rows" => [{ "id" => "s", "state" => "stale(#601)" }]))
+        out = StringIO.new
+        expect(OracleRowsTool.main(["--dir", dir], out: out)).to eq(0)
+        expect(out.string.lines.map(&:chomp).last(3)).to eq([
+                                                              "| alpha | 1 | 1 | 0 | 2 |",
+                                                              "| total | 1 | 1 | 0 | 2 |",
+                                                              "| beta (not in the total) | 0 | 1 | 0 | 1 |"
+                                                            ])
+      end
+    end
+
+    it "keeps the sites table, whose rows are engine sites, out of the repository's total" do
+      expect(OracleRows.apart).to eq(["slot-landing-sites"])
+    end
+
     it "names a pinned issue GitHub reports closed, with the rows citing it" do
       closed = OracleRowsTool.closed_issues([601, 602], fetch: ->(n) { n == 601 ? "OPEN" : "CLOSED" })
       expect(closed).to eq(602 => "CLOSED")

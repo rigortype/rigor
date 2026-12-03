@@ -18,7 +18,10 @@
 #               left at `Dynamic[top]`) and is counted as agreeing: the site gives up precision, not correctness.
 #               Pinned where it is not zero.
 #   note        what the adapter does not drive.
-harness: slot_landing_sites
+# `witness: kernel`: a row is an engine site compared with the kernel, not a Ruby program run under CRuby, so
+# `tool/oracle_rows.rb` prints this harness apart from the published total (`OracleRows.apart`).
+harness: slot-landing-sites
+witness: kernel
 rows:
   - id: block-parameter-binder
     site: "Inference::BlockParameterBinder#bind_positionals"

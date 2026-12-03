@@ -39,17 +39,22 @@ RSpec.describe "the slot landing oracle" do
       expect(SlotOracle::Kernel.rule_k).to eq([13_608, []])
     end
 
-    it "answers every demand and supply of rule K" do
+    it "answers every demand and supply of rule K as CRuby does, `:maybe` being the join of absent and present" do
       answers = %i[none declared forbidden].to_h do |demand|
         [demand, %i[absent present maybe].map { |supply| landing.keyword_value_lands?(demand, supply) }]
       end
 
-      expect(answers).to eq(none: [false, true, :maybe], declared: [false, false, false],
-                            forbidden: [false, :error, false])
+      expect(answers).to eq(SlotOracle::Kernel.rule_k_cells)
+      expect(answers.values.flatten.tally).to eq(false => 6, true => 1, maybe: 1, error: 1)
+    end
+
+    it "starts the rest's range after the leading slots that landed, even when it collects nothing" do
+      expect(SlotOracle::Kernel.rest_ranges).to eq([576, []])
+      expect(landing.fixed(1, 2, 1, true, 1, strict: false)[1]).to eq(2...2)
     end
 
     it "raises on a keyword under `**nil` in both modes, and lands the positionals when none is supplied" do
-      expect(SlotOracle::Kernel.forbidden_keywords).to eq([2016, []])
+      expect(SlotOracle::Kernel.forbidden_keywords).to eq([2160, []])
     end
 
     it "keeps leniency positional: a missing or unknown keyword raises for a proc too" do
@@ -64,16 +69,24 @@ RSpec.describe "the slot landing oracle" do
       expect(SlotOracle::Kernel.array_beside_keyword).to eq([1728, []])
     end
 
-    # Unmodelled, and pinned so a change in CRuby shows: an empty keyword splat is no keyword to rule K, yet it
-    # stops the spread for every block but the simplest (`vm_callee_setup_block_arg`'s fast path spreads before
-    # the keyword flag is read). `SlotLanding` has no supply kind for it; a consumer that sees `**h` beside a
-    # lone Array has no landing to state.
-    it "pins CRuby's two answers for an empty keyword splat beside a lone Array" do
-      simple = proc { |a, b| [a, b] }
-      optional = proc { |a, b = :d| [a, b] }
+    # Unmodelled, and pinned so a change in CRuby shows: an empty keyword splat is no keyword to rule K, yet
+    # beside a lone Array it keeps the spread only for a block whose parameters are all leading required ones
+    # (`vm_callee_setup_block_arg`'s fast path spreads before the keyword flag is read). An optional, a rest, a
+    # keyword, `**nil` or a `&blk` parameter stops it. `SlotLanding` has no supply kind for it; a consumer that
+    # sees an empty or possibly empty `**h` beside a lone Array has no landing to state.
+    it "pins CRuby's answers for an empty keyword splat beside a lone Array" do
+      spreading = { "a, b" => "[a, b]", "a, b, c" => "[a, b]", "a," => "[a, nil]" }
+      stopped = { "a, b = :d" => "[a, b]", "a, *r" => "[a, r]", "*r, b" => "[r, b]", "a, b, k: 0" => "[a, b]",
+                  "a, b, **kw" => "[a, b]", "a, b, **nil" => "[a, b]", "a, b, &blk" => "[a, b]" }
+      under_empty_splat = lambda do |lists|
+        lists.map { |list, body| SlotOracle.callee(:proc, list, body).call([1, 2], **{}) }
+      end
+      plain = stopped.map { |list, body| SlotOracle.callee(:proc, list, body).call([1, 2]) }
 
-      expect([simple.call([1, 2], **{}), optional.call([1, 2], **{})]).to eq([[1, 2], [[1, 2], :d]])
-      expect([simple.call([1, 2]), optional.call([1, 2])]).to eq([[1, 2], [1, 2]])
+      expect(under_empty_splat.call(spreading)).to eq([[1, 2], [1, 2], [1, nil]])
+      expect(under_empty_splat.call(stopped))
+        .to eq([[[1, 2], :d], [[1, 2], []], [[], [1, 2]], [[1, 2], nil], [[1, 2], nil], [[1, 2], nil], [[1, 2], nil]])
+      expect(plain).to eq([[1, 2], [1, [2]], [[1], 2], [1, 2], [1, 2], [1, 2], [1, 2]])
     end
   end
 

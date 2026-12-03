@@ -27,9 +27,11 @@ the lane.
   Hash lands nowhere on the path that does not raise. Taken, as the answer that cannot produce a finding on correct
   code.
 - **An empty `**{}` beside a lone Array.** CRuby spreads `proc { |a, b| }.call([1, 2], **{})` and does not spread
-  `proc { |a, b = :d| }.call([1, 2], **{})`. (a) Model it with a fourth supply kind and a simple-or-complex block
-  flag: integers the demand does not carry, for a call shape no site computes today. (b) Leave it out of the kernel
-  and pin both answers in the oracle, so a change in CRuby shows. Taken.
+  `proc { |a, b = :d| }.call([1, 2], **{})`: it keeps the spread only for a block whose parameters are all leading
+  required ones, and an optional, a rest, a keyword, `**nil` or a `&blk` parameter stops it. (a) Model it with a
+  fourth supply kind and a lead-only flag: `&blk` and `**nil` are facts the demand's integers do not carry, for a
+  call shape no site computes today. (b) Leave it out of the kernel, say so at `auto_splat?` and `range`, and pin
+  the answers in the oracle, so a change in CRuby shows. Taken.
 - **`SlotDemand.of_rbs` for `(?)`.** nil, since an `RBS::Types::UntypedFunction` declares no parameter list;
   `OverloadSelector` treats it the same way.
 - **Where the files live.** The issue allowed `spec/support/` if a gate rejected a `lib/` file nothing requires.

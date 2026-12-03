@@ -116,6 +116,16 @@ module OracleRows
     end
   end
 
+  # The harnesses whose rows are not Ruby programs run under CRuby and under the engine: a file that names a
+  # `witness` other than `cruby` (the default). Their states follow the convention, but a `stale` row there is not a
+  # program the engine rejects, so the published total leaves them out and prints them on their own lines.
+  def apart(dir = DIR)
+    harness_files(dir).filter_map do |path|
+      data = YAML.safe_load_file(path)
+      data["harness"] unless data.fetch("witness", "cruby") == "cruby"
+    end
+  end
+
   # Every issue a `stale` row names, with the rows naming it.
   def stale_issues(dir = DIR, registry: self.registry(File.join(dir, "registry.yml")))
     harness_files(dir).each_with_object(Hash.new { |hash, key| hash[key] = [] }) do |path, acc|

@@ -54,6 +54,9 @@ module Rigor
       #   `slots` holds per positional slot `[indices, absent]`: the range of indices that may land there (nil
       #   when none can; endless when `max` is nil and the slot follows a rest) and whether some count leaves it
       #   {ABSENT}. `rest` is the half-open range of indices that may land in the rest, nil without one.
+      #
+      # `spread_at_one` assumes the lone Array arrives without a keyword splat. An empty or `:maybe` keyword
+      # splat beside a lone Array has no landing here: see {auto_splat?}.
       def range(min, max, required, optional, rest, post, strict:)
         mandatory = required + post
         ceiling = mandatory + optional
@@ -74,6 +77,11 @@ module Rigor
       # optional, except the bare `|a|`. A lenient `|a,|` counts as declaring a rest ({SlotDemand.of_block}), so
       # it spreads. Lambdas, methods and a block yielded more or fewer than one value never spread, and neither
       # does a yield that also supplies a keyword.
+      #
+      # An empty or `:maybe` keyword splat (`**{}`, `**h`) beside a lone Array has no landing here. CRuby keeps
+      # the spread only for a block whose parameters are all leading required ones; an optional, a rest, a
+      # keyword, `**nil` or a `&blk` parameter stops it, and these integers carry neither the last two nor
+      # that supply.
       def auto_splat?(required, optional, rest, post)
         mandatory = required + post
         return false unless mandatory.positive? || optional > 1

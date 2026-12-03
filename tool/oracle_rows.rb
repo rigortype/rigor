@@ -16,17 +16,17 @@ require_relative "../spec/support/oracle_rows"
 module OracleRowsTool
   module_function
 
-  # The Markdown table release prep publishes: one row per harness and a total.
-  def table(counts)
+  # The Markdown table release prep publishes: one row per harness and a total. The total counts Ruby programs
+  # only; a harness named in `apart` (`OracleRows.apart`) follows it on its own line.
+  def table(counts, apart: [])
     kinds = OracleRows::KINDS
+    row = ->(name, tally) { "| #{name} | #{kinds.map { |kind| tally[kind] }.join(' | ')} | #{tally.values.sum} |" }
     lines = ["| Harness | #{kinds.join(' | ')} | rows |", "|---|#{'---:|' * (kinds.size + 1)}"]
-    totals = Hash.new(0)
-    counts.sort.each do |harness, tally|
-      kinds.each { |kind| totals[kind] += tally[kind] }
-      lines << "| #{harness} | #{kinds.map { |kind| tally[kind] }.join(' | ')} | #{tally.values.sum} |"
-    end
-    lines << "| total | #{kinds.map { |kind| totals[kind] }.join(' | ')} | #{totals.values.sum} |"
-    lines
+    outside, inside = counts.sort.partition { |harness, _| apart.include?(harness) }
+    totals = kinds.to_h { |kind| [kind, inside.sum { |_, tally| tally[kind] }] }
+    lines.concat(inside.map { |harness, tally| row.call(harness, tally) })
+    lines << row.call("total", totals)
+    lines.concat(outside.map { |harness, tally| row.call("#{harness} (not in the total)", tally) })
   end
 
   # Issues the registry pins as open that GitHub reports otherwise: `{ number => state }`. `fetch` answers one
@@ -56,7 +56,7 @@ module OracleRowsTool
       end
     end
     registry = OracleRows.registry(File.join(dir, "registry.yml"))
-    out.puts table(OracleRows.counts(dir, registry: registry))
+    out.puts table(OracleRows.counts(dir, registry: registry), apart: OracleRows.apart(dir))
     return 0 unless check
 
     closed = closed_issues(registry.fetch("open_issues").keys.sort)

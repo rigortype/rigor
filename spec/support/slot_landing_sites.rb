@@ -148,7 +148,9 @@ module SlotLandingSites
 
     # Strict. A method type with one type variable per positional parameter, each spelled by `spell`, called
     # with 1 to 5 arguments; a count that is an arity error is not a shape. `arguments` answers the argument
-    # types and what each binds its variable to; the block answers the site's bindings.
+    # types and what each binds its variable to; the block answers the site's bindings. RBS reads a demand
+    # `(r, 0, false, p)` as `(r + p, 0, false, 0)`, which lands every count the same way, so those rows restate
+    # the all-required ones for both binding adapters and for the overload selector's.
     def compare_bindings(spell, arguments)
       tally(SlotOracle.demands(required: 0..2).product((1..5).to_a), exact: false) do |demand, count|
         want = LANDING.fixed(count, *demand, strict: true)&.first

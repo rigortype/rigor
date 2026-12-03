@@ -97,33 +97,92 @@ module SlotOracle
       SlotOracle.record("auto_splat?: one Array of 0-5 values", shapes, disagreements)
     end
 
-    # Rule K. The supplies are none, `k: v` and a non-empty `**h`, which CRuby receives alike.
+    # Rule K. The supplies are none, `k: v` and an empty `**{}`, which is no keyword to CRuby. The values are
+    # Symbols, so the lone-Array case an empty `**{}` changes (the oracle spec pins it) does not arise.
     def rule_k
       shapes = 0
       disagreements = []
-      supplies = { absent: nil, present: { k: :v }, splat: { k: :v } }
+      supplies = { absent: [nil, :absent], present: [{ k: :v }, :present], empty_splat: [{}, :absent] }
       SlotOracle.demands.product(%i[none optional rest], supplies.keys, (0..6).to_a) do |demand, tail, supply, count|
         values = SlotOracle.sentinels(count)
-        lands = LANDING.keyword_value_lands?(KEYWORD_DEMANDS.fetch(tail), supply == :absent ? :absent : :present)
+        keywords, kind_of_supply = supplies.fetch(supply)
+        lands = LANDING.keyword_value_lands?(KEYWORD_DEMANDS.fetch(tail), kind_of_supply)
         MODES.each do |kind, how, strict|
           shapes += 1
-          got = SlotOracle.cruby(kind, demand, values, how: how, keywords: supplies.fetch(supply), tail: tail)
+          got = SlotOracle.cruby(kind, demand, values, how: how, keywords: keywords, tail: tail)
           want = SlotOracle.kernel(count + (lands ? 1 : 0), demand, strict)
           disagreements << [kind, how, demand, tail, supply, count, got, want] unless got == want
         end
       end
-      SlotOracle.record("rule K: no keyword, k:, **h against none, k: 0, **kw", shapes, disagreements)
+      SlotOracle.record("rule K: no keyword, k:, **{} against none, k: 0, **kw", shapes, disagreements)
     end
 
-    # `**nil`: a keyword raises in both modes; none, or an empty `**{}`, lands the positionals. An empty `**{}`
-    # beside a lone value is CRuby's own special case (the oracle spec pins it) and is left out.
+    # Every cell of rule K as CRuby states it, `{ demand => [absent, present, maybe] }`: whether a call's keywords
+    # land as one more positional. `:maybe` is no supply CRuby can be handed, so its cell is the join of the two
+    # it can: the one answer when a call without keywords (or with an empty `**{}`) and a call with one agree,
+    # `:maybe` when they differ, a raise left out because the Hash lands nowhere on the path that does not raise.
+    def rule_k_cells
+      KEYWORD_DEMANDS.values.uniq.to_h do |demand|
+        tails = KEYWORD_DEMANDS.select { |tail, projected| projected == demand && tail != :required }.keys
+        absent = observed_cell(tails, nil) | observed_cell(tails, {})
+        present = observed_cell(tails, { k: :v })
+        joined = (absent | present) - [:error]
+        [demand, [absent, present, joined].map { |answers| answers.size == 1 ? answers.first : :maybe }]
+      end
+    end
+
+    # The answers CRuby gives for `keywords` over every proc with a rest (which shows one more value wherever
+    # it lands) and one of `tails`, called with 0 to 3 values: `true` where the landing is the kernel's for one
+    # more value, `false` where it is the kernel's for the values alone, `:error` where the call raised.
+    def observed_cell(tails, keywords)
+      rows = SlotOracle.demands.select { |demand| demand[2] }.product(tails, (0..3).to_a)
+      rows.map do |demand, tail, count|
+        got = SlotOracle.cruby(:proc, demand, SlotOracle.sentinels(count), keywords: keywords, tail: tail)
+        next :error if got.nil?
+        next true if got == SlotOracle.kernel(count + 1, demand, false)
+
+        got == SlotOracle.kernel(count, demand, false) ? false : :unknown
+      end.uniq
+    end
+
+    # What `fixed` and `range` answer for the rest beyond its members, which CRuby's Array cannot show: a
+    # half-open range that starts after the leading slots that landed (after every leading slot, for `range`)
+    # and never runs backwards, so an empty rest still says where it would begin.
+    def rest_ranges
+      shapes = 0
+      disagreements = []
+      SlotOracle.demands.select { |demand| demand[2] }.product((0..7).to_a, [true, false]) do |demand, count, strict|
+        shapes += 1
+        leading = demand[0] + demand[1]
+        answers = [fixed_rest_start(count, demand, strict), LANDING.range(count, nil, *demand, strict: strict),
+                   LANDING.range(0, count, *demand, strict: strict)]
+        ok = answers[0] != false && forward_from?(answers[1][1], leading) && answers[1][1].end.nil? &&
+             (answers[2].nil? || forward_from?(answers[2][1], leading))
+        disagreements << [demand, count, strict, answers] unless ok
+      end
+      SlotOracle.record("the rest's range: start and direction", shapes, disagreements)
+    end
+
+    # Whether `fixed`'s rest starts after the leading slots that landed; nil on an arity error.
+    def fixed_rest_start(count, demand, strict)
+      slots, rest = LANDING.fixed(count, *demand, strict: strict)
+      return nil if slots.nil?
+
+      forward_from?(rest, demand[0] + slots[demand[0], demand[1]].count { |index| index != ABSENT })
+    end
+
+    # A half-open (or endless) range that starts at `start` and does not run backwards.
+    def forward_from?(range, start)
+      range.begin == start && (range.end.nil? || (range.end >= start && range.exclude_end?))
+    end
+
+    # `**nil`: a keyword raises in both modes; none, or an empty `**{}`, lands the positionals. The values are
+    # Symbols, so the lone-Array case an empty `**{}` changes does not arise.
     def forbidden_keywords
       shapes = 0
       disagreements = []
       supplies = { absent: [nil, :absent], empty_splat: [{}, :absent], present: [{ k: :v }, :present] }
       SlotOracle.demands.product(supplies.keys, (0..4).to_a) do |demand, supply, count|
-        next if supply == :empty_splat && count == 1
-
         keywords, kind_of_supply = supplies.fetch(supply)
         raises = LANDING.keyword_value_lands?(:forbidden, kind_of_supply) == :error
         [[:lambda, true], [:proc, false]].each do |kind, strict|
@@ -284,7 +343,8 @@ module SlotOracle
 
     # `spread_at_one`: where the interval holds count one, CRuby is handed a lone Array and the flag decides
     # which supply its landing is read against, so a missing or a spurious flag is a disagreement. A flag on an
-    # interval without count one is one too.
+    # interval without count one is one too, and that is all such an interval is checked for: the shape count
+    # includes those flag-only answers, for which CRuby is not asked.
     def spread
       shapes = 0
       disagreements = []
@@ -446,7 +506,9 @@ module SlotOracle
        got[1].nil? ? nil : want[1]]
     end
 
-    # An RBS function against the demand CRuby reflects for the Ruby parameter list it describes.
+    # An RBS function against the demand CRuby reflects for the Ruby parameter list it describes. RBS, like
+    # Ruby, has no trailing positional without an optional or a rest before it: a generated `(r, 0, false, p)`
+    # is read as `(r + p, 0, false, 0)` by both sides, so those rows restate the all-required ones.
     def rbs_projection
       shapes = 0
       disagreements = []

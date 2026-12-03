@@ -247,7 +247,10 @@ The registry is the network-free copy of "this issue is open", so it needs keepi
 as a Markdown table. It runs nothing: the counts are true because CI holds every pin. Release prep
 runs it with `--check-issues` and puts the table in the release PR's body
 ([`rigor-release-prep`](../../.claude/skills/rigor-release-prep/SKILL.md)), so each release states
-the false-positive corpus as one number per state and harness.
+the false-positive corpus as one number per state and harness. The total counts only Ruby programs:
+a harness whose file names a `witness` other than CRuby (`slot-landing-sites`, whose rows are engine
+sites compared with the `SlotLanding` kernel) is printed on its own line after the total and is not
+added to it.
 
 ## Shell commands that answer wrong silently
 

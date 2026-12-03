@@ -36,11 +36,12 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
   def witness(id) = project(DefinitionWitnessFixtures::ALL.find { |fixture| fixture.id == id }.files)
 
   # `[mechanism, the definition's source, the selected name]` per site, read back from the file by the site's
-  # own byte ranges.
+  # own byte ranges. The mechanism is compared as a String: RSpec's failure report reads the failing expression's
+  # tokens and never returns from one that holds the Symbol `:def`, which it takes for an unclosed `def`.
   def read_back(sites)
     sites.map do |site|
       bytes = File.binread(site.path)
-      [site.mechanism, bytes.byteslice(site.range[0]...site.range[1]),
+      [site.mechanism.to_s, bytes.byteslice(site.range[0]...site.range[1]),
        bytes.byteslice(site.selection[0]...site.selection[1])]
     end
   end
@@ -64,7 +65,7 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
       source = "# é\nclass C\n  def greet = :c\nend\n"
       project = project(source)
       found = project.sites.method_sites("C", :greet, :instance)
-      expect(answer(found)).to eq([:whole, [[:def, "def greet = :c", "greet"]]])
+      expect(answer(found)).to eq([:whole, [["def", "def greet = :c", "greet"]]])
       site = found.sites.first
       expect([site.path, site.digest,
               site.range]).to eq([project.path("a.rb"), Digest::SHA256.hexdigest(source), [15, 29]])
@@ -75,9 +76,9 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
       project = project("class C\n  def greet = :i\n  def self.greet = :s\n  class << self; def other = 1; end\nend\n")
       sites = project.sites
       expect(answer(sites.method_sites("C", "greet",
-                                       :singleton))).to eq([:whole, [[:def, "def self.greet = :s", "greet"]]])
-      expect(answer(sites.method_sites("C", :greet, :instance))).to eq([:whole, [[:def, "def greet = :i", "greet"]]])
-      expect(answer(sites.method_sites("C", :other, :singleton))).to eq([:whole, [[:def, "def other = 1", "other"]]])
+                                       :singleton))).to eq([:whole, [["def", "def self.greet = :s", "greet"]]])
+      expect(answer(sites.method_sites("C", :greet, :instance))).to eq([:whole, [["def", "def greet = :i", "greet"]]])
+      expect(answer(sites.method_sites("C", :other, :singleton))).to eq([:whole, [["def", "def other = 1", "other"]]])
       expect(sites.method_sites("C", :other, :instance).status).to eq(:absent)
     end
 
@@ -90,7 +91,7 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
       sites = witness("conditional_defs").sites
       found = sites.method_sites("C", :greet, :instance)
       expect(found.status).to eq(:member_reader)
-      expect(read_back(found.sites).map(&:first)).to eq(%i[def def])
+      expect(read_back(found.sites).map(&:first)).to eq(%w[def def])
       expect(read_back(found.sites).map { |row| row[1] }.uniq.size).to eq(2)
     end
 
@@ -101,7 +102,7 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
 
     it "keeps the `def` that follows an `alias_method` of the same name" do
       found = witness("D3_alias_then_def").sites.method_sites("C", :greet, :instance)
-      expect(answer(found)).to eq([:whole, [[:def, "def greet = :c", "greet"]]])
+      expect(answer(found)).to eq([:whole, [["def", "def greet = :c", "greet"]]])
     end
 
     it "waits for the member reader where an `attr_*` or a `define_method` records the key" do
@@ -109,16 +110,22 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
                         "def run = 1\n  define_method(:run) { 2 }\nend\n")
       sites = project.sites
       expect(answer(sites.method_sites("C", :greet,
-                                       :instance))).to eq([:member_reader, [[:def, "def greet = :c", "greet"]]])
+                                       :instance))).to eq([:member_reader, [["def", "def greet = :c", "greet"]]])
       expect(answer(sites.method_sites("C", :name, :instance))).to eq([:member_reader, []])
       expect(sites.method_sites("C", :run, :instance).status).to eq(:member_reader)
+    end
+
+    it "waits for the member reader on the singleton side where an `attr_*` records the key too" do
+      project = project("class C\n  def self.greet = 1\n  class << self; attr_reader :greet; end\nend\n")
+      expect(answer(project.sites.method_sites("C", :greet, :singleton)))
+        .to eq([:member_reader, [["def", "def self.greet = 1", "greet"]]])
     end
 
     it "waits for the member reader where a named `module_function` copies the `def`" do
       project = project("module Fmt\n  def label = 'one'\n  module_function :label\n  def label = 2\nend\n")
       sites = project.sites
       expect(answer(sites.method_sites("Fmt", :label, :singleton)))
-        .to eq([:member_reader, [[:def, "def label = 'one'", "label"]]])
+        .to eq([:member_reader, [["def", "def label = 'one'", "label"]]])
     end
 
     it "reads both sides of a `def` under a bare `module_function`" do
@@ -135,7 +142,7 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
 
       it "answers the sites of every file that records the key, by path and offset" do
         found = two_files.sites.method_sites("C", :greet, :instance)
-        expect(answer(found)).to eq([:whole, [[:def, "def greet = :a", "greet"], [:def, "def greet = :b", "greet"]]])
+        expect(answer(found)).to eq([:whole, [["def", "def greet = :a", "greet"], ["def", "def greet = :b", "greet"]]])
         expect(found.sites.map { |site| File.basename(site.path) }).to eq(%w[a.rb b.rb])
       end
 
@@ -148,7 +155,7 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
         project = project("a.rb" => "class C\n  def greet = :a\nend\n",
                           "b.rb" => "class C\n  attr_reader :greet\nend\n")
         found = project.sites.method_sites("C", :greet, :instance)
-        expect(answer(found)).to eq([:member_reader, [[:def, "def greet = :a", "greet"]]])
+        expect(answer(found)).to eq([:member_reader, [["def", "def greet = :a", "greet"]]])
       end
     end
 
@@ -250,7 +257,7 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
         project = project("a.rb" => "def greet = :top\n", "b.rb" => "class Object\n  def greet = :object\nend\n")
         found = project.sites.method_sites("Object", :greet, :instance)
         expect(answer(found)).to eq([:whole,
-                                     [[:def, "def greet = :top", "greet"], [:def, "def greet = :object", "greet"]]])
+                                     [["def", "def greet = :top", "greet"], ["def", "def greet = :object", "greet"]]])
         expect(project.sites.method_sites("Object", :greet, :singleton).status).to eq(:absent)
       end
     end
@@ -293,7 +300,7 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
     # h3 — `included do def greet`: the handle files it under the module, and it lands on the includer.
     it "yields the block definition of an `included do` block, with the key its handle names" do
       expect(summary(witness("h3").sites.ownerless(:greet)))
-        .to eq(blocks: [[["Blk#greet"], [[:block_def, "def greet = :block", "greet"]]]], unattributed: [],
+        .to eq(blocks: [[["Blk#greet"], [["block_def", "def greet = :block", "greet"]]]], unattributed: [],
                member_rows: false, unread: [], placed: true)
     end
 
@@ -326,6 +333,8 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
         "a receiver" => "module M\n  extend ActiveSupport::Concern\n  x.included do\n    def greet = 1\n  end\nend\n",
         "an argument" => "module M\n  extend ActiveSupport::Concern\n  included(K) do\n    def greet = 1\n  end\nend\n",
         "a class" => "class M\n  extend ActiveSupport::Concern\n  included do\n    def greet = 1\n  end\nend\n",
+        "an iterator in the block" => "module M\n  extend ActiveSupport::Concern\n  included do\n" \
+                                      "    [1].each { def greet = 1 }\n  end\nend\n",
         "a def in a def" => "class K\n  def setup\n    def greet = 1\n  end\nend\n",
         "the extend in a nested module" => "module M\n  module N\n    extend ActiveSupport::Concern\n  end\n  " \
                                            "included do\n    def greet = 1\n  end\nend\n"
@@ -509,8 +518,8 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
         id = Rigor::Reflection.implicit_tail_definers(name, scope: project.scope).first
         answer(sites.method_sites(id.owner, id.name, id.side))
       end
-      expect(found).to eq([[:whole, [[:def, "def helper = 1", "helper"]]],
-                           [:whole, [[:def, "def to_s = 'o'", "to_s"]]]])
+      expect(found).to eq([[:whole, [["def", "def helper = 1", "helper"]]],
+                           [:whole, [["def", "def to_s = 'o'", "to_s"]]]])
     end
   end
 
@@ -520,7 +529,7 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
                         "b.rb" => "class Ns::C\nend\nmodule Ns; end\n")
       sites = project.sites
       expect(answer(sites.header_sites("Ns::C")))
-        .to eq([:whole, [[:superclass_header, "class C < Base\n  end", "C"], [:header, "class Ns::C\nend", "Ns::C"]]])
+        .to eq([:whole, [["superclass_header", "class C < Base\n  end", "C"], ["header", "class Ns::C\nend", "Ns::C"]]])
       expect(read_back(sites.header_sites("Ns").sites).map(&:last)).to eq(%w[Ns Ns])
       expect(sites.header_sites("Nope").status).to eq(:absent)
     end
@@ -529,9 +538,9 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
       project = project("module Ns\n  Point = Struct.new(:x)\nend\nNs::Pair = Data.define(:a)\n")
       sites = project.sites
       expect(answer(sites.header_sites("Ns::Point"))).to eq([:whole,
-                                                             [[:constant_write, "Point = Struct.new(:x)", "Point"]]])
+                                                             [["constant_write", "Point = Struct.new(:x)", "Point"]]])
       expect(answer(sites.header_sites("Ns::Pair")))
-        .to eq([:whole, [[:constant_write, "Ns::Pair = Data.define(:a)", "Ns::Pair"]]])
+        .to eq([:whole, [["constant_write", "Ns::Pair = Data.define(:a)", "Ns::Pair"]]])
     end
 
     it "answers `:moved` when a declaring file's bytes moved" do
@@ -645,6 +654,8 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
     it "fails closed on a body with a `rescue`, and on a class" do
       expect(shaped?("module M\n  extend ActiveSupport::Concern\nrescue StandardError\n  nil\nend\n", "M")).to be(false)
       expect(shaped?("module M\n  extend ActiveSupport::Concern\nend\n", "M")).to be(true)
+      rescued = "module M\n  helper :greet\nrescue StandardError\n  nil\nend\n"
+      expect(shaped?({ "a.rb" => "module M\n  extend ActiveSupport::Concern\nend\n", "b.rb" => rescued }, "M")).to be(false)
     end
 
     it "needs the `extend` in some body, and every body in shape, across files" do

@@ -1,0 +1,61 @@
+# The receiver-call and frame-access floor reads every definer route and every position in a statement, and a String floors to String
+
+- **PR:** [#3653](https://github.com/rigortype/rigor/pull/3653)
+- **Issue:** [#3541](https://github.com/rigortype/rigor/issues/3541)
+- **Class:** open-choice
+- **Precedent:** none — sets one
+- **Decided:** 2026-12-04
+
+## Background
+
+ADR-135's gate for this slice names seven rows: four receiver calls (#3541) and three frame accesses (#3578).
+The two issues ask for more than those rows: #3541 lists a prepended and a refined reader and a signature-only
+core extension, and #3578 lists ERB given `binding`. The matrix held nineteen rows under the two issues. The
+slice's brief asked for a PR that closes both issues, so the lane had to decide how far past the seven rows the
+floor reaches, and four details the ADR leaves to the slice.
+
+## Options and trade-offs
+
+- **Which definers void a core method.** Only a reopen and an included module flip the gate's rows. Taken: every
+  route ADR-135 WD4 lists that the discovery tables can answer by owner: a `def` on the class or on a module
+  anywhere on its ancestry (`Scope#user_def_through_ancestors`), a refinement of the class wherever a `using`
+  is, and a signature outside core and stdlib that declares the method whole. The last includes gem and
+  `rbs collection` signatures, not only the project's `sig/`: a core extension a gem signature declares has no
+  row either. Cost: `h.symbolize_keys` on a literal floors `h` in a Rails project though it does not mutate.
+- **Per-object definitions.** `a.extend(M)`, `a.define_singleton_method`, `a.singleton_class`, `def a.m` and
+  `class << a` floor `a` where the definition is made. The floor is sticky for a local that is not rebound, so
+  no grant has to be withdrawn. Not doing it leaves five matrix rows stale under an issue this PR closes.
+- **Where in a statement the use may sit.** Today's opaque seams (`OpaqueMutation`) run only for a call the
+  evaluator runs as a statement or types as a value, so `puts(xs.send(name))` is not floored. Taken for this
+  floor: a second pass after each statement reads every call it holds, the bodies of its blocks and lambdas
+  included (ADR-135 WD6: "after a statement that holds an escaping use ... the binding is rebound to its
+  floor"). It costs one walk of each statement per evaluation and no allocation. Leaving it out would make the
+  fix depend on whether the call is written on its own line.
+- **A union.** A selector one carrier member does not answer floors the whole union member-wise. Ruby raises
+  there unless something answers the call, so the member is either absent or reached by unread code.
+- **The String floor.** ADR-135 WD6 says the floor is `UnknownStoreWidening.callee_block_floor` for every
+  carrier but a closed hash shape, and also that a String floors by WD13, the gradual String. The two disagree:
+  the callee floor answers the nominal `String`. The gradual `Dynamic[String]` was built first and moved two
+  precision pins: the nine `assert_type("Array[String?]", out)` of
+  `spec/integration/fixtures/loop_store_reflective_write.rb` (#3337) read `Array[Dynamic[String]?]`, which is nine
+  added rows on `spec/integration/fixtures`, and `bits` in the `ruby41_core_methods` snapshot read
+  `Dynamic[String]`. Taken: the callee floor's `String`, which moves no pin and is what slice M1 measured. Its
+  cost is the one WD13 names: a floored literal can fail a literal-typed String parameter on correct code. A
+  probe of that spelling reported nothing, and no such row appeared on `lib`, the integration fixtures or Redmine.
+- **A literal `local_variable_set`.** `binding.local_variable_set(:a, v)` kept `a`'s literal on master. Taken:
+  floor the named local. A literal `local_variable_get` floors nothing, as #3578's acceptance asks.
+
+## Decision
+
+The options marked taken. Measured on the PR's head: no diagnostic row added or removed on `lib`,
+`spec/integration/fixtures` and Redmine, and the nineteen matrix rows are the only ones whose state moved. On an
+earlier head of the branch, with both engines over one frozen `lib`, no tier of `rigor coverage` moved.
+
+## To undo
+
+Each choice is one predicate in `lib/rigor/inference/unmodelled_use.rb`: `project_definer?` and
+`instance_method_declared_outside_core_stdlib?` for the definer routes, `PER_OBJECT_DEFINERS` and
+`per_object_definition_floor`, and `after_statement` for the positions. The gradual String is one arm in
+`UnknownStoreWidening.mutable_value_floor` (`when Type::Constant`, answering `Dynamic[String]` for a String
+value) and the two pins above. ADR-135 S3 (#3558) replaces the module with the use
+classifier, and may narrow any of them with a measurement.

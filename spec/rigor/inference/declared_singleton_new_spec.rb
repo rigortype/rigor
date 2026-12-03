@@ -129,6 +129,25 @@ RSpec.describe "a declared `def self.new` types `X.new` (#2884)" do
     expect([dumps(result), errors(result)]).to eq([%w[String], []])
   end
 
+  # ADR-116 WD14 F1 (#3575): `declared_singleton_return` reads the `RBS::Extended` return override itself, as the
+  # return path does; the plain declaration beside it is the control. Gate C has no parity row for it (the
+  # `rescue-dropped` mutant's pinned signature would move), so this example is its pin.
+  it "answers a declared `self.new`'s return override over its declared return" do
+    lib = { "t.rb" => "class Widget; end\nclass Gadget; end\ndump_type(Widget.new)\ndump_type(Gadget.new)\n" }
+    result = run_check(lib,
+                       <<~RBS)
+                         class Widget
+                           %a{rigor:v1:return: non-empty-string}
+                           def self.new: () -> String
+                         end
+
+                         class Gadget
+                           def self.new: () -> String
+                         end
+                       RBS
+    expect(dumps(result)).to eq(%w[non-empty-string String])
+  end
+
   it "keeps `Nominal[X]` for a class that declares no `self.new` (control)" do
     expect(dumps(run_check("t.rb" => "class Plain; end\ndump_type(Plain.new)\n"))).to eq(%w[Plain])
   end

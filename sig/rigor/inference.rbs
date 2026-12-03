@@ -287,6 +287,31 @@ module Rigor
       end
       module RbsDispatch
         def self?.try_dispatch: (CallContext context) -> untyped
+
+        class Resolved
+          # authored: `context` is the dispatch's `CallContext` on every path (the tier's two entries and
+          # `declared_singleton_return`).
+          def self.for_return: (untyped, untyped, untyped, untyped, CallContext context, untyped, untyped) -> Resolved
+          def self.for_block: (untyped, untyped, untyped, untyped, CallContext context, untyped) -> Resolved
+          def self.assemble: (untyped, untyped, untyped, untyped, untyped, CallContext context, untyped) -> Resolved
+          # authored: the parameter types hold by construction: `definition` is what `MethodLookup.lookup_method`,
+          # `InterfaceShape.accepting` or `DeclaredConstructor` found; `class_name` and `kind` are `receiver_descriptor`'s
+          # (or `DeclaredConstructor`'s `String`); `type_vars` binds RBS type-parameter Symbols; `environment` is non-nil
+          # past every entry's guard. sig-gen renders the readers from them.
+          def initialize: (RBS::Definition::Method definition, String class_name, Symbol kind, Symbol method_name, Type::t self_type, Type::Nominal instance_type, Hash[Symbol, Type::t] type_vars, Environment environment, Scope? scope, untyped call_node, bool keywords_last, Array[Integer]? splats) -> void
+          def definition: () -> RBS::Definition::Method
+          def class_name: () -> String
+          def type_vars: () -> Hash[Symbol, Type::t]
+          def scope: () -> Scope?
+          def selector_self: () -> (Type::t | Type::Interface)
+          def kind: () -> Symbol
+          def method_name: () -> Symbol
+          def self_type: () -> Type::t
+          def instance_type: () -> Type::Nominal
+          def environment: () -> Environment
+          def keywords_last: () -> bool
+          def splats: () -> Array[Integer]?
+        end
       end
       module ReduceFolding
         def self?.try_dispatch: (CallContext context) -> Type::t?

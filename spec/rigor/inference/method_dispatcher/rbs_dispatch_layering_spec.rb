@@ -3,7 +3,8 @@
 require "spec_helper"
 require "prism"
 
-# ADR-116 WD14 I1, I2 and I13 (#3487, slice M3): the modules the RBS tier's pure moves created form a declared graph.
+# ADR-116 WD14 I1, I2 and I13 (#3487, slices M3 and F1): the modules the RBS tier's pure moves created, and F1's
+# `Resolved`, form a declared graph.
 #
 # - I1: each module names, of the tier, only the modules its row of {RbsDispatchLayering::EDGES} lists, and never
 #   `RbsDispatch` itself. A nested module still sees `RbsDispatch`'s own constants lexically, so a bare constant it
@@ -24,6 +25,8 @@ module RbsDispatchLayering
     # M2: the `sum` reading shares `value_classes` rather than keep a copy of it.
     "EnumerableSum" => ["#{NESTED}/enumerable_sum.rb", ["TypeVarBinding"]],
     "ReceiverProjection" => ["#{NESTED}/receiver_projection.rb", []],
+    # F1: the value each path builds after its own lookup.
+    "Resolved" => ["#{NESTED}/resolved.rb", []],
     # M3: the RBS ancestry a hook may come from.
     "ArrayConversion" => ["lib/rigor/inference/array_conversion.rb", ["MethodLookup"]],
     "BlockSignature" => ["lib/rigor/inference/block_signature.rb", []]
@@ -39,6 +42,7 @@ module RbsDispatchLayering
     "TypeVarBinding" => %i[compose_singleton_arg_type_vars compose_type_vars value_classes],
     "EnumerableSum" => %i[class_level_sum combining_overload?],
     "ReceiverProjection" => %i[build_type_vars interface_method interface_type_vars receiver_descriptor],
+    "Resolved" => %i[for_block for_return],
     "ArrayConversion" => %i[array_conversion_free?]
   }.freeze
 

@@ -15,41 +15,42 @@
 #   slip the mutant stands for. The letters A to K are the design record's eleven selection mutants
 #   (`docs/notes/20261202-v050-design-rbs-dispatch.md` § "What the corpora see"), M1 to S1 the red team's slips.
 module DispatchAnswerCensus
-  SELECTOR_HASH = / +selector = \{ self_type:[^}]*\}\n/
-  DISTRIBUTABLE_EXIT = / +return NOT_DISTRIBUTED unless distributable_arguments\?\(method_definition, args, call_node\)\n\n/
+  DISTRIBUTION_LISTS = / +lists = ArgumentDistribution\.lists\(args\)\n/
+  DISTRIBUTABLE_EXIT = / +return NOT_DISTRIBUTED unless distributable_arguments\?\(resolved, args\)\n\n/
   PROBE_DEFINITION = /( +)method_definition = probe_definition\([^\n]*\n +return \[\] unless method_definition\n/
 
   MUTANTS = [
     {
       id: "control",
-      rule: "Neutral: the `selector` Hash on the other side of `distributed_argument_return`'s early return (R0, " \
-            "in whichever order the engine has it)",
+      rule: "Neutral: the argument lists built on the other side of `distributed_argument_return`'s early return " \
+            "(R0 moved the `selector` Hash across it; F1 removed the Hash)",
       find: [
-        [/(#{SELECTOR_HASH})(#{DISTRIBUTABLE_EXIT})/o, "\\2\\1"],
-        [/(#{DISTRIBUTABLE_EXIT})(#{SELECTOR_HASH})/o, "\\2\\1"]
+        [/(#{DISTRIBUTION_LISTS})(#{DISTRIBUTABLE_EXIT})/o, "\\2\\1"],
+        [/(#{DISTRIBUTABLE_EXIT})(#{DISTRIBUTION_LISTS})/o, "\\2\\1"]
       ]
     },
     {
       id: "A",
       rule: "union_or_supertype_argument: `distributed_argument_return` never distributes (#2379)",
-      find: [[/^( +)per_list = argument_distribution_matches\(method_definition, chosen, args, lists, selector\)\n/,
+      find: [[/^( +)per_list = argument_distribution_matches\(resolved, chosen, args, lists, !block_type\.nil\?\)\n/,
               "\\1per_list = nil\n"]]
     },
     {
       id: "B",
       rule: "keyword_trigger: the return path skips keyword distribution",
-      find: [[/if keywords_last && args\.last\.is_a\?\(Type::HashShape\)/,
-              "if false && keywords_last && args.last.is_a?(Type::HashShape)"]]
+      find: [[/if resolved\.keywords_last && args\.last\.is_a\?\(Type::HashShape\)/,
+              "if false && resolved.keywords_last && args.last.is_a?(Type::HashShape)"]]
     },
     {
       id: "C",
       rule: "keyword_trigger: the probe skips its keyword branch",
-      find: [[/( +)if keywords_last\n( +return agreed_keyword_block_params)/, "\\1if false\n\\2"]]
+      find: [[/(return agreed_keyword_block_params\(resolved, args, signature\)) if resolved\.keywords_last/,
+              "\\1 if false"]]
     },
     {
       id: "D",
       rule: "faceted_argument / splat: the probe skips its facet and splat branch",
-      find: [[/if positional_splat \|\| FacetDistribution\.faceted\?\(args\)/, "if false"]]
+      find: [[/if resolved\.splats \|\| FacetDistribution\.faceted\?\(args\)/, "if false"]]
     },
     {
       id: "E",
@@ -70,7 +71,7 @@ module DispatchAnswerCensus
     {
       id: "H",
       rule: "imprecise_argument: the return path joins only the first candidate",
-      find: [[/join_candidate_returns\(\n( +)candidates,\n/, "join_candidate_returns(\n\\1candidates.first(1),\n"]]
+      find: [[/(?<!def )join_candidate_returns\(candidates, /, "join_candidate_returns(candidates.first(1), "]]
     },
     {
       id: "I",
@@ -80,7 +81,7 @@ module DispatchAnswerCensus
     {
       id: "J",
       rule: "block_required: the return path selects with `block_required: false`",
-      find: [[/block_required: !block_type\.nil\?,(\n +environment: environment\n +\)\n +if candidates\.empty\?)/,
+      find: [[/block_required: !block_type\.nil\?,(\n +environment: resolved\.environment\n +\)\n +return unselected_return)/,
               "block_required: false,\\1"]]
     },
     {
@@ -103,8 +104,8 @@ module DispatchAnswerCensus
     {
       id: "F1-verdict",
       rule: "Slip: the return path reads the probe's block-less `SelfSubstitute` verdict",
-      find: [[/SelfSubstitute\.for\(receiver, receiver_args, method_name, args, block_type\)/,
-              "SelfSubstitute.for(receiver, receiver_args, method_name, args, nil)"]]
+      find: [[/SelfSubstitute\.for\(receiver, receiver_args, context\.method_name, args, context\.block_type\)/,
+              "SelfSubstitute.for(receiver, receiver_args, context.method_name, args, nil)"]]
     },
     {
       id: "F1-inferred",
@@ -119,8 +120,8 @@ module DispatchAnswerCensus
     {
       id: "F1-selector-self",
       rule: "Slip: the probe's `selector_self` from the class rather than the receiver",
-      find: [[/selector_self = self_type\.is_a\?\(Type::Dynamic\) \? self_type\.static_facet : self_type\n( +)if keywords_last/,
-              "selector_self = instance_type\n\\1if keywords_last"]]
+      find: [[/self_type: resolved\.selector_self,(\n +instance_type: resolved\.instance_type,\n +type_vars: resolved\.type_vars,\n +block_required: true,)/,
+              "self_type: resolved.instance_type,\\1"]]
     },
     {
       id: "S1-provenance",
@@ -157,8 +158,8 @@ module DispatchAnswerCensus
     {
       id: "declared-singleton-kind",
       rule: "Slip: `declared_singleton_return` translates the declared `new` as an instance member",
-      find: [[/class_name: class_name, kind: :singleton, method_name: context\.method_name/,
-              "class_name: class_name, kind: :instance, method_name: context.method_name"]]
+      find: [[/descriptor = \[class_name, :singleton, NO_RECEIVER_ARGS\]/,
+              "descriptor = [class_name, :instance, NO_RECEIVER_ARGS]"]]
     },
     # Review round 2 (#3590): array-conversion slips a move of `array_conversion_free?` can make (M3).
     {
@@ -170,7 +171,8 @@ module DispatchAnswerCensus
     {
       id: "conv-source-owner",
       rule: "Slip: the source hook is asked of the receiver's class, not of each owner",
-      find: [[/scope\.discovered_method\?\(owner, hook, :instance\)/, "scope.discovered_method?(name, hook, :instance)"]]
+      find: [[/scope\.discovered_method\?\(owner, hook, :instance\)/,
+              "scope.discovered_method?(name, hook, :instance)"]]
     },
     {
       id: "conv-pre-eval-owner",

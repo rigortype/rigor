@@ -211,11 +211,14 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
     args = [Rigor::Type::Combinator.union(Rigor::Type::Combinator.nominal_of("Float"),
                                           Rigor::Type::Combinator.nominal_of("String"))]
     lists = Rigor::Inference::MethodDispatcher::ArgumentDistribution.lists(args)
-    selector = { self_type: Rigor::Type::Combinator.singleton_of("S"),
-                 instance_type: Rigor::Type::Combinator.nominal_of("S"), type_vars: {}, block_required: true,
-                 environment: Rigor::Environment.new(rbs_loader: loader) }
-    picked = Rigor::Inference::MethodDispatcher::RbsDispatch
-             .send(:argument_distribution_matches, definition, nil, args, lists, selector)
+    dispatch = Rigor::Inference::MethodDispatcher::RbsDispatch
+    context = Rigor::Inference::MethodDispatcher::CallContext.build(
+      receiver: Rigor::Type::Combinator.singleton_of("S"), method_name: :h, args: args,
+      environment: Rigor::Environment.new(rbs_loader: loader)
+    )
+    resolved = dispatch::Resolved.for_return(definition, ["S", :singleton, []], context.receiver, {}, context, args,
+                                             nil)
+    picked = dispatch.send(:argument_distribution_matches, resolved, nil, args, lists, true)
     expect(picked).to be_nil
   end
 end

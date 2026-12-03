@@ -39,9 +39,16 @@ module ResolvedShape
     found
   end
 
+  # The `def`s of the tier's files by name. P1 moved the probe into `BlockProbe` and `Reach` into their own files, so
+  # the walk reads every file of the tier.
+  def tier_defs
+    files = [TIER] + Dir.glob("lib/rigor/inference/method_dispatcher/rbs_dispatch/*.rb", base: ROOT).sort
+    files.reduce({}) { |all, path| all.merge(defs(path)) }
+  end
+
   # Every method name the probe's entry reaches through the tier's own `def`s, `send`'s Symbol targets included.
   def probe_reach
-    tier = defs(TIER)
+    tier = tier_defs
     seen = Set.new
     queue = [:probe_block_param_types]
     until queue.empty?
@@ -69,7 +76,7 @@ module ResolvedShape
 
   # The names every call the probe's reach makes, `Resolved.for_block`'s body included.
   def probe_call_names
-    tier = defs(TIER)
+    tier = tier_defs
     names = probe_reach.flat_map { |name| calls_in(tier.fetch(name)).map(&:name) }
     names + calls_in(defs(RESOLVED).fetch(:for_block)).map(&:name)
   end
@@ -207,10 +214,13 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::Resolved do
   it "pins the tier's Metrics/ParameterLists exemptions" do
     expect(ResolvedShape.parameter_list_disables).to eq(
       "lib/rigor/inference/method_dispatcher/rbs_dispatch.rb" => 0,
+      "lib/rigor/inference/method_dispatcher/rbs_dispatch/block_probe.rb" => 0,
       "lib/rigor/inference/method_dispatcher/rbs_dispatch/enumerable_sum.rb" => 0,
       "lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb" => 0,
+      "lib/rigor/inference/method_dispatcher/rbs_dispatch/reach.rb" => 0,
       "lib/rigor/inference/method_dispatcher/rbs_dispatch/receiver_projection.rb" => 0,
       "lib/rigor/inference/method_dispatcher/rbs_dispatch/resolved.rb" => 1,
+      "lib/rigor/inference/method_dispatcher/rbs_dispatch/return_translation.rb" => 0,
       "lib/rigor/inference/method_dispatcher/rbs_dispatch/type_var_binding.rb" => 1
     )
   end

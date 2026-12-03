@@ -3,9 +3,9 @@
 require "spec_helper"
 require "prism"
 
-# ADR-116 WD14 I1, I2 and I13 (#3487, slices M3, F1 and S1): the modules the RBS tier's pure moves created, F1's
-# `Resolved` and S1's `Reach` form a declared graph. `Reach` is still nested in `rbs_dispatch.rb` (P1 moves it out), so
-# its row reads the `module Reach` body of that file.
+# ADR-116 WD14 I1, I2 and I13 (#3487, slices M3, F1, S1 and P1): the modules the RBS tier's pure moves created, F1's
+# `Resolved` and S1's `Reach` form a declared graph. P1 moved `Reach` into `rbs_dispatch/reach.rb`, beside the two
+# consumers of what it reaches, `ReturnTranslation` and `BlockProbe`.
 #
 # - I1: each module names, of the tier, only the modules its row of {RbsDispatchLayering::EDGES} lists, and never
 #   `RbsDispatch` itself. A nested module still sees `RbsDispatch`'s own constants lexically, so a bare constant it
@@ -29,7 +29,12 @@ module RbsDispatchLayering
     # F1: the value each path builds after its own lookup.
     "Resolved" => ["#{NESTED}/resolved.rb", []],
     # S1: the two reach functions name no consumer of what they reach.
-    "Reach" => [TIER, []],
+    "Reach" => ["#{NESTED}/reach.rb", []],
+    # P1: the return path's consumer of what `Reach` reached.
+    "ReturnTranslation" => ["#{NESTED}/return_translation.rb", %w[EnumerableSum Reach TypeVarBinding]],
+    # P1: the block-parameter probe, with its own lookup, projection and `Resolved`.
+    "BlockProbe" => ["#{NESTED}/block_probe.rb",
+                     %w[BlockSignature MethodLookup Reach ReceiverProjection Resolved TypeVarBinding]],
     # M3: the RBS ancestry a hook may come from.
     "ArrayConversion" => ["lib/rigor/inference/array_conversion.rb", ["MethodLookup"]],
     "BlockSignature" => ["lib/rigor/inference/block_signature.rb", []]
@@ -47,6 +52,8 @@ module RbsDispatchLayering
     "ReceiverProjection" => %i[build_type_vars interface_method interface_type_vars receiver_descriptor],
     "Resolved" => %i[for_block for_return],
     "Reach" => %i[block_reach return_reach],
+    "ReturnTranslation" => %i[merged_return_type translate_return_type],
+    "BlockProbe" => %i[probe_block_param_types],
     "ArrayConversion" => %i[array_conversion_free?]
   }.freeze
 

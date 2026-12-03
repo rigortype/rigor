@@ -40,23 +40,18 @@ rows:
   - id: type-var-binding-arguments
     site: "MethodDispatcher::RbsDispatch::TypeVarBinding.arg_type_var_bindings"
     mode: strict
-    state: "stale(#3532)"
+    state: sound
     shapes: 155
-    disagrees: 36
-    unanswered: 56
-    witness: "[T] (?T, Integer) with 1 argument: T binds the argument, Ruby lands it in the Integer"
     note: >-
-      A count that is an arity error is not a shape. A splat argument (`vt(1, *xs)`, #3532's second row) is a
-      supply the count does not state and is not driven.
+      A count that is an arity error is not a shape. The rest is not compared: what it collects binds nothing. A
+      splat argument (`vt(1, *xs)`, #3532's second row) is a supply the count does not state: the site binds
+      nothing there, which spec/rigor/inference/method_dispatcher/rbs_dispatch/type_var_binding_spec.rb pins.
   - id: type-var-binding-singletons
     site: "MethodDispatcher::RbsDispatch::TypeVarBinding.singleton_bindings"
     mode: strict
-    state: "stale(#3532)"
+    state: sound
     shapes: 155
-    disagrees: 36
-    unanswered: 56
-    witness: "[T] (?singleton(T), Integer) with 1 argument: T binds the argument, Ruby lands it in the Integer"
-    note: A count that is an arity error is not a shape.
+    note: A count that is an arity error is not a shape. The rest is not compared.
   - id: multi-target-slot-offsets
     site: "Inference::MultiTargetBinder.slot_offsets"
     mode: lenient
@@ -84,7 +79,9 @@ rows:
 # in this file's spec proves them.
 not_driven:
   - site: "MethodDispatcher::RbsDispatch::TypeVarBinding.arguments_at_variable"
-    reason: Declines on a splat or a trailing positional, so it agrees on what it answers; it shares #3532's zip.
+    reason: >-
+      Declines on a splat or a trailing positional and lands the rest through the same `each_landed` the two
+      binding rows drive.
   - site: "Inference::GuardRebinding.block_parameter_scope"
     reason: Partial by design, required positionals only.
   - site: "Inference::Narrowing.lookup_positional_arg, StatementEvaluator lookup_post_return_arg"

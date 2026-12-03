@@ -2,6 +2,7 @@
 
 require_relative "../../../type"
 require_relative "../../range_constant"
+require_relative "../../slot_landing"
 
 module Rigor
   module Inference
@@ -71,7 +72,7 @@ module Rigor
               fun = method_type.type
               return type_vars unless fun.respond_to?(:required_positionals)
 
-              bindings = singleton_bindings(method_type, fun, args, declared, type_vars, environment)
+              bindings = singleton_bindings(method_type, fun, args, declared, type_vars, environment, call_node)
               return type_vars if bindings.empty? || class_factory_argument?(call_node)
               return type_vars unless arg_binding_permitted?(scope, call_node, call_site)
 
@@ -189,9 +190,9 @@ module Rigor
             # arguments: after a `*splat` that turns out empty, the next argument lands one parameter earlier,
             # and a forwarded `...` or keyword arguments may land anywhere. The signature must name `name` only
             # as a whole leading positional parameter's type, and have no trailing positional parameter at
-            # all. One that names the variable takes its argument from the end of the list, which pairing the
-            # leading parameters with the arguments in order would miss; one that does not is declined too,
-            # conservatively.
+            # all: the rule was written for leading parameters, and a signature with a trailing one is declined
+            # conservatively. The arguments land through {#each_landed} (#3532), so a count that is an arity
+            # error declines too.
             def arguments_at_variable(method_type, name, args, call_node)
               return nil unless plain_positional_arguments?(call_node, args.size)
 
@@ -199,14 +200,15 @@ module Rigor
               return nil unless fun.respond_to?(:trailing_positionals) && fun.trailing_positionals.empty?
               return nil if named_outside_positionals?(fun, name)
 
-              positionals = fun.required_positionals + fun.optional_positionals
-              positionals.zip(args).each_with_object([]) do |(param, arg), reaching|
+              reaching = []
+              landed = each_landed(fun, args, call_node) do |param, arg|
                 type = param.type
                 next unless mentions_variable?(type, name)
                 return nil unless type.is_a?(RBS::Types::Variable)
 
-                reaching << arg unless arg.nil?
+                reaching << arg
               end
+              landed && reaching
             end
 
             def plain_positional_arguments?(call_node, count)
@@ -268,10 +270,11 @@ module Rigor
             #
             # Envelope, deliberately the narrowest sound shape:
             #
-            # * only a positional parameter (required or optional) whose declared type is EXACTLY
-            #   `RBS::Types::Variable`, plus the one container shape issue #834 admits (see
-            #   {#range_element_binding}) and the class-object shape issue #2828 admits ({#singleton_param_binding}) —
-            #   no general container walk, so `(Array[T]) -> T` still degrades;
+            # * only a positional parameter (required, optional or trailing) whose declared type is EXACTLY
+            #   `RBS::Types::Variable`, bound to the argument Ruby lands in it ({#each_landed}, #3532), plus the one
+            #   container shape issue #834 admits (see {#range_element_binding}) and the class-object shape issue
+            #   #2828 admits ({#singleton_param_binding}) — no general container walk, so `(Array[T]) -> T` still
+            #   degrades;
             # * only names the SELECTED overload declares in its own `type_params` (a class-level variable
             #   keeps its receiver-derived binding);
             # * an existing key wins, so the receiver and the block return type both outrank an argument;
@@ -296,21 +299,120 @@ module Rigor
               fun = method_type.type
               return EMPTY_TYPE_VARS unless fun.respond_to?(:required_positionals)
 
-              positionals = fun.required_positionals + fun.optional_positionals
-              positionals.zip(args).each_with_object({}) do |(param, arg), bindings|
-                next if arg.nil?
-
+              bindings = nil
+              unread = nil
+              each_landed(fun, args, call_node) do |param, arg|
                 name, bound = param_binding(param, arg, declared, type_vars)
                 if name.nil?
                   name, bound = singleton_param_binding(method_type, param, arg, declared, type_vars,
                                                         environment)
-                  next if name && class_factory_argument?(call_node)
+                  name = nil if name && class_factory_argument?(call_node)
                 end
-                next if name.nil?
+                next (unread ||= []) << param if name.nil?
 
                 bound = Type::Combinator.widen_value_pinned(bound) if upper_bounded?(method_type, name)
+                bindings ||= {}
                 bindings[name] = bindings.key?(name) ? Type::Combinator.union(bindings[name], bound) : bound
               end
+              wholly_read(bindings, fun, unread)
+            end
+
+            # The bindings whose variable every parameter naming it was read for (#3532, review round 1). A variable
+            # the overload also names where the binder reads nothing would be bound from part of what flows into
+            # it: `[T] (*T, T) -> T` called as `pick_last(:a, "s")` may return `:a`, and binding `T` to `"s"` reported
+            # `to_proc` as undefined on it. So a variable is dropped, and degrades as an unbound one does, when the
+            # overload names it
+            #
+            # * in a rest positional, a keyword or a keyword rest ({#named_outside_positionals?});
+            # * in a positional of a shape the binder does not read ({#read_shape?}): inside a container
+            #   (`[T] (Array[T], T)`);
+            # * in a positional an argument landed in and bound nothing from (`unread`): a `Dynamic[top]` argument,
+            #   a `Range` that names no element, a class object the bound does not admit, a class built by a
+            #   factory call ({#class_factory_argument?}), and on the block-parameter path, which reads
+            #   `singleton(T)` alone, any argument of a bare `T`.
+            #
+            # A positional no argument lands in (an unfilled optional) of a shape the binder reads does not drop the
+            # variable: `[T] (T, ?T) -> T` called with one argument binds it.
+            def wholly_read(bindings, fun, unread)
+              return EMPTY_TYPE_VARS if bindings.nil?
+
+              bindings.delete_if { |name, _bound| partly_read?(fun, name, unread) }
+            end
+
+            def partly_read?(fun, name, unread)
+              return true if named_outside_positionals?(fun, name)
+              return true if unread&.any? { |param| names_variable?(param.type, name) }
+
+              [fun.required_positionals, fun.optional_positionals, fun.trailing_positionals].any? do |params|
+                params.any? { |param| names_variable?(param.type, name) && !read_shape?(param.type, name) }
+              end
+            end
+
+            # Whether `type` names the variable: anywhere inside it, or as the `singleton(T)` RBS parses as a class
+            # singleton named `T` ({#singleton_variable_name}), which {#mentions_variable?} does not see.
+            def names_variable?(type, name)
+              singleton_of?(type, name) || mentions_variable?(type, name)
+            end
+
+            def singleton_of?(type, name)
+              type.is_a?(RBS::Types::ClassSingleton) && type.name.namespace.empty? && type.name.name == name
+            end
+
+            # Whether a positional of this type is one a binder reads `name` from: `singleton(T)`, a bare `T`, or
+            # the `Range[T]` of {#range_element_binding}.
+            def read_shape?(type, name)
+              return true if singleton_of?(type, name)
+              return type.name == name if type.is_a?(RBS::Types::Variable)
+
+              type.is_a?(RBS::Types::ClassInstance) && RANGE_TYPE_NAMES.include?(type.name.to_s) &&
+                type.args.size == 1 && type.args.first.is_a?(RBS::Types::Variable) && type.args.first.name == name
+            end
+
+            # ADR-116 WD15 (#3532) — yields each positional parameter of `fun` with the argument Ruby lands in it,
+            # as {SlotLanding.fixed} answers for a method call (strict). A parameter no argument lands in (an optional
+            # the count does not reach) is not yielded, and neither is the rest: what it collects binds nothing.
+            #
+            # Answers nil, yielding nothing, when the landing is not stated: a count that is an arity error, or a
+            # call whose count the argument list does not state ({#open_count?}). The caller then binds nothing, which
+            # leaves each variable at its `Dynamic[top]` floor.
+            def each_landed(fun, args, call_node)
+              return nil if open_count?(call_node, args.size)
+
+              required = fun.required_positionals
+              optional = fun.optional_positionals
+              trailing = fun.trailing_positionals
+              slots, = SlotLanding.fixed(args.size, required.size, optional.size, !fun.rest_positionals.nil?,
+                                         trailing.size, strict: true)
+              return nil if slots.nil?
+
+              leading = required.size + optional.size
+              slots.each_with_index do |index, slot|
+                next if index == SlotLanding::ABSENT
+
+                param = if slot < required.size then required[slot]
+                        elsif slot < leading then optional[slot - required.size]
+                        else
+                          trailing[slot - leading]
+                        end
+                yield param, args[index]
+              end
+            end
+
+            # Whether the call passes a number of positional values its argument list does not state: a `*splat` or
+            # a forwarded `...` stands for any number of them, and a keyword hash made only of `**splat`s that the
+            # overload reads positionally (`count` still counts it; {KeywordArguments.positional} trims one the
+            # overload takes as keywords) is one more value or none (`f(1, **{})` passes one argument). A dispatch
+            # with no call node states its count in `args`.
+            def open_count?(call_node, count)
+              return false unless call_node.is_a?(Prism::CallNode)
+
+              arguments = call_node.arguments&.arguments
+              return false if arguments.nil?
+              return true if arguments.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
+
+              last = arguments.last
+              last.is_a?(Prism::KeywordHashNode) && arguments.size == count &&
+                last.elements.all?(Prism::AssocSplatNode)
             end
 
             # Issue #1347 — a variable that declares an upper bound (`[T < X]`) binds the argument widened off its
@@ -611,16 +713,17 @@ module Rigor
               Narrowing.narrow_non_nil(block_type)
             end
 
-            def singleton_bindings(method_type, fun, args, declared, type_vars, environment)
-              positionals = fun.required_positionals + fun.optional_positionals
-              positionals.zip(args).each_with_object({}) do |(param, arg), bindings|
-                next if arg.nil?
-
+            def singleton_bindings(method_type, fun, args, declared, type_vars, environment, call_node = nil)
+              bindings = nil
+              unread = nil
+              each_landed(fun, args, call_node) do |param, arg|
                 name, bound = singleton_param_binding(method_type, param, arg, declared, type_vars, environment)
-                next if name.nil?
+                next (unread ||= []) << param if name.nil?
 
+                bindings ||= {}
                 bindings[name] = bindings.key?(name) ? Type::Combinator.union(bindings[name], bound) : bound
               end
+              wholly_read(bindings, fun, unread)
             end
           end
         end

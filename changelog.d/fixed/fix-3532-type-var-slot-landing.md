@@ -1,0 +1,6 @@
+- **[inference]** A method-level type variable is bound from the argument Ruby lands in its parameter, not from the argument at the parameter's index. ([#3649](https://github.com/rigortype/rigor/pull/3649))
+  - `[T] (?T, Integer) -> T?` called with one argument read the argument as `T`; Ruby lands it in the `Integer`, and `T` is now unbound.
+  - A trailing positional binds: `[T] (*Integer, T) -> T` called as `m(1, "s")` answers `"s"`.
+  - A call that passes a `*splat`, a forwarded `...`, or a `**splat` the overload reads as a positional binds no variable from its arguments, since the argument list does not say where they land. This gives up a binding that was right where the splat follows the parameter: `[T] (T, *Integer) -> T` called as `lead("x", *ns)` answered `"x"` and now answers `Dynamic[top]`. A call whose count is an arity error binds none either.
+  - A `singleton(T)` parameter binds a block parameter the same way.
+  - A variable the signature also names where no argument is read stays unbound: in a rest (`[T] (T, *T) -> T`), a keyword, a container (`[T] (Array[T], T) -> T`), or a positional whose argument is untyped. `pick(:a, "s")` answered `:a` where Ruby may return `"s"`.

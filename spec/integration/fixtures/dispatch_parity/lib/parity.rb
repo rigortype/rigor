@@ -383,6 +383,12 @@ class Reach
     Rigor.dump_type(k.blk(:sym) { |v| Rigor.dump_type(v) }) # row: probe_no_match_symbol
     Rigor.dump_type(xs.each.sum(0, 1)) # row: sum_enum_two_seeds
     Rigor.dump_type(k.ib(Nm) { |v| Rigor.dump_type(v) }) # row: type_var_interface_bound_singleton
+    Rigor.dump_type(folds.opt_t(1)) # row: type_var_optional_skipped
+    Rigor.dump_type(folds.opt_t("s", 1)) # row: type_var_optional_filled
+    Rigor.dump_type(folds.rest_t(1, "s")) # row: type_var_trailing
+    Rigor.dump_type(k.vt(1, *xs)) # row: type_var_splat
+    Rigor.dump_type(k.vt(1)) # row: type_var_arity
+    folds.opt_class(P2) { |v| Rigor.dump_type(v) } # row: singleton_optional_skipped
     Rigor.dump_type(flag) # row: reach_arms_guard
   end
 end

@@ -7,22 +7,23 @@ require "spec_helper"
 require "rigor/version"
 
 RSpec.describe "install recipe version pins" do
-  root = File.expand_path("../..", __dir__)
-  files = %w[
-    README.md
-    docs/install.md
-    docs/handbook/01-getting-started.md
-    docs/manual/01-installation.md
-    docs/manual/11-ci.md
-    docs/manual/14-rails-quickstart.md
-    docs/manual/19-effect-labels.md
-    docs/manual/ci-templates/README.md
-  ] + Dir.glob("docs/manual/ci-templates/*.yml", base: root).sort
-
+  let(:root) { File.expand_path("../..", __dir__) }
+  let(:templates) { Dir.glob("docs/manual/ci-templates/*.yml", base: root).sort }
+  let(:files) do
+    %w[
+      README.md
+      docs/install.md
+      docs/handbook/01-getting-started.md
+      docs/manual/01-installation.md
+      docs/manual/11-ci.md
+      docs/manual/14-rails-quickstart.md
+      docs/manual/19-effect-labels.md
+      docs/manual/ci-templates/README.md
+    ] + templates
+  end
   # A version after one of the spellings that selects a release; `<LATEST>` and `X.Y.Z` stay placeholders.
-  exact = %r{(?:gem:rigortype@|gem install rigortype -v "?|ghcr\.io/rigortype/rigor:)(\d+\.\d+\.\d+)}
-  constraint = /gem "rigortype", "~> (\d+\.\d+)"/
-  minor = Rigor::VERSION.split(".").first(2).join(".")
+  let(:exact) { %r{(?:gem:rigortype@|gem install rigortype -v "?|ghcr\.io/rigortype/rigor:)(\d+\.\d+\.\d+)} }
+  let(:constraint) { /gem "rigortype", "~> (\d+\.\d+)"/ }
 
   define_method(:offenses) do |pattern, expected|
     files.flat_map do |file|
@@ -36,6 +37,7 @@ RSpec.describe "install recipe version pins" do
     text = files.map { |file| File.read(File.join(root, file)) }.join
     expect(text.scan(exact).size).to be >= 10
     expect(text.scan(constraint).size).to be >= 3
+    expect(templates.size).to be >= 4
   end
 
   it "names the current version in every exact pin" do
@@ -43,13 +45,11 @@ RSpec.describe "install recipe version pins" do
   end
 
   it "names the current minor line in every pinned-bundle constraint" do
-    expect(offenses(constraint, minor)).to be_empty
+    expect(offenses(constraint, Rigor::VERSION.split(".").first(2).join("."))).to be_empty
   end
 
   it "leaves no CI template installing an unnamed version" do
-    bare = Dir.glob("docs/manual/ci-templates/*.yml", base: root).flat_map do |file|
-      File.readlines(File.join(root, file)).grep(/gem install rigortype\s*$/).map { file }
-    end
+    bare = templates.select { |file| File.readlines(File.join(root, file)).grep(/gem install rigortype\s*$/).any? }
     expect(bare).to be_empty
   end
 end

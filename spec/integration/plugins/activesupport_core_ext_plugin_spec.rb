@@ -448,9 +448,11 @@ RSpec.describe "plugins/rigor-activesupport-core-ext" do
       result = run_plugin(source: source)
 
       expect(result.diagnostics.map(&:qualified_rule).grep(/\Acall\./)).to be_empty
+      # Issue #3541 — `h` floors after `h.to_options`, the first call a library signature answers, so the three
+      # dumps after it read the floored local. `to_options`'s own answer is unchanged.
       expect(dumps(result)).to eq(
-        ["Array[Array[Integer]]", "Hash[Symbol, 1]", "Hash[String, Integer]", "Hash[String, Integer]",
-         'Hash["a", 1]', "bool", "1 | Dynamic[top]", "bool", "String"]
+        ["Array[Array[Integer]]", "Hash[Symbol, 1]", "Hash[String, Dynamic[top]]", "Hash[String, Dynamic[top]]",
+         'Hash["a", Dynamic[top]]', "bool", "1 | Dynamic[top]", "bool", "String"]
       )
     end
 

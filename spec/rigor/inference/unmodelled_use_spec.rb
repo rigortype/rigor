@@ -353,6 +353,34 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
 
+    # Review of the CI round of #3653, M6 — a project `def` of a name the member's core class has no signature for.
+    it "floors a union where the project defines a call one member's class does not answer" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]] | { k: Dynamic[top] }"])
+        class Array
+          def key?(key) = (self << key; true)
+        end
+
+        def run(flag)
+          x = flag ? [1] : { k: 1 }
+          x.key?(:a)
+          dump_type(x)
+        end
+      RUBY
+    end
+
+    # `try` is no sender to unwrap: no core class answers it, and where a library signature declares it that
+    # signature says nothing of what the named method does, so the call floors as any unmodelled one.
+    it "floors under try, which nothing models" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"])
+        #{grower}
+        def run
+          a = [1]
+          a.try(:grow!)
+          dump_type(a)
+        end
+      RUBY
+    end
+
     it "floors a Set literal as it floors the other carriers" do
       expect(dumped_types(<<~RUBY)).to eq(["Set[Dynamic[Integer]]"])
         def run
@@ -429,7 +457,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
 
-    it "floors where a refinement or a signature of the project's own declares the selector" do
+    it "floors where a refinement or a signature outside Ruby's own declares the selector" do
       source = <<~RUBY
         module Loud
           refine Hash do

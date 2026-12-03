@@ -26,9 +26,10 @@ module Rigor
     #     `alias` / `alias_method`, an `attr_*` or a literal `define_method` on the class or on a core ancestor of it
     #     (`class Array; def first = (self << "s"; self[0]); end`, `module Kernel; def frozen?`,
     #     `Array.define_method(:max) { … }`), a `def` in a named project module prepended or included into the
-    #     class, a refinement that reaches it, or a signature of the project's own that declares it (not a bundled
-    #     overlay, a plugin, a gem or a collection signature: those are a library's own, and are read as core
-    #     is). The definer is
+    #     class, a refinement that reaches it, or a signature outside Ruby's own that declares it: a project,
+    #     plugin, gem or collection signature says what the method returns, not what it does to its receiver.
+    #     Rigor's core overlay (`data/core_overlay/`, the methods of a Ruby no rbs release declares yet) is read
+    #     as core is. The definer is
     #     read by owner, never by name alone: a `def first` on an unrelated class voids nothing;
     #   - one that defines on the object alone (`extend`, `define_singleton_method`, `singleton_class`), after which
     #     any call on it may run code no table describes. `def a.m` and `class << a` are the same use spelled
@@ -179,10 +180,12 @@ module Rigor
 
       # Whether a call of `selector` on a value of `type` is one nothing models.
       #
-      # For a union the two reasons read differently. A selector the project defines on one carrier member's class
-      # floors, since that member may be the receiver. A selector a carrier member's class does not answer floors
-      # only when no carrier member answers it: the member that does not is not the receiver where the call
-      # returns (`y.bytesize if y.is_a?(String)` in a block is read here on the union the frame holds).
+      # For a union the two reasons read differently. A selector the project or a library signature defines on one
+      # carrier member's class floors, since that member may be the receiver. A selector a carrier member's class
+      # does not answer, and nothing the engine read defines there, floors only when no carrier member answers it:
+      # the member that does not is not the receiver where the call returns (`y.bytesize if y.is_a?(String)` in a
+      # block is read here on the union the frame holds). The cost is a `method_missing` on one member's class
+      # beside a member that answers, which keeps the fact.
       def unmodelled_receiver_call?(type, selector, scope)
         return true if PER_OBJECT_DEFINERS.include?(selector)
 
@@ -202,14 +205,16 @@ module Rigor
         unanswered && !answered
       end
 
-      # What the core class of one carrier says of `selector`: {UNANSWERED} when it has no such method, {DEFINED}
-      # when the project puts one there (a signature of its own, or a definer {.project_definer?} sees), else
-      # {ANSWERED}. Nil for a type that is no carrier.
+      # What the core class of one carrier says of `selector`: {DEFINED} when a signature outside Ruby's own or a
+      # definer {.project_definer?} sees puts one there, whether or not core declares the name; {UNANSWERED} when
+      # nothing declares or defines it; else {ANSWERED}. Nil for a type that is no carrier.
       def member_verdict(type, selector, scope, loader)
         class_name = carrier_class(type)
         return nil if class_name.nil?
-        return UNANSWERED if loader.instance_method(class_name: class_name, method_name: selector).nil?
-        return DEFINED if loader.instance_method_declared_by_project_signature?(class_name, selector)
+        if loader.instance_method(class_name: class_name, method_name: selector).nil?
+          return project_definer?(scope, class_name, selector) ? DEFINED : UNANSWERED
+        end
+        return DEFINED if loader.instance_method_declared_outside_core?(class_name, selector)
 
         project_definer?(scope, class_name, selector) ? DEFINED : ANSWERED
       end

@@ -109,9 +109,12 @@ RSpec.describe "ADR-72 ActiveSupport overlay — deep_dup, the Hash aliases and 
     RUBY
 
     expect(call_rules(result)).to be_empty
+    # Issue #3541 — a library signature says what a method returns, not what it does to its receiver, so the
+    # local floors after the first such call: each later read here is of the floored local. The first dump is the
+    # reader's own answer and is unchanged.
     expect(dumps(result)).to eq(
-      ["Hash[Dynamic[top], 1]", "Hash[String, Integer]", "Hash[String, Integer]", "Hash[String, Integer]",
-       'Hash["a", 1]', "bool", "Dynamic[top]"]
+      ["Hash[Dynamic[top], 1]", "Hash[String, Dynamic[top]]", "Hash[String, Dynamic[top]]",
+       "Hash[String, Dynamic[top]]", 'Hash["a", Dynamic[top]]', "bool", "Dynamic[top]"]
     )
   end
 
@@ -130,9 +133,11 @@ RSpec.describe "ADR-72 ActiveSupport overlay — deep_dup, the Hash aliases and 
     RUBY
 
     expect(call_rules(result)).to be_empty
+    # Issue #3541 — a library signature says what a method returns, not what it does to its receiver, so the
+    # local floors after the first such call: each later read here is of the floored local. The first dump is the
+    # reader's own answer and is unchanged.
     expect(dumps(result)).to eq(
-      ["Hash[:size | Dynamic[top], 1 | Dynamic[top]]", "Hash[:size | Dynamic[top], 1 | Dynamic[top]]",
-       "1 | Dynamic[top]"]
+      ["Hash[:size | Dynamic[top], 1 | Dynamic[top]]", "Hash[:size | Dynamic[top], Dynamic[top]]", "Dynamic[top]"]
     )
   end
 

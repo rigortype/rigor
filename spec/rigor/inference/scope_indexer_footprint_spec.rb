@@ -80,6 +80,7 @@ RSpec.describe "ScopeIndexer per-file index footprint (ADR-134 I4)", type: :runn
                               other: "class Base\nend\n\nMade = Class.new\n",
                               edited: "class Base\nend\n\nMade = Class.new(Base)\n")
 
+      expect(index_moved(before, after)).to include([:discovered_parameter_envelopes, "Made", :"<meta-superclass>"])
       expect(correspondence_violations(before, after)).to eq([])
     end
 
@@ -92,21 +93,70 @@ RSpec.describe "ScopeIndexer per-file index footprint (ADR-134 I4)", type: :runn
 
       expect(before.seed[:header_anchors]).not_to eq(after.seed[:header_anchors])
       expect(index_moved(before, after).map { |row| row[1] }).to include("Outer::Leaf", "Wrap::Outer::Leaf")
+      expect(reanchored_names(before, after)).to eq(Set["Outer::Leaf", "Wrap::Outer::Leaf"])
       expect(correspondence_violations(before, after)).to eq([])
+    end
+
+    # A moved anchor accounts for the names it moved between and for nothing else.
+    it "still reports an entry under another key when an anchor moved" do
+      leaf = "module Wrap\n  class Outer::Leaf\n    def leaf = 1\n  end\nend\n"
+      before, after = perturb(consumer: leaf, other: "class Outer\nend\n",
+                              edited: "class Outer\nend\n\nmodule Wrap\n  class Outer\n  end\nend\n")
+      superclasses = after.index.fetch(:discovered_superclasses, {}).merge("Stray" => "Base")
+      strayed = after.with(index: after.index.merge(discovered_superclasses: superclasses))
+
+      expect(correspondence_violations(before, strayed)).to eq([[:discovered_superclasses, "Stray", nil]])
     end
   end
 
   describe "the builder reads of the file-derived members" do
     # The class-ivar builder types the consumer's own write through another file's method.
     let(:box) { "class Box\n  def fill\n    @value = Maker.make\n  end\nend\n" }
+    let(:maker) { "class Maker\n  def self.make = 1\nend\n" }
+    let(:edited_maker) { "class Maker\n  def self.make = \"s\"\nend\n" }
+    let(:maker_row) { [:discovered_singleton_def_nodes, "Maker", :make] }
 
     it "meets a moved project row when the method an ivar write is typed through changes its return" do
-      before, after = perturb(consumer: box, other: "class Maker\n  def self.make = 1\nend\n",
-                              edited: "class Maker\n  def self.make = \"s\"\nend\n")
+      before, after = perturb(consumer: box, other: maker, edited: edited_maker)
 
       expect(index_moved(before, after, [:class_ivars])).to eq([[:class_ivars, "Box", :@value]])
-      expect(before.rows).to include([:discovered_singleton_def_nodes, "Maker", :make])
+      expect(before.rows.fetch(:class_ivars)).to include(maker_row)
       expect(builder_violations(before, after)).to eq([])
+    end
+
+    # The three ways the check could pass with nothing behind it, each of which it must report.
+    it "reports the move when the builder files nothing" do
+      builder = Rigor::Inference::ScopeIndexer::ClassIvarIndex
+      allow(builder).to receive(:build_class_ivar_index).and_wrap_original do |original, *args, **options|
+        Rigor::ReadAudit.with_fault(:*) { original.call(*args, **options) }
+      end
+      before, after = perturb(consumer: box, other: maker, edited: edited_maker)
+
+      expect(before.rows.fetch(:class_ivars)).to eq([])
+      expect(builder_violations(before, after)).to eq([[:class_ivars, "Box", :@value]])
+    end
+
+    it "reports the move when the one row that meets it is taken away" do
+      before, after = perturb(consumer: box, other: maker, edited: edited_maker)
+      without = before.with(rows: before.rows.merge(class_ivars: before.rows.fetch(:class_ivars) - [maker_row]))
+
+      expect(builder_violations(without, after)).to eq([[:class_ivars, "Box", :@value]])
+    end
+
+    it "reports the move when the builder read only the bucket's presence" do
+      before, after = perturb(consumer: box, other: maker, edited: edited_maker)
+      present = [[:discovered_singleton_def_nodes, "Maker", Rigor::Scope::DiscoveryView::PRESENT]]
+
+      expect(builder_violations(before.with(rows: { class_ivars: present }), after))
+        .to eq([[:class_ivars, "Box", :@value]])
+    end
+
+    it "reports the move when only another part's builder, or a whole-table read, names the member" do
+      before, after = perturb(consumer: box, other: maker, edited: edited_maker)
+      elsewhere = { class_cvars: [maker_row],
+                    class_ivars: [[:discovered_singleton_def_nodes, Rigor::Scope::DiscoveryView::ALL, nil]] }
+
+      expect(builder_violations(before.with(rows: elsewhere), after)).to eq([[:class_ivars, "Box", :@value]])
     end
 
     it "moves nothing when the edit touches no entry the builder reads" do
@@ -125,7 +175,7 @@ RSpec.describe "ScopeIndexer per-file index footprint (ADR-134 I4)", type: :runn
                               other: "class Maker\n  def self.make = 1\nend\n",
                               edited: "class Maker\n  def self.make = \"s\"\nend\n")
       unmoved = after.with(seed: before.seed)
-      unread = before.with(rows: [])
+      unread = before.with(rows: {})
 
       expect(correspondence_violations(before, unmoved)).to include([:discovered_singleton_def_nodes, "Maker", :make])
       expect(builder_violations(unread, after)).to eq([[:class_ivars, "Box", :@value]])

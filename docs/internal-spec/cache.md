@@ -1675,7 +1675,8 @@ comparable is its own attribute, `:exact` unless listed `:unordered`, and no par
 not read off `DiscoveryIndex::MEMBER_CLASSES`, which calls the ordered mixin lists `set_valued`.
 
 - A `carried` or `external` part names the code that validates it (`by:`), and a `carried` part lists the inputs
-  its builder reads. Each input names an example that primes a snapshot, edits that input in a fresh session and
+  its builder reads. An `external` part lists them too unless no snapshot is written under it (`discovery_seed`
+  lists none). Each input names an example that primes a snapshot, edits that input in a fresh session and
   compares the warm answer with a cold run's. An input whose edit the validator is known to miss names the issue
   (`stale:`) and its example pins the stale answer.
 - `WorldRegistry.findings` is empty for a registry that holds; it names a member no part fills, a part filling a
@@ -1690,12 +1691,23 @@ enables it runs no audit code. With the audit on:
 - A `DiscoveryIndex` reader answers a `Scope::DiscoveryView` for every member with a part other than
   `file_local` and `run_state`. A view files a **row** per read into the window of the file being analysed
   (`DependencyRecorder.record_for` opens it): `(member, key)`, or `(member, key, inner)` under a nested table.
-  A miss files the row a hit files. `PRESENT` stands for a nested table's presence, `EMPTY` for the table's
-  emptiness, `ALL` for every entry under the prefix.
+  A miss files the row a hit files: in a table whose entries are nested tables, a read of an absent key files
+  `(member, key, PRESENT)` as a read of a present one does. The view tells the table's shape from its first
+  entry, so a miss in an empty table files `(member, key)`. `PRESENT` stands for a nested table's presence,
+  `EMPTY` for the table's emptiness, `ALL` for every entry under the prefix. A `fetch` that raises has filed its
+  row first.
+- A consumer analysed twice in one audit keeps one window, which holds the rows and the records of both. Rows
+  filed outside every window are kept apart and counted by the report.
+- The builder each `file_derived` part names (`by:`) runs in a span of the window: the window holds the rows
+  that builder filed (`Window#builder_rows`) apart from the rows the rest of the analysis filed. The footprint
+  harness (`spec/support/footprint_harness.rb`) accounts for a moved `file_derived` entry only by a keyed row
+  its own part's builder filed; a row of a bucket's presence meets a move only where the bucket came or went,
+  and a whole-table read meets none.
 - The view's public methods are `DiscoveryView::ROW_RULES`. Any other message is answered by the table and
   filed as a whole-table read under the message's name and the reader's site. The audit seals nothing.
 - A member whose table a reader hands to a consumer that takes only a real `Set` or `Hash` is listed in
-  `WorldRegistry::RAW_HANDOFFS` and gets no view; each read of it is filed as a whole-table read.
+  `WorldRegistry::RAW_HANDOFFS` and gets no view; each read of it is filed as a whole-table read at the reader's
+  site.
 - `DiscoveryIndex#with` takes the views off the tables it is given, so no derived index, seed, bundle or
   snapshot holds one.
 - A run answers what it answers with the audit off: the same diagnostics and the same recorded edges. The log is
@@ -1706,9 +1718,12 @@ says which files contribute to the row's entry: those whose own fold holds it an
 fold moves it. A row is covered **by path** when the consumer holds a positive edge to every other contributor,
 **by name** when it holds a name-keyed edge whose name is the row's key, its last segment, its inner key or
 `key#inner` (the edge's kind is not compared), and is otherwise uncovered. A row of an absent entry is named or
-unnamed by the same match. A positive edge to a file no keyed row has among its contributors is unexplained;
-one a memo hit replayed is marked. Whole-table reads are listed by site with the number of contributing files.
-`tool/read_audit_census.rb` prints the report.
+unnamed by the same match; the match is lenient, and the census says so in its header. A positive edge to a file
+no keyed row has among its contributors is unexplained; one a memo hit replayed is marked. A row every folded file
+contributes to explains no edge (it names every file, as a whole-table read does), and the census counts those
+rows. Whole-table reads are listed by site with the number of contributing files. `constant_sources` is judged
+against the fold like any other fold member: `ReadAudit::FoldWorld` adds
+`ScopeIndexer.recording_seed_tables` to the tables `ProjectSeedTables.from_index` maps. `tool/read_audit_census.rb` prints the report.
 
 ### `return_summaries` — semantic propagation gates ([ADR-89](../adr/89-semantic-propagation-gates.md))
 

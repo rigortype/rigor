@@ -15,7 +15,7 @@ RSpec.describe Rigor::ReadAudit::FoldWorld do
   let(:registry) { Rigor::Scope::DiscoveryIndex::WorldRegistry }
   # A project that fills the fold's tables: defs on both sides, the three mixin lists, an extend whose fold derives
   # singleton entries, a compact header the fold re-anchors, layouts, a refinement, constants (a memo among them),
-  # a visibility, a conditional def and a global write.
+  # a visibility, a conditional def, a global write and a mixin whose position is not a fact.
   let(:base_source) do
     <<~RUBY
       module Helper
@@ -62,6 +62,8 @@ RSpec.describe Rigor::ReadAudit::FoldWorld do
           $stdout = nil
           yield 1
         end
+
+        def self.boot = extend(Comparable)
       end
     RUBY
   end
@@ -102,8 +104,14 @@ RSpec.describe Rigor::ReadAudit::FoldWorld do
       expect(world.keys).to include(:discovered_def_nodes, :discovered_singleton_def_nodes, :discovered_includes,
                                     :discovered_prepends, :discovered_extends, :header_anchors, :data_member_layouts,
                                     :struct_member_layouts, :discovered_refinements, :in_source_constants,
-                                    :constant_writers, :discovered_method_visibilities,
+                                    :constant_writers, :constant_sources, :discovered_method_visibilities,
                                     :discovered_global_write_census, :contested_discovered_def_nodes)
+    end
+
+    # The converse: a member the registry files under a fold part that the fold cannot produce is a row the census
+    # reads as absent whatever the project holds (`constant_sources` was one).
+    it "produces every member the registry lists under a fold part" do
+      expect(registry.fold_members - fold(project).keys).to eq([])
     end
 
     # `ScopeIndexer.fold_seed_bundles` is the incremental discovery's fold with its file reads taken out.
@@ -113,8 +121,11 @@ RSpec.describe Rigor::ReadAudit::FoldWorld do
       served = Rigor::Inference::ScopeIndexer.discovered_project_index_incremental(paths, seed_bundles: bundles)
 
       expect(served.fetch(:bundles).values).to all(satisfy { |bundle| bundles.value?(bundle) })
-      expect(described_class.moved(described_class.from_bundles(bundles, paths),
-                                   Rigor::Inference::ProjectSeedTables.from_index(served))).to eq([])
+      seeded = Rigor::Inference::ProjectSeedTables.from_index(served)
+                                                  .merge(constant_sources: served.dig(:def_index, :constant_sources))
+      expect(seeded.fetch(:constant_sources)).not_to be_empty
+
+      expect(described_class.moved(described_class.from_bundles(bundles, paths), seeded)).to eq([])
     end
 
     it "reads no file: the bundles alone decide the world" do

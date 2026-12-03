@@ -6,15 +6,16 @@ module Rigor
     # mode**: it files a row for every read and seals nothing.
     #
     # A row is `(member, key)` or `(member, key, inner)` (WD1): the member's name and the table's own key objects.
-    # It carries no path and no line, and a lookup of an absent key files the same row as a hit. Three sentinels
-    # stand where a reader observes something other than one entry: {PRESENT} (a bucket's presence), {EMPTY} (the
-    # table's emptiness) and {ALL} (every entry under the prefix).
+    # It carries no path and no line, and a lookup of an absent key files the same row as a hit: in a table of
+    # nested tables that is `(member, key, PRESENT)`, which the view tells from the table's own entries (see
+    # {#child}). Three sentinels stand where a reader observes something other than one entry: {PRESENT} (a bucket's
+    # presence), {EMPTY} (the table's emptiness) and {ALL} (every entry under the prefix).
     #
     # The view is not a `Hash` or a `Set`. Its own methods are the **pinned surface** ({ROW_RULES}), and each names
-    # the row it files, before the lookup. Every other message reaches {#method_missing}, which answers what the
-    # table answers and files the read as *unpinned*: `(member, ALL)` with the method's name and the reader's
-    # site. That is the difference from a sealed view, which would raise there. The unpinned reads of a run are the
-    # audit's inventory of scans (`Rigor::ReadAudit`, measurement O3).
+    # the row it files, hit or miss; a `fetch` that raises has filed its row first. Every other message reaches
+    # {#method_missing}, which answers what the table answers and files the read as *unpinned*: `(member, ALL)` with
+    # the method's name and the reader's site. That is the difference from a sealed view, which would raise there. The
+    # unpinned reads of a run are the audit's inventory of scans (`Rigor::ReadAudit`, measurement O3).
     #
     # A view is built only while the audit is on (`Rigor::ReadAudit.view`); a default run never loads a reader
     # through one.
@@ -45,6 +46,7 @@ module Rigor
         @audit = audit
         @keep = keep
         @children = nil
+        @nested = nil
       end
 
       # The table itself. For the audit and the fold only: a read through it files nothing.
@@ -57,22 +59,22 @@ module Rigor
         child(key, value)
       end
 
-      # A miss is filed before the lookup: `fetch` with no default raises, and the reader that rescues the
-      # `KeyError` has still branched on the key's absence.
+      # A miss is filed before the table's own `fetch` runs: with no default that raises, and the reader that
+      # rescues the `KeyError` has still branched on the key's absence.
       def fetch(key, *default, &)
         return child(key, @table[key]) if @table.key?(key)
 
-        @audit.file(@member, key, nil)
+        child(key, nil)
         @table.fetch(key, *default, &)
       end
 
       def key?(key)
-        @audit.file(@member, key, nil)
+        @audit.file(@member, key, presence)
         @table.key?(key)
       end
 
       def include?(key)
-        @audit.file(@member, key, nil)
+        @audit.file(@member, key, presence)
         @table.include?(key)
       end
 
@@ -114,9 +116,10 @@ module Rigor
       private
 
       # Files the row of a keyed read and answers its value: a nested table as a {Bucket}, anything else as it is.
+      # An absent key files the row a hit would: `(member, key, PRESENT)` in a table of nested tables.
       def child(key, value)
-        unless ::Hash === value || ::Set === value # rubocop:disable Style/CaseEquality -- BasicObject has no is_a?
-          @audit.file(@member, key, nil)
+        unless nested?(value)
+          @audit.file(@member, key, value.nil? ? presence : nil)
           return value
         end
 
@@ -125,6 +128,21 @@ module Rigor
         return held if held && held.__table__.equal?(value)
 
         @children[key] = Bucket.new(@member, key, value, @audit)
+      end
+
+      def nested?(value) = ::Hash === value || ::Set === value # rubocop:disable Style/CaseEquality -- no is_a? here
+
+      # The inner key of a row that reads a key's presence and no value: {PRESENT} when the table's entries are
+      # nested tables, nil otherwise. The table's first entry says which, since a member's entries are of one shape;
+      # an empty Hash has none to say, and files `(member, key)`. A Set's entries are its keys.
+      def presence
+        nested = @nested
+        if nested.nil?
+          return nil unless ::Hash === @table && !@table.empty? # rubocop:disable Style/CaseEquality
+
+          @nested = nested = nested?(@table.each_value.first)
+        end
+        nested ? PRESENT : nil
       end
 
       # The view of one nested table: `discovered_methods["Foo"]`. A keyed read files `(member, key, inner)`; any

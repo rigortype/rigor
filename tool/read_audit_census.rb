@@ -7,9 +7,10 @@
 #
 #   ruby tool/read_audit_census.rb [--config FILE] [--no-leave-one-out] [--top N] [--json FILE] TARGET...
 #
-# Sections: the keyed rows by member and coverage; the rows no edge covers, by reader site; the whole-table reads by
-# site with their fan-out; the positive edges no row explains, by filing site; the memo misses that read a row; the
-# members no view covers yet. `Rigor::ReadAudit::Report` defines each term.
+# The header says how to read the lenient name match, the rows that explain no edge and the rows filed outside every
+# window. Sections: the keyed rows by member and coverage; the rows no edge covers, by reader site; the whole-table
+# reads by site with their fan-out; the positive edges no row explains, by filing site; the memo misses that read a
+# row; the members no view covers yet. `Rigor::ReadAudit::Report` defines each term.
 #
 # `--no-leave-one-out` skips the one fold per file that finds the entries a file moves without naming their key
 # (`Rigor::ReadAudit::Contributors`); the report then under-counts the uncovered rows. Run it from the project's
@@ -72,7 +73,34 @@ module ReadAuditCensus
       #{options[:leave_one_out] ? 'on' : 'off'}. Uncovered keyed rows: #{report.uncovered.size}; absent entries no
       name edge names: #{report.absent_unnamed.size}; unexplained edges: #{report.unexplained_edges.size}
       (#{report.unexplained_edges.count(&:replayed)} replayed from a memo hit).
+
+      How to read it:
+
+      - `name` and `absent_named` are the **lenient** match: a name-keyed edge of the window spells the row's key,
+        its last segment, its inner key or `key#inner`, whatever the edge's kind. It says an edge mentions the
+        entry, not that every change of the entry fires it, so the uncovered and unnamed counts are lower bounds.
+      - An edge is explained by a keyed row with the edge's file among its contributors. A row every folded file
+        contributes to explains none, as a whole-table read explains none: #{universal(report)}.
+      - Rows filed outside every window (no consumer's record can cover them): #{outside(report)}.
     TEXT
+  end
+
+  def universal(report)
+    rows = report.universal_rows
+    return "no window filed such a row" if rows.empty?
+
+    top = rows.sort_by { |_, windows| -windows }.first(3).map do |(member, key, inner), windows|
+      "`#{member}` `#{key.inspect[0, 40]}`#{" `#{inner.inspect[0, 30]}`" unless inner.nil?} in #{windows} windows"
+    end
+    "#{rows.size} such rows were filed (#{top.join('; ')})"
+  end
+
+  def outside(report)
+    rows = report.outside_rows
+    return "none" if rows.empty?
+
+    top = rows.sort_by { |_, count| -count }.first(4).map { |member, count| "`#{member}` #{count}" }
+    "#{rows.values.sum} (#{top.join(', ')})"
   end
 
   COVERAGES = %i[own path name none absent_named absent_unnamed unmodelled].freeze
@@ -155,6 +183,8 @@ module ReadAuditCensus
     { tally: report.tally, uncovered: json_rows(report.uncovered), absent_unnamed: json_rows(report.absent_unnamed),
       scan_sites: report.scan_sites.map { |(member, method, site), entry| [member, method, short(site), *entry] },
       unexplained_edges: report.unexplained_edges.map { |edge| edge.to_h.merge(site: short(edge.site)) },
+      universal_rows: report.universal_rows.map { |(member, *key), windows| [member, *key.map(&:inspect), windows] },
+      outside_rows: report.outside_rows,
       memo_misses: report.memo_misses.transform_values { |stats| stats.first(3) + [stats[3]] } }
   end
 end

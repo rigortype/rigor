@@ -6155,6 +6155,14 @@ module Rigor
         finalize_project_index(classes, acc)
       end
 
+      # The {Scope::DiscoveryIndex} members a folded index fills that `ProjectSeedTables.from_index` leaves out
+      # because a seed carries them only on an ADR-46 recording run (its `NOT_SEEDED`): the files that write each
+      # constant. Empty tables are dropped, as `from_index` drops them.
+      def recording_seed_tables(index)
+        sources = index.fetch(:def_index).fetch(:constant_sources)
+        sources.empty? ? {} : { constant_sources: sources }
+      end
+
       # Builds ONE file's isolated def-index contribution (live `Prism::DefNode`s) by folding it into a fresh
       # accumulator — recon Q2(a)'s "constructible in isolation" property. Shared by the cold-baseline bundle
       # build and the incremental changed-file re-walk. Takes the parse result, not its root: the file's

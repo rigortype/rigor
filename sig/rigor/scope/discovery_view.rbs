@@ -4,6 +4,8 @@ module Rigor
       def initialize: (Symbol, untyped, untyped, ?untyped) -> void
       def hash: () -> Integer
       def respond_to_missing?: (untyped, ?untyped) -> (false | true)
+      def nested?: (untyped) -> (false | true)
+      def presence: () -> (:"<present>" | nil)
       class Bucket < ::BasicObject
         def initialize: (untyped, untyped, untyped, untyped) -> void
         def hash: () -> Integer

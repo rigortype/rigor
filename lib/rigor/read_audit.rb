@@ -22,8 +22,10 @@ module Rigor
   #   read into the open {Window};
   # - `Analysis::DependencyRecorder.record_for` opens a {Window} for its consumer and closes it with the recorder's
   #   own `Record`, so a window holds what was read and what was filed;
-  # - the recorder's filings note their site, a replayed read set is remembered, and each memo miss
-  #   (`MemoAudit.key_audit`) and each `DependencyRecorder.capture` counts the rows read while it computed.
+  # - the recorder's positive filings note their site, a replayed read set is remembered, and each memo miss
+  #   (`MemoAudit.key_audit`) and each `DependencyRecorder.capture` counts the rows read while it computed;
+  # - the builder each `file_derived` part of the registry names (`by:`) runs in a {Log#span}, so a window also
+  #   says which rows that builder filed ({Window#builder_rows}): the footprint harness reads them.
   #
   # The audit records and compares. It seals nothing and changes no answer: a view answers every message its table
   # answers. `ReadAudit::Report` turns a {Log} into the census.
@@ -33,8 +35,7 @@ module Rigor
     # One consumer's reads and filings. `rows` is `{member => {key => {inner => site}}}`, where a row with no inner
     # key is held under {NO_INNER}; a site is a `"path:line"` String, or `true` when sites are off.
     class Window
-      attr_reader :consumer, :rows, :scans, :edge_sites, :name_sites, :replays
-      attr_accessor :record
+      attr_reader :consumer, :rows, :scans, :edge_sites, :replays, :builder_rows, :records
 
       def initialize(consumer)
         @consumer = consumer
@@ -42,9 +43,34 @@ module Rigor
         # `[member, method, site] => count` for the unpinned and `scan` reads.
         @scans = Hash.new(0)
         @edge_sites = {}
-        @name_sites = {}
         @replays = {}.compare_by_identity
-        @record = nil
+        # `part name => [[member, key, inner], ...]`: the rows filed while a `file_derived` part's builder ran.
+        @builder_rows = {}
+        # One `DependencyRecorder::Record` per `record_for` the consumer ran under.
+        @records = []
+      end
+
+      # The record of the consumer's last `record_for`, or nil for a window that closed with none.
+      def record = @records.last
+
+      # The positive edges and the name-keyed edges of every record the consumer closed with.
+      def sources = @records.each_with_object(Set.new) { |record, all| all.merge(record.sources) }
+
+      def missing = @records.each_with_object(Set.new) { |record, all| all.merge(record.missing) }
+
+      # Takes in what `other` filed: a span's rows on its way out, or an earlier window of the same consumer. A
+      # row keeps the site it was first filed at.
+      def absorb(other)
+        other.rows.each do |member, by_key|
+          mine = (@rows[member] ||= {})
+          by_key.each { |key, by_inner| mine[key] = by_inner.merge(mine[key] || {}) }
+        end
+        other.scans.each { |scan, count| @scans[scan] += count }
+        @edge_sites.replace(other.edge_sites.merge(@edge_sites))
+        other.replays.each_key { |read_set| @replays[read_set] = true }
+        other.builder_rows.each { |part, rows| (@builder_rows[part] ||= []).concat(rows) }
+        @records.unshift(*other.records)
+        self
       end
 
       # Every filed row as `[member, key, inner, site]`, `inner` nil for a row with none.
@@ -80,13 +106,33 @@ module Rigor
 
       def current = @stack.last || @outside
 
+      # A consumer analysed twice in one audit keeps one window: the later one takes in the earlier one's rows,
+      # filings and records.
       def open(consumer)
         window = Window.new(consumer.to_s)
         @stack.push(window)
         yield window
       ensure
         @stack.pop
+        earlier = @windows[window.consumer]
+        window.absorb(earlier) unless earlier.nil?
         @windows[window.consumer] = window
+      end
+
+      # Runs the block with a window of its own and answers what it filed, as `[member, key, inner]` rows (the
+      # whole-table reads among them, under {Scope::DiscoveryView::ALL}); the enclosing window takes all of it in
+      # and holds the rows under `part`. A span sees every row its block files, including one the enclosing
+      # window already held.
+      def span(part)
+        outer = current
+        inner = Window.new(outer.consumer)
+        @stack.push(inner)
+        yield
+      ensure
+        @stack.pop
+        filed = inner.each_row.map { |member, key, inner_key, _| [member, key, inner_key] }
+        outer.absorb(inner)
+        (outer.builder_rows[part] ||= []).concat(filed)
       end
 
       def memo(label)
@@ -174,8 +220,12 @@ module Rigor
     end
 
     # A member no view covers yet: the table itself, with each read of it filed as a whole-table read at its site.
+    # The site is the reader's: the frames named after the member are the delegators it came through
+    # (`Scope#discovered_global_write_census`), which every reader shares.
     def raw_handoff(member, table)
-      file_scan(member, Scope::DiscoveryView::ALL, :raw_handoff, nil)
+      log = @log
+      named = log.nil? || !log.sites ? nil : site(member.name)
+      file_scan(member, Scope::DiscoveryView::ALL, :raw_handoff, named)
       table
     end
 
@@ -222,8 +272,11 @@ module Rigor
     end
 
     # The nearest frame outside the audit, its views and the recorder: the reader, or the code that filed an edge.
-    def site
-      location = caller_locations(2, 8).find { |frame| !PLUMBING.include?(frame.path) }
+    # `delegator` names a method whose frames are passed over too.
+    def site(delegator = nil)
+      location = caller_locations(2, 12).find do |frame|
+        !PLUMBING.include?(frame.path) && (delegator.nil? || frame.base_label != delegator)
+      end
       location ? "#{location.path}:#{location.lineno}" : nil
     end
 
@@ -239,24 +292,17 @@ module Rigor
       log.nil? ? yield : log.memo(label, &)
     end
 
+    def span(part, &)
+      log = @log
+      log.nil? ? yield : log.span(part, &)
+    end
+
     def note_edge(path_line)
       log = @log
       return if log.nil? || !log.sites || path_line.nil?
 
       path = path_line.split(":", 2).first
       log.current.edge_sites[path] ||= site unless path.nil? || path.empty?
-    end
-
-    def note_names(entries)
-      log = @log
-      return if log.nil? || !log.sites
-
-      sites = log.current.name_sites
-      fresh = entries.reject { |entry| sites.key?(entry) }
-      return if fresh.empty?
-
-      here = site
-      fresh.each { |entry| sites[entry] = here }
     end
 
     def note_replay(read_set)
@@ -274,6 +320,22 @@ module Rigor
       Scope::DiscoveryIndex.prepend(IndexHook)
       Analysis::DependencyRecorder.singleton_class.prepend(RecorderHook)
       MemoAudit.singleton_class.prepend(MemoHook)
+      install_builder_hooks
+    end
+
+    # Wraps the builder of each `file_derived` part in a span named after the part. A part whose `by:` names no
+    # module method raises here, so the registry cannot name a builder that does not exist.
+    def install_builder_hooks
+      Scope::DiscoveryIndex::WorldRegistry.builders.each do |part, (owner, name)|
+        hook = Module.new do
+          define_method(name) do |*args, **options, &block|
+            next super(*args, **options, &block) unless ReadAudit.enabled?
+
+            ReadAudit.span(part) { super(*args, **options, &block) }
+          end
+        end
+        Object.const_get(owner).singleton_class.prepend(hook)
+      end
     end
 
     # The {Scope::DiscoveryIndex} readers of the members a view covers, and `with`, which takes the views off again.
@@ -300,7 +362,7 @@ module Rigor
         record = nil
         ReadAudit.window(consumer) do |window|
           record = super
-          window.record = record unless window.nil?
+          window.records << record unless window.nil?
         end
         record
       end
@@ -318,16 +380,6 @@ module Rigor
 
       def read_site(path_line, symbol = nil)
         ReadAudit.note_edge(path_line) if ReadAudit.enabled?
-        super
-      end
-
-      def read_name(kind, name)
-        ReadAudit.note_names(["#{kind}:#{name}"]) if ReadAudit.enabled?
-        super
-      end
-
-      def read_keys(keys)
-        ReadAudit.note_names(keys) if ReadAudit.enabled?
         super
       end
     end

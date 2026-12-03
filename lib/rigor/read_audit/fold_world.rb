@@ -22,8 +22,13 @@ module Rigor
       end
 
       # The fold of `bundles` over `paths`, in that order. No file is read.
+      #
+      # It is `ProjectSeedTables.from_index`'s tables and the ones a seed carries only on a recording run
+      # (`ScopeIndexer.recording_seed_tables`): those are folds of the bundles all the same, and the registry files
+      # them under a fold part.
       def from_bundles(bundles, paths = bundles.keys)
-        Inference::ProjectSeedTables.from_index(Inference::ScopeIndexer.fold_seed_bundles(bundles, paths))
+        index = Inference::ScopeIndexer.fold_seed_bundles(bundles, paths)
+        Inference::ProjectSeedTables.from_index(index).merge(Inference::ScopeIndexer.recording_seed_tables(index))
       end
 
       # The rows at which two worlds differ, as `[member, key, inner]` (`inner` nil for an entry with no nested

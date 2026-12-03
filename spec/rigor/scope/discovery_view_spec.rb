@@ -22,6 +22,8 @@ RSpec.describe Rigor::Scope::DiscoveryView do
   end
   let(:table) { { "Foo" => { bar: 1, baz: 2 }, "List" => %w[a b], "Names" => Set[:x] }.freeze }
   let(:view) { described_class.new(:members, table, audit) }
+  # A table whose entries are not nested tables.
+  let(:flat) { described_class.new(:lists, { "List" => %w[a b], "Other" => %w[c] }.freeze, audit) }
 
   # What a view answers without reading an entry: identity, class tests, and the plumbing the audit reaches it by.
   let(:rowless) do
@@ -51,25 +53,44 @@ RSpec.describe Rigor::Scope::DiscoveryView do
 
   describe "a keyed read" do
     it "files (member, key) for an entry with no nested table, hit or miss" do
-      expect(view["List"]).to eq(%w[a b])
-      expect(view["Absent"]).to be_nil
-      expect(view.fetch("List")).to eq(%w[a b])
-      expect(view.fetch("Absent", :none)).to eq(:none)
+      expect(flat["List"]).to eq(%w[a b])
+      expect(flat["Absent"]).to be_nil
+      expect(flat.fetch("List")).to eq(%w[a b])
+      expect(flat.fetch("Absent", :none)).to eq(:none)
 
-      expect(audit.rows).to eq([[:members, "List"], [:members, "Absent"], [:members, "List"], [:members, "Absent"]])
+      expect(audit.rows).to eq([[:lists, "List"], [:lists, "Absent"], [:lists, "List"], [:lists, "Absent"]])
     end
 
     it "files the miss of a fetch that raises" do
-      expect { view.fetch("Gone") }.to raise_error(KeyError)
+      expect { flat.fetch("Gone") }.to raise_error(KeyError)
 
-      expect(audit.rows).to eq([[:members, "Gone"]])
+      expect(audit.rows).to eq([[:lists, "Gone"]])
     end
 
     it "files (member, key) for key? and include?, which read no value" do
-      expect(view.key?("Foo")).to be(true)
-      expect(view.include?("Absent")).to be(false)
+      expect(flat.key?("List")).to be(true)
+      expect(flat.include?("Absent")).to be(false)
 
-      expect(audit.rows).to eq([[:members, "Foo"], [:members, "Absent"]])
+      expect(audit.rows).to eq([[:lists, "List"], [:lists, "Absent"]])
+    end
+
+    # ADR-134 WD1: a miss files the row a hit files. In a table of nested tables that row is the bucket's presence.
+    it "files (member, key, PRESENT) for a hit and for a miss in a table of nested tables" do
+      present = described_class::PRESENT
+      view["Foo"]
+      expect(view["Absent"]).to be_nil
+      expect(view.fetch("Absent", :none)).to eq(:none)
+      expect { view.fetch("Gone") }.to raise_error(KeyError)
+      expect([view.key?("Foo"), view.include?("Absent")]).to eq([true, false])
+
+      expect(audit.rows).to eq(%w[Foo Absent Absent Gone Foo Absent].map { |key| [:members, key, present] })
+    end
+
+    it "files (member, key) for a miss in an empty table, which has no entry to tell its shape by" do
+      empty = described_class.new(:members, {}.freeze, audit)
+
+      expect(empty["Absent"]).to be_nil
+      expect(audit.rows).to eq([[:members, "Absent"]])
     end
 
     it "files the bucket's presence and answers a child view for a nested table" do
@@ -97,7 +118,7 @@ RSpec.describe Rigor::Scope::DiscoveryView do
       expect(view.dig("List", 0)).to eq("a")
 
       expect(audit.rows).to eq([[:members, "Foo", described_class::PRESENT], [:members, "Foo", :bar],
-                                [:members, "Absent"], [:members, "List"]])
+                                [:members, "Absent", described_class::PRESENT], [:members, "List"]])
     end
   end
 

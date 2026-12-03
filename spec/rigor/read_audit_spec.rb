@@ -117,12 +117,16 @@ RSpec.describe Rigor::ReadAudit, type: :runner do
       expect(report.clean?).to be(true)
     end
 
-    it "files a miss as the same row as a hit" do
-      paths = write("a.rb" => "class Foo\nend\n", "b.rb" => "Foo.new.nope\n")
+    it "files a miss as the same row as a hit: the bucket's presence, in a table of buckets" do
+      paths = write("a.rb" => "class Foo\n  def bar = 1\nend\n\nclass Bare\nend\n",
+                    "b.rb" => "Foo.new.bar\nBare.new.nope\n")
       _, log, report = audited(paths)
+      present = view_class::PRESENT
 
-      expect(log.windows["b.rb"].row?(:discovered_def_nodes, "Foo")).to be(true)
-      expect(coverage_of(report, "b.rb", [:discovered_def_nodes, "Foo", nil])).to eq(:absent_named)
+      expect(log.windows["b.rb"].row?(:discovered_def_nodes, "Foo", present)).to be(true)
+      expect(log.windows["b.rb"].row?(:discovered_def_nodes, "Bare", present)).to be(true)
+      expect(log.windows["b.rb"].row?(:discovered_def_nodes, "Bare")).to be(false)
+      expect(coverage_of(report, "b.rb", [:discovered_def_nodes, "Bare", present])).to eq(:absent_named)
     end
 
     it "keeps the reader's site with a row, and nothing when sites are off" do
@@ -159,6 +163,38 @@ RSpec.describe Rigor::ReadAudit, type: :runner do
       expect(report.clean?).to be(false)
     end
 
+    it "keeps one window for a consumer analysed twice, with the rows and records of both" do
+      record = Rigor::Analysis::DependencyRecorder::Record
+      log = described_class.audit(sites: false) do
+        [[:discovered_def_nodes, "a.rb"], [:discovered_superclasses, "z.rb"]].each do |member, source|
+          described_class.window("b.rb") do |window|
+            described_class.file(member, "Foo", nil)
+            window.records << record.new(consumer: "b.rb", sources: Set[source], missing: Set["class:#{source}"],
+                                         symbol_sources: {}, ancestry_sources: Set[])
+          end
+        end
+      end
+      window = log.windows.fetch("b.rb")
+
+      expect(window.rows.keys).to match_array(%i[discovered_def_nodes discovered_superclasses])
+      expect([window.sources, window.missing]).to eq([Set["a.rb", "z.rb"], Set["class:a.rb", "class:z.rb"]])
+      expect(window.record.sources).to eq(Set["z.rb"])
+    end
+
+    it "holds the rows a file-derived part's builder filed, apart from the window's other rows" do
+      paths = write("a.rb" => "class Maker\n  def self.make = 1\nend\n",
+                    "b.rb" => "class Box\n  def fill\n    @value = Maker.make\n  end\nend\nBox.new.fill\n")
+      _, log, = audited(paths, sites: false)
+      window = log.windows.fetch("b.rb")
+      built = window.builder_rows.fetch(:class_ivars)
+
+      expect(window.builder_rows.keys).to match_array(Rigor::Scope::DiscoveryIndex::WorldRegistry.builders.keys)
+      expect(built).to include([:discovered_singleton_def_nodes, "Maker", :make])
+      expect(built).not_to include([:discovered_def_nodes, "Box", :fill])
+      expect(window.row?(:discovered_def_nodes, "Box", :fill)).to be(true)
+      expect(built.reject { |row| window.row?(*row) }).to eq([])
+    end
+
     it "drops only the faulted member's rows" do
       log = nil
       described_class.with_fault(:discovered_def_nodes) { _, log, = audited(toplevel) }
@@ -192,11 +228,27 @@ RSpec.describe Rigor::ReadAudit, type: :runner do
       expect(report.memo_misses.fetch(Rigor::ReadAudit::CAPTURE_LABEL)[1]).to be_positive
     end
 
-    it "files a read of a member no view covers as a whole-table read at its site" do
-      _, log, = audited(paths)
-      handoff = log.windows["b.rb"].scans.keys.find { |_, method, _| method == :raw_handoff }
+    # The registry files `constant_sources` under a fold part, so the fold has to hold it: a present entry read as
+    # absent would be counted as named by the edge that happens to spell its name.
+    it "judges a read of the constant writers' files against the fold, as a present entry" do
+      files = write("a.rb" => "module Outer\n  class Widget\n    LIMIT = 3\n\n    def size = 1\n  end\nend\n",
+                    "b.rb" => "class Gadget < Outer::Widget\n  def run = size + Outer::Widget::LIMIT\nend\n",
+                    "c.rb" => "class User\n  def go = Gadget.new.run + Outer::Widget::LIMIT\nend\n")
+      _, _, report = audited(files)
+      rows = report.rows.select { |row| row.member == :constant_sources && row.key == "Outer::Widget::LIMIT" }
 
-      expect(handoff.first).to eq(:discovered_global_write_census)
+      expect(rows.map(&:consumer).uniq).to include("b.rb", "c.rb")
+      expect(rows.map(&:coverage).uniq).to eq([:path])
+    end
+
+    it "files a read of a member no view covers as a whole-table read at its reader's site" do
+      _, log, = audited(paths)
+      handoffs = log.windows["b.rb"].scans.keys.select { |_, method, _| method == :raw_handoff }
+      delegator = Rigor::Scope.instance_method(:discovered_global_write_census).source_location.join(":")
+
+      expect(handoffs.map(&:first).uniq).to eq([:discovered_global_write_census])
+      expect(handoffs.map(&:last)).to include(match(%r{/lib/rigor/inference/scope_indexer/program_globals\.rb:\d+\z}))
+      expect(handoffs.map(&:last)).not_to include(delegator)
       expect(Rigor::Scope::DiscoveryIndex::WorldRegistry::RAW_HANDOFFS.keys).to eq([:discovered_global_write_census])
     end
   end

@@ -20,7 +20,13 @@ module Rigor
     #
     # In the other direction, a positive edge to a file none of the window's keyed rows has among its contributors is an
     # {#unexplained_edges unexplained edge}: a read the recorder caught and no view saw. A view that loses a filing
-    # shows up there (the fault-injection spec), and so does an edge a memo hit replayed, which is marked.
+    # shows up there (the fault-injection spec), and so does an edge a memo hit replayed, which is marked. A row
+    # every folded file contributes to explains no edge, as a whole-table read explains none: it names every file,
+    # so it would explain any edge at all (`discovered_parameter_envelopes` holds such a row under a marker key).
+    # {#universal_rows} counts them.
+    #
+    # {#outside_rows} are the rows filed outside every window: a read no consumer's record can cover, made by a
+    # pre-pass or by the run's own setup.
     class Report
       Row = Data.define(:consumer, :member, :key, :inner, :kind, :coverage, :others, :site)
       Edge = Data.define(:consumer, :path, :site, :replayed)
@@ -67,6 +73,21 @@ module Rigor
         @unexplained_edges ||= windows.flat_map { |window| window_unexplained(window) }
       end
 
+      # `[member, key, inner]` of each keyed row some window filed that every folded file contributes to, with the
+      # number of windows that filed it: the rows left out of what explains an edge.
+      def universal_rows
+        windows.each_with_object(Hash.new(0)) do |window, table|
+          window.each_row do |member, key, inner, _|
+            table[[member, key, inner]] += 1 if !SCAN_KINDS.include?(kind(key, inner)) && universal?(member, key, inner)
+          end
+        end
+      end
+
+      # `{member => rows}` for the rows filed outside every window, whole-table reads included.
+      def outside_rows
+        @log.outside.each_row.with_object(Hash.new(0)) { |(member, *), table| table[member] += 1 }
+      end
+
       # `{[member, method, site] => [consumers, calls, fan-out, consumers no path edge covers]}` for the whole-table
       # reads made inside a consumer's window: the sanctioned `scan`, the unpinned messages and the raw hand-offs.
       # The fan-out is how many files contribute to the member.
@@ -77,7 +98,7 @@ module Rigor
             entry[0] += 1
             entry[1] += calls
             others = @contributors.of(member, ALL, nil) - [window.consumer]
-            entry[3] += 1 unless others.subset?(window.record.sources)
+            entry[3] += 1 unless others.subset?(window.sources)
           end
         end
       end
@@ -95,7 +116,7 @@ module Rigor
       def windows = @log.windows.each_value.reject { |window| window.record.nil? }
 
       def window_rows(window)
-        names = edge_names(window.record.missing)
+        names = edge_names(window.missing)
         window.each_row.map do |member, key, inner, site|
           others = @contributors.of(member, key, inner) - [window.consumer]
           Row.new(consumer: window.consumer, member: member, key: key, inner: inner, kind: kind(key, inner),
@@ -122,7 +143,7 @@ module Rigor
 
           return named?(names, key, inner) ? :absent_named : :absent_unnamed
         end
-        return :path if others.subset?(window.record.sources)
+        return :path if others.subset?(window.sources)
 
         named?(names, key, inner) ? :name : :none
       end
@@ -156,14 +177,23 @@ module Rigor
           inners.map { |part| "*##{part}" }
       end
 
+      # Whether every folded file contributes to the row.
+      def universal?(member, key, inner)
+        files = @contributors.files
+        files > 1 && @contributors.of(member, key, inner).size == files
+      end
+
       def window_unexplained(window)
         explained = Set.new
         window.each_row do |member, key, inner, _|
-          # A whole-table read names every file, so it would explain any edge: only a keyed row explains one.
-          explained.merge(@contributors.of(member, key, inner)) unless SCAN_KINDS.include?(kind(key, inner))
+          # A whole-table read names every file, so it would explain any edge: only a keyed row explains one, and
+          # only one that does not name every file itself.
+          next if SCAN_KINDS.include?(kind(key, inner)) || universal?(member, key, inner)
+
+          explained.merge(@contributors.of(member, key, inner))
         end
         replayed = window.replays.each_key.flat_map { |read_set| read_set.reads.map(&:first) }.to_set
-        (window.record.sources - explained).map do |path|
+        (window.sources - explained).map do |path|
           Edge.new(consumer: window.consumer, path: path, site: window.edge_sites[path],
                    replayed: replayed.include?(path))
         end

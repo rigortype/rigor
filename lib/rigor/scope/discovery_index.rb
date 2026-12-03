@@ -727,9 +727,10 @@ module Rigor
       # The registry stands beside `DiscoveryIndex::MEMBER_CLASSES` and is not derived from it: that table says what
       # kind of fact a member holds (it calls the mixin lists `set_valued`), while a validator and a comparable are
       # about how a change is seen and compared. `spec/rigor/scope/discovery_index/world_registry_spec.rb` fails on a
-      # member no part names, and requires every `carried` and `external` part to list the inputs its builder reads,
-      # each with an example that edits that input and compares a warm run with a cold one (invariant I3; #3535 was a
-      # part whose entry was present and wrong).
+      # member no part names. A `carried` part must list the inputs its builder reads, each with an example that edits
+      # that input and compares a warm run with a cold one (invariant I3; #3535 was a part whose entry was present and
+      # wrong). An `external` part lists them the same way unless no snapshot is written under it; the spec names the
+      # one part that lists none (`discovery_seed`).
       #
       # Nothing reads the registry to decide a reuse yet: `World#moved` waits for gate G-A (ADR-134 decision 6). It
       # is what the read audit (`Rigor::ReadAudit`) reads to choose the members a view covers, and what the purity
@@ -746,8 +747,8 @@ module Rigor
           run_state: "the run's own state, not a fact of the program; no cached answer may be a function of it"
         }.freeze
 
-        # The validators whose part is checked by code the part must name (`by:`), and whose builder's inputs must
-        # each have an example.
+        # The validators whose part is checked by code the part must name (`by:`). Each input such a part lists must
+        # have an example; {findings} requires a `carried` part to list at least one.
         INPUT_CHECKED = %i[carried external].freeze
 
         # One input a part's builder reads, and the example that edits it: `[spec file, example description]`.
@@ -760,7 +761,8 @@ module Rigor
         # - `by`: the code that validates the part, as `"Constant#method"` or `"Constant.method"`. A `fold` part has
         #   none of its own; a `file_derived` part names its builder; `file_local` and `run_state` name nothing.
         # - `comparable`: `:exact` (order included) unless the part is listed `:unordered`.
-        # - `inputs`: for a `carried` or `external` part, what its builder reads.
+        # - `inputs`: for a `carried` or `external` part, what its builder reads (none for an `external` part no
+        #   snapshot is written under).
         Part = Data.define(:name, :validator, :fills, :by, :comparable, :inputs, :reason)
 
         def self.part(name, validator, reason, members: [], by: nil, comparable: :exact, inputs: [])
@@ -904,7 +906,16 @@ module Rigor
           BY_MEMBER.select { |_, parts| parts.any? { |part| !%i[file_local run_state].include?(part.validator) } }.keys
         end
 
-        # The members whose every part is a pure fold of the bundles: what the purity harness re-derives.
+        # The `file_derived` parts' builders, `{part name => [owner constant, method name]}`, from each part's `by:`.
+        def self.builders
+          PARTS.select { |part| part.validator == :file_derived }.to_h do |part|
+            owner, name = part.by.split(".", 2)
+            [part.name, [owner, name.to_sym].freeze]
+          end
+        end
+
+        # The members with a part that is a pure fold of the bundles: what the purity harness re-derives. A member
+        # with a second part (`carried`, `external`) is among them, and the harness compares its fold half alone.
         def self.fold_members
           BY_MEMBER.select { |_, parts| parts.any? { |part| part.validator == :fold } }.keys
         end

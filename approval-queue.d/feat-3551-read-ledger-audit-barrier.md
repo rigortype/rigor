@@ -38,12 +38,19 @@ off measured +2,615 objects in 85.8M (+0.00%).
    `possible_*` / `contested_*` siblings with their members; `discovered_refinements` as a fold with
    an `external` half (the walked gems); `published_constant_alias_names` with the file-derived
    marks. `discovery_seed` is `external` with no input listed, since no snapshot is written under one.
+   `dependency_source_index` is filed `external` as WD3's table has it, though WD3 also says a part
+   identified by a name and a version "does not qualify as `external` when its files can change in
+   place", and a `path:` gem does: its `gem_file_in_place` input is listed `stale: 3579`, and its
+   example pins the stale answer a warm run keeps. The other reading files the part under `identity`
+   (or splits the `path:` gems out) now; that decides how #3579 is fixed, which is not this slice's.
 4. **What "an edge covers a row" means.** ADR-46 edges name files and names, rows name entries, and
    no document maps one to the other. The report calls a row covered by path when the reader holds
    an edge to every other contributing file, and by name when a name-keyed edge's name is the row's
    key, last segment, inner key or `key#inner`, without comparing the edge's kind. A per-kind table
    of which edge fires for which entry would be exact, and would restate the hundred hand filings
-   the ledger exists to replace. The lenient match under-counts uncovered rows and is labelled so.
+   the ledger exists to replace. The lenient match under-counts uncovered rows and is labelled so,
+   in the census header too. A row every folded file contributes to (the parameter envelopes hold one
+   under a marker key) explains no edge, for the reason a whole-table read explains none.
 5. **Where the audit loads.** `lib/rigor/scope.rb` requires `read_audit.rb` beside `memo_audit.rb`,
    and the file reads `RIGOR_READ_AUDIT` once at load, as `MemoAudit` reads its switch. The
    alternative, a conditional `require` behind the environment variable, keeps three small files off

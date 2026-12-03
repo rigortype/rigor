@@ -28,7 +28,7 @@ RSpec.describe Rigor::ReadAudit::Report do
       Rigor::ReadAudit.window("c.rb") do |window|
         rows.each { |member, key, inner| Rigor::ReadAudit.file(member, key, inner) }
         window.replays[replayed] = true if replayed
-        window.record = record
+        window.records << record
       end
     end
     described_class.new(log, contributors)
@@ -100,6 +100,39 @@ RSpec.describe Rigor::ReadAudit::Report do
       expect(found.unexplained_edges.map { |edge| [edge.path, edge.replayed] }).to eq([["b.rb", true], ["z.rb", false]])
       expect(found.uncovered).to eq([])
       expect(found.clean?).to be(false)
+    end
+
+    # A row every folded file contributes to names every file, as a whole-table read does.
+    it "lets a row every file contributes to explain no edge, and counts it" do
+      everywhere = Rigor::ReadAudit::Contributors.new(2).tap do |table|
+        table.add([[:discovered_parameter_envelopes, "<marker>", nil]], "a.rb")
+        table.add([[:discovered_parameter_envelopes, "<marker>", nil]], "b.rb")
+        table.add([[:discovered_def_nodes, "Foo", :bar]], "a.rb")
+      end
+      marker = [:discovered_parameter_envelopes, "<marker>", nil]
+      found = lambda do |rows|
+        log = Rigor::ReadAudit.audit(sites: false) do
+          Rigor::ReadAudit.window("c.rb") do |window|
+            rows.each { |row| Rigor::ReadAudit.file(*row) }
+            window.records << record(sources: %w[a.rb b.rb])
+          end
+        end
+        described_class.new(log, everywhere)
+      end
+
+      expect(found.call([marker]).unexplained_edges.map(&:path)).to eq(%w[a.rb b.rb])
+      expect(found.call([marker, [:discovered_def_nodes, "Foo", :bar]]).unexplained_edges.map(&:path)).to eq(["b.rb"])
+      expect(found.call([marker]).universal_rows).to eq(marker => 1)
+    end
+
+    it "counts the rows filed outside every window" do
+      log = Rigor::ReadAudit.audit(sites: false) do
+        Rigor::ReadAudit.file(:discovered_def_nodes, "Foo", :bar)
+        Rigor::ReadAudit.file_scan(:discovered_classes, view::ALL, :keys, nil)
+        Rigor::ReadAudit.window("c.rb") { Rigor::ReadAudit.file(:discovered_superclasses, "Foo", nil) }
+      end
+
+      expect(described_class.new(log, contributors).outside_rows).to eq(discovered_def_nodes: 1, discovered_classes: 1)
     end
 
     it "is clean when every keyed row is covered and every edge explained" do

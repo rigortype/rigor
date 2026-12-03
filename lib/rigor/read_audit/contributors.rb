@@ -29,7 +29,7 @@ module Rigor
       # census uses, since a run's discovery may span more files than the ones it analysed.
       def self.from_bundles(bundles, order = bundles.keys, leave_one_out: true)
         world = FoldWorld.from_bundles(bundles, order)
-        contributors = new
+        contributors = new(order.size)
         order.each do |path|
           contributors.add(FoldWorld.moved(FoldWorld.from_bundles(bundles, [path]), {}), path)
           next unless leave_one_out
@@ -39,7 +39,11 @@ module Rigor
         contributors
       end
 
-      def initialize
+      # How many files were folded.
+      attr_reader :files
+
+      def initialize(files = 0)
+        @files = files
         @index = {}
         @by_key = {}
         @by_member = {}

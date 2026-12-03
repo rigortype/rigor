@@ -3,6 +3,7 @@ module Rigor
     class Report
       def initialize: (untyped, untyped) -> void
       def tally: () -> Hash[untyped, untyped]
+      def universal_rows: () -> Hash[untyped, untyped]
       def scan_sites: () -> Hash[[untyped, untyped, untyped], untyped]
       def self.build_site?: (untyped) -> (false | true)
       def kind: (untyped, untyped) -> (:bucket_all | :empty | :inner | :point | :present | :table_all)

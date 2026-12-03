@@ -34,16 +34,15 @@ module ReadAuditCensus
     abort "usage: read_audit_census.rb [options] TARGET..." if targets.empty?
 
     configuration = Rigor::Configuration.load(options[:config])
-    paths = Rigor::Analysis::PathExpansion.ruby_files(targets, configuration.exclude_patterns,
-                                                      base: configuration.exclude_base)
-    log = Rigor::ReadAudit.audit do
-      Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil, record_dependencies: true,
-                                  workers: 0, collect_stats: false).run(targets)
-    end
-    contributors = Rigor::ReadAudit::Contributors.build(paths, leave_one_out: options[:leave_one_out])
+    runner = Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil, record_dependencies: true,
+                                         workers: 0, collect_stats: false, collect_seed_bundles: true)
+    log = Rigor::ReadAudit.audit { runner.run(targets) }
+    # The bundles the run's own discovery folded: it spans the configured project, which may be wider than TARGET.
+    bundles = runner.seed_bundles
+    contributors = Rigor::ReadAudit::Contributors.from_bundles(bundles, leave_one_out: options[:leave_one_out])
     report = Rigor::ReadAudit::Report.new(log, contributors)
     File.write(options[:json], JSON.pretty_generate(json(report))) if options[:json]
-    puts markdown(report, paths.size, options)
+    puts markdown(report, bundles.size, options)
   end
 
   def parser(options)
@@ -69,7 +68,7 @@ module ReadAuditCensus
     <<~TEXT.strip
       ## Read-audit census
 
-      #{files} files, #{rows.size} rows in #{rows.map(&:consumer).uniq.size} windows; leave-one-out contributors
+      #{files} files folded, #{rows.size} rows in #{rows.map(&:consumer).uniq.size} windows; leave-one-out contributors
       #{options[:leave_one_out] ? 'on' : 'off'}. Uncovered keyed rows: #{report.uncovered.size}; absent entries no
       name edge names: #{report.absent_unnamed.size}; unexplained edges: #{report.unexplained_edges.size}
       (#{report.unexplained_edges.count(&:replayed)} replayed from a memo hit).

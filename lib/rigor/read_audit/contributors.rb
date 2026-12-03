@@ -19,9 +19,15 @@ module Rigor
       EMPTY = Scope::DiscoveryView::EMPTY
       private_constant :NONE, :ALL, :EMPTY
 
+      # The contributors of the project `paths` name, from one walk of each file.
       def self.build(paths, leave_one_out: true)
         bundles = FoldWorld.bundles(paths)
-        order = paths.select { |path| bundles.key?(path) }
+        from_bundles(bundles, paths.select { |path| bundles.key?(path) }, leave_one_out: leave_one_out)
+      end
+
+      # The contributors of the project whose seed bundles a run folded, in the order it folded them: what the
+      # census uses, since a run's discovery may span more files than the ones it analysed.
+      def self.from_bundles(bundles, order = bundles.keys, leave_one_out: true)
         world = FoldWorld.from_bundles(bundles, order)
         contributors = new
         order.each do |path|

@@ -46,6 +46,16 @@ RSpec.describe Rigor::ReadAudit::Contributors do
     expect(contributors.of(:data_member_layouts, all, nil)).to eq(Set[])
   end
 
+  # A run's discovery may fold more files than the caller names: the bundles it folded are the project.
+  it "builds from the bundles a run folded, over every file they hold" do
+    bundles = Rigor::ReadAudit::FoldWorld.bundles(paths)
+    contributors = described_class.from_bundles(bundles)
+
+    expect(contributors.of(:discovered_def_nodes, all, nil)).to eq(Set["helper.rb", "base.rb", "more.rb"])
+    expect(described_class.from_bundles(bundles.slice("base.rb")).of(:discovered_def_nodes, all, nil))
+      .to eq(Set["base.rb"])
+  end
+
   # The extend fold: `Base.build` exists because `helper.rb` defines `Helper#build`, a key `helper.rb` never names.
   # Only folding the project without the file shows it.
   it "names a file that moves an entry under a key it never names, by leaving it out" do

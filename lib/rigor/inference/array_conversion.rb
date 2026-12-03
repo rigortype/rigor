@@ -1,15 +1,18 @@
 # frozen_string_literal: true
 
 require_relative "../reflection"
-require_relative "method_dispatcher/rbs_dispatch/method_lookup"
+# The tier, not `rbs_dispatch/method_lookup` alone: a binder that requires this file first (`multi_target_binder.rb`)
+# then loads the tier where it did before the move, so `TypingState.slots` keeps its order on every load path
+# (ADR-116 WD14 I9). Requiring the lookup alone declares its memos ahead of `InterfaceShape`'s and `Acceptance`'s slots.
+require_relative "method_dispatcher/rbs_dispatch"
 
 module Rigor
   module Inference
     # ADR-116 WD14 (#3487, slice M3) — whether a value provably has no implicit array conversion
     # ({.array_conversion_free?}), the question multiple assignment, a `for` index and pattern binding ask before
     # they split a value as one non-array element. Moved out of the RBS tier, which never asked it, so a binder
-    # requires this file and not the tier. It reads {MethodDispatcher::RbsDispatch::MethodLookup} for the RBS
-    # ancestry and names nothing else of the tier.
+    # requires and names this module, not the tier (which this file still loads, above). It reads
+    # {MethodDispatcher::RbsDispatch::MethodLookup} for the RBS ancestry and names nothing else of the tier.
     module ArrayConversion
       # Issue #1094 — the methods through which a value can answer Ruby's implicit `to_ary` conversion.
       # Multiple assignment and block auto-splat convert through `rb_check_array_type`, which calls

@@ -43,16 +43,17 @@
 # ## Coverage: what "identical" rests on, enforced
 #
 # Under `--self-test`, `--coverage` or `--coverage-target`, the head engine's runs record line and branch coverage of
-# `rbs_dispatch.rb` and of each `--coverage-target PATH`, and the run prints the executable lines and branch arms no
-# corpus reached: code no corpus runs cannot differ between the engines, so "identical" says nothing about it.
+# `rbs_dispatch.rb`, every file under `rbs_dispatch/`, `array_conversion.rb` and `block_signature.rb`
+# ({DEFAULT_COVERAGE_GLOBS}) and of each `--coverage-target PATH`, and the run prints the executable lines and branch
+# arms no corpus reached: code no corpus runs cannot differ between the engines, so "identical" says nothing about it.
 #
 # The rule is enforced when the run asks for it (`--self-test` or `--coverage-target`) and its head covered every
 # built-in corpus (`--base`, with `parity`, `fixtures` and `inference`, the default): the run fails (a problem line, exit
 # 1) on every unreached line OR branch arm of a target that no entry of `tool/dispatch_answer_census/coverage_allow.yml`
 # names, and on every entry that names nothing unreached. With fewer corpora (`--self-test` alone, or `--corpus parity`)
 # the same lines print as advisory and the run says the rule was not enforced. An entry is anchored by method,
-# expression or pattern, never by line number, and carries its reason (the file's header). A move slice passes
-# `--coverage-target` for each file it moves code from or into; where its moved code has an unreached arm, it adds
+# expression or pattern, never by line number, and carries its reason (the file's header). A move slice into a file
+# the defaults do not hold passes `--coverage-target` for it; where its moved code has an unreached arm, it adds
 # parity rows until the arm runs, or an allow-list entry with the reason no fixture can reach it.
 #
 # ## Self-test
@@ -120,7 +121,15 @@ module DispatchAnswerCensus
                array_conversion_free? record_void_origin record_optimistic_origin].freeze
   # Set in a `--measure` child's environment to the comma-separated files whose coverage it reports.
   COVERAGE_ENV = "RIGOR_DISPATCH_CENSUS_COVERAGE"
-  DEFAULT_COVERAGE_TARGETS = ["lib/rigor/inference/method_dispatcher/rbs_dispatch.rb"].freeze
+  # The files the coverage rule reads with no `--coverage-target`: the tier, every module under `rbs_dispatch/`, and
+  # the WD14 `Inference::` files the chain moved code into. Globbed in the head engine ({.default_coverage_targets}),
+  # so a slice that adds a module there is covered, and the allow-list is checked against every file its entries
+  # were written for.
+  DEFAULT_COVERAGE_GLOBS = %w[
+    lib/rigor/inference/method_dispatcher/rbs_dispatch.rb
+    lib/rigor/inference/method_dispatcher/rbs_dispatch/*.rb
+    lib/rigor/inference/{array_conversion,block_signature}.rb
+  ].freeze
   COVERAGE_ALLOW = File.join(__dir__, "dispatch_answer_census", "coverage_allow.yml")
   TREE_PATHS = ["spec/integration/fixtures", "lib", "sig", ".rigor.dist.yml", EngineAllocAB::GATES_CONFIG].freeze
 
@@ -777,6 +786,7 @@ module DispatchAnswerCensus
       scratch = File.realpath(scratch_dir)
       head_dir = File.join(scratch, "head")
       EngineAllocAB.materialise(options.fetch(:head), head_dir, EngineAllocAB::ENGINE_PATHS)
+      options = options.merge(coverage_targets: (default_coverage_targets(head_dir) + options[:coverage_targets]).uniq)
       tree = File.join(scratch, "tree")
       materialise_tree(options.fetch(:head), tree)
       return record(head_dir, File.join(tree, FIXTURE), scratch, options) if options[:record]
@@ -801,6 +811,11 @@ module DispatchAnswerCensus
       puts(problems.empty? ? verdict(options) : problems)
       problems.empty? ? 0 : 1
     end
+  end
+
+  # {DEFAULT_COVERAGE_GLOBS} as the paths, relative to `engine_dir`, of the files it holds.
+  def default_coverage_targets(engine_dir)
+    DEFAULT_COVERAGE_GLOBS.flat_map { |glob| Dir.glob(glob, base: engine_dir).sort }
   end
 
   # The coverage rule binds only a run whose head covered every built-in corpus: an arm the parity fixture alone
@@ -890,7 +905,6 @@ if $PROGRAM_NAME == __FILE__
   abort("--head is required") unless options[:head]
   options[:explicit_coverage_targets] = !options[:coverage_targets].empty?
   options[:coverage] ||= options[:explicit_coverage_targets]
-  options[:coverage_targets] = (DispatchAnswerCensus::DEFAULT_COVERAGE_TARGETS + options[:coverage_targets]).uniq
   abort("--base, --self-test or --record-signatures is required") unless options[:base] || options[:self_test] ||
                                                                          options[:record]
   options[:corpora] = %w[parity fixtures inference] if options[:corpora].empty? && options[:corpus_dirs].empty?

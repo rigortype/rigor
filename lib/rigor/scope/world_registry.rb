@@ -179,10 +179,14 @@ module Rigor
         BY_MEMBER.select { |_, parts| parts.any? { |part| part.validator == :fold } }.keys
       end
 
+      # Every {DiscoveryIndex} member, as `MEMBER_CLASSES` lists them: the registry attaches to that table, whose own
+      # spec fails on a member it leaves out.
+      def self.index_members = DiscoveryIndex::MEMBER_CLASSES.each_value.flat_map(&:keys)
+
       # The findings of a registry over `members`, empty when it holds: a member no part names, a part naming a
       # member that does not exist, an unknown validator or comparable, a `carried`/`external` part with no `by:`,
       # and a `carried` part with no input.
-      def self.findings(members: DiscoveryIndex.members, parts: PARTS)
+      def self.findings(members: index_members, parts: PARTS)
         named = parts.flat_map(&:fills)
         findings = (members - named).map { |member| "#{member}: no world part names it" }
         findings.concat((named - members).uniq.map { |member| "#{member}: named by a part, not a member" })

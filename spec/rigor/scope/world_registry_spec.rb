@@ -21,6 +21,7 @@ RSpec.describe Rigor::Scope::WorldRegistry do
   describe "the registry" do
     it "holds for the index as it is" do
       expect(described_class.findings).to eq([])
+      expect(described_class.index_members).to match_array(index.members)
     end
 
     it "fails on a member no part names" do

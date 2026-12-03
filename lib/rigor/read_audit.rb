@@ -131,7 +131,6 @@ module Rigor
                 File.expand_path("memo_audit.rb", __dir__)].freeze
 
     @enabled = false
-    @installed = false
     @log = nil
     @fault = nil
     @views = nil
@@ -280,9 +279,8 @@ module Rigor
 
     # Prepends the hooks. Idempotent, and never undone: each hook asks {enabled?} first.
     def install!
-      return if @installed
+      return if Scope::DiscoveryIndex.include?(IndexHook)
 
-      @installed = true
       Scope::DiscoveryIndex.prepend(IndexHook)
       Analysis::DependencyRecorder.singleton_class.prepend(RecorderHook)
       MemoAudit.singleton_class.prepend(MemoHook)

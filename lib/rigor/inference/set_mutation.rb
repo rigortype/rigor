@@ -7,6 +7,12 @@ require_relative "rewrite_mutation"
 
 module Rigor
   module Inference
+    # Issue #3553 — the floors build through {DynamicOrigin}, registered here rather than required: the effects
+    # catalogue loads this file as vocabulary on the warm engine-free path (ADR-104), where no floor runs and
+    # `dynamic_origin.rb` must stay unloaded. A standalone load that runs a floor loads it on first use; the engine
+    # has already required it (`lib/rigor.rb`), so the registration is a no-op there.
+    autoload :DynamicOrigin, File.expand_path("dynamic_origin", __dir__)
+
     # The Set half of {MutationWidening}'s seams (issue #2294), beside {StringMutation}.
     #
     # `f = Set["a"]; f.clear; f << 1; f.map { |v| v.fdiv(2) }` reported `undefined method 'fdiv' for String`
@@ -33,9 +39,8 @@ module Rigor
     # block content join to add it afterwards. An adder called with no arguments changes nothing.
     module SetMutation
       # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule
-      # ({DynamicOrigin::WITHHELD_MUTATION_FLOOR}). Spelled as the literal and resolved at call time, so the effects
-      # catalogue, which loads this file as vocabulary on the warm engine-free path (ADR-104), does not load
-      # `dynamic_origin.rb`; the engine has loaded it (`lib/rigor.rb`) before any floor runs.
+      # ({DynamicOrigin::WITHHELD_MUTATION_FLOOR}), spelled as the literal so loading this file does not load
+      # `dynamic_origin.rb`: see the `autoload` above.
       FLOOR = :withheld_mutation_floor
 
       # Receiver-mutating Set methods: every one refuses a frozen Set with `FrozenError`, and the Set oracle in

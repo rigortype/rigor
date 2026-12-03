@@ -4,6 +4,12 @@ require_relative "../type"
 
 module Rigor
   module Inference
+    # Issue #3553 — the floors build through {DynamicOrigin}, registered here rather than required: the effects
+    # catalogue loads this file as vocabulary on the warm engine-free path (ADR-104), where no floor runs and
+    # `dynamic_origin.rb` must stay unloaded. A standalone load that runs a floor loads it on first use; the engine
+    # has already required it (`lib/rigor.rb`), so the registration is a no-op there.
+    autoload :DynamicOrigin, File.expand_path("dynamic_origin", __dir__)
+
     # The element / key / value **content join** shared by every path that observes a collection
     # being content-mutated in place.
     #
@@ -24,9 +30,8 @@ module Rigor
     #   where the join reads `Array[Integer]` (issue #533 item 8).
     module ContentJoin
       # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule
-      # ({DynamicOrigin::WITHHELD_MUTATION_FLOOR}). Spelled as the literal and resolved at call time, so the effects
-      # catalogue, which loads this file as vocabulary on the warm engine-free path (ADR-104), does not load
-      # `dynamic_origin.rb`; the engine has loaded it (`lib/rigor.rb`) before any floor runs.
+      # ({DynamicOrigin::WITHHELD_MUTATION_FLOOR}), spelled as the literal so loading this file does not load
+      # `dynamic_origin.rb`: see the `autoload` above.
       FLOOR = :withheld_mutation_floor
 
       # Array content-mutators that append/store ELEMENTS. The appended element type is the call's

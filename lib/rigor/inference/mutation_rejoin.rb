@@ -6,6 +6,12 @@ require_relative "rewrite_mutation"
 
 module Rigor
   module Inference
+    # Issue #3553 — the floors build through {DynamicOrigin}, registered here rather than required: the effects
+    # catalogue loads this file as vocabulary on the warm engine-free path (ADR-104), where no floor runs and
+    # `dynamic_origin.rb` must stay unloaded. A standalone load that runs a floor loads it on first use; the engine
+    # has already required it (`lib/rigor.rb`), so the registration is a no-op there.
+    autoload :DynamicOrigin, File.expand_path("dynamic_origin", __dir__)
+
     # The re-join half of the mutation widening (issue #580): what happens to the SECOND and later
     # content mutations of one collection, once {MutationWidening} has already replaced the literal
     # carrier with a `Nominal`.
@@ -16,9 +22,8 @@ module Rigor
     # file answers off the carrier itself.
     module MutationRejoin
       # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule
-      # ({DynamicOrigin::WITHHELD_MUTATION_FLOOR}). Spelled as the literal and resolved at call time, so the effects
-      # catalogue, which loads this file as vocabulary on the warm engine-free path (ADR-104), does not load
-      # `dynamic_origin.rb`; the engine has loaded it (`lib/rigor.rb`) before any floor runs.
+      # ({DynamicOrigin::WITHHELD_MUTATION_FLOOR}), spelled as the literal so loading this file does not load
+      # `dynamic_origin.rb`: see the `autoload` above.
       FLOOR = :withheld_mutation_floor
 
       module_function

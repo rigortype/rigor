@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "rbs"
 require "rigor/inference/method_dispatcher/class_keyed_block_params"
 
 # Issue #3533 — the `required + optional` list of a block type that yields a varying number of values. It travels
@@ -14,6 +15,21 @@ RSpec.describe Rigor::Inference::VaryingBlockSupply do
     expect(supply).to eq([integer, string])
     expect([supply.size, supply.first]).to eq([2, integer])
     expect(described_class.new([2, 1], fewest: 5, most: 9).minmax).to eq([1, 2])
+  end
+
+  it "reads the interval off an RBS block type, and leaves a fixed list as it is" do
+    interval = lambda do |source|
+      function = RBS::Parser.parse_method_type("() { #{source} -> void } -> void").block.type
+      answer = described_class.of(function,
+                                  [integer] * (function.required_positionals + function.optional_positionals).size)
+      answer.is_a?(described_class) ? [answer.fewest, answer.most] : :fixed
+    end
+
+    expect(interval.call("(Integer, String)")).to eq(:fixed)
+    expect(interval.call("(Integer, ?String, ?Symbol)")).to eq([1, 3])
+    expect(interval.call("(Integer, *String)")).to eq([1, nil])
+    expect(interval.call("(Integer, *String, Symbol)")).to eq([2, nil])
+    expect(interval.call("(Integer, ?String, Symbol)")).to eq([2, 3])
   end
 
   it "keeps its interval through a copy" do

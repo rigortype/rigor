@@ -13,10 +13,12 @@ module Rigor
 
       # The locals aliased by the time `call_node`'s message runs, as `{ name => depth }`: those a site has handed on,
       # and those linked to one ({.reach}). A call inside a closure that may run later sees every site.
-      def aliased_at(facts, call_node)
+      def aliased_at(facts, call_node) = aliased_by(facts, offset_of(facts, call_node))
+
+      # {.aliased_at} for a point of the body: the locals a site keyed at or before `offset` has handed on.
+      def aliased_by(facts, offset)
         return ALL if facts.held.equal?(ALL)
 
-        offset = offset_of(facts, call_node)
         seeds = {}
         facts.held.each { |name, key| seeds[name] = FULL if key <= offset }
         facts.held_part.each { |name, key| seeds[name] ||= PART if key <= offset }
@@ -103,11 +105,14 @@ module Rigor
       # - or only the aliased locals that are foreign, through a local only ever written a new object or a method
       #   parameter the body never rebinds, once the body has handed it on: either is an object no new-object local
       #   can be, and only a holder it reached can hand it to another local.
-      def targets(name, facts, aliased, call_node)
+      def targets(name, facts, aliased, call_node) = targets_by(name, facts, aliased, offset_of(facts, call_node))
+
+      # {.targets} for a point of the body, with `aliased` as {.aliased_by} answers it there.
+      def targets_by(name, facts, aliased, offset)
         return ALL if aliased.equal?(ALL)
         return aliased if name.nil? || NUMBERED_PARAMETER.match?(name)
 
-        group = reach({ name => FULL }, facts.links, offset_of(facts, call_node))
+        group = reach({ name => FULL }, facts.links, offset)
         group.delete(name)
         return union(aliased, group) if facts.foreign.include?(name) && !facts.entry.include?(name)
         return group unless aliased.key?(name)

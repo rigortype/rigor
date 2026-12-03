@@ -1607,8 +1607,13 @@ module Rigor
       # positional call. Issue #3099 — a literal `**{}` passes no argument and is dropped. Issue #3191 — any other
       # trailing keyword hash holding a double splat is bound with no positional correspondence unless it is typed
       # as a non-empty closed shape ({#unknown_double_splat?}).
+      #
+      # Issue #3534 — an argument another slot of the call may reach is bound at its floor
+      # ({AliasMutationFloor.shared_arguments}).
       def positional_correspondence(call_node, arg_types)
         arguments = call_node.arguments&.arguments
+        shared = AliasMutationFloor.shared_arguments(call_node, arguments, arg_types, scope)
+        arg_types = AliasMutationFloor.floor_shared_arguments(arguments, arg_types, shared) if shared
         unless splat_arguments?(call_node)
           return [arg_types[0...-1], false] if literal_empty_double_splat?(arguments&.last)
           return [[UNKNOWN_KEYWORDS], true] if unknown_double_splat?(arguments&.last, arg_types.last)
@@ -1616,7 +1621,7 @@ module Rigor
           return [arg_types, false]
         end
 
-        expanded = expand_tuple_splats(arguments, arg_types)
+        expanded = expand_tuple_splats(arguments, arg_types, shared)
         return [expanded, false] if expanded
 
         last = arguments.last
@@ -1663,7 +1668,7 @@ module Rigor
       # parameter holds the caller's arguments, so a chain `m1(*a) = m2(*[a, 1]) + m2(*[a, a])` handed each level
       # a deeper element type and walked every combination of every level
       # (spec/rigor/inference/splat_chain_growth_spec.rb).
-      def expand_tuple_splats(arguments, arg_types)
+      def expand_tuple_splats(arguments, arg_types, shared = nil)
         return nil if forwards_arguments?(arguments)
         return nil unless typing_state.stack(INFERENCE_GUARD).empty?
 
@@ -1676,7 +1681,7 @@ module Rigor
           next if argument.equal?(last) && trailing_keywords && literal_empty_double_splat?(last)
           next expanded << arg_types[index] unless argument.is_a?(Prism::SplatNode)
 
-          elements = literal_splat_elements(argument)
+          elements = literal_splat_elements(argument, shared)
           return nil if elements.nil?
 
           expanded.concat(elements)
@@ -1693,11 +1698,14 @@ module Rigor
       # The element types of `*[a, b]`, each typed on its own, or nil unless the operand is an array literal whose
       # every element is {#provably_not_hash?}. A splat element (`*[*t]`) types `Dynamic[top]`
       # ({#type_of_non_value}), so it declines too.
-      def literal_splat_elements(splat)
+      def literal_splat_elements(splat, shared = nil)
         literal = unparenthesized(splat.expression)
         return nil unless literal.is_a?(Prism::ArrayNode)
 
-        types = literal.elements.map { |element| type_of(element) }
+        types = literal.elements.map do |element|
+          type = type_of(element)
+          shared&.include?(element) ? AliasMutationFloor.borrow_floor(type) : type
+        end
         types if types.all? { |type| provably_not_hash?(type) }
       end
 

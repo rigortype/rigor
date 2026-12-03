@@ -17,6 +17,8 @@ require_relative "alias_mutation_floor/foreign_locals"
 require_relative "alias_mutation_floor/memos"
 require_relative "alias_mutation_floor/site_collector"
 require_relative "alias_mutation_floor/reach"
+require_relative "alias_mutation_floor/shared_slots"
+require_relative "alias_mutation_floor/borrowed_arguments"
 
 module Rigor
   module Inference

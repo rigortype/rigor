@@ -381,6 +381,12 @@ module Rigor
       VALUE_EQUALITY_CLASSES: Array[Class]
     end
 
+    module AliasMutationFloor
+      # authored: the floor answers one type per argument by contract (each is the argument's type or its `borrow_floor`); sig-gen infers
+      # `Array[untyped]` because the chain behind `borrow_floor` (`gradual_callee_floor`, `Memos.callee_floor`) has no signature.
+      def self?.floor_shared_arguments: (Array[untyped] arguments, Array[Type::t] arg_types, Set[untyped] shared) -> Array[Type::t]
+    end
+
     module ClosureEscapeAnalyzer
       def self?.classify: (receiver_type: Type::t?, method_name: Symbol, ?environment: Environment?) -> closure_classification
     end

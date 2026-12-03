@@ -93,6 +93,192 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
 
+    # Review of #3653, M1 — the evaluator types an operand as a value and drops what a branch inside it did.
+    def branch_operands
+      <<~RUBY
+        #{grower}
+        def ternary(c)
+          a = [1]
+          puts(c ? a.grow! : a.grow!)
+          dump_type(a)
+        end
+
+        def element(c)
+          a = [1]
+          x = [if c then a.grow! else 1 end]
+          dump_type(a)
+          x
+        end
+
+        def interpolated(c)
+          a = [1]
+          puts("grown: \#{c ? a.grow! : 1}")
+          dump_type(a)
+        end
+
+        def value(c)
+          a = [1]
+          h = { k: (case c when 1 then a.grow! else 2 end) }
+          dump_type(a)
+          h
+        end
+
+        def begun
+          a = [1]
+          puts(begin; a.grow!; end)
+          dump_type(a)
+        end
+
+        def frame(c)
+          a = [1]
+          puts(c ? eval("a << 's'") : 1)
+          dump_type(a)
+        end
+      RUBY
+    end
+
+    it "floors where the call sits in a branch inside an operand, an element or an interpolation" do
+      expect(dumped_types(branch_operands)).to eq(["Array[Dynamic[Integer]]"] * 6)
+    end
+
+    # Review of #3653, M2 — the same call spelled through a literal send or as a write.
+    def literal_sends
+      <<~RUBY
+        #{grower}
+        module Ext; end
+
+        def sent
+          a = [1]
+          a.send(:grow!)
+          dump_type(a)
+        end
+
+        def public_sent
+          a = [1]
+          a.public_send(:grow!)
+          dump_type(a)
+        end
+
+        def underscored
+          a = [1]
+          a.__send__(:grow!)
+          dump_type(a)
+        end
+
+        def sent_extend
+          a = [1]
+          a.send(:extend, Ext)
+          dump_type(a)
+        end
+
+        def sent_definer
+          a = [1]
+          a.send(:define_singleton_method, :first) { 1 }
+          dump_type(a)
+        end
+
+        def sent_reader
+          a = [1]
+          a.send(:first)
+          dump_type(a)
+        end
+      RUBY
+    end
+
+    it "reads a literal send as the call it makes" do
+      expect(dumped_types(literal_sends)).to eq((["Array[Dynamic[Integer]]"] * 5) + ["[1]"])
+    end
+
+    it "reads an attribute write on the local as the calls it makes" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 3)
+        def operator
+          a = [1]
+          a.zz += 1
+          dump_type(a)
+        end
+
+        def or_write
+          a = [1]
+          a.zz ||= 1
+          dump_type(a)
+        end
+
+        def target
+          a = [1]
+          a.zz, b = 5, 6
+          dump_type(a)
+          b
+        end
+      RUBY
+    end
+
+    # Review of #3653, M3 — the definers the walk over project modules passes over.
+    def core_ancestor_definers
+      <<~RUBY
+        module Kernel
+          def frozen? = false
+        end
+
+        Array.define_method(:max) { 0 }
+        Array.send(:define_method, :sum) { 0 }
+
+        class Array
+          alias_method :size, :clear
+          alias length clear
+        end
+
+        def ancestor
+          a = [1]
+          a.frozen?
+          dump_type(a)
+        end
+
+        def defined
+          a = [1]
+          a.max
+          dump_type(a)
+        end
+
+        def sent_definer
+          a = [1]
+          a.sum
+          dump_type(a)
+        end
+
+        def alias_method_call
+          a = [1]
+          a.size
+          dump_type(a)
+        end
+
+        def alias_keyword
+          a = [1]
+          a.length
+          dump_type(a)
+        end
+
+        def untouched
+          a = [1]
+          a.first
+          dump_type(a)
+        end
+      RUBY
+    end
+
+    it "floors where the project defines the selector on a core ancestor, by define_method or by alias" do
+      expect(dumped_types(core_ancestor_definers)).to eq((["Array[Dynamic[Integer]]"] * 5) + ["[1]"])
+    end
+
+    it "floors a Set literal as it floors the other carriers" do
+      expect(dumped_types(<<~RUBY)).to eq(["Set[Dynamic[Integer]]"])
+        def run
+          s = Set[1]
+          s.zz_no_such_method
+          dump_type(s)
+        end
+      RUBY
+    end
+
     it "floors a captured local after the statement that holds the block or lambda" do
       expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 2)
         #{grower}
@@ -170,6 +356,24 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
         diagnostic.message.delete_prefix("dump_type: ") if diagnostic.qualified_rule == "dump.type"
       end
       expect(types).to eq(["{ a: Dynamic[top] }", "Array[Dynamic[Integer]]"])
+    end
+
+    it "keeps a per-object definition on a block's own local, and the def's body, out of the frame" do
+      expect(dumped_types(<<~RUBY)).to eq(["[1]", "Array[Dynamic[Integer]]", "[2]"])
+        def shadowed
+          a = [1]
+          [[2]].each { |a| def a.zz = 1 }
+          dump_type(a)
+        end
+
+        def body
+          a = [1]
+          c = [2]
+          def a.zz = eval("1")
+          dump_type(a)
+          dump_type(c)
+        end
+      RUBY
     end
 
     it "floors the object a method is defined on alone" do
@@ -329,6 +533,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
         def block_form
           a = [1]
           Object.class_eval { def zz_helper = 1 }
+          Object.send(:class_eval) { def zz_other = 1 }
           dump_type(a)
         end
 

@@ -1697,6 +1697,7 @@ module Rigor
       # descent.
       def record_call_node_methods(node, qualified_prefix, in_singleton_class, methods_acc, source_path)
         record_define_method(node, qualified_prefix, in_singleton_class, methods_acc) if node.name == :define_method
+        record_sent_constant_define_method(node, qualified_prefix, methods_acc)
         record_attr_methods(node, qualified_prefix, in_singleton_class, methods_acc) if attr_macro(node)
         record_module_attr_methods(node, qualified_prefix, methods_acc) if MODULE_ATTR_MACROS.key?(node.name)
         record_forwardable_methods(node, qualified_prefix, in_singleton_class, methods_acc)
@@ -5610,6 +5611,21 @@ module Rigor
       def record_constant_define_method(call_node, receiver, method_name, qualified_prefix, accumulator)
         owner = singleton_class_owner(call_node, receiver, qualified_prefix, nil)
         record_method(accumulator, owner, method_name, :instance) if owner
+      end
+
+      # Issue #3541 — `Other.send(:define_method, :x) { }` is `Other.define_method(:x) { }` under a literal `send`,
+      # and records `Other#x` the same way.
+      def record_sent_constant_define_method(call_node, qualified_prefix, accumulator)
+        return unless SURFACE_SEND_CALLS.include?(call_node.name)
+
+        receiver = call_node.receiver
+        return unless receiver.is_a?(Prism::ConstantReadNode) || receiver.is_a?(Prism::ConstantPathNode)
+
+        arguments = call_node.arguments&.arguments
+        return unless arguments && arguments.length > 1 && literal_method_name(arguments.first) == :define_method
+
+        name = literal_method_name(arguments[1])
+        record_constant_define_method(call_node, receiver, name, qualified_prefix, accumulator) if name
       end
 
       # Issue #2975 — the literal twins of {#record_self_definer_call}'s computed definers on `self`:

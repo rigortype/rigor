@@ -461,7 +461,7 @@ CI: cold 25.9–27.6 s; `--incremental` leaf edit 2.1–2.6 s, hub edit 2.6–18
 
 | Count | Today | Target |
 | --- | --- | --- |
-| Sender-name list lines outside the seam | 10 lines in 9 files [S] | Pinned at v0.5.0 (132-S0); 0 at v0.6 (132-S1) |
+| Sender literals outside the seam | 146 in 40 files [V], about 116 when ADR-132 was written (2026-11-12) | Pinned at v0.5.0 by 132-S0's source ratchet; 0 at v0.6 (132-S1) |
 | Selector literals outside the object-effects table | 30 lists in 15 files [S] | All projections at v0.5.0 (135-S1); 0 at v0.6 |
 | `rbs_dispatch.rb` | 2,600 lines | About 1,100 at v0.5.0 (3487-M3); about 400, no budget row, at v0.5.x |
 | Hand-placed recorder calls | 102 in 35 files [S] | 0 for def-slot and method families at v0.6; 0 at v0.7 |

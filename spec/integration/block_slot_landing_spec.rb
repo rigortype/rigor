@@ -22,6 +22,25 @@ RSpec.describe "where a block literal's positional values land (#3533)" do
       def rest: () { (Integer, *String) -> void } -> void
       def trail: () { (Integer, *String, Symbol) -> void } -> void
       def opt3: () { (Integer, ?String, ?Symbol) -> void } -> void
+      def one_rest: () { (Integer, *String) -> void } -> void
+      def one_opt: () { (Integer, ?String) -> void } -> void
+      def pick: (Integer) { (Integer, *String) -> void } -> void
+              | (String) { (Integer, *String) -> void } -> void
+      def give: [T] () { (Integer, *String) -> T } -> T
+    end
+
+    class KF
+      def o2: () { (Integer, String) -> void } -> void
+      def both: (Integer) { (Integer, String) -> void } -> void
+              | (String) { (Integer, ?String) -> void } -> void
+    end
+
+    class KV
+      def o2: () { (Integer, ?String) -> void } -> void
+    end
+
+    class KW
+      def rest: () { (Integer, *String) -> void } -> void
     end
   RBS
 
@@ -32,6 +51,23 @@ RSpec.describe "where a block literal's positional values land (#3533)" do
       def rest = yield(1, "x")
       def trail = yield(1, "x", :t)
       def opt3 = yield(1, "x")
+      def one_rest = yield(1)
+      def one_opt = yield(1)
+      def pick(_key) = yield(1, "x")
+      def give = yield(1, "x")
+    end
+
+    class KF
+      def o2 = yield(1, "s")
+      def both(_key) = yield(1, "s")
+    end
+
+    class KV
+      def o2 = yield(1)
+    end
+
+    class KW
+      def rest = yield(1, "x")
     end
   RUBY
 
@@ -88,7 +124,8 @@ RSpec.describe "where a block literal's positional values land (#3533)" do
       source = "K.new.rest { |a = 0, z| puts z.upcase; Rigor.dump_type(a) }\n"
 
       expect(findings_for(source)).to eq([])
-      expect(dumps_for(source)).to eq(["dump_type: Integer"])
+      # `a` is its default when one value is yielded and the `Integer` when more are.
+      expect(dumps_for(source)).to eq(["dump_type: Dynamic[top]"])
     end
 
     it "reports nothing on a trailing parameter of a block type with a rest and a trailing positional" do
@@ -102,9 +139,55 @@ RSpec.describe "where a block literal's positional values land (#3533)" do
       expect(dumps_for("K.new.opt3 { |a, *r, z| Rigor.dump_type(z) }\n")).to eq(["dump_type: Dynamic[top]"])
     end
 
-    it "still binds the leading parameters by position" do
+    it "reports nothing on an optional parameter a short yield leaves to its default" do
+      # Ruby prints S: one value is yielded, `z` takes it, and `a` keeps its default.
+      expect(findings_for("K.new.one_rest { |a = \"s\", z| puts a.upcase }\n")).to eq([])
+      expect(findings_for("K.new.one_opt { |a, b = 0| puts b.bit_length }\n")).to eq([])
+      expect(dumps_for("K.new.one_opt { |a, b = 0| Rigor.dump_type([a, b]) }\n"))
+        .to eq(["dump_type: [Integer, Dynamic[top]]"])
+    end
+
+    it "still binds the required leading parameters by position" do
       expect(dumps_for("K.new.opt3 { |a, b, c| Rigor.dump_type([a, b, c]) }\n"))
         .to eq(["dump_type: [Integer, String, Symbol]"])
+    end
+  end
+
+  # The interval reaches the binder as a property of the probe's list (`VaryingBlockSupply`), so every route the
+  # list takes has to keep it. Each example reads `z` in `|a = 0, z|`, which a list read as a fixed count binds
+  # to a value's type.
+  describe "the routes a varying block type takes to the binder" do
+    it "keeps the interval when every member of a union receiver declares the same block type" do
+      source = "kv = rand < 0.5 ? K.new : KW.new\nkv.rest { |a = 0, z| puts z.upcase; Rigor.dump_type(z) }\n"
+
+      expect(findings_for(source)).to eq([])
+      expect(dumps_for(source)).to eq(["dump_type: Dynamic[top]"])
+    end
+
+    it "does not read a fixed and a varying member of a union receiver as one answer" do
+      source = "fv = rand < 0.5 ? KF.new : KV.new\nfv.o2 { |a = 0, z| Rigor.dump_type(z) }\n"
+
+      expect(dumps_for(source)).to eq(["dump_type: Dynamic[top]"])
+    end
+
+    it "keeps the interval through overload selection" do
+      source = "K.new.pick(1) { |a = 0, z| puts z.upcase; Rigor.dump_type(z) }\n"
+
+      expect(findings_for(source)).to eq([])
+      expect(dumps_for(source)).to eq(["dump_type: Dynamic[top]"])
+    end
+
+    it "does not read a fixed and a varying overload a splat reaches as one answer" do
+      source = "args = [rand < 0.5 ? 1 : \"k\"]\nKF.new.both(*args) { |a = 0, z| Rigor.dump_type(z) }\n"
+
+      expect(dumps_for(source)).to eq(["dump_type: Dynamic[top]"])
+    end
+
+    it "keeps the interval on the block-return path" do
+      source = "v = K.new.give { |a = 0, z| z.upcase }\nRigor.dump_type(v)\n"
+
+      expect(findings_for(source)).to eq([])
+      expect(dumps_for(source)).to eq(["dump_type: Dynamic[top]"])
     end
   end
 end

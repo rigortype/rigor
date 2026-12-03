@@ -186,7 +186,7 @@ RSpec.describe Rigor::Inference::BlockParameterBinder do
         it "floors a trailing positional whose index moves with the count" do
           # `(Integer, *String)`: `z` is the Integer at one value and a String at more.
           expect(bound_over("foo { |a = 0, z| z }", varying(integer_nominal, fewest: 1, most: nil)))
-            .to eq(a: integer_nominal, z: untyped)
+            .to eq(a: untyped, z: untyped)
           # `(Integer, ?String, ?Symbol)`: `z` is the second value or the third.
           supply = varying(integer_nominal, string_nominal, symbol_nominal, fewest: 1, most: 3)
           expect(bound_over("foo { |a, *r, z| z }", supply)).to include(a: integer_nominal, z: untyped)
@@ -198,11 +198,20 @@ RSpec.describe Rigor::Inference::BlockParameterBinder do
             .to include(a: integer_nominal, z: untyped)
         end
 
-        it "binds the leading positionals by position, as a fixed list does" do
+        it "binds the required leading positionals by position, as a fixed list does" do
           supply = varying(integer_nominal, string_nominal, symbol_nominal, fewest: 1, most: 3)
 
-          expect(bound_over("foo { |a, b, c = 1| a }", supply))
+          expect(bound_over("foo { |a, b, c| a }", supply))
             .to eq(a: integer_nominal, b: string_nominal, c: symbol_nominal)
+        end
+
+        it "floors an optional positional a count in the interval leaves to its default" do
+          # `(Integer, ?String)`: `b` is the String at two values and its default at one.
+          expect(bound_over("foo { |a, b = 0| b }", varying(integer_nominal, string_nominal, fewest: 1, most: 2)))
+            .to eq(a: integer_nominal, b: untyped)
+          # `(Integer, ?String, ?Symbol)` from two values up: `b` is always the second value.
+          supply = varying(integer_nominal, string_nominal, symbol_nominal, fewest: 2, most: 3)
+          expect(bound_over("foo { |a, b = 0| b }", supply)).to eq(a: integer_nominal, b: string_nominal)
         end
 
         it "reads the same types as a fixed count once the interval is one count" do

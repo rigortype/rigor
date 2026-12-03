@@ -36,10 +36,10 @@ module Rigor
       # values.
       def self.of(function, types)
         optional = function.optional_positionals.size
-        trailing = function.trailing_positionals.size
-        return types if optional.zero? && trailing.zero? && function.rest_positionals.nil?
+        return types if optional.zero? && function.rest_positionals.nil?
 
-        mandatory = function.required_positionals.size + trailing
+        # RBS has no trailing positional without an optional or a rest before it, so the test above covers it.
+        mandatory = function.required_positionals.size + function.trailing_positionals.size
         most = function.rest_positionals ? nil : mandatory + optional
         new(types, fewest: mandatory, most: most)
       end

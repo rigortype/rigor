@@ -41,11 +41,19 @@ answer the binder should start using.
   the binder cannot tell, so it would floor the fixed case the issue asks to fix. (c) The supplier marks the
   list: `VaryingBlockSupply`, an `Array` subclass carrying `fewest` and `most`, which every caller passes
   through untouched. The binder asks `SlotLanding.range` and binds a slot only where every count lands the same
-  index there; a trailing slot whose index moves, or that a count leaves empty, binds `Dynamic[top]`. Leading
-  slots bind by position as before K1. Taken: it only says less than the first push, the fixed-count path is
+  index there; a trailing slot whose index moves, or that a count leaves empty, binds `Dynamic[top]`. Required
+  leading slots bind by position as before K1. Taken: it only says less than the first push, the fixed-count path is
   unchanged, and the flat supply is the reason it cannot say more. Its cost is an `Array` subclass as a
   side channel, which two list transformations and two agreement checks now have to respect; it goes when Y1
   hands the binder a `BlockSignature`.
+
+- **An optional block parameter a count can leave to its default** (review round 2, the maintainer's ruling
+  relayed by the coordinator). Before K1 and after round 1, `|a, b = 0|` over `(Integer, ?String)` bound `b` to
+  `String`; when one value is yielded Ruby has `0`, and `b.bit_length` drew a false `call.undefined-method`.
+  The same holds for `|a = "s", z|` over `(Integer, *String)`. Taken: such a slot binds `Dynamic[top]`. The
+  cost is precision on a correct and common spelling: `|a, b = nil|` over `(Integer, ?String)` no longer reads
+  `b` as `String`. The default's own type would win it back as `String | nil`, which is the "unfilled optional"
+  limit in the PR. A required leading slot a short yield leaves `nil` keeps its listed type, as before K1.
 
 ## Decision
 

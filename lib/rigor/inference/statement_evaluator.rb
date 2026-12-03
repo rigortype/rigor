@@ -8919,7 +8919,8 @@ module Rigor
           end
         return expected unless accumulator
 
-        # A copy, so a {VaryingBlockSupply} keeps its interval.
+        # A copy, so a {VaryingBlockSupply} would keep its interval. No fold this seeds has a varying block type
+        # today (`inject`'s is `(memo, element)`); the copy keeps that from depending on which methods fold.
         seeded = expected.dup
         seeded[0] = accumulator
         seeded

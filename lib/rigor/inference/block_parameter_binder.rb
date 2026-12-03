@@ -191,16 +191,17 @@ module Rigor
 
       # The landing of a supply that is yielded between `fewest` and `most` values ({SlotLanding.range}): a slot
       # reads an index only where every count in the interval that fills it lands that same value there, and is
-      # unfilled otherwise, so it binds `Dynamic[Top]`. A leading slot (required or optional) reads its own
-      # index at every count that reaches it. A trailing slot reads an index that moves with the count, and
-      # one a count can leave empty is unfilled too: `|a = 0, z|` over a block type `(Integer, *String)` has `z`
-      # the `Integer` when one value is yielded and a `String` when more are.
+      # unfilled otherwise, so it binds `Dynamic[Top]`. A trailing slot reads an index that moves with the
+      # count: `|a = 0, z|` over a block type `(Integer, *String)` has `z` the `Integer` when one value is
+      # yielded and a `String` when more are. An optional or trailing slot some count leaves empty is unfilled
+      # too, since Ruby then reads the default or `nil` there: in the same block `a` is `0` at one value and
+      # the `Integer` at more. A required leading slot keeps the type at its own index, short yield or not,
+      # as it does over a fixed list.
       def varying_landing(supply, demand)
         required, optional, rest, post = demand
         slots = SlotLanding.range(supply.fewest, supply.most, required, optional, rest, post, strict: false).first
-        leading = required + optional
         slots.each_with_index.map do |(indices, absent), slot|
-          firm = indices && indices.begin == indices.end && !(absent && slot >= leading)
+          firm = indices && indices.begin == indices.end && !(absent && slot >= required)
           firm ? indices.begin : SlotLanding::ABSENT
         end
       end

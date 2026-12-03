@@ -5,7 +5,7 @@ require "spec_helper"
 # Issue #2322 — `Enumerable#filter_map: [U] () { (E) -> (nil | false | U) } -> Array[U]` spells its block return
 # as the variable beside falsey arms, which the method-level binder read only as a bare variable, so `U` stayed
 # free and every `filter_map` answered `Array[Dynamic[top]]`. `U` is now the block's type less `nil` and `false`
-# (`RbsDispatch#compose_block_type_vars`).
+# (`RbsDispatch::TypeVarBinding`).
 RSpec.describe "filter_map block-return solving", type: :runner do
   def prelude
     %(require "set"\nrequire "rigor/testing"\ninclude Rigor::Testing\n)

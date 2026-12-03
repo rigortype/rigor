@@ -5614,18 +5614,17 @@ module Rigor
       end
 
       # Issue #3541 — `Other.send(:define_method, :x) { }` is `Other.define_method(:x) { }` under a literal `send`,
-      # and records `Other#x` the same way.
+      # and records `Other#x` the same way. Only a constant receiver records: {#record_constant_define_method}
+      # resolves the owner as a constant and answers none for `self`, a local or any other receiver, and
+      # {#record_literal_self_definer} owns the `self` form.
       def record_sent_constant_define_method(call_node, qualified_prefix, accumulator)
         return unless SURFACE_SEND_CALLS.include?(call_node.name)
-
-        receiver = call_node.receiver
-        return unless receiver.is_a?(Prism::ConstantReadNode) || receiver.is_a?(Prism::ConstantPathNode)
 
         arguments = call_node.arguments&.arguments
         return unless arguments && arguments.length > 1 && literal_method_name(arguments.first) == :define_method
 
         name = literal_method_name(arguments[1])
-        record_constant_define_method(call_node, receiver, name, qualified_prefix, accumulator) if name
+        record_constant_define_method(call_node, call_node.receiver, name, qualified_prefix, accumulator) if name
       end
 
       # Issue #2975 — the literal twins of {#record_self_definer_call}'s computed definers on `self`:

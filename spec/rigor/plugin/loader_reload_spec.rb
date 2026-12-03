@@ -77,6 +77,38 @@ RSpec.describe Rigor::Plugin::Loader do
         expect(registry.ids).to eq([plugin_id])
       end
     end
+
+    # A meta-gem such as `rigor-rails` registers plugins whose files live outside its own `lib/`, and is
+    # listed with `id:`. Only the memo its first load recorded names those, so the memo outlives the registry.
+    context "with an `id:` entry for a plugin a meta-gem loads from outside its own lib directory" do
+      let(:plugins) { [{ "gem" => gem_name, "id" => "#{plugin_id}-sibling" }] }
+
+      def sibling_dir = "#{gem_lib}-sibling"
+
+      before do
+        FileUtils.mkdir_p(sibling_dir)
+        File.write(File.join(sibling_dir, "sibling.rb"), <<~RUBY)
+          class Zz3639Sibling#{suffix} < Rigor::Plugin::Base
+            manifest(id: #{"#{plugin_id}-sibling".inspect}, version: "0.1.0")
+          end
+          Rigor::Plugin.register(Zz3639Sibling#{suffix})
+        RUBY
+        File.write(File.join(gem_lib, "#{gem_name}.rb"), "require #{File.join(sibling_dir, 'sibling.rb').inspect}\n",
+                   mode: "a")
+      end
+
+      after { FileUtils.rm_rf(sibling_dir) }
+
+      it "resolves the id after the registry was emptied" do
+        expect(load_registry.ids).to eq(["#{plugin_id}-sibling"])
+        Rigor::Plugin.unregister!
+
+        registry = load_registry
+
+        expect(registry.load_errors).to be_empty
+        expect(registry.ids).to eq(["#{plugin_id}-sibling"])
+      end
+    end
   end
 
   # The order #3639 was reported from: a spec file requires `rigor-sorbet` at load time, the suite empties the

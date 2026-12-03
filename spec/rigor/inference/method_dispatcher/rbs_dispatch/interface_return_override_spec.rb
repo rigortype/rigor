@@ -9,8 +9,8 @@ require "rigor/configuration"
 
 # ADR-116 WD14 F1 (#3575): a call on a `Rigor::Plugin` interface value (ADR-130 WD3) reads the member's
 # `RBS::Extended` return override before it builds its `Resolved`, as the return path does. `other`, declared
-# without one, is the control. Gate C's branch coverage cannot see the `||` this exit is, and a parity row would
-# move the `rescue-dropped` mutant's pinned signature, so this example is its pin.
+# without one, is the control. Gate C's branch coverage cannot see the `||` this exit is;
+# the parity row `interface_return_override` (#3645) pins it there, and this example pins it in the suite.
 RSpec.describe "an interface member's return override (ADR-130 WD3)" do
   def run_check
     FileUtils.mkdir_p("lib")

@@ -1,6 +1,6 @@
 # Pinned by `tool/dispatch_answer_census.rb --record-signatures` on the base engine (#3570).
 # A slice never edits this file; see tool/dispatch_answer_census/mutants.rb.
-recorded_on: c4c6794f77d5841a9b799ab44eba3b77d209b39e
+recorded_on: 6f7a3cc1b62ff35691ef89694032566451e3ec27
 signatures:
   control:
     rows: {}
@@ -560,7 +560,7 @@ signatures:
       default:type_var_vt:dump.type:0:
       - 1 | 2
       - Dynamic[top]
-    census_rows: 74
+    census_rows: 78
     name_errors: 2
   F1-verdict:
     rows:
@@ -701,6 +701,9 @@ signatures:
       -
       bleeding_edge:declared_new_inferred:dump.type:0:
       - W2
+      -
+      bleeding_edge:declared_new_override:dump.type:0:
+      - non-empty-string
       -
       bleeding_edge:declared_new_self:dump.type:0:
       - singleton(W)
@@ -845,6 +848,9 @@ signatures:
       -
       bleeding_edge:interface_receiver:dump.type:1:
       - P0
+      -
+      bleeding_edge:interface_return_override:dump.type:0:
+      - non-empty-string
       -
       bleeding_edge:it_param:dump.type:0:
       - ":r0"
@@ -1296,6 +1302,9 @@ signatures:
       bleeding_edge:type_var_interface_bound_singleton:dump.type:1:
       - Dynamic[top]
       -
+      bleeding_edge:type_var_named_in_rest:dump.type:0:
+      - Dynamic[top]
+      -
       bleeding_edge:type_var_optional_filled:dump.type:0:
       - '"s"?'
       -
@@ -1313,6 +1322,9 @@ signatures:
       -
       bleeding_edge:type_var_trailing:dump.type:0:
       - '"s"'
+      -
+      bleeding_edge:type_var_unread_positional:dump.type:0:
+      - Dynamic[top]
       -
       bleeding_edge:type_var_vt:dump.type:0:
       - 1 | 2
@@ -1403,6 +1415,9 @@ signatures:
       -
       default:declared_new_inferred:dump.type:0:
       - W2
+      -
+      default:declared_new_override:dump.type:0:
+      - non-empty-string
       -
       default:declared_new_self:dump.type:0:
       - singleton(W)
@@ -1547,6 +1562,9 @@ signatures:
       -
       default:interface_receiver:dump.type:1:
       - P0
+      -
+      default:interface_return_override:dump.type:0:
+      - non-empty-string
       -
       default:it_param:dump.type:0:
       - ":r0"
@@ -1995,6 +2013,9 @@ signatures:
       default:type_var_interface_bound_singleton:dump.type:1:
       - Dynamic[top]
       -
+      default:type_var_named_in_rest:dump.type:0:
+      - Dynamic[top]
+      -
       default:type_var_optional_filled:dump.type:0:
       - '"s"?'
       -
@@ -2012,6 +2033,9 @@ signatures:
       -
       default:type_var_trailing:dump.type:0:
       - '"s"'
+      -
+      default:type_var_unread_positional:dump.type:0:
+      - Dynamic[top]
       -
       default:type_var_vt:dump.type:0:
       - 1 | 2
@@ -2034,7 +2058,7 @@ signatures:
       default:union_receiver_varying:dump.type:1:
       - P0
       -
-    census_rows: 1018
+    census_rows: 1034
     name_errors: 2
   rescue-probe-swallow:
     rows:

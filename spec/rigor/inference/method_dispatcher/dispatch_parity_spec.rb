@@ -257,7 +257,14 @@ module DispatchParity
       diagnostics: ["call.wrong-arity: wrong number of arguments to `vt' on K (given 1, expected 2)"]
     },
     singleton_optional_skipped: { dumps: ["Dynamic[top]"] },
-    reach_arms_guard: { dumps: ["Dynamic[top]"] }
+    reach_arms_guard: { dumps: ["Dynamic[top]"] },
+    # #3645: the return-override exits F1 (#3575) moved into `declared_singleton_return` and `dispatch_interface`.
+    declared_new_override: { dumps: ["non-empty-string"] },
+    interface_return_override: { dumps: ["non-empty-string"] },
+    # #3645: the two exits of `TypeVarBinding.partly_read?` (#3532 review round 1): a variable bound from a
+    # positional but also named in a rest positional, and one named in a positional whose argument bound nothing.
+    type_var_named_in_rest: { dumps: ["Dynamic[top]"] },
+    type_var_unread_positional: { dumps: ["Dynamic[top]"] }
   }.freeze
 
   module_function

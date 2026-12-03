@@ -19,6 +19,8 @@ module Rigor
 
     interface _ParityBox[T]
       def get: () -> T
+      %a{rigor:v1:return: non-empty-string}
+      def label: () -> String
     end
 
     class Base
@@ -187,6 +189,11 @@ class W2
   def self.new: (Integer) -> self
 end
 
+class W3
+  %a{rigor:v1:return: non-empty-string}
+  def self.new: () -> String
+end
+
 module Mixin
   def mixret: () -> Mixin
 end
@@ -232,5 +239,6 @@ class Folds
   def rng_pair: [A, B] (Range[A]) -> A
   def opt_t: [T] (?T, Integer) -> T?
   def rest_t: [T] (*Integer, T) -> T
+  def rest_v: [T] (T, *T) -> T
   def opt_class: [T] (?singleton(T), untyped) { (T) -> void } -> void
 end

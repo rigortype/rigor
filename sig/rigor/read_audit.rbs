@@ -6,6 +6,7 @@ module Rigor
     def self?.file: (untyped, untyped, untyped) -> (String | nil | true)
     def self?.site: (?untyped) -> (String | nil)
     def self?.note_replay: (untyped) -> (nil | true)
+    def self?.install!: () -> (Class | nil)
     class Window
       def initialize: (untyped) -> void
       def each_row: () -> (Enumerator[untyped, untyped] | Hash[untyped, untyped])

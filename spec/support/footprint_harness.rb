@@ -13,8 +13,7 @@ require "rigor/read_audit/report"
 # The invariant has two halves, one per kind of member:
 #
 # - a member with a `fold` part obeys **key correspondence**: an index entry moved only where the seed's entry at
-#   the same key moved, or under a name one of the file's own re-anchored headers took or gave up
-#   ({#correspondence_violations});
+#   the same key moved ({#correspondence_violations});
 # - a `file_derived` member is built by a builder that reads the project world, so an entry of it moved only if a
 #   row its builder filed, while it ran, meets a moved seed row ({#builder_violations}).
 #
@@ -41,25 +40,12 @@ module FootprintHarness
     Observation.new(seed: seed, index: index, rows: log.windows.fetch(File.join(root, consumer)).builder_rows)
   end
 
-  # `[member, key, inner]` for every index entry of a fold member that moved where the seed's did not, and whose
-  # key is no name a moved header anchor of the consumer's own names: a re-anchored header re-keys its class in
-  # every table at once, under the name it took and the name it gave up, and under no other.
+  # `[member, key, inner]` for every index entry of a fold member that moved where the seed's did not. A moved
+  # header anchor excuses nothing: a re-anchored header re-keys its class in the seed too, under the same names, so
+  # the correspondence holds row by row.
   def correspondence_violations(before, after)
     members = Rigor::Scope::DiscoveryIndex::WorldRegistry.fold_members
-    unmatched = moved_rows(before.index, after.index, members) - moved_rows(before.seed, after.seed, members)
-    names = reanchored_names(before, after)
-    unmatched.reject { |_, key, _| names.include?(key) }
-  end
-
-  # The names the consumer's own headers moved between: for each anchor row that moved in the seed and that the
-  # consumer's index holds a class under, the name as written and the name settled before and after.
-  def reanchored_names(before, after)
-    moved = moved_rows(before.seed, after.seed, [:header_anchors]).map { |_, written, _| written }
-    names = moved.flat_map do |written|
-      [written, before.seed.dig(:header_anchors, written), after.seed.dig(:header_anchors, written)]
-    end
-    own = [before, after].flat_map { |seen| seen.index.fetch(:discovered_classes, {}).keys }
-    names.flatten.compact.grep(String).select { |name| own.include?(name) }.to_set
+    moved_rows(before.index, after.index, members) - moved_rows(before.seed, after.seed, members)
   end
 
   # `[member, key, inner]` for every moved entry of a file-derived member that its builder's rows do not account

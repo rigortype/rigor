@@ -1702,7 +1702,9 @@ enables it runs no audit code. With the audit on:
   that builder filed (`Window#builder_rows`) apart from the rows the rest of the analysis filed. The footprint
   harness (`spec/support/footprint_harness.rb`) accounts for a moved `file_derived` entry only by a keyed row
   its own part's builder filed; a row of a bucket's presence meets a move only where the bucket came or went,
-  and a whole-table read meets none.
+  and a whole-table read meets none. A `fold` member's index entry may move only where the seed's entry at
+  the same key moved; a moved header anchor excuses nothing, since the fold re-keys the seed under the same
+  names.
 - The view's public methods are `DiscoveryView::ROW_RULES`. Any other message is answered by the table and
   filed as a whole-table read under the message's name and the reader's site. The audit seals nothing.
 - A member whose table a reader hands to a consumer that takes only a real `Set` or `Hash` is listed in

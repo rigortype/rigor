@@ -170,6 +170,7 @@ module Rigor
     @log = nil
     @fault = nil
     @views = nil
+    @builder_hooks = false
 
     module_function
 
@@ -284,6 +285,7 @@ module Rigor
       log = @log
       return yield(nil) if log.nil?
 
+      install_builder_hooks
       log.open(consumer, &)
     end
 
@@ -320,12 +322,16 @@ module Rigor
       Scope::DiscoveryIndex.prepend(IndexHook)
       Analysis::DependencyRecorder.singleton_class.prepend(RecorderHook)
       MemoAudit.singleton_class.prepend(MemoHook)
-      install_builder_hooks
     end
 
-    # Wraps the builder of each `file_derived` part in a span named after the part. A part whose `by:` names no
-    # module method raises here, so the registry cannot name a builder that does not exist.
+    # Wraps the builder of each `file_derived` part in a span named after the part, once. It runs when the first
+    # window opens and not from {install!}: the switch in the environment turns the audit on while this file loads,
+    # which is before the builders' own files do. A part whose `by:` names no module raises here, so the registry
+    # cannot name a builder that does not exist.
     def install_builder_hooks
+      return if @builder_hooks
+
+      @builder_hooks = true
       Scope::DiscoveryIndex::WorldRegistry.builders.each do |part, (owner, name)|
         hook = Module.new do
           define_method(name) do |*args, **options, &block|

@@ -7,7 +7,7 @@ require "tmpdir"
 # ADR-134 invariant I4 (slice S2, measurement O4) — the per-file discovery index is a function of the file's bytes
 # and of its footprint in the project world. Each example edits a file OTHER than the consumer and requires every
 # entry of the consumer's index that moved to be accounted for: by the project entry at the same key (a `fold`
-# member), by the header anchors, or by a row the consumer's builder filed (a `file_derived` member).
+# member), or by a row its own builder filed (a `file_derived` member).
 # `spec/support/footprint_harness.rb` defines the two checks.
 #
 # The name-agreement half of I4 (a per-file index names its own declarations as the fold does) is slice F4's:
@@ -17,6 +17,8 @@ RSpec.describe "ScopeIndexer per-file index footprint (ADR-134 I4)", type: :runn
 
   let(:tmp) { File.realpath(Dir.mktmpdir("rigor-footprint-")) }
   let(:shared) { "class Shared\n  def own = other\nend\n" }
+  let(:leaf) { "module Wrap\n  class Outer::Leaf\n    def leaf = 1\n  end\nend\n" }
+  let(:reanchoring) { "class Outer\nend\n\nmodule Wrap\n  class Outer\n  end\nend\n" }
 
   around { |example| Dir.chdir(tmp) { example.run } }
 
@@ -85,30 +87,23 @@ RSpec.describe "ScopeIndexer per-file index footprint (ADR-134 I4)", type: :runn
     end
 
     # Slice F4's shape: `class Outer::Leaf` in `module Wrap` is `::Outer::Leaf` until a `Wrap::Outer` exists. The
-    # consumer's entries move under a key no other file names, and the anchor row is what accounts for them.
-    it "is accounted for by the header anchors when another file re-anchors the consumer's compact header" do
-      leaf = "module Wrap\n  class Outer::Leaf\n    def leaf = 1\n  end\nend\n"
-      before, after = perturb(consumer: leaf, other: "class Outer\nend\n",
-                              edited: "class Outer\nend\n\nmodule Wrap\n  class Outer\n  end\nend\n")
+    # consumer's entries move under a key no other file names, and the seed's entries move under the same keys: the
+    # fold re-anchors the header for the project as the per-file build does for the file.
+    it "holds row by row when another file re-anchors the consumer's compact header" do
+      before, after = perturb(consumer: leaf, other: "class Outer\nend\n", edited: reanchoring)
 
       expect(before.seed[:header_anchors]).not_to eq(after.seed[:header_anchors])
       expect(index_moved(before, after).map { |row| row[1] }).to include("Outer::Leaf", "Wrap::Outer::Leaf")
-      expect(reanchored_names(before, after)).to eq(Set["Outer::Leaf", "Wrap::Outer::Leaf"])
       expect(correspondence_violations(before, after)).to eq([])
     end
 
-    # A moved anchor accounts for the names it moved between and for nothing else.
-    it "still reports an entry under another key when an anchor moved" do
-      leaf = "module Wrap\n  class Outer::Leaf\n    def leaf = 1\n  end\nend\n"
-      before, after = perturb(consumer: leaf, other: "class Outer\nend\n",
-                              edited: "class Outer\nend\n\nmodule Wrap\n  class Outer\n  end\nend\n")
+    # A moved anchor excuses no entry: one that moved with no seed entry behind it is reported all the same.
+    it "still reports an entry with no seed entry behind it when an anchor moved" do
+      before, after = perturb(consumer: leaf, other: "class Outer\nend\n", edited: reanchoring)
       superclasses = after.index.fetch(:discovered_superclasses, {}).merge("Stray" => "Base")
       strayed = after.with(index: after.index.merge(discovered_superclasses: superclasses))
 
       expect(correspondence_violations(before, strayed)).to eq([[:discovered_superclasses, "Stray", nil]])
-      # An anchor that moved for a class the consumer does not declare accounts for nothing in its index.
-      foreign = [before, after].map { |seen| seen.with(index: seen.index.merge(discovered_classes: {})) }
-      expect(correspondence_violations(*foreign).map { |row| row[1] }).to include("Outer::Leaf", "Wrap::Outer::Leaf")
     end
   end
 

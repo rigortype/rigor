@@ -3,6 +3,7 @@
 require "spec_helper"
 require "fileutils"
 require "tmpdir"
+require "open3"
 require "rigor/read_audit/report"
 
 # ADR-134 slice S2 — the read audit as a barrier: with it on, a run answers what it answers with it off, every read of
@@ -50,6 +51,23 @@ RSpec.describe Rigor::ReadAudit, type: :runner do
     it "is off by default, and a reader then answers the table itself" do
       expect(described_class.enabled?).to be(false)
       expect(Rigor::Scope::DiscoveryIndex::EMPTY.discovered_classes).to be_a(Hash)
+    end
+
+    # The switch is read while `rigor/read_audit` loads, which is before the files the audit hooks into are loaded.
+    it "turns the audit on from the environment, in a process that then runs a check" do
+      File.write(File.join(tmp, "a.rb"), "class Box\n  def fill\n    @value = 1\n  end\nend\n")
+      script = <<~RUBY
+        require "rigor"
+        runner = Rigor::Analysis::Runner.new(configuration: Rigor::Configuration.new("paths" => ["a.rb"]),
+                                             cache_store: nil, record_dependencies: true, workers: 0)
+        runner.run(["a.rb"])
+        window = Rigor::ReadAudit.log.windows.fetch("a.rb")
+        print [Rigor::ReadAudit.enabled?, window.builder_rows.key?(:class_ivars)].inspect
+      RUBY
+      lib = File.expand_path("../../lib", __dir__)
+      output, status = Open3.capture2e({ "RIGOR_READ_AUDIT" => "1" }, RbConfig.ruby, "-I", lib, "-e", script)
+
+      expect([status.success?, output]).to eq([true, "[true, true]"])
     end
 
     it "answers a view while an audit runs and the table again after it" do

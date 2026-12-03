@@ -45,9 +45,8 @@ module Rigor
         Prism::FalseNode, Prism::SelfNode, Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::SourceFileNode,
         Prism::SourceLineNode, Prism::SourceEncodingNode
       ].to_set.freeze
-      HARD_SCOPES = [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].to_set.freeze
       NO_SLOTS = [].freeze
-      private_constant :Slot, :SCALAR_LITERALS, :HARD_SCOPES, :NO_SLOTS
+      private_constant :Slot, :SCALAR_LITERALS, :NO_SLOTS
 
       module_function
 
@@ -169,10 +168,10 @@ module Rigor
         Slot.new(node: block, floorable: false, names: names.uniq, opaque: false)
       end
 
-      # The outer locals read under `node`, `level` blocks or lambdas below the call's own block. A `def` or class
-      # body sees no outer local.
+      # The outer locals read under `node`, `level` blocks or lambdas below the call's own block. A read inside a `def`
+      # or class body there is never deeper than the blocks entered since, so it names no outer local.
       def captured_reads(node, level, names)
-        return if node.nil? || HARD_SCOPES.include?(node.class)
+        return if node.nil?
 
         names << node.name if node.is_a?(Prism::LocalVariableReadNode) && node.depth > level
         level += 1 if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)

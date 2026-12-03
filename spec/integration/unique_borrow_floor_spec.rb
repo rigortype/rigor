@@ -229,6 +229,7 @@ RSpec.describe "an argument another slot of the call may reach floors in the cal
 
     it "fires for a container literal or a splat of another local once the local is handed on" do
       expect(fired("a = [1]\nb = [2]\nlog = [a]\ninto_first(a, [b]).bytesize\nlog.size\n")).to eq([4])
+      expect(fired("a = [1]\nb = [2]\nlog = [a]\ninto_first(a, { k: b }).bytesize\nlog.size\n")).to eq([4])
       body = "a = [1]\nb = [2]\nrest = [b]\nlog = [a]\nrest_then_last(*rest, x: a).bytesize\nlog.size\n"
       expect(fired(body)).to eq([5])
     end

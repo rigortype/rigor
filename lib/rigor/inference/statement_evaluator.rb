@@ -65,6 +65,7 @@ require_relative "return_barrier"
 require_relative "repeated_or_writes"
 require_relative "rewrite_mutation"
 require_relative "unknown_store_widening"
+require_relative "mut_floor_prototype"
 require_relative "untyped_rejoin"
 require_relative "version_guard"
 require_relative "../run_scoped_slots"
@@ -1362,8 +1363,11 @@ module Rigor
         result_type = Type::Combinator.constant_of(nil)
         current = scope
         raising = typing_state[RETRY_FRAMES]
+        mut = MutFloorPrototype.on?
         node.body.each do |stmt|
+          mark = MutFloorPrototype.pending.size if mut
           result_type, current = sub_eval(stmt, current)
+          current = MutFloorPrototype.after_statement(self, stmt, current, mark) if mut
           record_raise_points(raising, stmt, current) if raising
         end
         [result_type, current]
@@ -1384,6 +1388,9 @@ module Rigor
         rhs_type, post_rhs = sub_eval(node.value, scope)
         bound = bind_local_write(node, rhs_type, post_rhs)
         bound = bound.with_construction_fact(node.name, :synthesised) if synthesised_write?(node, rhs_type)
+        if MutFloorPrototype.on? && MutFloorPrototype.frozen_value?(node.value)
+          bound = bound.with_construction_fact(node.name, MutFloorPrototype::FROZEN)
+        end
         # Issue #667 — `m = AppConfig::MODE` makes `m` a copy of a constant the reader's file does not
         # declare, so `m == :production` folding to `true` is the project's configuration and not a logic
         # error the author can see. Stamped LAST, across every binding path above: an RHS can be both an
@@ -4910,6 +4917,7 @@ module Rigor
         # when the resolved callee actually escape-mutates that parameter (not for every self-call), and sound — only
         # loses precision on the floored argument.
         post_scope = widen_callee_escaped_argument_captures(node, post_scope)
+        post_scope = MutFloorPrototype.after_call(self, node, post_scope) if MutFloorPrototype.on?
         # Same always-safe rationale as `widen_after_call` above — propagates outer-scope local / ivar widening from
         # block body mutations (`items.each { |x| arr << x }`).
         #

@@ -1,0 +1,4 @@
+- **[coverage]** `rigor coverage --protection` reports how many untyped-receiver holes carry no recorded cause, overall and per file. ([#3623](https://github.com/rigortype/rigor/pull/3623))
+  - The JSON gains `unattributed` and `unattributed_share` at the top level and `unattributed` on each `files` entry; the text report prints an `unattributed holes:` line.
+  - A new `withheld` tractability and its `withheld_mutation_floor` cause name a `Dynamic` Rigor declined to make precise by rule. Rigor does not yet carry this cause to the call that reads the value, so reports do not show it yet.
+  - These names are experimental and may change before the cause vocabulary is frozen.

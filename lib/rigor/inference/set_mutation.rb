@@ -7,6 +7,12 @@ require_relative "rewrite_mutation"
 
 module Rigor
   module Inference
+    # Issue #3553 — the floors build through {DynamicOrigin}, registered here rather than required: the effects
+    # catalogue loads this file as vocabulary on the warm engine-free path (ADR-104), where no floor runs and
+    # `dynamic_origin.rb` must stay unloaded. A standalone load that runs a floor loads it on first use; the engine
+    # has already required it (`lib/rigor.rb`), so the registration is a no-op there.
+    autoload :DynamicOrigin, File.expand_path("dynamic_origin", __dir__)
+
     # The Set half of {MutationWidening}'s seams (issue #2294), beside {StringMutation}.
     #
     # `f = Set["a"]; f.clear; f << 1; f.map { |v| v.fdiv(2) }` reported `undefined method 'fdiv' for String`
@@ -32,6 +38,11 @@ module Rigor
     # arguments the block-capture seam did not type joins only that floor: the store happened, and a Set has no
     # block content join to add it afterwards. An adder called with no arguments changes nothing.
     module SetMutation
+      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule
+      # ({DynamicOrigin::WITHHELD_MUTATION_FLOOR}), spelled as the literal so loading this file does not load
+      # `dynamic_origin.rb`: see the `autoload` above.
+      FLOOR = :withheld_mutation_floor
+
       # Receiver-mutating Set methods: every one refuses a frozen Set with `FrozenError`, and the Set oracle in
       # `spec/integration/set_mutation_widening_spec.rb` finds no other that does. The non-bang siblings (`map` vs
       # `map!`, `select` vs `select!`) and the algebra (`|`, `+`, `-`, `&`, `^`) return a new Set and stay precise.
@@ -121,7 +132,7 @@ module Rigor
 
           added = admitted(seed, stored.map { |t| widened_member(t) }, synthesised:)
         end
-        floor = synthesised && !added.empty? ? [] : [Type::Combinator.untyped]
+        floor = synthesised && !added.empty? ? [] : [DynamicOrigin.untyped(FLOOR)]
         element = Type::Combinator.union(carrier.type_args.first, *added, *floor)
         Type::Combinator.nominal_of("Set", type_args: [element])
       end
@@ -140,7 +151,7 @@ module Rigor
 
         case method_name
         when :merge, :replace then arg_types.flat_map { |t| element_types(t) }
-        else [arg_types.first || Type::Combinator.untyped]
+        else [arg_types.first || DynamicOrigin.untyped(FLOOR)]
         end
       end
 
@@ -153,7 +164,7 @@ module Rigor
       # `Set[Dynamic[top]]`.
       def floored(members)
         widened = members.map { |m| widened_member(m) }
-        Type::Combinator.nominal_of("Set", type_args: [Type::Combinator.union(*widened, Type::Combinator.untyped)])
+        Type::Combinator.nominal_of("Set", type_args: [Type::Combinator.union(*widened, DynamicOrigin.untyped(FLOOR))])
       end
 
       # The element types an enumerable argument (`merge`'s, `replace`'s, the algebra's `_Each[A]`) yields: a
@@ -167,10 +178,10 @@ module Rigor
           if %w[Array Set Range].include?(type.class_name) && type.type_args.size == 1
             type.type_args
           else
-            [Type::Combinator.untyped]
+            [DynamicOrigin.untyped(FLOOR)]
           end
         when Type::Constant then constant_elements(type)
-        else [Type::Combinator.untyped]
+        else [DynamicOrigin.untyped(FLOOR)]
         end
       end
 
@@ -179,7 +190,7 @@ module Rigor
         if value.is_a?(::Set) then value.map { |v| Type::Combinator.constant_of(v) }
         elsif value.is_a?(::Range) && value.begin.is_a?(Integer)
           [Type::Combinator.nominal_of("Integer")]
-        else [Type::Combinator.untyped]
+        else [DynamicOrigin.untyped(FLOOR)]
         end
       end
 

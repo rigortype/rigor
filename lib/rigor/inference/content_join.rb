@@ -4,6 +4,12 @@ require_relative "../type"
 
 module Rigor
   module Inference
+    # Issue #3553 — the floors build through {DynamicOrigin}, registered here rather than required: the effects
+    # catalogue loads this file as vocabulary on the warm engine-free path (ADR-104), where no floor runs and
+    # `dynamic_origin.rb` must stay unloaded. A standalone load that runs a floor loads it on first use; the engine
+    # has already required it (`lib/rigor.rb`), so the registration is a no-op there.
+    autoload :DynamicOrigin, File.expand_path("dynamic_origin", __dir__)
+
     # The element / key / value **content join** shared by every path that observes a collection
     # being content-mutated in place.
     #
@@ -23,6 +29,11 @@ module Rigor
     #   seen from the precision side: `stack = []; stack[top] = cs` widened to `Array[untyped]`
     #   where the join reads `Array[Integer]` (issue #533 item 8).
     module ContentJoin
+      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule
+      # ({DynamicOrigin::WITHHELD_MUTATION_FLOOR}), spelled as the literal so loading this file does not load
+      # `dynamic_origin.rb`: see the `autoload` above.
+      FLOOR = :withheld_mutation_floor
+
       # Array content-mutators that append/store ELEMENTS. The appended element type is the call's
       # argument type(s); `[]=`'s value is its LAST argument (the keys precede it). Subset of
       # {MutationWidening::ARRAY_MUTATORS}: only the element-INTRODUCING methods (removers /
@@ -115,7 +126,7 @@ module Rigor
       # **The rederived carrier replaces only the members it stands for** — see {#array_residue}.
       def join_array_content(pre_state, added_elements)
         elements = collection_element_types(pre_state) + added_elements.compact
-        element_t = elements.empty? ? Type::Combinator.untyped : Type::Combinator.union(*elements)
+        element_t = elements.empty? ? DynamicOrigin.untyped(FLOOR) : Type::Combinator.union(*elements)
         with_residue(Type::Combinator.nominal_of("Array", type_args: [element_t]), array_residue(pre_state))
       end
 
@@ -128,8 +139,8 @@ module Rigor
         seed_keys, seed_values = hash_shape_key_values(pre_state)
         keys = seed_keys + added_pairs.map(&:first).compact
         values = seed_values + added_pairs.map(&:last).compact
-        key_t = keys.empty? ? Type::Combinator.untyped : Type::Combinator.union(*keys)
-        value_t = values.empty? ? Type::Combinator.untyped : Type::Combinator.union(*values)
+        key_t = keys.empty? ? DynamicOrigin.untyped(FLOOR) : Type::Combinator.union(*keys)
+        value_t = values.empty? ? DynamicOrigin.untyped(FLOOR) : Type::Combinator.union(*values)
         with_residue(Type::Combinator.nominal_of("Hash", type_args: [key_t, value_t]), hash_residue(pre_state))
       end
 
@@ -286,7 +297,7 @@ module Rigor
       # A type whose members are all admitted returns them unchanged, so the common single-member
       # case is `[type]`.
       def admit_members(members, classes)
-        members.map { |m| classes.include?(evidence_class(m)) ? m : Type::Combinator.untyped }
+        members.map { |m| classes.include?(evidence_class(m)) ? m : DynamicOrigin.untyped(FLOOR) }
       end
 
       # The class name a type carrier commits its values to, or `nil` when it commits to none. A
@@ -421,16 +432,16 @@ module Rigor
               # `Array#[]=` splices an Array RHS directly — `to_ary` is never consulted
               # for an Array object, even a subclass overriding it — so the elements
               # join exactly (a bare `Array` signature left them unknown, not absent).
-              base.type_args.empty? ? [Type::Combinator.untyped] : base.type_args
+              base.type_args.empty? ? [DynamicOrigin.untyped(FLOOR)] : base.type_args
             elsif ARRAY_PROBE.accepts(base).yes?
               # A definite Array subclass is spliced the same way; its elements are
               # unknown to this seam.
-              [Type::Combinator.untyped]
+              [DynamicOrigin.untyped(FLOOR)]
             else
-              [member, Type::Combinator.untyped]
+              [member, DynamicOrigin.untyped(FLOOR)]
             end
           else
-            [member, Type::Combinator.untyped]
+            [member, DynamicOrigin.untyped(FLOOR)]
           end
         end
       end
@@ -484,7 +495,7 @@ module Rigor
         case type
         when Type::HashShape
           keys, values = type.pairs.empty? ? [[], []] : [[key_union_for(type.pairs.keys)], type.pairs.values]
-          type.open? ? [keys + [Type::Combinator.untyped], values + [Type::Combinator.untyped]] : [keys, values]
+          type.open? ? [keys + [DynamicOrigin.untyped(FLOOR)], values + [DynamicOrigin.untyped(FLOOR)]] : [keys, values]
         when Type::Nominal
           type.class_name == "Hash" && type.type_args.size == 2 ? [[type.type_args[0]], [type.type_args[1]]] : [[], []]
         when Type::Union

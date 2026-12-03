@@ -19,7 +19,8 @@ module Rigor
       TRACTABILITY_HINTS = {
         Inference::DynamicOrigin::ADD_RBS => "add RBS",
         Inference::DynamicOrigin::ENABLE_PLUGIN => "enable a plugin / pre_eval",
-        Inference::DynamicOrigin::ENGINE_GAP => "engine gap — report it"
+        Inference::DynamicOrigin::ENGINE_GAP => "engine gap — report it",
+        Inference::DynamicOrigin::WITHHELD => "withheld by an engine rule"
       }.freeze
 
       def initialize(out:)
@@ -42,6 +43,7 @@ module Rigor
         @out.puts "  protected dispatch sites: #{report.total_protected} / #{report.grand_total}  (#{pct}%)"
         @out.puts "  (protected = Rigor can catch a wrong call here; an upper bound on real protection)"
         render_lower_bound_typed(report)
+        render_unattributed(report)
         render_untyped_calls(report)
         render_files(report)
       end
@@ -56,6 +58,15 @@ module Rigor
 
         @out.puts "  protected #{report.total_protected} (of which #{m} lower-bound-typed — " \
                   "no negative-rule teeth, ADR-67 WD6b)"
+      end
+
+      # Issue #3553 — the holes no recorded cause accounts for (experimental). Silent when there is no hole.
+      def render_unattributed(report)
+        holes = report.total_unprotected
+        return if holes.zero?
+
+        pct = (report.unattributed_share * 100).round(1)
+        @out.puts "  unattributed holes: #{report.unattributed} / #{holes}  (#{pct}%; no recorded cause — experimental)"
       end
 
       def render_untyped_calls(report)

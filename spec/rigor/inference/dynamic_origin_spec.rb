@@ -20,7 +20,8 @@ RSpec.describe Rigor::Inference::DynamicOrigin do
       :analyzer_budget_cutoff,
       :explicit_untyped,
       :inferred_return_untyped,
-      :unsupported_syntax
+      :unsupported_syntax,
+      :withheld_mutation_floor
     )
   end
 
@@ -44,6 +45,14 @@ RSpec.describe Rigor::Inference::DynamicOrigin do
       expect(described_class.tractability(:unsupported_syntax)).to eq(:engine_gap)
     end
 
+    it "maps a mutation floor to the :withheld family (issue #3553)" do
+      expect(described_class.tractability(:withheld_mutation_floor)).to eq(:withheld)
+    end
+
+    it "classifies exactly the causes CAUSES lists, the set the constructors accept" do
+      expect(described_class::TRACTABILITY.keys).to match_array(described_class::CAUSES)
+    end
+
     it "classifies every cause" do
       described_class::CAUSES.each do |cause|
         expect(described_class.tractability(cause)).not_to be_nil, "no tractability for #{cause}"
@@ -53,6 +62,42 @@ RSpec.describe Rigor::Inference::DynamicOrigin do
     it "returns nil for an unknown / absent cause" do
       expect(described_class.tractability(nil)).to be_nil
       expect(described_class.tractability(:made_up)).to be_nil
+    end
+  end
+
+  describe "cause-taking constructors (issue #3553)" do
+    let(:scope) { Rigor::Scope.empty }
+    let(:node) { Prism.parse("a.b").value.statements.body.first }
+
+    it "answers the shared Dynamic[top] for .untyped, allocating no new value" do
+      expect(described_class.untyped(:withheld_mutation_floor)).to equal(Rigor::Type::Combinator.untyped)
+    end
+
+    it "answers Combinator.dynamic's value for .dynamic" do
+      facet = Rigor::Type::Combinator.nominal_of("Integer")
+      expect(described_class.dynamic(facet, :withheld_mutation_floor))
+        .to eq(Rigor::Type::Combinator.dynamic(facet))
+    end
+
+    it "gives every mutation floor the withheld_mutation_floor cause (each spells it as a literal)" do
+      floors = [Rigor::Inference::ContentJoin, Rigor::Inference::MutationRejoin, Rigor::Inference::MutationWidening,
+                Rigor::Inference::SetMutation, Rigor::Inference::UnknownStoreWidening]
+      expect(floors.map { |floor| floor::FLOOR }.uniq).to eq([described_class::WITHHELD_MUTATION_FLOOR])
+    end
+
+    it "rejects a cause outside the vocabulary" do
+      expect { described_class.untyped(:made_up) }.to raise_error(ArgumentError, /unknown Dynamic cause/)
+      expect { described_class.dynamic(Rigor::Type::Combinator.top, nil) }.to raise_error(ArgumentError)
+    end
+
+    it "records the cause on the node through Scope#record_dynamic_origin when given a site" do
+      described_class.untyped(:analyzer_budget_cutoff, scope: scope, node: node)
+      expect(scope.dynamic_origin(node)).to eq(:analyzer_budget_cutoff)
+    end
+
+    it "records nothing without a site" do
+      described_class.untyped(:withheld_mutation_floor, scope: scope)
+      expect(scope.dynamic_origin(node)).to be_nil
     end
   end
 end

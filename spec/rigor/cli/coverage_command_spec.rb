@@ -509,6 +509,20 @@ RSpec.describe Rigor::CLI::CoverageCommand do
       expect(entry).not_to have_key("dynamic_origin")
     end
 
+    # Issue #3553 — the global read's hole has no cause, the undeclared parameter's has one, so one of two holes
+    # is unattributed, in the JSON (overall and per file) and in the text report.
+    it "reports the unattributed holes and their share" do
+      File.write("dyn.rb", "def f(x)\n  $x.whatever\n  x.other\nend\n")
+
+      _, out, = run(["--protection", "--format", "json", "dyn.rb"])
+      payload = JSON.parse(out)
+      expect(payload.values_at("unprotected", "unattributed", "unattributed_share")).to eq([2, 1, 0.5])
+      expect(payload["files"].first["unattributed"]).to eq(1)
+
+      _, text, = run(["--protection", "dyn.rb"])
+      expect(text).to include("unattributed holes: 1 / 2  (50.0%; no recorded cause — experimental)")
+    end
+
     # ADR-67 WD6b (issue #263) — a two-file fixture: `Widget` in its own file, `Processor#process`'s
     # `item` parameter typed ONLY by call-site inference (never declared), dispatching on that parameter.
     # `scope_with_inferred_params` seeds the cross-file `param_inferred_types` table `rigor coverage

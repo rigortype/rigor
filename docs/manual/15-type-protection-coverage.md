@@ -307,7 +307,8 @@ entry carries two fields:
 - **`dynamic_origin`** — the cause the value became dynamic:
   `external_gem_without_rbs`, `framework_dsl_boundary`,
   `analyzer_budget_cutoff`, `explicit_untyped`,
-  `inferred_return_untyped`, or `unsupported_syntax`.
+  `inferred_return_untyped`, `unsupported_syntax`, or
+  `withheld_mutation_floor` (experimental; see below).
 - **`tractability`** — the action axis derived from that cause:
   - **`add_rbs`** — you can close it with a type: install RBS
     (`rbs collection install`), enable `dependencies.source_inference:`,
@@ -319,11 +320,27 @@ entry carries two fields:
     an inference gap (an untyped parameter or an unbound instance
     variable — `inferred_return_untyped`), or a construct Rigor does
     not yet model; report it.
+  - **`withheld`** (experimental) — not a gap: Rigor had a precise
+    answer and declined it by rule, as the gradual member a
+    collection keeps after a mutation Rigor cannot follow
+    (`withheld_mutation_floor`). Neither a type nor a report closes
+    it. Rigor names this cause where it builds the member, but cannot
+    yet carry it to the call that reads the member, so a report does
+    not show it today; such holes count as unattributed.
 
 The text report prints a one-line `by tractability:` breakdown under
 the "Add a type here" header, and the JSON carries the same totals as
 `tractability_summary`. Start with the `add_rbs` holes — they are the
 ones a type actually catches.
+
+A hole whose receiver carries no recorded cause is **unattributed**.
+The text report prints
+`unattributed holes: N / M  (P%; no recorded cause — experimental)` under the
+protected ratio; the JSON carries `unattributed` and
+`unattributed_share` at the top level and `unattributed` on each
+`files` entry. These fields, and the `withheld` cause and
+tractability, are **experimental** in this release: their names may
+change before Rigor freezes the cause vocabulary.
 
 > **`external_gem_without_rbs` needs your gems installed where Rigor
 > can read them.** To tell whether an unresolved constant belongs to

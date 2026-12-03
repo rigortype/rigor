@@ -65,7 +65,7 @@ module DispatchAnswerCensus
     {
       id: "G",
       rule: "method_level_variable_positions: the probe skips `singleton(T)` binding",
-      find: [[/(def compose_singleton_arg_type_vars\([^\n]*\n)/, "\\1            return type_vars\n"]]
+      find: [[/(def compose_singleton_arg_type_vars\([^)]*\)\n)/, "\\1              return type_vars\n"]]
     },
     {
       id: "H",

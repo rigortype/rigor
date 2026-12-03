@@ -1609,11 +1609,11 @@ module Rigor
       # as a non-empty closed shape ({#unknown_double_splat?}).
       #
       # Issue #3534 — an argument another slot of the call may reach is bound at its floor
-      # ({#shared_argument_slots}).
+      # ({AliasMutationFloor.shared_arguments}).
       def positional_correspondence(call_node, arg_types)
         arguments = call_node.arguments&.arguments
-        shared = shared_argument_slots(call_node, arguments, arg_types)
-        arg_types = floor_shared_arguments(arguments, arg_types, shared) if shared
+        shared = AliasMutationFloor.shared_arguments(call_node, arguments, arg_types, scope)
+        arg_types = AliasMutationFloor.floor_shared_arguments(arguments, arg_types, shared) if shared
         unless splat_arguments?(call_node)
           return [arg_types[0...-1], false] if literal_empty_double_splat?(arguments&.last)
           return [[UNKNOWN_KEYWORDS], true] if unknown_double_splat?(arguments&.last, arg_types.last)
@@ -1631,97 +1631,6 @@ module Rigor
 
       UNKNOWN_KEYWORDS = Type::Combinator.hash_shape_of({}, extra_keys: :open)
       private_constant :UNKNOWN_KEYWORDS
-
-      # Issue #3534 — the argument values of `call_node` that another slot of the same call may reach
-      # ({AliasMutationFloor.shared_slots}), or nil. A body typed from the call binds each at its floor: the
-      # parameter is not the callee's one route to the object, so a write through the other route (`twice(a, a)`,
-      # `with_block(a) { a << "s" }`) makes the argument's precise type stale inside the body. Asked only of a call
-      # with a second slot and an argument the floor could change ({#borrow_candidate?}): this runs for every call
-      # that re-types a body, and nearly none has one.
-      def shared_argument_slots(call_node, arguments, arg_types)
-        return nil if arguments.nil?
-        return nil if arguments.size == 1 && lone_value?(arguments[0]) && call_node.block.nil? &&
-                      call_node.receiver.nil?
-
-        index = 0
-        size = arguments.size
-        while index < size
-          candidate = borrow_candidate?(arguments[index], arg_types[index])
-          return AliasMutationFloor.shared_slots(call_node, scope) if candidate
-
-          index += 1
-        end
-        nil
-      end
-
-      # An argument that is one slot by itself: no splat, and no keywords, each of which is a slot.
-      def lone_value?(argument)
-        !argument.is_a?(Prism::SplatNode) && !argument.is_a?(Prism::KeywordHashNode)
-      end
-
-      # Whether the floor could change what `argument` binds: it is typed as a literal shape
-      # ({AliasMutationFloor.literal_shape?}) and is not itself a literal, which is a new object no other slot
-      # holds. A keyword is asked of each value, and a literal splat's elements are not typed yet, so a splat asks.
-      def borrow_candidate?(argument, type)
-        case argument
-        when Prism::SplatNode then true
-        when Prism::KeywordHashNode then keyword_borrow_candidate?(argument, type)
-        else !AliasMutationFloor.new_object_literal?(argument) && AliasMutationFloor.literal_shape?(type)
-        end
-      end
-
-      def keyword_borrow_candidate?(keyword_hash, type)
-        return false unless type.is_a?(Type::HashShape)
-        return false if keyword_hash.elements.all? { |element| literal_keyword?(element) }
-
-        type.pairs.each_value.any? { |value| AliasMutationFloor.literal_shape?(value) }
-      end
-
-      def literal_keyword?(element)
-        element.is_a?(Prism::AssocNode) && AliasMutationFloor.new_object_literal?(element.value)
-      end
-
-      # `arg_types` with each shared argument at its floor. A `...` is last and types as the frame's whole list, so
-      # the arguments before it line up with their types.
-      def floor_shared_arguments(arguments, arg_types, shared)
-        floored = arg_types.dup
-        arguments.each_with_index do |argument, index|
-          case argument
-          when Prism::SplatNode, Prism::ForwardingArgumentsNode then next
-          when Prism::KeywordHashNode then floored[index] = floor_shared_keywords(argument, arg_types[index], shared)
-          else floored[index] = AliasMutationFloor.borrow_floor(arg_types[index]) if shared.include?(argument)
-          end
-        end
-        floored
-      end
-
-      # The keyword shape `type` with the value of each shared keyword at its floor: a `k: a` pair by its key, and
-      # every value of a shared `**h`.
-      def floor_shared_keywords(keyword_hash, type, shared)
-        return type unless type.is_a?(Type::HashShape)
-
-        keys = shared_keyword_keys(keyword_hash.elements, type, shared)
-        return type if keys.empty?
-
-        pairs = type.pairs.to_h do |key, value|
-          [key, keys.include?(key) ? AliasMutationFloor.borrow_floor(value) : value]
-        end
-        Type::HashShape.new(pairs, required_keys: type.required_keys, optional_keys: type.optional_keys,
-                                   read_only_keys: type.read_only_keys, extra_keys: type.extra_keys)
-      end
-
-      def shared_keyword_keys(elements, type, shared)
-        elements.flat_map do |element|
-          value = unparenthesized(element.value)
-          if element.is_a?(Prism::AssocNode)
-            element.key.is_a?(Prism::SymbolNode) && shared.include?(element.value) ? [element.key.unescaped.to_sym] : []
-          elsif value.is_a?(Prism::HashNode)
-            shared_keyword_keys(value.elements, type, shared)
-          else
-            shared.include?(element.value) ? type.pairs.keys : []
-          end
-        end
-      end
 
       # Issue #3099 — whether `argument` is a keyword hash built only of literal empty double splats (`**{}`),
       # which Ruby passes as no argument at all.

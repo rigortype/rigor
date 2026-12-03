@@ -239,6 +239,11 @@ RSpec.describe "an argument another slot of the call may reach floors in the cal
       expect(fired("a = [1]\nwith_yield(a) { def helper(a) = [0].map { a } }.bytesize\n")).to eq([2])
     end
 
+    # The scan reads a call's keywords as a container literal holding their values; that is not another holder.
+    it "fires for a keyword value beside a call result" do
+      expect(fired("def kw_last(n, x:) = x.last\na = [1]\nkw_last(a.size, x: a).bytesize\n")).to eq([3])
+    end
+
     it "fires for a block whose own parameter has the local's name" do
       expect(fired("a = [1]\nwith_yield(a) { |a| a.succ }.bytesize\n")).to eq([2])
     end

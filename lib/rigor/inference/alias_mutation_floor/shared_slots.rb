@@ -105,11 +105,17 @@ module Rigor
 
       # Where the callee starts: after the call's arguments are evaluated, so a site inside one (`twice(a, b = a)`,
       # `twice(a, a.method(:<<))`) has run. The call's own hand-off of its arguments is keyed at its end
-      # ({.handed_by}), which only a call written without parentheses shares.
+      # ({.handed_by}), which only a call written without parentheses shares. The scan reads the call's keywords as
+      # a container literal, keyed at the keyword hash's end: that is no holder the callee is not already given as
+      # slots, so the entry stops short of it, and with it of a site that ends the last keyword's value.
       def callee_entry_offset(facts, call_node)
         offset = offset_of(facts, call_node)
         last = call_node.arguments&.arguments&.last
-        last && offset.finite? ? [offset, last.location.end_offset].max : offset
+        return offset unless last && offset.finite?
+
+        entry = last.location.end_offset
+        entry -= 1 if last.is_a?(Prism::KeywordHashNode)
+        [offset, entry].max
       end
 
       def non_local_name?(name) = name.start_with?("@", "$")

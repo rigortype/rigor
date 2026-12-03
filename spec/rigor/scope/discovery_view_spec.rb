@@ -59,6 +59,12 @@ RSpec.describe Rigor::Scope::DiscoveryView do
       expect(audit.rows).to eq([[:members, "List"], [:members, "Absent"], [:members, "List"], [:members, "Absent"]])
     end
 
+    it "files the miss of a fetch that raises" do
+      expect { view.fetch("Gone") }.to raise_error(KeyError)
+
+      expect(audit.rows).to eq([[:members, "Gone"]])
+    end
+
     it "files (member, key) for key? and include?, which read no value" do
       expect(view.key?("Foo")).to be(true)
       expect(view.include?("Absent")).to be(false)

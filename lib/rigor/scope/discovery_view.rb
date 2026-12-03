@@ -57,9 +57,13 @@ module Rigor
         child(key, value)
       end
 
+      # A miss is filed before the lookup: `fetch` with no default raises, and the reader that rescues the
+      # `KeyError` has still branched on the key's absence.
       def fetch(key, *default, &)
-        value = @table.fetch(key, *default, &)
-        child(key, value)
+        return child(key, @table[key]) if @table.key?(key)
+
+        @audit.file(@member, key, nil)
+        @table.fetch(key, *default, &)
       end
 
       def key?(key)

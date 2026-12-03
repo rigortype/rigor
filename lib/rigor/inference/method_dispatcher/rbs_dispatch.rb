@@ -661,7 +661,7 @@ module Rigor
               probe_block_param_types_one(member, args, context, signature)
             end
             return [] if results.empty?
-            return [] unless results.all? { |r| r == results.first }
+            return [] unless results.all? { |r| VaryingBlockSupply.agree?(r, results.first) }
 
             results.first
           end
@@ -741,7 +741,8 @@ module Rigor
             answers = matches.uniq.map do |method_type|
               block_params_of(method_type, resolved, resolved.type_vars, signature)
             end
-            answers.uniq.size == 1 && answers.first ? answers.first : []
+            first = answers.first
+            first && answers.all? { |answer| VaryingBlockSupply.agree?(answer, first) } ? first : []
           end
 
           def block_params_of(method_type, resolved, type_vars, signature)
@@ -831,6 +832,10 @@ module Rigor
           # list; some signatures use `RBS::Types::UntypedFunction` (a `(?)` block) which exposes no
           # parameter types -- we treat it as "no information" and return an empty array so the binder
           # defaults every slot.
+          #
+          # The answer is the `required + optional` list. A block type with an optional, rest or trailing
+          # positional is yielded a varying number of values, which that list's size does not state, so it answers
+          # a {VaryingBlockSupply} carrying the interval (issue #3533).
           def translate_block_positional_params(block, self_type:, instance_type:, type_vars:, alias_expander: nil)
             fun = block.type
             return [] unless fun.respond_to?(:required_positionals)
@@ -838,7 +843,12 @@ module Rigor
             translate = lambda do |param|
               RbsTypeTranslator.translate(param.type, self_type:, instance_type:, type_vars:, alias_expander:)
             end
-            (fun.required_positionals + fun.optional_positionals).map(&translate)
+            types = (fun.required_positionals + fun.optional_positionals).map(&translate)
+            mandatory = fun.required_positionals.size + fun.trailing_positionals.size
+            return types if types.size == mandatory && fun.rest_positionals.nil?
+
+            most = fun.rest_positionals ? nil : mandatory + fun.optional_positionals.size
+            VaryingBlockSupply.new(types, fewest: mandatory, most: most)
           end
 
           # Issue #3265 — the block's whole positional list, for a caller that binds by how many values the block

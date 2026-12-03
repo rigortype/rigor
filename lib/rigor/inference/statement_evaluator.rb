@@ -8917,7 +8917,12 @@ module Rigor
             @inject_accumulator = [call_node, typed]
             typed
           end
-        accumulator ? [accumulator, *expected.drop(1)] : expected
+        return expected unless accumulator
+
+        # A copy, so a {VaryingBlockSupply} keeps its interval.
+        seeded = expected.dup
+        seeded[0] = accumulator
+        seeded
       end
 
       def call_arg_types_for(call_node)

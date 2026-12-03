@@ -12,5 +12,34 @@ module Rigor
       # Whether the block always receives exactly the required positionals.
       def fixed_arity? = optional.empty? && rest.nil? && trailing.empty?
     end
+
+    # Issue #3533 — the `required + optional` list of a block type that is not {BlockSignature#fixed_arity?}: one
+    # with an optional, rest or trailing positional, which is yielded between `fewest` and `most` values (`most` nil
+    # with a rest) rather than as many as the list holds. It is that list and reads as one everywhere; only
+    # {BlockParameterBinder} asks the interval, to bind a slot from the list only where every count in it lands
+    # the same value there. A list that is not one of these states its own count.
+    #
+    # The list still names no rest or trailing type, so an index past the required ones may hold another
+    # parameter's type than the value there has; handing the binder the whole {BlockSignature} is #3485.
+    class VaryingBlockSupply < Array
+      # Not `min` and `max`, which are `Array`'s own.
+      attr_reader :fewest, :most
+
+      def initialize(types, fewest:, most:)
+        super(types)
+        @fewest = fewest
+        @most = most
+      end
+
+      # Whether two probe answers are one answer: equal, and yielded over the same interval. `Array#==` alone
+      # reads a varying list as equal to the fixed list of the same types.
+      def self.agree?(left, right)
+        left == right && interval_of(left) == interval_of(right)
+      end
+
+      def self.interval_of(answer)
+        answer.is_a?(self) ? [answer.fewest, answer.most] : nil
+      end
+    end
   end
 end

@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../type"
 require_relative "block_auto_splat"
+require_relative "block_signature"
 require_relative "multi_target_binder"
 require_relative "slot_demand"
 require_relative "slot_landing"
@@ -168,7 +169,8 @@ module Rigor
       # The block is read leniently, as one that is yielded to: a missing value leaves its slot unfilled and an
       # extra one is dropped. Exactly one supplied value is first offered to {#auto_splat_table}, whose table
       # holds one type per slot, already landed, so {#positional_type_at} reads it by slot; otherwise
-      # {SlotLanding.fixed} answers, per slot, the index of the value that lands there.
+      # {SlotLanding.fixed} answers, per slot, the index of the value that lands there. A
+      # {VaryingBlockSupply} is not a count of values, and {#varying_landing} answers for it.
       def land
         count = @expected_param_types.size
         return if count.zero?
@@ -179,9 +181,27 @@ module Rigor
           @expected_param_types = table.types
           @optimistic_positions = table.optimistic_positions
           @splat_rest_type = table.rest_type
+        elsif @expected_param_types.is_a?(VaryingBlockSupply)
+          @landing = varying_landing(@expected_param_types, demand)
         else
           required, optional, rest, post = demand
           @landing = SlotLanding.fixed(count, required, optional, rest, post, strict: false).first
+        end
+      end
+
+      # The landing of a supply that is yielded between `fewest` and `most` values ({SlotLanding.range}): a slot
+      # reads an index only where every count in the interval that fills it lands that same value there, and is
+      # unfilled otherwise, so it binds `Dynamic[Top]`. A leading slot (required or optional) reads its own
+      # index at every count that reaches it. A trailing slot reads an index that moves with the count, and
+      # one a count can leave empty is unfilled too: `|a = 0, z|` over a block type `(Integer, *String)` has `z`
+      # the `Integer` when one value is yielded and a `String` when more are.
+      def varying_landing(supply, demand)
+        required, optional, rest, post = demand
+        slots = SlotLanding.range(supply.fewest, supply.most, required, optional, rest, post, strict: false).first
+        leading = required + optional
+        slots.each_with_index.map do |(indices, absent), slot|
+          firm = indices && indices.begin == indices.end && !(absent && slot >= leading)
+          firm ? indices.begin : SlotLanding::ABSENT
         end
       end
 

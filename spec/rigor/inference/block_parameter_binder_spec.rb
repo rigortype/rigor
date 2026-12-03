@@ -159,9 +159,57 @@ RSpec.describe Rigor::Inference::BlockParameterBinder do
         expect(bindings).to eq(a: integer_nominal, b: string_nominal, c: untyped, d: symbol_nominal)
       end
 
-      it "leaves a trailing positional the values do not reach at Dynamic[Top]" do
-        expect(bound("foo { |a, b, *r, z| z }", integer_nominal, string_nominal))
-          .to include(a: integer_nominal, b: string_nominal, z: untyped)
+      it "lands the last value in a trailing positional after an optional and a rest" do
+        expect(bound("foo { |a, b = 9, *r, z| z }", integer_nominal, string_nominal))
+          .to include(a: integer_nominal, b: untyped, z: string_nominal)
+      end
+
+      it "lands a numbered-parameter block's and an `it` block's values through the same kernel" do
+        landing = Rigor::Inference::SlotLanding
+        allow(landing).to receive(:fixed).and_call_original
+
+        expect(bound("foo { _1 + _2 }", integer_nominal, string_nominal)).to eq(_1: integer_nominal, _2: string_nominal)
+        expect(bound("foo { it }", integer_nominal, string_nominal)).to eq(it: integer_nominal)
+        expect(landing).to have_received(:fixed).with(2, 2, 0, false, 0, strict: false)
+        expect(landing).to have_received(:fixed).with(2, 1, 0, false, 0, strict: false)
+      end
+
+      describe "over a list that is not a count of values (VaryingBlockSupply)" do
+        def varying(*types, fewest:, most:)
+          Rigor::Inference::VaryingBlockSupply.new(types, fewest: fewest, most: most)
+        end
+
+        def bound_over(source, supply)
+          described_class.new(expected_param_types: supply).bind(parse_block(source))
+        end
+
+        it "floors a trailing positional whose index moves with the count" do
+          # `(Integer, *String)`: `z` is the Integer at one value and a String at more.
+          expect(bound_over("foo { |a = 0, z| z }", varying(integer_nominal, fewest: 1, most: nil)))
+            .to eq(a: integer_nominal, z: untyped)
+          # `(Integer, ?String, ?Symbol)`: `z` is the second value or the third.
+          supply = varying(integer_nominal, string_nominal, symbol_nominal, fewest: 1, most: 3)
+          expect(bound_over("foo { |a, *r, z| z }", supply)).to include(a: integer_nominal, z: untyped)
+        end
+
+        it "floors a trailing positional a count in the interval leaves empty" do
+          # `(Integer, ?String)`: `z` is the String at two values and nil at one.
+          expect(bound_over("foo { |a, *r, z| z }", varying(integer_nominal, string_nominal, fewest: 1, most: 2)))
+            .to include(a: integer_nominal, z: untyped)
+        end
+
+        it "binds the leading positionals by position, as a fixed list does" do
+          supply = varying(integer_nominal, string_nominal, symbol_nominal, fewest: 1, most: 3)
+
+          expect(bound_over("foo { |a, b, c = 1| a }", supply))
+            .to eq(a: integer_nominal, b: string_nominal, c: symbol_nominal)
+        end
+
+        it "reads the same types as a fixed count once the interval is one count" do
+          supply = varying(integer_nominal, string_nominal, symbol_nominal, fewest: 3, most: 3)
+
+          expect(bound_over("foo { |a, *r, z| z }", supply)).to include(a: integer_nominal, z: symbol_nominal)
+        end
       end
 
       it "destructures a trailing `(y, z)` group from the value that lands there" do

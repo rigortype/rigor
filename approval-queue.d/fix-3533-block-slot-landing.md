@@ -32,6 +32,21 @@ answer the binder should start using.
   all three forms go through one `#land`, so no form computes a landing itself. A block that is supplied no
   value skips the call. The allocation A/B is +0.01% over `lib` in three runs.
 
+- **A block type that yields a varying number of values** (review round 1). The probe hands the binder the
+  `required + optional` list, and the first push read its size as the count yielded. For a block type with an
+  optional, rest or trailing positional that is wrong, and a trailing slot then bound a precise type from the
+  wrong value: `{ |a = 0, z| z.upcase }` over `(Integer, *String)` reported `upcase` on `Integer`. (a) Thread
+  the whole `BlockSignature` to the binder: that is Y1 (#3485), ratified out of v0.5.0, and edits every block
+  entry builder. (b) Floor every trailing slot whenever the list might vary, with no word from the supplier:
+  the binder cannot tell, so it would floor the fixed case the issue asks to fix. (c) The supplier marks the
+  list: `VaryingBlockSupply`, an `Array` subclass carrying `fewest` and `most`, which every caller passes
+  through untouched. The binder asks `SlotLanding.range` and binds a slot only where every count lands the same
+  index there; a trailing slot whose index moves, or that a count leaves empty, binds `Dynamic[top]`. Leading
+  slots bind by position as before K1. Taken: it only says less than the first push, the fixed-count path is
+  unchanged, and the flat supply is the reason it cannot say more. Its cost is an `Array` subclass as a
+  side channel, which two list transformations and two agreement checks now have to respect; it goes when Y1
+  hands the binder a `BlockSignature`.
+
 ## Decision
 
 The options marked "Taken". #3631 settled the table's format and said the PR that fixes a site flips its row; this
@@ -42,4 +57,7 @@ the `Dynamic[top]` floor for ABSENT") and are listed under "Known limits" in the
 
 Restoring the row needs `ParameterShape` back, or an adapter that drives `BlockParameterBinder` with a lone Tuple
 per parameter list and reads whether it spread. The floors are each one expression: `positional_type_at` in
-`block_parameter_binder.rb`, the `nil` in `BlockAutoSplat.tuple_table`, and `bind_rest`.
+`block_parameter_binder.rb`, the `nil` in `BlockAutoSplat.tuple_table`, and `bind_rest`. `VaryingBlockSupply`
+(`block_signature.rb`) is built in `RbsDispatch.translate_block_positional_params` and read in
+`BlockParameterBinder#varying_landing`; `ClassKeyedBlockParams.rebind`, `StatementEvaluator#with_inject_accumulator`
+and the probe's two agreement checks keep it. Y1 replaces all of it.

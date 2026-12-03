@@ -83,7 +83,21 @@ module Rigor
       # that flows on, and asks this of each. A closure's body is entered, since its scope ends with it, and so is a
       # `(…)` or an interpolation, which the evaluator may type as a value. A `def`, class or module body has a frame
       # of its own.
-      def after_statement(node, scope, nesting = 0)
+      #
+      # Nothing floors in a frame no local of which holds a content fact, so such a statement is not walked: the
+      # walk runs once per statement the evaluator runs.
+      def after_statement(node, scope)
+        content_local?(scope) ? sweep(node, scope, 0) : scope
+      end
+
+      # Whether a local of the frame holds a literal shape. No early exit: a `return` out of the block allocates.
+      def content_local?(scope)
+        found = false
+        scope.locals.each_value { |type| found ||= AliasMutationFloor.literal_shape?(type) }
+        found
+      end
+
+      def sweep(node, scope, nesting)
         klass = node.class
         if klass == Prism::CallNode
           scope = frame_floor(node, receiver_floor(node, scope, nesting))
@@ -96,7 +110,7 @@ module Rigor
         nesting += 1 if CLOSURES.include?(klass)
         entered = nesting.positive? || VALUE_SEQUENCES.include?(klass)
         node.rigor_each_child do |child|
-          scope = after_statement(child, scope, nesting) if entered || !child.instance_of?(Prism::StatementsNode)
+          scope = sweep(child, scope, nesting) if entered || !child.instance_of?(Prism::StatementsNode)
         end
         scope
       end

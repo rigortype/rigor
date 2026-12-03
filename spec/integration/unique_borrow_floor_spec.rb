@@ -60,6 +60,11 @@ RSpec.describe "an argument another slot of the call may reach floors in the cal
         x.last
       end
 
+      def rest_then_last(*rest, x:)
+        rest.first << "s"
+        x.last
+      end
+
       def poke(v, *) = v << "s"
     RUBY
   end
@@ -119,6 +124,10 @@ RSpec.describe "an argument another slot of the call may reach floors in the cal
   it "is silent for a positional argument and a literal double splat's value" do
     expect(fired("a = [1]\nmixed(a, **{ y: a }).bytesize\n")).to eq([])
     expect(fired("a = [1]\nmixed_read(a, **{ x: a }).bytesize\n")).to eq([])
+  end
+
+  it "is silent for a positional argument and a double splat of a local hash that holds it" do
+    expect(fired("a = [1]\nh = { x: a }\nmixed_read(a, **h).bytesize\n")).to eq([])
   end
 
   it "is silent for a lambda literal that captures the local, in another slot" do
@@ -216,6 +225,17 @@ RSpec.describe "an argument another slot of the call may reach floors in the cal
 
     it "fires for a block-pass of a symbol once the local is handed on" do
       expect(fired("a = [1]\nlog = [a]\nwith_yield(a, &:succ).bytesize\nlog.size\n")).to eq([3])
+    end
+
+    it "fires for a container literal or a splat of another local once the local is handed on" do
+      expect(fired("a = [1]\nb = [2]\nlog = [a]\ninto_first(a, [b]).bytesize\nlog.size\n")).to eq([4])
+      body = "a = [1]\nb = [2]\nrest = [b]\nlog = [a]\nrest_then_last(*rest, x: a).bytesize\nlog.size\n"
+      expect(fired(body)).to eq([5])
+    end
+
+    it "fires for a nested block reading the outer block's parameter, and a def's parameter inside the block" do
+      expect(fired("a = [1]\nwith_yield(a) { |a| [0].each { a.succ } }.bytesize\n")).to eq([2])
+      expect(fired("a = [1]\nwith_yield(a) { def helper(a) = [0].map { a } }.bytesize\n")).to eq([2])
     end
 
     it "fires for a block whose own parameter has the local's name" do

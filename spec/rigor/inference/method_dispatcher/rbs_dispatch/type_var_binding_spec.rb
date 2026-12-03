@@ -21,6 +21,16 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::TypeVarBinding, 
         def last_class: [T] (*Integer, singleton(T)) { (T) -> void } -> void
         def two: [T] (T, Integer) -> T
         def kw_pair: [T] (T, ?T, **untyped) -> T
+        def pick_last: [T] (*T, T) -> T
+        def pick_ends: [T] (T, *T, T) -> T
+        def arr_last: [T] (*Integer, Array[T], T) -> T
+        def opt_arr: [T] (?Array[T], T) -> T
+        def pick: [T] (T, *T) -> T
+        def kw_t: [T] (T, k: T) -> T
+        def arr_t: [T] (Array[T], T) -> T
+        def class_and_value: [T] (singleton(T), T) { (T) -> void } -> T
+        def class_and_rest: [T] (singleton(T), *T) { (T) -> void } -> void
+        def two_classes: [T] (singleton(T), singleton(T)) { (T) -> void } -> void
       end
     RBS
   end
@@ -98,6 +108,116 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::TypeVarBinding, 
         dump_type(k.two("x", 1, 2))
         dump_type(k.two("x", 1))
       RUBY
+    end
+  end
+
+  # Review round 1 of #3649: a variable the overload also names where the binder reads nothing is bound from part of
+  # what flows into it. Each call below returns, in Ruby, a value the argument the binder reads does not cover.
+  describe "a variable the overload names beyond the positionals the binder reads" do
+    def analysed(source)
+      analyze(%(require "rigor/testing"\ninclude Rigor::Testing\nk = K.new\n#{source}), sig: { "k.rbs" => sig })
+    end
+
+    def dumps_and_rules(source)
+      diagnostics = analysed(source).diagnostics
+      dumps = diagnostics.select { |d| d.rule == "dump.type" }.map { |d| d.message.delete_prefix("dump_type: ") }
+      [dumps, diagnostics.map(&:rule) - ["dump.type"]]
+    end
+
+    {
+      "a rest before a trailing positional" => 'k.pick_last(:a, "s")',
+      "a rest between two positionals" => 'k.pick_ends(1, :a, "s")',
+      "a container before a trailing positional" => 'k.arr_last(1, [:a], "s")',
+      "an unfilled optional container" => 'k.opt_arr("s")',
+      "a rest after a leading positional" => 'k.pick(:a, "s")',
+      "a keyword" => 'k.kw_t(:a, k: "s")',
+      "a leading container" => 'k.arr_t([:a], "s")'
+    }.each do |shape, call|
+      it "leaves the variable unbound when the overload also names it in #{shape}" do
+        # Ruby may return the `:a` (or the element) the binder never read; `"s"` alone drew `to_proc` as undefined.
+        dumps, rules = dumps_and_rules(<<~RUBY)
+          x = #{call}
+          dump_type(x)
+          x.to_proc
+          puts "a" if x == :a
+        RUBY
+
+        expect(dumps).to eq(["Dynamic[top]"])
+        expect(rules).to be_empty
+      end
+    end
+
+    it "leaves the variable unbound when another of its positionals received an argument with no evidence" do
+      # Ruby: `vt(1, any)` may return `any`.
+      dumps, rules = dumps_and_rules(<<~RUBY)
+        def run(k, any)
+          x = K.new.vt(1, any)
+          dump_type(x)
+          x.upcase
+        end
+      RUBY
+
+      expect(dumps).to eq(["Dynamic[top]"])
+      expect(rules).to be_empty
+    end
+
+    it "still unions two positionals that both bind, and binds beside an unfilled optional" do
+      expect(dumped_types(<<~RUBY)).to eq([%("a" | 1), "1"])
+        dump_type(k.vt(1, "a"))
+        dump_type(k.pair(1))
+      RUBY
+    end
+
+    it "reads a bare `T` beside `singleton(T)` on the return path, and binds no block parameter from the class alone" do
+      # Ruby: the block may be yielded the `1`.
+      expect(dumped_types(<<~RUBY)).to eq(["1 | String", "Dynamic[top]"])
+        dump_type(k.class_and_value(String, 1) { |v| dump_type(v) })
+      RUBY
+    end
+
+    it "binds no block parameter from one class when the other `singleton(T)` received no class" do
+      # Ruby: `any` may be another class, whose instances the block is yielded too.
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[top]", "Integer | String"])
+        def run(any)
+          K.new.two_classes(String, any) { |v| dump_type(v) }
+          K.new.two_classes(String, Integer) { |v| dump_type(v) }
+        end
+      RUBY
+    end
+
+    it "binds no block parameter from a class when a rest names the variable too" do
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[top]"])
+        k.class_and_rest(String, 1) { |v| dump_type(v) }
+      RUBY
+    end
+  end
+
+  describe "the open-count test, called as the binder calls it" do
+    let(:combinator) { Rigor::Type::Combinator }
+    let(:one) { combinator.constant_of(1) }
+
+    def call_node(source) = Prism.parse(source).value.statements.body.first
+
+    it "binds across a keyword hash with a plain pair, which is certain to land as one positional" do
+      # Ruby: `pair(1, k: 2)` passes `{ k: 2 }` second to a method that declares no keywords.
+      method_type = RBS::Parser.parse_method_type("[T] (T, ?T) -> T")
+      hash = combinator.nominal_of("Hash")
+      bindings = described_class.send(:arg_type_var_bindings, method_type, {}, [one, hash], nil,
+                                      call_node("m(1, k: 2)"))
+
+      expect(bindings).to eq(T: combinator.union(one, hash))
+    end
+
+    it "binds no `singleton(T)` across a splat" do
+      method_type = RBS::Parser.parse_method_type("[T] (Integer, singleton(T)) { (T) -> void } -> void")
+      args = [one, combinator.singleton_of("String")]
+      bind = lambda do |source|
+        described_class.send(:singleton_bindings, method_type, method_type.type, args, [:T], {}, nil,
+                             call_node(source))
+      end
+
+      expect(bind.call("m(*xs, String)")).to be_empty
+      expect(bind.call("m(1, String)")).to eq(T: combinator.nominal_of("String"))
     end
   end
 

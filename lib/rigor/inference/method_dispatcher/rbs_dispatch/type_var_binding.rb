@@ -300,20 +300,71 @@ module Rigor
               return EMPTY_TYPE_VARS unless fun.respond_to?(:required_positionals)
 
               bindings = nil
+              unread = nil
               each_landed(fun, args, call_node) do |param, arg|
                 name, bound = param_binding(param, arg, declared, type_vars)
                 if name.nil?
                   name, bound = singleton_param_binding(method_type, param, arg, declared, type_vars,
                                                         environment)
-                  next if name && class_factory_argument?(call_node)
+                  name = nil if name && class_factory_argument?(call_node)
                 end
-                next if name.nil?
+                next (unread ||= []) << param if name.nil?
 
                 bound = Type::Combinator.widen_value_pinned(bound) if upper_bounded?(method_type, name)
                 bindings ||= {}
                 bindings[name] = bindings.key?(name) ? Type::Combinator.union(bindings[name], bound) : bound
               end
-              bindings || EMPTY_TYPE_VARS
+              wholly_read(bindings, fun, unread, true)
+            end
+
+            # The bindings whose variable every parameter naming it was read for (#3532, review round 1). A variable
+            # the overload also names where the binder reads nothing would be bound from part of what flows into
+            # it: `[T] (*T, T) -> T` called as `pick_last(:a, "s")` may return `:a`, and binding `T` to `"s"` reported
+            # `to_proc` as undefined on it. So a variable is dropped, and degrades as an unbound one does, when the
+            # overload names it
+            #
+            # * in a rest positional, a keyword or a keyword rest ({#named_outside_positionals?});
+            # * in a positional of a shape the binder does not read ({#read_shape?}): inside a container
+            #   (`[T] (Array[T], T)`), or, on the block-parameter path (`bare` false), as a bare `T`;
+            # * in a positional an argument landed in and bound nothing from (`unread`): a `Dynamic[top]` argument,
+            #   a `Range` that names no element, a class object the bound does not admit.
+            #
+            # A positional no argument lands in (an unfilled optional) of a shape the binder reads does not drop the
+            # variable: `[T] (T, ?T) -> T` called with one argument binds it.
+            def wholly_read(bindings, fun, unread, bare)
+              return EMPTY_TYPE_VARS if bindings.nil?
+
+              bindings.delete_if { |name, _bound| partly_read?(fun, name, unread, bare) }
+            end
+
+            def partly_read?(fun, name, unread, bare)
+              return true if named_outside_positionals?(fun, name)
+              return true if unread&.any? { |param| names_variable?(param.type, name) }
+
+              [fun.required_positionals, fun.optional_positionals, fun.trailing_positionals].any? do |params|
+                params.any? { |param| names_variable?(param.type, name) && !read_shape?(param.type, name, bare) }
+              end
+            end
+
+            # Whether `type` names the variable: anywhere inside it, or as the `singleton(T)` RBS parses as a class
+            # singleton named `T` ({#singleton_variable_name}), which {#mentions_variable?} does not see.
+            def names_variable?(type, name)
+              singleton_of?(type, name) || mentions_variable?(type, name)
+            end
+
+            def singleton_of?(type, name)
+              type.is_a?(RBS::Types::ClassSingleton) && type.name.namespace.empty? && type.name.name == name
+            end
+
+            # Whether a positional of this type is one the binder reads `name` from: `singleton(T)` on both paths,
+            # and on the argument path (`bare`) a bare `T` or the `Range[T]` of {#range_element_binding}.
+            def read_shape?(type, name, bare)
+              return true if singleton_of?(type, name)
+              return false unless bare
+              return type.name == name if type.is_a?(RBS::Types::Variable)
+
+              type.is_a?(RBS::Types::ClassInstance) && RANGE_TYPE_NAMES.include?(type.name.to_s) &&
+                type.args.size == 1 && type.args.first.is_a?(RBS::Types::Variable) && type.args.first.name == name
             end
 
             # ADR-116 WD15 (#3532) — yields each positional parameter of `fun` with the argument Ruby lands in it,
@@ -663,14 +714,15 @@ module Rigor
 
             def singleton_bindings(method_type, fun, args, declared, type_vars, environment, call_node = nil)
               bindings = nil
+              unread = nil
               each_landed(fun, args, call_node) do |param, arg|
                 name, bound = singleton_param_binding(method_type, param, arg, declared, type_vars, environment)
-                next if name.nil?
+                next (unread ||= []) << param if name.nil?
 
                 bindings ||= {}
                 bindings[name] = bindings.key?(name) ? Type::Combinator.union(bindings[name], bound) : bound
               end
-              bindings || EMPTY_TYPE_VARS
+              wholly_read(bindings, fun, unread, false)
             end
           end
         end

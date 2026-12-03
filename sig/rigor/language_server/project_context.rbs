@@ -8,9 +8,11 @@ module Rigor
 
       # authored: the parse comes back out of a `PositionIndexCache` slot, a `Struct` member sig-gen reads as untyped (#1150); every slot's parse is `Prism.parse`'s result.
       def parse_for: (String path, untyped entry) -> Prism::ParseResult
-
     end
 
+    # The position providers and the buffer table have no signature file of their own yet. The rows below are what
+    # `rigor sig-gen` proposes for the constructors and readers the position-index cache's callers go through; they
+    # sit here until a provider gets its own file.
     class HoverProvider
       def initialize: (buffer_table: BufferTable, project_context: ProjectContext, ?renderer: untyped) -> void
     end

@@ -24,11 +24,14 @@ ledger yet.
 - **What the token covers.** (a) Only the paths a buffer's fold read: needs a per-fold read set the fold does not
   produce before the ledger (S5a). (b) Every configured file, which is what the buffer fold reads today
   (`discovered_project_index_incremental` digests each configured path): a superset, so a file no request depends
-  on still invalidates every index when its bytes move. (b) costs hits and never serves a stale answer.
+  on still invalidates every index when its bytes move. (b) costs hits and never serves a stale answer. It also
+  costs one `File.stat` per configured file on every position request, and a full hash of every configured file
+  on every request while each one's mtime is a whole second (WD7's coarse-timestamp rule, until #1586).
 - **The receipt's external rows.** (a) None until S3: a plugin that reads a file through `Plugin::IoBoundary`
   while a position is typed would be served across a change to that file. (b) The descriptor rows `IoBoundary`
   already produces for ADR-45, attributed to the slot while its index is built and while a later request types
-  against it, and tested with `Cache::Descriptor#fresh?`.
+  against it, and tested with `Cache::Descriptor#fresh?`. A `:stat` row carries its run's recording instant, so
+  the receipt keeps the earliest row per file and comparator; otherwise it grows by a row per request.
 
 ## Decision
 

@@ -57,10 +57,11 @@ module Rigor
         kinds = enabled_kinds(settings)
         return [] if kinds.empty?
 
-        parse_result = @project_context.parse_for(path, entry)
-        return [] unless parse_result.errors.empty?
+        return [] unless @project_context.parse_for(path, entry).errors.empty?
 
         @project_context.with_scope_index(path, entry) do |position|
+          # The nodes come from the parse the index was built over, which is the one that keys it.
+          parse_result = position.parse_result
           Collector.new(index: position.index, kinds: kinds, range: range, environment: position.scope.environment,
                         comments: parse_result.comments, line_index: LineIndex.new(entry.bytes))
                    .collect(parse_result.value)

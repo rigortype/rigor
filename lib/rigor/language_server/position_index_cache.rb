@@ -13,20 +13,21 @@ module Rigor
     # ADR-134 WD7 — the world a position request types against, as one comparable value: the tier-1 ("stat")
     # comparable of the position-index cache, exported so that no consumer assembles a key of its own.
     #
-    # Two tokens are equal exactly when a request typed under one reads the same project inputs as a request typed
-    # under the other: the same `Environment` and project scan objects (the RBS universe, the plugin surface and the
-    # dependency-source index are rebuilt whole, so identity is their comparison), a configuration and `effects:`
-    # identity of the same content, and the same bytes at every configured path, in the same order. It says nothing
-    # about an open buffer: a buffer is compared by its entry's identity, and an unsaved buffer other than the
-    # request's own is not an input of a request (ADR-124 WD2).
+    # A token is what an uncached request reads now, under ADR-87's stat premise: the `Environment` and project scan
+    # objects (the RBS universe, the plugin surface and the dependency-source index are rebuilt whole, so identity is
+    # their comparison), the configuration's content with its `effects:` identity, and the bytes at every configured
+    # path, in fold order. Two tokens are equal when those are the same, and that is all a token says. It is not a
+    # freshness check for an answer: a file a plugin read while a position was typed is not in the token, and the
+    # cache holds those reads in each slot's receipt ({PositionIndexCache}). It says nothing about an open buffer
+    # either: a buffer is compared by its entry's identity, and an unsaved buffer other than the request's own is
+    # not an input of a request (ADR-124 WD2).
     #
-    # A token is read from {ProjectContext#world_token}; it is never built by a consumer.
+    # A token is read from {ProjectContext#world_token}; it is never built by a consumer, and a consumer compares
+    # tokens with `==` and reads no member but {#files}.
     class WorldToken
       # @return the path each configured file was read at, in fold order, mapped to its content digest (nil for a
       #   file that could not be read).
       attr_reader :files
-
-      attr_reader :environment, :project_scan, :configuration
 
       def initialize(environment:, project_scan:, configuration:, files:)
         @environment = environment
@@ -48,6 +49,10 @@ module Rigor
       def hash
         [environment.object_id, project_scan.object_id, configuration, files].hash
       end
+
+      protected
+
+      attr_reader :environment, :project_scan, :configuration
     end
 
     # ADR-134 WD7, tier 1 — produces the {WorldToken}. It keeps one ADR-87 stat record per configured path
@@ -82,6 +87,12 @@ module Rigor
         candidate = WorldToken.new(environment: environment, project_scan: project_scan,
                                    configuration: configuration_content(configuration), files: files_at(paths))
         @token = candidate == @token ? @token : candidate
+      end
+
+      # Lets go of the last token, which holds the environment and the project scan it was read under. The stat
+      # records stay: they describe files, not a world.
+      def release
+        @token = nil
       end
 
       private
@@ -164,7 +175,7 @@ module Rigor
       # The most documents a server holds a slot for; the least recently used goes first.
       MAX_ENTRIES = 8
 
-      Slot = Struct.new(:buffer, :target_ruby, :parse_result, :token, :position, :reads, :receipt, :receipt_rows)
+      Slot = Struct.new(:buffer, :target_ruby, :parse_result, :token, :position, :reads, :receipt, :receipt_size)
       private_constant :Slot
 
       # @param seeded_scope — `seeded_scope.call(path:, bytes:)` answers the scope a buffer's nodes are typed from
@@ -203,6 +214,15 @@ module Rigor
         note_reads(slot, reads) if slot && reads && !reads.empty?
       end
 
+      # Drops every index and keeps the parses: the world the indexes were typed under is gone
+      # ({ProjectContext#invalidate!}), and an index keeps that world's environment and project scan alive. A parse
+      # reads the buffer alone.
+      def forget_indexes
+        @world = nil
+        @slots.each_value { |slot| drop_index(slot) }
+        nil
+      end
+
       # Drops every slot whose buffer entry is not among `buffers`: a document that was closed, or whose buffer a
       # change superseded.
       def retain(buffers)
@@ -213,17 +233,23 @@ module Rigor
 
       private
 
-      # A new Array only when a row is new, so the receipt's descriptor is rebuilt only then.
+      # The receipt holds one row per file and comparator, or per listing: the earliest. Every request is its own
+      # run, so a `:stat` row for an unmoved file differs from the last request's by its recording instant alone,
+      # and the earliest row is the one that describes the bytes the index was built from and goes stale first.
       def note_reads(slot, reads)
-        fresh = reads - slot.reads
-        slot.reads += fresh.uniq unless fresh.empty?
+        held = slot.reads
+        reads.each { |row| held[row_slot(row)] ||= row }
+      end
+
+      def row_slot(row)
+        row.is_a?(Cache::Descriptor::GlobEntry) ? row.slot_key : [row.path, row.comparator]
       end
 
       def slot_for(path, buffer, target_ruby)
         slot = @slots.delete(buffer.uri)
         unless slot && slot.buffer.equal?(buffer) && slot.target_ruby == target_ruby
           parse_result = Prism.parse(buffer.bytes, filepath: path, version: target_ruby)
-          slot = Slot.new(buffer, target_ruby, parse_result, nil, nil, [])
+          slot = Slot.new(buffer, target_ruby, parse_result, nil, nil, {})
         end
         @slots[buffer.uri] = slot
         @slots.shift while @slots.size > MAX_ENTRIES
@@ -237,22 +263,21 @@ module Rigor
         position if position && slot.token == token && receipt_fresh?(slot)
       end
 
-      # The receipt's rows as one descriptor, rebuilt when a request added a row.
+      # The receipt's rows as one descriptor, rebuilt when a request added a row (rows are added, never replaced).
       def receipt_fresh?(slot)
         reads = slot.reads
         return true if reads.empty?
 
-        unless slot.receipt_rows.equal?(reads)
-          globs, files = reads.partition { |row| row.is_a?(Cache::Descriptor::GlobEntry) }
+        unless slot.receipt_size == reads.size
+          globs, files = reads.values.partition { |row| row.is_a?(Cache::Descriptor::GlobEntry) }
           slot.receipt = Cache::Descriptor.new(files: files, globs: globs)
-          slot.receipt_rows = reads
+          slot.receipt_size = reads.size
         end
         slot.receipt.fresh?
       end
 
       def rebuilt(path, slot, token)
-        slot.position = nil
-        slot.reads = []
+        drop_index(slot)
         slot.token = token
         slot.position = build(path, slot)
       end
@@ -270,12 +295,16 @@ module Rigor
         return if token.equal?(@world)
 
         @world = token
-        @slots.each_value do |slot|
-          next if slot.position.nil? || slot.token == token
+        @slots.each_value { |slot| drop_index(slot) unless slot.position.nil? || slot.token == token }
+      end
 
-          slot.position = nil
-          slot.reads = []
-        end
+      # The index goes with its receipt: the rows describe what that index read.
+      def drop_index(slot)
+        slot.position = nil
+        slot.token = nil
+        slot.reads = {}
+        slot.receipt = nil
+        slot.receipt_size = nil
       end
     end
   end

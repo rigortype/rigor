@@ -5,8 +5,6 @@ module Rigor
       def initialize: (environment: Rigor::Environment, project_scan: Rigor::Analysis::ProjectScan, configuration: untyped, files: Hash[String, String?]) -> void
       def hash: () -> Integer
       def files: () -> Hash[String, String | nil]
-      def environment: () -> Rigor::Environment
-      def project_scan: () -> Rigor::Analysis::ProjectScan
     end
 
     # What a position request reads of one buffer.
@@ -16,17 +14,45 @@ module Rigor
       # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
       attr_reader scope: Rigor::Scope
       # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
-      attr_reader index: untyped
+      attr_reader index: Hash[untyped, Rigor::Scope]
 
       # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
-      def self.new: (parse_result: Prism::ParseResult, scope: Rigor::Scope, index: untyped) -> instance
-                  | (Prism::ParseResult parse_result, Rigor::Scope scope, untyped index) -> instance
+      def self.new: (parse_result: Prism::ParseResult, scope: Rigor::Scope, index: Hash[untyped, Rigor::Scope]) -> instance
+                  | (Prism::ParseResult parse_result, Rigor::Scope scope, Hash[untyped, Rigor::Scope] index) -> instance
     end
 
     class PositionIndexCache
       def initialize: (seeded_scope: untyped) -> void
       def size: () -> Integer
       def retain: (untyped) -> nil
+
+      private
+
+      # authored: the slot comes out of the `@slots` Hash or is built here; sig-gen reads the Hash's values as untyped, and every value written is a `Slot`.
+      def slot_for: (String path, untyped buffer, untyped target_ruby) -> Slot
+      def served: (Slot slot, untyped token) -> PositionIndex?
+      def rebuilt: (String path, Slot slot, untyped token) -> PositionIndex
+      def build: (String path, Slot slot) -> PositionIndex
+      def note_reads: (Slot slot, Array[untyped] reads) -> void
+      def drop_index: (Slot slot) -> void
+
+      public
+
+      # One open document's slot.
+      class Slot < Struct[untyped]
+        # sig-gen gap: #1183 — sig-gen emits `Struct.new` member readers and writers untyped; the shape is hand-written.
+        attr_accessor parse_result: Prism::ParseResult
+        # sig-gen gap: #1183 — sig-gen emits `Struct.new` member readers and writers untyped; the shape is hand-written.
+        attr_accessor token: WorldToken?
+        # sig-gen gap: #1183 — sig-gen emits `Struct.new` member readers and writers untyped; the shape is hand-written.
+        attr_accessor position: PositionIndex?
+        # sig-gen gap: #1183 — sig-gen emits `Struct.new` member readers and writers untyped; the shape is hand-written.
+        attr_accessor reads: Hash[untyped, untyped]
+        # sig-gen gap: #1183 — sig-gen emits `Struct.new` member readers and writers untyped; the shape is hand-written.
+        attr_accessor receipt: Rigor::Cache::Descriptor?
+        # sig-gen gap: #1183 — sig-gen emits `Struct.new` member readers and writers untyped; the shape is hand-written.
+        attr_accessor receipt_size: Integer?
+      end
     end
   end
 end

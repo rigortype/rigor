@@ -70,10 +70,11 @@ A request that types its buffer — `hover`, `inlayHint`, `codeAction`, `signatu
 - Inside the scope a file that a discovery handle names MUST be parsed at most once per request, as it is once per
   `rigor check` run.
 - The scope MUST NOT outlive its request. It is opened when the server dispatches the request and closed when the
-  request returns or raises, and the thread's run-scoped slots are released then. No digest, stat or resolver memo
-  is reused from one request to the next, so a file edited on disk between two requests is read again by the
-  second. What a request may reuse from an earlier one is the position-index cache's (§ "The position-index
-  cache"), which holds no run of its own, and no parse is reused across buffer versions.
+  request returns or raises, and the thread's run-scoped slots are released then. No run-scoped digest, stat or
+  resolver memo is reused from one request to the next. What a request may reuse from an earlier one is the
+  position-index cache's (§ "The position-index cache"), which holds no run of its own: its slots, and the
+  `WorldWatch`'s stat record of each configured file, which every request revalidates against the file's current
+  stat before it trusts the recorded digest. No parse is reused across buffer versions.
 - A request MUST answer what `rigor check` answers for the same code. It differs from the answer it gave with no
   scope only where the resolver rehydrates a def's recorded `Module.nesting`: a def in a compact `class Outer::Flat`
   body no longer reads `Outer`'s constants, as Ruby does not. Elsewhere the scope changes how often a file is parsed,
@@ -97,13 +98,15 @@ The server keeps, per open document, the parse of the document's current buffer 
   `didChange`, so a slot never serves another version of its document. No key is assembled from a URI, a version
   or the context's generation.
 - **The index is served only under the world token it was built under.** The token
-  (`ProjectContext#world_token`, a `WorldToken`) is the one value that says which project inputs a position
-  request reads: the `Environment` and the project scan, compared by identity; the configuration's content and
-  its `effects:` identity; and the content digest of every configured file, in fold order. A consumer that keeps
-  an answer across requests MUST compare tokens and MUST NOT assemble a key of its own. The token says nothing
-  about open buffers: an unsaved buffer other than the request's own is not an input of a request
-  ([ADR-124](../adr/124-editor-publish-cross-file-discovery.md) WD2), and reaches the world only when it moves
-  the required-feature set, which rebuilds the environment.
+  (`ProjectContext#world_token`, a `WorldToken`) is what an uncached position request reads of the project now:
+  the `Environment` and the project scan, compared by identity; the configuration's content and its `effects:`
+  identity; and the content digest of every configured file, in fold order. Equal tokens mean those inputs are
+  the same and nothing more. The token is not a freshness check for an answer kept under it: a file a plugin
+  read while a position was typed is in the slot's receipt, not in the token, and a consumer that keeps an answer
+  of its own holds its own record of such reads. A consumer MUST compare tokens and MUST NOT assemble a key of
+  its own. The token says nothing about open buffers: an unsaved buffer other than the request's own is not an
+  input of a request ([ADR-124](../adr/124-editor-publish-cross-file-discovery.md) WD2), and reaches the world
+  only when it moves the required-feature set, which rebuilds the environment.
 - **Freshness is the stat tier.** Each configured file's digest is held as an ADR-87 stat pack, taken inside the
   request scope, so its recording instant is the request's start. An unmoved, settled tuple is one `File::Stat`;
   a moved or racy tuple re-hashes that file; `cache.validation: digest` re-hashes every file on every request.
@@ -111,13 +114,15 @@ The server keeps, per open document, the parse of the document's current buffer 
   configured file's mtime is a whole second.
 - **The receipt is coarse.** A moved token is a miss and the index is rebuilt; there is no world diff and no row
   test. Besides the token, the receipt holds the rows of every plugin read made through `Plugin::IoBoundary` while
-  the index was built and while any later request typed against it. A stale row is a miss.
+  the index was built and while any later request typed against it: one row per file and comparator, or per
+  listing, the earliest, so the receipt does not grow with the number of requests. A stale row is a miss.
 - **A cached index is built and read only inside a request scope.** A call made outside one builds the index for
   that call and keeps nothing.
 - **Retention.** One slot per open document, for its current buffer only. A slot MUST be dropped when its document
   closes and when a change supersedes its buffer, and the cache holds slots for at most
   `PositionIndexCache::MAX_ENTRIES` documents, the least recently used going first. The first request under a new
-  token drops every index built under another.
+  token drops every index built under another, and a world reset (`ProjectContext#invalidate!`) drops every index at
+  once, with the tokens that hold the old environment. The parses stay.
 - The discovery fold's refreshed bundles replace the ones the context holds, so a file whose bytes moved on disk
   is re-walked by one fold. The buffer's own file keeps the bundle held for its bytes on disk.
 - `hover`, `inlayHint`, `completion` and `signatureHelp` read the index. `completion` and `signatureHelp` read it

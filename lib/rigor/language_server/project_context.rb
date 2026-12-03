@@ -220,10 +220,12 @@ module Rigor
         @positions.with_index(path, entry, target_ruby: configuration.target_ruby, token: token, &)
       end
 
-      # ADR-134 WD7 — the {WorldToken}: the one value that says which project inputs a position request reads now.
-      # Two reads answer equal tokens exactly when no configured file's bytes, no configuration or `effects:` content,
-      # and neither the environment nor the project scan moved between them. A consumer that keeps an answer across
-      # requests compares tokens; it does not assemble a key from a generation, a URI or a version.
+      # ADR-134 WD7 — the {WorldToken}: what an uncached position request reads of the project now. Two reads answer
+      # equal tokens when the environment and the project scan are the same objects and the configuration's content,
+      # its `effects:` identity and every configured file's bytes are the same. The token does not say that an answer
+      # kept under it is fresh: what a plugin read through `Plugin::IoBoundary` is in the position-index cache's
+      # receipt, not here. A consumer that keeps an answer across requests compares tokens, holds its own record of
+      # any other read, and does not assemble a key from a generation, a URI or a version.
       #
       # Read inside a request scope, the token is taken at the request's recording instant. Outside one it opens a
       # digest run for the read.
@@ -347,6 +349,11 @@ module Rigor
         @incremental_session = nil
         @session_primed = false
         @primed_key = nil
+        # ADR-134 WD7 — an index typed under the old world keeps its environment and project scan alive, so the
+        # indexes and the last token go now and not at the next position request. Neither holder is a world field:
+        # the parses and the stat records stay.
+        @positions.forget_indexes
+        @world_watch.release
         # Cache store stays — it's content-addressed; a stale env build won't be served because the file
         # digest mixed into the cache key has changed.
         nil

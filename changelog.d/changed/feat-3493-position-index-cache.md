@@ -1,4 +1,4 @@
 - **[lsp]** `rigor lsp` now keeps each open document's parse and scope index between requests, so a repeated hover, inlay hint, completion or signature help on an unchanged buffer no longer re-types the file. ([#3629](https://github.com/rigortype/rigor/pull/3629))
   - On a 2,351-line file a warm hover went from 415 ms to 2.8 ms, and inlay hints over 60 lines from 420 ms to 8.3 ms.
-  - The index is rebuilt after an edit to the buffer, after any configured file's bytes change on disk, and after a configuration reload or a watched-file notification; the server holds an index for at most 8 documents.
+  - The index is rebuilt after an edit to the buffer, after any configured file's bytes change on disk, after a watched-file notification, and after a configuration reload that changed its content or its `effects:` block; the server holds an index for at most 8 documents.
   - Inlay hints stay off by default.

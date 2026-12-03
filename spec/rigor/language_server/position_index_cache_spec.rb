@@ -294,6 +294,19 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
       expect(builds.call).to eq(2)
     end
 
+    it "parses the buffer again when the target Ruby moves" do
+      loaded = configuration("target_ruby" => "3.3")
+      context = Rigor::LanguageServer::ProjectContext.new(configuration: loaded, configuration_loader: -> { loaded })
+      entry = Rigor::LanguageServer::BufferTable.new.open(uri: uri, bytes: main_source, version: 1)
+      parsed = context.parse_for(main_path, entry)
+      expect(context.parse_for(main_path, entry).equal?(parsed)).to be(true)
+
+      loaded = configuration("target_ruby" => "3.4")
+      context.send(:reload_configuration)
+
+      expect(context.parse_for(main_path, entry).equal?(parsed)).to be(false)
+    end
+
     it "rebuilds after workspace/didChangeConfiguration" do
       server = build_server
       builds = count_index_builds
@@ -454,6 +467,27 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
       expect(hashed).to include("maker.rb", "lib.rb", "other.rb", "main.rb")
     end
 
+    # The whole-second rule reads the files configured now: a file that left the configuration is not one of them.
+    it "forgets the record of a file that is no longer configured" do
+      server = build_server
+      whole = Time.at(Time.now.to_i - 60)
+      settled = Time.at(Time.now.to_i - 60, 123_456_789, :nsec)
+      Dir[File.join(dir, "lib", "*.rb")].each { |path| File.utime(whole, whole, path) }
+      File.utime(settled, settled, File.join(dir, "lib/other.rb"))
+      hover(server, "made =")
+      hashed = hashed_files
+      hover(server, "made =")
+      expect(hashed).to be_empty
+
+      FileUtils.rm(File.join(dir, "lib/other.rb"))
+      server.dispatch("workspace/didChangeWatchedFiles", { changes: [] })
+      hover(server, "made =")
+      hashed.clear
+      hover(server, "made =")
+
+      expect(hashed).to include("maker.rb", "lib.rb", "main.rb")
+    end
+
     it "re-hashes a touched file once, then validates it by its stat again" do
       server = build_server
       hover(server, "made =")
@@ -551,6 +585,50 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
                               uri_of("lib/extra.rb") => [index, Prism::ParseResult])
     end
 
+    it "drops every index when the world is reset, before any further request, and keeps the parses" do
+      server = build_server
+      open_document(server, "lib/extra.rb", "x = 1\nx\n")
+      hover(server, "made =")
+      hover_x(server, "lib/extra.rb")
+      held = slots(server).instance_variable_get(:@slots)
+      held.each_value { |slot| slot.reads[:row] = :held }
+
+      server.project_context.invalidate!
+
+      kept = held.values.map { |slot| [slot.position.class, slot.token.class, slot.reads, slot.parse_result.class] }
+      expect(kept).to eq([[NilClass, NilClass, {}, Prism::ParseResult]] * 2)
+      # Neither holder keeps the old environment alive through a token.
+      expect(slots(server).instance_variable_get(:@world).nil?).to be(true)
+      watch = server.project_context.instance_variable_get(:@world_watch)
+      expect(watch.instance_variable_get(:@token).nil?).to be(true)
+    end
+
+    it "drops the receipt of an index built under another world with it" do
+      server = build_server
+      open_document(server, "lib/extra.rb", "x = 1\nx\n")
+      hover(server, "made =")
+      held = slots(server).instance_variable_get(:@slots)
+      held.fetch(uri).reads[:row] = :held
+      allow(server.project_context).to receive(:world_token).and_return(Object.new)
+
+      hover_x(server, "lib/extra.rb")
+
+      expect([held.fetch(uri).position.class, held.fetch(uri).reads]).to eq([NilClass, {}])
+    end
+
+    # A fold that outlives a reset holds the bundles of the world before it.
+    it "does not adopt a fold's bundles into a world that was reset while the fold ran" do
+      context = Rigor::LanguageServer::ProjectContext.new(configuration: configuration)
+      context.send(:discovery_bundles)
+      allow(Rigor::Protection::DiscoverySeed).to receive(:fold_for_buffer).and_wrap_original do |original, **kwargs|
+        original.call(**kwargs).tap { context.invalidate! }
+      end
+
+      context.seeded_scope_for(path: main_path, bytes: main_source)
+
+      expect(context.instance_variable_get(:@discovery_bundles)).to be_nil
+    end
+
     # ADR-134 WD7: the fold's refreshed bundles replace the context's, so a file saved once is re-walked once.
     it "adopts the bundle a fold refreshed, and keeps the on-disk bundle of the buffer's own file" do
       server = build_server
@@ -600,7 +678,7 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
           cache.with_index(main_path, entry, target_ruby: nil, token: token, &block || ->(_) {})
         end
       end
-      [lookup, -> { builds }]
+      [lookup, -> { builds }, -> { cache.instance_variable_get(:@slots).fetch(uri) }]
     end
 
     it "rebuilds once a file a plugin read while the index was built has changed" do
@@ -622,6 +700,33 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
       expect(builds.call).to eq(1)
 
       File.write(schema, "v2 and longer")
+      lookup.call
+
+      expect(builds.call).to eq(2)
+    end
+
+    # Every request is its own run, and a `:stat` row carries its run's recording instant: the rows of two requests
+    # over an unmoved file differ. The receipt keeps one row per file, the earliest.
+    it "holds one row for a file however many requests read it, and that row is the first" do
+      lookup, builds, slot = lookups
+      read = ->(_position) { Rigor::Plugin::IoBoundary.new(policy: boundary.policy, plugin_id: "demo").read_file(schema) }
+      lookup.call(&read)
+      first = slot.call.reads.values
+
+      20.times { lookup.call(&read) }
+
+      expect(slot.call.reads.size).to eq(1)
+      expect(slot.call.reads.values.first.equal?(first.first)).to be(true)
+      expect(builds.call).to eq(1)
+    end
+
+    it "starts the receipt again with the index, so the request after a rebuild is a hit" do
+      lookup, builds = lookups(during_build: -> { boundary.read_file(schema) })
+      lookup.call
+      File.write(schema, "v2 and longer")
+      lookup.call
+      expect(builds.call).to eq(2)
+
       lookup.call
 
       expect(builds.call).to eq(2)
@@ -714,8 +819,8 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
     end
 
     def token_members(token)
-      { environment: token.environment, project_scan: token.project_scan, configuration: token.configuration,
-        files: token.files }
+      { environment: token.send(:environment), project_scan: token.send(:project_scan),
+        configuration: token.send(:configuration), files: token.files }
     end
 
     # ADR-134 I8 — every field `reset_world` clears is in the world: the token moves when it is rebuilt, or no

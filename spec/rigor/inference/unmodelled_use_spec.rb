@@ -30,6 +30,16 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
 
+    it "leaves a local typed as a nominal as it is" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[String]"])
+        def run
+          c = ARGV.dup
+          c.zz_no_such_method
+          dump_type(c)
+        end
+      RUBY
+    end
+
     it "floors where the call is an argument, a receiver, a condition or an element" do
       expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 4)
         #{grower}
@@ -259,7 +269,13 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors every local where a Binding is handed to other code" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 3)
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 4)
+        def receiver
+          a = [1]
+          binding.irb
+          dump_type(a)
+        end
+
         def argument(template)
           a = [1]
           template.result(binding)

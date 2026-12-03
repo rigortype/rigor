@@ -19,10 +19,10 @@ require "rigor/configuration"
 # its issue), `:design` (with its reason) or `:unclassified` (with its open question). When a fix makes the last drift
 # row of a `:drift` rule agree, the spec fails until that `RULES` row is deleted in the same pull request.
 #
-# {DispatchParity::RULES} is the starting content of `RbsDispatch::Reach::RULES` (the design record
-# `docs/notes/20261202-v050-design-rbs-dispatch.md` § "`Reach` and `RULES`"), kept here until slice S1 or P1′ gives it
-# a home in the engine.
-# rubocop:disable-next Metrics/ModuleLength -- two data tables, RULES and ROWS, grow by a row per fixture call
+# {DispatchParity::RULES} is the engine's `RbsDispatch::Reach::RULES` (the design record
+# `docs/notes/20261202-v050-design-rbs-dispatch.md` § "`Reach` and `RULES`"), which slice S1 (#3576) moved there from
+# this file; the spec holds the engine's table to the fixture (I4(c)).
+# rubocop:disable-next Metrics/ModuleLength -- the ROWS table grows by a row per fixture call
 module DispatchParity
   FIXTURE = File.expand_path("../../../integration/fixtures/dispatch_parity", __dir__)
   SOURCE = "lib/parity.rb"
@@ -32,82 +32,9 @@ module DispatchParity
   PROBE_MARKER = /\AP(\d)\z/
   KINDS = { drift: :issue, design: :reason, unclassified: :question }.freeze
 
-  # Every difference between the two paths. `return` and `probe` say what each path does; `kind` and its field say
-  # why the difference stands. A row no fixture row reads names why in `unobserved`.
-  RULES = {
-    imprecise_argument: {
-      kind: :drift, issue: 2823, return: "joins every gradual match (#521)",
-      probe: "positional: the first gradual match; keyword: what the matches agree on"
-    },
-    union_or_supertype_argument: {
-      kind: :drift, issue: 3531, return: "distributes per value (#2379); not under a keyword hash (#1869 item 3)",
-      probe: "selects once"
-    },
-    no_overload_takes_call: {
-      kind: :drift, issue: 3531, return: "#2429's block fallback, or decline",
-      probe: "`overloads.first` when every overload requires a block"
-    },
-    keyword_trigger: {
-      kind: :unclassified, question: "Q4", return: "distributes a `HashShape` keyword hash only",
-      probe: "distributes any keyword hash"
-    },
-    keyword_fall_through: {
-      kind: :design, reason: "a keyword hash with no union value selects as given on the return path",
-      return: "selection as given on `NOT_DISTRIBUTED`", probe: "terminal"
-    },
-    faceted_argument: {
-      kind: :design, reason: "#1350, #1750, #1782: the probe binds only what genuine matches agree on",
-      return: "member-wise, joined", probe: "genuine matches, every gradual match as the fallback"
-    },
-    splat: {
-      kind: :design, reason: "#1801: both paths hand the splat positions to the selector",
-      return: "`splats:` to the selector", probe: "`facet_matches` with the splats"
-    },
-    block_required: {
-      kind: :design, reason: "the return path reads the call's block; the probe runs only for a block",
-      return: "`!block_type.nil?`", probe: "`true`"
-    },
-    interface_accepting: {
-      kind: :design, reason: "ADR-130 WD3: the probe runs only for a block literal",
-      return: "`InterfaceShape.accepting` with the call's block", probe: "`InterfaceShape.accepting` with `block: true`"
-    },
-    method_level_variable_positions: {
-      kind: :design, reason: "#2845: a bare `T` in the probe would bind a value-pinned memo",
-      return: "block return, bare, `Range[A]`, `singleton(T)`", probe: "`singleton(T)` only"
-    },
-    self_substitution: {
-      kind: :design, reason: "#1130: a block may add values the receiver's type arguments do not cover",
-      return: "the verdict with the call's block, plus widening", probe: "the verdict with no block"
-    },
-    return_override: {
-      kind: :design, reason: "an override states the return, not the block", return: "answers the override",
-      probe: "binds"
-    },
-    inferred_return_member: {
-      kind: :design, reason: "#823: `inferred-return` withholds the return only", return: "declines",
-      probe: "binds"
-    },
-    private_member: {
-      kind: :unclassified, question: "Q17", return: "declines under `public_only`", probe: "binds"
-    },
-    identity_spaceship: {
-      kind: :design, reason: "#661: the envelope is a return-side answer", return: "`Integer?` envelope",
-      probe: "not asked"
-    },
-    union_receiver: {
-      kind: :design, reason: "a block binder cannot thread per-member parameters", return: "per member, joined",
-      probe: "all members equal, or nothing"
-    },
-    lookup_call_node: {
-      kind: :unclassified, question: "Q5", return: "lookup given `call_node`", probe: "lookup without it",
-      unobserved: "only the extend bridge reads `call_node` (`singleton_def_shadows_call?`; the return path's side " \
-                  "is row `extend_bridge_late_def`), and no `rbs_complete_extends:` module declares a block with " \
-                  "parameters for the probe to bind (design record Ev17, Q5)"
-    },
-    class_keyed_block_params: {
-      kind: :drift, issue: 2823, return: "-", probe: "`ClassKeyedBlockParams.rebind` applied"
-    }
-  }.freeze
+  # Every difference between the two paths (`RbsDispatch::Reach::RULES`). `return` and `probe` say what each path
+  # does; `kind` and its field say why the difference stands. A row no fixture row reads names why in `unobserved`.
+  RULES = Rigor::Inference::MethodDispatcher::RbsDispatch::Reach::RULES
 
   # Every `# row:` of the fixture. `rule` is the RULES row the call exercises (nil for a call that reads no
   # difference: an agreement baseline or a pinned rule of one path).

@@ -17,14 +17,21 @@ floor reaches, and four details the ADR leaves to the slice.
 ## Options and trade-offs
 
 - **Which definers void a core method.** Only a reopen and an included module flip the gate's rows. Taken: every
-  route ADR-135 WD4 lists that the discovery tables can answer by owner: a `def` on the class or on a module
-  anywhere on its ancestry (`Scope#user_def_through_ancestors`), a refinement of the class wherever a `using`
-  is, and a signature outside core and stdlib that declares the method whole. The last includes gem and
-  `rbs collection` signatures, not only the project's `sig/`: a core extension a gem signature declares has no
-  row either. Cost: `h.symbolize_keys` on a literal floors `h` in a Rails project though it does not mutate.
+  route ADR-135 WD4 lists that the discovery tables can answer by owner: a `def`, an `alias` or `alias_method`,
+  an `attr_*` and a literal `define_method` on the class or on a core ancestor of it (`module Kernel`,
+  `class Object`); a `def` in a named module prepended or included into the class
+  (`Scope#user_def_through_ancestors`); a refinement that reaches the class, wherever a `using` is; and a
+  signature outside core and stdlib that declares the method whole. The last includes gem and `rbs collection`
+  signatures, not only the project's `sig/`: a core extension a gem signature declares has no row either. Cost:
+  a reader such a signature declares floors its receiver though it does not mutate. For the literal
+  `define_method`, the discovery walk now records `Other.send(:define_method, :x) { }` as it records
+  `Other.define_method(:x) { }`, which also makes `Other#x` known to `call.undefined-method`. A string
+  `class_eval` and a `Module.new { def … }` given to `prepend` are not read (#3654).
 - **Per-object definitions.** `a.extend(M)`, `a.define_singleton_method`, `a.singleton_class`, `def a.m` and
   `class << a` floor `a` where the definition is made. The floor is sticky for a local that is not rebound, so
   no grant has to be withdrawn. Not doing it leaves five matrix rows stale under an issue this PR closes.
+- **How the call is spelled.** A literal `send`, `public_send` or `__send__` is read as the call it makes, and an
+  attribute write on the local (`a.zz += 1`, `a.zz ||= 1`, `a.zz, b = 1, 2`) as its reader and writer.
 - **Where in a statement the use may sit.** Today's opaque seams (`OpaqueMutation`) run only for a call the
   evaluator runs as a statement or types as a value, so `puts(xs.send(name))` is not floored. Taken for this
   floor: a second pass after each statement reads every call it holds, the bodies of its blocks and lambdas

@@ -3,6 +3,8 @@
 require_relative "../type"
 require_relative "multi_target_binder"
 require_relative "method_dispatcher"
+require_relative "array_conversion"
+require_relative "block_signature"
 
 module Rigor
   module Inference
@@ -25,7 +27,7 @@ module Rigor
     #
     # When the block may receive a single value (fewer than two required and trailing positionals), Ruby
     # destructures that value itself, so the slots above hold only when no declared type has an implicit
-    # `to_ary` ({MethodDispatcher::RbsDispatch.array_conversion_free?}); otherwise {.slots} answers nil and the
+    # `to_ary` ({ArrayConversion.array_conversion_free?}); otherwise {.slots} answers nil and the
     # index binds the `Dynamic[top]` floor.
     #
     # `StatementEvaluator` asks {.element_type} for the value a multi-target or splat index binds from, and hands
@@ -54,7 +56,7 @@ module Rigor
         params.size == 1 ? params.first : Type::Combinator.tuple_of(*params)
       end
 
-      def signature?(value) = value.is_a?(MethodDispatcher::RbsDispatch::BlockSignature)
+      def signature?(value) = value.is_a?(BlockSignature)
 
       # Binds `index_node` (a `MultiTargetNode` or a bare `SplatNode`) from `signature`, each slot through
       # `bind_one.(target, type, scope)`. Where {.slots} cannot read the slots, the whole index binds `Dynamic[top]`.
@@ -118,7 +120,7 @@ module Rigor
         types = [*signature.required, *signature.optional, *[signature.rest].compact, *signature.trailing]
         types.all? do |type|
           class_name = MultiTargetBinder.conversion_class_name(type)
-          !class_name.nil? && MethodDispatcher::RbsDispatch.array_conversion_free?(class_name, scope)
+          !class_name.nil? && ArrayConversion.array_conversion_free?(class_name, scope)
         end
       end
     end

@@ -133,9 +133,9 @@ RSpec.describe "OpenStruct (#1456)" do
     end
 
     # An accepted effect of the overlay's `method_missing`, pinned so a change to it is deliberate:
-    # `RbsDispatch#rbs_ancestry_array_conversion_free?` reads it as a possible implicit `to_ary`, so a multiple
-    # assignment from an `OpenStruct` no longer splits it as a single non-array value. That is the sound answer:
-    # `OpenStruct.new(to_ary: [7, 8])` answers `to_ary` through a field.
+    # `Inference::ArrayConversion`'s `rbs_ancestry_array_conversion_free?` reads it as a possible implicit `to_ary`,
+    # so a multiple assignment from an `OpenStruct` no longer splits it as a single non-array value. That is the
+    # sound answer: `OpenStruct.new(to_ary: [7, 8])` answers `to_ary` through a field.
     it "types a multiple assignment from an OpenStruct as Dynamic" do
       expect(dumped_types(<<~RUBY)).to eq(["Dynamic[top]", "Dynamic[top]"])
         o = OpenStruct.new(name: "x")

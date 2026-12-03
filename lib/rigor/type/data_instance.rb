@@ -18,8 +18,9 @@ module Rigor
     #
     # Member reads fold to the member's type (`Point.new(1, 2).x` -> `Constant[1]`); `[]`, `to_h`,
     # `deconstruct`, `deconstruct_keys`, `members`, and `with` project precisely. Methods this carrier
-    # does not fold project to the `Data` nominal (or the tagged class) through {RbsDispatch}'s
-    # `receiver_descriptor`, so non-member calls resolve without mis-firing undefined-method.
+    # does not fold project to the `Data` nominal (or the tagged class) through
+    # `RbsDispatch::ReceiverProjection.receiver_descriptor`, so non-member calls resolve without mis-firing
+    # undefined-method.
     #
     # Equality and hashing are structural over the (member -> type) map and the class name.
     #

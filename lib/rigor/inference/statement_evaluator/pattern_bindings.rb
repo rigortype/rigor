@@ -8,6 +8,7 @@ require_relative "../definer_resolution"
 require_relative "../error_info"
 require_relative "../method_dispatcher"
 require_relative "../multi_target_binder"
+require_relative "../array_conversion"
 require_relative "../narrowing"
 
 module Rigor
@@ -453,7 +454,7 @@ module Rigor
           return true unless pattern_decomposition_dispatch(type, :deconstruct, [], scope).nil?
 
           class_name = MultiTargetBinder.conversion_class_name(type)
-          class_name.nil? || !MethodDispatcher::RbsDispatch.array_conversion_free?(class_name, scope)
+          class_name.nil? || !ArrayConversion.array_conversion_free?(class_name, scope)
         end
 
         def decomposable_as_hash?(type, scope)

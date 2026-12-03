@@ -20,8 +20,9 @@ module Rigor
     #
     # That mutability-gating lives in the dispatch tier (`StructFolding`), not the carrier: the carrier
     # itself just records the member map. Like {DataInstance}, non-folded methods project to the
-    # `Struct` nominal (or the tagged class) through {RbsDispatch}'s `receiver_descriptor`, so non-member
-    # calls resolve without mis-firing undefined-method.
+    # `Struct` nominal (or the tagged class) through
+    # `RbsDispatch::ReceiverProjection.receiver_descriptor`, so non-member calls resolve without mis-firing
+    # undefined-method.
     #
     # Equality and hashing are structural over the (member -> type) map and the class name.
     #

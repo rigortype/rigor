@@ -17,6 +17,8 @@ require_relative "../../typing_state"
 require_relative "rbs_dispatch/method_lookup"
 require_relative "rbs_dispatch/type_var_binding"
 require_relative "rbs_dispatch/enumerable_sum"
+require_relative "rbs_dispatch/receiver_projection"
+require_relative "../block_signature"
 
 module Rigor
   module Inference
@@ -67,77 +69,6 @@ module Rigor
       # rubocop:disable-next Metrics/ModuleLength
       module RbsDispatch
         module_function
-
-        # Issue #1094 — the methods through which a value can answer Ruby's implicit `to_ary` conversion.
-        # Multiple assignment and block auto-splat convert through `rb_check_array_type`, which calls
-        # `to_ary` when defined and otherwise asks `respond_to_missing?`, dispatching to `method_missing`
-        # when that answers true — so a `Delegator` destructures its target without defining `to_ary`.
-        ARRAY_CONVERSION_HOOKS = %i[to_ary method_missing respond_to_missing?].freeze
-
-        # The owners whose declarations of those hooks are the defaults rather than an override:
-        # `BasicObject#method_missing` raises and `Kernel#respond_to_missing?` answers false.
-        ARRAY_CONVERSION_DEFAULT_OWNERS = %w[::BasicObject ::Object ::Kernel].freeze
-
-        # Core value classes whose instances never convert — the answer with no RBS environment to hand.
-        ARRAY_CONVERSION_FREE_CORE_CLASSES = %w[
-          Integer Float Symbol String Hash Range Regexp Proc NilClass TrueClass FalseClass
-        ].freeze
-
-        # The classes `Array` itself inherits from. A `Nominal[Object]` is routinely an array at runtime, so
-        # the RBS walk below, which reads the named class's own ancestry, cannot vouch for them.
-        ARRAY_SUPERCLASSES = %w[Object BasicObject].freeze
-
-        # Issue #1094 — whether an instance of `class_name` provably has no implicit array conversion, so
-        # `a, b = value` binds `a` to the value and `b` to `nil` rather than splatting it. Shares ADR-43's
-        # rationale for when an RBS ancestry is closed: the RBS of a class the environment KNOWS is the method
-        # set every other negative rule already trusts (`call.undefined-method` fires on it), while a class the
-        # environment does not know — a Ruby-source class, whatever it inherits — is an open hierarchy and
-        # declines, exactly as ADR-43 keeps it on the Dynamic fallback. Modules and `Array`'s own superclasses
-        # decline because a value of those types is routinely something else. A project `def` of any hook on
-        # the class, its source ancestors, or the default owners declines too: the project's source outranks
-        # the RBS it did not write. Without a `scope` only the core list answers.
-        def array_conversion_free?(class_name, scope)
-          name = class_name.to_s.delete_prefix("::")
-          return false if project_defines_array_conversion?(name, scope)
-          return true if ARRAY_CONVERSION_FREE_CORE_CLASSES.include?(name)
-          return false if scope.nil? || ARRAY_SUPERCLASSES.include?(name)
-
-          rbs_ancestry_array_conversion_free?(name, scope.environment)
-        end
-
-        # ADR-17's boundary for what the project's source can add to a class: a `def` in the analysed file
-        # (`Scope#discovered_method*`, walked through the source ancestry) or in a `pre_eval:` file
-        # (`Environment#project_patched_methods`). Both are asked about the class, its RBS ancestors and the
-        # default owners, because a hook added to any of them reaches the instance.
-        def project_defines_array_conversion?(name, scope)
-          return false if scope.nil?
-
-          owners = [name, *MethodLookup.rbs_instance_ancestor_names(name, scope.environment),
-                    *ARRAY_CONVERSION_DEFAULT_OWNERS.map { |owner| owner.delete_prefix("::") }].uniq
-          patched = scope.environment&.project_patched_methods
-          patched = nil if patched && patched.empty?
-          ARRAY_CONVERSION_HOOKS.any? do |hook|
-            scope.discovered_method_through_ancestors?(name, hook, :instance) ||
-              owners.any? do |owner|
-                scope.discovered_method?(owner, hook, :instance) ||
-                  !patched&.lookup(class_name: owner, method_name: hook, kind: :instance).nil?
-              end
-          end
-        end
-
-        def rbs_ancestry_array_conversion_free?(name, environment)
-          return false if environment.nil?
-          return false unless Rigor::Reflection.rbs_class_known?(name, environment: environment)
-          return false if environment.rbs_module?(name)
-
-          definition = Rigor::Reflection.instance_definition(name, environment: environment)
-          return false if definition.nil?
-
-          ARRAY_CONVERSION_HOOKS.none? do |hook|
-            method = definition.methods[hook]
-            method && !ARRAY_CONVERSION_DEFAULT_OWNERS.include?(method.defined_in.to_s)
-          end
-        end
 
         # Four fields of `context` shape the answer beyond receiver, method name and arguments.
         #
@@ -222,15 +153,6 @@ module Rigor
             call_node: context.call_node,
             signature: signature
           )
-        end
-
-        # Issue #3265 — a block's declared positional parameters by kind, each translated: the `required`, `optional`
-        # and `trailing` lists, the `rest` element type (nil when the block declares no rest), and whether it declares a
-        # keyword (`keywords`). {#block_param_types} answers `required + optional` alone, which a block literal binds by
-        # position; a `for` index binds the values the block receives as one array, keywords included as a Hash.
-        BlockSignature = Data.define(:required, :optional, :rest, :trailing, :keywords) do
-          # Whether the block always receives exactly the required positionals.
-          def fixed_arity? = optional.empty? && rest.nil? && trailing.empty?
         end
 
         # The {BlockSignature} the probe {#block_param_types} reads, or nil when it has none.
@@ -338,7 +260,7 @@ module Rigor
             element = ArithmeticSequenceElements.element_receiver(receiver, method_name, environment)
             self_type_override = sequence_self(element, receiver, self_type_override)
             receiver = element || receiver
-            descriptor = receiver_descriptor(receiver)
+            descriptor = ReceiverProjection.receiver_descriptor(receiver)
             return nil unless descriptor
 
             class_name, kind, receiver_args = descriptor
@@ -360,7 +282,7 @@ module Rigor
             return nil if RbsExtended.inferred_return?(method_definition)
             return SPACESHIP_ENVELOPE if inherited_identity_spaceship?(method_definition, class_name, kind, method_name)
 
-            type_vars = build_type_vars(environment, class_name, receiver_args)
+            type_vars = ReceiverProjection.build_type_vars(environment, class_name, receiver_args)
             translate_return_type(
               method_definition,
               class_name: class_name, kind: kind, method_name: method_name, args: args, type_vars: type_vars,
@@ -390,10 +312,10 @@ module Rigor
           # rubocop:disable-next Metrics/ParameterLists
           def dispatch_interface(receiver, name, receiver_args, method_name, args, environment, block_type, scope:,
                                  call_node:)
-            definition = interface_method(environment, name, method_name)
+            definition = ReceiverProjection.interface_method(environment, name, method_name)
             return nil if definition.nil?
 
-            type_vars = interface_type_vars(environment, name, receiver_args)
+            type_vars = ReceiverProjection.interface_type_vars(environment, name, receiver_args)
             shape = lambda do |shape_block|
               accepted = InterfaceShape.accepting(definition, args, block: !shape_block.nil?, call_node: call_node)
               accepted && translate_return_type(
@@ -406,22 +328,6 @@ module Rigor
 
             block_less = shape.call(nil)
             block_less if block_less && block_less == shape.call(block_type || Type::Combinator.untyped)
-          end
-
-          # The interface's declaration of `method_name`, or nil when it declares none.
-          def interface_method(environment, name, method_name)
-            environment.rbs_loader.interface_definition(name)&.methods&.[](method_name.to_sym)
-          end
-
-          # The interface's own type parameters bound to the value's type arguments, as {#build_type_vars} binds a
-          # class's: a parameter left unbound (a defaulted one) reads `Dynamic[top]`.
-          def interface_type_vars(environment, name, receiver_args)
-            return NO_TYPE_VARS if receiver_args.empty?
-
-            param_names = environment.rbs_loader.interface_definition(name)&.type_params || []
-            return NO_TYPE_VARS if param_names.empty? || receiver_args.size > param_names.size
-
-            param_names.first(receiver_args.size).zip(receiver_args).to_h
           end
 
           # Issue #661 — `Kernel#<=>: (untyped other) -> 0?` is the IDENTITY comparison: `0` when the two
@@ -464,99 +370,6 @@ module Rigor
             SPACESHIP_IDENTITY_OWNERS.include?(method_definition.defined_in.to_s.delete_prefix("::"))
           end
 
-          # Maps a Rigor::Type receiver to a `[class_name, kind, type_args]` triple where `kind` is either
-          # `:instance` or `:singleton` and `type_args` carries the receiver's generic instantiation (empty
-          # for raw or singleton receivers, since `Singleton[Foo]` carries no generic args today). Returns
-          # nil when the receiver does not correspond to a single concrete class.
-          #
-          # Slice 5 phase 1 projects Tuple/HashShape receivers to their underlying Array/Hash nominal so
-          # dispatch reuses the generic-typed pipeline.
-          def receiver_descriptor(receiver)
-            case receiver
-            when Type::Constant
-              [receiver.value.class.name, :instance, []]
-            when Type::Nominal
-              [receiver.class_name, :instance, receiver.type_args]
-            when Type::Singleton
-              [receiver.class_name, :singleton, []]
-            when Type::Tuple
-              ["Array", :instance, tuple_type_args(receiver)]
-            when Type::HashShape
-              ["Hash", :instance, hash_shape_type_args(receiver)]
-            when Type::DataInstance, Type::DataClass, Type::StructInstance, Type::StructClass
-              member_carrier_descriptor(receiver)
-            when Type::BoundMethod
-              # `BoundMethod` is a precision-bearing alias for `Nominal[Method]`: it carries the
-              # `(receiver, method_name)` binding that `MethodFolding.try_backward` consumes at
-              # `.call` / `.()` / `[]`, but every other call site (`.owner` / `.name` / `.arity` / …) must
-              # still resolve through Method's RBS contract. Routing here keeps reflective Method methods
-              # working without forcing the carrier to collapse to a plain Nominal at construction.
-              ["Method", :instance, []]
-            when Type::Refined, Type::Difference
-              # #533 — a refinement (`Refined`) or subtraction (`Difference` — `non-empty-string` is
-              # `String − ""`) is a precision layer over its base; RBS method lookup erases to the base
-              # carrier (`RUBY_VERSION != "1.0"` resolves through `String#!=` instead of declining the
-              # whole dispatch to Dynamic). The refinement-aware promotions (`String#upcase` →
-              # `uppercase-string`, …) run in their own catalog tier ABOVE this one, so they still win.
-              receiver_descriptor(receiver.base)
-            when Type::FloatRange
-              # ADR-109 WD4 — a bounded Float is a Float for every method the fold tiers do not own.
-              ["Float", :instance, []]
-            when Type::IntegerRange
-              # #842 — a bounded Integer is an Integer for every method the fold tiers
-              # (ConstantFolding, ShapeDispatch#dispatch_integer_range) do not own.
-              ["Integer", :instance, []]
-            when Type::Dynamic
-              facet_descriptor(receiver.static_facet)
-            end
-          end
-
-          # A `Dynamic`'s facet names what the facet names, and a `Rigor::Plugin` interface facet names the interface
-          # (ADR-130 WD3), unless dispatch is switched off, where it names nothing, as `top` does.
-          def facet_descriptor(facet)
-            return receiver_descriptor(facet) unless facet.is_a?(Type::Interface)
-
-            [facet.name, :interface, facet.type_args] if interface_dispatch?
-          end
-
-          # ADR-48 — project a `Data`/`Struct` member carrier to its tagging class (or the `Data`/`Struct`
-          # supertype) so non-member calls (`inspect`, `==`, `frozen?`, ...) resolve through RBS rather
-          # than mis-firing undefined-method. Precise member reads were already folded by DataFolding /
-          # StructFolding above this tier.
-          def member_carrier_descriptor(receiver)
-            case receiver
-            when Type::DataInstance then [receiver.class_name || "Data", :instance, []]
-            when Type::DataClass then [receiver.class_name || "Data", :singleton, []]
-            when Type::StructInstance then [receiver.class_name || "Struct", :instance, []]
-            when Type::StructClass then [receiver.class_name || "Struct", :singleton, []]
-            end
-          end
-
-          def tuple_type_args(tuple)
-            return [] if tuple.elements.empty?
-
-            [Type::Combinator.union(*tuple.elements)]
-          end
-
-          # An open shape's unseen keys may hold any value (rbs-erasure.md § *Open shapes with extra-value
-          # bounds*), so its projection carries a `Dynamic[top]` arm on both sides. Without it every read the
-          # shape tier does not answer — a non-literal key, a `Union` member it defers on — took the known values
-          # for a key outside them: `h = { a: 1 }; h.default = 0 if flag; h[:b] == 1` folded always-truthy.
-          def hash_shape_type_args(shape)
-            return [] if shape.pairs.empty?
-
-            key_types = shape.pairs.keys.map { |k| Type::Combinator.constant_of(k) }
-            value_types = shape.pairs.values
-            if shape.open?
-              key_types += [Type::Combinator.untyped]
-              value_types += [Type::Combinator.untyped]
-            end
-            [
-              Type::Combinator.union(*key_types),
-              Type::Combinator.union(*value_types)
-            ]
-          end
-
           # True when the RBS method definition is `private`. A call with an explicit, non-`self` receiver
           # cannot reach a private method (Ruby raises `NoMethodError`), so the explicit-receiver
           # user-class fallback uses this to reject private signatures rather than return a wrong type.
@@ -564,34 +377,6 @@ module Rigor
             method_definition.respond_to?(:accessibility) &&
               method_definition.accessibility == :private
           end
-
-          # Slice 4 phase 2d substitution map. Zips the class's declared type-parameter names against the
-          # receiver's `type_args`. Returns an empty hash when either side is empty or when the receiver
-          # carries MORE arguments than the class declares -- in every such case free variables in the
-          # method's return type degrade to `Dynamic[Top]` per the translator's contract.
-          #
-          # Issue #1121 -- FEWER arguments than parameters is not a disagreement, it is the partial
-          # application RBS itself licenses for a class whose trailing parameters declare a default:
-          # `Enumerator::Lazy[out E, out R = void]` is spelled `Enumerator::Lazy[Elem]` by the very
-          # signature that hands one back (`Enumerable#lazy: () -> Enumerator::Lazy[Elem]`). Withholding
-          # the whole map there dropped the element binding on every lazy-enumerator receiver, so the
-          # block parameter of `lazy.map { |x| … }` was `Dynamic[top]` and the chain could not recover the
-          # element type. The supplied prefix MUST bind in declaration order and the omitted trailing names
-          # stay unbound (`Dynamic[top]`), exactly as any other free variable does.
-          def build_type_vars(environment, class_name, receiver_args)
-            return NO_TYPE_VARS if receiver_args.empty?
-
-            param_names = Rigor::Reflection.class_type_param_names(class_name, environment: environment)
-            return NO_TYPE_VARS if param_names.empty?
-            return NO_TYPE_VARS if receiver_args.size > param_names.size
-
-            param_names.first(receiver_args.size).zip(receiver_args).to_h
-          end
-
-          # The shared empty substitution map: most receivers carry no type arguments, and the translator
-          # only ever reads the map (#775).
-          NO_TYPE_VARS = {}.freeze
-          private_constant :NO_TYPE_VARS
 
           # rubocop:disable Metrics/ParameterLists
           def translate_return_type(method_definition, class_name:, kind:, args:, type_vars:, block_type:,
@@ -969,7 +754,7 @@ module Rigor
           def probe_block_param_types_one(receiver, method_name, args, environment, scope, call_node, signature)
             receiver = ArithmeticSequenceElements.element_receiver(receiver, method_name, environment, block: true) ||
                        receiver
-            descriptor = receiver_descriptor(receiver)
+            descriptor = ReceiverProjection.receiver_descriptor(receiver)
             return [] unless descriptor
 
             class_name, kind, receiver_args = descriptor
@@ -978,9 +763,9 @@ module Rigor
 
             type_vars =
               if kind == :interface
-                interface_type_vars(environment, class_name, receiver_args)
+                ReceiverProjection.interface_type_vars(environment, class_name, receiver_args)
               else
-                build_type_vars(environment, class_name, receiver_args)
+                ReceiverProjection.build_type_vars(environment, class_name, receiver_args)
               end
             params = extract_block_param_types(
               method_definition,
@@ -1005,7 +790,7 @@ module Rigor
               return MethodLookup.lookup_method(environment, class_name, kind, method_name, scope)
             end
 
-            declared = interface_method(environment, class_name, method_name)
+            declared = ReceiverProjection.interface_method(environment, class_name, method_name)
             declared && InterfaceShape.accepting(declared, args, block: true, call_node: call_node)
           end
 

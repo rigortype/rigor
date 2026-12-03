@@ -23,8 +23,8 @@ slot is, how far "can reach" is followed, or what type the argument takes instea
   index read, a lambda, an instance variable), any local the body has already handed on. A constant shares only
   with the same spelling in another slot, and a global reads as an instance variable does; reading a constant as a
   value that may hold anything would floor every literal-shaped local passed beside a class name once it is handed
-  on. A new scan that follows elements or call results would catch `c = [a]; d = [a]; f(c, d)` and `twice(a, wrap(a))`,
-  at the cost of a second alias analysis; those stay known limits.
+  on. A new scan that follows elements or call results would catch `c = [a]; d = [a]; f(c, d)` and `twice(a,
+  wrap(a))`, at the cost of a second alias analysis; those stay known limits.
 - **The floor.** The alias floor's gradual callee floor (taken): a literal shape widens to its nominal with a
   gradual element, so the body reports nothing the other route could explain. Flooring only when the other slot
   provably writes would keep more precision and needs the other slot's writes, which a block-pass or a second
@@ -36,9 +36,11 @@ slot is, how far "can reach" is followed, or what type the argument takes instea
   argument is a literal shape (`Hash[String, [1]]`) is floored through that argument; any other nominal is left as
   it is, as the callee floor leaves it elsewhere.
 - **Left open, in [#3630](https://github.com/rigortype/rigor/issues/3630).** Two call results that answer one
-  object, a constant that holds a local, and an alias the callee's own parameter default makes still report on
-  correct code. Comparing two values that may hold anything floors every pair of call-result arguments typed as
-  literal shapes, which wants its own measurement.
+  object, a constant that holds a local, one constant spelled two ways (`twice(LIST, Ns::LIST)`), a local that
+  holds the object two containers deep (`c = [[a]]; deep(c, a)`), a container a block builds
+  (`Array.new(2) { a }`) and an alias the callee's own parameter default makes still report on correct code. Comparing two values
+  that may hold anything floors every pair of call-result arguments typed as literal shapes, which wants its own
+  measurement.
 
 ## Decision
 

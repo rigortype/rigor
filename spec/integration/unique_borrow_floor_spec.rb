@@ -127,21 +127,27 @@ RSpec.describe "an argument another slot of the call may reach floors in the cal
         h[1].last
       end
 
+      def key_last(h, y)
+        y << "s"
+        h.keys.first.last
+      end
+
       def forwarded(...) = twice(...)
     RUBY
   end
 
-  # The lines of `body`, a caller written after the callees, that report `call.undefined-method`.
-  def fired(body, sig: {})
+  # Every diagnostic of `body`, a caller written after the callees, as `line:rule`: a silent example reports nothing
+  # at all.
+  def reported(body, sig: {})
     offset = callees.lines.size
-    result = analyze("#{callees}#{body}", sig: sig)
-    result.diagnostics.select { |d| d.qualified_rule == "call.undefined-method" }.map { |d| d.line - offset }
+    analyze("#{callees}#{body}", sig: sig).diagnostics.map { |d| "#{d.line - offset}:#{d.qualified_rule}" }
   end
 
-  # Every diagnostic of `body`, as `line:rule`: a silent example reports nothing at all.
-  def reported(body)
-    offset = callees.lines.size
-    analyze("#{callees}#{body}").diagnostics.map { |d| "#{d.line - offset}:#{d.qualified_rule}" }
+  # The lines of `body` that report `call.undefined-method`.
+  def fired(body)
+    reported(body).filter_map do |entry|
+      entry.delete_suffix(":call.undefined-method").to_i if entry.end_with?(":call.undefined-method")
+    end
   end
 
   it "fires for an argument nothing else reaches (the control that the rule is live)" do
@@ -285,6 +291,10 @@ RSpec.describe "an argument another slot of the call may reach floors in the cal
       expect(reported("a = [1]\nh = { k: a }\nvalue_last(h, a).bytesize\n")).to eq([])
     end
 
+    it "is silent for a hash literal whose key is the local" do
+      expect(reported("a = [1]\nkey_last({ a => 1 }, a).bytesize\n")).to eq([])
+    end
+
     it "is silent for a keyword value that holds the local" do
       expect(reported("a = [1]\nkw_first_last(x: [a], y: a).bytesize\n")).to eq([])
     end
@@ -423,7 +433,6 @@ RSpec.describe "an argument another slot of the call may reach floors in the cal
   it "floors a literal String gradually, so a literal-typed parameter still accepts the callee's answer" do
     sig = { "sink.rbs" => "class Sink\n  def mode: (\"r\" | \"w\") -> void\nend\n" }
     body = "def keep(x, y) = x\nm = \"r\"\nSink.new.mode(keep(m, m))\n"
-    result = analyze("#{callees}#{body}", sig: sig)
-    expect(result.diagnostics.map(&:qualified_rule).grep(/argument-type-mismatch/)).to eq([])
+    expect(reported(body, sig: sig)).to eq([])
   end
 end

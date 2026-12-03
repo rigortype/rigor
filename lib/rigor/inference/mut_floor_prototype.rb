@@ -60,8 +60,8 @@ module Rigor
         "Set" => %i[<< add add?].to_set.freeze
       }.freeze
       NO_KEEPERS = Set.new.freeze
-      STOP_NODES = [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode,
-                    Prism::StatementsNode].freeze
+      # A nested statement list is scanned when it is evaluated; a class, module or def body is one.
+      STOP_NODES = [Prism::StatementsNode].freeze
       FROZEN = :mut_frozen
 
       module_function
@@ -274,16 +274,16 @@ module Rigor
         scope.with_mutated_local(name, floored)
       end
 
-      LOGGED = {} # rubocop:disable Style/MutableConstant
+      def logged = (Thread.current[:rigor_mut_logged] ||= {})
 
       def log(evaluator, node, type, **fields)
         return if LOG_PATH.nil?
 
         path = evaluator.send(:scope).source_path
         key = [path, node.location.start_offset, fields[:local], fields[:kind]].hash
-        return if LOGGED[key]
+        return if logged[key]
 
-        LOGGED[key] = true
+        logged[key] = true
         location = node.location
         row = { path: path, line: location.start_line, end_line: location.end_line, offset: location.start_offset }
         row.merge!(fields, shape: shape_of(type), type: type.describe.to_s[0, 200])

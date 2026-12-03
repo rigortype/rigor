@@ -35,7 +35,7 @@ module ReflectiveSpellingRatchet
     "rigor/cli/mutation_protection_renderer.rb#render_missed" => [{ reader: 1 }, HASH_KEY],
     "rigor/cli/mutation_protection_report.rb#to_h" => [{ reader: 1 }, HASH_KEY],
     "rigor/cli/protection_renderer.rb#render_untyped_calls" => [{ reader: 1 }, HASH_KEY],
-    "rigor/cli/protection_report.rb#to_h" => [{ reader: 1 }, HASH_KEY],
+    "rigor/cli/protection_report.rb#call_entry" => [{ reader: 1 }, HASH_KEY],
     "rigor/cli/trace_command.rb#DEFAULT_KINDS" => [{ binder: 1 }, TRACE_KIND],
     "rigor/cli/trace_renderer.rb#accumulate_locals" => [{ binder: 1 }, TRACE_KIND],
     "rigor/cli/trace_renderer.rb#describe_dispatch" => [{ reader: 1 }, HASH_KEY],

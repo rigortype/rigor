@@ -4,7 +4,6 @@ require_relative "../type"
 require_relative "content_join"
 require_relative "mutation_rejoin"
 require_relative "rewrite_mutation"
-require_relative "dynamic_origin"
 
 module Rigor
   module Inference
@@ -33,8 +32,11 @@ module Rigor
     # arguments the block-capture seam did not type joins only that floor: the store happened, and a Set has no
     # block content join to add it afterwards. An adder called with no arguments changes nothing.
     module SetMutation
-      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule.
-      FLOOR = DynamicOrigin::WITHHELD_MUTATION_FLOOR
+      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule
+      # ({DynamicOrigin::WITHHELD_MUTATION_FLOOR}). Spelled as the literal and resolved at call time, so the effects
+      # catalogue, which loads this file as vocabulary on the warm engine-free path (ADR-104), does not load
+      # `dynamic_origin.rb`; the engine has loaded it (`lib/rigor.rb`) before any floor runs.
+      FLOOR = :withheld_mutation_floor
 
       # Receiver-mutating Set methods: every one refuses a frozen Set with `FrozenError`, and the Set oracle in
       # `spec/integration/set_mutation_widening_spec.rb` finds no other that does. The non-bang siblings (`map` vs

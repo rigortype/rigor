@@ -79,6 +79,12 @@ RSpec.describe Rigor::Inference::DynamicOrigin do
         .to eq(Rigor::Type::Combinator.dynamic(facet))
     end
 
+    it "gives every mutation floor the withheld_mutation_floor cause (each spells it as a literal)" do
+      floors = [Rigor::Inference::ContentJoin, Rigor::Inference::MutationRejoin, Rigor::Inference::MutationWidening,
+                Rigor::Inference::SetMutation, Rigor::Inference::UnknownStoreWidening]
+      expect(floors.map { |floor| floor::FLOOR }.uniq).to eq([described_class::WITHHELD_MUTATION_FLOOR])
+    end
+
     it "rejects a cause outside the vocabulary" do
       expect { described_class.untyped(:made_up) }.to raise_error(ArgumentError, /unknown Dynamic cause/)
       expect { described_class.dynamic(Rigor::Type::Combinator.top, nil) }.to raise_error(ArgumentError)

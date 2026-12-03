@@ -5,7 +5,6 @@ require "prism"
 require_relative "../type"
 require_relative "element_read_widening"
 require_relative "mutation_widening"
-require_relative "dynamic_origin"
 
 module Rigor
   module Inference
@@ -55,8 +54,11 @@ module Rigor
     #   {CalleeStore}): nothing at the call says what the callee stores or removes, so each collection the binding
     #   can hold is floored to its bare carrier ({.content_floor}), as ADR-57's callee floor does after the call.
     module UnknownStoreWidening
-      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule.
-      FLOOR = DynamicOrigin::WITHHELD_MUTATION_FLOOR
+      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule
+      # ({DynamicOrigin::WITHHELD_MUTATION_FLOOR}). Spelled as the literal and resolved at call time, so the effects
+      # catalogue, which loads this file as vocabulary on the warm engine-free path (ADR-104), does not load
+      # `dynamic_origin.rb`; the engine has loaded it (`lib/rigor.rb`) before any floor runs.
+      FLOOR = :withheld_mutation_floor
 
       # Mutators that only remove or reorder what the receiver already holds.
       VALUE_PRESERVING = %i[

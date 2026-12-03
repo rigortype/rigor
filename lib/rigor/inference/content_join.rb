@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require_relative "../type"
-require_relative "dynamic_origin"
 
 module Rigor
   module Inference
@@ -24,8 +23,11 @@ module Rigor
     #   seen from the precision side: `stack = []; stack[top] = cs` widened to `Array[untyped]`
     #   where the join reads `Array[Integer]` (issue #533 item 8).
     module ContentJoin
-      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule.
-      FLOOR = DynamicOrigin::WITHHELD_MUTATION_FLOOR
+      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule
+      # ({DynamicOrigin::WITHHELD_MUTATION_FLOOR}). Spelled as the literal and resolved at call time, so the effects
+      # catalogue, which loads this file as vocabulary on the warm engine-free path (ADR-104), does not load
+      # `dynamic_origin.rb`; the engine has loaded it (`lib/rigor.rb`) before any floor runs.
+      FLOOR = :withheld_mutation_floor
 
       # Array content-mutators that append/store ELEMENTS. The appended element type is the call's
       # argument type(s); `[]=`'s value is its LAST argument (the keys precede it). Subset of

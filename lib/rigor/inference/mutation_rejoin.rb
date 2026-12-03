@@ -3,7 +3,6 @@
 require_relative "../type"
 require_relative "content_join"
 require_relative "rewrite_mutation"
-require_relative "dynamic_origin"
 
 module Rigor
   module Inference
@@ -16,8 +15,11 @@ module Rigor
     # enough to LEARN from, which is a provenance question the type system has no field for and this
     # file answers off the carrier itself.
     module MutationRejoin
-      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule.
-      FLOOR = DynamicOrigin::WITHHELD_MUTATION_FLOOR
+      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule
+      # ({DynamicOrigin::WITHHELD_MUTATION_FLOOR}). Spelled as the literal and resolved at call time, so the effects
+      # catalogue, which loads this file as vocabulary on the warm engine-free path (ADR-104), does not load
+      # `dynamic_origin.rb`; the engine has loaded it (`lib/rigor.rb`) before any floor runs.
+      FLOOR = :withheld_mutation_floor
 
       module_function
 

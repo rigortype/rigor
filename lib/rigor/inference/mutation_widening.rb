@@ -15,7 +15,6 @@ require_relative "refinement_mutation"
 require_relative "rewrite_mutation"
 require_relative "set_mutation"
 require_relative "string_mutation"
-require_relative "dynamic_origin"
 
 module Rigor
   module Inference
@@ -81,8 +80,11 @@ module Rigor
     # The remaining three items above are demand-gated; see ADR-56.
     # rubocop:disable-next Metrics/ModuleLength
     module MutationWidening
-      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule.
-      FLOOR = DynamicOrigin::WITHHELD_MUTATION_FLOOR
+      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule
+      # ({DynamicOrigin::WITHHELD_MUTATION_FLOOR}). Spelled as the literal and resolved at call time, so the effects
+      # catalogue, which loads this file as vocabulary on the warm engine-free path (ADR-104), does not load
+      # `dynamic_origin.rb`; the engine has loaded it (`lib/rigor.rb`) before any floor runs.
+      FLOOR = :withheld_mutation_floor
 
       # Array mutators that change either the size or the element set of a literal-shape carrier
       # (Tuple). Receiver-mutating methods only — non-mutating siblings (`map` vs `map!`,

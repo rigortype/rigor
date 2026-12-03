@@ -4917,7 +4917,6 @@ module Rigor
         # when the resolved callee actually escape-mutates that parameter (not for every self-call), and sound — only
         # loses precision on the floored argument.
         post_scope = widen_callee_escaped_argument_captures(node, post_scope)
-        post_scope = MutFloorPrototype.after_call(self, node, post_scope) if MutFloorPrototype.on?
         # Same always-safe rationale as `widen_after_call` above — propagates outer-scope local / ivar widening from
         # block body mutations (`items.each { |x| arr << x }`).
         #
@@ -5351,7 +5350,8 @@ module Rigor
           receiver = receiver.receiver
         end
         # Issue #2397 — and every self-call in the call's own non-escaping block.
-        floor_block_callee_captures(node, acc)
+        # Issue #3557 — then the measurement prototype of ADR-135 S3's rule, a no-op unless RIGOR_MUT_ARM is set.
+        MutFloorPrototype.after_call(self, node, floor_block_callee_captures(node, acc))
       end
 
       # Runs for every call of every body it walks, and nearly every call reports no argument, so that case returns

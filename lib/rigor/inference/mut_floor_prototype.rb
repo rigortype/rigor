@@ -37,7 +37,7 @@ module Rigor
     #
     # A use inside a block or lambda is classified where it runs and floors the outer binding after the enclosing
     # statement of every nesting level (the capture rule: a read-only borrow inside keeps the fact).
-    module MutFloorPrototype
+    module MutFloorPrototype # rubocop:disable Metrics/ModuleLength
       MODE = ENV.fetch("RIGOR_MUT_ARM", nil)
       LOG_PATH = ENV.fetch("RIGOR_MUT_LOG", nil)
       ROWS = begin
@@ -46,7 +46,9 @@ module Rigor
         raw.split(/[,\n]/).map(&:strip).reject(&:empty?).to_set.freeze
       end
 
-      ESCAPES = %i[core_kept signature_only unresolved yield super receiver_rowless receiver_voided frame_access].to_set.freeze
+      ESCAPES = %i[
+        core_kept signature_only unresolved yield super receiver_rowless receiver_voided frame_access
+      ].to_set.freeze
       # The engine's own probes: a `dump_type(x)` or `assert_type(t, x)` is no use of `x`.
       PROBES = %i[dump_type assert_type].to_set.freeze
       CORE_CLASSES = %w[
@@ -88,6 +90,8 @@ module Rigor
       # --- the call hook -------------------------------------------------------------------------------------------
 
       def after_call(evaluator, node, post_scope)
+        return post_scope unless on?
+
         scope = evaluator.send(:scope)
         return post_scope if PROBES.include?(node.name) && node.receiver.nil?
 
@@ -98,6 +102,7 @@ module Rigor
         events.reduce(post_scope) { |acc, event| apply(evaluator, node, acc, *event) }
       end
 
+      # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
       def argument_locals(node)
         names = []
         args = node.respond_to?(:arguments) ? node.arguments : nil
@@ -154,6 +159,7 @@ module Rigor
       rescue StandardError => e
         [:unresolved, "(error #{e.class}).#{node.name}"]
       end
+      # rubocop:enable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
 
       def callee_key(node, scope)
         return "self.#{node.name}" if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
@@ -234,15 +240,10 @@ module Rigor
         acc
       end
 
-      YIELD_SUPER = {}.compare_by_identity
-      NONE = [].freeze
-
       def yield_super_nodes(stmt)
-        YIELD_SUPER[stmt] ||= begin
-          found = []
-          walk(stmt, found)
-          found.empty? ? NONE : found.freeze
-        end
+        found = []
+        walk(stmt, found)
+        found
       end
 
       def walk(node, found)
@@ -265,7 +266,7 @@ module Rigor
         frozen = scope.construction_fact?(name, FROZEN)
         row = ROWS.include?(callee)
         escapes = ESCAPES.include?(kind) && !row && !frozen
-        log(evaluator, node, name, kind, callee, type, escapes, row, frozen)
+        log(evaluator, node, type, local: name, kind: kind, callee: callee, escapes: escapes, row: row, frozen: frozen)
         return scope unless flooring? && escapes
 
         floored = UnknownStoreWidening.callee_block_floor(type)
@@ -273,23 +274,20 @@ module Rigor
         scope.with_mutated_local(name, floored)
       end
 
-      LOGGED = {}
+      LOGGED = {} # rubocop:disable Style/MutableConstant
 
-      def log(evaluator, node, name, kind, callee, type, escapes, row, frozen)
+      def log(evaluator, node, type, **fields)
         return if LOG_PATH.nil?
 
         path = evaluator.send(:scope).source_path
-        key = [path, node.location.start_offset, name, kind].hash
+        key = [path, node.location.start_offset, fields[:local], fields[:kind]].hash
         return if LOGGED[key]
 
         LOGGED[key] = true
-        File.open(LOG_PATH, "a") do |io|
-          io.puts(JSON.generate(
-                    path: path, line: node.location.start_line, end_line: node.location.end_line,
-                    offset: node.location.start_offset, local: name, kind: kind, callee: callee, escapes: escapes,
-                    row: row, frozen: frozen, shape: shape_of(type), type: type.describe.to_s[0, 200]
-                  ))
-        end
+        location = node.location
+        row = { path: path, line: location.start_line, end_line: location.end_line, offset: location.start_offset }
+        row.merge!(fields, shape: shape_of(type), type: type.describe.to_s[0, 200])
+        File.open(LOG_PATH, "a") { |io| io.puts(JSON.generate(row)) }
       end
 
       def shape_of(type)

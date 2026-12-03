@@ -18,6 +18,7 @@ require_relative "rbs_dispatch/method_lookup"
 require_relative "rbs_dispatch/type_var_binding"
 require_relative "rbs_dispatch/enumerable_sum"
 require_relative "rbs_dispatch/receiver_projection"
+require_relative "rbs_dispatch/resolved"
 require_relative "../block_signature"
 
 module Rigor
@@ -98,17 +99,7 @@ module Rigor
           return nil if environment.nil?
           return nil unless environment.rbs_loader
 
-          dispatch_for(
-            receiver: context.receiver,
-            method_name: context.method_name,
-            args: context.args,
-            environment: environment,
-            block_type: context.block_type,
-            self_type_override: context.self_type_override,
-            public_only: context.public_only,
-            scope: context.scope,
-            call_node: context.call_node
-          )
+          dispatch_for(context)
         end
 
         # ADR-130 WD5 — interface dispatch switched off. Inside the block a `Rigor::Plugin` interface value keeps its
@@ -144,15 +135,7 @@ module Rigor
           return [] if environment.nil?
           return [] unless environment.rbs_loader
 
-          probe_block_param_types(
-            receiver: context.receiver,
-            method_name: context.method_name,
-            args: context.args,
-            environment: environment,
-            scope: context.scope,
-            call_node: context.call_node,
-            signature: signature
-          )
+          probe_block_param_types(context, signature)
         end
 
         # The {BlockSignature} the probe {#block_param_types} reads, or nil when it has none.
@@ -164,6 +147,8 @@ module Rigor
         # A class object carries no type arguments, so a singleton declaration binds none from the receiver.
         NO_RECEIVER_TYPE_VARS = {}.freeze
         private_constant :NO_RECEIVER_TYPE_VARS
+        NO_RECEIVER_ARGS = [].freeze
+        private_constant :NO_RECEIVER_ARGS
 
         # Issue #2884 — the return of a call on `Singleton[class_name]` through `method_definition`, a singleton
         # declaration {DeclaredConstructor} found on `class_name` or an ancestor, so `instance` and `self` read
@@ -172,28 +157,31 @@ module Rigor
         def declared_singleton_return(context, method_definition, class_name)
           return nil if RbsExtended.inferred_return?(method_definition)
 
-          translate_return_type(
-            method_definition,
-            class_name: class_name, kind: :singleton, method_name: context.method_name, args: context.args || [],
-            type_vars: NO_RECEIVER_TYPE_VARS, block_type: context.block_type, environment: context.environment,
-            scope: context.scope, call_node: context.call_node
-          )
+          override = merged_return_type(method_definition, environment: context.environment)
+          return override if override
+
+          args = context.args || []
+          descriptor = [class_name, :singleton, NO_RECEIVER_ARGS]
+          resolved = Resolved.for_return(method_definition, descriptor, context.receiver, NO_RECEIVER_TYPE_VARS,
+                                         context, args, nil)
+          translate_return_type(resolved, args, context.block_type)
         end
 
         # rubocop:disable-next Metrics/ClassLength
         class << self
           private
 
-          def dispatch_for(receiver:, method_name:, args:, environment:, block_type:, self_type_override: nil, # rubocop:disable Metrics/ParameterLists
-                           public_only: false, scope: nil, call_node: nil)
-            args ||= []
+          # The tier reads `context`'s method name, block, environment, scope, call node and `public_only` as given;
+          # the receiver, the argument list and the `self` override are passed on their own, since a union member, a
+          # sequence's element and a nil argument list each replace them.
+          def dispatch_for(context)
+            args = context.args || []
+            receiver = context.receiver
             case receiver
             when Type::Union
-              dispatch_union(receiver, method_name, args, environment, block_type, self_type_override,
-                             public_only: public_only, scope: scope, call_node: call_node)
+              dispatch_union(receiver, args, context)
             else
-              dispatch_one(receiver, method_name, args, environment, block_type, self_type_override,
-                           public_only: public_only, scope: scope, call_node: call_node)
+              dispatch_one(receiver, args, context, context.self_type_override)
             end
           end
 
@@ -203,13 +191,12 @@ module Rigor
           # `({ a: 1, b: "s" } | { a: 2, b: :t })[:a]` answered every value of every key. A member the shape tier
           # declines, and every other member, keeps its `dispatch_one` answer, so the result is the lone answers
           # joined and no member is dispatched twice.
-          def dispatch_union(receiver, method_name, args, environment, block_type, self_type_override = nil, # rubocop:disable Metrics/ParameterLists
-                             public_only: false, scope: nil, call_node: nil)
+          def dispatch_union(receiver, args, context)
+            method_name = context.method_name
             shape_read = shape_key_read?(method_name, args)
             results = receiver.members.map do |member|
-              (shape_read && shape_member_read(member, method_name, args, block_type)) ||
-                dispatch_one(member, method_name, args, environment, block_type, self_type_override,
-                             public_only: public_only, scope: scope, call_node: call_node)
+              (shape_read && shape_member_read(member, method_name, args, context.block_type)) ||
+                dispatch_one(member, args, context, context.self_type_override)
             end
             return nil if results.any?(&:nil?)
 
@@ -253,8 +240,9 @@ module Rigor
             method_name != :first && method_name != :last
           end
 
-          def dispatch_one(receiver, method_name, args, environment, block_type, self_type_override = nil, # rubocop:disable Metrics/ParameterLists
-                           public_only: false, scope: nil, call_node: nil)
+          def dispatch_one(receiver, args, context, self_type_override)
+            method_name = context.method_name
+            environment = context.environment
             # Issue #1794 — a sequence's inherited Enumerable surface reads its Rigor-private element argument, with
             # `self` still the sequence.
             element = ArithmeticSequenceElements.element_receiver(receiver, method_name, environment)
@@ -264,14 +252,12 @@ module Rigor
             return nil unless descriptor
 
             class_name, kind, receiver_args = descriptor
-            if kind == :interface
-              return dispatch_interface(receiver, class_name, receiver_args, method_name, args, environment, block_type,
-                                        scope: scope, call_node: call_node)
-            end
-            method_definition = MethodLookup.lookup_method(environment, class_name, kind, method_name, scope,
-                                                           call_node: call_node)
+            return dispatch_interface(receiver, descriptor, args, context) if kind == :interface
+
+            method_definition = MethodLookup.lookup_method(environment, class_name, kind, method_name, context.scope,
+                                                           call_node: context.call_node)
             return nil unless method_definition
-            return nil if public_only && method_private?(method_definition)
+            return nil if context.public_only && method_private?(method_definition)
             # Issue #823 — a declaration that states the member's presence and parameters but not its
             # return (`%a{rigor:v1:inferred-return}`, written by `rigor-rbs-inline` on every type slot it
             # DEFAULTED). Declining here is the whole mechanism: this tier's product IS the return type, so
@@ -283,14 +269,13 @@ module Rigor
             return SPACESHIP_ENVELOPE if inherited_identity_spaceship?(method_definition, class_name, kind, method_name)
 
             type_vars = ReceiverProjection.build_type_vars(environment, class_name, receiver_args)
-            translate_return_type(
-              method_definition,
-              class_name: class_name, kind: kind, method_name: method_name, args: args, type_vars: type_vars,
-              block_type: block_type, environment: environment,
-              self_type_override: self_type_override ||
-                                  SelfSubstitute.for(receiver, receiver_args, method_name, args, block_type),
-              scope: scope, call_node: call_node
-            )
+            # Slice 4b-3 (ADR-7 § "Slice 4-A/4-B") — the return-type override, read through the merger.
+            override = merged_return_type(method_definition, environment: environment)
+            return override if override
+
+            resolved = Resolved.for_return(method_definition, descriptor, receiver, type_vars, context, args,
+                                           self_type_override)
+            translate_return_type(resolved, args, context.block_type)
           rescue StandardError
             # Defensive: if RBS' definition builder raises on a broken hierarchy (e.g., partially loaded
             # user signatures), the dispatcher MUST stay fail-soft.
@@ -309,22 +294,26 @@ module Rigor
           # declared member answers through the overloads that take the call's shape ({InterfaceShape}), with
           # `self` the receiver and `instance` untyped. A block-pass that may be nil may run the call block-less, so
           # it answers only when both shapes are taken and their returns agree.
-          # rubocop:disable-next Metrics/ParameterLists
-          def dispatch_interface(receiver, name, receiver_args, method_name, args, environment, block_type, scope:,
-                                 call_node:)
-            definition = ReceiverProjection.interface_method(environment, name, method_name)
+          def dispatch_interface(receiver, descriptor, args, context)
+            name, _kind, receiver_args = descriptor
+            environment = context.environment
+            definition = ReceiverProjection.interface_method(environment, name, context.method_name)
             return nil if definition.nil?
 
             type_vars = ReceiverProjection.interface_type_vars(environment, name, receiver_args)
             shape = lambda do |shape_block|
-              accepted = InterfaceShape.accepting(definition, args, block: !shape_block.nil?, call_node: call_node)
-              accepted && translate_return_type(
-                accepted, class_name: name, kind: :interface, method_name: method_name, args: args,
-                          type_vars: type_vars, block_type: shape_block, environment: environment,
-                          self_type_override: receiver, scope: scope, call_node: call_node
+              accepted = InterfaceShape.accepting(definition, args, block: !shape_block.nil?,
+                                                                    call_node: context.call_node)
+              accepted && (
+                merged_return_type(accepted, environment: environment) ||
+                translate_return_type(
+                  Resolved.for_return(accepted, descriptor, receiver, type_vars, context, args, receiver), args,
+                  shape_block
+                )
               )
             end
-            return shape.call(block_type) unless InterfaceShape.nilable_block_pass?(call_node, scope)
+            block_type = context.block_type
+            return shape.call(block_type) unless InterfaceShape.nilable_block_pass?(context.call_node, context.scope)
 
             block_less = shape.call(nil)
             block_less if block_less && block_less == shape.call(block_type || Type::Combinator.untyped)
@@ -378,89 +367,50 @@ module Rigor
               method_definition.accessibility == :private
           end
 
-          # rubocop:disable Metrics/ParameterLists
-          def translate_return_type(method_definition, class_name:, kind:, args:, type_vars:, block_type:,
-                                    method_name: nil, environment: nil, self_type_override: nil,
-                                    scope: nil, call_node: nil)
-            # rubocop:enable Metrics/ParameterLists
-            # Slice 4b-3 (ADR-7 § "Slice 4-A/4-B") — read the return-type override through the merger so
-            # future plugin / `:rbs_extended` bundles that also assert a `return_type` slot at this call
-            # site compose with the RBS::Extended directive instead of silently racing it.
-            override = merged_return_type(method_definition, environment: environment)
-            return override if override
-
-            instance_type = Type::Combinator.nominal_of(class_name)
-            # `self_type_override` lets the user-class fallback path preserve the ORIGINAL receiver as the
-            # substitute for `Bases::Self` — so `Kernel#dup: () -> self` resolved through the Object
-            # fallback returns the caller's type, not Object. `dispatch_one` also routes the receiver's
-            # type-argument-bearing projection through it ({SelfSubstitute}, #1092).
-            self_type = self_type_override ||
-                        (kind == :singleton ? Type::Combinator.singleton_of(class_name) : instance_type)
-
-            keywords_last = ArgumentNodes.keyword_hash_last?(call_node, args)
-            call_site = [class_name, method_name, kind]
-            if keywords_last && args.last.is_a?(Type::HashShape)
-              distributed = distributed_keyword_return(method_definition, self_type, instance_type, type_vars, args,
-                                                       block_type, scope, call_node, call_site, environment)
+          # The return of the call `resolved` reads with `args` and the call's block. The return-type override
+          # (ADR-7 § "Slice 4-A/4-B") is read by the caller before it builds `resolved`, so an override allocates none.
+          def translate_return_type(resolved, args, block_type)
+            call_site = [resolved.class_name, resolved.method_name, resolved.kind]
+            if resolved.keywords_last && args.last.is_a?(Type::HashShape)
+              distributed = distributed_keyword_return(resolved, args, block_type, call_site)
               return distributed unless distributed.equal?(NOT_DISTRIBUTED)
             end
 
             candidates = OverloadSelector.select_candidates(
-              method_definition,
+              resolved.definition,
               arg_types: args,
-              keywords_last: keywords_last, splats: splat_indices(call_node, args),
-              # A `Dynamic` self (#1092) is a return-side answer; overload selection and ReceiverAffinity
-              # read the static facet, as they did before the substitute carried the wrapping.
-              self_type: self_type.is_a?(Type::Dynamic) ? self_type.static_facet : self_type,
-              instance_type: instance_type, type_vars: type_vars,
+              keywords_last: resolved.keywords_last, splats: resolved.splats,
+              self_type: resolved.selector_self,
+              instance_type: resolved.instance_type, type_vars: resolved.type_vars,
               block_required: !block_type.nil?,
-              environment: environment
+              environment: resolved.environment
             )
-            if candidates.empty?
-              return unselected_return(method_definition, self_type, instance_type, type_vars, args, block_type,
-                                       scope, call_node, call_site, environment, keywords_last)
-            end
+            return unselected_return(resolved, args, block_type, call_site) if candidates.empty?
 
-            selected_return(candidates, method_definition, self_type, instance_type, type_vars, args, block_type, scope,
-                            call_node, call_site, environment, keywords_last)
+            selected_return(candidates, resolved, args, block_type, call_site)
           end
 
           # Issue #2429 — a block call no overload matches, whose block overloads the arity fallback cannot decide
           # between, selects nothing. An argument union may still select per value (#2379): `S.h(flag ? "s" : 1) { }`
           # takes the `String` arm for `"s"` and the `Integer` arm for `1`. Otherwise the tier declines (nil), so a
           # later tier, such as the project's own definition of the method, answers.
-          # rubocop:disable Metrics/ParameterLists
-          def unselected_return(method_definition, self_type, instance_type, type_vars, args, block_type, scope,
-                                call_node, call_site, environment, keywords_last)
-            # rubocop:enable Metrics/ParameterLists
-            return nil if keywords_last
+          def unselected_return(resolved, args, block_type, call_site)
+            return nil if resolved.keywords_last
 
-            distributed = distributed_argument_return(method_definition, nil, self_type, instance_type, type_vars, args,
-                                                      block_type, scope, call_node, call_site, environment)
+            distributed = distributed_argument_return(resolved, nil, args, block_type, call_site)
             distributed.equal?(NOT_DISTRIBUTED) ? nil : distributed
           end
 
           # The return of the overloads the call selected: per argument value where a union or supertype argument
           # selects more than `candidates` ({#distributed_argument_return}), else their join.
-          # rubocop:disable Metrics/ParameterLists
-          def selected_return(candidates, method_definition, self_type, instance_type, type_vars, args, block_type,
-                              scope, call_node, call_site, environment, keywords_last)
-            # rubocop:enable Metrics/ParameterLists
-            if candidates.size == 1 && !keywords_last
-              distributed = distributed_argument_return(method_definition, candidates.first, self_type, instance_type,
-                                                        type_vars, args, block_type, scope, call_node, call_site,
-                                                        environment)
+          def selected_return(candidates, resolved, args, block_type, call_site)
+            if candidates.size == 1 && !resolved.keywords_last
+              distributed = distributed_argument_return(resolved, candidates.first, args, block_type, call_site)
               return distributed unless distributed.equal?(NOT_DISTRIBUTED)
             end
 
-            record_dispatch_provenance(method_definition, candidates.first, scope, call_node, call_site)
-            join_candidate_returns(
-              candidates,
-              method_definition: method_definition,
-              self_type: self_type, instance_type: instance_type, type_vars: type_vars,
-              args: args, block_type: block_type, scope: scope, call_node: call_node, call_site: call_site,
-              alias_expander: environment.rbs_loader, keywords_last: keywords_last
-            )
+            record_dispatch_provenance(resolved, candidates.first, call_site)
+            join_candidate_returns(candidates, resolved, args, block_type, call_site)
           end
 
           # Issue #1746 — a keyword hash holding a union value (`headers: flag` with `flag : bool`) selects per member
@@ -476,13 +426,10 @@ module Rigor
           NOT_DISTRIBUTED = Object.new.freeze
           private_constant :NOT_DISTRIBUTED
 
-          # rubocop:disable Metrics/ParameterLists
-          def distributed_keyword_return(method_definition, self_type, instance_type, type_vars, args, block_type,
-                                         scope, call_node, call_site, environment)
-            # rubocop:enable Metrics/ParameterLists
+          def distributed_keyword_return(resolved, args, block_type, call_site)
             # One overload is the only one any member can select, and a wide union value (`receiver_type: Type::t`)
             # spelled out member by member would only pass the distribution limit.
-            method_types = method_definition.method_types
+            method_types = resolved.definition.method_types
             return NOT_DISTRIBUTED if method_types.size < 2
             # A keyword hash no overload takes as keywords is a positional `Hash` throughout (#1737).
             return NOT_DISTRIBUTED unless KeywordArguments.any_declares?(method_types)
@@ -490,24 +437,14 @@ module Rigor
             keywords = args.last
             return NOT_DISTRIBUTED if keywords.pairs.none? { |_name, value| KeywordArguments.union_members(value) }
 
-            selector_self = self_type.is_a?(Type::Dynamic) ? self_type.static_facet : self_type
-            per_list = distributed_keyword_matches(method_definition, args, selector_self, instance_type, type_vars,
-                                                   !block_type.nil?, environment, splat_indices(call_node, args))
+            per_list = distributed_keyword_matches(resolved, args, !block_type.nil?)
             return NOT_DISTRIBUTED if per_list.equal?(NOT_DISTRIBUTED)
             return Type::Combinator.untyped if per_list.nil?
 
             overloads = per_list.flat_map(&:last).uniq
-            if overloads.size == 1
-              record_dispatch_provenance(method_definition, overloads.first, scope, call_node, call_site)
-            end
+            record_dispatch_provenance(resolved, overloads.first, call_site) if overloads.size == 1
             returns = per_list.map do |arg_types, matches|
-              join_candidate_returns(
-                matches,
-                method_definition: method_definition,
-                self_type: self_type, instance_type: instance_type, type_vars: type_vars,
-                args: arg_types, block_type: block_type, scope: scope, call_node: call_node, call_site: call_site,
-                alias_expander: environment.rbs_loader, keywords_last: true
-              )
+              join_candidate_returns(matches, resolved, arg_types, block_type, call_site)
             end
             join_distributed_returns(returns, keywords)
           end
@@ -517,17 +454,12 @@ module Rigor
           # is the call as given, and one with no genuine match answers {NOT_DISTRIBUTED}: the call then selects as it
           # did before #1746, first-overload fallback included (`1.step(10, by: (c ? 1 : 2.0))` is
           # `Enumerator::ArithmeticSequence` through the incomplete stdlib RBS).
-          # rubocop:disable Metrics/ParameterLists
-          def distributed_keyword_matches(method_definition, args, selector_self, instance_type, type_vars,
-                                          block_required, environment, splats)
-            # rubocop:enable Metrics/ParameterLists
-            distributions = keyword_distributions(method_definition, args, selector_self, instance_type, type_vars,
-                                                  environment, splats)
+          def distributed_keyword_matches(resolved, args, block_required)
+            distributions = keyword_distributions(resolved, args)
             return nil if distributions.nil?
 
             distributions.map do |arg_types|
-              matches = keyword_matches(method_definition, arg_types, selector_self, instance_type, type_vars,
-                                        block_required, environment, splats)
+              matches = keyword_matches(resolved, arg_types, block_required)
               return arg_types.equal?(args) ? NOT_DISTRIBUTED : nil if matches.empty?
 
               [arg_types, matches]
@@ -545,52 +477,46 @@ module Rigor
           # limit answer `Dynamic[top]`: neither the first overload nor any narrower reading is sound there. When
           # every list selects `chosen` alone the call answers {NOT_DISTRIBUTED} and reads as before, so a precise
           # argument keeps its answer; so does a call holding an imprecise argument (the #521 join owns it) or a splat.
-          # rubocop:disable Metrics/ParameterLists
-          def distributed_argument_return(method_definition, chosen, self_type, instance_type, type_vars, args,
-                                          block_type, scope, call_node, call_site, environment)
-            # rubocop:enable Metrics/ParameterLists
-            return NOT_DISTRIBUTED unless distributable_arguments?(method_definition, args, call_node)
+          def distributed_argument_return(resolved, chosen, args, block_type, call_site)
+            return NOT_DISTRIBUTED unless distributable_arguments?(resolved, args)
 
-            selector = { self_type: self_type.is_a?(Type::Dynamic) ? self_type.static_facet : self_type,
-                         instance_type: instance_type, type_vars: type_vars, block_required: !block_type.nil?,
-                         environment: environment }
             lists = ArgumentDistribution.lists(args)
             return Type::Combinator.untyped if lists.equal?(ArgumentDistribution::OVER_LIMIT)
 
-            per_list = argument_distribution_matches(method_definition, chosen, args, lists, selector)
+            per_list = argument_distribution_matches(resolved, chosen, args, lists, !block_type.nil?)
             return NOT_DISTRIBUTED if per_list.nil?
 
             overloads = per_list.flat_map(&:last).uniq
-            if overloads.size == 1
-              record_dispatch_provenance(method_definition, overloads.first, scope, call_node, call_site)
-            end
+            record_dispatch_provenance(resolved, overloads.first, call_site) if overloads.size == 1
             returns = per_list.flat_map do |arg_types, matches|
               matches.map do |method_type|
-                join_candidate_returns(
-                  [method_type],
-                  method_definition: method_definition,
-                  self_type: self_type, instance_type: instance_type, type_vars: type_vars,
-                  args: arg_types, block_type: block_type, scope: scope, call_node: call_node, call_site: call_site,
-                  alias_expander: environment.rbs_loader
-                )
+                join_candidate_returns([method_type], resolved, arg_types, block_type, call_site)
               end
             end
             returns.any?(&:nil?) ? nil : Type::Combinator.union(*returns.uniq)
           end
 
           # Each argument list (`lists`, from {ArgumentDistribution.lists}, or the call's own) with the overloads it
-          # selects, or nil when every list selects `chosen` alone. `selector` holds {OverloadSelector}'s keyword
-          # inputs.
-          def argument_distribution_matches(method_definition, chosen, args, lists, selector)
+          # selects, or nil when every list selects `chosen` alone. Selection reads `resolved`'s declaration, `self`,
+          # `instance` and type variables.
+          def argument_distribution_matches(resolved, chosen, args, lists, block_required)
             return nil if lists.nil? && args.none?(Type::Nominal)
 
+            definition = resolved.definition
             per_list = (lists || [args]).map do |arg_types|
               picked = chosen if arg_types.equal?(args)
-              picked ||= OverloadSelector.select(method_definition, arg_types:, **selector)
+              picked ||= OverloadSelector.select(
+                definition, arg_types:, self_type: resolved.selector_self, instance_type: resolved.instance_type,
+                            type_vars: resolved.type_vars, block_required:, environment: resolved.environment
+              )
               # #2429's block fallback may answer no overload; the call then reads as it did undistributed.
               return nil unless picked
 
-              contested = OverloadSelector.contested_matches(method_definition, picked, arg_types:, **selector)
+              contested = OverloadSelector.contested_matches(
+                definition, picked, arg_types:, self_type: resolved.selector_self,
+                                    instance_type: resolved.instance_type, type_vars: resolved.type_vars,
+                                    block_required:, environment: resolved.environment
+              )
               [arg_types, contested || [picked]]
             end
             per_list unless per_list.all? { |_, matches| matches.size == 1 && matches.first.equal?(chosen) }
@@ -598,9 +524,9 @@ module Rigor
 
           # Only a call with overloads to choose between and precise arguments it spells out one by one may select
           # differently per argument value: an imprecise argument is the #521 join's, a splat hides the positions.
-          def distributable_arguments?(method_definition, args, call_node)
-            method_definition.method_types.size > 1 && !args.empty? &&
-              !ImpreciseArgument.any_in?(args, false) && !splat_indices(call_node, args)
+          def distributable_arguments?(resolved, args)
+            resolved.definition.method_types.size > 1 && !args.empty? &&
+              !ImpreciseArgument.any_in?(args, false) && !resolved.splats
           end
 
           def join_distributed_returns(returns, keywords)
@@ -609,18 +535,6 @@ module Rigor
             joined = Type::Combinator.union(*returns.uniq)
             dynamic_value = keywords.pairs.any? { |_name, value| value.is_a?(Type::Dynamic) }
             dynamic_value && !joined.is_a?(Type::Dynamic) ? Type::Combinator.dynamic(joined) : joined
-          end
-
-          # Issue #1801 — the indices of `args` the call passes as splat arguments (`f(*xs, k: 1)`), whose positional
-          # count is not known statically, or nil without one. As for {ArgumentNodes.keyword_hash_last?}, only a call
-          # whose node's arguments are exactly `args` answers.
-          def splat_indices(call_node, args)
-            return nil if args.empty? || !call_node.respond_to?(:arguments)
-
-            arguments = call_node.arguments&.arguments
-            return nil if arguments.nil? || arguments.size != args.size || arguments.none?(Prism::SplatNode)
-
-            arguments.each_index.select { |index| arguments[index].is_a?(Prism::SplatNode) }
           end
 
           # The two provenance side-tables the return-typing tier is the last place able to populate, recorded
@@ -637,9 +551,11 @@ module Rigor
           # its miss as `%a{implicitly-returns-nil}` rather than as `?`; the translator reads the return type
           # only, by the deliberate choice the spec records. Mark the result so a certainty judgment
           # downstream can tell "nil-free because of its class" from "nil-free because we bet".
-          def record_dispatch_provenance(method_definition, method_type, scope, call_node, call_site)
+          def record_dispatch_provenance(resolved, method_type, call_site)
+            scope = resolved.scope
+            call_node = resolved.call_node
             record_void_recovery(method_type, scope, call_node, call_site)
-            record_optimistic_nil_free(method_definition, method_type, scope, call_node)
+            record_optimistic_nil_free(resolved.definition, method_type, scope, call_node)
           end
 
           # Issue #521 — more than one candidate means a `Dynamic[Top]` argument made the overloads
@@ -652,25 +568,23 @@ module Rigor
           # `Dynamic[T]` carrier keeps the candidate set visible without that license (ADR-5).
           # A candidate whose return does not translate leaves the join incomplete — decline (fail-soft
           # to Dynamic downstream) rather than answer a join missing an arm the runtime can take.
-          # rubocop:disable-next Metrics/ParameterLists
-          # rubocop:disable Metrics/ParameterLists
-          def join_candidate_returns(candidates, method_definition:, self_type:, instance_type:, type_vars:, args:,
-                                     block_type:, scope:, call_node:, call_site:, alias_expander: nil,
-                                     keywords_last: false)
-            # rubocop:enable Metrics/ParameterLists
+          #
+          # `args` is the list that selected `candidates`: the call's own, or one distributed list of it.
+          def join_candidate_returns(candidates, resolved, args, block_type, call_site)
             returns = candidates.map do |method_type|
               # An overload that takes the keyword hash as its keywords binds no positional parameter to it.
-              positional = KeywordArguments.positional(method_type, args, keywords_last)
-              full_type_vars = TypeVarBinding.compose_type_vars(method_type, type_vars, args, positional, block_type,
-                                                                scope, call_node, call_site)
+              positional = KeywordArguments.positional(method_type, args, resolved.keywords_last)
+              full_type_vars = TypeVarBinding.compose_type_vars(method_type, resolved.type_vars, args, positional,
+                                                                block_type, resolved.scope, resolved.call_node,
+                                                                call_site)
               returned = RbsTypeTranslator.translate(
                 method_type.type.return_type,
-                self_type: self_type,
-                instance_type: instance_type,
+                self_type: resolved.self_type,
+                instance_type: resolved.instance_type,
                 type_vars: full_type_vars,
-                alias_expander: alias_expander
+                alias_expander: resolved.environment.rbs_loader
               )
-              next returned unless EnumerableSum.combining_overload?(method_definition, method_type, call_site)
+              next returned unless EnumerableSum.combining_overload?(resolved.definition, method_type, call_site)
 
               EnumerableSum.class_level_sum(returned, method_type, positional)
             end
@@ -724,16 +638,17 @@ module Rigor
 
           # ----- block parameter probe (Phase C sub-phase 1) -----
 
-          # `signature:` answers the whole {BlockSignature} instead of the positional list (issue #3265); a probe with
-          # no information answers `[]` either way.
-          def probe_block_param_types(receiver:, method_name:, args:, environment:, scope: nil, call_node: nil,
-                                      signature: false)
-            args ||= []
+          # `signature` answers the whole {BlockSignature} instead of the positional list (issue #3265); a probe with
+          # no information answers `[]` either way. As on the return path, `context` supplies the method name,
+          # environment, scope and call node, and the receiver and argument list are passed on their own.
+          def probe_block_param_types(context, signature)
+            args = context.args || []
+            receiver = context.receiver
             case receiver
             when Type::Union
-              probe_block_param_types_union(receiver, method_name, args, environment, scope, call_node, signature)
+              probe_block_param_types_union(receiver, args, context, signature)
             else
-              probe_block_param_types_one(receiver, method_name, args, environment, scope, call_node, signature)
+              probe_block_param_types_one(receiver, args, context, signature)
             end
           end
 
@@ -741,9 +656,9 @@ module Rigor
           # member resolves the same arity and types (otherwise the call sites would have to thread
           # per-member binders, which the slice does not support yet). Mismatches degrade to the empty
           # array so the binder defaults all params to Dynamic[Top].
-          def probe_block_param_types_union(receiver, method_name, args, environment, scope, call_node, signature)
+          def probe_block_param_types_union(receiver, args, context, signature)
             results = receiver.members.map do |member|
-              probe_block_param_types_one(member, method_name, args, environment, scope, call_node, signature)
+              probe_block_param_types_one(member, args, context, signature)
             end
             return [] if results.empty?
             return [] unless results.all? { |r| r == results.first }
@@ -751,14 +666,16 @@ module Rigor
             results.first
           end
 
-          def probe_block_param_types_one(receiver, method_name, args, environment, scope, call_node, signature)
+          def probe_block_param_types_one(receiver, args, context, signature)
+            method_name = context.method_name
+            environment = context.environment
             receiver = ArithmeticSequenceElements.element_receiver(receiver, method_name, environment, block: true) ||
                        receiver
             descriptor = ReceiverProjection.receiver_descriptor(receiver)
             return [] unless descriptor
 
             class_name, kind, receiver_args = descriptor
-            method_definition = probe_definition(environment, class_name, kind, method_name, args, scope, call_node)
+            method_definition = probe_definition(environment, class_name, kind, method_name, args, context)
             return [] unless method_definition
 
             type_vars =
@@ -767,14 +684,8 @@ module Rigor
               else
                 ReceiverProjection.build_type_vars(environment, class_name, receiver_args)
               end
-            params = extract_block_param_types(
-              method_definition,
-              class_name: class_name, kind: kind, args: args, type_vars: type_vars, environment: environment,
-              receiver: receiver, receiver_args: receiver_args, method_name: method_name,
-              keywords_last: ArgumentNodes.keyword_hash_last?(call_node, args),
-              positional_splat: splat_indices(call_node, args), scope: scope, call_node: call_node,
-              signature: signature
-            )
+            resolved = Resolved.for_block(method_definition, descriptor, receiver, type_vars, context, args)
+            params = extract_block_param_types(resolved, args, signature)
             return params if signature
 
             ClassKeyedBlockParams.rebind(method_definition, method_name, args, params)
@@ -784,90 +695,56 @@ module Rigor
 
           # The declaration the block-parameter probe reads. On an interface value a block literal binds its parameters
           # through the overloads that take the call's shape, as the call's return does (ADR-130 WD3,
-          # {#dispatch_interface}).
-          def probe_definition(environment, class_name, kind, method_name, args, scope, call_node)
+          # {#dispatch_interface}). The lookup is not given the call node, as the return path's is (Q5).
+          def probe_definition(environment, class_name, kind, method_name, args, context)
             unless kind == :interface
-              return MethodLookup.lookup_method(environment, class_name, kind, method_name, scope)
+              return MethodLookup.lookup_method(environment, class_name, kind, method_name, context.scope)
             end
 
             declared = ReceiverProjection.interface_method(environment, class_name, method_name)
-            declared && InterfaceShape.accepting(declared, args, block: true, call_node: call_node)
+            declared && InterfaceShape.accepting(declared, args, block: true, call_node: context.call_node)
           end
 
-          # rubocop:disable Metrics/ParameterLists
-          def extract_block_param_types(method_definition, class_name:, kind:, args:, type_vars:,
-                                        environment: nil, receiver: nil, receiver_args: [],
-                                        method_name: nil, keywords_last: false, positional_splat: nil,
-                                        scope: nil, call_node: nil, signature: false)
-            # rubocop:enable Metrics/ParameterLists
-            instance_type = Type::Combinator.nominal_of(class_name)
-            self_type = block_self_type(kind, class_name, instance_type, receiver)
-
-            # Issue #1130 — a block parameter that receives `self` (`Object#tap` yields it) must see the
-            # receiver's type arguments through the SAME {SelfSubstitute} verdict the return path applies
-            # (#1092), so `ints.tap { |a| }` binds `a` to `Array[Integer]` rather than the raw `Array`.
-            # The block path reuses only the keep-vs-degrade verdict, NOT the return path's value-pin
-            # widening: the block parameter is a destructure source, so the receiver's OWN type arguments
-            # (pinned constants included — `[1, 2].tap { |a, b| }` auto-splats the element union
-            # `1 | 2` per slot, the parity an explicit `a, b = [1, 2]` gets) are the substitution the
-            # binder should see. A verdict decline (an element-changing mutator like `map!`) keeps the
-            # raw nominal, so that receiver's block parameter still arrives without its type arguments.
-            substitute = SelfSubstitute.for(receiver, receiver_args, method_name, args, nil)
-            self_type = Type::Combinator.nominal_of(class_name, type_args: receiver_args) if substitute
-
-            selector_self = self_type.is_a?(Type::Dynamic) ? self_type.static_facet : self_type
-            if keywords_last
-              return agreed_keyword_block_params(method_definition, args, self_type, selector_self, instance_type,
-                                                 type_vars, environment, positional_splat, signature: signature)
-            end
+          def extract_block_param_types(resolved, args, signature)
+            return agreed_keyword_block_params(resolved, args, signature) if resolved.keywords_last
 
             # A splat (#1801) leaves the positional count open, so every overload some count reaches must agree.
-            if positional_splat || FacetDistribution.faceted?(args)
-              matches = facet_matches(method_definition, args, selector_self, instance_type, type_vars, true,
-                                      environment, false, positional_splat)
-              return agreed_block_params(matches, self_type, instance_type, type_vars, environment, signature:)
+            if resolved.splats || FacetDistribution.faceted?(args)
+              return agreed_block_params(facet_matches(resolved, args, true), resolved, signature)
             end
 
             method_type = OverloadSelector.select(
-              method_definition,
+              resolved.definition,
               arg_types: args,
               # Overload selection reads a `Dynamic` self's static facet, mirroring the return path;
               # the substitution verdict here is built from the receiver's type arguments alone.
-              self_type: selector_self,
-              instance_type: instance_type,
-              type_vars: type_vars,
+              self_type: resolved.selector_self,
+              instance_type: resolved.instance_type,
+              type_vars: resolved.type_vars,
               block_required: true,
-              environment: environment,
+              environment: resolved.environment,
               # A call no overload matches binds no block parameter from the return path's block fallback (#2429).
               block_fallback: false
             )
             return [] unless method_type
 
-            type_vars = TypeVarBinding.compose_singleton_arg_type_vars(method_type, type_vars, args, environment,
-                                                                       scope: scope, call_node: call_node,
-                                                                       call_site: [class_name, method_name, kind])
-            block_params_of(method_type, self_type, instance_type, type_vars, environment, signature: signature) || []
-          end
-
-          # What RBS `self` reads in a block parameter of the member: the class's instance or singleton, and inside an
-          # interface member the receiver (ADR-130 WD1).
-          def block_self_type(kind, class_name, instance_type, receiver)
-            case kind
-            when :singleton then Type::Combinator.singleton_of(class_name)
-            when :interface then receiver
-            else instance_type
-            end
+            type_vars = TypeVarBinding.compose_singleton_arg_type_vars(
+              method_type, resolved.type_vars, args, resolved.environment,
+              scope: resolved.scope, call_node: resolved.call_node,
+              call_site: [resolved.class_name, resolved.method_name, resolved.kind]
+            )
+            block_params_of(method_type, resolved, type_vars, signature) || []
           end
 
           # The block parameters every overload in `matches` declares alike, or no information (`[]`).
-          def agreed_block_params(matches, self_type, instance_type, type_vars, environment, signature: false)
+          def agreed_block_params(matches, resolved, signature)
             answers = matches.uniq.map do |method_type|
-              block_params_of(method_type, self_type, instance_type, type_vars, environment, signature: signature)
+              block_params_of(method_type, resolved, resolved.type_vars, signature)
             end
             answers.uniq.size == 1 && answers.first ? answers.first : []
           end
 
-          def block_params_of(method_type, self_type, instance_type, type_vars, environment, signature: false)
+          def block_params_of(method_type, resolved, type_vars, signature)
             block = method_type.respond_to?(:block) ? method_type.block : nil
             return nil unless block
 
@@ -875,10 +752,10 @@ module Rigor
             send(
               translate,
               block,
-              self_type: self_type,
-              instance_type: instance_type,
+              self_type: resolved.self_type,
+              instance_type: resolved.instance_type,
               type_vars: type_vars,
-              alias_expander: environment.rbs_loader
+              alias_expander: resolved.environment.rbs_loader
             )
           end
 
@@ -887,72 +764,66 @@ module Rigor
           # `(a: Integer) -> Integer | (Hash[Symbol, String]) -> String`, `a: Integer | String`'s `String` member takes
           # the second overload and its `Integer` member the first. A parameter that cannot take a `Hash` (`(String)`)
           # leaves the split to the keyword declarations.
-          # `splats`: a splat argument hides how many positional arguments precede the hash.
-          def keyword_distributions(method_definition, args, selector_self, instance_type, type_vars, environment,
-                                    splats)
+          # A splat argument (`resolved.splats`) hides how many positional arguments precede the hash.
+          def keyword_distributions(resolved, args)
             hash = Type::Combinator.nominal_of("Hash")
-            count = splats ? nil : args.size
-            KeywordArguments.distributions(args, true, method_definition.method_types, count) do |param|
+            count = resolved.splats ? nil : args.size
+            selector_self = resolved.selector_self
+            KeywordArguments.distributions(args, true, resolved.definition.method_types, count) do |param|
               param_type = RbsTypeTranslator.translate(
-                param.type, self_type: selector_self, instance_type: instance_type, type_vars: type_vars,
-                            alias_expander: environment.rbs_loader
+                param.type, self_type: selector_self, instance_type: resolved.instance_type,
+                            type_vars: resolved.type_vars, alias_expander: resolved.environment.rbs_loader
               )
               !param_type.accepts(hash, mode: :gradual).no?
             end
           end
 
-          # rubocop:disable Metrics/ParameterLists
-          def agreed_keyword_block_params(method_definition, args, self_type, selector_self, instance_type, type_vars,
-                                          environment, splats, signature: false)
-            # rubocop:enable Metrics/ParameterLists
-            distributions = keyword_distributions(method_definition, args, selector_self, instance_type, type_vars,
-                                                  environment, splats)
+          def agreed_keyword_block_params(resolved, args, signature)
+            distributions = keyword_distributions(resolved, args)
             return [] if distributions.nil?
 
             candidates = []
             distributions.each do |arg_types|
               # Genuine matches only (`member` true): a member no overload takes must not lend the first-overload
               # fallback to the agreement, which bound `headers: (true | nil)`'s block to the `true` arm.
-              matches = keyword_matches(method_definition, arg_types, selector_self, instance_type, type_vars, true,
-                                        environment, splats)
+              matches = keyword_matches(resolved, arg_types, true)
               return [] if matches.empty?
 
               candidates.concat(matches)
             end
-            agreed_block_params(candidates, self_type, instance_type, type_vars, environment, signature: signature)
+            agreed_block_params(candidates, resolved, signature)
           end
 
           # One distribution's genuine matches. A faceted positional argument (a `Dynamic` with sealed facet members) is
           # read member-wise as `OverloadSelector.select_candidates` reads it, but every list answers only a genuine
           # match: the first-overload fallback must not count toward the block probe's agreement or the return path's
           # join.
-          # rubocop:disable Metrics/ParameterLists
-          def keyword_matches(method_definition, arg_types, selector_self, instance_type, type_vars, block_required,
-                              environment, splats)
-            # rubocop:enable Metrics/ParameterLists
+          def keyword_matches(resolved, arg_types, block_required)
             unless FacetDistribution.faceted?(arg_types)
-              return OverloadSelector.select_declared(method_definition, arg_types, selector_self, instance_type,
-                                                      type_vars, block_required, environment, true, true, splats, false)
+              return OverloadSelector.select_declared(
+                resolved.definition, arg_types, resolved.selector_self, resolved.instance_type, resolved.type_vars,
+                block_required, resolved.environment, true, true, resolved.splats, false
+              )
             end
 
-            facet_matches(method_definition, arg_types, selector_self, instance_type, type_vars, block_required,
-                          environment, true, splats)
+            facet_matches(resolved, arg_types, block_required)
           end
 
           # Issue #1750 — the overloads a faceted argument list may reach, read member-wise with genuine matches only.
           # Where `FacetDistribution.select` falls back to the arguments as given (overloads not provable, more lists
           # than its cap, or a member no overload takes), the bare `Dynamic` gradually matches every arm and the
           # strict pass's pick is the first by position, so the answer is every gradual match
-          # (`OverloadSelector.select_declared`'s `:gradual`) and the caller binds only what they all agree on.
-          # rubocop:disable Metrics/ParameterLists
-          def facet_matches(method_definition, arg_types, selector_self, instance_type, type_vars, block_required,
-                            environment, keywords_last, splats = nil)
-            # rubocop:enable Metrics/ParameterLists
-            FacetDistribution.select(arg_types, method_definition, member_wise: true, environment:) do |list, member|
+          # (`OverloadSelector.select_declared`'s `:gradual`) and the caller binds only what they all agree on. The
+          # keyword hash is the last argument exactly when `resolved.keywords_last` says so: the keyword paths reach
+          # here only with one, the probe's splat and facet branch only without.
+          def facet_matches(resolved, arg_types, block_required)
+            definition = resolved.definition
+            environment = resolved.environment
+            FacetDistribution.select(arg_types, definition, member_wise: true, environment:) do |list, member|
               # The fallback list (`member` false) answers every gradual match rather than the strict pass's pick.
-              OverloadSelector.select_declared(method_definition, list, selector_self, instance_type, type_vars,
-                                               block_required, environment, member || :gradual, keywords_last,
-                                               splats, false)
+              OverloadSelector.select_declared(definition, list, resolved.selector_self, resolved.instance_type,
+                                               resolved.type_vars, block_required, environment, member || :gradual,
+                                               resolved.keywords_last, resolved.splats, false)
             end
           end
 

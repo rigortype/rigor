@@ -418,7 +418,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher, ".dispatch_site" do
     end
 
     it "are read by the RBS-backed tier and by no other" do
-      expect(files(:read)).to eq("#{dispatcher_directory}rbs_dispatch.rb" => other_fields)
+      # A set: the order is the order the walk meets the reads in, which says nothing about the tier.
+      expect(files(:read).transform_values(&:sort)).to eq("#{dispatcher_directory}rbs_dispatch.rb" => other_fields.sort)
       expect(fields_in("context.public_only; @site.self_type_override; public_only = 1; public_only", :read))
         .to eq(other_fields.reverse)
     end

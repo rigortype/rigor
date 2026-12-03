@@ -100,7 +100,8 @@ BUNDLE_GEMFILE=.github/rigor/Gemfile mise exec ruby@4.0 -- bundle exec rigor --v
 With asdf, install a 4.0.x (`asdf install ruby latest:4.0`) in place of
 the first line, and prefix the other two with
 `ASDF_RUBY_VERSION=<that version>` instead of `mise exec ruby@4.0 --`;
-with rbenv, `RBENV_VERSION=<that version>`.
+with rbenv, install a 4.0.x from `rbenv install -l` in place of the
+first line and use `RBENV_VERSION=<that version>` as the prefix.
 With neither, follow Case D to install mise. Commit the `Gemfile` and
 `Gemfile.lock`.
 

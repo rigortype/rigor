@@ -254,7 +254,7 @@ Installing from RubyGems can compile the native extensions of `prism` and `rbs`,
 
 This setup is for a project that already runs Ruby 4.0, or one you are choosing Ruby 4.0 for. A project with no version file still runs on some Ruby, so check what its contributors and CI use first. A version manager keeps one Ruby selection per directory, so on any other project the commands below would replace your application's Ruby; use [a pinned bundle](#secondary--a-pinned-bundle) there.
 
-Committing only the `gem:rigortype` line there is not a way around that. `MISE_RUBY_VERSION=4.0 mise use --pin gem:rigortype` does write it and leaves the project's Ruby alone, but the pin records no Ruby: a teammate's plain `mise install` tries to install Rigor with the project's Ruby and fails, `mise exec` in that directory then fails too, even for `ruby`, and `mise prune` removes the Ruby 4.0 that Rigor runs on. If a project already has such a line, see [Troubleshooting](13-troubleshooting.md#a-gemrigortype-pin-in-a-project-on-another-ruby).
+Committing only the `gem:rigortype` line there is not a way around that. `MISE_RUBY_VERSION=4.0 mise use --pin gem:rigortype` does write it and leaves the project's Ruby alone, but the pin records no Ruby: a teammate's plain `mise install` tries to install Rigor with the project's Ruby and fails, a `mise exec -- ruby` in that directory then fails too, and `mise prune` removes the Ruby 4.0 that Rigor runs on. If a project already has such a line, see [Troubleshooting](13-troubleshooting.md#a-gemrigortype-pin-in-a-project-on-another-ruby).
 
 [`mise`](https://mise.jdx.dev/) is a runtime / tool version manager
 (think `rbenv` + `nvm` plus a package runner in one). It installs

@@ -51,7 +51,8 @@ rigor --version
 If the project has `.github/rigor/Gemfile.lock`, Rigor is pinned
 there: `rigor` in this and every Rigor skill means
 `BUNDLE_GEMFILE=.github/rigor/Gemfile bundle exec rigor`, run under a
-Ruby 4.0 (for mise, put `mise exec ruby@4.0 --` before `bundle`).
+Ruby 4.0 (for mise, run `mise install ruby@4.0`, then put
+`mise exec ruby@4.0 --` before `bundle`).
 
 If the version command prints a version (`rigor 0.x.y`), go to
 **Step 3**. If it fails, go to **Step 2**.

@@ -59,13 +59,21 @@ criterion). A committed copy can still go stale; `rigor doctor` should report th
 
 ## Measured on 2026-12-04: pinning with `mise` alone
 
-mise 2026.10.9, macOS arm64, rigortype 0.4.9, a project on `ruby = "3.3"`. The maintainer ran each
-case on throwaway mise data, config and cache directories with an empty environment. `mise` itself
-has to be on `PATH`: the Rubies it installs run `mise reshim` after every `gem install`.
+mise 2026.10.9, macOS arm64, rigortype 0.4.9, a project on `ruby = "3.3"`. The maintainer ran probe
+scripts in three rounds on throwaway mise data, config, state and cache directories, starting from
+an empty environment plus `MISE_YES=1`, `MISE_RUBY_COMPILE=false` and, from the second round,
+`MISE_FETCH_REMOTE_VERSIONS_TIMEOUT=30s`.
+
+The Rubies mise installs run `mise reshim` after every `gem install`, and `mise` was not on `PATH`
+in the first two rounds, so no install on Ruby 4.0 could finish there. The `install_env`, two-Ruby
+and task-level rows come from those rounds; each failed earlier, on `required_ruby_version`. Every
+other row comes from the third round, with `mise` on `PATH`. In mise's v2026.10.9 source the gem
+backend takes its Ruby from the configuration's tool requests, which `install_env` and task-level
+tools do not enter.
 
 | Case | Result |
 | --- | --- |
-| Trial command, no Ruby 4.0 installed (three runs) | Failed: `requires configured install dependency 'ruby@4.0'`. Each run first warned that resolving `ruby@4.0` timed out after 3.00s; whether that is the cause is not established |
+| Trial command, no Ruby 4.0 installed (three runs) | Failed: `requires configured install dependency 'ruby@4.0'`. Each run first warned that resolving `ruby@4.0` timed out after 3.00s (mise's settings reference caps lookups by `mise exec` at 3 seconds, without retry); whether that is the cause is not established |
 | `mise install ruby@4.0`, then the trial command | Ran; `mise.toml` unchanged |
 | Same, then `MISE_RUBY_VERSION=4.0 mise use --pin gem:rigortype@0.4.9` | Wrote only the gem line; the project stayed on 3.3 and `rigor` ran |
 | Teammate: `mise install ruby@4.0`, `MISE_RUBY_VERSION=4.0 mise install`, `mise install` | Ran |
@@ -75,7 +83,9 @@ has to be on `PATH`: the Rubies it installs run `mise reshim` after every `gem i
 | Ruby 4.0 and the gem as task-level `tools` | Installed with 3.3 and failed |
 | `mise prune` after the successful pin | Removed Ruby 4.0; `rigor` then ran under 3.3 and failed with `Checked in 'GEM_PATH=…'` |
 
-Not run: repairing the pruned install, and `mise prune` against the pinned bundle.
+Not run: repairing the pruned install, deleting the gem line from a broken project, and `mise prune`
+against the pinned bundle or the recovery after it. mise's `prune` help says versions installed only
+for `mise exec <TOOL>@<VERSION>` or through `MISE_<TOOL>_VERSION` are deleted.
 
 So `mise` alone gives no committed pin for such a project. For the launcher: a Ruby it borrows from a
 version manager can disappear, so it has to check for it on every launch.

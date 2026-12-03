@@ -11,7 +11,7 @@
 # - `find` is a list of alternatives (or `edits:`, a list of `{ find: }`, for a slip that takes several edits). Exactly one alternative matches, in exactly one file under
 #   `lib/rigor/inference/`, exactly `count` times (default 1); its `replace` (a `String#gsub` replacement) is applied
 #   to every match. The search covers the whole directory so a pure move keeps the anchor matching.
-# - `rule` names the `RbsDispatch::Reach::RULES` row (`lib/rigor/inference/method_dispatcher/rbs_dispatch.rb`) or
+# - `rule` names the `RbsDispatch::Reach::RULES` row (`lib/rigor/inference/method_dispatcher/rbs_dispatch/reach.rb`) or
 #   the slip the mutant stands for. The letters A to K are the design record's eleven selection mutants
 #   (`docs/notes/20261202-v050-design-rbs-dispatch.md` § "What the corpora see"), M1 to S1 the red team's slips.
 module DispatchAnswerCensus
@@ -116,7 +116,8 @@ module DispatchAnswerCensus
     {
       id: "F1-override",
       rule: "Slip: the probe declines on a return override",
-      find: [[PROBE_DEFINITION, "\\0\\1return [] if merged_return_type(method_definition, environment: environment)\n"]]
+      find: [[PROBE_DEFINITION,
+              "\\0\\1return [] if ReturnTranslation.merged_return_type(method_definition, environment: environment)\n"]]
     },
     {
       id: "F1-selector-self",

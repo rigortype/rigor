@@ -1,0 +1,381 @@
+# frozen_string_literal: true
+
+require_relative "../../../type"
+require_relative "../../rbs_type_translator"
+require_relative "../argument_distribution"
+require_relative "../overload_selector"
+
+module Rigor
+  module Inference
+    module MethodDispatcher
+      module RbsDispatch
+        # ADR-116 WD14 (#3487, slice S1; moved out of `rbs_dispatch.rb` by P1) — the overloads each path of the tier
+        # reaches for a call, apart from what the path then makes of them. {.return_reach} is the return path's
+        # selection and {.block_reach} the block-parameter probe's; each answers the matching arms and leaves the policy
+        # (join, agreement, provenance) to its caller.
+        # They are the only code in the tier that asks a selector (`OverloadSelector.select*` and `.contested_matches`,
+        # `KeywordArguments.distributions`, `ArgumentDistribution.lists`, `FacetDistribution.select`), beside the two
+        # `InterfaceShape.accepting` sites that pick an interface member's overloads before `Resolved` is built
+        # (`spec/rigor/inference/method_dispatcher/rbs_dispatch_reach_spec.rb`, I4). Selection records no ADR-46
+        # dependency edge, so separating it moves none.
+        #
+        # An answer is one of:
+        #
+        # - an Array of overloads: on the return path the selector's candidates, read with the call's own argument
+        #   list; on the probe the genuine matches the caller binds only where they all agree;
+        # - an `RBS::MethodType` (probe only): the one overload the call selected;
+        # - a {Distributed}: the argument lists a union or supertype argument, or a keyword hash's union value,
+        #   distributes into, each with the overloads it reaches (return path only);
+        # - {Reach::OVER_LIMIT}: no overload set is a sound narrower reading (a distribution past its limit, or a
+        #   distributed list no overload takes), on both paths alike; the return path answers `Dynamic[top]` and the
+        #   probe binds nothing;
+        # - {Reach::UNMATCHED}: the selection itself reached no overload; the return path declines and the probe binds
+        #   nothing.
+        #
+        # `Reach::OVER_LIMIT` is not `ArgumentDistribution::OVER_LIMIT`, which {.return_reach} translates into it, so
+        # every reference to either is qualified.
+        #
+        # {RULES} declares every difference between the two functions, as a design row with its reason or a drift row
+        # with its issue; the parity fixture (`spec/rigor/inference/method_dispatcher/dispatch_parity_spec.rb`) holds
+        # the code to it.
+        # rubocop:disable-next Metrics/ModuleLength
+        module Reach
+          OVER_LIMIT = Object.new.freeze
+          UNMATCHED = Object.new.freeze
+
+          # Issue #1746 — a keyword hash holding a union value (`headers: flag` with `flag : bool`) selects per member
+          # at runtime, so the return reads one overload per {KeywordArguments.distributions} list. Selecting once for
+          # the whole value took one member's overload (`Symbol` for `(headers: true) -> Symbol | (?headers: false) ->
+          # Integer`). Each list counts only a genuine match: a member no overload takes, or more lists than the limit,
+          # answers {OVER_LIMIT} rather than lend the first-overload fallback to the join. A keyword hash with no union
+          # value answers {NOT_DISTRIBUTED}, and the call selects as before; so does one whose values do not split
+          # (#1779) and that no overload genuinely takes.
+          NOT_DISTRIBUTED = Object.new.freeze
+          private_constant :NOT_DISTRIBUTED
+
+          # The argument lists a distributed call reads (`[[arg_types, overloads], …]`), and whether a keyword hash's
+          # union value split them (#1746) or a positional argument did (#2379); the two join their returns
+          # differently.
+          class Distributed
+            attr_reader :lists
+
+            def initialize(lists, keyword)
+              @lists = lists
+              @keyword = keyword
+              freeze
+            end
+
+            def keyword? = @keyword
+          end
+
+          # Every difference between the two paths. `return` and `probe` say what each path does; `kind` and its field
+          # say why the difference stands: `:drift` with its `issue`, `:design` with its `reason`, `:unclassified` with
+          # its open `question`. A row no parity fixture row reads names why in `unobserved`.
+          RULES = {
+            imprecise_argument: {
+              kind: :drift, issue: 2823, return: "joins every gradual match (#521)",
+              probe: "positional: the first gradual match; keyword: what the matches agree on"
+            },
+            union_or_supertype_argument: {
+              kind: :drift, issue: 3531, probe: "selects once",
+              return: "distributes per value (#2379); not under a keyword hash (#1869 item 3)"
+            },
+            no_overload_takes_call: {
+              kind: :drift, issue: 3531, return: "#2429's block fallback, or decline",
+              probe: "`overloads.first` when every overload requires a block"
+            },
+            keyword_trigger: {
+              kind: :unclassified, question: "Q4", return: "distributes a `HashShape` keyword hash only",
+              probe: "distributes any keyword hash"
+            },
+            keyword_fall_through: {
+              kind: :design, reason: "a keyword hash with no union value selects as given on the return path",
+              return: "selection as given on `NOT_DISTRIBUTED`", probe: "terminal"
+            },
+            faceted_argument: {
+              kind: :design, reason: "#1350, #1750, #1782: the probe binds only what genuine matches agree on",
+              return: "member-wise, joined", probe: "genuine matches, every gradual match as the fallback"
+            },
+            splat: {
+              kind: :design, reason: "#1801: both paths hand the splat positions to the selector",
+              return: "`splats:` to the selector", probe: "`facet_matches` with the splats"
+            },
+            block_required: {
+              kind: :design, reason: "the return path reads the call's block; the probe runs only for a block",
+              return: "`!block_type.nil?`", probe: "`true`"
+            },
+            interface_accepting: {
+              kind: :design, reason: "ADR-130 WD3: the probe runs only for a block literal",
+              return: "`InterfaceShape.accepting` with the call's block",
+              probe: "`InterfaceShape.accepting` with `block: true`"
+            },
+            method_level_variable_positions: {
+              kind: :design, reason: "#2845: a bare `T` in the probe would bind a value-pinned memo",
+              return: "block return, bare, `Range[A]`, `singleton(T)`", probe: "`singleton(T)` only"
+            },
+            self_substitution: {
+              kind: :design, reason: "#1130: a block may add values the receiver's type arguments do not cover",
+              return: "the verdict with the call's block, plus widening", probe: "the verdict with no block"
+            },
+            return_override: {
+              kind: :design, reason: "an override states the return, not the block", return: "answers the override",
+              probe: "binds"
+            },
+            inferred_return_member: {
+              kind: :design, reason: "#823: `inferred-return` withholds the return only", return: "declines",
+              probe: "binds"
+            },
+            private_member: {
+              kind: :unclassified, question: "Q17", return: "declines under `public_only`", probe: "binds"
+            },
+            identity_spaceship: {
+              kind: :design, reason: "#661: the envelope is a return-side answer", return: "`Integer?` envelope",
+              probe: "not asked"
+            },
+            union_receiver: {
+              kind: :design, reason: "a block binder cannot thread per-member parameters",
+              return: "per member, joined", probe: "all members equal, or nothing"
+            },
+            lookup_call_node: {
+              kind: :unclassified, question: "Q5", return: "lookup given `call_node`", probe: "lookup without it",
+              unobserved: "only the extend bridge reads `call_node` (`singleton_def_shadows_call?`; the return " \
+                          "path's side is row `extend_bridge_late_def`), and no `rbs_complete_extends:` module " \
+                          "declares a block with parameters for the probe to bind (design record Ev17, Q5)"
+            },
+            class_keyed_block_params: {
+              kind: :drift, issue: 2823, return: "-", probe: "`ClassKeyedBlockParams.rebind` applied"
+            }
+          }.each_value(&:freeze).freeze
+
+          class << self
+            # The return path's reach for `args`, with `block_required` true when the call passes a block.
+            def return_reach(resolved, args, block_required)
+              if resolved.keywords_last && args.last.is_a?(Type::HashShape)
+                distributed = keyword_reach(resolved, args, block_required)
+                return distributed unless distributed.equal?(NOT_DISTRIBUTED)
+              end
+
+              candidates = OverloadSelector.select_candidates(
+                resolved.definition,
+                arg_types: args,
+                keywords_last: resolved.keywords_last, splats: resolved.splats,
+                self_type: resolved.selector_self,
+                instance_type: resolved.instance_type, type_vars: resolved.type_vars,
+                block_required:,
+                environment: resolved.environment
+              )
+              return unselected_reach(resolved, args, block_required) if candidates.empty?
+
+              selected_reach(candidates, resolved, args, block_required)
+            end
+
+            # The block-parameter probe's reach for `args`. The probe runs only for a block, so every selection
+            # requires one.
+            def block_reach(resolved, args)
+              return keyword_block_reach(resolved, args) if resolved.keywords_last
+
+              # A splat (#1801) leaves the positional count open, so every overload some count reaches must agree.
+              return facet_matches(resolved, args, true) if resolved.splats || FacetDistribution.faceted?(args)
+
+              method_type = OverloadSelector.select(
+                resolved.definition,
+                arg_types: args,
+                # Overload selection reads a `Dynamic` self's static facet, mirroring the return path;
+                # the substitution verdict here is built from the receiver's type arguments alone.
+                self_type: resolved.selector_self,
+                instance_type: resolved.instance_type,
+                type_vars: resolved.type_vars,
+                block_required: true,
+                environment: resolved.environment,
+                # A call no overload matches binds no block parameter from the return path's block fallback (#2429).
+                block_fallback: false
+              )
+              return UNMATCHED unless method_type
+
+              method_type
+            end
+
+            private
+
+            # Issue #2429 — a block call no overload matches, whose block overloads the arity fallback cannot decide
+            # between, selects nothing. An argument union may still select per value (#2379): `S.h(flag ? "s" : 1) { }`
+            # takes the `String` arm for `"s"` and the `Integer` arm for `1`.
+            def unselected_reach(resolved, args, block_required)
+              return UNMATCHED if resolved.keywords_last
+
+              distributed = argument_reach(resolved, nil, args, block_required)
+              distributed.equal?(NOT_DISTRIBUTED) ? UNMATCHED : distributed
+            end
+
+            # The overloads the call selected, or the lists a union or supertype argument distributes into where they
+            # select more than `candidates` ({#argument_reach}).
+            def selected_reach(candidates, resolved, args, block_required)
+              return candidates unless candidates.size == 1 && !resolved.keywords_last
+
+              distributed = argument_reach(resolved, candidates.first, args, block_required)
+              distributed.equal?(NOT_DISTRIBUTED) ? candidates : distributed
+            end
+
+            def keyword_reach(resolved, args, block_required)
+              # One overload is the only one any member can select, and a wide union value (`receiver_type: Type::t`)
+              # spelled out member by member would only pass the distribution limit.
+              method_types = resolved.definition.method_types
+              return NOT_DISTRIBUTED if method_types.size < 2
+              # A keyword hash no overload takes as keywords is a positional `Hash` throughout (#1737).
+              return NOT_DISTRIBUTED unless KeywordArguments.any_declares?(method_types)
+              return NOT_DISTRIBUTED if args.last.pairs.none? { |_name, value| KeywordArguments.union_members(value) }
+
+              per_list = distributed_keyword_matches(resolved, args, block_required)
+              return NOT_DISTRIBUTED if per_list.equal?(NOT_DISTRIBUTED)
+              return Reach::OVER_LIMIT if per_list.nil?
+
+              Distributed.new(per_list, true)
+            end
+
+            # Each distribution list with its genuine matches, or nil past the distribution limit or when a list has
+            # none. When no value split (no union value's key discriminates between the overloads, #1779), the one list
+            # is the call as given, and one with no genuine match answers {NOT_DISTRIBUTED}: the call then selects as it
+            # did before #1746, first-overload fallback included (`1.step(10, by: (c ? 1 : 2.0))` is
+            # `Enumerator::ArithmeticSequence` through the incomplete stdlib RBS).
+            def distributed_keyword_matches(resolved, args, block_required)
+              distributions = keyword_distributions(resolved, args)
+              return nil if distributions.nil?
+
+              distributions.map do |arg_types|
+                matches = keyword_matches(resolved, arg_types, block_required)
+                return arg_types.equal?(args) ? NOT_DISTRIBUTED : nil if matches.empty?
+
+                [arg_types, matches]
+              end
+            end
+
+            # Issue #2379 — a positional argument selects its overload per runtime value, as the receiver does
+            # (`dispatch` distributes a union receiver). Selecting once for the whole argument took the first overload
+            # it `maybe`-matched: `Integer#+` with an `Integer | Float` argument read `(Integer) -> Integer`, and with a
+            # `Numeric` one as well. So a precise union argument selects per member ({ArgumentDistribution.lists}; a
+            # member no overload takes keeps the first-overload fallback, as a non-matching argument does), and a
+            # nominal argument wider than the selected overload's parameter takes every strictly typed overload it
+            # overlaps ({OverloadSelector.contested_matches}). Union arguments that combine past the list limit answer
+            # {OVER_LIMIT}: neither the first overload nor any narrower reading is sound there. When every list selects
+            # `chosen` alone the call answers {NOT_DISTRIBUTED} and reads as before, so a precise argument keeps its
+            # answer; so does a call holding an imprecise argument (the #521 join owns it) or a splat.
+            def argument_reach(resolved, chosen, args, block_required)
+              return NOT_DISTRIBUTED unless distributable_arguments?(resolved, args)
+
+              lists = ArgumentDistribution.lists(args)
+              return Reach::OVER_LIMIT if lists.equal?(ArgumentDistribution::OVER_LIMIT)
+
+              per_list = argument_distribution_matches(resolved, chosen, args, lists, block_required)
+              return NOT_DISTRIBUTED if per_list.nil?
+
+              Distributed.new(per_list, false)
+            end
+
+            # Each argument list (`lists`, from {ArgumentDistribution.lists}, or the call's own) with the overloads it
+            # selects, or nil when every list selects `chosen` alone. Selection reads `resolved`'s declaration, `self`,
+            # `instance` and type variables.
+            def argument_distribution_matches(resolved, chosen, args, lists, block_required)
+              return nil if lists.nil? && args.none?(Type::Nominal)
+
+              definition = resolved.definition
+              per_list = (lists || [args]).map do |arg_types|
+                picked = chosen if arg_types.equal?(args)
+                picked ||= OverloadSelector.select(
+                  definition, arg_types:, self_type: resolved.selector_self, instance_type: resolved.instance_type,
+                              type_vars: resolved.type_vars, block_required:, environment: resolved.environment
+                )
+                # #2429's block fallback may answer no overload; the call then reads as it did undistributed.
+                return nil unless picked
+
+                contested = OverloadSelector.contested_matches(
+                  definition, picked, arg_types:, self_type: resolved.selector_self,
+                                      instance_type: resolved.instance_type, type_vars: resolved.type_vars,
+                                      block_required:, environment: resolved.environment
+                )
+                [arg_types, contested || [picked]]
+              end
+              per_list unless per_list.all? { |_, matches| matches.size == 1 && matches.first.equal?(chosen) }
+            end
+
+            # Only a call with overloads to choose between and precise arguments it spells out one by one may select
+            # differently per argument value: an imprecise argument is the #521 join's, a splat hides the positions.
+            def distributable_arguments?(resolved, args)
+              resolved.definition.method_types.size > 1 && !args.empty? &&
+                !ImpreciseArgument.any_in?(args, false) && !resolved.splats
+            end
+
+            # The probe's keyword reach: every distribution list's genuine matches, for the caller to bind what they
+            # agree on. A member no overload takes must not lend the first-overload fallback to the agreement, which
+            # bound `headers: (true | nil)`'s block to the `true` arm; it answers {Reach::OVER_LIMIT}, as the return
+            # path's {#keyword_reach} does for the same list.
+            def keyword_block_reach(resolved, args)
+              distributions = keyword_distributions(resolved, args)
+              return Reach::OVER_LIMIT if distributions.nil?
+
+              candidates = []
+              distributions.each do |arg_types|
+                matches = keyword_matches(resolved, arg_types, true)
+                return Reach::OVER_LIMIT if matches.empty?
+
+                candidates.concat(matches)
+              end
+              candidates
+            end
+
+            # {KeywordArguments.distributions} for the call's keyword hash. An overload that declares no keywords may
+            # read the hash as a positional `Hash`, and then every union value splits: with
+            # `(a: Integer) -> Integer | (Hash[Symbol, String]) -> String`, `a: Integer | String`'s `String` member
+            # takes the second overload and its `Integer` member the first. A parameter that cannot take a `Hash`
+            # (`(String)`) leaves the split to the keyword declarations.
+            # A splat argument (`resolved.splats`) hides how many positional arguments precede the hash.
+            def keyword_distributions(resolved, args)
+              hash = Type::Combinator.nominal_of("Hash")
+              count = resolved.splats ? nil : args.size
+              selector_self = resolved.selector_self
+              KeywordArguments.distributions(args, true, resolved.definition.method_types, count) do |param|
+                param_type = RbsTypeTranslator.translate(
+                  param.type, self_type: selector_self, instance_type: resolved.instance_type,
+                              type_vars: resolved.type_vars, alias_expander: resolved.environment.rbs_loader
+                )
+                !param_type.accepts(hash, mode: :gradual).no?
+              end
+            end
+
+            # One distribution's genuine matches. A faceted positional argument (a `Dynamic` with sealed facet members)
+            # is read member-wise as `OverloadSelector.select_candidates` reads it, but every list answers only a
+            # genuine match: the first-overload fallback must not count toward the block probe's agreement or the
+            # return path's join.
+            def keyword_matches(resolved, arg_types, block_required)
+              unless FacetDistribution.faceted?(arg_types)
+                return OverloadSelector.select_declared(
+                  resolved.definition, arg_types, resolved.selector_self, resolved.instance_type, resolved.type_vars,
+                  block_required, resolved.environment, true, true, resolved.splats, false
+                )
+              end
+
+              facet_matches(resolved, arg_types, block_required)
+            end
+
+            # Issue #1750 — the overloads a faceted argument list may reach, read member-wise with genuine matches
+            # only. Where `FacetDistribution.select` falls back to the arguments as given (overloads not provable, more
+            # lists than its cap, or a member no overload takes), the bare `Dynamic` gradually matches every arm and the
+            # strict pass's pick is the first by position, so the answer is every gradual match
+            # (`OverloadSelector.select_declared`'s `:gradual`) and the caller binds only what they all agree on. The
+            # keyword hash is the last argument exactly when `resolved.keywords_last` says so: the keyword paths reach
+            # here only with one, the probe's splat and facet branch only without.
+            def facet_matches(resolved, arg_types, block_required)
+              definition = resolved.definition
+              environment = resolved.environment
+              FacetDistribution.select(arg_types, definition, member_wise: true, environment:) do |list, member|
+                # The fallback list (`member` false) answers every gradual match rather than the strict pass's pick.
+                OverloadSelector.select_declared(definition, list, resolved.selector_self, resolved.instance_type,
+                                                 resolved.type_vars, block_required, environment, member || :gradual,
+                                                 resolved.keywords_last, resolved.splats, false)
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end

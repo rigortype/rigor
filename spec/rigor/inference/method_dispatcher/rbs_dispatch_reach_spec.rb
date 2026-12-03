@@ -18,6 +18,8 @@ module RbsDispatchReach
   ROOT = File.expand_path("../../../..", __dir__)
   TIER = "lib/rigor/inference/method_dispatcher/rbs_dispatch.rb"
   TIER_FILES = [TIER, *Dir.glob("lib/rigor/inference/method_dispatcher/rbs_dispatch/*.rb", base: ROOT).sort].freeze
+  # P1 moved `module Reach` out of `TIER` into its own file.
+  REACH = "lib/rigor/inference/method_dispatcher/rbs_dispatch/reach.rb"
 
   ENTRIES = {
     "OverloadSelector" => %w[select select_candidates select_declared contested_matches],
@@ -94,7 +96,7 @@ module RbsDispatchReach
   # Function => the selection entries its call tree inside `Reach` names, through the receiverless calls to the
   # module's own methods.
   def reached_entries
-    defs = nodes(reach_module(parse(TIER))) { |n| n.is_a?(Prism::DefNode) }.to_h { |d| [d.name, d] }
+    defs = nodes(reach_module(parse(REACH))) { |n| n.is_a?(Prism::DefNode) }.to_h { |d| [d.name, d] }
     REACHED.keys.to_h { |function| [function, call_tree_entries(function, defs)] }
   end
 

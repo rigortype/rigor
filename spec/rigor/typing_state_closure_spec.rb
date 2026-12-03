@@ -163,10 +163,13 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
       lib/rigor/inference/method_dispatcher/plugin_contribution.rb
       lib/rigor/inference/method_dispatcher/project_patched.rb
       lib/rigor/inference/method_dispatcher/rbs_dispatch.rb
+      lib/rigor/inference/method_dispatcher/rbs_dispatch/block_probe.rb
       lib/rigor/inference/method_dispatcher/rbs_dispatch/enumerable_sum.rb
       lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb
+      lib/rigor/inference/method_dispatcher/rbs_dispatch/reach.rb
       lib/rigor/inference/method_dispatcher/rbs_dispatch/receiver_projection.rb
       lib/rigor/inference/method_dispatcher/rbs_dispatch/resolved.rb
+      lib/rigor/inference/method_dispatcher/rbs_dispatch/return_translation.rb
       lib/rigor/inference/method_dispatcher/rbs_dispatch/type_var_binding.rb
       lib/rigor/inference/method_dispatcher/static_refinement.rb
       lib/rigor/inference/method_dispatcher/synthesized_stub.rb

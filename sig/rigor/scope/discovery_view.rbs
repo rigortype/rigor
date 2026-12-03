@@ -1,0 +1,14 @@
+module Rigor
+  class Scope
+    class DiscoveryView < ::BasicObject
+      def initialize: (Symbol, untyped, untyped, ?untyped) -> void
+      def hash: () -> Integer
+      def respond_to_missing?: (untyped, ?untyped) -> (false | true)
+      class Bucket < ::BasicObject
+        def initialize: (untyped, untyped, untyped, untyped) -> void
+        def hash: () -> Integer
+        def respond_to_missing?: (untyped, ?untyped) -> (false | true)
+      end
+    end
+  end
+end

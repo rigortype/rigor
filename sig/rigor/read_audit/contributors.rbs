@@ -1,0 +1,7 @@
+module Rigor
+  module ReadAudit
+    class Contributors
+      def self.build: (untyped, ?leave_one_out: untyped) -> Rigor::ReadAudit::Contributors
+    end
+  end
+end

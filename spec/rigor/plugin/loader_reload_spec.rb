@@ -130,4 +130,25 @@ RSpec.describe Rigor::Plugin::Loader do
       Rigor::Plugin.unregister!
     end
   end
+
+  # The same no-op `require` outside the suite: `rigor-sassc` requires `rigor-ffi` itself, so a project listing
+  # `rigor-sassc` before `rigor-ffi` reached the `rigor-ffi` entry with its `require` already satisfied and no
+  # memo entry under that gem name, and lost the FFI plugin to "did not register any plugin".
+  describe "an FFI sub-plugin listed before rigor-ffi" do
+    it "loads both plugins" do
+      Rigor::Plugin.unregister!
+      configuration = Rigor::Configuration.new(
+        Rigor::Configuration::DEFAULTS.merge("plugins" => %w[rigor-sassc rigor-ffi])
+      )
+      services = Rigor::Plugin::Services.new(reflection: Rigor::Reflection, type: Rigor::Type::Combinator,
+                                             configuration: configuration)
+
+      registry = described_class.load(configuration: configuration, services: services)
+
+      expect(registry.load_errors).to be_empty
+      expect(registry.ids).to contain_exactly("sassc", "ffi")
+    ensure
+      Rigor::Plugin.unregister!
+    end
+  end
 end

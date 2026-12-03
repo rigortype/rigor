@@ -217,6 +217,21 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
         .to be true
     end
 
+    it "covers the tier, each module under rbs_dispatch/ and the WD14 Inference files the engine has, by default" do
+      Dir.mktmpdir do |engine|
+        dispatcher = File.join(engine, "lib/rigor/inference/method_dispatcher")
+        FileUtils.mkdir_p(File.join(dispatcher, "rbs_dispatch"))
+        %w[rbs_dispatch.rb rbs_dispatch/reach.rb rbs_dispatch/method_lookup.rb overload_selector.rb
+           ../array_conversion.rb ../slot_landing.rb].each { |file| File.write(File.join(dispatcher, file), "") }
+        expect(DispatchAnswerCensus.default_coverage_targets(engine)).to eq(
+          %w[lib/rigor/inference/method_dispatcher/rbs_dispatch.rb
+             lib/rigor/inference/method_dispatcher/rbs_dispatch/method_lookup.rb
+             lib/rigor/inference/method_dispatcher/rbs_dispatch/reach.rb
+             lib/rigor/inference/array_conversion.rb]
+        )
+      end
+    end
+
     it "loads the checked-in allow-list, every entry with a reason and an anchor" do
       expect(DispatchAnswerCensus.load_allow.size).to be_between(1, 30)
     end

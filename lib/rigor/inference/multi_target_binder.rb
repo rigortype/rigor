@@ -4,7 +4,7 @@ require "prism"
 
 require_relative "../type"
 require_relative "optimistic_origin"
-require_relative "method_dispatcher/rbs_dispatch"
+require_relative "array_conversion"
 
 module Rigor
   module Inference
@@ -52,7 +52,7 @@ module Rigor
     #   `Integer` to each slot, marked, exactly as a short `ints` would. A name is also optimistic
     #   when any member marked it, the rule `Scope#join` applies to the same mark at a merge.
     # - A value that provably has no implicit `to_ary` conversion
-    #   ({MethodDispatcher::RbsDispatch.array_conversion_free?}: `Integer`, `String`, `Hash`,
+    #   ({ArrayConversion.array_conversion_free?}: `Integer`, `String`, `Hash`,
     #   `nil`, ... and RBS-known classes whose ancestry neither defines `to_ary` nor overrides
     #   `method_missing` / `respond_to_missing?`) is what Ruby wraps as `[rhs]`, so it decomposes
     #   as that one-element `Tuple` (issue #1094): `a, b = 1` binds `1` and `nil`. The wrap is
@@ -332,7 +332,7 @@ module Rigor
         # Ruby's `[rhs]` wrap for a value with no implicit `to_ary`; see the module comment.
         def wraps_as_single_element?(rhs_type, scope)
           class_name = conversion_class_name(rhs_type)
-          !class_name.nil? && MethodDispatcher::RbsDispatch.array_conversion_free?(class_name, scope)
+          !class_name.nil? && ArrayConversion.array_conversion_free?(class_name, scope)
         end
 
         # Under an inherited mark the whole right-hand side may be the `nil` a short outer array padded in, and

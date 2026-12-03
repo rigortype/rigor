@@ -34,8 +34,9 @@ lib/rigor/inference/method_dispatcher/meta_introspection.rb: 5
 lib/rigor/inference/method_dispatcher/method_folding.rb: 1
 lib/rigor/inference/method_dispatcher/process_folding.rb: 1
 lib/rigor/inference/method_dispatcher/project_patched.rb: 3
-lib/rigor/inference/method_dispatcher/rbs_dispatch.rb: 7
+lib/rigor/inference/method_dispatcher/rbs_dispatch.rb: 5
 lib/rigor/inference/method_dispatcher/rbs_dispatch/enumerable_sum.rb: 2
+lib/rigor/inference/method_dispatcher/rbs_dispatch/receiver_projection.rb: 2
 lib/rigor/inference/method_dispatcher/rbs_dispatch/type_var_binding.rb: 1
 lib/rigor/inference/method_dispatcher/self_substitute.rb: 2
 lib/rigor/inference/method_dispatcher/set_folding.rb: 1

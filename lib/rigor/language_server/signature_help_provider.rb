@@ -54,8 +54,13 @@ module Rigor
         character = LineIndex.new(entry.bytes).byte_column(line, character)
 
         bytes, locate_at = parse_attempt_bytes(entry.bytes, line, character)
-        parse_result = Prism.parse(bytes, filepath: path,
-                                          version: @project_context.configuration.target_ruby)
+        # The buffer as it stands is read through the position-index cache; a sentinel splice is not the buffer.
+        entry = nil unless bytes.equal?(entry.bytes)
+        parse_result = if entry
+                         @project_context.parse_for(path, entry)
+                       else
+                         Prism.parse(bytes, filepath: path, version: @project_context.configuration.target_ruby)
+                       end
         return nil unless parse_result.errors.empty?
 
         cursor_offset = byte_offset_for(bytes, locate_at[0], locate_at[1])
@@ -64,7 +69,9 @@ module Rigor
         call_node = enclosing_call_for_offset(parse_result.value, cursor_offset)
         return nil if call_node.nil?
 
-        build_signature(call_node, parse_result.value, path, bytes, locate_at[0], locate_at[1])
+        with_scope_index(parse_result.value, path, bytes, entry) do |scope_index|
+          build_signature(call_node, scope_index, bytes, locate_at[0], locate_at[1])
+        end
       end
 
       private
@@ -112,8 +119,7 @@ module Rigor
         offset.between?(location.start_offset, location.end_offset)
       end
 
-      def build_signature(call_node, root, path, bytes, line, character)
-        scope_index = build_scope_index(root, path, bytes)
+      def build_signature(call_node, scope_index, bytes, line, character)
         receiver_node = call_node.receiver
         return nil if receiver_node.nil?
 
@@ -199,9 +205,13 @@ module Rigor
         end
       end
 
-      def build_scope_index(root, path, bytes)
+      # Yields the scope index of the parsed bytes: the cached one for the buffer as it stands (`entry`), a fresh
+      # one for a sentinel splice.
+      def with_scope_index(root, path, bytes, entry)
+        return @project_context.with_scope_index(path, entry) { |position| yield position.index } if entry
+
         scope = @project_context.seeded_scope_for(path: path, bytes: bytes)
-        Inference::ScopeIndexer.index(root, default_scope: scope)
+        yield Inference::ScopeIndexer.index(root, default_scope: scope)
       end
 
       # Counts commas in the buffer between the call's opening `(` and the cursor position. Cursor on the

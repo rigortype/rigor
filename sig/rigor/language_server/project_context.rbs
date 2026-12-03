@@ -1,0 +1,54 @@
+module Rigor
+  module LanguageServer
+    # The per-session project state the providers read, and the position-index cache's entry points (ADR-134 WD7).
+    class ProjectContext
+      def environment: () -> Rigor::Environment
+      def project_scan: () -> Rigor::Analysis::ProjectScan
+      def seeded_scope_for: (path: untyped, bytes: untyped) -> Rigor::Scope
+
+      # authored: the parse comes back out of a `PositionIndexCache` slot, a `Struct` member sig-gen reads as untyped (#1150); every slot's parse is `Prism.parse`'s result.
+      def parse_for: (String path, untyped entry) -> Prism::ParseResult
+
+    end
+
+    class HoverProvider
+      def initialize: (buffer_table: BufferTable, project_context: ProjectContext, ?renderer: untyped) -> void
+    end
+
+    class InlayHintProvider
+      def initialize: (buffer_table: BufferTable, project_context: ProjectContext) -> void
+    end
+
+    class DefinitionProvider
+      def initialize: (buffer_table: BufferTable, project_context: ProjectContext, ?log: untyped) -> void
+    end
+
+    class DocumentSymbolProvider
+      def initialize: (buffer_table: BufferTable, project_context: ProjectContext) -> void
+    end
+
+    class FoldingRangeProvider
+      def initialize: (buffer_table: BufferTable, project_context: ProjectContext) -> void
+    end
+
+    class SelectionRangeProvider
+      def initialize: (buffer_table: BufferTable, project_context: ProjectContext) -> void
+    end
+
+    class CompletionProvider
+      def initialize: (buffer_table: BufferTable, project_context: ProjectContext) -> void
+    end
+
+    class SignatureHelpProvider
+      def initialize: (buffer_table: BufferTable, project_context: ProjectContext) -> void
+    end
+
+    class BufferTable
+      def desynchronized?: (untyped) -> (false | true)
+      def dirty?: (untyped) -> (false | true)
+      def open?: (untyped) -> (false | true)
+      def size: () -> Integer
+      def uris: () -> Array[untyped]
+    end
+  end
+end

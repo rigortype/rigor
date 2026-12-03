@@ -590,7 +590,13 @@ module Rigor
 
       # Issue #1700 — hands the open Ruby buffers to the project context, which rebuilds its environment when
       # they change the set of required features the vendored signatures are gated on.
+      #
+      # ADR-134 WD7 — and hands it the table's current entries, so the position-index cache drops the slot of a
+      # document that closed or whose buffer this change superseded.
       def note_buffers
+        if @project_context.respond_to?(:retain_positions)
+          @project_context.retain_positions(@buffer_table.uris.filter_map { |uri| @buffer_table[uri] })
+        end
         return unless @project_context.respond_to?(:note_buffers)
 
         sources = @buffer_table.uris.each_with_object({}) do |uri, acc|

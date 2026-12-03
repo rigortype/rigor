@@ -60,8 +60,9 @@ module Rigor
         # Slice B4 — parse recovery. The common mid-edit buffer (`obj.` / `Foo::`) doesn't parse cleanly; try
         # inserting a sentinel name at the cursor before falling through.
         bytes_to_parse, locate_at = parse_attempt_bytes(entry.bytes, line, character)
-        parse_result = Prism.parse(bytes_to_parse, filepath: path,
-                                                   version: @project_context.configuration.target_ruby)
+        # The buffer as it stands is read through the position-index cache; a sentinel splice is not the buffer.
+        buffer = entry if bytes_to_parse.equal?(entry.bytes)
+        parse_result = parse(path, bytes_to_parse, buffer)
         return nil unless parse_result.errors.empty?
 
         # Rigor's NodeLocator uses 1-based line / column; LSP uses 0-based.
@@ -69,7 +70,7 @@ module Rigor
                            line: locate_at[0] + 1, character: locate_at[1] + 1)
         return nil if node.nil?
 
-        query = ScopeQuery.new(path: path, bytes: bytes_to_parse, index: nil)
+        query = ScopeQuery.new(path: path, bytes: bytes_to_parse, index: nil, buffer: buffer)
         case node
         when Prism::CallNode
           # `hash[:|` patches to `hash[:KEY_SENTINEL]`, an index access call whose argument is the sentinel
@@ -103,6 +104,12 @@ module Rigor
       SENTINEL_CONSTANT = "RigorLspSentinelXyz"
       SENTINEL_HASH_KEY = "__rigor_lsp_key__"
       private_constant :SENTINEL_METHOD, :SENTINEL_CONSTANT, :SENTINEL_HASH_KEY
+
+      def parse(path, bytes, buffer)
+        return @project_context.parse_for(path, buffer) if buffer
+
+        Prism.parse(bytes, filepath: path, version: @project_context.configuration.target_ruby)
+      end
 
       def parse_attempt_bytes(original_bytes, line, character)
         # Cheap probe: try original first. Most editor sessions call completion in mid-keystroke where parse
@@ -150,10 +157,11 @@ module Rigor
         receiver_node = call_node.receiver
         return nil if receiver_node.nil? # implicit-self — slice-3 territory of completion
 
-        index = build_scope_index(root, query)
-        receiver_scope = index[receiver_node]
-        receiver_type = receiver_scope.type_of(receiver_node)
-        method_completions(receiver_type, receiver_scope)
+        with_scope_index(root, query) do |index|
+          receiver_scope = index[receiver_node]
+          receiver_type = receiver_scope.type_of(receiver_node)
+          method_completions(receiver_type, receiver_scope)
+        end
       end
 
       # Slice D1 — `hash[:|` hash-key completion. Triggers when the cursor is on the synthetic key inside a
@@ -166,11 +174,10 @@ module Rigor
         receiver_node = call_node.receiver
         return nil if receiver_node.nil?
 
-        index = build_scope_index(root, query)
-        receiver_type = index[receiver_node].type_of(receiver_node)
-        return nil unless receiver_type.is_a?(Type::HashShape)
-
-        hash_key_items(receiver_type)
+        with_scope_index(root, query) do |index|
+          receiver_type = index[receiver_node].type_of(receiver_node)
+          hash_key_items(receiver_type) if receiver_type.is_a?(Type::HashShape)
+        end
       end
 
       # When NodeLocator returns the sentinel SymbolNode directly (rather than the enclosing CallNode), walk
@@ -282,10 +289,11 @@ module Rigor
         }
       end
 
-      # The (path, bytes) a scope query is seeded from: the bytes the parse saw, sentinel splice included. `index`
-      # memoises the request's scope index, so a `hash[...]` request that falls through from hash-key to method
-      # completion builds it once.
-      ScopeQuery = Struct.new(:path, :bytes, :index)
+      # The (path, bytes) a scope query is seeded from: the bytes the parse saw, sentinel splice included. `buffer`
+      # is the buffer entry when the bytes are the buffer's own, and its index then comes from the position-index
+      # cache. For a splice `index` memoises the request's scope index, so a `hash[...]` request that falls through
+      # from hash-key to method completion builds it once.
+      ScopeQuery = Struct.new(:path, :bytes, :index, :buffer)
       private_constant :ScopeQuery
 
       def seeded_scope(query)
@@ -298,8 +306,11 @@ module Rigor
         nil
       end
 
-      def build_scope_index(root, query)
-        query.index ||= Inference::ScopeIndexer.index(root, default_scope: seeded_scope(query))
+      def with_scope_index(root, query)
+        buffer = query.buffer
+        return @project_context.with_scope_index(query.path, buffer) { |position| yield position.index } if buffer
+
+        yield(query.index ||= Inference::ScopeIndexer.index(root, default_scope: seeded_scope(query)))
       end
 
       # Returns the LSP completion items for every public method callable on the receiver.

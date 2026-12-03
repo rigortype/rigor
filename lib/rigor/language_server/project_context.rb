@@ -12,6 +12,8 @@ require_relative "../effects/identity"
 require_relative "../analysis/path_expansion"
 require_relative "../protection/discovery_seed"
 require_relative "../config_audit"
+require_relative "../cache/file_digest"
+require_relative "position_index_cache"
 
 module Rigor
   module LanguageServer
@@ -49,6 +51,18 @@ module Rigor
     # watch fires → publish) refreshes automatically; the rare in-flight edit to a substrate-DSL file is the
     # documented edge case.
     class ProjectContext
+      # ADR-134 I8 — every field {#reset_world} clears, mapped to the {WorldToken} member that moves when the field is
+      # rebuilt, or to nil for a field no position request reads (the save round's incremental session). The
+      # feature and signature-name scans feed the environment's build and are cleared with it; the real paths and
+      # the bundles are functions of the configured paths and of the bytes at them. A field added to `reset_world`
+      # is added here with the member that covers it, or the position-index cache serves across its change.
+      WORLD_FIELDS = {
+        environment: :environment, environment_features: :environment, disk_feature_files: :environment,
+        disk_sig_names: :environment, project_scan: :project_scan, discovery_paths: :files,
+        discovery_real_paths: :files, discovery_bundles: :files,
+        incremental_session: nil, session_primed: nil, primed_key: nil
+      }.freeze
+
       # `generation` is the invalidation counter: a long-running save round (#246) captures it on entry and
       # discards its result if it moved, so diagnostics computed against a world that has since been
       # invalidated never reach the editor.
@@ -73,6 +87,8 @@ module Rigor
         @session_primed = false
         @announced_config_warnings = Set.new
         @announce_lock = Mutex.new
+        @world_watch = WorldWatch.new
+        @positions = PositionIndexCache.new(seeded_scope: method(:seeded_scope_for))
       end
 
       # Issue #2231 — the {ConfigAudit} warnings for the configuration as last loaded that the editor has not been
@@ -148,9 +164,20 @@ module Rigor
       # The buffer's file is matched by its real path and handed to the fold under the buffer's own spelling: the
       # binding substitutes bytes only for a path spelled exactly as its logical path (the URI's absolute path),
       # while the configured paths may be relative (`lib`, the default) or reach the file through a symlink.
+      #
+      # ADR-134 WD7 — the fold's refreshed bundles replace the ones held here, so a file saved once is re-walked by
+      # one fold and not by every later one. The buffer's own file keeps the bundle held for its bytes on disk.
       def discovery_seed_for(buffer)
-        Protection::DiscoverySeed.tables_for_buffer(paths: discovery_paths_for(buffer), bundles: discovery_bundles,
-                                                    buffer: buffer, constant_sources: true)
+        configured = discovery_paths
+        # Every entry that reaches the buffer's file is respelled, so a file configured under two roots (`lib` and a
+        # symlink to it) is not folded from disk through the second.
+        spelled = Protection::DiscoverySeed.respell_for_buffer(configured, buffer, real_paths: discovery_real_paths)
+        held = discovery_bundles
+        fold = Protection::DiscoverySeed.fold_for_buffer(paths: spelled, bundles: held, buffer: buffer,
+                                                         constant_sources: true)
+        # Skipped when the world was reset meanwhile.
+        @discovery_bundles = fold.adopted(configured, spelled, held) if @discovery_bundles.equal?(held)
+        fold.tables
       end
 
       # Issue #2282 — the base scope an editor query (hover, completion, signature help) probes with: the same
@@ -167,6 +194,48 @@ module Rigor
           discovery_seed_for(Analysis::BufferBinding.new(logical_path: path, physical_path: tmp.path))
         end
         Protection::DiscoverySeed.seeded_scope(environment: environment, seed: seed)
+      end
+
+      # ADR-134 WD7 — the parse of an open buffer, shared by every request that reads `entry`: one parse per buffer
+      # entry and target Ruby, dropped when the document closes or a change supersedes the entry.
+      #
+      # @param entry — the document's current {BufferTable::Entry}.
+      # @return the `Prism::ParseResult` of `Prism.parse(entry.bytes, filepath: path, version: target_ruby)`.
+      def parse_for(path, entry)
+        @positions.parse(path, entry, @configuration.target_ruby)
+      end
+
+      # ADR-134 WD7 — yields the {PositionIndex} of an open buffer: {#parse_for}'s parse, the seeded scope
+      # ({#seeded_scope_for}) and the `ScopeIndexer` index over it. This is the one method a position provider
+      # reaches a scope index through. Inside a request scope the index comes from the position-index cache, which
+      # serves it while {#world_token} and the buffer entry are the ones it was built under and rebuilds it otherwise;
+      # typing done inside the block joins the entry's receipt, which is why the index is yielded and not returned.
+      # Outside a request scope nothing is served or kept: the index is built for the call, as before the cache.
+      #
+      # Call it only for a buffer whose parse has no errors.
+      # @return the block's value.
+      def with_scope_index(path, entry, &)
+        configuration = @configuration
+        token = world_token(configuration) if Cache::FileDigest.run?
+        @positions.with_index(path, entry, target_ruby: configuration.target_ruby, token: token, &)
+      end
+
+      # ADR-134 WD7 — the {WorldToken}: the one value that says which project inputs a position request reads now.
+      # Two reads answer equal tokens exactly when no configured file's bytes, no configuration or `effects:` content,
+      # and neither the environment nor the project scan moved between them. A consumer that keeps an answer across
+      # requests compares tokens; it does not assemble a key from a generation, a URI or a version.
+      #
+      # Read inside a request scope, the token is taken at the request's recording instant. Outside one it opens a
+      # digest run for the read.
+      def world_token(configuration = @configuration)
+        @world_watch.token(environment: environment, project_scan: project_scan, paths: discovery_paths,
+                           configuration: configuration)
+      end
+
+      # Keeps the position-index cache's slots for `entries` (the buffer table's current entries) and drops the rest:
+      # a closed document's, and one a change superseded. The server calls it on every open, change, save and close.
+      def retain_positions(entries)
+        @positions.retain(entries)
       end
 
       # Issue #2728 — the discovery tables `rigor sig-gen` builds for a run over `path` ({SigGen::Generator}'s project
@@ -318,12 +387,6 @@ module Rigor
       # The configured project files, expanded as `rigor check` expands its configured paths.
       def discovery_paths
         @discovery_paths ||= Analysis::PathExpansion.configured_files(@configuration).freeze
-      end
-
-      # Every entry that reaches the buffer's file is respelled, so a file configured under two roots (`lib` and a
-      # symlink to it) is not folded from disk through the second.
-      def discovery_paths_for(buffer)
-        Protection::DiscoverySeed.respell_for_buffer(discovery_paths, buffer, real_paths: discovery_real_paths)
       end
 
       def discovery_real_paths

@@ -45,6 +45,7 @@ open_issues:
   3331: "Callee floor: a hash shape handed to a call on an untyped receiver keeps its shape, lone or in a union"
   3351: "Known limitation: the non-empty-array fact can be stale after a mutation through an unlinked alias"
   3630: "Unique-borrow floor: two call results, a callee default alias and a constant holder keep the argument precise"
+  3646: "MUT floor (ADR-135 option 1b): key-set folds stay after a callee adds or removes a hash key"
 
 # Rules a `withheld(rule)` row may name: the floor that gave up the precise fact.
 withheld_rules:

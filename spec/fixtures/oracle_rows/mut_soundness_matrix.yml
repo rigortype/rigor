@@ -35,7 +35,7 @@
 # effects ownership question), #2674 (a cross-file over-floor), and #3088 and #3089 (refinements a signature
 # carries) have no content-fact cell to run.
 harness: mut-soundness-matrix
-required_sources: [1285, 2425, 2672, 3539, 3540, 3541, 3578, 3340, 2608, 2621, 2555, opaque-mutation, red-team, i7, 601, 2374, 2401, 2416, 2494, 2632, 2633, 2639, 2667, 2673, 2700, 2703, 2704, 3331, 2396, 2431, 2495, 2613, 2625, 2695, 2697, 2701, 2702, 2913, 3109, 3351, 1008, 2376, 2609, 2612, 2634, 2640, 2641, 2642, 2669, 2675, 2393, 2498, 2499, 3124, 3125, 3126, 3134, 3136, 3172, 1251, 1298, 1311, 2434, 2629, 3457]
+required_sources: [1285, 2425, 2672, 3539, 3540, 3541, 3578, 3340, 2608, 2621, 2555, opaque-mutation, red-team, i7, 601, 2374, 2401, 2416, 2494, 2632, 2633, 2639, 2667, 2673, 2700, 2703, 2704, 3331, 2396, 2431, 2495, 2613, 2625, 2695, 2697, 2701, 2702, 2913, 3109, 3351, 1008, 2376, 2609, 2612, 2634, 2640, 2641, 2642, 2669, 2675, 2393, 2498, 2499, 3124, 3125, 3126, 3134, 3136, 3172, 1251, 1298, 1311, 2434, 2629, 3457, 3646]
 red_team_rows: [A1, A2, A3, A4, B1, B2, B3, B4, C1, C2, C3, D1, D2, E1, E2, F1, G1, G2, G3, H1, H2, I1, I2, I3, J1, J2, J3, K1, K2, K4, L2]
 rows:
   # --- Re-probes (#3555 § Gate): the design found these fixed (E11). ---
@@ -2823,3 +2823,179 @@ rows:
       LIST = [1]
       def list = LIST
       puts twice(list, list).bytesize
+  # --- ADR-135 S3's gate, item 1 (#3558): the residue of the key set WD6's floor keeps (#3646). Each is a rowless
+  # hand-off of a closed hash shape to a callee that changes what the key set certifies, then one observation. ---
+  - id: residue-3646-add-key-size
+    from: [3646]
+    group: open-issue
+    route: a rowless callee adds a key; the size of the kept key set
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@7]
+    program: |
+      class Adder
+        def add(h) = h[:added] = true
+      end
+      def run(o)
+        h = { name: "x" }
+        o.add(h)
+        puts "two" if h.size == 2
+      end
+      run(Adder.new)
+  - id: residue-3646-add-key-key-p
+    from: [3646]
+    group: open-issue
+    route: a rowless callee adds a key; key? of the added key
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@7]
+    program: |
+      class Adder
+        def add(h) = h[:added] = true
+      end
+      def run(o)
+        h = { name: "x" }
+        o.add(h)
+        puts "added" if h.key?(:added)
+      end
+      run(Adder.new)
+  - id: residue-3646-add-key-read
+    from: [3646]
+    group: open-issue
+    route: a rowless callee adds a key; a read of a key outside the literal
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@7]
+    program: |
+      class Adder
+        def add(h) = h[:added] = true
+      end
+      def run(o)
+        h = { name: "x" }
+        o.add(h)
+        puts "added" if h[:added]
+      end
+      run(Adder.new)
+  - id: residue-3646-add-key-derived-keys
+    from: [3646]
+    group: open-issue
+    route: a rowless callee adds a key; the keys derived from the kept key set
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@8]
+    program: |
+      class Adder
+        def add(h) = h[:added] = true
+      end
+      def run(o)
+        h = { name: "x" }
+        o.add(h)
+        ks = h.keys
+        puts "two" if ks.size == 2
+      end
+      run(Adder.new)
+  - id: residue-3646-remove-key-size
+    from: [3646]
+    group: open-issue
+    route: a rowless callee removes a key; the size of the kept key set
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@7]
+    program: |
+      class Remover
+        def strip(h) = h.delete(:name)
+      end
+      def run(o)
+        h = { name: "x" }
+        o.strip(h)
+        puts "none" if h.size == 0
+      end
+      run(Remover.new)
+  - id: residue-3646-remove-key-key-p
+    from: [3646]
+    group: open-issue
+    route: a rowless callee removes a key; key? of the removed key
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@7]
+    program: |
+      class Remover
+        def strip(h) = h.delete(:name)
+      end
+      def run(o)
+        h = { name: "x" }
+        o.strip(h)
+        puts "gone" unless h.key?(:name)
+      end
+      run(Remover.new)
+  - id: residue-3646-remove-key-keys
+    from: [3646]
+    group: open-issue
+    route: a rowless callee removes a key; the keys derived from the kept key set
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@8]
+    program: |
+      class Remover
+        def strip(h) = h.delete(:name)
+      end
+      def run(o)
+        h = { name: "x" }
+        o.strip(h)
+        ks = h.keys
+        puts "none" if ks.size == 0
+      end
+      run(Remover.new)
+  - id: residue-3646-default-read
+    from: [3646]
+    group: open-issue
+    route: a rowless callee sets default=; a read of a key outside the shape
+    state: stale(#3646)
+    fires: [call.undefined-method@7]
+    program: |
+      class Defaulter
+        def reconfigure(h) = h.default = ""
+      end
+      def run(o)
+        h = { "name" => "x" }
+        o.reconfigure(h)
+        puts h["other"].upcase
+      end
+      run(Defaulter.new)
+  - id: residue-3646-compare-by-identity-key-p
+    from: [3646]
+    group: open-issue
+    route: a rowless callee calls compare_by_identity; key? of a String key in a file without the frozen-string magic comment
+    note: "the program has no `# frozen_string_literal: true`, so the `\"name\"` of the `key?` is another object than the key the literal stored"
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@7]
+    program: |
+      class Identifier
+        def by_identity(h) = h.compare_by_identity
+      end
+      def run(o)
+        h = { "name" => "x" }
+        o.by_identity(h)
+        puts "gone" unless h.key?("name")
+      end
+      run(Identifier.new)
+  - id: residue-3646-optional-key-presence
+    from: [3646]
+    group: open-issue
+    route: "a signature's optional key after a rowless hand-off: the floor keeps each key's presence"
+    observes: "h.key?(:age) and h.size == 2, which a floor that made the kept keys required would fold"
+    no_control: "the row has no mutation: it holds that the floor leaves an optional key optional, and a floor that made it required reports both conditions as always truthy"
+    no_dump: "the carrier is floored after the hand-off, so its dump would read withheld; the row is about the two conditions, which answer `bool` and are beyond the printed-type reader"
+    state: sound
+    sig:
+      src.rbs: |
+        class Src
+          def self.rec: () -> { name: String, ?age: Integer }
+        end
+    program: |
+      class Src
+        def self.rec = { name: "x", age: 3 }
+      end
+      class Keeper
+        def keep(h) = h
+      end
+      def run(o)
+        h = Src.rec
+        o.keep(h)
+        puts "age" if h.key?(:age)
+        puts "two" if h.size == 2
+      end
+      run(Keeper.new)

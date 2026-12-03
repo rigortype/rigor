@@ -106,6 +106,9 @@ RSpec.describe "ScopeIndexer per-file index footprint (ADR-134 I4)", type: :runn
       strayed = after.with(index: after.index.merge(discovered_superclasses: superclasses))
 
       expect(correspondence_violations(before, strayed)).to eq([[:discovered_superclasses, "Stray", nil]])
+      # An anchor that moved for a class the consumer does not declare accounts for nothing in its index.
+      foreign = [before, after].map { |seen| seen.with(index: seen.index.merge(discovered_classes: {})) }
+      expect(correspondence_violations(*foreign).map { |row| row[1] }).to include("Outer::Leaf", "Wrap::Outer::Leaf")
     end
   end
 

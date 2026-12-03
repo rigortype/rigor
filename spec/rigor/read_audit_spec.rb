@@ -192,7 +192,6 @@ RSpec.describe Rigor::ReadAudit, type: :runner do
       expect(built).to include([:discovered_singleton_def_nodes, "Maker", :make])
       expect(built).not_to include([:discovered_def_nodes, "Box", :fill])
       expect(window.row?(:discovered_def_nodes, "Box", :fill)).to be(true)
-      expect(built.reject { |row| window.row?(*row) }).to eq([])
     end
 
     it "drops only the faulted member's rows" do

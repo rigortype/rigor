@@ -27,8 +27,7 @@ module Rigor
         path, entry = buffer_for(uri)
         return nil if entry.nil?
 
-        parse_result = Prism.parse(entry.bytes, filepath: path,
-                                                version: @project_context.configuration.target_ruby)
+        parse_result = @project_context.parse_for(path, entry)
         root = parse_result.value
         line_index = LineIndex.new(entry.bytes)
 

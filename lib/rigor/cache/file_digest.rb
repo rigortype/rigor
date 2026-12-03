@@ -120,6 +120,50 @@ module Rigor
         hexdigest(path) == digest
       end
 
+      # @return whether a run ({.with_run}) is installed on the calling fiber. A holder that outlives one call (the
+      #   language server's position-index cache, ADR-134 WD7) packs and validates only inside a run: outside one the
+      #   recording instant is the moment of the pack, taken after the bytes were read, which the racy rule cannot use.
+      def self.run?
+        !TypingState.current[RUN].nil?
+      end
+
+      # ADR-134 WD7 — {.pack_stat}'s fields as a frozen Array, `[digest, size, mtime_ns, ctime_ns, inode,
+      # recording_instant_ns]`, for a holder that keeps a file's stat pack in memory across runs and validates it on
+      # every one: the packed String costs a parse per validation. nil when the file cannot be stat-ed.
+      def self.stat_record(path, digest)
+        st = File.stat(path)
+        [digest, st.size, ns(st.mtime), ns(st.ctime), st.ino, recording_instant_ns].freeze
+      rescue SystemCallError
+        nil
+      end
+
+      # ADR-134 WD7 — {.stat_fresh?} for a held {.stat_record}: the record to hold from now on, or nil when `path`'s
+      # bytes no longer match the recorded digest (or cannot be read). A record whose tuple still matches and is not
+      # racy comes back as the same object, with zero bytes hashed. One whose tuple moved or is racy, but whose file
+      # still hashes to the recorded digest, comes back re-recorded against the current stat and this run's recording
+      # instant, so the next run validates it with one `File::Stat` again; when that stat fails the old record is
+      # kept and re-hashes next time. In strict mode the file is always hashed and the record returned as it is.
+      #
+      # The digest is the run's memoised one, as it is where a run first packs a file it digested: a write landing
+      # after that read and before the new record carries an mtime at or after the run's recording instant, so the
+      # record is racy and re-hashes in the next run.
+      def self.revalidated_record(path, record)
+        strict = strict_validation?
+        return record if !strict && !racy?(record) && tuple_matches?(validation_stat(path), record)
+        return nil unless hexdigest(path) == record[0]
+
+        strict ? record : (stat_record(path, record[0]) || record)
+      rescue SystemCallError
+        nil
+      end
+
+      # The content digest a {.stat_record} holds.
+      def self.record_digest(record) = record[0]
+
+      # Whether the mtime a {.stat_record} holds is a whole second: what a filesystem with coarse timestamps records,
+      # and what the racy rule cannot order against the recording instant (#1586).
+      def self.record_whole_second?(record) = (record[2] % 1_000_000_000).zero?
+
       # ADR-45 WD2 (#1507) — `packed` re-packed against `path`'s current stat, for a writer about to record it
       # again: when the tuple moved (a `touch`, a checkout) or the entry is racy, but the file still hashes to the
       # recorded digest, the new pack carries the current tuple and this run's recording instant, so the next

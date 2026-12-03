@@ -1,7 +1,7 @@
 # `rigor lsp`: the language server
 
 Status: **Draft, binding on the implementation.** This page holds the contracts of `rigor lsp` that a
-client or a later change must keep: positions (#2795), request order and cancellation (#3493), the request scope (#3493), the editor settings
+client or a later change must keep: positions (#2795), request order and cancellation (#3493), the request scope (#3493), the position-index cache (#3493), the editor settings
 (#2726), inlay hints (#2727), code actions (#2728), definition (#143) and rename (#2730). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
 and [ADR-19](../adr/19-language-server-packaging.md). The user-facing guide is
 [manual ch. 9](../manual/09-editor-integration.md). A change to the behaviour below updates this page in the
@@ -70,9 +70,11 @@ A request that types its buffer — `hover`, `inlayHint`, `codeAction`, `signatu
 - Inside the scope a file that a discovery handle names MUST be parsed at most once per request, as it is once per
   `rigor check` run.
 - The scope MUST NOT outlive its request. It is opened when the server dispatches the request and closed when the
-  request returns or raises, and the thread's run-scoped slots are released then. Nothing is reused from one
-  request to the next, so a file edited on disk between two requests is read again by the second, and no parse
-  is reused across buffer versions.
+  request returns or raises, and the thread's run-scoped slots are released then. No run-scoped digest, stat or
+  resolver memo is reused from one request to the next. What a request may reuse from an earlier one is the
+  position-index cache's (§ "The position-index cache"), which holds no run of its own: its slots, and the
+  `WorldWatch`'s stat record of each configured file, which every request revalidates against the file's current
+  stat before it trusts the recorded digest. No parse is reused across buffer versions.
 - A request MUST answer what `rigor check` answers for the same code. It differs from the answer it gave with no
   scope only where the resolver rehydrates a def's recorded `Module.nesting`: a def in a compact `class Outer::Flat`
   body no longer reads `Outer`'s constants, as Ruby does not. Elsewhere the scope changes how often a file is parsed,
@@ -83,6 +85,58 @@ A request that types its buffer — `hover`, `inlayHint`, `codeAction`, `signatu
 
 *Implementation:* `Rigor::LanguageServer::RequestScope`, entered from `Server#dispatch`. *Pinned:*
 `spec/rigor/language_server/request_scope_spec.rb`.
+
+## The position-index cache
+
+The server keeps, per open document, the parse of the document's current buffer and the scope index typed over it
+([ADR-134](../adr/134-read-ledger.md) WD7, tier 1). A position request reads both through the project context:
+`parse_for(path, entry)` for the parse, `with_scope_index(path, entry)` for the index.
+
+- **Criterion.** A request served from the cache MUST answer what the same request answers with nothing cached,
+  under [ADR-87](../adr/87-null-build-floor.md)'s stat premise.
+- **The slot is found by the buffer entry's identity.** The buffer table makes a new entry for every `didOpen` and
+  `didChange`, so a slot never serves another version of its document. No key is assembled from a URI, a version
+  or the context's generation.
+- **The index is served only under the world token it was built under.** The token
+  (`ProjectContext#world_token`, a `WorldToken`) is what an uncached position request reads of the project now:
+  the `Environment` and the project scan, compared by identity; the configuration's content and its `effects:`
+  identity; and the content digest of every configured file, in fold order. Equal tokens mean those inputs are
+  the same and nothing more. The token is not a freshness check for an answer kept under it: a file a plugin
+  read while a position was typed is in the slot's receipt, not in the token, and a consumer that keeps an answer
+  of its own holds its own record of such reads. A consumer MUST compare tokens and MUST NOT assemble a key of
+  its own. The token says nothing about open buffers: an unsaved buffer other than the request's own is not an
+  input of a request ([ADR-124](../adr/124-editor-publish-cross-file-discovery.md) WD2), and reaches the world
+  only when it moves the required-feature set, which rebuilds the environment.
+- **Freshness is the stat tier.** Each configured file's digest is held as an ADR-87 stat pack, taken inside the
+  request scope, so its recording instant is the request's start. An unmoved, settled tuple is one `File::Stat`;
+  a moved or racy tuple re-hashes that file; `cache.validation: digest` re-hashes every file on every request.
+  Until [#1586](https://github.com/rigortype/rigor/issues/1586) is fixed, every file is also re-hashed while each
+  configured file's mtime is a whole second.
+- **The receipt is coarse.** A moved token is a miss and the index is rebuilt; there is no world diff and no row
+  test. Besides the token, the receipt holds the rows of every plugin read made through `Plugin::IoBoundary` while
+  the index was built and while any later request typed against it: one row per file and comparator, or per
+  listing, the earliest, so the receipt does not grow with the number of requests. A stale row is a miss.
+- **A cached index is built and read only inside a request scope.** A call made outside one builds the index for
+  that call and keeps nothing.
+- **Retention.** One slot per open document, for its current buffer only. A slot MUST be dropped when its document
+  closes and when a change supersedes its buffer, and the cache holds slots for at most
+  `PositionIndexCache::MAX_ENTRIES` documents, the least recently used going first. The first request under a new
+  token drops every index built under another, and a world reset (`ProjectContext#invalidate!`, the save round's
+  rebaseline) drops every index, with the tokens that hold the old environment; the parses stay.
+- **The cache is single-threaded.** Its slots and the `WorldWatch` are read and written by the thread that
+  dispatches requests and by no other, and they take no lock. A world reset may run on the save round's thread, so
+  it MUST NOT touch them: it moves an epoch, and the dispatch thread applies it at its next entry into the cache
+  (a buffer open, change, save or close, or a request that reads a parse or an index). An idle server therefore
+  keeps the old world's indexes alive until that entry.
+- The discovery fold's refreshed bundles replace the ones the context holds, so a file whose bytes moved on disk
+  is re-walked by one fold. The buffer's own file keeps the bundle held for its bytes on disk.
+- `hover`, `inlayHint`, `completion` and `signatureHelp` read the index. `completion` and `signatureHelp` read it
+  for the buffer as it stands; a buffer they parse with a sentinel spliced in is not the buffer, and is typed
+  for that request alone. `definition`, `documentSymbol`, `selectionRange` and `foldingRange` read the parse.
+  `rename` parses the buffer's bytes as binary with no file path, which is not this parse, and reads neither.
+
+*Implementation:* `Rigor::LanguageServer::PositionIndexCache`, `WorldWatch` and `WorldToken`, reached through
+`ProjectContext`. *Pinned:* `spec/rigor/language_server/position_index_cache_spec.rb`.
 
 ## Editor settings
 

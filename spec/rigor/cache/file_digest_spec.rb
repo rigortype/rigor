@@ -273,4 +273,95 @@ RSpec.describe Rigor::Cache::FileDigest do
       end
     end
   end
+
+  describe ".run?" do
+    it "is true only while a run is installed" do
+      inside = described_class.with_run { described_class.run? }
+
+      expect([described_class.run?, inside]).to eq([false, true])
+    end
+  end
+
+  # ADR-134 WD7 — a stat pack held in memory by a holder that outlives one run.
+  describe ".stat_record and .revalidated_record" do
+    def record_in_run = described_class.with_run { described_class.stat_record(path, described_class.hexdigest(path)) }
+
+    def revalidated(record, **) = described_class.with_run(**) { described_class.revalidated_record(path, record) }
+
+    def hashes
+      count = 0
+      allow(Digest::SHA256).to receive(:file).and_wrap_original do |original, *args|
+        count += 1
+        original.call(*args)
+      end
+      yield
+      count
+    end
+
+    before { File.utime(Time.now - 60.5, Time.now - 60.5, path) }
+
+    it "records the fields pack_stat packs" do
+      record = nil
+      packed = described_class.with_run do
+        record = described_class.stat_record(path, "d")
+        described_class.pack_stat(path, "d")
+      end
+
+      expect(record.join(" ")).to eq(packed)
+      expect(record).to be_frozen
+      expect(described_class.record_digest(record)).to eq("d")
+      expect(described_class.stat_record(File.join(tmpdir, "missing.rb"), "d")).to be_nil
+    end
+
+    it "returns the same record, hashing nothing, while the tuple is settled and unmoved" do
+      record = record_in_run
+      kept = nil
+
+      expect(hashes { kept = revalidated(record) }).to eq(0)
+      expect(kept).to equal(record)
+    end
+
+    it "returns nil once the bytes no longer match, and when the file is gone" do
+      record = record_in_run
+      File.write(path, "x = 2\n")
+      expect(revalidated(record)).to be_nil
+
+      FileUtils.rm(path)
+      expect(revalidated(record)).to be_nil
+    end
+
+    it "re-records a touched file against its current stat, so the next run hashes nothing" do
+      record = record_in_run
+      FileUtils.touch(path, mtime: Time.now - 30.25)
+      fresh = nil
+
+      expect(hashes { fresh = revalidated(record) }).to eq(1)
+      expect(fresh).not_to equal(record)
+      expect(described_class.record_digest(fresh)).to eq(described_class.record_digest(record))
+      expect(revalidated(fresh)).to equal(fresh)
+    end
+
+    it "re-hashes a record whose mtime is not older than its recording instant" do
+      record = record_in_run
+      racy = [*record[0, 5], record[2]].freeze
+
+      expect(hashes { revalidated(racy) }).to eq(1)
+    end
+
+    it "always hashes under strict validation, and keeps the record" do
+      record = record_in_run
+      kept = nil
+
+      expect(hashes { kept = revalidated(record, strict: true) }).to eq(1)
+      expect(kept).to equal(record)
+    end
+
+    it "tells a whole-second mtime from a fractional one" do
+      fractional = record_in_run
+      File.utime(Time.at(1_700_000_000), Time.at(1_700_000_000), path)
+
+      expect(described_class.record_whole_second?(fractional)).to be(false)
+      expect(described_class.record_whole_second?(record_in_run)).to be(true)
+    end
+  end
 end

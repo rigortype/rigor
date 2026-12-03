@@ -7,9 +7,16 @@ require "rigor/configuration"
 RSpec.describe Rigor::LanguageServer::DefinitionProvider do
   let(:buffer_table) { Rigor::LanguageServer::BufferTable.new }
   let(:configuration) { Rigor::Configuration.new("paths" => []) }
-  # A strict double: the local lane reads the target Ruby version and nothing else, so a discovery fold or a seeded
-  # scope (`seeded_scope_for`, `discovery_seed_for`, `project_tables_for`) would raise.
-  let(:project_context) { instance_double(Rigor::LanguageServer::ProjectContext, configuration: configuration) }
+  # A strict double: the local lane reads the buffer's parse (`parse_for`) and nothing else, so a discovery fold, a
+  # seeded scope or a scope index (`seeded_scope_for`, `discovery_seed_for`, `project_tables_for`,
+  # `with_scope_index`) would raise.
+  let(:project_context) do
+    instance_double(Rigor::LanguageServer::ProjectContext, configuration: configuration).tap do |context|
+      allow(context).to receive(:parse_for) do |path, entry|
+        Prism.parse(entry.bytes, filepath: path, version: configuration.target_ruby)
+      end
+    end
+  end
   let(:log) { [] }
   let(:provider) do
     described_class.new(buffer_table: buffer_table, project_context: project_context, log: ->(line) { log << line })

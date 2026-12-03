@@ -38,8 +38,7 @@ module Rigor
         path, entry = buffer_for(uri)
         return nil if entry.nil?
 
-        parse_result = Prism.parse(entry.bytes, filepath: path,
-                                                version: @project_context.configuration.target_ruby)
+        parse_result = @project_context.parse_for(path, entry)
         # Tolerate partial parse errors: walk what Prism gave us anyway. Editors prefer a stale outline over
         # no outline.
         to_utf16(walk_top_level(parse_result.value), LineIndex.new(entry.bytes))

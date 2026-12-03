@@ -9,7 +9,6 @@ require_relative "hover_renderer"
 require_relative "../environment"
 require_relative "../scope"
 require_relative "../source/node_locator"
-require_relative "../inference/scope_indexer"
 
 module Rigor
   module LanguageServer
@@ -38,22 +37,23 @@ module Rigor
         path, entry = buffer_for(uri)
         return nil if entry.nil?
 
-        parse_result = Prism.parse(entry.bytes, filepath: path, version: @project_context.configuration.target_ruby)
-        return nil unless parse_result.errors.empty?
+        return nil unless @project_context.parse_for(path, entry).errors.empty?
 
         # Rigor's NodeLocator uses 1-based line / byte column; LSP uses 0-based line / UTF-16 column. Translate at the
         # boundary.
         line_index = LineIndex.new(entry.bytes)
         column = line_index.byte_column(line, character)
-        node = locate_node(source: entry.bytes, root: parse_result.value, line: line + 1, character: column + 1)
-        return nil if node.nil?
+        # The node comes from the parse the index was built over, which is the one that keys it.
+        @project_context.with_scope_index(path, entry) do |position|
+          node = locate_node(source: entry.bytes, root: position.parse_result.value,
+                             line: line + 1, character: column + 1)
+          next nil if node.nil?
 
-        scope = @project_context.seeded_scope_for(path: path, bytes: entry.bytes)
-        index = Inference::ScopeIndexer.index(parse_result.value, default_scope: scope)
-        node_scope = index[node]
-        type = node_scope.type_of(node)
+          index = position.index
+          type = index[node].type_of(node)
 
-        @renderer.render(node: node, type: type, node_scope_lookup: index, line_index: line_index)
+          @renderer.render(node: node, type: type, node_scope_lookup: index, line_index: line_index)
+        end
       end
 
       private

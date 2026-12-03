@@ -28,8 +28,7 @@ module Rigor
         path, entry = buffer_for(uri)
         return nil if entry.nil?
 
-        parse_result = Prism.parse(entry.bytes, filepath: path,
-                                                version: @project_context.configuration.target_ruby)
+        parse_result = @project_context.parse_for(path, entry)
         # Tolerate partial parse errors — fold whatever AST Prism produced. Editors prefer a stale outline /
         # fold map over none.
         ranges = []

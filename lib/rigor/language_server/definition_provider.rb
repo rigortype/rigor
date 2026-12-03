@@ -36,7 +36,7 @@ module Rigor
         path, entry = buffer_for(uri)
         return refuse(:buffer_unsynced, uri) if entry.nil?
 
-        parse_result = Prism.parse(entry.bytes, filepath: path, version: @project_context.configuration.target_ruby)
+        parse_result = @project_context.parse_for(path, entry)
         return refuse(:syntax_error, uri) unless parse_result.errors.empty?
 
         line_index = LineIndex.new(entry.bytes)

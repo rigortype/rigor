@@ -81,13 +81,38 @@ module Rigor
       #   `prebuilt:` runner needs to retract a `pre_eval:` constant another file also assigns (#663).
       # @return frozen seed tables.
       def tables_for_buffer(paths:, bundles:, buffer:, constant_sources: false)
+        fold_for_buffer(paths: paths, bundles: bundles, buffer: buffer, constant_sources: constant_sources).tables
+      end
+
+      # One fold of the bundles: the seed tables {#tables_for_buffer} answers, and the fold's CURRENT per-path bundle
+      # set (a cached bundle reused as the same object, a re-walked file's refreshed, an unreadable file's absent).
+      # A caller that keeps bundles across folds adopts `bundles`, so a file whose bytes moved is re-walked by one
+      # fold and not by every later one (ADR-134 WD7).
+      Fold = Data.define(:tables, :bundles) do
+        # The bundle set a caller holding `held` keeps after this fold, keyed by its own `configured` spellings:
+        # each path's refreshed bundle, except a path the fold read under another spelling (`spelled`, from
+        # {DiscoverySeed.respell_for_buffer}). That one is the buffer's file, whose bundle here describes the
+        # buffer's bytes, so its held bundle stays. `held` itself when the fold refreshed nothing.
+        def adopted(configured, spelled, held)
+          kept = {}
+          configured.each_with_index do |path, index|
+            bundle = spelled[index].equal?(path) ? bundles[path] : held[path]
+            kept[path] = bundle if bundle
+          end
+          kept.size == held.size && kept.all? { |path, bundle| bundle.equal?(held[path]) } ? held : kept
+        end
+      end
+
+      # {#tables_for_buffer}, with the refreshed bundles beside the tables.
+      # @return a {Fold}.
+      def fold_for_buffer(paths:, bundles:, buffer:, constant_sources: false)
         index = Inference::ScopeIndexer.discovered_project_index_incremental(
           paths, seed_bundles: bundles, buffer: buffer
         )
         tables = seed_tables(index)
         sources = index.fetch(:def_index).fetch(:constant_sources)
         tables = tables.merge(constant_sources: sources) if constant_sources && !sources.empty?
-        tables.freeze
+        Fold.new(tables: tables.freeze, bundles: index.fetch(:bundles))
       end
 
       # Issue #512 — the seed a one-shot probe (`rigor type-of`) can afford: the cross-file discovery tables for

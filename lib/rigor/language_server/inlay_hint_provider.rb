@@ -57,14 +57,15 @@ module Rigor
         kinds = enabled_kinds(settings)
         return [] if kinds.empty?
 
-        parse_result = Prism.parse(entry.bytes, filepath: path, version: @project_context.configuration.target_ruby)
-        return [] unless parse_result.errors.empty?
+        return [] unless @project_context.parse_for(path, entry).errors.empty?
 
-        scope = @project_context.seeded_scope_for(path: path, bytes: entry.bytes)
-        index = Inference::ScopeIndexer.index(parse_result.value, default_scope: scope)
-        Collector.new(index: index, kinds: kinds, range: range, environment: scope.environment,
-                      comments: parse_result.comments, line_index: LineIndex.new(entry.bytes))
-                 .collect(parse_result.value)
+        @project_context.with_scope_index(path, entry) do |position|
+          # The nodes come from the parse the index was built over, which is the one that keys it.
+          parse_result = position.parse_result
+          Collector.new(index: position.index, kinds: kinds, range: range, environment: position.scope.environment,
+                        comments: parse_result.comments, line_index: LineIndex.new(entry.bytes))
+                   .collect(parse_result.value)
+        end
       end
 
       private

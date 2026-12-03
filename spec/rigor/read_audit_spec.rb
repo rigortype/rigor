@@ -197,7 +197,7 @@ RSpec.describe Rigor::ReadAudit, type: :runner do
       handoff = log.windows["b.rb"].scans.keys.find { |_, method, _| method == :raw_handoff }
 
       expect(handoff.first).to eq(:discovered_global_write_census)
-      expect(Rigor::ReadAudit::RAW_HANDOFFS.keys).to eq([:discovered_global_write_census])
+      expect(Rigor::Scope::DiscoveryIndex::WorldRegistry::RAW_HANDOFFS.keys).to eq([:discovered_global_write_census])
     end
   end
 end

@@ -145,7 +145,7 @@ module ReadAuditCensus
 
   def handoff_table
     lines = ["### Members no view covers yet", "", "| Member | Consumer that takes only the table |", "| --- | --- |"]
-    Rigor::ReadAudit::RAW_HANDOFFS.each { |member, reason| lines << "| `#{member}` | #{reason} |" }
+    Rigor::Scope::DiscoveryIndex::WorldRegistry::RAW_HANDOFFS.each { |member, reason| lines << "| `#{member}` | #{reason} |" }
     lines.join("\n")
   end
 

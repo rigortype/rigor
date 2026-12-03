@@ -23,17 +23,7 @@ module Rigor
 
       # The fold of `bundles` over `paths`, in that order. No file is read.
       def from_bundles(bundles, paths = bundles.keys)
-        indexer = Inference::ScopeIndexer
-        classes = {}
-        accumulator = indexer.new_def_index_accumulator
-        paths.each do |path|
-          bundle = bundles[path]
-          next if bundle.nil?
-
-          classes.merge!(bundle[:classes])
-          indexer.fold_file_index(accumulator, indexer.bundle_to_file_index(bundle, path))
-        end
-        Inference::ProjectSeedTables.from_index(indexer.finalize_project_index(classes, accumulator))
+        Inference::ProjectSeedTables.from_index(Inference::ScopeIndexer.fold_seed_bundles(bundles, paths))
       end
 
       # The rows at which two worlds differ, as `[member, key, inner]` (`inner` nil for an entry with no nested

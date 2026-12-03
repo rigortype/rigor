@@ -4,10 +4,10 @@ require "spec_helper"
 require "fileutils"
 require "tmpdir"
 
-# ADR-134 invariant I3 (slice S2) — the examples `Rigor::Scope::WorldRegistry` names for the inputs of its `carried`
+# ADR-134 invariant I3 (slice S2) — the examples `Rigor::Scope::DiscoveryIndex::WorldRegistry` names for the inputs of its `carried`
 # and `external` parts that no earlier spec edits. Each primes an incremental snapshot, edits ONE input the part's
 # builder reads, runs again in a fresh session (a new process, as far as the session can tell), and compares with a
-# cold, cache-less run of the same tree. `spec/rigor/scope/world_registry_spec.rb` requires every listed input to
+# cold, cache-less run of the same tree. `spec/rigor/scope/discovery_index/world_registry_spec.rb` requires every listed input to
 # name an example that exists.
 #
 # The driver is `pre_eval_publication_incremental_spec.rb`'s: a fresh `IncrementalSession` per run over one

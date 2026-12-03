@@ -37,7 +37,7 @@ RSpec.describe "ScopeIndexer per-file index footprint (ADR-134 I4)", type: :runn
     [before, observe(tmp, "lib/consumer.rb")]
   end
 
-  def index_moved(before, after, members = Rigor::Scope::WorldRegistry.viewed_members)
+  def index_moved(before, after, members = Rigor::Scope::DiscoveryIndex::WorldRegistry.viewed_members)
     moved_rows(before.index, after.index, members)
   end
 

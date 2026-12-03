@@ -1666,7 +1666,7 @@ way. The fold runs in the coordinator before the pool splits, so the comparison 
 
 ### The world's parts and the read audit ([ADR-134](../adr/134-read-ledger.md) slice S2)
 
-`Rigor::Scope::WorldRegistry::PARTS` names every part of what an uncached analysis reads, and the validator that
+`Rigor::Scope::DiscoveryIndex::WorldRegistry::PARTS` (declared in `lib/rigor/scope/discovery_index.rb`, beside `MEMBER_CLASSES`) names every part of what an uncached analysis reads, and the validator that
 sees a change of it. Every `Scope::DiscoveryIndex` member is filled by at least one part, and a member may have
 two (the constant table joins the literal fold with the `pre_eval:` publication; the refinements join the fold
 with the walked gems). The validators are ADR-134 WD3's: `fold`, `carried`, `identity`, `external`,
@@ -1695,7 +1695,7 @@ enables it runs no audit code. With the audit on:
 - The view's public methods are `DiscoveryView::ROW_RULES`. Any other message is answered by the table and
   filed as a whole-table read under the message's name and the reader's site. The audit seals nothing.
 - A member whose table a reader hands to a consumer that takes only a real `Set` or `Hash` is listed in
-  `ReadAudit::RAW_HANDOFFS` and gets no view; each read of it is filed as a whole-table read.
+  `WorldRegistry::RAW_HANDOFFS` and gets no view; each read of it is filed as a whole-table read.
 - `DiscoveryIndex#with` takes the views off the tables it is given, so no derived index, seed, bundle or
   snapshot holds one.
 - A run answers what it answers with the audit off: the same diagnostics and the same recorded edges. The log is

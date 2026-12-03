@@ -9,26 +9,6 @@ module Rigor
       def coverage: (untyped, untyped, untyped, untyped, untyped, untyped) -> (:absent_named | :absent_unnamed | :name | :none | :own | :path | :unmodelled)
       def named?: (untyped, untyped, untyped) -> (false | true)
       def tokens: (untyped, untyped) -> Array[untyped]
-      class Row < ::Data
-        def consumer: () -> untyped
-        def member: () -> untyped
-        def key: () -> untyped
-        def inner: () -> untyped
-        def kind: () -> untyped
-        def coverage: () -> untyped
-        def others: () -> untyped
-        def site: () -> untyped
-        def self.new: (consumer: untyped, member: untyped, key: untyped, inner: untyped, kind: untyped, coverage: untyped, others: untyped, site: untyped) -> instance | (untyped consumer, untyped member, untyped key, untyped inner, untyped kind, untyped coverage, untyped others, untyped site) -> instance
-        def self.[]: (consumer: untyped, member: untyped, key: untyped, inner: untyped, kind: untyped, coverage: untyped, others: untyped, site: untyped) -> instance | (untyped consumer, untyped member, untyped key, untyped inner, untyped kind, untyped coverage, untyped others, untyped site) -> instance
-      end
-      class Edge < ::Data
-        def consumer: () -> untyped
-        def path: () -> untyped
-        def site: () -> untyped
-        def replayed: () -> untyped
-        def self.new: (consumer: untyped, path: untyped, site: untyped, replayed: untyped) -> instance | (untyped consumer, untyped path, untyped site, untyped replayed) -> instance
-        def self.[]: (consumer: untyped, path: untyped, site: untyped, replayed: untyped) -> instance | (untyped consumer, untyped path, untyped site, untyped replayed) -> instance
-      end
     end
   end
 end

@@ -12,7 +12,7 @@ require "rigor/read_audit/report"
 # re-derived part that was not pure).
 RSpec.describe Rigor::ReadAudit::FoldWorld do
   let(:tmp) { File.realpath(Dir.mktmpdir("rigor-fold-world-")) }
-  let(:registry) { Rigor::Scope::WorldRegistry }
+  let(:registry) { Rigor::Scope::DiscoveryIndex::WorldRegistry }
   # A project that fills the fold's tables: defs on both sides, the three mixin lists, an extend whose fold derives
   # singleton entries, a compact header the fold re-anchors, layouts, a refinement, constants (a memo among them),
   # a visibility, a conditional def and a global write.
@@ -104,6 +104,17 @@ RSpec.describe Rigor::ReadAudit::FoldWorld do
                                     :struct_member_layouts, :discovered_refinements, :in_source_constants,
                                     :constant_writers, :discovered_method_visibilities,
                                     :discovered_global_write_census, :contested_discovered_def_nodes)
+    end
+
+    # `ScopeIndexer.fold_seed_bundles` is the incremental discovery's fold with its file reads taken out.
+    it "equals the discovery pass that served every file from its bundle" do
+      paths = project
+      bundles = described_class.bundles(paths)
+      served = Rigor::Inference::ScopeIndexer.discovered_project_index_incremental(paths, seed_bundles: bundles)
+
+      expect(served.fetch(:bundles).values).to all(satisfy { |bundle| bundles.value?(bundle) })
+      expect(described_class.moved(described_class.from_bundles(bundles, paths),
+                                   Rigor::Inference::ProjectSeedTables.from_index(served))).to eq([])
     end
 
     it "reads no file: the bundles alone decide the world" do

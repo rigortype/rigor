@@ -43,18 +43,18 @@ module FootprintHarness
   def correspondence_violations(before, after)
     return [] if before.seed[:header_anchors] != after.seed[:header_anchors]
 
-    members = Rigor::Scope::WorldRegistry.fold_members
+    members = Rigor::Scope::DiscoveryIndex::WorldRegistry.fold_members
     moved_rows(before.index, after.index, members) - moved_rows(before.seed, after.seed, members)
   end
 
   # `[member, key, inner]` for every moved entry of a file-derived member, when no keyed row the consumer filed
   # meets a moved seed row; empty otherwise.
   def builder_violations(before, after)
-    derived = Rigor::Scope::WorldRegistry::PARTS.select { |part| part.validator == :file_derived }.flat_map(&:fills)
+    derived = Rigor::Scope::DiscoveryIndex::WorldRegistry::PARTS.select { |part| part.validator == :file_derived }.flat_map(&:fills)
     moved = moved_rows(before.index, after.index, derived)
     return [] if moved.empty?
 
-    seed_moved = moved_rows(before.seed, after.seed, Rigor::Scope::WorldRegistry.viewed_members)
+    seed_moved = moved_rows(before.seed, after.seed, Rigor::Scope::DiscoveryIndex::WorldRegistry.viewed_members)
     before.rows.any? { |row| seed_moved.any? { |other| meets?(row, other) } } ? [] : moved
   end
 
@@ -65,7 +65,7 @@ module FootprintHarness
   private
 
   def tables(discovery)
-    discovery.to_h.slice(*Rigor::Scope::WorldRegistry.viewed_members).transform_values { |table| canonical(table) }
+    discovery.to_h.slice(*Rigor::Scope::DiscoveryIndex::WorldRegistry.viewed_members).transform_values { |table| canonical(table) }
   end
 
   def canonical(value)

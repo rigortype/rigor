@@ -113,11 +113,12 @@ module Rigor
       end
 
       def coverage(window, names, member, key, inner, others)
-        return :unmodelled unless Scope::WorldRegistry.fold_members.include?(member)
+        registry = Scope::DiscoveryIndex::WorldRegistry
+        return :unmodelled unless registry.fold_members.include?(member)
 
         if others.empty?
           return :own if @contributors.of(member, key, inner).include?(window.consumer)
-          return :unmodelled unless Scope::WorldRegistry.parts_for(member).all? { |part| part.validator == :fold }
+          return :unmodelled unless registry.parts_for(member).all? { |part| part.validator == :fold }
 
           return named?(names, key, inner) ? :absent_named : :absent_unnamed
         end

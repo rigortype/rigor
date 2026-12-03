@@ -4,7 +4,6 @@ require_relative "memo_audit"
 require_relative "analysis/dependency_recorder"
 require_relative "scope/discovery_index"
 require_relative "scope/discovery_view"
-require_relative "scope/world_registry"
 
 module Rigor
   # ADR-134 slice S2 — the read audit: the barrier that records which entries of the cross-file discovery tables a
@@ -18,7 +17,8 @@ module Rigor
   # With the audit on:
   #
   # - a {Scope::DiscoveryIndex} reader answers a {Scope::DiscoveryView} over its table, for every member the
-  #   {Scope::WorldRegistry} does not list as read off the analysed file's own parse. The view files a **row** per
+  #   {Scope::DiscoveryIndex::WorldRegistry} does not list as read off the analysed file's own parse (a member in its
+  #   `RAW_HANDOFFS` gets no view, and each read of it is filed as a whole-table read). The view files a **row** per
   #   read into the open {Window};
   # - `Analysis::DependencyRecorder.record_for` opens a {Window} for its consumer and closes it with the recorder's
   #   own `Record`, so a window holds what was read and what was filed;
@@ -115,20 +115,10 @@ module Rigor
     # The key a row with no inner key is held under in {Window#rows}.
     NO_INNER = :"<none>"
 
-    # The members whose table a reader hands to a consumer that takes only a real `Set` or `Hash` (a C-level type
-    # check no view can answer), each with that consumer. The audit gives such a member no view: a sealed view
-    # would fail there, loudly, and logging mode must not. Every read of the member is filed as a whole-table read
-    # instead, which is what the consumer makes of it. The list is part of the census: each entry is a reader to
-    # convert before its member can be sealed.
-    RAW_HANDOFFS = {
-      discovered_global_write_census:
-        "Set#subset?(seed) in ScopeIndexer::ProgramGlobals.union_write_census (the per-file build)"
-    }.freeze
-
     # The files whose frames are never a reader's or a filer's site.
     PLUMBING = [__FILE__, File.expand_path("scope/discovery_view.rb", __dir__),
                 File.expand_path("analysis/dependency_recorder.rb", __dir__),
-                File.expand_path("memo_audit.rb", __dir__)].freeze
+                File.expand_path("memo_audit.rb", __dir__)].map(&:freeze).freeze
 
     @enabled = false
     @log = nil
@@ -175,7 +165,7 @@ module Rigor
     # the table.
     def view(member, table)
       return table unless table.is_a?(Hash) || table.is_a?(Set)
-      return raw_handoff(member, table) if RAW_HANDOFFS.key?(member)
+      return raw_handoff(member, table) if Scope::DiscoveryIndex::WorldRegistry::RAW_HANDOFFS.key?(member)
 
       views = (@views ||= ObjectSpace::WeakMap.new)
       family = views[table]
@@ -288,7 +278,7 @@ module Rigor
 
     # The {Scope::DiscoveryIndex} readers of the members a view covers, and `with`, which takes the views off again.
     module IndexHook
-      Scope::WorldRegistry.viewed_members.each do |member|
+      Scope::DiscoveryIndex::WorldRegistry.viewed_members.each do |member|
         define_method(member) do
           table = super()
           ReadAudit.enabled? ? ReadAudit.view(member, table) : table

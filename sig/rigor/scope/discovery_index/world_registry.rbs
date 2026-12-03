@@ -1,0 +1,14 @@
+module Rigor
+  class Scope
+    class DiscoveryIndex
+      module WorldRegistry
+        def self.part: (untyped, untyped, untyped, ?members: untyped, ?by: untyped, ?comparable: untyped, ?inputs: untyped) -> Rigor::Scope::DiscoveryIndex::WorldRegistry::Part
+        def self.input: (untyped, untyped, untyped, ?stale: untyped) -> Rigor::Scope::DiscoveryIndex::WorldRegistry::Input
+        def self.viewed_members: () -> Array[untyped]
+        def self.fold_members: () -> Array[untyped]
+        def self.index_members: () -> Array[untyped]
+        def self.part_findings: (untyped) -> Array[untyped]
+      end
+    end
+  end
+end

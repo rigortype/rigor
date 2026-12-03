@@ -8,9 +8,9 @@ require "rigor/analysis/source_rbs_gate"
 # ADR-134 invariant I3 (slice S2) — the validator registry: every part of the world names its validator, and a
 # `carried` or `external` part lists each input its builder reads beside an example that edits that input. #3535 was
 # an entry that was present and wrong, which a spec checking only names cannot see; the examples are the check.
-RSpec.describe Rigor::Scope::WorldRegistry do
+RSpec.describe Rigor::Scope::DiscoveryIndex::WorldRegistry do
   let(:index) { Rigor::Scope::DiscoveryIndex }
-  let(:root) { File.expand_path("../../..", __dir__) }
+  let(:root) { File.expand_path("../../../..", __dir__) }
 
   # `"Constant#method"` / `"Constant.method"` as `[constant, whether it is an instance method, method name]`.
   def resolve(reference)

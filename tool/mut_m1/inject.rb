@@ -90,7 +90,7 @@ def seeds_for(local, shape)
   end
 end
 
-events = File.readlines(sites_path, chomp: true).map { |line| JSON.parse(line) }
+events = File.readlines(sites_path, chomp: true).map { |line| JSON.parse(line) }.reject { |event| event["path"].nil? }
 seeds = []
 skipped = Hash.new(0)
 next_id = 0

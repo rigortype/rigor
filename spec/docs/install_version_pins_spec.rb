@@ -22,7 +22,9 @@ RSpec.describe "install recipe version pins" do
     ] + templates
   end
   # A version after one of the spellings that selects a release; `<LATEST>` and `X.Y.Z` stay placeholders.
-  let(:exact) { %r{(?:gem:rigortype@|gem install rigortype -v "?|ghcr\.io/rigortype/rigor:)(\d+\.\d+\.\d+)} }
+  let(:exact) do
+    %r{(?:gem:rigortype@|gem install rigortype (?:-v|--version)[ =]?"?|ghcr\.io/rigortype/rigor:)(\d+(?:\.\d+)+)}
+  end
   let(:constraint) { /gem "rigortype", "~> (\d+\.\d+)"/ }
 
   define_method(:offenses) do |pattern, expected|
@@ -48,8 +50,12 @@ RSpec.describe "install recipe version pins" do
     expect(offenses(constraint, Rigor::VERSION.split(".").first(2).join("."))).to be_empty
   end
 
-  it "leaves no CI template installing an unnamed version" do
-    bare = templates.select { |file| File.readlines(File.join(root, file)).grep(/gem install rigortype\s*$/).any? }
+  it "leaves no recipe line installing an unnamed version" do
+    bare = files.flat_map do |file|
+      File.foreach(File.join(root, file)).with_index(1).filter_map do |line, number|
+        "#{file}:#{number}" if line.match?(/\A\s*(?:- )?(?:run: )?gem install rigortype\s*(?:#.*)?\z/)
+      end
+    end
     expect(bare).to be_empty
   end
 end

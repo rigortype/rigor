@@ -229,7 +229,7 @@ https://raw.githubusercontent.com/rigortype/rigor/refs/heads/master/docs/install
 
 </details>
 
-## Try it without installing
+## Try it first
 
 With [mise](https://mise.jdx.dev/) installed, run this in your project:
 
@@ -243,7 +243,7 @@ It changes neither your project's Ruby nor any mise config file; `rigor check` c
 
 | Your project | Pin Rigor with |
 | --- | --- |
-| Already runs Ruby 4.0, or selects no Ruby yet | [a runtime version manager](#recommended--a-runtime-version-manager) |
+| Already runs Ruby 4.0 (or you are choosing 4.0 for it) | [a runtime version manager](#recommended--a-runtime-version-manager) |
 | Runs any other Ruby | [a pinned bundle](#secondary--a-pinned-bundle) |
 | A CI job or a container | [a pinned `gem install`](#simple-alternative--gem-install) or [the image](11-ci.md#container-image) |
 
@@ -251,7 +251,7 @@ Installing from RubyGems can compile the native extensions of `prism` and `rbs`,
 
 ## Recommended — a runtime version manager
 
-This setup is for a project that already runs Ruby 4.0, or selects no Ruby yet. A version manager keeps one Ruby selection per directory, so on any other project the commands below would replace your application's Ruby; use [a pinned bundle](#secondary--a-pinned-bundle) there.
+This setup is for a project that already runs Ruby 4.0, or one you are choosing Ruby 4.0 for. A project with no version file still runs on some Ruby, so check what its contributors and CI use first. A version manager keeps one Ruby selection per directory, so on any other project the commands below would replace your application's Ruby; use [a pinned bundle](#secondary--a-pinned-bundle) there.
 
 [`mise`](https://mise.jdx.dev/) is a runtime / tool version manager
 (think `rbenv` + `nvm` plus a package runner in one). It installs
@@ -367,27 +367,17 @@ rigortype`.
 
 ## asdf
 
-`asdf` follows the same model. Install a Ruby 4.0.x with the
-[`asdf-ruby`](https://github.com/asdf-vm/asdf-ruby) plugin, select
-it for the project, then install the gem into that Ruby:
-
-As with mise, `asdf local` replaces the project's Ruby selection, so
-use this only for a project that already runs Ruby 4.0 or selects no
-Ruby yet; otherwise use [a pinned bundle](#secondary--a-pinned-bundle).
+`asdf` has no general-purpose gem backend, so it can provide Ruby 4.0
+but cannot record a Rigor version beside the project. Pin Rigor with
+[a pinned bundle](#secondary--a-pinned-bundle) and select the Ruby
+per command, which leaves the project's selection alone:
 
 ```sh
 asdf plugin add ruby        # once, if the ruby plugin isn't added yet
 asdf install ruby latest:4.0
-asdf local ruby latest:4.0
-gem install rigortype -v 0.4.9
+ASDF_RUBY_VERSION=<that version> BUNDLE_GEMFILE=.github/rigor/Gemfile bundle install
+ASDF_RUBY_VERSION=<that version> BUNDLE_GEMFILE=.github/rigor/Gemfile bundle exec rigor check
 ```
-
-`asdf` has no general-purpose gem backend, so the gem itself is
-installed with `gem install` rather than an `asdf` command. `mise`
-(above) is the more integrated option because its `gem:` backend
-records the gem in the same config that records Ruby, and — as
-[Simple alternative](#simple-alternative--gem-install) explains —
-keeps the two from interfering.
 
 ## Secondary — a pinned bundle
 

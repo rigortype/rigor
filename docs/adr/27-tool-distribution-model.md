@@ -21,7 +21,8 @@ install that bundle's per-user form for first-time users (landing
 with WD10); WD1 no longer rules the isolated bundle out.
 **Amended 2026-12-03 (#3632, decided by the maintainer):** the
 version-manager channel (WD2) pins only a project that runs Rigor's
-Ruby or selects none; any other project pins with WD9's bundle; and a
+Ruby, or one its team chooses to move there; any other project pins
+with WD9's bundle; and a
 global install (WD6) is recommended only in disposable environments.
 
 ## Context
@@ -92,7 +93,8 @@ The recommended channels, in priority order:
 1. **Front-line — a runtime-version manager (`mise`, `asdf`).** The
    headline recommendation. A version manager provisions *both*
    Ruby 4.0 *and* a pinned `rigortype` version, per project, with no
-   `Gemfile` contamination (WD2).
+   `Gemfile` contamination, for a project that runs Rigor's Ruby
+   (WD2).
 
 2. **CI — a standalone workflow template.** A copy-pasteable
    `.github/workflows/rigor.yml` that runs Rigor in its own isolated
@@ -109,10 +111,11 @@ The recommended channels, in priority order:
    is worth a spike. Uncommitted (WD5).
 
 5. **Secondary — a pinned bundle.** A committed Rigor-only `Gemfile`
-   and lockfile at `.github/rigor/`, selected with `BUNDLE_GEMFILE`,
-   for teams that run everything through Bundler; it does not
-   provision Ruby (WD9). The VS Code extension installs a per-user
-   form of it for a first-time user (WD10).
+   and lockfile at `.github/rigor/`, selected with `BUNDLE_GEMFILE`:
+   the pin for a project on another Ruby, for asdf users and for teams
+   that run everything through Bundler; it does not provision Ruby
+   (WD9). The VS Code extension installs a per-user form of it for a
+   first-time user (WD10).
 
 6. **Disposable environments — global `gem install rigortype`.**
    For CI jobs and containers that already run Ruby 4.0, with the
@@ -160,8 +163,8 @@ has for Ruby projects, solves *both* halves of the problem:
   the repo, reproducible between local and CI, with zero `Gemfile`
   involvement.
 
-**This holds for a project that runs Rigor's Ruby, or selects no
-Ruby yet** *(amended 2026-12-03, #3632)*. A version manager keeps one
+**This holds for a project that runs Rigor's Ruby, or one its team
+chooses to move there** *(amended 2026-12-03, #3632)*. A version manager keeps one
 Ruby selection per directory, so `mise use ruby@4.0` in a project on
 another Ruby replaces the project's own (measured with mise 2026.10.9:
 a directory pinned to 3.3.11 then ran 4.0.6), which is what WD1 and
@@ -171,6 +174,9 @@ with WD9. To try Rigor without writing anything, the documented
 command is `MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@<version>
 -- rigor …`; the variable makes the first install use Ruby 4.0 (both
 measured on #3632; a machine with no Ruby 4.0 at all was not).
+
+asdf has no gem backend and records only Ruby, so its users pin
+Rigor with WD9 as well.
 
 `mise` is on a clear trajectory toward being the community-standard
 runtime/tool manager for Ruby projects, which makes it both the most

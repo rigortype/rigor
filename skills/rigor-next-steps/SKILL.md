@@ -48,8 +48,13 @@ ask-the-user points. Handle them like this:
 rigor --version
 ```
 
-If it prints a version (`rigor 0.x.y`), `rigor` is installed — go to
-**Step 3**. If the command is not found, go to **Step 2**.
+If the project has `.github/rigor/Gemfile.lock`, Rigor is pinned
+there: `rigor` in this and every Rigor skill means
+`BUNDLE_GEMFILE=.github/rigor/Gemfile bundle exec rigor`, run under a
+Ruby 4.0 (for mise, put `mise exec ruby@4.0 --` before `bundle`).
+
+If the version command prints a version (`rigor 0.x.y`), go to
+**Step 3**. If it fails, go to **Step 2**.
 
 ## Step 2 — Install Rigor (only if Step 1 failed)
 

@@ -54,8 +54,7 @@ with [`mise`](https://mise.jdx.dev/) installed:
 MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.4.9 -- rigor check
 ```
 
-To keep it in a project that already runs Ruby 4.0, or selects no
-Ruby yet:
+To keep it in a project that already runs Ruby 4.0:
 
 ```sh
 mise use ruby@4.0               # skip if the project already selects a 4.0

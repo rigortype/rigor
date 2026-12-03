@@ -21,18 +21,23 @@ installs it and Step 3 checks it.
 
 ## Step 1 — Detect the environment
 
-First find the Ruby **the project** selects: read `.ruby-version`,
-`.tool-versions`, `mise.toml` (or `.mise.toml`) and the `Gemfile`'s
-`ruby` line. This decides how Rigor is pinned:
+First find the Ruby **the project** uses: read `.ruby-version`,
+`.tool-versions`, `mise.toml` (or `.mise.toml`), the `Gemfile`'s
+`ruby` line and any `ruby-version:` in `.github/workflows/`. This
+decides how Rigor is pinned:
 
-- **The project runs Ruby 4.0, or selects no Ruby** → Case A, B or C
-  below.
-- **The project selects any other Ruby** → Case P. Do not run `mise
-  use ruby@4.0`, `asdf local ruby` or anything else that changes the
-  project's Ruby selection. If the user wants that anyway, tell them
-  first which version it replaces.
+- **The project already uses Ruby 4.0** → Case A, B or C below.
+- **The project uses any other Ruby** → Case P. Do not run `mise use
+  ruby@4.0` or anything else that changes the project's Ruby
+  selection. If the user wants that anyway, tell them first which
+  version it replaces.
+- **None of those files names a Ruby** → ask the user which Ruby the
+  project runs on. Recording `ruby = "4.0"` would move everyone who
+  works on it to 4.0, so use Case A only when they agree; otherwise
+  Case P.
 
-If you cannot tell, ask the user.
+If `.github/rigor/Gemfile.lock` already exists, Rigor is already
+pinned: skip to Case P's "Already pinned" paragraph.
 
 Then run these checks and note which tools are available:
 
@@ -59,19 +64,24 @@ guessing one.
 
 An existing `rigor` older than `<LATEST>` still goes through Step 2;
 tell the user which version they have and which you are installing.
-Then proceed to Case P if the project selects another Ruby, and
+Then proceed to Case P if the first check sent you there, and
 otherwise to the **first** matching case below.
 
 ---
 
 ## Step 2 — Install Ruby 4.0 and Rigor
 
-### Case P — the project runs a Ruby other than 4.0
+### Case P — pin Rigor in its own bundle
 
-Pin Rigor in a bundle of its own at `.github/rigor/`. It never enters
+**Already pinned** (`.github/rigor/Gemfile.lock` exists): do not
+recreate the files. Run the two commands below and continue at Step 3
+with the version the lockfile names; offer an upgrade (`bundle update
+rigortype` under the same prefix) when it is older than `<LATEST>`.
+
+Otherwise pin Rigor in a bundle of its own at `.github/rigor/`. It never enters
 the application's `Gemfile` and leaves its Ruby alone. Create
-`.github/rigor/Gemfile`, with the constraint matching `<LATEST>`'s
-minor line:
+`.github/rigor/Gemfile`; write `<LATEST>`'s first two components in
+the constraint (the lockfile records the exact version):
 
 ```ruby
 source "https://rubygems.org"
@@ -201,32 +211,16 @@ Then re-run `rigor --version`. If it still fails, run
 
 ### Case B — asdf is available
 
-`asdf` follows the same model as mise but has no gem backend, so the
-gem is installed with `gem install` after setting the Ruby version.
-
-```sh
-asdf install ruby latest:4.0
-asdf local ruby latest:4.0
-gem install rigortype -v <LATEST>
-asdf reshim ruby
-```
-
-Verify:
-
-```sh
-rigor --version
-```
-
-Note: unlike mise, `gem install` here does not pin the version in a
-project config file. Consider switching to mise for per-project
-pinning; see <https://mise.jdx.dev/getting-started.html>.
+asdf has no gem backend, so it cannot record a Rigor version beside
+the project. Pin with the bundle from Case P, using its asdf form.
 
 ---
 
 ### Case C — Ruby 4.0 is already on PATH, with no version manager
 
 On a development machine, pin Rigor with the bundle from Case P,
-without the `mise exec ruby@4.0 --` prefix.
+without the `mise exec ruby@4.0 --` prefix: `rigor` below is then
+`BUNDLE_GEMFILE=.github/rigor/Gemfile bundle exec rigor`.
 
 In a disposable environment (a CI job, a throwaway container), install
 the gem with its version:

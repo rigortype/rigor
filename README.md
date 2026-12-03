@@ -112,8 +112,8 @@ the [installation guide](https://rigor.typedduck.fail/manual/01-installation/#se
 **Manual install** — Rigor is a tool, not a library: it stays **out of your project's `Gemfile`**, and its version is pinned beside the project. Which pin depends on the Ruby your project selects:
 
 ```sh
-# the project already runs Ruby 4.0 (or selects no Ruby yet)
-mise use ruby@4.0              # sets the project's Ruby; skip if it already selects a 4.0
+# the project already runs Ruby 4.0
+mise use ruby@4.0              # records the project's Ruby; skip if it already selects a 4.0
 mise use --pin gem:rigortype
 ```
 

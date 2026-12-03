@@ -69,6 +69,8 @@ RSpec.describe Rigor::ReadAudit::Report do
       helper = [:discovered_def_nodes, "<toplevel>", :helper]
       expect(coverage(helper, missing: ["toplevel:helper"])).to eq(:absent_named)
       expect(coverage(helper, missing: ["toplevel:other"])).to eq(:absent_unnamed)
+      expect(coverage([:discovered_def_nodes, "<toplevel>", nil], missing: ["toplevel:other"])).to eq(:absent_named)
+      expect(coverage([:discovered_def_nodes, "<toplevel>", nil], missing: ["method:Foo#other"])).to eq(:absent_unnamed)
     end
 
     it "is :unmodelled for a member with no fold part, and for an absent entry of a member with another part" do

@@ -55,6 +55,8 @@ RSpec.describe "world part inputs — warm incremental equals cold (ADR-134 I3)"
   after { FileUtils.remove_entry(tmp) }
 
   describe "the pre_eval: publication (carried)" do
+    # Two validators see this edit, and either alone keeps the answer: the fingerprint digests the listed file's
+    # bytes (a cold rebuild), and the publication's diff re-checks the readers of a moved name.
     it "re-types the publication when a listed pre_eval: file is edited" do
       write("lib/user.rb", reader)
       config = config_for("pre_eval" => [write("config/pre.rb", "LIMIT = 10\n")])
@@ -134,9 +136,11 @@ RSpec.describe "world part inputs — warm incremental equals cold (ADR-134 I3)"
       config = config_for("parameter_inference" => true)
       process_run(config)
 
-      write("lib/sink.rb", callee.sub("def take(x)", "def take(x, y = x)").sub("dump_type(x)", "dump_type(y)"))
+      # The table is keyed by parameter name, so the stored one says nothing about `value`.
+      write("lib/sink.rb", callee.gsub("x", "value"))
       second, warm, = process_run(config)
       expect(second).to eq(cold_run(config))
+      expect(dumped(second)).to eq([%w[sink.rb Integer]])
       expect(warm).to be(true)
     end
   end

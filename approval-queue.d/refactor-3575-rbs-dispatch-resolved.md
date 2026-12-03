@@ -32,7 +32,7 @@ seven to nine parameters each, which is where most of the exemptions were. The i
 
 ## Decision
 
-The second option, and the Hash goes. The precedent is ADR-116 WD12, which introduced `CallContext` to absorb exactly these unpacked keyword lists, and gives it a positional `initialize` for the same allocation reason `Resolved` now has one. ADR-116 WD14 says a twelve-keyword plain class costs one allocation per `new` on Ruby 4.0.5; measured, it costs two (the keyword Hash), and the keyword build put F1 at +1.20% allocations against R0, the positional one at +0.58% to +0.60%. `rbs_dispatch.rb` has no `Metrics/ParameterLists` exemption left and
+The second option, and the Hash goes. The precedent is ADR-116 WD12, which introduced `CallContext` to absorb exactly these unpacked keyword lists. `Resolved`'s `initialize` is positional too: its `new` is private (only the two builders construct it), and on Ruby 4.0.5 a private `new` loses the `opt_new` fast path, so a keyword call to it allocates the keyword Hash beside the value (two objects per build; a public keyword `new` allocates one, as ADR-116 WD14 says). The keyword build put F1 at +1.20% allocations against R0, the positional one at +0.58% to +0.60%. `rbs_dispatch.rb` has no `Metrics/ParameterLists` exemption left and
 `resolved_spec.rb` pins the count per tier file (`resolved.rb` 1, `type_var_binding.rb` 1, the rest 0). Gate C's
 control stays a neutral edit across the same early return, and reproduces its empty signature. Two incidental calls
 ride with it: `dispatch_site_spec.rb`'s pin of the fields the tier reads compares them as a set (the walk's order

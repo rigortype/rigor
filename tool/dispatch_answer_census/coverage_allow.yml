@@ -110,12 +110,6 @@
     The probe's selection answering no overload. With `block_fallback: false` the no-match fallback
     (`no_match_fallback.rb`) answers the first overload that takes no block, or the first, whenever the method
     declares one.
-- method: declared_singleton_return
-  expression: return override if override
-  reason: >-
-    A singleton `new` declaration {DeclaredConstructor} finds that also carries an `RBS::Extended` return override.
-    F1 (#3575) moved the override exit out of `translate_return_type` into each caller; the return path's exit in
-    `dispatch_one` runs, and no fixture declares an overridden `self.new`.
 - method: distributed_argument_return
   expression: record_dispatch_provenance(
   reason: >-

@@ -26,9 +26,10 @@ module Rigor
         # each path settled on, never a verdict. It holds no argument list, block type or `block_required`: a
         # distributed call reads each argument list on its own.
         #
-        # A plain class that freezes itself and takes its fields positionally, as {CallContext} does (ADR-116 WD12):
-        # on Ruby 4.0.5 `new` with keywords allocates a Hash beside the value (two objects per build, measured, against
-        # one), and this is built once per dispatch and once per probe.
+        # A plain class that freezes itself, as {CallContext} is (ADR-116 WD12), built once per dispatch and once per
+        # probe. `new` is private so only the builders construct it, and private `new` costs the keyword form its
+        # `opt_new` fast path: on Ruby 4.0.5 a keyword `new` that is private allocates the keyword Hash beside the value
+        # (two objects per build, where a public one allocates one), so the fields go to `new` positionally (one).
         class Resolved
           attr_reader :definition, :class_name, :kind, :method_name, :self_type, :instance_type, :type_vars,
                       :environment, :scope, :call_node, :keywords_last, :splats
@@ -77,7 +78,7 @@ module Rigor
             def assemble(definition, descriptor, self_type, instance_type, type_vars, context, args)
               class_name, kind, = descriptor
               call_node = context.call_node
-              # Positional, in `initialize`'s order: keywords to `new` would allocate a Hash per value.
+              # Positional, in `initialize`'s order: a keyword call to the private `new` would allocate a Hash per value.
               new(
                 definition, class_name, kind, context.method_name, self_type, instance_type, type_vars,
                 context.environment, context.scope, call_node, ArgumentNodes.keyword_hash_last?(call_node, args),

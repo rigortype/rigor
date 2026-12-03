@@ -98,6 +98,10 @@ module Rigor
         # each path's refreshed bundle, except a path the fold read under another spelling (`spelled`, from
         # {DiscoverySeed.respell_for_buffer}). That one is the buffer's file, whose bundle here describes the
         # buffer's bytes, so its held bundle stays. `held` itself when the fold refreshed nothing.
+        # The discovery index of `tables` alone, with no environment: what a site reader asks whether a key's slot
+        # is possible or contested.
+        def discovery = Scope::DiscoveryIndex::EMPTY.with(**tables)
+
         def adopted(configured, spelled, held)
           kept = {}
           configured.each_with_index do |path, index|

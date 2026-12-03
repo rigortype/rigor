@@ -66,21 +66,25 @@ module Rigor
       TOP_LEVEL = Inference::ScopeIndexer::TOP_LEVEL_DEF_KEY
       SIDE_KINDS = { instance: %i[instance both].freeze, singleton: %i[singleton both].freeze }.freeze
       HANDLE_TABLES = { instance: :def_nodes, singleton: :singleton_def_nodes }.freeze
-      CONTESTS = { instance: :contested_discovered_def_nodes,
-                   singleton: :contested_discovered_singleton_def_nodes }.freeze
       STATUSES = %i[moved unrecoverable member_reader whole].freeze
       EMPTY = [].freeze
-      private_constant :TOP_LEVEL, :SIDE_KINDS, :HANDLE_TABLES, :CONTESTS, :STATUSES, :EMPTY
+      private_constant :TOP_LEVEL, :SIDE_KINDS, :HANDLE_TABLES, :STATUSES, :EMPTY
 
-      # The reader over a fold ({Protection::DiscoverySeed::Fold}).
-      def self.for_fold(fold, source: nil) = new(bundles: fold.bundles, renames: fold.renames, source: source)
+      # The reader over a fold ({Protection::DiscoverySeed::Fold}): its bundles and renames, and the discovery
+      # index of its tables, so the rows and the slot certainty describe one project.
+      def self.for_fold(fold, source: nil)
+        new(bundles: fold.bundles, renames: fold.renames, source: source, discovery: fold.discovery)
+      end
 
       # @param bundles — the fold's per-file bundles, keyed by the path the fold read each file under.
       # @param renames — the fold's compact-header renames, `{name a file's rows carry => name the fold keys}`.
+      # @param discovery — the `Scope::DiscoveryIndex` of the same fold, asked whether a key's slot is possible
+      #   or contested.
       # @param source — `source.call(path)` answers the bytes to read `path` as (an open buffer's, else the
       #   file's), or nil. Defaults to the file on disk.
-      def initialize(bundles:, renames: {}, source: nil)
+      def initialize(bundles:, discovery:, renames: {}, source: nil)
         @bundles = bundles
+        @discovery = discovery
         @renames = renames
         @source = source || ->(path) { File.read(path) }
         @files = {}
@@ -230,7 +234,7 @@ module Rigor
         return [EMPTY, :unrecoverable] if handle_node.nil?
 
         def_sites(file, bundle, handle_node, owned_rows(bundle, local, name, side),
-                  uncertain_slot?(bundle, local, name, side))
+                  @discovery.uncertain_def_slot?(folded_name(local), name, side))
       end
 
       # `[sites, status]` of one file for a key whose handle read strictly: the `def` of each row, and the
@@ -264,16 +268,6 @@ module Rigor
       end
 
       def range_rows(bundle) = (bundle[:deferred_ranges] || {}).each_value.flat_map(&:itself)
-
-      # Whether the file's slot for the key is possible or contested: another definer of the key may stand in
-      # the file, or the `def` may not run.
-      def uncertain_slot?(bundle, local, name, side)
-        siblings = bundle[:siblings] || {}
-        possible = siblings[:possible_discovered_methods]&.dig(local, name)
-        return true if SIDE_KINDS.fetch(side).include?(possible)
-
-        siblings[CONTESTS.fetch(side)]&.include?([local, name]) || false
-      end
 
       def file_ownerless(found, file, bundle, row, name)
         node = file.def_at(row[0], row[1])

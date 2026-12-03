@@ -55,7 +55,8 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
     row = yield(bundle.fetch(table).fetch(owner).fetch(method).dup)
     owners = bundle.fetch(table).merge(owner => bundle.fetch(table).fetch(owner).merge(method => row))
     bundles = project.fold.bundles.merge(path => bundle.merge(table => owners))
-    described_class.new(bundles: bundles, renames: project.fold.renames)
+    described_class.new(bundles: bundles, renames: project.fold.renames,
+                        discovery: project.fold.discovery)
   end
 
   describe "#method_sites" do
@@ -668,7 +669,7 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
       bundles = Rigor::Protection::DiscoverySeed.bundles(paths: paths)
       counts = { files: bundles.size, keys: 0, headers: 0 }
       wrong = bundles.flat_map do |path, bundle|
-        sites = described_class.new(bundles: { path => bundle })
+        sites = described_class.new(bundles: { path => bundle }, discovery: Rigor::Scope::DiscoveryIndex::EMPTY)
         keys = handle_keys(bundle)
         counts[:keys] += keys.size
         counts[:headers] += bundle[:classes].size

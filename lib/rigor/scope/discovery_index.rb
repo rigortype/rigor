@@ -689,6 +689,14 @@ module Rigor
         recorded == kind || (!recorded.nil? && recorded == METHOD_KIND_BOTH)
       end
 
+      # ADR-119 A8 (#143 S2) — whether the def slot of `class_name`'s `method_name` on `kind` (`:instance` or
+      # `:singleton`) is possible or contested: the `def` may not run, or another definer of the key (an `attr_*`, a
+      # `define_method`, an alias, a later `def`) may stand beside it. The site reader's member-reader condition.
+      def uncertain_def_slot?(class_name, method_name, kind)
+        member = kind == :singleton ? :discovered_singleton_def_nodes : :discovered_def_nodes
+        possible_method?(class_name, method_name, kind) || contested?(member, [class_name.to_s, method_name.to_sym])
+      end
+
       # Issue #681 / #707 — the `Module.nesting` the declaration walk recorded for `def_node`, or nil when it recorded
       # none: {#discovered_def_nestings} first, then its rehydration for a def served from an ADR-85 seed bundle, whose
       # node {Inference::DefNodeResolver} mints from its own parse ({Inference::DefNodeResolver.rehydrated_nesting}).

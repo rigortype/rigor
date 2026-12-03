@@ -3113,8 +3113,14 @@ Unrelated
         other.send(:define_method, :through_local) { }
         name = :computed
         Other.send(:define_method, name) { }
+        class Klass
+          class << self
+            self.send(:define_method, :on_singleton) { }
+          end
+        end
       RUBY
       expect(recorded["Other"]).to eq(sent: :instance, publicly: :instance)
+      expect(recorded["Klass"]).to eq(on_singleton: :singleton)
       expect(recorded.values.flat_map(&:keys)).not_to include(:through_local, :computed)
     end
 

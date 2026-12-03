@@ -192,11 +192,13 @@ module Rigor
         # a SECOND in-process load (the `--verify-incremental` full-run oracle, the incremental session's
         # subset re-analysis, LSP re-loads) sees `require` no-op and an empty delta, so a bare-string
         # (`id:`-less) entry recovers the gem's ids from the memo instead of raising "did not register any
-        # plugin". An explicit `id:` entry never needs this — it resolves by id directly in `lookup_plugin_class!`.
+        # plugin". An explicit `id:` entry resolves by id in `lookup_plugin_class!`, and needs the memo only when
+        # `Plugin.unregister!` has emptied the registry since (see {#recover_gem_registration}).
         if newly_registered.any?
           Plugin.record_gem_registration(entry[:gem], newly_registered)
-        elsif entry[:id].nil?
-          newly_registered = Plugin.ids_for_gem(entry[:gem])
+        else
+          restored = recover_gem_registration(entry[:gem])
+          newly_registered = restored if entry[:id].nil?
         end
 
         plugin_class = lookup_plugin_class!(entry, newly_registered)
@@ -222,6 +224,18 @@ module Rigor
         # this gem, so the lookup is nil and the message is left unchanged.
         e.resolved_path ||= @resolved_gem_paths[entry[:gem]]
         raise
+      end
+
+      # The ids a re-load whose `require` no-oped resolves `gem_name` to. #3639 — when the gem's file is loaded
+      # in this process (the feature resolver finds it), its `require` is satisfied for good, so the classes
+      # its first load registered are put back even if `Plugin.unregister!` has emptied the registry since; an
+      # `id:` entry then resolves too. A gem whose file is not loaded (an injected requirer) keeps only the
+      # ids still registered, because nothing proves the memo describes a load that happened.
+      def recover_gem_registration(gem_name)
+        loaded_from = @resolved_gem_paths[gem_name]
+        return Plugin.restore_gem_registration(gem_name, loaded_from) if loaded_from
+
+        Plugin.ids_for_gem(gem_name).select { |id| Plugin.registered_for(id) }
       end
 
       # ADR-25 — a plugin's manifest-declared `signature_paths:` are resolved (by

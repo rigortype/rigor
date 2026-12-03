@@ -30,12 +30,25 @@ Module-level entry for plugin registration.
 | `Rigor::Plugin.register(plugin_class)` | Plugin gem calls this at load time to advertise its `Rigor::Plugin::Base` subclass. |
 | `Rigor::Plugin.registered_for(id)` | Loader-side lookup by manifest id. |
 | `Rigor::Plugin.registered` | Frozen `{ id => class }` snapshot. |
-| `Rigor::Plugin.unregister!(id = nil)` | Test-only reset. The plugin contract does not require gem authors to call this. |
+| `Rigor::Plugin.unregister!(id = nil)` | Test-only reset. The plugin contract does not require gem authors to call this. It empties the registry but keeps the loader's gem→id memo, because it cannot undo a `require`. |
 
 The registry is process-global and mutex-guarded. Registering the
 same class twice is a no-op; registering a different class under
 the same id raises `Rigor::Plugin::LoadError` so two plugins
 cannot silently shadow each other.
+
+`require` runs a plugin gem's body once per process, so a second load of
+the same bare-name entry sees nothing newly registered. The loader
+recovers the gem's plugins from a process-global memo instead: the
+classes the gem's first load through the loader registered, or, when the
+gem was required directly before any loader ran, the registered classes
+defined under the gem's `lib/` directory. When the gem's file is loaded,
+the loader re-registers those classes if `unregister!` has dropped them
+since, so a bare-name or `id:` entry resolves the same way on every load
+in the process ([#3639](https://github.com/rigortype/rigor/issues/3639)).
+`Rigor::Plugin.record_gem_registration`, `ids_for_gem` and
+`restore_gem_registration` are the loader's side of this memo, not
+plugin API.
 
 ### `Rigor::Plugin::Base`
 

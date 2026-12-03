@@ -396,6 +396,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     register(req:plugin_class)
     registered()
     registered_for(req:id)
+    restore_gem_registration(req:gem_name,req:loaded_from)
     unregister!(opt:id)
   ].freeze
 

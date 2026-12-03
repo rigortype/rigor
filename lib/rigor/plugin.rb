@@ -27,7 +27,15 @@ module Rigor
     # "did not register any plugin". Populated by {.record_gem_registration}, read by {.ids_for_gem}. This is what
     # lets a second in-process analysis (the `--verify-incremental` oracle, the incremental subset re-analysis,
     # the LSP's re-loads) load the same plugins the first run did.
+    #
+    # Each id maps to the class it was registered to, so the memo can put a class back after
+    # {.unregister!} empties the registry (see {.restore_gem_registration}). The memo outlives `unregister!`
+    # because it records what the gem's `require` did, and a `require` cannot be undone (#3639).
     @gem_registrations = {}
+    # #3639 — every named class ever passed to {.register}, kept across {.unregister!}. A gem required directly
+    # (a spec's top-level `require`, before any loader ran) registered its classes with no memo entry; this is
+    # what {.restore_gem_registration} attributes to the gem by where each class is defined.
+    @named_registrations = []
     @mutex = Mutex.new
 
     class << self
@@ -49,6 +57,7 @@ module Rigor
           end
 
           @registered[manifest.id] = plugin_class
+          @named_registrations << plugin_class if plugin_class.name && !@named_registrations.include?(plugin_class)
         end
         plugin_class
       end
@@ -66,7 +75,9 @@ module Rigor
       def record_gem_registration(gem_name, ids)
         return if gem_name.nil? || ids.nil? || ids.empty?
 
-        @mutex.synchronize { @gem_registrations[gem_name.to_s] = ids.map(&:to_s).freeze }
+        @mutex.synchronize do
+          @gem_registrations[gem_name.to_s] = ids.to_h { |id| [id.to_s, @registered[id.to_s]] }.freeze
+        end
         nil
       end
 
@@ -74,18 +85,60 @@ module Rigor
       # was never loaded this process. The loader consults this when a re-load's `require` no-ops and the
       # newly-registered delta is empty, so a bare-string plugin entry still resolves on the second load.
       def ids_for_gem(gem_name)
-        @mutex.synchronize { @gem_registrations[gem_name.to_s] } || []
+        @mutex.synchronize { @gem_registrations[gem_name.to_s]&.keys } || []
       end
 
+      # #3639 — re-registers the classes `gem_name`'s `require` registered and {.unregister!} has since dropped,
+      # and returns the ids that now resolve to those classes. The loader calls it when a re-load's `require`
+      # no-ops and the newly-registered delta is empty, passing `loaded_from`, the file that `require` resolved
+      # to; so the gem loads as it did the first time whatever an earlier `unregister!` did.
+      #
+      # The classes are the memo's when the loader recorded the gem's first load. When it did not (the gem was
+      # required directly, before any loader ran), they are the registered classes defined under
+      # `loaded_from`'s directory, the gem's `lib/`, and the memo records them. An id another class has taken
+      # since is left to that class and omitted from the answer; an id recorded without a class (a spec
+      # recording ids it never registered) is returned only when the registry holds it.
+      def restore_gem_registration(gem_name, loaded_from)
+        @mutex.synchronize do
+          memo = @gem_registrations[gem_name.to_s] || registrations_defined_under(File.dirname(loaded_from))
+          @gem_registrations[gem_name.to_s] ||= memo unless memo.empty?
+          memo.filter_map do |id, plugin_class|
+            @registered[id] ||= plugin_class if plugin_class
+            id if @registered.key?(id) && (plugin_class.nil? || @registered[id] == plugin_class)
+          end
+        end
+      end
+
+      # Empties the registry, or drops one id. The gem→id memo survives: it records what each gem's `require`
+      # did, which this cannot undo, so a later {Loader} still resolves the gem (#3639).
       def unregister!(id = nil)
         @mutex.synchronize do
           if id.nil?
             @registered.clear
-            @gem_registrations.clear
           else
             @registered.delete(id.to_s)
           end
         end
+      end
+
+      private
+
+      # `id => class` for the classes in {@named_registrations} whose source file is under `dir`. Called under
+      # `@mutex`. Both sides are compared as real paths: `require` records the path it was given while
+      # `require_relative` records the real one, and the two differ under a symlinked directory (macOS's
+      # `/tmp`). A class whose constant is gone (a spec's `stub_const` has been reset) answers no location.
+      def registrations_defined_under(dir)
+        prefix = "#{File.realpath(dir)}#{File::SEPARATOR}"
+        @named_registrations.each_with_object({}) do |plugin_class, found|
+          file = Object.const_source_location(plugin_class.name)&.first
+          next if file.nil? || !File.realpath(file).start_with?(prefix)
+
+          found[plugin_class.manifest.id] ||= plugin_class
+        rescue NameError, SystemCallError
+          next
+        end.freeze
+      rescue SystemCallError
+        {}.freeze
       end
     end
   end

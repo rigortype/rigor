@@ -1,0 +1,101 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "fileutils"
+require "tmpdir"
+
+# #3639 — `require` runs a gem's body once per process, and `Plugin.unregister!` (which the suite calls
+# between examples) empties the registry without undoing it. A later load of the same gem by name then sees
+# `require` no-op and nothing newly registered; it must still resolve the gem, whichever way the gem was
+# first required. Each example writes its own gem, because a real `require` cannot be repeated.
+RSpec.describe Rigor::Plugin::Loader do
+  describe ".load after Plugin.unregister! (#3639)" do
+    let(:configuration) { Rigor::Configuration.new(Rigor::Configuration::DEFAULTS.merge("plugins" => plugins)) }
+    let(:services) do
+      Rigor::Plugin::Services.new(reflection: Rigor::Reflection, type: Rigor::Type::Combinator,
+                                  configuration: configuration)
+    end
+    let(:gem_lib) { Dir.mktmpdir("rigor-3639") }
+    let(:suffix) { "#{Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)}#{rand(1_000_000)}" }
+    let(:gem_name) { "rigor-zz3639-#{suffix}" }
+    let(:plugin_id) { "zz3639-#{suffix}" }
+    let(:plugins) { [gem_name] }
+    let(:real_requirer) { ->(name) { require File.join(gem_lib, "#{name}.rb") } }
+
+    before do
+      Rigor::Plugin.unregister!
+      const = "Zz3639Plugin#{suffix}"
+      FileUtils.mkdir_p(File.join(gem_lib, "zz3639"))
+      File.write(File.join(gem_lib, "zz3639", "#{suffix}.rb"), <<~RUBY)
+        class #{const} < Rigor::Plugin::Base
+          manifest(id: #{plugin_id.inspect}, version: "0.1.0")
+        end
+        Rigor::Plugin.register(#{const})
+      RUBY
+      File.write(File.join(gem_lib, "#{gem_name}.rb"), "require_relative #{"zz3639/#{suffix}".inspect}\n")
+    end
+
+    after do
+      Rigor::Plugin.unregister!
+      FileUtils.rm_rf(gem_lib)
+    end
+
+    def load_registry
+      described_class.load(configuration: configuration, services: services, requirer: real_requirer)
+    end
+
+    it "resolves a bare-name gem the loader first loaded" do
+      expect(load_registry.ids).to eq([plugin_id])
+      Rigor::Plugin.unregister!
+
+      registry = load_registry
+
+      expect(registry.load_errors).to be_empty
+      expect(registry.ids).to eq([plugin_id])
+    end
+
+    it "resolves a bare-name gem required directly before any loader ran" do
+      real_requirer.call(gem_name)
+      Rigor::Plugin.unregister!
+
+      registry = load_registry
+
+      expect(registry.load_errors).to be_empty
+      expect(registry.ids).to eq([plugin_id])
+    end
+
+    context "with an `id:` entry" do
+      let(:plugins) { [{ "gem" => gem_name, "id" => plugin_id }] }
+
+      it "resolves the id after the registry was emptied" do
+        expect(load_registry.ids).to eq([plugin_id])
+        Rigor::Plugin.unregister!
+
+        registry = load_registry
+
+        expect(registry.load_errors).to be_empty
+        expect(registry.ids).to eq([plugin_id])
+      end
+    end
+  end
+
+  # The order #3639 was reported from: a spec file requires `rigor-sorbet` at load time, the suite empties the
+  # registry, then the dispatch-parity fixture's `.rigor.yml` loads the gem by its bare name.
+  describe "the dispatch-parity fixture after `rigor-sorbet` was required and unregistered (#3639)" do
+    it "loads the Sorbet plugin" do
+      require described_class.bundled_plugin_path("rigor-sorbet")
+      Rigor::Plugin.unregister!
+      fixture = File.expand_path("../../integration/fixtures/dispatch_parity", __dir__)
+      configuration = Dir.chdir(fixture) { Rigor::Configuration.load(".rigor.yml") }
+      services = Rigor::Plugin::Services.new(reflection: Rigor::Reflection, type: Rigor::Type::Combinator,
+                                             configuration: configuration)
+
+      registry = described_class.load(configuration: configuration, services: services)
+
+      expect(registry.load_errors).to be_empty
+      expect(registry.ids).to eq(["sorbet"])
+    ensure
+      Rigor::Plugin.unregister!
+    end
+  end
+end

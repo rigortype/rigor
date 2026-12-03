@@ -41,6 +41,7 @@ module Rigor
       # known-name set cached for it), fixed for the loader's lifetime. `@state` is not declared: beside its lazy
       # derivations it holds warn-once flags and failure counters.
       TypingState.memo_field(self, :@instance_definition_cache, :@singleton_definition_cache, :@class_known_cache,
+                             :@receiver_surface_cache,
                              reason: "keyed on the class name; a function of the loader's RBS environment")
 
       # Buffer name stamped on the `module` declarations synthesized by {.synthesize_missing_namespaces}.
@@ -1889,6 +1890,7 @@ module Rigor
         @instance_definition_cache = {}
         @singleton_definition_cache = {}
         @class_known_cache = {}
+        @receiver_surface_cache = {}
         @hierarchy = RbsHierarchy.new(self)
       end
 
@@ -2263,37 +2265,57 @@ module Rigor
         end
       end
 
-      # Issue #3541 (ADR-135 WD4) — true when the instance method `method_name` of `class_name` is one a signature
-      # outside core / stdlib wrote whole ({#declared_outside_core_stdlib?}): a project, gem or collection signature
-      # that puts a method on the class. False for a method the class does not answer. The names are collected once
-      # per loader and class, since the test reads every declaration's buffer name and a caller asks it per call.
-      def instance_method_declared_outside_core_stdlib?(class_name, method_name)
-        table = (@state[:outside_core_instance_methods] ||= {})
-        names = table[class_name] ||= build_outside_core_instance_methods(class_name)
-        names.include?(method_name)
+      # Issue #3541 (ADR-135 WD4) — true when the instance method `method_name` of `class_name` is one the project's
+      # own signatures wrote whole: every declaration sits in a file under the user's `signature_paths:` or in RBS
+      # synthesized from the project's source. A method a bundled overlay, a plugin, a gem or an `rbs collection`
+      # signature declares is a library's own and answers false, as does one the class does not answer. The names
+      # are collected once per loader and class, since the test reads every declaration's buffer name and a caller
+      # asks it per call.
+      def instance_method_declared_by_project_signature?(class_name, method_name)
+        receiver_surface(class_name).first.include?(method_name)
       end
 
       # Issue #3541 — {#ancestor_names_for} of `class_name`, the class itself included, kept per loader: the receiver
       # floor asks it per call on a literal-shaped local, and the uncached answer builds a new list each time.
       def instance_ancestor_names(class_name)
-        table = (@state[:instance_ancestor_names] ||= {})
-        kept = table[class_name]
+        receiver_surface(class_name).last
+      end
+
+      # The two answers above for one class, kept together. An empty ancestor list is an unknown class or a build
+      # that raised, and is asked again rather than kept. The floor's carriers (Array, Hash, String, Set) always
+      # list themselves at least, so no spec reaches that path.
+      def receiver_surface(class_name)
+        kept = @receiver_surface_cache[class_name]
         return kept if kept
 
-        names = ancestor_names_for(class_name)
-        # An empty answer is an unknown class or a build that raised, and is asked again rather than kept. The
-        # floor's carriers (Array, Hash, String, Set) always answer themselves at least, so no spec reaches it.
-        table[class_name] = names unless names.empty?
-        names
+        surface = [build_project_signature_methods(class_name), ancestor_names_for(class_name)].freeze
+        @receiver_surface_cache[class_name] = surface unless surface.last.empty?
+        surface
       end
+      private :receiver_surface
 
-      def build_outside_core_instance_methods(class_name)
+      def build_project_signature_methods(class_name)
+        project_files = self.class.project_sig_files(@project_signature_paths)
+        virtual_names = @virtual_rbs.to_set(&:first)
         definition = instance_definition(class_name)
         names = Set.new
-        definition&.methods&.each { |name, method| names << name if declared_outside_core_stdlib?(method) }
+        return names.freeze if definition.nil? || (project_files.empty? && virtual_names.empty?)
+
+        definition.methods.each do |name, method|
+          names << name if project_authored_method?(method, virtual_names, project_files)
+        end
         names.freeze
       end
-      private :build_outside_core_instance_methods
+      private :build_project_signature_methods
+
+      def project_authored_method?(method_definition, virtual_names, project_files)
+        type_defs = method_definition.defs
+        !type_defs.empty? && type_defs.all? do |type_def|
+          name = self.class.declaration_buffer_name(type_def.member)
+          !name.nil? && (virtual_names.include?(name) || project_files.include?(File.absolute_path(name)))
+        end
+      end
+      private :project_authored_method?
 
       # Issue #2884 — true when `method_definition`, a class's singleton `new`, is one `X.new` answers through: every
       # definition is an explicit `def self.new` (not the `new` `RBS::DefinitionBuilder` derives from `initialize`,

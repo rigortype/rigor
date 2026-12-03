@@ -21,9 +21,10 @@ floor reaches, and four details the ADR leaves to the slice.
   an `attr_*` and a literal `define_method` on the class or on a core ancestor of it (`module Kernel`,
   `class Object`); a `def` in a named module prepended or included into the class
   (`Scope#user_def_through_ancestors`); a refinement that reaches the class, wherever a `using` is; and a
-  signature outside core and stdlib that declares the method whole. The last includes gem and `rbs collection`
-  signatures, not only the project's `sig/`: a core extension a gem signature declares has no row either. Cost:
-  a reader such a signature declares floors its receiver though it does not mutate. For the literal
+  signature of the project's own (a file under its `signature_paths:`, or RBS synthesized from its source) that
+  declares the method whole. A first form counted every signature outside core and stdlib; CI showed that it
+  floored the readers of the bundled core overlay (Ruby 4.1's `bit_get`), the ActiveSupport overlay and the
+  core-ext plugin, which are modelled as core is, so only the project's own signatures void. For the literal
   `define_method`, the discovery walk now records `Other.send(:define_method, :x) { }` as it records
   `Other.define_method(:x) { }`, which also makes `Other#x` known to `call.undefined-method`. A string
   `class_eval` and a `Module.new { def … }` given to `prepend` are not read (#3654).
@@ -38,8 +39,10 @@ floor reaches, and four details the ADR leaves to the slice.
   included (ADR-135 WD6: "after a statement that holds an escaping use ... the binding is rebound to its
   floor"). It costs one walk of each statement per evaluation and no allocation. Leaving it out would make the
   fix depend on whether the call is written on its own line.
-- **A union.** A selector one carrier member does not answer floors the whole union member-wise. Ruby raises
-  there unless something answers the call, so the member is either absent or reached by unread code.
+- **A union.** A selector the project defines on one carrier member's class floors the union member-wise. A
+  selector one carrier member does not answer floors it only when no carrier member answers it: the pass reads a
+  closure's body on the type the frame holds, so `y.bytesize if y.is_a?(String)` in a block would otherwise floor
+  the Array half of `y`. The cost is a `method_missing` on one member's class beside a member that answers.
 - **The String floor.** ADR-135 WD6 says the floor is `UnknownStoreWidening.callee_block_floor` for every
   carrier but a closed hash shape, and also that a String floors by WD13, the gradual String. The two disagree:
   the callee floor answers the nominal `String`. The gradual `Dynamic[String]` was built first and moved two

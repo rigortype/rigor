@@ -324,6 +324,35 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       expect(types).to eq(["Array[Dynamic[Integer]]"])
     end
 
+    # The CI run of #3653 — the pass reads a closure's body on the type the frame holds, where a guard inside the
+    # closure has not narrowed it.
+    it "keeps a union one member of which answers the call, and floors it where the project defines the call" do
+      floored = "Array[Dynamic[Integer]]"
+      expect(dumped_types(<<~RUBY)).to eq(['"ab" | [1]', "#{floored} | String", "#{floored}?"])
+        class String
+          def squish = (replace(strip); self)
+        end
+
+        def answered(flag)
+          y = flag ? [1] : +"ab"
+          [1, 2].each { y.bytesize if y.is_a?(String) }
+          dump_type(y)
+        end
+
+        def defined(flag)
+          y = flag ? [1] : +"ab"
+          [1, 2].each { y.squish if y.is_a?(String) }
+          dump_type(y)
+        end
+
+        def unanswered(flag)
+          y = flag ? [1] : nil
+          [1, 2].each { y.zz_no_such_method if y }
+          dump_type(y)
+        end
+      RUBY
+    end
+
     it "floors a Set literal as it floors the other carriers" do
       expect(dumped_types(<<~RUBY)).to eq(["Set[Dynamic[Integer]]"])
         def run
@@ -400,7 +429,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
 
-    it "floors where a refinement or a signature outside Ruby's own declares the selector" do
+    it "floors where a refinement or a signature of the project's own declares the selector" do
       source = <<~RUBY
         module Loud
           refine Hash do

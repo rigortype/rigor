@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../type"
 require_relative "../source/node_children"
+require_relative "../source/reflective_call"
 require_relative "alias_mutation_floor"
 require_relative "mutation_rejoin"
 require_relative "set_mutation"
@@ -25,7 +26,9 @@ module Rigor
     #     `alias` / `alias_method`, an `attr_*` or a literal `define_method` on the class or on a core ancestor of it
     #     (`class Array; def first = (self << "s"; self[0]); end`, `module Kernel; def frozen?`,
     #     `Array.define_method(:max) { … }`), a `def` in a named project module prepended or included into the
-    #     class, a refinement that reaches it, or a signature outside Ruby's own that declares it. The definer is
+    #     class, a refinement that reaches it, or a signature of the project's own that declares it (not a bundled
+    #     overlay, a plugin, a gem or a collection signature: those are a library's own, and are read as core
+    #     is). The definer is
     #     read by owner, never by name alone: a `def first` on an unrelated class voids nothing;
     #   - one that defines on the object alone (`extend`, `define_singleton_method`, `singleton_class`), after which
     #     any call on it may run code no table describes. `def a.m` and `class << a` are the same use spelled
@@ -62,7 +65,9 @@ module Rigor
     module UnmodelledUse
       STRING_EVALS = %i[instance_eval class_eval module_eval].to_set.freeze
       FRAME_NAME_CALLS = %i[local_variable_get local_variable_set].to_set.freeze
-      SEND_NAMES = %i[send public_send __send__].to_set.freeze
+      ANSWERED = :answered
+      UNANSWERED = :unanswered
+      DEFINED = :defined
       # What a `Binding` answers without running code against the frame. `local_variable_get` and
       # `local_variable_set` are read by their name argument instead.
       BINDING_READERS = %i[
@@ -85,7 +90,8 @@ module Rigor
       # `def a.m` and `class << a`, which also open a frame of their own.
       PER_OBJECT_DEFINITIONS = Set[Prism::DefNode, Prism::SingletonClassNode].freeze
       NO_ARGUMENTS = [].freeze
-      private_constant :STRING_EVALS, :FRAME_NAME_CALLS, :SEND_NAMES, :BINDING_READERS, :PER_OBJECT_DEFINERS,
+      private_constant :STRING_EVALS, :FRAME_NAME_CALLS, :ANSWERED, :UNANSWERED, :DEFINED, :BINDING_READERS,
+                       :PER_OBJECT_DEFINERS,
                        :NAME_LITERALS, :CLOSURES, :FLOW_NODES, :ATTRIBUTE_WRITES, :PER_OBJECT_DEFINITIONS, :NO_ARGUMENTS
 
       module_function
@@ -166,32 +172,46 @@ module Rigor
       end
 
       # The method `call_node` calls on its receiver: the literal name a `send`, `public_send` or `__send__` is
-      # given (`a.send(:grow!)` is `a.grow!`), else the call's own name.
+      # given (`a.send(:grow!)` is `a.grow!`, read by {Source::ReflectiveCall}), else the call's own name.
       def sent_selector(call_node)
-        name = call_node.name
-        return name unless SEND_NAMES.include?(name)
-
-        arguments = call_node.arguments&.arguments
-        (arguments && literal_name(arguments.first)) || name
+        Source::ReflectiveCall.called_name(call_node) || call_node.name
       end
 
-      # Whether a call of `selector` on a value of `type` is one nothing models, for any carrier `type` can be.
+      # Whether a call of `selector` on a value of `type` is one nothing models.
+      #
+      # For a union the two reasons read differently. A selector the project defines on one carrier member's class
+      # floors, since that member may be the receiver. A selector a carrier member's class does not answer floors
+      # only when no carrier member answers it: the member that does not is not the receiver where the call
+      # returns (`y.bytesize if y.is_a?(String)` in a block is read here on the union the frame holds).
       def unmodelled_receiver_call?(type, selector, scope)
         return true if PER_OBJECT_DEFINERS.include?(selector)
-        if type.is_a?(Type::Union)
-          return type.members.any? { |member| unmodelled_receiver_call?(member, selector, scope) }
-        end
-
-        class_name = carrier_class(type)
-        return false if class_name.nil?
 
         loader = scope.environment.rbs_loader
         return false if loader.nil?
+        return member_verdict(type, selector, scope, loader) != ANSWERED unless type.is_a?(Type::Union)
 
-        return true if loader.instance_method(class_name: class_name, method_name: selector).nil?
-        return true if loader.instance_method_declared_outside_core_stdlib?(class_name, selector)
+        answered = false
+        unanswered = false
+        type.members.each do |member|
+          verdict = member_verdict(member, selector, scope, loader)
+          return true if verdict == DEFINED
 
-        project_definer?(scope, class_name, selector)
+          answered ||= verdict == ANSWERED
+          unanswered ||= verdict == UNANSWERED
+        end
+        unanswered && !answered
+      end
+
+      # What the core class of one carrier says of `selector`: {UNANSWERED} when it has no such method, {DEFINED}
+      # when the project puts one there (a signature of its own, or a definer {.project_definer?} sees), else
+      # {ANSWERED}. Nil for a type that is no carrier.
+      def member_verdict(type, selector, scope, loader)
+        class_name = carrier_class(type)
+        return nil if class_name.nil?
+        return UNANSWERED if loader.instance_method(class_name: class_name, method_name: selector).nil?
+        return DEFINED if loader.instance_method_declared_by_project_signature?(class_name, selector)
+
+        project_definer?(scope, class_name, selector) ? DEFINED : ANSWERED
       end
 
       # Whether the project defines `selector` where a call on an instance of the core class `class_name` finds it:
@@ -253,7 +273,7 @@ module Rigor
       def frame_access?(call_node, scope)
         name = call_node.name
         arguments = call_node.arguments&.arguments || NO_ARGUMENTS
-        return true if frame_call?(name, arguments) || sent_frame_call?(name, arguments)
+        return true if frame_call?(name, arguments) || sent_frame_call?(call_node, arguments)
         return true if !BINDING_READERS.include?(name) && binding_value?(call_node.receiver, scope)
 
         binding_argument?(arguments, scope)
@@ -267,12 +287,12 @@ module Rigor
         STRING_EVALS.include?(name) || (FRAME_NAME_CALLS.include?(name) && literal_name(arguments.first).nil?)
       end
 
-      # A frame call reached through a literal `send`. Its own name argument is not read, so a `local_variable_get`
-      # there counts as computed.
-      def sent_frame_call?(name, arguments)
-        return false unless SEND_NAMES.include?(name)
+      # A frame call reached through a reflective spelling with a literal name ({Source::ReflectiveCall}). Its own
+      # name argument is not read, so a `local_variable_get` there counts as computed.
+      def sent_frame_call?(call_node, arguments)
+        sent = Source::ReflectiveCall.called_name(call_node)
+        return false if sent.nil? || sent == call_node.name
 
-        sent = literal_name(arguments.first)
         sent == :eval || FRAME_NAME_CALLS.include?(sent) || (STRING_EVALS.include?(sent) && arguments.size > 1)
       end
 

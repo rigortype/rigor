@@ -8,7 +8,12 @@ module Rigor
     # the protected ratio, the per-file breakdown, and a ranked "add a type here" list keyed by the method called on an
     # unprotected (`Dynamic`) receiver — the highest-traffic untyped dispatches, where a receiver annotation buys the
     # most catching power.
-    FileProtection = Data.define(:path, :protected_count, :unprotected_count, :ratio, :lower_bound_typed)
+    #
+    # `unattributed` (issue #3553, experimental) is the file's holes whose receiver carries no recorded cause.
+    FileProtection = Data.define(:path, :protected_count, :unprotected_count, :ratio, :lower_bound_typed,
+                                 :unattributed) do
+      def initialize(unattributed: 0, **) = super
+    end
     UntypedCall = Data.define(:method_name, :count, :examples, :dynamic_origin)
 
     ProtectionReport = Data.define(:files, :untyped_calls, :parse_errors, :cause_site_counts) do
@@ -43,6 +48,16 @@ module Rigor
         end
       end
 
+      # Issue #3553 (horizon claim C4) — the holes no cause accounts for: a `Dynamic` receiver with no recorded
+      # `dynamic_origin` (the `"none"` row of {#cause_site_totals}), and its share of every hole. Experimental: the
+      # figure is the v0.5.0 baseline the cause slices shrink, and it reaches 0 when every `Dynamic` has a cause.
+      def unattributed = cause_site_counts.fetch(nil, 0)
+
+      def unattributed_share
+        holes = total_unprotected
+        holes.zero? ? 0.0 : unattributed.to_f / holes
+      end
+
       def to_h
         {
           "protected" => total_protected,
@@ -51,22 +66,30 @@ module Rigor
           "lower_bound_typed" => total_lower_bound_typed,
           "tractability_summary" => tractability_summary.transform_keys(&:to_s),
           "cause_site_counts" => cause_site_totals,
-          "files" => files.map do |f|
-            { "path" => f.path, "protected" => f.protected_count,
-              "unprotected" => f.unprotected_count, "ratio" => f.ratio.round(4),
-              "lower_bound_typed" => f.lower_bound_typed }
-          end,
-          "add_a_type_here" => untyped_calls.map do |c|
-            entry = { "method" => c.method_name, "count" => c.count, "examples" => c.examples }
-            if c.dynamic_origin
-              entry["dynamic_origin"] = c.dynamic_origin
-              tractability = Inference::DynamicOrigin.tractability(c.dynamic_origin)
-              entry["tractability"] = tractability if tractability
-            end
-            entry
-          end,
+          "unattributed" => unattributed,
+          "unattributed_share" => unattributed_share.round(4),
+          "files" => files.map { |f| file_entry(f) },
+          "add_a_type_here" => untyped_calls.map { |c| call_entry(c) },
           "parse_errors" => parse_errors
         }
+      end
+
+      private
+
+      def file_entry(file)
+        { "path" => file.path, "protected" => file.protected_count,
+          "unprotected" => file.unprotected_count, "ratio" => file.ratio.round(4),
+          "lower_bound_typed" => file.lower_bound_typed, "unattributed" => file.unattributed }
+      end
+
+      def call_entry(call)
+        entry = { "method" => call.method_name, "count" => call.count, "examples" => call.examples }
+        if call.dynamic_origin
+          entry["dynamic_origin"] = call.dynamic_origin
+          tractability = Inference::DynamicOrigin.tractability(call.dynamic_origin)
+          entry["tractability"] = tractability if tractability
+        end
+        entry
       end
     end
 
@@ -82,7 +105,8 @@ module Rigor
         @files << FileProtection.new(
           path: path, protected_count: file_result.protected_count,
           unprotected_count: file_result.unprotected_count, ratio: file_result.ratio,
-          lower_bound_typed: file_result.lower_bound_typed
+          lower_bound_typed: file_result.lower_bound_typed,
+          unattributed: file_result.sites.count { |site| site.dynamic_origin.nil? }
         )
         file_result.sites.each do |site|
           bucket = @calls[site.method_name]

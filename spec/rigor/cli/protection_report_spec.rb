@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "rigor/cli/protection_report"
+require "rigor/inference/protection_scanner"
 
 RSpec.describe Rigor::CLI::ProtectionReport do
   def untyped_call(method_name, count: 1, origin: nil)
@@ -104,6 +105,47 @@ RSpec.describe Rigor::CLI::ProtectionReport do
       )
       # tractability derives per-site: 6 + 3 engine_gap, the causeless site excluded.
       expect(r.tractability_summary).to eq(engine_gap: 9)
+    end
+  end
+
+  describe "the unattributed share (issue #3553, experimental)" do
+    def file(path, unprotected:, unattributed:)
+      Rigor::CLI::FileProtection.new(path: path, protected_count: 1, unprotected_count: unprotected,
+                                     ratio: 0.5, lower_bound_typed: 0, unattributed: unattributed)
+    end
+
+    it "counts the causeless holes and their share of every hole" do
+      r = described_class.new(
+        files: [file("a.rb", unprotected: 6, unattributed: 1), file("b.rb", unprotected: 4, unattributed: 3)],
+        untyped_calls: [], parse_errors: [],
+        cause_site_counts: { :withheld_mutation_floor => 2, :unsupported_syntax => 4, nil => 4 }
+      )
+      h = r.to_h
+      expect(h["unattributed"]).to eq(4)
+      expect(h["unattributed_share"]).to eq(0.4)
+      expect(h["files"].map { |f| f["unattributed"] }).to eq([1, 3])
+      expect(r.tractability_summary).to eq(withheld: 2, engine_gap: 4)
+    end
+
+    it "is 0.0 with no hole" do
+      r = described_class.new(files: [], untyped_calls: [], parse_errors: [], cause_site_counts: {})
+      expect(r.to_h.values_at("unattributed", "unattributed_share")).to eq([0, 0.0])
+    end
+
+    it "counts each file's causeless sites as the accumulator absorbs them" do
+      site = lambda do |origin|
+        Rigor::Inference::ProtectionScanner::Site.new(line: 1, receiver: "untyped", method_name: "x",
+                                                      dynamic_origin: origin)
+      end
+      result = Rigor::Inference::ProtectionScanner::FileResult.new(
+        protected_count: 0, unprotected_count: 3, lower_bound_typed: 0,
+        sites: [site.call(nil), site.call(:unsupported_syntax), site.call(nil)]
+      )
+      accumulator = Rigor::CLI::ProtectionAccumulator.new
+      accumulator.absorb("a.rb", result)
+      report = accumulator.to_report
+      expect(report.files.first.unattributed).to eq(2)
+      expect(report.unattributed).to eq(2)
     end
   end
 end

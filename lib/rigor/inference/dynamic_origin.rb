@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../type/combinator"
+
 module Rigor
   module Inference
     # ADR-75 v1 cause set — precision-additive provenance for Dynamic[T] introduction sites. Each symbol
@@ -27,6 +29,11 @@ module Rigor
       INFERRED_RETURN_UNTYPED = :inferred_return_untyped
       # Inference fallback on unmodeled construct.
       UNSUPPORTED_SYNTAX      = :unsupported_syntax
+      # Issue #3553 — the `withheld` family: the engine had a precise answer and declined to give it. The mutation
+      # floors' gradual member (`Array[Integer | Dynamic[top]]` after an unknown store, a re-join, a Set adder) is
+      # withheld by rule, not unknown: the floor keeps a later read from trusting evidence a mutation it could not
+      # follow may have broken. Experimental vocabulary until v0.9 freezes the cause names.
+      WITHHELD_MUTATION_FLOOR = :withheld_mutation_floor
 
       CAUSES = [
         EXTERNAL_GEM_WITHOUT_RBS,
@@ -34,7 +41,8 @@ module Rigor
         ANALYZER_BUDGET_CUTOFF,
         EXPLICIT_UNTYPED,
         INFERRED_RETURN_UNTYPED,
-        UNSUPPORTED_SYNTAX
+        UNSUPPORTED_SYNTAX,
+        WITHHELD_MUTATION_FLOOR
       ].freeze
 
       # ADR-73 P6 / ADR-75 WD2 — tractability: given the cause, can a user close this `Dynamic` hole, and on
@@ -45,9 +53,12 @@ module Rigor
       #                     tighten).
       # - `:enable_plugin`— a framework / DSL boundary; needs a plugin or `pre_eval:`, not a hand-written type.
       # - `:engine_gap`   — not user-closable (a budget cutoff or unmodeled syntax); report it.
+      # - `:withheld`     — not a gap at all: the engine declined a precise answer by rule (issue #3553). Neither a
+      #                     type nor a report closes it; the rule that withholds is the lever.
       ADD_RBS       = :add_rbs
       ENABLE_PLUGIN = :enable_plugin
       ENGINE_GAP    = :engine_gap
+      WITHHELD      = :withheld
 
       TRACTABILITY = {
         EXTERNAL_GEM_WITHOUT_RBS => ADD_RBS,
@@ -55,7 +66,8 @@ module Rigor
         FRAMEWORK_DSL_BOUNDARY => ENABLE_PLUGIN,
         ANALYZER_BUDGET_CUTOFF => ENGINE_GAP,
         INFERRED_RETURN_UNTYPED => ENGINE_GAP,
-        UNSUPPORTED_SYNTAX => ENGINE_GAP
+        UNSUPPORTED_SYNTAX => ENGINE_GAP,
+        WITHHELD_MUTATION_FLOOR => WITHHELD
       }.freeze
 
       module_function
@@ -65,6 +77,32 @@ module Rigor
       def tractability(cause)
         TRACTABILITY[cause]
       end
+
+      # Issue #3553 — the cause-taking constructors: a `Dynamic` built through these names its cause at the line
+      # that builds it, so `spec/rigor/inference/uncaused_dynamic_constructors_spec.rb` does not count the line
+      # against its allow-list. Each answers exactly what {Type::Combinator.untyped} / {Type::Combinator.dynamic}
+      # would (the cause is provenance, never part of the value) and allocates nothing beyond it.
+      #
+      # With a `scope:` and the `node:` being typed, the cause is recorded through {Scope#record_dynamic_origin},
+      # the advisory table `rigor coverage --protection` reads. A builder that works on types alone (the mutation
+      # floors) has no node in hand and passes neither; its cause is then attributed at the line only, and reaches
+      # a coverage site once provenance travels with values (horizon A3).
+      def untyped(cause, scope: nil, node: nil)
+        record(cause, scope, node)
+        Type::Combinator.untyped
+      end
+
+      def dynamic(static_facet, cause, scope: nil, node: nil)
+        record(cause, scope, node)
+        Type::Combinator.dynamic(static_facet)
+      end
+
+      def record(cause, scope, node)
+        raise ArgumentError, "unknown Dynamic cause #{cause.inspect}" unless TRACTABILITY.key?(cause)
+
+        scope.record_dynamic_origin(node, cause) if scope && node
+      end
+      private_class_method :record
     end
   end
 end

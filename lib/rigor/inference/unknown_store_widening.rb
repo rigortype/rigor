@@ -5,6 +5,7 @@ require "prism"
 require_relative "../type"
 require_relative "element_read_widening"
 require_relative "mutation_widening"
+require_relative "dynamic_origin"
 
 module Rigor
   module Inference
@@ -54,6 +55,9 @@ module Rigor
     #   {CalleeStore}): nothing at the call says what the callee stores or removes, so each collection the binding
     #   can hold is floored to its bare carrier ({.content_floor}), as ADR-57's callee floor does after the call.
     module UnknownStoreWidening
+      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule.
+      FLOOR = DynamicOrigin::WITHHELD_MUTATION_FLOOR
+
       # Mutators that only remove or reorder what the receiver already holds.
       VALUE_PRESERVING = %i[
         pop shift delete delete_at delete_if reject! select! filter! keep_if clear compact! uniq! slice!
@@ -177,10 +181,10 @@ module Rigor
         literals, classes = known.partition { |member| member.is_a?(Type::Constant) }
         return arg if classes.empty?
 
-        Type::Combinator.union(*literals, Type::Combinator.dynamic(Type::Combinator.union(*classes)))
+        Type::Combinator.union(*literals, DynamicOrigin.dynamic(Type::Combinator.union(*classes), FLOOR))
       end
 
-      def unknown_arguments(count) = Array.new(count) { Type::Combinator.untyped }
+      def unknown_arguments(count) = Array.new(count) { DynamicOrigin.untyped(FLOOR) }
 
       # False only when {.callee_block_floor} and {.callee_set_floor} are sure to leave `type` as it is: a type that is
       # no String, Array, Hash or Set carrier in any form. A cheap gate, so a call passing only such locals skips the
@@ -238,7 +242,7 @@ module Rigor
         return Type::Combinator.nominal_of("String") if class_name == "String"
 
         arity = class_name == "Hash" ? 2 : 1
-        Type::Combinator.nominal_of(class_name, type_args: Array.new(arity) { Type::Combinator.untyped })
+        Type::Combinator.nominal_of(class_name, type_args: Array.new(arity) { DynamicOrigin.untyped(FLOOR) })
       end
 
       # A carrier that still records its slots or keys: a `Tuple` / `HashShape`, alone or as a `Union` member.
@@ -255,10 +259,10 @@ module Rigor
       # `[]=` splice classifier reads.
       def unknown_store(site)
         arguments = site.arguments&.arguments || NO_ARG_NODES
-        unknown = arguments.map { |arg| arg.is_a?(Prism::SplatNode) ? nil : Type::Combinator.untyped }
+        unknown = arguments.map { |arg| arg.is_a?(Prism::SplatNode) ? nil : DynamicOrigin.untyped(FLOOR) }
         return [site.name, unknown] if site.is_a?(Prism::CallNode)
 
-        [:[]=, unknown + [Type::Combinator.untyped]]
+        [:[]=, unknown + [DynamicOrigin.untyped(FLOOR)]]
       end
 
       # An `Array` / `Hash` nominal (alone, as a `Union` member, or as a refinement's base) with a value-pinned type
@@ -289,7 +293,7 @@ module Rigor
 
           Type::Combinator.nominal_of(
             type.class_name,
-            type_args: type.type_args.map { |arg| Type::Combinator.union(arg, Type::Combinator.untyped) }
+            type_args: type.type_args.map { |arg| Type::Combinator.union(arg, DynamicOrigin.untyped(FLOOR)) }
           )
         else type
         end

@@ -15,6 +15,7 @@ require_relative "refinement_mutation"
 require_relative "rewrite_mutation"
 require_relative "set_mutation"
 require_relative "string_mutation"
+require_relative "dynamic_origin"
 
 module Rigor
   module Inference
@@ -80,6 +81,9 @@ module Rigor
     # The remaining three items above are demand-gated; see ADR-56.
     # rubocop:disable-next Metrics/ModuleLength
     module MutationWidening
+      # Issue #3553 — the cause every `Dynamic[top]` this floor builds records: a member withheld by rule.
+      FLOOR = DynamicOrigin::WITHHELD_MUTATION_FLOOR
+
       # Array mutators that change either the size or the element set of a literal-shape carrier
       # (Tuple). Receiver-mutating methods only — non-mutating siblings (`map` vs `map!`,
       # `select` vs `select!`) stay precise.
@@ -579,7 +583,7 @@ module Rigor
       # `Dynamic` cannot constant-fold, so every stale always-falsey the join was written to remove
       # stays removed.
       def gradual_floor(types)
-        types + [Type::Combinator.untyped]
+        types + [DynamicOrigin.untyped(FLOOR)]
       end
 
       # The Hash-side twin of {#join_added_elements}: `h[k] = v` / `h.store(k, v)` join the stored
@@ -594,7 +598,7 @@ module Rigor
         # A `nil` index marks a splat for the Array splice classifier; the pair seam reads
         # `arg_types.first` as the KEY, where the splat's expansion is an unknown key rather
         # than absent arity — it degrades to untyped, not `nil` (issue #1140).
-        added = value_pin_widened([arg_types.first || Type::Combinator.untyped, arg_types.last])
+        added = value_pin_widened([arg_types.first || DynamicOrigin.untyped(FLOOR), arg_types.last])
         return widened unless added.size == 2
 
         seed_keys, seed_values = seed_pairs
@@ -722,7 +726,7 @@ module Rigor
       def widen_tuple(tuple, values: :widen)
         element_type =
           if tuple.elements.empty?
-            Type::Combinator.untyped
+            DynamicOrigin.untyped(FLOOR)
           else
             elements = tuple.elements
             elements = elements.map { |e| Type::Combinator.widen_value_pinned(e) } if values == :widen
@@ -741,7 +745,8 @@ module Rigor
       # always-falsey.
       def widen_hash_shape(shape, values: :widen)
         if shape.pairs.empty? || shape.open?
-          return Type::Combinator.nominal_of("Hash", type_args: [Type::Combinator.untyped, Type::Combinator.untyped])
+          floor = DynamicOrigin.untyped(FLOOR)
+          return Type::Combinator.nominal_of("Hash", type_args: [floor, floor])
         end
 
         key_type = key_union_for(shape.pairs.keys)

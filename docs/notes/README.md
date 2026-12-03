@@ -130,6 +130,7 @@ comparison) appears nowhere else in this index.
 | 2026-07-30 | [`RBS::Rewriter` for the sig-gen writer's update path — evaluation](20260730-rbs-rewriter-sig-gen-writer-evaluation.md) |
 | 2026-07-30 | [Inline RBS: `rbs-inline` gem vs `RBS::InlineParser` — grammar diff](20260730-inline-rbs-parser-grammar-diff.md) |
 | 2026-09-12 | [Inline refinement carriers — what the three inline-RBS readers see (ADR-111 probe)](20260912-inline-refinement-carrier-probe.md) |
+| 2026-12-03 | [The `rigor` launcher — design direction for #3632 (draft: three points chosen, no ADR yet)](20261203-rigor-launcher-design.md) |
 
 ## Performance & profiling
 

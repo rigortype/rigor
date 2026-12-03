@@ -229,7 +229,29 @@ https://raw.githubusercontent.com/rigortype/rigor/refs/heads/master/docs/install
 
 </details>
 
+## Try it without installing
+
+With [mise](https://mise.jdx.dev/) installed, run this in your project:
+
+```sh
+MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.4.9 -- rigor check
+```
+
+It changes neither your project's Ruby nor any mise config file; `rigor check` creates its cache under `.rigor/`. `MISE_RUBY_VERSION=4.0` matters on the first run: without it, mise installs the gem with the project's own Ruby, and the install fails on Rigor's Ruby requirement. Without mise, use [Nix](#nix) or the [container image](11-ci.md#container-image).
+
+## Which setup to keep
+
+| Your project | Pin Rigor with |
+| --- | --- |
+| Already runs Ruby 4.0, or selects no Ruby yet | [a runtime version manager](#recommended--a-runtime-version-manager) |
+| Runs any other Ruby | [a pinned bundle](#secondary--a-pinned-bundle) |
+| A CI job or a container | [a pinned `gem install`](#simple-alternative--gem-install) or [the image](11-ci.md#container-image) |
+
+Installing from RubyGems can compile the native extensions of `prism` and `rbs`, so the machine needs a C compiler and `make`.
+
 ## Recommended — a runtime version manager
+
+This setup is for a project that already runs Ruby 4.0, or selects no Ruby yet. A version manager keeps one Ruby selection per directory, so on any other project the commands below would replace your application's Ruby; use [a pinned bundle](#secondary--a-pinned-bundle) there.
 
 [`mise`](https://mise.jdx.dev/) is a runtime / tool version manager
 (think `rbenv` + `nvm` plus a package runner in one). It installs
@@ -242,8 +264,8 @@ After [installing mise itself](https://mise.jdx.dev/getting-started.html),
 two commands set Rigor up:
 
 ```sh
-mise use ruby@4.0
-mise use gem:rigortype
+mise use ruby@4.0               # sets this directory's Ruby; skip if it already selects a 4.0
+mise use --pin gem:rigortype
 ```
 
 A few things worth knowing if you have not used mise before:
@@ -252,27 +274,21 @@ A few things worth knowing if you have not used mise before:
   *current directory* recording the chosen versions, and installs
   the tools as part of the same command — there is no separate
   install step. (mise also reads the asdf-style `.tool-versions`.)
-- **Commit the config to share versions — and pass `--pin` if you
-  mean it.** Check the generated `mise.toml` into Git so every
-  contributor, and every CI run, resolves the same versions. Note
-  what the two commands above actually record, because they differ:
-  `mise use ruby@4.0` preserves the precision you asked for and
-  writes `ruby = "4.0"` (any 4.0.x), but `mise use gem:rigortype` has
-  no requested version to preserve and writes `"gem:rigortype" =
-  "latest"` — which resolves to whatever is newest *on each machine,
-  whenever that machine first installs it*. A committed `latest` is
-  not a shared version. To share one, pin it:
-
-  ```sh
-  mise use --pin gem:rigortype     # records e.g. "gem:rigortype" = "0.2.9"
-  ```
-
-  Then read [Keeping Rigor up to date](#keeping-rigor-up-to-date):
-  a pin is a version that will not move until you move it.
-- **For a machine-wide install, add `-g`.** `mise use -g
-  gem:rigortype` writes mise's global config
-  (`~/.config/mise/config.toml`) instead of a project `mise.toml`,
-  making `rigor` available in every directory.
+- **Commit the config to share versions.** Check the generated
+  `mise.toml` into Git so every contributor, and every CI run,
+  resolves the same versions. `--pin` is what makes that true for
+  Rigor: `mise use ruby@4.0` preserves the precision you asked for
+  and writes `ruby = "4.0"` (any 4.0.x), but a bare `mise use
+  gem:rigortype` has no requested version to preserve and writes
+  `"gem:rigortype" = "latest"`, which resolves to whatever is newest
+  *on each machine, whenever that machine first installs it*. With
+  `--pin` it records an exact version. Then read
+  [Keeping Rigor up to date](#keeping-rigor-up-to-date): a pin is a
+  version that will not move until you move it.
+- **Keep `-g` for disposable environments.** `mise use -g` writes
+  mise's global config, records nothing beside the project, so
+  contributors and CI can end up on different Rigor versions, and
+  `-g ruby@4.0` also changes your default Ruby.
 
 The gem is `rigortype`; the executable it installs (and the only
 command you run) is `rigor`.
@@ -282,8 +298,7 @@ If the project's bundle lists `rbs`, the `rbs` that `gem:rigortype` puts on `PAT
 ### Putting `rigor` on your PATH
 
 Installing the tool is not enough on its own — `rigor` reaches your
-`PATH` only once mise is wired into your environment, and this holds
-for both project-level and global installs. mise's
+`PATH` only once mise is wired into your environment. mise's
 [shims guide](https://mise.jdx.dev/dev-tools/shims.html) explains
 the two mechanisms:
 
@@ -317,8 +332,8 @@ upgrade exists.
 - **`"gem:rigortype" = "latest"`** — what a plain `mise use
   gem:rigortype` writes. `mise upgrade gem:rigortype` moves you to the
   newest release.
-- **An exact pin** — `"gem:rigortype" = "0.2.9"`, from `--pin` or from
-  `mise use gem:rigortype@0.2.9`. Here `mise upgrade` **will not move
+- **An exact pin** — `"gem:rigortype" = "X.Y.Z"`, from `--pin` or from
+  `mise use gem:rigortype@X.Y.Z`. Here `mise upgrade` **will not move
   it, and `mise outdated` will not report it.** Both compare the
   installed version against the range the config asks for, and an
   exact pin is a range containing only itself, so a pinned Rigor
@@ -356,11 +371,15 @@ rigortype`.
 [`asdf-ruby`](https://github.com/asdf-vm/asdf-ruby) plugin, select
 it for the project, then install the gem into that Ruby:
 
+As with mise, `asdf local` replaces the project's Ruby selection, so
+use this only for a project that already runs Ruby 4.0 or selects no
+Ruby yet; otherwise use [a pinned bundle](#secondary--a-pinned-bundle).
+
 ```sh
 asdf plugin add ruby        # once, if the ruby plugin isn't added yet
 asdf install ruby latest:4.0
 asdf local ruby latest:4.0
-gem install rigortype
+gem install rigortype -v 0.4.9
 ```
 
 `asdf` has no general-purpose gem backend, so the gem itself is
@@ -371,6 +390,10 @@ records the gem in the same config that records Ruby, and — as
 keeps the two from interfering.
 
 ## Secondary — a pinned bundle
+
+This is the setup for a project that runs a Ruby other than 4.0: it
+pins Rigor beside the project and leaves the project's Ruby
+selection alone.
 
 The rule at the top of this chapter is about your *application's*
 `Gemfile` — the one Bundler resolves against your app's gems, and whose
@@ -419,24 +442,25 @@ must already run under a Ruby 4.0, which the `ruby` line checks. Only
 `rigortype` is pinned exactly; the lockfile records the dependency
 versions Bundler resolved when you installed.
 
-It is more moving parts than `mise use --pin gem:rigortype`, which
-records the version and the Ruby in one place and needs no `bundle
-exec`. Reach for it when your team already runs everything through
-Bundler, or needs a plugin gem — not as a first choice.
+On a project that already runs Ruby 4.0 it is more moving parts than
+`mise use --pin gem:rigortype`, which needs no `bundle exec`; reach
+for it there when your team runs everything through Bundler, or needs
+a plugin gem. Upgrade with `bundle update rigortype` under the same
+`BUNDLE_GEMFILE` and Ruby 4.0, and commit the new lockfile.
 
 ## Simple alternative — gem install
 
-If you already have a Ruby 4.0 on your `PATH`:
+In a disposable environment that already runs Ruby 4.0, such as a CI
+job or a container, install the gem with its version:
 
 ```sh
-gem install rigortype
+gem install rigortype -v 0.4.9
 ```
 
 The gem is named `rigortype` — `rigor` was already taken on
-RubyGems — and the executable it installs is `rigor`. This is the
-quickest path, but it records nothing per project: a version
-manager keeps the Rigor version pinned next to the project, so
-local runs and CI cannot drift apart.
+RubyGems — and the executable it installs is `rigor`. On a
+development machine, prefer one of the setups above: this records
+nothing per project, so local runs and CI can drift apart.
 
 It also leaves Rigor sharing a Ruby with your work, which is the
 deeper reason the version managers are listed first. The executable
@@ -444,12 +468,9 @@ RubyGems installs begins with `#!/usr/bin/env ruby`, so it runs under
 whatever `ruby` is first on `PATH` *at the moment you invoke it* — and
 because Rigor requires Ruby 4.0 while your projects pin their own,
 running `rigor` inside a project on Ruby 3.x fails before it starts.
-mise's `gem:` backend does not have this failure mode: it installs each
-tool into its own private gem directory and points the executable at
-the Ruby the tool was installed with, so a project's Ruby pin cannot
-reach it. A `gem install` under a Ruby 4.0 you never switch away from
-is perfectly fine; one that shares a Ruby with projects you switch
-between is a footgun.
+Once installed, a tool from mise's `gem:` backend does not have this
+failure mode: it has a private gem directory, and its executable runs
+on the Ruby it was installed with.
 
 ## Nix
 

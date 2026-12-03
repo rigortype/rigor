@@ -206,8 +206,9 @@ files and fail until those windows restart them.
 
 ### Runtime version managers (mise / asdf)
 
-`mise` is the recommended way to install Rigor — `mise use
-gem:rigortype` (see the manual's
+For a project on Ruby 4.0, `mise` is the recommended way to install
+Rigor — `mise use --pin gem:rigortype`; other projects commit a
+pinned bundle (see the manual's
 [Installing Rigor](https://github.com/rigortype/rigor/blob/master/docs/manual/01-installation.md)
 chapter). A GUI-launched VS Code does not inherit the shell `PATH`
 that `mise activate` sets up, so step 4 above often misses a

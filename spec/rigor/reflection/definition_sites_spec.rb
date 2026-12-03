@@ -121,6 +121,41 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
         .to eq([:member_reader, [["def", "def self.greet = 1", "greet"]]])
     end
 
+    # The `def` is what Ruby calls and the slot is certain, but the member's line is a site of the key too.
+    it "waits for the member reader where a member definer of the key stands before the `def`" do
+      sources = {
+        "attr_reader" => "class C\n  attr_reader :greet\n  def greet = 1\nend\n",
+        "attr_writer" => "class C\n  attr_writer :greet\n  def greet=(value)\n    @greet = value\n  end\nend\n",
+        "attr_accessor, reopened" => "class C\n  attr_accessor :greet\nend\nclass C\n  def greet = 1\nend\n",
+        "attr in class << self" => "class C\n  class << self; attr_reader :greet; end\n  def greet = 1\nend\n",
+        "Struct member" => "C = Struct.new(:greet) do\n  def greet = 1\nend\n",
+        "Struct subclass" => "class C < Struct.new(:greet)\n  def greet = 1\nend\n",
+        "Data member" => "C = Data.define(:greet) do\n  def greet = 1\nend\n"
+      }
+      found = sources.transform_values do |source|
+        name = source.include?("greet=") ? :greet= : :greet
+        project(source).sites.method_sites("C", name, :instance).then { |key| [key.status, key.sites.size] }
+      end
+      expect(found).to eq(sources.transform_values { [:member_reader, 1] })
+    end
+
+    it "keeps a `def` whole beside an `attr_*` of the name in another class of the file" do
+      project = project("class Other\n  attr_reader :greet\nend\nclass C\n  attr_reader :name\n  def greet = 1\nend\n")
+      expect(project.sites.method_sites("C", :greet, :instance).status).to eq(:whole)
+    end
+
+    # `extend self` copies the instance `def` to the singleton side in the fold, and no file's rows hold the copy.
+    # `Reflection.method_definers` names the singleton key; the `def` is the instance key's site.
+    it "answers the singleton key of an `extend self` module `:absent`, and its `def` under the instance key" do
+      project = project("module U\n  extend self\n  def greet = 1\nend\n")
+      definers = Rigor::Reflection.method_definers("U", :greet, kind: :singleton, scope: project.scope)
+      sites = project.sites
+      expect([definers.targets.map(&:to_s), sites.method_sites("U", :greet, :singleton).status,
+              answer(sites.method_sites("U", :greet, :instance))])
+        .to eq([["U.greet"], :absent, [:whole, [["def", "def greet = 1", "greet"]]]])
+      expect(project.scope.singleton_extends_of("U")).to include("U")
+    end
+
     it "waits for the member reader where a named `module_function` copies the `def`" do
       project = project("module Fmt\n  def label = 'one'\n  module_function :label\n  def label = 2\nend\n")
       sites = project.sites
@@ -335,6 +370,8 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
         "a class" => "class M\n  extend ActiveSupport::Concern\n  included do\n    def greet = 1\n  end\nend\n",
         "an iterator in the block" => "module M\n  extend ActiveSupport::Concern\n  included do\n    " \
                                       "[1].each { def greet = 1 }\n  end\nend\n",
+        "a block with a rescue" => "module M\n  extend ActiveSupport::Concern\n  included do\n    def greet = 1\n  " \
+                                   "rescue StandardError\n    nil\n  end\nend\n",
         "a def in a def" => "class K\n  def setup\n    def greet = 1\n  end\nend\n",
         "the extend in a nested module" => "module M\n  module N\n    extend ActiveSupport::Concern\n  end\n  " \
                                            "included do\n    def greet = 1\n  end\nend\n"
@@ -402,6 +439,39 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
     end
   end
 
+  # No walk files a concern block's `def` under the concern's singleton side, or under a module the chain holds as
+  # external (a concern whose bodies record no method, #3282), today. Both readings are kept for the day one does,
+  # and pinned here on a bundle with the row added by hand.
+  describe "#block_definers on rows no walk writes today" do
+    let(:concern_project) do
+      project("module M\n  extend ActiveSupport::Concern\n  included do\n    def self.build = 1\n  end\nend\n" \
+              "class Base; def self.build = 0; end\nclass C < Base; include M; end\n")
+    end
+
+    def with_row(project, table)
+      path = project.path("a.rb")
+      bundle = project.fold.bundles.fetch(path)
+      row = bundle.fetch(:def_nodes).fetch("M::<included>").fetch(:build)
+      added = bundle.merge(table => (bundle[table] || {}).merge("M" => { build: row }))
+      described_class.new(bundles: { path => added }, renames: {}, discovery: project.fold.discovery)
+    end
+
+    it "reads a key the handle files under the singleton side" do
+      sites = with_row(concern_project, :singleton_def_nodes)
+      expect(sites.ownerless(:build).block_definitions.flat_map(&:owners).map(&:to_s))
+        .to eq(["M::<included>#build", "M.build"])
+    end
+
+    it "finds a concern the chain holds as an external entry under the name the project declares" do
+      chain = Rigor::Scope::ResolutionChain.for(concern_project.scope, "C", :instance, :methods)
+      expect(chain.entries.map { |entry| entry.external? && entry.declared_name(concern_project.scope) })
+        .to eq([false, "M", false])
+      sites = with_row(concern_project, :def_nodes)
+      expect(sites.block_definers("C", :build, scope: concern_project.scope).map(&:to_s))
+        .to eq(["M::<included>#build", "M#build"])
+    end
+  end
+
   describe "#block_definers on a chain cut at its budget" do
     # The cut may hide the concern while its includer sits ahead of the hit, so nothing proves the block's `def`
     # lands elsewhere.
@@ -430,10 +500,17 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
       "module Blk\n  extend ActiveSupport::Concern\n  included do\n    def greet = :block\n  end\nend\n"
     end
 
-    # The narrowing S0's name test could not make: the block `def` lands on `Blk`'s includers, and `Other` is none.
-    it "closes a set the name test withheld for a concern block on another class's chain" do
-      project = project("#{concern}class C; include Blk; end\nclass Other; def greet = :other; end\n")
-      expect(verdicts(project, "Other")).to eq(known: true, by_name: false, by_site: true, unowned: false)
+    # The block's `def` lands on every includer, and a mixin the chain does not record (#3606) leaves the includer's
+    # chain without the concern. So a concern that is on no chain of the class withholds as one that is.
+    it "withholds `closed?` for a concern block's `def` although no chain of the class holds the concern" do
+      mixins = ["", "[Other].each { |k| k.include(Blk) }", "Object.const_get(:Other).include(Blk)",
+                "Blk.send(:append_features, Other)", "klass = Other\nklass.include Blk",
+                "def apply(k) = k.include(Blk)\napply(Other)", "Other.method(:include).call(Blk)"]
+      found = mixins.to_h do |mixin|
+        project = project("#{concern}class Other; def greet = :other; end\n#{mixin}\n")
+        [mixin, verdicts(project, "Other").slice(:by_name, :by_site, :unowned)]
+      end
+      expect(found).to eq(mixins.to_h { |mixin| [mixin, { by_name: false, by_site: false, unowned: true }] })
     end
 
     # The includer's own `def` is the chain's first hit and Ruby calls the block's: `Mid` answers ahead in the
@@ -452,7 +529,7 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
                         "end\nclass Base; def self.build = 0; end\nclass C < Base; include Blk; end\n" \
                         "class Other; def self.build = 2; end\n")
       expect(%w[C Other].map { |klass| verdicts(project, klass, :build, :singleton).slice(:unowned, :by_site) })
-        .to eq([{ unowned: true, by_site: false }, { unowned: false, by_site: true }])
+        .to eq([{ unowned: true, by_site: false }, { unowned: true, by_site: false }])
     end
 
     it "withholds `closed?` for every class while a `def` of the name may land anywhere" do
@@ -488,9 +565,9 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
       project = project(concern)
       sites = project.sites
       record = Rigor::Analysis::DependencyRecorder.record_for("/consumer.rb") do
-        Rigor::Reflection.send(:unplaced_def?, project.scope, "Blk", :greet, sites)
+        Rigor::Reflection.send(:unplaced_def?, :greet, sites)
       end
-      expect(record.missing.to_a).to include("defines:greet")
+      expect(record.missing.to_a).to eq(["defines:greet"])
     end
   end
 
@@ -641,7 +718,8 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
       head = "module M\n  extend ActiveSupport::Concern\n"
       statements = [
         "delegate :greet, to: :owner", "attr_reader :greet", "def greet = 1", "include Other", "extend Other",
-        "extend ActiveSupport::Concern, Other", "included", "included(&HOOK)", "included(K) { }", "x.included { }",
+        "extend ActiveSupport::Concern, Other", "extend(ActiveSupport::Concern) { }", "included",
+        "included(&HOOK)", "included(K) { }", "x.included { }",
         "class << self; end", "private", "module_eval 'def greet; end'", "X = define_method(:greet) { 1 }",
         "X = (def greet = 1)", "X = M.send(:define_method, :greet) { 1 }", "X = self", "X ||= 1", "Other::X = 1",
         "X = Class.new { include M }", "@count = 0", "greet", "if ENV['Q']\n    X = 1\n  end"

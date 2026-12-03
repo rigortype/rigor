@@ -106,9 +106,9 @@ RSpec.describe "definition witness (owner level)" do
         expect(DefinerSiteInvariant.violations(scope)).to be_empty
       end
 
-      # #143 S2 — the handle-aware test replaces the name test and may only add closed sets. On these fixtures it
-      # adds none: every block `def` here either lands on the class asked about or is unattributed. The `:unowned`
-      # fixtures are the ones Ruby's definer is such a `def` in, and the site reader names its site.
+      # #143 S2 — the site reader's test withholds wherever the name test does, a concern block's `def` included
+      # (the `concern_block_*` fixtures: an `include` the chain does not record, #3606). The `:unowned` fixtures
+      # are the ones Ruby's definer is a `def` no owner holds, and the site reader names its site.
       it "states the same verdicts with the site reader, and names the `def` no owner holds" do
         folded, sites = folded_project(fixture.files)
         by_site = Rigor::Reflection.method_definers(fixture.klass, fixture.name, kind: fixture.side, scope: folded,

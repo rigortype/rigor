@@ -23,7 +23,8 @@ module Rigor
         ACTIVE_NODES = [Prism::SelfNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode,
                         Prism::SingletonClassNode, Prism::SuperNode, Prism::ForwardingSuperNode,
                         Prism::YieldNode].freeze
-        private_constant :CONCERN_BLOCKS, :CONCERN_PATH, :ACTIVE_NODES
+        ATTR_CALLS = %i[attr attr_reader attr_writer attr_accessor].freeze
+        private_constant :CONCERN_BLOCKS, :CONCERN_PATH, :ACTIVE_NODES, :ATTR_CALLS
 
         # The `class` / `module` headers of a file under the names the declaration walk keys their bodies by, and the
         # constant writes that create a class or module (`K = Class.new`, `S = Struct.new(:a)`).
@@ -73,7 +74,8 @@ module Rigor
           @defs_by_id = {}
           @defs_by_range = {}
           @placed = {}.compare_by_identity
-          index(@parsed.value)
+          @attrs = Hash.new { |table, header| table[header] = [] }.compare_by_identity
+          index(@parsed.value, nil)
         end
 
         # The `def` a handle row `[node_id, name, fingerprint, nesting]` names, or nil. The node must carry the
@@ -94,6 +96,16 @@ module Rigor
         # itself a direct statement of a module body holding `extend ActiveSupport::Concern`: the one block whose
         # `def`s land on a class the tables can name (an includer of the module, or its `ClassMethods`).
         def concern_block_def?(node) = @placed.key?(node)
+
+        # Whether an `attr`, `attr_reader`, `attr_writer` or `attr_accessor` call names `base` by a literal, in a
+        # body of the class or module the file's rows call `owner`, or where no body places it (a call with a
+        # receiver, at the top level, or below a `class <<`, a `def` or a block of any class). By name only: it
+        # does not tell a reader from a writer.
+        def attr_declared?(owner, base)
+          return true if @attrs[nil].include?(base)
+
+          headers.any? { |declared, node| declared == owner && @attrs[node].include?(base) }
+        end
 
         # `[[qualified name, node], ...]` in source order: a `Prism::ClassNode`, a `Prism::ModuleNode`, or the
         # constant write that creates the class.
@@ -136,14 +148,31 @@ module Rigor
           end
         end
 
-        def index(node)
+        # `body` is the `class` / `module` node whose direct body the walk is in, nil once a `class <<`, a `def` or
+        # a block stands between.
+        def index(node, body)
           case node
           when Prism::DefNode
             @defs_by_id[node.node_id] = node
             @defs_by_range[[node.location.start_offset, node.location.end_offset].freeze] = node
-          when Prism::ModuleNode then place_block_defs(node)
+            body = nil
+          when Prism::ModuleNode
+            place_block_defs(node)
+            body = node
+          when Prism::ClassNode then body = node
+          when Prism::SingletonClassNode, Prism::BlockNode, Prism::LambdaNode then body = nil
+          when Prism::CallNode then note_attr(node, body)
           end
-          node.rigor_each_child { |child| index(child) }
+          node.rigor_each_child { |child| index(child, body) }
+        end
+
+        def note_attr(call, body)
+          return unless ATTR_CALLS.include?(call.name)
+
+          names = (call.arguments&.arguments || EMPTY).filter_map do |argument|
+            argument.unescaped.to_sym if argument.is_a?(Prism::SymbolNode) || argument.is_a?(Prism::StringNode)
+          end
+          @attrs[call.receiver.nil? ? body : nil].concat(names)
         end
 
         def place_block_defs(header)

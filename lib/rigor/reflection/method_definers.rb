@@ -35,11 +35,11 @@ module Rigor
     MethodDefiners = Data.define(:candidate_set, :targets, :unowned_def) do
       def known? = candidate_set.known
 
-      # Whether a `def` of the name may land where no table says. With a site reader: a `def` a concern block
-      # places on one of the class's chains (`DefinitionSites#block_definers`), a `def` of the name in any other block
-      # (or in a `def`, or on a local's singleton) in any file, a literal `define_method` or `alias_method` of the
-      # name in any file, or a file holding one of those whose bytes moved under the read. Without one: any range
-      # row of the name with no side, in any file.
+      # Whether a `def` of the name may land where no table says. With a site reader: a `def` of the name in any
+      # block (a concern's included), in a `def`, or on a local's singleton, in any file; a literal `define_method`
+      # or `alias_method` of the name in any file; or a file holding one of those whose bytes moved under the read.
+      # Without one: any range row of the name with no side, in any file. The two agree wherever every file is
+      # read; the reader names the sites.
       def unowned_def? = unowned_def
 
       def closed? = known? && candidate_set.tainted.empty? && !unowned_def
@@ -58,16 +58,16 @@ module Rigor
     # name; the red team's `Known` sets that Ruby contradicts (a hook that mixes in through a helper, a removal
     # after the `def`, an object extended in a method body, a `def` in a `class_eval` block) are all not closed.
     #
-    # `sites` is the site reader over the fold `scope` was seeded from (`Reflection::DefinitionSites`), which
-    # tells a `def` a concern block places from one that may land anywhere. Without it the test reads the range
-    # rows of every file by name: a block `def` that a handle attributes to a class still counts. Either way the
-    # test can only withhold `closed?`.
+    # `sites` is the site reader over the fold `scope` was seeded from (`Reflection::DefinitionSites`). With it
+    # the test reads each file's own rows and bytes, so a file that moved under the read withholds too; without
+    # it the test reads the folded range rows by name. Neither closes a set while a block `def` of the name
+    # stands anywhere: a concern block's `def` lands on includers the chain may not record (#3606).
     def method_definers(class_name, method_name, kind:, scope:, sites: nil)
       raise ArgumentError, "unknown kind #{kind.inspect}" unless METHOD_DEFINER_KINDS.include?(kind)
 
       name = method_name.to_sym
       set = Inference::DefinerResolution.candidate_set(scope, class_name.to_s, name, kind)
-      unowned = sites ? unplaced_def?(scope, class_name.to_s, name, sites) : unowned_def?(scope, name)
+      unowned = sites ? unplaced_def?(name, sites) : unowned_def?(scope, name)
       MethodDefiners.new(candidate_set: set, targets: definer_targets(set, name), unowned_def: unowned)
     end
 
@@ -97,11 +97,18 @@ module Rigor
       (hits + modules).uniq.freeze
     end
 
-    # The site reader's test for {MethodDefiners#unowned_def?}: anything but concern-block definitions on other
-    # classes' chains. It reads every file's rows, as {.unowned_def?} does, and files the same name edge.
-    def unplaced_def?(scope, class_name, name, sites)
+    # The site reader's test for {MethodDefiners#unowned_def?}: any `def` of the name that no range row files under
+    # an owner, a concern block's included. It reads every file's rows, as {.unowned_def?} does, and files the
+    # same name edge.
+    #
+    # A concern-block `def` withholds whether or not the class's chain holds the concern. The block lands on
+    # every includer, and a mixin the chain does not record (`[T].each { |k| k.include(M) }`,
+    # `Object.const_get(:T).include(M)`, a helper that includes; #3606) leaves the includer's chain without the
+    # module, so "the concern is on no chain of this class" does not say the `def` is not this class's method.
+    def unplaced_def?(name, sites)
       Analysis::DependencyRecorder.read_name(:defines, name.to_s) if Analysis::DependencyRecorder.active?
-      !sites.ownerless(name).placed? || !sites.block_definers(class_name, name, scope: scope).empty?
+      ownerless = sites.ownerless(name)
+      !ownerless.placed? || !ownerless.block_definitions.empty?
     end
 
     # A range row with a name and no side is a `def` (or a literal `define_method`) written in a block; a

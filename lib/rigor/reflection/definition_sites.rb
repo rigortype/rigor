@@ -65,10 +65,9 @@ module Rigor
 
       TOP_LEVEL = Inference::ScopeIndexer::TOP_LEVEL_DEF_KEY
       SIDE_KINDS = { instance: %i[instance both].freeze, singleton: %i[singleton both].freeze }.freeze
-      HANDLE_TABLES = { instance: :def_nodes, singleton: :singleton_def_nodes }.freeze
       STATUSES = %i[moved unrecoverable member_reader whole].freeze
       EMPTY = [].freeze
-      private_constant :TOP_LEVEL, :SIDE_KINDS, :HANDLE_TABLES, :STATUSES, :EMPTY
+      private_constant :TOP_LEVEL, :SIDE_KINDS, :STATUSES, :EMPTY
 
       # The reader over a fold ({Protection::DiscoverySeed::Fold}): its bundles and renames, and the discovery
       # index of its tables, so the rows and the slot certainty describe one project.
@@ -188,11 +187,11 @@ module Rigor
       # the key by an `attr_*` alone is not passed over.
       def method_contributors(owner, name, side)
         @bundles.flat_map do |path, bundle|
-          locals = local_names(owner, bundle[:methods], bundle[HANDLE_TABLES.fetch(side)])
+          locals = local_names(owner, bundle[:methods], handle_table(bundle, side))
           locals << TOP_LEVEL if owner == "Object" && side == :instance
           locals.filter_map do |local|
             kind = bundle[:methods]&.dig(local, name)
-            handle = bundle[HANDLE_TABLES.fetch(side)]&.dig(local, name)
+            handle = handle_table(bundle, side).dig(local, name)
             [path, bundle, local] if handle || SIDE_KINDS.fetch(side).include?(kind)
           end
         end
@@ -228,7 +227,7 @@ module Rigor
         file = read(path, bundle)
         return [EMPTY, :moved] if file.nil?
 
-        row = bundle[HANDLE_TABLES.fetch(side)]&.dig(local, name)
+        row = handle_table(bundle, side).dig(local, name)
         # No handle: an `attr_*` or a `define_method` records the key. A handle of another name: an alias took
         # the key, and the `def` rows of the name are not what it answers.
         return [EMPTY, :member_reader] if row.nil? || row[1] != name.to_s
@@ -236,8 +235,31 @@ module Rigor
         handle_node = file.strict_def(row)
         return [EMPTY, :unrecoverable] if handle_node.nil?
 
-        def_sites(file, bundle, handle_node, owned_rows(bundle, local, name, side),
-                  @discovery.uncertain_def_slot?(folded_name(local), name, side))
+        uncertain = @discovery.uncertain_def_slot?(folded_name(local), name, side) ||
+                    member_definer?(file, bundle, local, name)
+        def_sites(file, bundle, handle_node, owned_rows(bundle, local, name, side), uncertain)
+      end
+
+      # One file's def-handle rows for a side, `{owner => {name => [node_id, name, fingerprint, nesting]}}`. The
+      # two reads are spelled out so the admission census counts them: {#method_contributors} reads them for
+      # existence, {#file_method_sites} for the node's identity with the slot's certainty asked beside it
+      # (`uncertain_def_slot?`), and {#handle_owners} for identity alone, since its answer is a block definition,
+      # which every reader already treats as a possible definer.
+      def handle_table(bundle, side)
+        (side == :singleton ? bundle[:singleton_def_nodes] : bundle[:def_nodes]) || {}
+      end
+
+      # Whether another definer of the key stands in the file that leaves the def slot certain, because the `def`
+      # is written after it: an `attr_*` of the name in a body of the owner (or anywhere the reader cannot place),
+      # or a `Struct` / `Data` member of the owner. The `def` is what Ruby calls; the member's site is still one of
+      # the key's, and only the member reader reads it.
+      def member_definer?(file, bundle, local, name)
+        base = name.to_s.delete_suffix("=").to_sym
+        return true if file.attr_declared?(local, base)
+
+        struct = bundle[:struct_member_layouts]&.dig(local, :members) || EMPTY
+        data = bundle[:data_member_layouts]&.[](local) || EMPTY
+        struct.include?(base) || data.include?(base)
       end
 
       # `[sites, status]` of one file for a key whose handle read strictly: the `def` of each row, and the
@@ -287,8 +309,8 @@ module Rigor
       # The keys a handle of the file attributes `node` to, as {SymbolId}s under the fold's names. Each handle is
       # read strictly.
       def handle_owners(file, bundle, node, name)
-        HANDLE_TABLES.flat_map do |side, table|
-          (bundle[table] || {}).filter_map do |local, rows|
+        SIDE_KINDS.keys.flat_map do |side|
+          handle_table(bundle, side).filter_map do |local, rows|
             row = rows[name]
             next unless row && row[0] == node.node_id && file.strict_def(row).equal?(node)
 

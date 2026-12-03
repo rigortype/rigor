@@ -40,10 +40,16 @@ A7's concern-shape test has the same kind of gap: it admits "constant writes" as
   narrows nothing: S2 would add no closed set.
 - **Trust the handle only for a concern's own blocks.** A `def` is placed when it is a direct statement of a
   receiverless, argument-less `included`, `prepended` or `class_methods` block that is a direct statement of a
-  `module` body holding `extend ActiveSupport::Concern`, and a handle names it. It then withholds `closed?` only
-  for a class whose instance or singleton chain holds the module. Every other block `def` is unattributed: it
-  withholds `closed?` for every read of the name, and a reader that lists adds its site to every answer of the
-  name. This keeps the Rails narrowing and refuses the program above.
+  `module` body holding `extend ActiveSupport::Concern`, and a handle names it. Every other block `def` is
+  unattributed: it withholds `closed?` for every read of the name, and a reader that lists adds its site to every
+  answer of the name. A placed `def` is listed only for the classes whose chain holds the concern.
+
+Review round 1 of the PR then removed the one narrowing of `closed?` the first draft made, "a placed `def`
+withholds `closed?` only for a class whose chain holds the concern". An `include` the mixin walk does not record
+(`[T].each { |k| k.include(M) }`, `Object.const_get(:T).include(M)`, a helper that includes; #3606) leaves the
+includer's chain without the module, and the draft answered `closed?` true for `T#greet` while Ruby called the
+block's `def`. A concern-block `def` now withholds `closed?` for every read of the name, as the name test of S0
+does. The narrowing comes back when #3606 marks those spellings.
 
 For the shape test: admit any constant write (the design's text), or admit one only when its value holds no
 `self`, no receiverless call, no `def` / `class` / `module` / `class <<`, no `super` or `yield`, and no constant
@@ -52,12 +58,13 @@ helper call (`LIMIT = default_limit`), which then answers `external_unknown` as 
 
 ## Decision
 
-The third option, and the stricter constant rule. Both only withhold: `closed?` is true in fewer programs than
-the design's reading allows and in no program where the name test of S0 was false and the design would be too,
+The third option for the list, the name test's strength for `closed?`, and the stricter constant rule. All
+three only withhold: `closed?` with the site reader is true in no program where the name test of S0 is false,
 and the shape test passes fewer modules. The project rule is that a wrong answer on correct code costs more than
 a withheld one, and `closed?` is read by features that edit. The cost is on list answers: a `def` in a Thor
 `no_commands do` block, or in any other DSL block, joins every answer for its name, where the design would have
-listed it under the class around it only. The four mastodon-shaped concerns of the design record still pass the
+listed it under the class around it only. S2 therefore adds no closed set over S0; what it adds for `closed?`
+is the moved-file refusal and the sites. The four mastodon-shaped concerns of the design record still pass the
 shape test, and the witness fixtures state the same verdicts with and without the site reader.
 
 ADR-119 is the precedent for the criterion (a reader that edits needs more than `Known`); the amendment's text is

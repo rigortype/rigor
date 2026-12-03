@@ -1,4 +1,4 @@
-# The site reader's three bundle reads and seven declaration producers are recorded in the two declaration-fact gates
+# The site reader's seven bundle reads and seven declaration producers are recorded in the two declaration-fact gates
 
 - **PR:** [#3647](https://github.com/rigortype/rigor/pull/3647)
 - **Issue:** [#3562](https://github.com/rigortype/rigor/issues/3562)
@@ -13,7 +13,10 @@ count that:
 
 - `spec/rigor/declaration_facts/admission_census.yml` lists, per discovery table, the files outside the table
   owners that read the whole table. It counts a keyed read of a slot name on a receiver named `bundle`, so the
-  reader's `bundle[:classes]`, `bundle[:methods]` and `bundle[:deferred_ranges]` are three reads.
+  reader's `bundle[:classes]`, `bundle[:methods]`, `bundle[:deferred_ranges]`, `bundle[:def_nodes]`,
+  `bundle[:singleton_def_nodes]`, `bundle[:struct_member_layouts]` and `bundle[:data_member_layouts]` are seven
+  reads. The two def-handle reads were first held in a Hash constant (`{ instance: :def_nodes, … }`), a spelling
+  the census does not see; review round 1 had them spelled out so that it does.
 - `spec/rigor/declaration_facts/producers.yml` lists every method or body under `lib/` whose code names a
   declaration node kind or a mixin call. The reader's header collector, its concern-shape test (ADR-119 A7) and
   its concern-block test name `Prism::ClassNode`, `Prism::ModuleNode`, `Prism::SingletonClassNode` and `extend`
@@ -23,9 +26,14 @@ Both gates fail on a row they do not list.
 
 ## Options and trade-offs
 
-- **Record the rows**, each producer with its reason. Three census reads (`discovered_classes`,
-  `discovered_methods`, `discovered_deferred_ranges`, none of which carries a `justified` block) and seven
-  producer entries under two new files.
+- **Record the rows**, each producer with its reason. Seven census reads and seven producer entries under two
+  new files. Five reads carry no `justified` block (`discovered_classes`, `discovered_methods`,
+  `discovered_deferred_ranges`, `struct_member_layouts`, `data_member_layouts`). The two def-handle members have
+  a `contested_*` sibling and are justified `existence` (a file is a contributor of a key when it holds a
+  handle), `identity` (the handle names one node, which the strict read then checks against its name,
+  fingerprint and nesting; `handle_owners` reads it this way for a block definition, which every reader already
+  treats as a possible definer) and `consults_contested` (`method_sites` asks `uncertain_def_slot?` beside every
+  handle it answers a site from).
 - **Read through `Scope`.** `Scope` holds the folded tables; a site needs each file's own rows, which the fold
   merges away (a handle keeps one `def` per file, the folded table one per project). There is no reader to go
   through.
@@ -50,5 +58,5 @@ computes no context itself, and the shape tests name no class.
 
 ## To undo
 
-Remove `lib/rigor/reflection/definition_sites.rb` from the three `reads:` lists of `admission_census.yml` and
-the two file blocks from `producers.yml`, together with the reader.
+Remove `lib/rigor/reflection/definition_sites.rb` from the seven `reads:` lists and the two `justified:` blocks
+of `admission_census.yml`, and the two file blocks from `producers.yml`, together with the reader.

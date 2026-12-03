@@ -189,6 +189,42 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       expect(dumped_types(literal_sends)).to eq((["Array[Dynamic[Integer]]"] * 5) + ["[1]"])
     end
 
+    it "reads a literal send where the post-call effects run, and where only the statement pass does" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 2)
+        #{grower}
+        def condition
+          a = [1]
+          dump_type(a) if a.send(:grow!)
+        end
+
+        def operand
+          a = [1]
+          puts(a.send(:grow!))
+          dump_type(a)
+        end
+      RUBY
+    end
+
+    it "reads the reader and the writer of an attribute write apart" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]", "Hash[Dynamic[top], Dynamic[top]]"])
+        class Hash
+          def default = (clear; 0)
+        end
+
+        def writer_alone
+          a = [1]
+          a.first += 1
+          dump_type(a)
+        end
+
+        def reader_alone
+          h = { a: 1 }
+          h.default += 1
+          dump_type(h)
+        end
+      RUBY
+    end
+
     it "reads an attribute write on the local as the calls it makes" do
       expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 3)
         def operator
@@ -267,6 +303,25 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
 
     it "floors where the project defines the selector on a core ancestor, by define_method or by alias" do
       expect(dumped_types(core_ancestor_definers)).to eq((["Array[Dynamic[Integer]]"] * 5) + ["[1]"])
+    end
+
+    it "floors where another file reopens a core ancestor" do
+      files = {
+        "kernel_ext.rb" => "module Kernel\n  def frozen? = false\nend\n",
+        "code.rb" => <<~RUBY
+          require "rigor/testing"
+          include Rigor::Testing
+          def run
+            a = [1]
+            a.frozen?
+            dump_type(a)
+          end
+        RUBY
+      }
+      types = analyze(files: files).diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.qualified_rule == "dump.type"
+      end
+      expect(types).to eq(["Array[Dynamic[Integer]]"])
     end
 
     it "floors a Set literal as it floors the other carriers" do

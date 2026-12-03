@@ -50,6 +50,11 @@ RSpec.describe "an argument another slot of the call may reach floors in the cal
         x.last
       end
 
+      def into_first(x, holder)
+        holder.first << "s"
+        x.last
+      end
+
       def poke(v, *) = v << "s"
     RUBY
   end
@@ -87,6 +92,15 @@ RSpec.describe "an argument another slot of the call may reach floors in the cal
 
   it "is silent for an element read of a container literal holding the local" do
     expect(fired("a = [1]\ntwice(a, [a].first).bytesize\n")).to eq([])
+  end
+
+  it "is silent for a container local that holds the argument, in the other slot" do
+    expect(fired("a = [1]\nc = [a]\ninto_first(a, c).bytesize\n")).to eq([])
+  end
+
+  it "is silent for an instance variable that holds the local, in the other slot" do
+    body = "class Keeper\n  def run\n    a = [1]\n    @q = a\n    twice(a, @q).bytesize\n  end\nend\n"
+    expect(fired(body)).to eq([])
   end
 
   it "is silent for the elements of a literal splat" do

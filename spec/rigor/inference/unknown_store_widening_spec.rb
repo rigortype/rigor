@@ -263,4 +263,44 @@ RSpec.describe Rigor::Inference::UnknownStoreWidening do
       end
     end
   end
+  # ADR-135 WD6 and I6 — the one floor a local takes once code the engine did not model has used it.
+  describe ".mutable_value_floor" do
+    def c(value) = Rigor::Type::Combinator.constant_of(value)
+    def floor(type) = described_class.mutable_value_floor(type)
+
+    let(:record) do
+      Rigor::Type::HashShape.new({ name: c("x"), age: c(3) }, required_keys: [:name], optional_keys: [:age],
+                                                              extra_keys: :closed)
+    end
+
+    it "keeps a closed hash shape's keys, each with its presence, and makes every value gradual" do
+      floored = floor(record)
+      expect(floored.describe).to eq("{ name: Dynamic[top], ?age: Dynamic[top] }")
+      expect([floored.required_keys, floored.optional_keys, floored.closed?]).to eq([[:name], [:age], true])
+    end
+
+    it "floors an empty closed shape and an open shape to the nominal, as the callee floor does" do
+      empty = Rigor::Type::Combinator.hash_shape_of({})
+      open = Rigor::Type::HashShape.new({ a: c(1) }, extra_keys: :open)
+      expect(floor(empty)).to eq(described_class.callee_block_floor(empty))
+      expect(floor(open)).to eq(described_class.callee_block_floor(open))
+      expect(floor(open)).not_to be_a(Rigor::Type::HashShape)
+    end
+
+    it "floors a tuple to its gradual nominal and a literal String to the gradual String" do
+      expect(floor(Rigor::Type::Combinator.tuple_of(c(1))).describe).to eq("Array[Dynamic[Integer]]")
+      expect(floor(c("lit")).describe).to eq("Dynamic[String]")
+    end
+
+    it "is member-wise on a union, the identity on a type that is no carrier, and idempotent" do
+      nominal = Rigor::Type::Combinator.nominal_of("Integer")
+      union = Rigor::Type::Combinator.union(record, c(nil))
+      expect(floor(union)).to eq(Rigor::Type::Combinator.union(floor(record), c(nil)))
+      [c(nil), c(1), c(:sym), nominal].each { |type| expect(floor(type)).to eq(type) }
+      [record, union, Rigor::Type::Combinator.tuple_of(c(1)), c("lit")].each do |type|
+        expect(floor(floor(type))).to eq(floor(type))
+      end
+    end
+  end
+
 end

@@ -1,0 +1,308 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+# ADR-135 S3's receiver-call and frame-access part (#3541, #3578): a local that holds a content fact takes the
+# mutable-value floor once code the engine did not model has used it. The spellings of the two issues, each run
+# against CRuby, are rows of `spec/fixtures/oracle_rows/mut_soundness_matrix.yml` (`d3-*`, `d4-*`, `i7-*`); this file
+# pins what those rows do not: where in a statement the use may sit, what the floor leaves of each carrier, and the
+# uses that must keep the fact.
+RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
+  def dumped_types(source)
+    files = { "code.rb" => %(require "rigor/testing"\ninclude Rigor::Testing\n#{source}) }
+    analyze(files: files).diagnostics.filter_map do |diagnostic|
+      diagnostic.message.delete_prefix("dump_type: ") if diagnostic.qualified_rule == "dump.type"
+    end
+  end
+
+  # `class Array; def grow!` voids nothing the tables say about `first`; it gives the examples a call the core class
+  # does not answer.
+  def grower = "class Array\n  def grow! = (self << \"s\"; self)\nend\n"
+
+  describe "a receiver call nothing models" do
+    it "floors the local after a call its core class does not answer" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"])
+        def run
+          a = [1]
+          a.zz_no_such_method
+          dump_type(a)
+        end
+      RUBY
+    end
+
+    it "floors where the call is an operand, a condition, an element or a nil-safe call" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 4 + ["Array[Dynamic[Integer]]?"])
+        #{grower}
+        def argument
+          a = [1]
+          puts(a.grow!)
+          dump_type(a)
+        end
+
+        def chained
+          a = [1]
+          a.grow!.size
+          dump_type(a)
+        end
+
+        def condition
+          a = [1]
+          dump_type(a) if a.grow!
+        end
+
+        def element
+          a = [1]
+          x = [a.grow!]
+          dump_type(a)
+          x
+        end
+
+        def nil_safe(flag)
+          a = flag ? [1] : nil
+          a&.grow!
+          dump_type(a)
+        end
+      RUBY
+    end
+
+    it "floors a captured local after the statement that holds the block or lambda" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 2)
+        #{grower}
+        def in_block
+          a = [1]
+          [2].each { a.grow! }
+          dump_type(a)
+        end
+
+        def in_lambda
+          a = [1]
+          f = -> { a.grow! }
+          dump_type(a)
+          f
+        end
+      RUBY
+    end
+
+    it "leaves a block's own local of the same name out of the outer frame" do
+      expect(dumped_types(<<~RUBY)).to eq(["[1]"])
+        #{grower}
+        def shadowed
+          a = [1]
+          [[2]].each { |a| a.grow! }
+          dump_type(a)
+        end
+      RUBY
+    end
+
+    it "keeps the fact under a call the core class answers and the project does not define on it" do
+      expect(dumped_types(<<~RUBY)).to eq(["[1]", "{ a: 1 }", '"x"'])
+        class Unrelated
+          def first = 1
+          def key?(key) = key
+          def size = 0
+        end
+
+        def run
+          a = [1]
+          a.first
+          dump_type(a)
+          h = { a: 1 }
+          h.key?(:a)
+          dump_type(h)
+          s = "x"
+          s.size
+          dump_type(s)
+        end
+      RUBY
+    end
+
+    it "floors where a refinement or a signature outside Ruby's own declares the selector" do
+      source = <<~RUBY
+        module Loud
+          refine Hash do
+            def key?(key) = (clear; false)
+          end
+        end
+
+        def refined
+          h = { a: 1 }
+          h.key?(:a)
+          dump_type(h)
+        end
+
+        def declared
+          a = [1]
+          a.second
+          dump_type(a)
+        end
+      RUBY
+      files = { "code.rb" => %(require "rigor/testing"\ninclude Rigor::Testing\n#{source}) }
+      sig = { "core_ext.rbs" => "class Array[unchecked out Elem]\n  def second: () -> Elem?\nend\n" }
+      types = analyze(files: files, sig: sig).diagnostics.filter_map do |diagnostic|
+        diagnostic.message.delete_prefix("dump_type: ") if diagnostic.qualified_rule == "dump.type"
+      end
+      expect(types).to eq(["{ a: Dynamic[top] }", "Array[Dynamic[Integer]]"])
+    end
+
+    it "floors the object a method is defined on alone" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 3)
+        def singleton_def
+          a = [1]
+          def a.first = (self << "s"; self[0])
+          dump_type(a)
+        end
+
+        def singleton_body
+          a = [1]
+          class << a
+            def first = (self << "s"; self[0])
+          end
+          dump_type(a)
+        end
+
+        def extended
+          a = [1]
+          a.extend(Comparable)
+          dump_type(a)
+        end
+      RUBY
+    end
+  end
+
+  describe "the floor each carrier takes (ADR-135 WD6)" do
+    it "keeps a closed hash shape's keys and each key's presence, and forgets the values" do
+      expect(dumped_types(<<~RUBY)).to eq(["{ name: Dynamic[top], age: Dynamic[top] }", "Dynamic[top]", "nil"])
+        def run
+          h = { name: "x", age: 3 }
+          h.zz_no_such_method
+          dump_type(h)
+          dump_type(h[:name])
+          dump_type(h[:missing])
+        end
+      RUBY
+    end
+
+    it "floors an empty shape, a tuple and a String to the gradual nominal, and leaves a nominal alone" do
+      types = dumped_types(<<~RUBY)
+        def run(n)
+          e = {}
+          t = [1, "a"]
+          s = "lit"
+          c = ARGV.dup
+          eval("e[:k] = 1; t << 2; s << 'x'; c << 'y'")
+          dump_type(e)
+          dump_type(t)
+          dump_type(s)
+          dump_type(c)
+        end
+      RUBY
+      expect(types).to eq(["Hash[Dynamic[top], Dynamic[top]]", "Array[Dynamic[Integer | String]]",
+                           "Dynamic[String]", "Array[String]"])
+    end
+  end
+
+  describe "frame access" do
+    it "floors every local of the frame at a string eval, however the call is reached" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 5)
+        def kernel_eval
+          a = [1]
+          eval("a << 's'")
+          dump_type(a)
+        end
+
+        def binding_eval
+          a = [1]
+          binding.eval("a << 's'")
+          dump_type(a)
+        end
+
+        def sent
+          a = [1]
+          send(:eval, "a << 's'")
+          dump_type(a)
+        end
+
+        def class_eval_string
+          a = [1]
+          Object.class_eval("a << 's'")
+          dump_type(a)
+        end
+
+        def in_block
+          a = [1]
+          [2].each { eval("a << 's'") }
+          dump_type(a)
+        end
+      RUBY
+    end
+
+    it "floors every local where a Binding is handed to other code" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 3)
+        def argument(template)
+          a = [1]
+          template.result(binding)
+          dump_type(a)
+        end
+
+        def keyword(template)
+          a = [1]
+          template.render(context: binding)
+          dump_type(a)
+        end
+
+        def kept_in_a_local(template)
+          a = [1]
+          b = binding
+          template.result(b)
+          dump_type(a)
+        end
+      RUBY
+    end
+
+    it "floors every local under a computed local_variable_set, and only the named one under a literal" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]", "Array[Dynamic[Integer]]", "[2]"])
+        def computed(name)
+          a = [1]
+          binding.local_variable_set(name, [1, "s"])
+          dump_type(a)
+        end
+
+        def literal
+          a = [1]
+          c = [2]
+          b = binding
+          b.local_variable_set(:a, [1, "s"])
+          dump_type(a)
+          dump_type(c)
+        end
+      RUBY
+    end
+
+    it "keeps the fact where a Binding only answers about the frame, or a block form names no string" do
+      expect(dumped_types(<<~RUBY)).to eq(["[1]"] * 3)
+        def reads
+          a = [1]
+          binding.local_variable_defined?(:a)
+          x = binding.local_variable_get(:a)
+          dump_type(a)
+          x
+        end
+
+        def block_form
+          a = [1]
+          Object.class_eval { def zz_helper = 1 }
+          dump_type(a)
+        end
+
+        def other_frame
+          a = [1]
+          dump_type(a)
+        end
+
+        def evaluates
+          eval("1 + 1")
+        end
+      RUBY
+    end
+  end
+end

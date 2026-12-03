@@ -57,6 +57,29 @@ criterion). A committed copy can still go stale; `rigor doctor` should report th
   `RUBYOPT` protection does not apply on that path. Windows is not measured.
 - `Bundler.with_unbundled_env` keeps `GEM_HOME` (checked on Ruby 4.0.5).
 
+## Measured on 2026-12-04: pinning with `mise` alone
+
+mise 2026.10.9, macOS arm64, rigortype 0.4.9, a project on `ruby = "3.3"`. The maintainer ran each
+case on throwaway mise data, config and cache directories with an empty environment. `mise` itself
+has to be on `PATH`: the Rubies it installs run `mise reshim` after every `gem install`.
+
+| Case | Result |
+| --- | --- |
+| Trial command, no Ruby 4.0 installed (three runs) | Failed: `requires configured install dependency 'ruby@4.0'`. Each run first warned that resolving `ruby@4.0` timed out after 3.00s; whether that is the cause is not established |
+| `mise install ruby@4.0`, then the trial command | Ran; `mise.toml` unchanged |
+| Same, then `MISE_RUBY_VERSION=4.0 mise use --pin gem:rigortype@0.4.9` | Wrote only the gem line; the project stayed on 3.3 and `rigor` ran |
+| Teammate: `mise install ruby@4.0`, `MISE_RUBY_VERSION=4.0 mise install`, `mise install` | Ran |
+| Teammate: `mise install` alone | Failed on `required_ruby_version`; `mise exec -- ruby` then failed too |
+| `install_env = { MISE_RUBY_VERSION = "4.0" }` on the tool | Installed with 3.3 and failed |
+| `ruby = ["3.3", "4.0"]` | Installed with 3.3 and failed |
+| Ruby 4.0 and the gem as task-level `tools` | Installed with 3.3 and failed |
+| `mise prune` after the successful pin | Removed Ruby 4.0; `rigor` then ran under 3.3 and failed with `Checked in 'GEM_PATH=…'` |
+
+Not run: repairing the pruned install, and `mise prune` against the pinned bundle.
+
+So `mise` alone gives no committed pin for such a project. For the launcher: a Ruby it borrows from a
+version manager can disappear, so it has to check for it on every launch.
+
 ## Not measured
 
 - The preamble on Linux, under an rbenv or mise shim naming an uninstalled Ruby, and on Windows.
@@ -64,7 +87,7 @@ criterion). A committed copy can still go stale; `rigor doctor` should report th
 - Whether a lockfile made on one platform installs frozen on the others, and whether Dependabot updates
   `.github/rigor/` across a Ruby-floor change ([#1693](https://github.com/rigortype/rigor/issues/1693)).
 - `coverage --mutation --with-tests` end to end under a leaked environment.
-- Anything that needs `mise`.
+- `mise` on Linux, and any release other than 2026.10.9.
 
 ## Stages
 

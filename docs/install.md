@@ -74,7 +74,7 @@ otherwise to the **first** matching case below.
 ### Case P — pin Rigor in its own bundle
 
 **Already pinned** (`.github/rigor/Gemfile.lock` exists): do not
-recreate the files. Run the two commands below and continue at Step 3
+recreate the files. Run the commands below and continue at Step 3
 with the version the lockfile names; offer an upgrade (`bundle update
 rigortype` under the same prefix) when it is older than `<LATEST>`.
 
@@ -92,15 +92,24 @@ gem "rigortype", "~> 0.4"
 Install it under Ruby 4.0, selected on the command line:
 
 ```sh
+mise install ruby@4.0
 BUNDLE_GEMFILE=.github/rigor/Gemfile mise exec ruby@4.0 -- bundle install
 BUNDLE_GEMFILE=.github/rigor/Gemfile mise exec ruby@4.0 -- bundle exec rigor --version
 ```
 
-With asdf, install a 4.0.x (`asdf install ruby latest:4.0`) and
-prefix each command with `ASDF_RUBY_VERSION=<that version>` instead of
-`mise exec ruby@4.0 --`; with rbenv, `RBENV_VERSION=<that version>`.
+With asdf, install a 4.0.x (`asdf install ruby latest:4.0`) in place of
+the first line, and prefix the other two with
+`ASDF_RUBY_VERSION=<that version>` instead of `mise exec ruby@4.0 --`;
+with rbenv, `RBENV_VERSION=<that version>`.
 With neither, follow Case D to install mise. Commit the `Gemfile` and
 `Gemfile.lock`.
+
+Do not pin with a `gem:rigortype` line in the project's mise config
+instead: the line records no Ruby, so a teammate's `mise install`
+fails on it. If the project already has one, tell the user, and offer
+to delete it once this bundle works. With mise, `mise prune` can
+remove the Ruby 4.0 this bundle uses, since no config file selects it;
+the first two commands above bring it back.
 
 **Wherever the rest of this guide, or a Rigor skill, says `rigor`, run
 `BUNDLE_GEMFILE=.github/rigor/Gemfile mise exec ruby@4.0 -- bundle exec rigor`**
@@ -219,7 +228,7 @@ the project. Pin with the bundle from Case P, using its asdf form.
 ### Case C — Ruby 4.0 is already on PATH, with no version manager
 
 On a development machine, pin Rigor with the bundle from Case P,
-without the `mise exec ruby@4.0 --` prefix: `rigor` below is then
+without `mise install` and the `mise exec ruby@4.0 --` prefix: `rigor` below is then
 `BUNDLE_GEMFILE=.github/rigor/Gemfile bundle exec rigor`.
 
 In a disposable environment (a CI job, a throwaway container), install

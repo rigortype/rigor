@@ -12,6 +12,24 @@ manager this usually means the shell is not activated — see
 [Installing Rigor](01-installation.md). As a stop-gap,
 `mise exec gem:rigortype -- rigor …` runs it explicitly.
 
+## A `gem:rigortype` pin in a project on another Ruby
+
+The project's `mise.toml` (or `.tool-versions`) has a
+`gem:rigortype` line, and the Ruby it selects is not 4.0. Either of
+these follows:
+
+- `mise install`, and then any `mise exec` in the project, fails with
+  `rigortype-… requires Ruby version >= 4.0.0, < 4.1`.
+- `rigor` was working and now fails inside RubyGems with
+  `Checked in 'GEM_PATH=…'`. `mise prune` removed the Ruby 4.0 it was
+  installed with, which no config file selects.
+
+Delete the `gem:rigortype` line, which also unblocks the other
+`mise` commands, and pin with
+[a pinned bundle](01-installation.md#secondary--a-pinned-bundle)
+instead. Listing `ruby = "4.0"` after the project's Ruby does not help:
+mise installed Rigor with the first one listed.
+
 ## `rigor check` analyses nothing
 
 Rigor checks the `paths:` from the configuration file when no

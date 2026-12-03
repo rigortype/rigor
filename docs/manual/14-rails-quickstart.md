@@ -63,6 +63,7 @@ instead, and read every `rigor` below as
 To try Rigor before committing anything:
 
 ```sh
+mise install ruby@4.0
 MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.4.9 -- rigor check
 ```
 

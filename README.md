@@ -13,10 +13,11 @@ and trust every line of output.
 
 ```sh
 # try it in your project, with mise installed
+mise install ruby@4.0
 MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.4.9 -- rigor check app lib
 ```
 
-This runs Rigor on Ruby 4.0 without changing your project's Ruby or your mise config (`rigor check` keeps its cache under `.rigor/`). To keep Rigor in a project, see [Get started](#get-started-in-one-prompt).
+The first line puts Ruby 4.0 in mise's own store; the second runs Rigor on it without changing your project's Ruby or your mise config (`rigor check` keeps its cache under `.rigor/`). To keep Rigor in a project, see [Get started](#get-started-in-one-prompt).
 
 No annotations required, no runtime dependency, no changes to your
 code — and any RBS you do add, Rigor reads and uses. Rigor parses Ruby

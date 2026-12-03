@@ -171,9 +171,13 @@ a directory pinned to 3.3.11 then ran 4.0.6), which is what WD1 and
 WD7 exist to prevent. And a `gem:rigortype` first installed under the
 project's Ruby fails on `required_ruby_version`. Such a project pins
 with WD9. To try Rigor without writing anything, the documented
-command is `MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@<version>
--- rigor …`; the variable makes the first install use Ruby 4.0 (both
-measured on #3632; a machine with no Ruby 4.0 at all was not).
+command is `mise install ruby@4.0`, then `MISE_RUBY_VERSION=4.0 mise x
+ruby@4.0 gem:rigortype@<version> -- rigor …`; the variable makes the
+first install use Ruby 4.0 (measured on #3632), and without the first
+line a machine with no Ruby 4.0 failed. A committed `gem:rigortype`
+line is not a pin for such a project: it records no Ruby, and
+`install_env`, a second listed Ruby and task-level `tools` did not
+supply one ([measurements](../notes/20261203-rigor-launcher-design.md)).
 
 asdf has no gem backend and records only Ruby, so its users pin
 Rigor with WD9 as well.

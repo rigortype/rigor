@@ -234,10 +234,11 @@ https://raw.githubusercontent.com/rigortype/rigor/refs/heads/master/docs/install
 With [mise](https://mise.jdx.dev/) installed, run this in your project:
 
 ```sh
+mise install ruby@4.0
 MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.4.9 -- rigor check
 ```
 
-It changes neither your project's Ruby nor any mise config file; `rigor check` creates its cache under `.rigor/`. `MISE_RUBY_VERSION=4.0` matters on the first run: without it, mise installs the gem with the project's own Ruby, and the install fails on Rigor's Ruby requirement. Without mise, use [Nix](#nix) or the [container image](11-ci.md#container-image).
+Neither command changes your project's Ruby or any mise config file; `rigor check` creates its cache under `.rigor/`. `mise install ruby@4.0` puts Ruby 4.0 in mise's own store: skip it if mise already has one, because without any the second command can fail with `requires configured install dependency 'ruby@4.0'`. `MISE_RUBY_VERSION=4.0` matters on the first run: without it, mise installs the gem with the project's own Ruby, and the install fails on Rigor's Ruby requirement. Without mise, use [Nix](#nix) or the [container image](11-ci.md#container-image).
 
 ## Which setup to keep
 
@@ -252,6 +253,8 @@ Installing from RubyGems can compile the native extensions of `prism` and `rbs`,
 ## Recommended — a runtime version manager
 
 This setup is for a project that already runs Ruby 4.0, or one you are choosing Ruby 4.0 for. A project with no version file still runs on some Ruby, so check what its contributors and CI use first. A version manager keeps one Ruby selection per directory, so on any other project the commands below would replace your application's Ruby; use [a pinned bundle](#secondary--a-pinned-bundle) there.
+
+Committing only the `gem:rigortype` line there is not a way around that. `MISE_RUBY_VERSION=4.0 mise use --pin gem:rigortype` does write it and leaves the project's Ruby alone, but the pin records no Ruby: a teammate's plain `mise install` tries to install Rigor with the project's Ruby and fails, `mise exec` in that directory then fails too, even for `ruby`, and `mise prune` removes the Ruby 4.0 that Rigor runs on. If a project already has such a line, see [Troubleshooting](13-troubleshooting.md#a-gemrigortype-pin-in-a-project-on-another-ruby).
 
 [`mise`](https://mise.jdx.dev/) is a runtime / tool version manager
 (think `rbenv` + `nvm` plus a package runner in one). It installs
@@ -414,11 +417,14 @@ project's Ruby, so select it on the command line:
 
 ```sh
 # with mise
+mise install ruby@4.0
 BUNDLE_GEMFILE=.github/rigor/Gemfile mise exec ruby@4.0 -- bundle install
 BUNDLE_GEMFILE=.github/rigor/Gemfile mise exec ruby@4.0 -- bundle exec rigor check
 # with rbenv
 BUNDLE_GEMFILE=.github/rigor/Gemfile RBENV_VERSION=4.0.5 bundle exec rigor check
 ```
+
+With mise, no config file selects that Ruby 4.0, so `mise prune` can remove it and the gems installed into it; run `mise install ruby@4.0` and `bundle install` again afterwards.
 
 A `.ruby-version` inside `.github/rigor/` does not select it, because
 Rigor runs from the project root, and neither does a Bundler binstub,

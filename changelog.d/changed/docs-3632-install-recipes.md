@@ -1,2 +1,3 @@
 - **[install]** The install recipes no longer replace a project's Ruby: a project on another Ruby pins Rigor in a bundle at `.github/rigor/`, and global installs are documented only for CI jobs and containers. ([#3636](https://github.com/rigortype/rigor/pull/3636))
   - The CI templates and recipes now name a Rigor version.
+  - With mise, run `mise install ruby@4.0` before the trial command or the pinned bundle; a `gem:rigortype` line committed in a project on another Ruby does not work for teammates (see Troubleshooting).

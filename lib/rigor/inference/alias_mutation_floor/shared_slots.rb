@@ -70,6 +70,13 @@ module Rigor
         shared
       end
 
+      # Whether `node` writes a new object no binding holds: a scalar literal or a container literal. The typer's
+      # gate asks it before {.shared_slots}, so a call passing only literals costs one class test per argument.
+      def new_object_literal?(node)
+        klass = node.class
+        SCALAR_LITERALS.include?(klass) || klass == Prism::ArrayNode || klass == Prism::HashNode
+      end
+
       # The floor of a shared argument's type: the callee floor of a literal shape with its gradual arm
       # ({.gradual_callee_floor}), so the body reads what the argument held or anything; any other type as it is.
       def borrow_floor(type) = gradual_callee_floor(type, true) || type

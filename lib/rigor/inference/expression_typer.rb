@@ -1635,22 +1635,50 @@ module Rigor
       # Issue #3534 — the argument values of `call_node` that another slot of the same call may reach
       # ({AliasMutationFloor.shared_slots}), or nil. A body typed from the call binds each at its floor: the
       # parameter is not the callee's one route to the object, so a write through the other route (`twice(a, a)`,
-      # `with_block(a) { a << "s" }`) makes the argument's precise type stale inside the body. Asked only when an
-      # argument holds a literal shape, the one kind of type the floor changes; a literal splat's elements are not
-      # typed yet, so a splat asks too.
+      # `with_block(a) { a << "s" }`) makes the argument's precise type stale inside the body. Asked only of a call
+      # with a second slot and an argument the floor could change ({#borrow_candidate?}): this runs for every call
+      # that re-types a body, and nearly none has one.
       def shared_argument_slots(call_node, arguments, arg_types)
         return nil if arguments.nil?
-        return nil unless arguments.any?(Prism::SplatNode) || arg_types.any? { |type| borrow_floorable?(type) }
+        return nil if arguments.size == 1 && lone_value?(arguments[0]) && call_node.block.nil? &&
+                      call_node.receiver.nil?
 
-        AliasMutationFloor.shared_slots(call_node, scope)
+        index = 0
+        size = arguments.size
+        while index < size
+          candidate = borrow_candidate?(arguments[index], arg_types[index])
+          return AliasMutationFloor.shared_slots(call_node, scope) if candidate
+
+          index += 1
+        end
+        nil
       end
 
-      # Whether {AliasMutationFloor.borrow_floor} may change `type`: a literal shape, or a keyword shape holding
-      # one.
-      def borrow_floorable?(type)
-        AliasMutationFloor.literal_shape?(type) ||
-          (type.is_a?(Type::HashShape) &&
-            type.pairs.each_value.any? { |value| AliasMutationFloor.literal_shape?(value) })
+      # An argument that is one slot by itself: no splat, and no keywords, each of which is a slot.
+      def lone_value?(argument)
+        !argument.is_a?(Prism::SplatNode) && !argument.is_a?(Prism::KeywordHashNode)
+      end
+
+      # Whether the floor could change what `argument` binds: it is typed as a literal shape
+      # ({AliasMutationFloor.literal_shape?}) and is not itself a literal, which is a new object no other slot
+      # holds. A keyword is asked of each value, and a literal splat's elements are not typed yet, so a splat asks.
+      def borrow_candidate?(argument, type)
+        case argument
+        when Prism::SplatNode then true
+        when Prism::KeywordHashNode then keyword_borrow_candidate?(argument, type)
+        else !AliasMutationFloor.new_object_literal?(argument) && AliasMutationFloor.literal_shape?(type)
+        end
+      end
+
+      def keyword_borrow_candidate?(keyword_hash, type)
+        return false unless type.is_a?(Type::HashShape)
+        return false if keyword_hash.elements.all? { |element| literal_keyword?(element) }
+
+        type.pairs.each_value.any? { |value| AliasMutationFloor.literal_shape?(value) }
+      end
+
+      def literal_keyword?(element)
+        element.is_a?(Prism::AssocNode) && AliasMutationFloor.new_object_literal?(element.value)
       end
 
       # `arg_types` with each shared argument at its floor. A `...` is last and types as the frame's whole list, so

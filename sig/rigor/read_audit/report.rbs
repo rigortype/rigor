@@ -1,0 +1,15 @@
+module Rigor
+  module ReadAudit
+    class Report
+      def initialize: (untyped, untyped) -> void
+      def tally: () -> Hash[untyped, untyped]
+      def universal_rows: () -> Hash[untyped, untyped]
+      def scan_sites: () -> Hash[[untyped, untyped, untyped], untyped]
+      def self.build_site?: (untyped) -> (false | true)
+      def kind: (untyped, untyped) -> (:bucket_all | :empty | :inner | :point | :present | :table_all)
+      def coverage: (untyped, untyped, untyped, untyped, untyped, untyped) -> (:absent_named | :absent_unnamed | :name | :none | :own | :path | :unmodelled)
+      def named?: (untyped, untyped, untyped) -> (false | true)
+      def tokens: (untyped, untyped) -> Array[untyped]
+    end
+  end
+end

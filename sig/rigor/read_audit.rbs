@@ -1,0 +1,31 @@
+module Rigor
+  module ReadAudit
+    def self?.enable!: () -> true
+    def self?.disable!: () -> false
+    def self?.bucket?: (untyped) -> (false | true)
+    def self?.file: (untyped, untyped, untyped) -> (String | nil | true)
+    def self?.site: (?untyped) -> (String | nil)
+    def self?.note_replay: (untyped) -> (nil | true)
+    def self?.install!: () -> (Class | nil)
+    class Window
+      def initialize: (untyped) -> void
+      def each_row: () -> (Enumerator[untyped, untyped] | Hash[untyped, untyped])
+      def rows: () -> Hash[untyped, untyped]
+      def scans: () -> Hash[untyped, Integer]
+      def edge_sites: () -> Hash[untyped, untyped]
+      def replays: () -> Hash[untyped, untyped]
+      def builder_rows: () -> Hash[untyped, untyped]
+      def records: () -> Array[untyped]
+      def sources: () -> Set[untyped]
+      def missing: () -> Set[untyped]
+      def absorb: (untyped) -> Rigor::ReadAudit::Window
+    end
+    class Log
+      def initialize: (sites: untyped) -> void
+      def note_memo_read: (untyped) -> Array[untyped]
+      def windows: () -> Hash[untyped, untyped]
+      def outside: () -> Rigor::ReadAudit::Window
+      def memo_misses: () -> Hash[untyped, untyped]
+    end
+  end
+end

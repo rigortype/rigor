@@ -6139,6 +6139,30 @@ module Rigor
         finalize_project_index(classes, acc).merge(bundles: bundles)
       end
 
+      # ADR-134 slice S2 — the fold of `bundles` over `paths` alone, `{ classes:, def_index: }`: what
+      # {#discovered_project_index_incremental} folds when every bundle is current, with no file read and no digest
+      # taken. `Rigor::ReadAudit::FoldWorld` folds subsets of one bundle set through it.
+      def fold_seed_bundles(bundles, paths = bundles.keys)
+        classes = {}
+        acc = new_def_index_accumulator
+        paths.each do |path|
+          bundle = bundles[path]
+          next if bundle.nil?
+
+          classes.merge!(bundle[:classes])
+          fold_file_index(acc, bundle_to_file_index(bundle, path))
+        end
+        finalize_project_index(classes, acc)
+      end
+
+      # The {Scope::DiscoveryIndex} members a folded index fills that `ProjectSeedTables.from_index` leaves out
+      # because a seed carries them only on an ADR-46 recording run (its `NOT_SEEDED`): the files that write each
+      # constant. Empty tables are dropped, as `from_index` drops them.
+      def recording_seed_tables(index)
+        sources = index.fetch(:def_index).fetch(:constant_sources)
+        sources.empty? ? {} : { constant_sources: sources }
+      end
+
       # Builds ONE file's isolated def-index contribution (live `Prism::DefNode`s) by folding it into a fresh
       # accumulator — recon Q2(a)'s "constructible in isolation" property. Shared by the cold-baseline bundle
       # build and the incremental changed-file re-walk. Takes the parse result, not its root: the file's

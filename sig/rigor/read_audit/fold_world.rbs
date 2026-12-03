@@ -1,0 +1,9 @@
+module Rigor
+  module ReadAudit
+    module FoldWorld
+      def self?.from_bundles: (untyped, ?untyped) -> Hash[untyped, untyped]
+      def self?.moved: (untyped, untyped) -> Array[untyped]
+      def self?.nested?: (untyped) -> (false | true)
+    end
+  end
+end

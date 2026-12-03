@@ -352,7 +352,6 @@ members:
     - lib/rigor/analysis/incremental_session.rb
     - lib/rigor/analysis/runner.rb
     - lib/rigor/cache/incremental_snapshot.rb
-    - lib/rigor/inference/statement_evaluator.rb
     copies:
     - lib/rigor/analysis/incremental_session.rb
     - lib/rigor/analysis/runner.rb

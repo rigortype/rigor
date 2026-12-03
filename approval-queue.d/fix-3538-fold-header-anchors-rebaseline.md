@@ -32,8 +32,10 @@ issue nor ADR-134 slice F4 says how the readers are found.
 
 ## Decision
 
-The project is re-analysed. A row moves only when the declaration of the namespace a compact header resolves
-through appears in or vanishes from the project while a top-level class of the same leading name is declared:
+The project is re-analysed. A row moves when the declaration of the namespace a compact header resolves through
+appears in or vanishes from the project while a top-level class of the same leading name is declared, and when a
+re-anchored compact header is itself added to or removed from the project, so writing or deleting such a header
+also costs a full re-analysis. Both are rare:
 3,355 files of the Mastodon survey checkout hold one re-anchored header, Rigor's own `lib` none, and five other
 survey projects none. The coarse answer is therefore paid rarely, and the precise one would add a producer per
 edge kind to code ADR-134 slice S5b replaces. #2286 is the same shape: a surface built inside the run (the

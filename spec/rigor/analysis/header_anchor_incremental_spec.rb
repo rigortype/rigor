@@ -15,6 +15,8 @@ require "tmpdir"
 # The oracle is a cold, cache-less run of the same tree; the driver is a fresh `IncrementalSession` per process, as
 # in `pre_eval_publication_incremental_spec.rb`.
 # The trees the examples edit. In each, `lib/leaf.rb` holds the compact header and `lib/user.rb` reads its class.
+# The header's body keeps its per-node `self` whichever class the fold settles (#3618), so the reader's dump is the
+# answer an edit moves.
 module AnchorTrees
   BARE_WRAP = "module Wrap\nend\n"
   WRAP_OUTER = "module Wrap\n  class Outer\n  end\nend\n"
@@ -22,7 +24,7 @@ module AnchorTrees
   LEAF = "module Wrap\n  class Outer::Leaf\n    Rigor::Testing.dump_type(self)\n    def run = 2\n  end\nend\n"
   USER = "class User\n  def go\n    Rigor::Testing.dump_type(Outer::Leaf.new.run)\n  end\nend\n"
   ISSUE = { "lib/wrap.rb" => BARE_WRAP, "lib/outer.rb" => OUTER, "lib/leaf.rb" => LEAF, "lib/user.rb" => USER }.freeze
-  REOPENED = [%w[leaf.rb singleton(Outer::Leaf)], %w[user.rb 2]].freeze
+  REOPENED = [%w[leaf.rb singleton(Wrap::Outer::Leaf)], %w[user.rb 2]].freeze
   NESTED = [%w[leaf.rb singleton(Wrap::Outer::Leaf)], ["user.rb", "Dynamic[top]"]].freeze
   ANCHORED = { "Wrap::Outer::Leaf" => "Outer::Leaf" }.freeze
 
@@ -103,7 +105,7 @@ RSpec.describe "the fold's header anchors — incremental (#3538)" do
      trees::ISSUE, { "lib/outer.rb" => "class Other\nend\n" }, trees::REOPENED, trees::NESTED, {}],
     ["a three-segment header, and its leading namespace appears",
      trees::DEEP, { "lib/wrap.rb" => "module Wrap\n  module A\n  end\nend\n" },
-     [%w[leaf.rb singleton(A::B::C)], %w[user.rb 2]],
+     [%w[leaf.rb singleton(Wrap::A::B::C)], %w[user.rb 2]],
      [%w[leaf.rb singleton(Wrap::A::B::C)], ["user.rb", "Dynamic[top]"]], {}],
     ["a compact `module` header",
      trees::ISSUE.merge("lib/leaf.rb" => trees::MOD_LEAF, "lib/user.rb" => trees::MOD_USER),
@@ -156,7 +158,7 @@ RSpec.describe "the fold's header anchors — incremental (#3538)" do
     write_tree("lib/user.rb" => AnchorTrees::USER.sub("Outer::Leaf.new.run", "Outer::Leaf.new.run.succ"))
     second, warm, analysed = process_run(config)
     expect(second).to eq(cold_run(config))
-    expect(dumped(second)).to eq([%w[leaf.rb singleton(Outer::Leaf)], %w[user.rb 3]])
+    expect(dumped(second)).to eq([%w[leaf.rb singleton(Wrap::Outer::Leaf)], %w[user.rb 3]])
     expect([warm, analysed]).to eq([true, ["user.rb"]])
   end
 
@@ -199,6 +201,22 @@ RSpec.describe "the fold's header anchors — incremental (#3538)" do
     expect(warm).to be(false)
     expect(second).to eq(cold_run(config))
     expect(anchors_in_snapshot(config)).to eq(AnchorTrees::ANCHORED)
+  end
+
+  # A snapshot of the schema before this one carries no anchors, and its cached answers were typed without the
+  # comparison: it must not be served. Written here by a run under the previous schema number.
+  it "starts cold from a snapshot written under the previous schema" do
+    write_tree(AnchorTrees::ISSUE)
+    config = config_for
+    current = Rigor::Cache::IncrementalSnapshot::SCHEMA
+    stub_const("Rigor::Cache::IncrementalSnapshot::SCHEMA", 55)
+    process_run(config)
+    expect(process_run(config)[1]).to be(true)
+
+    stub_const("Rigor::Cache::IncrementalSnapshot::SCHEMA", current)
+    second, warm = process_run(config)
+    expect(warm).to be(false)
+    expect(second).to eq(cold_run(config))
   end
 
   # The issue's own steps, through the command: `.rigor.yml`, the default snapshot under `.rigor/`, relative paths.

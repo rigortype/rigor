@@ -1,12 +1,16 @@
 # frozen_string_literal: true
 
-# Issue #3538 (ADR-134 slice F4) — a file names its own classes as the cross-file fold names them.
+# Issue #3538 (ADR-134 slice F4) — a file's declaration table names its classes as the cross-file fold names them.
 #
 # `class Outer::Leaf` inside `module Wrap` reopens `::Outer::Leaf` when the project declares `Outer` and no
 # `Wrap::Outer` (#722 residue 2). The fold settles that and publishes one row per header it re-anchored
 # (`Scope::DiscoveryIndex#header_anchors`). The per-file build reads the row in place of adjudicating the header
-# against the class names its scope carries, and the evaluator opens the header's body as the class the row names:
-# `self` there was `Wrap::Outer::Leaf`, a class no project table holds.
+# against the class names its scope carries.
+#
+# The anchors do not decide what `self` is in the header's body. The fold reads project source alone, and a
+# `Wrap::Outer` that exists only in a signature, in a file outside `paths:` or through `const_set` exists at
+# runtime: a body evaluated as `Outer::Leaf` there reported on a correct program. The body keeps its per-node
+# `self` until the adjudication resolves the namespace through RBS and the environment (#3618).
 
 require "spec_helper"
 require "fileutils"
@@ -27,93 +31,83 @@ RSpec.describe "a compact header the fold re-anchored (#3538)" do
     end
   end
 
-  def dumps_for(files)
-    write_project(files)
-    configuration = Rigor::Configuration.new(
-      Rigor::Configuration::DEFAULTS.merge("paths" => %w[lib], "workers" => 0)
-    )
-    diagnostics = guarded_run(
-      Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil), %w[lib]
-    ).diagnostics
-    diagnostics.select { |d| d.qualified_rule == "dump.type" }
-               .sort_by { |d| [d.path, d.line] }.map { |d| d.message.delete_prefix("dump_type: ") }
-  end
-
   around do |example|
     Dir.mktmpdir("rigor-compact-anchor-") { |dir| Dir.chdir(dir) { example.run } }
   end
 
-  let(:outer) { "class Outer\n  def helper = 1\n  class Leaf\n    SHARED = :shared\n  end\nend\n" }
+  def diagnostics_for(files, signature: nil, extra: {})
+    write_project(files)
+    extra.each do |path, source|
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, source)
+    end
+    if signature
+      FileUtils.mkdir_p("sig")
+      File.write(File.join("sig", "wrap.rbs"), signature)
+    end
+    configuration = Rigor::Configuration.new(
+      Rigor::Configuration::DEFAULTS.merge("paths" => %w[lib], "workers" => 0)
+    )
+    guarded_run(Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil), %w[lib]).diagnostics
+  end
+
+  let(:outer) { "class Outer\n  class Leaf\n    def name = :sym\n  end\nend\n" }
   let(:leaf) do
     <<~RUBY
       module Wrap
-        HELP = :help
         class Outer::Leaf
           Rigor::Testing.dump_type(self)
-          COMPUTED = [1, 2].map { |x| x + 1 }
-          def initialize
-            @name = "n"
-          end
-          def self.bump = (@@count = 1)
           def run = 2
-          def again
+          def go
             Rigor::Testing.dump_type(self)
-            Rigor::Testing.dump_type(run)
-            Rigor::Testing.dump_type(COMPUTED)
-            Rigor::Testing.dump_type(@name)
-            Rigor::Testing.dump_type(@@count)
-            Rigor::Testing.dump_type(HELP)
-          end
-          class Inner
-            Rigor::Testing.dump_type(self)
-            def shared = Rigor::Testing.dump_type(SHARED)
+            name.upcase + run.to_s
           end
         end
       end
     RUBY
   end
 
-  it "names `self` in the body, in a def and in a nested class as the class Ruby reopens" do
-    expect(dumps_for("outer.rb" => outer, "leaf.rb" => leaf))
-      .to eq(["singleton(Outer::Leaf)", "Outer::Leaf", "2", "[2, 3]", '"n"', "1", ":help",
-              "singleton(Outer::Leaf::Inner)", ":shared"])
+  def dumps_of(diagnostics)
+    diagnostics.select { |d| d.qualified_rule == "dump.type" }.map { |d| d.message.delete_prefix("dump_type: ") }
   end
 
-  # The nesting's own namespace is declared, so the fold settles no row and the header keeps its per-node name.
-  it "keeps the nested name when the project declares the namespace in the nesting" do
-    wrap = "module Wrap\n  class Outer\n  end\nend\n"
-
-    expect(dumps_for("outer.rb" => outer, "wrap.rb" => wrap, "leaf.rb" => leaf))
-      .to eq(["singleton(Wrap::Outer::Leaf)", "Wrap::Outer::Leaf", "2", "[2, 3]", '"n"', "1", ":help",
-              "singleton(Wrap::Outer::Leaf::Inner)", "Dynamic[top]"])
+  def findings_of(diagnostics)
+    diagnostics.reject { |d| d.qualified_rule == "dump.type" }.map { |d| [d.qualified_rule, d.message] }
   end
 
-  it "keeps the nested name when the project declares no top-level class to fall through to" do
-    expect(dumps_for("leaf.rb" => leaf).first).to eq("singleton(Wrap::Outer::Leaf)")
+  # Flip this when #3618 resolves the namespace through RBS and the environment: the body is then `Outer::Leaf`.
+  it "keeps the per-node `self` in the body of a header the fold re-anchored" do
+    diagnostics = diagnostics_for({ "outer.rb" => outer, "leaf.rb" => leaf })
+
+    expect(dumps_of(diagnostics)).to eq(["singleton(Wrap::Outer::Leaf)", "Wrap::Outer::Leaf"])
+    expect(findings_of(diagnostics)).to eq([])
   end
 
-  # One file opens the class by both spellings, so the per-file ivar table holds an entry under each name.
-  it "joins the ivars of a class the file opens by its own name and by the re-anchored header" do
-    both = <<~RUBY
-      class Outer::Leaf
-        def initialize
-          @direct = 1
-        end
-      end
-      module Wrap
-        class Outer::Leaf
-          def setup
-            @anchored = :a
-          end
-          def read
-            Rigor::Testing.dump_type(@direct)
-            Rigor::Testing.dump_type(@anchored)
-          end
-        end
-      end
-    RUBY
+  # The three ways a `Wrap::Outer` exists at runtime that the fold does not read. Ruby opens `Wrap::Outer::Leaf`
+  # in each, whose `name` is a String, so `name.upcase + run.to_s` is correct; evaluated as `Outer::Leaf`, whose
+  # `name` is a Symbol, it reported `undefined method '+'`.
+  describe "a namespace the fold does not read" do
+    let(:vendored) { "module Wrap\n  class Outer\n    class Leaf\n      def name = \"gem\"\n    end\n  end\nend\n" }
 
-    expect(dumps_for("outer.rb" => "class Outer\nend\n", "leaf.rb" => both)).to eq(["1", ":a?"])
+    it "reports nothing when a file outside the paths declares it" do
+      diagnostics = diagnostics_for({ "outer.rb" => outer, "leaf.rb" => leaf },
+                                    extra: { "vendor_lib/wrap_outer.rb" => vendored })
+
+      expect(findings_of(diagnostics)).to eq([])
+    end
+
+    it "reports nothing when a signature declares it" do
+      signature = "module Wrap\n  class Outer\n    class Leaf\n      def name: () -> String\n    end\n  end\nend\n"
+
+      expect(findings_of(diagnostics_for({ "outer.rb" => outer, "leaf.rb" => leaf }, signature: signature)))
+        .to eq([])
+    end
+
+    it "reports nothing when `const_set` creates it" do
+      wrap = "module Wrap\n  const_set(:Outer, Class.new { const_set(:Leaf, Class.new { def name = \"gem\" }) })\nend\n"
+
+      expect(findings_of(diagnostics_for({ "outer.rb" => outer, "wrap.rb" => wrap, "leaf.rb" => leaf }))).to eq([])
+    end
   end
 
   # ADR-134 I4, for the names: the classes a per-file index gives the file's own headers are the ones the fold

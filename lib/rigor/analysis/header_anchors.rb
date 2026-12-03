@@ -13,10 +13,11 @@ module Rigor
     # `Outer::Leaf` to that file, and the header's own file is unchanged.
     #
     # So the rows are stored and compared whole. The fold that settles them runs inside a run, so the comparison is
-    # made after one, and a move re-analyses the project: it re-keys a class in every table at once (its defs,
+    # made after one, and a move re-analyses the project (a baseline run over the session's restored seed bundles,
+    # which answers as such a run does): it re-keys a class in every table at once (its defs,
     # ancestry, visibilities, constants and marks, and the classes nested under it), and each of those tables has
-    # its own reader edge. Rows move only when a declaration of the namespace a compact header resolves through
-    # appears in or vanishes from the project.
+    # its own reader edge. Rows move when a declaration of the namespace a compact header resolves through appears
+    # in or vanishes from the project, and when a re-anchored header is itself added or removed.
     #
     # `rows` is nil when the anchors are unknown: a payload written without them, or a runner whose discovery never
     # ran.

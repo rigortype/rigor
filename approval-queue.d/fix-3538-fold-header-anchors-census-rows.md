@@ -15,11 +15,10 @@ until the file is regenerated. The lane's brief authorised no gate row.
 
 ## Options and trade-offs
 
-- **Regenerate the census (taken).** `RIGOR_REGENERATE_GATES=1` wrote one entry: five files under `reads:` and
+- **Regenerate the census (taken).** `RIGOR_REGENERATE_GATES=1` wrote one entry: four files under `reads:` and
   four under `copies:`. The scan matches the member's name, so it lists the session, the snapshot payload and
-  `Analysis::HeaderAnchors`, which read the runner's and the payload's field of the same name, beside the two that
-  read the discovery table (`statement_evaluator.rb` through `Scope#header_anchors`, and `runner.rb`, which seeds
-  it).
+  `Analysis::HeaderAnchors`, which read the runner's and the payload's field of the same name, beside `runner.rb`,
+  which seeds the discovery table.
 - **Name the session's copy differently** so the scan lists fewer files. The code would take a name it has only
   because of the gate.
 - **Stop and ask.** #3462 added a member with its census entry in the same way, so the row is not on the serious

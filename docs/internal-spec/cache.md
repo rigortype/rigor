@@ -1652,11 +1652,14 @@ folded, `{}` when it re-anchored no header.
 
 Every run folds the anchors in its discovery pass, a narrowed run included. A recheck compares the table its
 runner folded with the stored one after the run, and when they differ and the recheck served any file it
-re-baselines, which `--incremental` reports as cold. The whole project is re-analysed, not a closure: a moved
+re-baselines, which `--incremental` reports as cold. The re-baseline is a baseline run over the session's
+restored seed bundles, so it answers as such a run does, which is not in every case what a run with no
+snapshot answers. The whole project is re-analysed, not a closure: a moved
 row re-keys a class in every table at once (its defs, ancestry, visibilities, constants and marks, and the
 classes nested under it), and each of those tables has its own reader edge. Equal tables prove no row moved,
 whichever files declare the names behind them: a declaration that moves from one file to another leaves the
-narrowed run as it is.
+narrowed run as it is. A row also moves when a re-anchored compact header is itself added to or removed
+from the project, which re-analyses the project the same way.
 
 A payload with no anchors (nil), or a runner whose discovery never ran, is unknown and re-baselines the same
 way. The fold runs in the coordinator before the pool splits, so the comparison is the same in pool mode.

@@ -172,8 +172,6 @@ module Rigor
         class_ivars = DeclaredParamWrites.with_writer_scope(ivar_writer_scope) do
           ClassIvarIndex.build_class_ivar_index(root, seeded_scope, declared_ivar_types: declared_ivar_types)
         end
-        anchors = default_scope.header_anchors
-        class_ivars = alias_anchored_names(class_ivars, anchors)
         seeded_scope = seeded_scope.with_discovery(seeded_scope.discovery.with(class_ivars: class_ivars))
 
         # Slice 7 phase 6. Same pre-pass shape for cvars (per class) and globals (program-wide). Globals are also
@@ -190,7 +188,6 @@ module Rigor
         class_cvars = MutatedCarrierWidening.widen_mutated_cvars(
           ClassCvarCensus.build_class_cvar_index(root, seeded_scope), *mutations.values_at(:cvars, :cvar_elements)
         )
-        class_cvars = alias_anchored_names(class_cvars, anchors)
         seeded_scope = seeded_scope.with_discovery(seeded_scope.discovery.with(class_cvars: class_cvars))
         seeded_scope = ProgramGlobals.seed_program_globals(root, seeded_scope)
 
@@ -206,7 +203,6 @@ module Rigor
           ConstantTables.build_in_source_constants(root, seeded_scope),
           *mutations.values_at(:constants, :constant_elements)
         )
-        in_source_constants = alias_anchored_names(in_source_constants, anchors)
         seeded_scope = seed_constant_tables(seeded_scope, default_scope, in_source_constants, root)
         seeded_scope = PublishedConstantIvars.seed_published_constant_ivars(seeded_scope, root)
         seeded_scope = PublishedConstantCvars.seed_published_constant_cvars(seeded_scope, root)
@@ -7127,38 +7123,6 @@ module Rigor
           table[recorded] = bucket if bucket && !table.key?(recorded)
         end
         table
-      end
-
-      # Issue #3538 — a per-file table keyed by class name (or by a constant's qualified name), with each entry under
-      # a re-anchored compact header also filed under the name the fold settled for it.
-      #
-      # The evaluator names such a class as the fold does (`StatementEvaluator#anchored_header`), so it asks these
-      # tables for `Outer::Leaf`, while the census walks that build them key each class by its per-node prefix
-      # (`Wrap::Outer::Leaf`). The three tables this is applied to (`class_ivars`, `class_cvars` and the typed
-      # in-source constants) are built for the analysed file alone, so no project seed holds the entry under the
-      # settled name the way it does for the def, method and ancestry tables. The entry keeps its per-node key too:
-      # the census scopes and the walks that name a class by its prefix still find it there.
-      #
-      # An entry the settled name already holds (the file also opens the class by its own name) is joined: a Hash
-      # of member types unions per member, and a single type is replaced by the arriving one.
-      def alias_anchored_names(table, anchors)
-        return table if anchors.empty? || table.empty?
-
-        aliased = nil
-        table.each do |name, entry|
-          settled = rename_compact_name(anchors, name)
-          next if settled == name
-
-          aliased ||= table.dup
-          sitting = aliased[settled]
-          aliased[settled] =
-            if sitting.is_a?(Hash) && entry.is_a?(Hash)
-              sitting.merge(entry) { |_member, a, b| Type::Combinator.union(a, b) }.freeze
-            else
-              entry
-            end
-        end
-        aliased ? aliased.freeze : table
       end
 
       def header_nesting_alternatives(entries)

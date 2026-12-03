@@ -236,9 +236,7 @@ module Rigor
       # 56: ADR-134 slice F4, issue #3538 — the payload gains `header_anchors`, the compact headers the cross-file
       # fold re-anchored at the run that wrote the snapshot (`{name by nesting => settled name}`), which a recheck
       # compares with the ones it folds; a move re-analyses the project. A pre-56 blob carries none, which reads as
-      # unknown and so re-analyses the project too; the gate rejects it and the next run is cold. The fold also
-      # hands the rows to the per-file build, so a file's own tables name a re-anchored class as the project's do,
-      # which moves the answers cached for such a file.
+      # unknown and so re-analyses the project too; the gate rejects it and the next run is cold.
       SCHEMA = 56
 
       # The persisted per-file state.

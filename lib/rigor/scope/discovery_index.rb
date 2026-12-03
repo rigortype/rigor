@@ -513,10 +513,11 @@ module Rigor
         # Issue #3538 (ADR-134 slice F4) — `{name a compact header has by its nesting => name the fold settled}`,
         # one row per header the fold re-anchored (`class Outer::Leaf` inside `module Wrap`, where the project
         # declares `Outer` and no `Wrap::Outer`: `"Wrap::Outer::Leaf" => "Outer::Leaf"`). The adjudication reads
-        # every declared name of the project, so it is the fold's alone: the per-file build and the evaluator read
-        # the row and never adjudicate a header themselves, which is what makes a file name its own classes as the
-        # fold names them. Keyed by name and not by path because the adjudication is: two files writing the same
-        # header get the same row. Empty for a scope no fold seeded, which keeps every header's per-node name.
+        # every declared name of the project, so it is the fold's alone: the per-file build reads the row and never
+        # adjudicates a header itself, which is what makes a file's declaration table name its classes as the fold
+        # names them. The evaluator does not read it: a header's body keeps its per-node `self` (#3618). Keyed by
+        # name and not by path because the adjudication is: two files writing the same header get the same row.
+        # Empty for a scope no fold seeded, which keeps every header's per-node name.
         header_anchors: EMPTY_TABLE,
         discovered_includes: EMPTY_TABLE,
         # Issue #1123 — `{qualified class or module name => [module names it `prepend`s, as written]}`,

@@ -230,4 +230,7 @@ class Folds
   def fold_self: [T] (T) { () [self: T] -> T } -> T
   def sng2: [T] (singleton(T), singleton(T)) { (T) -> void } -> T
   def rng_pair: [A, B] (Range[A]) -> A
+  def opt_t: [T] (?T, Integer) -> T?
+  def rest_t: [T] (*Integer, T) -> T
+  def opt_class: [T] (?singleton(T), untyped) { (T) -> void } -> void
 end

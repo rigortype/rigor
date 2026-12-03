@@ -320,6 +320,16 @@ module DispatchParity
       diagnostics: ["call.wrong-arity: wrong number of arguments to `sum' on Enumerator (given 2, expected 0..1)"]
     },
     type_var_interface_bound_singleton: { dumps: ["Dynamic[top]", "Dynamic[top]"] },
+    # #3532 (3487-B3): an argument binds the variable of the parameter Ruby lands it in, or nothing.
+    type_var_optional_skipped: { dumps: ["Dynamic[top]?"] },
+    type_var_optional_filled: { dumps: ["\"s\"?"] },
+    type_var_trailing: { dumps: ["\"s\""] },
+    type_var_splat: { dumps: ["Dynamic[top]"] },
+    type_var_arity: {
+      dumps: ["Dynamic[top]"],
+      diagnostics: ["call.wrong-arity: wrong number of arguments to `vt' on K (given 1, expected 2)"]
+    },
+    singleton_optional_skipped: { dumps: ["Dynamic[top]"] },
     reach_arms_guard: { dumps: ["Dynamic[top]"] }
   }.freeze
 

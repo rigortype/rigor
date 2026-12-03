@@ -138,7 +138,7 @@ module SlotLandingSites
     # `(r, 0, false, p)` as `(r + p, 0, false, 0)`, which lands every count the same way, so those rows restate
     # the all-required ones for both binding adapters and for the overload selector's.
     def compare_bindings(spell, arguments)
-      tally(SlotOracle.demands(required: 0..2).product((1..5).to_a), exact: false) do |demand, count|
+      tally(SlotOracle.demands(required: 0..2).product((1..5).to_a)) do |demand, count|
         want = LANDING.fixed(count, *demand, strict: true)&.first
         next if want.nil?
 

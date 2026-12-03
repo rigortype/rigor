@@ -15,11 +15,6 @@ RSpec.describe "the slot landing sites table" do
   # The report is the PR's evidence, printed once after the adapters have run; it reads no example state.
   after(:context) { SlotLandingSites.print_report if ENV["SLOT_ORACLE_REPORT"] } # rubocop:disable RSpec/BeforeAfterAll
 
-  let(:landing) { Rigor::Inference::SlotLanding }
-  let(:absent) { Rigor::Inference::SlotLanding::ABSENT }
-  let(:combinator) { Rigor::Type::Combinator }
-  let(:string) { combinator.nominal_of("String") }
-
   it "has an adapter for every row and a row for every adapter" do
     harness = SlotLandingSites.harness
 
@@ -38,28 +33,6 @@ RSpec.describe "the slot landing sites table" do
       expect(measured).to eq(pinned), "first disagreements: #{disagreements.first(3).inspect}"
       expect(disagreements.empty?).to be(!stale)
       expect(row.key?("disagrees") && row.key?("witness")).to be(stale)
-    end
-  end
-
-  # The stale rows' witnesses, as their issues spell them: the site's answer today beside the kernel's. The PR that
-  # fixes a site deletes its witness with the row's pins.
-  describe "the witnesses" do
-    it "#3532: an optional type variable binds the argument a trailing positional receives" do
-      method_type = RBS::Parser.parse_method_type("[T] (?T, Integer) -> T?")
-      argument = combinator.constant_of(1)
-      bindings = SlotLandingSites::TYPE_VAR_BINDING.send(:arg_type_var_bindings, method_type, {}, [argument])
-
-      expect(bindings).to eq(T: argument)
-      expect(landing.fixed(1, 0, 1, false, 1, strict: true)).to eq([[absent, 0], nil])
-    end
-
-    it "#3532: an optional `singleton(T)` binds the class a trailing positional receives" do
-      method_type = RBS::Parser.parse_method_type("[T] (?singleton(T), Integer) -> T?")
-      bindings = SlotLandingSites::TYPE_VAR_BINDING.send(
-        :singleton_bindings, method_type, method_type.type, [combinator.singleton_of("String")], [:T], {}, nil
-      )
-
-      expect(bindings).to eq(T: string)
     end
   end
 end

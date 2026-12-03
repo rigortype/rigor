@@ -131,6 +131,38 @@ RSpec.describe Rigor::Plugin::Loader do
     end
   end
 
+  # A spec's fake requirer can record its fake class under a real gem's name (the topological-sort examples in
+  # loader_spec.rb do, through a `stub_const` that ends with the example). Once the real gem is loaded, a
+  # re-load serves the gem's own class, never the fake.
+  describe "a real gem whose memo a fake requirer overwrote" do
+    it "loads the gem's own plugin class" do
+      require described_class.bundled_plugin_path("rigor-activerecord")
+      Rigor::Plugin.unregister!
+      fake = Class.new(Rigor::Plugin::Base) { manifest(id: "activerecord", version: "0.0.0") }
+      stub_const("Zz3639FakeActiverecordPlugin", fake)
+      configuration = Rigor::Configuration.new(
+        Rigor::Configuration::DEFAULTS.merge("plugins" => ["rigor-activerecord"])
+      )
+      services = Rigor::Plugin::Services.new(reflection: Rigor::Reflection, type: Rigor::Type::Combinator,
+                                             configuration: configuration)
+      fake_requirer = lambda { |_name|
+        Rigor::Plugin.register(fake)
+        true
+      }
+      expect(described_class.load(configuration: configuration, services: services, requirer: fake_requirer)
+               .plugins.map(&:class)).to eq([fake])
+      hide_const("Zz3639FakeActiverecordPlugin")
+      Rigor::Plugin.unregister!
+
+      registry = described_class.load(configuration: configuration, services: services)
+
+      expect(registry.load_errors).to be_empty
+      expect(registry.plugins.map(&:class)).to eq([Rigor::Plugin::Activerecord])
+    ensure
+      Rigor::Plugin.unregister!
+    end
+  end
+
   # The same no-op `require` outside the suite: `rigor-sassc` requires `rigor-ffi` itself, so a project listing
   # `rigor-sassc` before `rigor-ffi` reached the `rigor-ffi` entry with its `require` already satisfied and no
   # memo entry under that gem name, and lost the FFI plugin to "did not register any plugin".

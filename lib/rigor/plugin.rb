@@ -93,15 +93,15 @@ module Rigor
       # no-ops and the newly-registered delta is empty, passing `loaded_from`, the file that `require` resolved
       # to; so the gem loads as it did the first time whatever an earlier `unregister!` did.
       #
-      # The classes are the memo's when the loader recorded the gem's first load. When it did not (the gem was
-      # required directly, before any loader ran), they are the registered classes defined under
+      # The classes are the memo's when the loader recorded the gem's first load and they are still reachable by
+      # name. When it did not (the gem was required directly, before any loader ran), or recorded only a spec's
+      # fake, they are the registered classes defined under
       # `loaded_from`'s directory, the gem's `lib/`, and the memo records them. An id another class has taken
       # since is left to that class and omitted from the answer; an id recorded without a class (a spec
       # recording ids it never registered) is returned only when the registry holds it.
       def restore_gem_registration(gem_name, loaded_from)
         @mutex.synchronize do
-          memo = @gem_registrations[gem_name.to_s] || registrations_defined_under(File.dirname(loaded_from))
-          @gem_registrations[gem_name.to_s] ||= memo unless memo.empty?
+          memo = trusted_memo(gem_name.to_s, loaded_from)
           memo.filter_map do |id, plugin_class|
             @registered[id] ||= plugin_class if plugin_class
             id if @registered.key?(id) && (plugin_class.nil? || @registered[id] == plugin_class)
@@ -122,6 +122,28 @@ module Rigor
       end
 
       private
+
+      # The memo entry for `gem_name`, keeping only the classes still reachable by name. A spec's fake (an
+      # anonymous class, or a `stub_const` the example has since reset) can be recorded under a real gem's
+      # name through an injected requirer, and must not be served once the real gem is loaded. When no
+      # recorded class survives, the registered classes defined under the gem's `lib/` stand in and replace
+      # the entry. Called under `@mutex`.
+      def trusted_memo(gem_name, loaded_from)
+        memo = (@gem_registrations[gem_name] || {}).select { |_, klass| klass.nil? || reachable_by_name?(klass) }
+        return memo unless memo.values.compact.empty?
+
+        scanned = registrations_defined_under(File.dirname(loaded_from))
+        return memo if scanned.empty?
+
+        @gem_registrations[gem_name] = scanned
+      end
+
+      def reachable_by_name?(klass)
+        name = klass.name
+        !name.nil? && Object.const_get(name).equal?(klass)
+      rescue NameError
+        false
+      end
 
       # `id => class` for the classes in {@named_registrations} whose source file is under `dir`. Called under
       # `@mutex`. Both sides are compared as real paths: `require` records the path it was given while

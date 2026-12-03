@@ -142,16 +142,19 @@ module Rigor
       #
       # Both chains are read whichever side is asked about: a `def` in `included do` lands on the includer's
       # instance side and a `def self.x` there on its singleton, whichever table the handle files it under. An
-      # external entry the project declares is read under every name it may resolve to.
+      # external entry the project declares is read under every name it may resolve to. Where either chain is cut
+      # at its budget the module may sit past the cut, so every block definition of the name stands.
       def block_definers(class_name, name, scope:)
-        blocks = ownerless(name).block_definitions
-        return EMPTY if blocks.empty?
+        owners = ownerless(name).block_definitions.flat_map(&:owners).uniq
+        return EMPTY if owners.empty?
 
-        on_chain = SIDE_KINDS.keys.flat_map do |side|
-          entries = Scope::ResolutionChain.for(scope, class_name.to_s, side, :methods).entries
-          entries.flat_map { |entry| entry.external? ? [entry.declared_name(scope), *entry.candidates] : [entry.name] }
+        chains = SIDE_KINDS.keys.map { |side| Scope::ResolutionChain.for(scope, class_name.to_s, side, :methods) }
+        return owners.freeze if chains.any?(&:truncated?)
+
+        on_chain = chains.flat_map(&:entries).flat_map do |entry|
+          entry.external? ? [entry.declared_name(scope), *entry.candidates] : [entry.name]
         end
-        blocks.flat_map(&:owners).select { |id| on_chain.include?(id.owner) }.uniq.freeze
+        owners.select { |id| on_chain.include?(id.owner) }.freeze
       end
 
       private

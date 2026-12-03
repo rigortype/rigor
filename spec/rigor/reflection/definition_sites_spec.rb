@@ -393,6 +393,23 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
     end
   end
 
+  describe "#block_definers on a chain cut at its budget" do
+    # The cut may hide the concern while its includer sits ahead of the hit, so nothing proves the block's `def`
+    # lands elsewhere.
+    it "names every block definition of the name, and withholds `closed?`" do
+      project = project("#{DefinitionWitnessFixtures::CHAIN_OF_102}class K101; def near = 1; end\n" \
+                        "module Far\n  extend ActiveSupport::Concern\n  included do\n    def near = 2\n  end\nend\n")
+      sites = project.sites
+      expect(sites.block_definers("K101", :near, scope: project.scope).map(&:to_s)).to eq(["Far#near"])
+      expect(sites.block_definers("K0", :near, scope: project.scope)).to eq([])
+      definers = %w[K101 K0].map do |klass|
+        found = Rigor::Reflection.method_definers(klass, :near, kind: :instance, scope: project.scope, sites: sites)
+        [found.known?, found.closed?]
+      end
+      expect(definers).to eq([[true, false], [false, false]])
+    end
+  end
+
   describe "Reflection.method_definers with the site reader" do
     def verdicts(project, klass, name = :greet, side = :instance)
       by_name = Rigor::Reflection.method_definers(klass, name, kind: side, scope: project.scope)

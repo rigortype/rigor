@@ -2277,7 +2277,14 @@ module Rigor
       # floor asks it per call on a literal-shaped local, and the uncached answer builds a new list each time.
       def instance_ancestor_names(class_name)
         table = (@state[:instance_ancestor_names] ||= {})
-        table[class_name] ||= ancestor_names_for(class_name)
+        kept = table[class_name]
+        return kept if kept
+
+        names = ancestor_names_for(class_name)
+        # An empty answer is an unknown class or a build that raised, and is asked again rather than kept. The
+        # floor's carriers (Array, Hash, String, Set) always answer themselves at least, so no spec reaches it.
+        table[class_name] = names unless names.empty?
+        names
       end
 
       def build_outside_core_instance_methods(class_name)

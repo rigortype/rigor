@@ -41,7 +41,8 @@ module Rigor
     # seams follow it to `a`.
     #
     # The floor is applied twice. {.floor} runs with the other post-call effects of a call the evaluator runs as a
-    # statement or types as a value, so a later operand of the same statement reads the floor. {.after_statement}
+    # statement or types as a value, so what the evaluator runs from the scope that call leaves reads the floor
+    # (the body of a conditional whose condition holds the call). {.after_statement}
     # then reads every call the statement holds, where no post-call effect runs: an operand the evaluator types as a
     # pure value (`puts(a.frob!)`, `[a.frob!]`, `puts(c ? a.frob! : 1)`), and the body of a block or lambda, whose
     # scope ends with it (a captured local floors after the statement that holds the closure, ADR-135 WD6).
@@ -51,7 +52,10 @@ module Rigor
     # frozen receiver floors too, a String under `# frozen_string_literal: true` included: the frozen proof is
     # ADR-135 S3's (WD11).
     #
-    # Not covered: a method put on the core class by a string `class_eval` or by a `Module.new { def … }` given to
+    # Not covered: a later operand of the same statement, which still reads the fact from before the call
+    # (`puts(a.frob!, a.last.bytesize)`), since the evaluator types the operands of a call from one scope and the
+    # floor lands after the statement (#3558: it needs the scope threaded through operand typing); a method put on
+    # the core class by a string `class_eval` or by a `Module.new { def … }` given to
     # `prepend` or `include` (#3654); a `Binding` kept in an instance variable or returned and used by another
     # method, a frame write that rebinds a local to a value of another class, a use in a loop or block body read
     # before it on a later iteration, and the argument hand-off (ADR-135 S3, #3558).

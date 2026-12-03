@@ -334,6 +334,21 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
 
+    # A branch the evaluator runs itself is not read again after the statement: the floor it took joins with the
+    # path that skipped it.
+    it "joins the floor of a branch run as a statement with the path around it" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]] | [1]"])
+        #{grower}
+        def run(c)
+          a = [1]
+          if c
+            a.grow!
+          end
+          dump_type(a)
+        end
+      RUBY
+    end
+
     it "floors a captured local after the statement that holds the block or lambda" do
       expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 2)
         #{grower}

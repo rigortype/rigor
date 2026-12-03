@@ -135,8 +135,8 @@ module Rigor
       # It is {.callee_block_floor} for every carrier but a closed hash shape with at least one key, which keeps its
       # keys, stays closed, and keeps each key's presence (a required key stays required, an optional one optional)
       # while every value goes gradual: `{ name: "x", age: 3 }` reads `{ name: Dynamic[top], age: Dynamic[top] }`.
-      # A literal String therefore reads the nominal `String`, as it does under the callee floor. ADR-135 WD13's
-      # gradual String is not taken here: it moves the loop-store assertions of #3337, and is S3's to decide (#3558).
+      # A literal String therefore reads the nominal `String`, as it does under the callee floor, and not ADR-135
+      # WD13's gradual String: a mutation cannot change a String's class, so the nominal withdraws only the value.
       # The key set is kept on measurement, not on proof (ADR-135 WD6, "What the kept key set contradicts", #3646): a
       # callee that adds or removes a key leaves it stale. An empty closed shape is an emptiness witness and an open
       # shape already says keys may be missing, so both floor as {.callee_block_floor} floors them.

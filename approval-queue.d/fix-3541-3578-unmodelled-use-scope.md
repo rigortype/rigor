@@ -39,9 +39,14 @@ floor reaches, and four details the ADR leaves to the slice.
   precision pins: the nine `assert_type("Array[String?]", out)` of
   `spec/integration/fixtures/loop_store_reflective_write.rb` (#3337) read `Array[Dynamic[String]?]`, which is nine
   added rows on `spec/integration/fixtures`, and `bits` in the `ruby41_core_methods` snapshot read
-  `Dynamic[String]`. Taken: the callee floor's `String`, which moves no pin and is what slice M1 measured. Its
-  cost is the one WD13 names: a floored literal can fail a literal-typed String parameter on correct code. A
-  probe of that spelling reported nothing, and no such row appeared on `lib`, the integration fixtures or Redmine.
+  `Dynamic[String]`. Taken: the nominal `String`, which deviates from the literal text of WD6 and WD13. The
+  reason: a mutation cannot change a String's class, so the nominal withdraws only the value, which is the
+  content fact, and it moves no pin; it is also what slice M1 measured. WD13's reason for the gradual String is
+  that a nominal can fail a literal-typed String parameter on correct code. A probe of that
+  (`s = "asc"; s.zz_unknown; sort(s)` against an inline `("asc" | "desc") -> String`) reported nothing for
+  `sort(s)`, and no such row appeared on `lib`, the integration fixtures or Redmine, so the gradual String bought
+  no false-positive safety that was measured. The coordinator ruled for the nominal on 2026-12-04; ADR-135 is not
+  edited by this PR, and is amended only if this entry is rejected.
 - **A literal `local_variable_set`.** `binding.local_variable_set(:a, v)` kept `a`'s literal on master. Taken:
   floor the named local. A literal `local_variable_get` floors nothing, as #3578's acceptance asks.
 

@@ -11,8 +11,8 @@
 # - `find` is a list of alternatives (or `edits:`, a list of `{ find: }`, for a slip that takes several edits). Exactly one alternative matches, in exactly one file under
 #   `lib/rigor/inference/`, exactly `count` times (default 1); its `replace` (a `String#gsub` replacement) is applied
 #   to every match. The search covers the whole directory so a pure move keeps the anchor matching.
-# - `rule` names the `Reach::RULES` row (`spec/rigor/inference/method_dispatcher/dispatch_parity_spec.rb`) or the
-#   slip the mutant stands for. The letters A to K are the design record's eleven selection mutants
+# - `rule` names the `RbsDispatch::Reach::RULES` row (`lib/rigor/inference/method_dispatcher/rbs_dispatch.rb`) or
+#   the slip the mutant stands for. The letters A to K are the design record's eleven selection mutants
 #   (`docs/notes/20261202-v050-design-rbs-dispatch.md` § "What the corpora see"), M1 to S1 the red team's slips.
 module DispatchAnswerCensus
   DISTRIBUTION_LISTS = / +lists = ArgumentDistribution\.lists\(args\)\n/
@@ -32,7 +32,7 @@ module DispatchAnswerCensus
     {
       id: "A",
       rule: "union_or_supertype_argument: `distributed_argument_return` never distributes (#2379)",
-      find: [[/^( +)per_list = argument_distribution_matches\(resolved, chosen, args, lists, !block_type\.nil\?\)\n/,
+      find: [[/^( +)per_list = argument_distribution_matches\(resolved, chosen, args, lists, block_required\)\n/,
               "\\1per_list = nil\n"]]
     },
     {
@@ -44,7 +44,7 @@ module DispatchAnswerCensus
     {
       id: "C",
       rule: "keyword_trigger: the probe skips its keyword branch",
-      find: [[/(return agreed_keyword_block_params\(resolved, args, signature\)) if resolved\.keywords_last/,
+      find: [[/(return keyword_block_reach\(resolved, args\)) if resolved\.keywords_last/,
               "\\1 if false"]]
     },
     {
@@ -81,7 +81,7 @@ module DispatchAnswerCensus
     {
       id: "J",
       rule: "block_required: the return path selects with `block_required: false`",
-      find: [[/block_required: !block_type\.nil\?,(\n +environment: resolved\.environment\n +\)\n +return unselected_return)/,
+      find: [[/block_required:,(\n +environment: resolved\.environment\n +\)\n +return unselected_reach)/,
               "block_required: false,\\1"]]
     },
     {

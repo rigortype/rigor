@@ -218,7 +218,7 @@ RSpec.describe "Block-aware no-match overload fallback (#2429)", type: :runner d
     )
     resolved = dispatch::Resolved.for_return(definition, ["S", :singleton, []], context.receiver, {}, context, args,
                                              nil)
-    picked = dispatch.send(:argument_distribution_matches, resolved, nil, args, lists, true)
+    picked = dispatch::Reach.send(:argument_distribution_matches, resolved, nil, args, lists, true)
     expect(picked).to be_nil
   end
 end

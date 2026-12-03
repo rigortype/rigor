@@ -128,6 +128,38 @@ module Rigor
         dynamic_elements(value_pinned_collection?(widened) ? gradual_content(widened) : widened)
       end
 
+      # ADR-135 WD6 — the mutable-value floor: what `type` can still say once code the engine did not model has used
+      # the object. Member-wise on a `Union`, the identity on a type that carries no content fact, idempotent, and
+      # wider than its input.
+      #
+      # It is {.callee_block_floor} for every carrier but a closed hash shape with at least one key, which keeps its
+      # keys, stays closed, and keeps each key's presence (a required key stays required, an optional one optional)
+      # while every value goes gradual: `{ name: "x", age: 3 }` reads `{ name: Dynamic[top], age: Dynamic[top] }`.
+      # A literal String therefore reads the nominal `String`, as it does under the callee floor, and not ADR-135
+      # WD13's gradual String: a mutation cannot change a String's class, so the nominal withdraws only the value.
+      # The key set is kept on measurement, not on proof (ADR-135 WD6, "What the kept key set contradicts", #3646): a
+      # callee that adds or removes a key leaves it stale. An empty closed shape is an emptiness witness and an open
+      # shape already says keys may be missing, so both floor as {.callee_block_floor} floors them.
+      def mutable_value_floor(type)
+        case type
+        when Type::Union then Type::Combinator.union(*type.members.map { |member| mutable_value_floor(member) })
+        when Type::HashShape
+          type.closed? && !type.pairs.empty? ? gradual_values(type) : callee_block_floor(type)
+        else callee_block_floor(type)
+        end
+      end
+
+      # The closed shape `shape` with every value gradual and each key's presence, and read-only mark, as it was.
+      def gradual_values(shape)
+        return shape if shape.pairs.each_value.all? { |value| gradual_top?(value) }
+
+        Type::HashShape.new(
+          shape.pairs.transform_values { DynamicOrigin.untyped(FLOOR) },
+          required_keys: shape.required_keys, optional_keys: shape.optional_keys,
+          read_only_keys: shape.read_only_keys, extra_keys: shape.extra_keys
+        )
+      end
+
       # Issue #2296 — `type` after a callee that grows the parameter through a Set-only adder (`s.add(x)`,
       # `s.merge(xs)`): a Set carrier takes one unknown store, and anything else, a Hash under `merge` included, is
       # returned as nil (unchanged).

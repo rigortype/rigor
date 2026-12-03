@@ -82,9 +82,12 @@ RSpec.describe "ADR-72 ActiveSupport overlay — core_ext/enumerable and core_ex
     RUBY
 
     expect(result.diagnostics.map(&:qualified_rule).grep(/\Acall\./)).to be_empty
+    # Issue #3541 — a library signature says what a method returns, not what it does to its receiver, so the
+    # local floors after the first such call: each later read here is of the floored local. The first dump is the
+    # reader's own answer and is unchanged.
     expect(dumps(result)).to eq(
-      ["Array[2 | 4 | 6]", "Array[2 | 4 | 6]", "Array[2 | 4 | 6]", "Array[2 | 4 | 6]",
-       "2 | 4 | 6 | nil", "2 | 4 | 6 | nil", "Hash[Dynamic[top], Dynamic[top]]", "bool"]
+      ["Array[2 | 4 | 6]", "Array[Dynamic[Integer]]", "Array[Dynamic[Integer]]", "Array[Dynamic[Integer]]",
+       "Dynamic[Integer]?", "Dynamic[Integer]?", "Hash[Dynamic[top], Dynamic[top]]", "bool"]
     )
   end
 

@@ -44,8 +44,6 @@ open_issues:
   3172: Non-local content mutation is missed through an alias, an element receiver, an argument pass, or a def
   3331: "Callee floor: a hash shape handed to a call on an untyped receiver keeps its shape, lone or in a union"
   3351: "Known limitation: the non-empty-array fact can be stale after a mutation through an unlinked alias"
-  3541: A receiver call the mutator tables do not list keeps the receiver's content fact
-  3578: A string eval or an ERB template given binding keeps every local's content fact
   3630: "Unique-borrow floor: two call results, a callee default alias and a constant holder keep the argument precise"
 
 # Rules a `withheld(rule)` row may name: the floor that gave up the precise fact.
@@ -67,4 +65,9 @@ withheld_rules:
   unique-borrow-floor: >-
     #3534. An argument another slot of the same call may reach (a second argument, a copy, the receiver, a captured
     block) is bound in the callee at the gradual floor of what it held (AliasMutationFloor.shared_slots).
+  mutable-value-floor: >-
+    ADR-135 WD6, #3541 and #3578. A local used by code the engine did not model (a receiver call its core class does
+    not answer or a project definer voids, a per-object definition, frame access) takes the mutable-value floor: a
+    closed hash shape keeps its keys with gradual values, any other carrier its gradual nominal
+    (Inference::UnmodelledUse).
   grown-floor: "#2555. A synthesised carrier under a remover nothing narrows takes the :grown floor."

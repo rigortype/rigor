@@ -65,6 +65,7 @@ require_relative "return_barrier"
 require_relative "repeated_or_writes"
 require_relative "rewrite_mutation"
 require_relative "unknown_store_widening"
+require_relative "unmodelled_use"
 require_relative "untyped_rejoin"
 require_relative "version_guard"
 require_relative "../run_scoped_slots"
@@ -1364,6 +1365,8 @@ module Rigor
         raising = typing_state[RETRY_FRAMES]
         node.body.each do |stmt|
           result_type, current = sub_eval(stmt, current)
+          # ADR-135 S3 (#3541, #3578) — the unmodelled uses the statement holds where no post-call effect runs.
+          current = UnmodelledUse.after_statement(stmt, current)
           record_raise_points(raising, stmt, current) if raising
         end
         [result_type, current]
@@ -2073,7 +2076,10 @@ module Rigor
           end
         end
         # Issue #2499 — a stdlib call that fills a String argument (`io.read(n, buf)`, `StringIO.new(s)`).
-        floor_ivar_mutating_callee(node, OpaqueMutation.floor(node, OutBufferMutation.floor(call_node, widened)))
+        widened = OpaqueMutation.floor(node, OutBufferMutation.floor(call_node, widened))
+        widened = floor_ivar_mutating_callee(node, widened)
+        # ADR-135 S3 (#3541, #3578) — a receiver call nothing models, and frame access.
+        UnmodelledUse.floor(node, widened)
       end
 
       # Issue #2335 — a call on a local that may hold another local's object (`box = Box.new(a)`) to a project method

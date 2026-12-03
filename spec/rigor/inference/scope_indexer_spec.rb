@@ -3103,6 +3103,28 @@ Unrelated
       expect(singleton_defs).not_to have_key("M")
     end
 
+    # Issue #3541 — a literal `define_method` sent to a constant is the direct call on it.
+    it "records a define_method sent to a constant, and nothing for a local, a computed name or another call" do
+      recorded = methods_for(<<~RUBY)
+        class Other; end
+        Other.send(:define_method, :sent) { }
+        Other.public_send(:define_method, :publicly) { }
+        other = Other
+        other.send(:define_method, :through_local) { }
+        name = :computed
+        Other.send(:define_method, name) { }
+        Other.zz_macro(:define_method, :not_sent) { }
+        class Klass
+          class << self
+            self.send(:define_method, :on_singleton) { }
+          end
+        end
+      RUBY
+      expect(recorded["Other"]).to eq(sent: :instance, publicly: :instance)
+      expect(recorded["Klass"]).to eq(on_singleton: :singleton)
+      expect(recorded.values.flat_map(&:keys)).not_to include(:through_local, :computed, :not_sent)
+    end
+
     it "keeps receiver-as-module calls inside `instance_eval` on the instance surface" do
       # `attr_reader`, `define_method` and `alias_method` send a message TO the receiver —
       # they act on X's instance surface even though `def` moves to the singleton.

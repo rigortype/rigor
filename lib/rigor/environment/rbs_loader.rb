@@ -6,6 +6,7 @@ require_relative "../type"
 require_relative "../inference/rbs_type_translator"
 require_relative "../builtins/imported_refinements"
 require_relative "rbs_hierarchy"
+require_relative "receiver_surface"
 require_relative "member_consistency"
 require_relative "required_features"
 require_relative "gated_signature_guard"
@@ -37,10 +38,13 @@ module Rigor
     # See docs/internal-spec/inference-engine.md for the binding contract.
     # rubocop:disable-next Metrics/ClassLength
     class RbsLoader
+      include ReceiverSurface
+
       # ADR-129 G4 — keyed on the class name, answered from the loader's RBS environment (or, for `class_known?`, the
       # known-name set cached for it), fixed for the loader's lifetime. `@state` is not declared: beside its lazy
       # derivations it holds warn-once flags and failure counters.
       TypingState.memo_field(self, :@instance_definition_cache, :@singleton_definition_cache, :@class_known_cache,
+                             :@receiver_surface_cache,
                              reason: "keyed on the class name; a function of the loader's RBS environment")
 
       # Buffer name stamped on the `module` declarations synthesized by {.synthesize_missing_namespaces}.
@@ -1889,6 +1893,7 @@ module Rigor
         @instance_definition_cache = {}
         @singleton_definition_cache = {}
         @class_known_cache = {}
+        @receiver_surface_cache = {}
         @hierarchy = RbsHierarchy.new(self)
       end
 

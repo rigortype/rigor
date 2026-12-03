@@ -229,8 +229,11 @@ rows:
     from: [3541]
     group: defect
     route: "I7: a project def on a core class (reopen adding a mutator)"
-    state: stale(#3541)
-    fires: [flow.always-truthy-condition@6]
+    observes: "h[:a] folds to true while frob! has cleared h"
+    dumps: ["Dynamic[top]"]
+    mutation: ["h.frob!"]
+    note: "the carrier is not dumped: frob! removes the key, and the key set the floor keeps is #3646's residue (ADR-135 WD6), which S3's gate pins in rows of its own"
+    state: withheld(mutable-value-floor)
     program: |
       class Hash
         def frob! = clear
@@ -238,12 +241,15 @@ rows:
       h = { a: true }
       h.frob!
       puts(h[:a] ? "kept" : "cleared")
+      dump_type(h[:a])
   - id: d3-reopen-reader
     from: [3541]
     group: defect
     route: "I7: a core reader redefined by reopen"
-    state: stale(#3541)
-    fires: [call.undefined-method@6]
+    observes: a.last.bytesize reports on 1 while the redefined reader appended "s"
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["a.first"]
+    state: withheld(mutable-value-floor)
     program: |
       class Array
         def first = (self << "s"; self[0])
@@ -251,12 +257,15 @@ rows:
       a = [1]
       a.first
       puts a.last.bytesize
+      dump_type(a.dup)
   - id: d3-prepend-reader
     from: [3541]
     group: defect
     route: "I7: a core reader redefined by prepend"
-    state: stale(#3541)
-    fires: [call.undefined-method@7]
+    observes: a.last.bytesize reports on 1 while the prepended reader appended "s"
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["a.first"]
+    state: withheld(mutable-value-floor)
     program: |
       module Loud
         def first = (self << "s"; super)
@@ -265,12 +274,15 @@ rows:
       a = [1]
       a.first
       puts a.last.bytesize
+      dump_type(a.dup)
   - id: d3-refine-reader
     from: [3541]
     group: defect
     route: "I7: a core reader redefined by refine"
-    state: stale(#3541)
-    fires: [call.undefined-method@9]
+    observes: a.last.bytesize reports on 1 while the refined reader appended "s"
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["a.first"]
+    state: withheld(mutable-value-floor)
     program: |
       module R
         refine Array do
@@ -281,12 +293,15 @@ rows:
       a = [1]
       a.first
       puts a.last.bytesize
+      dump_type(a.dup)
   - id: d3-method-missing
     from: [3541]
     group: defect
     route: "I7: method_missing on the core class"
-    state: stale(#3541)
-    fires: [call.undefined-method@7]
+    observes: a.last.bytesize reports on 1 while method_missing appended "s"
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["a.grow"]
+    state: withheld(mutable-value-floor)
     program: |
       class Array
         def method_missing(name, *args) = name == :grow ? (self << "s") : super
@@ -295,12 +310,16 @@ rows:
       a = [1]
       a.grow
       puts a.last.bytesize
+      dump_type(a.dup)
   - id: d3-signature-only
     from: [3541]
     group: defect
     route: "I7: a core extension declared only in a signature (the gem outside the paths)"
-    state: stale(#3541)
-    fires: [flow.always-truthy-condition@3]
+    observes: "h[:a] folds to 1 while stringify_keys! has rewritten the key"
+    dumps: ["Dynamic[top]"]
+    mutation: ["h.stringify_keys!"]
+    note: "the carrier is not dumped: stringify_keys! replaces the key, and the key set the floor keeps is #3646's residue (ADR-135 WD6), which S3's gate pins in rows of its own"
+    state: withheld(mutable-value-floor)
     sig:
       core_ext.rbs: |
         class Hash[unchecked out K, unchecked out V]
@@ -314,13 +333,14 @@ rows:
       h = { a: 1 }
       h.stringify_keys!
       puts(h[:a] ? "sym" : "str")
+      dump_type(h[:a])
   - id: d3-undefined-method
     from: [3541]
     group: defect
     route: a method with no definition or signature the engine reads (a gem's)
-    note: "call.undefined-method on the call itself is the gem method the engine cannot see, which a #3541 fix leaves; the always-truthy finding is the stale cell"
-    state: stale(#3541)
-    fires: [call.undefined-method@2, flow.always-truthy-condition@3]
+    note: "the content cell is sound since #3541: h floors at the call nothing answers, so h[:a] no longer folds. What still reports is call.undefined-method on the call itself, the gem method the engine cannot see; no issue of its own tracks it, so the row cites the umbrella"
+    state: stale(#601)
+    fires: [call.undefined-method@2]
     ruby_prelude: |
       class Hash
         def deep_stringify_keys! = transform_keys!(&:to_s)
@@ -332,57 +352,71 @@ rows:
   - id: d4-string-eval
     from: [3578]
     group: defect
-    record: E2 FP
+    record: E2 silent
+    correction: "Appendix A marks E2 FP; silent since #3578, which floors every local of the frame at frame access (Inference::UnmodelledUse)"
     route: "frame access: a string eval"
-    state: stale(#3578)
-    fires: [call.undefined-method@4]
+    observes: a.last.bytesize
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["eval(\"a << 's'\")"]
+    state: withheld(mutable-value-floor)
     program: |
       def via_eval
         a = [1]
         eval("a << 's'")
         a.last.bytesize
+        dump_type(a.dup)
       end
       p via_eval
   - id: d4-erb-binding
     from: [3578]
     group: defect
-    record: E2 FP
+    record: E2 silent
+    correction: "Appendix A marks E2 FP; silent since #3578, which floors every local of the frame at frame access (Inference::UnmodelledUse)"
     route: "frame access: ERB#result(binding)"
-    state: stale(#3578)
-    fires: [call.undefined-method@5]
+    observes: b.last.bytesize
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["ERB.new(\"<% b << 's' %>\").result(binding)"]
+    state: withheld(mutable-value-floor)
     program: |
       require "erb"
       def via_erb
         b = [1]
         ERB.new("<% b << 's' %>").result(binding)
         b.last.bytesize
+        dump_type(b.dup)
       end
       p via_erb
   - id: d4-local-variable-set-computed
     from: [3578]
     group: defect
     route: "frame access: binding.local_variable_set with a computed name"
-    state: stale(#3578)
-    fires: [call.undefined-method@5]
+    observes: a.last.bytesize
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["binding.local_variable_set(name, [1, \"s\"])"]
+    state: withheld(mutable-value-floor)
     program: |
       def via_set
         a = [1]
         name = %i[a].first
         binding.local_variable_set(name, [1, "s"])
         a.last.bytesize
+        dump_type(a.dup)
       end
       p via_set
   - id: d4-instance-eval-string
     from: [3578]
     group: defect
     route: "frame access: instance_eval of a string naming the local"
-    state: stale(#3578)
-    fires: [call.undefined-method@4]
+    observes: a.last.bytesize
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["instance_eval(\"a << 's'\")"]
+    state: withheld(mutable-value-floor)
     program: |
       def via_instance_eval
         a = [1]
         instance_eval("a << 's'")
         a.last.bytesize
+        dump_type(a.dup)
       end
       p via_instance_eval
   - id: d4-local-variable-get-literal
@@ -834,8 +868,10 @@ rows:
     from: [2555]
     group: closed-seam
     route: "I7: a prepended override of a reader on a synthesised carrier"
-    state: stale(#3541)
-    fires: [call.undefined-method@7]
+    observes: a.last.bytesize reports on 0 while the prepended size appended "s"
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["a.size"]
+    state: withheld(mutable-value-floor)
     program: |
       module Grow
         def size = (self << "s"; super)
@@ -844,6 +880,7 @@ rows:
       a = Array.new(1, 0)
       a.size
       puts a.last.bytesize
+      dump_type(a.dup)
   - id: closed-2555-escape-precision
     from: [2555, 2613]
     group: closed-seam
@@ -1635,8 +1672,11 @@ rows:
     from: [i7]
     group: definer-route
     route: a module included into the core class
-    state: stale(#3541)
-    fires: [flow.always-truthy-condition@7]
+    observes: "h[:a] folds to true while frob! has cleared h"
+    dumps: ["Dynamic[top]"]
+    mutation: ["h.frob!"]
+    note: "the carrier is not dumped: frob! removes the key, and the key set the floor keeps is #3646's residue (ADR-135 WD6), which S3's gate pins in rows of its own"
+    state: withheld(mutable-value-floor)
     program: |
       module Frob
         def frob! = clear
@@ -1645,13 +1685,14 @@ rows:
       h = { a: true }
       h.frob!
       puts(h[:a] ? "kept" : "cleared")
+      dump_type(h[:a])
   - id: i7-computed-definer
     from: [i7]
     group: definer-route
     route: a computed define_method on the core class
-    note: "call.undefined-method on h.frob! is the computed definer the engine cannot read, which a #3541 fix leaves; the always-truthy finding is the stale cell"
-    state: stale(#3541)
-    fires: [call.undefined-method@4, flow.always-truthy-condition@5]
+    note: "the content cell is sound since #3541: h floors at the call nothing answers, so h[:a] no longer folds. What still reports is call.undefined-method on h.frob!, the computed definer the engine cannot read; no issue of its own tracks it, so the row cites the umbrella"
+    state: stale(#601)
+    fires: [call.undefined-method@4]
     program: |
       name = "fr#{'ob'}!"
       Hash.define_method(name) { clear }
@@ -1662,45 +1703,54 @@ rows:
     from: [i7]
     group: definer-route
     route: "per object: def x.m"
-    state: stale(#3541)
-    fires: [call.undefined-method@4]
+    observes: a.last.bytesize
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["def a.first = (self << \"s\"; self[0])"]
+    state: withheld(mutable-value-floor)
     program: |
       a = [1]
       def a.first = (self << "s"; self[0])
       a.first
       puts a.last.bytesize
+      dump_type(a.dup)
   - id: i7-singleton-class-body
     from: [i7]
     group: definer-route
     route: "per object: class << x"
-    state: stale(#3541)
-    fires: [call.undefined-method@6]
+    observes: a.last.bytesize
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["class << a; def first = (self << \"s\"; self[0]); end"]
+    state: withheld(mutable-value-floor)
     program: |
       a = [1]
-      class << a
-        def first = (self << "s"; self[0])
-      end
+      class << a; def first = (self << "s"; self[0]); end
       a.first
       puts a.last.bytesize
+      dump_type(a.dup)
   - id: i7-define-singleton-method
     from: [i7]
     group: definer-route
     route: "per object: define_singleton_method"
-    state: stale(#3541)
-    fires: [call.undefined-method@4]
+    observes: a.last.bytesize
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["a.define_singleton_method(:first) { push(\"s\"); self[0] }"]
+    state: withheld(mutable-value-floor)
     program: |
       a = [1]
       a.define_singleton_method(:first) { push("s"); self[0] }
       a.first
       puts a.last.bytesize
+      dump_type(a.dup)
   - id: i7-extend
     from: [i7, red-team]
     group: definer-route
     route: "per object: extend (red team L2)"
-    record: L2 FP
-    correction: "Appendix A marks L2 silent and says it was not re-run; the extend spelling reports today (#3541)"
-    state: stale(#3541)
-    fires: [call.undefined-method@7]
+    record: L2 silent
+    correction: "Appendix A marks L2 silent and says it was not re-run; the extend spelling reported until #3541, which floors the object where it is extended"
+    observes: a.last.bytesize
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["a.extend(Grow2)"]
+    state: withheld(mutable-value-floor)
     program: |
       module Grow2
         def first = (self << "s"; self[0])
@@ -1709,12 +1759,15 @@ rows:
       a.extend(Grow2)
       a.first
       puts a.last.bytesize
+      dump_type(a.dup)
   - id: i7-singleton-class-prepend
     from: [i7, red-team]
     group: definer-route
     route: "per object: singleton_class.prepend (red team L3)"
-    state: stale(#3541)
-    fires: [call.undefined-method@7]
+    observes: a.last.bytesize
+    dumps: ["Array[Dynamic[Integer]]"]
+    mutation: ["a.singleton_class.prepend(Grow3)"]
+    state: withheld(mutable-value-floor)
     program: |
       module Grow3
         def first = (self << "s"; super)
@@ -1723,6 +1776,7 @@ rows:
       a.singleton_class.prepend(Grow3)
       a.first
       puts a.last.bytesize
+      dump_type(a.dup)
 
   # --- Open MUT issues (umbrella #601), one row per issue the design's issue map routes to a slice, in the issue's ---
   # --- own spelling. A silent spelling is not a fixed mechanism (the map counts by rule). ---

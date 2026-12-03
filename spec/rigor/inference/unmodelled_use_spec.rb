@@ -330,7 +330,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       floored = "Array[Dynamic[Integer]]"
       expect(dumped_types(<<~RUBY)).to eq(['"ab" | [1]', "#{floored} | String", "#{floored}?"])
         class String
-          def squish = (replace(strip); self)
+          def size = (replace(strip); 0)
         end
 
         def answered(flag)
@@ -341,7 +341,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
 
         def defined(flag)
           y = flag ? [1] : +"ab"
-          [1, 2].each { y.squish if y.is_a?(String) }
+          [1, 2].each { y.size if y.is_a?(String) }
           dump_type(y)
         end
 

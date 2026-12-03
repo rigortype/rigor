@@ -861,7 +861,9 @@ full run, so the snapshot can never wedge or stale an analysis.
 ### Two-level gating
 
 1. **Global fingerprint (gates the load).** `IncrementalSnapshot.fingerprint(configuration:, roots:, explain:)`
-   is a SHA-256 over the engine version + `SCHEMA`, the configuration hash
+   is a SHA-256 over the engine version + `SCHEMA`, the Prism version (a `prism:` part: a seed bundle's def handles
+   name their nodes by Prism's node ids, so bundles written under another Prism are another snapshot;
+   [#3562](https://github.com/rigortype/rigor/issues/3562)), the configuration hash
    (`configuration.to_h`, which omits the keys that change no diagnostic —
    `effects:`, below, and `test_paths:`, which only `sig-gen` reads), the
    analysis **roots** (not the expanded file list — so adding/removing a

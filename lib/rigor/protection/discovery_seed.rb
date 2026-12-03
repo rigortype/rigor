@@ -88,7 +88,12 @@ module Rigor
       # set (a cached bundle reused as the same object, a re-walked file's refreshed, an unreadable file's absent).
       # A caller that keeps bundles across folds adopts `bundles`, so a file whose bytes moved is re-walked by one
       # fold and not by every later one (ADR-134 WD7).
-      Fold = Data.define(:tables, :bundles) do
+      #
+      # `bundles` and `renames` are also the fold view a site reader takes (`Reflection::DefinitionSites.for_fold`,
+      # #143 S2): each file's own rows under the path the fold read it by, and the compact-header renames the fold
+      # applied to them (`{name a file's rows carry => name the tables key}`), so a reader maps a key of `tables`
+      # back to the rows of each declaring file.
+      Fold = Data.define(:tables, :bundles, :renames) do
         # The bundle set a caller holding `held` keeps after this fold, keyed by its own `configured` spellings:
         # each path's refreshed bundle, except a path the fold read under another spelling (`spelled`, from
         # {DiscoverySeed.respell_for_buffer}). That one is the buffer's file, whose bundle here describes the
@@ -112,7 +117,8 @@ module Rigor
         tables = seed_tables(index)
         sources = index.fetch(:def_index).fetch(:constant_sources)
         tables = tables.merge(constant_sources: sources) if constant_sources && !sources.empty?
-        Fold.new(tables: tables.freeze, bundles: index.fetch(:bundles))
+        Fold.new(tables: tables.freeze, bundles: index.fetch(:bundles),
+                 renames: index.fetch(:def_index).fetch(:compact_header_renames))
       end
 
       # Issue #512 — the seed a one-shot probe (`rigor type-of`) can afford: the cross-file discovery tables for

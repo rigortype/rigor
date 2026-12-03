@@ -698,5 +698,32 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
             closed: false, tainted: [:hook_on_chain])
   ].freeze
 
-  ALL = (SEEDS + RED_TEAM + EXTENDED_REACH + DYNAMIC_SURFACE + UNSEEN_BY_THE_TABLES + PINS + ROUND_TWO).freeze
+  GEM_WRAP = "module GemOver; def greet = :over; end\n" \
+             "module GemWrap; def self.included(base) = base.prepend(GemOver); end\n"
+
+  # Two residual classes the convergence review of #3595 named (F1, F2), each closed and wrong.
+  CONVERGENCE = [
+    # #2483 — `include ::M` below `module Ns` is read as `Ns::M` where both modules exist.
+    fixture("absolute_mixin_in_a_namespace", <<~RUBY, klass: "Ns::C", **UNSEEN),
+      module M; def greet = :top; end
+      module Ns
+        module M; def greet = :ns; end
+        class C; include ::M; end
+      end
+    RUBY
+    fixture("absolute_prepend_in_a_namespace", <<~RUBY, klass: "Ns::C", **UNSEEN),
+      module M; def greet = :top; end
+      module Ns
+        module M; def greet = :ns; end
+        class C; prepend ::M; end
+      end
+    RUBY
+    # An external entry behind the hit runs a hook that prepends ahead of it. Tainting every class with an
+    # external ancestor RBS does not know would leave no closed set in a Rails application, so this stays a limit.
+    fixture("external_hook_behind_the_hit", "class C; def greet = :c; include GemWrap; end\n",
+            prelude: GEM_WRAP, **UNSEEN)
+  ].freeze
+
+  ALL = (SEEDS + RED_TEAM + EXTENDED_REACH + DYNAMIC_SURFACE + UNSEEN_BY_THE_TABLES + PINS + ROUND_TWO +
+         CONVERGENCE).freeze
 end

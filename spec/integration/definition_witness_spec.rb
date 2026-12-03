@@ -5,6 +5,7 @@ require "fileutils"
 require "tmpdir"
 require "rigor/protection/discovery_seed"
 require "rigor/language_server/project_context"
+require "rigor/reflection/definition_sites"
 require_relative "../support/ruby_run"
 require_relative "../support/definition_witness_fixtures"
 require_relative "../support/definer_site_invariant"
@@ -27,6 +28,17 @@ RSpec.describe "definition witness (owner level)" do
     tables = Rigor::Protection::DiscoverySeed.discovery_tables(paths)
     base = Rigor::Scope.empty
     base.with_discovery(base.discovery.with(**tables))
+  end
+
+  # The same project through one fold, with the site reader over its bundles (#143 S2).
+  def folded_project(files)
+    dir = Dir.mktmpdir("rigor-definition-witness-")
+    project_dirs << dir
+    paths = files.map { |name, source| File.join(dir, name).tap { |path| File.write(path, source) } }
+    bundles = Rigor::Protection::DiscoverySeed.bundles(paths: paths)
+    fold = Rigor::Protection::DiscoverySeed.fold_for_buffer(paths: paths, bundles: bundles, buffer: nil)
+    base = Rigor::Scope.empty
+    [base.with_discovery(base.discovery.with(**fold.tables)), Rigor::Reflection::DefinitionSites.for_fold(fold)]
   end
 
   def worlds(fixture) = fixture.files.values.any? { |source| source.include?('ENV["Q"]') } ? [false, true] : [false]
@@ -92,6 +104,22 @@ RSpec.describe "definition witness (owner level)" do
 
       it "keeps `known` equal to the `:site` read's `Known` for every class, name and side" do
         expect(DefinerSiteInvariant.violations(scope)).to be_empty
+      end
+
+      # #143 S2 — the handle-aware test replaces the name test and may only add closed sets. On these fixtures it
+      # adds none: every block `def` here either lands on the class asked about or is unattributed. The `:unowned`
+      # fixtures are the ones Ruby's definer is such a `def` in, and the site reader names its site.
+      it "states the same verdicts with the site reader, and names the `def` no owner holds" do
+        folded, sites = folded_project(fixture.files)
+        by_site = Rigor::Reflection.method_definers(fixture.klass, fixture.name, kind: fixture.side, scope: folded,
+                                                                                 sites: sites)
+        expect([by_site.known?, by_site.closed?, by_site.unowned_def?, by_site.targets.map(&:to_s)])
+          .to eq([definers.known?, definers.closed?, definers.unowned_def?, definers.targets.map(&:to_s)])
+        next unless fixture.expect == :unowned
+
+        ownerless = sites.ownerless(fixture.name)
+        blocks = sites.block_definers(fixture.klass, fixture.name, scope: folded)
+        expect(ownerless.unattributed.size + blocks.size).to be >= 1
       end
     end
   end
@@ -274,7 +302,9 @@ RSpec.describe "definition witness (owner level)" do
                                         extend_by_send extend_with_a_variable singleton_class_include
                                         prepend_in_an_iterator prepend_in_a_lambda prepend_through_const_get
                                         lexical_shadow removal_on_a_local removal_through_const_get
-                                        removal_through_self_class attr_reader_on_a_local mixin_by_an_extended_macro])
+                                        removal_through_self_class attr_reader_on_a_local mixin_by_an_extended_macro
+                                        absolute_mixin_in_a_namespace absolute_prepend_in_a_namespace
+                                        external_hook_behind_the_hit])
       expect(listed.map(&:id)).to eq(%w[g1 extended_module_chain_cut extended_module_includes_external
                                         removal_by_send removal_on_the_constant removal_by_send_on_the_constant
                                         removal_of_a_constant_name removal_in_an_iterator removal_in_another_class

@@ -29,7 +29,6 @@ module SlotLandingSites
   ADAPTERS = {
     "block-parameter-binder" => :block_parameter_binder,
     "block-auto-splat-tuple-table" => :block_auto_splat_tuple_table,
-    "block-auto-splat-parameter-shape" => :block_auto_splat_parameter_shape,
     "type-var-binding-arguments" => :type_var_binding_arguments,
     "type-var-binding-singletons" => :type_var_binding_singletons,
     "multi-target-slot-offsets" => :multi_target_slot_offsets,
@@ -106,26 +105,13 @@ module SlotLandingSites
     # Lenient, a Tuple of 0 to 5 elements spread over the demands that spread.
     def block_auto_splat_tuple_table
       tally(SlotOracle.demands.product((0..5).to_a)) do |demand, size|
-        required, optional, rest, post = demand
-        shape = Rigor::Inference::BlockAutoSplat::ParameterShape.new(required: required, optional: optional,
-                                                                     post: post, rest: rest)
-        next unless shape.splats?
+        next unless LANDING.auto_splat?(*demand)
 
+        required, optional, _rest, post = demand
         supplied = markers(size)
-        table = Rigor::Inference::BlockAutoSplat.for(shape, COMBINATOR.tuple_of(*supplied))
+        table = Rigor::Inference::BlockAutoSplat.for(demand, COMBINATOR.tuple_of(*supplied))
         [Array.new(required + optional + post) { |slot| index_of(table.types[slot], supplied) },
          LANDING.fixed(size, *demand, strict: false)[0]]
-      end
-    end
-
-    def block_auto_splat_parameter_shape
-      lists = SlotOracle.demands.map { |demand| SlotOracle.parameter_list(*demand) } +
-              ["a,", "a, b,", "a, &b", "a, k: 1", "a, **nil", "a; b"]
-      tally(lists.map { |list| [list] }) do |list|
-        node = block_node(list).parameters
-        shape = node.parameters && Rigor::Inference::BlockAutoSplat::ParameterShape.of(node.parameters)
-        [[shape ? shape.splats? : false],
-         [LANDING.auto_splat?(*Rigor::Inference::SlotDemand.of_block(node, strict: false).first(4))]]
       end
     end
 

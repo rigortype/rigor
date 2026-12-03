@@ -26,29 +26,17 @@ rows:
   - id: block-parameter-binder
     site: "Inference::BlockParameterBinder#bind_positionals"
     mode: lenient
-    state: "stale(#3533)"
+    state: sound
     shapes: 432
-    disagrees: 91
-    witness: "{ |a, *r, z| } over 3 values: z reads the second value, Ruby lands the third"
     note: >-
       The rest is not compared: the binder binds `Array[Dynamic[top]]` whatever lands there. The markers are not
       Arrays, so the count-one spread is the next row's.
   - id: block-auto-splat-tuple-table
     site: "Inference::BlockAutoSplat.tuple_table"
     mode: lenient
-    state: "stale(#3533)"
-    shapes: 396
-    disagrees: 62
-    witness: "{ |a, b = 9, c| } over [Integer, String]: b reads the String, Ruby lands it in c"
-    note: Driven through `BlockAutoSplat.for` over a Tuple, for the demands that spread.
-  - id: block-auto-splat-parameter-shape
-    site: "Inference::BlockAutoSplat::ParameterShape#splats?"
-    mode: lenient
     state: sound
-    shapes: 78
-    note: >-
-      Compared with `SlotLanding.auto_splat?` over `SlotDemand.of_block(strict: false)`. The shape has no strict
-      mode: it reads a trailing comma as a rest for a lambda too.
+    shapes: 396
+    note: Driven through `BlockAutoSplat.for` over a Tuple, for the demands that spread.
   - id: type-var-binding-arguments
     site: "MethodDispatcher::RbsDispatch::TypeVarBinding.arg_type_var_bindings"
     mode: strict

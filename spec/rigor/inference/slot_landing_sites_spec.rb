@@ -44,20 +44,6 @@ RSpec.describe "the slot landing sites table" do
   # The stale rows' witnesses, as their issues spell them: the site's answer today beside the kernel's. The PR that
   # fixes a site deletes its witness with the row's pins.
   describe "the witnesses" do
-    it "#3533: a block's trailing positional after a rest reads the value after the head" do
-      integer, symbol = %w[Integer Symbol].map { |name| combinator.nominal_of(name) }
-
-      expect(SlotLandingSites.bound("a, *r, z", [integer, string, symbol])[:z]).to eq(string)
-      expect(landing.fixed(3, 1, 0, true, 1, strict: false)).to eq([[0, 2], 1...2])
-    end
-
-    it "#3533: a spread tuple fills an optional before the trailing positional" do
-      bindings = SlotLandingSites.bound("a, b = 9, c", [combinator.tuple_of(combinator.nominal_of("Integer"), string)])
-
-      expect([bindings[:b], combinator.untyped?(bindings[:c])]).to eq([string, true])
-      expect(landing.fixed(2, 1, 1, false, 1, strict: false)).to eq([[0, absent, 1], nil])
-    end
-
     it "#3532: an optional type variable binds the argument a trailing positional receives" do
       method_type = RBS::Parser.parse_method_type("[T] (?T, Integer) -> T?")
       argument = combinator.constant_of(1)

@@ -2,24 +2,27 @@
 
 require_relative "../type"
 require_relative "multi_target_binder"
+require_relative "slot_landing"
 
 module Rigor
   module Inference
-    # The auto-splat half of {BlockParameterBinder}: given a block's positional parameter shape and the one
-    # value the receiver yields, it answers the positional table the block's names are bound from.
+    # The auto-splat half of {BlockParameterBinder}: given a block's positional demand ({SlotDemand}) and the
+    # one value the receiver yields, it answers the positional table the block's names are bound from, one
+    # entry per slot in declaration order (required, optional, trailing).
     #
     # Ruby blocks (NOT lambdas) spread a single yielded array-ish value across their positionals, and CRuby
-    # decides that on the PARAMETER LIST alone ({ParameterShape#splats?}) — never on the value. So the
+    # decides that on the PARAMETER LIST alone ({SlotLanding.auto_splat?}) — never on the value. So the
     # carrier only decides how precisely each position can be filled, and a carrier this module cannot
     # decompose lowers the positions to `Dynamic[Top]` rather than cancelling the spread (issue #1116).
     #
     # Each member of the carrier (a union distributes; anything else is its own single member) contributes
     # one {Table}, and {join} folds them into the answer:
     #
-    # - a `Type::Tuple` spreads element-wise, leading positionals (required, then optional) from the head
-    #   and, with a rest present, trailing positionals from the tail with the rest absorbing the middle —
-    #   the split `MultiTargetBinder` applies to `a, *r, b = tuple`, so `|*r, v|` over `[K, V]` binds `v` to
-    #   `V`. A slot past the tuple is left unfilled and lands on `Dynamic[Top]`;
+    # - a `Type::Tuple` spreads element-wise, each element in the slot {SlotLanding.fixed} lands it in
+    #   (ADR-116 WD15, #3533): required and trailing positionals first, then the optionals from the left,
+    #   then the rest. So `|*r, v|` over `[K, V]` binds `v` to `V`, and `|a, b = 9, c|` over `[K, V]` binds
+    #   `c` to `V` and leaves `b` to its default. A slot no element lands in is left unfilled and binds
+    #   `Dynamic[Top]`;
     # - an `Array[T]` ({MultiTargetBinder.array_element_type}) binds `T` to every required and trailing
     #   positional, `Dynamic[Top]` to every optional one (a short array hands it its default, not `nil`),
     #   and `Array[T]` to a named rest. A short array pads the fixed positions with `nil` at runtime, so
@@ -46,35 +49,6 @@ module Rigor
     #
     # See docs/internal-spec/inference-engine.md for the binding contract.
     module BlockAutoSplat
-      # The positional part of a parameter list, as counts: all the auto-splat rule reads. An explicit
-      # `BlockParametersNode` list and a numbered-parameter block (`maximum` required positionals) both
-      # reduce to it, so the two spellings cannot drift.
-      ParameterShape = Data.define(:required, :optional, :post, :rest) do
-        def self.of(params_node)
-          new(required: params_node.requireds.size, optional: params_node.optionals.size,
-              post: params_node.posts.size, rest: !params_node.rest.nil?)
-        end
-
-        # The `_1` / `_2` form, read as the explicit list of `arity` required positionals.
-        def self.of_arity(arity)
-          new(required: arity, optional: 0, post: 0, rest: false)
-        end
-
-        def positional_count = required + optional + post
-
-        # CRuby's own condition (`vm_callee_setup_block_arg` / `setup_parameters_complex`): a block splats a
-        # lone array argument when it has a mandatory positional (`lead + post > 0`) or more than one
-        # optional, except a bare `|a|` (the iseq's `ambiguous_param0`). So `|k, *r|`, `|*r, v|`,
-        # `|a = 1, b = 2|` and the trailing-comma `|k,|` (Prism's `ImplicitRestNode`) splat, while `|*r|`,
-        # `|a = 1, *r|` and `|a, &b|` / `|a, k: 1|` do not.
-        def splats?
-          mandatory = required + post
-          return false unless mandatory.positive? || optional > 1
-
-          !(mandatory == 1 && optional.zero? && !rest)
-        end
-      end
-
       # A positional table: the type per position, the positions bound optimistically, and the named rest's
       # type (nil for the `Array[Dynamic[Top]]` default). One arm produces one; {join} folds them into one.
       # Private as a name — {#for} hands the folded value out, and nothing outside constructs one.
@@ -88,15 +62,15 @@ module Rigor
 
       module_function
 
-      # @param shape — the block's {ParameterShape}.
+      # @param demand — the block's {SlotDemand}: `[required, optional, rest, post, ...]`.
       # @param carrier — the one value the receiver yields.
       # @return the folded {Table}, or nil when no member is an array carrier and the
       #   spread must leave the declared types alone.
-      def for(shape, carrier)
+      def for(demand, carrier)
         arms = arms_of(carrier)
         return nil if arms.nil?
 
-        join(arms.map { |member, kind| table_for(shape, member, kind) })
+        join(arms.map { |member, kind| table_for(demand, member, kind) })
       end
 
       def arms_of(carrier)
@@ -131,31 +105,29 @@ module Rigor
         end
       end
 
-      def table_for(shape, member, kind)
+      def table_for(demand, member, kind)
         case kind
-        when :tuple then tuple_table(shape, member.elements)
-        when :array then array_table(shape, MultiTargetBinder.array_element_type(member))
-        when :nil_value then uniform_table(shape, member)
-        else uniform_table(shape, Type::Combinator.untyped)
+        when :tuple then tuple_table(demand, member.elements)
+        when :array then array_table(demand, MultiTargetBinder.array_element_type(member))
+        when :nil_value then uniform_table(demand, member)
+        else uniform_table(demand, Type::Combinator.untyped)
         end
       end
 
-      # The split is mirrored rather than delegated to `MultiTargetBinder.decompose_tuple` because that one
-      # pads a missing slot with `Constant[nil]` and softens `X | nil`; a block slot past the tuple has
-      # always bound `Dynamic[Top]`. Without a rest the trailing positionals continue from the head (Ruby
-      # fills `|a, b = 1, c|` from the head when the tuple is long enough).
-      def tuple_table(shape, elements)
-        head = shape.required + shape.optional
-        posts = shape.post
-        tail_start = shape.rest ? [elements.size - posts, head].max : head
-        types = Array.new(head) { |i| elements[i] } + Array.new(posts) { |j| elements[tail_start + j] }
+      # Each element in the slot {SlotLanding.fixed} lands it in, read leniently as a spread block is. A slot
+      # no element lands in stays nil, which the binder and {join} read as `Dynamic[Top]`: Ruby hands a
+      # required or trailing slot `nil` there and an optional one its default, and a block slot past the tuple
+      # has always bound the floor (`MultiTargetBinder.decompose_tuple` pads with `Constant[nil]` and softens
+      # `X | nil` instead, which is why the tuple is not delegated to it).
+      def tuple_table(demand, elements)
+        required, optional, rest, post = demand
+        slots = SlotLanding.fixed(elements.size, required, optional, rest, post, strict: false).first
+        types = slots.map { |index| index.equal?(SlotLanding::ABSENT) ? nil : elements[index] }
         Table.new(types: types, optimistic_positions: [], rest_type: nil)
       end
 
-      def array_table(shape, element)
-        required = shape.required
-        optional = shape.optional
-        posts = shape.post
+      def array_table(demand, element)
+        required, optional, _rest, posts = demand
         Table.new(
           types: Array.new(required) { element } + Array.new(optional) { Type::Combinator.untyped } +
                  Array.new(posts) { element },
@@ -168,8 +140,9 @@ module Rigor
       # the `nil` a `nil` member hands each of them. The `nil` rest_type leaves a named rest on the binder's
       # `Array[Dynamic[Top]]` default, which is right for both — CRuby gives `nil.tap { |a, *r| }` an empty
       # `r`, and an opaque carrier says nothing about the leftovers.
-      def uniform_table(shape, type)
-        Table.new(types: Array.new(shape.positional_count) { type }, optimistic_positions: [], rest_type: nil)
+      def uniform_table(demand, type)
+        required, optional, _rest, post = demand
+        Table.new(types: Array.new(required + optional + post) { type }, optimistic_positions: [], rest_type: nil)
       end
 
       # A single member's table is used as is. Across members, a position any member leaves unfilled (a slot

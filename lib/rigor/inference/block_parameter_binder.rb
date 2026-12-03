@@ -5,6 +5,8 @@ require "prism"
 require_relative "../type"
 require_relative "block_auto_splat"
 require_relative "multi_target_binder"
+require_relative "slot_demand"
+require_relative "slot_landing"
 
 module Rigor
   module Inference
@@ -44,11 +46,17 @@ module Rigor
     # Block-local declarations after `;` (e.g., `|x; y, z|`) are still skipped — they are explicitly
     # block-local, so the outer scope MUST NOT observe them and the binder leaves them unbound.
     #
+    # Where a supplied value lands is not this class's rule: ADR-116 WD15 (#3533, slice K1). The parameter list
+    # is read through {SlotDemand} and the values are placed by {SlotLanding.fixed}, leniently, as CRuby places
+    # the values a block is yielded: `|a, *r, z|` over three values binds `z` from the third, and `|a, b = 9, c|`
+    # over two binds `c` from the second and leaves `b` to its default. The binder keeps the policy: a slot no
+    # value lands in binds `Dynamic[Top]`, whether Ruby reads it as `nil` or as an optional's default.
+    #
     # See docs/internal-spec/inference-engine.md for the binding contract.
     class BlockParameterBinder
-      # @param expected_param_types — positional block parameter types in order. Indices
-      #   the binder cannot fill from this array (because the array is shorter than the parameter list, or
-      #   because the slot is a kind we do not pull from the array) default to `Dynamic[Top]`.
+      # @param expected_param_types — the types of the values the block is yielded, in order. A positional slot
+      #   no value lands in (the list is shorter than the parameter list, or the slot is an optional the values
+      #   do not reach) defaults to `Dynamic[Top]`.
       def initialize(expected_param_types: [])
         @declared_param_types = expected_param_types
         reset_per_bind_state
@@ -96,11 +104,12 @@ module Rigor
       NO_NAMES = [].freeze
       private_constant :NO_POSITIONS, :NO_NAMES
 
-      # {#apply_auto_splat} rewrites the positional table for the block it is binding, so every {#bind} starts
+      # {#land} rewrites the positional table for the block it is binding, so every {#bind} starts
       # from the declared types again; a binder reused across blocks must not see the previous block's splat.
       # The two lists start as shared frozen empties, since most blocks mark nothing ({#mark_optimistic}).
       def reset_per_bind_state
         @expected_param_types = @declared_param_types
+        @landing = nil
         @splat_rest_type = nil
         @optimistic_positions = NO_POSITIONS
         @optimistic = NO_NAMES
@@ -119,7 +128,7 @@ module Rigor
       # positionals would, so the body's `LocalVariableReadNode` lookups see the same types and marks.
       def bind_numbered_parameters(numbered_node)
         arity = numbered_node.maximum
-        apply_auto_splat { BlockAutoSplat::ParameterShape.of_arity(arity) }
+        land { SlotDemand.of_numbered(arity) }
 
         bindings = {}
         arity.times do |i|
@@ -133,6 +142,7 @@ module Rigor
       # `{ it.foo }` — Ruby 3.4 `it` is a single-argument implicit parameter. Always binds the symbol `:it`;
       # `ItLocalVariableReadNode` in the body looks the binding up by name.
       def bind_it_parameter
+        land { SlotDemand.of_it }
         { it: positional_type_at(0) }
       end
 
@@ -140,7 +150,7 @@ module Rigor
         params_node = params_root.parameters
         return {} if params_node.nil?
 
-        apply_auto_splat { BlockAutoSplat::ParameterShape.of(params_node) }
+        land { SlotDemand.of_block(params_root, strict: false) }
 
         bindings = {}
         bind_positionals(params_node, bindings, 0)
@@ -149,6 +159,30 @@ module Rigor
         bind_keyword_rest(params_node, bindings)
         bind_block_param(params_node, bindings)
         bindings
+      end
+
+      # Places the supplied values in the block's positional slots. The block answers the parameter list's
+      # demand ({SlotDemand}), built only when a value is supplied: with none, every slot is unfilled
+      # ([#1504](https://github.com/rigortype/rigor/issues/1504)).
+      #
+      # The block is read leniently, as one that is yielded to: a missing value leaves its slot unfilled and an
+      # extra one is dropped. Exactly one supplied value is first offered to {#auto_splat_table}, whose table
+      # holds one type per slot, already landed, so {#positional_type_at} reads it by slot; otherwise
+      # {SlotLanding.fixed} answers, per slot, the index of the value that lands there.
+      def land
+        count = @expected_param_types.size
+        return if count.zero?
+
+        demand = yield
+        table = auto_splat_table(demand) if count == 1
+        if table
+          @expected_param_types = table.types
+          @optimistic_positions = table.optimistic_positions
+          @splat_rest_type = table.rest_type
+        else
+          required, optional, rest, post = demand
+          @landing = SlotLanding.fixed(count, required, optional, rest, post, strict: false).first
+        end
       end
 
       # Ruby blocks (NOT lambdas) auto-splat a single yielded array-ish value when the parameter list is
@@ -161,26 +195,22 @@ module Rigor
       # the binder would assign `k = Tuple[K, V]` and `v = Dynamic[Top]`, and any call on
       # `k.<method-not-on-Tuple>` would false-fire.
       #
-      # The rule fires only when the receiver yields exactly one value (`expected_param_types.size == 1`)
-      # and {BlockAutoSplat} answers a table for that value and `shape`. A multi-arg yield (e.g.
-      # `each_with_index`'s `(element, index)` pair) is NOT auto-splatted — matching Ruby semantics where a
-      # multi-arg yield to a `|a, b, c|` block fills the extra slot with nil rather than splatting any
-      # element. The block answers the parameter list's shape, built only past that test
-      # ([#1504](https://github.com/rigortype/rigor/issues/1504)).
-      def apply_auto_splat
-        return unless @expected_param_types.size == 1
+      # The rule fires only when the receiver yields exactly one value ({#land} asks for no other count),
+      # {SlotLanding.auto_splat?} says the demand spreads, and {BlockAutoSplat} answers a table for that
+      # value. A multi-arg yield (e.g. `each_with_index`'s `(element, index)` pair) is NOT auto-splatted —
+      # matching Ruby semantics where a multi-arg yield to a `|a, b, c|` block fills the extra slot with nil
+      # rather than splatting any element.
+      #
+      # @return the spread's table, or nil when the one value is not spread.
+      def auto_splat_table(demand)
+        required, optional, rest, post = demand
+        return nil unless SlotLanding.auto_splat?(required, optional, rest, post)
 
-        shape = yield
-        return unless shape.splats?
-
-        table = BlockAutoSplat.for(shape, @expected_param_types[0])
-        return if table.nil?
-
-        @expected_param_types = table.types
-        @optimistic_positions = table.optimistic_positions
-        @splat_rest_type = table.rest_type
+        BlockAutoSplat.for(demand, @expected_param_types[0])
       end
 
+      # `cursor` counts the positional slots in declaration order (required, optional, trailing), the order
+      # {SlotLanding.fixed} answers in.
       def bind_positionals(params_node, bindings, cursor)
         cursor = bind_required_positionals(params_node, bindings, cursor)
         cursor = bind_optional_positionals(params_node, bindings, cursor)
@@ -266,8 +296,13 @@ module Rigor
         end
       end
 
-      def positional_type_at(index)
-        @expected_param_types[index] || Type::Combinator.untyped
+      # The type bound to positional slot `slot`: the value {#land} placed there, or `Dynamic[Top]` for a slot
+      # nothing lands in. Without a landing (no value supplied, or an auto-splat's table) the slot is its own
+      # index.
+      def positional_type_at(slot)
+        index = @landing ? @landing[slot] : slot
+        type = @expected_param_types[index] unless index.equal?(SlotLanding::ABSENT)
+        type || Type::Combinator.untyped
       end
     end
   end

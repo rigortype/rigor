@@ -133,6 +133,61 @@ RSpec.describe Rigor::Inference::BlockParameterBinder do
       expect(bindings).to eq(a: integer_nominal, b: string_nominal, c: integer_nominal)
     end
 
+    # ADR-116 WD15 (#3533): the values land where CRuby lands them (`SlotLanding.fixed`, lenient), not head first.
+    describe "where the supplied values land" do
+      def symbol_nominal = Rigor::Type::Combinator.nominal_of("Symbol")
+
+      def bound(source, *supplied)
+        described_class.new(expected_param_types: supplied).bind(parse_block(source))
+      end
+
+      it "binds a trailing positional after a rest from the last value" do
+        bindings = bound("foo { |a, *r, z| z }", integer_nominal, string_nominal, symbol_nominal)
+
+        expect(bindings.slice(:a, :z)).to eq(a: integer_nominal, z: symbol_nominal)
+      end
+
+      it "fills the trailing positional before an optional the values do not reach" do
+        bindings = bound("foo { |a, b = 9, c| c }", integer_nominal, string_nominal)
+
+        expect(bindings).to eq(a: integer_nominal, b: untyped, c: string_nominal)
+      end
+
+      it "fills the optionals from the left once the mandatory slots are covered" do
+        bindings = bound("foo { |a, b = 9, c = 8, d| d }", integer_nominal, string_nominal, symbol_nominal)
+
+        expect(bindings).to eq(a: integer_nominal, b: string_nominal, c: untyped, d: symbol_nominal)
+      end
+
+      it "leaves a trailing positional the values do not reach at Dynamic[Top]" do
+        expect(bound("foo { |a, b, *r, z| z }", integer_nominal, string_nominal))
+          .to include(a: integer_nominal, b: string_nominal, z: untyped)
+      end
+
+      it "destructures a trailing `(y, z)` group from the value that lands there" do
+        pair = Rigor::Type::Combinator.tuple_of(string_nominal, symbol_nominal)
+        bindings = bound("foo { |a, *r, (y, z)| z }", integer_nominal, integer_nominal, pair)
+
+        expect(bindings.slice(:y, :z)).to eq(y: string_nominal, z: symbol_nominal)
+      end
+
+      it "spreads a Tuple into the trailing positional before an unreached optional" do
+        tuple = Rigor::Type::Combinator.tuple_of(integer_nominal, string_nominal)
+
+        expect(bound("xs.each { |a, b = 9, c| c }", tuple)).to eq(a: integer_nominal, b: untyped, c: string_nominal)
+        expect(bound("xs.each { |a, b = 9, *r, c| c }", tuple))
+          .to include(a: integer_nominal, b: untyped, c: string_nominal)
+      end
+
+      it "lands each #bind afresh, so a reused binder does not read one block's landing in the next" do
+        tuple = Rigor::Type::Combinator.tuple_of(integer_nominal, string_nominal)
+        binder = described_class.new(expected_param_types: [tuple])
+
+        expect(binder.bind(parse_block("xs.each { |pair| pair }"))).to eq(pair: tuple)
+        expect(binder.bind(parse_block("xs.each { |a, b| a }"))).to eq(a: integer_nominal, b: string_nominal)
+      end
+    end
+
     it "binds numbered-block parameters from NumberedParametersNode" do
       # `_1` is implicit; it is bound from the per-position
       # expected_param_types array, just like an explicit `|x|`.

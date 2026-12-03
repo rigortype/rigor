@@ -148,7 +148,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-132 | [One reflective-call view for every analysis](132-reflective-call-view.md) | Accepted, 2026-11-12 |
 | ADR-133 | [Present tense belongs to the state's owner: an ADR's status is its decision and its pointers](133-adr-status-decision-and-pointers.md) | Accepted, 2026-12-02; partially supersedes ADR-49 and ADR-97 |
 | ADR-134 | [One read ledger: fact rows, a world diff, and reuse decided from what was read](134-read-ledger.md) | Accepted, 2026-12-02; partially supersedes ADR-46 |
-| ADR-135 | [Positive proof for content facts: the mutable-value floor](135-mutable-value-floor.md) | Proposed, 2026-12-02 |
+| ADR-135 | [Positive proof for content facts: the mutable-value floor](135-mutable-value-floor.md) | Accepted, 2026-12-04 |
 | ADR-136 | [References and rename read one name ledger, and rename refuses unless the ledger is closed](136-references-and-rename.md) | Accepted, 2026-12-02 |
 
 ## Withdrawn numbers

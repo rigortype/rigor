@@ -329,6 +329,8 @@ class Reach
     Rigor.dump_type(folds.rng_pair(1..3)) # row: range_pair
     Rigor.dump_type(folds.rng_pair(src.ints.first..src.ints.last)) # row: range_nominal
     Rigor.dump_type(folds.rng_pair(flag ? 1..2 : "a".."b")) # row: range_union
+    vtwin = flag ? k : KTwin.new
+    Rigor.dump_type(vtwin.vary { |v, _w| Rigor.dump_type(v) }) # row: union_receiver_varying
   end
   def reach_arms(flag, any)
     src = Src.new

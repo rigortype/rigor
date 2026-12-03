@@ -259,6 +259,8 @@ module DispatchParity
     range_pair: { dumps: ["Integer"] },
     range_nominal: { dumps: ["Integer"] },
     range_union: { dumps: ["Dynamic[top]"] },
+    # #3533: a block type yielded a varying number of values, agreed by both members of a union receiver.
+    union_receiver_varying: { dumps: [":r0", "P0"], relation: :parity, rule: :union_receiver },
     interface_nilable_disagree: { dumps: ["Dynamic[top]"] },
     plugin_ancestor_attr_ahead: { dumps: ["Dynamic[top]"] },
     kw_over_limit: { dumps: ["Dynamic[top]", "Dynamic[top]"] },

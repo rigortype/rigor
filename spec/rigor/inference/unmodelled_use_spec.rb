@@ -30,8 +30,8 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
 
-    it "floors where the call is an operand, a condition, an element or a nil-safe call" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 4 + ["Array[Dynamic[Integer]]?"])
+    it "floors where the call is an argument, a receiver, a condition or an element" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 4)
         #{grower}
         def argument
           a = [1]
@@ -55,6 +55,24 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
           x = [a.grow!]
           dump_type(a)
           x
+        end
+      RUBY
+    end
+
+    it "floors where the call is interpolated, parenthesised or nil-safe" do
+      floored = "Array[Dynamic[Integer]]"
+      expect(dumped_types(<<~RUBY)).to eq([floored, floored, "#{floored}?"])
+        #{grower}
+        def interpolated
+          a = [1]
+          puts("grown: \#{a.grow!}")
+          dump_type(a)
+        end
+
+        def parenthesised
+          a = [1]
+          puts((a.grow!))
+          dump_type(a)
         end
 
         def nil_safe(flag)
@@ -203,7 +221,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
 
   describe "frame access" do
     it "floors every local of the frame at a string eval, however the call is reached" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 5)
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 3)
         def kernel_eval
           a = [1]
           eval("a << 's'")
@@ -221,7 +239,11 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
           send(:eval, "a << 's'")
           dump_type(a)
         end
+      RUBY
+    end
 
+    it "floors at a string given to class_eval, and at an eval in a block" do
+      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 2)
         def class_eval_string
           a = [1]
           Object.class_eval("a << 's'")

@@ -263,6 +263,7 @@ RSpec.describe Rigor::Inference::UnknownStoreWidening do
       end
     end
   end
+
   # ADR-135 WD6 and I6 — the one floor a local takes once code the engine did not model has used it.
   describe ".mutable_value_floor" do
     def c(value) = Rigor::Type::Combinator.constant_of(value)
@@ -302,5 +303,4 @@ RSpec.describe Rigor::Inference::UnknownStoreWidening do
       end
     end
   end
-
 end

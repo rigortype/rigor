@@ -59,12 +59,15 @@ module Rigor
       CLOSURES = Set[Prism::BlockNode, Prism::LambdaNode].freeze
       # A body with locals of its own: nothing in it names a local of the statement's frame.
       FRAMES = Set[Prism::ClassNode, Prism::ModuleNode].freeze
+      # The nodes whose statement list is an operand, typed as a value where it holds no write.
+      VALUE_SEQUENCES = Set[Prism::ParenthesesNode, Prism::EmbeddedStatementsNode].freeze
       # `def a.m` and `class << a`, which also open a frame of their own.
       PER_OBJECT_DEFINITIONS = Set[Prism::DefNode, Prism::SingletonClassNode].freeze
       NO_ARGUMENTS = [].freeze
       WILDCARD = "*"
       private_constant :STRING_EVALS, :FRAME_NAME_CALLS, :SEND_NAMES, :BINDING_READERS, :PER_OBJECT_DEFINERS,
-                       :NAME_LITERALS, :CLOSURES, :FRAMES, :PER_OBJECT_DEFINITIONS, :NO_ARGUMENTS, :WILDCARD
+                       :NAME_LITERALS, :CLOSURES, :FRAMES, :VALUE_SEQUENCES, :PER_OBJECT_DEFINITIONS, :NO_ARGUMENTS,
+                       :WILDCARD
 
       module_function
 
@@ -75,22 +78,26 @@ module Rigor
       end
 
       # `scope` after the statement `node`, with each local floored that a call anywhere in it uses unmodelled.
-      # `nesting` counts the blocks and lambdas between the statement and `node`. A statement list outside any
-      # closure is not entered: the evaluator runs it statement by statement on the scope that flows on, and asks
-      # this of each. A closure's body is entered, since its scope ends with it. A `def`, class or module body has a
-      # frame of its own.
+      # `nesting` counts the blocks and lambdas between the statement and `node`. The statement list of a branch,
+      # loop or `begin` outside any closure is not entered: the evaluator runs it statement by statement on the scope
+      # that flows on, and asks this of each. A closure's body is entered, since its scope ends with it, and so is a
+      # `(…)` or an interpolation, which the evaluator may type as a value. A `def`, class or module body has a frame
+      # of its own.
       def after_statement(node, scope, nesting = 0)
         klass = node.class
         if klass == Prism::CallNode
           scope = frame_floor(node, receiver_floor(node, scope, nesting))
         elsif PER_OBJECT_DEFINITIONS.include?(klass)
           return per_object_definition_floor(node, scope, nesting)
-        elsif FRAMES.include?(klass) || (nesting.zero? && klass == Prism::StatementsNode)
+        elsif FRAMES.include?(klass)
           return scope
         end
 
         nesting += 1 if CLOSURES.include?(klass)
-        node.rigor_each_child { |child| scope = after_statement(child, scope, nesting) }
+        entered = nesting.positive? || VALUE_SEQUENCES.include?(klass)
+        node.rigor_each_child do |child|
+          scope = after_statement(child, scope, nesting) if entered || !child.instance_of?(Prism::StatementsNode)
+        end
         scope
       end
 

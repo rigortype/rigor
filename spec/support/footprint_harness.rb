@@ -50,7 +50,8 @@ module FootprintHarness
   # `[member, key, inner]` for every moved entry of a file-derived member, when no keyed row the consumer filed
   # meets a moved seed row; empty otherwise.
   def builder_violations(before, after)
-    derived = Rigor::Scope::DiscoveryIndex::WorldRegistry::PARTS.select { |part| part.validator == :file_derived }.flat_map(&:fills)
+    parts = Rigor::Scope::DiscoveryIndex::WorldRegistry::PARTS
+    derived = parts.select { |part| part.validator == :file_derived }.flat_map(&:fills)
     moved = moved_rows(before.index, after.index, derived)
     return [] if moved.empty?
 

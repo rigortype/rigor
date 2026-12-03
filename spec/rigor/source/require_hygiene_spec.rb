@@ -102,8 +102,8 @@ RSpec.describe "Rigor::Source helper require hygiene" do
   # file were correct. That is not a defect to repair here — the example exists for the moment a lib file
   # DOES reference the helper — but which examples are currently examining nothing should be visible
   # rather than silent, so the set is pinned. Every helper is referenced by some lib file today
-  # (`Source::NodeChildren` since `CrashSignature` measures a file's nesting depth, #2455), except
-  # `Source::ReflectiveCall`, which lands before its first consumer (ADR-132 S0; 132-S1 ports the first site).
+  # (`Source::NodeChildren` since `CrashSignature` measures a file's nesting depth, #2455; `Source::ReflectiveCall`
+  # since `LocalBinding::ReflectiveSpelling` reads its `Spellings` roles, #3565).
   # Shrinking this list is the good direction; growing it means an example quietly stopped covering anything.
   it "records which Source helpers no lib file references, so a check that examines nothing is visible" do
     names = SourceRequireHygiene::HELPERS.keys
@@ -111,6 +111,6 @@ RSpec.describe "Rigor::Source helper require hygiene" do
       source_helpers_referenced(Prism.parse(File.read(path, encoding: Encoding::UTF_8)).value, names)
     end.uniq
 
-    expect(names - referenced).to eq([:ReflectiveCall])
+    expect(names - referenced).to eq([])
   end
 end

@@ -4,6 +4,8 @@
 # a second constant or method of a site that already has a column.
 module ReflectiveSpellingMatrix
   DISPATCH = "observed by the dispatch.rb#METHOD_READERS column (one site: Dispatch.dispatch)"
+  LOCAL_BINDING = "observed by the local_binding/reflective_spelling.rb#of column (the names it reads from the " \
+                  "seam's `Spellings` roles; one site: LocalBinding#reflective?)"
   OBSERVED_ELSEWHERE = {
     "rigor/analysis/check_rules/rebinding_block_callees/dispatch.rb#BOUND_METHOD_READERS" => DISPATCH,
     "rigor/analysis/check_rules/rebinding_block_callees/dispatch.rb#METHOD_OBJECT_CALLS" => DISPATCH,
@@ -11,8 +13,8 @@ module ReflectiveSpellingMatrix
     "rigor/effects/unit_scan.rb#DEFERRED_SELECTORS" =>
       "observed by the unit_scan.rb#REFLECTIVE_SEND column (the same per-call visit; it bites only under a " \
       "catalogued per-class posture, which no row spells)",
-    "rigor/reflection/local_binding.rb#reflective_call?" =>
-      "observed by the local_binding.rb#NAME_DISPATCHERS column (one site: LocalBinding#reflective?)",
+    "rigor/reflection/local_binding/reflective_spelling.rb#CALLS" => LOCAL_BINDING,
+    "rigor/reflection/local_binding/reflective_spelling.rb#CODE_EVALUATORS" => LOCAL_BINDING,
     "rigor/inference/callee_write_census.rb#SENDS" => "observed by the callee_write_census.rb#OPAQUE column",
     "rigor/inference/ivar_writer_census.rb#SINGLETON_CLASS_CALLS" =>
       "observed by the ivar_writer_census.rb#SEND_CALLS column (the same visit; only on a `singleton_class.` " \

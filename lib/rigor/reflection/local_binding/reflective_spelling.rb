@@ -2,6 +2,8 @@
 
 require "prism"
 
+require_relative "../../source/reflective_call"
+
 module Rigor
   module Reflection
     class LocalBinding
@@ -19,14 +21,16 @@ module Rigor
       #   whatever frame calls it; a frame reader is handed other frames' bindings; `binding` on a receiver is the
       #   binding of the frame a proc was made in.
       module ReflectiveSpelling
-        # Methods that read or write a local by name, or run code that does, in their caller's frame.
-        CALLS = %i[
-          binding local_variables local_variable_get local_variable_set local_variable_defined? eval
-        ].freeze
+        # Methods that read or write a local by name, or run code that does, in their caller's frame: the seam's
+        # frame accessors, and `eval`, the one string evaluator with no block form.
+        CALLS = (Source::ReflectiveCall::Spellings::FRAME_ACCESSORS |
+                 (Source::ReflectiveCall::Spellings::STRING_EVALUATORS -
+                  Source::ReflectiveCall::Spellings::BLOCK_EVALUATORS)).to_a.freeze
 
-        # Methods that run a string of code in the caller's binding. As a call they count only with an argument: the
-        # block form reads no local by name.
-        CODE_EVALUATORS = %i[instance_eval class_eval module_eval].freeze
+        # Methods that run a string of code in the caller's binding and also have a block form. As a call they count
+        # only with an argument: the block form reads no local by name.
+        CODE_EVALUATORS = (Source::ReflectiveCall::Spellings::STRING_EVALUATORS &
+                           Source::ReflectiveCall::Spellings::BLOCK_EVALUATORS).to_a.freeze
 
         # The nine names: a literal of one, anywhere, is a handle on the method.
         NAMES = Ractor.make_shareable((CALLS + CODE_EVALUATORS).map(&:to_s))

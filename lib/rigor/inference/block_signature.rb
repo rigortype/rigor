@@ -31,6 +31,17 @@ module Rigor
         @most = most
       end
 
+      # `types`, the `required + optional` list of the RBS `function`, as the supply it is: the list itself when
+      # the function has no optional, rest or trailing positional, so the block is yielded exactly that many
+      # values.
+      def self.of(function, types)
+        mandatory = function.required_positionals.size + function.trailing_positionals.size
+        return types if types.size == mandatory && function.rest_positionals.nil?
+
+        most = function.rest_positionals ? nil : mandatory + function.optional_positionals.size
+        new(types, fewest: mandatory, most: most)
+      end
+
       # Whether two probe answers are one answer: equal, and yielded over the same interval. `Array#==` alone
       # reads a varying list as equal to the fixed list of the same types.
       def self.agree?(left, right)

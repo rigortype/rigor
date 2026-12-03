@@ -58,6 +58,6 @@ the `Dynamic[top]` floor for ABSENT") and are listed under "Known limits" in the
 Restoring the row needs `ParameterShape` back, or an adapter that drives `BlockParameterBinder` with a lone Tuple
 per parameter list and reads whether it spread. The floors are each one expression: `positional_type_at` in
 `block_parameter_binder.rb`, the `nil` in `BlockAutoSplat.tuple_table`, and `bind_rest`. `VaryingBlockSupply`
-(`block_signature.rb`) is built in `RbsDispatch.translate_block_positional_params` and read in
+(`block_signature.rb`) is built by `VaryingBlockSupply.of` from `RbsDispatch.translate_block_positional_params` and read in
 `BlockParameterBinder#varying_landing`; `ClassKeyedBlockParams.rebind`, `StatementEvaluator#with_inject_accumulator`
 and the probe's two agreement checks keep it. Y1 replaces all of it.

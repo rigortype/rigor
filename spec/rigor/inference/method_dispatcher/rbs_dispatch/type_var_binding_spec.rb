@@ -185,6 +185,13 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::TypeVarBinding, 
       RUBY
     end
 
+    it "leaves the variable unbound when its `singleton(T)` received a class built by a factory call" do
+      # Ruby: the block class's instances are `T` too, and the engine types the class as `singleton(String)`.
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[top]"])
+        dump_type(k.class_and_value(Class.new(String) { def extra = 1 }, 1) { |v| v })
+      RUBY
+    end
+
     it "binds no block parameter from a class when a rest names the variable too" do
       expect(dumped_types(<<~RUBY)).to eq(["Dynamic[top]"])
         k.class_and_rest(String, 1) { |v| dump_type(v) }

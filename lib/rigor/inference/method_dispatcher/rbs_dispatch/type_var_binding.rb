@@ -314,7 +314,7 @@ module Rigor
                 bindings ||= {}
                 bindings[name] = bindings.key?(name) ? Type::Combinator.union(bindings[name], bound) : bound
               end
-              wholly_read(bindings, fun, unread, true)
+              wholly_read(bindings, fun, unread)
             end
 
             # The bindings whose variable every parameter naming it was read for (#3532, review round 1). A variable
@@ -325,24 +325,26 @@ module Rigor
             #
             # * in a rest positional, a keyword or a keyword rest ({#named_outside_positionals?});
             # * in a positional of a shape the binder does not read ({#read_shape?}): inside a container
-            #   (`[T] (Array[T], T)`), or, on the block-parameter path (`bare` false), as a bare `T`;
+            #   (`[T] (Array[T], T)`);
             # * in a positional an argument landed in and bound nothing from (`unread`): a `Dynamic[top]` argument,
-            #   a `Range` that names no element, a class object the bound does not admit.
+            #   a `Range` that names no element, a class object the bound does not admit, a class built by a
+            #   factory call ({#class_factory_argument?}), and on the block-parameter path, which reads
+            #   `singleton(T)` alone, any argument of a bare `T`.
             #
             # A positional no argument lands in (an unfilled optional) of a shape the binder reads does not drop the
             # variable: `[T] (T, ?T) -> T` called with one argument binds it.
-            def wholly_read(bindings, fun, unread, bare)
+            def wholly_read(bindings, fun, unread)
               return EMPTY_TYPE_VARS if bindings.nil?
 
-              bindings.delete_if { |name, _bound| partly_read?(fun, name, unread, bare) }
+              bindings.delete_if { |name, _bound| partly_read?(fun, name, unread) }
             end
 
-            def partly_read?(fun, name, unread, bare)
+            def partly_read?(fun, name, unread)
               return true if named_outside_positionals?(fun, name)
               return true if unread&.any? { |param| names_variable?(param.type, name) }
 
               [fun.required_positionals, fun.optional_positionals, fun.trailing_positionals].any? do |params|
-                params.any? { |param| names_variable?(param.type, name) && !read_shape?(param.type, name, bare) }
+                params.any? { |param| names_variable?(param.type, name) && !read_shape?(param.type, name) }
               end
             end
 
@@ -356,11 +358,10 @@ module Rigor
               type.is_a?(RBS::Types::ClassSingleton) && type.name.namespace.empty? && type.name.name == name
             end
 
-            # Whether a positional of this type is one the binder reads `name` from: `singleton(T)` on both paths,
-            # and on the argument path (`bare`) a bare `T` or the `Range[T]` of {#range_element_binding}.
-            def read_shape?(type, name, bare)
+            # Whether a positional of this type is one a binder reads `name` from: `singleton(T)`, a bare `T`, or
+            # the `Range[T]` of {#range_element_binding}.
+            def read_shape?(type, name)
               return true if singleton_of?(type, name)
-              return false unless bare
               return type.name == name if type.is_a?(RBS::Types::Variable)
 
               type.is_a?(RBS::Types::ClassInstance) && RANGE_TYPE_NAMES.include?(type.name.to_s) &&
@@ -722,7 +723,7 @@ module Rigor
                 bindings ||= {}
                 bindings[name] = bindings.key?(name) ? Type::Combinator.union(bindings[name], bound) : bound
               end
-              wholly_read(bindings, fun, unread, false)
+              wholly_read(bindings, fun, unread)
             end
           end
         end

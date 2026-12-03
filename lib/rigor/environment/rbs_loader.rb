@@ -2263,6 +2263,24 @@ module Rigor
         end
       end
 
+      # Issue #3541 (ADR-135 WD4) — true when the instance method `method_name` of `class_name` is one a signature
+      # outside core / stdlib wrote whole ({#declared_outside_core_stdlib?}): a project, gem or collection signature
+      # that puts a method on the class. False for a method the class does not answer. The names are collected once
+      # per loader and class, since the test reads every declaration's buffer name and a caller asks it per call.
+      def instance_method_declared_outside_core_stdlib?(class_name, method_name)
+        table = (@state[:outside_core_instance_methods] ||= {})
+        names = table[class_name] ||= build_outside_core_instance_methods(class_name)
+        names.include?(method_name)
+      end
+
+      def build_outside_core_instance_methods(class_name)
+        definition = instance_definition(class_name)
+        names = Set.new
+        definition&.methods&.each { |name, method| names << name if declared_outside_core_stdlib?(method) }
+        names.freeze
+      end
+      private :build_outside_core_instance_methods
+
       # Issue #2884 — true when `method_definition`, a class's singleton `new`, is one `X.new` answers through: every
       # definition is an explicit `def self.new` (not the `new` `RBS::DefinitionBuilder` derives from `initialize`,
       # which returns the declaring class), written outside core / stdlib ({#declared_outside_core_stdlib?}), on a

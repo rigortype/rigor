@@ -134,18 +134,23 @@ module Rigor
         loader = scope.environment.rbs_loader
         return false if loader.nil?
 
-        declared = loader.instance_method(class_name: class_name, method_name: selector)
-        declared.nil? || loader.declared_outside_core_stdlib?(declared) ||
-          project_definer?(scope, class_name, selector)
+        return true if loader.instance_method(class_name: class_name, method_name: selector).nil?
+        return true if loader.instance_method_declared_outside_core_stdlib?(class_name, selector)
+
+        project_definer?(scope, class_name, selector)
       end
 
       # Whether the project defines `selector` where a call on an instance of the core class `class_name` finds it:
       # on the class or a module on its ancestry, or in a refinement of the class (wherever a `using` is in effect).
+      # The name is asked first: nearly every call names a method the project defines nowhere, and the ancestry
+      # walk allocates.
       def project_definer?(scope, class_name, selector)
+        refined = scope.discovered_refinements[class_name]
+        return true if !refined.nil? && refined.key?(WILDCARD)
+        return false unless scope.project_method_name?(selector)
         return true unless scope.user_def_through_ancestors(class_name, selector).first.nil?
 
-        refined = scope.discovered_refinements[class_name]
-        !refined.nil? && (refined.key?(selector) || refined.key?(WILDCARD))
+        !refined.nil? && refined.key?(selector)
       end
 
       # The core class a content carrier is an instance of, or nil for a type that carries no content fact.

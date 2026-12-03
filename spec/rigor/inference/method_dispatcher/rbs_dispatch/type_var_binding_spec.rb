@@ -85,9 +85,9 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::TypeVarBinding, 
     end
 
     it "binds nothing when the arguments are forwarded" do
-      # Ruby: `vt(1, ...)` passes whatever `fwd` received after the 1.
+      # Ruby: `vt(1, ...)` passes whatever `fwd` received, after the 1.
       expect(dumped_types(<<~RUBY)).to eq(["Dynamic[top]"])
-        def fwd(k, ...) = dump_type(k.vt(1, ...))
+        def fwd(...) = dump_type(K.new.vt(1, ...))
       RUBY
     end
 

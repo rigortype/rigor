@@ -1,0 +1,8 @@
+module Rigor::Cache::FileDigest
+  def self.hexdigest: (untyped) -> String
+  def self.pack_stat: (untyped, untyped) -> (String | nil)
+  def self.stat_fresh?: (untyped, untyped) -> (false | true)
+  def self.run?: () -> (false | true)
+  def self.stat_record: (untyped, untyped) -> ([untyped, Integer, Integer, Integer, Integer, untyped] | nil)
+  def self.validation_stat: (untyped) -> File::Stat
+end

@@ -2755,3 +2755,17 @@ rows:
       def tup(flag) = flag ? [1, 2] : [3]
       t = tup(ARGV.empty?)
       dump_type(t[1])
+  - id: open-3630-two-call-results
+    from: [3630]
+    group: open-issue
+    route: two call results that answer one object, in two slots of one call
+    state: stale(#3630)
+    fires: [call.undefined-method@7]
+    program: |
+      def twice(x, y)
+        y << "s"
+        x.last
+      end
+      LIST = [1]
+      def list = LIST
+      puts twice(list, list).bytesize

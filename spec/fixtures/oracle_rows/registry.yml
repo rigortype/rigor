@@ -48,6 +48,7 @@ open_issues:
   3533: "A block literal's positional parameters are filled by a head-first cursor, not by Ruby's landing rule"
   3541: A receiver call the mutator tables do not list keeps the receiver's content fact
   3578: A string eval or an ERB template given binding keeps every local's content fact
+  3630: "Unique-borrow floor: two call results, a callee default alias and a constant holder keep the argument precise"
 
 # Rules a `withheld(rule)` row may name: the floor that gave up the precise fact.
 withheld_rules:

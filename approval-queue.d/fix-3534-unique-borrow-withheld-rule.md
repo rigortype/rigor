@@ -30,7 +30,8 @@ engine quiet, from the list in `spec/fixtures/oracle_rows/registry.yml`. No list
 each rule there names one mechanism in the same way; its entry is still in this queue, so this one names no
 precedent.
 
-The same PR carries one sig-gen marker, which the maintainer approved in the session before it was written:
+**Not part of this decision, and already approved.** The same PR carries one sig-gen marker, which the maintainer
+approved in the session before it was written; it is recorded here only so the record of the PR is complete:
 `AliasMutationFloor.floor_shared_arguments` is declared `-> Array[Type::t]` in `sig/rigor/inference.rbs` with an
 `# authored:` marker. `ExpressionTyper#positional_correspondence` rebinds its `arg_types` to that answer, and
 without a declaration the local read untyped and the method's own declared return stopped matching what sig-gen

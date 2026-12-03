@@ -4,7 +4,6 @@ module Rigor
     class WorldToken
       def initialize: (environment: Rigor::Environment, project_scan: Rigor::Analysis::ProjectScan, configuration: untyped, files: Hash[String, String?]) -> void
       def hash: () -> Integer
-      def files: () -> Hash[String, String | nil]
     end
 
     # What a position request reads of one buffer.
@@ -25,6 +24,8 @@ module Rigor
       def initialize: (seeded_scope: untyped) -> void
       def size: () -> Integer
       def retain: (untyped) -> nil
+      def parse: (untyped, untyped, untyped) -> Prism::ParseResult
+      def forget_indexes: () -> nil
 
       private
 
@@ -38,7 +39,8 @@ module Rigor
 
       public
 
-      # One open document's slot.
+      # One open document's slot. `Slot` is a `private_constant` in Ruby; RBS has no spelling for that, so it is
+      # declared here as any nested class is and must not be named outside this file.
       class Slot < Struct[untyped]
         # sig-gen gap: #1183 — sig-gen emits `Struct.new` member readers and writers untyped; the shape is hand-written.
         attr_accessor parse_result: Prism::ParseResult

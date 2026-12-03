@@ -23,12 +23,8 @@ module Rigor
     # not an input of a request (ADR-124 WD2).
     #
     # A token is read from {ProjectContext#world_token}; it is never built by a consumer, and a consumer compares
-    # tokens with `==` and reads no member but {#files}.
+    # tokens with `==` and reads no member.
     class WorldToken
-      # @return the path each configured file was read at, in fold order, mapped to its content digest (nil for a
-      #   file that could not be read).
-      attr_reader :files
-
       def initialize(environment:, project_scan:, configuration:, files:)
         @environment = environment
         @project_scan = project_scan
@@ -52,7 +48,10 @@ module Rigor
 
       protected
 
-      attr_reader :environment, :project_scan, :configuration
+      # `files` is the path each configured file was read at, in fold order, mapped to its content digest (nil for a
+      # file that could not be read). No member is readable from outside: a token is compared, never taken apart
+      # into a key.
+      attr_reader :environment, :project_scan, :configuration, :files
     end
 
     # ADR-134 WD7, tier 1 — produces the {WorldToken}. It keeps one ADR-87 stat record per configured path
@@ -90,7 +89,7 @@ module Rigor
       end
 
       # Lets go of the last token, which holds the environment and the project scan it was read under. The stat
-      # records stay: they describe files, not a world.
+      # records stay: they describe files, not a world. Called from the dispatch thread, as {#token} is.
       def release
         @token = nil
       end
@@ -214,9 +213,10 @@ module Rigor
         note_reads(slot, reads) if slot && reads && !reads.empty?
       end
 
-      # Drops every index and keeps the parses: the world the indexes were typed under is gone
-      # ({ProjectContext#invalidate!}), and an index keeps that world's environment and project scan alive. A parse
-      # reads the buffer alone.
+      # Drops every index and keeps the parses: the world the indexes were typed under is gone, and an index keeps
+      # that world's environment and project scan alive. A parse reads the buffer alone. Like every method here it is
+      # called from the dispatch thread only: a reset on another thread is applied by
+      # {ProjectContext#settle_world_reset}.
       def forget_indexes
         @world = nil
         @slots.each_value { |slot| drop_index(slot) }

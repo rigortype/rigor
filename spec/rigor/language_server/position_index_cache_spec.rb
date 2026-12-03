@@ -585,22 +585,52 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
                               uri_of("lib/extra.rb") => [index, Prism::ParseResult])
     end
 
-    it "drops every index when the world is reset, before any further request, and keeps the parses" do
+    # The cache belongs to the dispatch thread. A reset reaches the context on the save round's thread too, so it
+    # only moves an epoch, and the dispatch thread's next entry into the cache drops the indexes.
+    it "leaves the slots alone when the world is reset from another thread, and drops every index at the next entry" do
       server = build_server
       open_document(server, "lib/extra.rb", "x = 1\nx\n")
       hover(server, "made =")
       hover_x(server, "lib/extra.rb")
+      context = server.project_context
       held = slots(server).instance_variable_get(:@slots)
       held.each_value { |slot| slot.reads[:row] = :held }
+      state = lambda do
+        held.values.map { |slot| [slot.position.class, slot.token.class, slot.reads, slot.parse_result.class] }
+      end
+      built = state.call
+      watch = context.instance_variable_get(:@world_watch)
 
-      server.project_context.invalidate!
+      Thread.new { context.send(:rebaseline) }.join
 
-      kept = held.values.map { |slot| [slot.position.class, slot.token.class, slot.reads, slot.parse_result.class] }
-      expect(kept).to eq([[NilClass, NilClass, {}, Prism::ParseResult]] * 2)
+      expect(state.call).to eq(built)
+      expect(built.map(&:first)).to eq([Rigor::LanguageServer::PositionIndex] * 2)
+      expect(watch.instance_variable_get(:@token).nil?).to be(false)
+
+      context.retain_positions(held.values.map(&:buffer))
+
+      expect(state.call).to eq([[NilClass, NilClass, {}, Prism::ParseResult]] * 2)
       # Neither holder keeps the old environment alive through a token.
       expect(slots(server).instance_variable_get(:@world).nil?).to be(true)
-      watch = server.project_context.instance_variable_get(:@world_watch)
       expect(watch.instance_variable_get(:@token).nil?).to be(true)
+    end
+
+    it "applies a reset at a parse, and rebuilds at the index lookup after one" do
+      server = build_server
+      hover(server, "made =")
+      context = server.project_context
+      slot = -> { slots(server).instance_variable_get(:@slots).fetch(uri) }
+      entry = slot.call.buffer
+
+      context.invalidate!
+      context.parse_for(main_path, entry)
+      expect(slot.call.position.nil?).to be(true)
+
+      hover(server, "made =")
+      context.invalidate!
+      builds = count_index_builds
+      hover(server, "made =")
+      expect(builds.call).to eq(1)
     end
 
     it "drops the receipt of an index built under another world with it" do
@@ -720,6 +750,36 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
       expect(builds.call).to eq(1)
     end
 
+    # A probe's `:exists` row stays fresh when the file's bytes move; it must not stand in for the `:stat` row a
+    # later read of the same path makes.
+    it "keeps a content row beside an existence row of the same path" do
+      lookup, builds = lookups
+      lookup.call { |_position| boundary.file?(schema) }
+      lookup.call { |_position| boundary.read_file(schema) }
+      lookup.call
+      expect(builds.call).to eq(1)
+
+      File.write(schema, "v2 and longer")
+      lookup.call
+
+      expect(builds.call).to eq(2)
+    end
+
+    it "validates a row a later request added after the receipt was first checked" do
+      other = File.join(dir, "other.txt")
+      File.write(other, "o1")
+      lookup, builds = lookups
+      lookup.call { |_position| boundary.read_file(schema) }
+      lookup.call
+      lookup.call { |_position| boundary.read_file(other) }
+      expect(builds.call).to eq(1)
+
+      File.write(other, "o2 and longer")
+      lookup.call
+
+      expect(builds.call).to eq(2)
+    end
+
     it "starts the receipt again with the index, so the request after a rebuild is a hit" do
       lookup, builds = lookups(during_build: -> { boundary.read_file(schema) })
       lookup.call
@@ -766,8 +826,9 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
       after = context.world_token
 
       expect(after == before).to be(false)
-      expect(after.files.keys).to eq(before.files.keys)
-      moved = after.files.reject { |path, digest| before.files[path] == digest }.keys
+      files = ->(token) { token.send(:files) }
+      expect(files.call(after).keys).to eq(files.call(before).keys)
+      moved = files.call(after).reject { |path, digest| files.call(before)[path] == digest }.keys
       expect(moved.map { |path| File.basename(path) }).to eq(["maker.rb"])
     end
 
@@ -799,7 +860,7 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
       write("lib/other.rb", body)
 
       expect(gone == before).to be(false)
-      expect(gone.files.values).to include(nil)
+      expect(gone.send(:files).values).to include(nil)
       expect(context.world_token == before).to be(true)
     end
 
@@ -807,12 +868,13 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
       context = context_for
       token = context.world_token
       copy = ->(**changes) { described_class.new(**token_members(token), **changes) }
+      listed = token.send(:files)
 
       expect(copy.call == token).to be(true)
       expect(copy.call.hash).to eq(token.hash)
-      expect(copy.call(files: token.files.dup) == token).to be(true)
-      expect(copy.call(files: token.files.to_a.reverse.to_h) == token).to be(false)
-      expect(copy.call(files: token.files.merge(token.files.keys.first => "0")) == token).to be(false)
+      expect(copy.call(files: listed.dup) == token).to be(true)
+      expect(copy.call(files: listed.to_a.reverse.to_h) == token).to be(false)
+      expect(copy.call(files: listed.merge(listed.keys.first => "0")) == token).to be(false)
       expect(copy.call(configuration: [{}, "0"]) == token).to be(false)
       expect(copy.call(environment: Object.new) == token).to be(false)
       expect(copy.call(project_scan: Object.new) == token).to be(false)
@@ -820,7 +882,7 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
 
     def token_members(token)
       { environment: token.send(:environment), project_scan: token.send(:project_scan),
-        configuration: token.send(:configuration), files: token.files }
+        configuration: token.send(:configuration), files: token.send(:files) }
     end
 
     # ADR-134 I8 — every field `reset_world` clears is in the world: the token moves when it is rebuilt, or no

@@ -88,6 +88,8 @@ module Rigor
         @announced_config_warnings = Set.new
         @announce_lock = Mutex.new
         @world_watch = WorldWatch.new
+        @world_epoch = 0
+        @settled_epoch = 0
         @positions = PositionIndexCache.new(seeded_scope: method(:seeded_scope_for))
       end
 
@@ -202,6 +204,7 @@ module Rigor
       # @param entry — the document's current {BufferTable::Entry}.
       # @return the `Prism::ParseResult` of `Prism.parse(entry.bytes, filepath: path, version: target_ruby)`.
       def parse_for(path, entry)
+        settle_world_reset
         @positions.parse(path, entry, @configuration.target_ruby)
       end
 
@@ -237,6 +240,7 @@ module Rigor
       # Keeps the position-index cache's slots for `entries` (the buffer table's current entries) and drops the rest:
       # a closed document's, and one a change superseded. The server calls it on every open, change, save and close.
       def retain_positions(entries)
+        settle_world_reset
         @positions.retain(entries)
       end
 
@@ -349,17 +353,33 @@ module Rigor
         @incremental_session = nil
         @session_primed = false
         @primed_key = nil
-        # ADR-134 WD7 — an index typed under the old world keeps its environment and project scan alive, so the
-        # indexes and the last token go now and not at the next position request. Neither holder is a world field:
-        # the parses and the stat records stay.
-        @positions.forget_indexes
-        @world_watch.release
+        # ADR-134 WD7 — the position-index cache and the world watch belong to the thread that dispatches requests,
+        # and this method also runs on the save round's thread ({#rebaseline}). It only moves the epoch; the dispatch
+        # thread drops the indexes at its next entry ({#settle_world_reset}).
+        @world_epoch += 1
         # Cache store stays — it's content-addressed; a stale env build won't be served because the file
         # digest mixed into the cache key has changed.
         nil
       end
 
       # A changed configuration may also move `cache_path`, so the store goes too (unlike {#invalidate!}).
+      # ADR-134 WD7 — applies a world reset to the position-index cache and the world watch: every index goes, with
+      # the tokens that hold the old environment and project scan. Called on the dispatch thread only, from its
+      # entries into the cache that a moved token does not already cover ({#parse_for}, {#retain_positions}); a
+      # reset on another thread touches neither holder. {#with_scope_index} needs no call: a reset moves the token,
+      # and the cache drops every index built under another.
+      #
+      # The cost is accepted: an idle server keeps the old world's indexes alive until its next buffer event or
+      # position request.
+      def settle_world_reset
+        epoch = @world_epoch
+        return if @settled_epoch == epoch
+
+        @settled_epoch = epoch
+        @positions.forget_indexes
+        @world_watch.release
+      end
+
       def rebaseline
         reset_world
         @cache_store = nil

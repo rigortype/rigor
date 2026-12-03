@@ -121,8 +121,13 @@ The server keeps, per open document, the parse of the document's current buffer 
 - **Retention.** One slot per open document, for its current buffer only. A slot MUST be dropped when its document
   closes and when a change supersedes its buffer, and the cache holds slots for at most
   `PositionIndexCache::MAX_ENTRIES` documents, the least recently used going first. The first request under a new
-  token drops every index built under another, and a world reset (`ProjectContext#invalidate!`) drops every index at
-  once, with the tokens that hold the old environment. The parses stay.
+  token drops every index built under another, and a world reset (`ProjectContext#invalidate!`, the save round's
+  rebaseline) drops every index, with the tokens that hold the old environment; the parses stay.
+- **The cache is single-threaded.** Its slots and the `WorldWatch` are read and written by the thread that
+  dispatches requests and by no other, and they take no lock. A world reset may run on the save round's thread, so
+  it MUST NOT touch them: it moves an epoch, and the dispatch thread applies it at its next entry into the cache
+  (a buffer open, change, save or close, or a request that reads a parse or an index). An idle server therefore
+  keeps the old world's indexes alive until that entry.
 - The discovery fold's refreshed bundles replace the ones the context holds, so a file whose bytes moved on disk
   is re-walked by one fold. The buffer's own file keeps the bundle held for its bytes on disk.
 - `hover`, `inlayHint`, `completion` and `signatureHelp` read the index. `completion` and `signatureHelp` read it

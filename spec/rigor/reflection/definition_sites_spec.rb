@@ -333,8 +333,8 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
         "a receiver" => "module M\n  extend ActiveSupport::Concern\n  x.included do\n    def greet = 1\n  end\nend\n",
         "an argument" => "module M\n  extend ActiveSupport::Concern\n  included(K) do\n    def greet = 1\n  end\nend\n",
         "a class" => "class M\n  extend ActiveSupport::Concern\n  included do\n    def greet = 1\n  end\nend\n",
-        "an iterator in the block" => "module M\n  extend ActiveSupport::Concern\n  included do\n" \
-                                      "    [1].each { def greet = 1 }\n  end\nend\n",
+        "an iterator in the block" => "module M\n  extend ActiveSupport::Concern\n  included do\n    " \
+                                      "[1].each { def greet = 1 }\n  end\nend\n",
         "a def in a def" => "class K\n  def setup\n    def greet = 1\n  end\nend\n",
         "the extend in a nested module" => "module M\n  module N\n    extend ActiveSupport::Concern\n  end\n  " \
                                            "included do\n    def greet = 1\n  end\nend\n"
@@ -655,7 +655,8 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
       expect(shaped?("module M\n  extend ActiveSupport::Concern\nrescue StandardError\n  nil\nend\n", "M")).to be(false)
       expect(shaped?("module M\n  extend ActiveSupport::Concern\nend\n", "M")).to be(true)
       rescued = "module M\n  helper :greet\nrescue StandardError\n  nil\nend\n"
-      expect(shaped?({ "a.rb" => "module M\n  extend ActiveSupport::Concern\nend\n", "b.rb" => rescued }, "M")).to be(false)
+      expect(shaped?({ "a.rb" => "module M\n  extend ActiveSupport::Concern\nend\n", "b.rb" => rescued },
+                     "M")).to be(false)
     end
 
     it "needs the `extend` in some body, and every body in shape, across files" do

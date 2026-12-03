@@ -170,7 +170,7 @@ module Rigor
     @log = nil
     @fault = nil
     @views = nil
-    @builder_hooks = false
+    @hooked_builders = nil
 
     module_function
 
@@ -329,10 +329,11 @@ module Rigor
     # which is before the builders' own files do. A part whose `by:` names no module raises here, so the registry
     # cannot name a builder that does not exist.
     def install_builder_hooks
-      return if @builder_hooks
+      return unless @hooked_builders.nil?
 
-      @builder_hooks = true
-      Scope::DiscoveryIndex::WorldRegistry.builders.each do |part, (owner, name)|
+      builders = Scope::DiscoveryIndex::WorldRegistry.builders
+      @hooked_builders = builders.keys
+      builders.each do |part, (owner, name)|
         hook = Module.new do
           define_method(name) do |*args, **options, &block|
             next super(*args, **options, &block) unless ReadAudit.enabled?

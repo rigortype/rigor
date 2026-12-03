@@ -459,6 +459,19 @@ The emptiness fact, and a literal's shape, are dropped where the engine sees the
 - a literal assigned to the local after an emptying closure is made, and a capture a `Kernel#loop` body rebinds;
 - a String literal passed to `yield` in a file under `# frozen_string_literal: true`, which the block cannot mutate and which still widens to `String` (a precision limit, not a stale fact).
 
+### An argument another slot of the call can reach
+
+A body typed from a call site binds each parameter to its argument's type, and a literal's shape there holds only while the parameter is the body's one way to the object ([#3534](https://github.com/rigortype/rigor/issues/3534)). When another slot of the same call may reach the object, the argument MUST be bound at the gradual floor of its type instead: a literal shape widens to its nominal with a gradual element, a literal String joins `Dynamic[top]`, and any other type is unchanged. The slots are the explicit receiver, each positional argument, each element of a literal splat, each keyword value, a splat or double splat's operand, a block-pass and a literal block. Two slots may reach one object when:
+
+- both may evaluate to the same local or instance variable (`twice(a, a)`, `kw(x: a, y: a)`, `twice(*[a, a])`, `a.poke(a)`, a selection `c ? a : b`, a call that answers its receiver such as `a.tap { }`);
+- one names a local linked to the other's: a copy (`b = a; twice(a, b)`, `twice(a, b = a)`), or a container that holds it (`rest = [a]; twice(a, *rest)`, `twice(a, [a].first)`);
+- a literal block's body reads the local, or a copy of it (`with_block(a) { a << "s" }`);
+- one is a value that may hold any object (a call result, an index read, a lambda, an instance variable, a block-pass other than `&:name`) and the other names a local the body has handed to another holder by the time the callee starts: a container literal, a constructor or mutator argument, an instance variable, a closure that may run later, a `Method` object of it (`box = Box.new(a); box.poke(a)`, `run(a, -> { a << "s" })`, `twice(a, a.method(:<<))`).
+
+The argument keeps its precise type when no slot reaches it: `one(a)`, `twice(a, a.dup)`, `twice(a, b)` for two new objects, a block that reads no local holding the object, and a scalar literal or `&:name` in the other slot. The receiver itself is dispatched on its precise type. The caller's own binding is floored after the call by the rules above, not by this one.
+
+Not covered: what implicit `self`, explicit `self` or a constant receiver holds (`@q = a; poke(a)` where `poke` reads `@q`); an object two containers share (`c = [a]; d = [a]; f(c, d)`); a call result that keeps its argument when the local was not handed on before (`twice(a, wrap(a))`); and an argument typed as a nominal (`Array[Integer]`), which the floor leaves as it is.
+
 ### Closure captures
 
 Closure-captured locals need explicit handling. When a block, proc, or lambda writes an outer local, Rigor MUST record a captured-local write effect. If the closure is invoked immediately and its body is available, Rigor applies the write at the call edge. If the closure escapes or may be invoked later, facts about locals it can write become unstable after the escape point and before any unknown invocation of that closure.

@@ -1053,19 +1053,27 @@ rows:
       ["s"].each(&out.method(:<<))
       puts out.last.bytesize
   - id: rt-a4-method-other-slot
-    from: [red-team]
+    from: [red-team, 3534]
     group: red-team
-    record: A4 FP
+    record: A4 silent
+    correction: "Appendix A marks A4 FP; silent since #3534, which binds an argument another slot of the call may reach at its floor"
     route: a Method object of the argument in another slot (unique borrow)
-    state: stale(#3534)
-    fires: [call.undefined-method@6]
+    observes: "puts r.bytesize"
+    dumps: ["Dynamic[Integer]"]
+    mutation: ["a.method(:<<)"]
+    state: withheld(unique-borrow-floor)
     program: |
       def twice(x, m)
         m.call("s")
         x.last
       end
       a = [1]
-      puts twice(a, a.method(:<<)).bytesize
+      r = twice(
+        a,
+        a.method(:<<)
+      )
+      puts r.bytesize
+      dump_type(r)
   - id: rt-b1-then
     from: [red-team]
     group: red-team
@@ -1288,12 +1296,15 @@ rows:
       end
       m
   - id: rt-g1-copy-other-slot
-    from: [red-team]
+    from: [red-team, 3534]
     group: red-team
-    record: G1 FP
+    record: G1 silent
+    correction: "Appendix A marks G1 FP; silent since #3534, which binds an argument another slot of the call may reach at its floor"
     route: a copy of the argument in another slot
-    state: stale(#3534)
-    fires: [call.undefined-method@7]
+    observes: "puts r.bytesize"
+    dumps: ["Dynamic[Integer]"]
+    mutation: ["b = a"]
+    state: withheld(unique-borrow-floor)
     program: |
       def twice(x, y)
         y << "s"
@@ -1301,21 +1312,31 @@ rows:
       end
       a = [1]
       b = a
-      puts twice(a, b).bytesize
+      r = twice(a, b)
+      puts r.bytesize
+      dump_type(r)
   - id: rt-g2-tap-other-slot
-    from: [red-team]
+    from: [red-team, 3534]
     group: red-team
-    record: G2 FP
+    record: G2 silent
+    correction: "Appendix A marks G2 FP; silent since #3534, which binds an argument another slot of the call may reach at its floor"
     route: the argument through tap in another slot
-    state: stale(#3534)
-    fires: [call.undefined-method@6]
+    observes: "puts r.bytesize"
+    dumps: ["Dynamic[Integer]"]
+    mutation: ["a.tap { }"]
+    state: withheld(unique-borrow-floor)
     program: |
       def twice(x, y)
         y << "s"
         x.last
       end
       a = [1]
-      puts twice(a, a.tap { }).bytesize
+      r = twice(
+        a,
+        a.tap { }
+      )
+      puts r.bytesize
+      dump_type(r)
   - id: rt-g3-lambda-other-slot
     from: [red-team]
     group: red-team
@@ -1338,15 +1359,22 @@ rows:
     from: [red-team, 3534]
     group: red-team
     route: a lambda literal capturing the argument, written in another slot of the same call
-    state: stale(#3534)
-    fires: [call.undefined-method@6]
+    observes: "puts r.bytesize"
+    dumps: ["Dynamic[Integer]"]
+    mutation: ["-> { a << \"s\" }"]
+    state: withheld(unique-borrow-floor)
     program: |
       def call_with(x, f)
         f.call
         x.last
       end
       a = [1]
-      puts call_with(a, -> { a << "s" }).bytesize
+      r = call_with(
+        a,
+        -> { a << "s" }
+      )
+      puts r.bytesize
+      dump_type(r)
   - id: rt-h1-zsuper
     from: [red-team]
     group: red-team

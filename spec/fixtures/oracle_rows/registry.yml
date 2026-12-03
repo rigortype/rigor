@@ -46,7 +46,6 @@ open_issues:
   3351: "Known limitation: the non-empty-array fact can be stale after a mutation through an unlinked alias"
   3532: "Type-variable binding zips arguments against `required + optional`, ignoring where Ruby lands them"
   3533: "A block literal's positional parameters are filled by a head-first cursor, not by Ruby's landing rule"
-  3534: A precise argument stays precise in the callee although another slot of the same call mutates it
   3541: A receiver call the mutator tables do not list keeps the receiver's content fact
   3578: A string eval or an ERB template given binding keeps every local's content fact
 
@@ -66,4 +65,7 @@ withheld_rules:
   slot-census: >-
     An instance variable reads as the join of every write its class makes (the ivar census), so it carries no
     content fact to keep.
+  unique-borrow-floor: >-
+    #3534. An argument another slot of the same call may reach (a second argument, a copy, the receiver, a captured
+    block) is bound in the callee at the gradual floor of what it held (AliasMutationFloor.shared_slots).
   grown-floor: "#2555. A synthesised carrier under a remover nothing narrows takes the :grown floor."

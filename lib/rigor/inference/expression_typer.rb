@@ -1607,8 +1607,13 @@ module Rigor
       # positional call. Issue #3099 — a literal `**{}` passes no argument and is dropped. Issue #3191 — any other
       # trailing keyword hash holding a double splat is bound with no positional correspondence unless it is typed
       # as a non-empty closed shape ({#unknown_double_splat?}).
+      #
+      # Issue #3534 — an argument another slot of the call may reach is bound at its floor
+      # ({#shared_argument_slots}).
       def positional_correspondence(call_node, arg_types)
         arguments = call_node.arguments&.arguments
+        shared = shared_argument_slots(call_node, arguments, arg_types)
+        arg_types = floor_shared_arguments(arguments, arg_types, shared) if shared
         unless splat_arguments?(call_node)
           return [arg_types[0...-1], false] if literal_empty_double_splat?(arguments&.last)
           return [[UNKNOWN_KEYWORDS], true] if unknown_double_splat?(arguments&.last, arg_types.last)
@@ -1616,7 +1621,7 @@ module Rigor
           return [arg_types, false]
         end
 
-        expanded = expand_tuple_splats(arguments, arg_types)
+        expanded = expand_tuple_splats(arguments, arg_types, shared)
         return [expanded, false] if expanded
 
         last = arguments.last
@@ -1626,6 +1631,69 @@ module Rigor
 
       UNKNOWN_KEYWORDS = Type::Combinator.hash_shape_of({}, extra_keys: :open)
       private_constant :UNKNOWN_KEYWORDS
+
+      # Issue #3534 — the argument values of `call_node` that another slot of the same call may reach
+      # ({AliasMutationFloor.shared_slots}), or nil. A body typed from the call binds each at its floor: the
+      # parameter is not the callee's one route to the object, so a write through the other route (`twice(a, a)`,
+      # `with_block(a) { a << "s" }`) makes the argument's precise type stale inside the body. Asked only when an
+      # argument holds a literal shape, the one kind of type the floor changes; a literal splat's elements are not
+      # typed yet, so a splat asks too.
+      def shared_argument_slots(call_node, arguments, arg_types)
+        return nil if arguments.nil?
+        return nil unless arguments.any?(Prism::SplatNode) || arg_types.any? { |type| borrow_floorable?(type) }
+
+        AliasMutationFloor.shared_slots(call_node, scope)
+      end
+
+      # Whether {AliasMutationFloor.borrow_floor} may change `type`: a literal shape, or a keyword shape holding
+      # one.
+      def borrow_floorable?(type)
+        AliasMutationFloor.literal_shape?(type) ||
+          (type.is_a?(Type::HashShape) &&
+            type.pairs.each_value.any? { |value| AliasMutationFloor.literal_shape?(value) })
+      end
+
+      # `arg_types` with each shared argument at its floor. A `...` is last and types as the frame's whole list, so
+      # the arguments before it line up with their types.
+      def floor_shared_arguments(arguments, arg_types, shared)
+        floored = arg_types.dup
+        arguments.each_with_index do |argument, index|
+          case argument
+          when Prism::SplatNode, Prism::ForwardingArgumentsNode then next
+          when Prism::KeywordHashNode then floored[index] = floor_shared_keywords(argument, arg_types[index], shared)
+          else floored[index] = AliasMutationFloor.borrow_floor(arg_types[index]) if shared.include?(argument)
+          end
+        end
+        floored
+      end
+
+      # The keyword shape `type` with the value of each shared keyword at its floor: a `k: a` pair by its key, and
+      # every value of a shared `**h`.
+      def floor_shared_keywords(keyword_hash, type, shared)
+        return type unless type.is_a?(Type::HashShape)
+
+        keys = shared_keyword_keys(keyword_hash.elements, type, shared)
+        return type if keys.empty?
+
+        pairs = type.pairs.to_h do |key, value|
+          [key, keys.include?(key) ? AliasMutationFloor.borrow_floor(value) : value]
+        end
+        Type::HashShape.new(pairs, required_keys: type.required_keys, optional_keys: type.optional_keys,
+                                   read_only_keys: type.read_only_keys, extra_keys: type.extra_keys)
+      end
+
+      def shared_keyword_keys(elements, type, shared)
+        elements.flat_map do |element|
+          value = unparenthesized(element.value)
+          if element.is_a?(Prism::AssocNode)
+            element.key.is_a?(Prism::SymbolNode) && shared.include?(element.value) ? [element.key.unescaped.to_sym] : []
+          elsif value.is_a?(Prism::HashNode)
+            shared_keyword_keys(value.elements, type, shared)
+          else
+            shared.include?(element.value) ? type.pairs.keys : []
+          end
+        end
+      end
 
       # Issue #3099 — whether `argument` is a keyword hash built only of literal empty double splats (`**{}`),
       # which Ruby passes as no argument at all.
@@ -1663,7 +1731,7 @@ module Rigor
       # parameter holds the caller's arguments, so a chain `m1(*a) = m2(*[a, 1]) + m2(*[a, a])` handed each level
       # a deeper element type and walked every combination of every level
       # (spec/rigor/inference/splat_chain_growth_spec.rb).
-      def expand_tuple_splats(arguments, arg_types)
+      def expand_tuple_splats(arguments, arg_types, shared = nil)
         return nil if forwards_arguments?(arguments)
         return nil unless typing_state.stack(INFERENCE_GUARD).empty?
 
@@ -1676,7 +1744,7 @@ module Rigor
           next if argument.equal?(last) && trailing_keywords && literal_empty_double_splat?(last)
           next expanded << arg_types[index] unless argument.is_a?(Prism::SplatNode)
 
-          elements = literal_splat_elements(argument)
+          elements = literal_splat_elements(argument, shared)
           return nil if elements.nil?
 
           expanded.concat(elements)
@@ -1693,11 +1761,14 @@ module Rigor
       # The element types of `*[a, b]`, each typed on its own, or nil unless the operand is an array literal whose
       # every element is {#provably_not_hash?}. A splat element (`*[*t]`) types `Dynamic[top]`
       # ({#type_of_non_value}), so it declines too.
-      def literal_splat_elements(splat)
+      def literal_splat_elements(splat, shared = nil)
         literal = unparenthesized(splat.expression)
         return nil unless literal.is_a?(Prism::ArrayNode)
 
-        types = literal.elements.map { |element| type_of(element) }
+        types = literal.elements.map do |element|
+          type = type_of(element)
+          shared&.include?(element) ? AliasMutationFloor.borrow_floor(type) : type
+        end
         types if types.all? { |type| provably_not_hash?(type) }
       end
 

@@ -1,6 +1,6 @@
 # Pinned by `tool/dispatch_answer_census.rb --record-signatures` on the base engine (#3570).
 # A slice never edits this file; see tool/dispatch_answer_census/mutants.rb.
-recorded_on: 76b5f6aec33af04941fdfbeaf0d90bc546b24ec8
+recorded_on: 367c55f571f51a7d2a249900d9d381f48609d05c
 signatures:
   control:
     rows: {}
@@ -1089,6 +1089,9 @@ signatures:
       bleeding_edge:singleton_nested_factory:dump.type:0:
       - Dynamic[top]
       -
+      bleeding_edge:singleton_optional_skipped:dump.type:0:
+      - Dynamic[top]
+      -
       bleeding_edge:singleton_receiver:dump.type:0:
       - ":r0"
       -
@@ -1185,6 +1188,12 @@ signatures:
       bleeding_edge:sup_numeric:dump.type:1:
       - P0
       -
+      bleeding_edge:type_var_arity:call.wrong-arity:0:
+      - present
+      -
+      bleeding_edge:type_var_arity:dump.type:0:
+      - Dynamic[top]
+      -
       bleeding_edge:type_var_bound:dump.type:0:
       - Integer
       -
@@ -1203,11 +1212,23 @@ signatures:
       bleeding_edge:type_var_interface_bound_singleton:dump.type:1:
       - Dynamic[top]
       -
+      bleeding_edge:type_var_optional_filled:dump.type:0:
+      - '"s"?'
+      -
+      bleeding_edge:type_var_optional_skipped:dump.type:0:
+      - Dynamic[top]?
+      -
       bleeding_edge:type_var_range:dump.type:0:
       - Integer
       -
+      bleeding_edge:type_var_splat:dump.type:0:
+      - Dynamic[top]
+      -
       bleeding_edge:type_var_top_level_def:dump.type:0:
       - Dynamic[top]
+      -
+      bleeding_edge:type_var_trailing:dump.type:0:
+      - '"s"'
       -
       bleeding_edge:type_var_vt:dump.type:0:
       - 1 | 2
@@ -1767,6 +1788,9 @@ signatures:
       default:singleton_nested_factory:dump.type:0:
       - Dynamic[top]
       -
+      default:singleton_optional_skipped:dump.type:0:
+      - Dynamic[top]
+      -
       default:singleton_receiver:dump.type:0:
       - ":r0"
       -
@@ -1863,6 +1887,12 @@ signatures:
       default:sup_numeric:dump.type:1:
       - P0
       -
+      default:type_var_arity:call.wrong-arity:0:
+      - present
+      -
+      default:type_var_arity:dump.type:0:
+      - Dynamic[top]
+      -
       default:type_var_bound:dump.type:0:
       - Integer
       -
@@ -1881,11 +1911,23 @@ signatures:
       default:type_var_interface_bound_singleton:dump.type:1:
       - Dynamic[top]
       -
+      default:type_var_optional_filled:dump.type:0:
+      - '"s"?'
+      -
+      default:type_var_optional_skipped:dump.type:0:
+      - Dynamic[top]?
+      -
       default:type_var_range:dump.type:0:
       - Integer
       -
+      default:type_var_splat:dump.type:0:
+      - Dynamic[top]
+      -
       default:type_var_top_level_def:dump.type:0:
       - Dynamic[top]
+      -
+      default:type_var_trailing:dump.type:0:
+      - '"s"'
       -
       default:type_var_vt:dump.type:0:
       - 1 | 2
@@ -1908,7 +1950,7 @@ signatures:
       default:union_receiver_varying:dump.type:1:
       - P0
       -
-    census_rows: 984
+    census_rows: 1012
     name_errors: 2
   rescue-probe-swallow:
     rows:

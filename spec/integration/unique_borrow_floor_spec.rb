@@ -55,6 +55,11 @@ RSpec.describe "an argument another slot of the call may reach floors in the cal
         x.last
       end
 
+      def mixed_read(y, x: nil)
+        y << "s"
+        x.last
+      end
+
       def poke(v, *) = v << "s"
     RUBY
   end
@@ -113,6 +118,7 @@ RSpec.describe "an argument another slot of the call may reach floors in the cal
 
   it "is silent for a positional argument and a literal double splat's value" do
     expect(fired("a = [1]\nmixed(a, **{ y: a }).bytesize\n")).to eq([])
+    expect(fired("a = [1]\nmixed_read(a, **{ x: a }).bytesize\n")).to eq([])
   end
 
   it "is silent for a lambda literal that captures the local, in another slot" do
@@ -208,8 +214,12 @@ RSpec.describe "an argument another slot of the call may reach floors in the cal
       expect(fired("a = [1]\nlog = [a]\ntwice(a, \"t\").bytesize\nlog.size\n")).to eq([3])
     end
 
-    it "fires for a block-pass of a symbol" do
-      expect(fired("a = [1]\nwith_yield(a, &:succ).bytesize\n")).to eq([2])
+    it "fires for a block-pass of a symbol once the local is handed on" do
+      expect(fired("a = [1]\nlog = [a]\nwith_yield(a, &:succ).bytesize\nlog.size\n")).to eq([3])
+    end
+
+    it "fires for a block whose own parameter has the local's name" do
+      expect(fired("a = [1]\nwith_yield(a) { |a| a.succ }.bytesize\n")).to eq([2])
     end
   end
 

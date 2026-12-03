@@ -218,8 +218,7 @@ module Rigor
       end
 
       # A read of a local names it; a read of an instance variable names it and is opaque; a value that reads no
-      # binding (a call result, an index read, a lambda) is opaque, and an element read names what its root does
-      # (`[a].first`, `c[0]`).
+      # binding (a call result, an index read, a lambda) is opaque.
       def collect_read_names(node, names)
         opaque = false
         found = false
@@ -228,11 +227,7 @@ module Rigor
           names << local_name(read)
           opaque = true if read.is_a?(Prism::InstanceVariableReadNode)
         end
-        return opaque if found
-
-        root, depth = element_path(node)
-        collect_names(root, names) if depth.positive?
-        true
+        opaque || !found
       end
     end
   end

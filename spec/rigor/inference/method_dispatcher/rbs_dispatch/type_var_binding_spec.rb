@@ -20,6 +20,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::TypeVarBinding, 
         def opt_class: [T] (?singleton(T), untyped) { (T) -> void } -> void
         def last_class: [T] (*Integer, singleton(T)) { (T) -> void } -> void
         def two: [T] (T, Integer) -> T
+        def kw_pair: [T] (T, ?T, **untyped) -> T
       end
     RBS
   end
@@ -72,6 +73,21 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::TypeVarBinding, 
         opts = {}
         dump_type(k.pair(1, **opts))
         dump_type(k.pair(1))
+      RUBY
+    end
+
+    it "binds from the positionals when the overload takes the keyword splat as its keywords" do
+      # Ruby: `kw_pair(1, **opts)` passes one positional argument whatever `opts` holds.
+      expect(dumped_types(<<~RUBY)).to eq(["1"])
+        opts = {}
+        dump_type(k.kw_pair(1, **opts))
+      RUBY
+    end
+
+    it "binds nothing when the arguments are forwarded" do
+      # Ruby: `vt(1, ...)` passes whatever `fwd` received after the 1.
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[top]"])
+        def fwd(k, ...) = dump_type(k.vt(1, ...))
       RUBY
     end
 

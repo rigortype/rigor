@@ -57,6 +57,12 @@ floor reaches, and four details the ADR leaves to the slice.
   `sort(s)`, and no such row appeared on `lib`, the integration fixtures or Redmine, so the gradual String bought
   no false-positive safety that was measured. The coordinator ruled for the nominal on 2026-12-04; ADR-135 is not
   edited by this PR, and is amended only if this entry is rejected.
+- **Four repinned rows.** `spec/integration/set_constant_first_spec.rb` pinned `s = Set["r"]` followed by
+  `send(:eval, "s.clear")`, `__send__(:eval, …)`, `send(:instance_eval, …)` or `send("eval", …)` at
+  `Dynamic[top]?` for `s.first`. They read `Dynamic[String]?` now: the frame floor makes the Set
+  `Set[Dynamic[String]]` where the fold used only to decline. The answer stays gradual and still admits `nil`,
+  so it cannot add a diagnostic, and it is what the spec's own `instance_eval` row pins. The coordinator ruled
+  for the repin on 2026-12-04, over exempting a Set literal from the frame floor.
 - **A literal `local_variable_set`.** `binding.local_variable_set(:a, v)` kept `a`'s literal on master. Taken:
   floor the named local. A literal `local_variable_get` floors nothing, as #3578's acceptance asks.
 

@@ -59,11 +59,14 @@ RSpec.describe "Set#first on a constant-folded Set", type: :runner do
     "a proc called later" => ["pr = proc { s.clear }\npr.call", "Dynamic[top] | String | nil"],
     # Issue #3057 — the same reflective frame access through a `send`-family dispatch on a literal
     # frame-call name (Symbol or String), `local_variable_get`-style names, or a `TOPLEVEL_BINDING` reference.
-    "send(:eval)" => "send(:eval, \"s.clear\")",
-    "__send__(:eval)" => "__send__(:eval, \"s.clear\")",
+    # Issue #3578 — a string evaluated against the frame now floors every local of it, so the four sent string
+    # evals answer the floored Set's `first`, as `instance_eval` above does; they answered `Dynamic[top]?` while the
+    # fold only declined. A bare `binding` nothing is handed to still declines.
+    "send(:eval)" => ["send(:eval, \"s.clear\")", "Dynamic[String]?"],
+    "__send__(:eval)" => ["__send__(:eval, \"s.clear\")", "Dynamic[String]?"],
     "public_send(:binding)" => "public_send(:binding)",
-    "send(:instance_eval)" => "send(:instance_eval, \"s.clear\")",
-    "send(\"eval\")" => "send(\"eval\", \"s.clear\")",
+    "send(:instance_eval)" => ["send(:instance_eval, \"s.clear\")", "Dynamic[String]?"],
+    "send(\"eval\")" => ["send(\"eval\", \"s.clear\")", "Dynamic[String]?"],
     "__send__(\"binding\")" => "__send__(\"binding\")"
   }.each do |label, (emptier, answer)|
     it "declines when the local escapes through #{label}" do

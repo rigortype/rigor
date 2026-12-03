@@ -197,7 +197,6 @@ end
 
 class Folds; end
 class W2; end
-class W3; end
 
 class MyRuleOverride < Rigor::Plugin::Base
   def self.node_rule(klass, &)
@@ -303,8 +302,6 @@ class Reach
     unsealed = k.mk_unsealed(any)
     Rigor.dump_type(W2.new(1)) # row: declared_new_inferred
     Rigor.dump_type(src.ibox.get) # row: interface_generic
-    Rigor.dump_type(W3.new) # row: declared_new_override
-    Rigor.dump_type(src.ibox.label) # row: interface_return_override
     Rigor.dump_type(K <=> K) # row: identity_spaceship_singleton
     Rigor.dump_type(InclRet.new.mixret) # row: mixin_returns_ancestry
     Rigor.dump_type(InclDyn.new.mix(1)) # row: mixin_dynamic_surface

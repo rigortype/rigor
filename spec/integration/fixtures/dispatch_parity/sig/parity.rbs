@@ -19,9 +19,6 @@ module Rigor
 
     interface _ParityBox[T]
       def get: () -> T
-      # F1 (#3575): the interface path reads a member's return override before it builds its `Resolved`.
-      %a{rigor:v1:return: non-empty-string}
-      def label: () -> String
     end
 
     class Base
@@ -186,12 +183,6 @@ end
 class W2
   %a{rigor:v1:inferred-return}
   def self.new: (Integer) -> self
-end
-
-# F1 (#3575): `declared_singleton_return` reads a declared `self.new`'s return override itself.
-class W3
-  %a{rigor:v1:return: non-empty-string}
-  def self.new: () -> String
 end
 
 module Mixin

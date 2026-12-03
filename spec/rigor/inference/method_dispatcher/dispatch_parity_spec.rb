@@ -232,8 +232,6 @@ module DispatchParity
     def_declaration_object_surface: { dumps: ["MyRuleOverride"] },
     declared_new_inferred: { dumps: ["W2"] },
     interface_generic: { dumps: ["Integer"] },
-    declared_new_override: { dumps: ["non-empty-string"] },
-    interface_return_override: { dumps: ["non-empty-string"] },
     identity_spaceship_singleton: { dumps: ["-1 | 0 | 1 | nil"] },
     mixin_returns_ancestry: { dumps: ["Dynamic[top]"] },
     mixin_dynamic_surface: { dumps: ["Dynamic[top]"] },

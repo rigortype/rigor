@@ -78,7 +78,7 @@ module Rigor
             def assemble(definition, descriptor, self_type, instance_type, type_vars, context, args)
               class_name, kind, = descriptor
               call_node = context.call_node
-              # Positional, in `initialize`'s order: a keyword call to the private `new` would allocate a Hash per value.
+              # Positional, in `initialize`'s order: a keyword call to the private `new` allocates a Hash per value.
               new(
                 definition, class_name, kind, context.method_name, self_type, instance_type, type_vars,
                 context.environment, context.scope, call_node, ArgumentNodes.keyword_hash_last?(call_node, args),

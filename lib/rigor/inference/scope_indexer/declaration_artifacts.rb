@@ -6,7 +6,6 @@ require_relative "../../type"
 require_relative "../../source/constant_path"
 require_relative "../../source/node_children"
 require_relative "../declaration_walk/rules"
-require_relative "class_declarations"
 require_relative "factory_call_resolver"
 
 module Rigor
@@ -15,15 +14,14 @@ module Rigor
       # The declaration artifacts of one file, moved out of `scope_indexer.rb` whole (ADR-116 WD9, #3400): the
       # identity table that types the outermost path node of each `class` / `module` header as the singleton of the
       # class it declares, and the classes the file declares by qualified name, a constant write that creates a class
-      # among them. {.build_declaration_artifacts} is the entry: `ScopeIndexer.index` calls it first, with the names
-      # the project declares, and {PreEvalConstants} calls it with none. The other five functions are private: the
-      # file's share of the compact-header re-anchoring (#722), the walk, and its three arms.
+      # among them. {.build_declaration_artifacts} is the entry: `ScopeIndexer.index` calls it first, with the header
+      # anchors the fold settled (#3538), and {PreEvalConstants} calls it with none. The other four functions are
+      # private: the walk and its three arms.
       #
-      # It asks {DeclarationWalk::Rules} for each declaration context, {ClassDeclarations} for the file's compact
-      # headers and {FactoryCallResolver} for the factory call a constant write unwinds to. It calls three functions
-      # left in `scope_indexer.rb`, the cross-file fold's, at one site each: `ScopeIndexer.compact_header_renames`
-      # (the compact headers the project's names re-anchor), `ScopeIndexer.rename_compact_name` (the name one has
-      # under those) and `ScopeIndexer.synthesize_namespace_prefixes` (the namespaces a compact name implies, #528).
+      # It asks {DeclarationWalk::Rules} for each declaration context and {FactoryCallResolver} for the factory call a
+      # constant write unwinds to. It calls two functions left in `scope_indexer.rb`, the cross-file fold's, at one
+      # site each: `ScopeIndexer.rename_compact_name` (the name a header has under the anchors) and
+      # `ScopeIndexer.synthesize_namespace_prefixes` (the namespaces a compact name implies, #528).
       # One constant moved with it, the one only it read: {EMPTY_RENAMES}, public as it was. It reads
       # `ScopeIndexer::EMPTY_PREFIX` and `RECEIVER_EVAL_CALLS` lexically, as {NodePropagation} reads the indexer's
       # constants: other rows of `scope_indexer.rb` and other modules read each.
@@ -43,28 +41,17 @@ module Rigor
         # path remain real references (resolved through the ordinary lexical walk), so we annotate ONLY the topmost path
         # node. Nested declarations contribute their fully qualified path: `class A::B; class C; ...` produces `A::B`
         # for the outer and `A::B::C` for the inner.
-        # @param declared_names — the project's RAW declared-class names, the oracle
-        #   {ScopeIndexer.compact_header_renames} adjudicates this file's compact headers against.
-        def build_declaration_artifacts(root, declared_names = nil)
+        # @param anchors — the fold's header anchors (`Scope::DiscoveryIndex#header_anchors`, issue #3538): the name
+        #   each compact header the fold re-anchored has by its nesting, to the name the fold settled. The file's
+        #   headers are named from it and never adjudicated here, so the file names its own classes as the project
+        #   tables do. Empty (so the per-node answer stands) whenever the caller has no fold to read: a `Scope.empty`
+        #   probe sees one file and cannot know what else declares `Wrap::Outer`, and guessing there is the false
+        #   positive the fold's rule is bounded to avoid.
+        def build_declaration_artifacts(root, anchors = EMPTY_RENAMES)
           identity_table = {}.compare_by_identity
           discovered = {}
-          record_declarations(root, [], identity_table, discovered,
-                              file_compact_header_renames(root, declared_names))
+          record_declarations(root, [], identity_table, discovered, anchors)
           [identity_table.freeze, ScopeIndexer.synthesize_namespace_prefixes(discovered).freeze]
-        end
-
-        # Issue #722 residue 2 — this file's share of the fold's re-anchoring, adjudicated against the project
-        # names the fold has already settled. Empty (so the per-node answer stands) whenever the caller has no
-        # project table to consult: a `Scope.empty` probe sees one file and cannot know what else declares
-        # `Wrap::Outer`, and guessing there is the false positive the whole rule is bounded to avoid.
-        def file_compact_header_renames(root, declared_names)
-          return EMPTY_RENAMES if declared_names.nil? || declared_names.empty?
-
-          compacts = {}
-          ClassDeclarations.collect_class_decls(root, [], {}, compacts)
-          return EMPTY_RENAMES if compacts.empty?
-
-          ScopeIndexer.compact_header_renames(compacts, declared_names)
         end
 
         # `self_prefix` names a REBOUND self for `self::`-anchored declarations — a meta-new
@@ -211,7 +198,7 @@ module Rigor
           true
         end
 
-        private_class_method :file_compact_header_renames, :record_declarations, :record_class_or_module?,
+        private_class_method :record_declarations, :record_class_or_module?,
                              :record_meta_new_constant?, :record_eval_declarations?
       end
     end

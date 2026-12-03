@@ -1,0 +1,3 @@
+- **[check]** A warm `rigor check --incremental` run now answers as a full run when another file starts or stops declaring the namespace a compact class header resolves through. ([#3621](https://github.com/rigortype/rigor/pull/3621))
+  - `class Outer::Leaf` written inside `module Wrap` reopens the top-level `Outer::Leaf` unless a `Wrap::Outer` exists. Adding `class Outer` to `module Wrap` in another file changes which class that header opens, and the incremental run kept the old answer for the header's file and for every reader of `Outer::Leaf`.
+  - Such an edit now re-analyses the project. The first `--incremental` run after upgrading rebuilds its snapshot.

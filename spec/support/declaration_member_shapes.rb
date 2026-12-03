@@ -164,6 +164,7 @@ module DeclarationMemberShapes
       slot == Rigor::Source::ParameterEnvelope::OPAQUE || (slot.is_a?(Array) && slot.size == 3)
     end,
     discovered_superclasses: ->(slot) { slot.is_a?(String) },
+    header_anchors: ->(slot) { slot.is_a?(String) },
     discovered_header_nestings: lambda do |slot|
       slot.is_a?(Array) && (slot.all?(String) || slot.all? { |chain| chain.is_a?(Array) && chain.all?(String) })
     end,

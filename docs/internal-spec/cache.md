@@ -1067,7 +1067,7 @@ never in. A session that cannot reuse an existing snapshot therefore
 declines rather than running a baseline — nothing it computed could warm
 the next keystroke anyway.
 
-### `Payload` (current `SCHEMA = 54`)
+### `Payload` (current `SCHEMA = 56`)
 
 ```
 Payload :: Data[
@@ -1086,7 +1086,8 @@ Payload :: Data[
   discovery_digests,                          # #1583 discovered-not-analysed path -> packed stat digest (see below)
   plugin_disclosures,                         # #2020 path -> the run-scoped plugin rows its last analysis registered (see below)
   synthetic_surface_digest,                   # PR #2286 the ADR-16 synthetic-method index the cache was built under (see below)
-  pre_eval_publication                        # #3535 qualified constant name -> exact key of the type `pre_eval:` published (see below)
+  pre_eval_publication,                       # #3535 qualified constant name -> exact key of the type `pre_eval:` published (see below)
+  header_anchors                              # #3538 name a compact header has by its nesting -> name the fold settled (see below)
 ]
 ```
 
@@ -1326,7 +1327,8 @@ discovery-index pairs (ADR-119 WD1, [`inference-engine.md`](inference-engine.md)
 `45` added the ivar-writer rows (`ivar_set`, `ivar_set_class`, `own_write`) to each seed bundle's `global_write_census` ([#1154](https://github.com/rigortype/rigor/issues/1154));
 `53` replaced each `return_summaries` return's `describe(:short)` string with the exact key of its type ([#3536](https://github.com/rigortype/rigor/issues/3536), below);
 `54` added `pre_eval_publication` ([#3535](https://github.com/rigortype/rigor/issues/3535), below);
-`55` gave each seed bundle a `parse_contexts` row and took every def fingerprint and declaration signature under it ([#3537](https://github.com/rigortype/rigor/issues/3537), below).
+`55` gave each seed bundle a `parse_contexts` row and took every def fingerprint and declaration signature under it ([#3537](https://github.com/rigortype/rigor/issues/3537), below);
+`56` added `header_anchors` ([#3538](https://github.com/rigortype/rigor/issues/3538), below).
 A blob from an older schema mismatches the `SCHEMA` gate and loads as `nil` — a
 clean cold rebuild, never a migration.
 
@@ -1635,6 +1637,32 @@ A payload with no publication (nil), or a runner that never typed one, is unknow
 any file it re-baselines, which `--incremental` reports as cold. The publication is typed by the coordinator
 before the pool splits, so the comparison is the same in pool mode. A change to the `pre_eval:` list itself
 moves the configuration hash and drops the snapshot at the fingerprint.
+
+### `header_anchors` — the compact headers the fold re-anchored ([#3538](https://github.com/rigortype/rigor/issues/3538))
+
+`class Outer::Leaf` written inside `module Wrap` reopens `::Outer::Leaf` unless a `Wrap::Outer` exists, and the
+cross-file fold decides which from every declared name of the project
+([`inference-engine.md`](inference-engine.md), the compact-header bullet). It publishes one row per header it
+re-anchored, `{name the header has by its nesting => name it settled}`. A file that starts or stops declaring
+`Wrap::Outer` (or the top-level `Outer`) moves a row, and with it the key of the header's class in every
+project table. That file names none of those keys: the header's own file is unchanged, and no dependency edge
+runs from a reader of `Outer::Leaf` to the edited file. The rows are therefore stored in the snapshot
+([ADR-134](../adr/134-read-ledger.md) slice F4): `header_anchors` is the table the run that wrote the snapshot
+folded, `{}` when it re-anchored no header.
+
+Every run folds the anchors in its discovery pass, a narrowed run included. A recheck compares the table its
+runner folded with the stored one after the run, and when they differ and the recheck served any file it
+re-baselines, which `--incremental` reports as cold. The re-baseline is a baseline run over the session's
+restored seed bundles, so it answers as such a run does, which is not in every case what a run with no
+snapshot answers. The whole project is re-analysed, not a closure: a moved
+row re-keys a class in every table at once (its defs, ancestry, visibilities, constants and marks, and the
+classes nested under it), and each of those tables has its own reader edge. Equal tables prove no row moved,
+whichever files declare the names behind them: a declaration that moves from one file to another leaves the
+narrowed run as it is. A row also moves when a re-anchored compact header is itself added to or removed
+from the project, which re-analyses the project the same way.
+
+A payload with no anchors (nil), or a runner whose discovery never ran, is unknown and re-baselines the same
+way. The fold runs in the coordinator before the pool splits, so the comparison is the same in pool mode.
 
 ### `return_summaries` — semantic propagation gates ([ADR-89](../adr/89-semantic-propagation-gates.md))
 

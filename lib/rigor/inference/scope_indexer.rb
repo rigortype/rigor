@@ -151,12 +151,12 @@ module Rigor
         # Slice A-declarations. Build the declaration overrides first so every scope handed to the StatementEvaluator
         # already carries the table; structural sharing through `Scope#with_local` / `#with_fact` / `#with_self_type`
         # propagates it across every derived scope.
-        # Issue #722 residue 2 — the project's settled declaration names are the oracle the file's own
-        # compact headers are re-anchored against. `discovered_class_sources` would be the more direct
-        # reading, but it names files rather than settled declarations, and the fold has already applied its
-        # own re-anchoring to this table.
+        # Issue #722 residue 2, issue #3538 — the file's compact headers take the names the fold settled
+        # (`header_anchors`). The file does not adjudicate them: the fold read every declared name of the project,
+        # and a second adjudication against this scope's class table (which also holds the namespaces #528
+        # synthesizes) could name a class differently from the project tables it is looked up in.
         declared_types, discovered_classes =
-          DeclarationArtifacts.build_declaration_artifacts(root, default_scope.discovered_classes.keys.to_set)
+          DeclarationArtifacts.build_declaration_artifacts(root, default_scope.header_anchors)
         # Merge the indexer's findings on top of whatever the base scope already carries so callers that seed cross-file
         # class knowledge (e.g. the ADR-14 `SigGen::ObservationCollector` pre-walking project `lib/` before scanning
         # `spec/`) keep their seeds alongside the per-file declarations the indexer itself discovers. Indexer-found
@@ -6678,7 +6678,7 @@ module Rigor
         # class-keyed tables, and the renames are only knowable now that `class_sources` spans the project.
         renames = compact_header_renames(acc[:compact_headers] || {}, acc[:class_sources].keys.to_set)
         apply_compact_header_renames!(acc, renames) unless renames.empty?
-        acc[:compact_header_renames] = renames
+        acc[:compact_header_renames] = renames.freeze
         # Issue #644 — resolve the cross-file constant-reassignment rule here, where the whole project's
         # write census is known, and turn the surviving literals into their published `Type::Constant`.
         acc[:constant_values], acc[:constant_sources] = finalize_constant_writes(acc[:constant_writes])

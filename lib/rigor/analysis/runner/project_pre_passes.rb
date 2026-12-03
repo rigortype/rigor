@@ -62,7 +62,7 @@ module Rigor
           :unpositioned_mixins, :discovered_class_sources, :constant_values, :constant_sources, :constant_writes,
           :discovered_method_visibilities, :discovered_methods, :discovered_parameter_envelopes, :data_member_layouts,
           :struct_member_layouts, :discovered_deferred_ranges, :discovered_refinements, :siblings,
-          :discovered_global_write_census, :singleton_class_sources, :parse_contexts
+          :discovered_global_write_census, :singleton_class_sources, :parse_contexts, :header_anchors
         )
 
         # Internal: drives every EAGER project-wide pre-pass — the ones whose products feed the RBS
@@ -161,6 +161,17 @@ module Rigor
           expansion.fetch(:uncertain, Inference::ScopeIndexer::EMPTY_PATH_SET)
         end
 
+        # The two header tables of a {Discovery}.
+        def header_tables(def_index)
+          {
+            # Issue #682 — the nesting each declaration header is written in, so an ancestor name resolves in
+            # the cref Ruby resolves it in rather than by peeling the subclass's own qualified name.
+            discovered_header_nestings: def_index.fetch(:header_nestings),
+            # Issue #3538 — the compact headers the fold re-anchored, for the per-file build and the session's diff.
+            header_anchors: def_index.fetch(:compact_header_renames)
+          }
+        end
+
         # Builds the {Discovery} bundle from a `{ classes:, def_index: }` index hash (shared by the plain and
         # seed-bundle discovery paths).
         def build_discovery(index)
@@ -175,9 +186,7 @@ module Rigor
             discovered_def_sources: def_index.fetch(:def_sources),
             discovered_singleton_def_sources: def_index.fetch(:singleton_def_sources),
             discovered_superclasses: def_index.fetch(:superclasses),
-            # Issue #682 — the nesting each declaration header is written in, so an ancestor name resolves in
-            # the cref Ruby resolves it in rather than by peeling the subclass's own qualified name.
-            discovered_header_nestings: def_index.fetch(:header_nestings),
+            **header_tables(def_index),
             discovered_includes: def_index.fetch(:includes),
             # Issue #1123 — the instance-side prepend table, kept beside the include one so
             # `Scope#user_def_through_ancestors` can search a prepended module ahead of the class's own

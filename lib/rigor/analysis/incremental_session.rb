@@ -6,6 +6,7 @@ require_relative "incremental_run_slot"
 require_relative "incremental_run_slot/write_guard"
 require_relative "plugin_fact_fingerprint"
 require_relative "pre_eval_publication"
+require_relative "header_anchors"
 require_relative "run_disclosure_ledger"
 require_relative "source_rbs_gate"
 require_relative "../cache/file_digest"
@@ -126,6 +127,7 @@ module Rigor
         # the `constant:` edges a reader records at every reference, resolved or not.
         @constant_decls = {}
         @pre_eval_publication = PreEvalPublication.new(nil) # issue #3535 — unknown until a run or a restore
+        @header_anchors = HeaderAnchors.new(nil) # issue #3538 — likewise
         # ADR-89 WD2 — per-def observed-key return summaries: [path, symbol] => { keys:, returns:, effects:,
         # guard_constants: }.
         # Harvested from the ADR-84 return memo after each run; drives the behavioural-stability gate.
@@ -308,7 +310,7 @@ module Rigor
         affected, analyze_set, runner, merged, reused =
           @pre_eval_publication.settle(affected, @negative_dependents) do |closure|
             run = run_settled_closure(closure, [current, previous, removed], fresh_params)
-            run unless served_effects_stale?(run[2], run[4]) || synthetic_surface_moved?(run[2], run[4])
+            run unless served_effects_stale?(run[2], run[4]) || run_surfaces_moved?(run[2], run[4])
           end
         return rebaseline_recheck(changed, added, removed) if runner.nil?
 
@@ -1093,6 +1095,7 @@ module Rigor
         @plugin_disclosures = RunDisclosureLedger.load(payload.plugin_disclosures)
         @synthetic_surface_digest = payload.synthetic_surface_digest # the plugin-built ADR-16 index (PR #2286 M1)
         @pre_eval_publication = PreEvalPublication.new(payload.pre_eval_publication)
+        @header_anchors = HeaderAnchors.new(payload.header_anchors)
       end
 
       # ADR-46 slice 3 / issue #644 — the structural tier's negative-edge state: the per-consumer missed
@@ -1122,6 +1125,7 @@ module Rigor
           effect_plugin_digest: @effect_plugin_digest,
           synthetic_surface_digest: @synthetic_surface_digest,
           pre_eval_publication: @pre_eval_publication.keys,
+          header_anchors: @header_anchors.rows,
           plugin_reads: @plugin_reads,
           plugin_disclosures: @plugin_disclosures.to_h,
           discovery_digests: @discovery_digests
@@ -1979,12 +1983,19 @@ module Rigor
         runner.synthetic_method_index&.surface_digest
       end
 
+      # Issue #3538 — or the fold's header anchors ({HeaderAnchors}).
+      def run_surfaces_moved?(runner, reused)
+        synthetic_surface_moved?(runner, reused) || @header_anchors.moved?(runner, reused)
+      end
+
       def adopt_run_surfaces(runner)
         @synthetic_surface_digest = synthetic_surface_digest_of(runner)
         @pre_eval_publication = PreEvalPublication.of(runner)
+        @header_anchors = HeaderAnchors.of(runner)
       end
 
-      # The answer {#recheck} gives when {#discovery_moved?}, {#served_effects_stale?} or {#synthetic_surface_moved?}:
+      # The answer {#recheck} gives when {#discovery_moved?}, {#served_effects_stale?}, {#synthetic_surface_moved?} or
+      # {HeaderAnchors#moved?}:
       # a full baseline, reported as a recheck that re-analysed every file. {#run_incremental} reads `rebaselined` so it
       # neither runs a second baseline nor reports the run as warm.
       def rebaseline_recheck(changed, added, removed)

@@ -7,10 +7,11 @@ require "rigor/inference/scope_indexer"
 require "rigor/inference/pre_eval_constants"
 
 # ADR-116 WD9 (#3400) — `ScopeIndexer::DeclarationArtifacts` builds the declaration artifacts of one file. The
-# examples hand `build_declaration_artifacts` a parsed snippet, and the names a project declares where the
-# re-anchoring is asked, and read the two tables back: no index is built and no body evaluated, apart from the two
-# examples that pin the callers. The examples that read the same tables through `ScopeIndexer.index` and through a
-# run stay where they are, since they also read what the scope makes of them.
+# examples hand `build_declaration_artifacts` a parsed snippet, and the header anchors the fold settles for it from
+# the names a project declares where the re-anchoring is asked (#3538), and read the two tables back: no index is
+# built and no body evaluated, apart from the two examples that pin the callers. The examples that read the same
+# tables through `ScopeIndexer.index` and through a run stay where they are, since they also read what the scope
+# makes of them.
 RSpec.describe Rigor::Inference::ScopeIndexer::DeclarationArtifacts do
   let(:indexer) { Rigor::Inference::ScopeIndexer }
   let(:empty) { Rigor::Scope.empty }
@@ -21,8 +22,18 @@ RSpec.describe Rigor::Inference::ScopeIndexer::DeclarationArtifacts do
 
   def singleton(name) = Rigor::Type::Combinator.singleton_of(name)
 
+  # The header anchors the fold settles for a snippet in a project that declares `declared_names`: the fold's own
+  # two functions, over the compact headers of the snippet alone.
+  def fold_anchors(source, declared_names)
+    return described_class::EMPTY_RENAMES if declared_names.nil? || declared_names.empty?
+
+    compacts = {}
+    indexer::ClassDeclarations.collect_class_decls(parse(source), [], {}, compacts)
+    indexer.compact_header_renames(compacts, declared_names)
+  end
+
   def artifacts(source, declared_names = nil)
-    described_class.build_declaration_artifacts(parse(source), declared_names)
+    described_class.build_declaration_artifacts(parse(source), fold_anchors(source, declared_names))
   end
 
   # The names of the classes a snippet declares, in the order the table holds them.
@@ -282,7 +293,8 @@ RSpec.describe Rigor::Inference::ScopeIndexer::DeclarationArtifacts do
     end
   end
 
-  # Issue #722 — the file's share of the fold's re-anchoring, against the names the project declares.
+  # Issue #722 — the file's share of the fold's re-anchoring, against the names the project declares. Issue #3538 —
+  # the fold adjudicates, and the file reads the anchors it settled.
   describe "the compact-header re-anchoring" do
     let(:source) { "module Wrap; class Outer::Inner; end; end\n" }
 
@@ -347,14 +359,22 @@ RSpec.describe Rigor::Inference::ScopeIndexer::DeclarationArtifacts do
         .to eq(%w[Wrap Wrap::K Wrap::Outer::Inner Wrap::Outer])
     end
 
-    it "asks the fold for the table only with project names and a compact header to ask about" do
-      renames = ->(text, declared) { described_class.send(:file_compact_header_renames, parse(text), declared) }
+    it "settles, in the fold, an anchor only with project names and a compact header to ask about" do
+      expect(fold_anchors(source, Set["Outer", "Wrap"])).to eq("Wrap::Outer::Inner" => "Outer::Inner")
+      expect(fold_anchors(source, nil)).to equal(described_class::EMPTY_RENAMES)
+      expect(fold_anchors(source, Set[])).to equal(described_class::EMPTY_RENAMES)
+      expect(fold_anchors("module Wrap; class Inner; end; end\n", Set["Outer"])).to eq({})
+    end
 
-      expect(renames.call(source, Set["Outer", "Wrap"])).to eq("Wrap::Outer::Inner" => "Outer::Inner")
-      expect(renames.call(source, nil)).to equal(described_class::EMPTY_RENAMES)
-      expect(renames.call(source, Set[])).to equal(described_class::EMPTY_RENAMES)
-      expect(renames.call("module Wrap; class Inner; end; end\n",
-                          Set["Outer"])).to equal(described_class::EMPTY_RENAMES)
+    # Issue #3538 — the file adjudicates nothing: it names a header by the row it is handed, whatever a project
+    # would have settled, and by its nesting when it is handed none.
+    it "names a header by the anchor it is handed, and adjudicates none itself" do
+      build = ->(anchors) { described_class.build_declaration_artifacts(parse(source), anchors).last.keys }
+
+      expect(build.call("Wrap::Outer::Inner" => "Outer::Inner")).to eq(%w[Wrap Outer::Inner Outer])
+      expect(build.call("Wrap::Outer::Inner" => "Elsewhere::Inner")).to eq(%w[Wrap Elsewhere::Inner Elsewhere])
+      expect(build.call("Other::Inner" => "Inner")).to eq(%w[Wrap Wrap::Outer::Inner Wrap::Outer])
+      expect(build.call({})).to eq(%w[Wrap Wrap::Outer::Inner Wrap::Outer])
     end
   end
 
@@ -366,41 +386,46 @@ RSpec.describe Rigor::Inference::ScopeIndexer::DeclarationArtifacts do
     expect(described_class::EMPTY_RENAMES).to eq({}).and be_frozen
   end
 
-  it "leaves none of its 6 functions on ScopeIndexer, public or private, and not its constant" do
+  it "leaves none of its 5 functions on ScopeIndexer, public or private, and not its constant" do
     functions = described_class.private_instance_methods(false)
 
-    expect(functions.size).to eq(6)
+    expect(functions.size).to eq(5)
     expect(functions.select { |name| indexer.respond_to?(name, true) }).to eq([])
     expect(indexer.const_defined?(:EMPTY_RENAMES, false)).to be(false)
   end
 
   # The #3318 cut-off counts the functions a moved cluster calls back in what stays, and allows four. This one calls
-  # three, all the cross-file fold's: the namespaces a compact name implies, the compact headers the project's names
-  # re-anchor, and the name a header has under those.
-  it "calls three functions of the indexer, at one site each" do
+  # two, both the cross-file fold's: the namespaces a compact name implies, and the name a header has under the
+  # anchors. Issue #3538 — it no longer calls `compact_header_renames`: the fold adjudicates, and the file reads.
+  it "calls two functions of the indexer, at one site each" do
     path = File.join(DeclarationFactSources::REPO_ROOT, "lib/rigor/inference/scope_indexer/declaration_artifacts.rb")
     calls = DeclarationFactSources.each_node(Prism.parse_file(path).value).filter_map do |node|
       node.name if node.is_a?(Prism::CallNode) && DeclarationFactSources.constant_name(node.receiver) == "ScopeIndexer"
     end
 
-    expect(calls).to eq(%i[synthesize_namespace_prefixes compact_header_renames rename_compact_name])
+    expect(calls).to eq(%i[synthesize_namespace_prefixes rename_compact_name])
   end
 
   describe "its callers" do
-    def seeded_with(*names)
-      empty.with_discovery(empty.discovery.with(discovered_classes: names.to_h { |name| [name, singleton(name)] }))
+    def seeded_with(*names, header_anchors: {})
+      empty.with_discovery(empty.discovery.with(discovered_classes: names.to_h { |name| [name, singleton(name)] },
+                                                header_anchors: header_anchors))
     end
 
-    it "is the two tables `ScopeIndexer.index` seeds first, re-anchored by the names its scope carries" do
+    it "is the two tables `ScopeIndexer.index` seeds first, re-anchored by the anchors its scope carries" do
       program = parse("module Wrap; class Outer::Inner; end; end\nK = Struct.new(:a)\n")
       header = program.statements.body.first.body.body.first.constant_path
-      seeded = indexer.index(program, default_scope: seeded_with("Outer", "Seed"))[program]
+      anchors = { "Wrap::Outer::Inner" => "Outer::Inner" }
+      seeded = indexer.index(program, default_scope: seeded_with("Outer", "Seed", header_anchors: anchors))[program]
       alone = indexer.index(program, default_scope: empty)[program]
+      # Issue #3538 — the class names a scope carries settle nothing by themselves.
+      names_only = indexer.index(program, default_scope: seeded_with("Outer", "Seed"))[program]
 
       expect(seeded.discovered_classes.keys).to eq(%w[Outer Seed Wrap Outer::Inner K])
       expect(seeded.discovery.declared_types[header]).to eq(singleton("Outer::Inner"))
       expect(alone.discovered_classes.keys).to eq(%w[Wrap Wrap::Outer::Inner K Wrap::Outer])
       expect(alone.discovery.declared_types[header]).to eq(singleton("Wrap::Outer::Inner"))
+      expect(names_only.discovery.declared_types[header]).to eq(singleton("Wrap::Outer::Inner"))
     end
 
     it "is the tables `PreEvalConstants` seeds, with no project names to re-anchor by" do
@@ -418,23 +443,22 @@ RSpec.describe Rigor::Inference::ScopeIndexer::DeclarationArtifacts do
     end
   end
 
-  # The module reads two of the indexer's constants and calls three of its functions, which `scope_indexer.rb`
+  # The module reads two of the indexer's constants and calls two of its functions, which `scope_indexer.rb`
   # defines: the file requires what else it names, and until the indexer has loaded the entry answers for no
   # program, since the last thing it does is one of those calls.
   def alone_probe
     <<~RUBY
-      require "set"
       require "rigor/inference/scope_indexer/declaration_artifacts"
       artifacts = Rigor::Inference::ScopeIndexer::DeclarationArtifacts
-      build = lambda do |source, names|
-        artifacts.build_declaration_artifacts(Prism.parse(source).value, names)
+      build = lambda do |source, anchors|
+        artifacts.build_declaration_artifacts(Prism.parse(source).value, anchors || {})
       rescue NameError => e
         [e.class.name, e.name]
       end
       answers = [["x = 1", nil], ["class A; end", nil], ["class << self; x; end", nil], ["foo { }", nil],
-                 ["module W; class O::I; end; end", Set["O"]]].map { |source, names| build.call(source, names) }
+                 ["module W; class O::I; end; end", { "W::O::I" => "O::I" }]]
+                .map { |source, anchors| build.call(source, anchors) }
       print [Rigor::Inference::ScopeIndexer.respond_to?(:index), defined?(Rigor::Inference::DeclarationWalk::Rules),
-             defined?(Rigor::Inference::ScopeIndexer::ClassDeclarations),
              defined?(Rigor::Inference::ScopeIndexer::FactoryCallResolver), defined?(Rigor::Type::Combinator),
              answers].inspect
     RUBY
@@ -445,9 +469,9 @@ RSpec.describe Rigor::Inference::ScopeIndexer::DeclarationArtifacts do
     out, err, status = RubyRun.capture("-I", lib, "-e", alone_probe)
 
     expect(status).to be_success, err
-    expect(out).to eq('[false, "constant", "constant", "constant", "constant", ' \
+    expect(out).to eq('[false, "constant", "constant", "constant", ' \
                       '[["NoMethodError", :synthesize_namespace_prefixes], ["NoMethodError", :rename_compact_name], ' \
                       '["NameError", :EMPTY_PREFIX], ["NameError", :RECEIVER_EVAL_CALLS], ' \
-                      '["NoMethodError", :compact_header_renames]]]')
+                      '["NoMethodError", :rename_compact_name]]]')
   end
 end

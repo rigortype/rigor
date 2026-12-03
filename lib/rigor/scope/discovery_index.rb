@@ -31,6 +31,7 @@ module Rigor
       :discovered_refinements,
       :discovered_global_write_census,
       :discovered_header_nestings,
+      :header_anchors,
       :discovered_includes,
       :discovered_prepends,
       :discovered_extends,
@@ -148,6 +149,7 @@ module Rigor
           discovered_parameter_envelopes: "each method's parameter shape, opaque when contributions disagree",
           discovered_superclasses: "each class's superclass as written",
           discovered_header_nestings: "the cref each ancestor name resolves in, an alternatives list when ambiguous",
+          header_anchors: "the name the fold settled for each compact header it re-anchored, by the name as written",
           data_member_layouts: "each Data class's member layout",
           struct_member_layouts: "each Struct class's member layout"
         }.freeze,
@@ -508,6 +510,15 @@ module Rigor
         # gave `Outer` to both. {UNKEYED_HEADER_NESTING} holds the union over every ancestor-naming site, for
         # a name no site recorded under its own key.
         discovered_header_nestings: EMPTY_TABLE,
+        # Issue #3538 (ADR-134 slice F4) — `{name a compact header has by its nesting => name the fold settled}`,
+        # one row per header the fold re-anchored (`class Outer::Leaf` inside `module Wrap`, where the project
+        # declares `Outer` and no `Wrap::Outer`: `"Wrap::Outer::Leaf" => "Outer::Leaf"`). The adjudication reads
+        # every declared name of the project, so it is the fold's alone: the per-file build reads the row and never
+        # adjudicates a header itself, which is what makes a file's declaration table name its classes as the fold
+        # names them. The evaluator does not read it: a header's body keeps its per-node `self` (#3618). Keyed by
+        # name and not by path because the adjudication is: two files writing the same header get the same row.
+        # Empty for a scope no fold seeded, which keeps every header's per-node name.
+        header_anchors: EMPTY_TABLE,
         discovered_includes: EMPTY_TABLE,
         # Issue #1123 — `{qualified class or module name => [module names it `prepend`s, as written]}`,
         # stored in instance-ancestor SEARCH order (nearest prepend first), the `discovered_extends`

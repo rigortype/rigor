@@ -1,6 +1,6 @@
 # Pinned by `tool/dispatch_answer_census.rb --record-signatures` on the base engine (#3570).
 # A slice never edits this file; see tool/dispatch_answer_census/mutants.rb.
-recorded_on: 367c55f571f51a7d2a249900d9d381f48609d05c
+recorded_on: c4c6794f77d5841a9b799ab44eba3b77d209b39e
 signatures:
   control:
     rows: {}
@@ -446,14 +446,56 @@ signatures:
       bleeding_edge:fold_trailing:dump.type:0:
       - Integer
       - Dynamic[top]
+      bleeding_edge:range_class_param:dump.type:0:
+      - '"s"'
+      - Dynamic[top]
+      bleeding_edge:range_concrete_param:dump.type:0:
+      - '"s"'
+      - Dynamic[top]
+      bleeding_edge:range_nominal:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      bleeding_edge:range_pair:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      bleeding_edge:range_union_element:dump.type:0:
+      - Float | Integer
+      - Dynamic[top]
+      bleeding_edge:singleton_concrete:dump.type:0:
+      - '1'
+      - Dynamic[top]
+      bleeding_edge:singleton_namespaced:dump.type:0:
+      - '1'
+      - Dynamic[top]
       bleeding_edge:sum_block:dump.type:0:
       - Integer
+      - Dynamic[top]
+      bleeding_edge:sum_enum_float_seed_no_block:dump.type:0:
+      - Float
       - Dynamic[top]
       bleeding_edge:sum_enum_unranked:dump.type:0:
       - String
       - Dynamic[top]
+      bleeding_edge:type_var_bound:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      bleeding_edge:type_var_class_param:dump.type:0:
+      - '"s"'
+      - Dynamic[top]
       bleeding_edge:type_var_fold:dump.type:0:
       - Integer
+      - Dynamic[top]
+      bleeding_edge:type_var_optional_filled:dump.type:0:
+      - '"s"?'
+      - Dynamic[top]
+      bleeding_edge:type_var_range:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      bleeding_edge:type_var_trailing:dump.type:0:
+      - '"s"'
+      - Dynamic[top]
+      bleeding_edge:type_var_vt:dump.type:0:
+      - 1 | 2
       - Dynamic[top]
       default:fold_integer_range:dump.type:0:
       - Integer
@@ -467,16 +509,58 @@ signatures:
       default:fold_trailing:dump.type:0:
       - Integer
       - Dynamic[top]
+      default:range_class_param:dump.type:0:
+      - '"s"'
+      - Dynamic[top]
+      default:range_concrete_param:dump.type:0:
+      - '"s"'
+      - Dynamic[top]
+      default:range_nominal:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      default:range_pair:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      default:range_union_element:dump.type:0:
+      - Float | Integer
+      - Dynamic[top]
+      default:singleton_concrete:dump.type:0:
+      - '1'
+      - Dynamic[top]
+      default:singleton_namespaced:dump.type:0:
+      - '1'
+      - Dynamic[top]
       default:sum_block:dump.type:0:
       - Integer
+      - Dynamic[top]
+      default:sum_enum_float_seed_no_block:dump.type:0:
+      - Float
       - Dynamic[top]
       default:sum_enum_unranked:dump.type:0:
       - String
       - Dynamic[top]
+      default:type_var_bound:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      default:type_var_class_param:dump.type:0:
+      - '"s"'
+      - Dynamic[top]
       default:type_var_fold:dump.type:0:
       - Integer
       - Dynamic[top]
-    census_rows: 40
+      default:type_var_optional_filled:dump.type:0:
+      - '"s"?'
+      - Dynamic[top]
+      default:type_var_range:dump.type:0:
+      - Integer
+      - Dynamic[top]
+      default:type_var_trailing:dump.type:0:
+      - '"s"'
+      - Dynamic[top]
+      default:type_var_vt:dump.type:0:
+      - 1 | 2
+      - Dynamic[top]
+    census_rows: 74
     name_errors: 2
   F1-verdict:
     rows:
@@ -1950,7 +2034,7 @@ signatures:
       default:union_receiver_varying:dump.type:1:
       - P0
       -
-    census_rows: 1012
+    census_rows: 1018
     name_errors: 2
   rescue-probe-swallow:
     rows:

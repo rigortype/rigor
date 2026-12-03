@@ -26,8 +26,9 @@ module Rigor
         # each path settled on, never a verdict. It holds no argument list, block type or `block_required`: a
         # distributed call reads each argument list on its own.
         #
-        # A plain class that freezes itself, as {CallContext} is (ADR-116 WD12): `Data.new` turns the keywords
-        # into a Hash before `initialize`, and this is built once per dispatch and once per probe.
+        # A plain class that freezes itself and takes its fields positionally, as {CallContext} does (ADR-116 WD12):
+        # on Ruby 4.0.5 `new` with keywords allocates a Hash beside the value (two objects per build, measured, against
+        # one), and this is built once per dispatch and once per probe.
         class Resolved
           attr_reader :definition, :class_name, :kind, :method_name, :self_type, :instance_type, :type_vars,
                       :environment, :scope, :call_node, :keywords_last, :splats
@@ -76,11 +77,11 @@ module Rigor
             def assemble(definition, descriptor, self_type, instance_type, type_vars, context, args)
               class_name, kind, = descriptor
               call_node = context.call_node
+              # Positional, in `initialize`'s order: keywords to `new` would allocate a Hash per value.
               new(
-                definition: definition, class_name: class_name, kind: kind, method_name: context.method_name,
-                self_type: self_type, instance_type: instance_type, type_vars: type_vars,
-                environment: context.environment, scope: context.scope, call_node: call_node,
-                keywords_last: ArgumentNodes.keyword_hash_last?(call_node, args), splats: splat_indices(call_node, args)
+                definition, class_name, kind, context.method_name, self_type, instance_type, type_vars,
+                context.environment, context.scope, call_node, ArgumentNodes.keyword_hash_last?(call_node, args),
+                splat_indices(call_node, args)
               )
             end
 
@@ -108,8 +109,8 @@ module Rigor
           end
 
           # rubocop:disable Metrics/ParameterLists -- the value's fields, built only by the two builders above.
-          def initialize(definition:, class_name:, kind:, method_name:, self_type:, instance_type:, type_vars:,
-                         environment:, scope:, call_node:, keywords_last:, splats:)
+          def initialize(definition, class_name, kind, method_name, self_type, instance_type, type_vars,
+                         environment, scope, call_node, keywords_last, splats)
             # rubocop:enable Metrics/ParameterLists
             @definition = definition
             @class_name = class_name

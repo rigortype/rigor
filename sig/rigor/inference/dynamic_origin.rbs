@@ -1,0 +1,12 @@
+module Rigor
+  module Inference
+    module DynamicOrigin
+      def self?.tractability: (Symbol? cause) -> Symbol?
+
+      # Issue #3553 — the cause-taking constructors. A site (`scope:` and the `node:` being typed) records the cause
+      # through `Scope#record_dynamic_origin`; without one the cause is named at the line only.
+      def self?.untyped: (Symbol cause, ?scope: Scope?, ?node: untyped) -> Type::Dynamic
+      def self?.dynamic: (Type::t | Type::Interface static_facet, Symbol cause, ?scope: Scope?, ?node: untyped) -> Type::Dynamic
+    end
+  end
+end

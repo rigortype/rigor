@@ -1,0 +1,24 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A11
+shape: "`LoudItem < SimpleDelegator` overrides the method and calls `super`, which forwards through `method_missing`."
+name: label
+target: Item#label
+run: main.rb
+stdout: |
+  ITEM
+edit:
+  to: title
+  lines:
+    main.rb: [4]
+tier1:
+  main.rb:
+    - [4, def, null, null]
+    - [8, def, null, null]
+    - [11, call, null, null]
+    - [8, super, null, null]
+tier2:
+  rename: refuse
+  reasons: [site.forwarding-super]
+  rows:
+    main.rb:8: site.forwarding-super

@@ -1,0 +1,22 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: definition red team D8
+shape: "`remove_method :greet` after the subclass's `def`; the edit leaves the removal naming the old method."
+name: greet
+target: C#greet
+run: main.rb
+stdout: |
+  :base
+edit:
+  to: salute
+  lines:
+    main.rb: [2, 6, 10]
+tier1:
+  main.rb:
+    - [2, def, null, null]
+    - [6, def, null, null]
+    - [7, symbol, unresolved, mention.symbol]
+    - [10, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [surface.open]

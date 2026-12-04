@@ -1,0 +1,26 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: definition red team es
+shape: "`extend self` with both `helper` and `self.helper`; a family of one side binds `ES.helper` to the wrong definer."
+name: helper
+target: ES#helper
+run: main.rb
+stdout: |
+  :singleton
+  :instance
+edit:
+  to: assist
+  lines:
+    main.rb: [4, 11, 14]
+tier1:
+  main.rb:
+    - [4, def, null, null]
+    - [5, def, null, null]
+    - [11, call, null, null]
+    - [14, call, null, null]
+tier2:
+  rename: refuse
+  reasons: []
+  note: >-
+    ADR-136 lists it as must-refuse under WD2's both-sides family and names no code; gate 1(b) also passes an edit
+    that renames both sides and every call.

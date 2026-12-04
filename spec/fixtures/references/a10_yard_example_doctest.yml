@@ -1,0 +1,24 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A10
+shape: A YARD `@example` is run by a vendored doctest gem.
+name: formatted
+target: Money#formatted
+run: main.rb
+stdout: |
+  examples run: 1
+  $2.50
+edit:
+  to: to_display
+  lines:
+    lib/money.rb: [8]
+    main.rb: [5]
+tier1:
+  lib/money.rb:
+    - [7, comment, unresolved, mention.comment-code]
+    - [8, def, null, null]
+  main.rb:
+    - [5, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [mention.comment-code]

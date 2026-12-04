@@ -1,0 +1,23 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: v1 witness registry_default_name
+shape: A registry's default handler is a Symbol naming the method, read by `public_send`.
+name: unknown_command
+target: Engine#unknown_command
+run: main.rb
+stdout: |
+  started
+  unknown
+  unknown
+edit:
+  to: fallback_command
+  lines:
+    main.rb: [5, 11]
+tier1:
+  main.rb:
+    - [2, symbol, unresolved, mention.symbol]
+    - [5, def, null, null]
+    - [11, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [mention.symbol, dispatch.computed-on-family, dispatch.computed-untyped]

@@ -1,0 +1,21 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A6
+shape: "`Kernel#inspect` calls `instance_variables_to_inspect` without spelling it."
+name: instance_variables_to_inspect
+target: Account#instance_variables_to_inspect
+run: main.rb
+stdout: |
+  #<Account: @owner="ada">
+  [:@owner]
+edit:
+  to: shown_ivars
+  lines:
+    main.rb: [7, 11]
+tier1:
+  main.rb:
+    - [7, def, null, null]
+    - [11, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [name.protocol]

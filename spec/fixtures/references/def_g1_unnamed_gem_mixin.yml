@@ -1,0 +1,20 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: definition red team g1
+shape: "`include(*MODS)` mixes in a gem module that defines the method, over the superclass's `def`."
+name: greet
+target: Base#greet
+run: main.rb
+stdout: |
+  :gem
+edit:
+  to: salute
+  lines:
+    main.rb: [6, 13]
+tier1:
+  main.rb:
+    - [6, def, null, null]
+    - [13, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [surface.open]

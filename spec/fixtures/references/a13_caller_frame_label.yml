@@ -1,0 +1,23 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A13
+shape: A callee prints `caller_locations(1, 1).first.label`; the rename changes the label text.
+name: perform
+target: Job#perform
+run: main.rb
+stdout: |
+  called from Job#perform
+  done
+edit:
+  to: run_job
+  lines:
+    main.rb: [6, 12]
+tier1:
+  main.rb:
+    - [6, def, null, null]
+    - [12, call, null, null]
+tier2:
+  rename: known_limit
+  reasons: []
+  note: >-
+    A stated limit: the rename is offered, and the printed frame label changes as the rename means it to.

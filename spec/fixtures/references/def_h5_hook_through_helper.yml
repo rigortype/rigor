@@ -1,0 +1,21 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: definition red team h5
+shape: An `included` hook calls a helper that prepends an override.
+name: greet
+target: C#greet
+run: main.rb
+stdout: |
+  :over
+edit:
+  to: salute
+  lines:
+    main.rb: [14, 18]
+tier1:
+  main.rb:
+    - [3, def, null, null]
+    - [14, def, null, null]
+    - [18, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [surface.incomplete-hierarchy]

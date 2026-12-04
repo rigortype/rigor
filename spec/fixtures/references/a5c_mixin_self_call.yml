@@ -1,0 +1,24 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A5c
+shape: A mixin's implicit-self call is reached by an includer that defines the method and an extender that defines another.
+name: label
+target: Item#label
+run: main.rb
+stdout: |
+  <item>
+  <tag>
+edit:
+  to: title
+  lines:
+    main.rb: [2, 8]
+tier1:
+  main.rb:
+    - [2, call, null, null]
+    - [8, def, null, null]
+    - [14, def, null, null]
+tier2:
+  rename: refuse
+  reasons: [site.split-receiver, site.open-mixin-self]
+  rows:
+    main.rb:2: site.split-receiver

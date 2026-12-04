@@ -1,0 +1,23 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: definition red team mp
+shape: A library patches `Enumerable` with the method and ships no signature.
+name: index_by
+target: Base#index_by
+run: main.rb
+stdout: |
+  :core_ext
+edit:
+  to: by_index
+  lines:
+    main.rb: [4, 11]
+tier1:
+  main.rb:
+    - [4, def, null, null]
+    - [11, call, null, null]
+tier2:
+  rename: residual
+  reasons: [external.declares]
+  note: >-
+    A stated residual (WD3): with the plugin or RBS present, external.declares refuses it; without them it is
+    invisible.

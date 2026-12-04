@@ -1,0 +1,21 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: v1 witness concat_built_name
+shape: '`public_send("hello_" + part)` builds the name by concatenation; the source never spells it.'
+name: hello_world
+target: Greeter#hello_world
+run: main.rb
+stdout: |
+  hi
+  hi
+edit:
+  to: greet_world
+  lines:
+    main.rb: [2, 7]
+tier1:
+  main.rb:
+    - [2, def, null, null]
+    - [7, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [dispatch.computed-on-family, dispatch.computed-untyped]

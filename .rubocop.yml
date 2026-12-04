@@ -7,6 +7,8 @@ AllCops:
     - "spec/integration/fixtures/**/*"
     # ADR-129 G1' witnesses: programs typed as written, not style-checked.
     - "spec/fixtures/typing_state_witnesses/**/*"
+    # ADR-136 WD9 gate 1: adversarial programs Ruby runs as written, not style-checked.
+    - "spec/fixtures/references/**/*"
     - "tool/**/*"
     - "examples/*/demo/.rigor/**/*"
     - "plugins/*/demo/.rigor/**/*"

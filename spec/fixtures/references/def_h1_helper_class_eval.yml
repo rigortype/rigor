@@ -1,0 +1,24 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: definition red team h1
+shape: "`included` calls a helper in another file that `class_eval`s `def greet`, replacing the includer's."
+name: greet
+target: C#greet
+run: main.rb
+stdout: |
+  :helper
+edit:
+  to: salute
+  lines:
+    lib/a.rb: [6]
+    main.rb: [4]
+tier1:
+  lib/a.rb:
+    - [6, def, null, null]
+  lib/b.rb:
+    - [2, def, null, null]
+  main.rb:
+    - [4, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [definer.unowned]

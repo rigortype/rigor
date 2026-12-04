@@ -1,0 +1,22 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: v1 witness keyword_label_reader
+shape: Keyword labels at a call site are read back as method names by `public_send(key)`.
+name: rank
+target: Card#rank
+run: main.rb
+stdout: |
+  Ace of spades
+  Ace
+edit:
+  to: face
+  lines:
+    main.rb: [2, 8]
+tier1:
+  main.rb:
+    - [2, def, null, null]
+    - [7, label, unresolved, mention.symbol]
+    - [8, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [mention.symbol, dispatch.computed-on-family, dispatch.computed-untyped]

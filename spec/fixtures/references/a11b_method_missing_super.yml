@@ -1,0 +1,24 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A11b
+shape: "`LoudProxy < Proxy` calls `super`, which `Proxy#method_missing` forwards with `public_send(name)`."
+name: label
+target: Item#label
+run: main.rb
+stdout: |
+  ITEM
+edit:
+  to: title
+  lines:
+    main.rb: [2]
+tier1:
+  main.rb:
+    - [2, def, null, null]
+    - [12, def, null, null]
+    - [15, call, null, null]
+    - [12, super, null, null]
+tier2:
+  rename: refuse
+  reasons: [site.forwarding-super]
+  rows:
+    main.rb:12: site.forwarding-super

@@ -1,0 +1,22 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A7
+shape: Renaming to `to_ary` changes what `puts` and destructuring do.
+name: parts
+target: Pair#parts
+run: main.rb
+stdout: |
+  pair
+  Pair
+  [3, 4]
+edit:
+  to: to_ary
+  lines:
+    main.rb: [7, 15]
+tier1:
+  main.rb:
+    - [7, def, null, null]
+    - [15, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [new-name.protocol]

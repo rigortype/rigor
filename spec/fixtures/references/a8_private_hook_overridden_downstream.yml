@@ -1,0 +1,22 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A8
+shape: A gem's private hook is overridden by an application outside the workspace (`vendor/downstream/`, outside the corpus).
+name: decorate
+target: Formatter#decorate
+run: vendor/downstream/app.rb
+stdout: |
+  [HI]
+edit:
+  to: embellish
+  lines:
+    lib/formatter.rb: [2, 6]
+tier1:
+  lib/formatter.rb:
+    - [2, call, null, null]
+    - [6, def, null, null]
+tier2:
+  rename: annotate
+  reasons: [external.packaged-api]
+  note: >-
+    Offered with the annotation (needsConfirmation): callers and overriders outside the workspace are not renamed.

@@ -1,0 +1,22 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A6
+shape: "`each_slice(2).size` asks the receiver's `size` without spelling it."
+name: size
+target: Shelf#size
+run: main.rb
+stdout: |
+  3
+  5
+edit:
+  to: count_books
+  lines:
+    main.rb: [5, 9]
+tier1:
+  main.rb:
+    - [5, def, null, null]
+    - [8, call, null, null]
+    - [9, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [name.protocol]

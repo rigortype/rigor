@@ -1,0 +1,22 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: v1 witness string_outside_sink
+shape: A string naming the method sits in a constant table, away from the `public_send` that reads it.
+name: switch_on
+target: Lamp#switch_on
+run: main.rb
+stdout: |
+  light
+  light
+edit:
+  to: turn_on
+  lines:
+    main.rb: [4, 9]
+tier1:
+  main.rb:
+    - [2, string, unresolved, mention.string]
+    - [4, def, null, null]
+    - [9, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [mention.string, dispatch.computed-on-family, dispatch.computed-untyped]

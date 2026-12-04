@@ -25,7 +25,9 @@ RSpec.describe "definition witness (position level)" do
                              def_then_define_method conditional_defs r3d D3_alias_then_def D9
                              real_conditional_singleton_defs dynamic_surface_behind_a_possible_hit
                              singleton_attr_reader settled_fork_behind_a_possible_def off_chain_attr_reader
-                             attr_reader_on_a_local singleton_class_attr_reader],
+                             attr_reader_on_a_local singleton_class_attr_reader
+                             concern_block_included_in_an_iterator concern_block_included_through_const_get
+                             concern_block_included_on_a_local],
       rbs_site_unavailable: %w[external_declares open_order_external_declares mp],
       external_unknown: %w[external_unknown open_order_external r3a r3c r3e r3f r3g r3i],
       stray_copy: %w[stray_copy stray_copy_behind_the_read],
@@ -44,8 +46,8 @@ RSpec.describe "definition witness (position level)" do
   let(:listed_residuals) do
     %w[extended_module_chain_cut removal_by_send removal_on_the_constant removal_by_send_on_the_constant
        removal_of_a_constant_name removal_in_an_iterator removal_in_another_class extend_at_top_level
-       extend_in_a_class_body hook_from_a_string_class_eval hook_from_an_iterator
-       included_hook_from_a_string_class_eval extended_module_hook removal_by_an_extended_macro
+       extend_in_a_class_body hook_from_a_string_class_eval included_hook_from_a_string_class_eval
+       extended_module_hook removal_by_an_extended_macro
        removal_on_an_alias_constant extend_on_a_self_scoped_constant singleton_def_at_top_level]
   end
 
@@ -95,10 +97,11 @@ RSpec.describe "definition witness (position level)" do
   end
 
   # #3606 — an `include` the mixin walk does not record leaves the includer's chain without the concern, so a
-  # concern block's `def` joins whichever module holds it.
-  it "lists a concern block's def beside the class's own, whether or not a chain holds the concern" do
+  # concern block's `def` joins whichever module holds it. #3567 — an `include` on a local marks the concern
+  # object-extended, and the tainted answer's module site is unrecoverable: the answer is `null`, not a list.
+  it "lists a concern block's def beside the class's own, and refuses where a local includes the concern" do
     expect(witness.answer(fixture("h3"))).to eq([["a.rb", 4], ["a.rb", 7]])
-    expect(witness.answer(fixture("concern_block_included_on_a_local"))).to eq([["a.rb", 4], ["a.rb", 7]])
+    expect(witness.answer(fixture("concern_block_included_on_a_local"))).to eq(:site_unrecoverable)
   end
 
   it "lists the next definer behind a removal, and both files of a key two files define" do

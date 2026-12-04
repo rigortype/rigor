@@ -2710,6 +2710,51 @@ module Rigor
         end
       end
 
+      # Issue #3567 (ADR-136 WD3) — an `include`, `prepend` or `extend` outside a method body on a receiver that is no
+      # constant and no lexical `self` (`item.extend(M)`, `[Item].each { |k| k.prepend(M) }`,
+      # `obj.singleton_class.include(M)`) mixes `M` into an object or a class no table names, as a method body's
+      # `extend` does ({#record_def_body_evidence}): `M` takes {Scope::DiscoveryIndex::ENVELOPE_OBJECT_EXTENDED_MARK}.
+      # An argument that may be any module (a local, a call, a splat) marks {MixinAccumulator::UNNAMED}, which no
+      # module declares, so the reader opens every name (`DefinerCandidates.object_extended`); `self` marks the
+      # enclosing module, and a literal that cannot be a module (a symbol, a string, a number, a hash) marks nothing.
+      def record_object_mixin(node, qualified_prefix, tables)
+        _kind, arguments, = mixin_call_view(node)
+        return if arguments.nil?
+
+        arguments.each do |argument|
+          next if NOT_MODULE_ARGUMENTS.any? { |kind| argument.is_a?(kind) }
+
+          names = constant_receiver_candidates(argument, qualified_prefix)
+          if names.empty?
+            names = argument.is_a?(Prism::SelfNode) && !qualified_prefix.empty? ? [qualified_prefix.join("::")] : nil
+          end
+          (names || [MixinAccumulator::UNNAMED]).each do |name|
+            record_surface_mark(tables, name, Scope::DiscoveryIndex::ENVELOPE_OBJECT_EXTENDED_MARK)
+          end
+        end
+      end
+
+      # Mixin arguments Ruby raises on, which therefore mix nothing in.
+      NOT_MODULE_ARGUMENTS = [
+        Prism::SymbolNode, Prism::InterpolatedSymbolNode, Prism::StringNode, Prism::InterpolatedStringNode,
+        Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::ArrayNode,
+        Prism::HashNode, Prism::KeywordHashNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode,
+        Prism::RegularExpressionNode, Prism::RangeNode, Prism::LambdaNode, Prism::BlockArgumentNode
+      ].freeze
+      private_constant :NOT_MODULE_ARGUMENTS
+
+      # A receiver an object or a class no table names stands behind: neither a constant nor lexical `self`, nor the
+      # `singleton_class` of one (a class's own singleton, which the extends walk records).
+      def object_mixin_receiver?(receiver)
+        return false if lexical_self_receiver?(receiver)
+        return false if receiver.is_a?(Prism::ConstantReadNode) || receiver.is_a?(Prism::ConstantPathNode)
+        return true unless singleton_class_of_receiver?(receiver)
+
+        object = receiver.receiver
+        !(lexical_self_receiver?(object) || object.is_a?(Prism::ConstantReadNode) ||
+          object.is_a?(Prism::ConstantPathNode))
+      end
+
       def record_object_extension(node, qualified_prefix, tables)
         (node.arguments&.arguments || []).each do |argument|
           next unless argument.is_a?(Prism::ConstantReadNode) || argument.is_a?(Prism::ConstantPathNode)
@@ -5398,6 +5443,7 @@ module Rigor
       #   `memoize :f`, `def_delegator :@x, :f`, `alias_method :g, :f` — unless it is {NAME_NEUTRAL_MACROS}.
       def record_surface_evidence(node, qualified_prefix, tables)
         receiver = node.receiver
+        record_object_mixin(node, qualified_prefix, tables) if object_mixin_receiver?(receiver)
         if receiver.nil? || receiver.is_a?(Prism::SelfNode)
           record_self_surface_evidence(node, qualified_prefix, tables)
         elsif receiver.is_a?(Prism::ConstantReadNode) || receiver.is_a?(Prism::ConstantPathNode)

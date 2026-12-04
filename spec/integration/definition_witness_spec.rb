@@ -298,11 +298,10 @@ RSpec.describe "definition witness (owner level)" do
     it "holds exactly the reviewed residuals" do
       residual = DefinitionWitnessFixtures::ALL.select { |candidate| candidate.expect == :residual }
       closed, listed = residual.partition { |candidate| definers(candidate).closed? }
-      expect(closed.map(&:id)).to eq(%w[r3b mp extend_in_a_block extend_in_a_lambda extend_in_define_method
-                                        extend_by_send extend_with_a_variable singleton_class_include
-                                        prepend_in_an_iterator prepend_in_a_lambda prepend_through_const_get
-                                        lexical_shadow removal_on_a_local removal_through_const_get
-                                        removal_through_self_class attr_reader_on_a_local mixin_by_an_extended_macro
+      expect(closed.map(&:id)).to eq(%w[r3b mp extend_by_send extend_with_a_variable singleton_class_include
+                                        prepend_in_an_iterator lexical_shadow removal_on_a_local
+                                        removal_through_const_get removal_through_self_class attr_reader_on_a_local
+                                        mixin_by_an_extended_macro
                                         absolute_mixin_in_a_namespace absolute_prepend_in_a_namespace
                                         external_hook_behind_the_hit])
       expect(listed.map(&:id)).to eq(%w[g1 extended_module_chain_cut extended_module_includes_external
@@ -313,8 +312,7 @@ RSpec.describe "definition witness (owner level)" do
                                         singleton_define_method_in_an_iterator singleton_attr_reader_splat
                                         string_class_eval extend_at_top_level extend_in_a_class_body
                                         singleton_def_at_top_level delegate_in_a_class_body
-                                        hook_from_a_string_class_eval hook_from_an_iterator
-                                        included_hook_from_a_string_class_eval
+                                        hook_from_a_string_class_eval included_hook_from_a_string_class_eval
                                         extended_module_defines_in_an_iterator extended_module_string_class_eval
                                         extended_module_hook macro_on_a_superclass macro_in_an_extended_module
                                         removal_by_an_extended_macro removal_on_an_alias_constant

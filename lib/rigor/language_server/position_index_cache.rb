@@ -188,13 +188,15 @@ module Rigor
 
       # The project's own signature files: every `.rbs` under a signature root that is a directory, and a root that
       # is a file. A root that does not exist lists nothing, and is seen once it lists a file. Each file is listed
-      # once, by its real path, however many roots reach it (`sig` beside `sig/deep`, `./sig` or `sig/a.rbs`): the
-      # records are keyed by path, and a listing that named one file twice would never match them.
+      # once however many roots reach it (`sig` beside `sig/deep`, `./sig` or `sig/a.rbs`): the records are keyed
+      # by path, and a listing that named one file twice would never match them. Two spellings are one file when
+      # they have one real path, and the first spelling is the one listed: the loader reads the spelled path, so a
+      # record under it follows a symlink that is retargeted, where a record under the real path would not.
       def self.signature_files(configuration)
         listed = Environment.project_signature_root_candidates(configuration.signature_paths).flat_map do |root|
           File.file?(root) ? [root.to_s] : RootedGlob.glob(root, "**/*.rbs")
         end
-        listed.map { |path| real_path(path) }.uniq
+        listed.uniq { |path| real_path(path) }
       end
 
       def self.real_path(path)

@@ -331,9 +331,14 @@ RSpec.describe "LSP world revalidation with no client notification" do
     end
 
     # A directory whose modification time is old and whose change time is not: what `age_directories` leaves, and
-    # what a tool that restores modification times leaves. Without the clock running ahead it is not settled.
+    # what a tool that restores modification times leaves.
+    # The clock is pinned to the directory's change time and moves a nanosecond a reading (each request is a run
+    # of its own instant), so no wall time decides the example.
     it "does not trust a survey while a directory's change time is within a second of it" do
-      allow(Rigor::Cache::FileDigest).to receive(:now_ns).and_call_original
+      changed = File.stat(File.join(dir, "more")).ctime
+      expect(File.stat(File.join(dir, "more")).mtime).to be < changed - 3000
+      clock = (changed.tv_sec * 1_000_000_000) + changed.tv_nsec
+      allow(Rigor::Cache::FileDigest).to receive(:now_ns) { clock += 1 }
       context = Rigor::LanguageServer::ProjectContext.new(configuration: Rigor::Configuration.new("paths" => %w[more]))
       2.times { context.world_token }
       globs = counted(Dir, :glob)
@@ -457,10 +462,36 @@ RSpec.describe "LSP world revalidation with no client notification" do
     end
   end
 
-  it "lists a signature file once, by its real path, however its roots are spelled" do
+  it "lists a signature file once, under its first spelling, however many roots reach it" do
     listed = Rigor::LanguageServer::WorldWatch.signature_files(configuration(%w[sig ./sig sig/deep sig/factory.rbs]))
 
-    expect(listed).to contain_exactly(File.join(dir, "sig/factory.rbs"), File.join(dir, "sig/deep/keep.rbs"))
+    expect(listed).to contain_exactly("sig/factory.rbs", "sig/deep/keep.rbs")
+  end
+
+  # PR #3661 delta review S1 — the record is kept under the spelled path, which the loader reads. Under the real
+  # path it would go on describing the old target of a symlink in the chain, and no directory the survey holds
+  # moves when `cur` is retargeted.
+  %i[hover direct].each do |first|
+    it "answers as a server started after a symlink on a sig/ path is retargeted does, asked by #{first} first" do
+      write("shared/v1/extra.rbs", "class Factory\n  def extra: () -> Alpha\nend\n")
+      write("shared/v2/extra.rbs", "class Factory\n  def extra: () -> Beta\nend\n")
+      File.symlink("v1", File.join(dir, "shared/cur"))
+      File.symlink(File.join(dir, "shared/cur/extra.rbs"), File.join(dir, "sig/extra.rbs"))
+      age_directories
+      server, before = warm_server(:extra)
+      context = server.project_context
+      environment = context.environment
+      baseline = read(server, :extra, :hover)
+
+      File.delete(File.join(dir, "shared/cur"))
+      File.symlink("v2", File.join(dir, "shared/cur"))
+      warm = read(server, :extra, first)
+
+      expect(warm).to eq(read(build_server, :extra, :hover))
+      expect(warm).not_to eq(baseline)
+      expect(context.environment.equal?(environment)).to be(false)
+      expect(context.world_token == before).to be(false)
+    end
   end
 
   # PR #3661 review m3 — two threads can each build an environment. The records are believed only for the

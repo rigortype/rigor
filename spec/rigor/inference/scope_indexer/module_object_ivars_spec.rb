@@ -37,6 +37,14 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ModuleObjectIvars do
     expect(joinable(source)).to eq(Set[:@a, :@b, :@c])
   end
 
+  it "joins nothing for a module with another body in the project, unless it extends itself" do
+    body = Prism.parse("module M\nmodule_function\ndef w = @a = 1\nend\n").value.statements.body.first.body
+    extended = Prism.parse("module M\nextend self\nend\n").value.statements.body.first.body
+
+    expect([described_class.joinable(body, single: false), described_class.joinable(extended, single: false)])
+      .to eq([Set.new, :all])
+  end
+
   it "exposes joinable alone" do
     expect(described_class.singleton_methods(false)).to eq([:joinable])
   end

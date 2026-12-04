@@ -64,4 +64,19 @@ RSpec.describe "a module ivar the body sets and a self-run method reads (#3635)"
       expect(rules).not_to include("def.return-type-mismatch")
     end
   end
+
+  # Review round 3 of #3681 — a reopening of the module, in the same file or another, holds `get`, which runs on an
+  # includer's instance only. Ruby prints `1` for each.
+  { "the same file" => { "shared.rb" => "%<a>s%<b>s%<use>s" },
+    "another file" => { "shared.rb" => "%<a>s", "get.rb" => "%<b>s%<use>s" } }.each do |where, layout|
+    it "does not join the body's write for a module reopened in #{where}" do
+      parts = { a: "module Shared\n  @x = 'a'\n  def set = @x = 1\n  module_function :set\nend\n",
+                b: "module Shared\n  def get = @x\nend\n",
+                use: "class User\n  include Shared\n  def go = (set; get)\nend\np User.new.go\n" }
+      files = layout.transform_values { |template| format(template, **parts) }
+      sig = { "shared.rbs" => "module Shared\n  def get: () -> Integer\nend\n" }
+
+      expect(analyze(files: files, sig: sig).diagnostics.map(&:rule)).not_to include("def.return-type-mismatch")
+    end
+  end
 end

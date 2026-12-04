@@ -954,6 +954,15 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
       end
     end
 
+    # #3681 review — another body of the module may hold an instance-only reader; under `extend self` every def runs
+    # on the module object, so a reopening changes nothing there.
+    it "joins nothing for a module the file reopens, unless it extends itself" do
+      reopened = "module M\n@x = 'a'\ndef set = @x = 1\n%smodule_function :set\nend\nmodule M\ndef get = @x\nend\n"
+
+      expect([seeds(format(reopened, "")).fetch("M"), seeds(format(reopened, "extend self\n")).fetch("M")])
+        .to eq([{ :@x => "1" }, { :@x => "\"a\" | 1" }])
+    end
+
     it "types a body write with the module as self, past a nested declaration's write" do
       expect(m("extend self\n#{run}", "@done = self\nmodule N; @done = 1; end\n"))
         .to eq(:@done => "singleton(M) | true")
@@ -1722,15 +1731,15 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
     expect(described_class::ATTR_WRITER_MACROS).to eq(%i[attr_writer attr_accessor])
   end
 
-  it "leaves none of its 101 functions and none of its 20 constants on ScopeIndexer" do
+  it "leaves none of its 102 functions and none of its 21 constants on ScopeIndexer" do
     functions = described_class.private_instance_methods(false)
     constants = %i[IVAR_WRITE_NODES IVAR_BARRIER_NODES EMPTY_GUARDED_IVARS EMPTY_IVAR_SET TAIL_VALUE_DEPTH_CAP
                    SAME_CLASS_CALL_DEPTH_CAP MethodEffectResolver OPERATOR_CHAIN_UNION_CAP AND_WRITE_CONTRIBUTIONS
                    OPERATOR_WRITE_CONTRIBUTIONS DEFINE_METHOD_WRITES CLASS_BODY_WRITES REFLECTIVE_OPAQUE_CLASSES
                    CONSTANT_IVAR_VALUES SINGLETON_IVAR_WRITES BindingTargets ATTR_WRITER_MACROS OBJECT_CODE_BARRIERS
-                   BLOCK_RETURN_BARRIERS SEND_CALLS]
+                   BLOCK_RETURN_BARRIERS SEND_CALLS DECLARATION_BODIES]
 
-    expect(functions.size).to eq(101)
+    expect(functions.size).to eq(102)
     expect(functions.select { |name| indexer.respond_to?(name, true) }).to eq([])
     expect(constants.select { |name| indexer.const_defined?(name, false) }).to eq([])
     expect(constants.reject { |name| described_class.const_defined?(name, false) }).to eq([])

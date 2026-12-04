@@ -21,10 +21,13 @@ module Rigor
         # are the singleton def-node table's reading ({ModuleFunctionState.each_singleton_sibling} and
         # {ModuleFunctionState.each_singleton_copy}): a direct `def` a bare `module_function` covers with no reset
         # between, a `def` passed to `module_function`, and a `def` a named `module_function :x` copies. A body with a
-        # body-level `rescue` reads no statements and joins nothing.
-        def joinable(body)
+        # body-level `rescue` reads no statements and joins nothing. Without `extend self`, `single: false` (a module
+        # with another body in the project, #3681 review) joins nothing either: that body may hold an instance-only
+        # `def` that reads the ivar, and this reads one body.
+        def joinable(body, single: true)
           statements = body.is_a?(Prism::StatementsNode) ? body.body : []
           return :all if statements.any? { |stmt| extends_self?(stmt) }
+          return Set.new unless single
 
           module_functions = Set.new.compare_by_identity
           ModuleFunctionState.each_singleton_sibling(statements) do |stmt, module_function_on, named_call|

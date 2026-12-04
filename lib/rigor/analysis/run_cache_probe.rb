@@ -85,8 +85,6 @@ module Rigor
         nil
       end
 
-      private
-
       # #428 — whether this project could earn one of the three diagnostics {Runner::EffectEnvelopePass}
       # produces, which are the ones no cached slot carries and no engine-free path can recompute.
       #
@@ -96,11 +94,16 @@ module Rigor
       # pre-filter the envelope reader routes on). Over-declining is free — it forgoes a fast lane for a
       # run the full path still serves out of the same two warm slots — while under-declining is the bug
       # this method exists for, so anything ambiguous answers true.
+      #
+      # Public for the `--incremental` slot ({IncrementalRunSlot.envelope_quiet?}, #3667), which asks the same
+      # question before it serves or writes an answer under effect collection.
       def envelope_lane_live?
         return false unless @configuration.effects_check?
 
         declared_in_config? || !Effects::SignatureSources.first_annotated(signature_sources).nil?
       end
+
+      private
 
       # The `effects:` policy surface an `effect.unknown-label` can be read off, plus the envelopes an
       # `effect.envelope-exceeded` / `effect.liskov-widened` is judged against. A project that opted into

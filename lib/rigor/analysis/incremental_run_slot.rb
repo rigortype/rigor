@@ -1,9 +1,12 @@
 # frozen_string_literal: true
 
+require "json"
+
 require_relative "diagnostic"
 require_relative "path_expansion"
 require_relative "result"
 require_relative "run_cache_key"
+require_relative "run_cache_probe"
 require_relative "../cache/descriptor"
 require_relative "../cache/file_digest"
 require_relative "../cache/store"
@@ -86,7 +89,45 @@ module Rigor
         roots = RunCacheKey.config_entry("incremental.roots", normalize_roots(target.roots).sort.join("\n"))
         # Issue #1814 — the opted-in gems' `(name, version, mode)` rows travel with the key, as they do in the plain
         # probe's: the gem's walked source reaches every file's answer and no analysed file records it.
-        Cache::Descriptor.new(gems: base.gems, dependencies: base.dependencies, configs: base.configs + [roots])
+        Cache::Descriptor.new(gems: base.gems, dependencies: base.dependencies,
+                              configs: base.configs + [roots] + effects_entries(configuration))
+      end
+
+      # #3667 — the `effects:` block, which `Configuration#to_h` and so the base key leave out. Absent with effect
+      # collection off, so those keys are unchanged; with it on, the block as loaded, so a slot written under one
+      # block (or with collection off) is never served under another: a `check:` flip or a new policy list misses.
+      # Not `Effects::Identity.config_digest`, whose file loads the engine this probe exists to skip; a block
+      # written in another key order only misses.
+      def effects_entries(configuration)
+        return [] unless configuration.effects_enabled?
+
+        [RunCacheKey.config_entry("incremental.effects", JSON.generate(configuration.effects))]
+      end
+
+      # #3667 — whether no `effect.*` diagnostic the envelope pass produces can fire on a run of `files`, judged from
+      # declarations alone. With effect collection on, the slot holds the run's answer only when this is true, so
+      # the stored answer needs no envelope judgment. True with collection off (the pass never runs) or under
+      # `effects.check: false` (the pass says nothing; the key's block digest makes a flip miss). Otherwise the
+      # project must declare nothing the pass reads: no `effects:` policy list and no effect annotation in its
+      # signature tree ({RunCacheProbe#envelope_lane_live?}), and none in `files` either, which is where an
+      # rbs-inline annotation is written. Anything ambiguous answers false: declining only costs the fast lane.
+      def envelope_quiet?(configuration:, files:)
+        return true unless configuration.effects_enabled?
+        return true unless configuration.effects_check?
+        return false if envelope_lane_live?(configuration)
+
+        files.none? { |path| annotated_source?(path) }
+      end
+
+      def envelope_lane_live?(configuration)
+        RunCacheProbe.new(configuration: configuration, cache_root: nil, explain: false).envelope_lane_live?
+      end
+
+      # A file that cannot be read answers true (live), never false.
+      def annotated_source?(path)
+        Effects::SignatureSources::ANNOTATION_HINT.match?(File.read(path))
+      rescue StandardError
+        true
       end
 
       # The roots as absolute paths, which the KEY holds sorted: `lib`, `./lib` and `lib/` are one root there. A
@@ -104,17 +145,17 @@ module Rigor
       end
 
       # The engine-free probe. Returns a {Hit} when the slot for this run's analysed-path set validates, or nil to
-      # decline: a miss, a stale row, an unreadable entry, a project with effect collection on (see below), or any
-      # failure at all — declining hands the run to the full path, which is always safe.
+      # decline: a miss, a stale row, an unreadable entry, or any failure at all — declining hands the run to the
+      # full path, which is always safe.
       #
-      # Effect collection is declined here and never written by the session. Its configuration (`effects:`) is
-      # deliberately absent from `Configuration#to_h` and so from the key, and two of its rows are judged each run
-      # from state no engine-free path can rebuild (the plain probe's `envelope_lane_live?`, #428). With it off,
-      # the only effect row a run can print is `effect.annotations-unchecked`, which is a function of the
-      # signature tree and the analysed files' annotations — both validated rows — so it is served as stored.
+      # The envelope pass's rows (`effect.envelope-exceeded`, `effect.liskov-widened`, `effect.unknown-label`) are
+      # judged each run from state no engine-free path can rebuild (#428). With effect collection on, the session
+      # writes the slot only for a run that could earn none of them ({.envelope_quiet?}, #3667), so a served entry
+      # owes none. What that judgment read stays as it was while the entry validates: the signature tree and the
+      # configured sources are rows, and the key carries the `effects:` block's digest ({.effects_entries}). With
+      # collection off, the only effect row a run can print is `effect.annotations-unchecked`, which is a function
+      # of the signature tree and the analysed files' annotations — both validated rows — so it is served as stored.
       def serve(configuration:, cache_root:, paths:)
-        return nil if configuration.effects_enabled?
-
         files = PathExpansion.ruby_files(paths, configuration.exclude_patterns, base: configuration.exclude_base)
         slot_key = key(configuration: configuration, target: Target.new(files: files, roots: paths))
         return nil if slot_key.nil?
@@ -167,7 +208,7 @@ module Rigor
           store.peek_validated(producer_id: PRODUCER_ID, key_descriptor: slot_key)
         end
       end
-      private_class_method :validated_entry
+      private_class_method :validated_entry, :envelope_lane_live?, :annotated_source?
     end
   end
 end

@@ -1230,17 +1230,77 @@ RSpec.describe Rigor::Analysis::IncrementalRunSlot do
     expect(rows(served(config, paths: %w[lib/c.rb]).result.diagnostics)).to eq(rows(diagnostics))
   end
 
-  it "writes no slot with effect collection on, whose configuration the key does not carry" do
-    write_project
-    write(".rigor.yml", "paths:\n  - lib\neffects: {}\n")
-    config = Rigor::Configuration.load(".rigor.yml")
-    expect(config.effects_enabled?).to be(true)
-    allow(Rigor::Analysis::IncrementalRunSlot::WriteGuard).to receive(:start).and_call_original
-    incremental_run(config)
-    # No mark is spent on a run whose slot cannot be written.
-    expect(Rigor::Analysis::IncrementalRunSlot::WriteGuard).not_to have_received(:start)
-    expect(slot_entries).to be_empty
-    expect(served(config)).to be_nil
+  # #3667 — with effect collection on, the slot is written and served only when no envelope can fire, and the key
+  # carries the `effects:` block, which `Configuration#to_h` leaves out.
+  describe "with effect collection on" do
+    def effects_config(yaml)
+      write(".rigor.yml", "paths:\n  - lib\n#{yaml}")
+      Rigor::Configuration.load(".rigor.yml")
+    end
+
+    it "serves a warm null run when effects are on by default and nothing declares an envelope" do
+      write_project
+      config = effects_config("bleeding_edge:\n  - effects-on-by-default\n")
+      expect(config.effects_enabled?).to be(true)
+
+      diagnostics, = incremental_run(config)
+      hit = served(config)
+
+      expect(hit).not_to be_nil
+      expect(rows(hit.result.diagnostics)).to eq(rows(diagnostics))
+      expect(rows(hit.result.diagnostics)).to eq(rows(cold(config)))
+    end
+
+    it "writes no slot when the signature tree carries an envelope" do
+      write_project
+      write("sig/widget.rbs", "class Widget\n  %a{pure} def price: () -> Integer\nend\n")
+      config = effects_config("effects: {}\nsignature_paths:\n  - sig\n")
+
+      incremental_run(config)
+
+      expect(slot_entries).to be_empty
+      expect(served(config)).to be_nil
+    end
+
+    it "writes no slot when a configured source carries an rbs-inline envelope" do
+      write_project
+      write("lib/c.rb", "class Other\n  # @rbs %a{pure}\n  def go\n    1\n  end\nend\n")
+      config = effects_config("effects: {}\n")
+
+      incremental_run(config)
+
+      expect(slot_entries).to be_empty
+      expect(served(config)).to be_nil
+    end
+
+    it "writes no slot when .rigor.yml declares an envelope" do
+      write_project
+      config = effects_config("effects:\n  envelopes:\n    - namespace: Widget\n      effect: []\n")
+
+      incremental_run(config)
+
+      expect(slot_entries).to be_empty
+      expect(served(config)).to be_nil
+    end
+
+    it "serves under check: false whatever is declared, and misses once check is turned back on" do
+      write_project
+      write("lib/c.rb", "class Other\n  # @rbs %a{pure}\n  def go\n    1\n  end\nend\n")
+      unchecked = effects_config("effects:\n  check: false\n")
+
+      incremental_run(unchecked)
+      expect(served(unchecked)).not_to be_nil
+
+      expect(served(effects_config("effects:\n  check: true\n"))).to be_nil
+    end
+
+    it "never serves a slot written with collection off" do
+      write_project
+      incremental_run(effects_config(""))
+      expect(served(effects_config(""))).not_to be_nil
+
+      expect(served(effects_config("effects: {}\n"))).to be_nil
+    end
   end
 
   it "writes no slot, and takes no write mark, for an --explain run" do

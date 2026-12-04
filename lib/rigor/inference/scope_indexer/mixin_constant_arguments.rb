@@ -178,7 +178,8 @@ module Rigor
         def index_declarations(node, stack, table)
           return unless node.is_a?(Prism::Node)
 
-          if DECLARATIONS.any? { |kind| node.is_a?(kind) }
+          case node
+          when Prism::ClassNode, Prism::ModuleNode
             stack += [node]
             table[node.body] = stack if node.body
           end

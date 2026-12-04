@@ -76,7 +76,12 @@ module Rigor
           return unless node.is_a?(Prism::Node)
           return if node.is_a?(Prism::DefNode) || DECLARATIONS.any? { |klass| node.is_a?(klass) }
 
-          acc << node.name if kinds.any? { |klass| node.is_a?(klass) }
+          case node
+          when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableOrWriteNode,
+               Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableOperatorWriteNode,
+               Prism::InstanceVariableTargetNode
+            acc << node.name if kinds.include?(node.class)
+          end
           node.compact_child_nodes.each { |child| collect_ivars(child, kinds, acc) }
         end
 

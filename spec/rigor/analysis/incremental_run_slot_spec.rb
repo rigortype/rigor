@@ -1329,6 +1329,14 @@ RSpec.describe Rigor::Analysis::IncrementalRunSlot do
       expect(served(effects_config("effects:\n  check: true\n"))).to be_nil
     end
 
+    # `effects.lsp` (#3665) decides only whether the editor collects, so the CLI slot survives a toggle.
+    it "serves across an effects.lsp toggle" do
+      write_project
+      incremental_run(effects_config("effects: {}\n"))
+
+      expect(served(effects_config("effects:\n  lsp: true\n"))).not_to be_nil
+    end
+
     it "never serves a slot written with collection off" do
       write_project
       incremental_run(effects_config(""))

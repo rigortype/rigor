@@ -45,9 +45,9 @@ Fix round 1 added three rules on the same footing:
 
 - **Header lines ending in a bare `\n` are read like `\r\n` ones.** The base protocol says `\r\n`, but a reader that
   splits on `\r\n\r\n` swallowed the next frame without a word. Reading each line and dropping either line end
-  accepts the shape rather than answering -32700, as line-oriented LSP readers commonly do (clangd's `readLine`, for
-  one, strips a trailing `\r`). Answering -32700 would also need the reader to know where such a frame ends, which
-  is the same work.
+  accepts the shape rather than answering -32700, on the precedent of the gem reader's leniency it replaces (a
+  case-insensitive `Content-Length` match) and ADR-5's robustness principle. Answering -32700 instead would need the
+  reader to find where such a frame ends, which is the same work.
 - **A method-less object is a response only when it carries `result` or `error`.** The review asked to answer one
   whose `id` no outstanding server request holds. The server tracks no outstanding ids, and JSON-RPC 2.0 says a
   response is never answered, so the rule keys off the response's shape: `{}` and `{"id": 5}` answer -32600, and a

@@ -70,8 +70,10 @@ STDERR, and the server goes on reading:
   `X-Content-Length: 3` is not one. When a block names it more than once, the last one counts. The body is read in
   chunks, so the memory the server takes follows the bytes that arrive, not the length a header claims.
 - A header block with no `Content-Length` is answered with `ParseError` (-32700) and `id: null`. The bytes up to the
-  next header are a body sent without a length: the first header line read after the block may carry them as a
-  prefix, so that line is read from its last `Content-Length:`, and the stream resynchronises there.
+  next header are a body sent without a length. They, or the last bytes of a body shorter than its `Content-Length`,
+  end up as a prefix of the next header block's first line, so the first line of every block is read from its last
+  `Content-Length:`, and the stream resynchronises there. A body longer than its `Content-Length` eats the next
+  header, and the frame it belonged to is lost.
 - A framed body that is not valid JSON is answered with `ParseError` (-32700) and `id: null`, in its place among the
   messages read around it.
 - A body that is valid JSON but not an object (an array, which is how JSON-RPC spells a batch LSP does not use, or a

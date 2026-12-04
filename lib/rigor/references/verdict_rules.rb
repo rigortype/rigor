@@ -50,6 +50,8 @@ module Rigor
         return ["mention.unclassified"] if call.nil?
 
         index = @ledger.index(row.path)
+        return ["world.incomplete"] if index.nil?
+
         scope = index[call.node]
         return ["site.unresolved-class"] if scope.nil?
 

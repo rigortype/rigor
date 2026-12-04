@@ -14,10 +14,12 @@ class ReferencesLedgerProject
 
   def self.at(dir, **) = new(nil, dir: dir, **)
 
-  # Files come as a Hash or as String-keyed keywords (`new("a.rb" => source)`).
-  def initialize(files = nil, dir: nil, fold: nil, tables: {}, environment: nil, unsaved: [], **named)
+  # Files come as a Hash or as String-keyed keywords (`new("a.rb" => source)`); the Symbol-keyed ones are the
+  # context's `unsaved` (paths) and `typing_budget`.
+  def initialize(files = nil, dir: nil, fold: nil, tables: {}, environment: nil, **named)
     @dir = dir || File.realpath(Dir.mktmpdir("rigor-references-ledger-"))
     @owned = dir.nil?
+    settings, named = named.partition { |key, _| key.is_a?(Symbol) }.map(&:to_h)
     (files || {}).merge(named).each do |name, source|
       FileUtils.mkdir_p(File.dirname(path(name)))
       File.write(path(name), source)
@@ -27,7 +29,8 @@ class ReferencesLedgerProject
     @scanner.each_ruby_file { |rel, bytes| @ruby << [rel, bytes] }
     @fold_rels = fold || @ruby.map(&:first).select { |rel| rel.end_with?(".rb") }
     build_fold(tables, environment)
-    @unsaved = unsaved.to_set
+    @unsaved = settings.fetch(:unsaved, []).to_set
+    @typing_budget = settings[:typing_budget]
   end
 
   def path(name) = File.join(dir, name)
@@ -38,7 +41,8 @@ class ReferencesLedgerProject
     Rigor::References::Ledger::Context.new(
       scope: @scope, sites: @sites, fold_path: ->(rel) { @fold_rels.include?(rel) ? path(rel) : nil },
       bytes_of: ->(rel) { File.binread(path(rel)) }, ruby_version: nil,
-      mixins: @ruby.map { |_rel, bytes| Rigor::References::MixinScan.scan(bytes) }, unsaved: @unsaved
+      mixins: @ruby.map { |_rel, bytes| Rigor::References::MixinScan.scan(bytes) }, unsaved: @unsaved,
+      typing_budget: @typing_budget
     )
   end
 

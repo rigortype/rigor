@@ -44,8 +44,13 @@ module Rigor
       # - `bytes_of` — the bytes the scan read a corpus file as;
       # - `mixins` — the {MixinScan::Found} of every Ruby file of the corpus;
       # - `unsaved` — the corpus files open in the editor with bytes the world does not read (ADR-124 WD2): their
-      #   open rows are `world.unsaved`.
-      Context = Data.define(:scope, :sites, :fold_path, :bytes_of, :ruby_version, :mixins, :unsaved)
+      #   open rows are `world.unsaved`;
+      # - `typing_budget` — how many files the ledger types, or nil for every one. A call row of a file past the
+      #   budget is `world.incomplete` (WD4: a budget stopped). Files are typed in the order rows are decided: the
+      #   cursor's first, then by path.
+      Context = Data.define(:scope, :sites, :fold_path, :bytes_of, :ruby_version, :mixins, :unsaved, :typing_budget) do
+        def initialize(typing_budget: nil, **) = super
+      end
 
       # The ledger of one name: every row with its verdict, the family, and the facts the surface reports.
       Result = Data.define(:name, :family, :rows, :scan) do
@@ -104,9 +109,16 @@ module Rigor
       end
 
       # The scope index of a corpus file: the scope each node of its tree is typed in, under the fold's scope.
+      # Nil for a file the typing budget leaves untyped.
       def index(rel)
         entry = file(rel)
-        entry[2] ||= Inference::ScopeIndexer.index(entry[0], default_scope: @context.scope)
+        return entry[2] if entry[2]
+
+        budget = @context.typing_budget
+        return nil if budget && @typed.to_i >= budget
+
+        @typed = @typed.to_i + 1
+        entry[2] = Inference::ScopeIndexer.index(entry[0], default_scope: @context.scope)
       end
 
       def scope = @context.scope

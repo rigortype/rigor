@@ -32,6 +32,10 @@ module Rigor
       # How many Ruby files' mixin scans the provider keeps across requests, keyed by content digest.
       MIXIN_MEMO_LIMIT = 50_000
 
+      # How many files one request types: the rest of the files that spell the name keep their call rows out as
+      # `world.incomplete`, so a name every file spells (`to_s`) answers in seconds rather than minutes.
+      TYPING_BUDGET = 100
+
       # @param log — receives one line per `null` answer, as the definition provider's does.
       def initialize(buffer_table:, project_context:, log: ->(message) { warn "rigor-lsp: #{message}" })
         @buffer_table = buffer_table
@@ -156,7 +160,7 @@ module Rigor
         def context
           @context ||= References::Ledger::Context.new(
             scope: view.scope, sites: sites, fold_path: ->(rel) { fold_paths[rel] }, bytes_of: method(:bytes_of),
-            ruby_version: ruby_version, mixins: mixins, unsaved: unsaved
+            ruby_version: ruby_version, mixins: mixins, unsaved: unsaved, typing_budget: TYPING_BUDGET
           )
         end
 

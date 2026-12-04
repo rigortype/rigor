@@ -310,6 +310,13 @@ RSpec.describe Rigor::References::Ledger do
       expect(rows_at("sig/item.rbs", 2)).to eq([[:rbs_word, :unresolved, "mention.unparsed"]])
     end
 
+    it "reads a call row of a file past the typing budget as world.incomplete" do
+      project({ "a.rb" => "Item.new.label\n", "b.rb" => "Item.new.label\n" }, typing_budget: 1)
+
+      expect([call_at("a.rb", 1), call_at("b.rb", 1)])
+        .to eq([[:call, :bound, nil], [:call, :unresolved, "world.incomplete"]])
+    end
+
     it "reads an unsaved buffer's open rows as world.unsaved" do
       project({ "main.rb" => "Item.new.label\n" }, unsaved: ["main.rb"])
 

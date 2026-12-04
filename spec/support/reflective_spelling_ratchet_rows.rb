@@ -125,6 +125,7 @@ module ReflectiveSpellingRatchet
     "rigor/plugin/effect_edge.rb#to_h" => [{ reader: 1 }, HASH_KEY],
     "rigor/plugin/inflector.rb#invoke" => [{ reader: 1 }, HASH_KEY],
     "rigor/plugin/isolation.rb#call" => [{ reader: 1 }, HASH_KEY],
+    "rigor/references/shape_walk/tables.rb#code_consumer?" => [{ role: 1 }, nil],
     "rigor/reflection.rb#discovered_method?" => [{ reader: 1 }, DEPENDENCY_KIND],
     "rigor/reflection/local_binding/reflective_spelling.rb#CALLS" => [{ role: 3 }, nil],
     "rigor/reflection/local_binding/reflective_spelling.rb#CODE_EVALUATORS" => [{ role: 2 }, nil],

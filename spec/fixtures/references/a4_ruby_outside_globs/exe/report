@@ -1,0 +1,6 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "../lib/report"
+
+exit(Report.new.headline.empty? ? 1 : 0)

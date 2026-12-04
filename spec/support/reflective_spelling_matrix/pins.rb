@@ -1089,6 +1089,18 @@ module ReflectiveSpellingMatrix # rubocop:disable Metrics/ModuleLength -- a gene
         own_send: [%i[constant local], OWN_SEND]
       }
     },
+    "rigor/references/shape_walk/tables.rb#code_consumer?" => {
+      digest: "eddce37e8f7b",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], REFERENCES_NO_CODE_ARGUMENT],
+        send_splat: [%i[implicit self constant local], REFERENCES_NO_CODE_ARGUMENT],
+        dunder_send_invalid_bytes: [%i[implicit self constant local], REFERENCES_NO_CODE_ARGUMENT],
+        public_send_invalid_bytes: [%i[implicit self constant local], REFERENCES_NO_CODE_ARGUMENT],
+        symbol_block: [%i[implicit self constant local], REFERENCES_NO_CODE_ARGUMENT],
+        method_block: [%i[implicit self constant local], REFERENCES_NO_CODE_ARGUMENT],
+        public_method_block: [%i[implicit self constant local], REFERENCES_NO_CODE_ARGUMENT]
+      }
+    },
     "rigor/reflection/local_binding/reflective_spelling.rb#of" => {
       digest: "2a42eee03b18",
       exceptions: {

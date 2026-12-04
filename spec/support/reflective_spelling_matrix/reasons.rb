@@ -12,6 +12,10 @@ module ReflectiveSpellingMatrix
   BLOCK_PASS = "S6: a block-pass is not read here as the call it makes"
   OWN_SEND = "WD3/S3: a class's own `send` is not `Kernel#send`; a site that types or reports checks the receiver"
 
+  # Site-specific reasons.
+  REFERENCES_NO_CODE_ARGUMENT = "#3566: the row hands the word to no string evaluator (no String argument, or a " \
+                                "literal name that is not an evaluator), so the occurrence scan rightly reads no code"
+
   CATEGORY_REASONS = {
     sender: :SENDER, public_send: :PUBLIC_SEND, string_name: :STRING_NAME, no_literal_name: :NO_LITERAL_NAME,
     nested: :NESTED, handle: :HANDLE, block_pass: :BLOCK_PASS, own_send: :OWN_SEND

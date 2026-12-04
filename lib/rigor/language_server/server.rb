@@ -320,10 +320,10 @@ module Rigor
           @buffer_table.apply_changes(uri: uri, changes: changes, version: param(doc, :version))
         rescue StandardError => e
           @buffer_table.desynchronize(uri: uri, reason: e.message)
+          publish_change(uri)
           raise
-        ensure
-          publish_change(uri) unless changes.is_a?(Array) && changes.empty?
         end
+        publish_change(uri)
         nil
       end
 

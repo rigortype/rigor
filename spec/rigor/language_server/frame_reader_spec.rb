@@ -111,4 +111,43 @@ RSpec.describe Rigor::LanguageServer::FrameReader do
     expect(yielded).to be_empty
     expect(logged).to eq(["input ended inside a 99999999999999999-byte body after 2 bytes"])
   end
+
+  it "does not read an X-Content-Length after the real header as Content-Length" do
+    body = JSON.generate(first)
+    yielded, = read_all("Content-Length: #{body.bytesize}\r\nX-Content-Length: 3\r\n\r\n#{body}#{frame(second)}")
+
+    expect(yielded).to eq([first, second])
+  end
+
+  it "takes the header line after a skipped body that ends in a line break of its own" do
+    yielded, = read_all("Bogus: 1\r\n\r\n{\"x\":\"Content-Length: 3\"}\r\n#{frame(first)}#{frame(second)}")
+
+    expect(yielded.drop(1)).to eq([first, second])
+  end
+
+  it "skips blank lines before a header block" do
+    yielded, logged = read_all("\r\n\r\n#{frame(first)}")
+
+    expect(yielded).to eq([first])
+    expect(logged).to be_empty
+  end
+
+  it "stops at end of input after header lines with no blank line, after a log line" do
+    yielded, logged = read_all("Content-Length: 5\r\n")
+
+    expect(yielded).to be_empty
+    expect(logged).to eq(["input ended inside a header block after 19 bytes"])
+  end
+
+  it "allocates only what arrives from a pipe whose header claims far more" do
+    read, write = IO.pipe
+    write.write("Content-Length: 99999999999999999\r\n\r\n{}")
+    write.close
+    logged = []
+    described_class.new(read, log: ->(line) { logged << line }).read { |_| nil }
+
+    expect(logged).to eq(["input ended inside a 99999999999999999-byte body after 2 bytes"])
+  ensure
+    read&.close
+  end
 end

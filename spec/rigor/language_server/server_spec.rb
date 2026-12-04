@@ -76,12 +76,24 @@ RSpec.describe Rigor::LanguageServer::Server do
   describe "a didChange the server cannot read" do
     let(:uri) { "file:///a.rb" }
 
+    # Each publish the server asks for, so a change it could not read is seen to clear the document's diagnostics.
+    let(:publishes) { [] }
+    let(:publisher) do
+      publishes = self.publishes
+      Class.new do
+        define_method(:publish_for) { |uri| publishes << uri }
+        def announce_config_warnings(*) = nil
+        def cancel_pending(*) = nil
+      end.new
+    end
+
     def after_change(params)
       table = Rigor::LanguageServer::BufferTable.new
-      server = described_class.new(buffer_table: table, log: ->(_) {})
+      server = described_class.new(buffer_table: table, publisher: publisher, log: ->(_) {})
       server.dispatch("initialize", {})
       server.dispatch("textDocument/didOpen",
                       { textDocument: { uri: uri, languageId: "ruby", version: 1, text: "abc\n" } })
+      publishes.clear
       result = server.dispatch("textDocument/didChange", params)
       [table[uri].bytes, table[uri].version, table.desynchronized?(uri), result&.dig(:error, :code)]
     end
@@ -93,9 +105,10 @@ RSpec.describe Rigor::LanguageServer::Server do
       end
     end
 
-    it "marks the buffer desynchronised and answers InvalidParams when contentChanges is missing" do
+    it "marks the buffer desynchronised, publishes it, and answers InvalidParams when contentChanges is missing" do
       expect(after_change({ textDocument: { uri: uri, version: 2 } }))
         .to eq(["abc\n", 1, true, described_class::ERROR_INVALID_PARAMS])
+      expect(publishes).to eq([uri])
     end
 
     it "marks the buffer desynchronised and answers InvalidParams when the version is missing" do
@@ -106,6 +119,7 @@ RSpec.describe Rigor::LanguageServer::Server do
     it "leaves the buffer as it is for an empty contentChanges" do
       expect(after_change({ textDocument: { uri: uri, version: 2 },
                             contentChanges: [] })).to eq(["abc\n", 1, false, nil])
+      expect(publishes).to be_empty
     end
   end
 

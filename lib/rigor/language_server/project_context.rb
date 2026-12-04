@@ -422,7 +422,6 @@ module Rigor
       # The stat records of the signature files are taken before the environment reads them and kept with it, so a
       # file written while the environment was built reads as moved.
       def build_environment
-        @world_key ||= world_key
         records = WorldWatch.signature_records(@configuration)
         # Issue #1700 — the features are the configured paths' files overlaid with the open buffers; {#note_buffers}
         # rebuilds the environment when an edit or a save changes the set.
@@ -432,8 +431,9 @@ module Rigor
         @environment = environment
       end
 
-      # Issue #3658 — what {#project_diagnostics} compares between rounds, taken when the first part of a world is
-      # built: the incremental fingerprint and the `effects:` identity of the inputs that part read.
+      # Issue #3658 — what {#project_diagnostics} compares between rounds: the incremental fingerprint and the
+      # `effects:` identity. It is taken before the project scan is built, which is the first part of a world any
+      # reader builds (the environment is built from the scan), so it names the inputs the whole world read.
       def world_key
         [Cache::IncrementalSnapshot.fingerprint(configuration: @configuration, roots: @configuration.paths),
          Effects::Identity.digest(configuration: @configuration), @configuration.effects_mode]
@@ -472,6 +472,7 @@ module Rigor
 
       def build_project_scan
         @world_key ||= world_key
+        # Listed before the scan reads the files, so one added meanwhile is seen as a move of the listing.
         discovery_paths
         runner = Analysis::Runner.new(
           configuration: @configuration,

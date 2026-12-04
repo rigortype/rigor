@@ -71,11 +71,12 @@ RSpec.describe "IncrementalSession: a cache hit inside a capture window carries 
     expect(basenames(recheck.affected)).to include("a_caller.rb", "b_caller.rb")
   end
 
-  # WD5: "An entry stored with no capture open is a miss under one." The `pre_eval:` pre-pass types `boot.rb`'s
-  # constant with nothing recording, and stores `Util#check`'s return in the run-wide memo with no read set. A file
-  # analysed afterwards computes the entry again in a window instead of taking it without its edges. `SIZE` is 1
-  # whatever `Util#check` returns, so no other channel re-checks `b_caller.rb`.
-  context "when the entry was stored with nothing recording" do
+  # The `pre_eval:` pre-pass types `boot.rb`'s constant with nothing recording, computing `Util#check`'s return
+  # before any file is analysed. It used to store that return in the run-wide memo with no read set, and the
+  # analysed files were served it without its edges. It now types in a return-memo bucket of its own, so a file
+  # analysed afterwards computes the entry in a window. `SIZE` is 1 whatever `Util#check` returns, so no other
+  # channel re-checks `b_caller.rb`.
+  context "when a `pre_eval:` file computes the entry first" do
     let(:extra_config) { { "pre_eval" => ["lib/boot.rb"] } }
 
     it "re-checks a file that reached the entry under a recording" do
@@ -86,6 +87,21 @@ RSpec.describe "IncrementalSession: a cache hit inside a capture window carries 
         .to include(["b_caller.rb", 2, "call.possible-nil-receiver"])
       expect(sorted(recheck.diagnostics)).to eq(sorted(fresh))
       expect(basenames(recheck.affected)).to include("a_caller.rb", "b_caller.rb")
+    end
+
+    # `boot.rb` asks `Util#lim` before `B` is published, so the pre-pass computes the return without `B`'s type; an
+    # analysed file computes it with `B` an Integer. A run that records (`--incremental`) and one that does not
+    # (`--no-cache`) must both answer what the analysed file computes.
+    it "answers the analysed files' return in a run that records and in one that does not" do
+      write("builder.rb" => "class Builder\n  def self.limit = 5\nend\n",
+            "util.rb" => "class Util\n  def lim = B\nend\n",
+            "boot.rb" => "A = Util.new.lim\nB = Builder.limit\n",
+            "consumer.rb" => "x = Util.new.lim\nx.ctl\n")
+      recorded = guarded_baseline(Rigor::Analysis::IncrementalSession.new(configuration: config))
+
+      expect(sorted(cold).map { |row| [File.basename(row[0]), row[1], row[3]] })
+        .to include(["consumer.rb", 2, "call.undefined-method"])
+      expect(sorted(recorded)).to eq(sorted(cold))
     end
   end
 end

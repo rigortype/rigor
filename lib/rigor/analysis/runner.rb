@@ -1519,15 +1519,22 @@ module Rigor
       # Runs here rather than in {ProjectPrePasses#run} because typing a constant's rvalue needs the RBS
       # environment, which the eager pre-passes feed rather than consume. Fails soft — a collector error must
       # never break a run, so the table stays empty and the run proceeds exactly as it does today.
+      #
+      # ADR-134 WD5 (#1654) — the pass types under a run generation of its own, so the method returns it computes
+      # (and every other memo keyed on the generation) stay in buckets the analysed files never read. It types before
+      # the constants it publishes exist, with nothing recording: an analysed file served its return would take an
+      # answer computed without them, and with no dependency read, where a run that records computes it again.
       def seed_pre_eval_constants(expansion, environment)
         paths = @configuration.pre_eval.select { |path| File.file?(path) }
         return environment if paths.empty?
 
         environment ||= @pool_coordinator.resolve_sequential_environment(source_files: expansion.fetch(:files))
+        generation = Object.new.freeze
         @project_pre_eval_constants = Inference::PreEvalConstants.collect(
           paths: paths, target_ruby: @configuration.target_ruby, buffer: @buffer,
           scope_builder: lambda { |path|
-            seed_project_scope(Scope.empty(environment: environment, source_path: path))
+            scope = seed_project_scope(Scope.empty(environment: environment, source_path: path))
+            scope.with_discovery(scope.discovery.with(run_generation: generation))
           }
         )
         environment

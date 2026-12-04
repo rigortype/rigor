@@ -90,4 +90,119 @@ RSpec.describe "Rigor::Reflection::DefinitionSites reads for a position" do
     expect(def_key(made, "def greet").fetch(:owner)).to eq(leaf)
     expect(made.sites.header_sites(leaf).status).to eq(:whole)
   end
+
+  describe "the lexical place of a position" do
+    # The place of the first `X` of the source.
+    def place(source, needle = "X")
+      made = project(source)
+      made.sites.lexical_place(made.path("a.rb"), source.index(needle))
+    end
+
+    it "holds one nesting entry per class or module keyword whose body holds the position" do
+      expect(place("module A\n  class B::C\n    X\n  end\nend\n").to_h).to eq(nesting: ["A::B::C", "A"], side: :singleton)
+    end
+
+    it "reads a header's own path and superclass outside the body the header opens" do
+      expect(place("module A\n  class B < X\n  end\nend\n").nesting).to eq(["A"])
+    end
+
+    it "keeps the enclosing entries under a rooted header, and pushes nothing for a block or a class <<" do
+      expect(place("module A\n  class ::R\n    X\n  end\nend\n").nesting).to eq(%w[R A])
+      expect(place("module A\n  class << self\n    [1].each { X }\n  end\nend\n").nesting).to eq(["A"])
+    end
+
+    it "reads self as an instance in a def, and as the class object in a class body, a def self and a class << self" do
+      sides = {
+        "class C\n  def m = X\nend\n" => :instance,
+        "class C\n  X\nend\n" => :singleton,
+        "class C\n  def self.m = X\nend\n" => :singleton,
+        "class C\n  class << self\n    def m = X\n  end\nend\n" => :singleton,
+        "class C\n  def self.m\n    def n = X\n  end\nend\n" => :instance,
+        "class C\n  def m = [1].map { X }\nend\n" => :instance
+      }
+
+      expect(sides.keys.to_h { |source| [source, place(source).side] }).to eq(sides)
+    end
+
+    it "answers the top level's place outside every class, and no place in a def on another object" do
+      expect(place("X\n").to_h).to eq(nesting: [], side: :singleton)
+      expect(place("def top = X\n").to_h).to eq(nesting: [], side: :instance)
+      expect(place("class C\n  def obj.m = X\nend\n")).to be_nil
+    end
+
+    it "answers no place for a file the fold did not read" do
+      made = project("class C; end\n")
+
+      expect(made.sites.lexical_place(made.path("other.rb"), 0)).to be_nil
+    end
+
+    it "places a scope: the nesting recorded, and self as the innermost class" do
+      placed = place("module A\n  class B\n    def m = X\n  end\nend\n").over(Rigor::Scope.empty)
+      top = place("X\n").over(Rigor::Scope.empty)
+
+      expect([placed.lexical_nesting, placed.self_type]).to eq([["A::B", "A"], Rigor::Type::Combinator.nominal_of("A::B")])
+      expect([top.lexical_nesting, top.self_type]).to eq([[], nil])
+    end
+  end
+
+  # The syntactic lane resolves a constant under the place read here, over the seeded scope, and never types the
+  # file. The typer resolves the same read under the scope it built by typing the file. Over every constant read of
+  # the integration fixtures the two name the same class, and where they differ the lane names none.
+  describe "agreement with the typed constant ladder over the integration fixtures" do
+    let(:class_kinds) { %i[class project_class] }
+    let(:fixtures) { Dir[File.expand_path("../../../integration/fixtures/**/*.rb", __dir__)] }
+
+    # `[node, name, the place's scope, the typed scope]` per constant read of one file, as a single-file project.
+    def reads_of(path)
+      parsed = Prism.parse(File.read(path), filepath: path)
+      return [] unless parsed.errors.empty?
+
+      bundles = Rigor::Protection::DiscoverySeed.bundles(paths: [path])
+      fold = Rigor::Protection::DiscoverySeed.fold_for_buffer(paths: [path], bundles: bundles, buffer: nil)
+      seeded = Rigor::Scope.empty.then { |base| base.with_discovery(base.discovery.with(**fold.tables)) }
+      sites = Rigor::Reflection::DefinitionSites.for_fold(fold)
+      index = Rigor::Inference::ScopeIndexer.index(parsed.value, default_scope: seeded)
+      found = []
+      Rigor::Source::NodeWalker.each(parsed.value) do |node|
+        name = Rigor::Source::ConstantPath.qualified_name_or_nil(node)
+        next if name.nil?
+
+        location = node.is_a?(Prism::ConstantPathNode) ? node.name_loc : node.location
+        place = sites.lexical_place(path, location.start_offset)
+        found << [node, name, place.over(seeded), index[node]] if place
+      end
+      found
+    end
+
+    def class_binding(name, scope, node)
+      binding = Rigor::Reflection.resolve_constant_binding(name, scope: scope,
+                                                                 rooted: Rigor::Source::ConstantPath.rooted?(node))
+      binding.name if binding && class_kinds.include?(binding.kind)
+    end
+
+    it "names the class the typed ladder names, or none" do
+      agreed = 0
+      disagreed = []
+      lost = []
+      fixtures.each do |path|
+        reads_of(path).each do |node, name, placed, typed_scope|
+          lane = class_binding(name, placed, node)
+          typed = class_binding(name, typed_scope, node)
+          next agreed += 1 if lane && lane == typed
+
+          where = "#{File.basename(path)}:#{node.location.start_line} #{name}"
+          disagreed << [where, lane, typed] if lane
+          lost << where if lane.nil? && typed
+        end
+      end
+
+      # Issue #1520 — below `class << self` the typer's scope pushes a header as `C::D`; Ruby's nesting there is
+      # `[E, #<Class:C>::D, #<Class:C>, C]`, and the declaration walk's chain names the top-level `Bar` as Ruby does.
+      expect(disagreed).to eq([["issue_1520.rb:20 Bar", "Bar", "C::D::Bar"]])
+      # A namespace only a compact header names (`class P::Q::Qux`, with `P::Q` declared in another file): the
+      # typed scope synthesises it, the single-file fold does not, and the lane names none.
+      expect(lost).to eq(["relative_constant_reader.rb:8 P::Q", "relative_constant_reader.rb:13 Q"])
+      expect(agreed).to be > 1500
+    end
+  end
 end

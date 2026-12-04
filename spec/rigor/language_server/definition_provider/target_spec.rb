@@ -2,10 +2,8 @@
 
 require "spec_helper"
 require "rigor/language_server"
-require "rigor/protection/discovery_seed"
 
-# Issue #3563 (#143 S3) — what the cursor is on, read from the Prism tree alone, and the lexical place a constant
-# is read in.
+# Issue #3563 (#143 S3) — what the cursor is on, read from the Prism tree alone.
 RSpec.describe Rigor::LanguageServer::DefinitionProvider::Target do
   def target(source, needle, nth: 0)
     offset = (0..nth).inject(-1) { |from, _| source.index(needle, from + 1) }
@@ -90,104 +88,20 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Target do
     end
   end
 
-  describe "the lexical place of a constant" do
-    def lexical(source, needle = "X", nth: 0) = target(source, needle, nth: nth).lexical
+  describe "a read whose self the tree does not name" do
+    def foreign?(source, needle = "X") = target(source, needle).foreign_self
 
-    it "pushes one nesting entry per class or module keyword whose body holds the read" do
-      source = "module A\n  class B::C\n    X\n  end\nend\n"
-
-      expect(lexical(source).to_h).to eq(nesting: ["A::B::C", "A"], side: :singleton)
+    it "marks a constant below the singleton class or the singleton def of another object" do
+      expect(foreign?("class << OTHER\n  X\nend\n")).to be(true)
+      expect(foreign?("def obj.m = X\n")).to be(true)
+      expect(foreign?("class << OTHER\n  def m = [1].map { X }\nend\n")).to be(true)
     end
 
-    it "reads a header's own path and superclass outside the body the header opens" do
-      source = "module A\n  class B < X\n  end\nend\n"
+    it "marks no constant in a class << self, a def self, or the expression a class << or a def is opened on" do
+      sources = ["class C\n  class << self\n    X\n  end\nend\n", "class C\n  def self.m = X\nend\n",
+                 "class C\n  def m = X\nend\n", "class << X\nend\n", "def X.m = 1\n"]
 
-      expect(lexical(source).nesting).to eq(["A"])
-    end
-
-    it "keeps the enclosing entries under a rooted header" do
-      expect(lexical("module A\n  class ::R\n    X\n  end\nend\n").nesting).to eq(%w[R A])
-    end
-
-    it "reads self as an instance in a def, and as the class object in a class body, a def self and a class << self" do
-      sides = {
-        "class C\n  def m = X\nend\n" => :instance,
-        "class C\n  X\nend\n" => :singleton,
-        "class C\n  def self.m = X\nend\n" => :singleton,
-        "class C\n  class << self\n    def m = X\n  end\nend\n" => :singleton,
-        "class C\n  def self.m\n    def n = X\n  end\nend\n" => :instance,
-        "class C\n  def m = [1].map { X }\nend\n" => :instance
-      }
-
-      expect(sides.keys.to_h { |source| [source, lexical(source).side] }).to eq(sides)
-    end
-
-    it "answers no place below the singleton class or the singleton def of another object" do
-      expect(lexical("class << OTHER\n  X\nend\n")).to be_nil
-      expect(lexical("def obj.m = X\n")).to be_nil
-      expect(lexical("class << OTHER\n  X\nend\n", "OTHER")).not_to be_nil
-    end
-
-    it "places a scope: the nesting recorded, and self as the innermost class" do
-      placed = lexical("module A\n  class B\n    def m = X\n  end\nend\n").over(Rigor::Scope.empty)
-
-      expect([placed.lexical_nesting, placed.self_type]).to eq([["A::B", "A"], Rigor::Type::Combinator.nominal_of("A::B")])
-      top = lexical("X\n").over(Rigor::Scope.empty)
-      expect([top.lexical_nesting, top.self_type]).to eq([[], nil])
-    end
-  end
-
-  # The lane resolves a constant under the lexical place read here, over the seeded scope, and never types the
-  # file. The typer resolves the same read under the scope it built by typing the file. Over every constant read of
-  # the integration fixtures the two name the same class, and where they differ the lane names none.
-  describe "agreement with the typed constant ladder over the integration fixtures" do
-    let(:class_kinds) { %i[class project_class] }
-    let(:fixtures) { Dir[File.expand_path("../../../integration/fixtures/**/*.rb", __dir__)] }
-
-    def reads_of(path)
-      parsed = Prism.parse(File.read(path), filepath: path)
-      return [] unless parsed.errors.empty?
-
-      base = Rigor::Scope.empty
-      seeded = base.with_discovery(base.discovery.with(**Rigor::Protection::DiscoverySeed.discovery_tables([path])))
-      index = Rigor::Inference::ScopeIndexer.index(parsed.value, default_scope: seeded)
-      found = []
-      Rigor::Source::NodeWalker.each(parsed.value) do |node|
-        name = Rigor::Source::ConstantPath.qualified_name_or_nil(node)
-        next if name.nil?
-
-        location = node.is_a?(Prism::ConstantPathNode) ? node.name_loc : node.location
-        read = described_class.at(parsed.value, location.start_offset)
-        found << [node, name, read, seeded, index[node]] if read.is_a?(described_class::Constant) && read.lexical
-      end
-      found
-    end
-
-    it "names the class the typed ladder names, or none" do
-      agreed = 0
-      disagreed = []
-      lost = []
-      fixtures.each do |path|
-        reads_of(path).each do |node, name, read, seeded, typed_scope|
-          rooted = Rigor::Source::ConstantPath.rooted?(node)
-          bindings = [read.lexical.over(seeded), typed_scope].map do |scope|
-            binding = Rigor::Reflection.resolve_constant_binding(name, scope: scope, rooted: rooted)
-            binding.name if binding && class_kinds.include?(binding.kind)
-          end
-          lane, typed = bindings
-          next agreed += 1 if lane && lane == typed
-
-          where = "#{File.basename(path)}:#{node.location.start_line} #{name}"
-          disagreed << [where, lane, typed] if lane
-          lost << where if lane.nil? && typed
-        end
-      end
-
-      expect(disagreed).to eq([])
-      # A namespace only a compact header names (`class P::Q::Qux`, with `P::Q` declared in another file): the
-      # typed scope synthesises it, the single-file fold does not, and the lane names none.
-      expect(lost).to eq(["relative_constant_reader.rb:8 P::Q", "relative_constant_reader.rb:13 Q"])
-      expect(agreed).to be > 1500
+      expect(sources.map { |source| foreign?(source) }).to all(be(false))
     end
   end
 end

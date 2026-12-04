@@ -84,8 +84,9 @@ module Rigor
       # under `scope` ({Reflection.resolve_constant_binding}; `rooted:` is its argument).
       #
       # A binding found through an ancestor of the enclosing class stands only where that class's chain is a
-      # fact: under a mark (a conditional `include`, a mixin no name spells), a fork or a cut, another ancestor
-      # may own the name first, and this slice does not list them. So does a path whose head an ancestor owns.
+      # fact: under an order mark (a conditional `include`, a mixin no name spells) or a cut, another ancestor
+      # may own the name first, and this slice does not list them. A path whose tail the ladder found under no
+      # lexical candidate is refused too: its head's chain is not read here.
       def for_constant(name, scope:, sites:, rooted: false)
         binding = Reflection.resolve_constant_binding(name, scope: scope, rooted: rooted)
         return refusal(:no_definer) if binding.nil?
@@ -108,7 +109,7 @@ module Rigor
         return false if owner.nil?
 
         chain = Scope::ResolutionChain.for(scope, owner, :instance, :constants)
-        chain.truncated? || chain.marked? || chain.forks.positive?
+        chain.truncated? || chain.unsettled?
       end
 
       # The headers and class-creating constant writes of the class or module the fold keys as `name`.

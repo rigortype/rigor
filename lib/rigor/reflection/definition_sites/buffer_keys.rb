@@ -11,6 +11,21 @@ module Rigor
       # `:singleton`, or both).
       DefKey = Data.define(:owner, :name, :sides)
 
+      # Where a constant is read ({#lexical_place}): Ruby's `Module.nesting` there, innermost first, and whether
+      # `self` is an instance of the innermost class (`:instance`) or the class object (`:singleton`).
+      LexicalPlace = Data.define(:nesting, :side) do
+        # `scope` as a constant read here sees it: this `Module.nesting`, and `self` as the innermost class's
+        # instance or class object. The same two facts the typer's scope carries at the read.
+        def over(scope)
+          placed = scope.with_lexical_nesting(nesting)
+          owner, = nesting
+          return placed if owner.nil?
+
+          combinator = Type::Combinator
+          placed.with_self_type(side == :instance ? combinator.nominal_of(owner) : combinator.singleton_of(owner))
+        end
+      end
+
       # Whether the fold read `path`, and `source` answers for it the bytes the fold read: the buffer of a file
       # that is not one of the project's is in no bundle, and no row here describes it.
       def reads?(path)
@@ -38,6 +53,19 @@ module Rigor
         copied = handle_table(bundle, :singleton).dig(owner, name)
         sides = kind == :both || (kind == :instance && copied && file.strict_def(copied).equal?(node))
         DefKey.new(owner: folded_name(owner), name: name, sides: sides ? SIDE_KINDS.keys : [kind].freeze)
+      end
+
+      # The lexical place of byte `offset` of `path`, from the declaration walk over the file: the nesting of the
+      # innermost `class` / `module` body or `def` that holds it, and that body's `self`. Nil where the walk lost
+      # the chain (below a header that renders no name), in a `def` on a receiver other than `self`, and for a
+      # file that is not read. A `class << expr` body pushes nothing and is not told from the body around it.
+      def lexical_place(path, offset)
+        bundle = @bundles[path]
+        file = bundle && read(path, bundle)
+        return nil if file.nil?
+
+        nesting, side = file.place_at(offset)
+        nesting && side ? LexicalPlace.new(nesting: nesting, side: side) : nil
       end
 
       # The fold's name for the class or module the node at `[start, finish)` in `path` declares (a `class` or

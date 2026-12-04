@@ -55,6 +55,45 @@ module Rigor
         end
         private_constant :HeaderCollector
 
+        # Where `self` and `Module.nesting` change in a file, from the declaration walk's own contexts: one row
+        # `[start, finish, nesting, side]` per `class` / `module` body and per `def`. `nesting` is the walk's chain
+        # there (nil below a header that renders no name), read under the variants the def-nesting table is
+        # recorded with, so a `def`'s row is the chain the typer reads for its body. `side` is `:instance` in a
+        # receiverless `def` outside `class <<`, `:singleton` in a class body, a `def self.x` and a `def` of a
+        # `class <<` body, and nil for a `def` on any other receiver.
+        class PlaceCollector
+          include Inference::DeclarationWalk::Collector
+
+          VARIANTS = Inference::ScopeIndexer::DefNestingsCollector::VARIANTS
+
+          attr_reader :places
+
+          def initialize
+            @places = []
+          end
+
+          def on_declaration(node, _context, body_context)
+            body = node.body
+            note(body.location, body_context.nesting, :singleton) if body
+            Inference::DeclarationWalk::DESCEND
+          end
+
+          def on_def(node, context)
+            receiver = node.receiver
+            side = :instance if receiver.nil? && !context.singleton_cref
+            side ||= :singleton if receiver.nil? || receiver.is_a?(Prism::SelfNode)
+            note(node.location, context.nesting, side)
+            Inference::DeclarationWalk::DESCEND
+          end
+
+          private
+
+          def note(location, nesting, side)
+            @places << [location.start_offset, location.end_offset, nesting, side].freeze
+          end
+        end
+        private_constant :PlaceCollector
+
         attr_reader :path, :digest
 
         # @param bytes — the bytes to read `path` as: the open buffer's, or the file's on disk.
@@ -107,6 +146,15 @@ module Rigor
           headers.any? { |declared, node| declared == owner && @attrs[node].include?(base) }
         end
 
+        # `[nesting, side]` of the innermost `class` / `module` body or `def` that holds byte `offset`
+        # ({PlaceCollector}), `[[], :singleton]` at the top level. The rows are in the walk's order, outermost
+        # first, so of two rows of one range (a body that is one `def`) the later one is the inner.
+        def place_at(offset)
+          holding = declaration_tables.fetch(2).select { |start, finish, *| start <= offset && offset <= finish }
+          _start, _finish, nesting, side = holding.reverse.min_by { |start, finish, *| finish - start }
+          holding.empty? ? [EMPTY, :singleton] : [nesting, side]
+        end
+
         # `[[qualified name, node], ...]` in source order: a `Prism::ClassNode`, a `Prism::ModuleNode`, or the
         # constant write that creates the class.
         def headers = declaration_tables.first
@@ -134,17 +182,18 @@ module Rigor
         EMPTY = [].freeze
         private_constant :EMPTY
 
-        def nestings = declaration_tables.last
+        def nestings = declaration_tables.fetch(1)
 
-        # One declaration walk for both tables: the headers, and the `Module.nesting` each `def` is written under,
-        # from the collector the bundle's handle rows were recorded with.
+        # One declaration walk for the three tables: the headers, the `Module.nesting` each `def` is written
+        # under, from the collector the bundle's handle rows were recorded with, and the places.
         def declaration_tables
           @declaration_tables ||= begin
             headers = HeaderCollector.new
             nestings = Inference::ScopeIndexer::DefNestingsCollector.new
-            Inference::DeclarationWalk.run(@parsed.value, [headers, nestings],
+            places = PlaceCollector.new
+            Inference::DeclarationWalk.run(@parsed.value, [headers, nestings, places],
                                            Inference::DeclarationWalk::Context.root(nesting: EMPTY))
-            [headers.headers.freeze, nestings.table].freeze
+            [headers.headers.freeze, nestings.table, places.places.freeze].freeze
           end
         end
 

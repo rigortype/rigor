@@ -20,8 +20,9 @@ module Rigor
       # One lane serves one request: the files it read are held for the conversion of their sites to positions,
       # so a position is always measured in the bytes its site was read from.
       class SyntacticLane
-        # What {#answer} returns: `sites` to show (never empty), or the `reason` there is none.
-        Result = Data.define(:sites, :reason)
+        # What {#answer} returns: `sites` to show (never empty), or the `reason` there is none. `tainted` and
+        # `closed` are the answer's own ({Reflection::DefinitionAnswer::Answer}), for a census.
+        Result = Data.define(:sites, :reason, :tainted, :closed)
 
         Sites = Reflection::DefinitionSites
         Answer = Reflection::DefinitionAnswer
@@ -42,10 +43,10 @@ module Rigor
         def answer(target)
           own = own_def(target)
           found = sites.reads?(@path) ? read(target) : Answer.refusal(:no_target)
-          return Result.new(sites: found.sites, reason: found.reason) if own.nil?
+          return Result.new(**found.to_h) if own.nil?
 
           others = found.sites.reject { |site| site.path == own.path && site.range == own.range }
-          Result.new(sites: [own, *others], reason: nil)
+          Result.new(**found.to_h, sites: [own, *others], reason: nil)
         end
 
         # The LSP position range of `range`, a byte range of `path` as this lane read it.
@@ -82,10 +83,11 @@ module Rigor
         end
 
         def constant(target)
-          lexical = target.lexical
-          return Answer.refusal(:unknown_self) if lexical.nil?
+          start, = target.origin
+          place = target.foreign_self ? nil : sites.lexical_place(@path, start)
+          return Answer.refusal(:unknown_self) if place.nil?
 
-          Answer.for_constant(target.name, scope: lexical.over(view.scope), sites: sites, rooted: target.rooted)
+          Answer.for_constant(target.name, scope: place.over(view.scope), sites: sites, rooted: target.rooted)
         end
 
         # A constant write that creates no class or module is a value constant's, whose writes this slice does not

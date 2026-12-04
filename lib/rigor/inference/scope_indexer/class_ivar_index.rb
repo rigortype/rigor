@@ -26,6 +26,7 @@ require_relative "declared_ivar_types"
 require_relative "declared_param_writes"
 require_relative "empty_seed"
 require_relative "ivar_contributions"
+require_relative "module_object_ivars"
 
 module Rigor
   module Inference
@@ -42,7 +43,7 @@ module Rigor
       # per-class table of instance `def`s it reads ({.collect_class_method_defs}), which no other file of `lib/`
       # calls and the specs reach through `send`.
       #
-      # It asks {DeclarationWalk::Rules} for each declaration context and {CensusScope}, at four sites, for the scope
+      # It asks {DeclarationWalk::Rules} for each declaration context and {CensusScope}, at five sites, for the scope
       # a body's rvalues are typed under. It calls four functions left in `scope_indexer.rb`, recognisers the other
       # walkers ask too, at one site each: `ScopeIndexer.def_side`, `def_receiver_targets_lexical_self?`,
       # `each_attr_macro_name` and `attr_macro`. Seventeen constants moved with it, the ones only it read in that
@@ -79,6 +80,7 @@ module Rigor
           accumulator[CONSTANT_IVAR_VALUES] = ConstantIvarValue.new(root, default_scope)
           walk_class_ivars(root, [], default_scope, accumulator, mutated_ivars,
                            read_before_write, init_writes, method_assign_effects)
+          join_self_extended_bodies!(accumulator, mutated_ivars)
           accumulator.delete(CONSTANT_IVAR_VALUES)
           reflective_opaque = accumulator.delete(REFLECTIVE_OPAQUE_CLASSES)
           singleton_writes = accumulator.delete(SINGLETON_IVAR_WRITES)
@@ -546,10 +548,55 @@ module Rigor
 
           child_cref = DeclarationWalk::Rules.unnameable_decl?(node, self_decl, singleton_cref)
           collect_class_body_ivar_writes(node.body, child_prefix.join("::"), init_writes) if init_writes && !child_cref
-          walk_class_ivars(node.body, child_cref ? [] : child_prefix,
-                           DeclarationWalk::Rules.scope_entering_declaration(default_scope, node.constant_path),
+          body_scope = DeclarationWalk::Rules.scope_entering_declaration(default_scope, node.constant_path)
+          walk_class_ivars(node.body, child_cref ? [] : child_prefix, body_scope,
                            accumulator, mutated_ivars, read_before_write, init_writes, method_assign_effects,
                            singleton_cref: child_cref)
+          return if child_cref
+
+          bodies = (accumulator[DECLARATION_BODIES] ||= {})[child_prefix.join("::")] ||= []
+          bodies << [node, child_prefix, body_scope]
+        end
+
+        # Joins each module body's writes ({.join_self_extended_body_writes}) once the walk has seen every declaration
+        # of the file, so a module with more than one body here, or in another file of the project
+        # (`discovered_class_sources`), is known before its first body joins (#3681 review).
+        def join_self_extended_bodies!(accumulator, mutated_ivars)
+          (accumulator.delete(DECLARATION_BODIES) || {}).each do |name, bodies|
+            bodies.each do |node, prefix, scope|
+              single = bodies.size == 1 && (scope.discovered_class_sources[name]&.size || 0) <= 1
+              join_self_extended_body_writes(node, prefix, scope, accumulator, mutated_ivars, single: single)
+            end
+          end
+        end
+
+        # Issue #3635 — a module's instance `def` that runs on the module object too (every one under `extend self`;
+        # under `module_function`, the ones {ModuleObjectIvars.joinable} names) reads the ivars the module body writes.
+        # Those writes join the census entry of each ivar such a `def` writes, typed with the module's singleton as
+        # `self`; without them a body's `@done = false` exempted the read-before-write `nil`
+        # ({.exempt_class_body_writes!}) and added nothing, so `return if @done` read only the `def`'s own
+        # `@done = true` and folded always-truthy. They only widen: an ivar no such `def` writes gains nothing, since an
+        # includer's instance never sees the body's value (`@ready = true` would fold `return unless @ready` on an
+        # instance whose `@ready` is `nil`, and a `def` that is no module function would read `"a" | 1` for an ivar its
+        # instance only ever holds `1` in, so an ivar such a `def` reads is left out too). Its `&&=` / `op=` writes are
+        # left out. `single:` says the module has one body in the project, which {ModuleObjectIvars.joinable} needs
+        # without `extend self`.
+        def join_self_extended_body_writes(node, prefix, scope, accumulator, mutated_ivars, single:)
+          return unless node.is_a?(Prism::ModuleNode) && !prefix.empty?
+
+          class_name = prefix.join("::")
+          entries = accumulator[class_name]
+          ivars = ModuleObjectIvars.joinable(node.body, single: single) if entries
+          return if ivars.nil? || ivars.empty?
+
+          body_scope = CensusScope.census_body_scope(scope, prefix, Type::Combinator.singleton_of(class_name))
+          body_writes = { CONSTANT_IVAR_VALUES => accumulator[CONSTANT_IVAR_VALUES] }
+          gather_ivar_writes(node.body, body_scope, class_name, body_writes, EMPTY_GUARDED_IVARS, mutated_ivars)
+          body_writes.fetch(class_name, {}).each do |ivar_name, type|
+            next unless entries.key?(ivar_name) && (ivars == :all || ivars.include?(ivar_name))
+
+            entries[ivar_name] = Type::Combinator.union(entries[ivar_name], type)
+          end
         end
 
         def collect_def_ivar_writes(def_node, qualified_prefix, default_scope, accumulator, mutated_ivars, # rubocop:disable Metrics/ParameterLists
@@ -1881,8 +1928,10 @@ module Rigor
         # Issue #2931 — per class, the ivars a singleton-side `def` (`def self.x`) of it writes, which the census files
         # under the class too (#1958).
         SINGLETON_IVAR_WRITES = :singleton_ivar_writes
+        # Issue #3635 — per qualified name, the `[node, prefix, scope]` of each declaration body the walk enters.
+        DECLARATION_BODIES = :declaration_bodies
         private_constant :DEFINE_METHOD_WRITES, :CLASS_BODY_WRITES, :REFLECTIVE_OPAQUE_CLASSES, :CONSTANT_IVAR_VALUES,
-                         :SINGLETON_IVAR_WRITES
+                         :SINGLETON_IVAR_WRITES, :DECLARATION_BODIES
 
         # Unions `type` into the class-ivar accumulator for `(class_name, ivar_name)`. Shared by the single-write and
         # multi-write (parallel-assignment) collectors.
@@ -1999,6 +2048,7 @@ module Rigor
                              :collect_read_before_write_evidence, :initializer_own_nil_reads, :runs_object_code?,
                              :additional_initializer?,
                              :class_matches_constraint?, :collect_class_body_ivar_writes,
+                             :join_self_extended_body_writes, :join_self_extended_bodies!,
                              :collect_define_method_argument_writes, :define_method_block_call?,
                              :method_body_block_call?, :detect_read_before_write, :detect_multi_write_target_writes,
                              :each_census_child, :gather_ivar_writes, :record_reflective_ivar_write,

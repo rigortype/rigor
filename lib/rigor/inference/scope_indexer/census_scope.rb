@@ -7,7 +7,7 @@ module Rigor
     module ScopeIndexer
       # The scope a census pre-pass types an rvalue under, moved out of `scope_indexer.rb` whole (ADR-116 WD9,
       # #3400): {.census_body_scope}, and {.census_nesting}, the chain that scope answers `Module.nesting` with.
-      # Three censuses ask for it, each a module of its own: the class ivar index ({ClassIvarIndex}, at four sites),
+      # Three censuses ask for it, each a module of its own: the class ivar index ({ClassIvarIndex}, at five sites),
       # the class-variable census ({ClassCvarCensus}, at two) and the typed constant walk ({ConstantTables}, which
       # asks for the chain alone too). A fourth, the published-constant ivar census ({PublishedConstantIvars}), types
       # nothing and asks the truthiness guard about an rvalue under the same scope (issue #3437), and so does a fifth,

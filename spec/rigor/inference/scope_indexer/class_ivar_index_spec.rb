@@ -916,6 +916,59 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
   end
 
   # ADR-38 — a plugin declares further initializers: a `def` by name, or a block-taking call.
+  # #3635 — a module that says `extend self` or `module_function` runs its instance defs on the module object, whose
+  # ivars its body writes.
+  describe "a module whose instance defs run on the module object" do
+    let(:run) { "def run\nreturn if @done\n@done = true\n@ready\nend\n" }
+
+    def m(statements, body = "@done = false\n@ready = true\n")
+      seeds("module M\n#{body}#{statements}end\n").fetch("M")
+    end
+
+    ["module_function\n%s", "%smodule_function :run\n", "module_function %s", "extend self\n%s",
+     "%sself.extend self\n"].each do |layout|
+      it "joins the body's write into an ivar the def writes, and seeds none it leaves alone: #{layout.inspect}" do
+        expect(m(format(layout, run))).to eq(:@done => "bool")
+      end
+    end
+
+    # The def that writes `@done` is not a module function in any of these, so it never runs on the module object.
+    ["module_function :other\ndef other = 1\n%s", "%smodule_function\n", "module_function\npublic\n%s",
+     "def other = 1\nmodule_function :other\n%s", "module_function :run\n%s", "extend Other\n%s"].each do |layout|
+      it "joins nothing when the def is no module function: #{layout.inspect}" do
+        expect(m(format(layout, run))).to eq(:@done => "true")
+      end
+    end
+
+    it "joins only the ivars a module function writes, not those of a def beside it" do
+      expect(m("#{run}def set = @ready = 2\nmodule_function :run\n")).to eq(:@done => "bool", :@ready => "2")
+    end
+
+    # #3681 review — an instance-only def that reads the ivar runs on an includer's instance, which never holds the
+    # body's value.
+    ["", "public :set\n"].each do |reset|
+      it "joins nothing into an ivar an instance-only def reads, a module function writing it: #{reset.inspect}" do
+        body = "def set = @x = 1\nmodule_function :set\n#{reset}def get = @x\n"
+
+        expect(m(body, "@x = 'a'\n")).to eq(:@x => "1")
+      end
+    end
+
+    # #3681 review — another body of the module may hold an instance-only reader; under `extend self` every def runs
+    # on the module object, so a reopening changes nothing there.
+    it "joins nothing for a module the file reopens, unless it extends itself" do
+      reopened = "module M\n@x = 'a'\ndef set = @x = 1\n%smodule_function :set\nend\nmodule M\ndef get = @x\nend\n"
+
+      expect([seeds(format(reopened, "")).fetch("M"), seeds(format(reopened, "extend self\n")).fetch("M")])
+        .to eq([{ :@x => "1" }, { :@x => "\"a\" | 1" }])
+    end
+
+    it "types a body write with the module as self, past a nested declaration's write" do
+      expect(m("extend self\n#{run}", "@done = self\nmodule N; @done = 1; end\n"))
+        .to eq(:@done => "singleton(M) | true")
+    end
+  end
+
   describe "a plugin's additional initializers" do
     let(:setup) { "class FooTest\ndef setup; @conn = 1; end\ndef test_it; @conn; end\nend\n" }
 
@@ -1678,23 +1731,23 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
     expect(described_class::ATTR_WRITER_MACROS).to eq(%i[attr_writer attr_accessor])
   end
 
-  it "leaves none of its 100 functions and none of its 20 constants on ScopeIndexer" do
+  it "leaves none of its 102 functions and none of its 21 constants on ScopeIndexer" do
     functions = described_class.private_instance_methods(false)
     constants = %i[IVAR_WRITE_NODES IVAR_BARRIER_NODES EMPTY_GUARDED_IVARS EMPTY_IVAR_SET TAIL_VALUE_DEPTH_CAP
                    SAME_CLASS_CALL_DEPTH_CAP MethodEffectResolver OPERATOR_CHAIN_UNION_CAP AND_WRITE_CONTRIBUTIONS
                    OPERATOR_WRITE_CONTRIBUTIONS DEFINE_METHOD_WRITES CLASS_BODY_WRITES REFLECTIVE_OPAQUE_CLASSES
                    CONSTANT_IVAR_VALUES SINGLETON_IVAR_WRITES BindingTargets ATTR_WRITER_MACROS OBJECT_CODE_BARRIERS
-                   BLOCK_RETURN_BARRIERS SEND_CALLS]
+                   BLOCK_RETURN_BARRIERS SEND_CALLS DECLARATION_BODIES]
 
-    expect(functions.size).to eq(100)
+    expect(functions.size).to eq(102)
     expect(functions.select { |name| indexer.respond_to?(name, true) }).to eq([])
     expect(constants.select { |name| indexer.const_defined?(name, false) }).to eq([])
     expect(constants.reject { |name| described_class.const_defined?(name, false) }).to eq([])
   end
 
   # The #3318 cut-off counts the functions a moved cluster calls back in what stays, and allows four. This one calls
-  # four recognisers the other walkers ask too, and the census scope, a module of its own, at four sites.
-  it "calls four functions of the indexer, at one site each, and the census scope at four" do
+  # four recognisers the other walkers ask too, and the census scope, a module of its own, at five sites.
+  it "calls four functions of the indexer, at one site each, and the census scope at five" do
     path = File.join(DeclarationFactSources::REPO_ROOT, "lib/rigor/inference/scope_indexer/class_ivar_index.rb")
     calls = DeclarationFactSources.each_node(Prism.parse_file(path).value).filter_map do |node|
       receiver = DeclarationFactSources.constant_name(node.receiver) if node.is_a?(Prism::CallNode)
@@ -1703,7 +1756,7 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
 
     expect(calls.group_by(&:first).transform_values { |pairs| pairs.map(&:last) }).to eq(
       "ScopeIndexer" => %i[attr_macro def_receiver_targets_lexical_self? each_attr_macro_name def_side],
-      "CensusScope" => %i[census_body_scope census_body_scope census_body_scope census_body_scope]
+      "CensusScope" => %i[census_body_scope census_body_scope census_body_scope census_body_scope census_body_scope]
     )
   end
 

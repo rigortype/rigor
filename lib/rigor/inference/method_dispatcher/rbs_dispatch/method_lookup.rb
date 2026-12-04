@@ -529,10 +529,10 @@ module Rigor
 
             # Memo for the whole decision. Every call site of a class asks the same `(class, method)`
             # question, and the answer is a pure function of the frozen discovery index and the
-            # environment, so it is cacheable on their identity. It is a carrying cache
-            # ([ADR-134](../../../../../docs/adr/134-read-ledger.md) WD5, {Rigor::Analysis::CarryingCache}): the
-            # shadow probes above read the project's method tables, so an answer is stored with the ADR-46
-            # edges and plugin boundary rows its computation filed, and a hit files them again for its caller.
+            # environment, so it is cacheable on their identity. It is a carrying cache (ADR-134 WD5,
+            # {Rigor::Analysis::CarryingCache}): the shadow probes above read the project's method tables, so
+            # an answer is stored with the ADR-46 edges and plugin boundary rows its computation filed, and a
+            # hit files them again for its caller.
             #
             # ONE slot, replaced rather than accumulated — see {ExternalAncestorResolution}'s twin for
             # the measurement. A `Scope` hands each analysed file its own discovery index, so an

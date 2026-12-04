@@ -132,8 +132,6 @@ module Rigor
         # replaced by their references ({MixinConstantArguments}); the arguments themselves for any other call.
         def bound_arguments(call, arguments)
           body = @statement_bodies && @statement_bodies[call]
-          return arguments if body.nil? || @program_body.nil?
-
           (@constant_arguments ||= MixinConstantArguments.new(@program_body)).expand(call, arguments, body)
         end
 

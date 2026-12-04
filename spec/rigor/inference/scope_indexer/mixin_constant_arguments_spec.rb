@@ -78,6 +78,10 @@ RSpec.describe Rigor::Inference::ScopeIndexer::MixinConstantArguments do
       expect(includes("class C\n  H = Polite::X\n  Polite = Other\n  include H\nend\n")).to eq("C" => ["H"])
     end
 
+    it "keeps a qualified argument whose last segment the body binds" do
+      expect(includes("class C\n  H = Polite\n  include Other::H\nend\n")).to eq("C" => ["Other::H"])
+    end
+
     it "keeps the name of a constant written in another body of the same class" do
       expect(includes("class C\n  H = Polite\nend\nclass C\n  include H\nend\n")).to eq("C" => ["H"])
     end
@@ -103,6 +107,18 @@ RSpec.describe Rigor::Inference::ScopeIndexer::MixinConstantArguments do
       expect(tables("class C\n  MODS = [A, b].freeze\n  include(*MODS)\nend\n").fetch(:unpositioned))
         .to eq("C" => unnamed)
       expect(tables("class C\n  MODS = [].freeze\n  include(*MODS)\nend\n").fetch(:unpositioned))
+        .to eq("C" => unnamed)
+    end
+
+    it "declines an array frozen by anything but `freeze`, and a frozen constant" do
+      expect(tables("class C\n  MODS = [A].dup\n  include(*MODS)\nend\n").fetch(:unpositioned))
+        .to eq("C" => unnamed)
+      expect(tables("class C\n  MODS = OTHER.freeze\n  include(*MODS)\nend\n").fetch(:unpositioned))
+        .to eq("C" => unnamed)
+    end
+
+    it "declines a splat of a qualified constant whose last segment the body binds" do
+      expect(tables("class C\n  MODS = [A].freeze\n  include(*Other::MODS)\nend\n").fetch(:unpositioned))
         .to eq("C" => unnamed)
     end
 

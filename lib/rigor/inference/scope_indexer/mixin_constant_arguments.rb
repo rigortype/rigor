@@ -48,13 +48,11 @@ module Rigor
         # `arguments` with each argument bound by an earlier statement of `body` replaced by the constant references
         # it stands for; the same Array when none is.
         def expand(call, arguments, body)
-          return arguments if body.nil? || arguments.empty?
+          return arguments if body.nil?
 
-          index = body.body.index { |statement| statement.equal?(call) }
-          return arguments if index.nil?
-
-          earlier = body.body.first(index)
+          earlier = body.body.first(body.body.index { |statement| statement.equal?(call) })
           expanded = arguments.map { |argument| references(argument, earlier) }
+          # No argument bound: the caller's own Array, not a copy of it.
           return arguments if expanded.none?
 
           expanded.zip(arguments).flat_map { |references, argument| references || [argument] }
@@ -97,13 +95,13 @@ module Rigor
             !Source::ConstantPath.qualified_name(node).nil?
         end
 
-        # The elements of `[A, B].freeze`, when every one is a constant reference.
+        # The elements of `[A, B].freeze`, when every one is a constant reference. An empty one answers no argument,
+        # which the walk reads as the call it is, one that names nothing.
         def frozen_references(rvalue)
           return unless rvalue.is_a?(Prism::CallNode) && rvalue.name == :freeze
-          return unless rvalue.arguments.nil? && rvalue.block.nil?
 
           array = rvalue.receiver
-          return unless array.is_a?(Prism::ArrayNode) && !array.elements.empty?
+          return unless array.is_a?(Prism::ArrayNode)
           return unless array.elements.all? { |element| constant_reference?(element) }
 
           array.elements
@@ -118,13 +116,12 @@ module Rigor
 
         def rebinds?(node, roots)
           return false unless node.is_a?(Prism::Node)
-          return true if (WRITE_NODES.any? { |kind| node.is_a?(kind) } || DECLARATIONS.any? do |kind|
-            node.is_a?(kind)
-          end) &&
-                         roots.include?(declared_segment(node))
+          return true if binder?(node) && roots.include?(declared_segment(node))
 
           node.compact_child_nodes.any? { |child| rebinds?(child, roots) }
         end
+
+        def binder?(node) = (WRITE_NODES + DECLARATIONS).any? { |kind| node.is_a?(kind) }
 
         # The last segment a write or a declaration binds.
         def declared_segment(node)

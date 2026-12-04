@@ -120,6 +120,7 @@ RSpec.describe Rigor::CLI::PluginCommand do
       end
     end
 
+    # Guard: no build left prints the verb spelling, so this survives removing any line of the removal.
     it "prints the new spellings in the listing and the body header" do
       expect(run(["--list"])[1]).to include("(use `rigor plugin <name>` to inline a body).")
       expect(run(["--root"])[1]).to include("(use `rigor plugin <name>` to inline a body).")

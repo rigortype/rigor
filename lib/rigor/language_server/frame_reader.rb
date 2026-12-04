@@ -64,8 +64,6 @@ module Rigor
         received = 0
         while (line = @io.gets("\n"))
           received += line.bytesize
-          return truncated("a header block", received) unless line.end_with?("\n")
-
           line = line.chomp
           next if line.empty? && lines.empty?
           return lines if line.empty?

@@ -28,7 +28,9 @@ before tier 2 runs, how a spelling with a different `?`/`!`/`=` suffix is read, 
    A string reaching an evaluator through a constant reads as prose here; WD5's `eval.computed-code` (R5b) refuses
    that shape globally.
 4. **Comments.** `.n`, `#n` and `n(` are code-shaped (`mention.comment-code`, a draft code pending M15); the `#`
-   that opens a comment is not.
+   that opens a comment is not. An rbs-inline declaration comment (`#:`, `# @rbs …`, `# @rbs!` and the
+   more-indented comment lines under it) is a signature Rigor reads by default (ADR-93, ADR-94), so its words are
+   `:rbs_comment` rows with no verdict, like a `.rbs` file's words, rather than prose.
 5. **`super` inside a block inside `def n`.** Inside `define_method` it calls another name. Emitting the row
    over-reports one row tier 2 can resolve; omitting it risks a silent miss.
 6. **Two arms claiming one token.** A `def` with a `rescue` and its implicit `begin` both hold the `end`. Identical

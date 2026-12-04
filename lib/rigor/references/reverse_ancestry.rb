@@ -55,6 +55,9 @@ module Rigor
       # not declare (one in a file the fold did not read), this is the whole test.
       def opened?(name) = @anywhere || @opened.any? { |spelling| MixinScan.names?(spelling, name) }
 
+      # Whether a mixin call off a constant and off lexical `self` may name a module whose name ends in `segment`.
+      def opened_segment?(segment) = @anywhere || @opened.any? { |spelling| spelling.split("::").last == segment }
+
       # Every project class and module: each one the tables declare, or record a method of.
       def project_names = (@project_names ||= (@scope.discovered_classes.keys | @scope.discovered_methods.keys))
 

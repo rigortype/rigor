@@ -790,11 +790,11 @@ than a missing one, and a missing one is counted.
 - The server declares `referencesProvider`. The answer MUST be `Location[]` or `null`.
 - A target is the name of a `def`, or the message of a call (a call, an attribute write, a compound write, a call
   target of a multiple assignment). Any other position answers `null` with `no_target`. The definer under the cursor
-  is the `def`'s owner and sides as discovery files them (`Reflection::DefinitionSites#def_key`), or its lexical
-  owner in a file the analysis does not read; for a call, the definer each lookup from the receiver's own class
-  sides lands on (`Reflection.method_definers`, closed and with one target). A call whose receiver or lookup the
-  ledger cannot stand on answers `null` with that row's reason; one whose definers lie in two families answers
-  `null` with `site.split-receiver`.
+  is the `def`'s owner and sides as discovery files them (`Reflection::DefinitionSites#def_key`); a `def` of a file
+  the analysis does not read answers `null` with `definer.outside-analysis`. For a call it is the definer each
+  lookup from the receiver's own class sides lands on (`Reflection.method_definers`, closed and with one target). A
+  call whose receiver or lookup the ledger cannot stand on answers `null` with that row's reason; one whose definers
+  lie in two families answers `null` with `site.split-receiver`.
 - The answer MUST hold exactly the rows of the name ledger (below) whose verdict is `bound`, each as the name
   token's range; a bound `super` row is a reference at its keyword. The family's `def` rows are in it only when the
   request's `context.includeDeclaration` is true. A `foreign`, `inert`, `other_name` or `unresolved` row MUST NOT
@@ -851,7 +851,7 @@ unnamed and object-extended modules agree with it on the definition fixtures `h5
 | --- | --- |
 | `def` | `bound` when its owner's side is in `F`; `foreign` when proven outside `H` (a class not in `H`, or a module whose includer set is closed and none of whose descendants is in `H`); else `definer.unowned`. A `def` discovery files under no owner is `definer.unowned`; one in a file the fold did not read is `definer.outside-analysis`. |
 | A call | Typed below. |
-| `super` | The name looked up past its `def`'s owner (`Scope::ResolutionChain#ancestors_start`): on the owner's chain for a class, on every includer's for a module, `site.open-mixin-self` for a module whose includer set is open. In a block inside the `def`: `site.unknown-self`. |
+| `super` | The name looked up past its `def`'s owner (`Scope::ResolutionChain#ancestors_start`): on the owner's chain for a class, on every includer's for a module, `site.open-mixin-self` for a module whose includer set is open. In a block inside the `def`: `site.unknown-self`. In a `def` discovery files under no owner: `definer.unowned`; in a file the fold did not read: `definer.outside-analysis`. |
 | A signature word (a `.rbs` file's, an rbs-inline comment's) | `mention.unparsed`: R3 types no signature. |
 
 **A call.** Its receiver's type gives the receiver sides; RT is each side with its project descendants. For an
@@ -876,8 +876,8 @@ decides:
 | Every lookup lands outside `F` | `foreign` |
 
 A `bound` or `foreign` verdict is `surface.incomplete-hierarchy` while a module outside `F` whose includer set is
-open defines the name on its instance side (it may be mixed in ahead of any definer), or while the computation of
-`F` was cut; a `foreign` one is, too, while a module of `F` has an open includer set. `x&.name` does not look
+open defines the name on its instance side (it may be mixed in ahead of any definer; for a module of a file the fold
+did not read, one whose header's last segment some mixin call may name), or while the computation of `F` was cut; a `foreign` one is, too, while a module of `F` has an open includer set. `x&.name` does not look
 `NilClass` up.
 
 *Known limits.* References read no reflective spelling ([ADR-132](../adr/132-reflective-call-view.md) is R5b's): a

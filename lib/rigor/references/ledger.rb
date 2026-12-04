@@ -123,13 +123,14 @@ module Rigor
 
       def scope = @context.scope
 
-      # `[owner, sides]` of a `def` ({FileSites::Def}) of `rel`: what discovery filed it under where the fold read the
-      # file, else its lexical owner. Nil for a `def` filed, or written, under no owner.
-      def owner_of(rel, site)
-        return nil if site.nil?
+      # Whether the fold read `rel`: only then does discovery say who owns its `def`s.
+      def fold_read?(rel) = !@context.fold_path.call(rel).nil?
 
+      # `[owner, sides]` of a `def` ({FileSites::Def}) of `rel`, as discovery filed it. Nil for a `def` filed under no
+      # owner, and for every `def` of a file the fold did not read.
+      def owner_of(rel, site)
         fold_path = @context.fold_path.call(rel)
-        return (site.owner ? [site.owner, [site.side]] : nil) if fold_path.nil?
+        return nil if site.nil? || fold_path.nil?
 
         location = site.node.location
         key = @context.sites.def_key(fold_path, location.start_offset, location.end_offset)
@@ -153,7 +154,7 @@ module Rigor
 
       def def_seeds(row)
         owner, sides = owner_of(row.path, file(row.path)[1].defs[row.range.begin])
-        return [nil, "definer.unowned"] if owner.nil?
+        return [nil, fold_read?(row.path) ? "definer.unowned" : "definer.outside-analysis"] if owner.nil?
 
         [sides.map { |side| [owner, side] }, nil]
       end
@@ -249,12 +250,13 @@ module Rigor
         !@context.scope.user_def_for(owner, @name).nil? || @context.scope.discovered_method?(owner, @name, :instance)
       end
 
-      # The lexical owner of a `def` the fold did not read, when it is a module body whose includer set is open.
+      # A `def` of a file the fold did not read, written in a module body whose header's last segment a mixin call off
+      # a constant and off lexical `self` may name. Matched by that segment: wider than any nesting would be.
       def unread_interceptor(row)
         site = file(row.path)[1].defs[row.range.begin]
-        return nil unless site&.module && site.side == :instance && site.owner
+        return nil unless site&.module && site.side == :instance && site.segment
 
-        site.owner if !@family.member?(site.owner, :instance) && @ancestry.opened?(site.owner)
+        site.segment if @ancestry.opened_segment?(site.segment)
       end
     end
   end

@@ -76,7 +76,7 @@ module Rigor
         return unresolved("site.unknown-self") if site.in_block
 
         owner, sides = @ledger.owner_of(row.path, site.def)
-        return unresolved("definer.unowned") if owner.nil?
+        return unresolved(@ledger.fold_read?(row.path) ? "definer.unowned" : "definer.outside-analysis") if owner.nil?
 
         landings = sides.flat_map { |side| super_landings(owner, side) }
         finish(combine(landings, :super), compound: false)

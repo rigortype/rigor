@@ -2,23 +2,25 @@
 
 require "prism"
 
-require_relative "../source/constant_path"
-
 module Rigor
   module References
     # ADR-136 WD3 — what tier 2 reads of one Ruby file's tree besides types: the node behind each tier-1 row that
     # needs a typed verdict, keyed by the row's start offset, and the lexical facts the verdict reads.
     #
     # - A call, attribute write, compound write or call target, by the start of its message.
-    # - A `def`, by the start of its name, with its lexical owner: the class or module body it is written in
-    #   (`nil` when a block, a lambda, another `def` or a `class << expr` body stands between), and its side.
+    # - A `def`, by the start of its name, with the body it is written in, when that is a class or module body (or
+    #   `class << self` inside one) with nothing between: the last segment of the body's header as written, whether it
+    #   is a `module`, and the `def`'s side. The walk names no class: an owner is discovery's
+    #   (`DefinitionSites#def_key`); the written segment only lets a module of a file the fold did not read be matched
+    #   against the mixin scan.
     # - A `super`, by its keyword, with the `def` it is written in and whether a block stands between them.
     #
     # Each call carries whether it is written at the top level (no class, module or `def` around it), and whether its
     # receiver is rooted at a local that a loop, block or lambda of the same `def` writes (`site.fragile-flow`).
     class FileSites
-      # One `def`: the node, the lexical owner and side, and whether that owner is a `module` body.
-      Def = Data.define(:node, :owner, :side, :module)
+      # One `def`: the node, the last segment of its body's header as written, its side, and whether the body is a
+      # `module`'s. `segment` and `side` are nil where no class or module body holds the `def` directly.
+      Def = Data.define(:node, :segment, :side, :module)
       # One `super`: the node, its enclosing `def` ({Def}), and whether a block or lambda stands between them.
       Super = Data.define(:node, :def, :in_block)
       # One call-shaped node, the `def` it is written in ({Def}, or nil), and the two lexical facts its verdict reads.
@@ -65,7 +67,7 @@ module Rigor
       def enter(node, frames, def_node, flow)
         note_local_write(node, def_node, flow)
         case node
-        when Prism::ClassNode, Prism::ModuleNode then body_frame(node, frames)
+        when Prism::ClassNode, Prism::ModuleNode then body_frame(node)
         when Prism::SingletonClassNode then node.expression.is_a?(Prism::SelfNode) ? [:singleton_body] : [:opaque]
         when Prism::DefNode then [:def, record_def(node, frames)]
         when Prism::BlockNode, Prism::LambdaNode then [:block]
@@ -74,25 +76,20 @@ module Rigor
         end
       end
 
-      def body_frame(node, frames)
-        path = Source::ConstantPath.qualified_name_or_nil(node.constant_path)
-        outer = frames.rfind { |frame| frame.first == :body }
-        name = if path.nil? then nil
-               elsif path.start_with?("::") || outer.nil? || outer[1].nil? then path.delete_prefix("::")
-               else "#{outer[1]}::#{path}"
-               end
-        [:body, name, node.is_a?(Prism::ModuleNode)]
+      def body_frame(node)
+        path = node.constant_path
+        [:body, path.respond_to?(:name) ? path.name.to_s : nil, node.is_a?(Prism::ModuleNode)]
       end
 
       def record_def(node, frames)
-        owner, side, is_module = def_owner(node, frames)
-        found = Def.new(node: node, owner: owner, side: side, module: is_module)
+        segment, side, is_module = def_body(node, frames)
+        found = Def.new(node: node, segment: segment, side: side, module: is_module)
         @defs[node.name_loc.start_offset] = found
         found
       end
 
-      # A `def` written directly in a class or module body (or in `class << self` inside one) has that owner.
-      def def_owner(node, frames)
+      # A `def` written directly in a class or module body (or in `class << self` inside one): that body's segment.
+      def def_body(node, frames)
         frame = frames.last
         singleton = frame&.first == :singleton_body
         frame = frames[-2] if singleton

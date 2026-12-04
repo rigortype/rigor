@@ -94,8 +94,8 @@ module Rigor
           call.compact_child_nodes.each do |child|
             if child.equal?(call.block) && child.is_a?(Prism::BlockNode)
               visit_block(call, child, walk)
-            elsif child.equal?(call.arguments)
-              child.arguments.each { |value| visit(value, walk, true) }
+            elsif (arguments = call.arguments) && child.equal?(arguments)
+              arguments.arguments.each { |value| visit(value, walk, true) }
             else
               visit(child, walk, argument && child.equal?(call.receiver) && MATCHER_JOINS.include?(call.name))
             end

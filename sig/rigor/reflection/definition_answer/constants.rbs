@@ -1,0 +1,13 @@
+module Rigor
+  module Reflection
+    module DefinitionAnswer
+      module Constants
+        def self?.refusal_reason: (ConstantBinding binding, String name, scope: Scope, sites: DefinitionSites, buffer: String?) -> (:no_definer | :rbs_site_unavailable | :site_unrecoverable | nil)
+        def self?.behind_ancestors: (ConstantBinding binding, String name, String head, Array[String] nesting, Scope scope, DefinitionSites sites) -> (:no_definer | :rbs_site_unavailable | :site_unrecoverable | nil)
+        def self?.ancestors_of: (Array[String] nesting, Scope scope) -> Array[untyped]
+        def self?.hooked?: (String cref, Scope scope) -> (false | true)
+        def self?.rival?: (String standing, String head, Scope scope, DefinitionSites sites) -> (false | true)
+      end
+    end
+  end
+end

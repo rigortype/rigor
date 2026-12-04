@@ -1,0 +1,28 @@
+module Rigor
+  module LanguageServer
+    class DefinitionProvider
+      module Target
+        def self?.at: (Prism::Node root, Integer offset) -> (Rigor::LanguageServer::DefinitionProvider::Target::Constant | Rigor::LanguageServer::DefinitionProvider::Target::Declaration | Rigor::LanguageServer::DefinitionProvider::Target::DefName | Rigor::LanguageServer::DefinitionProvider::Target::SelfCall | nil)
+        def self?.path_to: (Prism::Node root, Integer offset) -> Array[untyped]
+        def self?.range_of: (untyped) -> [untyped, untyped]
+        def self?.constant: (Array[untyped] path, Integer offset) -> (Rigor::LanguageServer::DefinitionProvider::Target::Constant | Rigor::LanguageServer::DefinitionProvider::Target::Declaration | nil)
+        def self?.header?: (untyped) -> (false | true)
+        def self?.name_range: (untyped) -> [untyped, untyped]
+        def self?.constant_write: (untyped node, Integer offset) -> (Rigor::LanguageServer::DefinitionProvider::Target::Declaration | nil)
+        def self?.def_name: (untyped) -> Rigor::LanguageServer::DefinitionProvider::Target::DefName
+        def self?.self_call: (Array[untyped] path, Integer offset) -> (Rigor::LanguageServer::DefinitionProvider::Target::SelfCall | nil)
+        def self?.singleton_scoped?: (Array[untyped] path, String name) -> (false | true)
+        def self?.singleton_body?: (untyped) -> (false | true)
+        def self?.singleton_declared: (Prism::Node node, bool inside) -> Array[untyped]
+        class Constant < ::Data
+        end
+        class Declaration < ::Data
+        end
+        class DefName < ::Data
+        end
+        class SelfCall < ::Data
+        end
+      end
+    end
+  end
+end

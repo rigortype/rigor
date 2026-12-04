@@ -70,6 +70,7 @@ module Rigor
           when Target::Declaration then declaration(target)
           when Target::DefName then def_sites(target)
           when Target::SelfCall then self_call(target)
+          else Answer.refusal(:no_target)
           end
         end
 

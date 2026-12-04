@@ -641,8 +641,8 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
   side, and for `Object`, `Kernel` and `BasicObject`. The test reaches an ancestor only through RBS, so asking the
   receiver's class alone would miss a refinement of a project superclass or of an included module. A chain cut at
   its budget refuses as `refined`.
-- **A constant.** The reference is resolved by `Reflection::ConstantBinding.resolve`, which runs the ladder
-  `Reflection.resolve_constant_type` runs and answers the name that ladder found the type under
+- **A constant.** The reference is resolved by `Reflection::ConstantBinding.resolve`, which answers
+  the name `Reflection.resolve_constant_type` found the type under, held to that type
   ([`reflection.md`](reflection.md)). The scope it is asked under carries the two facts the typer's scope carries
   at the read, taken from the declaration walk over the buffer (`Reflection::DefinitionSites#lexical_place`):
   `Module.nesting` (one entry per `class` / `module` keyword whose body holds the read, so a header's own path and

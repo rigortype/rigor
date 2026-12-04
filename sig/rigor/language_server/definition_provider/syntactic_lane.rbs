@@ -1,0 +1,13 @@
+module Rigor
+  module LanguageServer
+    class DefinitionProvider
+      class SyntacticLane
+        def initialize: (path: untyped, entry: untyped, root: untyped, buffer_table: untyped, project_context: untyped) -> void
+        def answer: (untyped) -> Rigor::LanguageServer::DefinitionProvider::SyntacticLane::Result
+        def position_range: (String path, Array[Integer] range) -> { start: { line: untyped, character: untyped }, end: { line: untyped, character: untyped } }
+        class Result < ::Data
+        end
+      end
+    end
+  end
+end

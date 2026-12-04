@@ -1,0 +1,20 @@
+module Rigor
+  module Reflection
+    module DefinitionAnswer
+      def self?.for_key: (DefinitionSites::DefKey key, scope: Scope, sites: DefinitionSites) -> Rigor::Reflection::DefinitionAnswer::Answer
+      def self?.for_constant: (String name, scope: Scope, sites: DefinitionSites, ?rooted: bool, ?buffer: String?) -> Rigor::Reflection::DefinitionAnswer::Answer
+      def self?.for_declaration: (String name, sites: DefinitionSites, ?absent: Symbol) -> Rigor::Reflection::DefinitionAnswer::Answer
+      def self?.binding_absence: (Symbol kind) -> (:rbs_site_unavailable | :site_unrecoverable)
+      def self?.side_answer: (String class_name, Symbol name, Symbol side, Scope scope, DefinitionSites sites, untyped refined) -> Rigor::Reflection::DefinitionAnswer::Answer
+      def self?.chain_answer: (MethodDefiners definers, Scope::ResolutionChain chain, Symbol name, Scope scope, DefinitionSites sites) -> Rigor::Reflection::DefinitionAnswer::Answer
+      def self?.refined_on_chain?: (String class_name, Symbol side, Scope scope, untyped refined) -> (false | true)
+      def self?.external_refusal: (Inference::DefinerCandidates::Candidates set, Scope scope, DefinitionSites sites) -> (:external_unknown | :rbs_site_unavailable | nil)
+      def self?.tail_definers: (Inference::DefinerCandidates::Candidates set, Scope::ResolutionChain chain, Symbol name, Scope scope) -> (:external_unknown | :rbs_site_unavailable | Array[Rigor::Reflection::SymbolId])
+      def self?.no_hit_reason: (Inference::DefinerCandidates::Candidates set) -> (:no_definer | :unsettled_no_definer)
+      def self?.refusal: (Symbol reason, ?Inference::DefinerCandidates::Candidates? set) -> Rigor::Reflection::DefinitionAnswer::Answer
+      class Answer < ::Data
+        def refused?: () -> (false | true)
+      end
+    end
+  end
+end

@@ -324,5 +324,19 @@ RSpec.describe Rigor::Analysis::CarryingCache do
       expect(record.sources).to be_empty
       expect(Rigor::MemoAudit.drain.size).to eq(1)
     end
+
+    # ADR-129 WD1 — `fetch`'s miss is the key audit's: a computation that reads a Frame the key does not carry is a
+    # `KeyMismatch` named by the cache's label. The yield-value Frame stands in for any.
+    it "runs a fetch miss under the key audit of its label" do
+      typer = Rigor::Inference::ExpressionTyper
+      value = Rigor::Type::Combinator.constant_of(1)
+      answer = typer.with_yield_value_type(value) do
+        described_class.fetch({}, :k, "carrying spec") { typer.current_yield_value_type }
+      end
+
+      expect(answer).to eq(value)
+      expect(Rigor::MemoAudit.drain.grep(Rigor::MemoAudit::KeyMismatch).map(&:message))
+        .to eq(["key audit: the carrying spec miss read the Frame yield_value_type, which its key does not carry"])
+    end
   end
 end

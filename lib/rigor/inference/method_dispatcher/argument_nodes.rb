@@ -25,10 +25,15 @@ module Rigor
         # Issue #3651 — `args` less a trailing keyword hash built only from `**` splats (`f(a, **opts)`) that no
         # overload of `method_definition` can take, as keywords or as one more positional. Such a hash passes
         # nothing when it is empty, so `[1, 2].each.sum(0.0, **opts)` reads `sum(0.0)` and not the first overload
-        # the extra argument left standing. A call whose node's arguments are not `args` keeps them as given.
+        # the extra argument left standing. A call whose node's arguments are not `args`, or that passes a positional
+        # splat, keeps them as given.
         def without_unaccepted_splat_keywords(method_definition, call_node, args)
           return args unless keyword_hash_last?(call_node, args)
-          return args unless call_node.arguments.arguments.last.elements.all?(Prism::AssocSplatNode)
+
+          arguments = call_node.arguments.arguments
+          return args unless arguments.last.elements.all?(Prism::AssocSplatNode)
+          # A positional splat may expand to nothing, so the argument count the overloads are weighed against is open.
+          return args if arguments.any?(Prism::SplatNode)
 
           method_types = method_definition.method_types
           return args if KeywordArguments.any_declares?(method_types)

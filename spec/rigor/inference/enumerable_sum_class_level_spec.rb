@@ -48,6 +48,23 @@ RSpec.describe "Enumerable#sum's return read at class level", type: :runner do
       expect(dumped_types(result)).to eq(["Float"])
     end
 
+    it "keeps the `**opts` hash when a positional splat leaves the argument count open" do
+      # Runtime: `xs` may be empty, so `pick(*xs, **opts)` may pass the hash to the one-parameter overload.
+      result = analyze(<<~RUBY, sig: { "picker.rbs" => <<~RBS })
+        require "rigor/testing"
+        include Rigor::Testing
+        xs = []
+        opts = { a: "s" }
+        dump_type(Picker.new.pick(*xs, **opts))
+      RUBY
+        class Picker
+          def pick: () -> Integer
+                  | (Hash[Symbol, String]) -> String
+        end
+      RBS
+      expect(dumped_types(result)).to eq(["String"])
+    end
+
     it "reads a Float seed over a bounded integer element as Float" do
       # Runtime: a Float for every ARGV, 0.0 for an empty one.
       expect(dumped_types(run("dump_type(ARGV.map(&:size).each.sum(0.0))"))).to eq(["Float"])

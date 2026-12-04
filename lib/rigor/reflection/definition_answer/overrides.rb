@@ -51,6 +51,35 @@ module Rigor
           found.uniq.freeze
         end
 
+        # Whether a value read through `name` on a receiver of `class_name` may come from a definer the static class
+        # does not name: a subclass, includer or extender defines `name` ahead of it, one may out of the tables'
+        # sight, or the module's includers are beyond the tables. A typed receiver read from such a call carries the
+        # static class's return type, which the override need not share (`make.label` where a subclass's `make`
+        # builds another class).
+        def overridable?(class_name, name, side, scope)
+          return true if open_includers?(class_name, side, scope)
+
+          found = descendants(class_name, name, side, scope)
+          found.is_a?(Symbol) || !found.empty?
+        end
+
+        # Whether a project class whose instances may run a `def` of `class_name` writes the instance variable
+        # `ivar` itself (`SubBox#initialize` writing `@item = Other.new` under `Box#show`'s `@item.label`), or may
+        # write any of its instance variables from code the census cannot name.
+        def ivar_written_below?(class_name, ivar, scope)
+          return true if open_includers?(class_name, :instance, scope)
+
+          owners = scope.discovered_classes.keys.select do |owner|
+            owner != class_name && holds?(scope, owner, :instance, class_name)
+          end
+          return false if owners.empty?
+
+          scope.discovered_global_write_census.any? do |entry|
+            owners.include?(entry[1]) &&
+              ((%i[own_write own_write_type].include?(entry[0]) && entry[2] == ivar) || entry[0] == :ivar_set_class)
+          end
+        end
+
         # Whether the objects that may run the instance side of the project module `class_name` are beyond the
         # tables: the module, or a project module that holds it, is mixed into nothing the tables name as an
         # object, neither a project class's instances nor a class or module object that extends it (a Rails helper

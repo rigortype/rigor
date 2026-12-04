@@ -130,6 +130,34 @@ module DefinitionTypedWitnessFixtures
         def run = Group.new.name
       end
     RUBY
+    # `f2` (#3697's review): the receiver is a call a subclass overrides with one that builds another class, and the
+    # typer reads it from the static class's `def`.
+    fixture("f2_call", "label", "Factory.new.show; SubFactory.new.show", :opaque_receiver, <<~RUBY, nth: 2),
+      class Item; def label = "item"; end
+      class Other; def label = "other"; end
+      class Factory; def make = Item.new; def show = make.label; end
+      class SubFactory < Factory; def make = Other.new; end
+    RUBY
+    # `f2`, the instance-variable form: a subclass writes the receiver's ivar with another class.
+    fixture("f2_ivar", "label", "Box.new.show; SubBox.new.show", :opaque_receiver, <<~RUBY, nth: 2),
+      class Item; def label = "item"; end
+      class Other; def label = "other"; end
+      class Box; def initialize = @item = Item.new; def show = @item.label; end
+      class SubBox < Box; def initialize = @item = Other.new; end
+    RUBY
+    # `f2`, read through a local.
+    fixture("f2_local", "label", "Factory.new.show; SubFactory.new.show", :opaque_receiver, <<~RUBY, nth: 2),
+      class Item; def label = "item"; end
+      class Other; def label = "other"; end
+      class Factory
+        def make = Item.new
+        def show
+          made = make
+          made.label
+        end
+      end
+      class SubFactory < Factory; def make = Other.new; end
+    RUBY
     # `ty2` — the local's own scope mixes a module into its singleton class, and Ruby calls the module's method.
     fixture("ty2_extend_local", "x.greet", "R.new.run", :opaque_receiver, <<~RUBY, offset: 2),
       module Loud; def greet = :loud; end

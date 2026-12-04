@@ -28,7 +28,8 @@ RSpec.describe "definition witness (typed lane)" do
   it "refuses or lists only where Ruby enters a method the static class does not name" do
     static = { "ty2_extend_local" => "a.rb:2", "ty2_singleton_def_local" => "a.rb:1", "rebinding_block" => "a.rb:3",
                "included_block_def" => "a.rb:6", "macro_ahead" => "a.rb:1", "subclass_override" => "nothing",
-               "subclass_override_implicit" => "nothing", "unrecorded_includer" => "a.rb:2" }
+               "subclass_override_implicit" => "nothing", "unrecorded_includer" => "a.rb:2", "f2_call" => "nothing",
+               "f2_ivar" => "nothing", "f2_local" => "nothing" }
 
     callees = DefinitionTypedWitnessFixtures::ALL.select { |each| static.key?(each.id) }.to_h do |each|
       [each.id, DefinitionTypedWitness.ruby_callees(each)]

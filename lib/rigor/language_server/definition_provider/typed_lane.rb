@@ -141,7 +141,7 @@ module Rigor
             receiver = @call.receiver
             base = receiver_root(receiver)
             return Answer.refusal(:unknown_self) if self_read?(base) && !self_known?
-            return Answer.refusal(:opaque_receiver) if widened_local?(base)
+            return Answer.refusal(:opaque_receiver) if widened_local?(base) || overridden_source?(receiver, base)
 
             # A receiver that is always `nil` under `&.` leaves no member, and the union of none is `no_definer`.
             members_of(@index[receiver].type_of(receiver)) || Answer.refusal(:opaque_receiver)
@@ -238,6 +238,64 @@ module Rigor
           # caller's `self` (`Scope::PRESERVED_BLOCK_SELF`), which is neither the opaque mark nor a walked one.
           def modelled_self?(scope)
             !scope.block_self_unknown? || (!scope.opaque_block_self? && !scope.walked_block_self_unknown?)
+          end
+
+          # Whether the receiver's value may come from a method or an instance variable write the static class does
+          # not name ({Reflection::DefinitionAnswer::Overrides.overridable?}): a call in its chain, or in a write of
+          # the local it starts at, on a receiver that may be a project subclass's or includer's instance, or an
+          # instance variable such a class writes. The typer types each from the static class alone.
+          def overridden_source?(receiver, base)
+            values = [receiver]
+            values.concat(local_writes(base)) if base.is_a?(Prism::LocalVariableReadNode)
+            values.any? { |value| chain_overridden?(value) }
+          end
+
+          def chain_overridden?(node)
+            while node.is_a?(Prism::CallNode)
+              return true if link_overridden?(node)
+
+              node = node.receiver
+            end
+            node.is_a?(Prism::InstanceVariableReadNode) && ivar_overridden?(node)
+          end
+
+          # Whether the method `call` runs may be an override: on `self`, or on a receiver whose value is not of
+          # exactly its class.
+          def link_overridden?(call)
+            receiver = call.receiver
+            if receiver.nil? || receiver.is_a?(Prism::SelfNode)
+              type = @index[call].self_type
+            else
+              type = @index[receiver].type_of(receiver)
+              return false if exact?(receiver, type)
+            end
+            classes_of(type).any? do |class_name, side|
+              Answer::Overrides.overridable?(class_name, call.name, side, @scope)
+            end
+          end
+
+          def ivar_overridden?(node)
+            type = @index[node].self_type
+            classes_of(type).any? do |class_name, side|
+              side == :instance && Answer::Overrides.ivar_written_below?(class_name, node.name, @scope)
+            end
+          end
+
+          # The classes a type names, none for one that names none (which the receiver's own type refuses).
+          def classes_of(type)
+            return [] if type.nil?
+
+            (type.is_a?(Type::Union) ? type.members : [type]).filter_map { |member| class_of(member) }
+          end
+
+          # The values the local `node` reads was written with in the scope that declares it.
+          def local_writes(node)
+            binding = Reflection::LocalBinding.at(@root, node.location.start_offset)
+            return [] unless binding.is_a?(Reflection::LocalBinding)
+
+            binding.occurrences.filter_map do |occurrence|
+              occurrence.node.value if occurrence.role == :write && occurrence.node.respond_to?(:value)
+            end
           end
 
           # The node a receiver's value is read from: past every call with a receiver, to the local, constant,

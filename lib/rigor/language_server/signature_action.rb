@@ -48,7 +48,7 @@ module Rigor
         return [] unless client.change_annotations && path.end_with?(".rb")
 
         configuration = @project_context&.configuration
-        return [] if configuration.nil? || configuration.effects_enabled?
+        return [] if configuration.nil? || configuration.effects_written?
         return [] unless on_disk?(path, entry.bytes)
 
         parse_result = Prism.parse(entry.bytes, filepath: path, version: configuration.target_ruby)

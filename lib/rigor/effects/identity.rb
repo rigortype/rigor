@@ -40,6 +40,10 @@ module Rigor
       # The `configs:` slot the effects identity adds on top of a run's diagnostics key descriptor.
       CONFIG_KEY = "effects.identity"
 
+      # `effects:` sub-keys that decide only whether the editor collects (ADR-103 WD16 item 4), never what a
+      # summary means, so toggling one neither invalidates the effects cache nor moves the snapshot header.
+      EDITOR_ONLY_KEYS = %w[lsp].freeze
+
       module_function
 
       # The effects identity as a hex digest — the form a store with no descriptor of its own (the ADR-46
@@ -102,7 +106,7 @@ module Rigor
       # and hashed. {Snapshot.config_digest} is this method — the snapshot header and the cache identity
       # MUST agree, and the cheapest way to guarantee that is for there to be one implementation.
       def config_digest(configuration)
-        Digest::SHA256.hexdigest(JSON.generate(canonicalize(configuration.effects || {})))
+        Digest::SHA256.hexdigest(JSON.generate(canonicalize((configuration.effects || {}).except(*EDITOR_ONLY_KEYS))))
       end
 
       def canonicalize(value)

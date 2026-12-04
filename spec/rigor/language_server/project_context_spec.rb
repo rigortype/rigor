@@ -332,17 +332,49 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
       expect(context.generation).to eq(generation)
     end
 
+    # #3665 — the editor collects effects only under `effects.lsp: true`, so both blocks carry it.
     it "re-baselines when only the effects: block of .rigor.yml changes" do
       File.write(File.join(project_dir, "sig", "foo.rbs"), "class Foo\n  %a{pure} def bar: () -> nil\nend\n")
       File.write(File.join(project_dir, "a.rb"), "class Foo\n  def bar\n    puts 1\n  end\nend\n")
-      write_config("effects: {}\n")
+      write_config("effects:\n  lsp: true\n")
       messages
       session = context.instance_variable_get(:@incremental_session)
-      write_config("effects:\n  snapshot:\n    reach: [rails-controllers]\n")
+      write_config("effects:\n  lsp: true\n  snapshot:\n    reach: [rails-controllers]\n")
       rebaselined = messages
 
       expect(context.instance_variable_get(:@incremental_session)).not_to equal(session)
       expect(rebaselined).to eq(cold)
+    end
+
+    # #3665 — `effects.lsp` alone switches editor collection, and the `effects:` identity digest leaves `lsp` out;
+    # `""` and `effects: {}` digest alike too, yet differ in whether `effect.annotations-unchecked` is owed. Each
+    # pair, in both directions, re-baselines to what a cold round answers.
+    {
+      "effects.lsp" => ["effects: {}\n", "effects:\n  lsp: true\n"],
+      "the effects: block itself" => ["", "effects: {}\n"]
+    }.each do |what, (one, other)|
+      it "re-baselines when only #{what} changes, in both directions" do
+        File.write(File.join(project_dir, "sig", "foo.rbs"), "class Foo\n  %a{pure} def bar: () -> nil\nend\n")
+        File.write(File.join(project_dir, "a.rb"), "class Foo\n  def bar\n    puts 1\n  end\nend\n")
+        answers = [one, other, one].map do |config|
+          write_config(config)
+          warm = messages
+          expect(warm).to eq(cold), "warm round under #{config.inspect} differs from a cold one"
+          warm
+        end
+
+        expect(answers[0]).not_to eq(answers[1])
+      end
+    end
+
+    # #3665 — with collection on and `effects.lsp` off, the editor prints no `effect.*` row: neither the envelope
+    # pass's (it does not collect) nor `effect.annotations-unchecked`, whose message would say there is no block.
+    it "prints no effect.* diagnostic under a written effects: block with effects.lsp off" do
+      File.write(File.join(project_dir, "sig", "foo.rbs"), "class Foo\n  %a{pure} def bar: () -> nil\nend\n")
+      File.write(File.join(project_dir, "a.rb"), "class Foo\n  def bar\n    puts 1\n  end\nend\n")
+      write_config("effects: {}\n")
+
+      expect(context.project_diagnostics.map(&:rule).grep(/\Aeffect\./)).to eq([])
     end
 
     it "keeps rechecking when the fingerprint was already uncomputable at priming" do

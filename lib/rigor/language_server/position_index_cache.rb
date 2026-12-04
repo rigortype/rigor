@@ -101,7 +101,8 @@ module Rigor
       def configuration_content(configuration)
         return @configuration_content if @configuration.equal?(configuration)
 
-        content = [configuration.to_h, Effects::Identity.digest(configuration: configuration)].freeze
+        content = [configuration.to_h, Effects::Identity.digest(configuration: configuration),
+                   configuration.effects_mode].freeze
         @configuration = configuration
         @configuration_content = content == @configuration_content ? @configuration_content : content
       end

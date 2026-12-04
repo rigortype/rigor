@@ -352,13 +352,35 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
       request.call
       expect(builds.call).to eq(2)
 
-      # The `effects:` block is not in `Configuration#to_h`; the token reads its identity beside it.
+      # The `effects:` block is not in `Configuration#to_h`; the token reads its identity beside it. The editor reads
+      # it only under `lsp: true` (#3665).
       silenced = loaded.to_h
-      loaded = configuration("disable" => ["call.undefined-method"], "effects" => { "check" => false })
+      loaded = configuration("disable" => ["call.undefined-method"], "effects" => { "lsp" => true, "check" => false })
       expect(loaded.to_h).to eq(silenced)
       context.send(:reload_configuration)
       request.call
       expect(builds.call).to eq(3)
+    end
+
+    # #3665 — `effects.lsp` is outside the identity digest, yet switching it switches editor collection:
+    # `{lsp: true}` and `{}` digest alike under the editor configuration.
+    it "rebuilds when the configuration is reloaded with only effects.lsp switched" do
+      loaded = configuration("effects" => { "lsp" => true })
+      table = Rigor::LanguageServer::BufferTable.new
+      context = Rigor::LanguageServer::ProjectContext.new(configuration: loaded, configuration_loader: -> { loaded })
+      entry = table.open(uri: uri, bytes: main_source, version: 1)
+      builds = count_index_builds
+      request = lambda do
+        Rigor::LanguageServer::RequestScope.run(context.configuration) do
+          context.with_scope_index(main_path, entry) { |position| position.index.size }
+        end
+      end
+      request.call
+
+      loaded = configuration("effects" => {})
+      context.send(:reload_configuration)
+      request.call
+      expect(builds.call).to eq(2)
     end
 
     # ADR-124 WD2: another unsaved buffer is not an input of a request, so the uncached answer does not move and

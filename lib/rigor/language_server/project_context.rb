@@ -74,8 +74,11 @@ module Rigor
       # `configuration_loader` re-reads the configuration (e.g. `-> { Configuration.load(path) }`); a save round
       # calls it so an edit to `.rigor.yml` (or a file it `includes:`) reaches the server without a restart. Nil
       # keeps the configuration the context was built with.
+      #
+      # Both the given configuration and every reload go through {Configuration#for_editor}: the editor collects
+      # no effects unless `.rigor.yml` writes `effects.lsp: true` (ADR-103 WD16 item 4).
       def initialize(configuration:, configuration_loader: nil)
-        @configuration = configuration
+        @configuration = configuration.for_editor
         @configuration_loader = configuration_loader
         @primed_key = nil
         @buffer_sources = {}
@@ -300,7 +303,7 @@ module Rigor
       def project_diagnostics
         reload_configuration
         fingerprint = current_fingerprint
-        key = [fingerprint, Effects::Identity.digest(configuration: @configuration)]
+        key = [fingerprint, Effects::Identity.digest(configuration: @configuration), @configuration.effects_mode]
         rebaseline if @session_primed && key != @primed_key
         session = (@incremental_session ||= build_incremental_session)
         return session.recheck.diagnostics if @session_primed
@@ -409,7 +412,7 @@ module Rigor
       def reload_configuration
         return unless @configuration_loader
 
-        loaded = @configuration_loader.call
+        loaded = @configuration_loader.call.for_editor
         @announce_lock.synchronize { @configuration = loaded }
       rescue StandardError
         nil

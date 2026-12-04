@@ -68,7 +68,9 @@ module Rigor
 
         # @return zero or one.
         def diagnostics
-          return NO_DIAGNOSTICS if @configuration.effects_enabled?
+          # #3665 — an editor configuration ({Configuration#for_editor}) dropped collection the project has on, so
+          # the message ("no `effects:` block, nothing checks them") would be false there.
+          return NO_DIAGNOSTICS if @configuration.effects_enabled? || @configuration.effects_off_for_editor?
           return NO_DIAGNOSTICS if @configuration.disabled_rules.include?(RULE)
 
           sources = Effects::SignatureSources.collect(

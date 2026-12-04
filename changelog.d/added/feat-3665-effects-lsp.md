@@ -1,0 +1,4 @@
+- **[effects]** New `effects.lsp` key, off by default, so `rigor lsp` collects no effects unless you set `lsp: true` in your `effects:` block. ([#3673](https://github.com/rigortype/rigor/pull/3673))
+  - With effects on only through `bleeding_edge: [effects-on-by-default]`, the editor pays no collection cost on each publish, and the write-signature code action is offered again.
+  - A project that writes an `effects:` block no longer sees `effect.*` diagnostics in the editor unless it sets `effects.lsp: true`; `rigor check` and `rigor effects` are unchanged.
+  - Toggling `effects.lsp` invalidates no effects cache and does not move the effect snapshot's `config_digest`.

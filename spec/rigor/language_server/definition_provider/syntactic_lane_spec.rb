@@ -481,6 +481,16 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       expect_refusal(:target_moved, files, "greet")
     end
 
+    # A file that declares a scope nearer than the binding may give it the constant by `autoload` or `const_set`;
+    # one whose bytes are not the fold's cannot be asked.
+    it "logs site_unrecoverable for a constant where a file that declares its namespace has unsaved changes" do
+      files = { "a.rb" => "class X; end\nmodule Os\n  def self.x = X\nend\n", "b.rb" => "module Os\nend\n" }
+      write(files)
+      open_document("b.rb", "# unsaved\nmodule Os\nend\n")
+
+      expect_refusal(:site_unrecoverable, files, "X", nth: 1)
+    end
+
     it "logs target_moved where a file holding an ownerless def of the name moved under the request" do
       files = { "a.rb" => "class C\n  def greet = 1\n  def run = greet\nend\n",
                 "b.rb" => "[Object].each { |k| k.class_eval { def greet = 2 } }\n" }

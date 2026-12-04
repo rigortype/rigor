@@ -944,6 +944,16 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
       expect(m("#{run}def set = @ready = 2\nmodule_function :run\n")).to eq(:@done => "bool", :@ready => "2")
     end
 
+    # #3681 review — an instance-only def that reads the ivar runs on an includer's instance, which never holds the
+    # body's value.
+    ["", "public :set\n"].each do |reset|
+      it "joins nothing into an ivar an instance-only def reads, a module function writing it: #{reset.inspect}" do
+        body = "def set = @x = 1\nmodule_function :set\n#{reset}def get = @x\n"
+
+        expect(m(body, "@x = 'a'\n")).to eq(:@x => "1")
+      end
+    end
+
     it "types a body write with the module as self, past a nested declaration's write" do
       expect(m("extend self\n#{run}", "@done = self\nmodule N; @done = 1; end\n"))
         .to eq(:@done => "singleton(M) | true")
@@ -1712,7 +1722,7 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
     expect(described_class::ATTR_WRITER_MACROS).to eq(%i[attr_writer attr_accessor])
   end
 
-  it "leaves none of its 104 functions and none of its 20 constants on ScopeIndexer" do
+  it "leaves none of its 101 functions and none of its 20 constants on ScopeIndexer" do
     functions = described_class.private_instance_methods(false)
     constants = %i[IVAR_WRITE_NODES IVAR_BARRIER_NODES EMPTY_GUARDED_IVARS EMPTY_IVAR_SET TAIL_VALUE_DEPTH_CAP
                    SAME_CLASS_CALL_DEPTH_CAP MethodEffectResolver OPERATOR_CHAIN_UNION_CAP AND_WRITE_CONTRIBUTIONS
@@ -1720,7 +1730,7 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
                    CONSTANT_IVAR_VALUES SINGLETON_IVAR_WRITES BindingTargets ATTR_WRITER_MACROS OBJECT_CODE_BARRIERS
                    BLOCK_RETURN_BARRIERS SEND_CALLS]
 
-    expect(functions.size).to eq(104)
+    expect(functions.size).to eq(101)
     expect(functions.select { |name| indexer.respond_to?(name, true) }).to eq([])
     expect(constants.select { |name| indexer.const_defined?(name, false) }).to eq([])
     expect(constants.reject { |name| described_class.const_defined?(name, false) }).to eq([])

@@ -545,12 +545,11 @@ lib/rigor/inference/scope_indexer/class_ivar_index.rb:
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#detect_multi_write_target_writes: grandfathered
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#detect_read_before_write: grandfathered
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#exempt_class_body_writes!: folds the class-body ivar writes into the read-before-write exemption per class name the census walk already keyed them under, minus the ivars a define_method block writes (#1768); it derives no declaration context
-    Rigor::Inference::ScopeIndexer::ClassIvarIndex#extends_self_statement?: 'issue #3635, answers whether a module body statement is extend self, so the ivar census may join the body''s writes into every def''s ivars; it records no extend, which the extends table owns, reads module_function through ModuleFunctionState, and derives no declaration context'
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#gather_aliased_mutations: grandfathered
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#gather_ivar_writes: grandfathered
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#holds_return?: 'answers whether a statement of the transient-nil summary holds a return that leaves the method (#3419), stopping at a nested def, class, module or lambda, whose return leaves another method; it reads no declaration context and derives none'
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#ivar_write_targets: grandfathered
-    Rigor::Inference::ScopeIndexer::ClassIvarIndex#join_self_extended_body_writes: 'issue #3635, joins a module body''s ivar writes into the census entries of the ivars that module_object_def_ivars says a def run on the module object writes; it takes the qualified name walk_ivars_declaration resolved and derives no declaration context of its own'
+    Rigor::Inference::ScopeIndexer::ClassIvarIndex#join_self_extended_body_writes: 'issue #3635, joins a module body''s ivar writes into the census entries of the ivars ModuleObjectIvars.joinable names; it takes the qualified name walk_ivars_declaration resolved and derives no declaration context of its own'
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#make_reflective_classes_gradual!: the reflective-write finish of the ivar census walk (#1931); it rewrites the entries of the classes record_reflective_ivar_write named, after the walk, deriving no declaration context of its own
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#merge_held_ivar_writes!: grandfathered
     Rigor::Inference::ScopeIndexer::ClassIvarIndex#method_definite_assigns: grandfathered
@@ -673,6 +672,13 @@ lib/rigor/inference/scope_indexer/mixin_tables.rb:
     Rigor::Inference::ScopeIndexer::MixinTables#walk_mixin_call_children: grandfathered
     Rigor::Inference::ScopeIndexer::MixinTables#walk_singleton_class_includes: grandfathered
     Rigor::Inference::ScopeIndexer::MixinTables#write_mixin_targets: grandfathered
+lib/rigor/inference/scope_indexer/module_object_ivars.rb:
+  computes: 'the ivars of a module whose body''s own writes the class ivar census may join into its entries (#3635), from which defs run on the module object; it reads module_function through ModuleFunctionState and records no extend or module function'
+  producers:
+    Rigor::Inference::ScopeIndexer::ModuleObjectIvars: 'issue #3635, DECLARATIONS lists the nodes whose defs and ivars belong to another declaration or the singleton class, bounding the walks; it derives no declaration context'
+    Rigor::Inference::ScopeIndexer::ModuleObjectIvars#collect_ivars: 'issue #3635, collects the ivar names a def body reads or writes, stopping at a nested def or declaration; it derives no declaration context'
+    Rigor::Inference::ScopeIndexer::ModuleObjectIvars#each_instance_def: 'issue #3681 review, yields every receiverless def of a module body outside a nested declaration or class << self body, so an instance-only def''s reads keep its ivar out of the join; it records no def and derives no declaration context'
+    Rigor::Inference::ScopeIndexer::ModuleObjectIvars#extends_self?: 'issue #3635, answers whether a module body statement is extend self, so the ivar census may join the body''s writes into every def''s ivars; it records no extend, which the extends table owns, and derives no declaration context'
 lib/rigor/inference/scope_indexer/node_propagation.rb:
   computes: the per-node scope table's entries for the nodes the evaluator did not visit; it records no declaration
   producers:

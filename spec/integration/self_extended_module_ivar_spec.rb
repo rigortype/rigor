@@ -50,4 +50,18 @@ RSpec.describe "a module ivar the body sets and a self-run method reads (#3635)"
       expect(rules).not_to include("def.return-type-mismatch")
     end
   end
+
+  # Review round 2 of #3681 — `set` is a module function, but `get` reads `@x` on an includer's instance only, which
+  # never holds the body's `"a"`. Ruby prints `1` for each.
+  ["", "  public :set\n"].each do |reset|
+    it "does not join the body's write into an ivar an instance-only def reads: #{reset.inspect}" do
+      source = "module Shared\n  @x = 'a'\n  def helper = 1\n  module_function :helper\n  def set = @x = 1\n  " \
+               "module_function :set\n#{reset}  def get = @x\nend\nclass User\n  include Shared\n  " \
+               "def go = (set; get)\nend\np User.new.go\n"
+      sig = { "shared.rbs" => "module Shared\n  def get: () -> Integer\nend\n" }
+      rules = analyze(files: { "shared.rb" => source }, sig: sig).diagnostics.map(&:rule)
+
+      expect(rules).not_to include("def.return-type-mismatch")
+    end
+  end
 end

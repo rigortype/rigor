@@ -3,10 +3,10 @@ locals:
   buffer: String
   chained: Hash[Dynamic[top], Dynamic[top]]
   collected: Array[Dynamic[top]]
-  handed: '{ mode: "print" }'
+  handed: "{ mode: Dynamic[top] }"
   nested: Hash[Dynamic[top], Dynamic[top]]
   options: Hash[Dynamic[top], Dynamic[top]]
-  routed: '{ mode: "print", mutation: false }'
+  routed: "{ mode: Dynamic[top], mutation: Dynamic[top] }"
   seen: "{}"
 assertions:
   '1': Hash[Dynamic[top], Dynamic[top]]

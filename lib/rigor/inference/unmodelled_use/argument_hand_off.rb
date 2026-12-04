@@ -1,0 +1,168 @@
+# frozen_string_literal: true
+
+require "prism"
+
+require_relative "../../type"
+require_relative "../alias_mutation_floor"
+require_relative "../frozen_local"
+require_relative "../unknown_store_widening"
+
+module Rigor
+  module Inference
+    # ADR-135 S3 (issue #3558) — the argument hand-off of {UnmodelledUse}: which locals a call, a `super` or a
+    # `yield` is handed bare, whether the hand-off is a proven borrow, and the floor a handed-on local takes.
+    module UnmodelledUse
+      # The engine's own probes, which read the type of their argument and are no use of it.
+      PROBES = %i[dump_type assert_type].to_set.freeze
+      # The classes whose core methods are read as borrowing an argument: the four containers and the immutable
+      # scalars. A method of any other class, core or not, is known by its signature alone.
+      VALUE_CLASSES = %w[
+        Array Hash String Set Symbol Integer Float Rational Complex Range NilClass TrueClass FalseClass Regexp
+      ].to_set.freeze
+      # The core methods that keep an argument in the receiver, so the receiver is a second holder of the object.
+      # A hand list until ADR-135 S1's object-effects table (#3559) holds the argument rows.
+      KEEPERS = {
+        "Array" => %i[<< push append prepend unshift insert []= fill].to_set.freeze,
+        "Hash" => %i[[]= store default=].to_set.freeze,
+        "Set" => %i[<< add add?].to_set.freeze
+      }.freeze
+      # The same on any receiver: the object keeps the argument in an instance variable or in an Enumerator.
+      OBJECT_KEEPERS = %i[instance_variable_set to_enum enum_for].to_set.freeze
+      private_constant :PROBES, :VALUE_CLASSES, :KEEPERS, :OBJECT_KEEPERS
+
+      module_function
+
+      # `scope` with each local floored that `node` (a call, a `super` or a `yield`) is handed bare and does not
+      # borrow. `before` is the scope the call, or the statement that holds it, was entered with.
+      #
+      # The verdict on the call is asked once, and only when an argument is a local the floor would change: nearly
+      # every call passes none, and a local already at its floor (a shape whose values are gradual) asks nothing.
+      def argument_floor(node, scope, nesting, evaluator, before)
+        arguments = node.arguments&.arguments
+        block = node.block if node.instance_of?(Prism::CallNode) || node.instance_of?(Prism::SuperNode)
+        return scope if arguments.nil? && !block.instance_of?(Prism::BlockArgumentNode)
+
+        verdict = nil
+        each_handed_local(arguments, block, nesting) do |name, copied|
+          type = scope.local(name)
+          floored = hand_off_floor(type, before.local(name), copied)
+          next if floored.nil?
+
+          verdict = escaping_hand_off?(node, evaluator, scope) if verdict.nil?
+          scope = floor_handed_local(scope, name, type, floored) if verdict
+        end
+        scope
+      end
+
+      # The floor a hand-off would give a local of `type`, or nil when it would change nothing: the local holds no
+      # content fact, is already at its floor, or holds a refinement the statement itself put there. `held` is what
+      # the local held when the statement was entered.
+      #
+      # A refinement that was not there before the statement and names no literal is what the call established on
+      # return, an assertion signature's `value is non-empty-string`: a contract, and not a fact the callee can have
+      # made stale by the time it returns.
+      def hand_off_floor(type, held, copied)
+        return nil if type.nil? || !AliasMutationFloor.literal_shape?(type)
+        return nil if !type.equal?(held) && type != held && !literal_member?(type)
+
+        floored = copied ? UnknownStoreWidening.splat_floor(type) : UnknownStoreWidening.mutable_value_floor(type)
+        floored == type ? nil : floored
+      end
+
+      # Whether `type` is, or as a union holds, a literal: a tuple, a hash shape, or a String or Set constant.
+      def literal_member?(type)
+        case type
+        when Type::Tuple, Type::HashShape then true
+        when Type::Constant then AliasMutationFloor.literal_shape?(type)
+        when Type::Union then type.members.any? { |member| literal_member?(member) }
+        else false
+        end
+      end
+
+      # Yields each local of this frame `arguments` and `block` hand on bare, by name, with whether the call copies
+      # what it holds: `*a` and `**h` build a new Array or Hash of the local's elements, so the callee can reach
+      # those and not the container.
+      def each_handed_local(arguments, block, nesting, &)
+        arguments&.each do |argument|
+          case argument
+          when Prism::SplatNode then yield_frame_local(argument.expression, nesting, true, &)
+          when Prism::KeywordHashNode then each_keyword_local(argument, nesting, &)
+          else yield_frame_local(argument, nesting, false, &)
+          end
+        end
+        yield_frame_local(block.expression, nesting, false, &) if block.instance_of?(Prism::BlockArgumentNode)
+      end
+
+      def each_keyword_local(keyword_hash, nesting, &)
+        keyword_hash.elements.each do |element|
+          value = element.value
+          value = value.value if value.instance_of?(Prism::ImplicitNode)
+          yield_frame_local(value, nesting, element.instance_of?(Prism::AssocSplatNode), &)
+        end
+      end
+
+      def yield_frame_local(node, nesting, copied)
+        yield node.name, copied if node.instance_of?(Prism::LocalVariableReadNode) && node.depth >= nesting
+      end
+
+      # Whether `node` hands its arguments to code nothing models: true for a `super` or a `yield`, and for a call
+      # that is no probe, that the callee census does not own, and that is no core reader of a value class.
+      def escaping_hand_off?(node, evaluator, scope)
+        return true unless node.instance_of?(Prism::CallNode)
+        return false if probe?(node)
+        return false if evaluator.hand_off_census_owned?(node, scope)
+
+        receiver = node.receiver
+        return true if receiver.nil? || receiver.instance_of?(Prism::SelfNode)
+
+        loader = scope.environment.rbs_loader
+        loader.nil? || !core_reader?(scope.type_of(receiver), sent_selector(node), scope, loader)
+      end
+
+      def probe?(call_node)
+        return false unless PROBES.include?(call_node.name)
+
+        receiver = call_node.receiver
+        receiver.nil? || receiver.instance_of?(Prism::ConstantReadNode) || receiver.instance_of?(Prism::ConstantPathNode)
+      end
+
+      # Whether `selector` on a receiver of `type` is a method of a value class that Ruby's own signatures declare,
+      # that the project does not redefine and that does not keep its argument. Every member of a union must be.
+      def core_reader?(type, selector, scope, loader)
+        return type.members.all? { |member| core_reader?(member, selector, scope, loader) } if type.is_a?(Type::Union)
+
+        class_name = value_class(type)
+        return false if class_name.nil? || OBJECT_KEEPERS.include?(selector)
+        return false if KEEPERS[class_name]&.include?(selector)
+        return false if loader.instance_method(class_name: class_name, method_name: selector).nil?
+        return false if loader.instance_method_declared_outside_core?(class_name, selector)
+
+        !project_definer?(scope, class_name, selector)
+      end
+
+      # The value class ({VALUE_CLASSES}) `type` is an instance of, or nil.
+      def value_class(type)
+        name =
+          case type
+          when Type::Tuple then "Array"
+          when Type::HashShape then "Hash"
+          when Type::Constant then type.value.class.name
+          when Type::Nominal then type.class_name
+          when Type::IntegerRange then "Integer"
+          when Type::Difference, Type::Refined then return value_class(type.base)
+          end
+        name if VALUE_CLASSES.include?(name)
+      end
+
+      # `scope` with the handed-on local `name` at its floor: nothing for a local proven deeply frozen, the slot
+      # floor for a frozen container, else `floored`, its mutable-value floor.
+      def floor_handed_local(scope, name, type, floored)
+        proof = FrozenLocal.proof(scope, name)
+        return scope if proof == FrozenLocal::DEEP
+
+        floored = UnknownStoreWidening.frozen_container_floor(type) unless proof.nil?
+        rebind_floored(scope, name, type, floored)
+      end
+    end
+  end
+end

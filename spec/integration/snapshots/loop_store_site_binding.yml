@@ -19,21 +19,21 @@ locals:
   keyed: Hash[String?, Dynamic[top]]
   late: Array[Dynamic[top]]
   later_nil: Array[String?]
-  lit: '"a"?'
+  lit: String?
   m: Integer?
   "n": Integer?
   nested: Array[String?]
   node: 1 | Dynamic[top] | nil
   out: Array[String?]
-  pinned: Array["a"?]
+  pinned: Array["a" | String | nil]
   pre: String?
   pushed: Array[String?]
   q: String?
   read_only: Array[String?]
   real_nil: Array[String?]
   reassigned: Array[String?]
-  row: Array[1 | 2 | Dynamic[top] | Integer]
-  rows: Array[Array[1 | Dynamic[top] | Integer] | [1] | nil]
+  row: Array[2 | Dynamic[Integer] | Dynamic[top] | Integer]
+  rows: Array[Array[Dynamic[Integer] | Dynamic[top] | Integer] | [1] | nil]
   s: String?
   settled: Array[Integer?]
   shadowed: Array[String?]
@@ -80,4 +80,4 @@ assertions:
   '26': Array[Integer]
   '27': Array[Dynamic[top]] | Hash[String, Integer]
   '28': Array[String] | String
-  '29': Array[Array[1 | Dynamic[top] | Integer] | [1]]
+  '29': Array[Array[Dynamic[Integer] | Dynamic[top] | Integer] | [1]]

@@ -153,10 +153,45 @@ module Rigor
       def gradual_values(shape)
         return shape if shape.pairs.each_value.all? { |value| gradual_top?(value) }
 
+        same_keys(shape, shape.pairs.transform_values { DynamicOrigin.untyped(FLOOR) })
+      end
+
+      # ADR-135 WD6 and WD11 — the floor of a container proven frozen ({FrozenLocal}): its own shape cannot change, so
+      # a `Tuple` keeps its arity and a `HashShape` its keys and their presence, and each slot takes
+      # {.mutable_value_floor}, since frozen proves nothing below the container (`[[1], "a"].freeze` reads
+      # `[Array[Dynamic[Integer]], String]` once unread code has held it). Member-wise on a `Union`; any other type,
+      # a frozen String included, has no slot and is returned as it is.
+      def frozen_container_floor(type)
+        case type
+        when Type::Union then Type::Combinator.union(*type.members.map { |member| frozen_container_floor(member) })
+        when Type::Tuple
+          floored = type.elements.map { |element| mutable_value_floor(element) }
+          floored == type.elements ? type : Type::Tuple.new(floored)
+        when Type::HashShape
+          floored = type.pairs.transform_values { |value| mutable_value_floor(value) }
+          floored == type.pairs ? type : same_keys(type, floored)
+        else type
+        end
+      end
+
+      # ADR-135 S3 (#3558) — the floor of a local handed on as a splat (`*a`, `**h`). The call builds a new Array or
+      # Hash of what a tuple or a hash shape holds, so the callee reaches the elements and not the container: the
+      # tuple keeps its arity and the shape its keys, as a frozen container does ({.frozen_container_floor}). Any
+      # other carrier is handed on itself (`*s` of a String is `s`) and takes {.mutable_value_floor}. Member-wise on
+      # a `Union`.
+      def splat_floor(type)
+        case type
+        when Type::Union then Type::Combinator.union(*type.members.map { |member| splat_floor(member) })
+        when Type::Tuple, Type::HashShape then frozen_container_floor(type)
+        else mutable_value_floor(type)
+        end
+      end
+
+      # `shape` with `pairs` for its values and everything else as it was.
+      def same_keys(shape, pairs)
         Type::HashShape.new(
-          shape.pairs.transform_values { DynamicOrigin.untyped(FLOOR) },
-          required_keys: shape.required_keys, optional_keys: shape.optional_keys,
-          read_only_keys: shape.read_only_keys, extra_keys: shape.extra_keys
+          pairs, required_keys: shape.required_keys, optional_keys: shape.optional_keys,
+                 read_only_keys: shape.read_only_keys, extra_keys: shape.extra_keys
         )
       end
 

@@ -304,4 +304,33 @@ RSpec.describe Rigor::Inference::UnknownStoreWidening do
       end
     end
   end
+
+  # ADR-135 WD6 and WD11 — what a container proven frozen keeps once code the engine did not model has held it.
+  describe ".frozen_container_floor" do
+    def c(value) = Rigor::Type::Combinator.constant_of(value)
+    def floor(type) = described_class.frozen_container_floor(type)
+
+    it "keeps a tuple's arity and floors each slot that carries a content fact" do
+      tuple = Rigor::Type::Combinator.tuple_of(Rigor::Type::Combinator.tuple_of(c(1)), c("a"), c(2))
+      expect(floor(tuple).describe).to eq("[Array[Dynamic[Integer]], String, 2]")
+    end
+
+    it "keeps a hash shape's keys and their presence and floors each value" do
+      shape = Rigor::Type::HashShape.new({ k: Rigor::Type::Combinator.tuple_of(c(1)), l: c(2) },
+                                         required_keys: [:k], optional_keys: [:l], extra_keys: :closed)
+      floored = floor(shape)
+      expect(floored.describe).to eq("{ k: Array[Dynamic[Integer]], ?l: 2 }")
+      expect([floored.required_keys, floored.optional_keys, floored.closed?]).to eq([[:k], [:l], true])
+    end
+
+    it "is the identity where no slot can change, member-wise on a union, and idempotent" do
+      flat = Rigor::Type::Combinator.tuple_of(c(1), c(:a))
+      nested = Rigor::Type::Combinator.tuple_of(Rigor::Type::Combinator.tuple_of(c(1)))
+      expect(floor(flat)).to equal(flat)
+      expect(floor(c("lit"))).to eq(c("lit"))
+      union = Rigor::Type::Combinator.union(nested, c(nil))
+      expect(floor(union)).to eq(Rigor::Type::Combinator.union(floor(nested), c(nil)))
+      expect(floor(floor(nested))).to eq(floor(nested))
+    end
+  end
 end

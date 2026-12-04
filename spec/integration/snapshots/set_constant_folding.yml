@@ -1,6 +1,6 @@
 ---
 locals:
-  _arr: "[:x, :y]"
+  _arr: Array[Dynamic[Symbol]]
   _entries: "[:a, :b, :c]"
   _s: Set[:a, :b, :c]
   _s2: Set[:a, :b, :c]
@@ -10,7 +10,7 @@ locals:
   _set_symbols: Set[:a, :b, :c]
   _to_a: "[:a, :b, :c]"
   _union: Set[:a, :b, :c, :d]
-  arr_dyn: "[1, Integer]"
+  arr_dyn: Array[Dynamic[Integer]]
   s_dynamic: Set[Dynamic[top] | Integer]
 assertions:
   '1': Set[]

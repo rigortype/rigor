@@ -328,4 +328,6 @@ while i < 2
   row << 2
   i += 1
 end
-assert_type("Array[Array[1 | Dynamic[top] | Integer] | [1]]", rows)
+# `rows << row` makes `rows` a second holder of the row, so `row` floors there (ADR-135 S3, #3558): its `1` reads
+# `Dynamic[Integer]`.
+assert_type("Array[Array[Dynamic[Integer] | Dynamic[top] | Integer] | [1]]", rows)

@@ -56,10 +56,9 @@ module Rigor
           { start: index.position(start), end: index.position(finish) }
         end
 
-        # The URI of `path`: the request's own for the buffer, an open document's own, else the file's.
+        # The URI of `path`: an open document's own, as the client spelled it (the request's buffer is one), else
+        # the file's.
         def uri_of(path)
-          return @entry.uri if path == @path
-
           open_documents.fetch(File.expand_path(path)) { Uri.from_path(File.expand_path(path)) }
         end
 

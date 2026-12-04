@@ -113,8 +113,12 @@ module Rigor
           return nil if key.nil?
 
           scope = view.scope
-          Answer.for_method(key.owner, target.node.name, Answer.self_sides(key.owner, key.sides, scope: scope),
-                            scope: scope, sites: sites, refined: self.class.refinement_test(@root, target.node, scope))
+          name = target.node.name
+          sides = Answer.self_sides(key.owner, key.sides, scope: scope)
+          refined = self.class.refinement_test(@root, target.node, scope)
+          own = Answer.for_method(key.owner, name, sides, scope: scope, sites: sites, refined: refined)
+          # `self` may be an instance of a subclass or includer of the `def`'s owner.
+          Answer.with_descendants(own, key.owner, name, sides, scope: scope, sites: sites, open: :unknown_self)
         end
 
         def view = (@view ||= @project_context.fold_view_for(path: @path, bytes: @entry.bytes))

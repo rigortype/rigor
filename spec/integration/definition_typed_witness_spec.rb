@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
-require_relative "../support/definition_typed_witness"
+require_relative "../support/definition_typed_witness_fixtures"
 
 # #143 S4 (issue #3564) — the typed lane's witness. Each fixture is asked end to end at one call through
 # `LanguageServer::DefinitionProvider`, and a child Ruby runs the fixture under a `TracePoint` and reports the
@@ -9,7 +9,7 @@ require_relative "../support/definition_typed_witness"
 # them, or it is `null` with the fixture's reason. A refusal fixture shows why the lane refuses: Ruby enters a
 # method the receiver's type does not name.
 RSpec.describe "definition witness (typed lane)" do
-  DefinitionTypedWitness::FIXTURES.each do |each|
+  DefinitionTypedWitnessFixtures::ALL.each do |each|
     it "#{each.id}: answers every method Ruby enters from the call, or null (#{each.expect})" do
       answer = DefinitionTypedWitness.answer(each)
       callees = DefinitionTypedWitness.ruby_callees(each)
@@ -27,9 +27,10 @@ RSpec.describe "definition witness (typed lane)" do
   # the receiver's type or the lexical `self` names (`subclass_override` enters two, so no single one names it).
   it "refuses or lists only where Ruby enters a method the static class does not name" do
     static = { "ty2_extend_local" => "a.rb:2", "ty2_singleton_def_local" => "a.rb:1", "rebinding_block" => "a.rb:3",
-               "included_block_def" => "a.rb:6", "macro_ahead" => "a.rb:1", "subclass_override" => "nothing" }
+               "included_block_def" => "a.rb:6", "macro_ahead" => "a.rb:1", "subclass_override" => "nothing",
+               "subclass_override_implicit" => "nothing", "unrecorded_includer" => "a.rb:2" }
 
-    callees = DefinitionTypedWitness::FIXTURES.select { |each| static.key?(each.id) }.to_h do |each|
+    callees = DefinitionTypedWitnessFixtures::ALL.select { |each| static.key?(each.id) }.to_h do |each|
       [each.id, DefinitionTypedWitness.ruby_callees(each)]
     end
     expect(callees).to all(satisfy { |id, found| found.size > 1 || !found.include?(static.fetch(id)) })

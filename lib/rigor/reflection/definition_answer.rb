@@ -287,12 +287,15 @@ module Rigor
       # The index of the set's first hit on `chain`, or the chain's length where it has none.
       def first_hit(set, chain) = set.hits.map(&:index).min || chain.entries.size
 
-      # #143 S4 — `answer` for a receiver whose class may be a project subclass or includer of `class_name`: its
-      # sites and the sites of every definer such a class puts ahead of `class_name` on one of `sides`
-      # ({Overrides.descendants}), or the reason one of them yields none. A refusal stands, but a closed absence:
-      # the static class lacks the name, and an instance of a subclass that defines it is the one that runs.
-      def with_descendants(answer, class_name, name, sides, scope:, sites:)
+      # #143 S4 — `answer` for a receiver or a `self` whose class may be a project subclass, includer or extender
+      # of `class_name`: its sites and the sites of every definer such a class puts ahead of `class_name` on one of
+      # `sides` ({Overrides.descendants}), or the reason one of them yields none. A refusal stands, but a closed
+      # absence: the static class lacks the name, and an instance of a subclass that defines it is the one that
+      # runs. Where the classes a module's instance may belong to are beyond the tables
+      # ({Overrides.open_includers?}), the answer is `open`, the caller's refusal reason.
+      def with_descendants(answer, class_name, name, sides, scope:, sites:, open:)
         return answer if answer.refused? && !closed_absence?(answer)
+        return refusal(open) if sides.any? { |side| Overrides.open_includers?(class_name.to_s, side, scope) }
 
         keys = sides.flat_map do |side|
           found = Overrides.descendants(class_name.to_s, name.to_sym, side, scope)

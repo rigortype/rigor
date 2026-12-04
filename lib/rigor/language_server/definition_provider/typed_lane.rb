@@ -184,14 +184,17 @@ module Rigor
             descendants(own, class_name, @call.name, sides, type)
           end
 
-          # An answer widened by what a project subclass or includer of `class_name` defines ahead of it, where the
-          # receiver may be one: a receiver written with one (`x.greet`, `self.greet`) whose value is not of exactly
-          # its class. A constant is the class object it names, a literal and `Foo.new` an instance of exactly
-          # `Foo`, and an implicit-self call is answered for the class of its `def`, as the syntactic lane answers it.
+          # An answer widened by what a project subclass, includer or extender of `class_name` defines ahead of it,
+          # where the receiver may be one: `self` (implicit or written), and a receiver whose value is not of exactly
+          # its class. A constant is the class object it names, and a literal and `Foo.new` an instance of exactly
+          # `Foo`. Where the module's includers are beyond the tables, `self` is `unknown_self` and a receiver
+          # `opaque_receiver`.
           def descendants(answer, class_name, name, sides, type)
-            return answer if @call.receiver.nil? || exact?(@call.receiver, type)
+            receiver = @call.receiver
+            return answer if !receiver.nil? && exact?(receiver, type)
 
-            Answer.with_descendants(answer, class_name, name, sides, scope: @scope, sites: @sites)
+            open = receiver.nil? || receiver.is_a?(Prism::SelfNode) ? :unknown_self : :opaque_receiver
+            Answer.with_descendants(answer, class_name, name, sides, scope: @scope, sites: @sites, open: open)
           end
 
           def exact?(receiver, type)

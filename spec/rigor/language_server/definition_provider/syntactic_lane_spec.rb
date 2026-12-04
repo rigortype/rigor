@@ -330,7 +330,44 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
         .to eq(["a.rb:2"])
       expect(ask({ "a.rb" => "class B < BasicObject\n  def self.run = greet\nend\n" }.merge(top), "greet"))
         .to eq(["b.rb:1"])
-      expect(ask({ "a.rb" => "module M\n  def run = greet\nend\n" }.merge(top), "greet")).to eq(["b.rb:1"])
+      # A module the tables mix into no class answers for whichever class includes it (#3564): `unknown_self`.
+      expect(ask({ "a.rb" => "module M\n  def run = greet\nend\nclass C\n  include M\nend\n" }.merge(top), "greet"))
+        .to eq(["b.rb:1"])
+    end
+  end
+
+  # #143 S4 (the coordinator's ruling on #3701): `self` in a `def` may be an instance of a subclass or includer of
+  # the `def`'s owner, so a self call lists what such a class defines ahead of the owner, or refuses where the
+  # objects that may run the `def` are beyond the tables. F-11 found 37 wrong single locations on Redmine before.
+  describe "a self call a subclass or an includer may override" do
+    def ask(...) = DefinitionPositionWitness.ask(...)
+
+    it "lists a subclass's override beside the owner's def, on either side" do
+      source = "class User\n  def logged? = true\n  def run = logged?\n  def self.build = make\n  " \
+               "def self.make = 1\nend\nclass AnonymousUser < User\n  def logged? = false\n  def self.make = 2\nend\n"
+
+      expect(ask(source, "logged?", nth: 1)).to eq(["a.rb:2", "a.rb:8"])
+      expect(ask(source, "make", nth: 0)).to eq(["a.rb:5", "a.rb:9"])
+    end
+
+    it "lists what an includer or an extender defines ahead of a module" do
+      included = "module Helper\n  def greet = 1\n  def run = greet\nend\nclass View\n  include Helper\n  " \
+                 "def greet = 2\nend\n"
+      extended = "module Macros\n  def greet = 1\n  def run = greet\nend\nclass Model\n  extend Macros\n  " \
+                 "def self.greet = 2\nend\n"
+
+      expect(ask(included, "greet", nth: 1)).to eq(["a.rb:2", "a.rb:7"])
+      expect(ask(extended, "greet", nth: 1)).to eq(["a.rb:2", "a.rb:7"])
+    end
+
+    it "refuses as unknown_self where the module, or a module holding it, is mixed into nothing the tables name" do
+      lone = "module Helper\n  def greet = 1\n  def run = greet\nend\n"
+      through_a_module = "#{lone}module Outer\n  include Helper\nend\n"
+      unrecorded = "#{lone}class View\nend\n[View].each { |k| k.include(Helper) }\n"
+
+      expect([lone, through_a_module, unrecorded].map { |source| ask(source, "greet", nth: 1) })
+        .to all(eq(:unknown_self))
+      expect(ask("#{through_a_module}class C\n  include Outer\nend\n", "greet", nth: 1)).to eq(["a.rb:2"])
     end
   end
 

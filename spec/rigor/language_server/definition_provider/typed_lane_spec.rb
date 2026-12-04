@@ -145,8 +145,10 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
     it "answers both sides in a block of a def module_function covers" do
       source = "module U\n  module_function\n  def helper = 1\n  def run = [1].each { helper }\nend\n"
 
+      included = "#{source.sub("module_function\n", '')}class C\n  include U\nend\n"
+
       expect(ask(source, "helper", nth: 1)).to eq(["a.rb:3"])
-      expect(ask(source.sub("module_function\n", ""), "helper", nth: 1)).to eq(["a.rb:2"])
+      expect(ask(included, "helper", nth: 1)).to eq(["a.rb:2"])
     end
 
     it "answers both sides for self in a module that extends itself, explicit or in a block" do
@@ -163,6 +165,14 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
                "module_function :helper, :run, :direct\nend\n"
 
       expect([ask(source, "helper", nth: 1), ask(source, "helper", nth: 2)]).to eq(%i[site_unrecoverable] * 2)
+    end
+
+    it "lists a subclass's override for a self call in a block and in a class body" do
+      source = "class Base\n  def greet = 1\n  def run = [1].each { greet }\n  def self.macro = 1\n  macro\nend\n" \
+               "class Sub < Base\n  def greet = 2\n  def self.macro = 2\nend\n"
+
+      expect(ask(source, "greet", nth: 1)).to eq(["a.rb:2", "a.rb:8"])
+      expect(ask(source, "macro", nth: 1)).to eq(["a.rb:4", "a.rb:9"])
     end
 
     it "answers a class macro called in a class body" do

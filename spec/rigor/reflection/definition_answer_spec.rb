@@ -184,7 +184,8 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
                      "class Sub < Base\n  def greet = 3\n  def self.make = 4\nend\nclass Other\n  def greet = 5\nend\n")
       widened = lambda do |owner, name, side|
         own = described_class.for_method(owner, name, [side], scope: made.scope, sites: made.sites)
-        made.lines(described_class.with_descendants(own, owner, name, [side], scope: made.scope, sites: made.sites))
+        made.lines(described_class.with_descendants(own, owner, name, [side], scope: made.scope, sites: made.sites,
+                                                                              open: :unknown_self))
       end
 
       expect(widened.call("Base", :greet, :instance)).to eq(["a.rb:2", "a.rb:9"])
@@ -201,10 +202,12 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
       bare = described_class.for_method("Base", :greet, [:instance], scope: lacking.scope, sites: lacking.sites)
 
       expect(lacking.lines(described_class.with_descendants(bare, "Base", :greet, [:instance], scope: lacking.scope,
-                                                                                               sites: lacking.sites)))
+                                                                                               sites: lacking.sites,
+                                                                                               open: :unknown_self)))
         .to eq(["a.rb:4"])
       expect(described_class.with_descendants(own, "Base", :greet, [:instance], scope: made.scope,
-                                                                                sites: made.sites).reason)
+                                                                                sites: made.sites,
+                                                                                open: :unknown_self).reason)
         .to eq(:external_unknown)
     end
   end

@@ -4,14 +4,19 @@ module Rigor
   module Reflection
     module DefinitionAnswer
       # #143 S4 (issue #3564) — the definers that stand ahead of a candidate set's own: a class macro that names the
-      # method on an entry ahead of the first hit, and, for a receiver whose class is only its static class, the
-      # definers a project subclass or includer puts ahead of that class. Falsifier F-11 found both on Redmine's
-      # explicit receivers: `alias_attribute :name, :lastname` in `Group` ahead of `Principal#name`, and
-      # `IssueQuery#build_from_params` over `Query#build_from_params` for a receiver typed `Query`.
+      # method on an entry ahead of the first hit, and, for a receiver or a `self` whose class is only its static
+      # class, the definers a project subclass, includer or extender puts ahead of that class. Falsifier F-11 found
+      # both on Redmine: `alias_attribute :name, :lastname` in `Group` ahead of `Principal#name`,
+      # `IssueQuery#build_from_params` over `Query#build_from_params` for a receiver typed `Query`, and
+      # `AnonymousUser#logged?` over `User#logged?` for a self call in `User`.
       module Overrides
         OPAQUE = Source::ParameterEnvelope::OPAQUE
         REMOVED = Scope::DiscoveryIndex::ENVELOPE_REMOVED_KIND
-        private_constant :OPAQUE, :REMOVED
+        MODULE_MARK = Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK
+        # The chains a class or module may stand on for a receiver of `side`: an instance of an includer, or an
+        # extender's class object, for the instance side; a subclass's class object for the singleton side.
+        CHAIN_SIDES = { instance: %i[instance singleton].freeze, singleton: %i[singleton].freeze }.freeze
+        private_constant :OPAQUE, :REMOVED, :MODULE_MARK, :CHAIN_SIDES
 
         module_function
 
@@ -24,23 +29,54 @@ module Rigor
           end
         end
 
-        # The definers a project class or module whose `side` chain holds `class_name` puts ahead of it for `name`,
-        # as {SymbolId}s, or the refusal reason where one of them may answer from outside the tables: an external
-        # entry that may define the name, or a class macro that names it.
+        # The definers a project class or module whose chain holds `class_name` on `side` puts ahead of it for
+        # `name`, as {SymbolId}s, or the refusal reason where one of them may answer from outside the tables: an
+        # external entry that may define the name, or a class macro that names it. A module's instance side stands
+        # on its includers' instance chains and on its extenders' class objects.
         def descendants(class_name, name, side, scope)
           found = []
           scope.discovered_classes.each_key do |owner|
             next if owner == class_name
 
-            ahead = ahead_of(Scope::ResolutionChain.for(scope, owner, side, :methods), class_name, side, scope)
-            ahead.each do |entry|
-              reason = standing(entry, name, scope)
-              return reason if reason.is_a?(Symbol)
+            CHAIN_SIDES.fetch(side).each do |chain_side|
+              chain = Scope::ResolutionChain.for(scope, owner, chain_side, :methods)
+              ahead_of(chain, class_name, side, scope).each do |entry|
+                reason = standing(entry, name, scope)
+                return reason if reason.is_a?(Symbol)
 
-              found << SymbolId.new(owner: entry.name, name: name, side: entry.side) if reason
+                found << SymbolId.new(owner: entry.name, name: name, side: entry.side) if reason
+              end
             end
           end
           found.uniq.freeze
+        end
+
+        # Whether the objects that may run the instance side of the project module `class_name` are beyond the
+        # tables: the module, or a project module that holds it, is mixed into nothing the tables name as an
+        # object, neither a project class's instances nor a class or module object that extends it (a Rails helper
+        # the framework mixes into its views, a module a macro includes from a method body). Any class may then
+        # stand ahead of it. A class, and a module's singleton side, are not open.
+        def open_includers?(class_name, side, scope)
+          return false unless side == :instance && module?(scope, class_name)
+
+          owners = scope.discovered_classes.keys
+          containers = owners.select do |owner|
+            owner == class_name || (module?(scope, owner) && holds?(scope, owner, :instance, class_name))
+          end
+          classes = owners.reject { |owner| module?(scope, owner) }
+          containers.any? do |container|
+            classes.none? { |owner| holds?(scope, owner, :instance, container) } &&
+              owners.none? { |owner| holds?(scope, owner, :singleton, container) }
+          end
+        end
+
+        def module?(scope, name) = scope.parameter_envelopes_of(name).key?(MODULE_MARK)
+
+        # Whether `owner`'s `chain_side` chain holds the instance side of `name`.
+        def holds?(scope, owner, chain_side, name)
+          Scope::ResolutionChain.for(scope, owner, chain_side, :methods).entries.any? do |entry|
+            entry.side == :instance && names?(entry, name, scope)
+          end
         end
 
         # The entries of `chain` ahead of `class_name`'s own on `side`, none where the chain does not hold it. The
@@ -81,7 +117,7 @@ module Rigor
           bucket[[:instance, name]] == OPAQUE || bucket[[:singleton, name]] == OPAQUE
         end
 
-        private_class_method :ahead_of, :names?, :standing, :macro_named?
+        private_class_method :ahead_of, :names?, :standing, :macro_named?, :module?, :holds?
       end
     end
   end

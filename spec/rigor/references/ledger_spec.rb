@@ -32,10 +32,29 @@ RSpec.describe Rigor::References::Ledger do
       expect([row.verdict, row.targets.map(&:to_s), row.reason]).to eq([:bound, ["Item#label"], nil])
     end
 
+    it "is bound through safe navigation, which skips nil" do
+      project("main.rb" => "def show(c) = (c ? Item.new : nil)&.label\n")
+
+      expect(call_at("main.rb", 1)).to eq([:call, :bound, nil])
+    end
+
     it "is foreign for a call that lands on an unrelated class's definer" do
       project("main.rb" => "class Other\n  def label = 1\nend\nOther.new.label\n")
 
       expect(call_at("main.rb", 4)).to eq([:call, :foreign, nil])
+      expect(rows_at("main.rb", 2)).to eq([[:def, :foreign, nil]])
+    end
+
+    it "is foreign for a call that lands on a library's method, on a core receiver and through a superclass" do
+      project("main.rb" => "class Shelf\n  def size = 1\nend\nclass Bag < Array; end\n[1].size\nBag.new.size\n")
+
+      expect([5, 6].map { |line| call_at("main.rb", line, name: "size", target: "Shelf#size") })
+        .to all(eq([:call, :foreign, nil]))
+    end
+
+    it "is foreign for a def of a module whose includer set is closed and holds nothing in H" do
+      project("main.rb" => "module Unrelated\n  def label = 1\nend\nclass Box\n  include Unrelated\nend\n")
+
       expect(rows_at("main.rb", 2)).to eq([[:def, :foreign, nil]])
     end
 
@@ -69,12 +88,12 @@ RSpec.describe Rigor::References::Ledger do
       expect(members).to contain_exactly(["Base", :instance], ["Shown", :instance], ["Sub", :instance])
     end
 
-    it "holds both sides of a `module_function` method" do
-      project("main.rb" => "module Shell\n  module_function\n\n  def label = 1\nend\nShell.label\n")
+    it "holds both sides of a `module_function` method, whose self calls also run with the module as self" do
+      project("main.rb" => "module Shell\n  module_function\n\n  def label = 1\n  def show = label\nend\nShell.label\n")
 
       members = current.ledger("label", "Shell#label").family.definers
       expect(members).to contain_exactly(["Shell", :instance], ["Shell", :singleton])
-      expect(call_at("main.rb", 6, target: "Shell#label")).to eq([:call, :bound, nil])
+      expect([5, 7].map { |line| call_at("main.rb", line, target: "Shell#label") }).to all(eq([:call, :bound, nil]))
     end
   end
 
@@ -87,15 +106,16 @@ RSpec.describe Rigor::References::Ledger do
       expect(ledger.bound_rows.map(&:path)).to eq(["item.rb"])
     end
 
-    it "names site.unknown-self for a self call at the top level and in an opaque block" do
+    it "names site.unknown-self for a self call at the top level, in an opaque block, and a chain from one" do
       project("main.rb" => <<~RUBY)
         label
         class Item
           def show = configure { label }
+          def chain = configure { itself.label }
         end
       RUBY
 
-      expect([call_at("main.rb", 1), call_at("main.rb", 3)])
+      expect([call_at("main.rb", 1), call_at("main.rb", 3), call_at("main.rb", 4)])
         .to all(eq([:call, :unresolved, "site.unknown-self"]))
     end
 
@@ -136,10 +156,11 @@ RSpec.describe Rigor::References::Ledger do
       expect(call_at("main.rb", 4)).to eq([:call, :unresolved, "site.fragile-flow"])
     end
 
-    it "names site.unresolved-class for a class that does not answer the name" do
-      project("main.rb" => "class Other; end\nOther.new.label\n")
+    it "names site.unresolved-class for a class that does not answer the name, and for an Object receiver" do
+      project("main.rb" => "class Other; end\nOther.new.label\n\"text\".label\nObject.new.label\n")
 
-      expect(call_at("main.rb", 2)).to eq([:call, :unresolved, "site.unresolved-class"])
+      expect([2, 3, 4].map { |line| call_at("main.rb", line) })
+        .to all(eq([:call, :unresolved, "site.unresolved-class"]))
     end
 
     it "names site.forwarding-receiver for a class whose method_missing may answer it" do
@@ -187,6 +208,24 @@ RSpec.describe Rigor::References::Ledger do
       expect(rows_at("main.rb", 2)).to contain_exactly([:def, :bound, nil], [:super, :bound, nil])
     end
 
+    it "looks past a module's def on every includer's chain" do
+      project("main.rb" => "module Loud\n  def label = super.upcase\nend\nclass Shout < Item\n  include Loud\nend\n")
+
+      expect(rows_at("main.rb", 2)).to include([:super, :bound, nil])
+    end
+
+    it "lands a singleton super on the superclass's singleton side" do
+      project("main.rb" => "class Base\n  def self.label = 1\nend\nclass Sub < Base\n  def self.label = super\nend\n")
+
+      expect(rows_at("main.rb", 5, target: "Base.label")).to include([:super, :bound, nil])
+    end
+
+    it "is definer.unowned in a def no owner files" do
+      project("main.rb" => "def patch(klass) = klass.class_eval { def label = super }\n")
+
+      expect(rows_at("main.rb", 1)).to include([:super, :unresolved, "definer.unowned"])
+    end
+
     it "is site.unknown-self inside a block of the def, which may be define_method's" do
       project("main.rb" => "class Loud < Item\n  def label = [1].map { super }\nend\n")
 
@@ -219,6 +258,29 @@ RSpec.describe Rigor::References::Ledger do
       project("main.rb" => "module Loud\n  def label = 1\nend\n[Item].each { |k| k.prepend(Loud) }\nItem.new.label\n")
 
       expect(call_at("main.rb", 5)).to eq([:call, :unresolved, "surface.incomplete-hierarchy"])
+    end
+
+    it "keeps every call unresolved while a module of a file the fold did not read is open and defines the name" do
+      project({ "main.rb" => "Item.new.label\n",
+                "spec/loud.rb" => "module Loud\n  def label = 1\nend\n[Item].each { |k| k.prepend(Loud) }\n" },
+              fold: %w[item.rb main.rb])
+
+      expect(call_at("main.rb", 1)).to eq([:call, :unresolved, "surface.incomplete-hierarchy"])
+    end
+
+    it "keeps a call that would be foreign unresolved while a module of the family has an open includer set" do
+      project("main.rb" => <<~RUBY)
+        module Labeled
+          def label = 1
+        end
+        Object.new.extend(Labeled)
+        class Other
+          def label = 2
+        end
+        Other.new.label
+      RUBY
+
+      expect(call_at("main.rb", 8, target: "Labeled#label")).to eq([:call, :unresolved, "surface.incomplete-hierarchy"])
     end
   end
 

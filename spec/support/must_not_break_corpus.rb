@@ -35,6 +35,9 @@ module MustNotBreakCorpus
                     concat_built_name method_table_enumeration registry_default_name].freeze
   # `ty2` is two fixtures, one per shape; `WD2` is the singleton-extender shape.
   DEFINITION_ROWS = %w[h1 h3 h5 h6 ty2 ty2 D8 es g1 WD2 r3b mp].freeze
+  # The shapes R3's review (#3697) found and folded in: a module a constant alias names, extended onto an object
+  # (`g3`) and prepended by a block parameter (`g7`).
+  REVIEW_ROWS = %w[g3 g7].freeze
 
   # The WD4 codes the ledger's tier 2 (R3, #3567) computes: the `site.*` rows, the surface and ownership reasons of a
   # lookup the tables do not close, the `def` rows' ownership, an unsaved buffer, and tier 1's mentions. The rest

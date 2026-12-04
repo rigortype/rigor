@@ -19,3 +19,5 @@ tier1:
 tier2:
   rename: refuse
   reasons: [dispatch.computed-on-family, dispatch.computed-untyped]
+  rows:
+    main.rb:7: bound

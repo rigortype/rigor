@@ -20,3 +20,5 @@ tier1:
 tier2:
   rename: refuse
   reasons: [mention.reflective, mention.string]
+  rows:
+    main.rb:9: bound

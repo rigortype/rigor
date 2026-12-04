@@ -19,3 +19,5 @@ tier1:
 tier2:
   rename: refuse
   reasons: [name.protocol]
+  rows:
+    main.rb:13: bound

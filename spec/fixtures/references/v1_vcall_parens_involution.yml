@@ -18,6 +18,8 @@ tier1:
 tier2:
   rename: refuse
   reasons: [new-name.shadowed]
+  rows:
+    main.rb:6: bound
   note: >-
     This fixture exercises the shadowing half only. The involution half (the safe edit `title()` does not rename back
     to the bare `label`) is gate 5's job (n→m→n), at R1 and R6.

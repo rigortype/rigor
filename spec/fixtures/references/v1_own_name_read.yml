@@ -18,3 +18,5 @@ tier1:
 tier2:
   rename: refuse
   reasons: [definer.reads-own-name]
+  rows:
+    main.rb:5: bound

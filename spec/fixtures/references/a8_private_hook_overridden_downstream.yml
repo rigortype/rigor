@@ -18,5 +18,7 @@ tier1:
 tier2:
   rename: annotate
   reasons: [external.packaged-api]
+  rows:
+    lib/formatter.rb:2: bound
   note: >-
     Offered with the annotation (needsConfirmation): callers and overriders outside the workspace are not renamed.

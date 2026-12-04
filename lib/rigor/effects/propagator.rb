@@ -92,10 +92,12 @@ module Rigor
         end
       end
 
+      # A constructor target is `:fresh` even on a self call: a receiver-less `new` in a singleton body
+      # (`Union.build` → `new(types:)`) is an implicit-self call that allocates.
       def relation_set(edge, callee, initializers, fresh, own, other)
-        return own if edge.self_call || edge.super_call
+        return fresh if initializers.include?(callee)
 
-        initializers.include?(callee) ? fresh : other
+        edge.self_call || edge.super_call ? own : other
       end
 
       # One edge's targets, seeding the taints and the unclaimed bit its resolution decides.

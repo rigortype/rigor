@@ -215,6 +215,9 @@ RSpec.describe "a Const.new call in an effect summary" do
 
       expect(table["FreshSelf::Point#initialize"].proven.to_a).to eq(["mutate.self"])
       expect(table["FreshSelf::Shape#origin"].proven.to_a).to eq(["mutate.local"])
+      # A receiver-less `new` in a factory method is still the allocating edge, not a call on the caller's self.
+      expect(table["FreshSelf::Point.at"].proven.to_a).to eq(["mutate.local"])
+      expect(table["FreshSelf::Shape#via_factory"].proven.to_a).to eq(["mutate.local"])
       expect(table["FreshSelf::Shape#bag"].proven.to_a).to eq(%w[mutate.instance mutate.local])
     end
 
@@ -251,7 +254,7 @@ RSpec.describe "a Const.new call in an effect summary" do
 
         expect(out.string).to match(/%a\{pure\}\n\s*def origin:/)
         expect(out.string).not_to match(/%a\{pure\}\n\s*def (leaf|node):/)
-        expect(out.string).to match(/def leaf:/)
+        expect(out.string).to include("def leaf:")
       end
     end
 

@@ -8,6 +8,9 @@ module FreshSelf
       @x = x
       @y = y
     end
+
+    # A receiver-less `new` in a singleton body: an implicit-self call that allocates.
+    def self.at(x) = new(x, 0)
   end
 
   class Bag
@@ -29,6 +32,10 @@ module FreshSelf
   class Shape
     def origin
       Point.new(0, 0)
+    end
+
+    def via_factory
+      Point.at(1)
     end
 
     def bag(list)

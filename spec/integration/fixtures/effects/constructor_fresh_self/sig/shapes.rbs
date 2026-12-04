@@ -1,6 +1,7 @@
 module FreshSelf
   class Point
     def initialize: (Integer x, Integer y) -> void
+    def self.at: (Integer x) -> Point
   end
 
   class Bag
@@ -13,6 +14,7 @@ module FreshSelf
 
   class Shape
     %a{pure} def origin: () -> Point
+    %a{pure} def via_factory: () -> Point
     %a{pure} def bag: (Array[Symbol] list) -> Bag
   end
 end

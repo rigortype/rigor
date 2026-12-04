@@ -48,6 +48,22 @@ RSpec.describe "Enumerable#sum's return read at class level", type: :runner do
       expect(dumped_types(result)).to eq(["Float"])
     end
 
+    it "selects an overload per member of a union argument when the call also passes **opts" do
+      # Runtime: :int for 1, :str for "s".
+      result = analyze(<<~RUBY, sig: { "picker.rbs" => <<~RBS })
+        require "rigor/testing"
+        include Rigor::Testing
+        opts = {}
+        dump_type(Picker.new.pick(ARGV.empty? ? 1 : "s", **opts))
+      RUBY
+        class Picker
+          def pick: (Integer) -> :int
+                  | (String) -> :str
+        end
+      RBS
+      expect(dumped_types(result)).to eq([":int | :str"])
+    end
+
     it "keeps the `**opts` hash when a positional splat leaves the argument count open" do
       # Runtime: `xs` may be empty, so `pick(*xs, **opts)` may pass the hash to the one-parameter overload.
       result = analyze(<<~RUBY, sig: { "picker.rbs" => <<~RBS })

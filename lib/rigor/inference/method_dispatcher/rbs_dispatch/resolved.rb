@@ -48,7 +48,10 @@ module Rigor
               self_type = self_type_override ||
                           SelfSubstitute.for(receiver, receiver_args, context.method_name, args, context.block_type) ||
                           (kind == :singleton ? Type::Combinator.singleton_of(class_name) : instance_type)
-              assemble(definition, descriptor, self_type, instance_type, type_vars, context, args)
+              # A `**` hash the return path drops (#3651) leaves a positional list, so `keywords_last` is read off
+              # that list. Left true, it would keep a union argument from distributing over the overloads.
+              assemble(definition, descriptor, self_type, instance_type, type_vars, context,
+                       ArgumentNodes.without_unaccepted_splat_keywords(definition, context.call_node, args))
             end
 
             # The block-parameter probe's value; the arguments are {.for_return}'s, less the override.

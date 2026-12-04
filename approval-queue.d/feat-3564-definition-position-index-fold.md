@@ -1,9 +1,9 @@
 # The position index carries the fold its scope was seeded from, with the `Data` member row marked as its siblings are
 
-- **PR:** (this PR)
+- **PR:** none
 - **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
 - **Class:** gate-row
-- **Precedent:** `sig/rigor/language_server/position_index_cache.rbs` (`PositionIndex`'s three member rows, #1150)
+- **Precedent:** [#1150](https://github.com/rigortype/rigor/issues/1150)
 - **Decided:** 2026-12-05
 
 ## Background

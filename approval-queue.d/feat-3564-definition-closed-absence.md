@@ -1,9 +1,9 @@
 # Where a name has no definer and nothing can define it out of the tables' sight, go to definition answers `method_missing`, and a union member contributes nothing
 
-- **PR:** (this PR)
+- **PR:** none
 - **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
 - **Class:** open-choice
-- **Precedent:** [ADR-119](../docs/adr/119-discovery-fact-certainty.md) amendment 2026-12-02 (A4, A5)
+- **Precedent:** [ADR-119](../docs/adr/119-discovery-fact-certainty.md)
 - **Decided:** 2026-12-05
 
 ## Background
@@ -14,7 +14,7 @@
 
 - **Any `no_definer` is an absence.** `C | D` where `D` may carry the name by a mixin the tables do not record answers `C#greet` alone, while Ruby calls the mixin's for a `D`: a wrong single location.
 - **Closed only (`known?` and no taint).** Redmine's every candidate set carries the `object_extension` taint (a method body extends an object with a module of unrecorded methods), so `C | nil` would refuse everywhere, although no object extension can reach `nil`.
-- **Closed absence.** `no_definer` with no taint, no `def` of the name discovery files under no owner, and no external entry that may answer; the `object_extension` taint does not count for `NilClass`, `TrueClass`, `FalseClass`, `Integer`, `Float` and `Symbol`, whose instances have no singleton class (`extend` raises on them). On a closed absence the side answers its `method_missing`'s sites, or keeps the absence where only `BasicObject`'s answers. A class RBS knows reads its own declaration first (`rbs_site_unavailable` where it holds the name), and a class neither the project nor RBS knows refuses as `external_unknown`, since the chain reads a receiver's class as a project entry whatever it is.
+- **Closed absence.** `no_definer` with no taint, no `def` of the name discovery files under no owner, and no external entry that may answer; the `object_extension` taint does not count for `NilClass`, `TrueClass`, `FalseClass`, `Integer`, `Float` and `Symbol`, whose instances have no singleton class (`extend` raises on them). On a closed absence the side answers its `method_missing`'s sites, or keeps the absence where only `BasicObject`'s answers and nothing out of the tables' sight may define one (the same taint and ownerless-`def` tests, read on the `method_missing` set). A class RBS knows reads its own declaration first (`rbs_site_unavailable` where it holds the name), and a class neither the project nor RBS knows refuses as `external_unknown`, since the chain reads a receiver's class as a project entry whatever it is.
 
 ## Decision
 

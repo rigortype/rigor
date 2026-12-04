@@ -1,9 +1,9 @@
 # A receiver that may be a subclass's instance lists the subclass's overrides, and a class macro ahead of the hit refuses
 
-- **PR:** (this PR)
+- **PR:** none
 - **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
 - **Class:** open-choice
-- **Precedent:** the maintainer's ruling of 2026-12-04 on [#3662](https://github.com/rigortype/rigor/pull/3662) (a set that may not hold what Ruby calls answers every plausible candidate)
+- **Precedent:** [#3662](https://github.com/rigortype/rigor/pull/3662)
 - **Decided:** 2026-12-05
 
 ## Background

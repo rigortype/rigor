@@ -1,6 +1,6 @@
 # The typed lane reads `self` only where no block the typer cannot prove keeps it stands around the call or its `def`
 
-- **PR:** (this PR)
+- **PR:** none
 - **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
 - **Class:** open-choice
 - **Precedent:** [#2861](https://github.com/rigortype/rigor/issues/2861)

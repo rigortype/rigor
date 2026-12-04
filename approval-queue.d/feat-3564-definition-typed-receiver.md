@@ -1,9 +1,9 @@
 # The typed lane maps a receiver's type as `call.undefined-method` does, widens no local, answers `Foo.new` only with a receiver, and refuses a plugin's member
 
-- **PR:** (this PR)
+- **PR:** none
 - **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
 - **Class:** open-choice
-- **Precedent:** [#3662](https://github.com/rigortype/rigor/pull/3662) (the syntactic lane's readings of the same section)
+- **Precedent:** [#3662](https://github.com/rigortype/rigor/pull/3662)
 - **Decided:** 2026-12-05
 
 ## Background

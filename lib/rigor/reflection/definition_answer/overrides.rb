@@ -10,7 +10,8 @@ module Rigor
       # `IssueQuery#build_from_params` over `Query#build_from_params` for a receiver typed `Query`.
       module Overrides
         OPAQUE = Source::ParameterEnvelope::OPAQUE
-        private_constant :OPAQUE
+        REMOVED = Scope::DiscoveryIndex::ENVELOPE_REMOVED_KIND
+        private_constant :OPAQUE, :REMOVED
 
         module_function
 
@@ -70,9 +71,11 @@ module Rigor
           :site_unrecoverable if macro_named?(scope, entry, name)
         end
 
+        # The test `Inference::DefinerCandidates` reads for the `dynamic_surface` taint: an entry that removes the
+        # name or records it answers for itself.
         def macro_named?(scope, entry, name)
           bucket = scope.parameter_envelopes_of(entry.name)
-          return false if Inference::DefinerCandidates.records?(scope, entry, name)
+          return false if bucket.key?([REMOVED, name]) || Inference::DefinerCandidates.records?(scope, entry, name)
 
           bucket[[:instance, name]] == OPAQUE || bucket[[:singleton, name]] == OPAQUE
         end

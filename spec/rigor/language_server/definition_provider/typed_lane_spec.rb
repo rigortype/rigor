@@ -223,20 +223,27 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
         scoped << Rigor::Cache::FileDigest.run?
         original.call(*args, &block)
       end
-      allow(context).to receive(:fold_view_for).and_call_original
+      folds = 0
+      allow(Rigor::Protection::DiscoverySeed).to receive(:fold_for_buffer).and_wrap_original do |original, **options|
+        folds += 1
+        original.call(**options)
+      end
       table = Rigor::LanguageServer::BufferTable.new
       uri = "file://#{File.join(dir, 'a.rb')}"
       table.open(uri: uri, bytes: source, version: 1)
       provider = Rigor::LanguageServer::DefinitionProvider.new(buffer_table: table, project_context: context,
                                                                log: ->(_line) {})
-      request = -> { Rigor::LanguageServer::RequestScope.run(context.configuration) { provider.provide(uri: uri, line: 4, character: 20) } }
+      request = lambda do
+        Rigor::LanguageServer::RequestScope.run(context.configuration) do
+          provider.provide(uri: uri, line: 4, character: 20)
+        end
+      end
 
       expect(request.call).to eq([{ uri: uri,
                                     range: { start: { line: 1, character: 6 }, end: { line: 1, character: 11 } } }])
-      expect([scoped, context]).to match([[true], have_received(:fold_view_for).once])
+      expect([scoped, folds]).to eq([[true], 1])
       request.call
-      expect(scoped).to eq([true, true])
-      expect(context).to have_received(:fold_view_for).once
+      expect([scoped, folds]).to eq([[true, true], 1])
     end
   end
 

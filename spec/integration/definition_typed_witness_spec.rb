@@ -23,15 +23,15 @@ RSpec.describe "definition witness (typed lane)" do
     end
   end
 
-  # The refusals are not idle: in each refusal fixture Ruby enters a method other than the one the receiver's type
-  # or the lexical `self` names.
-  it "refuses only where Ruby enters a method the static class does not name" do
-    static = { "ty2_extend_local" => "a.rb:2", "ty2_singleton_def_local" => "a.rb:1", "ty2_extend" => "a.rb:2",
-               "rebinding_block" => "a.rb:3", "included_block_def" => "a.rb:6", "macro_ahead" => "a.rb:1" }
+  # The refusals and the widening are not idle: in each of these fixtures Ruby enters a method other than the one
+  # the receiver's type or the lexical `self` names (`subclass_override` enters two, so no single one names it).
+  it "refuses or lists only where Ruby enters a method the static class does not name" do
+    static = { "ty2_extend_local" => "a.rb:2", "ty2_singleton_def_local" => "a.rb:1", "rebinding_block" => "a.rb:3",
+               "included_block_def" => "a.rb:6", "macro_ahead" => "a.rb:1", "subclass_override" => "nothing" }
 
     callees = DefinitionTypedWitness::FIXTURES.select { |each| static.key?(each.id) }.to_h do |each|
       [each.id, DefinitionTypedWitness.ruby_callees(each)]
     end
-    expect(callees).to all(satisfy { |id, found| !found.include?(static.fetch(id)) })
+    expect(callees).to all(satisfy { |id, found| found.size > 1 || !found.include?(static.fetch(id)) })
   end
 end

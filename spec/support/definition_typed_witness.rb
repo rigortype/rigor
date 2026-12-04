@@ -160,7 +160,7 @@ module DefinitionTypedWitness
       end
     RUBY
     # `self` in a superclass's `def` is an instance of whichever subclass ran it: Ruby calls the subclass's override.
-    fixture("subclass_override", "greet", "Base.new.run; Sub.new.run", :holds, <<~RUBY),
+    fixture("subclass_override", "greet", "Base.new.run; Sub.new.run", :holds, <<~RUBY, nth: 1),
       class Base
         def greet = :base
         def run = self.greet
@@ -204,8 +204,9 @@ module DefinitionTypedWitness
         end
       end
     RUBY
-    # `ty2` — the extension happens in another method; the receiver's type is that method's untyped return.
-    fixture("ty2_extend", "greet", "R.new.go", :opaque_receiver, <<~RUBY),
+    # `ty2` — the extension happens in another method, which returns the object: the typer reads it as a `C`, and
+    # the object-extension taint lists the extending module beside `C#greet`.
+    fixture("ty2_extend", "greet", "R.new.go", :holds, <<~RUBY),
       module Loud; def greet = :loud; end
       class C; def greet = :c; end
       class Runner; def run(x) = x.extend(Loud); end

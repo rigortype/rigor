@@ -25,7 +25,8 @@ RSpec.describe "definition witness (position level)" do
                              def_then_define_method conditional_defs r3d D3_alias_then_def D9
                              real_conditional_singleton_defs dynamic_surface_behind_a_possible_hit
                              singleton_attr_reader settled_fork_behind_a_possible_def off_chain_attr_reader
-                             attr_reader_on_a_local singleton_class_attr_reader
+                             attr_reader_on_a_local singleton_class_attr_reader define_method_in_a_class_macro
+                             delegate_in_a_class_body macro_on_a_superclass macro_in_an_extended_module
                              concern_block_included_in_an_iterator concern_block_included_through_const_get
                              concern_block_included_on_a_local],
       rbs_site_unavailable: %w[external_declares open_order_external_declares mp],
@@ -37,8 +38,12 @@ RSpec.describe "definition witness (position level)" do
   end
 
   # The owner-level residuals that refuse at position level: Ruby's definer is one the member reader or the RBS
-  # reader will name, so until then there is no answer to be wrong.
-  let(:refused_residuals) { %w[mp attr_reader_on_a_local singleton_class_attr_reader] }
+  # reader will name, so until then there is no answer to be wrong. #143 S4: a class macro that names the method on
+  # an entry ahead of the first hit refuses too (`Reflection::DefinitionAnswer::Overrides.macro_ahead?`).
+  let(:refused_residuals) do
+    %w[mp attr_reader_on_a_local singleton_class_attr_reader define_method_in_a_class_macro delegate_in_a_class_body
+       macro_on_a_superclass macro_in_an_extended_module]
+  end
 
   # The owner-level residuals whose set carries a taint and whose answer is therefore a list that holds Ruby's
   # location: under a taint every project entry of the chain that records the name joins, and every project module

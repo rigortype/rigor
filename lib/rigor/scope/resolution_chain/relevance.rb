@@ -55,11 +55,12 @@ module Rigor
           end
 
           # Filed before the hit is audited: the carry audit (ADR-134 I6) compares what a recomputation files, its
-          # reads withheld by {Inference::MemoAudit.check}, with what the recording holds by then.
+          # reads withheld by {Inference::MemoAudit.check}, with what the recording holds by then. The recomputation
+          # files what a miss files, the kept edges with the computation's own reads.
           entry = memo[key]
           replay(scope, entry.last) if recording
           Inference::MemoAudit.check("resolution chain relevance", entry, mark, name) do
-            compute(scope, chain.flavor, mark, name)
+            compute(scope, chain.flavor, mark, name).tap { |fresh| replay(scope, fresh.last) if recording }
           end.first
         end
 

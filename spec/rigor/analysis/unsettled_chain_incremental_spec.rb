@@ -165,5 +165,19 @@ end
       expect(cold).to eq([])
       expect(warm).to eq(cold)
     end
+
+    # ADR-119 WD2 (#1654's review) — the verdict that discharges `include Comparable if ...` for `foo` keeps the
+    # negative class edge on `Comparable` beside it, and files it on the miss that computes it as on every hit: the
+    # first consumer to ask is the one no hit serves. A file that gives `Comparable` a `foo` then re-checks it.
+    it "re-checks the consumer that computed a discharged verdict when the external mixin gains the name" do
+      files = { "c.rb" => "class C\n  def foo(x) = x\n  include Comparable if ENV[\"X\"]\nend\n",
+                "a.rb" => "C.new.foo(1, 2)\nUtil.new.go\n",
+                "util.rb" => "class Util\n  def go = C.new.foo(1, 2)\nend\n",
+                "z.rb" => "C.new.foo(3, 4)\n" }
+      warm, cold = warm_and_cold(files, { "cmp.rb" => "module Comparable\n  def foo(a, b) = a\nend\n" },
+                                 baseline: [["a.rb", 1], ["util.rb", 2], ["z.rb", 1]])
+      expect(cold).to eq([])
+      expect(warm).to eq(cold)
+    end
   end
 end

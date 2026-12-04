@@ -56,7 +56,8 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer::Constants do
     end
 
     it "refuses where the other constant of the name is a value the census records" do
-      source = "class X; end\nmodule Helpers\n  X = 1\nend\nmodule H\n  def self.included(b) = b.include(Helpers)\nend\n" \
+      source = "class X; end\nmodule Helpers\n  X = 1\nend\n" \
+               "module H\n  def self.included(b) = b.include(Helpers)\nend\n" \
                "class C\n  include H\n  def self.x = X\nend\n"
 
       expect(ask(source)).to eq(:site_unrecoverable)
@@ -128,7 +129,8 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer::Constants do
   # `rbs_site_unavailable`, not the project's top-level class.
   describe "a constant an RBS ancestor declares" do
     let(:source) do
-      "class Stat; end\nclass F < File\n  def x = Stat\n  Y = Stat\nend\nclass G\n  include Comparable\n  def x = Stat\nend\n"
+      "class Stat; end\nclass F < File\n  def x = Stat\n  Y = Stat\nend\n" \
+        "class G\n  include Comparable\n  def x = Stat\nend\n"
     end
 
     it "refuses in a def and in the class body, where Ruby reads the ancestor's" do

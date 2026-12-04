@@ -379,7 +379,8 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
     end
 
     it "leaves an object's singleton def out of the class object's answer" do
-      source = "class C\n  def self.greet = :s\n  def self.run = greet\nend\nx = C.new\nclass << x\n  def greet = 1\nend\n"
+      source = "class C\n  def self.greet = :s\n  def self.run = greet\nend\n" \
+               "x = C.new\nclass << x\n  def greet = 1\nend\n"
 
       expect(ask(source, "greet", nth: 1)).to eq(["a.rb:2"])
     end

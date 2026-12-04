@@ -1,6 +1,6 @@
 # The syntactic lane names six cases the closed list of refusal reasons does not spell out
 
-- **PR:** [#0000](https://github.com/rigortype/rigor/pull/0000)
+- **PR:** [#3662](https://github.com/rigortype/rigor/pull/3662)
 - **Issue:** [#3563](https://github.com/rigortype/rigor/issues/3563)
 - **Class:** open-choice
 - **Precedent:** [#3608](https://github.com/rigortype/rigor/pull/3608)

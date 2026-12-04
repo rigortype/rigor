@@ -1,6 +1,6 @@
 # The cursor reader's four tree reads and the place collector are recorded in the declaration-producers gate
 
-- **PR:** [#0000](https://github.com/rigortype/rigor/pull/0000)
+- **PR:** [#3662](https://github.com/rigortype/rigor/pull/3662)
 - **Issue:** [#3563](https://github.com/rigortype/rigor/issues/3563)
 - **Class:** gate-row
 - **Precedent:** [#3608](https://github.com/rigortype/rigor/pull/3608)

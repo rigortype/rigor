@@ -1,6 +1,6 @@
 # The constant ladder notes which candidate answered, and `Reflection::ConstantBinding.resolve` reads it
 
-- **PR:** [#0000](https://github.com/rigortype/rigor/pull/0000)
+- **PR:** [#3662](https://github.com/rigortype/rigor/pull/3662)
 - **Issue:** [#3563](https://github.com/rigortype/rigor/issues/3563)
 - **Class:** open-choice
 - **Precedent:** [ADR-119](../docs/adr/119-discovery-fact-certainty.md)

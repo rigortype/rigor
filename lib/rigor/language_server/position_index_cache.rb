@@ -7,6 +7,8 @@ require_relative "../cache/file_digest"
 require_relative "../effects/identity"
 require_relative "../inference/scope_indexer"
 require_relative "../plugin/io_boundary"
+require_relative "../rooted_glob"
+require_relative "../environment"
 
 module Rigor
   module LanguageServer
@@ -63,12 +65,107 @@ module Rigor
     # The records are taken inside a {Cache::FileDigest} run, whose recording instant is the request's start, so a
     # write that lands after a file was digested leaves a racy record. Called outside one, {#token} opens a run for
     # the read.
+    #
+    # Issue #3634 — it also answers whether what the world was built from, and the token does not carry, still
+    # stands ({#inputs_fresh?}): the token compares the environment and the project scan by identity, so
+    # {ProjectContext} asks before it reads the token and rebuilds both when the answer is no.
     class WorldWatch
+      # The stat records of one list of files, under the rules above.
+      class Records
+        # @param held — the records to start from ({WorldWatch.signature_records}); nil for none.
+        def initialize(held = nil)
+          @records = held ? held.dup : {}
+          @paths = held&.keys
+          @hash_all = held ? whole_seconds? : false
+          @digests = held && digests_of(@paths)
+        end
+
+        # The digests the held records name, by path; nil before the first {#digests_at} of a set that started
+        # empty.
+        attr_reader :digests
+
+        # Revalidates the record of each of `paths`, in order.
+        #
+        # @return the content digest at each path (nil for a file that cannot be read), frozen: the previous
+        #   object when the list and every digest are the ones it held.
+        def digests_at(paths)
+          listed = paths.equal?(@paths) || paths == @paths
+          moved = @digests.nil? || !listed
+          dirty = false
+          paths.each do |path|
+            known = @records.key?(path)
+            previous = @records[path]
+            record = revalidated(path, previous)
+            next if known && record.equal?(previous)
+
+            dirty = true
+            moved ||= !known || digest_of(record) != digest_of(previous)
+            @records[path] = record
+          end
+          settle(paths, listed) if dirty || !listed
+          @digests = digests_of(paths) if moved
+          @digests
+        end
+
+        private
+
+        def digests_of(paths) = paths.to_h { |path| [path, digest_of(@records[path])] }.freeze
+
+        def settle(paths, listed)
+          unless listed
+            @records = paths.to_h { |path| [path, @records[path]] }
+            @paths = paths
+          end
+          @hash_all = whole_seconds?
+        end
+
+        def whole_seconds?
+          @records.each_value.all? { |record| record.nil? || Cache::FileDigest.record_whole_second?(record) }
+        end
+
+        # The record to hold for `path` from now on; nil while the file cannot be read.
+        def revalidated(path, previous)
+          if previous
+            kept = @hash_all ? rehashed(path, previous) : Cache::FileDigest.revalidated_record(path, previous)
+            return kept if kept
+          end
+          WorldWatch.record_of(path)
+        end
+
+        def rehashed(path, record)
+          record if Cache::FileDigest.hexdigest(path) == Cache::FileDigest.record_digest(record)
+        end
+
+        def digest_of(record)
+          Cache::FileDigest.record_digest(record) if record
+        end
+      end
+
+      # The stat record of each of the project's signature files ({.signature_files}) as the files are now, for a
+      # holder that builds an environment from them afterwards and hands the records to {#inputs_fresh?}. Callable
+      # from any thread. Inside a {Cache::FileDigest} run the recording instant is the run's start; outside one a
+      # run is opened, so the instant precedes every read.
+      #
+      # @return a frozen Hash of path to record, nil for a file that cannot be read, in listing order.
+      def self.signature_records(configuration)
+        unless Cache::FileDigest.run?
+          return Cache::FileDigest.with_run(strict: configuration.cache_validation_strict?) do
+            signature_records(configuration)
+          end
+        end
+
+        signature_files(configuration).to_h { |path| [path, record_of(path)] }.freeze
+      end
+
+      def self.record_of(path)
+        Cache::FileDigest.stat_record(path, Cache::FileDigest.hexdigest(path))
+      rescue SystemCallError
+        nil
+      end
+
       def initialize
-        @records = {}
-        @paths = nil
-        @hash_all = false
-        @files = nil
+        @files = Records.new
+        @inputs = Inputs.new
         @configuration = nil
         @configuration_content = nil
         @token = nil
@@ -84,8 +181,34 @@ module Rigor
         end
 
         candidate = WorldToken.new(environment: environment, project_scan: project_scan,
-                                   configuration: configuration_content(configuration), files: files_at(paths))
+                                   configuration: configuration_content(configuration),
+                                   files: @files.digests_at(paths))
         @token = candidate == @token ? @token : candidate
+      end
+
+      # The project's own signature files: every `.rbs` under a signature root that is a directory, and a root that
+      # is a file. A root that does not exist lists nothing, and is seen once it lists a file. Each file is listed
+      # once however many roots reach it (`sig` beside `sig/deep`, `./sig` or `sig/a.rbs`): the records are keyed
+      # by path, and a listing that named one file twice would never match them. Two spellings are one file when
+      # they have one real path, and the first spelling is the one listed: the loader reads the spelled path, so a
+      # record under it follows a symlink that is retargeted, where a record under the real path would not.
+      def self.signature_files(configuration)
+        listed = Environment.project_signature_root_candidates(configuration.signature_paths).flat_map do |root|
+          File.file?(root) ? [root.to_s] : RootedGlob.glob(root, "**/*.rbs")
+        end
+        listed.uniq { |path| real_path(path) }
+      end
+
+      def self.real_path(path)
+        File.realpath(path)
+      rescue SystemCallError
+        File.expand_path(path)
+      end
+
+      # Issue #3634 — whether the inputs of a built world that no token member carries are the ones on disk now
+      # ({Inputs#fresh?}). Called from the dispatch thread.
+      def inputs_fresh?(configuration, paths, environment, signatures, project_scan)
+        @inputs.fresh?(configuration, paths, environment, signatures, project_scan)
       end
 
       # Lets go of the last token, which holds the environment and the project scan it was read under. The stat
@@ -105,54 +228,6 @@ module Rigor
                    configuration.effects_mode].freeze
         @configuration = configuration
         @configuration_content = content == @configuration_content ? @configuration_content : content
-      end
-
-      def files_at(paths)
-        listed = paths.equal?(@paths) || paths == @paths
-        moved = @files.nil? || !listed
-        dirty = false
-        paths.each do |path|
-          known = @records.key?(path)
-          previous = @records[path]
-          record = revalidated(path, previous)
-          next if known && record.equal?(previous)
-
-          dirty = true
-          moved ||= !known || digest_of(record) != digest_of(previous)
-          @records[path] = record
-        end
-        settle(paths, listed) if dirty || !listed
-        @files = paths.to_h { |path| [path, digest_of(@records[path])] }.freeze if moved
-        @files
-      end
-
-      def settle(paths, listed)
-        unless listed
-          @records = paths.to_h { |path| [path, @records[path]] }
-          @paths = paths
-        end
-        @hash_all = @records.each_value.all? do |record|
-          record.nil? || Cache::FileDigest.record_whole_second?(record)
-        end
-      end
-
-      # The record to hold for `path` from now on; nil while the file cannot be read.
-      def revalidated(path, previous)
-        if previous
-          kept = @hash_all ? rehashed(path, previous) : Cache::FileDigest.revalidated_record(path, previous)
-          return kept if kept
-        end
-        Cache::FileDigest.stat_record(path, Cache::FileDigest.hexdigest(path))
-      rescue SystemCallError
-        nil
-      end
-
-      def rehashed(path, record)
-        record if Cache::FileDigest.hexdigest(path) == Cache::FileDigest.record_digest(record)
-      end
-
-      def digest_of(record)
-        Cache::FileDigest.record_digest(record) if record
       end
     end
 
@@ -310,3 +385,5 @@ module Rigor
     end
   end
 end
+
+require_relative "world_inputs"

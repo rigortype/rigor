@@ -32,6 +32,12 @@ design + capability matrix lives in
 | `workspace/didChangeConfiguration` | Same — re-reads `.rigor.yml` / `Gemfile.lock` etc. — and replaces the [editor settings](#editor-settings), then re-publishes the open files with them. |
 | `window/showMessage` | One warning per [configuration warning](03-configuration.md) — the lines `rigor check` prints on STDERR, such as a key that has no effect or a `disable:` token that names no rule. Sent on `initialized`, and again after a save only when re-reading `.rigor.yml` changed the set of warnings. |
 
+A hover, an inlay hint, a completion or a signature help reads the project
+as it is on disk. A file added under a configured path, an edited `sig/`
+file and a file a plugin read (`db/schema.rb`) reach the next request
+without a watched-file notification from the editor. The request that
+notices such a change rebuilds the project state, so it is slower once.
+
 Every position the server sends — a diagnostic, a hover range, a symbol, a
 selection range, an inlay hint, an edit — counts UTF-16 code units, and so
 does every position it reads. `rigor check` prints columns as bytes, so

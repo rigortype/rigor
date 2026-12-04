@@ -97,11 +97,12 @@ module Rigor
       # collection off, so those keys are unchanged; with it on, the block as loaded, so a slot written under one
       # block (or with collection off) is never served under another: a `check:` flip or a new policy list misses.
       # Not `Effects::Identity.config_digest`, whose file loads the engine this probe exists to skip; a block
-      # written in another key order only misses.
+      # written in another key order only misses. `effects.lsp` (#3665) decides only whether the editor collects,
+      # so it is left out.
       def effects_entries(configuration)
         return [] unless configuration.effects_enabled?
 
-        [RunCacheKey.config_entry("incremental.effects", JSON.generate(configuration.effects))]
+        [RunCacheKey.config_entry("incremental.effects", JSON.generate(configuration.effects.except("lsp")))]
       end
 
       # #3667 — whether no `effect.*` diagnostic the envelope pass produces can fire on a run of `files`, judged from

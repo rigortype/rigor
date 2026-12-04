@@ -1262,6 +1262,41 @@ RSpec.describe Rigor::Analysis::IncrementalRunSlot do
       expect(served(config)).to be_nil
     end
 
+    it "writes no slot when the signature tree carries an envelope written across lines" do
+      write_project
+      write("sig/foo.rbs", "class Foo\n  %a{\n    pure\n  }\n  def bar: () -> nil\nend\n")
+      config = effects_config("effects: {}\nsignature_paths:\n  - sig\n")
+
+      incremental_run(config)
+
+      expect(slot_entries).to be_empty
+      expect(served(config)).to be_nil
+    end
+
+    # Both halves of the sources read: the configured files a file-list run does not analyse, and an analysed
+    # path outside `paths:`.
+    it "writes no slot when a configured file outside a file-list run carries an envelope" do
+      write_project
+      write("lib/c.rb", "class Other\n  # @rbs %a{pure}\n  def go\n    1\n  end\nend\n")
+      config = effects_config("effects: {}\n")
+
+      incremental_run(config, paths: %w[lib/a.rb])
+
+      expect(slot_entries).to be_empty
+      expect(served(config, paths: %w[lib/a.rb])).to be_nil
+    end
+
+    it "writes no slot when an analysed path outside paths: carries an envelope" do
+      write_project
+      write("extra/d.rb", "class Extra\n  # @rbs %a{pure}\n  def go\n    1\n  end\nend\n")
+      config = effects_config("effects: {}\n")
+
+      incremental_run(config, paths: %w[lib extra])
+
+      expect(slot_entries).to be_empty
+      expect(served(config, paths: %w[lib extra])).to be_nil
+    end
+
     it "writes no slot when a configured source carries an rbs-inline envelope" do
       write_project
       write("lib/c.rb", "class Other\n  # @rbs %a{pure}\n  def go\n    1\n  end\nend\n")

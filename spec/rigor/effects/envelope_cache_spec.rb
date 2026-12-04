@@ -182,6 +182,18 @@ RSpec.describe "effect envelope diagnostics across a cache hit" do
     it_behaves_like "a declared envelope that survives a cache hit"
   end
 
+  # #3680 — an annotation RBS reads across lines. The hint matched line by line found no line carrying all of
+  # `%a{pure}`, so the probe served the fast path warm and the exceedance vanished on the second run.
+  context "with an `%a{pure}` annotation written across lines" do
+    before do
+      write_project
+      write_config(annotation_config)
+      write_signature(pure_signature.sub("%a{pure}", "%a{\n    pure\n  }"))
+    end
+
+    it_behaves_like "a declared envelope that survives a cache hit"
+  end
+
   # `effect.annotations-unchecked` — the mirror-image pass, on the effects-OFF surface. It went the same way
   # for the same reason, and comes back by a different route: the probe reproduces it rather than declining,
   # because it was built to cost a glob and a regex.

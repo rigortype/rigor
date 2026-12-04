@@ -125,8 +125,18 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
                         "def greet = 1\nend\nclass Ghost\n  def method_missing(*) = 1\nend\n")
       unowned = project("class C\nend\ndef install(k) = k.class_eval { def greet = 1 }\n")
 
+      concern = project("module Handling\n  extend ActiveSupport::Concern\n  included do\n  end\nend\n" \
+                        "class C\n  include Handling\nend\n")
+
       expect(answer(tainted, "C", :greet).to_h).to include(reason: :no_definer, closed: false)
       expect(answer(unowned, "C", :greet).to_h).to include(reason: :no_definer, closed: false)
+      expect(answer(concern, "C", :greet).to_h).to include(reason: :no_definer, closed: false)
+    end
+
+    it "keeps no closed absence where the project defines method_missing on the implicit tail" do
+      made = project("class C\nend\nclass Object\n  def method_missing(*) = 1\nend\n")
+
+      expect(method_lines(made, "C", :greet)).to eq(:rbs_site_unavailable)
     end
 
     it "lets no object extension open the set of a class whose instances have no singleton class" do

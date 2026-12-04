@@ -530,7 +530,9 @@ index; an answer on a candidate set that is not closed, under the rules below; n
 - `textDocument/definition` is a position request (§ "Request order and cancellation") and runs in the request
   scope (§ "The request scope").
 - A method answer is for the receiver's static class. For an implicit-self call that class is the owner of the
-  enclosing `def`; a `def` an includer or a subclass overrides is not part of the answer.
+  enclosing `def`; a `def` an includer or a subclass overrides is not part of the answer. A call with a receiver
+  whose value may be an instance of a project subclass or includer also lists what such a class defines ahead of
+  the static class (§ "The typed lane").
 
 ### Positions
 

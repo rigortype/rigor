@@ -71,8 +71,9 @@ module Rigor
           :site_unrecoverable if macro_named?(scope, entry, name)
         end
 
-        # The test `Inference::DefinerCandidates` reads for the `dynamic_surface` taint: an entry that removes the
-        # name or records it answers for itself.
+        # The test `Inference::DefinerCandidates` reads for the `dynamic_surface` taint (`unrecorded_name?`): an
+        # entry that removes the name or records it answers for itself. Ahead of the first hit an entry records the
+        # name only as a singleton-side copy the walk passes over, so the second test is that one's.
         def macro_named?(scope, entry, name)
           bucket = scope.parameter_envelopes_of(entry.name)
           return false if bucket.key?([REMOVED, name]) || Inference::DefinerCandidates.records?(scope, entry, name)

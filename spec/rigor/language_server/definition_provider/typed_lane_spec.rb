@@ -95,8 +95,26 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
 
     it "refuses where a subclass may define the name out of the tables' sight" do
       source = "class Base\n  def greet = 1\n  def run = self.greet\nend\nclass Sub < Base\n  include SomeGem\nend\n"
+      macro = "class Base\n  def name = 1\n  def run = self.name\nend\nclass Group < Base\n  " \
+              "delegate :name, to: :inner\nend\n"
 
       expect(ask(source, "greet", nth: 1)).to eq(:external_unknown)
+      expect(ask(macro, "name", nth: 1)).to eq(:site_unrecoverable)
+    end
+
+    it "widens no receiver whose value is of exactly its class: a constant, a literal" do
+      constant = "class Base\n  def self.build = 1\nend\nclass Sub < Base\n  def self.build = 2\nend\nBase.build\n"
+      literal = "class String\n  def shout = 1\nend\nclass Loud < String\n  def shout = 2\nend\n'x'.shout\n"
+
+      expect(ask(constant, "build")).to eq(["a.rb:2"])
+      expect(ask(literal, "shout")).to eq(["a.rb:2"])
+    end
+
+    it "reads a class object's descendants on the singleton side only" do
+      source = "module Mixin\n  def self.build = 1\n  def self.run = self.build\nend\nclass D\n  extend Mixin\n  " \
+               "def self.build = 2\nend\n"
+
+      expect(ask(source, "build", nth: 1)).to eq(["a.rb:2"])
     end
 
     # F-11 on Redmine: `alias_attribute :name, :lastname` in `Group` ahead of `Principal#name`.
@@ -139,6 +157,14 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(ask(source, "helper", nth: 3)).to eq(["a.rb:3", "a.rb:4"])
     end
 
+    # The two lanes read a `def` `module_function` names alike: its other side's copy is the member reader's.
+    it "reads the sides of a def module_function names, as the syntactic lane does" do
+      source = "module U\n  def helper = 1\n  def run = [1].each { helper }\n  def direct = helper\n" \
+               "  module_function :helper, :run, :direct\nend\n"
+
+      expect([ask(source, "helper", nth: 1), ask(source, "helper", nth: 2)]).to eq(%i[site_unrecoverable] * 2)
+    end
+
     it "answers a class macro called in a class body" do
       expect(ask("class Base\n  def self.macro = 1\nend\nclass C < Base\n  macro\nend\n", "macro", nth: 1))
         .to eq(["a.rb:2"])
@@ -164,7 +190,11 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       end
 
       expect(sources.map { |source| ask(source, "x.greet", offset: 2) }).to all(eq(:opaque_receiver))
+      expect(ask(sources.fetch(0).sub("x.greet", "x.itself.greet"), "greet", nth: -1)).to eq(:opaque_receiver)
       expect(ask(sources.fetch(0).sub("x.extend(Loud)", "y = 1"), "x.greet", offset: 2)).to eq(["a.rb:5"])
+      # Another local extended beside it: `x` keeps its class, and the object extension lists `Loud` beside it.
+      expect(ask(sources.fetch(0).sub("x.extend(Loud)", "y = C.new\n    y.extend(Loud)"), "x.greet", offset: 2))
+        .to eq(["a.rb:2", "a.rb:5"])
     end
 
     it "logs unknown_self for self in a block the typer cannot prove runs under its caller's self" do
@@ -183,10 +213,13 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(ask("def greet = 1\nOBJ = Object.new\ndef OBJ.run = greet\n", "greet", nth: 1)).to eq(:unknown_self)
     end
 
-    it "logs generated for a member a plugin supplies" do
+    it "logs generated for a member a plugin supplies, and where the plugin test cannot answer" do
       allow(Rigor::Inference::MethodDispatcher).to receive(:plugin_member_answers?).and_return(true)
+      source = "class C\n  def greet = 1\nend\nC.new.greet\n"
 
-      expect(ask("class C\n  def greet = 1\nend\nC.new.greet\n", "greet", nth: 1)).to eq(:generated)
+      expect(ask(source, "greet", nth: 1)).to eq(:generated)
+      allow(Rigor::Inference::MethodDispatcher).to receive(:plugin_member_answers?).and_raise(ArgumentError)
+      expect(ask(source, "greet", nth: 1)).to eq(:generated)
     end
 
     it "logs no_target outside the project" do

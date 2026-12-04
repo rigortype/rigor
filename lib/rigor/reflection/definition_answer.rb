@@ -240,8 +240,6 @@ module Rigor
       # absence. Any other answer for `method_missing`, a refusal included, stands.
       def missing(class_name, side, scope, sites, refined)
         answer = side_answer(class_name, :method_missing, side, scope, sites, refined)
-        return answer unless answer.refused?
-        return Absence.closed if answer.reason == :no_definer
         return answer unless answer.reason == :rbs_site_unavailable
 
         Absence.default_missing?(class_name, side, scope) ? Absence.closed : answer

@@ -165,13 +165,17 @@ module Rigor
       PACKAGED_CATEGORIES = %w[manual handbook].freeze
       private_constant :PACKAGED_CATEGORIES
 
+      # A document at the repository root (`CHANGELOG.md`), whose key has no `/` to tell it from a typo.
+      ROOT_DOCUMENT = /\A[A-Z][A-Z_-]*\.md\z/
+      private_constant :ROOT_DOCUMENT
+
       # A key the rendered pages hand out for a document the gem does not carry (ADR-74 ships the manual and
       # handbook; the ADR / specification / notes corpus and the repository trees stay out). The key is
       # still answerable — it names a real path — so this routes rather than failing: a reader who followed
       # `[ADR-103][adr/103-effect-labels]` out of `rigor docs` gets told where that document is, which is the
       # whole point of handing them the key instead of a dead relative path or a `master` URL.
       def unpackaged_doc(query)
-        return nil unless query.include?("/")
+        return nil unless query.include?("/") || ROOT_DOCUMENT.match?(query)
         return nil if PACKAGED_CATEGORIES.include?(query.split("/").first)
 
         path = DocLinks.repository_path(query)

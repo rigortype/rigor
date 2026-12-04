@@ -24,7 +24,11 @@ RSpec.describe "install recipe version pins" do
   end
   # A version after one of the spellings that selects a release; `<LATEST>` and `X.Y.Z` stay placeholders.
   let(:exact) do
-    %r{(?:gem:rigortype@|gem install rigortype (?:-v|--version)[ =]?"?|ghcr\.io/rigortype/rigor:)(\d+(?:\.\d+)+)}
+    spellings = [
+      "gem:rigortype@", 'gem install rigortype (?:-v|--version)[ =]?"?', 'ghcr\.io/rigortype/rigor:',
+      "github:rigortype/rigor/v"
+    ]
+    /(?:#{spellings.join('|')})(\d+(?:\.\d+)+)/
   end
   let(:constraint) { /gem "rigortype", "~> (\d+\.\d+)"/ }
 

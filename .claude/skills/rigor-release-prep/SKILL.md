@@ -330,7 +330,10 @@ change. It holds one edition, the current one; Git holds the rest. Edit it in th
 `Bump up version to x.y.z` commit:
 
 - Delete every step and habit that no longer asks anything of someone moving to
-  this release. Do not keep per-version sections or an archive file.
+  this release. Do not keep per-version sections or an archive file. Before
+  deleting a step, check that an **Upgrade note** bullet of the release that
+  introduced it carries it, since a reader who skipped releases looks there and
+  in the earlier editions. Keep the page's "Skipping releases?" paragraph.
 - Add what this release asks of them, from its **Upgrade note** bullets and any
   change to how Rigor is installed, pinned or run. Write the action, not the
   change: the changelog already says what changed.

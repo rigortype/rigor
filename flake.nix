@@ -172,7 +172,7 @@
             # Mirrors what `rigortype.gemspec` ships (`spec.files`), not
             # the whole repository: the engine's code, the bundled docs
             # (`docs/manual`, `docs/handbook`, `docs/install.md`,
-            # `docs/llms.txt`), the skills' `SKILL.md` and `references/`
+            # `docs/UPGRADE.md`, `docs/llms.txt`), the skills' `SKILL.md` and `references/`
             # markdown, and each bundled plugin's `lib` and `sig`.
             src = pkgs.lib.fileset.toSource {
               root = ./.;
@@ -182,6 +182,7 @@
                 ./data
                 ./sig
                 ./docs/install.md
+                ./docs/UPGRADE.md
                 ./docs/llms.txt
                 (pkgs.lib.fileset.fileFilter (file: file.hasExt "md") ./docs/manual)
                 (pkgs.lib.fileset.fileFilter (file: file.hasExt "md") ./docs/handbook)

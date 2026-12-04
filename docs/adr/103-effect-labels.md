@@ -501,7 +501,8 @@ decision of 2026-12-04.
    about the median of the 15 weekly runs (+7.8 %). +9 % RSS is the single 2026-11-30 reading (+9.2 %), which
    is also the series maximum: the 15-run RSS median is +4.5 %, and the median of the last four runs is
    +6.25 %. RSS is stated at its latest and highest reading because it rose from +6.6 % to +9.2 % between
-   the 2026-11-23 and 2026-11-30 runs (`a972c668a` to `1bc79b0c6`), and that rise has not been explained. The figure binds one configuration, which answers the
+   the 2026-11-23 and 2026-11-30 runs (`a972c668a` to `1bc79b0c6`), and that rise has not been explained
+   ([#3669](https://github.com/rigortype/rigor/issues/3669)). The figure binds one configuration, which answers the
    question #424 left open: Mastodon at the tag in `data/oss-sweep/mastodon-sha.txt` (v4.5.10), analysed with
    `data/oss-sweep/mastodon-rigor.yml` (**no plugins**, `source_inference: false`), cold (`--no-cache`, cache
    directory removed), with YJIT left deferred (the default), on Ruby 4.0.9 (what `ruby-version: "4.0"` resolved

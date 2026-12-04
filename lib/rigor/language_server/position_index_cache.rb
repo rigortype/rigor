@@ -229,7 +229,7 @@ module Rigor
         return false if signatures && !signatures_fresh?(signatures, self.class.signature_files(configuration))
 
         plugins = project_scan&.plugin_registry&.plugins
-        plugins.nil? || Analysis::Runner::DependencyRows.plugin_boundary_rows(plugins).fresh?
+        plugins.nil? || plugin_rows_fresh?(plugins)
       end
 
       # Lets go of the last token, which holds the environment and the project scan it was read under. The stat
@@ -239,6 +239,13 @@ module Rigor
       end
 
       private
+
+      # Plugins read the same files and list the same directories as one another, so each distinct row is
+      # validated once.
+      def plugin_rows_fresh?(plugins)
+        rows = Analysis::Runner::DependencyRows.plugin_boundary_rows(plugins)
+        Cache::Descriptor.new(files: rows.files.uniq, globs: rows.globs.uniq).fresh?
+      end
 
       # Whether the signature files an environment was built from are the ones on disk now: `paths` (the signature
       # files listed now) is the list `records` holds, and every file still has the bytes its record names.

@@ -41,7 +41,7 @@ module Rigor
           if Reflection.rbs_class_known?(root, scope: scope)
             lacks = Scope::ResolutionChain::Relevance.external_lacks_on?(scope, [root], chain.side, name)
             lacks ? nil : :rbs_site_unavailable
-          elsif !scope.discovered_classes.key?(root)
+          elsif !Reflection.discovered_class?(root, scope: scope)
             :external_unknown
           end
         end

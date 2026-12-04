@@ -60,6 +60,7 @@ members:
     - lib/rigor/references/reverse_ancestry.rb
     - lib/rigor/reflection.rb
     - lib/rigor/reflection/constant_ancestors.rb
+    - lib/rigor/reflection/definition_answer/overrides.rb
     - lib/rigor/reflection/definition_sites.rb
     - lib/rigor/scope/resolution_chain.rb
     copies:

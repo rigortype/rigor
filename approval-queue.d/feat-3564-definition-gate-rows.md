@@ -1,0 +1,28 @@
+# The typed lane's descendant scan and widened-local walk are recorded in the two declaration-fact gates
+
+- **PR:** none
+- **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
+- **Class:** gate-row
+- **Precedent:** [#3647](https://github.com/rigortype/rigor/pull/3647)
+- **Decided:** 2026-12-05
+
+## Background
+
+Two gates list the code under `lib/` that reads a whole discovery table or names a declaration node kind, and fail on a row they do not list.
+
+- `spec/rigor/declaration_facts/admission_census.yml`: `Reflection::DefinitionAnswer::Overrides.descendants` iterates `scope.discovered_classes` to find the project classes and modules whose chain holds a receiver's static class (the subclasses and includers whose overrides a receiver may run, which F-11 found on Redmine).
+- `spec/rigor/declaration_facts/producers.yml`: `LanguageServer::DefinitionProvider::TypedLane::Reading#widening?` names `Prism::SingletonClassNode` and `Prism::DefNode` to see whether a local's own scope opens `class << x` on it or writes `def x.name`; and `Target#self_call` became `Target#call`, which now also classifies the typed lane's calls.
+
+## Options and trade-offs
+
+- **Record the rows**, each with its reason, as #3647 recorded the site reader's.
+- **Read through a `Scope` reader.** No reader lists the project's classes; the other reader the census flagged (`Absence.unread_root`'s "is it a project class") now goes through `Reflection.discovered_class?` and adds no row. A reverse-ancestry reader is #3567's (#2730 R3), which this scan should read once it lands.
+- **Find the widening on `DeclarationWalk`.** The walk names declarations and carries no local binding; the test is about one local's occurrences, which `Reflection::LocalBinding` holds.
+
+## Decision
+
+Record the rows. `discovered_classes` has no `contested_*` sibling, so its row carries no `justified` block; the producer rows carry the reason the cursor reader's rows carry (#3662): they read a tree, file no fact and compute no declaration context.
+
+## To undo
+
+Remove the rows with the code they describe; both gates fail on a row that no longer matches. Moving the descendant scan onto #3567's reverse ancestry drops the census row.

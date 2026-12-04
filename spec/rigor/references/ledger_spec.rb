@@ -185,6 +185,80 @@ RSpec.describe Rigor::References::Ledger do
       expect([3, 5].map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
     end
 
+    it "names site.lower-bound-receiver where a module a subclass mixes in overrides the call or writes the ivar" do
+      project("main.rb" => <<~RUBY)
+        class Factory
+          def make = Item.new
+          def show = make.label
+          def initialize = @item = Item.new
+          def held = @item.label
+        end
+        module Other
+          def make = 1
+          def reset = @item = 1
+        end
+        class SubFactory < Factory
+          include Other
+        end
+      RUBY
+
+      expect([3, 5].map { |line| call_at("main.rb", line) })
+        .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
+    end
+
+    it "names site.lower-bound-receiver where a subclass mixes in a library module RBS does not know" do
+      project("main.rb" => <<~RUBY)
+        class Factory
+          def make = Item.new
+          def show = make.label
+          def initialize = @item = Item.new
+          def held = @item.label
+        end
+        class SubFactory < Factory
+          include Some::Gem
+        end
+      RUBY
+
+      expect([3, 5].map { |line| call_at("main.rb", line) })
+        .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
+    end
+
+    it "keeps a receiver bound past a library module that lacks the name, and past an extender's copy of the def" do
+      project("main.rb" => <<~RUBY)
+        class Factory
+          def make = Item.new
+          def show = make.label
+        end
+        class SubFactory < Factory
+          include Comparable
+        end
+        module Maker
+          def make = Item.new
+          def show = make.label
+        end
+        class Shop
+          extend Maker
+        end
+      RUBY
+
+      expect([3, 10].map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
+    end
+
+    it "names site.lower-bound-receiver for a self call's receiver in a module an extender overrides" do
+      project("main.rb" => <<~RUBY)
+        module Maker
+          def make = Item.new
+          def show = make.label
+        end
+        class Shop
+          extend Maker
+          def self.make = 1
+        end
+      RUBY
+
+      expect(call_at("main.rb", 3)).to eq([:call, :unresolved, "site.lower-bound-receiver"])
+    end
+
     it "names site.lower-bound-receiver for a receiver a parameter's call-site union types" do
       seed = { ["Shop", :show, :instance] => { x: Rigor::Type::Combinator.nominal_of("Item") } }
       project({ "main.rb" => "class Shop\n  def show(x) = x.label\nend\n" },

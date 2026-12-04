@@ -876,7 +876,7 @@ decides:
 | --- | --- |
 | `self` is unknown and the receiver reads it: an implicit or explicit `self` or a chain from one, at the top level or in a block whose `self` the engine does not model | `site.unknown-self` |
 | The receiver's type has a `Dynamic` or `top` member | `site.untyped-receiver` |
-| The receiver is a lower bound: rooted at an inferred parameter; or a link of its chain is a call some project descendant of that link's receiver class overrides (`make.label` where a subclass's `make` returns another class), or an instance variable some project descendant of `self`'s class writes, read from the descendant's declaring bodies | `site.lower-bound-receiver` |
+| The receiver is a lower bound: rooted at an inferred parameter; or a link of its chain is a call that some entry of a project descendant's chain ahead of that link's receiver class may answer (`make.label` where a subclass's `make`, or a module a subclass mixes in, returns another class; a library module answers unless RBS knows it and it lacks the name; an extender's copy of the module's own def is not an override), or an instance variable such an entry of a descendant of `self`'s class may write (a project entry's declaring bodies are read; a library module may write any) | `site.lower-bound-receiver` |
 | A plugin's `dynamic_return` answered the call | `site.plugin-answered` |
 | The receiver is rooted at a local a loop, block or lambda of the same `def` writes | `site.fragile-flow` |
 | The type names no class (an intersection, a carrier with no arm), or an instance of `Object`, `BasicObject` or `Kernel` | `site.unresolved-class` |

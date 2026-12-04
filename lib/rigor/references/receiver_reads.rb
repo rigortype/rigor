@@ -10,18 +10,21 @@ module Rigor
   module References
     # ADR-136 WD3 — two readings of a call's receiver that the types alone do not give.
     #
-    # - **An overridable receiver** ({#overridable?}). A receiver produced by a call that a project descendant of
-    #   that call's receiver class overrides (`make.label` where a subclass's `make` returns another class), or by an
-    #   instance variable a project descendant of `self`'s class writes, is typed from the ancestor's definition: a
-    #   lower bound of what runs. The verdict reads it as `site.lower-bound-receiver`.
+    # - **An overridable receiver** ({#overridable?}). A receiver produced by a call that a lookup from some project
+    #   descendant of that call's receiver class may answer first (`make.label` where a subclass's `make`, or a module
+    #   a subclass mixes in, returns another class), or by an instance variable that code only a descendant runs may
+    #   write, is typed from the ancestor's definition: a lower bound of what runs. The verdict reads it as
+    #   `site.lower-bound-receiver`.
     # - **Visibility** ({#reachable}). A lookup that lands on a private method behind an explicit receiver other than
     #   `self`, or on a protected one where `self` is not an instance of the method's owner or a descendant, raises
     #   `NoMethodError` (or reaches `method_missing`): it lands nowhere. A visibility the tables hold as contested
     #   leaves the landing unsure.
     #
-    # The descendants are {ReverseAncestry}'s, the same inversion the family reads. Whether a descendant writes an
-    # instance variable is read from the bodies that declare it (`Reflection::DefinitionSites#header_sites`); a body
-    # that cannot be read as the fold read it counts as writing it.
+    # The descendants are {ReverseAncestry}'s, the same inversion the family reads. What runs only on a descendant is
+    # each entry of its chain ahead of the ancestor: its own body, a module it or a class between mixes in, a library
+    # module. A library module answers the name unless RBS knows it and it does not declare the name, and it may write
+    # any instance variable. Whether a project entry writes one is read from the bodies that declare it
+    # (`Reflection::DefinitionSites#header_sites`); a body that cannot be read as the fold read it counts as writing it.
     class ReceiverReads
       IVAR_WRITES = [
         Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode,
@@ -37,6 +40,7 @@ module Rigor
         @sites = sites
         @writes = {}
         @trees = {}
+        @below = {}
       end
 
       # Whether a link of the receiver chain (`receiver`, its receiver, …) is a call some project descendant of the
@@ -94,10 +98,8 @@ module Rigor
         sides = scope.self_type && ReceiverClasses.of(scope.self_type)
         return true unless sides.is_a?(Array)
 
-        sides.any? do |owner, side|
-          side == :instance && @ancestry.descendants(owner, :instance).any? do |found, found_side|
-            found_side == :instance && writes?(found, ivar)
-          end
+        sides.any? do |upto|
+          below_any?(upto, [:ivar, ivar]) { |entry, _modules| entry.external? || writes?(entry.name, ivar) }
         end
       end
 
@@ -151,12 +153,56 @@ module Rigor
       end
 
       def overridden_below?(owner, side, name)
-        @ancestry.descendants(owner, side).any? do |found, found_side|
-          if found_side == :singleton
-            !@scope.singleton_def_for(found, name).nil? || @scope.discovered_method?(found, name, :singleton)
-          else
-            !@scope.user_def_for(found, name).nil? || @scope.discovered_method?(found, name, :instance)
-          end
+        below_any?([owner, side], [:call, name]) { |entry, modules| entry_defines?(entry, name, modules) }
+      end
+
+      # Whether some project descendant of `upto` holds, ahead of `upto` in its own chain, an entry the block accepts:
+      # a subclass, a module a subclass or an includer mixes in, a library module. Those run only on the descendant's
+      # instances. A chain that never reaches `upto` may hold one anywhere.
+      def below_any?(upto, key, &)
+        @ancestry.descendants(*upto).any? do |below|
+          memo = [below, upto, key]
+          @below.fetch(memo) { @below[memo] = ahead_of?(below, upto, &) }
+        end
+      end
+
+      def ahead_of?(below, upto)
+        entries = @ancestry.chain(*below).entries
+        modules = entries.reject { |entry| entry.external? || entry.side != :instance }.map(&:name)
+        entries.each do |entry|
+          return false if !entry.external? && [entry.name, entry.side] == upto
+          return true if yield(entry, modules)
+        end
+        true
+      end
+
+      # Whether a chain entry defines `name`; a library entry does unless RBS knows every class it may be and none of
+      # them declares the name.
+      def entry_defines?(entry, name, modules)
+        return library_defines?(entry, name) if entry.external?
+        if entry.side == :instance
+          return !@scope.user_def_for(entry.name, name).nil? || @scope.discovered_method?(entry.name, name, :instance)
+        end
+
+        found = @scope.singleton_def_for(entry.name, name)
+        # The extend fold copies an extended module's def onto the extender's singleton table: that module's own
+        # entry, further down this chain, answers for it.
+        return false if found && modules.any? { |module_name| @scope.user_def_for(module_name, name).equal?(found) }
+
+        !found.nil? || @scope.discovered_method?(entry.name, name, :singleton)
+      end
+
+      def library_defines?(entry, name)
+        entry.candidates.empty? || entry.candidates.any? do |candidate|
+          !Reflection.rbs_class_known?(candidate, scope: @scope) || !rbs_method(candidate, entry.side, name).nil?
+        end
+      end
+
+      def rbs_method(owner, side, name)
+        if side == :singleton
+          Reflection.singleton_method_definition(owner, name, scope: @scope)
+        else
+          Reflection.instance_method_definition(owner, name, scope: @scope)
         end
       end
 

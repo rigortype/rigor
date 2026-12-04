@@ -58,12 +58,12 @@ event-kinds table in the internal spec; the slice's brief asked for the argument
   its argument without writing it, the *sole* grant, `Source::ObjectUse` and the event-kinds table.
 - **Where the known limits point.** `control-flow-analysis.md` cited #3558 for limits this PR does not lift
   (a later operand of the same statement, a use in a loop body read on a later iteration, a `Binding` kept and
-  used elsewhere). This PR closes #3558, so they cite #601 now, ADR-135 WD15's home for a spelling that keeps a
-  stale fact, and the core mutator no list names cites #3559, whose table answers it.
+  used elsewhere). This PR closes #3558, so the later operand cites #3683, filed for it, and the others cite
+  #601, ADR-135 WD15's home for a spelling that keeps a stale fact, and the core mutator no list names cites #3559, whose table answers it.
 - **Sixteen matrix rows turn silent.** Fourteen are the argument rows of M1's twenty-one flips. Two more flip
   because the statement pass reads nested calls, which M1's prototype did not: `closed-2555-kept-by-constructor`
-  (`Box.new(a).add`) and `rt-c1-kernel-array` (`Array(d) << "s"`). The registry drops the seven issues no stale
-  row cites any more (#2401, #2494, #2609, #2633, #2667, #2673, #3331).
+  (`Box.new(a).add`) and `rt-c1-kernel-array` (`Array(d) << "s"`). The registry drops the five issues no stale
+  row cites any more (#2609, #2633, #2667, #2673, #3331).
 - **Fixture pins.** Six precision snapshots record the floor: `escaping_content_capture` (`handed`, `routed`),
   `kernel_functions` (`h`, `scalar_h` after `p(h)`), `loop_store_site_binding` (`lit`, `pinned`, `row`, `rows`
   after `pinned << lit` and `rows << row`), `module_function_folding` and `shellwords_folding` (a `"a" | "b"`
@@ -78,6 +78,17 @@ event-kinds table in the internal spec; the slice's brief asked for the argument
   unchanged for an unrecognised matcher (`eq`)": `expect(x).to eq("str")` hands `x` to a call nothing answers,
   so the `"str"` member of `x` reads `String`. The example still holds that the matcher narrows nothing: both
   members stand.
+
+- **Which seed set the 60% line reads.** ADR-135's gate asks that at least 60% of the seeded detections after
+  a rowless hand-off are kept. On slice M1's own seeds this head keeps 236 of 372 (63.4%). Re-seeded from this
+  PR's classifier, which also seeds the nested hand-offs M1's prototype never logged, it keeps 231 of 415
+  (55.7%). Every typo'd-key detection is kept on both (222 of 222, 220 of 220); the shortfall is element-class
+  detections at the new nested sites, the loss ADR-135 accepts. The maintainer ruled on 2026-12-04 that the line
+  is judged on M1's seed set, so it passes; ADR-135 § "S3's gate" records the ruling.
+- **Two issues stay pinned.** The registry first dropped seven issues no stale row cited. Checked against each
+  issue's own programs, five are fixed (#2609, #2633, #2667, #2673, #3331) and two are not: #2401 keeps its
+  `define_method` block shape and #2494 an instance-variable argument. Each gets a stale row for what it still
+  holds (`open-2401-define-method-block`, `open-2494-ivar-argument`) and stays in the registry.
 
 ## Decision
 

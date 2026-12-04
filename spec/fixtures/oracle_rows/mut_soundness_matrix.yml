@@ -3052,3 +3052,41 @@ rows:
         puts "two" if h.size == 2
       end
       run(Keeper.new)
+  # --- What two issues still hold after ADR-135 S3's argument hand-off (#3558), which turned their other rows silent. ---
+  - id: open-2401-define-method-block
+    from: [2401]
+    group: open-issue
+    route: a resolved callee that writes its argument, called in a define_method block the caller then runs
+    note: "the hand-off resolves to a project definition, so the callee census owns it, and the census does not walk a define_method block"
+    state: stale(#2401)
+    fires: [call.undefined-method@7]
+    program: |
+      class R2
+        def self.poke(acc) = (acc[0] = "x")
+        def run
+          acc = [7]
+          [1].each { self.class.define_method(:zz) { self.class.poke(acc) } }
+          zz
+          puts acc[0].upcase
+        end
+      end
+      R2.new.run
+  - id: open-2494-ivar-argument
+    from: [2494]
+    group: open-issue
+    route: a String held in an instance variable, passed to a call on an unknown receiver
+    note: "the argument hand-off floors a local; a non-local holder is ADR-135 S6's"
+    state: stale(#2494)
+    fires: [flow.always-truthy-condition@8]
+    program: |
+      class Filler2
+        def append_to(s) = s << "x"
+      end
+      class Holder
+        def run(o)
+          @t = +""
+          o.append_to(@t)
+          puts "filled" if @t.length > 0
+        end
+      end
+      Holder.new.run(Filler2.new)

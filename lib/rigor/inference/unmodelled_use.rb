@@ -76,7 +76,7 @@ module Rigor
     #
     # Not covered: a later operand of the same statement, which still reads the fact from before the call
     # (`puts(a.frob!, a.last.bytesize)`, `[o.keep(a), a.last.bytesize]`), since the evaluator types the operands of
-    # a call from one scope and the floor lands after the statement (#601: it needs the scope threaded through
+    # a call from one scope and the floor lands after the statement (#3683: it needs the scope threaded through
     # operand typing); a method put on the core class by a string `class_eval` or by a `Module.new { def … }` given
     # to `prepend` or `include` (#3654); a `Binding` kept in an instance variable or returned and used by another
     # method, a frame write that rebinds a local to a value of another class, and a use in a loop or block body read

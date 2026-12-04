@@ -11,9 +11,11 @@ open_issues:
   2376: Callee mutation floor misses shrinking mutators, send(:[]=), and a lambda the callee calls
   2393: Element mutation widening misses ivar roots, readers outside ELEMENT_READERS, element-read iterator receivers
   2396: "Loop element mutation: block-local shadowing, each_slice/zip receivers, ivar index roots"
+  2401: "Callee floor in caller blocks: walk foreign class_eval and define_method blocks"
   2416: each_with_object memo still reads empty for numbered/optional params and a non-literal memo variable
   2431: "Missed stores leave a carrier's element stale: an accumulator passed as a local, an alias, fill with a block"
   2434: Literal Tuple carrier admits a store by class, so a pop returned against Array["x"] reports a mismatch
+  2494: A String/Array passed to anything but a resolved self-call is never floored after the call
   2495: Value aliasing of mutable literals is not tracked (locals, containers, self-returning calls)
   2498: Data.define members keep a String Constant / non-empty Tuple across in-place mutation
   2499: "Tracking: mutable literals pinned as Constant survive in-place mutation"

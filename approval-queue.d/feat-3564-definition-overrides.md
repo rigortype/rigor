@@ -1,6 +1,6 @@
 # A receiver that may be a subclass's instance lists the subclass's overrides, and a class macro ahead of the hit refuses
 
-- **PR:** none
+- **PR:** [#3701](https://github.com/rigortype/rigor/pull/3701)
 - **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
 - **Class:** open-choice
 - **Precedent:** [#3662](https://github.com/rigortype/rigor/pull/3662)

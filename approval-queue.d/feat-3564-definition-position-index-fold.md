@@ -1,6 +1,6 @@
 # The position index carries the fold its scope was seeded from, with the `Data` member row marked as its siblings are
 
-- **PR:** none
+- **PR:** [#3701](https://github.com/rigortype/rigor/pull/3701)
 - **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
 - **Class:** gate-row
 - **Precedent:** [#1150](https://github.com/rigortype/rigor/issues/1150)

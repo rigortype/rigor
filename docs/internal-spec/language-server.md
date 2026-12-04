@@ -719,8 +719,9 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
   sight: no taint, no `def` of the name discovery files under no owner, and no external entry that may answer. An
   object extension cannot reach an instance of `NilClass`, `TrueClass`, `FalseClass`, `Integer`, `Float` or
   `Symbol`, so that taint leaves their sets closed. On a closed absence Ruby calls `method_missing`, so the side
-  answers the sites of its `method_missing` instead; where only `BasicObject`'s answers, it keeps the closed
-  absence, and any other refusal for `method_missing` stands.
+  answers the sites of its `method_missing` instead; where only `BasicObject`'s answers and nothing out of the
+  tables' sight may define one (the same taint and ownerless-`def` tests, read on the `method_missing` set), it
+  keeps the closed absence, and any other answer for `method_missing`, a refusal included, stands.
 - **Ownerless `def`s.** A concern block's `def` joins on the side it lands on only. A `def` nested in a `def` of a
   class joins only where that class is an instance-side entry of the receiver's chain. Any other ownerless `def`
   of the name joins. A receiverless `def` written directly in `class << expr` for an object joins an instance-side answer as

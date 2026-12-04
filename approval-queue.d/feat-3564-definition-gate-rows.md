@@ -1,6 +1,6 @@
 # The typed lane's descendant scan and widened-local walk are recorded in the two declaration-fact gates
 
-- **PR:** none
+- **PR:** [#3701](https://github.com/rigortype/rigor/pull/3701)
 - **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
 - **Class:** gate-row
 - **Precedent:** [#3647](https://github.com/rigortype/rigor/pull/3647)

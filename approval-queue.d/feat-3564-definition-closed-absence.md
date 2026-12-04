@@ -1,6 +1,6 @@
 # Where a name has no definer and nothing can define it out of the tables' sight, go to definition answers `method_missing`, and a union member contributes nothing
 
-- **PR:** none
+- **PR:** [#3701](https://github.com/rigortype/rigor/pull/3701)
 - **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
 - **Class:** open-choice
 - **Precedent:** [ADR-119](../docs/adr/119-discovery-fact-certainty.md)

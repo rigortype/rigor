@@ -1,0 +1,5 @@
+- **[lsp]** `rigor lsp` answers go to definition on a method called with a receiver, and on one called without a receiver inside a block or a class body, from the type Rigor infers for the receiver. ([#3701](https://github.com/rigortype/rigor/pull/3701))
+  - A receiver that may be one of several classes lists each class's method; a class on which the method is missing contributes its `method_missing`, and `nil` contributes nothing.
+  - A receiver that may hold an instance of a project subclass also lists the subclass's override; `Foo.new` jumps to `initialize`, or to the class when the project defines neither.
+  - An untyped receiver, a local that its own method extends or gives a singleton method, a block Rigor cannot prove keeps `self` (a DSL block), a method a plugin supplies, and one a class macro such as `delegate` defines answer nothing; each case is logged with its reason in the server's output.
+  - A call without a receiver inside a `def` of a class whose `method_missing` the project defines now answers that `method_missing` where the class has no method of the name.

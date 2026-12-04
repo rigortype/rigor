@@ -66,7 +66,8 @@ RSpec.describe "a module ivar the body sets and a self-run method reads (#3635)"
   end
 
   # Review round 3 of #3681 — a reopening of the module, in the same file or another, holds `get`, which runs on an
-  # includer's instance only. Ruby prints `1` for each.
+  # includer's instance only. Ruby prints `1` for each. The other-file example is a guard: that file's census never
+  # saw the body's `"a"` before this rule either.
   { "the same file" => { "shared.rb" => "%<a>s%<b>s%<use>s" },
     "another file" => { "shared.rb" => "%<a>s", "get.rb" => "%<b>s%<use>s" } }.each do |where, layout|
     it "does not join the body's write for a module reopened in #{where}" do

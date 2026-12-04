@@ -626,16 +626,18 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
 - **A constant.** The reference is resolved by `Reflection.resolve_constant_binding`, which runs the ladder
   `Reflection.resolve_constant_type` runs and answers the name that ladder found the type under
   ([`reflection.md`](reflection.md)). The scope it is asked under carries the two facts the typer's scope carries
-  at the read: `Module.nesting` (one entry per `class` / `module` keyword whose body holds the read, so a header's
-  own path and superclass are read outside the body the header opens) and `self` as the innermost class's instance
-  (in a receiverless `def` outside `class << self`) or its class object. Below `class << expr` or `def expr.name`
-  for any `expr` but `self` the answer is `unknown_self`.
+  at the read, taken from the declaration walk over the buffer (`Reflection::DefinitionSites#lexical_place`):
+  `Module.nesting` (one entry per `class` / `module` keyword whose body holds the read, so a header's own path and
+  superclass are read outside the body the header opens) and `self` as the innermost class's instance (in a
+  receiverless `def` outside `class << self`) or its class object. The lane MUST NOT derive the nesting from the
+  tree itself. Below `class << expr` or `def expr.name` for any `expr` but `self`, and where the walk lost the
+  chain, the answer is `unknown_self`.
 - **What a constant answers.** A binding the project declares as a class or module answers its headers and the
   constant writes that create it. `no_definer` where no source knows the name. `rbs_site_unavailable` for a class
   or constant RBS alone declares. `site_unrecoverable` for a value constant, for a constant the project writes that
-  no source types, for a binding no one name stands behind, and for a binding found through an ancestor of the
-  enclosing class where that class's constant chain carries a mark, a fork or a cut, or through an ancestor of a
-  path's head: another ancestor may own the name first, and the lane does not list them.
+  no source types, for a binding no one name stands behind, and for a binding the ladder found under no lexical
+  candidate (through an ancestor) where the reference is a path or the enclosing class's constant chain carries an
+  order mark or is cut: another ancestor may own the name first, and the lane does not list them.
 - **A header.** A cursor on the last segment of a `class` / `module` header's path, or on the name a constant
   write assigns, answers the sites of the class the file's rows declare there
   (`Reflection::DefinitionSites#declared_name`); a write that creates no class or module is a value constant's,

@@ -115,6 +115,7 @@ module Rigor
           @defs_by_range = {}
           @placed = {}.compare_by_identity
           @nested = {}.compare_by_identity
+          @object_defs = {}.compare_by_identity
           @dynamic_constants = []
           @attrs = Hash.new { |table, header| table[header] = [] }.compare_by_identity
           index(@parsed.value, nil, nil)
@@ -152,6 +153,10 @@ module Rigor
           header = @nested[node]
           header && headers.find { |_declared, declaring| declaring.equal?(header) }&.fetch(0)
         end
+
+        # Whether `node` is a receiverless `def` written as a direct statement of a `class << expr` body for an
+        # `expr` other than `self`: a singleton method of that object.
+        def object_singleton_def?(node) = @object_defs.key?(node)
 
         # Whether a call in the file gives a constant of this name by a literal: `const_set(:X, …)` or
         # `autoload :X, …`, on any receiver. No table records which namespace it lands in.
@@ -231,10 +236,20 @@ module Rigor
             place_block_defs(node) if node.is_a?(Prism::ModuleNode)
             body = lexical = node
           when Prism::SingletonClassNode, Prism::BlockNode, Prism::LambdaNode
+            note_object_defs(node)
             body = lexical = nil
           when Prism::CallNode then note_call(node, body)
           end
           node.rigor_each_child { |child| index(child, body, lexical) }
+        end
+
+        def note_object_defs(node)
+          return unless node.is_a?(Prism::SingletonClassNode) && !node.expression.is_a?(Prism::SelfNode)
+
+          statements = node.body.is_a?(Prism::StatementsNode) ? node.body.body : EMPTY
+          statements.each do |statement|
+            @object_defs[statement] = true if statement.is_a?(Prism::DefNode) && statement.receiver.nil?
+          end
         end
 
         def note_def(node, lexical)

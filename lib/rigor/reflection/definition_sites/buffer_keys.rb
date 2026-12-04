@@ -11,6 +11,9 @@ module Rigor
       # `:singleton`, or both).
       DefKey = Data.define(:owner, :name, :sides)
 
+      DYNAMIC_CONSTANT_SPELLINGS = %w[const_set autoload].freeze
+      private_constant :DYNAMIC_CONSTANT_SPELLINGS
+
       # Where a constant is read ({#lexical_place}): Ruby's `Module.nesting` there, innermost first, and whether
       # `self` is an instance of the innermost class (`:instance`) or the class object (`:singleton`).
       LexicalPlace = Data.define(:nesting, :side) do
@@ -75,15 +78,29 @@ module Rigor
 
       # Whether a call in a file that declares the class or module `owner` gives a constant named `segment` by a
       # literal `const_set` or `autoload`. A declaring file that is not read answers true: the call may be there.
+      #
+      # A file is parsed only where its bytes spell one of the two calls: a namespace is declared in hundreds of
+      # files, and nearly none of them holds either. The bytes are still the ones the bundle's digest names.
       def dynamic_constant_of?(owner, segment)
         class_contributors(owner).any? do |path, bundle, _local|
-          file = read(path, bundle)
-          file.nil? || file.dynamic_constant?(segment)
+          spelled = spells_dynamic_constant?(path, bundle)
+          spelled.nil? || (spelled && read(path, bundle).dynamic_constant?(segment))
         end
       end
 
-      # The `def`s of `name` written in a `class << expr` body for an `expr` the rows cannot name (a local): the
-      # singleton methods of an object, which answer ahead of its class's. `[sites, unread paths]`.
+      # Whether the bytes of `path` spell `const_set` or `autoload` at all, once per reader; nil for a file whose
+      # bytes are not the ones the bundle's digest names.
+      def spells_dynamic_constant?(path, bundle)
+        return @dynamic_sources[path] if @dynamic_sources.key?(path)
+
+        bytes = bytes_of(path)
+        fresh = !bytes.nil? && Digest::SHA256.hexdigest(bytes) == bundle[:digest]
+        @dynamic_sources[path] = fresh ? DYNAMIC_CONSTANT_SPELLINGS.any? { |call| bytes.include?(call) } : nil
+      end
+
+      # The receiverless `def`s of `name` written as direct statements of a `class << expr` body for an `expr` the
+      # rows cannot name (a local): the singleton methods of an object, which answer ahead of its class's.
+      # `[sites, unread paths]`. A `def self.x` in a `Class.new` block has such a row too and is not one.
       def object_singleton_defs(name)
         name = name.to_sym
         sites = []
@@ -97,8 +114,10 @@ module Rigor
           file = read(path, bundle)
           next unread << path if file.nil?
 
-          nodes = rows.filter_map { |from, to, *| file.def_at(from, to) }
-          sites.concat(nodes.map { |node| def_site(file, node, :unattributed_def) })
+          rows.each do |from, to, *|
+            node = file.def_at(from, to)
+            sites << def_site(file, node, :unattributed_def) if node && file.object_singleton_def?(node)
+          end
         end
         [sites, unread]
       end

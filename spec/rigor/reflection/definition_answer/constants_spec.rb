@@ -138,6 +138,14 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer::Constants do
       expect(RubyRun.stdout("#{source}puts F.allocate.x, F::Y\n")).to eq("File::Stat\nFile::Stat\n")
     end
 
+    # Review round 3 of #3662 — a project ancestor ahead of the RBS one owns the name first.
+    it "answers a project ancestor's constant that stands ahead of the RBS ancestor" do
+      text = "class F < File\n  class Stat; end\nend\nclass G < F\n  def x = Stat\nend\n"
+
+      expect(ask(text, "Stat")).to eq(["a.rb:2"])
+      expect(RubyRun.stdout("#{text}puts G.allocate.x\n")).to eq("F::Stat\n")
+    end
+
     it "answers the top-level class behind an RBS ancestor that does not declare the name" do
       expect(ask(source, "Stat")).to eq(["a.rb:1"])
       expect(RubyRun.stdout("#{source}puts G.new.x\n")).to eq("Stat\n")
@@ -187,6 +195,22 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer::Constants do
     it "refuses where the namespace autoloads the name from a file that is not the project's" do
       expect(ask("module Os\n  autoload :X, 'somegem/x'\n  def self.x = X\nend\nclass X; end\n", "X", nth: 1))
         .to eq(:site_unrecoverable)
+    end
+
+    # Review round 3 of #3662 — a declaring file is parsed for the call only where its bytes spell one: the fold
+    # parses each file once, and the reader parses `c.rb` a second time and `b.rb` never.
+    it "parses no declaring file whose bytes spell neither call" do
+      files = { "a.rb" => "class X; end\nmodule Os\n  def self.x = X\nend\n",
+                "b.rb" => "module Os\n  def self.other = 1\nend\n",
+                "c.rb" => "module Os\n  autoload :Y, 'somegem/y'\nend\n" }
+      parsed = []
+      allow(Prism).to receive(:parse).and_wrap_original do |original, source, **options|
+        parsed << File.basename(options.fetch(:filepath, "?"))
+        original.call(source, **options)
+      end
+
+      expect(ask(files)).to eq(["a.rb:1"])
+      expect(parsed.tally.values_at("b.rb", "c.rb")).to eq([1, 2])
     end
 
     it "refuses where another file that declares the namespace autoloads the name" do

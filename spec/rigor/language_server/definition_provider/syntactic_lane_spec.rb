@@ -378,6 +378,14 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
                             "x.method(:greet).source_location.last\n")).to eq("7\n11\n")
     end
 
+    # Review round 3 of #3662 — a top-level `def self.x` has the same row (the singleton side, no owner) and is the
+    # main object's.
+    it "leaves a top-level def self out of an instance-side answer" do
+      source = "class C\n  def greet = :c\n  def run = greet\nend\ndef self.greet = :main\n"
+
+      expect(ask(source, "greet", nth: 1)).to eq(["a.rb:2"])
+    end
+
     it "leaves an object's singleton def out of the class object's answer" do
       source = "class C\n  def self.greet = :s\n  def self.run = greet\nend\n" \
                "x = C.new\nclass << x\n  def greet = 1\nend\n"

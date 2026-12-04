@@ -630,7 +630,7 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
   unknown, else `no_definer`. A closed `method_missing` is not read yet.
 - **Ownerless `def`s.** A concern block's `def` joins on the side it lands on only. A `def` nested in a `def` of a
   class joins only where that class is an instance-side entry of the receiver's chain. Any other ownerless `def`
-  of the name joins. A `def` written in `class << expr` for an object joins an instance-side answer as
+  of the name joins. A receiverless `def` written directly in `class << expr` for an object joins an instance-side answer as
   `def expr.name` does: one on a local always, one on a constant that is no class where the set is tainted (it
   always is: such a method is an object extension).
 - **Ownerless rows.** A file holding an ownerless row of the name whose bytes moved refuses with `target_moved`. A

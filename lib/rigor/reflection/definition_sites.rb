@@ -99,6 +99,7 @@ module Rigor
         @renames = renames
         @source = source || ->(path) { File.read(path) }
         @files = {}
+        @dynamic_sources = {}
         @ownerless = {}
       end
 

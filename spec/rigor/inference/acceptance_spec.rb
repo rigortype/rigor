@@ -312,6 +312,49 @@ RSpec.describe Rigor::Inference::Acceptance do
       expect(accepts(union, right)).to be_maybe
     end
 
+    # #3515: a union is asked for the whole intersection, not only for each of the intersection's members, which
+    # no union member below accepts alone.
+    describe "an Intersection argument" do
+      def nel_string = Rigor::Type::Combinator.non_empty_lowercase_string
+
+      def narrower_intersection
+        c = Rigor::Type::Combinator
+        c.intersection(c.non_empty_string, c.lowercase_string, c.numeric_string)
+      end
+
+      def int_or(type) = Rigor::Type::Combinator.union(int_nominal, type)
+
+      it "is accepted by a union holding a member equal to it" do
+        expect(accepts(int_or(nel_string), nel_string)).to be_yes
+      end
+
+      it "is accepted by a union holding a supertype of it" do
+        expect(accepts(int_or(nel_string), narrower_intersection)).to be_yes
+      end
+
+      it "is accepted by an intersection that holds it" do
+        expect(accepts(nel_string, narrower_intersection)).to be_yes
+      end
+
+      it "is accepted in a covariant position of a tuple and a union" do
+        c = Rigor::Type::Combinator
+        param = c.tuple_of(int_nominal, int_or(nel_string))
+        arg = c.tuple_of(int_constant, c.union(int_constant, nel_string))
+        expect(accepts(param, arg)).to be_yes
+      end
+
+      it "is accepted as the element of a generic Array" do
+        c = Rigor::Type::Combinator
+        param = c.nominal_of("Array", type_args: [int_or(nel_string)])
+        expect(accepts(param, c.tuple_of(nel_string))).to be_yes
+      end
+
+      it "is still rejected by a union holding neither it nor a supertype" do
+        c = Rigor::Type::Combinator
+        expect(accepts(int_or(c.uppercase_string), nel_string)).to be_no
+      end
+    end
+
     it "self.accepts(Union[A,B]) requires every member to be accepted" do
       union = Rigor::Type::Combinator.union(int_nominal, str_nominal)
       expect(accepts(top, union)).to be_yes

@@ -2567,6 +2567,19 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  describe "fixtures/intersection_in_union_annotation/ — an intersection a union holds (#3515)" do
+    let(:harness) { harness_for("intersection_in_union_annotation") }
+
+    it "accepts the intersection as an argument and as a return; only the suppressed Symbol call is flagged" do
+      # The Symbol call carries `# rigor:disable argument-type-mismatch`, so a clean run proves the rule still
+      # reads the parameter and that nothing else fired.
+      flagged = harness.diagnostics.select do |d|
+        d.message.start_with?("argument type mismatch", "return-type mismatch")
+      end
+      expect(flagged).to be_empty
+    end
+  end
+
   describe "fixtures/param_extended/ — RBS::Extended rigor:v1:param: directive" do
     let(:harness) { harness_for("param_extended") }
 

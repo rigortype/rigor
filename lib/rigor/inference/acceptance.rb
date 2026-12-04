@@ -217,8 +217,15 @@ module Rigor
         # self.accepts(Intersection[Y, Z]) iff self accepts at least one Y_i. Disjunction across members
         # because the intersection is the meet of its members' value sets, so containment in any one member
         # implies containment of the whole intersection. Symmetric counterpart to `accepts_union_other`.
+        #
+        # A union or intersection self is also split first and each of its members asked for the whole
+        # intersection (#3515): `Integer | non-empty-lowercase-string` holds `non-empty-lowercase-string`, yet no
+        # union member accepts either of its members alone, and `non-empty-lowercase-string` holds
+        # `lowercase-string & non-empty-string & numeric-string` though neither of its members holds one of those
+        # alone. Each reading is a sufficient condition for containment, so the strongest answer wins.
         def accepts_intersection_other(self_type, intersection, mode)
           results = intersection.members.map { |m| accepts(self_type, m, mode: mode) }
+          results << accepts_one(self_type, intersection, mode) if compound?(self_type)
 
           if results.any?(&:yes?)
             Type::AcceptsResult.yes(mode: mode, reasons: "self accepts an intersection member")
@@ -231,6 +238,8 @@ module Rigor
             Type::AcceptsResult.no(mode: mode, reasons: "self rejects every intersection member")
           end
         end
+
+        def compound?(type) = type.is_a?(Type::Union) || type.is_a?(Type::Intersection)
 
         # self.accepts(Union[Y, Z]) iff self accepts every Y_i. Strict AND across members: any "no" turns the
         # whole result no, any "maybe" without a "no" gives maybe, all "yes" gives yes.

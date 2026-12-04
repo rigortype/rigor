@@ -259,7 +259,9 @@ RSpec.describe "a Const.new call in an effect summary" do
       runner, diagnostics = fresh_run
       rows = diagnostics.select { |d| d.rule == "effect.envelope-exceeded" && d.message.include?("SharedReceiver::") }
 
-      expect(rows.map(&:method_name)).to contain_exactly("node", "leaf", "direct")
+      expect(rows.map(&:method_name)).to contain_exactly("kid", "node", "leaf", "direct")
+      # The constructor's own ivar write through an implicit-self helper is still its own receiver's.
+      expect(runner.effect_table["SharedReceiver::Maker#box"].proven.to_a).to eq(["mutate.local"])
       expect(runner.effect_table["SharedReceiver::Maker#leaf"].proven.to_a).to eq(["mutate.self"])
       expect(runner.effect_table["SharedReceiver::Maker#node"].proven.to_a).to eq(["mutate.self"])
     end

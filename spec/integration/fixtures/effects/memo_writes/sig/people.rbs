@@ -20,6 +20,7 @@ module MemoWrites
     def compute: () -> Integer
     %a{pure} def push_paren: (Integer item) -> Array[Integer]
     %a{pure} def push_local: (Integer item) -> Array[Integer]
+    %a{pure} def push_bare: (Integer item) -> Array[Integer]
     %a{pure} def index_paren: (Symbol key) -> Integer
     %a{pure} def reflective_reset: () -> Integer
     %a{pure} def close!: () -> bool

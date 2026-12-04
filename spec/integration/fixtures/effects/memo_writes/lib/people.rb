@@ -71,6 +71,11 @@ module MemoWrites
       list << item
     end
 
+    def push_bare(item)
+      list = @k ||= []
+      list << item
+    end
+
     def index_paren(key)
       (@g ||= {})[key] = compute
     end

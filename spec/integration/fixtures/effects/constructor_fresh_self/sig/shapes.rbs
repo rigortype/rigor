@@ -33,7 +33,19 @@ module SharedReceiver
     def initialize: () -> void
   end
 
+  class Kid
+    def initialize: (Hub parent) -> void
+    private def attach: (Hub parent) -> nil
+  end
+
+  class Box
+    def initialize: (Integer value) -> void
+    private def store: (Integer value) -> Integer
+  end
+
   class Maker
+    %a{pure} def kid: (Hub hub) -> Kid
+    %a{pure} def box: () -> Box
     %a{pure} def node: (Hub hub) -> Node
     %a{pure} def leaf: () -> Leaf
     %a{pure} def direct: (Hub hub) -> nil

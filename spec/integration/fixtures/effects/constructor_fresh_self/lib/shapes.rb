@@ -65,7 +65,33 @@ module SharedReceiver
     end
   end
 
+  # The constructor reaches the shared object through an implicit-self helper: still another receiver's change.
+  class Kid
+    def initialize(parent)
+      attach(parent)
+    end
+
+    private
+
+    def attach(parent) = parent.add(self)
+  end
+
+  # The constructor writes its own ivar through an implicit-self helper: still its own receiver.
+  class Box
+    def initialize(value)
+      store(value)
+    end
+
+    private
+
+    def store(value)
+      @value = value
+    end
+  end
+
   class Maker
+    def kid(hub) = Kid.new(hub)
+    def box = Box.new(1)
     def node(hub) = Node.new(hub)
     def leaf = Leaf.new
     def direct(hub) = hub.add(1)

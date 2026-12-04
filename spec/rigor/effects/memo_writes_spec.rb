@@ -55,7 +55,7 @@ RSpec.describe "memoizing ivar writes under an effect envelope" do
   it "reports memoize-then-mutate, a reflective second write and a one-shot flag" do
     reported = result.last.map(&:method_name)
 
-    expect(reported).to include("push_paren", "push_local", "index_paren", "reflective_reset", "close!")
+    expect(reported).to include("push_paren", "push_local", "push_bare", "index_paren", "reflective_reset", "close!")
     expect(proven("Person#close!")).to eq(["mutate.self"])
   end
 
@@ -67,7 +67,8 @@ RSpec.describe "memoizing ivar writes under an effect envelope" do
 
   it "reports nothing beyond the rows these examples name" do
     expect(result.last.map(&:method_name)).to contain_exactly(
-      "touch", "cached_tags", "reset_too", "push_paren", "push_local", "index_paren", "reflective_reset", "close!",
+      "touch", "cached_tags", "reset_too", "push_paren", "push_local", "push_bare", "index_paren", "reflective_reset",
+      "close!",
       "push_after", "index_or", "reset_after", "counter", "shared"
     )
   end

@@ -17,6 +17,15 @@ module FreshSelf
     end
   end
 
+  # Reaches `Point#initialize` twice: through `super`, on its own `self`, and through `Point.new`. The `super`
+  # edge decides, so the self write stays `mutate.self`.
+  class Twin < Point
+    def initialize
+      super(1, 2)
+      Point.new(0, 0)
+    end
+  end
+
   class Shape
     def origin
       Point.new(0, 0)

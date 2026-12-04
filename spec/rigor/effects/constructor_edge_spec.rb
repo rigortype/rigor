@@ -214,6 +214,12 @@ RSpec.describe "a Const.new call in an effect summary" do
       expect(table["FreshSelf::Shape#bag"].proven.to_a).to eq(%w[mutate.instance mutate.local])
     end
 
+    it "keeps mutate.self for a caller that also reaches the #initialize through super" do
+      runner, = fresh_run
+
+      expect(runner.effect_table["FreshSelf::Twin#initialize"].proven.to_a).to eq(["mutate.self"])
+    end
+
     it "leaves an %a{pure} caller of a self-writing constructor silent, and reports one whose constructor " \
        "mutates its argument" do
       _, diagnostics = fresh_run

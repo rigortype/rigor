@@ -7,6 +7,10 @@ module FreshSelf
     def initialize: (Array[Symbol] list) -> void
   end
 
+  class Twin < Point
+    def initialize: () -> void
+  end
+
   class Shape
     %a{pure} def origin: () -> Point
     %a{pure} def bag: (Array[Symbol] list) -> Bag

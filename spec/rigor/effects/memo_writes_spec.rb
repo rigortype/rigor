@@ -65,10 +65,26 @@ RSpec.describe "memoizing ivar writes under an effect envelope" do
     expect(reported).to include("push_after", "index_or", "reset_after", "counter", "shared")
   end
 
+  # A memo write whose value is only returned, or read by a non-mutating call, is still a memo write.
+  it "tolerates a memo returned from an endless def, by `return`, or read through `freeze`" do
+    expect(proven("Person#endless_memo")).to eq(["mutate.self.memo"])
+    expect(proven("Person#returned_memo")).to eq(["mutate.self.memo"])
+    expect(proven("Person#frozen_memo")).to eq(["mutate.self.memo"])
+  end
+
+  # A method that mutates what a memoized accessor returned changes the receiver's own state: the memo tolerance
+  # does not cross the edge into a method that mutates a receiver of unknown owner. A plain read through a memo
+  # (`label`) is still tolerated.
+  it "reports mutation of a memoized accessor's result in another method" do
+    expect(result.last.map(&:method_name)).to include("subscribe", "store")
+    expect(proven("Person#subscribe")).to include("mutate.self")
+    expect(proven("Person#label")).to eq(["mutate.self.memo"])
+  end
+
   it "reports nothing beyond the rows these examples name" do
     expect(result.last.map(&:method_name)).to contain_exactly(
       "touch", "cached_tags", "reset_too", "push_paren", "push_local", "push_bare", "index_paren", "reflective_reset",
-      "close!",
+      "close!", "subscribe", "store",
       "push_after", "index_or", "reset_after", "counter", "shared"
     )
   end

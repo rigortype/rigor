@@ -104,3 +104,61 @@ module SharedReceiver
     def direct(hub) = hub.add(1)
   end
 end
+
+# #409 — a constructor's receiver mutation through an ivar is localized never, whatever the ivar holds: the ivar may
+# alias an object the caller or the process already shares.
+module IvarAlias
+  ITEMS = []
+
+  class Client
+    def initialize(options)
+      @options = options
+      @options[:timeout] ||= 30
+    end
+  end
+
+  class AliasConst
+    def initialize
+      @items = ITEMS
+      @items << self
+    end
+  end
+
+  class AliasArg
+    def initialize(list)
+      @list = list
+      @list << self
+    end
+  end
+
+  class Parts
+    def initialize
+      @list = []
+    end
+
+    def add(value)
+      @list << value
+      nil
+    end
+  end
+
+  # Mutates a part it just built: still reported, the conservative answer ADR-135 S7 owns.
+  class Composite
+    def initialize
+      @parts = Parts.new
+      @parts.add(1)
+    end
+  end
+
+  class Maker
+    def client(opts) = Client.new(opts)
+    def alias_const = AliasConst.new
+    def alias_arg(list) = AliasArg.new(list)
+    def composite = Composite.new
+
+    def control(opts)
+      opts[:timeout] ||= 30
+      opts
+    end
+  end
+end

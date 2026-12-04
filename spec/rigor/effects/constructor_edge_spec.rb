@@ -253,9 +253,24 @@ RSpec.describe "a Const.new call in an effect summary" do
         end
 
         expect(out.string).to match(/%a\{pure\}\n\s*def origin:/)
-        expect(out.string).not_to match(/%a\{pure\}\n\s*def (leaf|node):/)
+        expect(out.string).not_to match(/%a\{pure\}\n\s*def (leaf|node|client|alias_const|alias_arg):/)
         expect(out.string).to include("def leaf:")
       end
+    end
+
+    # A receiver mutation through an ivar is never localized, whatever the ivar holds: `@options` is the caller's
+    # hash, `@items` a shared constant, `@list` an argument. A part the constructor built and then mutates still
+    # reports too, and the message names the call that blocked the localization rather than the ivar write.
+    it "keeps every receiver mutation a constructor makes through its ivars" do
+      runner, diagnostics = fresh_run
+      rows = diagnostics.select { |d| d.rule == "effect.envelope-exceeded" && d.message.include?("IvarAlias::") }
+
+      expect(rows.map(&:method_name)).to contain_exactly("client", "alias_const", "alias_arg", "composite", "control")
+      expect(rows.find { |d| d.method_name == "client" }.message)
+        .to include("mutate.self (receiver-mutation via IvarAlias::Client#initialize)")
+      expect(rows.find { |d| d.method_name == "composite" }.message)
+        .to include("via IvarAlias::Composite#initialize → IvarAlias::Parts#add")
+      expect(runner.effect_table["IvarAlias::Maker#client"].proven.to_a).to include("mutate.self")
     end
 
     it "keeps a mutation of another receiver that a constructor makes, beside a direct one" do

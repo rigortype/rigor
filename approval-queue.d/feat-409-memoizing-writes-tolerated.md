@@ -33,6 +33,12 @@ whose value the method goes on to mutate or bind (`(@d ||= []) << x`, `list = (@
 an `instance_variable_set(:@x, …)` with a literal name counts as a write to `@x`, and a literal `true`, `false` or
 `nil` value (`@closed ||= true`) is a one-shot flag, which stays `mutate.self`.
 
+Round 3 (coordinator, 2026-12-05): a memo write whose value is returned (`def f = (@f ||= …)`, `return @h ||= …`)
+or read by a non-mutating call (`.freeze`) is a memo write again; and the tolerance does not cross a call edge into
+a method that mutates a receiver of unknown owner (`listeners << l` beside a memoizing `listeners`), which then
+reads `mutate.self`. That is the conservative rule; tracing the mutated receiver to the memoizing call was not
+taken.
+
 ## To undo
 
 Drop `mutate.self.memo` from `Envelope::TOLERATED` to report memo writes again while keeping the finer label, or

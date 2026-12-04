@@ -53,3 +53,36 @@ module SharedReceiver
     %a{pure} def direct: (Hub hub) -> nil
   end
 end
+
+module IvarAlias
+  ITEMS: Array[untyped]
+
+  class Client
+    def initialize: (Hash[Symbol, Integer] options) -> void
+  end
+
+  class AliasConst
+    def initialize: () -> void
+  end
+
+  class AliasArg
+    def initialize: (Array[untyped] list) -> void
+  end
+
+  class Parts
+    def initialize: () -> void
+    def add: (Integer value) -> nil
+  end
+
+  class Composite
+    def initialize: () -> void
+  end
+
+  class Maker
+    %a{pure} def client: (Hash[Symbol, Integer] opts) -> Client
+    %a{pure} def alias_const: () -> AliasConst
+    %a{pure} def alias_arg: (Array[untyped] list) -> AliasArg
+    %a{pure} def composite: () -> Composite
+    %a{pure} def control: (Hash[Symbol, Integer] opts) -> Hash[Symbol, Integer]
+  end
+end

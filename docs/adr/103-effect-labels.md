@@ -553,8 +553,9 @@ nothing a caller can observe", which a fill-once cache honours.
 1. A write to the receiver's own instance variable in the **memo shape** carries the label `mutate.self.memo`,
    not `mutate.self`. The memo shape is `@x ||= expr`, `@x = expr unless @x` (or `unless defined?(@x)`), and
    `return @x if @x` (or `if defined?(@x)`) followed by `@x = expr` in the same statement list. The write must be
-   a statement whose value the method reads on no further: `(@x ||= []) << item`, `list = (@x ||= [])` and
-   `(@x ||= {})[k] = v` mutate the memoized object in the same method and are not memo writes.
+   a statement or the method's return value (`def f = (@x ||= …)`, `return @x ||= …`), or the receiver of a call
+   that only reads it (`(@x ||= …).freeze`). Any other use may mutate the memoized object and is not a memo write:
+   `(@x ||= []) << item`, `(@x ||= {})[k] = v`, `list = (@x ||= [])`, an argument.
 2. It is classified **only** when every write to that ivar in the method is such a guarded write. A second,
    unguarded write (`@x = nil` on a reset path, `@x += 1`, a multiple assignment, or
    `instance_variable_set(:@x, …)` with a literal name) keeps every write to that ivar `mutate.self`. A singleton
@@ -563,7 +564,11 @@ nothing a caller can observe", which a fill-once cache honours.
    state, not a cache, and stays `mutate.self`; this exclusion is the #409 coordinator's decision by precedent
    (2026-12-05), recorded beside the owner's ruling.
 3. Every envelope tolerates `mutate.self.memo`, as it tolerates `mutate.local`, directly and when the label
-   reaches a caller along a call edge. The liskov check reads the same tolerance.
+   reaches a caller along a call edge. The liskov check reads the same tolerance. The tolerance does **not** cross
+   an edge into a method that mutates a receiver whose owner the scan cannot name (`unknown-ownership`): there the
+   memo label arrives as `mutate.self`, because `listeners << l` beside a memoizing `listeners` changes the
+   receiver's own state. This is the conservative form; tracing the mutated receiver back to the memoizing call
+   was not taken (#409 review, round 3).
 4. Nothing else the memoizing method does is excused: the memoized expression is scanned as usual, so a memoized
    file read still carries `io.fs.read` and a mutated argument still carries `mutate.instance`.
 5. `mutate.self.memo` is a **leaf under `mutate.self`**, so a bound written as `mutate.self` still admits it and
@@ -580,11 +585,14 @@ question this answers for one shape is the general one [ADR-135](135-mutable-val
 ADR-135 S7, which moves the effect system onto the mutation classifier in v0.6, may restate it.
 
 **The object `Const.new` allocates (same PR).** A `Const.new` edge runs `Const#initialize` on an object the caller
-just allocated and owns. Along that edge only, the constructor's own `mutate.self` — its direct ivar writes, and
-what its implicit-self and `super` callees do to that receiver — reaches the caller as `mutate.local`
-(`Effects::Propagator.localize`). A `mutate.self` that reached the constructor along a call on another receiver
-(`parent.add(self)`, `HUB.add(self)`) is that other object's and reaches the caller unchanged; the propagator
-tracks it as `foreign_self`. This lands, for constructors, the part of ADR-135 WD1 that says a fresh allocation is
+just allocated and owns. Along that edge only, and only when every `mutate.self` the constructor's closure carries
+is a plain ivar assignment (`@x = …`) made by its own body, an implicit-self helper or a `super`, the constructor
+reaches the caller as `mutate.local` (`Effects::Propagator.localize`). Any receiver mutation (`@x << …`,
+`@x[k] = …`, `@x.add(…)`), whatever the ivar holds, and any `mutate.self` that reached the constructor along a call
+on another receiver (`parent.add(self)`) keep the whole constructor `mutate.self` for the caller; the propagator
+tracks that as the `foreign_self` bit. So a composite constructor that mutates a part it just built
+(`@parts = Parts.new; @parts.add(1)`) keeps reporting: the conservative answer, by the #409 coordinator's decision
+(2026-12-05), which ADR-135 S7 owns. This lands, for constructors, the part of ADR-135 WD1 that says a fresh allocation is
 the frame's own, ahead of ADR-135 S7, which will read it from the classifier for every receiver.
 
 **Rejected.** *A sibling label `mutate.memo`.* A bound written as `mutate.self` would stop admitting the memo write

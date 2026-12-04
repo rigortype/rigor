@@ -18,6 +18,13 @@ module MemoWrites
     %a{pure} def reset_too: () -> Integer?
     def lazy: () -> String
     def compute: () -> Integer
+    %a{pure} def endless_memo: () -> Integer
+    %a{pure} def returned_memo: () -> Integer
+    %a{pure} def frozen_memo: () -> String
+    def listeners: () -> Array[untyped]
+    %a{pure} def subscribe: (untyped listener) -> nil
+    def cache: () -> Hash[untyped, untyped]
+    %a{pure} def store: (untyped key, untyped value) -> untyped
     %a{pure} def push_paren: (Integer item) -> Array[Integer]
     %a{pure} def push_local: (Integer item) -> Array[Integer]
     %a{pure} def push_bare: (Integer item) -> Array[Integer]

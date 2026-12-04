@@ -189,12 +189,28 @@ module Rigor
             declared: summary.declared,
             exhaustive: summary.exhaustive?, causes: Set.new(summary.causes),
             unclaimed: summary.unclaimed?,
-            # #409 — whether a `mutate.self` in this key's closure came along a call on ANOTHER receiver. Such a
-            # label keeps the callee's spelling, so it is not a change to this key's own receiver, and a
-            # constructor edge must not read it as `mutate.local`.
-            foreign_self: false
+            # #409 — whether a `mutate.self` in this key's closure is anything but a plain `@x = …` on its own
+            # receiver: a receiver mutation (`@x << …`, `@x[k] = …`, whatever `@x` holds), or a label that came
+            # along a call on ANOTHER receiver and keeps that callee's spelling. A constructor edge localizes only
+            # a constructor whose bit is clear.
+            foreign_self: kept_self?(summary),
+            # #409 — whether this method mutates a receiver whose owner the scan could not name (typically what
+            # a call returned, `listeners << l`). A memoizing write that reaches it along an edge may be the very
+            # object it changes, so the edge does not carry the memo tolerance: it arrives as `mutate.self`.
+            unknown_mutation: summary.causes.any? { |cause, _| cause == UNKNOWN_OWNERSHIP }
           }
         end
+      end
+
+      IVAR_ASSIGNMENT = "ivar-write"
+      UNKNOWN_OWNERSHIP = "unknown-ownership"
+      private_constant :IVAR_ASSIGNMENT, :UNKNOWN_OWNERSHIP
+
+      # A `mutate.self` in the direct summary from anything but an ivar assignment: the receiver-mutation
+      # origin, a catalogue row, or a declared bound.
+      def kept_self?(summary)
+        summary.bundles.any? { |origin, labels| labels.include?(SELF_MUTATION) && origin.name != IVAR_ASSIGNMENT } ||
+          summary.declared.include?(SELF_MUTATION)
       end
 
       # A worklist to a fixpoint. `state[key]` changing can only change the methods that CALL `key`, so a
@@ -255,9 +271,10 @@ module Rigor
         changed = absorb_foreign_self(target, source, relation)
         # Each lane is named literally rather than looped over an array: this runs once per edge per
         # visit, and a literal array of lane names would allocate one per call for nothing.
-        changed = true if join_lane(target, source, :proven, constructed: constructed)
-        changed = true if join_lane(target, source, :undischarged, constructed: constructed)
-        changed = true if join_lane(target, source, :declared, constructed: constructed)
+        unmemo = target[:unknown_mutation]
+        changed = true if join_lane(target, source, :proven, constructed: constructed, unmemo: unmemo)
+        changed = true if join_lane(target, source, :undischarged, constructed: constructed, unmemo: unmemo)
+        changed = true if join_lane(target, source, :declared, constructed: constructed, unmemo: unmemo)
         changed = true if absorb_bits(target, source)
         changed
       end
@@ -298,8 +315,9 @@ module Rigor
       # Joins one label lane in place along an edge, answering whether it moved. {LabelSet#join} returns
       # the receiver untouched when the source adds nothing, so a converged region costs a comparison and
       # no allocation at all.
-      def join_lane(target, source, lane, constructed: false)
+      def join_lane(target, source, lane, constructed: false, unmemo: false)
         incoming = constructed ? localize(source[lane]) : source[lane]
+        incoming = unmemo(incoming) if unmemo
         joined = target[lane].join(incoming)
         moved = joined != target[lane]
         target[lane] = joined if moved
@@ -318,6 +336,17 @@ module Rigor
         return set unless set.include?(SELF_MUTATION)
 
         LabelSet.new(set.to_a - [SELF_MUTATION] + [FRAME_MUTATION])
+      end
+
+      MEMO_MUTATION = "mutate.self.memo"
+      private_constant :MEMO_MUTATION
+
+      # #409 — the memo tolerance does not cross an edge into a method that mutates a receiver of unknown
+      # owner (see `unknown_mutation` in {seed}): the memoizing write arrives as `mutate.self`.
+      def unmemo(set)
+        return set unless set.include?(MEMO_MUTATION)
+
+        LabelSet.new(set.to_a - [MEMO_MUTATION] + [SELF_MUTATION])
       end
 
       def build_entries(summaries, edges, state)
@@ -341,7 +370,7 @@ module Rigor
                            :mark_unclaimed, :seed, :iterate,
                            :reverse_edges, :absorb, :join_lane, :localize, :build_entries,
                            :relation_set, :relation_of, :absorb_foreign_self, :self_mutation?,
-                           :record_relations, :absorb_bits
+                           :record_relations, :absorb_bits, :kept_self?, :unmemo
 
       # The class graph a run's collections describe, and the edge resolution over it. Built once per
       # propagation; every lookup is a Hash read.

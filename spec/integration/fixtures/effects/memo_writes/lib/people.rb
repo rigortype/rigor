@@ -85,6 +85,35 @@ module MemoWrites
       instance_variable_set(:@i, 2)
     end
 
+    # Memo writes whose value is only returned or read.
+    def endless_memo = (@em ||= compute)
+
+    def returned_memo
+      return @rm ||= compute
+    end
+
+    def frozen_memo
+      (@fm ||= compute.to_s).freeze
+    end
+
+    # A memoized accessor, and methods that mutate what it returns: the change is the receiver's own state.
+    def listeners
+      @listeners ||= []
+    end
+
+    def subscribe(listener)
+      listeners << listener
+      nil
+    end
+
+    def cache
+      @cache ||= {}
+    end
+
+    def store(key, value)
+      cache[key] = value
+    end
+
     # A one-shot flag is state, not a cache.
     def close!
       @closed ||= true

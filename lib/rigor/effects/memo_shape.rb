@@ -53,7 +53,7 @@ module Rigor
 
         by_name = Hash.new { |hash, name| hash[name] = [] }
         guarded = Set.new.compare_by_identity
-        collect(body, nil, nil, by_name, guarded)
+        collect(body, [], by_name, guarded)
         statement_guarded(body, guarded)
         by_name.each_value do |nodes|
           nodes.each { |node| found << node } if nodes.all? { |node| guarded.include?(node) }
@@ -61,24 +61,51 @@ module Rigor
         found
       end
 
-      def collect(node, parent, grandparent, by_name, guarded)
-        return if node.is_a?(Prism::DefNode) && !parent.nil?
+      # `ancestors` is the path from the body down to `node`'s parent, innermost last.
+      def collect(node, ancestors, by_name, guarded)
+        return if node.is_a?(Prism::DefNode) && !ancestors.empty?
 
         if WRITE_NODES.any? { |klass| node.is_a?(klass) }
           by_name[node.name] << node
-          memo = node.is_a?(Prism::InstanceVariableOrWriteNode) && memo_statement?(node, parent, grandparent)
+          memo = node.is_a?(Prism::InstanceVariableOrWriteNode) && memo_use?(node, ancestors) && !flag_value?(node.value)
           guarded << node if memo
         elsif (name = reflective_write_name(node))
           by_name[name] << node
         end
-        node.compact_child_nodes.each { |child| collect(child, node, parent, by_name, guarded) }
+        ancestors.push(node)
+        node.compact_child_nodes.each { |child| collect(child, ancestors, by_name, guarded) }
+        ancestors.pop
       end
 
-      # A memo write is a statement whose value nothing in the method reads on: not the receiver of a mutation
-      # (`(@d ||= []) << x`), not a local's value (`list = (@e ||= [])`), and not a parenthesised operand. A
-      # literal `true`, `false` or `nil` is a one-shot flag (`@closed ||= true`), which is state, not a cache.
-      def memo_statement?(node, parent, grandparent)
-        parent.is_a?(Prism::StatementsNode) && !grandparent.is_a?(Prism::ParenthesesNode) && !flag_value?(node.value)
+      # Methods on the memoized value that do not change it, so a call of one is still a read.
+      READS = %i[freeze frozen? dup clone itself to_s to_str to_sym inspect hash].to_set.freeze
+      private_constant :READS
+
+      # Whether the value of a memo write is only read: a statement, the method's return value (a final
+      # statement, `return @x ||= …`, an endless `def f = (@x ||= …)`), or the receiver of a call in {READS}.
+      # Everything else counts as a possible mutation and keeps the write `mutate.self`: the receiver of any other
+      # call (`(@d ||= []) << x`, `(@g ||= {})[k] = v`), a local's value (`list = (@e ||= [])`), an argument.
+      # Parentheses and the one-statement list inside them are looked through.
+      def memo_use?(node, ancestors)
+        child = node
+        index = ancestors.size - 1
+        while index >= 0
+          parent = ancestors[index]
+          case parent
+          when Prism::ParenthesesNode then nil
+          when Prism::StatementsNode
+            return true unless ancestors[index - 1].is_a?(Prism::ParenthesesNode) && index.positive?
+          when Prism::ArgumentsNode
+            return ancestors[index - 1].is_a?(Prism::ReturnNode) && index.positive?
+          when Prism::CallNode
+            return parent.receiver.equal?(child) && READS.include?(parent.name)
+          else
+            return false
+          end
+          child = parent
+          index -= 1
+        end
+        true
       end
 
       def flag_value?(value)
@@ -114,7 +141,7 @@ module Rigor
         end
       end
 
-      # A parenthesised list is an operand, not a run of statements, so it is skipped (see {memo_statement?}).
+      # A parenthesised list is an operand, not a run of statements, so it is skipped.
       def each_statements(node, parent, &)
         return unless node.is_a?(Prism::Node)
 

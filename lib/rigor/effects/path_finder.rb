@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "effect_table"
+require_relative "origin"
 
 module Rigor
   module Effects
@@ -61,7 +62,7 @@ module Rigor
           entry = table[trail.last]
           next if entry.nil?
 
-          origin = direct_origin(entry, label)
+          origin = direct_origin(entry, label, constructed: constructor_hop?(trail, label))
           if origin
             return Path.new(symbol: start, label: label, chain: trail.freeze,
                             origin: origin.name, origin_source: origin.source)
@@ -79,11 +80,29 @@ module Rigor
 
       # Which origin of this method's own summary carries the label. Sorted by rendering, so a method
       # coloured by two rows explains through the same one every time.
-      def direct_origin(entry, label)
-        entry.direct.bundles.find { |_origin, labels| labels.include?(label) }&.first
+      #
+      # #409 — past a constructor hop an `#initialize`'s own ivar assignment is not what carries `mutate.self` to
+      # the caller (the propagator localizes it), so the explanation looks past it for what blocked the
+      # localization: a receiver mutation, or the call on another receiver further down.
+      def direct_origin(entry, label, constructed: false)
+        entry.direct.bundles.find do |origin, labels|
+          labels.include?(label) && !(constructed && origin.source == Origin::CONSTRUCT && origin.name == IVAR_ASSIGNMENT)
+        end&.first
       end
 
-      private_class_method :walk, :direct_origin
+      IVAR_ASSIGNMENT = "ivar-write"
+      SELF_MUTATION = "mutate.self"
+      INITIALIZE_SUFFIX = "#initialize"
+      private_constant :IVAR_ASSIGNMENT, :SELF_MUTATION, :INITIALIZE_SUFFIX
+
+      # A hop into `#initialize` from a method that is not one is a `Const.new` edge; from another `#initialize`
+      # it is a `super`, whose receiver is the same object.
+      def constructor_hop?(trail, label)
+        label == SELF_MUTATION && trail.size >= 2 && trail.last.end_with?(INITIALIZE_SUFFIX) &&
+          !trail[-2].end_with?(INITIALIZE_SUFFIX)
+      end
+
+      private_class_method :walk, :direct_origin, :constructor_hop?
     end
   end
 end

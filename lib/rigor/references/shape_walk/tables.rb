@@ -206,10 +206,15 @@ module Rigor
 
         module_function
 
-        # True when `call` compiles its String arguments as Ruby: a string evaluator (ADR-132's seam), or a listed
-        # call on a listed receiver constant.
+        # True when `call` may compile its String arguments as Ruby: a string evaluator called directly, or through a
+        # sender or handle the seam reads (`send(:eval, …)`, `method(:eval).call(…)`, or a name no literal fixes,
+        # which may be one), or a listed call on a listed receiver constant.
         def code_consumer?(call)
-          return true if Source::ReflectiveCall::Spellings::STRING_EVALUATORS.include?(call.name)
+          evaluators = Source::ReflectiveCall::Spellings::STRING_EVALUATORS
+          return true if evaluators.include?(call.name)
+
+          invocation = Source::ReflectiveCall.invocation(call)
+          return true if invocation && evaluators.any? { |name| Source::ReflectiveCall.may_name?(invocation, name) }
 
           receiver = call.receiver
           return false unless receiver.is_a?(Prism::ConstantReadNode) || receiver.is_a?(Prism::ConstantPathNode)

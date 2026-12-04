@@ -5,6 +5,7 @@ require "tmpdir"
 require "rigor/analysis/reachability/scan"
 require "rigor/effects/collector"
 require "rigor/reflection/local_binding"
+require "rigor/references/shape_walk"
 require "rigor/sig_gen"
 require_relative "../../reflective_spelling_matrix"
 require_relative "../../spec_tmpdir"
@@ -116,6 +117,15 @@ module ReflectiveSpellingMatrix
          target: :local_variable_get, args: ":x",
          program: "%<prelude>sdef run(o, name, names, prefix, items)\n  x = 1\n  %<call>s\nend\n" do |source, _node|
     Rigor::Reflection::LocalBinding.index(Prism.parse(source).value).find { |binding| binding.name == :x }.reflective?
+  end
+
+  # Whether the occurrence scan reads a string argument as code a string evaluator compiles: the shapes of the
+  # ledger's claims on the word `label` (`ShapeWalk::Tables.code_consumer?`, read through `ShapeWalk#claims`).
+  column "rigor/references/shape_walk/tables.rb#code_consumer?",
+         target: :instance_eval, args: "\"label\"",
+         program: "%<prelude>sdef run(o, name, names, prefix, items)\n  %<call>s\nend\n" do |source, _node|
+    walk = Rigor::References::ShapeWalk.new(source, name: :label, stem: "label")
+    walk.claims.map { |claim| claim.shape.to_s }.sort
   end
 
   # What sig-gen writes for the reader of an ivar a writer the call may declare can store anything into.

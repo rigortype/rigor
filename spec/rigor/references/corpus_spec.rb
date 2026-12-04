@@ -57,7 +57,9 @@ RSpec.describe Rigor::References::Corpus do
     end
 
     it "reads any other text file, a shell script included, as text" do
-      expect(%w[README.md config/app.ini bin/setup].map { |rel| corpus.kind(rel, "#!/bin/sh\n") }).to all(eq(:text))
+      kinds = %w[README.md config/app.ini script/install].map { |rel| corpus.kind(rel, "#!/bin/sh\n") }
+
+      expect(kinds).to all(eq(:text))
     end
 
     it "answers nil for a binary file: a NUL byte in its first 8000 bytes" do

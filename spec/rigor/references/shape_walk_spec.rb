@@ -110,6 +110,13 @@ RSpec.describe Rigor::References::ShapeWalk do
         .to eq(["mention.string-eval"] * 2)
     end
 
+    it "reads an evaluator reached through a sender, a handle or a computed name as one, and another call as not" do
+      source = "send(:instance_eval, \"label\")\nmethod(:eval).call(\"label\")\nsend(name, \"label\")\n" \
+               "send(:puts, \"the label\")\n"
+
+      expect(claims(source).map { |_, shape, _, _| shape }).to eq(%i[string_eval string_eval string_eval string_word])
+    end
+
     it "refuses the words of an interpolated string a string evaluator compiles" do
       expect(claim("eval(\"label + \#{x}\")\n").last).to eq("mention.string-eval")
     end

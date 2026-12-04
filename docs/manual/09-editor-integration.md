@@ -397,7 +397,10 @@ a value of unknown type), and how many other files mention the name.
 The server's output log lists each one with its reason, as
 `lib/use.rb:2:17 call site.untyped-receiver`. A file you have edited
 but not saved, other than the one you asked from, is read as it is on
-disk, so its calls are left out with the reason `world.unsaved`. The
+disk, so its calls are left out with the reason `world.unsaved`. A
+name spelled in very many files (`to_s`, `call`) types at most a
+hundred of them per request; the calls in the rest are left out with
+the reason `world.incomplete`, so the request answers in seconds. The
 exact rules are in the
 [language-server specification](../internal-spec/language-server.md#references).
 

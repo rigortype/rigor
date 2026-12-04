@@ -823,6 +823,9 @@ than a missing one, and a missing one is counted.
   whose buffer is not its file's bytes is not an input of the request (ADR-124 WD2), and its open rows are
   `world.unsaved`.
 - A location MUST be converted with a line index over the bytes its row came from.
+- **The typing budget.** A request types at most 100 files (`ReferencesProvider::TYPING_BUDGET`), the cursor's
+  first, then in path order; a call row of a file past the budget is `world.incomplete`. Every other row of such a
+  file is decided as usual.
 
 ### The ledger's tier 2
 

@@ -150,7 +150,7 @@ module Rigor
         # ({PlaceCollector}), `[[], :singleton]` at the top level. The rows are in the walk's order, outermost
         # first, so of two rows of one range (a body that is one `def`) the later one is the inner.
         def place_at(offset)
-          holding = declaration_tables.fetch(2).select { |start, finish, *| start <= offset && offset <= finish }
+          holding = declaration_tables.fetch(2).select { |start, finish, *| offset.between?(start, finish) }
           _start, _finish, nesting, side = holding.reverse.min_by { |start, finish, *| finish - start }
           holding.empty? ? [EMPTY, :singleton] : [nesting, side]
         end

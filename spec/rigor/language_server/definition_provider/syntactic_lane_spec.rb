@@ -146,12 +146,25 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       expect(at("a.rb", "greet")).to eq(["b.rb:0:13"])
     end
 
-    it "answers under another open document's own URI when its bytes are the ones on disk" do
-      write("a.rb" => "class C\n  def run = greet\nend\n", "b.rb" => "class C\n  def greet = 1\nend\n")
-      open_document("b.rb")
+    # A client spells a URI its own way (`%20` for a space); the answer carries each document's URI as the client
+    # sent it, the request's own included.
+    it "answers under each open document's own URI when its bytes are the ones on disk" do
+      write("a b.rb" => "class C\n  def run = [greet, own]\n  def own = 2\nend\n",
+            "c d.rb" => "class C\n  def greet = 1\nend\n")
+      buffer, other = %w[a%20b.rb c%20d.rb].map { |name| "file://#{File.join(dir, name)}" }
+      buffer_table.open(uri: buffer, bytes: File.read(File.join(dir, "a b.rb")), version: 1)
+      buffer_table.open(uri: other, bytes: File.read(File.join(dir, "c d.rb")), version: 1)
 
-      expect(provide("a.rb", "greet")).to eq([{ uri: uri("b.rb"), range: { start: position(1, 6),
-                                                                           end: position(1, 11) } }])
+      expect(provider.provide(uri: buffer, line: 1, character: 13))
+        .to eq([{ uri: other, range: { start: position(1, 6), end: position(1, 11) } }])
+      expect(provider.provide(uri: buffer, line: 1, character: 20))
+        .to eq([{ uri: buffer, range: { start: position(2, 6), end: position(2, 9) } }])
+    end
+
+    it "answers a file that is not open under the URI of its path" do
+      write("a.rb" => "class C\n  def run = greet\nend\n", "c d.rb" => "class C\n  def greet = 1\nend\n")
+
+      expect(provide("a.rb", "greet").map { |location| location.fetch(:uri) }).to eq([uri("c d.rb")])
     end
   end
 
@@ -374,6 +387,16 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
 
       expect(provider.provide(uri: outside, line: 2, character: 12)).to be_nil
       expect(log.last).to eq("definition: null (no_target) for #{outside}")
+    end
+
+    it "logs no_target for a constant and a header in a buffer outside the project" do
+      write("a.rb" => "class Lone; end\n")
+      outside = "file:///rigor-definition-lane/outside.rb"
+      buffer_table.open(uri: outside, bytes: "class Lone\n  def self.make = Lone\nend\n", version: 1)
+
+      expect([provider.provide(uri: outside, line: 0, character: 7),
+              provider.provide(uri: outside, line: 1, character: 19)]).to eq([nil, nil])
+      expect(log).to eq(["definition: null (no_target) for #{outside}"] * 2)
     end
 
     it "names only reasons of the internal spec's closed list" do

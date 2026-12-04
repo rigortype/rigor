@@ -83,10 +83,11 @@ RSpec.describe "Rigor::Reflection::DefinitionSites reads for a position" do
   end
 
   it "names a compact header the fold re-anchored by the name the fold keys it under" do
-    made = project("module Wrap\n  module Outer; end\n  class Outer::Leaf\n    def greet = 1\n  end\nend\n")
+    made = project("class Outer; end\nmodule Wrap\n  class Outer::Leaf\n    def greet = 1\n  end\nend\n")
     leaf = made.sites.declared_name(made.path("a.rb"), *range_of(made, "class Outer::Leaf"))
 
-    expect(leaf).to eq("Wrap::Outer::Leaf")
+    expect(made.fold.renames).to eq("Wrap::Outer::Leaf" => "Outer::Leaf")
+    expect(leaf).to eq("Outer::Leaf")
     expect(def_key(made, "def greet").fetch(:owner)).to eq(leaf)
     expect(made.sites.header_sites(leaf).status).to eq(:whole)
   end
@@ -104,7 +105,7 @@ RSpec.describe "Rigor::Reflection::DefinitionSites reads for a position" do
     end
 
     it "reads a header's own path and superclass outside the body the header opens" do
-      expect(place("module A\n  class B < X\n  end\nend\n").nesting).to eq(["A"])
+      expect(place("module A\n  class B < X\n    def m = 1\n  end\nend\n").nesting).to eq(["A"])
     end
 
     it "keeps the enclosing entries under a rooted header, and pushes nothing for a block or a class <<" do

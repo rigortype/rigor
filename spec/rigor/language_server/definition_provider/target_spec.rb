@@ -42,6 +42,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Target do
                "A::K, x = 1, 2\n"]
 
       expect(forms.map { |source| target(source, "K") }).to all(have_attributes(header: false))
+      expect(target("K = 1\n", "= 1")).to be_nil
       expect(target("A::K = 1\n", "A")).to be_a(described_class::Constant)
       expect(target("K = Other\n", "Other")).to be_a(described_class::Constant)
     end

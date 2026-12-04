@@ -47,8 +47,9 @@ module Rigor
         node = file.def_at(start, finish)
         return nil if node.nil?
 
+        # A row with no side has no owner either, and a top-level `def` has a side and no owner.
         _from, _to, name, kind, owner = range_rows(bundle).find { |from, to, *| from == start && to == finish }
-        return nil if kind.nil? || owner.nil?
+        return nil if owner.nil?
 
         copied = handle_table(bundle, :singleton).dig(owner, name)
         sides = kind == :both || (kind == :instance && copied && file.strict_def(copied).equal?(node))

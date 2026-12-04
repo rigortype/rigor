@@ -130,6 +130,14 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
       expect(constant_lines(made, "A::X", "C")).to eq(["a.rb:1"])
     end
 
+    it "refuses a binding no one name stands behind" do
+      sig = "module Deep\n  LIMIT: Integer\nend\nmodule Shapes\n  include Deep\nend\n"
+      made = project("class LIMIT; end\nclass Drawing\n  include Shapes\nend\n", sig: sig)
+
+      expect(constant_lines(made, "LIMIT", "Drawing")).to eq(:site_unrecoverable)
+      expect(constant_lines(made, "LIMIT", "Drawing", rooted: true)).to eq(["a.rb:1"])
+    end
+
     it "refuses a path whose tail an ancestor of its head owns" do
       made = project("module P\n  class Base; class Leaf; end; end\n  class A < Base; end\nend\n")
 

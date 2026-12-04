@@ -48,6 +48,15 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(RubyRun.stdout("#{source}p R.new.run\n")).to eq("2\n")
     end
 
+    it "leaves nil out of a safe navigation, where a project method on nil would otherwise join" do
+      source = "class NilClass\n  def greet = 0\nend\nclass C\n  def greet = 1\nend\nclass R\n  def run\n    " \
+               "c = C.new if ENV['Q']\n    [c&.greet, c.greet, nil&.greet]\n  end\nend\n"
+
+      expect(ask(source, "greet", nth: 2)).to eq(["a.rb:5"])
+      expect(ask(source, "greet", nth: 3)).to eq(["a.rb:2", "a.rb:5"])
+      expect(ask(source, "greet", nth: 4)).to eq(:no_definer)
+    end
+
     it "contributes nothing for nil, by safe navigation and as a union member whose set is a closed absence" do
       source = "class C\n  def greet = 1\nend\nclass R\n  def run\n    c = C.new if ENV['Q']\n    " \
                "[c&.greet, c.greet]\n  end\nend\n"
@@ -70,6 +79,33 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(ask("class C\n  def initialize = nil\nend\nC.new\n", "new")).to eq(["a.rb:2"])
       expect(ask("class Base\n  def initialize = nil\nend\nclass C < Base; end\nC.new\n", "new")).to eq(["a.rb:2"])
       expect(ask("class C\nend\nclass C\nend\nC.new\n", "new")).to eq(["a.rb:1", "a.rb:3"])
+    end
+
+    # F-11 on Redmine: `IssueQuery#build_from_params` over `Query#build_from_params` for a receiver typed `Query`.
+    it "lists what a project subclass defines ahead of the receiver's class, where the receiver may be one" do
+      source = "class Base\n  def greet = 1\n  def run = self.greet\n  def lone = self.only_sub\nend\n" \
+               "class Sub < Base\n  def greet = 2\n  def only_sub = 3\nend\nclass R\n  " \
+               "def initialize = @b = Base.new\n  def run = [@b.greet, Base.new.greet]\nend\n"
+
+      expect(ask(source, "greet", nth: 1)).to eq(["a.rb:2", "a.rb:7"])
+      expect(ask(source, "only_sub", nth: 0)).to eq(["a.rb:8"])
+      expect(ask(source, "greet", nth: 3)).to eq(["a.rb:2", "a.rb:7"])
+      expect(ask(source, "greet", nth: 4)).to eq(["a.rb:2"])
+    end
+
+    it "refuses where a subclass may define the name out of the tables' sight" do
+      source = "class Base\n  def greet = 1\n  def run = self.greet\nend\nclass Sub < Base\n  include SomeGem\nend\n"
+
+      expect(ask(source, "greet", nth: 1)).to eq(:external_unknown)
+    end
+
+    # F-11 on Redmine: `alias_attribute :name, :lastname` in `Group` ahead of `Principal#name`.
+    it "refuses where a class macro names the method ahead of the def that would answer" do
+      source = "class Base\n  def name = 1\nend\nclass Group < Base\n  delegate :name, to: :inner\nend\n" \
+               "class R\n  def run = Group.new.name\nend\n"
+
+      expect(ask(source, "name", nth: 2)).to eq(:site_unrecoverable)
+      expect(ask(source.sub("Group.new", "Base.new"), "name", nth: 2)).to eq(["a.rb:2"])
     end
 
     it "reads a core class's own methods from its signature" do
@@ -95,6 +131,14 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(ask(source.sub("module_function\n", ""), "helper", nth: 1)).to eq(["a.rb:2"])
     end
 
+    it "answers both sides for self in a module that extends itself, explicit or in a block" do
+      source = "module ES\n  extend self\n  def helper = 1\n  def self.helper = 2\n  def run = self.helper\n  " \
+               "def each_run = [1].each { helper }\nend\n"
+
+      expect(ask(source, "helper", nth: 2)).to eq(["a.rb:3", "a.rb:4"])
+      expect(ask(source, "helper", nth: 3)).to eq(["a.rb:3", "a.rb:4"])
+    end
+
     it "answers a class macro called in a class body" do
       expect(ask("class Base\n  def self.macro = 1\nend\nclass C < Base\n  macro\nend\n", "macro", nth: 1))
         .to eq(["a.rb:2"])
@@ -113,7 +157,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
     it "logs opaque_receiver for a local its scope extends, opens the singleton class of, or defines a method on" do
       widenings = ["x.extend(Loud)", "class << x\n      def greet = 3\n    end", "def x.greet = 3",
                    "x.define_singleton_method(:greet) { 3 }", "x.singleton_class.include(Loud)",
-                   "x.instance_eval { 3 }"]
+                   "x.instance_eval { 3 }", "x.instance_exec { 3 }"]
       sources = widenings.map do |widening|
         "module Loud\n  def greet = 2\nend\nclass C\n  def greet = 1\nend\nclass R\n  def run\n    x = C.new\n    " \
           "#{widening}\n    x.greet\n  end\nend\n"

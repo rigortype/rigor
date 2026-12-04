@@ -345,8 +345,10 @@ for it, and answers as above for that class. When the receiver may be
 one of several classes (`user || guest`), every class's method is
 listed; a class on which the method is missing contributes its
 `method_missing`, if the project defines one, and `nil` contributes
-nothing. On `Foo.new` it jumps to the project's `Foo.new` if there is
-one, else to `initialize`, else to the class itself.
+nothing. Since `user` may hold an instance of a subclass, the list
+also holds the method of each project subclass that overrides it. On
+`Foo.new` it jumps to the project's `Foo.new` if there is one, else to
+`initialize`, else to the class itself.
 
 Rigor gives no answer where it cannot stand behind every candidate. A
 single wrong jump would look the same as a right one, so these cases
@@ -373,15 +375,15 @@ answer nothing:
   (`unknown_self`); a block of a core iterator like `each`, `map` or
   `times` keeps `self` and is answered;
 - a method a plugin supplies, such as a model's column reader or an
-  association (`generated`);
+  association (`generated`), and one a class macro such as `delegate`
+  or `alias_attribute` defines ahead of a `def` (`site_unrecoverable`);
 - a file with a syntax error, and a file whose server copy has fallen
   out of step with the editor's.
 
 Each case is logged with its reason in the server's output
-(`definition: null (no_definer) for …`). The answer is for the class
-the receiver's type names, and for a self call the class the `def` is
-written in: a method that a subclass or an including class overrides
-is not listed. For a class or a method the
+(`definition: null (no_definer) for …`). The answer for a call without
+a receiver is for the class the `def` is written in: a method that a
+subclass or an including class overrides is not listed. For a class or a method the
 server reads the project's files as they are on disk, and the open file
 as it is in the editor. The exact rules are in the
 [language-server specification](../internal-spec/language-server.md#definition).

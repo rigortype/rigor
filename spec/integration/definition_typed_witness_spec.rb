@@ -27,7 +27,7 @@ RSpec.describe "definition witness (typed lane)" do
   # or the lexical `self` names.
   it "refuses only where Ruby enters a method the static class does not name" do
     static = { "ty2_extend_local" => "a.rb:2", "ty2_singleton_def_local" => "a.rb:1", "ty2_extend" => "a.rb:2",
-               "rebinding_block" => "a.rb:3", "included_block_def" => "a.rb:6" }
+               "rebinding_block" => "a.rb:3", "included_block_def" => "a.rb:6", "macro_ahead" => "a.rb:1" }
 
     callees = DefinitionTypedWitness::FIXTURES.select { |each| static.key?(each.id) }.to_h do |each|
       [each.id, DefinitionTypedWitness.ruby_callees(each)]

@@ -53,7 +53,10 @@ module Rigor
         # Where `Foo.new` falls through to `initialize`, and `initialize` to the class's own sites: no project
         # definer answers.
         UNANSWERED = %i[no_definer rbs_site_unavailable].freeze
-        private_constant :WIDENING_CALLS, :SELF_READS, :UNANSWERED
+        # The types whose value is of exactly the class they name, and the receivers that name a class object.
+        EXACT_TYPES = [Type::Constant, Type::Tuple, Type::HashShape].freeze
+        CONSTANTS = [Prism::ConstantReadNode, Prism::ConstantPathNode].freeze
+        private_constant :WIDENING_CALLS, :SELF_READS, :UNANSWERED, :EXACT_TYPES, :CONSTANTS
 
         # @param files — the request's {Files}.
         def initialize(path:, entry:, files:, project_context:)
@@ -140,11 +143,8 @@ module Rigor
             return Answer.refusal(:unknown_self) if self_read?(base) && !self_known?
             return Answer.refusal(:opaque_receiver) if widened_local?(base)
 
-            members = members_of(@index[receiver].type_of(receiver))
-            return Answer.refusal(:opaque_receiver) if members.nil?
-            return Answer.refusal(:no_definer) if members.empty?
-
-            members
+            # A receiver that is always `nil` under `&.` leaves no member, and the union of none is `no_definer`.
+            members_of(@index[receiver].type_of(receiver)) || Answer.refusal(:opaque_receiver)
           end
 
           # The classes a receiver of `type` may be, or nil when one member names none. `x&.m` never calls `m` on
@@ -178,9 +178,26 @@ module Rigor
 
           def member_answer(class_name, sides, type, refined)
             return Answer.refusal(:generated) if generated?(type)
-            return new_answer(class_name, refined) if constructor?(sides)
+            return new_answer(class_name, type, refined) if constructor?(sides)
 
-            Answer.for_method(class_name, @call.name, sides, scope: @scope, sites: @sites, refined: refined)
+            own = Answer.for_method(class_name, @call.name, sides, scope: @scope, sites: @sites, refined: refined)
+            descendants(own, class_name, @call.name, sides, type)
+          end
+
+          # An answer widened by what a project subclass or includer of `class_name` defines ahead of it, where the
+          # receiver may be one: a receiver written with one (`x.greet`, `self.greet`) whose value is not of exactly
+          # its class. A constant is the class object it names, a literal and `Foo.new` an instance of exactly
+          # `Foo`, and an implicit-self call is answered for the class of its `def`, as the syntactic lane answers it.
+          def descendants(answer, class_name, name, sides, type)
+            return answer if @call.receiver.nil? || exact?(@call.receiver, type)
+
+            Answer.with_descendants(answer, class_name, name, sides, scope: @scope, sites: @sites)
+          end
+
+          def exact?(receiver, type)
+            return true if EXACT_TYPES.any? { |kind| type.is_a?(kind) } || CONSTANTS.include?(receiver.class)
+
+            receiver.is_a?(Prism::CallNode) && receiver.name == :new && CONSTANTS.include?(receiver.receiver.class)
           end
 
           # Whether a plugin supplies the member of `type`: the typer's own plugin tiers answer the name on it.
@@ -195,12 +212,14 @@ module Rigor
 
           # `Foo.new`: a project `self.new` where one answers; else `initialize`; else, where no project definer
           # answers that either, the class's own sites.
-          def new_answer(class_name, refined)
+          def new_answer(class_name, type, refined)
             own = Answer.for_method(class_name, :new, [:singleton], scope: @scope, sites: @sites, refined: refined)
+            own = descendants(own, class_name, :new, [:singleton], type)
             return own unless UNANSWERED.include?(own.reason)
 
             initializer = Answer.for_method(class_name, :initialize, [:instance], scope: @scope, sites: @sites,
                                                                                   refined: refined)
+            initializer = descendants(initializer, class_name, :initialize, [:instance], type)
             return initializer unless UNANSWERED.include?(initializer.reason)
 
             Answer.for_declaration(class_name, sites: @sites)

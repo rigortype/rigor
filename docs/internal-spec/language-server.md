@@ -709,6 +709,10 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
   unknown, else `no_definer`. Where the class is one RBS knows, a set with no hit is `rbs_site_unavailable` when
   its declaration holds the name (a project reopening of a core class records only the reopening's methods), and
   where it is neither the project's nor RBS's, `external_unknown`.
+- **A class macro ahead.** Where a project entry of the chain ahead of the first hit names the method in a call no
+  table reads as a definer (a class macro with a literal name: `delegate :name`, `alias_attribute :name, :other`),
+  the answer is `site_unrecoverable`: Ruby calls what the macro defines, whose site only the member reader can
+  give.
 - **A closed absence.** A `no_definer` set is a closed absence where nothing may define the name out of the tables'
   sight: no taint, no `def` of the name discovery files under no owner, and no external entry that may answer. An
   object extension cannot reach an instance of `NilClass`, `TrueClass`, `FalseClass`, `Integer`, `Float` or
@@ -817,8 +821,14 @@ read as the syntactic lane reads them. A buffer the fold did not read answers `n
 - **A plugin's member.** Where a plugin answers the name on the member's type (the typer's synthetic-method and
   `dynamic_return` tiers, `MethodDispatcher.plugin_member_answers?`), the answer is `generated`: the tables hold no
   such member, so a project `def` of the name further up the chain is not what Ruby calls.
-- **The static class.** A member's answer is for the class its type names. A `def` a subclass of that class, or an
-  includer of that module, overrides is not part of the answer.
+- **Subclasses and includers.** A receiver written with one (`x.greet`, `self.greet`) may be an instance of a
+  project subclass of the class its type names, or of an includer of the module, so the member's answer also holds
+  every definer such a class or module puts ahead of it on its chain (`DefinitionAnswer.with_descendants`); a
+  member on which the name is a closed absence answers those alone. Where one of them is an external entry that
+  may define the name, or an entry a class macro names it on, the answer is that refusal. A receiver whose value is
+  of exactly its class is not widened: a constant (the class object it names), a literal, and `Foo.new` on a
+  constant. An implicit-self call is answered for the class of its `def`, as the syntactic lane answers it, and a
+  `def` an includer or a subclass overrides is not part of that answer.
 
 *Implementation:* `Rigor::LanguageServer::DefinitionProvider` (`SyntacticLane`, `TypedLane`, `Target`, `Files`),
 `Rigor::Reflection::DefinitionAnswer`, `Rigor::Reflection::DefinitionSites`, `Rigor::Reflection::LocalBinding`,

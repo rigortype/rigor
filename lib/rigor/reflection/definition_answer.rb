@@ -153,6 +153,7 @@ module Rigor
         blocked = tail.is_a?(Symbol) ? tail : external_refusal(set, scope, sites)
         return refusal(blocked, set) if blocked
         return Absence.no_hit(definers, chain, name, scope) if set.hits.empty? && tail.empty?
+        return refusal(:site_unrecoverable, set) if Overrides.macro_ahead?(chain, first_hit(set, chain), name, scope)
 
         keys = definers.targets | tail
         keys |= tainted_candidates(chain, name, scope, sites) unless set.tainted.empty?
@@ -285,6 +286,33 @@ module Rigor
         chain.entries.any? { |entry| entry.name == owner && entry.side == :instance }
       end
 
+      # The index of the set's first hit on `chain`, or the chain's length where it has none.
+      def first_hit(set, chain) = set.hits.map(&:index).min || chain.entries.size
+
+      # #143 S4 — `answer` for a receiver whose class may be a project subclass or includer of `class_name`: its
+      # sites and the sites of every definer such a class puts ahead of `class_name` on one of `sides`
+      # ({Overrides.descendants}), or the reason one of them yields none. A refusal stands, but a closed absence:
+      # the static class lacks the name, and an instance of a subclass that defines it is the one that runs.
+      def with_descendants(answer, class_name, name, sides, scope:, sites:)
+        return answer if answer.refused? && !closed_absence?(answer)
+
+        keys = sides.flat_map do |side|
+          found = Overrides.descendants(class_name.to_s, name.to_sym, side, scope)
+          return refusal(found) if found.is_a?(Symbol)
+
+          found
+        end
+        return answer if keys.empty?
+
+        extra = keys.uniq.flat_map do |key|
+          read = key_sites(key, scope, sites)
+          return refusal(read) if read.is_a?(Symbol)
+
+          read
+        end
+        Answer.new(sites: ordered(answer.sites + extra), reason: nil, tainted: answer.tainted, closed: false)
+      end
+
       # A key's whole site set, or the reason it is not one. The singleton key of a module that extends itself is
       # in no file's rows: its `def` is the instance key's.
       def key_sites(key, scope, sites)
@@ -305,7 +333,7 @@ module Rigor
       end
 
       private_class_method :side_answer, :chain_answer, :tainted_candidates, :constant_objects, :refined_on_chain?,
-                           :external_refusal, :tail_definers, :rootless?, :missing,
+                           :external_refusal, :tail_definers, :rootless?, :missing, :first_hit,
                            :candidate_sites, :ownerless_sites, :on_chain?, :key_sites, :ordered, :binding_absence
     end
   end
@@ -313,3 +341,4 @@ end
 
 require_relative "definition_answer/constants"
 require_relative "definition_answer/absence"
+require_relative "definition_answer/overrides"

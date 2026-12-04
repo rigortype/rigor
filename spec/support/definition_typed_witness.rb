@@ -18,9 +18,9 @@ module DefinitionTypedWitness
   module_function
 
   # A fixture of one file, `a.rb`; `options` are `nth`, `offset` and `prelude`.
-  def fixture(id, needle, drive, expect, source, **options)
+  def fixture(id, needle, drive, expect, source, **)
     Fixture.new(id: id, files: { "a.rb" => source }, needle: needle, drive: drive, expect: expect, nth: -1,
-                offset: 0, prelude: nil, **options)
+                offset: 0, prelude: nil, **)
   end
 
   # What the provider answers: `["a.rb:line", ...]` or the refusal reason.
@@ -82,6 +82,7 @@ module DefinitionTypedWitness
   end
 
   CONCERN = DefinitionWitnessFixtures::CONCERN_PRELUDE
+  DELEGATE = DefinitionWitnessFixtures::DELEGATE
 
   # The fixtures, each with the methods Ruby enters from its call as the truth.
   FIXTURES = [
@@ -156,6 +157,28 @@ module DefinitionTypedWitness
 
         def helper = :u
         def run = [1].map { helper }
+      end
+    RUBY
+    # `self` in a superclass's `def` is an instance of whichever subclass ran it: Ruby calls the subclass's override.
+    fixture("subclass_override", "greet", "Base.new.run; Sub.new.run", :holds, <<~RUBY),
+      class Base
+        def greet = :base
+        def run = self.greet
+      end
+      class Sub < Base
+        def greet = :sub
+      end
+    RUBY
+    # A class macro names the method on the receiver's class, ahead of the superclass's `def` (`alias_attribute`
+    # on a Rails model, here a `delegate` stand-in).
+    fixture("macro_ahead", "name", "R.new.run", :site_unrecoverable, <<~RUBY, prelude: DELEGATE),
+      class Base; def name = :base; end
+      class Group < Base
+        delegate :name, to: :inner
+        def inner = Struct.new(:name).new(:inner)
+      end
+      class R
+        def run = Group.new.name
       end
     RUBY
     # `ty2` — the local's own scope mixes a module into its singleton class, and Ruby calls the module's method.

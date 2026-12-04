@@ -153,6 +153,44 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
     end
   end
 
+  describe "the definers ahead of a set's own" do
+    it "refuses where a class macro names the method on an entry ahead of the first hit" do
+      made = project("class Base\n  def name = 1\nend\nclass Group < Base\n  alias_attribute :name, :lastname\nend\n" \
+                     "class Plain < Base\nend\n")
+
+      expect(method_lines(made, "Group", :name)).to eq(:site_unrecoverable)
+      expect(method_lines(made, "Plain", :name)).to eq(["a.rb:2"])
+    end
+
+    it "widens an answer with what a subclass or an includer puts ahead of the class, on the side asked" do
+      made = project("module M\n  def greet = 1\nend\nclass Base\n  include M\n  def self.make = 2\nend\n" \
+                     "class Sub < Base\n  def greet = 3\n  def self.make = 4\nend\nclass Other\n  def greet = 5\nend\n")
+      widened = lambda do |owner, name, side|
+        own = described_class.for_method(owner, name, [side], scope: made.scope, sites: made.sites)
+        made.lines(described_class.with_descendants(own, owner, name, [side], scope: made.scope, sites: made.sites))
+      end
+
+      expect(widened.call("Base", :greet, :instance)).to eq(["a.rb:2", "a.rb:9"])
+      expect(widened.call("M", :greet, :instance)).to eq(["a.rb:2", "a.rb:9"])
+      expect(widened.call("Base", :make, :singleton)).to eq(["a.rb:6", "a.rb:10"])
+      expect(widened.call("Sub", :greet, :instance)).to eq(["a.rb:9"])
+    end
+
+    it "answers a subclass's definer where the class lacks the name, and keeps a refusal" do
+      made = project("class Base\nend\nclass Sub < Base\n  def greet = 1\nend\nclass Gem < Base\n  include SomeGem\nend\n")
+      own = described_class.for_method("Base", :greet, [:instance], scope: made.scope, sites: made.sites)
+      lacking = project("class Base\nend\nclass Sub < Base\n  def greet = 1\nend\n")
+      bare = described_class.for_method("Base", :greet, [:instance], scope: lacking.scope, sites: lacking.sites)
+
+      expect(lacking.lines(described_class.with_descendants(bare, "Base", :greet, [:instance], scope: lacking.scope,
+                                                                                               sites: lacking.sites)))
+        .to eq(["a.rb:4"])
+      expect(described_class.with_descendants(own, "Base", :greet, [:instance], scope: made.scope,
+                                                                                sites: made.sites).reason)
+        .to eq(:external_unknown)
+    end
+  end
+
   describe ".union" do
     def answer(made, owner, name)
       described_class.for_method(owner, name, [:instance], scope: made.scope, sites: made.sites)

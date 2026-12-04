@@ -55,6 +55,11 @@ RSpec.describe Rigor::Inference::ScopeIndexer::MixinConstantArguments do
       expect(includes("class C\n  H = Polite\n  H, y = 1, 2\n  include H\nend\n")).to eq("C" => ["H"])
     end
 
+    it "keeps the name of a constant a path write writes too, and when a path write rebinds the reference" do
+      expect(includes("class C\n  H = Polite\n  self::H = Loud\n  include H\nend\n")).to eq("C" => ["H"])
+      expect(includes("class C\n  H = Polite\n  self::Polite = Loud\n  include H\nend\n")).to eq("C" => ["H"])
+    end
+
     it "keeps the name of a constant the file passes to `remove_const`" do
       expect(includes("class C\n  H = Polite\n  include H\nend\nC.send(:remove_const, :H)\n")).to eq("C" => ["H"])
       expect(includes("class C\n  H = Polite\n  include H\n  remove_const :H\nend\n")).to eq("C" => ["H"])
@@ -104,8 +109,8 @@ RSpec.describe Rigor::Inference::ScopeIndexer::MixinConstantArguments do
     end
 
     it "declines an array holding anything but a constant reference, and an empty one" do
-      expect(tables("class C\n  MODS = [A, b].freeze\n  include(*MODS)\nend\n").fetch(:unpositioned))
-        .to eq("C" => unnamed)
+      expect(tables("class C\n  MODS = [A, b].freeze\n  include(*MODS)\nend\n"))
+        .to include(includes: {}, unpositioned: { "C" => unnamed })
       expect(tables("class C\n  MODS = [].freeze\n  include(*MODS)\nend\n").fetch(:unpositioned))
         .to eq("C" => unnamed)
     end

@@ -42,5 +42,5 @@ false-positive rule allows.
 
 ## To undo
 
-Remove `ScopeIndexer.record_object_mixin` and `ObjectExtensions.undeclared?` from `DefinerCandidates.object_extended`,
+Remove `ScopeIndexer::ObjectMixins` (`scope_indexer/object_mixins.rb`) and `ObjectExtensions.undeclared?` from `DefinerCandidates.object_extended`,
 restore the witness expectations, and bump the cache schema again.

@@ -84,6 +84,11 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer::Constants do
       expect(ruby_line(source)).to eq(1)
     end
 
+    it "answers a conditional mixin's constant where the project holds no other constant of the name" do
+      expect(ask("module A\n  class X; end\nend\nclass C\n  include A if ENV['Q']\n  def self.x = X\nend\n"))
+        .to eq(["a.rb:2"])
+    end
+
     it "answers a lexical binding whatever the ancestors are" do
       source = "#{rivals}MODS = [A]\nclass C\n  class X; end\n  include(*MODS)\n  def self.x = X\nend\n"
 

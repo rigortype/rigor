@@ -117,7 +117,7 @@ module Rigor
           @nested = {}.compare_by_identity
           @dynamic_constants = []
           @attrs = Hash.new { |table, header| table[header] = [] }.compare_by_identity
-          index(@parsed.value, nil, nil, false)
+          index(@parsed.value, nil, nil)
         end
 
         # The `def` a handle row `[node_id, name, fingerprint, nesting]` names, or nil. The node must carry the
@@ -219,24 +219,22 @@ module Rigor
         end
 
         # `body` is the `class` / `module` node whose direct body the walk is in, nil once a `class <<`, a `def` or
-        # a block stands between. `lexical` is that node kept through `def`s, and `nested` whether a `def` stands
-        # between: a `def` met then writes the method table of `lexical` ({#nested_def_owner}).
-        def index(node, body, lexical, nested)
+        # a block stands between. `lexical` is that node kept through `def`s: a `def` met below one writes the
+        # method table of `lexical` ({#nested_def_owner}; a `def` of the body itself has a row of its own and is
+        # never asked).
+        def index(node, body, lexical)
           case node
           when Prism::DefNode
-            note_def(node, nested ? lexical : nil)
+            note_def(node, lexical)
             body = nil
-            nested = true
           when Prism::ModuleNode, Prism::ClassNode
             place_block_defs(node) if node.is_a?(Prism::ModuleNode)
             body = lexical = node
-            nested = false
           when Prism::SingletonClassNode, Prism::BlockNode, Prism::LambdaNode
             body = lexical = nil
-            nested = false
           when Prism::CallNode then note_call(node, body)
           end
-          node.rigor_each_child { |child| index(child, body, lexical, nested) }
+          node.rigor_each_child { |child| index(child, body, lexical) }
         end
 
         def note_def(node, lexical)

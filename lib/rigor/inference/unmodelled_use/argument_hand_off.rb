@@ -43,7 +43,7 @@ module Rigor
         block = node.block if node.instance_of?(Prism::CallNode) || node.instance_of?(Prism::SuperNode)
         block = nil unless block.instance_of?(Prism::BlockArgumentNode)
         return scope unless hands_content_local?(arguments, block, scope, nesting)
-        return scope unless escaping_hand_off?(node, evaluator, scope)
+        return scope unless escaping_hand_off?(node, evaluator, scope, nesting)
 
         each_handed_local(arguments, block, nesting) do |name, copied|
           type = scope.local(name)
@@ -157,16 +157,30 @@ module Rigor
 
       # Whether `node` hands its arguments to code nothing models: true for a `super` or a `yield`, and for a call
       # that is no probe, that the callee census does not own, and that is no core reader of a value class.
-      def escaping_hand_off?(node, evaluator, scope)
+      #
+      # A call in a block or lambda body (`nesting` above zero) is judged from the scope the statement that holds
+      # the closure left, which is not the scope the call runs in: a block or lambda parameter may shadow the local
+      # the receiver names, and a captured local may be rebound before the closure runs. So a receiver that reads a
+      # local proves no borrow there, by the census or by its class.
+      def escaping_hand_off?(node, evaluator, scope, nesting)
         return true unless node.instance_of?(Prism::CallNode)
         return false if probe?(node)
-        return false if evaluator.hand_off_census_owned?(node, scope)
 
         receiver = node.receiver
+        return true if nesting.positive? && !receiver.nil? && reads_local?(receiver)
+        return false if evaluator.hand_off_census_owned?(node, scope)
         return true if receiver.nil? || receiver.instance_of?(Prism::SelfNode)
 
         loader = scope.environment.rbs_loader
         loader.nil? || !core_reader?(scope.type_of(receiver), sent_selector(node), scope, loader)
+      end
+
+      def reads_local?(node)
+        return true if node.instance_of?(Prism::LocalVariableReadNode)
+
+        found = false
+        node.rigor_each_child { |child| found ||= reads_local?(child) }
+        found
       end
 
       def probe?(call_node)

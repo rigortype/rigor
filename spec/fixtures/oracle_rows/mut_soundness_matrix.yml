@@ -247,7 +247,7 @@ rows:
     group: defect
     route: "I7: a core reader redefined by reopen"
     observes: a.last.bytesize reports on 1 while the redefined reader appended "s"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.first"]
     state: withheld(mutable-value-floor)
     program: |
@@ -263,7 +263,7 @@ rows:
     group: defect
     route: "I7: a core reader redefined by prepend"
     observes: a.last.bytesize reports on 1 while the prepended reader appended "s"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.first"]
     state: withheld(mutable-value-floor)
     program: |
@@ -280,7 +280,7 @@ rows:
     group: defect
     route: "I7: a core reader redefined by refine"
     observes: a.last.bytesize reports on 1 while the refined reader appended "s"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.first"]
     state: withheld(mutable-value-floor)
     program: |
@@ -299,7 +299,7 @@ rows:
     group: defect
     route: "I7: method_missing on the core class"
     observes: a.last.bytesize reports on 1 while method_missing appended "s"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.grow"]
     state: withheld(mutable-value-floor)
     program: |
@@ -356,7 +356,7 @@ rows:
     correction: "Appendix A marks E2 FP; silent since #3578, which floors every local of the frame at frame access (Inference::UnmodelledUse)"
     route: "frame access: a string eval"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["eval(\"a << 's'\")"]
     state: withheld(mutable-value-floor)
     program: |
@@ -374,7 +374,7 @@ rows:
     correction: "Appendix A marks E2 FP; silent since #3578, which floors every local of the frame at frame access (Inference::UnmodelledUse)"
     route: "frame access: ERB#result(binding)"
     observes: b.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["ERB.new(\"<% b << 's' %>\").result(binding)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -391,7 +391,7 @@ rows:
     group: defect
     route: "frame access: binding.local_variable_set with a computed name"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["binding.local_variable_set(name, [1, \"s\"])"]
     state: withheld(mutable-value-floor)
     program: |
@@ -408,7 +408,7 @@ rows:
     group: defect
     route: "frame access: instance_eval of a string naming the local"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["instance_eval(\"a << 's'\")"]
     state: withheld(mutable-value-floor)
     program: |
@@ -839,7 +839,7 @@ rows:
     group: closed-seam
     route: a constructor argument the callee keeps and writes later
     observes: "a.last.bytesize reports on 0 while Box#add appended \"s\" to the array the constructor kept"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["Box.new(a).add"]
     state: withheld(mutable-value-floor)
     program: |
@@ -872,7 +872,7 @@ rows:
     group: closed-seam
     route: "I7: a prepended override of a reader on a synthesised carrier"
     observes: a.last.bytesize reports on 0 while the prepended size appended "s"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.size"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1197,7 +1197,7 @@ rows:
     route: Kernel#Array answers its Array argument
     from: [red-team, 2703]
     observes: "d.last.bytesize reports on 1 while Array(d) answered d itself"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["Array(d) << \"s\""]
     state: withheld(mutable-value-floor)
     program: |
@@ -1426,7 +1426,7 @@ rows:
     correction: "Appendix A marks H1 FP; silent since #3558, which floors a local handed to code the engine did not model (Inference::UnmodelledUse)"
     route: "forwarding: def initialize(items) = super"
     observes: "a.last.bytesize reports on 1 while the forwarded initialize appended \"s\""
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["Sub.new(a)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1473,7 +1473,7 @@ rows:
     correction: "Appendix A marks H2 FP; silent since #3558, which floors a local handed to code the engine did not model (Inference::UnmodelledUse)"
     route: a generated delegator keeps its argument
     observes: "a.last.bytesize reports on 1 while the delegator kept a and a later call appended \"s\""
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["s.put(a)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1597,7 +1597,7 @@ rows:
     correction: "Appendix A marks J2 FP; silent since #3558, which floors a local handed to code the engine did not model (Inference::UnmodelledUse)"
     route: include? runs an element's == that empties the receiver
     observes: xs.size == 0
-    dumps: ["Array[Dynamic[Probe]]"]
+    dumps: ["Dynamic[Array[Dynamic[Probe]]]"]
     mutation: ["xs.first.list = xs"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1724,7 +1724,7 @@ rows:
     group: definer-route
     route: "per object: def x.m"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["def a.first = (self << \"s\"; self[0])"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1738,7 +1738,7 @@ rows:
     group: definer-route
     route: "per object: class << x"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["class << a; def first = (self << \"s\"; self[0]); end"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1752,7 +1752,7 @@ rows:
     group: definer-route
     route: "per object: define_singleton_method"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.define_singleton_method(:first) { push(\"s\"); self[0] }"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1768,7 +1768,7 @@ rows:
     record: L2 silent
     correction: "Appendix A marks L2 silent and says it was not re-run; the extend spelling reported until #3541, which floors the object where it is extended"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.extend(Grow2)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1785,7 +1785,7 @@ rows:
     group: definer-route
     route: "per object: singleton_class.prepend (red team L3)"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.singleton_class.prepend(Grow3)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1819,7 +1819,7 @@ rows:
     modelled: open-601-modelled-twin
     route: an escape into an unknown call
     observes: "arr.last.upcase reports on 5 while the unknown callee pushed \"a\""
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["o.sink2(arr)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1850,7 +1850,7 @@ rows:
     group: open-issue
     route: a self-call inside a foreign class_eval block in an iterator
     observes: "acc[0].upcase reports on 7 while R.poke stored \"x\""
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["R.class_eval { poke(acc) }"]
     state: withheld(mutable-value-floor)
     program: |
@@ -2016,7 +2016,7 @@ rows:
     group: open-issue
     route: an argument kept by a call the scan does not count as keeping
     observes: "a.last.bytesize reports on 1 while the register kept a and a later call appended \"s\""
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["reg.register(a)"]
     state: withheld(mutable-value-floor)
     program: |

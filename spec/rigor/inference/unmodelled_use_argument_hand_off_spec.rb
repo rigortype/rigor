@@ -15,11 +15,11 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
   end
 
-  let(:floored) { "Array[Dynamic[Integer]]" }
+  let(:floored) { "Dynamic[Array[Dynamic[Integer]]]" }
 
   describe "a hand-off that is no proven borrow" do
     it "floors a tuple, a hash shape and a String handed to a call on an untyped receiver" do
-      expect(dumped_types(<<~RUBY)).to eq(["{ a: Dynamic[top], b: Dynamic[top] }", floored, "String"])
+      expect(dumped_types(<<~RUBY)).to eq(["{ a: Dynamic[top], b: Dynamic[top] }", floored, "Dynamic[String]"])
         def run(o)
           h = { a: true, b: [1] }
           t = [1]
@@ -114,6 +114,22 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
           a = [1]
           h = Hash.new
           h.default = a
+          dump_type(a)
+        end
+      RUBY
+    end
+
+    it "floors an argument a Set keeps" do
+      expect(dumped_types(<<~RUBY)).to eq([floored] * 2)
+        def shovel
+          a = [1]
+          Set[0] << a
+          dump_type(a)
+        end
+
+        def add
+          a = [1]
+          Set[0].add(a)
           dump_type(a)
         end
       RUBY
@@ -239,6 +255,16 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
 
+    it "reads a probe by its receiver: a method of that name on another object is a hand-off" do
+      expect(dumped_types(<<~RUBY)).to eq([floored])
+        def run(o)
+          a = [1]
+          o.dump_type(a)
+          dump_type(a)
+        end
+      RUBY
+    end
+
     it "leaves a nominal, and the local a same-named block parameter shadows, as they are" do
       expect(dumped_types(<<~RUBY)).to eq(["Array[String]", "[1]"])
         def nominal(o)
@@ -302,8 +328,65 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
 
+    # The statement pass reads a closure's body from the scope the statement left, which is not the scope the
+    # call runs in: there a local the receiver reads proves no borrow.
+    it "floors where the receiver of a call in a closure reads a local a parameter may shadow" do
+      expect(dumped_types(<<~RUBY)).to eq([floored] * 3)
+        def within_the_receiver(o)
+          a = [1]
+          s = [[[2]]]
+          [o].each { |s| s.first.include?(a) }
+          dump_type(a)
+          s
+        end
+
+        def block_parameter(o)
+          a = [1]
+          s = [[2]]
+          [o].each { |s| s.include?(a) }
+          dump_type(a)
+          s
+        end
+
+        def lambda_parameter
+          a = [1]
+          s = [[2]]
+          f = ->(s) { s.include?(a) }
+          dump_type(a)
+          [f, s]
+        end
+      RUBY
+    end
+
+    it "floors where the receiver of a call in a closure reads a local rebound before the closure runs" do
+      expect(dumped_types(<<~RUBY)).to eq([floored])
+        class Kp
+          def include?(other) = (other << "s"; false)
+        end
+
+        def rebound
+          a = [1]
+          s = [[2]]
+          f = -> { s.include?(a) }
+          s = Kp.new
+          f.call
+          dump_type(a)
+        end
+      RUBY
+    end
+
+    it "keeps the fact where the receiver of a call in a closure reads no local" do
+      expect(dumped_types(<<~RUBY)).to eq(["[1]"])
+        def run
+          a = [1]
+          [0].each { [[2]].include?(a) }
+          dump_type(a)
+        end
+      RUBY
+    end
+
     it "floors a keyword value, a shorthand keyword and a block-pass" do
-      expect(dumped_types(<<~RUBY)).to eq([floored, floored, "String"])
+      expect(dumped_types(<<~RUBY)).to eq([floored, floored, "Dynamic[String]"])
         def keyword(o)
           a = [1]
           o.keep(k: a)
@@ -326,7 +409,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
 
     # `*a` and `**h` hand the callee a new Array or Hash of the elements, so the container's own shape stands.
     it "keeps the arity of a splatted tuple and the keys of a double-splatted shape, and floors each slot" do
-      expect(dumped_types(<<~RUBY)).to eq(["[1, Array[Dynamic[Integer]]]", "{ k: 1, l: Array[Dynamic[Integer]] }"])
+      expect(dumped_types(<<~RUBY)).to eq(["[1, #{floored}]", "{ k: 1, l: #{floored} }"])
         def splat(o)
           a = [1, [2]]
           o.keep(*a)
@@ -342,7 +425,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors a splatted String, which is handed on itself, and a splatted union member-wise" do
-      expect(dumped_types(<<~RUBY)).to eq(["String", "String | [Array[Dynamic[Integer]]]"])
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[String]", "Dynamic[String] | [Dynamic[Array[Dynamic[Integer]]]]"])
         def string(o)
           s = +"str"
           o.keep(*s)
@@ -386,6 +469,107 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
   end
 
+  # ADR-135 WD13 — the floor is gradual at the top, so what it leaves fits whatever the method declares. A nominal
+  # there (`String`, `Array[...]`) is refuted by a literal or refined return on correct code.
+  describe "a floored local against a declared literal or refined type" do
+    let(:sig) do
+      { "decl.rbs" => <<~RBS }
+        class Decl
+          def literal: (untyped) -> ("asc" | "desc")
+          def tuple: (untyped) -> ["asc" | "desc"]
+          def record: (untyped) -> { dir: "asc" | "desc" }
+          def splatted_record: (untyped) -> { dir: "asc" | "desc" }
+          %a{rigor:v1:return: non-empty-array[Integer]}
+          def non_empty: (untyped) -> Array[Integer]
+          %a{rigor:v1:return: non-empty-array[Integer]}
+          def guarded: (untyped, Array[Integer]) -> Array[Integer]
+          %a{rigor:v1:return: non-empty-string}
+          def non_empty_string: (untyped) -> String
+          def optional: (untyped) -> ("a" | nil)
+          def control: () -> "asc"
+        end
+      RBS
+    end
+
+    def reported(source, sig)
+      analyze(files: { "code.rb" => source }, sig: sig).diagnostics.reject { |d| d.severity == :info }
+                                                       .map { |d| [d.line, d.qualified_rule] }
+    end
+
+    it "reports nothing where a floored literal is returned, and still reports a wrong one" do
+      expect(reported(<<~RUBY, sig)).to eq([[20, "def.return-type-mismatch"]])
+        class Decl
+          def literal(_o)
+            d = "asc"
+            puts d
+            d
+          end
+
+          def tuple(o)
+            a = ["asc"]
+            o.log(*a)
+            a
+          end
+
+          def optional(o)
+            s = o ? "a" : nil
+            puts s
+            s
+          end
+
+          def control = "x"
+        end
+      RUBY
+    end
+
+    it "reports nothing where a floored record is returned, handed on whole or as a double splat" do
+      expect(reported(<<~RUBY, sig)).to eq([[14, "def.return-type-mismatch"]])
+        class Decl
+          def record(o)
+            h = { dir: "asc" }
+            o.log(h)
+            h
+          end
+
+          def splatted_record(o)
+            h = { dir: "asc" }
+            o.log(**h)
+            h
+          end
+
+          def control = "x"
+        end
+      RUBY
+    end
+
+    it "reports nothing where a floored local is returned against a non-empty refinement" do
+      expect(reported(<<~RUBY, sig)).to eq([[21, "def.return-type-mismatch"]])
+        class Decl
+          def non_empty(log)
+            xs = [1, 2]
+            log.debug(xs)
+            xs
+          end
+
+          def guarded(log, xs)
+            raise ArgumentError if xs.empty?
+
+            log.debug(xs)
+            xs
+          end
+
+          def non_empty_string(o)
+            s = "abc"
+            o.log(s)
+            s
+          end
+
+          def control = "x"
+        end
+      RUBY
+    end
+  end
+
   describe "a refinement the call itself establishes" do
     let(:sig) do
       { "validator.rbs" => <<~RBS }
@@ -414,7 +598,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
 
     # A precision limit: the pass reads the frame after the statement, so a literal the statement rebinds floors.
     it "floors a literal the statement itself rebinds, which is no refinement" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"])
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]]"])
         def run(o)
           a = [1]
           a = [o.keep(a).size, 2]
@@ -424,7 +608,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors that refinement at the next hand-off, and a literal the statement leaves in place" do
-      expect(dumped_types(<<~RUBY, sig: sig)).to eq(%w[String String])
+      expect(dumped_types(<<~RUBY, sig: sig)).to eq(%w[Dynamic[String] Dynamic[String]])
         def later(o)
           name = +"Alice"
           Validator.new.assert_present!(name)
@@ -445,7 +629,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     let(:magic) { "# frozen_string_literal: true\n" }
 
     it "keeps a String literal the parser marks frozen, and floors a chilled or unfrozen one" do
-      expect(dumped_types(<<~RUBY, magic: magic)).to eq(['"lit"', "String", '"a" | "b"'])
+      expect(dumped_types(<<~RUBY, magic: magic)).to eq(['"lit"', "Dynamic[String]", '"a" | "b"'])
         def run(o, flag)
           s = "lit"
           t = +"mut"
@@ -456,7 +640,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
           dump_type(u)
         end
       RUBY
-      expect(dumped_types(<<~RUBY)).to eq(["String"])
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[String]"])
         def run(o)
           s = "lit"
           o.keep(s)
@@ -477,12 +661,12 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
           dump_type(shape)
         end
       RUBY
-        ['["a", "b"]', "[Array[Dynamic[Integer]], 2]", "{ k: Array[Dynamic[Integer]], l: 2 }"]
+        ['["a", "b"]', "[Dynamic[Array[Dynamic[Integer]]], 2]", "{ k: Dynamic[Array[Dynamic[Integer]]], l: 2 }"]
       )
     end
 
     it "declines a local the frame rebinds or shadows" do
-      expect(dumped_types(<<~RUBY, magic: magic)).to eq(["String"] * 3)
+      expect(dumped_types(<<~RUBY, magic: magic)).to eq(["Dynamic[String]"] * 3)
         def rebound(o)
           s = "lit"
           o.keep(s)
@@ -509,7 +693,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "declines an interpolated String and a dup" do
-      expect(dumped_types(<<~RUBY, magic: magic)).to eq(["String"] * 2)
+      expect(dumped_types(<<~RUBY, magic: magic)).to eq(%w[String Dynamic[String]])
         def run(o)
           s = "a\#{1}b"
           t = "lit".dup

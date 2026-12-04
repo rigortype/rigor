@@ -60,7 +60,7 @@ while i < 3
   some << w
   i += 1
 end
-assert_type("Array[String?]", some)
+assert_type("Array[Dynamic[String] | String | nil]", some)
 
 # --- The same, decided by the loop-carried counter: `[nil, nil, "a"]`.
 # `i > 1` folds to `false` under the fixpoint's first value-pinned
@@ -328,6 +328,6 @@ while i < 2
   row << 2
   i += 1
 end
-# `rows << row` makes `rows` a second holder of the row, so `row` floors there (ADR-135 S3, #3558): its `1` reads
-# `Dynamic[Integer]`.
-assert_type("Array[Array[Dynamic[Integer] | Dynamic[top] | Integer] | [1]]", rows)
+# `rows << row` makes `rows` a second holder of the row, so `row` floors there (ADR-135 S3, #3558) and the rows
+# stored after it read the gradual Array.
+assert_type("Array[Dynamic[Array[Dynamic[Integer]]] | [1]]", rows)

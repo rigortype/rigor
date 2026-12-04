@@ -67,6 +67,16 @@ floor reaches, and four details the ADR leaves to the slice.
   `sort(s)`, and no such row appeared on `lib`, the integration fixtures or Redmine, so the gradual String bought
   no false-positive safety that was measured. The coordinator ruled for the nominal on 2026-12-04; ADR-135 is not
   edited by this PR, and is amended only if this entry is rejected.
+
+  **Superseded on 2026-12-04 by [#3660](https://github.com/rigortype/rigor/pull/3660).** The probe above had no
+  declared return to refute the nominal. Once the floor is reached from an ordinary argument hand-off (`puts d`,
+  `log.debug(xs)`, `out << d`), `d = "asc"; puts d; d` in a method declared `-> ("asc" | "desc")` reports
+  `def.return-type-mismatch` on `String`, and `xs = [1, 2]; log.debug(xs); xs` does against
+  `non-empty-array[Integer]`: the false positive WD13 predicts. The coordinator ruled, following WD13 as written,
+  that the floor is gradual at the top for every carrier whose precise type is a value, a size or an emptiness
+  witness: a String literal reads `Dynamic[String]`, a tuple `Dynamic[Array[...]]`. #3660 makes the change in
+  `UnknownStoreWidening.mutable_value_floor`, so the receiver-call and frame-access floor of this PR takes it
+  too, and moves the pins this entry names (`loop_store_reflective_write.rb`, `ruby41_core_methods`).
 - **Four repinned rows.** `spec/integration/set_constant_first_spec.rb` pinned `s = Set["r"]` followed by
   `send(:eval, "s.clear")`, `__send__(:eval, …)`, `send(:instance_eval, …)` or `send("eval", …)` at
   `Dynamic[top]?` for `s.first`. They read `Dynamic[String]?` now: the frame floor makes the Set

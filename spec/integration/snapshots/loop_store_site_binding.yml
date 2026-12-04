@@ -8,7 +8,7 @@ locals:
   carried: Array[Integer | String | nil]
   counted: Array[Integer?]
   e: Integer?
-  either: Array[Dynamic[top]] | Hash[String?, Integer]
+  either: Array[Dynamic[top]] | Hash[Dynamic[String] | String | nil, Integer]
   first: String?
   g: String?
   guarded: Array[String?]
@@ -19,44 +19,44 @@ locals:
   keyed: Hash[String?, Dynamic[top]]
   late: Array[Dynamic[top]]
   later_nil: Array[String?]
-  lit: String?
+  lit: Dynamic[String]?
   m: Integer?
   "n": Integer?
   nested: Array[String?]
   node: 1 | Dynamic[top] | nil
   out: Array[String?]
-  pinned: Array["a" | String | nil]
+  pinned: Array["a" | Dynamic[String] | nil]
   pre: String?
-  pushed: Array[String?]
+  pushed: Array[Dynamic[String] | String | nil]
   q: String?
-  read_only: Array[String?]
+  read_only: Array[Dynamic[String] | String | nil]
   real_nil: Array[String?]
   reassigned: Array[String?]
-  row: Array[2 | Dynamic[Integer] | Dynamic[top] | Integer]
-  rows: Array[Array[Dynamic[Integer] | Dynamic[top] | Integer] | [1] | nil]
-  s: String?
+  row: Dynamic[Array[Dynamic[Integer]]]?
+  rows: Array[Dynamic[Array[Dynamic[Integer]]] | [1] | nil]
+  s: Dynamic[String] | String | nil
   settled: Array[Integer?]
-  shadowed: Array[String?]
+  shadowed: Array[Dynamic[String] | String | nil]
   show: Proc?
   slots: Array[String?]
-  some: Array[String?]
+  some: Array[Dynamic[String] | String | nil]
   stack: Array[1]
   stored_first: Array[String?]
-  t: String?
+  t: Dynamic[String]?
   taken: Array[1 | Dynamic[top] | nil]
-  text_or_list: Array[String?] | String
+  text_or_list: Array[Dynamic[String] | String | nil] | String
   u: Array[String?]
   unbound: Array[Integer?]
   unshifted: Array[String?]
   v: Dynamic[top]
-  w: String?
-  z: String?
+  w: Dynamic[String]?
+  z: Dynamic[String]?
 assertions:
   '1': Array[String]
   '2': Array[String]
   '3': Array["a"]
   '4': Array[String?]
-  '5': Array[String?]
+  '5': Array[Dynamic[String] | String | nil]
   '6': Array[Dynamic[top]]
   '7': Array[String]
   '8': Array[Integer | String | nil]
@@ -80,4 +80,4 @@ assertions:
   '26': Array[Integer]
   '27': Array[Dynamic[top]] | Hash[String, Integer]
   '28': Array[String] | String
-  '29': Array[Array[Dynamic[Integer] | Dynamic[top] | Integer] | [1]]
+  '29': Array[Dynamic[Array[Dynamic[Integer]]] | [1]]

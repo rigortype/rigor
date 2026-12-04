@@ -30,6 +30,17 @@ event-kinds table in the internal spec; the slice's brief asked for the argument
   matrix row loses precision with nothing to gain (`rt-i3-string-new`: `String.new(s)` copies `s`, and `s` now
   reads `String`), and a core method that keeps its argument and is not on the hand list still keeps the fact,
   as on master.
+- **The floor is gradual at the top (review round 1).** This PR first kept #3653's nominal floor: a literal
+  String read `String`, a tuple `Array[Dynamic[E]]`. The review found that a nominal there is refuted by a
+  declared literal or refined return on correct code (`d = "asc"; puts d; d` against `-> ("asc" | "desc")`,
+  `xs = [1, 2]; log.debug(xs); xs` against `non-empty-array[Integer]`), which is what ADR-135 WD13 predicts.
+  The coordinator ruled for WD13 as written: `mutable_value_floor` now answers `Dynamic[String]`,
+  `Dynamic[Array[...]]` and so on for every carrier but a closed hash shape, which keeps its keys. The cost is
+  precision in the pins #3653 avoided moving, and a `Dynamic` where a nominal stood in the coverage tiers.
+- **A receiver in a closure (review round 1).** The statement pass reads a closure's body from the scope the
+  statement left. A receiver that reads a local there proves no borrow, by the census or by its class: a block
+  or lambda parameter may shadow the local, and a captured local may be rebound before the closure runs. The
+  cost is a floor where an outer local is the receiver of a reader inside a block.
 - **Probes.** `dump_type(a)` and `assert_type(t, a)` are no use of `a`, as in M1's prototype. Without it every
   probe in a spec floors what it probes.
 - **The frozen proof.** ADR-135 WD5 holds *frozen* as a grant in the `Scope`. Taken: read it off the frame at the

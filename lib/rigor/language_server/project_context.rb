@@ -303,7 +303,7 @@ module Rigor
       def project_diagnostics
         reload_configuration
         fingerprint = current_fingerprint
-        key = [fingerprint, Effects::Identity.digest(configuration: @configuration)]
+        key = [fingerprint, Effects::Identity.digest(configuration: @configuration), @configuration.effects_mode]
         rebaseline if @session_primed && key != @primed_key
         session = (@incremental_session ||= build_incremental_session)
         return session.recheck.diagnostics if @session_primed

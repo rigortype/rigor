@@ -362,6 +362,27 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
       expect(builds.call).to eq(3)
     end
 
+    # #3665 — `effects.lsp` is outside the identity digest, yet switching it switches editor collection:
+    # `{lsp: true}` and `{}` digest alike under the editor configuration.
+    it "rebuilds when the configuration is reloaded with only effects.lsp switched" do
+      loaded = configuration("effects" => { "lsp" => true })
+      table = Rigor::LanguageServer::BufferTable.new
+      context = Rigor::LanguageServer::ProjectContext.new(configuration: loaded, configuration_loader: -> { loaded })
+      entry = table.open(uri: uri, bytes: main_source, version: 1)
+      builds = count_index_builds
+      request = lambda do
+        Rigor::LanguageServer::RequestScope.run(context.configuration) do
+          context.with_scope_index(main_path, entry) { |position| position.index.size }
+        end
+      end
+      request.call
+
+      loaded = configuration("effects" => {})
+      context.send(:reload_configuration)
+      request.call
+      expect(builds.call).to eq(2)
+    end
+
     # ADR-124 WD2: another unsaved buffer is not an input of a request, so the uncached answer does not move and
     # the entry is served. The world reads it only through the required-feature set (#1700).
     it "serves the entry across an unsaved edit of another open buffer the fold does not read" do

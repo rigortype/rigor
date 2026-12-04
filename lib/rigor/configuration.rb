@@ -99,6 +99,20 @@ module Rigor
       @effects_check
     end
 
+    # #3665 — whether {#for_editor} turned off collection the project's configuration has on. The editor then
+    # reports no `effect.*` diagnostic at all, `effect.annotations-unchecked` included.
+    def effects_off_for_editor?
+      @effects_editor_off
+    end
+
+    # #3665 — what decides which `effect.*` rows a run prints and the `effects:` identity digest does not carry:
+    # whether it collects (`effects.lsp` alone switches that in the editor, and the digest leaves `lsp` out) and
+    # whether {#for_editor} dropped collection the project has on. The editor's re-baseline key and its
+    # position-index world token both carry it beside the digest.
+    def effects_mode
+      [effects_enabled?, effects_off_for_editor?].freeze
+    end
+
     # ADR-103 WD16 item 4 — whether the editor (`rigor lsp`) collects effects. Read through {#for_editor};
     # false unless the `effects:` block writes `lsp: true`.
     def effects_lsp?

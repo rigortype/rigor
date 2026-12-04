@@ -93,6 +93,27 @@ stat tuple, which keeps the next warm run on the ADR-87 stat fast
 path. Every table is keyed by path, glob slot or URL key, so
 replaying a descriptor twice adds nothing.
 
+### What a plugin may read ([ADR-134](../adr/134-read-ledger.md) WD6)
+
+A plugin reads the project only through `Scope`, `Reflection`, the fact
+store, the IO boundary, and the declared `watch:` globs of its producers.
+Any other read, an environment variable included, makes it opaque: no row
+records the read, so no reuse decision revalidates what the plugin answered
+from it. The boundary is not a sandbox, and the engine does not detect such a
+read. A plugin that keeps an index of its own revalidates it through the IO
+boundary's rows, not through a fingerprint it computes itself.
+
+A file, probe or listing row (`#read_file`, `#file?` / `#directory?`,
+`#list_directory`, `#list_directory_kinds`, `#glob`) is credited to whatever
+the engine computed while the read was made; an `#open_url` row is not, as it
+reaches no per-file attribution. Beside the boundary's own tables and the
+per-file attribution (`IoBoundary.attributing`), such a row is filed into every ADR-84 capture window
+open at the read, so a cached answer of the engine's carries the plugin reads
+of its computation and a hit hands them to the file it serves
+([#3200](https://github.com/rigortype/rigor/issues/3200); see
+[`cache.md`](cache.md) § `plugin_reads`). A value a plugin memoises in its own
+state is outside this: it reaches a later reader with no read and no row.
+
 ### `Rigor::Plugin::AccessDeniedError`
 
 Public exception for boundary violations. Reasons:

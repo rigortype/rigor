@@ -117,6 +117,20 @@ module Rigor
         end
       end
 
+      # ADR-134 WD6 (#3200) — the read sets whose plugin boundary rows an {Accumulator} has handed to an attributing
+      # sink ({DependencyRecorder.replay}), per sink and by identity. A read set is frozen and a sink only grows, so
+      # handing the same set to the same sink again adds no row the sink lacks.
+      module BoundaryCredit
+        def credited?(sink, read_set)
+          taken = @credited&.[](sink)
+          !taken.nil? && taken.key?(read_set)
+        end
+
+        def credit!(sink, read_set)
+          ((@credited ||= {}.compare_by_identity)[sink] ||= {}.compare_by_identity)[read_set] = true
+        end
+      end
+
       # #1590 — the resolution-chain filings ({file_chain_once}) an {Accumulator} or {Capture} already holds in
       # full: per chain (by identity; the table holds the chain, so its identity cannot be reused while the target
       # lives), the starts filed from it and the discovery index each was filed against. A filing is a pure
@@ -136,6 +150,7 @@ module Rigor
       class Accumulator
         include ReplayMemory
         include ChainMemory
+        include BoundaryCredit
 
         attr_reader :consumer, :sources, :missing, :symbol_sources, :ancestry_sources, :suspensions
 
@@ -151,6 +166,7 @@ module Rigor
           @ancestry_sources = Set.new
           @held = nil
           @chains = nil
+          @credited = nil
           @suspensions = 0
         end
 
@@ -205,6 +221,9 @@ module Rigor
         end
       end
 
+      # A {ReadSet} whose window saw no plugin boundary row holds this.
+      EMPTY_BOUNDARY = [].freeze
+
       # Frozen record of one file's cross-file reads.
       # `symbol_sources`: source_path → frozen set of "ClassName#method" names (method-call edges).
       # `ancestry_sources`: frozen set of source paths (class-ancestry edges, file-granularity).
@@ -215,7 +234,13 @@ module Rigor
       # strings. Deliberately UNFILTERED by consumer: a read of the capturing consumer's own file is included
       # because it is a genuine cross-file edge for every OTHER consumer a replay may serve — the per-consumer
       # self-read filter is applied at {replay} time, mirroring {read_site}.
-      ReadSet = Data.define(:reads, :missing)
+      #
+      # ADR-134 WD6 (#3200) — `boundary` is the frozen Array of plugin boundary rows
+      # ({Plugin::IoBoundary.attribute}) the window saw, in first-read order: a plugin read is an input of the
+      # answer the window computed, exactly as an edge is, and a {replay} hands the rows to the consumer it serves.
+      ReadSet = Data.define(:reads, :missing, :boundary) do
+        def initialize(reads:, missing:, boundary: EMPTY_BOUNDARY) = super
+      end
 
       # What every window that saw nothing closes into: most windows {RbsDispatch}'s recording-mode memos
       # open see nothing, and they need neither a copy of two empty Sets nor a place in a target's
@@ -227,19 +252,26 @@ module Rigor
         include ReplayMemory
         include ChainMemory
 
-        attr_reader :reads, :missing
+        # `boundary` is nil until the window sees a plugin boundary row: most windows see none.
+        attr_reader :reads, :missing, :boundary
 
         def initialize
           @reads = Set.new
           @missing = Set.new
+          @boundary = nil
           @held = nil
           @chains = nil
         end
 
-        def snapshot
-          return EMPTY_READ_SET if reads.empty? && missing.empty?
+        def add_boundary(entry)
+          (@boundary ||= []) << entry
+        end
 
-          ReadSet.new(reads: reads.dup.freeze, missing: missing.dup.freeze)
+        def snapshot
+          return EMPTY_READ_SET if reads.empty? && missing.empty? && @boundary.nil?
+
+          ReadSet.new(reads: reads.dup.freeze, missing: missing.dup.freeze,
+                      boundary: @boundary ? @boundary.uniq.freeze : EMPTY_BOUNDARY)
         end
       end
 
@@ -350,22 +382,40 @@ module Rigor
             state.rewrite(CAPTURES)
           end
         end
+        # A plugin read is never withheld: the attributing sink took it when it was made, so every window open
+        # around this one takes it too, whether or not the caller replays the withheld set.
+        capture.boundary&.each { |entry| file_boundary(previous_captures, entry) }
         [result, capture.snapshot]
       end
+
+      # ADR-134 WD6 (#3200) — files a plugin boundary row into every capture window open on `state`, so the read
+      # set a window closes into carries the plugin reads its computation made. Called by
+      # {Plugin::IoBoundary.attribute} for every live read and every row a served producer replays, with the calling
+      # fiber's typing state and, where it differs, the state of the fiber that installed the attributing sink. The
+      # consumer's accumulator holds no boundary rows: the sink is their per-consumer record.
+      def boundary_read(entry, state, owner)
+        file_boundary(state[CAPTURES], entry)
+        file_boundary(owner[CAPTURES], entry) unless owner.nil? || owner.equal?(state)
+      end
+
+      def file_boundary(captures, entry)
+        captures.each { |capture| capture.add_boundary(entry) } if captures && !captures.empty?
+      end
+      private_class_method :file_boundary
 
       # ADR-84 WD2 — replays a {ReadSet} into the current consumer's accumulator as if each read happened
       # here, applying the same per-consumer self-read filter as {read_site}, and tees into every active
       # capture so an enclosing capture window stays transitive when a memo hit substitutes for a body walk.
+      # The set's plugin boundary rows go the same two ways: into every active capture, and to the consumer.
       def replay(read_set)
         state = TypingState.current
         accumulator = state[RECORDER]
-        return if accumulator.nil? || read_set.nil? || read_set.equal?(EMPTY_READ_SET)
+        return if read_set.nil? || read_set.equal?(EMPTY_READ_SET)
 
-        captures = state[CAPTURES]
-        tee_read_set(state, captures, read_set) if captures && !captures.empty?
+        replay_to_windows(state, accumulator, read_set)
         # Each set keeps its own insertion order whichever target is filled first, and a skipped replay is one
         # that could only have re-added what the target already holds.
-        return if accumulator.holds?(read_set)
+        return if accumulator.nil? || accumulator.holds?(read_set)
 
         consumer = accumulator.consumer
         read_set.reads.each do |pair|
@@ -403,6 +453,35 @@ module Rigor
         accumulator.chain_filed!(chain, start, discovery)
         captures.each { |capture| capture.chain_filed!(chain, start, discovery) } if open
       end
+
+      # {replay}'s share that does not wait on the accumulator's held mark: the plugin boundary rows, and the open
+      # captures. The rows are handed on with no accumulator installed too: the attributing sink is a thread's and
+      # an accumulator a fiber's, so a hit on a fiber that records nothing (plugin code typing from inside an
+      # `Enumerator`, or a sink installed with no {record_for}) still serves a consumer that keeps its plugin reads.
+      # The edges go nowhere there, as {read_site} files none.
+      def replay_to_windows(state, accumulator, read_set)
+        captures = state[CAPTURES]
+        open = captures && !captures.empty?
+        replay_boundary(accumulator, read_set, open && !captures.last.holds?(read_set)) unless read_set.boundary.empty?
+        tee_read_set(state, captures, read_set) if open && accumulator
+      end
+      private_class_method :replay_to_windows
+
+      # ADR-134 WD6 (#3200) — {replay}'s share for a read set's plugin boundary rows: each is handed on as a read
+      # made here ({Plugin::IoBoundary.attribute}), which files it into every open capture and into the attributing
+      # sink, the consumer's record of its plugin reads. Skipped only where neither could gain a row: the innermost
+      # capture holds the set (`window_lacks` false; then every open capture does, see CAPTURES) and this
+      # accumulator has handed the set to the sink now installed. The accumulator's own held mark is not asked: it
+      # says what the accumulator holds, and a sink is not installed for an accumulator's extent ({withhold} swaps
+      # the accumulator and keeps the sink). With no accumulator there is no mark, and every replay hands the rows on.
+      def replay_boundary(accumulator, read_set, window_lacks)
+        sink, = Plugin::IoBoundary.installed
+        return unless window_lacks || (sink && !accumulator&.credited?(sink, read_set))
+
+        read_set.boundary.each { |entry| Plugin::IoBoundary.attribute(entry) }
+        accumulator.credit!(sink, read_set) if sink && accumulator
+      end
+      private_class_method :replay_boundary
 
       # {replay}'s share for the open captures. The innermost capture having seen `read_set` already means every
       # open capture holds all of it (see CAPTURES).

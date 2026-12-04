@@ -242,7 +242,7 @@ module Rigor
         answer = side_answer(class_name, :method_missing, side, scope, sites, refined)
         return answer unless answer.reason == :rbs_site_unavailable
 
-        Absence.default_missing?(class_name, side, scope) ? Absence.closed : answer
+        Absence.default_missing?(class_name, side, scope, sites) ? Absence.closed : answer
       end
 
       # Every site of every candidate, or the reason one of them yields none: the keys' own sites, and the `def`s

@@ -133,10 +133,14 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
       expect(answer(concern, "C", :greet).to_h).to include(reason: :no_definer, closed: false)
     end
 
-    it "keeps no closed absence where the project defines method_missing on the implicit tail" do
-      made = project("class C\nend\nclass Object\n  def method_missing(*) = 1\nend\n")
+    it "keeps no closed absence where the project defines method_missing on the implicit tail or out of sight" do
+      tail = project("class C\nend\nclass Object\n  def method_missing(*) = 1\nend\n")
+      extended = project("class C\nend\nclass Runner\n  def run(x) = x.extend(Ghostly)\nend\nmodule Ghostly\n  " \
+                         "def method_missing(*) = 1\nend\n")
 
-      expect(method_lines(made, "C", :greet)).to eq(:rbs_site_unavailable)
+      expect(method_lines(tail, "C", :greet)).to eq(:rbs_site_unavailable)
+      expect(method_lines(extended, "C", :greet)).to eq(:rbs_site_unavailable)
+      expect(answer(extended, "NilClass", :greet).to_h).to include(reason: :no_definer, closed: true)
     end
 
     it "lets no object extension open the set of a class whose instances have no singleton class" do
@@ -155,11 +159,14 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
     end
 
     it "keeps the closed absence where only BasicObject's method_missing answers, and keeps a refusal for another" do
+      plain = project("class Plain\nend\n")
       made = project("class Plain\nend\nclass Base\n  define_method(:method_missing) { |*| 1 }\nend\n" \
                      "class Wrap < Base\nend\n")
 
-      expect(answer(made, "Plain", :greet).to_h).to include(reason: :no_definer, closed: true)
+      expect(answer(plain, "Plain", :greet).to_h).to include(reason: :no_definer, closed: true)
       expect(method_lines(made, "Wrap", :greet)).to eq(:site_unrecoverable)
+      # A literal `define_method(:method_missing)` may land on any class as far as the site reader can place it.
+      expect(method_lines(made, "Plain", :greet)).to eq(:rbs_site_unavailable)
     end
   end
 
@@ -187,7 +194,8 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
     end
 
     it "answers a subclass's definer where the class lacks the name, and keeps a refusal" do
-      made = project("class Base\nend\nclass Sub < Base\n  def greet = 1\nend\nclass Gem < Base\n  include SomeGem\nend\n")
+      made = project("class Base\nend\nclass Sub < Base\n  def greet = 1\nend\n" \
+                     "class Gem < Base\n  include SomeGem\nend\n")
       own = described_class.for_method("Base", :greet, [:instance], scope: made.scope, sites: made.sites)
       lacking = project("class Base\nend\nclass Sub < Base\n  def greet = 1\nend\n")
       bare = described_class.for_method("Base", :greet, [:instance], scope: lacking.scope, sites: lacking.sites)

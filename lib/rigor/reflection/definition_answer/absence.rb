@@ -30,9 +30,8 @@ module Rigor
           return DefinitionAnswer.refusal(unread, set) if unread
 
           reason = set.tainted.include?(:set_unknown_mark) ? :unsettled_no_definer : :no_definer
-          taints = set.tainted
-          taints -= [:object_extension] if chain.side == :instance && UNEXTENDABLE.include?(chain.root)
-          closed = reason == :no_definer && taints.empty? && !definers.unowned_def? && set.externals.empty?
+          closed = reason == :no_definer && open_taints(set, chain.side, chain.root).empty? &&
+                   !definers.unowned_def? && set.externals.empty?
           Answer.new(sites: EMPTY, reason: reason, tainted: set.tainted, closed: closed)
         end
 
@@ -48,11 +47,21 @@ module Rigor
         end
 
         # Whether only Ruby's own `method_missing` answers on the chain, `BasicObject`'s: no project definer of it,
-        # on the chain or on the implicit tail, and no external entry but `BasicObject` that may.
-        def default_missing?(class_name, side, scope)
-          set = Reflection.method_definers(class_name, :method_missing, kind: side, scope: scope).candidate_set
-          set.hits.empty? && set.externals.all? { |entry, _standing| entry.candidates == ["BasicObject"] } &&
+        # on the chain or on the implicit tail, no external entry but `BasicObject` that may, and nothing that may
+        # define it out of the tables' sight (a module an object is extended with, a `def` under no owner).
+        def default_missing?(class_name, side, scope, sites)
+          definers = Reflection.method_definers(class_name, :method_missing, kind: side, scope: scope, sites: sites)
+          set = definers.candidate_set
+          set.hits.empty? && open_taints(set, side, class_name).empty? && !definers.unowned_def? &&
+            set.externals.all? { |entry, _standing| entry.candidates == ["BasicObject"] } &&
             Reflection.implicit_tail_definers(:method_missing, scope: scope).empty?
+        end
+
+        # The set's taints, less the object extension an instance of an {UNEXTENDABLE} class cannot carry.
+        def open_taints(set, side, class_name)
+          return set.tainted unless side == :instance && UNEXTENDABLE.include?(class_name)
+
+          set.tainted - [:object_extension]
         end
 
         # A closed absence that holds no taint.
@@ -64,7 +73,7 @@ module Rigor
                      closed: answers.all?(&:closed))
         end
 
-        private_class_method :unread_root
+        private_class_method :unread_root, :open_taints
       end
     end
   end

@@ -159,8 +159,8 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
 
     # The two lanes read a `def` `module_function` names alike: its other side's copy is the member reader's.
     it "reads the sides of a def module_function names, as the syntactic lane does" do
-      source = "module U\n  def helper = 1\n  def run = [1].each { helper }\n  def direct = helper\n" \
-               "  module_function :helper, :run, :direct\nend\n"
+      source = "module U\n  def helper = 1\n  def run = [1].each { helper }\n  def direct = helper\n  " \
+               "module_function :helper, :run, :direct\nend\n"
 
       expect([ask(source, "helper", nth: 1), ask(source, "helper", nth: 2)]).to eq(%i[site_unrecoverable] * 2)
     end

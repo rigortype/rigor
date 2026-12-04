@@ -101,7 +101,8 @@ module Rigor
       end
 
       # The receiver's type, or nil where `self` is unknown and the receiver reads it: an implicit or explicit `self`,
-      # or a chain that starts at one, at the top level or in a block whose `self` the engine does not model.
+      # or a chain that starts at one, at the top level or in a block whose `self` the engine does not model. The
+      # top-level test is a guard: the engine types no `main`, so `self_type` is nil there today.
       def receiver_type(call, implicit, index, scope)
         receiver = call.node.receiver
         return nil if (implicit || self_rooted?(receiver)) && (call.top_level || unknown_self?(scope))

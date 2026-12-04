@@ -42,7 +42,8 @@ module Rigor
         @scope.parameter_envelopes_of(name).key?(Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK)
       end
 
-      # Whether the module `name`'s includer set is open (above). Always false for a class.
+      # Whether the module `name`'s includer set is open (above). Always false for a class. The mark is a guard beside
+      # the scan: every `extend` the indexer marks a module for is a mixin call the scan reads as opening it.
       def open?(name)
         return false unless module?(name)
         return true if @scope.parameter_envelopes_of(name).key?(Scope::DiscoveryIndex::ENVELOPE_OBJECT_EXTENDED_MARK)

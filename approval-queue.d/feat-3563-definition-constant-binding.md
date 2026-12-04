@@ -31,8 +31,8 @@ Note the candidate inside the ladder. ADR-119's amendment took the same shape fo
 `resolve` "run one computation", so the value a listing reader gets cannot disagree with the verdict a typing
 reader gets. The binding is the one name noted; several names, or a stop behind an RBS-only mixin's ancestry,
 answer `:undecided`, on which a reader that lists refuses. `resolve_constant_binding` joins the `Reflection`
-facade as an engine-facing function (the public API drift snapshot lists it; `docs/internal-spec/public-api.md`
-does not, so it is no part of the plugin contract). No signature for it is added under `sig/`: its value is a
+facade as an engine-facing function: the public API drift snapshot lists it as a change detector, and
+`docs/internal-spec/public-api.md` says it is not plugin API, as it does for `method_definers`. No signature for it is added under `sig/`: its value is a
 `Data.define`, whose rows need a `# sig-gen gap:` marker this change was not authorised to add.
 
 ## To undo

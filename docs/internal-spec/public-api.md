@@ -134,7 +134,10 @@ pins instance and singleton method sets for:
   The snapshot also pins `method_definers(class_name, method_name, kind:, scope:)`
   ([#3560](https://github.com/rigortype/rigor/issues/3560)) as a change detector.
   It is engine-facing, for the language server and the references ledger, and is
-  **not** plugin API: its value names engine-internal types.
+  **not** plugin API: its value names engine-internal types. So is
+  `resolve_constant_binding(name, scope:, rooted:)`
+  ([#3563](https://github.com/rigortype/rigor/issues/3563)), which the language
+  server's definition provider reads.
 - `Rigor::Trinary` — the value `Reflection.project_method_defined` returns:
   `yes?` / `no?` / `maybe?`, `and`, `or`, `negate`, `value`, `==` and the
   `Trinary.yes` / `.no` / `.maybe` / `.from_symbol` constructors.

@@ -1,0 +1,97 @@
+# frozen_string_literal: true
+
+require "fileutils"
+require "open3"
+require "tmpdir"
+
+require "rigor/references/corpus"
+
+# Issue #3566 (ADR-136 WD1) — which files the occurrence scan reads, and as what.
+RSpec.describe Rigor::References::Corpus do
+  let(:root) { Dir.mktmpdir("rigor-references-corpus") }
+
+  after { FileUtils.rm_rf(root) }
+
+  def write(rel, content = "x\n")
+    path = File.join(root, rel)
+    FileUtils.mkdir_p(File.dirname(path))
+    File.binwrite(path, content)
+  end
+
+  def git(*args)
+    _out, err, status = Open3.capture3("git", "-C", root, *args)
+    raise "git #{args.join(' ')} failed: #{err}" unless status.success?
+  end
+
+  def corpus = described_class.new(root)
+
+  describe "#kind" do
+    it "reads a file as Ruby by extension, by basename and by a ruby shebang" do
+      kinds = {
+        "lib/a.rb" => "", "tasks/b.rake" => "", "config.ru" => "", "x.gemspec" => "", "Rakefile" => "",
+        "Gemfile" => "", ".irbrc" => "", "exe/report" => "#!/usr/bin/env ruby\n", "bin/tool" => "#!/usr/bin/ruby -w\n"
+      }.to_h { |rel, bytes| [rel, corpus.kind(rel, bytes)] }
+
+      expect(kinds.values).to all(eq(:ruby))
+    end
+
+    it "reads `.rbs` as RBS, templates as templates and Rigor's config files apart" do
+      expect(%w[sig/a.rbs app/v.html.erb app/v.haml .rigor-effects.yml].map { |rel| corpus.kind(rel, "") })
+        .to eq(%i[rbs template template rigor_config])
+    end
+
+    it "reads any other text file, a shell script included, as text" do
+      expect(%w[README.md config/app.ini bin/setup].map { |rel| corpus.kind(rel, "#!/bin/sh\n") }).to all(eq(:text))
+    end
+
+    it "answers nil for a binary file: a NUL byte in its first 8000 bytes" do
+      expect([corpus.kind("a.png", "PNG\x00rest"), corpus.kind("a.txt", "#{'x' * 8000}\x00")]).to eq([nil, :text])
+    end
+  end
+
+  describe "#paths outside a git work tree" do
+    it "lists every regular file, dotfiles included, and leaves out the vendor trees" do
+      %w[lib/a.rb .env Rakefile vendor/bundle/g.rb node_modules/m.js tmp/t.rb coverage/c.txt].each { |rel| write(rel) }
+
+      expect(corpus.paths).to eq(%w[.env Rakefile lib/a.rb])
+    end
+
+    it "leaves out a symlink, which would read a file twice or one outside the root" do
+      write("lib/a.rb")
+      File.symlink(File.join(root, "lib/a.rb"), File.join(root, "lib/link.rb"))
+
+      expect(corpus.paths).to eq(%w[lib/a.rb])
+    end
+  end
+
+  describe "#paths inside a git work tree" do
+    before do
+      git("init", "-q")
+      write(".gitignore", "/log/\n*.secret\n")
+      write("lib/a.rb")
+      write("log/development.log")
+      write("keys.secret")
+      write("untracked.rb")
+      write(".git/info/exclude", "excluded_locally.txt\n")
+      write("excluded_locally.txt")
+      git("add", ".gitignore", "lib/a.rb")
+    end
+
+    it "lists tracked and untracked files and leaves out what git ignores" do
+      expect(corpus.paths).to eq(%w[.gitignore lib/a.rb untracked.rb])
+    end
+
+    it "leaves out the checkout's submodules" do
+      write(".gitmodules", "[submodule \"ext\"]\n  path = ext\n")
+      write("ext/inner.rb")
+
+      expect(corpus.paths).not_to include("ext/inner.rb")
+    end
+
+    it "walks the directory when the root is itself ignored by the work tree around it" do
+      write("log/nested/inner.rb")
+
+      expect(described_class.new(File.join(root, "log")).paths).to eq(%w[development.log nested/inner.rb])
+    end
+  end
+end

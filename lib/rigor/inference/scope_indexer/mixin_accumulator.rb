@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "mixin_constant_arguments"
+
 module Rigor
   module Inference
     module ScopeIndexer
@@ -69,6 +71,8 @@ module Rigor
           @class_bodies = nil
           @class_body_calls = nil
           @class_bodies_read = 0
+          @statement_bodies = nil
+          @constant_arguments = nil
         end
 
         # Marks the file's own top-level statements: a receiverless `include` among them is `main.include`,
@@ -120,7 +124,17 @@ module Rigor
             next unless DIRECT_STATEMENTS.any? { |kind| statement.is_a?(kind) }
 
             (@direct ||= Set.new.compare_by_identity) << statement
+            (@statement_bodies ||= {}.compare_by_identity)[statement] = body if statement.is_a?(Prism::CallNode)
           end
+        end
+
+        # Issues #3582 and #3583 — a direct statement's mixin arguments with each constant its body binds to modules
+        # replaced by their references ({MixinConstantArguments}); the arguments themselves for any other call.
+        def bound_arguments(call, arguments)
+          body = @statement_bodies && @statement_bodies[call]
+          return arguments if body.nil? || @program_body.nil?
+
+          (@constant_arguments ||= MixinConstantArguments.new(@program_body)).expand(call, arguments, body)
         end
 
         # Marks the block-carrying calls that are statements of a class or module body, whatever that declaration

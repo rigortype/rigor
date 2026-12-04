@@ -1,0 +1,119 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "prism"
+require "rigor/inference/scope_indexer"
+
+# Issues #3582 and #3583 — `ScopeIndexer::MixinConstantArguments` reads a mixin argument that a constant of the same
+# body binds to modules as those modules. The examples read the include table `MixinTables.mixin_tables` builds, which
+# is where the rewrite lands, and the unpositioned table, which lists the unnamed marker wherever it declines.
+RSpec.describe Rigor::Inference::ScopeIndexer::MixinConstantArguments do
+  def tables(source) = Rigor::Inference::ScopeIndexer::MixinTables.mixin_tables(Prism.parse(source).value)
+
+  def includes(source) = tables(source).fetch(:includes)
+
+  def unnamed = { include: ["*", "?"] }
+
+  describe "a constant bound to a module (#3583)" do
+    it "records the module a bare constant aliases" do
+      expect(includes("class C\n  H = Polite\n  include H\nend\n")).to eq("C" => ["Polite"])
+    end
+
+    it "records a qualified module as written" do
+      expect(includes("class C\n  H = A::Polite\n  include H\nend\n")).to eq("C" => ["A::Polite"])
+    end
+
+    it "records a prepend the same way, in both tables" do
+      answer = tables("class C\n  H = Polite\n  prepend H\nend\n")
+
+      expect(answer.fetch(:includes)).to eq("C" => ["Polite"])
+      expect(answer.fetch(:prepends)).to eq("C" => ["Polite"])
+    end
+
+    it "keeps an argument beside the alias in its place" do
+      expect(includes("class C\n  H = Polite\n  include A, H, B\nend\n")).to eq("C" => %w[A Polite B])
+    end
+
+    it "keeps the name of a constant the body writes twice" do
+      expect(includes("class C\n  H = Polite\n  H = Loud\n  include H\nend\n")).to eq("C" => ["H"])
+    end
+
+    it "keeps the name of a constant another body of the file writes too" do
+      expect(includes("class C\n  H = Polite\n  include H\nend\nclass D\n  H = Loud\nend\n"))
+        .to eq("C" => ["H"])
+    end
+
+    it "keeps the name of a constant written by `||=`" do
+      expect(includes("class C\n  H ||= Polite\n  include H\nend\n")).to eq("C" => ["H"])
+    end
+
+    it "keeps the name of a constant written under a condition" do
+      expect(includes("class C\n  if x\n    H = Polite\n  end\n  include H\nend\n")).to eq("C" => ["H"])
+    end
+
+    it "keeps the name of a constant a multiple assignment writes" do
+      expect(includes("class C\n  H = Polite\n  H, y = 1, 2\n  include H\nend\n")).to eq("C" => ["H"])
+    end
+
+    it "keeps the name of a constant the file passes to `remove_const`" do
+      expect(includes("class C\n  H = Polite\n  include H\nend\nC.send(:remove_const, :H)\n")).to eq("C" => ["H"])
+      expect(includes("class C\n  H = Polite\n  include H\n  remove_const :H\nend\n")).to eq("C" => ["H"])
+    end
+
+    it "keeps the name of a constant the file passes to `const_set`" do
+      expect(includes("class C\n  H = Polite\n  include H\nend\nC.const_set(:H, Loud)\n")).to eq("C" => ["H"])
+    end
+
+    it "keeps every name when a `remove_const` names its constant by a value" do
+      expect(includes("class C\n  H = Polite\n  include H\nend\nC.send(:remove_const, name)\n")).to eq("C" => ["H"])
+    end
+
+    it "keeps the name of a constant bound to anything but a constant reference" do
+      expect(includes("class C\n  H = helper\n  include H\nend\n")).to eq("C" => ["H"])
+      expect(includes("class C\n  H = [Polite].freeze\n  include H\nend\n")).to eq("C" => ["H"])
+    end
+
+    it "keeps the name when the body declares the reference's first segment between the write and the include" do
+      expect(includes("class C\n  H = Polite\n  module Polite; end\n  include H\nend\n")).to eq("C" => ["H"])
+      expect(includes("class C\n  H = Polite::X\n  Polite = Other\n  include H\nend\n")).to eq("C" => ["H"])
+    end
+
+    it "keeps the name of a constant written in another body of the same class" do
+      expect(includes("class C\n  H = Polite\nend\nclass C\n  include H\nend\n")).to eq("C" => ["H"])
+    end
+
+    it "keeps the name of an include that is not a direct statement" do
+      expect(includes("class C\n  H = Polite\n  include H if x\nend\n")).to eq("C" => ["H"])
+    end
+  end
+
+  describe "a splat of a frozen array of modules (#3582)" do
+    it "records the modules in order, as `include A, B` would" do
+      expect(includes("class C\n  MODS = [A, B].freeze\n  include(*MODS)\nend\n")).to eq("C" => %w[A B])
+    end
+
+    it "declines an array that is not frozen" do
+      answer = tables("class C\n  MODS = [A]\n  include(*MODS)\nend\n")
+
+      expect(answer.fetch(:includes)).to eq({})
+      expect(answer.fetch(:unpositioned)).to eq("C" => unnamed)
+    end
+
+    it "declines an array holding anything but a constant reference, and an empty one" do
+      expect(tables("class C\n  MODS = [A, b].freeze\n  include(*MODS)\nend\n").fetch(:unpositioned))
+        .to eq("C" => unnamed)
+      expect(tables("class C\n  MODS = [].freeze\n  include(*MODS)\nend\n").fetch(:unpositioned))
+        .to eq("C" => unnamed)
+    end
+
+    it "declines a frozen array the body writes twice" do
+      expect(tables("class C\n  MODS = [A].freeze\n  MODS = [B].freeze\n  include(*MODS)\nend\n")
+               .fetch(:unpositioned)).to eq("C" => unnamed)
+    end
+
+    it "declines a splat of a module constant and of a method call" do
+      expect(tables("class C\n  MODS = A\n  include(*MODS)\nend\n").fetch(:unpositioned)).to eq("C" => unnamed)
+      expect(tables("class C\n  include(*mods)\nend\n").fetch(:unpositioned)).to eq("C" => unnamed)
+    end
+  end
+end

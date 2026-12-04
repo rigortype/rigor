@@ -300,9 +300,15 @@ module Rigor
         # `__send__(:include | :prepend, M)` are the same call on the same `self` as a bare `include M`, so they file
         # the edge under the enclosing class as it does, positioned where it would be ({MixinAccumulator#note}). The
         # walk names that `self` exactly where it names a bare `include`'s: `current_class` is nil wherever it cannot.
+        #
+        # Issues #3582 and #3583 — an argument a constant of the call's own body binds to modules (`HELPER = Polite;
+        # include HELPER`, `MODS = [Loud].freeze; include(*MODS)`) is read as those modules' references
+        # ({MixinAccumulator#bound_arguments}).
         def instance_mixin_recorded?(node, view, qualified_prefix, current_class, accumulator)
           kind, arguments, = view
           return false unless mixin_call_recorded?(kind)
+
+          arguments = accumulator.bound_arguments(node, arguments)
 
           targets = arguments.filter_map { |arg| Source::ConstantPath.qualified_name(arg) }
           return false if targets.empty?

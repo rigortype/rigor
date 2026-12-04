@@ -2313,6 +2313,15 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  describe "fixtures/include_bound_constant.rb — a mixin argument its body binds to modules (#3582, #3583)" do
+    let(:harness) { harness_for("include_bound_constant") }
+
+    it "reads `include HELPER` and `include(*MODS)` as the modules, and declines every other binding" do
+      mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+      expect(mismatches).to be_empty
+    end
+  end
+
   describe "fixtures/or_guard_narrowing.rb — ADR-24 WD6 `or`-guard narrowing in eval_and_or" do
     let(:harness) { harness_for("or_guard_narrowing") }
 

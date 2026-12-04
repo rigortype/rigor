@@ -46,7 +46,7 @@ class ReferencesLedgerProject
   def ledger(name, target)
     owner = target[/\A(.*?)[#.][^#.]*\z/, 1]
     side = target.delete_prefix(owner).start_with?("#") ? :instance : :singleton
-    run { Rigor::References::Ledger.build(scan: @scanner.scan(name), seeds: [[owner, side]], context: context) }
+    run { Rigor::References::Ledger.new(scan: @scanner.scan(name), context: context).build([[owner, side]]) }
   end
 
   # `"path:line" => [[shape, verdict, reason], ...]` for every row of the ledger.
@@ -57,7 +57,7 @@ class ReferencesLedgerProject
     run do
       scan = @scanner.scan(name)
       row = scan.rows.find { |candidate| candidate.path == rel && line_of(rel, candidate.range.begin) == line }
-      found = Rigor::References::Ledger.cursor(scan: scan, context: context, row: row)
+      found = Rigor::References::Ledger.new(scan: scan, context: context).cursor(row)
       [found.seeds, found.reason]
     end
   end

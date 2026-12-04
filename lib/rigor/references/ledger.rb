@@ -63,27 +63,19 @@ module Rigor
       CALL_SHAPES = %i[call attr_write call_target compound_write].freeze
       SIGNATURE_SHAPES = %i[rbs_word rbs_comment].freeze
 
-      # What {.cursor} answers: the `seeds` of the definer a row names, or the `reason` it names none, and the reverse
-      # ancestry it read, for {.build} to reuse.
-      Cursor = Data.define(:seeds, :reason, :ancestry)
+      # What {#cursor} answers: the `seeds` of the definer a row names, or the `reason` it names none.
+      Cursor = Data.define(:seeds, :reason)
 
-      # @param seeds — the sides of the definer under the cursor, `[[owner, side], ...]`.
-      # @param ancestry — a {ReverseAncestry} of the same context, to reuse.
-      def self.build(scan:, seeds:, context:, ancestry: nil) = new(scan, context, ancestry).build(seeds)
-
-      # The definer a `def` row or a call row names: the `def`'s owner and sides, or the sides each lookup from the
-      # call's receiver lands on (the receiver's own sides, not their descendants'). Every lookup must land on one
-      # project definer, and every definer must lie in the first one's family; anything else names its reason.
-      def self.cursor(scan:, context:, row:) = new(scan, context, nil).cursor(row)
-
-      def initialize(scan, context, ancestry)
+      # One ledger reads each file's tree and scope index, and the reverse ancestry, once: a {#cursor} read and the
+      # {#build} after it share them.
+      def initialize(scan:, context:)
         @scan = scan
         @context = context
         @name = scan.name
         @files = {}
-        @ancestry = ancestry
       end
 
+      # The rows of the family of `seeds`, the sides of the definer under the cursor (`[[owner, side], ...]`).
       def build(seeds)
         keys = def_keys
         prepare(seeds, keys)
@@ -91,12 +83,15 @@ module Rigor
         Result.new(name: @name, family: @family, rows: rows.freeze, scan: @scan)
       end
 
+      # The definer a `def` row or a call row names: the `def`'s owner and sides, or the sides each lookup from the
+      # call's receiver lands on (the receiver's own sides, not their descendants'). Every lookup must land on one
+      # project definer, and every definer must lie in the first one's family; anything else names its reason.
       def cursor(row)
         keys = def_keys
         prepare([], keys)
         seeds, reason = row.shape == :def ? def_seeds(row) : call_seeds(row)
         reason ||= "site.split-receiver" if seeds && split?(seeds, keys)
-        Cursor.new(seeds: reason ? nil : seeds, reason: reason, ancestry: @ancestry)
+        Cursor.new(seeds: reason ? nil : seeds, reason: reason)
       end
 
       # The parse, sites and scope index of a corpus Ruby file, built once per ledger.
@@ -191,7 +186,7 @@ module Rigor
       # The `DefKey` of every `def` row, by row; nil for a `def` the fold read and filed under no owner, and
       # `:outside` for one in a file the fold did not read.
       def def_keys
-        @scan.rows.select { |row| row.shape == :def && row.verdict.nil? }.to_h do |row|
+        @def_keys ||= @scan.rows.select { |row| row.shape == :def && row.verdict.nil? }.to_h do |row|
           [row, def_key(row)]
         end
       end

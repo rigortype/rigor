@@ -65,11 +65,11 @@ module Rigor
       private
 
       def answer(request, row, include_declaration, notify)
-        cursor = References::Ledger.cursor(scan: request.scan, context: request.context, row: row)
+        reader = References::Ledger.new(scan: request.scan, context: request.context)
+        cursor = reader.cursor(row)
         return refuse(cursor.reason, request.uri) if cursor.reason
 
-        ledger = References::Ledger.build(scan: request.scan, seeds: cursor.seeds, context: request.context,
-                                          ancestry: cursor.ancestry)
+        ledger = reader.build(cursor.seeds)
         report(request, ledger, cursor.seeds, notify)
         locations(request, ledger, include_declaration)
       end

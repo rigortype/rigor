@@ -1310,8 +1310,9 @@ flags, the same grammar as `rigor skill` and `rigor docs`.
 | `--root` | The `rigortype` gem root and its key subdirectories. |
 
 The earlier verbs `list`, `path <name>`, `print <name>` and `root`
-still work for one minor release and print a deprecation notice on
-stderr naming the replacement; the output on stdout is the same.
+were removed in v0.5.0. Each is now read as a plugin name, so
+`rigor plugin list` reports an unknown plugin; use `--list`,
+`--path <name>`, `<name>` and `--root` instead.
 
 Paths resolve at runtime from the gem location (a documented
 caveat for container / cross-filesystem setups).

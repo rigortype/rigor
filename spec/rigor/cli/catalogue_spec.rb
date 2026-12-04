@@ -208,15 +208,6 @@ RSpec.describe Rigor::CLI::Catalogue do
       end
     end
 
-    it "is answered by the deprecated `rigor plugin` verbs without running them" do
-      %w[list path print root].each do |verb|
-        status, out, err = run_cli("plugin", verb, "--help")
-
-        expect([verb, status, err]).to eq([verb, 0, ""])
-        expect(out).to start_with("Usage: rigor plugin")
-      end
-    end
-
     it "is answered by `rigor help <command>` with the same usage as the catalogue" do
       entries.each do |entry|
         next if entry.fetch("name") == "playground"

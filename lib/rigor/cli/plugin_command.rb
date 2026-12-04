@@ -19,7 +19,7 @@ module Rigor
     # configured in *your* `.rigor.yml`. This command (singular) browses the plugins bundled in the *toolchain*.
     # Mnemonic: "plugins" = my config; "plugin" = the catalogue I can learn from.
     #
-    # Grammar (mirrors `rigor docs` and `rigor skill`, ADR-126 WD4): the positional slot is always a plugin *name*;
+    # Grammar (mirrors `rigor docs` and `rigor skill`, ADR-126 WD1): the positional slot is always a plugin *name*;
     # alternative outputs are flags, so a plugin can never be shadowed by a verb.
     #
     # - `rigor plugin`               — every bundled plugin + example, name + absolute directory path (the default).
@@ -31,9 +31,8 @@ module Rigor
     #                                  skills/, sig/), so an author can read the public plugin API
     #                                  (`lib/rigor/plugin.rb`) directly.
     #
-    # The verbs `list`, `path <name>`, `print <name>` and `root` are the pre-ADR-126 spelling. They still work for one
-    # minor, print the same stdout and return the same status, and add one deprecation notice on stderr naming the
-    # replacement.
+    # The pre-ADR-126 verbs `list`, `path <name>`, `print <name>` and `root` were removed in v0.5.0 (ADR-126 WD4); each
+    # is now read as a plugin name, so `rigor plugin list` reports an unknown plugin and points at `--list`.
     #
     # **Docker / cross-filesystem note.** Every path printed is resolved at runtime from this file's location, so it is
     # correct *on the filesystem where `rigor` runs*. If you run `rigor` inside a container but read files from the host
@@ -60,14 +59,6 @@ module Rigor
           rigor plugin --root
       USAGE
 
-      # The pre-ADR-126 verbs, each with the spelling that replaces it.
-      DEPRECATED_VERBS = {
-        "list" => "rigor plugin --list",
-        "path" => "rigor plugin --path <name>",
-        "print" => "rigor plugin <name>",
-        "root" => "rigor plugin --root"
-      }.freeze
-
       # The bundled plugins/examples/source live at `<gem_root>/...`. From `lib/rigor/cli/plugin_command.rb` the gem
       # root is three directories up (matching SkillCommand::SKILLS_ROOT).
       GEM_ROOT     = File.expand_path("../../..", __dir__).freeze
@@ -92,9 +83,7 @@ module Rigor
           return 0
         end
 
-        verb = @argv.first
-        return run_deprecated_verb(@argv.shift) if DEPRECATED_VERBS.key?(verb)
-        return run_help if verb == "help"
+        return run_help if @argv.first == "help"
 
         run_grammar
       end
@@ -119,20 +108,6 @@ module Rigor
 
         name = @argv.shift
         name.nil? ? run_list : run_print(name)
-      end
-
-      def run_deprecated_verb(verb)
-        @err.puts("rigor: `rigor plugin #{verb}` is deprecated and will be removed in the next minor release; " \
-                  "use `#{DEPRECATED_VERBS.fetch(verb)}`.")
-        # The verbs' stdout stays byte-identical to what they printed before the grammar changed, so its prose still
-        # names the verb spelling.
-        @legacy = true
-        case verb
-        when "list" then run_list
-        when "path" then run_path(@argv.shift)
-        when "print" then run_print(@argv.shift)
-        else run_root
-        end
       end
 
       def run_list
@@ -163,8 +138,6 @@ module Rigor
       end
 
       def run_path(name)
-        return usage_error("`path` requires a plugin name") if name.nil?
-
         plugin = find(name)
         return name_error(name) if plugin.nil?
 
@@ -173,8 +146,6 @@ module Rigor
       end
 
       def run_print(name)
-        return usage_error("`print` requires a plugin name") if name.nil?
-
         plugin = find(name)
         return name_error(name) if plugin.nil?
 
@@ -223,7 +194,7 @@ module Rigor
           # The main source body is below; read the other files from the
           # paths above. To suppress `call.undefined-method` for methods a
           # DSL generates, study how an RBS-bundle plugin ships `sig/` (see
-          # `#{@legacy ? 'rigor plugin print' : 'rigor plugin'} rigor-activesupport-core-ext`).
+          # `rigor plugin rigor-activesupport-core-ext`).
         HEADER
       end
 
@@ -258,7 +229,7 @@ module Rigor
       def docker_note
         "\nNote: paths are local to where `rigor` runs. If you run rigor in a " \
           "container,\nread these files from the same filesystem (use " \
-          "`#{@legacy ? 'rigor plugin print' : 'rigor plugin <name>'}` to inline a body)."
+          "`rigor plugin <name>` to inline a body)."
       end
 
       def name_error(name)

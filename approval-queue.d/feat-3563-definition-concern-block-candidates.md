@@ -25,7 +25,9 @@ holds the concern (#3647). Nobody had ruled for a reader that lists.
   single wrong locations. No extra candidate on real code.
 - **Refuse whenever a concern block defines the name anywhere.** No wrong location, and every self call of a name
   that some concern block defines answers nothing, in every class.
-- **List every concern-block `def` of the name, in any file.** The answer holds Ruby's location in all five
+- **List every concern-block `def` of the name, in any file, on the side it lands on.** A `def` of
+  `class_methods do`, and a `def self.x` of `included do`, lands on the includer's class object and joins a
+  singleton-side answer only; any other joins an instance-side one. The answer holds Ruby's location in all five
   fixtures. A self call of a name that an unrelated concern's block also defines answers a list with that `def` in
   it, where the chain alone would have given one location.
 

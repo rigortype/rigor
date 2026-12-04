@@ -56,6 +56,23 @@ module Rigor
         DefKey.new(owner: folded_name(owner), name: name, sides: sides ? SIDE_KINDS.keys : [kind].freeze)
       end
 
+      # The classes and modules the project declares whose last segment is `segment`, under the fold's names: the
+      # top-level one and every nested one (`"X"`, `"A::X"`). A constant reference spelled `X` can name any of them.
+      def classes_named(segment)
+        suffix = "::#{segment}"
+        declaring_classes { |folded| folded == segment || folded.end_with?(suffix) }
+          .map { |_path, _bundle, local| folded_name(local) }.uniq
+      end
+
+      # Whether a call in `path` gives a constant named `segment` by a literal (`const_set(:X, …)`,
+      # `autoload :X, …`) on any receiver: no row records which namespace it lands in. False for a file that is
+      # not read.
+      def dynamic_constant?(path, segment)
+        bundle = @bundles[path]
+        file = bundle && read(path, bundle)
+        !file.nil? && file.dynamic_constant?(segment)
+      end
+
       # The lexical place of byte `offset` of `path`, from the declaration walk over the file: the nesting of the
       # innermost `class` / `module` body or `def` that holds it, and that body's `self`. Nil where the walk lost
       # the chain (below a header that renders no name), in a `def` on a receiver other than `self`, and for a

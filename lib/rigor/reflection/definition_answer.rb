@@ -81,35 +81,17 @@ module Rigor
       end
 
       # The headers and class-creating constant writes of the class or module the reference `name` resolves to
-      # under `scope` ({ConstantBinding.resolve}; `rooted:` is its argument).
-      #
-      # A binding found through an ancestor of the enclosing class stands only where that class's chain is a
-      # fact: under an order mark (a conditional `include`, a mixin no name spells) or a cut, another ancestor
-      # may own the name first, and this slice does not list them. A path whose tail the ladder found under no
-      # lexical candidate is refused too: its head's chain is not read here.
-      def for_constant(name, scope:, sites:, rooted: false)
+      # under `scope` ({ConstantBinding.resolve}; `rooted:` is its argument), or the reason the binding does not
+      # stand ({Constants}). `buffer` is the path of the file the reference is written in.
+      def for_constant(name, scope:, sites:, rooted: false, buffer: nil)
         binding = ConstantBinding.resolve(name, scope: scope, rooted: rooted)
         return refusal(:no_definer) if binding.nil?
         return refusal(:site_unrecoverable) if binding.undecided?
-        return refusal(:site_unrecoverable) if !rooted && inherited_binding?(binding, name, scope) &&
-                                               (name.include?("::") || open_ancestry?(scope))
+
+        reason = rooted ? nil : Constants.refusal_reason(binding, name, scope: scope, sites: sites, buffer: buffer)
+        return refusal(reason) if reason
 
         for_declaration(binding.name, sites: sites, absent: binding_absence(binding.kind))
-      end
-
-      # Whether the ladder found the binding under no lexical candidate: not under an entry of `Module.nesting`,
-      # and not at the top level.
-      def inherited_binding?(binding, name, scope)
-        lexical = Reflection.lexical_nesting_chain(scope).map { |entry| "#{entry}::#{name}" }
-        binding.name != name && !lexical.include?(binding.name)
-      end
-
-      def open_ancestry?(scope)
-        owner, = Reflection.lexical_nesting_chain(scope)
-        return false if owner.nil?
-
-        chain = Scope::ResolutionChain.for(scope, owner, :instance, :constants)
-        chain.truncated? || chain.unsettled?
       end
 
       # The headers and class-creating constant writes of the class or module the fold keys as `name`.
@@ -131,15 +113,37 @@ module Rigor
         return refusal(set.incomplete) if set.incomplete
         return refusal(:refined) if refined && refined_on_chain?(class_name, side, scope, refined)
 
-        tail = tail_definers(set, class_name, name, side, scope)
-        blocked = tail.is_a?(Symbol) ? tail : external_refusal(set, scope, sites)
-        return refusal(blocked, set) if blocked
-        return refusal(no_hit_reason(set), set) if set.hits.empty? && tail.empty?
+        chain_answer(definers, Scope::ResolutionChain.for(scope, class_name, side, :methods), name, scope, sites)
+      end
 
-        found = candidate_sites(definers.targets | tail, name, scope, sites)
+      # The answer of a set that is whole on its chain: the refusals of the tail and the externals, then the sites.
+      def chain_answer(definers, chain, name, scope, sites)
+        set = definers.candidate_set
+        tail = tail_definers(set, chain, name, scope)
+        blocked = tail.is_a?(Symbol) ? tail : external_refusal(set, scope, sites)
+        return refusal(blocked || no_hit_reason(set), set) if blocked || (set.hits.empty? && tail.empty?)
+
+        keys = definers.targets | tail
+        keys |= tainted_candidates(chain, name, scope, sites) unless set.tainted.empty?
+        found = candidate_sites(keys, chain, name, scope, sites)
         return refusal(found, set) if found.is_a?(Symbol)
 
         Answer.new(sites: found, reason: nil, tainted: set.tainted, closed: definers.closed?)
+      end
+
+      # The candidates a taint adds. A tainted set says the tables may not hold what Ruby calls (a removal or a
+      # definition under no literal name, an object extended, a mixin no name spells), so its first hit is not
+      # asserted alone: every project entry of the chain that records the name joins, and every project module off
+      # the chain whose instance side records it, which a mixin the tables cannot place may have put ahead.
+      def tainted_candidates(chain, name, scope, sites)
+        entries = chain.entries.reject(&:external?)
+        on_chain = entries.select { |entry| Inference::DefinerCandidates.records?(scope, entry, name) }
+        mixed_in = entries.select { |entry| entry.side == :instance }.map(&:name)
+        modules = (sites.method_owners(name, :instance) - mixed_in).select do |owner|
+          scope.parameter_envelopes_of(owner).key?(Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK)
+        end
+        on_chain.map { |entry| SymbolId.new(owner: entry.name, name: name, side: entry.side) } +
+          modules.map { |owner| SymbolId.new(owner: owner, name: name, side: :instance) }
       end
 
       # Whether a refinement in effect reaches the receiver: one of its class, of an entry of its chain (a
@@ -171,32 +175,34 @@ module Rigor
 
       # The project definers on the implicit tail (`Object`, `Kernel`, `BasicObject`, a top-level `def`) where the
       # walk reaches it, or the reason the tail refuses: RBS declares the name there, or the chain ends in a
-      # superclass no table names.
-      def tail_definers(set, class_name, name, side, scope)
+      # superclass no table names. None for an instance of a class that descends from `BasicObject` without
+      # `Object`: it has no such tail.
+      def tail_definers(set, chain, name, scope)
         return EMPTY unless set.implicit_tail || set.declined == :absent
+        return EMPTY if chain.side == :instance && rootless?(chain)
         return Reflection.implicit_tail_definers(name, scope: scope) unless set.implicit_tail
         return :rbs_site_unavailable unless Scope::ResolutionChain::Relevance.external_lacks_on?(scope, ["Object"],
-                                                                                                 side, name)
+                                                                                                 chain.side, name)
 
-        chain = Scope::ResolutionChain.for(scope, class_name, side, :methods)
         chain.opaque_tail?(scope) ? :external_unknown : Reflection.implicit_tail_definers(name, scope: scope)
+      end
+
+      def rootless?(chain)
+        chain.entries.any? { |entry| entry.external? && entry.superclass_edge && entry.candidates == ["BasicObject"] }
       end
 
       def no_hit_reason(set)
         set.tainted.include?(:set_unknown_mark) ? :unsettled_no_definer : :no_definer
       end
 
-      # Every site of every candidate, or the reason one of them yields none: the keys' own sites, and every `def`
-      # of the name discovery files under no owner, in any file. A concern block's `def` is one of them whichever
-      # module holds it: it lands on every includer, and an `include` the mixin walk does not record (#3606)
-      # leaves the includer's chain without the module, so "no chain of this class holds the concern" does not
-      # say the `def` is not this class's method.
-      def candidate_sites(keys, name, scope, sites)
+      # Every site of every candidate, or the reason one of them yields none: the keys' own sites, and the `def`s
+      # of the name discovery files under no owner, in any file ({.ownerless_sites}).
+      def candidate_sites(keys, chain, name, scope, sites)
         ownerless = sites.ownerless(name)
         return :target_moved unless ownerless.unread.empty?
         return :site_unrecoverable if ownerless.member_rows
 
-        found = ownerless.unattributed + ownerless.block_definitions.map(&:site)
+        found = ownerless_sites(ownerless, chain)
         keys.each do |key|
           read = key_sites(key, scope, sites)
           return read if read.is_a?(Symbol)
@@ -204,6 +210,27 @@ module Rigor
           found.concat(read)
         end
         ordered(found)
+      end
+
+      # The ownerless `def`s that may be the receiver's method.
+      #
+      # - A concern block's `def` on the side it lands on, whichever module holds it: it lands on every includer,
+      #   and an `include` the mixin walk does not record (#3606) leaves the includer's chain without the module,
+      #   so "no chain of this class holds the concern" does not say the `def` is not this class's method.
+      # - A `def` nested in a `def` of a class or module where that class is an instance-side entry of the chain:
+      #   it defines an instance method of the class it is written in, and of no other.
+      # - Every other one: a `def` in a block or on a local's singleton may land on any class.
+      def ownerless_sites(ownerless, chain)
+        elsewhere = ownerless.placements.select do |placement|
+          (placement.side && placement.side != chain.side) ||
+            (placement.owner && !chain.truncated? && !on_chain?(chain, placement.owner))
+        end
+        blocks = ownerless.block_definitions.select { |block| block.side == chain.side }
+        (ownerless.unattributed - elsewhere.map(&:site)) + blocks.map(&:site)
+      end
+
+      def on_chain?(chain, owner)
+        chain.entries.any? { |entry| entry.name == owner && entry.side == :instance }
       end
 
       # A key's whole site set, or the reason it is not one. The singleton key of a module that extends itself is
@@ -225,9 +252,11 @@ module Rigor
         Answer.new(sites: EMPTY, reason: reason, tainted: set ? set.tainted : EMPTY, closed: false)
       end
 
-      private_class_method :side_answer, :refined_on_chain?, :external_refusal, :tail_definers, :no_hit_reason,
-                           :candidate_sites, :key_sites, :ordered, :binding_absence, :inherited_binding?,
-                           :open_ancestry?
+      private_class_method :side_answer, :chain_answer, :tainted_candidates, :refined_on_chain?, :external_refusal,
+                           :tail_definers, :rootless?, :no_hit_reason, :candidate_sites, :ownerless_sites, :on_chain?,
+                           :key_sites, :ordered, :binding_absence
     end
   end
 end
+
+require_relative "definition_answer/constants"

@@ -38,15 +38,27 @@ RSpec.describe "definition witness (position level)" do
   # reader will name, so until then there is no answer to be wrong.
   let(:refused_residuals) { %w[mp attr_reader_on_a_local singleton_class_attr_reader] }
 
+  # The owner-level residuals whose set carries a taint and whose answer is therefore a list that holds Ruby's
+  # location: under a taint every project entry of the chain that records the name joins, and every project module
+  # off the chain that does (the maintainer's ruling of 2026-12-04 on #3662).
+  let(:listed_residuals) do
+    %w[extended_module_chain_cut removal_by_send removal_on_the_constant removal_by_send_on_the_constant
+       removal_of_a_constant_name removal_in_an_iterator removal_in_another_class extend_at_top_level
+       extend_in_a_class_body hook_from_a_string_class_eval hook_from_an_iterator
+       included_hook_from_a_string_class_eval extended_module_hook removal_by_an_extended_macro
+       removal_on_an_alias_constant extend_on_a_self_scoped_constant]
+  end
+
   DefinitionWitnessFixtures::ALL.each do |fixture|
     describe fixture.id do
       let(:answer) { witness.answer(fixture) }
 
       it "answers every location Ruby reports, or null#{" (#{fixture.note})" if fixture.note}" do
         verdict = witness.verdict(answer, witness.ruby_locations(fixture))
-        residual = fixture.expect == :residual && !refused_residuals.include?(fixture.id)
+        residual = fixture.expect == :residual && !(refused_residuals + listed_residuals).include?(fixture.id)
         expected = refusals.key?(fixture.id) ? :refused : :holds
         expect(verdict).to eq(residual ? :wrong : expected)
+        expect(answer.size).to be > 1 if listed_residuals.include?(fixture.id)
         expect(answer).to eq(refusals.fetch(fixture.id)) if verdict == :refused
       end
 

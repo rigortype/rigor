@@ -53,6 +53,37 @@ module DefinitionPositionWitness
     end
   end
 
+  # What the provider answers in a project of `files` (one source, or `{name => source}`) with the cursor on an
+  # occurrence of `needle` in `name` (the first file and the last occurrence by default, `offset` bytes in):
+  # `["a.rb:line", ...]` (1-based) or the refusal reason.
+  def ask(files, needle, name: nil, nth: -1, offset: 0)
+    files = { "a.rb" => files } if files.is_a?(String)
+    name ||= files.keys.fetch(0)
+    source = files.fetch(name)
+    before = source[0, source.enum_for(:scan, needle).map { Regexp.last_match.begin(0) }.fetch(nth) + offset]
+    on_disk(files) do |dir, context|
+      locations, log = provide(context, "file://#{File.join(dir, name)}", source,
+                               line: before.count("\n"), character: before[/[^\n]*\z/].size)
+      next log.fetch(0)[/null \((\w+)\)/, 1].to_sym if locations.nil?
+
+      locations.map { |at| "#{at.fetch(:uri).delete_prefix("file://#{dir}/")}:#{at.dig(:range, :start, :line) + 1}" }
+    end
+  end
+
+  # Writes `files` under a new directory with a configuration over all of it and yields `[dir, context]`.
+  def on_disk(files)
+    Dir.mktmpdir("rigor-definition-ask-") do |dir|
+      dir = File.realpath(dir)
+      files.each do |file, source|
+        FileUtils.mkdir_p(File.dirname(File.join(dir, file)))
+        File.write(File.join(dir, file), source)
+      end
+      File.write(File.join(dir, ".rigor.yml"), "paths:\n  - .\n")
+      configuration = Rigor::Configuration.load(File.join(dir, ".rigor.yml"))
+      yield dir, Rigor::LanguageServer::ProjectContext.new(configuration: configuration)
+    end
+  end
+
   # `[locations, log lines]` of one request on a fresh provider with `source` open at `uri`.
   def provide(context, uri, source, **position)
     table = Rigor::LanguageServer::BufferTable.new

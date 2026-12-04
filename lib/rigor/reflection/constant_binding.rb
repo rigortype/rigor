@@ -44,9 +44,8 @@ module Rigor
           return single(written, :written) unless written.empty?
           return type && UNDECIDED if found.empty?
 
-          _candidate, kind, answered = found.fetch(0)
-          names = found.map { |other, _kind, _type| other }.uniq
-          type == answered ? single(names, kind) : UNDECIDED
+          _candidate, kind, _type = found.fetch(0)
+          single(found.map { |candidate, _kind, _type| candidate }.uniq, kind)
         end
 
         # The ladder's answer for one candidate, noted for a {.resolve} run in progress on this fiber, and handed

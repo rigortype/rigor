@@ -21,8 +21,8 @@
 #
 # - Per kind of target: how many, how many answered (one location, or a list), and the answer rate.
 # - The refusals, by reason and kind.
-# - Per taint of the candidate sets, how many answered self calls it touched, and how many answered self calls
-#   read only closed sets.
+# - Per taint of the candidate sets, how many answered self calls it touched, how many answered self calls read
+#   only closed sets, and how many tainted ones answer a list or one location.
 # - The calls it did not ask, which are the typed lane's: a call with a receiver, and an implicit-self call in a
 #   block or outside a `def`.
 #
@@ -76,6 +76,7 @@ module DefinitionCensus
 
   def census(context, configuration)
     tally = { files: 0, unparsed: 0, kinds: {}, refusals: {}, taints: Hash.new(0), closed_self_calls: 0,
+              tainted_self_calls: Hash.new(0),
               typed_lane: Hash.new(0) }
     Rigor::Analysis::PathExpansion.configured_files(configuration).each do |file|
       path = File.expand_path(file)
@@ -139,6 +140,7 @@ module DefinitionCensus
     return unless kind == :self_call
 
     result.tainted.each { |taint| tally[:taints][taint] += 1 }
+    tally[:tainted_self_calls][result.sites.size == 1 ? :single : :list] += 1 unless result.tainted.empty?
     tally[:closed_self_calls] += 1 if result.closed
   end
 
@@ -170,9 +172,12 @@ module DefinitionCensus
     row = tally[:kinds][:self_call] || { single: 0, list: 0 }
     answered = row[:single] + row[:list]
     closed = tally[:closed_self_calls]
+    tainted = tally[:tainted_self_calls]
     taints = Rigor::Inference::DefinerCandidates::TAINTS.map { |taint| "| `#{taint}` | #{tally[:taints][taint]} |" }
     ["", "### Answered self calls by taint", "",
      "#{answered} answered; #{closed} of them read only closed sets (#{rate(closed, answered)}).",
+     "#{tainted[:single] + tainted[:list]} read a tainted set: #{tainted[:list]} answer a list, " \
+     "#{tainted[:single]} one location (the only candidate the project holds).",
      "", "| Taint | Answered self calls it touched |", "| --- | ---: |", *taints]
   end
 

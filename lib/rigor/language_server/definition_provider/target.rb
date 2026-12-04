@@ -20,7 +20,9 @@ module Rigor
         # A constant reference: `name` as written without a leading `::`, `rooted` for one written with it, and
         # `foreign_self` for a read below `class << expr` or `def expr.name` for any `expr` but `self`, where the
         # tree does not name the class `self` belongs to.
-        Constant = Data.define(:name, :rooted, :foreign_self, :origin)
+        # `singleton_scoped` is for a read inside a `class << self` body that itself declares a constant of the
+        # reference's first segment: Ruby reads that one, and no name spells a singleton class's constant.
+        Constant = Data.define(:name, :rooted, :foreign_self, :singleton_scoped, :origin)
         # The name of a `class` / `module` header, or of a constant write: `range` is the declaring node's.
         Declaration = Data.define(:range, :header, :origin)
         # The name of a `def`: `range` is the `def`'s, `selection` its name's.
@@ -89,8 +91,9 @@ module Rigor
           name = Source::ConstantPath.qualified_name_or_nil(reference)
           return nil if name.nil?
 
-          Constant.new(name: name, rooted: Source::ConstantPath.rooted?(reference),
-                       foreign_self: foreign_self?(path), origin: name_range(reference))
+          rooted = Source::ConstantPath.rooted?(reference)
+          Constant.new(name: name, rooted: rooted, foreign_self: foreign_self?(path),
+                       singleton_scoped: !rooted && singleton_scoped?(path, name), origin: name_range(reference))
         end
 
         def header?(node) = node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
@@ -142,8 +145,30 @@ module Rigor
           end
         end
 
+        # Whether a `class << self` body that holds the last node of `path` declares, as a direct statement, a
+        # class, a module or a constant write whose name starts with the first segment of `name`.
+        def singleton_scoped?(path, name)
+          head, = name.split("::", 2)
+          path.each_cons(2).any? do |node, inner|
+            next false unless node.is_a?(Prism::SingletonClassNode) && node.body.equal?(inner)
+
+            statements = inner.is_a?(Prism::StatementsNode) ? inner.body : []
+            statements.any? { |statement| declared_head(statement) == head }
+          end
+        end
+
+        # The first segment of the constant a statement declares, or nil.
+        def declared_head(statement)
+          declared = if header?(statement) then Source::ConstantPath.qualified_name_or_nil(statement.constant_path)
+                     elsif CONSTANT_WRITES.include?(statement.class) && statement.respond_to?(:name)
+                       statement.name.to_s
+                     end
+          declared&.split("::", 2)&.fetch(0)
+        end
+
         private_class_method :path_to, :on?, :range_of, :constant, :header?, :name_range, :constant_write,
-                             :written_name, :def_name, :self_call, :foreign_self?
+                             :written_name, :def_name, :self_call, :foreign_self?, :singleton_scoped?,
+                             :declared_head
       end
     end
   end

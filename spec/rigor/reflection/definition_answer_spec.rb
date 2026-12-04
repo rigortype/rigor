@@ -82,6 +82,20 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
       expect(method_lines(made, "C", :greet, refined: ->(_name, _side) { false })).to eq(["a.rb:4"])
     end
 
+    # The maintainer's ruling of 2026-12-04 on #3662: a tainted set is answered as every plausible candidate, never
+    # as its first hit alone.
+    it "lists every chain entry and every off-chain module that records the name where the set is tainted" do
+      classes = "class Base\n  def greet = 1\nend\nmodule Loud\n  def greet = 2\nend\n" \
+                "class Other\n  def greet = 3\nend\n"
+      tainted = project("#{classes}class C < Base\n  def greet = 4\n  send(:remove_method, :greet)\nend\n")
+      plain = project("#{classes}class C < Base\n  def greet = 4\nend\n")
+      set = ->(made) { Rigor::Reflection.method_definers("C", :greet, kind: :instance, scope: made.scope).candidate_set }
+
+      expect([set.call(tainted).tainted, set.call(plain).tainted]).to eq([[:dynamic_surface], []])
+      expect(method_lines(tainted, "C", :greet)).to eq(["a.rb:2", "a.rb:5", "a.rb:11"])
+      expect(method_lines(plain, "C", :greet)).to eq(["a.rb:11"])
+    end
+
     it "reports the taints and whether every set it read is closed, for a census" do
       made = project("class Base\n  def greet = 1\nend\nclass C < Base\n  def greet = 2\n  remove_method :greet\n" \
                      "end\nclass D\n  def greet = 3\nend\n")

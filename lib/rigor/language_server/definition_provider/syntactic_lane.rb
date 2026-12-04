@@ -85,8 +85,10 @@ module Rigor
           start, = target.origin
           place = target.foreign_self ? nil : sites.lexical_place(@path, start)
           return Answer.refusal(:unknown_self) if place.nil?
+          return Answer.refusal(:site_unrecoverable) if target.singleton_scoped
 
-          Answer.for_constant(target.name, scope: place.over(view.scope), sites: sites, rooted: target.rooted)
+          Answer.for_constant(target.name, scope: place.over(view.scope), sites: sites, rooted: target.rooted,
+                                           buffer: @path)
         end
 
         # A constant write that creates no class or module is a value constant's, whose writes this slice does not

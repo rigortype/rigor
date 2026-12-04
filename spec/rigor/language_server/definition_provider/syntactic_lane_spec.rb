@@ -297,6 +297,85 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
     end
   end
 
+  # Review round 1 of #3662.
+  describe "the implicit tail of a class that does not reach Object" do
+    def ask(...) = DefinitionPositionWitness.ask(...)
+
+    it "answers no top-level def, Object def or Kernel def for an instance of a BasicObject subclass" do
+      caller = { "a.rb" => "class B < BasicObject\n  def run = greet\nend\n" }
+      tails = ["def greet = :top\n", "class Object\n  def greet = :top\nend\n",
+               "module Kernel\n  def greet = :top\nend\n"]
+
+      expect(tails.map { |tail| ask(caller.merge("b.rb" => tail), "greet") }).to all(eq(:no_definer))
+      expect(RubyRun.stdout("class B < BasicObject\n  def run = greet\nend\ndef greet = :top\n" \
+                            "puts((B.new.run rescue $!.class))\n")).to eq("NameError\n")
+    end
+
+    it "answers no Object def for a call a BasicObject proxy forwards through method_missing" do
+      files = { "a.rb" => "class Proxy < BasicObject\n  def method_missing(n, *a) = 1\n  def run = greet\nend\n",
+                "b.rb" => "class Object\n  def greet = :object\nend\n" }
+
+      expect(ask(files, "greet")).to eq(:no_definer)
+    end
+
+    it "still answers the class's own def, and the tail for its class object and for a module" do
+      top = { "b.rb" => "def greet = :top\n" }
+
+      expect(ask({ "a.rb" => "class B < BasicObject\n  def greet = 1\n  def run = greet\nend\n" }.merge(top), "greet"))
+        .to eq(["a.rb:2"])
+      expect(ask({ "a.rb" => "class B < BasicObject\n  def self.run = greet\nend\n" }.merge(top), "greet"))
+        .to eq(["b.rb:1"])
+      expect(ask({ "a.rb" => "module M\n  def run = greet\nend\n" }.merge(top), "greet")).to eq(["b.rb:1"])
+    end
+  end
+
+  describe "a def discovery files under no owner" do
+    def ask(...) = DefinitionPositionWitness.ask(...)
+
+    let(:concern) do
+      "module Con\n  extend ActiveSupport::Concern\n  included do\n    def greet = :blk\n    " \
+        "def self.build = :sblk\n  end\n  class_methods do\n    def greet = :cm\n    def make = :cmb\n  end\nend\n"
+    end
+
+    it "joins a concern block's def on the side it lands on only" do
+      caller = "class C\n  def greet = :c\n  def self.greet = :s\n  def self.build = 1\n  def self.make = 2\n  " \
+               "def run = greet\n  def self.srun = [greet, build, make]\nend\n"
+      files = { "a.rb" => caller, "con.rb" => concern }
+
+      expect(ask(files, "greet", nth: 2)).to eq(["a.rb:2", "con.rb:4"])
+      expect(ask(files, "greet")).to eq(["a.rb:3", "con.rb:8"])
+      expect(ask(files, "build")).to eq(["a.rb:4", "con.rb:5"])
+      expect(ask(files, "make")).to eq(["a.rb:5", "con.rb:9"])
+    end
+
+    it "joins a def nested in a def to the class it is written in, and to no other" do
+      source = "class C\n  def outer\n    def inner = 1\n  end\nend\nclass D\n  def inner = 2\n  def o\n    " \
+               "def inner = 3\n  end\n  def run = inner\nend\nclass E < D\n  def run = inner\nend\n" \
+               "class F\n  def inner = 4\n  def run = inner\nend\n"
+
+      expect(ask(source, "inner", nth: 3)).to eq(["a.rb:7", "a.rb:9"])
+      expect(ask(source, "inner", nth: 4)).to eq(["a.rb:7", "a.rb:9"])
+      expect(ask(source, "inner")).to eq(["a.rb:17"])
+      expect(RubyRun.stdout("#{source}D.new.o\nputs D.instance_method(:inner).source_location.last, " \
+                            "F.instance_method(:inner).source_location.last\n")).to eq("9\n17\n")
+    end
+
+    it "leaves a def nested in a def out of the class object's answer" do
+      source = "class C\n  def self.setup\n    def helper = 1\n  end\n  def self.helper = 2\n  " \
+               "def self.run = helper\nend\n"
+
+      expect(ask(source, "helper")).to eq(["a.rb:5"])
+      expect(RubyRun.stdout("#{source}C.setup\nputs C.method(:helper).source_location.last\n")).to eq("5\n")
+    end
+
+    it "still joins a def in a block, which may land on any class" do
+      source = "class C\n  def greet = :c\n  def run = greet\nend\nmodule Z\n  def self.included(b)\n    " \
+               "b.class_eval do\n      def greet = :z\n    end\n  end\nend\n"
+
+      expect(ask(source, "greet", nth: 1)).to eq(["a.rb:2", "a.rb:8"])
+    end
+  end
+
   describe "a refusal" do
     def expect_refusal(reason, files, needle, nth: 0)
       write(files)
@@ -364,6 +443,19 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       expect_refusal(:target_moved, files, "greet")
     end
 
+    it "logs target_moved where the server could not keep another open document in sync" do
+      files = { "a.rb" => "class C\n  def run = greet\nend\n", "b.rb" => "class C\n  def greet = 1\nend\n" }
+      write(files)
+      open_document("b.rb")
+      buffer_table.apply_changes(
+        uri: uri("b.rb"), changes: [{ range: { start: { line: 0 }, end: { line: 0, character: 0 } }, text: "y" }],
+        version: 2
+      )
+
+      expect(buffer_table[uri("b.rb")].bytes).to eq(files.fetch("b.rb"))
+      expect_refusal(:target_moved, files, "greet")
+    end
+
     it "logs target_moved where a file holding an ownerless def of the name moved under the request" do
       files = { "a.rb" => "class C\n  def greet = 1\n  def run = greet\nend\n",
                 "b.rb" => "[Object].each { |k| k.class_eval { def greet = 2 } }\n" }
@@ -412,7 +504,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
   it "takes no first element of a candidate set or a site list" do
     root = File.expand_path("../../../../lib/rigor", __dir__)
     files = %w[language_server/definition_provider.rb language_server/definition_provider/syntactic_lane.rb
-               reflection/definition_answer.rb]
+               reflection/definition_answer.rb reflection/definition_answer/constants.rb]
     pick = /\.first\b|\.last\b|\[0\]|\[-1\]|fetch\(0\)|\.sample\b|\.take\(/
     picks = files.flat_map { |file| File.readlines(File.join(root, file)).grep_v(/^\s*#/).grep(pick) }
 

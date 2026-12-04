@@ -322,7 +322,12 @@ class's own, a mixin's or a superclass's, or a top-level `def`. When the
 project gives Rigor more than one candidate, every one is listed and
 the editor shows the list: a method the class defines in two files, a
 `def` after a `remove_method`, a module mixed in under a condition, or
-a `def` written inside a block that Rigor cannot attach to a class. On
+a `def` written inside a block that Rigor cannot attach to a class.
+Where the class does something Rigor cannot follow (it defines or
+removes methods under computed names, an object of it is extended at
+run time, a module is mixed in by a call that names none), the list
+also holds every other `def` of that name on the class's ancestors and
+in the project's modules, since any of them may be the one that runs. On
 the name of a `def` it lists that `def` and the other `def`s of the
 same method.
 

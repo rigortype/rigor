@@ -522,6 +522,15 @@ RSpec.describe Rigor::LanguageServer::Loop do
       expect(server.exit_code).to eq(0)
     end
 
+    it "answers the requests after a body shorter than its Content-Length" do
+      short = JSON.generate({ jsonrpc: "2.0", id: 2, method: "textDocument/hover",
+                              params: { textDocument: { uri: "file:///a.rb" }, position: { line: 0, character: 0 } } })
+      _, frames = serve("Content-Length: #{short.bytesize - 1}\r\n\r\n#{short}" +
+                        hover(3, { uri: "file:///a.rb" }) + hover(4, { uri: "file:///a.rb" }))
+
+      expect(frames.map { |f| f[:id] }).to include(3, 4, 99)
+    end
+
     it "answers ParseError for a framed body that is not JSON, and goes on" do
       server, frames = serve("Content-Length: 4\r\n\r\n{NOT")
 

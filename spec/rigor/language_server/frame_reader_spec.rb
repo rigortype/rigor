@@ -148,15 +148,32 @@ RSpec.describe Rigor::LanguageServer::FrameReader do
     expect(logged).to eq(["input ended inside a header block after 19 bytes"])
   end
 
-  it "allocates only what arrives from a pipe whose header claims far more" do
-    read, write = IO.pipe
-    write.write("Content-Length: 99999999999999999\r\n\r\n{}")
-    write.close
-    logged = []
-    described_class.new(read, log: ->(line) { logged << line }).read { |_| nil }
+  it "reads a body in chunks no larger than CHUNK" do
+    sizes = []
+    io = Class.new(StringIO) do
+      define_method(:read) do |length = nil, *rest|
+        sizes << length
+        super(length, *rest)
+      end
+    end.new("Content-Length: 200000\r\n\r\n\"#{'a' * 199_998}\"")
+    yielded = []
+    described_class.new(io, log: ->(_) {}).read { |message| yielded << message }
 
-    expect(logged).to eq(["input ended inside a 99999999999999999-byte body after 2 bytes"])
-  ensure
-    read&.close
+    expect(yielded).to eq(["a" * 199_998])
+    expect(sizes.max).to be <= described_class::CHUNK
+  end
+
+  it "logs nothing at end of input after only blank lines" do
+    yielded, logged = read_all("#{frame(first)}\r\n")
+
+    expect(yielded).to eq([first])
+    expect(logged).to be_empty
+  end
+
+  it "reads the header after the leftover bytes of a body shorter than its Content-Length" do
+    body = JSON.generate(first)
+    yielded, = read_all("Content-Length: #{body.bytesize - 1}\r\n\r\n#{body}#{frame(second)}")
+
+    expect(yielded.last).to eq(second)
   end
 end

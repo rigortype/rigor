@@ -16,7 +16,7 @@ RSpec.describe "a module ivar the body sets and a self-run method reads (#3635)"
       "#{'  end' if header == 'class << self'}\nend\nOnce.run\nOnce.run\n"
   end
 
-  # Ruby: `ran` once for each.
+  # Ruby: `ran` once for each. `def self.run` and `class << self` are guards: their read was `Dynamic[top]` before.
   [["module_function", "def run"], ["extend self", "def run"], ["", "def self.run"],
    ["class << self", "def run"]].each do |header, defn|
     it "does not fold `return if @done` under `#{header} #{defn}`" do
@@ -24,7 +24,7 @@ RSpec.describe "a module ivar the body sets and a self-run method reads (#3635)"
     end
   end
 
-  # Ruby: `ran` twice: `@done` is `true` on the module object whenever `run` reads it (a control).
+  # Ruby: `ran` twice: `@done` is `true` on the module object whenever `run` reads it (a control, and a guard).
   it "still folds a read the body and the def both set to `true`" do
     source = once("module_function", "def run", "return unless @done", "@done = true")
 

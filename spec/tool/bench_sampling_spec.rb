@@ -499,7 +499,8 @@ RSpec.describe "tool/bench.rb sampling and corpus (ADR-50 WD4, #987, #1507)" do
         expect(EngineAllocAB.stable_config_label(dir, nil)).to eq("default discovery")
 
         File.delete(File.join(dir, ".rigor.gates.yml"))
-        expect(EngineAllocAB.stable_config_label(dir, Bench.corpus_config(dir))).to eq("default discovery + effects: false")
+        expect(EngineAllocAB.stable_config_label(dir, Bench.corpus_config(dir)))
+          .to eq("default discovery + effects: false")
 
         options = { baseline: write(dir, "baseline.json", "{}"), thresholds: File.join(dir, "none.yml"),
                     write: nil, reps: 1, config: ".rigor.effects-off.yml",

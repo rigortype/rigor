@@ -86,10 +86,16 @@ module Rigor
             resolved
           end.uniq.sort
           out[caller_key] = targets.freeze unless targets.empty?
-          own.subtract(other)
-          fresh.subtract(other).subtract(own)
-          relations[caller_key] = { fresh: fresh.freeze, own: own.freeze }.freeze unless fresh.empty? && own.empty?
+          record_relations(relations, caller_key, fresh, own, other)
         end
+      end
+
+      # A callee reached on another receiver anywhere is `:other`; one reached on the caller's own and by `new` is
+      # `:own`, because the own-receiver reading is the conservative one for its labels.
+      def record_relations(relations, caller_key, fresh, own, other)
+        own.subtract(other)
+        fresh.subtract(other).subtract(own)
+        relations[caller_key] = { fresh: fresh.freeze, own: own.freeze }.freeze unless fresh.empty? && own.empty?
       end
 
       # A constructor target is `:fresh` even on a self call: a receiver-less `new` in a singleton body
@@ -252,6 +258,13 @@ module Rigor
         changed = true if join_lane(target, source, :proven, constructed: constructed)
         changed = true if join_lane(target, source, :undischarged, constructed: constructed)
         changed = true if join_lane(target, source, :declared, constructed: constructed)
+        changed = true if absorb_bits(target, source)
+        changed
+      end
+
+      # The exhaustiveness bit, the unclaimed bit and the causes along an edge, answering whether any moved.
+      def absorb_bits(target, source)
+        changed = false
         if target[:exhaustive] && !source[:exhaustive]
           target[:exhaustive] = false
           changed = true
@@ -327,7 +340,8 @@ module Rigor
       private_class_method :resolve_edges, :resolve_edge, :taint_unresolved_super, :taint_unresolved_callee,
                            :mark_unclaimed, :seed, :iterate,
                            :reverse_edges, :absorb, :join_lane, :localize, :build_entries,
-                           :relation_set, :relation_of, :absorb_foreign_self, :self_mutation?
+                           :relation_set, :relation_of, :absorb_foreign_self, :self_mutation?,
+                           :record_relations, :absorb_bits
 
       # The class graph a run's collections describe, and the edge resolution over it. Built once per
       # propagation; every lookup is a Hash read.

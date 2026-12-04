@@ -10,8 +10,8 @@ rigor:
     # Installed standalone, never in your project's Gemfile (ADR-27).
     - gem install rigortype -v 0.4.9
     - rigor check --format gitlab > gl-code-quality-report.json
-    # Effect labels (opt-in until v0.5.0, then the default): if the project has
-    # an `effects:` block and a committed .rigor-effects.yml, uncomment this to
+    # Effect labels (on by default since v0.5.0): if the project does not write
+    # `effects: false` and has a committed .rigor-effects.yml, uncomment this to
     # fail the job when a branch changes what the code *does*. Left commented
     # because `effects check` exits 1 when the snapshot file is absent — which
     # is the point on a project that has one, and noise on one that does not.

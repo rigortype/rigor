@@ -13,9 +13,8 @@ module Rigor
     # Gem-shipped and bundled RBS is deliberately absent: WD6 makes project-authored envelopes the
     # checked stratum, so a `%a{pure}` in rbs core cannot bound a project method that shares its key.
     #
-    # Shared by the two passes that read declarations — the envelope check and the
-    # annotations-unchecked residual — so the residual can never disagree with the check about what
-    # counts as "the project's own signatures".
+    # Shared by the envelope check and the run-cache probe's envelope-lane decline, so the two never
+    # disagree about what counts as "the project's own signatures".
     module SignatureSources
       # Where `Environment.for_project` looks when no `signature_paths:` is configured. Spelled again
       # here rather than required, because the constant is private to {Rigor::Environment} and a walk
@@ -68,21 +67,6 @@ module Rigor
 
       def roots(signature_paths)
         signature_paths.nil? || signature_paths.empty? ? DEFAULT_ROOTS : signature_paths
-      end
-
-      # The FIRST annotated virtual entry, as a `collect`-shaped one-element array (or an empty one).
-      #
-      # #441 — the analysis paths use this to hand the annotations-unchecked residual the inline stratum
-      # of a run that resolved an environment but never stored it. Reduced to one entry on purpose: the
-      # residual reports one annotation per run, so the carrier a run holds past the environment's own
-      # lifetime is a single synthesized buffer rather than the project's whole virtual tree.
-      #
-      # @return zero or one pair.
-      def annotated_carrier(virtual_rbs)
-        Array(virtual_rbs).each do |name, content|
-          return [[name.to_s, content.to_s]] if ANNOTATION_HINT.match?(content)
-        end
-        [].freeze
       end
 
       # The first `[name, content, line]` carrying an effect annotation, or nil. Line numbers are

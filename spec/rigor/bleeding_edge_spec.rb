@@ -28,21 +28,17 @@ RSpec.describe Rigor::BleedingEdge do
       expect(described_class.severity_overrides_for({ "mode" => "none" })).to eq({})
     end
 
-    it "carries both kinds today, and has graduated nothing" do
+    it "carries both kinds today" do
       expect(described_class::FEATURES.map(&:kind).uniq).to contain_exactly(:severity, :behaviour)
-      expect(described_class::GRADUATED).to eq([])
     end
 
-    # ADR-103 WD15 — the v0.5.0 default-on preview. Its gate is `Configuration#effects_enabled?` /
-    # `Configuration.load`, not an engine call site, so the registry entry carries no severity map either.
-    it "ships effects-on-by-default as a behaviour feature with no severity diff" do
-      feature = described_class.feature("effects-on-by-default")
-      expect(feature.kind).to eq(:behaviour)
-      expect(feature).to be_behaviour
-      expect(feature.severity_overrides).to be_empty
+    # ADR-103 WD18 (#409) — the v0.5.0 default-on graduated: it left FEATURES for GRADUATED, so it is still a
+    # known id (a `bleeding_edge:` list naming it resolves) and is active under every selector.
+    it "has graduated effects-on-by-default, and only that" do
+      expect(described_class::GRADUATED).to eq(["effects-on-by-default"])
+      expect(described_class.feature("effects-on-by-default")).to be_nil
+      expect(described_class.known_id?("effects-on-by-default")).to be(true)
       expect(described_class.severity_overrides_for({ "mode" => "all" })).not_to have_key("effects-on-by-default")
-      expect(described_class.active_ids_for({ "mode" => "none" })).not_to include(feature.id)
-      expect(described_class.active_ids_for({ "mode" => "all" })).to include(feature.id)
     end
 
     # Issue #253 — the first shipped `:behaviour` feature. Its gate is `Configuration#bleeding_edge_active?`

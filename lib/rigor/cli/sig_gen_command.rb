@@ -109,7 +109,7 @@ module Rigor
       # pays neither the analysis this needs nor a single changed byte of output.
       #
       # #3666 — the opt-in is a WRITTEN `effects:` block. Effects that are on only because the
-      # effects-on-by-default feature filled an absent key do not count: 135-S7 can move a pure verdict in
+      # default filled an absent key (v0.5.0, #409) do not count: 135-S7 can move a pure verdict in
       # either direction, so a tag written before it lands could flag correct code afterwards. Revisit at 135-S7.
       #
       # `--effect-envelopes` is the second, narrower switch: `%a{pure}` is the ecosystem's existing purity

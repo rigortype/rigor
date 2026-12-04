@@ -92,29 +92,32 @@ normative in the effect-labels specification, which the gem does not ship:
 
 ## Turning it on
 
-One line in `.rigor.yml`:
+Since **v0.5.0** it is on by default: a `.rigor.yml` with no `effects:` key
+behaves as
 
 ```yaml
 effects: {}
 ```
 
-The *presence* of the block is the switch; the empty hash means "every sub-key
-at its default". Nothing else turns collection on — in particular an
-`%a{pure}` annotation in your signatures does not, because one line in one file
-must not make every run of the project more expensive. A project with
-annotations and no block gets told so, once per run:
+which means "every sub-key at its default". Collection, the report and the
+envelope check all run, so a `%a{pure}` already in your signatures is checked
+against what Rigor proves from the first run after the upgrade. Collection is
+observational: it never adds or removes an ordinary `rigor check` diagnostic,
+and the only new findings come from bounds you wrote yourself.
 
+It costs time. On a project with no plugins, turning collection on costs about
++8 % wall time and +9 % peak memory (Mastodon, measured in CI; ADR-103 § WD19);
+a project whose plugins already do more work per file pays a smaller share. If
+that is not worth it to you, opt out:
+
+```yaml
+effects: false
 ```
-sig/slug.rbs:2:1: info: Effect annotations (`%a{pure}` / `%a{rigor:v1:effect …}`) are present in your project's signatures, but `.rigor.yml` carries no `effects:` block, so effect collection never runs and nothing checks them — they are documentation, not a contract. Add `effects: {}` to have Rigor prove what your methods do and check these bounds against it (ADR-103); an annotation alone never turns collection on, because that would make one line in one signature file more expensive for every run of the project.
-```
 
-From **v0.5.0** collection is the default: a config with no `effects:` key at
-all behaves as `effects: {}`, and `effects: false` is how you opt out. Until
-then you can preview that with `bleeding_edge: [effects-on-by-default]`.
-
-One exception to all of this: `rigor effects` — the bare report — runs under an
-implicit empty block whether or not you configured one, so you can look before
-you commit to anything.
+`rigor check` is then byte-identical to a run that never collects, and your
+annotations go back to being documentation. `rigor effects` — the bare report —
+still runs under an implicit empty block, so you can look without opting back in.
+The editor stays effect-free unless you write `effects: { lsp: true }`.
 
 ## The report
 
@@ -662,8 +665,10 @@ The rule and the evidence behind it are
 
 ## The diagnostics
 
-Four rules. Three of them need an `effects:` block; the fourth exists to tell
-you that you have not written one. The default text output does not print rule
+Three rules, all silent under `effects: false`. A fourth,
+`effect.annotations-unchecked`, told a project before v0.5.0 that its
+annotations went unchecked for want of an `effects:` block; it is retired and
+never fires, and a `disable:` entry naming it still loads. The default text output does not print rule
 IDs — `--format json` carries the `rule` field, and `rigor explain <rule>`
 prints the catalogue entry for any of them.
 
@@ -672,7 +677,6 @@ prints the catalogue entry for any of them.
 | [`effect.envelope-exceeded`](04-diagnostics.md#rule-effect-envelope-exceeded) | A method's proven labels are not covered by the envelope declared on it, on its class, or by a stanza | `warning` |
 | [`effect.liskov-widened`](04-diagnostics.md#rule-effect-liskov-widened) | An override escapes the envelope written on the method it overrides — an implementation may be purer than the bound it inherits, never less pure | `warning` |
 | [`effect.unknown-label`](04-diagnostics.md#rule-effect-unknown-label) | A declaration names a label the registry does not know, so the whole tag reads as unbounded | `info` |
-| [`effect.annotations-unchecked`](04-diagnostics.md#rule-effect-annotations-unchecked) | Your signatures carry envelopes but `.rigor.yml` has no `effects:` block | `info` |
 
 They take `disable:` and `severity_overrides:` by ID like any other rule
 ([Diagnostics](04-diagnostics.md)). `# rigor:disable` comments are not read out

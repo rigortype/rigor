@@ -33,8 +33,8 @@ module Rigor
     # snapshot verbs only `check` exits 1 (on drift). A usage error exits 64 on either surface.
     #
     # The command turns collection on for its own run by loading the project's configuration and enabling
-    # an implicit `effects: {}` when the file carries no `effects:` block — the ad-hoc mode ADR-103 WD14
-    # describes. A project that *does* configure `effects:` gets its own settings instead, and then this
+    # an implicit `effects: {}` when the file writes `effects: false` — the ad-hoc mode ADR-103 WD14 describes
+    # (before v0.5.0 an absent key was off too). A project that collects gets its own settings instead, and then this
     # run shares the whole cache with `rigor check`: the diagnostics come from the ADR-45 run entry and the
     # summaries from the effects sidecar keyed beside it (#382), so `rigor effects` after `rigor check` in
     # the same job is a warm hit plus the fixpoint. The ad-hoc mode digests a different `effects:` block

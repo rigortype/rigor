@@ -8,7 +8,7 @@ module Rigor
       # Mutable per-run store for the run-level facts ({RunLevelFacts}): one slot per declared fact, keyed by
       # its name. The analysis paths write it ({PoolCoordinator} — sequential, fork-pool, Ractor-pool,
       # fallback, empty closure) and the rest of the run reads it back: the {DiagnosticAggregator} rows,
-      # {RunStats}, {EffectAnnotationResidualPass} and the incremental snapshot's `RunLevelRows`.
+      # {RunStats} and the incremental snapshot's `RunLevelRows`.
       #
       # A shared mutable holder keeps the write/read timing of the original inline ivars while letting the
       # writer and the readers live in separate objects without a back-reference cycle.

@@ -263,7 +263,7 @@ module Rigor
         # #788 rounds 6 and 9 — everything the run owes from its environment that no per-file analysis
         # produces is taken here, the way `analyze_files_sequentially` takes it: the project-signature state
         # (`synthesized-namespace`, `quarantined-signature`, `environment-build-failed`, the conformance
-        # results), the effect-annotation carrier the residual pass reads, and the HKT-scan outcome. Leaving
+        # results) and the HKT-scan outcome. Leaving
         # any of them out turned a red project green on its second `--incremental` run. Same ORDER as the
         # sequential path, because the order is the contract: the conformance scan inside the
         # signature-state snapshot demands the definition of every `rigor:v1:conforms-to` class — a
@@ -301,15 +301,8 @@ module Rigor
 
             env = resolve_sequential_environment(source_files: project_files)
           end
-          # Each gate resolves its environment only when its first fact is read, so the carrier's `in_hand:`
-          # sees an environment the signature state just built.
-          harvest_environment_facts do |gate|
-            if gate == :annotation_carrier
-              annotation_carrier_environment(resolve, in_hand: !env.nil?)
-            else
-              signature_state_environment(resolve, project_files)
-            end
-          end
+          # The gate resolves its environment only when its first fact is read.
+          harvest_environment_facts { signature_state_environment(resolve, project_files) }
           # `env` rather than `resolve.call`: read the demand the harvest above just made when it built an
           # environment, and force nothing when it did not.
           @snapshots.absorb(RunLevelFacts.drain(env, demanding: false))
@@ -343,26 +336,6 @@ module Rigor
         def vendored_features_requested?(project_files)
           features = project_files.nil? || project_files.empty? ? [] : required_features_for(project_files)
           !Environment::RequiredFeatures.tokens(features, @configuration.libraries).empty?
-        end
-
-        # Issue #794 — the same, for the #441 carrier. The carrier is a filter over the loader's
-        # `virtual_rbs`, and an environment whose loader can hold none of it answers the same empty carrier
-        # a nil environment does. Two ways it can hold some: a plugin registry that declares a synthesizer
-        # (`Environment.collect_virtual_rbs` short-circuits to `[]` without one — and ADR-93 auto-wires
-        # `rigor-rbs-inline`, so this is the shape almost every project is in), or an environment ALREADY in
-        # hand, whose loader is free to read and may carry virtual buffers from a route this coordinator
-        # never saw (a restored env cache, a caller-supplied override). Only the third shape — no
-        # synthesizer AND no environment yet — declines, which is the #794 saving: nothing is built to
-        # discover an emptiness the registry already proves.
-        def annotation_carrier_environment(resolve, in_hand: false)
-          return nil if @record_effects
-          return resolve.call if in_hand
-
-          registry = plugin_registry
-          return nil unless registry.respond_to?(:source_rbs_synthesizers)
-          return nil if registry.source_rbs_synthesizers.empty?
-
-          resolve.call
         end
 
         # Issues #796 / #794 — fold the previous full run's run-level rows into this narrowed run's
@@ -470,10 +443,9 @@ module Rigor
         end
 
         # ADR-116 WD3 — the `:environment` run-level facts ({RunLevelFacts}), in declaration order, off the
-        # environment the block yields for each fact's gate: the project-signature state (#798 — every path
-        # takes it, pooled or not, because no per-file analysis produces it) and the #441 effect-annotation
-        # carrier. Snapshotted as small plain data (NOT the env) so the environment stays a LOCAL that goes
-        # GC-eligible when its path returns.
+        # environment the block yields for each fact's gate: the project-signature state (#798 — every path takes it,
+        # pooled or not, because no per-file analysis produces it). Snapshotted as small plain data (NOT the env) so
+        # the environment stays a LOCAL that goes GC-eligible when its path returns.
         def harvest_environment_facts(&)
           @snapshots.absorb(RunLevelFacts.harvest(:environment, harvest_context, &))
         end
@@ -487,8 +459,7 @@ module Rigor
         def harvest_context
           RunLevelFacts::Context.new(
             project_signature_paths: project_signature_paths?,
-            plugin_signature_paths: plugin_signature_paths?,
-            record_effects: @record_effects
+            plugin_signature_paths: plugin_signature_paths?
           )
         end
 
@@ -666,13 +637,9 @@ module Rigor
           # finds. `#prewarm_rbs_cache_for_pool` already builds and fully loads exactly this
           # coordinator-side environment (to warm the cache before any worker spawns); it now hands it
           # back so its RBS state can be read the same way the fork pool reads its pre-fork session
-          # environment. The effect-annotation carrier (#441 — the inline stratum of
-          # `effect.annotations-unchecked`, read by the residual pass after this environment is gone) is
-          # taken off the same environment, in the same ORDER as the fork pool and the sequential path
-          # take theirs: it had no producer here either, so an annotation living only in an rbs-inline
-          # comment lost its row under this backend alone. That read is only as good as the environment's
-          # virtual RBS, which is why the prewarm is built the way the workers build theirs (see
-          # {#prewarm_rbs_cache_for_pool}). The conformance scan inside the signature-state snapshot
+          # environment. That read is only as good as the environment's virtual RBS, which is why the
+          # prewarm is built the way the workers build theirs (see {#prewarm_rbs_cache_for_pool}). The
+          # conformance scan inside the signature-state snapshot
           # demands the definition of every `rigor:v1:conforms-to` class — a demand no Ractor worker
           # shares memory with — so a resulting definition-build failure is recorded explicitly right
           # after, exactly as the empty-closure branch reads its own environment's demand (#788). No
@@ -840,7 +807,7 @@ module Rigor
         # A child that exits non-zero (crash / unmarshalable payload) is degraded: the parent re-analyses
         # that slice in-process and prepends a `pool-degraded` warning.
         #
-        # Also snapshots the project-signature state and the effect-annotation carrier off the pre-fork
+        # Also snapshots the project-signature state off the pre-fork
         # `session.environment` before any child spawns (#798) — the only environment this backend's
         # coordinator ever holds, and so the only place those diagnostic rows can be read from.
         def analyze_files_in_fork_pool(files, source_files: files) # rubocop:disable Metrics/AbcSize,Metrics/MethodLength
@@ -1010,7 +977,7 @@ module Rigor
         # ADR-15 Phase 4b.x — drives every cached RBS producer on the main Ractor so each worker can serve
         # all reflection queries from disk (Marshal-load only). Builds a single coordinator-side
         # {Environment} for this purpose and returns it fully loaded — issue #798: the caller also reads
-        # the project-signature state and the effect-annotation carrier off it, since it is the only
+        # the project-signature state off it, since it is the only
         # environment this backend's coordinator ever holds. Workers still build their OWN
         # `Environment.for_project` inside the Ractor body, which then routes through `cached_env` instead
         # of `RBS::EnvironmentLoader.new`.

@@ -13,8 +13,8 @@ module Rigor
     # Issue #1895 — the `.rigor.yml` `disable:` list is applied here too, ahead of the profile, with the same
     # token expansion and match per-file analysis uses ({CheckRules.config_disabled?}), but only to a built-in
     # check-rule row (see {.check_rule_row?}): the rows the diagnostic policy already says `disable:` reaches. Most
-    # are filtered where they were produced; this catches the ones that are not (the `effect.annotations-unchecked`
-    # residual under `disable: [all]`) on every run shape (sequential, pool, `--incremental`, a warm cache hit).
+    # are filtered where they were produced; this catches the ones that are not (the `effect.*` envelope rows under
+    # `disable: [all]`) on every run shape (sequential, pool, `--incremental`, a warm cache hit).
     # Issue #1953 — a plugin's `plugin.<id>.*` row answers here to its qualified id (`plugin.<id>.<rule>`) or to
     # `plugin.<id>`, never to a bare id or `all`. The run-level rows outside the check-rule catalogue
     # (`rbs.coverage.*`, `dynamic.dependency-source.*`, the plugin loader, `plugin_trust.*`, `pool-degraded`) keep

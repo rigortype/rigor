@@ -158,7 +158,9 @@ RSpec.describe "Rigor::Analysis::Runner with Ractor pool (Phase 4b)" do
       Dir.mktmpdir do |dir|
         path = File.join(dir, "code.rb")
         File.write(path, "x = 1\n")
-        configuration = Rigor::Configuration.new("paths" => [path])
+        # `effects: false`: a collecting run (the default since v0.5.0) is pinned to the fork pool and never
+        # reaches the Ractor backend this example pins.
+        configuration = Rigor::Configuration.new("paths" => [path], "effects" => false)
         result = Dir.chdir(dir) do
           runner = Rigor::Analysis::Runner.new(
             configuration: configuration, cache_store: nil, workers: 2

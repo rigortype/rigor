@@ -23,6 +23,8 @@ RSpec.describe "the `effect.*` diagnostic taxonomy" do
     Rigor::Analysis::CheckRules::ALL_RULES.select { |rule| rule.start_with?("effect.") }
   end
 
+  # `effect.annotations-unchecked` is retired (v0.5.0, #409) but stays catalogued so `disable:` entries naming it
+  # keep resolving; the taxonomy keeps its row, marked retired.
   it "implements exactly the ids the taxonomy calls implemented" do
     expect(implemented.sort).to eq(
       ["effect.annotations-unchecked", "effect.envelope-exceeded", "effect.liskov-widened",

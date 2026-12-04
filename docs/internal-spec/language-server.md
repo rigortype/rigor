@@ -211,15 +211,14 @@ The server keeps, per open document, the parse of the document's current buffer 
 
 The server analyses with `Configuration#for_editor`: the project's configuration with effect collection off unless its
 `effects:` block writes `lsp: true` ([ADR-103](../adr/103-effect-labels.md) WD16 item 4). Effects being on, by a
-written block or by the effects-on-by-default feature, MUST NOT make a buffer publish collect effects when `lsp:` is
-not `true`. The configuration a later save round re-reads goes through the same method. The written block is kept on
+written block or by the default an absent key reads as (since v0.5.0), MUST NOT make a buffer publish collect effects
+when `lsp:` is not `true`. The configuration a later save round re-reads goes through the same method. The written block is kept on
 the editor configuration, so `effects_written?` still answers for the project. `effects.lsp` is not part of the effects
 cache identity or the snapshot's `config_digest`: it decides where collection runs, not what a summary means. So beside that digest, every editor key that stands for "the same configuration" (the
 whole-project round's re-baseline key and the position-index world token) also carries `Configuration#effects_mode`:
 whether the editor collects, and whether `for_editor` dropped collection the project has on. An edit of `effects.lsp`
-alone, or between no block and `effects: {}`, therefore re-baselines. Under such an editor configuration the editor
-prints no `effect.*` diagnostic: the envelope pass does not run, and `effect.annotations-unchecked`, whose message says
-the project writes no `effects:` block, is silent too.
+alone, or between `effects: false` and a block the editor drops, therefore re-baselines. Under such an editor
+configuration the editor prints no `effect.*` diagnostic: the envelope pass does not run.
 
 *Implementation:* `Rigor::Configuration#for_editor`, applied in `Rigor::LanguageServer::ProjectContext`. *Pinned:*
 `spec/rigor/language_server/project_context_effects_spec.rb`, and the re-baseline and world-token examples in

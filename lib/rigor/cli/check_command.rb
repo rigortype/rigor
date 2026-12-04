@@ -869,7 +869,7 @@ module Rigor
         config_file = path && File.exist?(path) ? path : nil
         data = config_file ? Configuration.load_with_includes(config_file) : {}
         # ADR-103 WD15 — captured before `DEFAULTS.merge` below folds "no `effects:` key" and "`effects:
-        # false`" into the same value; see `Configuration.load`'s identical capture.
+        # {}`" into the same value; see `Configuration.load`'s identical capture.
         effects_key_present = data.key?("effects")
         target_ruby_key_present = data.key?("target_ruby")
         data = data.dup

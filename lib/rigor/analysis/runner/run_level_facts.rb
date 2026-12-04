@@ -5,7 +5,7 @@ module Rigor
     class Runner
       # ADR-116 WD3 (#1195) — the run-level fact registry. A run-level fact is a fact about the RUN rather than
       # about one file: the project-signature state, the definition-build failures, the HKT-scan outcome, the
-      # `RunStats` RBS tables, the effect-annotation carrier. Each is declared ONCE below, and every path that
+      # `RunStats` RBS tables. Each is declared ONCE below, and every path that
       # used to hand-list the slots — the {RunSnapshots} store, the {PoolCoordinator} backends, the
       # {WorkerSession} drain, the {DiagnosticAggregator} rows and the incremental snapshot's
       # `RunLevelRows` — reads the declarations instead.
@@ -46,7 +46,7 @@ module Rigor
         Row = Data.define(:builder, :position)
 
         # The predicates an `:environment` collector consults, taken by the coordinator when it harvests.
-        Context = Data.define(:project_signature_paths, :plugin_signature_paths, :record_effects)
+        Context = Data.define(:project_signature_paths, :plugin_signature_paths)
 
         # How a recorded value folds into its slot.
         module Merge
@@ -128,15 +128,6 @@ module Rigor
             RbsExtended::ConformanceChecker.scan(environment&.rbs_loader)
           end
 
-          # #441 — the inline stratum of `effect.annotations-unchecked`. Skipped when effect collection is on:
-          # {EffectEnvelopePass} reads the loader directly then.
-          def effect_annotation_carrier(environment, context)
-            virtual = context.record_effects ? nil : environment&.rbs_loader&.virtual_rbs
-            Effects::SignatureSources.annotated_carrier(virtual)
-          rescue StandardError
-            [].freeze
-          end
-
           # Issue #696 — read after the loop: definition builds are lazy, per class, on first demand. NOT
           # gated on `signature_paths:` like the signature state: nothing is forced here (this reads what the
           # analysis already demanded), and two BUNDLED sources can collapse a class with no project sig set
@@ -186,9 +177,6 @@ module Rigor
           Fact.new(name: :conformance_results, empty: EMPTY_LIST, merge: :assign, source: :environment,
                    gate: :signature_state, demand: false, replay: false,
                    row: :conforms_to_diagnostics, position: 80),
-          # Read by {EffectAnnotationResidualPass}, outside this stream.
-          Fact.new(name: :effect_annotation_carrier, empty: EMPTY_LIST, merge: :assign, source: :environment,
-                   gate: :annotation_carrier, demand: false, replay: false, row: nil, position: nil),
           Fact.new(name: :definition_build_failures, empty: EMPTY_LIST, merge: :union_by_class, source: :analysis,
                    gate: nil, demand: false, replay: true,
                    row: :rbs_definition_build_failed_diagnostics, position: 30),

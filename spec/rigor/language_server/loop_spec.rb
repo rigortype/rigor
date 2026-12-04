@@ -484,7 +484,16 @@ RSpec.describe Rigor::LanguageServer::Loop do
   describe "malformed input" do
     let(:hover_provider) do
       Class.new do
-        def provide(uri:, line:, character:) = { contents: "#{uri}:#{line}:#{character}" }
+        def provide(uri:, line:, character:, **) = { contents: "#{uri}:#{line}:#{character}" }
+      end.new
+    end
+    let(:logged) { [] }
+    # Raises from the `didOpen` publish, so a notification's handler raises.
+    let(:publisher) do
+      Class.new do
+        def announce_config_warnings(*) = nil
+        def cancel_pending(*) = nil
+        def publish_for(_uri) = raise(ArgumentError, "publish boom")
       end.new
     end
 
@@ -498,10 +507,11 @@ RSpec.describe Rigor::LanguageServer::Loop do
                 frame({ jsonrpc: "2.0", method: "initialized", params: {} })
       closing = frame({ jsonrpc: "2.0", id: 99, method: "shutdown" }) + frame({ jsonrpc: "2.0", method: "exit" })
       out = StringIO.new
-      server = Rigor::LanguageServer::Server.new(hover_provider: hover_provider, log: ->(_) {})
+      server = Rigor::LanguageServer::Server.new(hover_provider: hover_provider, completion_provider: hover_provider,
+                                                 publisher: publisher, log: ->(_) {})
       reader = Rigor::LanguageServer::FrameReader.new(StringIO.new(opening + middle + closing), log: ->(_) {})
       described_class.new(reader: reader, writer: LanguageServer::Protocol::Transport::Io::Writer.new(out),
-                          server: server).run
+                          server: server, log: ->(line) { logged << line }).run
       [server, read_frames(StringIO.new(out.string))]
     end
 
@@ -550,6 +560,39 @@ RSpec.describe Rigor::LanguageServer::Loop do
                           server: Rigor::LanguageServer::Server.new).run
 
       expect(read_frames(StringIO.new(out.string)).map { |f| f[:id] }).to eq([1])
+    end
+
+    it "answers InternalError for a request whose handler raises, logs it, and serves the next request" do
+      completion = frame({ jsonrpc: "2.0", id: 3, method: "textDocument/completion",
+                           params: { textDocument: { uri: "file:///a.rb" }, position: { line: 0, character: 0 },
+                                     context: "x" } })
+      server, frames = serve(completion + hover(4, { uri: "file:///a.rb" }))
+
+      expect(frames.map { |f| [f[:id], f.dig(:error, :code)] }).to eq([[1, nil], [3, -32_603], [4, nil], [99, nil]])
+      expect(logged).to contain_exactly(a_string_starting_with("textDocument/completion raised TypeError"))
+      expect(server.exit_code).to eq(0)
+    end
+
+    it "logs and drops a notification whose handler raises, writing nothing for it" do
+      did_open = frame({ jsonrpc: "2.0", method: "textDocument/didOpen",
+                         params: { textDocument: { uri: "file:///a.rb", languageId: "ruby", version: 1, text: "" } } })
+      server, frames = serve(did_open + hover(3, { uri: "file:///a.rb" }))
+
+      expect(frames.map { |f| f[:id] }).to eq([1, 3, 99])
+      expect(logged).to contain_exactly(a_string_starting_with("textDocument/didOpen raised ArgumentError: publish"))
+      expect(server.exit_code).to eq(0)
+    end
+
+    it "lets an exception that is not a StandardError, such as Interrupt, end the loop" do
+      server = Rigor::LanguageServer::Server.new(log: ->(_) {})
+      allow(server).to receive(:dispatch).and_raise(Interrupt)
+      reader = Rigor::LanguageServer::FrameReader.new(
+        StringIO.new(frame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })), log: ->(_) {}
+      )
+      runner = described_class.new(reader: reader, writer: LanguageServer::Protocol::Transport::Io::Writer.new(StringIO.new),
+                                   server: server, log: ->(_) {})
+
+      expect { runner.run }.to raise_error(Interrupt)
     end
   end
 end

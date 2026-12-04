@@ -53,10 +53,13 @@ module Rigor
       EndOfInput = Struct.new(:error)
       private_constant :EndOfInput
 
-      def initialize(reader:, writer:, server:)
+      # @param log — receives one line per exception a handler raised (#3521). Defaults to `warn`: the server's
+      #   STDERR, which the wire log captures.
+      def initialize(reader:, writer:, server:, log: ->(message) { warn "rigor-lsp: #{message}" })
         @reader = reader
         @writer = writer
         @server = server
+        @log = log
       end
 
       def run
@@ -146,10 +149,21 @@ module Rigor
           return @writer.write(id: id, error: error) if error && @server.state == :initialized
         end
 
-        result = @server.dispatch(method, params)
+        result = dispatch(method, params)
         return if id.nil? # notification — no response.
 
         write_response(id, result)
+      end
+
+      # Issue #3521: an exception a handler or provider raises ends only the message that raised it. A request
+      # answers `InternalError` (-32603); a notification is dropped. Either way the exception is logged. Only the
+      # dispatch is covered, so a failing writer still ends the loop, and only `StandardError`, so a signal or `exit`
+      # still ends the process.
+      def dispatch(method, params)
+        @server.dispatch(method, params)
+      rescue StandardError => e
+        @log.call("#{method} raised #{e.class}: #{e.message}\n  #{Array(e.backtrace).first(5).join("\n  ")}")
+        { error: { code: Server::ERROR_INTERNAL_ERROR, message: "#{method}: #{e.message}" } }
       end
 
       # Issue #3521: a frame the reader could not parse answers its error, and a JSON value that is not an object

@@ -77,10 +77,16 @@ STDERR, and the server goes on reading:
 - End of input inside a header block or a body ends the session as end of input does, after a log line, with no
   stack trace. `rigor lsp` then exits with the server's exit code, `0` when the client never sent `exit`.
 
-The member checks stop at the object structure: a `uri` that is not a String, or a `line` that is not an Integer, is
-passed to the provider as it was before.
+- Any other `StandardError` a handler or provider raises — a member that is an object of the wrong type, such as a
+  completion `context` sent as a String, or a defect in the server — answers the request with `InternalError`
+  (-32603), or drops the notification, and is logged with the method and the top of its backtrace. Only the dispatch
+  is covered: an exception that is not a `StandardError` (a signal, `exit`) still ends the process, and so does a
+  failure to write the response. `exit`, `shutdown`, `RequestCancelled` and `ContentModified` answer as above.
 
-*Implementation:* `Rigor::LanguageServer::FrameReader`, `Loop`, and `Server#param`. *Pinned:*
+The member checks stop at the object structure: a `uri` that is not a String, or a `line` that is not an Integer, is
+passed to the provider, which answers it, or raises and is answered with `InternalError`.
+
+*Implementation:* `Rigor::LanguageServer::FrameReader`, `Loop` (`#reject`, `#dispatch`), and `Server#param`. *Pinned:*
 `spec/rigor/language_server/frame_reader_spec.rb`, `spec/rigor/language_server/loop_spec.rb` § "malformed input".
 
 ## The request scope

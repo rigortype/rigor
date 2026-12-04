@@ -323,6 +323,27 @@ release lands, the front page already names the version RubyGems serves.
 - Keep this in the `Bump up version to x.y.z` commit alongside the other
   versioned files; it is release metadata, not a separate docs pass.
 
+### Rewrite `docs/UPGRADE.md`
+
+`docs/UPGRADE.md` tells an existing user or agent what to do and which habits to
+change. It holds one edition, the current one; Git holds the rest. Edit it in the
+`Bump up version to x.y.z` commit:
+
+- Delete every step and habit that no longer asks anything of someone moving to
+  this release. Do not keep per-version sections or an archive file.
+- Add what this release asks of them, from its **Upgrade note** bullets and any
+  change to how Rigor is installed, pinned or run. Write the action, not the
+  change: the changelog already says what changed.
+- If `git cat-file -e v<previous>:docs/UPGRADE.md` succeeds, make the opening
+  paragraph link the previous edition at
+  `https://github.com/rigortype/rigor/blob/v<previous>/docs/UPGRADE.md`, in
+  place of the older link or of "This is the first edition."
+  `spec/docs/link_integrity_spec.rb` allows that one tag link, to a version below
+  `Rigor::VERSION`, so bump the version first.
+- Bump its version pins; `spec/docs/install_version_pins_spec.rb` lists them.
+
+A release that asks nothing new still gets the link and pin edits.
+
 ### Release mechanics
 
 - Add a new `## [x.y.z] - YYYY-MM-DD` section immediately below `[Unreleased]`.
@@ -691,6 +712,8 @@ The development-loop post-mortem recurs after every release ([#2333](https://git
   internal. No bare `#170` anywhere — it is dead text in `CHANGELOG.md`.
 - The new `## [x.y.z]` section opens with a short release-summary paragraph
   (themes, a few simple sentences) before `### Added`.
+- `docs/UPGRADE.md` holds only this release's edition and links the previous
+  one by tag ("Rewrite `docs/UPGRADE.md`").
 - `README.md`'s `## Status` line names the new version + date (surrounding
   cycle-stable prose left intact unless a leading-digit bump makes it stale).
 - `[Unreleased]` / `[x.y.z]` compare links resolve.

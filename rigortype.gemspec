@@ -37,6 +37,9 @@ Gem::Specification.new do |spec|
     and dependency resolution without giving you anything. Per-project version pinning without that
     cost, plus every other channel, is documented in
     https://github.com/rigortype/rigor/blob/master/docs/install.md
+
+    Upgrading? What to do and which habits to change:
+    https://github.com/rigortype/rigor/blob/master/docs/UPGRADE.md
   MESSAGE
 
   spec.metadata = {
@@ -59,6 +62,7 @@ Gem::Specification.new do |spec|
       skills/*/SKILL.md
       skills/*/references/*.md
       docs/install.md
+      docs/UPGRADE.md
       docs/llms.txt
       docs/manual/**/*.md
       docs/handbook/**/*.md

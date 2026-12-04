@@ -20,6 +20,7 @@
 # `main` branch this repository has never had. Every one of them 404ed for as long as it shipped.
 
 require "spec_helper"
+require "rigor/version"
 require "fileutils"
 require "tmpdir"
 
@@ -339,11 +340,31 @@ RSpec.describe "documentation link integrity" do
     # A tag would resolve too, and is deliberately NOT allowed: `blob/v0.4.0/…` 404s for every build made
     # between the version bump and the tag push, which is precisely the window a contributor reads these URLs
     # in. Pin to the default branch, or drop the ref entirely and use the published docs host.
+    # The one exception: `docs/UPGRADE.md` keeps only the current edition and links the one before it at that
+    # release's tag. The version must be below `Rigor::VERSION`, so the tag is already pushed.
+    define_method(:without_earlier_upgrade_editions) do |path, content|
+      next content unless path == "docs/UPGRADE.md"
+
+      content.gsub(%r{https://github\.com/rigortype/rigor/blob/v(\d+\.\d+\.\d+)/docs/UPGRADE\.md}) do |url|
+        Gem::Version.new(Regexp.last_match(1)) < Gem::Version.new(Rigor::VERSION) ? "" : url
+      end
+    end
+
+    it "excuses only an earlier edition of the upgrade page" do
+      base = "https://github.com/rigortype/rigor/blob"
+      earlier = "#{base}/v0.0.1/docs/UPGRADE.md"
+      current = "#{base}/v#{Rigor::VERSION}/docs/UPGRADE.md"
+      other = "#{base}/v0.0.1/README.md"
+      expect(without_earlier_upgrade_editions("docs/UPGRADE.md", "#{earlier} #{current} #{other}"))
+        .to eq(" #{current} #{other}")
+      expect(without_earlier_upgrade_editions("README.md", earlier)).to eq(earlier)
+    end
+
     it "all name the repository's default branch" do
       offenders = LINK_INTEGRITY_SELF_REF_FILES.filter_map do |path|
-        refs = File.read(File.join(LINK_INTEGRITY_REPO_ROOT, path), encoding: "utf-8")
-                   .scan(LINK_INTEGRITY_SELF_REF_URL).flatten.uniq
-                   .reject { |ref| ref == LINK_INTEGRITY_DEFAULT_BRANCH }
+        content = File.read(File.join(LINK_INTEGRITY_REPO_ROOT, path), encoding: "utf-8")
+        refs = without_earlier_upgrade_editions(path, content).scan(LINK_INTEGRITY_SELF_REF_URL).flatten.uniq
+                                                              .reject { |ref| ref == LINK_INTEGRITY_DEFAULT_BRANCH }
         "  → #{path}: #{refs.join(', ')}" unless refs.empty?
       end
       expect(offenders).to be_empty,

@@ -13,6 +13,7 @@ RSpec.describe "install recipe version pins" do
     %w[
       README.md
       docs/install.md
+      docs/UPGRADE.md
       docs/handbook/01-getting-started.md
       docs/manual/01-installation.md
       docs/manual/11-ci.md

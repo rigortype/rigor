@@ -120,6 +120,8 @@ mise use --pin gem:rigortype
 
 A project on any other Ruby commits a Rigor-only [pinned bundle](https://rigor.typedduck.fail/manual/01-installation/#secondary--a-pinned-bundle) instead, because `mise use ruby@4.0` would replace its Ruby. Global installs (`mise use -g`, a bare `gem install`) are for disposable environments such as CI jobs and containers.
 
+Already using Rigor? [`docs/UPGRADE.md`](https://github.com/rigortype/rigor/blob/master/docs/UPGRADE.md) lists what to do and which habits to change.
+
 The gem is named `rigortype` (the name `rigor` was taken on RubyGems);
 the executable is `rigor`. `asdf`, dev containers, and CI templates are
 in the [installation guide](https://rigor.typedduck.fail/manual/01-installation/)

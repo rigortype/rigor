@@ -14,6 +14,9 @@ project — its source, its `Gemfile.lock`, its gems' `.rbs` files —
 as data; it never loads your project's gems into its own process,
 so nothing is lost by installing it separately.
 
+Already using Rigor? [Upgrading Rigor](../UPGRADE.md) lists what to do
+and which habits to change.
+
 > **Using an AI coding agent?** It can install Rigor and configure
 > the project for you — hand it this prompt:
 >

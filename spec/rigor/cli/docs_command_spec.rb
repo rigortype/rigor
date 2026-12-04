@@ -64,6 +64,13 @@ RSpec.describe Rigor::CLI::DocsCommand do
       expect(out).to include("Install Rigor")
     end
 
+    it "serves the upgrade page under its lower-case name" do
+      status, out, = run(["upgrade"])
+      expect(status).to eq(0)
+      expect(out).to start_with("<!-- rigor docs UPGRADE ")
+      expect(out).to include("# Upgrading Rigor")
+    end
+
     it "accepts a chapter by its prefixed and stripped name" do
       _s1, prefixed, = run(["02-cli-reference"])
       _s2, stripped, = run(["cli-reference"])

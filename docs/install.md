@@ -10,6 +10,10 @@ skill (`rigor-project-init` for a project that has never run Rigor).
 **Do not add Rigor to the project's `Gemfile`** — Rigor is a
 standalone tool, not a library.
 
+If the project or the machine already uses Rigor, read
+[UPGRADE.md](UPGRADE.md)
+first: it lists what to change in an existing setup.
+
 **Install the latest release, not whatever is already on the
 machine.** A `rigor` already on PATH, or a version manager that
 resolves to an older release, is not a reason to stop early: Rigor

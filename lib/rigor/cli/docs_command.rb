@@ -9,8 +9,8 @@ module Rigor
     # `rigor docs` — serve the documentation bundled with the `rigortype` gem OFFLINE (ADR-74). The skills (`rigor skill
     # <name>`) already ride in the gem; this is the doc twin, so once Rigor is installed an agent can read the guidance
     # the SKILL-driven UX routes to without the network. The canonical web copy is rigor.typedduck.fail/llms.txt; the
-    # gem ships `docs/install.md`, `docs/llms.txt`, and the full user-facing **manual** and **handbook** (the
-    # drive-Rigor chapters — the contributor-facing ADR / spec / notes corpus stays web-only).
+    # gem ships `docs/install.md`, `docs/UPGRADE.md`, `docs/llms.txt`, and the full user-facing **manual** and
+    # **handbook** (the drive-Rigor chapters — the contributor-facing ADR / spec / notes corpus stays web-only).
     #
     # Grammar (mirrors `rigor skill`): the positional slot is always a doc *name*; alternative outputs are flags, so a
     # page named `list` or `path` can never be shadowed by a verb.
@@ -33,7 +33,7 @@ module Rigor
           rigor docs --path <name>        Print the absolute path of a doc
           rigor docs --list [<category>]  List bundled docs (optionally one category)
 
-        Categories: manual, handbook (plus the top-level install guide).
+        Categories: manual, handbook (plus the top-level install and upgrade guides).
         A page is addressable by its category-qualified path
         (`handbook/03-narrowing`), its prefixed name (`03-narrowing`),
         or its short name (`narrowing`, when unique across categories).
@@ -184,9 +184,9 @@ module Rigor
       end
 
       # Every bundled doc, each carrying the aliases `rigor docs <name>` accepts and the category used by `--list`.
-      # `install.md` sits at the docs root (category `guide`); the rest are manual / handbook chapters.
+      # `install.md` and `UPGRADE.md` sit at the docs root (category `guide`); the rest are manual / handbook chapters.
       def discover_docs
-        paths = [File.join(DOCS_ROOT, "install.md")]
+        paths = %w[install.md UPGRADE.md].map { |name| File.join(DOCS_ROOT, name) }
         paths += RootedGlob.glob(MANUAL_ROOT, "**/*.md") # Dir.glob is already sorted
         paths += RootedGlob.glob(HANDBOOK_ROOT, "**/*.md")
         paths.select { |path| File.file?(path) }.map { |path| doc_entry(path) }
@@ -203,8 +203,9 @@ module Rigor
           relative: relative,
           path: path,
           category: category,
-          # Always-unique addresses: the `docs/`-relative path and the prefixed basename.
-          exact_aliases: [relative, base].uniq,
+          # Always-unique addresses: the `docs/`-relative path and the prefixed basename, which also answers in
+          # lower case (`rigor docs upgrade`).
+          exact_aliases: [relative, base, base.downcase].uniq,
           # The prefix-stripped short name (`narrowing`); ambiguous when two categories carry the same chapter slug
           # (`plugins`).
           short_name: short

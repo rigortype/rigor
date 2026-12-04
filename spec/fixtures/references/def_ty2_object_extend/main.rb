@@ -6,8 +6,8 @@ class C
   def greet = :c
 end
 
-class Runner
-  def run(x) = x.extend(Loud)
+class Holder
+  def wrap(x) = x.extend(Loud)
 end
 
-p Runner.new.run(C.new).greet
+p Holder.new.wrap(C.new).greet

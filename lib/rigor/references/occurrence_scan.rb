@@ -38,12 +38,14 @@ module Rigor
       end
 
       # Word-scanned kinds: the row shape, verdict and reason a match in one gets.
-      WORD_ROWS = {
-        rbs: [:rbs_word, nil, nil],
-        template: [:template_word, :unresolved, "mention.template"],
-        rigor_config: [:text_word, :unresolved, "mention.rigor-config"],
-        text: [:text_word, :unresolved, "mention.unclassified-file"]
-      }.freeze
+      WORD_ROWS = Ractor.make_shareable(
+        {
+          rbs: [:rbs_word, nil, nil],
+          template: [:template_word, :unresolved, "mention.template"],
+          rigor_config: [:text_word, :unresolved, "mention.rigor-config"],
+          text: [:text_word, :unresolved, "mention.unclassified-file"]
+        }
+      )
 
       SIGILS = ["@", "$"].freeze
 

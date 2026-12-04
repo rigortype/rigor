@@ -103,60 +103,62 @@ module Rigor
         # WD6 name-implicit closure: node kind => the names it calls without spelling them. `:enclosing_def` is the
         # name of the `def` around it (a `super` row); `:binary_operator` is the node's own operator field. Every fixed
         # name here must be in the generated protocol table (R5a).
-        NAME_IMPLICIT = {
-          Prism::SuperNode => %i[enclosing_def],
-          Prism::ForwardingSuperNode => %i[enclosing_def],
-          Prism::CallNode => %i[call], # `recv.()` only; every other call spells its name
-          Prism::IndexAndWriteNode => %i[[] []=],
-          Prism::IndexOrWriteNode => %i[[] []=],
-          Prism::IndexOperatorWriteNode => %i[[] []= binary_operator],
-          Prism::IndexTargetNode => %i[[]=],
-          Prism::LocalVariableOperatorWriteNode => %i[binary_operator],
-          Prism::InstanceVariableOperatorWriteNode => %i[binary_operator],
-          Prism::ClassVariableOperatorWriteNode => %i[binary_operator],
-          Prism::GlobalVariableOperatorWriteNode => %i[binary_operator],
-          Prism::ConstantOperatorWriteNode => %i[binary_operator const_added],
-          Prism::ConstantPathOperatorWriteNode => %i[binary_operator const_added],
-          Prism::CallOperatorWriteNode => %i[binary_operator],
-          Prism::InterpolatedStringNode => %i[to_s],
-          Prism::InterpolatedSymbolNode => %i[to_s],
-          Prism::InterpolatedXStringNode => %i[to_s `],
-          Prism::InterpolatedRegularExpressionNode => %i[to_s],
-          Prism::InterpolatedMatchLastLineNode => %i[to_s =~],
-          Prism::EmbeddedStatementsNode => %i[to_s],
-          Prism::EmbeddedVariableNode => %i[to_s],
-          Prism::XStringNode => %i[`],
-          Prism::MatchLastLineNode => %i[=~],
-          Prism::MatchWriteNode => %i[=~],
-          Prism::SplatNode => %i[to_a],
-          Prism::AssocSplatNode => %i[to_hash],
-          Prism::BlockArgumentNode => %i[to_proc],
-          Prism::ForNode => %i[each],
-          Prism::WhenNode => %i[===],
-          Prism::RescueNode => %i[===],
-          Prism::RescueModifierNode => %i[===],
-          Prism::CaseMatchNode => %i[===],
-          Prism::MatchPredicateNode => %i[===],
-          Prism::MatchRequiredNode => %i[===],
-          Prism::ArrayPatternNode => %i[deconstruct],
-          Prism::FindPatternNode => %i[deconstruct],
-          Prism::HashPatternNode => %i[deconstruct_keys],
-          Prism::MultiWriteNode => %i[to_ary],
-          Prism::MultiTargetNode => %i[to_ary],
-          Prism::RangeNode => %i[<=>],
-          Prism::DefinedNode => %i[respond_to_missing?],
-          Prism::DefNode => %i[method_added singleton_method_added],
-          Prism::AliasMethodNode => %i[method_added],
-          Prism::UndefNode => %i[method_undefined],
-          Prism::ClassNode => %i[inherited const_added],
-          Prism::ModuleNode => %i[const_added],
-          Prism::ConstantWriteNode => %i[const_added],
-          Prism::ConstantOrWriteNode => %i[const_added],
-          Prism::ConstantAndWriteNode => %i[const_added],
-          Prism::ConstantPathWriteNode => %i[const_added],
-          Prism::ConstantPathOrWriteNode => %i[const_added],
-          Prism::ConstantPathAndWriteNode => %i[const_added]
-        }.freeze
+        NAME_IMPLICIT = Ractor.make_shareable(
+          {
+            Prism::SuperNode => %i[enclosing_def],
+            Prism::ForwardingSuperNode => %i[enclosing_def],
+            Prism::CallNode => %i[call], # `recv.()` only; every other call spells its name
+            Prism::IndexAndWriteNode => %i[[] []=],
+            Prism::IndexOrWriteNode => %i[[] []=],
+            Prism::IndexOperatorWriteNode => %i[[] []= binary_operator],
+            Prism::IndexTargetNode => %i[[]=],
+            Prism::LocalVariableOperatorWriteNode => %i[binary_operator],
+            Prism::InstanceVariableOperatorWriteNode => %i[binary_operator],
+            Prism::ClassVariableOperatorWriteNode => %i[binary_operator],
+            Prism::GlobalVariableOperatorWriteNode => %i[binary_operator],
+            Prism::ConstantOperatorWriteNode => %i[binary_operator const_added],
+            Prism::ConstantPathOperatorWriteNode => %i[binary_operator const_added],
+            Prism::CallOperatorWriteNode => %i[binary_operator],
+            Prism::InterpolatedStringNode => %i[to_s],
+            Prism::InterpolatedSymbolNode => %i[to_s],
+            Prism::InterpolatedXStringNode => %i[to_s `],
+            Prism::InterpolatedRegularExpressionNode => %i[to_s],
+            Prism::InterpolatedMatchLastLineNode => %i[to_s =~],
+            Prism::EmbeddedStatementsNode => %i[to_s],
+            Prism::EmbeddedVariableNode => %i[to_s],
+            Prism::XStringNode => %i[`],
+            Prism::MatchLastLineNode => %i[=~],
+            Prism::MatchWriteNode => %i[=~],
+            Prism::SplatNode => %i[to_a],
+            Prism::AssocSplatNode => %i[to_hash],
+            Prism::BlockArgumentNode => %i[to_proc],
+            Prism::ForNode => %i[each],
+            Prism::WhenNode => %i[===],
+            Prism::RescueNode => %i[===],
+            Prism::RescueModifierNode => %i[===],
+            Prism::CaseMatchNode => %i[===],
+            Prism::MatchPredicateNode => %i[===],
+            Prism::MatchRequiredNode => %i[===],
+            Prism::ArrayPatternNode => %i[deconstruct],
+            Prism::FindPatternNode => %i[deconstruct],
+            Prism::HashPatternNode => %i[deconstruct_keys],
+            Prism::MultiWriteNode => %i[to_ary],
+            Prism::MultiTargetNode => %i[to_ary],
+            Prism::RangeNode => %i[<=>],
+            Prism::DefinedNode => %i[respond_to_missing?],
+            Prism::DefNode => %i[method_added singleton_method_added],
+            Prism::AliasMethodNode => %i[method_added],
+            Prism::UndefNode => %i[method_undefined],
+            Prism::ClassNode => %i[inherited const_added],
+            Prism::ModuleNode => %i[const_added],
+            Prism::ConstantWriteNode => %i[const_added],
+            Prism::ConstantOrWriteNode => %i[const_added],
+            Prism::ConstantAndWriteNode => %i[const_added],
+            Prism::ConstantPathWriteNode => %i[const_added],
+            Prism::ConstantPathOrWriteNode => %i[const_added],
+            Prism::ConstantPathAndWriteNode => %i[const_added]
+          }
+        )
 
         # Every other node kind, declared to call nothing it does not spell.
         NO_IMPLICIT_CALL = %i[
@@ -182,10 +184,12 @@ module Rigor
 
         # Receiver constant => calls on it that compile a String argument as Ruby (WD5's code consumers beyond the
         # string evaluators ADR-132 lists).
-        CODE_CONSUMERS = {
-          ERB: %i[new],
-          InstructionSequence: %i[compile compile_prism compile_parsey]
-        }.freeze
+        CODE_CONSUMERS = Ractor.make_shareable(
+          {
+            ERB: %i[new],
+            InstructionSequence: %i[compile compile_prism compile_parsey]
+          }
+        )
 
         # Node kind => its location fields that are syntax rather than a name or a literal's content.
         SYNTAX_FIELDS = Prism.constants.filter_map do |constant|

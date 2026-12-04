@@ -38,10 +38,10 @@ module Rigor
       # token are kept apart for {OccurrenceScan} to read as unclassified.
       def claims = @claims.uniq
 
-      # @param source [String] the file's bytes.
-      # @param name [Symbol, String] the method name the ledger is about.
-      # @param stem [String] its stem, as {BoundaryScan.stem} gives it.
-      # @param arms [Hash] the arm table; the mutant-arm spec passes one with an arm removed.
+      # @param source — the file's bytes.
+      # @param name — the method name the ledger is about, a Symbol or a String.
+      # @param stem — its stem, as {BoundaryScan.stem} gives it.
+      # @param arms — the arm table; the mutant-arm spec passes one with an arm removed.
       def initialize(source, name:, stem:, ruby_version: nil, arms: Tables::ARMS)
         @source = source.b
         @name = name.to_sym

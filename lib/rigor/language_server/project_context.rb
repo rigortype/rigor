@@ -135,7 +135,7 @@ module Rigor
       # The runner attaches its own per-call reporter pair onto the shared env's `Reporters` slot at the start
       # of each `#analyze_files` — so diagnostic events stay scoped to a single publish and do NOT accumulate
       # across publishes.
-      def environment = @environment || build_environment
+      def environment = (@environment ||= build_environment)
 
       # Returns the per-session read-only `Cache::Store`. Read-only so multiple LSP sessions against the same
       # project don't race on cache writes — same contract editor mode v1 already uses for the CLI
@@ -419,8 +419,8 @@ module Rigor
         settle_world_reset
       end
 
-      # The stat records of the signature files are taken before the environment reads them and kept with it, so a
-      # file written while the environment was built reads as moved.
+      # The stat records of the signature files are taken before the environment reads them, so a file written
+      # while the environment was built reads as moved.
       def build_environment
         records = WorldWatch.signature_records(@configuration)
         # Issue #1700 — the features are the configured paths' files overlaid with the open buffers; {#note_buffers}
@@ -428,7 +428,7 @@ module Rigor
         features = (@environment_features = required_features)
         environment = ProjectEnvironment.for_scan(@configuration, project_scan, cache_store, features)
         @signatures = records
-        @environment = environment
+        environment
       end
 
       # Issue #3658 — what {#project_diagnostics} compares between rounds: the incremental fingerprint and the

@@ -82,8 +82,8 @@ module Rigor
           @digests = held && digests_of(@paths)
         end
 
-        # @return [Hash, nil] the digests the held records name, by path; nil before the first {#digests_at}
-        #   of a set that started empty.
+        # The digests the held records name, by path; nil before the first {#digests_at} of a set that started
+        # empty.
         attr_reader :digests
 
         # Revalidates the record of each of `paths`, in order.

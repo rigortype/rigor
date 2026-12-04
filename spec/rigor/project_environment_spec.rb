@@ -147,6 +147,24 @@ RSpec.describe Rigor::ProjectEnvironment do
       expect(captured).to include(discovery_options)
     end
 
+    # The language server's environment build (#3634 moved it here from `LanguageServer::ProjectContext`).
+    it "is used by .for_scan, beside the scan's own members" do
+      scan = Rigor::Analysis::ProjectScan.new(
+        plugin_registry: :registry, dependency_source_index: :sources, synthetic_method_index: :synthetic,
+        project_patched_methods: :patched, plugin_prepare_diagnostics: [], pre_eval_diagnostics: [],
+        template_units: nil
+      )
+
+      captured = capture_for_project_keywords { described_class.for_scan(configuration, scan, :store, %w[prime]) }
+
+      expect(captured).to include(discovery_options)
+      expect(captured).to include(
+        libraries: configuration.libraries, signature_paths: configuration.signature_paths, cache_store: :store,
+        plugin_registry: :registry, dependency_source_index: :sources, synthetic_method_index: :synthetic,
+        project_patched_methods: :patched, required_features: %w[prime]
+      )
+    end
+
     it "is used by PoolCoordinator#build_runner_environment" do
       coordinator = Rigor::Analysis::Runner::PoolCoordinator.new(
         configuration: configuration, cache_store: nil, explain: false, workers: 1,
@@ -166,8 +184,7 @@ RSpec.describe Rigor::ProjectEnvironment do
     # The remaining build entries are asserted at source level rather than behaviourally: each is
     # reachable only through machinery whose construction is the expensive part and unrelated to what is
     # being checked — `WorkerSession.new` materialises the plugin registry and runs every plugin's
-    # `#prepare` before its `for_project` call is reached, `LanguageServer::ProjectContext#environment`
-    # first drives a whole project pre-pass through a second `Runner`, and `SigGen`'s two collectors build
+    # `#prepare` before its `for_project` call is reached, and `SigGen`'s two collectors build
     # their environment from inside a full generation run. Driving them here would buy a slower, flakier
     # restatement of what the file already says unambiguously: the helper is splatted in, and no discovery
     # keyword is spelled by hand.
@@ -180,7 +197,6 @@ RSpec.describe Rigor::ProjectEnvironment do
     # `minimal` fail-soft floor is the one deliberate omission of the axes in the codebase.
     {
       "Analysis::WorkerSession" => "lib/rigor/analysis/worker_session.rb",
-      "LanguageServer::ProjectContext" => "lib/rigor/language_server/project_context.rb",
       "Analysis::Runner::PoolCoordinator" => "lib/rigor/analysis/runner/pool_coordinator.rb",
       "CLI::UnusedCommand" => "lib/rigor/cli/unused_command.rb"
     }.each do |label, path|
@@ -190,6 +206,18 @@ RSpec.describe Rigor::ProjectEnvironment do
         expect(source).to include("**ProjectEnvironment.dependency_discovery_options(")
         expect(source).not_to include("rbs_collection_lockfile:")
       end
+    end
+
+    # `LanguageServer::ProjectContext#environment` reaches the axes one hop further out too: it first drives a
+    # whole project pre-pass through a second `Runner`, then delegates the build to {ProjectEnvironment.for_scan},
+    # which the behavioural example above pins to the helper. What is checked here is only that the delegation is
+    # still what it does.
+    it "is reached by LanguageServer::ProjectContext through ProjectEnvironment.for_scan" do
+      source = File.read(File.expand_path("../../lib/rigor/language_server/project_context.rb", __dir__))
+
+      expect(source).to include("ProjectEnvironment.for_scan(@configuration,")
+      expect(source).not_to include("Environment.for_project(")
+      expect(source).not_to include("rbs_collection_lockfile:")
     end
 
     # SigGen reaches the axes one hop further out: both collectors delegate the whole build to

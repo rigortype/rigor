@@ -43,7 +43,7 @@ module Rigor
       # per-class table of instance `def`s it reads ({.collect_class_method_defs}), which no other file of `lib/`
       # calls and the specs reach through `send`.
       #
-      # It asks {DeclarationWalk::Rules} for each declaration context and {CensusScope}, at four sites, for the scope
+      # It asks {DeclarationWalk::Rules} for each declaration context and {CensusScope}, at five sites, for the scope
       # a body's rvalues are typed under. It calls four functions left in `scope_indexer.rb`, recognisers the other
       # walkers ask too, at one site each: `ScopeIndexer.def_side`, `def_receiver_targets_lexical_self?`,
       # `each_attr_macro_name` and `attr_macro`. Seventeen constants moved with it, the ones only it read in that

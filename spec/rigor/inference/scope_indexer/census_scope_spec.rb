@@ -133,8 +133,9 @@ RSpec.describe Rigor::Inference::ScopeIndexer::CensusScope do
 
     # Issue #3437 — the #667 instance-variable census is the fourth: it asks the truthiness guard about an rvalue
     # under the scope the class-ivar index typed it under. Issue #3443 — its class-variable twin is the fifth, at the
-    # two sites the class-variable census asks from.
-    it "is called by those three modules and the two published-constant censuses alone, at eleven sites" do
+    # two sites the class-variable census asks from. Issue #3635 — the class-ivar index's fifth site types a
+    # self-extended module body's writes under the module's singleton.
+    it "is called by those three modules and the two published-constant censuses alone, at twelve sites" do
       root = File.join(DeclarationFactSources::REPO_ROOT, "lib/rigor")
       sites = Dir.glob("**/*.rb", base: root).sort.to_h do |path|
         calls = DeclarationFactSources.each_node(Prism.parse_file(File.join(root, path)).value).filter_map do |node|
@@ -146,7 +147,7 @@ RSpec.describe Rigor::Inference::ScopeIndexer::CensusScope do
 
       expect(sites.reject { |_path, calls| calls.empty? }).to eq(
         "inference/scope_indexer/class_cvar_census.rb" => %i[census_body_scope census_body_scope],
-        "inference/scope_indexer/class_ivar_index.rb" => %i[census_body_scope] * 4,
+        "inference/scope_indexer/class_ivar_index.rb" => %i[census_body_scope] * 5,
         "inference/scope_indexer/constant_tables.rb" => %i[census_body_scope census_nesting],
         "inference/scope_indexer/published_constant_cvars.rb" => %i[census_body_scope census_body_scope],
         "inference/scope_indexer/published_constant_ivars.rb" => %i[census_body_scope]

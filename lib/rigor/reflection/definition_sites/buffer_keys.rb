@@ -73,6 +73,36 @@ module Rigor
         !file.nil? && file.dynamic_constant?(segment)
       end
 
+      # Whether a call in a file that declares the class or module `owner` gives a constant named `segment` by a
+      # literal `const_set` or `autoload`. A declaring file that is not read answers true: the call may be there.
+      def dynamic_constant_of?(owner, segment)
+        class_contributors(owner).any? do |path, bundle, _local|
+          file = read(path, bundle)
+          file.nil? || file.dynamic_constant?(segment)
+        end
+      end
+
+      # The `def`s of `name` written in a `class << expr` body for an `expr` the rows cannot name (a local): the
+      # singleton methods of an object, which answer ahead of its class's. `[sites, unread paths]`.
+      def object_singleton_defs(name)
+        name = name.to_sym
+        sites = []
+        unread = []
+        @bundles.each do |path, bundle|
+          rows = range_rows(bundle).select do |_from, _to, row_name, kind, owner|
+            row_name == name && kind == :singleton && owner.nil?
+          end
+          next if rows.empty?
+
+          file = read(path, bundle)
+          next unread << path if file.nil?
+
+          nodes = rows.filter_map { |from, to, *| file.def_at(from, to) }
+          sites.concat(nodes.map { |node| def_site(file, node, :unattributed_def) })
+        end
+        [sites, unread]
+      end
+
       # The lexical place of byte `offset` of `path`, from the declaration walk over the file: the nesting of the
       # innermost `class` / `module` body or `def` that holds it, and that body's `self`. Nil where the walk lost
       # the chain (below a header that renders no name), in a `def` on a receiver other than `self`, and for a

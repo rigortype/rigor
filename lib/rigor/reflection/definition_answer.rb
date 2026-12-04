@@ -143,7 +143,19 @@ module Rigor
           scope.parameter_envelopes_of(owner).key?(Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK)
         end
         on_chain.map { |entry| SymbolId.new(owner: entry.name, name: name, side: entry.side) } +
-          modules.map { |owner| SymbolId.new(owner: owner, name: name, side: :instance) }
+          modules.map { |owner| SymbolId.new(owner: owner, name: name, side: :instance) } +
+          constant_objects(chain, name, scope, sites)
+      end
+
+      # The singleton methods of the name on a constant that is no class or module the project declares
+      # (`X = C.new; class << X; def greet`): the object's own, which answer ahead of its class's for an instance.
+      def constant_objects(chain, name, scope, sites)
+        return EMPTY unless chain.side == :instance
+
+        objects = sites.method_owners(name, :singleton).reject do |owner|
+          Reflection.discovered_class?(owner, scope: scope)
+        end
+        objects.map { |owner| SymbolId.new(owner: owner, name: name, side: :singleton) }
       end
 
       # Whether a refinement in effect reaches the receiver: one of its class, of an entry of its chain (a
@@ -199,10 +211,11 @@ module Rigor
       # of the name discovery files under no owner, in any file ({.ownerless_sites}).
       def candidate_sites(keys, chain, name, scope, sites)
         ownerless = sites.ownerless(name)
-        return :target_moved unless ownerless.unread.empty?
+        objects, unread = chain.side == :instance ? sites.object_singleton_defs(name) : [EMPTY, EMPTY]
+        return :target_moved unless ownerless.unread.empty? && unread.empty?
         return :site_unrecoverable if ownerless.member_rows
 
-        found = ownerless_sites(ownerless, chain)
+        found = ownerless_sites(ownerless, chain) + objects
         keys.each do |key|
           read = key_sites(key, scope, sites)
           return read if read.is_a?(Symbol)
@@ -252,9 +265,9 @@ module Rigor
         Answer.new(sites: EMPTY, reason: reason, tainted: set ? set.tainted : EMPTY, closed: false)
       end
 
-      private_class_method :side_answer, :chain_answer, :tainted_candidates, :refined_on_chain?, :external_refusal,
-                           :tail_definers, :rootless?, :no_hit_reason, :candidate_sites, :ownerless_sites, :on_chain?,
-                           :key_sites, :ordered, :binding_absence
+      private_class_method :side_answer, :chain_answer, :tainted_candidates, :constant_objects, :refined_on_chain?,
+                           :external_refusal, :tail_definers, :rootless?, :no_hit_reason, :candidate_sites,
+                           :ownerless_sites, :on_chain?, :key_sites, :ordered, :binding_absence
     end
   end
 end

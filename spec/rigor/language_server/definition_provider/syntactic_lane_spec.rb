@@ -368,6 +368,22 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       expect(RubyRun.stdout("#{source}C.setup\nputs C.method(:helper).source_location.last\n")).to eq("5\n")
     end
 
+    # Review round 2 of #3662 — an object's own method answers ahead of its class's, however it is written.
+    it "joins a def written in the singleton class of an object, a constant or a local" do
+      source = "class C\n  def greet = :c\n  def run = greet\nend\nX = C.new\nclass << X\n  def greet = :own\nend\n" \
+               "x = C.new\nclass << x\n  def greet = :own2\nend\n"
+
+      expect(ask(source, "greet", nth: 1)).to eq(["a.rb:2", "a.rb:7", "a.rb:11"])
+      expect(RubyRun.stdout("#{source}puts X.method(:greet).source_location.last, " \
+                            "x.method(:greet).source_location.last\n")).to eq("7\n11\n")
+    end
+
+    it "leaves an object's singleton def out of the class object's answer" do
+      source = "class C\n  def self.greet = :s\n  def self.run = greet\nend\nx = C.new\nclass << x\n  def greet = 1\nend\n"
+
+      expect(ask(source, "greet", nth: 1)).to eq(["a.rb:2"])
+    end
+
     it "still joins a def in a block, which may land on any class" do
       source = "class C\n  def greet = :c\n  def run = greet\nend\nmodule Z\n  def self.included(b)\n    " \
                "b.class_eval do\n      def greet = :z\n    end\n  end\nend\n"

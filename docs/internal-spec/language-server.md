@@ -630,7 +630,9 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
   unknown, else `no_definer`. A closed `method_missing` is not read yet.
 - **Ownerless `def`s.** A concern block's `def` joins on the side it lands on only. A `def` nested in a `def` of a
   class joins only where that class is an instance-side entry of the receiver's chain. Any other ownerless `def`
-  of the name joins.
+  of the name joins. A `def` written in `class << expr` for an object joins an instance-side answer as
+  `def expr.name` does: one on a local always, one on a constant that is no class where the set is tainted (it
+  always is: such a method is an object extension).
 - **Ownerless rows.** A file holding an ownerless row of the name whose bytes moved refuses with `target_moved`. A
   row of the name that is no `def` (a literal `define_method` or `alias_method` where no owner places it) refuses
   with `site_unrecoverable`: it may define the name on any class, and its site is the member reader's.
@@ -661,18 +663,25 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
     a write of, under any other name). The chain is open where it carries an order mark (a conditional `include`,
     a mixin no name spells, a hook that mixes in), is cut, ends in a superclass written as an expression or
     created by a constant write, or holds an entry that is a constant the project binds (`S = Base; class C < S`,
-    `Mod = A; include Mod`). An ancestor that is not the project's (a gem's class or module with no signature)
-    does not open the chain: it cannot mix a project module in.
+    `Mod = A; include Mod`); and where the class object's own chain carries an order mark or is cut, which is
+    where an `extended` hook and a class macro of an extended module leave theirs.
+  - An ancestor that is not the project's and has no signature (a gem's class or module) does not open the
+    chain, and what it declares is not known: a constant it owns is not seen, and the answer is the project's
+    (`class CLI < Thor`, where `Error` is `Thor::Error`). Treating every such chain as open would refuse nearly
+    every constant read in a class of a Rails application; the limit is stated, not closed.
+  - An ancestor RBS knows, ahead of the binding's own on the chain, that declares the name answers
+    `rbs_site_unavailable`: Ruby reads `File::Stat` for `Stat` in a subclass of `File`.
   - A path whose tail the ladder found through an ancestor of its head is `site_unrecoverable`.
   - A top-level binding read in a class that descends from `BasicObject` without `Object` is `no_definer`:
     Ruby raises there.
   - A binding is `site_unrecoverable` where a lexical scope nearer than its own, or an ancestor ahead of it, has
-    a body that calls `const_set` with the name as a literal (in any file), or where the buffer holds a literal
-    `const_set` or `autoload` of the name on any receiver and the binding is not the innermost scope's own. The
-    census records neither call as a write.
-  - A read inside a `class << self` body that declares, as a direct statement, a class, a module or a constant
-    write of the reference's first segment is `site_unrecoverable`: Ruby reads the singleton class's constant,
-    which no name spells.
+    a body that calls `const_set` with the name as a literal (in any file), or is declared in a file that holds a
+    literal `const_set` or `autoload` of the name; or where the buffer holds one on any receiver and the binding
+    is not the innermost scope's own. The census records neither call as a write. A `const_set` on a receiver in
+    a file that is neither the buffer nor one that declares the scope is not seen.
+  - A read inside a `class << self` body is `site_unrecoverable` where some `class << self` body of the buffer
+    declares, anywhere in it, a class, a module or a constant write of the reference's first segment: Ruby may
+    read a singleton class's constant, which no name spells. A declaration in another file is not seen.
 - **A header.** A cursor on the last segment of a `class` / `module` header's path, or on the name a constant
   write assigns, answers the sites of the class the file's rows declare there
   (`Reflection::DefinitionSites#declared_name`); a write that creates no class or module is a value constant's,

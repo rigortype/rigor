@@ -40,6 +40,29 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer::Constants do
       end
     end
 
+    # Review round 2 of #3662 — the mark of an `extended` hook, and of a class macro of an extended module, is
+    # filed on the class object's chain.
+    {
+      "an extended hook that mixes a module in" =>
+        "module H\n  def self.extended(b) = b.include(A)\nend\nclass C\n  extend H\n  def self.x = X\nend\n",
+      "a class macro of an extended module that mixes one in" =>
+        "module Macros\n  def acts_as_thing = include(A)\nend\nclass C\n  extend Macros\n  acts_as_thing\n  " \
+        "def self.x = X\nend\n"
+    }.each do |shape, source|
+      it "refuses under #{shape}" do
+        expect(ask(rivals + source)).to eq(:site_unrecoverable)
+        expect(ruby_line(rivals + source)).to eq(6)
+      end
+    end
+
+    it "refuses where the other constant of the name is a value the census records" do
+      source = "class X; end\nmodule Helpers\n  X = 1\nend\nmodule H\n  def self.included(b) = b.include(Helpers)\nend\n" \
+               "class C\n  include H\n  def self.x = X\nend\n"
+
+      expect(ask(source)).to eq(:site_unrecoverable)
+      expect(RubyRun.stdout("#{source}puts C.x\n")).to eq("1\n")
+    end
+
     it "refuses the constant a concern's hook mixes in ahead of the top-level one" do
       source = "class Config; end\nmodule Auditable\n  module Helpers\n    class Config; end\n  end\n  " \
                "def self.included(base) = base.include(Helpers)\nend\nclass Order\n  include Auditable\n  " \
@@ -101,6 +124,24 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer::Constants do
     end
   end
 
+  # Review round 2 of #3662 — an ancestor RBS knows owns the name. The lane reads no RBS site, so the answer is
+  # `rbs_site_unavailable`, not the project's top-level class.
+  describe "a constant an RBS ancestor declares" do
+    let(:source) do
+      "class Stat; end\nclass F < File\n  def x = Stat\n  Y = Stat\nend\nclass G\n  include Comparable\n  def x = Stat\nend\n"
+    end
+
+    it "refuses in a def and in the class body, where Ruby reads the ancestor's" do
+      expect([ask(source, "Stat", nth: 1), ask(source, "Stat", nth: 2)]).to eq(%i[rbs_site_unavailable] * 2)
+      expect(RubyRun.stdout("#{source}puts F.allocate.x, F::Y\n")).to eq("File::Stat\nFile::Stat\n")
+    end
+
+    it "answers the top-level class behind an RBS ancestor that does not declare the name" do
+      expect(ask(source, "Stat")).to eq(["a.rb:1"])
+      expect(RubyRun.stdout("#{source}puts G.new.x\n")).to eq("Stat\n")
+    end
+  end
+
   # #3606 — an `include` on a block parameter leaves no mark on the chain, so nothing says the chain is open. A
   # known limit: the answer is the top-level class where Ruby reads the mixed-in one.
   it "still answers the top-level constant behind a mixin the walk does not record" do
@@ -146,6 +187,13 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer::Constants do
         .to eq(:site_unrecoverable)
     end
 
+    it "refuses where another file that declares the namespace autoloads the name" do
+      files = { "a.rb" => "class X; end\nmodule Os\n  def self.x = X\nend\n",
+                "b.rb" => "module Os\n  autoload :X, 'somegem/x'\nend\n" }
+
+      expect(ask(files)).to eq(:site_unrecoverable)
+    end
+
     it "answers the namespace's own class where the autoload names a project file" do
       reader = "module Os\n  autoload :X, File.join(__dir__, 'lib/x')\n  def self.x = X\nend\nclass X; end\n"
       files = { "a.rb" => reader,
@@ -170,6 +218,26 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer::Constants do
       expect(ask(source, "X", nth: 2)).to eq(:site_unrecoverable)
       expect(ask(source)).to eq(["a.rb:1"])
       expect(RubyRun.stdout("#{source}puts C.x.equal?(X), C.y.equal?(X)\n")).to eq("false\ntrue\n")
+    end
+
+    {
+      "a conditional write" => "    X = 1 if true\n",
+      "a multiple assignment" => "    X, Y = 1, 2\n",
+      "a class nested in a class of the body" => "    class Inner\n      class X; end\n    end\n"
+    }.each do |shape, declaration|
+      it "refuses a read inside a body that declares the name by #{shape}" do
+        text = "class X; end\nclass C\n  class << self\n#{declaration}    def x = X\n  end\nend\n"
+
+        expect(ask(text)).to eq(:site_unrecoverable)
+      end
+    end
+
+    it "refuses a read inside another class << self body than the one that declares the name" do
+      text = "class X; end\nclass C\n  class << self\n    class X; end\n  end\nend\n" \
+             "class C\n  class << self\n    def x = X\n  end\nend\n"
+
+      expect(ask(text)).to eq(:site_unrecoverable)
+      expect(RubyRun.stdout("#{text}puts C.x.equal?(X)\n")).to eq("false\n")
     end
 
     it "answers a read of another name inside the body" do

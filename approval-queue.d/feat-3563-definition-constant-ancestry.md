@@ -33,8 +33,11 @@ every repro.
 The narrow rule. Every repro row has a project constant of the name off the chain, so every row refuses; each is
 pinned in `spec/rigor/reflection/definition_answer/constants_spec.rb` beside the line Ruby reads. "Open" is an
 order mark, a cut, a superclass written as an expression or created by a constant write, or an entry that is a
-constant the project binds. A gem's class or module with no signature does not open the chain: it cannot have
-mixed a project module in, and counting it would refuse nearly every constant read in a Rails class.
+constant the project binds, or a mark or a cut on the class object's own chain (an `extended` hook, a class
+macro of an extended module; review round 2). A gem's class or module with no signature does not open the
+chain, and what it declares is not known, so a constant it owns is answered as the project's (`class CLI <
+Thor`, `Error`). Counting every such chain as open would refuse nearly every constant read in a Rails class; it
+is a stated limit.
 
 One repro stays an answer: an `include` on a block parameter (`[C].each { |k| k.include(A) }`) leaves no mark on
 the chain (#3606), so nothing says the chain is open. It is pinned as a known limit.

@@ -40,17 +40,36 @@ module Rigor
           return :no_definer if top && rootless?(chain)
           # A path's tail found through an ancestor of its head: that chain is not read here.
           return :site_unrecoverable if !top && name.include?("::")
+          return :rbs_site_unavailable if declared_ahead?(chain, binding, head, scope)
 
-          :site_unrecoverable if open?(chain, scope) && rival?(top ? head : binding.name, head, scope, sites)
+          :site_unrecoverable if open?(chain, cref, scope) && rival?(top ? head : binding.name, head, scope, sites)
         end
 
-        # Whether a lexical scope nearer than the binding's may hold the name by a literal `const_set` or
-        # `autoload`: one in a body of such a scope, which leaves an opaque envelope for the name in any file, or
-        # one on any receiver in the buffer, which no table places. The census records neither as a write.
+        # Whether an ancestor RBS knows, ahead of the binding's own on the chain, declares the name: Ruby reads
+        # `File::Stat` for `Stat` in a subclass of `File`, whatever the project declares at the top level.
+        def declared_ahead?(chain, binding, head, scope)
+          owner = binding.name.delete_suffix("::#{head}")
+          ahead = chain.entries.take_while { |entry| entry.name != owner }
+          ahead.select(&:external?).flat_map(&:candidates).any? do |ancestor|
+            Reflection.rbs_class_known?(ancestor, scope: scope) && rbs_constant?("#{ancestor}::#{head}", scope)
+          end
+        end
+
+        def rbs_constant?(name, scope)
+          environment = scope.environment
+          environment.class_known?(name) || !environment.constant_for_name(name).nil?
+        end
+
+        # Whether a lexical scope nearer than the binding's, or an ancestor ahead of it, may hold the name by a
+        # literal `const_set` or `autoload`. The census records neither as a write. Three reads say so: an opaque
+        # envelope for the name beside a `const_set` body call, which a body of the scope leaves in any file; such
+        # a call in a file that declares the scope; and one on any receiver in the buffer, which no table places.
         def set_out_of_sight?(binding, head, lexical, nesting, scope, sites, buffer)
           found = lexical.index(binding.name)
           nearer = found ? nesting[0...found] : nesting + ancestors_of(nesting, scope)
-          return true if nearer.any? { |entry| const_set_in?(scope.parameter_envelopes_of(entry), head) }
+          return true if nearer.any? do |entry|
+            const_set_in?(scope.parameter_envelopes_of(entry), head) || sites.dynamic_constant_of?(entry, head)
+          end
 
           innermost, = lexical
           !buffer.nil? && binding.name != innermost && sites.dynamic_constant?(buffer, head)
@@ -73,15 +92,24 @@ module Rigor
 
         # Whether an ancestor no table names may stand on the chain: an order mark (a conditional `include`, a
         # mixin no name spells, a hook that mixes in), a cut, a superclass written as an expression or created by
-        # a constant write, or an entry that is a constant the project binds (`S = Base; class C < S`).
-        def open?(chain, scope)
+        # a constant write, an entry that is a constant the project binds (`S = Base; class C < S`), or a mark on
+        # the class object's chain ({.hooked?}).
+        def open?(chain, cref, scope)
           return true if chain.truncated? || chain.unsettled? || chain.opaque_tail?(scope)
+          return true if hooked?(cref, scope)
 
           chain.entries.any? do |entry|
             entry.external? && entry.candidates.any? do |spelling|
               scope.bound_constant_names(spelling).include?(spelling)
             end
           end
+        end
+
+        # Whether the class object's own chain is not a fact: an `extended` hook, or a class macro of an extended
+        # module, may mix a module into the class, and its mark is filed on the singleton side.
+        def hooked?(cref, scope)
+          singleton = Scope::ResolutionChain.for(scope, cref, :singleton, :constants)
+          singleton.truncated? || singleton.unsettled?
         end
 
         # Whether the project holds another constant an unknown ancestor could own under the reference's first
@@ -94,7 +122,7 @@ module Rigor
         end
 
         private_class_method :behind_ancestors, :set_out_of_sight?, :const_set_in?, :ancestors_of, :rootless?, :open?,
-                             :rival?
+                             :hooked?, :rival?, :declared_ahead?, :rbs_constant?
       end
     end
   end

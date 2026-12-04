@@ -145,30 +145,38 @@ module Rigor
           end
         end
 
-        # Whether a `class << self` body that holds the last node of `path` declares, as a direct statement, a
-        # class, a module or a constant write whose name starts with the first segment of `name`.
+        # Whether the last node of `path` sits in a `class << self` body while some `class << self` body of the
+        # file declares, anywhere in it, a class, a module or a constant write whose name starts with the first
+        # segment of `name`.
         def singleton_scoped?(path, name)
-          head, = name.split("::", 2)
-          path.each_cons(2).any? do |node, inner|
-            next false unless node.is_a?(Prism::SingletonClassNode) && node.body.equal?(inner)
+          return false unless path.each_cons(2).any? { |node, inner| singleton_body?(node) && node.body.equal?(inner) }
 
-            statements = inner.is_a?(Prism::StatementsNode) ? inner.body : []
-            statements.any? { |statement| declared_head(statement) == head }
-          end
+          head, = name.split("::", 2)
+          singleton_declared(path.fetch(0), false).include?(head)
         end
 
-        # The first segment of the constant a statement declares, or nil.
-        def declared_head(statement)
-          declared = if header?(statement) then Source::ConstantPath.qualified_name_or_nil(statement.constant_path)
-                     elsif CONSTANT_WRITES.include?(statement.class) && statement.respond_to?(:name)
-                       statement.name.to_s
+        def singleton_body?(node) = node.is_a?(Prism::SingletonClassNode) && node.expression.is_a?(Prism::SelfNode)
+
+        # The first segments of the constants declared below `node` inside a `class << self` body.
+        def singleton_declared(node, inside)
+          inside ||= singleton_body?(node)
+          found = inside ? [declared_head(node)].compact : []
+          node.rigor_each_child { |child| found.concat(singleton_declared(child, inside)) }
+          found
+        end
+
+        # The first segment of the constant a node declares, or nil.
+        def declared_head(node)
+          declared = if header?(node) then Source::ConstantPath.qualified_name_or_nil(node.constant_path)
+                     elsif PATH_WRITES.include?(node.class) then Source::ConstantPath.qualified_name_or_nil(node.target)
+                     elsif CONSTANT_WRITES.include?(node.class) && node.respond_to?(:name) then node.name.to_s
                      end
           declared&.split("::", 2)&.fetch(0)
         end
 
         private_class_method :path_to, :on?, :range_of, :constant, :header?, :name_range, :constant_write,
                              :written_name, :def_name, :self_call, :foreign_self?, :singleton_scoped?,
-                             :declared_head
+                             :singleton_body?, :singleton_declared, :declared_head
       end
     end
   end

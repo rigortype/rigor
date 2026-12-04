@@ -1,4 +1,4 @@
-# The cursor reader's five tree reads and the place collector are recorded in the declaration-producers gate
+# The cursor reader's tree reads and the place collector are recorded in the declaration-producers gate
 
 - **PR:** [#3662](https://github.com/rigortype/rigor/pull/3662)
 - **Issue:** [#3563](https://github.com/rigortype/rigor/issues/3563)
@@ -23,7 +23,8 @@ scans them. `FileRead#index`'s existing row gains a clause for the nested `def`s
 
 ## Options and trade-offs
 
-- **Record the rows**, each with its reason. Six producer entries.
+- **Record the rows**, each with its reason: one per method of the cursor reader that names a declaration node
+  kind, and one for the collector.
 - **Derive `Module.nesting` in the cursor reader** from the tree. A first version did, and agreed with the typed
   ladder on the fixtures; it was a second owner of the declaration context, which is what the gate exists to
   stop. It was moved onto the walk (`DefinitionSites#lexical_place`), and the walk's chain turned out right where
@@ -41,4 +42,4 @@ rises with the files it scans, so it checks more text, not less.
 
 ## To undo
 
-Remove the six entries with the code they describe; the gate fails on an entry that is no longer a producer.
+Remove the entries with the code they describe; the gate fails on an entry that is no longer a producer.

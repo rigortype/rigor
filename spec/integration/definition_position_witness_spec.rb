@@ -46,7 +46,7 @@ RSpec.describe "definition witness (position level)" do
        removal_of_a_constant_name removal_in_an_iterator removal_in_another_class extend_at_top_level
        extend_in_a_class_body hook_from_a_string_class_eval hook_from_an_iterator
        included_hook_from_a_string_class_eval extended_module_hook removal_by_an_extended_macro
-       removal_on_an_alias_constant extend_on_a_self_scoped_constant]
+       removal_on_an_alias_constant extend_on_a_self_scoped_constant singleton_def_at_top_level]
   end
 
   DefinitionWitnessFixtures::ALL.each do |fixture|

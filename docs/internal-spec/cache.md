@@ -1544,10 +1544,21 @@ nothing has no key.
   published facts, its producer values, or its `incremental_state_fingerprint`
   hook), which
   invalidates the whole snapshot. Within this closure only reads are credited,
-  the rule `IoBoundary.attributing` states: a value reused without a read
-  reaches later files uncredited, whether the plugin memoised it or the engine's
-  cross-file inferred-return memo reused a return computed while another file
-  was analysed, so only the file whose analysis made the read joins the closure.
+  the rule `IoBoundary.attributing` states: a value the plugin memoised reaches
+  later files without a read, so only the file whose analysis made the read
+  joins the closure.
+- **Engine reuse.** A value the engine reuses is credited with the reads of its
+  computation ([ADR-134](../adr/134-read-ledger.md) WD6 and I9,
+  [#3200](https://github.com/rigortype/rigor/issues/3200)). Every boundary row
+  is filed into each ADR-84 capture window open on the reading fiber, and on
+  the fiber that installed the attributing sink, when it is recorded, a row
+  `IoBoundary#replay` hands back included, and a window closes into a read set
+  that holds its rows beside its edges. A hit of the cross-file inferred-return
+  memo replays the entry's read set: its rows go to the attributing sink of the
+  file the hit serves and into every window open around the hit, so an entry
+  computed around a hit carries them too. A window that
+  withholds its edges does not withhold a row. `RbsDispatch`'s recording-mode
+  ancestor memos store only an answer whose window saw no edge and no row.
   A read made outside any file's analysis (in `#prepare`, or by a producer
   computed there) is credited to no file and moves nothing into this closure.
 - **Cost.** Every recheck pays one validation per distinct row: a `File.stat`
@@ -2173,9 +2184,9 @@ guarantee, is [ADR-45](../adr/45-unchanged-project-fast-path.md) WD2; this is th
   outside the project's own signature roots, which the key's engine slot or lockfiles
   identify, and `baseline` the rest); and
   every file's `reads`. A file's `reads` are what `Plugin::IoBoundary.attributing` collected
-  while it was analysed: every row a live recorder took and every row `IoBoundary#replay`
+  while it was analysed: every row a live recorder took, every row `IoBoundary#replay`
   handed back for a producer served during that analysis (#1558), the rows a held row
-  wins over included.
+  wins over included, and the rows of every inferred-return memo entry a hit served it (#3200).
 - **Carrying.** A full run starts the chain. A recheck takes the previous slot's `Entry` —
   read with `peek_unvalidated`, keyed by the path set of the snapshot it restored and the
   same roots — carries `baseline` unchanged, keeps the reads of the files it served from

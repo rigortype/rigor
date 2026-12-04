@@ -587,7 +587,8 @@ module Rigor
             # Computes an answer, stores it under `key` when it may be served again, and returns it.
             # Outside recording every answer is stored. Under ADR-46 recording the block runs in an
             # ADR-84 WD2 capture window, which sees every edge the block files for the current consumer
-            # (the reads it withholds are not among them). An answer whose window stayed empty is stored:
+            # (the reads it withholds are not among them) and every plugin boundary row read meanwhile
+            # (ADR-134 WD6). An answer whose window stayed empty is stored:
             # computing it again would read the same frozen tables and file nothing again, so serving it
             # from the memo records exactly what recomputing does. That is most of them, since both
             # computations withhold their ancestry walk and return before any recorded probe unless an
@@ -597,7 +598,7 @@ module Rigor
               return memo[key] = yield unless Rigor::Analysis::DependencyRecorder.recording?
 
               answer, read_set = Rigor::Analysis::DependencyRecorder.capture(&)
-              memo[key] = answer if read_set.reads.empty? && read_set.missing.empty?
+              memo[key] = answer if read_set.equal?(Rigor::Analysis::DependencyRecorder::EMPTY_READ_SET)
               answer
             end
 

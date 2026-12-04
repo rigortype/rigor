@@ -76,10 +76,7 @@ module Rigor
           fresh = Set.new
           other = Set.new
           targets = list.flat_map do |edge|
-            resolved = index.resolve(edge)
-            taint_unresolved_super(state, caller_key, edge) if edge.super_call && resolved.empty?
-            taint_unresolved_callee(state, caller_key, edge) if edge.taint_if_unresolved && resolved.empty?
-            mark_unclaimed(state, caller_key) if edge.unclaimed && !edge.super_call && !index.owner_resolved?(edge)
+            resolved = resolve_edge(index, state, caller_key, edge)
             initializers = index.constructed_initializers(edge)
             resolved.each { |callee| (initializers.include?(callee) ? fresh : other) << callee }
             resolved
@@ -88,6 +85,15 @@ module Rigor
           fresh.subtract(other)
           constructed[caller_key] = fresh.freeze unless fresh.empty?
         end
+      end
+
+      # One edge's targets, seeding the taints and the unclaimed bit its resolution decides.
+      def resolve_edge(index, state, caller_key, edge)
+        resolved = index.resolve(edge)
+        taint_unresolved_super(state, caller_key, edge) if edge.super_call && resolved.empty?
+        taint_unresolved_callee(state, caller_key, edge) if edge.taint_if_unresolved && resolved.empty?
+        mark_unclaimed(state, caller_key) if edge.unclaimed && !edge.super_call && !index.owner_resolved?(edge)
+        resolved
       end
 
       # A `super` the project's own ancestry does not answer — the implementation is in a gem, in Ruby's
@@ -274,7 +280,7 @@ module Rigor
         end
       end
 
-      private_class_method :resolve_edges, :taint_unresolved_super, :taint_unresolved_callee,
+      private_class_method :resolve_edges, :resolve_edge, :taint_unresolved_super, :taint_unresolved_callee,
                            :mark_unclaimed, :seed, :iterate,
                            :reverse_edges, :absorb, :join_lane, :localize, :build_entries
 

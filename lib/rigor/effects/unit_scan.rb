@@ -11,7 +11,6 @@ require_relative "definition_context"
 require_relative "envelope_index"
 require_relative "file_collection"
 require_relative "label_set"
-require_relative "memo_shape"
 require_relative "mutation_classifier"
 require_relative "narrowing"
 require_relative "origin"
@@ -132,8 +131,6 @@ module Rigor
       GLOBAL_WRITE = LabelSet.new(["global.write"])
       MUTATE_STATIC = LabelSet.new(["mutate.static"])
       MUTATE_SELF = LabelSet.new(["mutate.self"])
-      # ADR-103 WD20 — a memoizing write to the receiver's own ivar ({MemoShape}), which every envelope tolerates.
-      MUTATE_SELF_MEMO = LabelSet.new(["mutate.self.memo"])
       IO_PROCESS = LabelSet.new(["io.process"])
 
       # `define_method(:literal) { … }` — the block becomes `literal`'s body (WD14), so the call is a unit
@@ -260,7 +257,7 @@ module Rigor
 
       # Walks `body` and returns `[Summary, edges]`.
       def run(body)
-        @body = body
+        @memo = MemoShape::Lazy.new(body) # ADR-103 WD20 — which ivar writes are memoizing, walked on first ask
         walk(body)
         apply_unit_callees
         summary = Summary.new(
@@ -279,14 +276,6 @@ module Rigor
       end
 
       private
-
-      def ivar_write_labels(node)
-        return MUTATE_STATIC if @singleton
-
-        # Walked on the first ivar write only, so a body that writes none pays nothing.
-        @memo_writes ||= MemoShape.writes(@body)
-        @memo_writes.include?(node) ? MUTATE_SELF_MEMO : MUTATE_SELF
-      end
 
       def add(origin, labels)
         return if labels.empty?
@@ -395,7 +384,7 @@ module Rigor
           add(CVAR_WRITE, MUTATE_STATIC)
         when Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode,
              Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode
-          add(IVAR_WRITE, ivar_write_labels(node))
+          add(IVAR_WRITE, @singleton ? MUTATE_STATIC : @memo.label(node, MUTATE_SELF))
         when Prism::AliasMethodNode, Prism::AliasGlobalVariableNode
           add(ALIAS, MUTATE_STATIC)
         when Prism::UndefNode

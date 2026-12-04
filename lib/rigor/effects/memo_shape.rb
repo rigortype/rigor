@@ -2,6 +2,8 @@
 
 require "prism"
 
+require_relative "label_set"
+
 module Rigor
   module Effects
     # The memoizing writes in one instance-method body (ADR-103 WD20, owner ruling 2026-12-05): a write to the
@@ -27,6 +29,20 @@ module Rigor
         Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode
       ].freeze
       private_constant :WRITE_NODES
+
+      LABEL = LabelSet.new(["mutate.self.memo"])
+
+      # {.writes} for one body, walked on the first ask only, so a body that writes no ivar pays nothing.
+      class Lazy
+        def initialize(body)
+          @body = body
+        end
+
+        # {LABEL} for a memoizing write, `otherwise` for any other.
+        def label(node, otherwise)
+          (@writes ||= MemoShape.writes(@body)).include?(node) ? LABEL : otherwise
+        end
+      end
 
       module_function
 

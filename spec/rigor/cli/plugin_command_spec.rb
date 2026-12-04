@@ -108,60 +108,23 @@ RSpec.describe Rigor::CLI::PluginCommand do
     end
   end
 
-  describe "the deprecated verbs" do
-    {
-      %w[list] => %w[--list],
-      %w[path rigor-activerecord] => %w[--path rigor-activerecord],
-      %w[print rigor-activerecord] => ["rigor-activerecord"],
-      %w[root] => %w[--root],
-      %w[path no-such-plugin] => %w[--path no-such-plugin],
-      %w[print no-such-plugin] => %w[no-such-plugin]
-    }.each do |old, replacement|
-      it "keeps `#{old.join(' ')}` working as `#{replacement.join(' ')}` does, with the notice on stderr only" do
-        status_old, out_old, err_old = run(old)
-        status_new, out_new, err_new = run(replacement)
+  # ADR-126 WD4: the pre-ADR-126 verbs were deprecated in v0.4.7 and removed in v0.5.0 (#3501). Each is now read as a
+  # plugin name, so it reports an unknown plugin and points at the `--list` spelling.
+  describe "the removed verbs" do
+    [%w[list], %w[path rigor-activerecord], %w[print rigor-activerecord], %w[root]].each do |argv|
+      it "reads `#{argv.join(' ')}` as an unknown plugin name" do
+        status, out, err = run(argv)
 
-        # Only the prose that names the verb differs; the fixed-text example below pins the old wording.
-        legacy_free = out_old.gsub("`rigor plugin print` to inline", "`rigor plugin <name>` to inline")
-                             .gsub("`rigor plugin print rigor-", "`rigor plugin rigor-")
-        expect([status_old, legacy_free]).to eq([status_new, out_new])
-        expect(err_old).to start_with("rigor: `rigor plugin #{old.first}` is deprecated")
-        expect(err_old).to include("use `rigor plugin")
-        expect(err_new).not_to include("deprecated")
+        expect([status, out]).to eq([1, ""])
+        expect(err).to eq("Unknown plugin: #{argv.first}\nRun `rigor plugin --list` to see the bundled plugins.\n")
       end
     end
 
-    # What master printed, pinned as fixed text rather than compared with the new spelling in this build.
-    it "keeps the verbs' stdout as it was before the grammar changed" do
-      expect(run(["list"])[1]).to include("(use `rigor plugin print` to inline a body).")
-      expect(run(["root"])[1]).to include("(use `rigor plugin print` to inline a body).")
-      expect(run(%w[print rigor-activerecord])[1])
-        .to include("# DSL generates, study how an RBS-bundle plugin ships `sig/` (see\n" \
-                    "# `rigor plugin print rigor-activesupport-core-ext`).")
-      expect(run(%w[path rigor-activerecord])[1]).to end_with("plugins/rigor-activerecord\n")
-    end
-
-    it "gives the new spellings the new text" do
+    # Guard: no build left prints the verb spelling, so this survives removing any line of the removal.
+    it "prints the new spellings in the listing and the body header" do
       expect(run(["--list"])[1]).to include("(use `rigor plugin <name>` to inline a body).")
+      expect(run(["--root"])[1]).to include("(use `rigor plugin <name>` to inline a body).")
       expect(run(%w[rigor-activerecord])[1]).to include("# `rigor plugin rigor-activesupport-core-ext`).")
-    end
-
-    it "says the verbs go in the next minor release" do
-      expect(run(["list"])[2]).to include("will be removed in the next minor release")
-    end
-
-    it "names the replacement of each verb" do
-      expect(run(["list"])[2]).to include("`rigor plugin --list`")
-      expect(run(%w[path activerecord])[2]).to include("`rigor plugin --path <name>`")
-      expect(run(%w[print activerecord])[2]).to include("`rigor plugin <name>`")
-      expect(run(["root"])[2]).to include("`rigor plugin --root`")
-    end
-
-    it "keeps the usage error for a verb missing its name" do
-      status, _out, err = run(["path"])
-      expect(status).to eq(Rigor::CLI::EXIT_USAGE)
-      expect(err).to include("requires a plugin name")
-      expect(err).to include("deprecated")
     end
   end
 
@@ -172,12 +135,6 @@ RSpec.describe Rigor::CLI::PluginCommand do
         expect(status).to eq(0)
         expect(out).to start_with("Usage: rigor plugin")
         expect(out).to include("--path <name>")
-      end
-    end
-
-    it "answers --help on the deprecated verbs with the usage and no notice or side effect" do
-      %w[list path print root].each do |verb|
-        expect(run([verb, "--help"])).to eq([0, described_class::USAGE, ""])
       end
     end
   end

@@ -81,10 +81,19 @@ RSpec.describe "memoizing ivar writes under an effect envelope" do
     expect(proven("Person#label")).to eq(["mutate.self.memo"])
   end
 
+  # A memo write inside a value-producing `if`, `begin`, block or `case`, beside a mutation of a receiver of unknown
+  # owner in the same method: the method's own memo label reads `mutate.self`, and the message names the write.
+  it "reports a memo filled in a branch or block and mutated in the same method" do
+    rows = result.last.select { |d| %w[branch_memo begin_memo block_memo case_memo].include?(d.method_name) }
+
+    expect(rows.map(&:method_name)).to contain_exactly("branch_memo", "begin_memo", "block_memo", "case_memo")
+    expect(rows.map { |d| d.message[/performs (\S+ \([^)]*\))/, 1] }.uniq).to eq(["mutate.self (ivar-write)"])
+  end
+
   it "reports nothing beyond the rows these examples name" do
     expect(result.last.map(&:method_name)).to contain_exactly(
       "touch", "cached_tags", "reset_too", "push_paren", "push_local", "push_bare", "index_paren", "reflective_reset",
-      "close!", "subscribe", "store",
+      "close!", "subscribe", "store", "branch_memo", "begin_memo", "block_memo", "case_memo",
       "push_after", "index_or", "reset_after", "counter", "shared"
     )
   end

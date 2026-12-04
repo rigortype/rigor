@@ -183,9 +183,14 @@ module Rigor
       # allocated twice on every visit of every edge.
       def seed(summaries, discharge)
         summaries.transform_values do |summary|
+          unknown_mutation = summary.causes.any? { |cause, _| cause == UNKNOWN_OWNERSHIP }
+          undischarged = discharge.inert? ? summary.proven : discharge.undischarged(summary.bundles)
           {
-            proven: summary.proven,
-            undischarged: discharge.inert? ? summary.proven : discharge.undischarged(summary.bundles),
+            # #409 — a method that mutates a receiver of unknown owner may be mutating the object its own memo
+            # write filled (`list = if c then @x ||= [] end; list << y`), so its own memo label reads `mutate.self`
+            # too, as one arriving along an edge does.
+            proven: unknown_mutation ? unmemo(summary.proven) : summary.proven,
+            undischarged: unknown_mutation ? unmemo(undischarged) : undischarged,
             declared: summary.declared,
             exhaustive: summary.exhaustive?, causes: Set.new(summary.causes),
             unclaimed: summary.unclaimed?,
@@ -197,7 +202,7 @@ module Rigor
             # #409 — whether this method mutates a receiver whose owner the scan could not name (typically what
             # a call returned, `listeners << l`). A memoizing write that reaches it along an edge may be the very
             # object it changes, so the edge does not carry the memo tolerance: it arrives as `mutate.self`.
-            unknown_mutation: summary.causes.any? { |cause, _| cause == UNKNOWN_OWNERSHIP }
+            unknown_mutation: unknown_mutation
           }
         end
       end

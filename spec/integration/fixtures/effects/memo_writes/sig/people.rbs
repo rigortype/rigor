@@ -25,6 +25,10 @@ module MemoWrites
     %a{pure} def subscribe: (untyped listener) -> nil
     def cache: () -> Hash[untyped, untyped]
     %a{pure} def store: (untyped key, untyped value) -> untyped
+    %a{pure} def branch_memo: (bool shared, Integer item) -> Array[Integer]
+    %a{pure} def begin_memo: (Integer item) -> Array[Integer]
+    %a{pure} def block_memo: (Integer item) -> Array[Integer]
+    %a{pure} def case_memo: (Symbol key, Integer item) -> Array[Integer]
     %a{pure} def push_paren: (Integer item) -> Array[Integer]
     %a{pure} def push_local: (Integer item) -> Array[Integer]
     %a{pure} def push_bare: (Integer item) -> Array[Integer]

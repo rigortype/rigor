@@ -568,7 +568,8 @@ nothing a caller can observe", which a fill-once cache honours.
    an edge into a method that mutates a receiver whose owner the scan cannot name (`unknown-ownership`): there the
    memo label arrives as `mutate.self`, because `listeners << l` beside a memoizing `listeners` changes the
    receiver's own state. This is the conservative form; tracing the mutated receiver back to the memoizing call
-   was not taken (#409 review, round 3).
+   was not taken (#409 review, round 3). The same method's own memo writes read `mutate.self` too, since a memo
+   filled inside a value-producing `if`, `case`, `begin` or block can be the object it mutates (round 4).
 4. Nothing else the memoizing method does is excused: the memoized expression is scanned as usual, so a memoized
    file read still carries `io.fs.read` and a mutated argument still carries `mutate.instance`.
 5. `mutate.self.memo` is a **leaf under `mutate.self`**, so a bound written as `mutate.self` still admits it and

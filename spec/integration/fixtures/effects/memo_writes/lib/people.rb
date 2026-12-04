@@ -114,6 +114,31 @@ module MemoWrites
       cache[key] = value
     end
 
+    # A memo write inside a value-producing branch or block, whose result the method then mutates.
+    def branch_memo(shared, item)
+      list = if shared then @sh ||= [] else [] end
+      list << item
+    end
+
+    def begin_memo(item)
+      list = begin
+        @bm ||= []
+      end
+      list << item
+    end
+
+    def block_memo(item)
+      [1].map { @mm ||= [] }.first << item
+    end
+
+    def case_memo(key, item)
+      list = case key
+             when :a then @cm ||= []
+             else []
+             end
+      list << item
+    end
+
     # A one-shot flag is state, not a cache.
     def close!
       @closed ||= true

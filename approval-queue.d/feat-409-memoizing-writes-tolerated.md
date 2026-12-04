@@ -37,7 +37,8 @@ Round 3 (coordinator, 2026-12-05): a memo write whose value is returned (`def f 
 or read by a non-mutating call (`.freeze`) is a memo write again; and the tolerance does not cross a call edge into
 a method that mutates a receiver of unknown owner (`listeners << l` beside a memoizing `listeners`), which then
 reads `mutate.self`. That is the conservative rule; tracing the mutated receiver to the memoizing call was not
-taken.
+taken. Round 4: the same applies to the method's own memo writes, which covers a memo filled inside a
+value-producing `if`, `case`, `begin` or block and then mutated.
 
 ## To undo
 

@@ -1,0 +1,55 @@
+# The references ledger names a lookup it cannot close by the WD4 code for its cause, and reads signature words as unparsed
+
+- **PR:** [#3697](https://github.com/rigortype/rigor/pull/3697)
+- **Issue:** [#3567](https://github.com/rigortype/rigor/issues/3567)
+- **Class:** open-choice
+- **Precedent:** [#3687](https://github.com/rigortype/rigor/pull/3687)
+- **Decided:** 2026-12-05
+
+## Background
+
+ADR-136 WD3 says a call row is bound only when every lookup from its receiver lands in the family and
+`Reflection.method_definers(...).closed?` holds, and unresolved "with a reason" otherwise. It names the `site.*`
+reasons for receivers, but not the reason a row carries when the receiver is typed and its lookup's candidate set is
+not closed (a taint, a decline, a block `def`). WD4 lists `surface.open`, `surface.incomplete-hierarchy` and
+`definer.unowned` as family-level refusals for rename. R2 left the words of `.rbs` files and rbs-inline comments with
+no verdict for tier 2, and no WD4 code names a signature. Three further readings were open: a receiver typed as an
+instance of `Object`, `BasicObject` or `Kernel`, whose descendants no table records; a module outside the family
+that defines the name and whose includer set is open; and a module a descendant includes, which WD2's `H` (the
+ancestors and descendants of `F`'s sides) leaves out.
+
+## Options and trade-offs
+
+- **The lookup's reason.** One catch-all code says nothing a reader can act on. A new `site.*` code per taint grows a
+  table the ADR says only grows with a fixture. WD4's own definitions already name each cause: `surface.open` for a
+  removal, a rewritten surface or an unnamed mixin; `surface.incomplete-hierarchy` for a decline, a cut chain or a
+  mixin a hook or an object extension may add; `definer.unowned` for a `def` no owner files. Using them at the row
+  level makes the corpus's reasons line up with what rename will refuse on (`D8`, `g1` `surface.open`; `h5`, `h6`,
+  `ty2` `surface.incomplete-hierarchy`; `h1`, `h3` `definer.unowned`).
+- **Signature words.** A new `mention.signature` code, or `mention.unparsed`, whose WD4 row already covers "an
+  untyped file, an `@rbs!` block". The second adds no code; R7 will type `sig/` edits.
+- **`Object` receivers.** Treat as every project class (correct, and costly: every class's lookup), or as
+  `site.unresolved-class` (the type stands for any class, which the tables cannot enumerate: most classes have no
+  superclass edge to `Object`).
+- **An open module outside the family.** Ignore it (A5b's shape: `[Item].each { |k| k.prepend(Shouting) }` is
+  recorded nowhere, so `Item`'s set is closed and the call would read bound while Ruby calls `Shouting#label`), or
+  refuse every bound and foreign verdict of the name while one exists.
+- **A descendant's mixin.** Widen `H` to the ancestors of descendants (closer to "override-connected"), or keep
+  WD2's letter (the mixin's `def` is `definer.unowned`, a call landing on it `foreign` and left out).
+
+## Decision
+
+The WD4 codes by cause, in that order of precedence, so a set with an unnamed mixin reads `surface.open` (`g1`);
+`mention.unparsed` for signature words; `site.unresolved-class` for an `Object`, `BasicObject` or `Kernel` instance;
+an open module outside the family that defines the name on its instance side makes every bound or foreign verdict
+`surface.incomplete-hierarchy`; WD2's letter for `H`. Each choice only moves a row toward unresolved or leaves it
+out of the answer, which is the direction the false-positive rule allows, and every reason is one WD4 already
+defines. The precedent is R0's corpus entry, which made the sidecar's shape by the same reading of the design
+record.
+
+## To undo
+
+Change the precedence in `References::Lookups#unsure_reason`, the signature row in `References::Ledger#decide`,
+`References::ReceiverClasses::ROOTS`, `References::Ledger#interceptors`, or `References::Family#compute`, with the
+examples in `spec/rigor/references/ledger_spec.rb` and the binding text in `docs/internal-spec/language-server.md`
+§ "References". The corpus's tier-2 reason check reads these codes.

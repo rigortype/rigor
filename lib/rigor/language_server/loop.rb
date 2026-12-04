@@ -24,6 +24,8 @@ module Rigor
     #   dropped. `initialize` and `shutdown` are never cancelled.
     # - A position request (see {POSITION_REQUESTS}) whose document has a `didChange` queued behind it answers
     #   `ContentModified` (-32801) instead of typing text the client has already replaced.
+    # - A project request (see {PROJECT_REQUESTS}) with a `didChange` for ANY document queued behind it answers
+    #   `ContentModified` too: its answer reads every file that spells the name (ADR-136 WD7).
     #
     # Both apply only once the server is initialized; any other request or notification is dispatched as before.
     #
@@ -45,6 +47,10 @@ module Rigor
         textDocument/completion textDocument/documentSymbol textDocument/selectionRange textDocument/definition
         textDocument/prepareRename textDocument/rename
       ].freeze
+
+      # ADR-136 WD7 — requests answered against every file of the project, so a `didChange` for any document queued
+      # behind one makes its answer stale.
+      PROJECT_REQUESTS = %w[textDocument/references].freeze
 
       # Lifecycle requests keep their meaning whatever the client cancels.
       UNCANCELLABLE_REQUESTS = %w[initialize shutdown].freeze
@@ -201,15 +207,16 @@ module Rigor
       end
 
       def content_modified?(message, pending)
+        return pending.any? { |queued| change?(queued) } if PROJECT_REQUESTS.include?(message[:method])
         return false unless POSITION_REQUESTS.include?(message[:method])
 
         uri = document_uri(message)
         return false if uri.nil?
 
-        pending.any? do |queued|
-          queued.is_a?(Hash) && queued[:method] == DID_CHANGE_METHOD && document_uri(queued) == uri
-        end
+        pending.any? { |queued| change?(queued) && document_uri(queued) == uri }
       end
+
+      def change?(queued) = queued.is_a?(Hash) && queued[:method] == DID_CHANGE_METHOD
 
       # `params.textDocument.uri` when each step is an object, so a malformed message is left to {Server#dispatch}.
       def document_uri(message)

@@ -1,0 +1,272 @@
+# frozen_string_literal: true
+
+require "digest"
+
+require_relative "uri"
+require_relative "buffer_resolution"
+require_relative "line_index"
+require_relative "../references/ledger"
+require_relative "../reflection/definition_sites"
+
+module Rigor
+  module LanguageServer
+    # Issue #3567 (ADR-136 R3) — answers `textDocument/references` from the name ledger ({References::Ledger}): the
+    # rows bound to the family of the definer under the cursor, plus its definers on `includeDeclaration`.
+    #
+    # The answer is partial and says so. A row that is not bound (a `Dynamic` receiver, an unknown `self`, a lookup
+    # the tables do not close, a mention that is no call) is never in it; when any is left out, or a file the scan
+    # could not classify spells the name, one `window/showMessage` per symbol and world token counts them, and every
+    # request lists them in `window/logMessage`.
+    #
+    # The world is the request's buffer and the disk (ADR-124 WD2): an open document other than the request's whose
+    # buffer differs from its file is not read, and its rows are `world.unsaved`.
+    #
+    # The contract is `docs/internal-spec/language-server.md` § "References".
+    class ReferencesProvider
+      include BufferResolution
+
+      # `window/showMessage` / `window/logMessage` types (LSP `MessageType`).
+      MESSAGE_INFO = 3
+      MESSAGE_LOG = 4
+
+      # How many Ruby files' mixin scans the provider keeps across requests, keyed by content digest.
+      MIXIN_MEMO_LIMIT = 50_000
+
+      # @param log — receives one line per `null` answer, as the definition provider's does.
+      def initialize(buffer_table:, project_context:, log: ->(message) { warn "rigor-lsp: #{message}" })
+        @buffer_table = buffer_table
+        @project_context = project_context
+        @log = log
+        @mixin_memo = {}
+        @shown = nil
+      end
+
+      # @param include_declaration — `context.includeDeclaration`.
+      # @param notify — `notify.call(method, params)` sends a notification to the client.
+      # @return an Array of LSP `Location`s, or nil.
+      def provide(uri:, line:, character:, include_declaration: false, notify: ->(_method, _params) {})
+        path, entry = buffer_for(uri)
+        return refuse(:buffer_unsynced, uri) if entry.nil?
+        return refuse(:syntax_error, uri) unless @project_context.parse_for(path, entry).errors.empty?
+
+        request = Request.new(self, path, entry, uri)
+        return refuse(:outside_project, uri) if request.rel.nil?
+
+        offset = LineIndex.new(entry.bytes).offset(line, character)
+        row = offset && request.row_at(offset)
+        return refuse(:no_target, uri) if row.nil?
+
+        answer(request, row, include_declaration, notify)
+      end
+
+      # @api private — the parts of a request {Request} reads.
+      attr_reader :buffer_table, :project_context, :mixin_memo
+
+      private
+
+      def answer(request, row, include_declaration, notify)
+        cursor = References::Ledger.cursor(scan: request.scan, context: request.context, row: row)
+        return refuse(cursor.reason, request.uri) if cursor.reason
+
+        ledger = References::Ledger.build(scan: request.scan, seeds: cursor.seeds, context: request.context,
+                                          ancestry: cursor.ancestry)
+        report(request, ledger, cursor.seeds, notify)
+        locations(request, ledger, include_declaration)
+      end
+
+      def locations(request, ledger, include_declaration)
+        rows = ledger.bound_rows.reject { |row| row.shape == :def && !include_declaration }
+        rows.sort_by { |row| [row.path, row.range.begin] }.map { |row| request.location(row) }
+      end
+
+      # The rows left out, and the files the scan could not classify, as one `logMessage` per request and one
+      # `showMessage` per symbol and world token.
+      def report(request, ledger, seeds, notify)
+        files = ledger.unclassified_files
+        left = ledger.rows.select { |row| row.verdict == :unresolved && !files.include?(row.path) }
+        return if left.empty? && files.empty?
+
+        symbol = seeds.map { |owner, side| Reflection::SymbolId.new(owner: owner, name: ledger.name, side: side).to_s }
+                      .sort.join(", ")
+        notify.call("window/logMessage", { type: MESSAGE_LOG, message: log_lines(request, symbol, left, files) })
+        key = [symbol, @project_context.world_token]
+        return if @shown == key
+
+        @shown = key
+        notify.call("window/showMessage", { type: MESSAGE_INFO, message: summary(ledger, symbol, left, files) })
+      end
+
+      def summary(ledger, symbol, left, files)
+        shown = ledger.bound_rows.count { |row| row.shape != :def }
+        parts = ["Rigor: #{shown} #{shown == 1 ? 'reference' : 'references'} to #{symbol}"]
+        unless left.empty?
+          untyped = ledger.untyped_receivers
+          parts << "#{left.size} unresolved #{left.size == 1 ? 'site is' : 'sites are'} not shown" \
+                   "#{" (#{untyped} on an untyped receiver)" if untyped.positive?}"
+        end
+        parts << "#{files.size} unclassified #{files.size == 1 ? 'file mentions' : 'files mention'} the name" \
+          unless files.empty?
+        "#{parts.join('; ')}. The output log lists them."
+      end
+
+      def log_lines(request, symbol, left, files)
+        lines = ["references to #{symbol}: #{left.size} unresolved, #{files.size} unclassified file(s)"]
+        left.each do |row|
+          position = request.position(row)
+          lines << "  #{row.path}:#{position[:line] + 1}:#{position[:character] + 1} #{row.shape} #{row.reason}"
+        end
+        files.each { |file| lines << "  #{file} (unclassified file)" }
+        lines.join("\n")
+      end
+
+      def refuse(reason, uri)
+        @log.call("references: null (#{reason}) for #{uri}")
+        nil
+      end
+
+      # One request's world: the corpus under the project root, read as the request's buffer and the disk, the
+      # request's fold view and the context the ledger reads.
+      class Request
+        attr_reader :uri, :rel, :scan
+
+        def initialize(provider, path, entry, uri)
+          @provider = provider
+          @path = real(path)
+          @entry = entry
+          @uri = uri
+          @root = real(provider.project_context.configuration.exclude_base)
+          @rel = relative(@path)
+        end
+
+        def scanner
+          @scanner ||= References::OccurrenceScan.new(@root, ruby_version: ruby_version, source: method(:buffer_bytes))
+        end
+
+        # The row of the ledger's scan whose token holds `offset`, a token's end included.
+        def row_at(offset)
+          name = named_at(@provider.project_context.parse_for(@path, @entry).value, offset)
+          return nil if name.nil? || !References::BoundaryScan::NAME.match?(name.to_s.b)
+
+          @scan = scanner.scan(name)
+          @scan.rows.find do |row|
+            row.path == @rel && row.range.begin <= offset && offset <= row.range.end && row.verdict.nil?
+          end
+        end
+
+        def context
+          @context ||= References::Ledger::Context.new(
+            scope: view.scope, sites: sites, fold_path: ->(rel) { fold_paths[rel] }, bytes_of: method(:bytes_of),
+            ruby_version: ruby_version, mixins: mixins, unsaved: unsaved
+          )
+        end
+
+        def location(row)
+          { uri: uri_of(row.path), range: { start: position(row), end: position(row, row.range.end) } }
+        end
+
+        def position(row, offset = row.range.begin) = line_index(row.path).position(offset)
+
+        private
+
+        # The method name a `def` or a call spells at `offset`, read from the innermost such node whose name token
+        # holds it; nil for any other position.
+        def named_at(node, offset)
+          found = nil
+          node.compact_child_nodes.each do |child|
+            location = child.location
+            next unless offset.between?(location.start_offset, location.end_offset)
+
+            found = named_at(child, offset)
+            break if found
+          end
+          found || name_token(node, offset)
+        end
+
+        def name_token(node, offset)
+          case node
+          when Prism::DefNode then node.name if on?(node.name_loc, offset)
+          when Prism::CallNode, Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode,
+               Prism::CallTargetNode
+            node.name if on?(node.message_loc, offset)
+          end
+        end
+
+        def on?(location, offset) = !location.nil? && location.start_offset <= offset && offset <= location.end_offset
+
+        def ruby_version = @provider.project_context.configuration.target_ruby
+
+        def view = (@view ||= @provider.project_context.fold_view_for(path: @path, bytes: @entry.bytes))
+
+        def sites = (@sites ||= Reflection::DefinitionSites.for_fold(view.fold, source: method(:fold_bytes)))
+
+        # The corpus path of each file the fold read, mapped to the path the fold read it under.
+        def fold_paths
+          @fold_paths ||= view.fold.bundles.keys.to_h { |key| [relative(real(File.expand_path(key, @root))), key] }
+        end
+
+        # The bytes the scan reads a corpus file as: the request's buffer for its own file, else nil (the disk).
+        def buffer_bytes(rel) = rel == @rel ? @entry.bytes : nil
+
+        def bytes_of(rel) = (@bytes ||= {})[rel] ||= buffer_bytes(rel)&.b || File.binread(File.join(@root, rel))
+
+        # The fold reads the request's buffer under its own path and every other file from disk.
+        def fold_bytes(path)
+          rel = relative(real(File.expand_path(path, @root)))
+          rel ? bytes_of(rel) : File.read(path)
+        rescue SystemCallError
+          nil
+        end
+
+        def mixins
+          memo = @provider.mixin_memo
+          memo.clear if memo.size > MIXIN_MEMO_LIMIT
+          found = []
+          scanner.each_ruby_file do |_rel, bytes|
+            found << (memo[Digest::SHA256.digest(bytes)] ||= References::MixinScan.scan(bytes,
+                                                                                        ruby_version: ruby_version))
+          end
+          found
+        end
+
+        # The open documents other than the request's whose buffer is not their file's bytes.
+        def unsaved
+          table = @provider.buffer_table
+          table.uris.each_with_object(Set.new) do |uri, found|
+            path = Uri.to_path(uri)
+            rel = path && relative(real(path))
+            next if rel.nil? || rel == @rel
+
+            entry = table[uri]
+            found << rel if table.desynchronized?(uri) || entry.nil? || !same_bytes?(rel, entry.bytes)
+          end
+        end
+
+        def same_bytes?(rel, bytes)
+          File.binread(File.join(@root, rel)) == bytes.b
+        rescue SystemCallError
+          false
+        end
+
+        def uri_of(rel) = rel == @rel ? @uri : Uri.from_path(File.join(@root, rel))
+
+        def line_index(rel)
+          (@indexes ||= {})[rel] ||= LineIndex.new(bytes_of(rel), skip_bom: rel != @rel)
+        end
+
+        # A path with its symlinks resolved where it exists, so a buffer's path and the root compare.
+        def real(path)
+          File.realpath(path)
+        rescue SystemCallError
+          File.expand_path(path)
+        end
+
+        def relative(path)
+          return nil unless path.start_with?("#{@root}/")
+
+          path.delete_prefix("#{@root}/")
+        end
+      end
+      private_constant :Request
+    end
+  end
+end

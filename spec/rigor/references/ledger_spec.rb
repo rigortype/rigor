@@ -1,0 +1,259 @@
+# frozen_string_literal: true
+
+require_relative "../../support/references_ledger_project"
+
+# Issue #3567 (ADR-136 R3: WD2, WD3) — tier 2 of the name ledger: the family of the definer under the cursor, and the
+# typed verdict of every row tiers 0 and 1 left open. One example per verdict and per `site.*` reason.
+RSpec.describe Rigor::References::Ledger do
+  let(:item) { "class Item\n  def label = \"item\"\n  def label=(value); end\nend\n" }
+  let(:projects) { [] }
+
+  def project(files = {}, **)
+    projects << ReferencesLedgerProject.new({ "item.rb" => item }.merge(files), **)
+  end
+
+  def current = projects.last
+
+  after { projects.each(&:remove) }
+
+  # The rows of `label` for `Item#label` on `rel`'s 1-based `line`, as `[shape, verdict, reason]`.
+  def rows_at(rel, line, name: "label", target: "Item#label")
+    current.rows(name, target).fetch("#{rel}:#{line}")
+  end
+
+  def call_at(rel, line, **) = rows_at(rel, line, **).find { |shape, *| shape != :def }
+
+  describe "the verdicts" do
+    it "is bound for a call whose every lookup lands in the family, with the definer as its target" do
+      project("main.rb" => "Item.new.label\n")
+
+      ledger = current.ledger("label", "Item#label")
+      row = ledger.rows.find { |candidate| candidate.path == "main.rb" }
+      expect([row.verdict, row.targets.map(&:to_s), row.reason]).to eq([:bound, ["Item#label"], nil])
+    end
+
+    it "is foreign for a call that lands on an unrelated class's definer" do
+      project("main.rb" => "class Other\n  def label = 1\nend\nOther.new.label\n")
+
+      expect(call_at("main.rb", 4)).to eq([:call, :foreign, nil])
+      expect(rows_at("main.rb", 2)).to eq([[:def, :foreign, nil]])
+    end
+
+    it "keeps tier 1's inert and other-name rows" do
+      project("main.rb" => "# the label of an item\n@label = Item.new.label?\n")
+
+      expect([rows_at("main.rb", 1), rows_at("main.rb", 2)])
+        .to eq([[[:comment, :inert, nil]], [%i[ivar other_name] + [nil], %i[call other_name] + [nil]]])
+    end
+
+    it "is unresolved, with a reason, for anything else" do
+      project("main.rb" => "def show(x) = x.label\n")
+
+      expect(call_at("main.rb", 1)).to eq([:call, :unresolved, "site.untyped-receiver"])
+    end
+  end
+
+  describe "the family (WD2)" do
+    it "takes overriders below the definer and definers above it, and no sibling a shared ancestor holds" do
+      project("main.rb" => <<~RUBY)
+        class Base; def label = "base"; end
+        class Shown < Base; def label = "shown"; end
+        class Sub < Shown; def label = "sub"; end
+        class Sibling < Base; end
+        class Apart < Item; end
+        class Record; def title = 1; end
+        class Post < Record; def label = "post"; end
+      RUBY
+
+      members = current.ledger("label", "Shown#label").family.definers
+      expect(members).to contain_exactly(["Base", :instance], ["Shown", :instance], ["Sub", :instance])
+    end
+
+    it "holds both sides of a `module_function` method" do
+      project("main.rb" => "module Shell\n  module_function\n\n  def label = 1\nend\nShell.label\n")
+
+      members = current.ledger("label", "Shell#label").family.definers
+      expect(members).to contain_exactly(["Shell", :instance], ["Shell", :singleton])
+      expect(call_at("main.rb", 6, target: "Shell#label")).to eq([:call, :bound, nil])
+    end
+  end
+
+  describe "the site.* reasons" do
+    it "names site.untyped-receiver for a Dynamic receiver, and counts it" do
+      project("main.rb" => "def show(x) = x.label\ndef again(y) = y&.label\n")
+
+      ledger = current.ledger("label", "Item#label")
+      expect(ledger.untyped_receivers).to eq(2)
+      expect(ledger.bound_rows.map(&:path)).to eq(["item.rb"])
+    end
+
+    it "names site.unknown-self for a self call at the top level and in an opaque block" do
+      project("main.rb" => <<~RUBY)
+        label
+        class Item
+          def show = configure { label }
+        end
+      RUBY
+
+      expect([call_at("main.rb", 1), call_at("main.rb", 3)])
+        .to all(eq([:call, :unresolved, "site.unknown-self"]))
+    end
+
+    it "names site.lower-bound-receiver for a receiver a parameter's call-site union types" do
+      seed = { ["Shop", :show, :instance] => { x: Rigor::Type::Combinator.nominal_of("Item") } }
+      project({ "main.rb" => "class Shop\n  def show(x) = x.label\nend\n" },
+              tables: { param_inferred_types: seed })
+
+      expect(call_at("main.rb", 2)).to eq([:call, :unresolved, "site.lower-bound-receiver"])
+    end
+
+    it "names site.plugin-answered for a call a plugin's dynamic_return types" do
+      plugin_class = Class.new(Rigor::Plugin::Base) do
+        manifest(id: "referencesledger", version: "0.1.0")
+        dynamic_return(receivers: ["Item"], methods: [:label]) { |_call, _scope| Rigor::Type::Combinator.nominal_of("String") }
+      end
+      stub_const("ReferencesLedgerPlugin", plugin_class)
+      services = Rigor::Plugin::Services.new(reflection: Rigor::Reflection, type: Rigor::Type::Combinator,
+                                             configuration: Rigor::Configuration.new)
+      environment = Rigor::Environment.new(
+        rbs_loader: Rigor::Environment::RbsLoader.default,
+        plugin_registry: Rigor::Plugin::Registry.new(plugins: [plugin_class.new(services: services)])
+      )
+      project({ "main.rb" => "Item.new.label\n" }, environment: environment)
+
+      expect(call_at("main.rb", 1)).to eq([:call, :unresolved, "site.plugin-answered"])
+    end
+
+    it "names site.fragile-flow for a receiver rooted at a local a block of the same def writes" do
+      project("main.rb" => <<~RUBY)
+        def run
+          item = Item.new
+          [1].each { item = Item.new }
+          item.label
+        end
+      RUBY
+
+      expect(call_at("main.rb", 4)).to eq([:call, :unresolved, "site.fragile-flow"])
+    end
+
+    it "names site.unresolved-class for a class that does not answer the name" do
+      project("main.rb" => "class Other; end\nOther.new.label\n")
+
+      expect(call_at("main.rb", 2)).to eq([:call, :unresolved, "site.unresolved-class"])
+    end
+
+    it "names site.forwarding-receiver for a class whose method_missing may answer it" do
+      project("main.rb" => "class Proxy\n  def method_missing(name, *) = name\nend\nProxy.new.label\n")
+
+      expect(call_at("main.rb", 4)).to eq([:call, :unresolved, "site.forwarding-receiver"])
+    end
+
+    it "names site.split-receiver for lookups that land inside and outside the family" do
+      project("main.rb" => "class Other\n  def label = 1\nend\n[Item.new, Other.new].sample.label\n")
+
+      expect(call_at("main.rb", 4)).to eq([:call, :unresolved, "site.split-receiver"])
+    end
+
+    it "names site.forwarding-super for a super that reaches a method_missing" do
+      project("main.rb" => <<~RUBY)
+        class Proxy
+          def method_missing(name, *) = name
+        end
+        class Loud < Proxy
+          def label = super.upcase
+        end
+      RUBY
+
+      expect(rows_at("main.rb", 5)).to include([:super, :unresolved, "site.forwarding-super"])
+    end
+
+    it "names site.open-mixin-self for a self call in a module whose includer set is open" do
+      project("main.rb" => "module Bracketed\n  def show = label\nend\nItem.new.extend(Bracketed)\n")
+
+      expect(call_at("main.rb", 2)).to eq([:call, :unresolved, "site.open-mixin-self"])
+    end
+
+    it "names site.paired-accessor for a compound write, whose other half is another name" do
+      project("main.rb" => "item = Item.new\nitem.label += \"!\"\n")
+
+      expect(call_at("main.rb", 2)).to eq([:compound_write, :unresolved, "site.paired-accessor"])
+    end
+  end
+
+  describe "super rows" do
+    it "is bound where the lookup past the def's owner lands in the family" do
+      project("main.rb" => "class Loud < Item\n  def label = super.upcase\nend\n")
+
+      expect(rows_at("main.rb", 2)).to contain_exactly([:def, :bound, nil], [:super, :bound, nil])
+    end
+
+    it "is site.unknown-self inside a block of the def, which may be define_method's" do
+      project("main.rb" => "class Loud < Item\n  def label = [1].map { super }\nend\n")
+
+      expect(rows_at("main.rb", 2)).to include([:super, :unresolved, "site.unknown-self"])
+    end
+  end
+
+  describe "definitions" do
+    it "is definer.unowned for a def no owner files and for an open module's def, which may land in H" do
+      project("main.rb" => <<~RUBY)
+        def patch(klass) = klass.class_eval { def label = "eval" }
+        module Shouting
+          def label = super.upcase
+        end
+        x = Item.new
+        x.extend(Shouting)
+      RUBY
+
+      expect([rows_at("main.rb", 1), rows_at("main.rb", 3).first])
+        .to eq([[[:def, :unresolved, "definer.unowned"]], [:def, :unresolved, "definer.unowned"]])
+    end
+
+    it "is definer.outside-analysis for a def in a file the fold did not read" do
+      project({ "spec/fake.rb" => "class Fake\n  def label = 1\nend\n" }, fold: ["item.rb"])
+
+      expect(rows_at("spec/fake.rb", 2)).to eq([[:def, :unresolved, "definer.outside-analysis"]])
+    end
+
+    it "keeps every call unresolved while an open module outside the family defines the name" do
+      project("main.rb" => "module Loud\n  def label = 1\nend\n[Item].each { |k| k.prepend(Loud) }\nItem.new.label\n")
+
+      expect(call_at("main.rb", 5)).to eq([:call, :unresolved, "surface.incomplete-hierarchy"])
+    end
+  end
+
+  describe "rows the world does not type" do
+    it "reads a signature word as mention.unparsed" do
+      project("sig/item.rbs" => "class Item\n  def label: () -> String\nend\n", "main.rb" => "Item.new.label\n")
+
+      expect(rows_at("sig/item.rbs", 2)).to eq([[:rbs_word, :unresolved, "mention.unparsed"]])
+    end
+
+    it "reads an unsaved buffer's open rows as world.unsaved" do
+      project({ "main.rb" => "Item.new.label\n" }, unsaved: ["main.rb"])
+
+      expect(call_at("main.rb", 1)).to eq([:call, :unresolved, "world.unsaved"])
+    end
+  end
+
+  describe ".cursor" do
+    it "names a def's owner and sides" do
+      project("main.rb" => "Item.new.label\n")
+
+      expect(current.cursor("label", "item.rb", 2)).to eq([[["Item", :instance]], nil])
+    end
+
+    it "names the definer a call lands on, and the reason where it lands on none" do
+      project("main.rb" => "Item.new.label\ndef show(x) = x.label\n")
+
+      expect([current.cursor("label", "main.rb", 1), current.cursor("label", "main.rb", 2)])
+        .to eq([[[["Item", :instance]], nil], [nil, "site.untyped-receiver"]])
+    end
+
+    it "refuses a call whose definers lie in two families" do
+      project("main.rb" => "class Other\n  def label = 1\nend\n[Item.new, Other.new].sample.label\n")
+
+      expect(current.cursor("label", "main.rb", 4)).to eq([nil, "site.split-receiver"])
+    end
+  end
+end

@@ -1,0 +1,148 @@
+# frozen_string_literal: true
+
+require "prism"
+
+require_relative "../source/constant_path"
+
+module Rigor
+  module References
+    # ADR-136 WD3 — what tier 2 reads of one Ruby file's tree besides types: the node behind each tier-1 row that
+    # needs a typed verdict, keyed by the row's start offset, and the lexical facts the verdict reads.
+    #
+    # - A call, attribute write, compound write or call target, by the start of its message.
+    # - A `def`, by the start of its name, with its lexical owner: the class or module body it is written in
+    #   (`nil` when a block, a lambda, another `def` or a `class << expr` body stands between), and its side.
+    # - A `super`, by its keyword, with the `def` it is written in and whether a block stands between them.
+    #
+    # Each call carries whether it is written at the top level (no class, module or `def` around it), and whether its
+    # receiver is rooted at a local that a loop, block or lambda of the same `def` writes (`site.fragile-flow`).
+    class FileSites
+      # One `def`: the node, the lexical owner and side, and whether that owner is a `module` body.
+      Def = Data.define(:node, :owner, :side, :module)
+      # One `super`: the node, its enclosing `def` ({Def}), and whether a block or lambda stands between them.
+      Super = Data.define(:node, :def, :in_block)
+      # One call-shaped node, the `def` it is written in ({Def}, or nil), and the two lexical facts its verdict reads.
+      Call = Data.define(:node, :def, :top_level, :fragile)
+
+      COMPOUND_WRITES = [Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode].freeze
+      LOCAL_WRITES = [
+        Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode,
+        Prism::LocalVariableAndWriteNode, Prism::LocalVariableTargetNode
+      ].freeze
+      FLOW_SCOPES = [Prism::BlockNode, Prism::LambdaNode, Prism::WhileNode, Prism::UntilNode, Prism::ForNode].freeze
+
+      attr_reader :calls, :defs, :supers
+
+      # @param root — the file's Prism tree.
+      def initialize(root)
+        @calls = {}
+        @defs = {}
+        @supers = {}
+        @pending = []
+        @flow_writes = {}.compare_by_identity
+        walk(root, [], nil, 0)
+        @pending.each { |pending| record_call(*pending) }
+      end
+
+      private
+
+      # `frames` is the lexical context, innermost last: `[:body, name, module?]`, `[:def, Def]`, `[:block]` or
+      # `[:opaque]` (a `class << expr` body). `def_node` is the enclosing `def` (or nil at the program level) and
+      # `flow` how many loops, blocks and lambdas stand between it and the node.
+      def walk(node, frames, def_node, flow)
+        frame = enter(node, frames, def_node, flow)
+        frames.push(frame) if frame
+        inner_def = frame&.first == :def ? node : def_node
+        inner_flow = if frame&.first == :def then 0
+                     elsif FLOW_SCOPES.any? { |kind| node.is_a?(kind) } then flow + 1
+                     else flow
+                     end
+        node.compact_child_nodes.each { |child| walk(child, frames, inner_def, inner_flow) }
+      ensure
+        frames.pop if frame
+      end
+
+      def enter(node, frames, def_node, flow)
+        note_local_write(node, def_node, flow)
+        case node
+        when Prism::ClassNode, Prism::ModuleNode then body_frame(node, frames)
+        when Prism::SingletonClassNode then node.expression.is_a?(Prism::SelfNode) ? [:singleton_body] : [:opaque]
+        when Prism::DefNode then [:def, record_def(node, frames)]
+        when Prism::BlockNode, Prism::LambdaNode then [:block]
+        when Prism::SuperNode, Prism::ForwardingSuperNode then record_super(node, frames)
+        when Prism::CallNode, Prism::CallTargetNode, *COMPOUND_WRITES then note_call(node, frames, def_node)
+        end
+      end
+
+      def body_frame(node, frames)
+        path = Source::ConstantPath.qualified_name_or_nil(node.constant_path)
+        outer = frames.rfind { |frame| frame.first == :body }
+        name = if path.nil? then nil
+               elsif path.start_with?("::") || outer.nil? || outer[1].nil? then path.delete_prefix("::")
+               else "#{outer[1]}::#{path}"
+               end
+        [:body, name, node.is_a?(Prism::ModuleNode)]
+      end
+
+      def record_def(node, frames)
+        owner, side, is_module = def_owner(node, frames)
+        found = Def.new(node: node, owner: owner, side: side, module: is_module)
+        @defs[node.name_loc.start_offset] = found
+        found
+      end
+
+      # A `def` written directly in a class or module body (or in `class << self` inside one) has that owner.
+      def def_owner(node, frames)
+        frame = frames.last
+        singleton = frame&.first == :singleton_body
+        frame = frames[-2] if singleton
+        return [nil, nil, false] unless frame&.first == :body && frame[1]
+        return [nil, nil, false] unless node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+
+        side = singleton || node.receiver ? :singleton : :instance
+        [frame[1], side, frame[2]]
+      end
+
+      def record_super(node, frames)
+        index = frames.rindex { |frame| frame.first == :def }
+        return nil if index.nil?
+
+        in_block = frames[(index + 1)..].any? { |frame| frame.first == :block }
+        start = node.is_a?(Prism::SuperNode) ? node.keyword_loc.start_offset : node.location.start_offset
+        @supers[start] = Super.new(node: node, def: frames[index][1], in_block: in_block)
+        nil
+      end
+
+      # Calls are recorded after the walk, when every local write of their `def` is known.
+      def note_call(node, frames, def_node)
+        enclosing = frames.rfind { |frame| frame.first == :def }&.last
+        top_level = frames.none? { |frame| frame.first == :body } && def_node.nil?
+        @pending << [node, enclosing, top_level, def_node]
+        nil
+      end
+
+      def record_call(node, enclosing, top_level, def_node)
+        location = node.message_loc
+        return if location.nil?
+
+        @calls[location.start_offset] = Call.new(node: node, def: enclosing, top_level: top_level,
+                                                 fragile: fragile?(node.receiver, def_node))
+      end
+
+      def note_local_write(node, def_node, flow)
+        return unless flow.positive? && LOCAL_WRITES.any? { |kind| node.is_a?(kind) }
+
+        (@flow_writes[def_node || :program] ||= []) << node.name
+      end
+
+      # Whether `receiver` is rooted (through call receivers) at a local a loop, block or lambda of the same `def`
+      # writes. Every such write counts, a block-local one included: a may-reading.
+      def fragile?(receiver, def_node)
+        receiver = receiver.receiver while receiver.is_a?(Prism::CallNode) && receiver.receiver
+        return false unless receiver.is_a?(Prism::LocalVariableReadNode)
+
+        (@flow_writes[def_node || :program] || []).include?(receiver.name)
+      end
+    end
+  end
+end

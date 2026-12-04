@@ -1,0 +1,254 @@
+# frozen_string_literal: true
+
+require "prism"
+
+require_relative "occurrence_scan"
+require_relative "mixin_scan"
+require_relative "reverse_ancestry"
+require_relative "family"
+require_relative "file_sites"
+require_relative "receiver_classes"
+require_relative "lookups"
+require_relative "verdict_rules"
+require_relative "../scope"
+require_relative "../reflection/method_definers"
+require_relative "../reflection/definition_sites"
+require_relative "../inference/scope_indexer"
+require_relative "../inference/definer_resolution"
+require_relative "../analysis/check_rules/receiver_predicates"
+
+module Rigor
+  module References
+    # ADR-136 WD1 tier 2: the typed verdict of every row tiers 0 and 1 left open, for the family of one definer
+    # (WD2, {Family}). Tier 1's verdicts stand; a row it left open is decided here or is unresolved with a WD4 reason.
+    #
+    # - **A `def`** is `bound` when its owner's side is in the family, `foreign` when it is proven outside `H` (a class
+    #   not in `H`, or a module whose includer set is closed and holds nothing in `H`), and `definer.unowned`
+    #   otherwise; a `def` the fold did not read is `definer.outside-analysis`.
+    # - **A call-shaped row** types its receiver ({ReceiverClasses}); RT is each receiver side with its project
+    #   descendants, and each side's lookup is a {Lookups::Landing}. See {VerdictRules} for how landings combine and
+    #   which downgrades apply.
+    # - **A `super` row** looks the name up past its `def`'s owner (`Scope::ResolutionChain#ancestors_start`), on the
+    #   owner's chain for a class and on every includer's for a module.
+    # - **A signature word** (a `.rbs` file's, an rbs-inline comment's) is `mention.unparsed`: R3 types no signature.
+    #
+    # Nothing here is stored: a ledger is computed for one request against one fold ({Context}).
+    class Ledger
+      Row = OccurrenceScan::Row
+
+      # What the ledger reads of the world:
+      #
+      # - `scope` and `sites` — the fold's seeded scope and its site reader (`Reflection::DefinitionSites`);
+      # - `fold_path` — `fold_path.call(rel)` answers the path the fold read a corpus file under, or nil when the
+      #   fold did not read it;
+      # - `bytes_of` — the bytes the scan read a corpus file as;
+      # - `mixins` — the {MixinScan::Found} of every Ruby file of the corpus;
+      # - `unsaved` — the corpus files open in the editor with bytes the world does not read (ADR-124 WD2): their
+      #   open rows are `world.unsaved`.
+      Context = Data.define(:scope, :sites, :fold_path, :bytes_of, :ruby_version, :mixins, :unsaved)
+
+      # The ledger of one name: every row with its verdict, the family, and the facts the surface reports.
+      Result = Data.define(:name, :family, :rows, :scan) do
+        def bound_rows = rows.select { |row| row.verdict == :bound }
+
+        def unresolved_rows = rows.select { |row| row.verdict == :unresolved }
+
+        # Calls on a `Dynamic` or `top` receiver: absent from a references answer, and counted.
+        def untyped_receivers = rows.count { |row| row.reason == "site.untyped-receiver" }
+
+        # The corpus files the scan could not classify that spell the name: other text, unreadable and binary.
+        def unclassified_files = (scan.files_of(:text) + scan.unreadable + scan.binary).uniq
+      end
+
+      CALL_SHAPES = %i[call attr_write call_target compound_write].freeze
+      SIGNATURE_SHAPES = %i[rbs_word rbs_comment].freeze
+
+      # What {.cursor} answers: the `seeds` of the definer a row names, or the `reason` it names none, and the reverse
+      # ancestry it read, for {.build} to reuse.
+      Cursor = Data.define(:seeds, :reason, :ancestry)
+
+      # @param seeds — the sides of the definer under the cursor, `[[owner, side], ...]`.
+      # @param ancestry — a {ReverseAncestry} of the same context, to reuse.
+      def self.build(scan:, seeds:, context:, ancestry: nil) = new(scan, context, ancestry).build(seeds)
+
+      # The definer a `def` row or a call row names: the `def`'s owner and sides, or the sides each lookup from the
+      # call's receiver lands on (the receiver's own sides, not their descendants'). Every lookup must land on one
+      # project definer, and every definer must lie in the first one's family; anything else names its reason.
+      def self.cursor(scan:, context:, row:) = new(scan, context, nil).cursor(row)
+
+      def initialize(scan, context, ancestry)
+        @scan = scan
+        @context = context
+        @name = scan.name
+        @files = {}
+        @ancestry = ancestry
+      end
+
+      def build(seeds)
+        keys = def_keys
+        prepare(seeds, keys)
+        rows = @scan.rows.map { |row| row.verdict.nil? ? decide(row, keys) : row }
+        Result.new(name: @name, family: @family, rows: rows.freeze, scan: @scan)
+      end
+
+      def cursor(row)
+        keys = def_keys
+        prepare([], keys)
+        seeds, reason = row.shape == :def ? def_seeds(row) : call_seeds(row)
+        reason ||= "site.split-receiver" if seeds && split?(seeds, keys)
+        Cursor.new(seeds: reason ? nil : seeds, reason: reason, ancestry: @ancestry)
+      end
+
+      # The parse, sites and scope index of a corpus Ruby file, built once per ledger.
+      def file(rel)
+        @files[rel] ||= begin
+          options = @context.ruby_version ? { version: @context.ruby_version } : {}
+          tree = Prism.parse(@context.bytes_of.call(rel), **options).value
+          [tree, FileSites.new(tree), nil]
+        end
+      end
+
+      # The scope index of a corpus file: the scope each node of its tree is typed in, under the fold's scope.
+      def index(rel)
+        entry = file(rel)
+        entry[2] ||= Inference::ScopeIndexer.index(entry[0], default_scope: @context.scope)
+      end
+
+      def scope = @context.scope
+
+      # `[owner, sides]` of a `def` ({FileSites::Def}) of `rel`: what discovery filed it under where the fold read the
+      # file, else its lexical owner. Nil for a `def` filed, or written, under no owner.
+      def owner_of(rel, site)
+        return nil if site.nil?
+
+        fold_path = @context.fold_path.call(rel)
+        return (site.owner ? [site.owner, [site.side]] : nil) if fold_path.nil?
+
+        location = site.node.location
+        key = @context.sites.def_key(fold_path, location.start_offset, location.end_offset)
+        key && [key.owner, key.sides]
+      end
+
+      private
+
+      def prepare(seeds, keys)
+        @ancestry ||= ReverseAncestry.new(@context.scope, @context.mixins)
+        @family = Family.of(seeds, name: @name, scope: @context.scope, ancestry: @ancestry,
+                                   both_sides: both_sides(keys))
+        @lookups = Lookups.new(name: @name, scope: @context.scope, sites: @context.sites, family: @family)
+        @rules = VerdictRules.new(ledger: self, family: @family, ancestry: @ancestry, lookups: @lookups,
+                                  interceptors: interceptors(keys))
+      end
+
+      def both_sides(keys)
+        keys.values.grep(Reflection::DefinitionSites::DefKey).select { |key| key.sides.size > 1 }.to_set(&:owner)
+      end
+
+      def def_seeds(row)
+        owner, sides = owner_of(row.path, file(row.path)[1].defs[row.range.begin])
+        return [nil, "definer.unowned"] if owner.nil?
+
+        [sides.map { |side| [owner, side] }, nil]
+      end
+
+      def call_seeds(row)
+        return [nil, "no_target"] unless CALL_SHAPES.include?(row.shape) && row.verdict.nil?
+
+        reason, landings = @rules.call_landings(row)
+        return [nil, reason] if reason
+
+        side, missed = landings.find { |_side, landing| landing.target.nil? || landing.kind == :unsure }
+        return [nil, @rules.landing_reason(side, missed)] if missed
+
+        [landings.map { |_side, landing| [landing.target.owner, landing.target.side] }.uniq, nil]
+      end
+
+      # Whether the seeds lie in more than one family: the first seed's family must hold every other.
+      def split?(seeds, keys)
+        return false if seeds.size < 2
+
+        family = Family.of(seeds.first(1), name: @name, scope: @context.scope, ancestry: @ancestry,
+                                           both_sides: both_sides(keys))
+        seeds.any? { |owner, side| !family.member?(owner, side) }
+      end
+
+      def decide(row, keys)
+        return unresolved(row, "world.unsaved") if @context.unsaved.include?(row.path)
+        return unresolved(row, "mention.unparsed") if SIGNATURE_SHAPES.include?(row.shape)
+
+        verdict, targets, reason =
+          case row.shape
+          when :def then def_verdict(row, keys)
+          when :super then @rules.super_verdict(row)
+          when *CALL_SHAPES then @rules.call_verdict(row)
+          else [:unresolved, [], "mention.unclassified"]
+          end
+        row.with(verdict: verdict, targets: targets.freeze, reason: reason)
+      end
+
+      def unresolved(row, reason) = row.with(verdict: :unresolved, reason: reason)
+
+      # The `DefKey` of every `def` row, by row; nil for a `def` the fold read and filed under no owner, and
+      # `:outside` for one in a file the fold did not read.
+      def def_keys
+        @scan.rows.select { |row| row.shape == :def && row.verdict.nil? }.to_h do |row|
+          [row, def_key(row)]
+        end
+      end
+
+      def def_key(row)
+        site = file(row.path)[1].defs[row.range.begin]
+        return nil if site.nil?
+
+        fold_path = @context.fold_path.call(row.path)
+        return :outside if fold_path.nil?
+
+        location = site.node.location
+        @context.sites.def_key(fold_path, location.start_offset, location.end_offset)
+      end
+
+      def def_verdict(row, keys)
+        key = keys[row]
+        return [:unresolved, [], "definer.outside-analysis"] if key == :outside
+        return [:unresolved, [], "definer.unowned"] if key.nil?
+
+        targets = key.sides.map { |side| Reflection::SymbolId.new(owner: key.owner, name: @name, side: side) }
+        return [:bound, targets, nil] if key.sides.any? { |side| @family.member?(key.owner, side) }
+        return [:foreign, targets, nil] if key.sides.all? { |side| proven_outside?(key.owner, side) }
+
+        [:unresolved, targets, "definer.unowned"]
+      end
+
+      # WD3: a class not in `H`, or a module whose includer set is closed and none of whose descendants is in `H`.
+      def proven_outside?(owner, side)
+        return false if @family.related?(owner, side)
+        return true unless @ancestry.module?(owner)
+
+        !@ancestry.open?(owner) && @ancestry.descendants(owner, side).none? { |found| @family.related?(*found) }
+      end
+
+      # The module sides outside the family that define the name and whose includer set is open: each may be mixed
+      # in ahead of any definer, so no lookup is proven to land where the tables say. Read from the tables, and from
+      # the `def` rows of files the fold did not read, by their lexical owner.
+      def interceptors(keys)
+        found = @ancestry.project_names.select do |owner|
+          @ancestry.module?(owner) && !@family.member?(owner, :instance) && @ancestry.open?(owner) &&
+            instance_definer?(owner)
+        end
+        found + keys.filter_map { |row, key| unread_interceptor(row) if key == :outside }
+      end
+
+      def instance_definer?(owner)
+        !@context.scope.user_def_for(owner, @name).nil? || @context.scope.discovered_method?(owner, @name, :instance)
+      end
+
+      # The lexical owner of a `def` the fold did not read, when it is a module body whose includer set is open.
+      def unread_interceptor(row)
+        site = file(row.path)[1].defs[row.range.begin]
+        return nil unless site&.module && site.side == :instance && site.owner
+
+        site.owner if !@family.member?(site.owner, :instance) && @ancestry.opened?(site.owner)
+      end
+    end
+  end
+end

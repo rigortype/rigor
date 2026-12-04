@@ -71,12 +71,15 @@ Two things to internalise now, because everything below depends on them:
   never let out is not an effect anybody bounds, and every envelope tolerates
   it. A method whose only label is `mutate.local` is a pure method. So is an
   object `Foo.new` just built: its `#initialize` setting `@x` reaches the caller
-  as `mutate.local`.
+  as `mutate.local`. What the constructor does to other objects (adding itself
+  to a parent it was handed) still reaches the caller as it is.
 - **A memoizing reader stays pure under an envelope.** `@x ||= expr` (and
   `@x = expr unless @x`, or `return @x if @x` before `@x = expr`) is
   `mutate.self.memo`, which every envelope, `%a{pure}` included, tolerates, as
-  long as the method writes that ivar no other way. What `expr` does still
-  counts: a memoized file read is still `io.fs.read`.
+  long as the method writes that ivar no other way and does not go on to
+  change the memoized object itself (`(@x ||= []) << item` still reports). A
+  flag such as `@closed ||= true` is state, not a cache, and still reports. What
+  `expr` does still counts: a memoized file read is still `io.fs.read`.
 - **Plugins add roots.** `rails.i18n.translate`, `rails.session.write`,
   `rails.flash.write` and the rest of `rails.*` come from the Rails plugins, not
   from the shipped file. Your own project can open any root it likes with

@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require "fileutils"
+require "stringio"
+require "tmpdir"
+
 require "rigor"
 require "rigor/analysis/runner"
 
@@ -225,8 +229,39 @@ RSpec.describe "a Const.new call in an effect summary" do
       _, diagnostics = fresh_run
       rows = diagnostics.select { |d| d.rule == "effect.envelope-exceeded" }
 
-      expect(rows.map(&:method_name)).to eq(["bag"])
-      expect(rows.first.message).to include("mutate.instance (receiver-mutation via FreshSelf::Bag#initialize)")
+      fresh = rows.select { |d| d.message.include?("FreshSelf::") }
+      expect(fresh.map(&:method_name)).to eq(["bag"])
+      expect(fresh.first.message).to include("mutate.instance (receiver-mutation via FreshSelf::Bag#initialize)")
+    end
+
+    # A constructor that mutates an object it was handed, or a shared one, through a call on THAT object: the
+    # callee's `mutate.self` is the other object's, so it reaches the caller unlocalized and still reports.
+    # `rigor sig-gen` under a written `effects:` block annotates `origin` (its constructor only sets its own
+    # ivars) and must not annotate `leaf` or `node`, whose constructors mutate a shared or handed-in object.
+    it "lets sig-gen write %a{pure} on a self-writing constructor's caller and not on a shared-receiver one" do
+      require "rigor/cli/sig_gen_command"
+      Dir.mktmpdir do |dir|
+        FileUtils.cp_r(File.join(fresh_fixture, "lib"), dir)
+        FileUtils.mkdir_p(File.join(dir, "sig"))
+        File.write(File.join(dir, ".rigor.yml"), "paths: [lib]\nsignature_paths: [sig]\neffects: {}\n")
+        out = StringIO.new
+        Dir.chdir(dir) do
+          Rigor::CLI::SigGenCommand.new(argv: ["--print", "--no-cache"], out: out, err: StringIO.new).run
+        end
+
+        expect(out.string).to match(/%a\{pure\}\n\s*def origin:/)
+        expect(out.string).not_to match(/%a\{pure\}\n\s*def (leaf|node):/)
+        expect(out.string).to match(/def leaf:/)
+      end
+    end
+
+    it "keeps a mutation of another receiver that a constructor makes, beside a direct one" do
+      runner, diagnostics = fresh_run
+      rows = diagnostics.select { |d| d.rule == "effect.envelope-exceeded" && d.message.include?("SharedReceiver::") }
+
+      expect(rows.map(&:method_name)).to contain_exactly("node", "leaf", "direct")
+      expect(runner.effect_table["SharedReceiver::Maker#leaf"].proven.to_a).to eq(["mutate.self"])
+      expect(runner.effect_table["SharedReceiver::Maker#node"].proven.to_a).to eq(["mutate.self"])
     end
   end
 end

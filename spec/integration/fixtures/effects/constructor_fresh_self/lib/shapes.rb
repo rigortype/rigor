@@ -36,3 +36,38 @@ module FreshSelf
     end
   end
 end
+
+# #409 — a constructor that mutates an object it was handed, or a shared one, through a call on that object.
+# The callee's `mutate.self` is that other object's, so it must not reach the caller as `mutate.local`.
+module SharedReceiver
+  class Hub
+    def initialize
+      @items = []
+    end
+
+    def add(obj)
+      @items << obj
+      nil
+    end
+  end
+
+  HUB = Hub.new
+
+  class Node
+    def initialize(parent)
+      parent.add(self)
+    end
+  end
+
+  class Leaf
+    def initialize
+      HUB.add(self)
+    end
+  end
+
+  class Maker
+    def node(hub) = Node.new(hub)
+    def leaf = Leaf.new
+    def direct(hub) = hub.add(1)
+  end
+end

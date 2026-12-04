@@ -4,6 +4,10 @@ module MemoWrites
     def display_name: () -> String
   end
 
+  class Registry
+    %a{pure} def self.shared: () -> Hash[Symbol, Integer]
+  end
+
   class Person
     def initialize: (String first, String last, Profile profile) -> void
     %a{pure} def full_name: () -> String
@@ -14,5 +18,14 @@ module MemoWrites
     %a{pure} def reset_too: () -> Integer?
     def lazy: () -> String
     def compute: () -> Integer
+    %a{pure} def push_paren: (Integer item) -> Array[Integer]
+    %a{pure} def push_local: (Integer item) -> Array[Integer]
+    %a{pure} def index_paren: (Symbol key) -> Integer
+    %a{pure} def reflective_reset: () -> Integer
+    %a{pure} def close!: () -> bool
+    %a{pure} def push_after: (Integer item) -> Array[Integer]
+    %a{pure} def index_or: (Symbol key) -> Integer
+    %a{pure} def reset_after: () -> nil
+    %a{pure} def counter: () -> Integer
   end
 end

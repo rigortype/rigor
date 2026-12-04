@@ -13,6 +13,12 @@ module MemoWrites
     end
   end
 
+  class Registry
+    def self.shared
+      @@shared ||= {}
+    end
+  end
+
   class Person
     def initialize(first, last, profile)
       @first = first
@@ -54,5 +60,49 @@ module MemoWrites
     end
 
     def compute = 1
+
+    # Memoize-then-mutate: the memoized object is changed in the same method, so the write is not a cache fill.
+    def push_paren(item)
+      (@d ||= []) << item
+    end
+
+    def push_local(item)
+      list = (@e ||= [])
+      list << item
+    end
+
+    def index_paren(key)
+      (@g ||= {})[key] = compute
+    end
+
+    def reflective_reset
+      @i ||= compute
+      instance_variable_set(:@i, 2)
+    end
+
+    # A one-shot flag is state, not a cache.
+    def close!
+      @closed ||= true
+    end
+
+    # Controls that report whatever the memo rule says.
+    def push_after(item)
+      @c ||= []
+      @c << item
+    end
+
+    def index_or(key)
+      @f ||= {}
+      @f[key] ||= compute
+    end
+
+    def reset_after
+      @b ||= compute
+      @b = nil
+    end
+
+    def counter
+      @n = (@n || 0) + 1
+    end
   end
 end

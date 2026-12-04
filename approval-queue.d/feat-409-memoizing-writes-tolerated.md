@@ -28,6 +28,11 @@ The leaf. ADR-103 WD20 records the rule; `Effects::MemoShape` classifies, `Envel
 memoized expression does still counts (a memoized file read keeps `io.fs.read`). `Summary#trivial?` is unchanged,
 so the report still lists such methods and `rigor sig-gen` does not start annotating them.
 
+Two refinements from the second review round, on the coordinator's decision by precedent (2026-12-05): a write
+whose value the method goes on to mutate or bind (`(@d ||= []) << x`, `list = (@e ||= [])`) is not a memo write,
+an `instance_variable_set(:@x, …)` with a literal name counts as a write to `@x`, and a literal `true`, `false` or
+`nil` value (`@closed ||= true`) is a one-shot flag, which stays `mutate.self`.
+
 ## To undo
 
 Drop `mutate.self.memo` from `Envelope::TOLERATED` to report memo writes again while keeping the finer label, or

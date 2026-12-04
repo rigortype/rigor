@@ -380,6 +380,7 @@ module Bench
     results = with_corpus(corpus) do |corpus_dir|
       config = corpus_config(corpus_dir)
       options[:config] = config
+      options[:config_record] = EngineAllocAB.stable_config_label(corpus_dir, config)
       warn "Config: #{config_label(config)}"
       options[:targets].to_h do |target|
         [target, reduce_samples(run_reps(target, options[:reps], corpus_dir, config))]
@@ -404,7 +405,8 @@ module Bench
       "calibrated" => true,
       "calibrated_at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
       "corpus" => corpus,
-      "config" => options[:config] || DEFAULT_DISCOVERY,
+      # #409 — a stable description, never the generated `.rigor.effects-off.yml` path.
+      "config" => options[:config_record] || options[:config] || DEFAULT_DISCOVERY,
       "reps" => options[:reps],
       "targets" => results
     }

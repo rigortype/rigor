@@ -56,9 +56,9 @@ module Rigor
 
         summaries = collection.summaries
         state = seed(summaries, discharge)
-        constructed = {}
-        edges = resolve_edges(collection, state, declined_unit_keys, constructed)
-        iterate(state, edges, constructed)
+        relations = {}
+        edges = resolve_edges(collection, state, declined_unit_keys, relations)
+        iterate(state, edges, relations)
         EffectTable.new(build_entries(summaries, edges, state))
       rescue StandardError
         EffectTable.empty
@@ -67,24 +67,35 @@ module Rigor
       # `{caller_key => [callee_key]}`, sorted and de-duplicated. Seeds the `unresolved-super` taint in
       # the same pass, because whether a `super` resolved is exactly what this resolution answers.
       #
-      # `constructed` receives `{caller_key => Set[callee_key]}` for the `#initialize` a caller reaches ONLY
-      # through `Const.new` (#409): {#absorb} reads that callee's `mutate.self` as `mutate.local`. A callee the
-      # caller also reaches by an ordinary edge or a `super` keeps its labels as they are.
-      def resolve_edges(collection, state, declined_unit_keys = nil, constructed = {})
+      # `relations` receives, per caller, how it reaches each callee (#409), which {#absorb} reads:
+      #
+      # - `:fresh` — an `#initialize` reached ONLY through `Const.new`, which runs on an object the caller just
+      #   allocated;
+      # - `:own` — a callee reached only on the caller's own receiver: an implicit-self call or a `super`;
+      # - anything else is a call on another receiver, and wins over the other two for a callee reached both ways.
+      def resolve_edges(collection, state, declined_unit_keys = nil, relations = {})
         index = Index.new(collection, declined_unit_keys: declined_unit_keys)
         collection.edges.each_with_object({}) do |(caller_key, list), out|
           fresh = Set.new
+          own = Set.new
           other = Set.new
           targets = list.flat_map do |edge|
             resolved = resolve_edge(index, state, caller_key, edge)
             initializers = index.constructed_initializers(edge)
-            resolved.each { |callee| (initializers.include?(callee) ? fresh : other) << callee }
+            resolved.each { |callee| relation_set(edge, callee, initializers, fresh, own, other) << callee }
             resolved
           end.uniq.sort
           out[caller_key] = targets.freeze unless targets.empty?
-          fresh.subtract(other)
-          constructed[caller_key] = fresh.freeze unless fresh.empty?
+          own.subtract(other)
+          fresh.subtract(other).subtract(own)
+          relations[caller_key] = { fresh: fresh.freeze, own: own.freeze }.freeze unless fresh.empty? && own.empty?
         end
+      end
+
+      def relation_set(edge, callee, initializers, fresh, own, other)
+        return own if edge.self_call || edge.super_call
+
+        initializers.include?(callee) ? fresh : other
       end
 
       # One edge's targets, seeding the taints and the unclaimed bit its resolution decides.
@@ -169,7 +180,11 @@ module Rigor
             undischarged: discharge.inert? ? summary.proven : discharge.undischarged(summary.bundles),
             declared: summary.declared,
             exhaustive: summary.exhaustive?, causes: Set.new(summary.causes),
-            unclaimed: summary.unclaimed?
+            unclaimed: summary.unclaimed?,
+            # #409 — whether a `mutate.self` in this key's closure came along a call on ANOTHER receiver. Such a
+            # label keeps the callee's spelling, so it is not a change to this key's own receiver, and a
+            # constructor edge must not read it as `mutate.local`.
+            foreign_self: false
           }
         end
       end
@@ -182,7 +197,7 @@ module Rigor
       # and a pooled run agrees with a sequential one bit for bit. (The lattice is finite and every step
       # monotone, so the least fixpoint is unique and visit order cannot change it; the sorted pass keeps
       # the *work* reproducible too.)
-      def iterate(state, edges, constructed = {})
+      def iterate(state, edges, relations = {})
         order = state.keys.sort
         callers = reverse_edges(edges)
         pending = nil
@@ -196,8 +211,8 @@ module Rigor
             next if list.nil?
 
             changed = false
-            fresh = constructed[key]
-            list.each { |callee| changed = true if absorb(state, key, callee, constructed: fresh&.include?(callee)) }
+            relation = relations[key]
+            list.each { |callee| changed = true if absorb(state, key, callee, relation: relation_of(relation, callee)) }
             next unless changed
 
             (dirty ||= Set.new).merge(callers[key]) if callers.key?(key)
@@ -215,14 +230,24 @@ module Rigor
         end
       end
 
-      def absorb(state, key, callee, constructed: false)
+      def relation_of(relation, callee)
+        return :other if relation.nil?
+        return :fresh if relation[:fresh].include?(callee)
+
+        relation[:own].include?(callee) ? :own : :other
+      end
+
+      def absorb(state, key, callee, relation: :other)
         target = state[key]
         source = state[callee]
         return false if source.nil? || target.equal?(source)
 
+        # Localized only when every `mutate.self` the constructor carries is a write to its own receiver.
+        constructed = relation == :fresh && !source[:foreign_self]
+        changed = absorb_foreign_self(target, source, relation)
         # Each lane is named literally rather than looped over an array: this runs once per edge per
         # visit, and a literal array of lane names would allocate one per call for nothing.
-        changed = join_lane(target, source, :proven, constructed: constructed)
+        changed = true if join_lane(target, source, :proven, constructed: constructed)
         changed = true if join_lane(target, source, :undischarged, constructed: constructed)
         changed = true if join_lane(target, source, :declared, constructed: constructed)
         if target[:exhaustive] && !source[:exhaustive]
@@ -236,6 +261,23 @@ module Rigor
         causes = target[:causes]
         source[:causes].each { |cause| changed = true if causes.add?(cause) }
         changed
+      end
+
+      # #409 — `foreign_self` along an edge: a call on another receiver makes every `mutate.self` the callee
+      # carries foreign to the caller; an own-receiver call (implicit self, `super`) passes the callee's own flag
+      # on, and so does a constructor edge: a constructor with no foreign `mutate.self` contributes `mutate.local`,
+      # and one with a foreign `mutate.self` is joined unlocalized, which makes that label foreign here too.
+      def absorb_foreign_self(target, source, relation)
+        return false if target[:foreign_self]
+
+        foreign = relation == :other ? self_mutation?(source) : source[:foreign_self]
+        target[:foreign_self] = true if foreign
+        foreign
+      end
+
+      def self_mutation?(entry)
+        entry[:proven].include?(SELF_MUTATION) || entry[:undischarged].include?(SELF_MUTATION) ||
+          entry[:declared].include?(SELF_MUTATION)
       end
 
       # Joins one label lane in place along an edge, answering whether it moved. {LabelSet#join} returns
@@ -282,7 +324,8 @@ module Rigor
 
       private_class_method :resolve_edges, :resolve_edge, :taint_unresolved_super, :taint_unresolved_callee,
                            :mark_unclaimed, :seed, :iterate,
-                           :reverse_edges, :absorb, :join_lane, :localize, :build_entries
+                           :reverse_edges, :absorb, :join_lane, :localize, :build_entries,
+                           :relation_set, :relation_of, :absorb_foreign_self, :self_mutation?
 
       # The class graph a run's collections describe, and the edge resolution over it. Built once per
       # propagation; every lookup is a Hash read.

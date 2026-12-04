@@ -53,7 +53,7 @@ module Rigor
 
         by_name = Hash.new { |hash, name| hash[name] = [] }
         guarded = Set.new.compare_by_identity
-        collect(body, nil, by_name, guarded)
+        collect(body, nil, nil, by_name, guarded)
         statement_guarded(body, guarded)
         by_name.each_value do |nodes|
           nodes.each { |node| found << node } if nodes.all? { |node| guarded.include?(node) }
@@ -61,26 +61,50 @@ module Rigor
         found
       end
 
-      def collect(node, parent, by_name, guarded)
+      def collect(node, parent, grandparent, by_name, guarded)
         return if node.is_a?(Prism::DefNode) && !parent.nil?
 
         if WRITE_NODES.any? { |klass| node.is_a?(klass) }
           by_name[node.name] << node
-          guarded << node if node.is_a?(Prism::InstanceVariableOrWriteNode)
+          guarded << node if node.is_a?(Prism::InstanceVariableOrWriteNode) && memo_statement?(node, parent, grandparent)
+        elsif (name = reflective_write_name(node))
+          by_name[name] << node
         end
-        node.compact_child_nodes.each { |child| collect(child, node, by_name, guarded) }
+        node.compact_child_nodes.each { |child| collect(child, node, parent, by_name, guarded) }
+      end
+
+      # A memo write is a statement whose value nothing in the method reads on: not the receiver of a mutation
+      # (`(@d ||= []) << x`), not a local's value (`list = (@e ||= [])`), and not a parenthesised operand. A
+      # literal `true`, `false` or `nil` is a one-shot flag (`@closed ||= true`), which is state, not a cache.
+      def memo_statement?(node, parent, grandparent)
+        parent.is_a?(Prism::StatementsNode) && !grandparent.is_a?(Prism::ParenthesesNode) && !flag_value?(node.value)
+      end
+
+      def flag_value?(value)
+        value.is_a?(Prism::TrueNode) || value.is_a?(Prism::FalseNode) || value.is_a?(Prism::NilNode)
+      end
+
+      # `instance_variable_set(:@x, …)` on self, with a literal name, is a write to `@x` like any other.
+      def reflective_write_name(node)
+        return nil unless node.is_a?(Prism::CallNode) && node.name == :instance_variable_set
+        return nil unless node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+
+        first = node.arguments&.arguments&.first
+        name = first.unescaped if first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode)
+        name&.match?(/\A@[^@]/) ? name.to_sym : nil
       end
 
       # The `return @x if @x` form and the `unless` form, read off each statement list directly, since a Prism
       # node does not know its parent. The `return` guard only covers a later write in the same list.
       def statement_guarded(body, guarded)
-        each_statements(body) do |statements|
+        each_statements(body, nil) do |statements|
           guard_seen = Set.new
           statements.body.each do |statement|
             name = return_guard_name(statement)
             if name
               guard_seen << name
-            elsif statement.is_a?(Prism::InstanceVariableWriteNode) && guard_seen.include?(statement.name)
+            elsif statement.is_a?(Prism::InstanceVariableWriteNode) && guard_seen.include?(statement.name) &&
+                  !flag_value?(statement.value)
               guarded << statement
             end
             unless_write = unless_memo_write(statement)
@@ -89,14 +113,15 @@ module Rigor
         end
       end
 
-      def each_statements(node, &)
+      # A parenthesised list is an operand, not a run of statements, so it is skipped (see {memo_statement?}).
+      def each_statements(node, parent, &)
         return unless node.is_a?(Prism::Node)
 
-        yield node if node.is_a?(Prism::StatementsNode)
+        yield node if node.is_a?(Prism::StatementsNode) && !parent.is_a?(Prism::ParenthesesNode)
         node.compact_child_nodes.each do |child|
           next if child.is_a?(Prism::DefNode)
 
-          each_statements(child, &)
+          each_statements(child, node, &)
         end
       end
 
@@ -110,7 +135,7 @@ module Rigor
         write = body.first
         return nil unless write.is_a?(Prism::InstanceVariableWriteNode)
 
-        guard_name(statement.predicate) == write.name ? write : nil
+        guard_name(statement.predicate) == write.name && !flag_value?(write.value) ? write : nil
       end
 
       # `return @x if <guard on @x>`: the ivar's name, or nil.

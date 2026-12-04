@@ -552,10 +552,16 @@ nothing a caller can observe", which a fill-once cache honours.
 
 1. A write to the receiver's own instance variable in the **memo shape** carries the label `mutate.self.memo`,
    not `mutate.self`. The memo shape is `@x ||= expr`, `@x = expr unless @x` (or `unless defined?(@x)`), and
-   `return @x if @x` (or `if defined?(@x)`) followed by `@x = expr` in the same statement list.
+   `return @x if @x` (or `if defined?(@x)`) followed by `@x = expr` in the same statement list. The write must be
+   a statement whose value the method reads on no further: `(@x ||= []) << item`, `list = (@x ||= [])` and
+   `(@x ||= {})[k] = v` mutate the memoized object in the same method and are not memo writes.
 2. It is classified **only** when every write to that ivar in the method is such a guarded write. A second,
-   unguarded write (`@x = nil` on a reset path, `@x += 1`, a multiple assignment) keeps every write to that ivar
-   `mutate.self`. A singleton method's ivar write stays `mutate.static`.
+   unguarded write (`@x = nil` on a reset path, `@x += 1`, a multiple assignment, or
+   `instance_variable_set(:@x, …)` with a literal name) keeps every write to that ivar `mutate.self`. A singleton
+   method's ivar write stays `mutate.static`.
+   A literal `true`, `false` or `nil` value is a one-shot flag (`def close!; @closed ||= true; end`), which is
+   state, not a cache, and stays `mutate.self`; this exclusion is the #409 coordinator's decision by precedent
+   (2026-12-05), recorded beside the owner's ruling.
 3. Every envelope tolerates `mutate.self.memo`, as it tolerates `mutate.local`, directly and when the label
    reaches a caller along a call edge. The liskov check reads the same tolerance.
 4. Nothing else the memoizing method does is excused: the memoized expression is scanned as usual, so a memoized
@@ -567,6 +573,19 @@ nothing a caller can observe", which a fill-once cache honours.
 **What does not change.** The report and `rigor effects --pure` keep listing a memoizing method with its label:
 `Summary#trivial?` still means "nothing beyond `mutate.local`", so `rigor sig-gen` does not start writing
 `%a{pure}` on memoizing readers. Only the envelope's judgment tolerates the label.
+
+**Where it lives.** `Effects::MemoShape` classifies (`MemoShape::Lazy`, asked by `Effects::UnitScan` on an ivar
+write), and `Effects::Envelope::TOLERATED` is the tolerance every envelope and the liskov check read. The ownership
+question this answers for one shape is the general one [ADR-135](135-mutable-value-floor.md) WD1 states, and
+ADR-135 S7, which moves the effect system onto the mutation classifier in v0.6, may restate it.
+
+**The object `Const.new` allocates (same PR).** A `Const.new` edge runs `Const#initialize` on an object the caller
+just allocated and owns. Along that edge only, the constructor's own `mutate.self` — its direct ivar writes, and
+what its implicit-self and `super` callees do to that receiver — reaches the caller as `mutate.local`
+(`Effects::Propagator.localize`). A `mutate.self` that reached the constructor along a call on another receiver
+(`parent.add(self)`, `HUB.add(self)`) is that other object's and reaches the caller unchanged; the propagator
+tracks it as `foreign_self`. This lands, for constructors, the part of ADR-135 WD1 that says a fresh allocation is
+the frame's own, ahead of ADR-135 S7, which will read it from the classifier for every receiver.
 
 **Rejected.** *A sibling label `mutate.memo`.* A bound written as `mutate.self` would stop admitting the memo write
 it admitted before, which is the breaking change a leaf avoids. *Tolerating every write to an ivar the method also

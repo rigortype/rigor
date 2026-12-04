@@ -47,7 +47,28 @@ RSpec.describe "memoizing ivar writes under an effect envelope" do
   it "still reports a plain ivar write, an argument the memo mutates, and a memo with a second write" do
     rows = result.last.map { |d| [d.method_name, d.message[/performs (\S+)/, 1]] }
 
-    expect(rows).to contain_exactly(%w[touch mutate.self], %w[cached_tags mutate.instance],
-                                    %w[reset_too mutate.self])
+    expect(rows).to include(%w[touch mutate.self], %w[cached_tags mutate.instance], %w[reset_too mutate.self])
+  end
+
+  # The memoized object changed in the same method, a second write through `instance_variable_set`, and a one-shot
+  # flag are all state changes, and still report.
+  it "reports memoize-then-mutate, a reflective second write and a one-shot flag" do
+    reported = result.last.map(&:method_name)
+
+    expect(reported).to include("push_paren", "push_local", "index_paren", "reflective_reset", "close!")
+    expect(proven("Person#close!")).to eq(["mutate.self"])
+  end
+
+  it "keeps reporting the shapes that never were memo writes" do
+    reported = result.last.map(&:method_name)
+
+    expect(reported).to include("push_after", "index_or", "reset_after", "counter", "shared")
+  end
+
+  it "reports nothing beyond the rows these examples name" do
+    expect(result.last.map(&:method_name)).to contain_exactly(
+      "touch", "cached_tags", "reset_too", "push_paren", "push_local", "index_paren", "reflective_reset", "close!",
+      "push_after", "index_or", "reset_after", "counter", "shared"
+    )
   end
 end

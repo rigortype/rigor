@@ -16,3 +16,26 @@ module FreshSelf
     %a{pure} def bag: (Array[Symbol] list) -> Bag
   end
 end
+
+module SharedReceiver
+  class Hub
+    def initialize: () -> void
+    def add: (untyped obj) -> nil
+  end
+
+  HUB: Hub
+
+  class Node
+    def initialize: (Hub parent) -> void
+  end
+
+  class Leaf
+    def initialize: () -> void
+  end
+
+  class Maker
+    %a{pure} def node: (Hub hub) -> Node
+    %a{pure} def leaf: () -> Leaf
+    %a{pure} def direct: (Hub hub) -> nil
+  end
+end

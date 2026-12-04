@@ -248,6 +248,17 @@ module EngineAllocAB
     EFFECTS_OFF_CONFIG
   end
 
+  # A description of {measured_config}'s answer that names no generated file: the pinned configuration reads as the
+  # one it includes plus `effects: false`, so a recorded label stays meaningful once the scratch corpus is gone.
+  def stable_config_label(corpus_dir, config)
+    return config || DEFAULT_DISCOVERY_LABEL unless config == EFFECTS_OFF_CONFIG
+
+    data = YAML.safe_load_file(File.join(corpus_dir, config)) || {}
+    "#{Array(data['includes']).first || DEFAULT_DISCOVERY_LABEL} + effects: false"
+  end
+
+  DEFAULT_DISCOVERY_LABEL = "default discovery"
+
   # Whether `path` or a file it includes writes an `effects:` key.
   def effects_key?(path, seen = {})
     return false if seen[path] || !File.file?(path)

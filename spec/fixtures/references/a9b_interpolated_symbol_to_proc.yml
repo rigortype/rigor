@@ -1,0 +1,21 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A9b
+shape: '`:"total_#{part}".to_proc.call(self)` reaches the method through an interpolated symbol.'
+name: total_items
+target: Cart#total_items
+run: main.rb
+stdout: |
+  3
+  3
+edit:
+  to: item_count
+  lines:
+    main.rb: [2, 7]
+tier1:
+  main.rb:
+    - [2, def, null, null]
+    - [7, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [pattern.constructs-name, dispatch.computed-on-family, dispatch.computed-untyped]

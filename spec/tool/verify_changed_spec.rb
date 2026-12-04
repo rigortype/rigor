@@ -120,6 +120,17 @@ RSpec.describe "bin/verify-changed spec selection" do
     end
   end
 
+  # ADR-136's must-not-break corpus enumerates spec/fixtures/references/ at run time. The directory match would fall
+  # through to `references`, which every references spec names, so the tree and its loader are named instead.
+  it "selects the corpus spec and the occurrence scan's for a corpus fixture or the corpus loader" do
+    corpus = %w[spec/rigor/references/must_not_break_corpus_spec.rb spec/rigor/references/occurrence_scan_spec.rb]
+    fixture = selection_for("spec/fixtures/references/a9_singleton_method_interpolated/main.rb")
+    loader = selection_for("spec/support/must_not_break_corpus.rb")
+
+    expect(fixture).to match([match_array(corpus), []])
+    expect(loader).to match([match_array(corpus), ["spec/support/must_not_break_corpus.rb"]])
+  end
+
   # The pin and the port read the typer's modules under `expression_typer/` and the rung modules under `call_ladder/`
   # (`CallLadderPin.sources`), and a file there mirrors a spec of its own, not one that runs them.
   describe "the call ladder's pin, for a file it reads" do

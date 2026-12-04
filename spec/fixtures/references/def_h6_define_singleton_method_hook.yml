@@ -1,0 +1,21 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: definition red team h6
+shape: "`define_singleton_method(:included) { |base| base.prepend(Over6) }`."
+name: greet
+target: C#greet
+run: main.rb
+stdout: |
+  :over
+edit:
+  to: salute
+  lines:
+    main.rb: [10, 14]
+tier1:
+  main.rb:
+    - [2, def, null, null]
+    - [10, def, null, null]
+    - [14, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [surface.incomplete-hierarchy]

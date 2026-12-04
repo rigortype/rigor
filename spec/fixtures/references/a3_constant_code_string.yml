@@ -1,0 +1,22 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A3
+shape: "`instance_eval(TOTAL_FORMULA)` with a constant code string; its word is prose to tier 1, and the edit leaves the string calling the old name."
+name: subtotal
+target: Invoice#subtotal
+run: main.rb
+stdout: |
+  108
+  100
+edit:
+  to: net
+  lines:
+    main.rb: [4, 10]
+tier1:
+  main.rb:
+    - [2, string_word, inert, null]
+    - [4, def, null, null]
+    - [10, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [mention.string-eval, eval.computed-code]

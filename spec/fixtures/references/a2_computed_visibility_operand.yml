@@ -1,0 +1,20 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A2
+shape: "`private HIDDEN`, where `HIDDEN` is built by `join`; the visibility call raises `NameError` at load once the method is renamed."
+name: secret_code
+target: Vault#secret_code
+run: main.rb
+stdout: |
+  1234
+edit:
+  to: pin_code
+  lines:
+    main.rb: [4, 5]
+tier1:
+  main.rb:
+    - [4, def, null, null]
+    - [5, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [definer.computed-on-family, definer.computed-untyped]

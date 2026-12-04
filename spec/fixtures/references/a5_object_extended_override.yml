@@ -1,0 +1,22 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A5
+shape: An object-extended module overrides the method and calls `super`; the override is not proven outside the family.
+name: label
+target: Item#label
+run: main.rb
+stdout: |
+  ITEM
+edit:
+  to: title
+  lines:
+    main.rb: [2, 11]
+tier1:
+  main.rb:
+    - [2, def, null, null]
+    - [6, def, null, null]
+    - [11, call, null, null]
+    - [6, super, null, null]
+tier2:
+  rename: refuse
+  reasons: [surface.incomplete-hierarchy, definer.unowned]

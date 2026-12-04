@@ -16,10 +16,10 @@ module RubyRun
   TIME_LIMIT = 20
 
   # Runs the suite's Ruby with `args` in an unbundled child and returns [stdout, stderr, status]; a child past
-  # TIME_LIMIT seconds is killed and raises.
-  def capture(*args)
+  # TIME_LIMIT seconds is killed and raises. Keyword options are `Process.spawn` options (`chdir:`, `rlimit_core:`).
+  def capture(*args, **)
     Bundler.with_unbundled_env do
-      Open3.popen3(RbConfig.ruby, *args) do |stdin, out, err, waiter|
+      Open3.popen3(RbConfig.ruby, *args, **) do |stdin, out, err, waiter|
         stdin.close
         readers = [out, err].map do |io|
           Thread.new do

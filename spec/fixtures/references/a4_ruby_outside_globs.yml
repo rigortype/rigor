@@ -1,0 +1,39 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A4
+shape: "`exe/report` and the `Rakefile` call the method from outside the analysis globs; WD1 reads both as Ruby."
+name: headline
+target: Report#headline
+run: exe/report
+stdout: ""
+edit:
+  to: title
+  lines:
+    lib/report.rb: [5]
+tier1:
+  README.md:
+    - [3, text_word, unresolved, mention.unclassified-file]
+  Rakefile:
+    - [5, string_word, inert, null]
+    - [6, symbol, unresolved, mention.symbol]
+    - [7, string_word, inert, null]
+    - [7, call, null, null]
+  app/views/report.html.erb:
+    - [1, template_word, unresolved, mention.template]
+  config/settings.yml:
+    - [1, text_word, unresolved, mention.unclassified-file]
+  exe/report:
+    - [6, call, null, null]
+  lib/report.rb:
+    - [3, comment, unresolved, mention.comment-code]
+    - [5, def, null, null]
+tier2:
+  rename: complete_edit
+  reasons: []
+  rows:
+    exe/report:6: bound
+    Rakefile:7: bound
+  note: >-
+    ADR-136 counts A4 as a complete edit: with exe/report and the Rakefile read as Ruby, the edit reaches every
+    call. The task symbol, the template, README.md and config/settings.yml R2 added make the full predicate refuse
+    here instead; either answer passes gate 1(b).

@@ -1,0 +1,21 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A6
+shape: "`Range#each` calls `succ` without spelling it."
+name: succ
+target: Version#succ
+run: main.rb
+stdout: |
+  v1,v2,v3
+  v2
+edit:
+  to: next_version
+  lines:
+    main.rb: [7, 13]
+tier1:
+  main.rb:
+    - [7, def, null, null]
+    - [13, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [name.protocol]

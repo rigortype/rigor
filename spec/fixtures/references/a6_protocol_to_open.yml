@@ -1,0 +1,21 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A6
+shape: "`Kernel#open` calls `to_open` without spelling it."
+name: to_open
+target: Source#to_open
+run: main.rb
+stdout: |
+  payload
+  payload
+edit:
+  to: source_io
+  lines:
+    main.rb: [4, 8]
+tier1:
+  main.rb:
+    - [4, def, null, null]
+    - [8, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [name.protocol]

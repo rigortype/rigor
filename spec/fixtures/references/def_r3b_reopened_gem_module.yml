@@ -1,0 +1,25 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: definition red team r3b
+shape: A project entry of the hierarchy is a reopened gem module that defines the method in the gem.
+name: greet
+target: Base#greet
+run: main.rb
+stdout: |
+  :gem
+edit:
+  to: salute
+  lines:
+    lib/gem_mod_ext.rb: [6]
+    main.rb: [4]
+tier1:
+  lib/gem_mod_ext.rb:
+    - [6, def, null, null]
+  main.rb:
+    - [4, call, null, null]
+tier2:
+  rename: residual
+  reasons: [definer.library-owned]
+  note: >-
+    A stated residual (WD3): without a dependency scan the reopening is invisible, so the rename is offered and the
+    edit breaks the program.

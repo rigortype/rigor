@@ -1,0 +1,22 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: v1 witness string_to_inject
+shape: '`inject("combine")` takes the method''s name as a String.'
+name: combine
+target: Vec#combine
+run: main.rb
+stdout: |
+  6
+  3
+edit:
+  to: merge_with
+  lines:
+    main.rb: [5, 9]
+tier1:
+  main.rb:
+    - [5, def, null, null]
+    - [8, string, unresolved, mention.string]
+    - [9, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [mention.reflective, mention.string]

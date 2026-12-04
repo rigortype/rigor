@@ -1,0 +1,23 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: v1 witness vcall_parens_involution
+shape: Renaming to a local's name turns a bare call into a local read; the safe edit adds parentheses, which a rename back does not remove.
+name: label
+target: Banner#label
+run: main.rb
+stdout: |
+  local method
+edit:
+  to: title
+  lines:
+    main.rb: [2, 6]
+tier1:
+  main.rb:
+    - [2, def, null, null]
+    - [6, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [new-name.shadowed]
+  note: >-
+    This fixture exercises the shadowing half only. The involution half (the safe edit `title()` does not rename back
+    to the bare `label`) is gate 5's job (n→m→n), at R1 and R6.

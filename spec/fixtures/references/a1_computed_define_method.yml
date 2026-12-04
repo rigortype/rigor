@@ -1,0 +1,22 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A1
+shape: A helper runs a computed `define_method` on a subclass whose block calls `super`; renaming the parent's method orphans the override.
+name: full_name
+target: Person#full_name
+run: main.rb
+stdout: |
+  Dr. Ada Lovelace
+edit:
+  to: display_name
+  lines:
+    lib/person.rb: [7]
+    main.rb: [5]
+tier1:
+  lib/person.rb:
+    - [7, def, null, null]
+  main.rb:
+    - [5, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [definer.computed-on-family, definer.computed-untyped]

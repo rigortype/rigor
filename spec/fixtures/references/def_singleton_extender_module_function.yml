@@ -1,0 +1,30 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: ADR-136 WD2 (definition E16)
+shape: A `module_function` method reached through an extender; a family computed from the extender as owner misses the module's own sides.
+name: shell_quote
+target: Shell.shell_quote
+run: main.rb
+stdout: |
+  convert 'a b'
+  convert 'in.png'
+  'x'
+edit:
+  to: quote_shell
+  lines:
+    lib/shell.rb: [4]
+    lib/thumb.rb: [4]
+tier1:
+  lib/shell.rb:
+    - [4, def, null, null]
+  lib/thumb.rb:
+    - [4, call, null, null]
+    - [10, call, null, null]
+  main.rb:
+    - [6, call, null, null]
+tier2:
+  rename: refuse
+  reasons: []
+  note: >-
+    ADR-136 WD2: owners come from Reflection.method_definers after #143 S0's fold-copy fix; no code is named. Gate
+    1(b) also passes an edit over both sides of the module.

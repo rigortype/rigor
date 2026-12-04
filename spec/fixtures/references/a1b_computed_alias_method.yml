@@ -1,0 +1,23 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A1b
+shape: A helper aliases a name built by `join`; the alias raises `NameError` at load once the method is renamed.
+name: total_price
+target: Report#total_price
+run: main.rb
+stdout: |
+  42
+  42
+edit:
+  to: grand_total
+  lines:
+    lib/report.rb: [2]
+    main.rb: [5]
+tier1:
+  lib/report.rb:
+    - [2, def, null, null]
+  main.rb:
+    - [5, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [definer.computed-on-family, definer.computed-untyped]

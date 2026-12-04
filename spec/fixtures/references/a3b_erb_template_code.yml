@@ -1,0 +1,22 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A3b
+shape: "`ERB.new(<<~T).result(binding)` whose template calls the method."
+name: heading
+target: Page#heading
+run: main.rb
+stdout: |
+  <h1>Welcome</h1>
+  Welcome
+edit:
+  to: title
+  lines:
+    main.rb: [4, 14]
+tier1:
+  main.rb:
+    - [4, def, null, null]
+    - [8, string_eval, unresolved, mention.string-eval]
+    - [14, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [mention.string-eval]

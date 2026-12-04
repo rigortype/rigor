@@ -1,0 +1,31 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A12
+shape: '`config/app.ini` keys become setter calls through a vendored loader''s `public_send("#{k}=")`.'
+name: host=
+target: Settings#host=
+run: main.rb
+stdout: |
+  example.org
+  8080
+  localhost
+edit:
+  to: hostname=
+  lines:
+    lib/settings.rb: [6]
+    main.rb: [7]
+tier1:
+  config/app.ini:
+    - [1, text_word, unresolved, mention.unclassified-file]
+  lib/settings.rb:
+    - [4, def, other_name, null]
+    - [4, ivar, other_name, null]
+    - [6, def, null, null]
+    - [7, ivar, other_name, null]
+  main.rb:
+    - [5, call, other_name, null]
+    - [7, attr_write, null, null]
+    - [8, call, other_name, null]
+tier2:
+  rename: refuse
+  reasons: [mention.unclassified-file]

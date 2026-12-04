@@ -1,0 +1,25 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A9
+shape: '`singleton_method("build_#{kind}").call` reaches the method through an interpolated name.'
+name: build_widget
+target: Factory.build_widget
+run: main.rb
+stdout: |
+  widget
+  widget
+edit:
+  to: create_widget
+  lines:
+    main.rb: [2, 7]
+tier1:
+  main.rb:
+    - [2, def, null, null]
+    - [7, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [dispatch.computed-on-family, dispatch.computed-untyped]
+  note: >-
+    Under the edit, CRuby 4.0.5 segfaults (`[BUG] Segmentation fault` in `<internal:symbol>`) where a NameError is
+    expected, as the red team saw. Gate 1(a) needs only that the outcome differs, so the signal is not asserted; the
+    child runs with core dumps off.

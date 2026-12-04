@@ -1,0 +1,21 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A6
+shape: A library's `Observable` calls the listener's `update` by its default name (the vendored file stands in for the `observer` gem).
+name: update
+target: Display#update
+run: main.rb
+stdout: |
+  price: 10
+  price: 5
+edit:
+  to: show
+  lines:
+    main.rb: [13, 19]
+tier1:
+  main.rb:
+    - [13, def, null, null]
+    - [19, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [name.protocol]

@@ -1,0 +1,21 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: rename red team A2b
+shape: "`private(*instance_methods(false).grep(/\\Astep_/))`; a renamed method silently turns public."
+name: step_load
+target: Pipeline#step_load
+run: main.rb
+stdout: |
+  load
+  [:step_load]
+edit:
+  to: load_step
+  lines:
+    main.rb: [2, 3]
+tier1:
+  main.rb:
+    - [2, def, null, null]
+    - [3, call, null, null]
+tier2:
+  rename: refuse
+  reasons: [definer.computed-on-family, definer.computed-untyped]

@@ -186,18 +186,21 @@ module Rigor
             edges = []
             value = MemoAudit.key_audit("singleton hook verdict") { yield(edges) }
             entry = @memo[memo_key] = [value ? true : false, edges.concat(own_edges(kind, key)).uniq.freeze].freeze
+            replay(entry.last) if @recording
           else
+            # Filed before the hit is audited: the carry audit (ADR-134 I6) compares what a recomputation files
+            # with what the recording holds by then.
+            replay(entry.last) if @recording
             entry = MemoAudit.check("singleton hook verdict", entry, kind, key) { fresh_verdict(kind, key) }
           end
-          verdict, edges = entry
-          replay(edges) if @recording
-          verdict
+          entry.first
         end
 
         # ADR-129 G2 — a memoised verdict rebuilt for the audit by a new Context, whose memo is a fresh bucket's
-        # while the recomputation runs ({Scope::ResolutionChain.hook_memo}), its dependency reads withheld.
+        # while the recomputation runs ({Scope::ResolutionChain.hook_memo}). {MemoAudit.check} withholds its
+        # dependency reads.
         def fresh_verdict(kind, key)
-          Analysis::DependencyRecorder.withhold { Context.new(@scope, @flavor).verdict_entry(kind, key) }.first
+          Context.new(@scope, @flavor).verdict_entry(kind, key)
         end
 
         protected

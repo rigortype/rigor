@@ -70,8 +70,6 @@
   reason: >-
     The `MemoAudit` (ADR-129 WD5) paths of the three memos: the audit-suspended recompute and the memo hit's audit
     block. The audit is enabled only by the memo-audit specs and `RIGOR_MEMO_AUDIT`, never by gate C.
-- method: store_unless_recorded
-  reason: The recording branch runs only while `DependencyRecorder` records (an incremental run); gate C runs with `--no-cache`.
 
 # --- Rescue bodies: no valid signature environment raises into them ---
 - method: dispatch_one

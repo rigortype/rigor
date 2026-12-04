@@ -133,13 +133,6 @@ module Rigor
     def audit_view(worlds) = [worlds[0], worlds[1].audit_signature]
     private_class_method :audit_view
 
-    # A recomputation for the audit, its dependency reads withheld: the hit it checks files its own edges, so the
-    # recorded set stays what an unaudited run records.
-    def fresh_ancestor_constant_scopes(class_name, scope)
-      Analysis::DependencyRecorder.withhold { compute_ancestor_constant_scopes(class_name, scope) }.first
-    end
-    private_class_method :fresh_ancestor_constant_scopes
-
     # The recording run's memo. The answer is every project entry of the chain, so its edges are the
     # root's and every entry's — what `Scope::ResolutionChain#record` files, which a computation does and a
     # hit replays, in the same order. One slot keyed on the discovery index: the answer and the edges are
@@ -165,14 +158,16 @@ module Rigor
         end
       end
 
-      if Inference::MemoAudit.enabled?
-        Inference::MemoAudit.check("recorded ancestor constant scopes", audit_view(worlds), class_name) do
-          audit_view(fresh_ancestor_constant_scopes(class_name, scope))
-        end
-      end
       chain = Scope::ResolutionChain.for(scope, class_name.to_s, :instance, :constants)
       chain.record(scope)
       record_external_owner_edges(chain)
+      # Audited after the hit has filed: the carry audit (ADR-134 I6) compares what a recomputation files, its
+      # reads withheld by {Inference::MemoAudit.check}, with what the recording holds by then.
+      if Inference::MemoAudit.enabled?
+        Inference::MemoAudit.check("recorded ancestor constant scopes", audit_view(worlds), class_name) do
+          audit_view(compute_ancestor_constant_scopes(class_name, scope))
+        end
+      end
       worlds
     end
     private_class_method :recorded_ancestor_constant_scopes

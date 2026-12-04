@@ -11,13 +11,18 @@ require "spec_helper"
 RSpec.describe "ADR-129 Memo slots and MemoAudit" do
   def memos = Rigor::TypingState.slots.select { |slot| slot.kind == :memo }
 
-  def audit_labels_in_lib = labels_in_lib(/MemoAudit\.check\(\s*"([^"]+)"/)
+  # `Analysis::CarryingCache.fetch(table, key, "label")` is both sites of its label: it checks a hit and runs the
+  # miss under the key audit (ADR-134 WD5).
+  def carrying_fetch = /CarryingCache\.fetch\([^"]*"([^"]+)"/
 
-  def key_audit_labels_in_lib = labels_in_lib(/MemoAudit\.key_audit\(\s*"([^"]+)"/)
+  def audit_labels_in_lib = labels_in_lib(/MemoAudit\.check\(\s*"([^"]+)"/, carrying_fetch)
 
-  def labels_in_lib(pattern)
+  def key_audit_labels_in_lib = labels_in_lib(/MemoAudit\.key_audit\(\s*"([^"]+)"/, carrying_fetch)
+
+  def labels_in_lib(*patterns)
     Dir.glob(File.expand_path("../../lib/**/*.rb", __dir__)).flat_map do |path|
-      File.read(path).scan(pattern).flatten
+      text = File.read(path)
+      patterns.flat_map { |pattern| text.scan(pattern).flatten }
     end.to_set
   end
 

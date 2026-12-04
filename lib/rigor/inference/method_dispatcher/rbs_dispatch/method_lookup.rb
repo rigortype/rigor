@@ -292,18 +292,10 @@ module Rigor
                 return compute_core_stdlib_ancestor_method(environment, class_name, method_name, scope)
               end
 
-              memo = core_stdlib_memo(environment, scope)
               key = [class_name.to_s, method_name.to_sym]
-              if memo.key?(key)
-                return MemoAudit.check("core stdlib ancestor dispatch", memo[key], key[0], key[1]) do
-                  compute_core_stdlib_ancestor_method(environment, class_name, method_name, scope)
-                end
-              end
-
-              store_unless_recorded(memo, key) do
-                MemoAudit.key_audit("core stdlib ancestor dispatch") do
-                  compute_core_stdlib_ancestor_method(environment, class_name, method_name, scope)
-                end
+              Rigor::Analysis::CarryingCache.fetch(core_stdlib_memo(environment, scope), key,
+                                                   "core stdlib ancestor dispatch") do
+                compute_core_stdlib_ancestor_method(environment, class_name, method_name, scope)
               end
             end
 
@@ -335,18 +327,10 @@ module Rigor
                                                       scope)
               end
 
-              memo = mixin_ancestor_memo(environment, scope)
               key = [class_name.to_s, method_name.to_sym]
-              if memo.key?(key)
-                return MemoAudit.check("mixin ancestor dispatch", memo[key], key[0], key[1]) do
-                  compute_included_module_method(environment, class_name, method_name, scope)
-                end
-              end
-
-              store_unless_recorded(memo, key) do
-                MemoAudit.key_audit("mixin ancestor dispatch") do
-                  compute_included_module_method(environment, class_name, method_name, scope)
-                end
+              Rigor::Analysis::CarryingCache.fetch(mixin_ancestor_memo(environment, scope), key,
+                                                   "mixin ancestor dispatch") do
+                compute_included_module_method(environment, class_name, method_name, scope)
               end
             end
 
@@ -373,14 +357,14 @@ module Rigor
             end
 
             # The same one-slot memo shape as {#core_stdlib_memo}; see there for why it is one slot keyed
-            # on the discovery index's identity, and what a recording run may store in it.
+            # on the discovery index's identity, and how a hit carries what its miss filed.
             #
             # ADR-129 WD1 — a run-scoped Memo, keyed as {#ancestor_memo_slot} says.
             MIXIN_ANCESTOR_MEMO = TypingState.memo(
               :mixin_ancestor_dispatch,
               run_scoped: true, audit: "mixin ancestor dispatch",
-              reason: "one slot keyed on the identities of the discovery index and environment, and " \
-                      "on whether the thread is recording; the answers read nothing else"
+              reason: "one slot keyed on the identities of the discovery index and environment; the " \
+                      "answers read nothing else, and a hit replays the dependency reads of its miss"
             )
             private_constant :MIXIN_ANCESTOR_MEMO
 
@@ -545,11 +529,10 @@ module Rigor
 
             # Memo for the whole decision. Every call site of a class asks the same `(class, method)`
             # question, and the answer is a pure function of the frozen discovery index and the
-            # environment, so it is cacheable on their identity. A run that is RECORDING ADR-46
-            # dependency edges stores only the answers whose computation recorded nothing
-            # ({#store_unless_recorded}): the shadow probes above read the project's method tables, and
-            # serving an answer that read them from the memo would swallow those edges for every later
-            # caller.
+            # environment, so it is cacheable on their identity. It is a carrying cache
+            # ([ADR-134](../../../../../docs/adr/134-read-ledger.md) WD5, {Rigor::Analysis::CarryingCache}): the
+            # shadow probes above read the project's method tables, so an answer is stored with the ADR-46
+            # edges and plugin boundary rows its computation filed, and a hit files them again for its caller.
             #
             # ONE slot, replaced rather than accumulated — see {ExternalAncestorResolution}'s twin for
             # the measurement. A `Scope` hands each analysed file its own discovery index, so an
@@ -560,8 +543,8 @@ module Rigor
             CORE_STDLIB_ANCESTOR_MEMO = TypingState.memo(
               :core_stdlib_ancestor_dispatch,
               run_scoped: true, audit: "core stdlib ancestor dispatch",
-              reason: "one slot keyed on the identities of the discovery index and environment, and " \
-                      "on whether the thread is recording; the answers read nothing else"
+              reason: "one slot keyed on the identities of the discovery index and environment; the " \
+                      "answers read nothing else, and a hit replays the dependency reads of its miss"
             )
             private_constant :CORE_STDLIB_ANCESTOR_MEMO
 
@@ -569,37 +552,17 @@ module Rigor
               ancestor_memo_slot(CORE_STDLIB_ANCESTOR_MEMO, environment, scope)
             end
 
-            # The slot behind both memos. Whether this thread is recording is part of its key, so a slot
-            # filled with every answer is never read by a recording caller, which may only reuse the
-            # answers {#store_unless_recorded} lets through.
+            # The slot behind both memos. An answer stored with nothing recording is computed again for a
+            # recording caller ({Rigor::Analysis::CarryingCache.hit?}), so the slot does not key on it.
             def ancestor_memo_slot(memo_slot, environment, scope)
               discovery = scope.discovery
-              recording = Rigor::Analysis::DependencyRecorder.recording?
               state = TypingState.current
               slot = state[memo_slot]
-              unless slot && slot[0].equal?(discovery) && slot[1].equal?(environment) && slot[2] == recording
-                slot = [discovery, environment, recording, {}]
+              unless slot && slot[0].equal?(discovery) && slot[1].equal?(environment)
+                slot = [discovery, environment, {}]
                 state[memo_slot] = slot
               end
-              slot[3]
-            end
-
-            # Computes an answer, stores it under `key` when it may be served again, and returns it.
-            # Outside recording every answer is stored. Under ADR-46 recording the block runs in an
-            # ADR-84 WD2 capture window, which sees every edge the block files for the current consumer
-            # (the reads it withholds are not among them) and every plugin boundary row read meanwhile
-            # (ADR-134 WD6). An answer whose window stayed empty is stored:
-            # computing it again would read the same frozen tables and file nothing again, so serving it
-            # from the memo records exactly what recomputing does. That is most of them, since both
-            # computations withhold their ancestry walk and return before any recorded probe unless an
-            # RBS declaration answered. Any other answer is recomputed on every call, which files its
-            # edges each time, as a recording run always did.
-            def store_unless_recorded(memo, key, &)
-              return memo[key] = yield unless Rigor::Analysis::DependencyRecorder.recording?
-
-              answer, read_set = Rigor::Analysis::DependencyRecorder.capture(&)
-              memo[key] = answer if read_set.equal?(Rigor::Analysis::DependencyRecorder::EMPTY_READ_SET)
-              answer
+              slot[2]
             end
 
             # BFS over the scope's as-written ancestry tables — include edges first, then the

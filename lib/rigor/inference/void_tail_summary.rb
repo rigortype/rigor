@@ -90,7 +90,7 @@ module Rigor
         return nil if def_node.nil?
 
         memo = memo_bucket
-        if memo.key?(def_node)
+        if Analysis::CarryingCache.hit?(memo, def_node)
           return MemoAudit.check("void tail origin", memo[def_node], def_node) do
             walk(def_node, owner, kind, {}.compare_by_identity)
           end
@@ -110,14 +110,16 @@ module Rigor
         return nil if visited.key?(def_node)
 
         memo = memo_bucket
-        if memo.key?(def_node)
+        if Analysis::CarryingCache.hit?(memo, def_node)
           return MemoAudit.check("void tail walk", memo[def_node], def_node) do
             walk(def_node, owner, kind, {}.compare_by_identity)
           end
         end
 
         visited[def_node] = true
-        memo[def_node] = MemoAudit.key_audit("void tail walk") { compute(def_node, owner, kind, visited) }
+        Analysis::CarryingCache.store(memo, def_node) do
+          MemoAudit.key_audit("void tail walk") { compute(def_node, owner, kind, visited) }
+        end
       end
 
       def compute(def_node, owner, kind, visited)

@@ -138,14 +138,7 @@ module Rigor
         def resolve_typing_def_with_owner(class_name, method_name, typer)
           cache = typer.class_graph_buckets[:typing_def]
           table = (cache[class_name.to_s] ||= {})
-          key = method_name.to_sym
-          if table.key?(key)
-            return MemoAudit.check("class graph typing def", table[key], class_name, key) do
-              compute_typing_def_with_owner(class_name, method_name, typer.scope)
-            end
-          end
-
-          table[key] = MemoAudit.key_audit("class graph typing def") do
+          Analysis::CarryingCache.fetch(table, method_name.to_sym, "class graph typing def", class_name) do
             compute_typing_def_with_owner(class_name, method_name, typer.scope)
           end
         end

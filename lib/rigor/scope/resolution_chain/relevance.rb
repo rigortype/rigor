@@ -43,18 +43,17 @@ module Rigor
           memo = ResolutionChain.relevance_memo(scope, chain.flavor)
           key = [mark, name]
           entry = memo[key]
-          verdict, edges =
-            if entry.nil?
-              memo[key] = Inference::MemoAudit.key_audit("resolution chain relevance") do
-                compute(scope, chain.flavor, mark, name)
-              end
-            else
-              Inference::MemoAudit.check("resolution chain relevance", entry, mark, name) do
-                Analysis::DependencyRecorder.withhold { compute(scope, chain.flavor, mark, name) }.first
-              end
+          if entry.nil?
+            entry = memo[key] = Inference::MemoAudit.key_audit("resolution chain relevance") do
+              compute(scope, chain.flavor, mark, name)
             end
-          replay(scope, edges) if Analysis::DependencyRecorder.active?
-          verdict
+          end
+          # Filed before the hit is audited: the carry audit (ADR-134 I6) compares what a recomputation files, its
+          # reads withheld by {Inference::MemoAudit.check}, with what the recording holds by then.
+          replay(scope, entry.last) if Analysis::DependencyRecorder.active?
+          Inference::MemoAudit.check("resolution chain relevance", entry, mark, name) do
+            compute(scope, chain.flavor, mark, name)
+          end.first
         end
 
         def compute(scope, flavor, mark, name)

@@ -2101,14 +2101,7 @@ module Rigor
       def resolve_user_def_with_owner(class_name, method_name)
         cache = class_graph_buckets[:user_def]
         table = (cache[class_name.to_s] ||= {})
-        key = method_name.to_sym
-        if table.key?(key)
-          return MemoAudit.check("class graph user def", table[key], class_name, key) do
-            compute_user_def_with_owner(class_name, method_name)
-          end
-        end
-
-        table[key] = MemoAudit.key_audit("class graph user def") do
+        Analysis::CarryingCache.fetch(table, method_name.to_sym, "class graph user def", class_name) do
           compute_user_def_with_owner(class_name, method_name)
         end
       end
@@ -2202,13 +2195,7 @@ module Rigor
         return compute_overridden_in_project?(owner, method_name, kind) if MemoAudit.enabled? && MemoAudit.suspended?
 
         by_owner = (override_gate_buckets[kind][owner] ||= {})
-        if by_owner.key?(method_name)
-          return MemoAudit.check("overridable method gate", by_owner[method_name], owner, method_name) do
-            compute_overridden_in_project?(owner, method_name, kind)
-          end
-        end
-
-        by_owner[method_name] = MemoAudit.key_audit("overridable method gate") do
+        Analysis::CarryingCache.fetch(by_owner, method_name, "overridable method gate", owner) do
           compute_overridden_in_project?(owner, method_name, kind)
         end
       end
@@ -2791,9 +2778,9 @@ module Rigor
         # hands it, so two call sites passing differently-typed blocks must not share an entry. It is nil
         # for every def that cannot reach a `yield`, which is where the memo's mass is.
         memo_key = return_memo_key(body_scope, receiver, arg_types, positionals_unknown: positionals_unknown)
-        if (entry = recall_return_memo(per_def, def_node, memo_key))
+        entry = recall_return_memo(per_def, def_node, memo_key)
+        if entry && (!Analysis::DependencyRecorder.active? || Analysis::DependencyRecorder.serve(entry.read_set))
           BudgetTrace.hit(BudgetTrace::MEMO_HITS)
-          Analysis::DependencyRecorder.replay(entry.read_set) if Analysis::DependencyRecorder.active?
           return entry.result
         end
         BudgetTrace.hit(BudgetTrace::MEMO_MISSES)
@@ -2906,9 +2893,10 @@ module Rigor
         Type::Combinator.untyped?(result)
       end
 
-      # ADR-84 WD2 — the memo-miss compute, wrapped in a `DependencyRecorder.capture` window when ADR-46
-      # recording is active so the entry can carry its replayable read-set. Returns `[result, read_set]`
-      # (`read_set` nil when not recording).
+      # ADR-84 WD2, ADR-134 WD5 — the memo-miss compute as a carrying cache's: run in a capture window when this
+      # thread records ADR-46 dependencies, so the entry carries its replayable read set. Returns
+      # `[result, read_set]`, with a nil `read_set` when nothing was recording; such an entry is a miss under a
+      # recording ({Analysis::DependencyRecorder.serve}).
       def compute_with_read_capture(def_node, body_scope, stack, receiver, arg_types, plain_signature,
                                     positionals_unknown)
         call = [def_node, body_scope, stack, receiver, arg_types, plain_signature]
@@ -2916,7 +2904,7 @@ module Rigor
           return [compute_user_method_return(*call, positionals_unknown: positionals_unknown), nil]
         end
 
-        Analysis::DependencyRecorder.capture { compute_user_method_return(*call, positionals_unknown: positionals_unknown) }
+        Analysis::DependencyRecorder.carry { compute_user_method_return(*call, positionals_unknown: positionals_unknown) }
       end
 
       # The ADR-55 recursion-guard + value-unroll + fixpoint body of user-method return inference, factored
@@ -3778,13 +3766,7 @@ module Rigor
       def self_fold_safe_grant?(def_node, receiver)
         per_def = (class_graph_buckets[:self_pure][def_node] ||= {})
         key = [receiver.class_name, receiver.member_names]
-        if per_def.key?(key)
-          return MemoAudit.check("class graph self pure", per_def[key], def_node.name, key) do
-            self_fold_safe_body?(def_node.body, receiver, [def_node])
-          end
-        end
-
-        per_def[key] = MemoAudit.key_audit("class graph self pure") do
+        Analysis::CarryingCache.fetch(per_def, key, "class graph self pure", def_node.name) do
           self_fold_safe_body?(def_node.body, receiver, [def_node])
         end
       end

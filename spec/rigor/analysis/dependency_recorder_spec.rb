@@ -608,17 +608,23 @@ RSpec.describe Rigor::Analysis::DependencyRecorder do
       expect(names(withheld.boundary)).to eq(%w[read.txt])
     end
 
-    # `RbsDispatch`'s recording-mode memos serve an answer again without its window, so they keep only an answer
-    # whose window stayed empty; the control stores.
-    it "leaves an answer whose window saw only a boundary row out of a recording-mode dispatch memo" do
-      lookup = Rigor::Inference::MethodDispatcher::RbsDispatch::MethodLookup
+    # ADR-134 WD5 — a carrying cache keeps an answer whose window saw a boundary row, with the row, and a hit
+    # hands the row to the window open around it. (`RbsDispatch`'s recording-mode memos kept only an answer whose
+    # window stayed empty, and computed any other again.)
+    it "stores an answer whose window saw a boundary row in a carrying cache, and files the row again on a hit" do
+      cache = Rigor::Analysis::CarryingCache
       memo = {}
-      recorder.record_for("/app/first.rb") do
-        lookup.send(:store_unless_recorded, memo, :read) { boundary.read_file(data("read.txt")) }
-        lookup.send(:store_unless_recorded, memo, :plain) { :answer }
+      computed = 0
+      read = lambda do
+        cache.fetch(memo, :read, "boundary spec") { (computed += 1) && boundary.read_file(data("read.txt")) }
       end
+      window = nil
+      recorder.record_for("/app/first.rb") { read.call }
+      recorder.record_for("/app/second.rb") { _, window = recorder.capture { read.call } }
 
-      expect(memo).to eq(plain: :answer)
+      expect(computed).to eq(1)
+      expect(memo.except(cache::READ_SETS).keys).to eq([:read])
+      expect(names(window.boundary)).to eq(%w[read.txt])
     end
 
     it "files a read made inside an Enumerator into the windows of the fiber that installed the sink" do

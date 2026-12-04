@@ -116,7 +116,8 @@ module Rigor
         # The chain walk files the class edge of every entry it passes, so it runs only for a name some project file
         # defines at all ({BlockCallTiming.project_defines_anywhere?}, which files the `defines:<name>` edge either way,
         # #1459). Without it every class-body `private` / `attr_reader` call on a project class would depend on its
-        # whole ancestry. The by-name answer is memoised per discovery index; the edge is filed on every call.
+        # whole ancestry. The by-name answer is memoised per discovery index in a carrying cache (ADR-134 WD5), so a
+        # hit files the edges its computation filed.
         def project_singleton_definer?(receiver_type, context)
           return false unless receiver_type.is_a?(Type::Singleton)
 
@@ -133,15 +134,7 @@ module Rigor
                                                              scope)
           end
 
-          memo = defines_name_memo(scope)
-          if memo.key?(method_name)
-            Analysis::DependencyRecorder.read_missing(:defines, method_name) if Analysis::DependencyRecorder.active?
-            return MemoAudit.check("user class fallback defines name", memo[method_name], method_name) do
-              BlockCallTiming.project_defines_anywhere?(method_name, scope)
-            end
-          end
-
-          memo[method_name] = MemoAudit.key_audit("user class fallback defines name") do
+          Analysis::CarryingCache.fetch(defines_name_memo(scope), method_name, "user class fallback defines name") do
             BlockCallTiming.project_defines_anywhere?(method_name, scope)
           end
         end

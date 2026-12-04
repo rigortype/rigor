@@ -10,7 +10,7 @@
 
 Two gates list the code under `lib/` that reads a whole discovery table or names a declaration node kind, and fail on a row they do not list.
 
-- `spec/rigor/declaration_facts/admission_census.yml`: `Reflection::DefinitionAnswer::Overrides.descendants` iterates `scope.discovered_classes` to find the project classes and modules whose chain holds a receiver's static class (the subclasses and includers whose overrides a receiver may run, which F-11 found on Redmine).
+- `spec/rigor/declaration_facts/admission_census.yml`: `Reflection::DefinitionAnswer::Overrides` iterates `scope.discovered_classes` to find the project classes and modules whose chain holds a receiver's static class (the subclasses, includers and extenders whose overrides a receiver may run, which F-11 found on Redmine), and reads `discovered_global_write_census` for the instance variables such a class writes itself (`ivar_written_below?`, #3697's shape f2).
 - `spec/rigor/declaration_facts/producers.yml`: `LanguageServer::DefinitionProvider::TypedLane::Reading#widening?` names `Prism::SingletonClassNode` and `Prism::DefNode` to see whether a local's own scope opens `class << x` on it or writes `def x.name`; and `Target#self_call` became `Target#call`, which now also classifies the typed lane's calls.
 
 ## Options and trade-offs
@@ -21,7 +21,7 @@ Two gates list the code under `lib/` that reads a whole discovery table or names
 
 ## Decision
 
-Record the rows. `discovered_classes` has no `contested_*` sibling, so its row carries no `justified` block; the producer rows carry the reason the cursor reader's rows carry (#3662): they read a tree, file no fact and compute no declaration context.
+Record the rows. Neither `discovered_classes` nor `discovered_global_write_census` has a `contested_*` sibling, so their rows carry no `justified` block; the producer rows carry the reason the cursor reader's rows carry (#3662): they read a tree, file no fact and compute no declaration context.
 
 ## To undo
 

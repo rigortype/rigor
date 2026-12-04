@@ -106,8 +106,13 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       constant = "class Base\n  def self.build = 1\nend\nclass Sub < Base\n  def self.build = 2\nend\nBase.build\n"
       literal = "class String\n  def shout = 1\nend\nclass Loud < String\n  def shout = 2\nend\n'x'.shout\n"
 
+      built = "class Item\n  def label = 1\nend\nclass Factory\n  def self.make = Item.new\nend\n" \
+              "class SubFactory < Factory\n  def self.make = 2\nend\nFactory.make.label\n"
+
       expect(ask(constant, "build")).to eq(["a.rb:2"])
       expect(ask(literal, "shout")).to eq(["a.rb:2"])
+      # `Factory.make` runs `Factory`'s own `make`, whatever a subclass defines.
+      expect(ask(built, "label")).to eq(["a.rb:2"])
     end
 
     it "reads a class object's descendants on the singleton side only" do
@@ -165,6 +170,13 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
                "module_function :helper, :run, :direct\nend\n"
 
       expect([ask(source, "helper", nth: 1), ask(source, "helper", nth: 2)]).to eq(%i[site_unrecoverable] * 2)
+    end
+
+    it "refuses a self call in a block of a module no project class includes, and answers one a class includes" do
+      source = "module Helper\n  def greet = 1\n  def run = [1].each { greet }\nend\n"
+
+      expect(ask(source, "greet", nth: 1)).to eq(:unknown_self)
+      expect(ask("#{source}class View\n  include Helper\nend\n", "greet", nth: 1)).to eq(["a.rb:2"])
     end
 
     it "lists a subclass's override for a self call in a block and in a class body" do

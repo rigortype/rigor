@@ -58,7 +58,9 @@ module DefinitionOracle
     command = argv.shift
     case command
     when "ask" then ask(*argv)
-    when "report" then puts report(argv.fetch(0), File.realpath(argv.fetch(1)))
+    when "report"
+      require "rigor"
+      puts report(argv.fetch(0), File.realpath(argv.fetch(1)))
     else abort "usage: definition_oracle.rb ask SITES ROWS [--config FILE] | report ROWS ROOT"
     end
   end

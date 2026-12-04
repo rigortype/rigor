@@ -88,6 +88,7 @@ RSpec.describe "memoizing ivar writes under an effect envelope" do
 
     expect(rows.map(&:method_name)).to contain_exactly("branch_memo", "begin_memo", "block_memo", "case_memo")
     expect(rows.map { |d| d.message[/performs (\S+ \([^)]*\))/, 1] }.uniq).to eq(["mutate.self (ivar-write)"])
+    expect(proven("Person#branch_memo")).to include("mutate.self")
   end
 
   it "reports nothing beyond the rows these examples name" do

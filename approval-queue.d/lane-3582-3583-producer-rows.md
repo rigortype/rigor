@@ -28,6 +28,12 @@ Five rows under `lib/rigor/inference/scope_indexer/mixin_constant_arguments.rb`.
 `Inference::UnmodelledUse` the same way, for a module that names declaration syntax to answer a question and derives
 no declaration context.
 
+The same PR bumps `Cache::IncrementalSnapshot::SCHEMA` from 56 to 57, as
+[#3621](https://github.com/rigortype/rigor/pull/3621) (56, a new payload slot) and
+[#3600](https://github.com/rigortype/rigor/pull/3600) (55, a new seed-bundle slot) did. A seed bundle now holds the
+rewritten include names and the `:bound` side of `unpositioned_mixins`, and a pre-57 bundle for an unchanged file
+would fold as the old walk read it.
+
 ## To undo
 
 Remove the rows if the reader moves onto the shared declaration walk or is deleted (see the open-choice entry of the

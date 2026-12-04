@@ -238,7 +238,12 @@ module Rigor
       # fold re-anchored at the run that wrote the snapshot (`{name by nesting => settled name}`), which a recheck
       # compares with the ones it folds; a move re-analyses the project. A pre-56 blob carries none, which reads as
       # unknown and so re-analyses the project too; the gate rejects it and the next run is cold.
-      SCHEMA = 56
+      # 57: issues #3582 / #3583 — a seed bundle's `includes` / `prepends` hold the modules a bound mixin argument
+      # names (`HELPER = Polite; include HELPER` records `Polite`), and its `unpositioned_mixins` gain a `:bound` side,
+      # the first segments of those references, which the project fold reads to decline one another file redirects. A
+      # pre-57 bundle holds the alias name and no `:bound` side for an unchanged file, so a warm run would fold it as
+      # the old walk read it; the bump rebuilds it cold instead.
+      SCHEMA = 57
 
       # The persisted per-file state.
       # `cache` maps an analyzed file to its diagnostics.

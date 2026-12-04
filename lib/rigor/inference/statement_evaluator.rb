@@ -8286,6 +8286,9 @@ module Rigor
       # `shadows` is {#site_evidence_scope}'s per-site table; the loop seam passes its store-site scopes there.
       def join_content_for_param(calls, pre_state, block_entry, shadows = NO_SHADOWS)
         return nil if pre_state.nil?
+
+        carrier = MutationWidening.gradual_carrier(pre_state)
+        return join_gradual_content(calls, carrier, block_entry, shadows) if carrier
         return join_string_union(calls, pre_state, block_entry, shadows) if string_union?(pre_state)
 
         if stringish?(pre_state)
@@ -8299,6 +8302,16 @@ module Rigor
         else
           join_array_param(calls, pre_state, block_entry, shadows)
         end
+      end
+
+      # ADR-135 WD13 (#3558) — a gradual carrier (`Dynamic[Array[Dynamic[Integer]]]`, what the mutable-value floor
+      # leaves of a tuple) joins as the carrier it wraps, and the carrier in the answer is gradual again
+      # ({MutationWidening.regradual}). Declined as shapeless, a store after the floor (`row = [1]; o.keep(row);
+      # row << 2` in a loop body) left the continuation binding in place, the `nil` of the zero-iteration path with
+      # it, where the same store on the nominal replaces it.
+      def join_gradual_content(calls, carrier, block_entry, shadows)
+        joined = join_content_for_param(calls, carrier, block_entry, shadows)
+        joined && MutationWidening.regradual(joined)
       end
 
       # A union with a String member (`Array | String`, `String?`) joins member by member: the String members widen to

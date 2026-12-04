@@ -358,6 +358,42 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
 
+    # `it` names the parameter of the block it sits in, whatever an enclosing block binds it to: in the scope the
+    # statement left it is the outer block's `[[2]]`, whose `include?` would read as a core reader.
+    it "floors where the receiver of a call in a nested block is `it`" do
+      source = <<~RUBY
+        require "rigor/testing"
+        include Rigor::Testing
+
+        def run(ks)
+          [[[2]]].each do
+            it.size
+            a = [1]
+            ks.each { it.include?(a) }
+            dump_type(a)
+            a.last.upcase
+          end
+        end
+      RUBY
+      expect(analyze(files: { "code.rb" => source }).diagnostics.map { |d| [d.qualified_rule, d.message] })
+        .to eq([["dump.type", "dump_type: #{floored}"]])
+    end
+
+    # A guard: the parser reads `_1` as a local variable, and no enclosing block can bind it (Ruby rejects a numbered
+    # parameter in a block nested in one that uses one), so the scope the statement left never answers it.
+    it "floors where the receiver of a call in a nested block is `_1`" do
+      expect(dumped_types(<<~RUBY)).to eq([floored])
+        def run(ks)
+          [[[2]]].each do
+            it.size
+            a = [1]
+            ks.each { _1.include?(a) }
+            dump_type(a)
+          end
+        end
+      RUBY
+    end
+
     it "floors where the receiver of a call in a closure reads a local rebound before the closure runs" do
       expect(dumped_types(<<~RUBY)).to eq([floored])
         class Kp
@@ -567,6 +603,145 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
           def control = "x"
         end
       RUBY
+    end
+  end
+
+  # A store after the floor is a store the engine models: the loop's content join reads the gradual carrier as the
+  # carrier it wraps, and makes the carrier in its answer gradual again. Declined as shapeless, the join kept the
+  # continuation binding, and the zero-iteration `nil` with it, where the same store on the nominal replaces it.
+  describe "a modelled store after the floor" do
+    let(:sig) do
+      { "stores.rbs" => <<~RBS }
+        class Stores
+          def do_while: (untyped) -> Array[Integer]
+          def until_push: (untyped) -> Array[Integer]
+          def hash_store: (untyped) -> Hash[Symbol, Integer]
+          def receiver_route: () -> Array[Integer]
+          def kept_by_container: () -> Array[Integer]
+          def control: (untyped) -> String
+        end
+      RBS
+    end
+
+    # The five forms a store after the floor reported on before the join read a gradual carrier, and a control: a
+    # String, whose join on the nominal keeps the zero-iteration `nil` (`String?`). A loop that may not run leaves it,
+    # and the floor's `Dynamic` must not take it in.
+    let(:loops) do
+      <<~RUBY
+        class Array
+          def frob! = self
+        end
+
+        class Stores
+          def do_while(o)
+            i = 0
+            begin
+              row = [1]; o.keep(row)
+              row << 2
+              i += 1
+            end while i < 2
+            row
+          end
+
+          def until_push(o)
+            i = 0
+            until i >= 2
+              row = [1]; o.keep(row)
+              row.push(2)
+              i += 1
+            end
+            row
+          end
+
+          def hash_store(o)
+            i = 0
+            while i < 2
+              h = {}; o.keep(h)
+              h[:a] = 1
+              i += 1
+            end
+            h
+          end
+
+          def receiver_route
+            i = 0
+            while i < 2
+              row = [1]; row.frob!
+              row << 2
+              i += 1
+            end
+            row
+          end
+
+          def kept_by_container
+            i = 0
+            rows = []
+            while i < 2
+              row = [1]; rows << row
+              row << 2
+              i += 1
+            end
+            row
+          end
+
+          def control(o)
+            while o.more?
+              s = +"a"; o.keep(s)
+              s << "b"
+            end
+            s
+          end
+        end
+      RUBY
+    end
+
+    def reported(source, sig)
+      analyze(files: { "code.rb" => source }, sig: sig).diagnostics.reject { |d| d.severity == :info }
+                                                       .map { |d| [d.line, d.qualified_rule] }
+    end
+
+    it "reports nothing where a loop stores into a local it has handed on, and still reports the nil a loop leaves" do
+      expect(reported(loops, sig)).to eq([[57, "def.return-type-mismatch"]])
+    end
+
+    it "leaves the carrier a loop stores into gradual, with what the store added, and a nil beside it as it was" do
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[2 | Dynamic[Integer]]]", "Dynamic[String]?"])
+        def run(o)
+          i = 0
+          while i < 2
+            row = [1]
+            o.keep(row)
+            row << 2
+            i += 1
+          end
+          dump_type(row)
+        end
+
+        def text(o)
+          while o.more?
+            s = +"a"
+            o.keep(s)
+            s << "b"
+          end
+          dump_type(s)
+        end
+      RUBY
+    end
+
+    # A guard: a straight-line store on the gradual carrier is declined, and the carrier it leaves is gradual, so
+    # nothing reads the store's absence as a fact.
+    it "keeps the carrier gradual across a straight-line store, so a read of what was stored reports nothing" do
+      source = <<~RUBY
+        def run(o)
+          a = [1]
+          o.keep(a)
+          a << "s"
+          dump_type(a)
+          a.last.upcase
+        end
+      RUBY
+      expect(dumped_types(source)).to eq(["Dynamic[Array[Dynamic[Integer]]]"])
+      expect(reported(%(require "rigor/testing"\ninclude Rigor::Testing\n#{source}), {})).to eq([])
     end
   end
 

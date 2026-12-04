@@ -41,6 +41,16 @@ event-kinds table in the internal spec; the slice's brief asked for the argument
   statement left. A receiver that reads a local there proves no borrow, by the census or by its class: a block
   or lambda parameter may shadow the local, and a captured local may be rebound before the closure runs. The
   cost is a floor where an outer local is the receiver of a reader inside a block.
+- **A store after the floor (review round 2).** The gradual floor is a `Dynamic[...]`, and the loop's content
+  join read a `Dynamic` pre-state as shapeless: `row = [1]; o.keep(row); row << 2` in a loop body left the
+  continuation binding, and its zero-iteration `nil`, where the nominal had been replaced. Taken: the content
+  join (`join_content_for_param`) reads a gradual carrier as the carrier it wraps, and makes each carrier in its
+  answer gradual again; a member the join keeps beside it (the `nil` a String's join keeps) stays outside the
+  `Dynamic`, as on the nominal. Wrapped whole, `Dynamic[String?]` hid that `nil` from a method returning a String a
+  loop may never have assigned. The review proposed the unwrap in `MutationWidening.widen_carrier`; tried, it did not
+  reach the loop join, and it made the floor non-idempotent (the floor's own unknown store widened an already floored
+  slot), so it is not taken. A straight-line store on the gradual carrier stays declined, which leaves it gradual.
+  `it` is read as a local of its block where a closure's receiver is judged.
 - **Probes.** `dump_type(a)` and `assert_type(t, a)` are no use of `a`, as in M1's prototype. Without it every
   probe in a spec floors what it probes.
 - **The frozen proof.** ADR-135 WD5 holds *frozen* as a grant in the `Scope`. Taken: read it off the frame at the

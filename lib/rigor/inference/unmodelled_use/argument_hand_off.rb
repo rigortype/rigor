@@ -28,7 +28,8 @@ module Rigor
       }.freeze
       # The same on any receiver: the object keeps the argument in an instance variable or in an Enumerator.
       OBJECT_KEEPERS = %i[instance_variable_set to_enum enum_for].to_set.freeze
-      private_constant :PROBES, :VALUE_CLASSES, :KEEPERS, :OBJECT_KEEPERS
+      LOCAL_READS = Set[Prism::LocalVariableReadNode, Prism::ItLocalVariableReadNode].freeze
+      private_constant :PROBES, :VALUE_CLASSES, :KEEPERS, :OBJECT_KEEPERS, :LOCAL_READS
 
       module_function
 
@@ -175,8 +176,9 @@ module Rigor
         loader.nil? || !core_reader?(scope.type_of(receiver), sent_selector(node), scope, loader)
       end
 
+      # `it` is a local of the block that binds it, as `_1` is (which the parser reads as a local variable).
       def reads_local?(node)
-        return true if node.instance_of?(Prism::LocalVariableReadNode)
+        return true if LOCAL_READS.include?(node.class)
 
         found = false
         node.rigor_each_child { |child| found ||= reads_local?(child) }

@@ -474,6 +474,34 @@ module Rigor
         end
       end
 
+      # `type` with each gradual carrier it is or holds (`Dynamic[Array[...]]`, alone or as a union member) replaced by
+      # the carrier it wraps, or nil when it holds none. `Dynamic[top]` wraps no carrier. A content join reads the
+      # carrier as it reads the nominal, and {.regradual} makes the carrier in its answer gradual again.
+      def gradual_carrier(type)
+        case type
+        when Type::Dynamic then type.static_facet if gradual_class(type)
+        when Type::Union
+          return nil unless type.members.any? { |member| gradual_class(member) }
+
+          Type::Combinator.union(*type.members.map { |member| gradual_carrier(member) || member })
+        end
+      end
+
+      # `joined`, what a content join answered for a {.gradual_carrier}, with each carrier member gradual again. Any
+      # other member keeps its type, as the join on the nominal keeps it: the `nil` a loop's zero-iteration path
+      # leaves beside a String stays outside the `Dynamic`.
+      def regradual(joined)
+        members = joined.is_a?(Type::Union) ? joined.members : [joined]
+        Type::Combinator.union(*members.map do |member|
+          UnknownStoreWidening.carrier_class(member) ? DynamicOrigin.dynamic(member, FLOOR) : member
+        end)
+      end
+
+      # The carrier class (`"Array"`, `"Hash"`, `"String"`) a gradual `type` wraps, else nil.
+      def gradual_class(type)
+        UnknownStoreWidening.carrier_class(type.static_facet) if type.is_a?(Type::Dynamic)
+      end
+
       # A `Union` seed is widened MEMBERWISE (issue #645). Declining it outright left a straight-line
       # mutation on a union binding recording nothing at all — `out = flag ? 5 : [2]; out << 2` kept
       # the `[2]` Tuple's arity after the mutation falsified it, so a later `out.size == 1` folds on a

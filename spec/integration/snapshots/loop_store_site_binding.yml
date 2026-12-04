@@ -32,7 +32,7 @@ locals:
   read_only: Array[Dynamic[String] | String | nil]
   real_nil: Array[String?]
   reassigned: Array[String?]
-  row: Dynamic[Array[Dynamic[Integer]]]?
+  row: Dynamic[Array[2 | Dynamic[Integer]]]
   rows: Array[Dynamic[Array[Dynamic[Integer]]] | [1] | nil]
   s: Dynamic[String] | String | nil
   settled: Array[Integer?]

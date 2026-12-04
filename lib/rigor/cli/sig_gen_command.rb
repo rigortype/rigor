@@ -108,11 +108,15 @@ module Rigor
       # project to a contract `rigor check` was never asked to keep; and a project that has not opted in
       # pays neither the analysis this needs nor a single changed byte of output.
       #
+      # #3666 — the opt-in is a WRITTEN `effects:` block. Effects that are on only because the
+      # effects-on-by-default feature filled an absent key do not count: 135-S7 can move a pure verdict in
+      # either direction, so a tag written before it lands could flag correct code afterwards. Revisit at 135-S7.
+      #
       # `--effect-envelopes` is the second, narrower switch: `%a{pure}` is the ecosystem's existing purity
       # spelling and round-trips through Steep as well as Rigor, while `%a{rigor:v1:effect …}` is Rigor's
       # own and belongs in a project's `sig/` only when the author asked for it by name.
       def effect_annotator(configuration, paths, options)
-        unless configuration.effects_enabled?
+        unless configuration.effects_written?
           if options.fetch(:effect_envelopes)
             @err.puts("rigor sig-gen: --effect-envelopes needs the `effects:` opt-in in .rigor.yml; " \
                       "no effect annotation was emitted.")

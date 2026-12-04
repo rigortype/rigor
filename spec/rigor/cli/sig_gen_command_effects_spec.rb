@@ -20,8 +20,9 @@ RSpec.describe Rigor::CLI::SigGenCommand do
 
   after { FileUtils.remove_entry(root) }
 
-  def config_file(effects:, inline: false)
+  def config_file(effects:, inline: false, default_on: false)
     body = +"paths:\n  - lib\nsignature_paths:\n  - sig\n"
+    body << "bleeding_edge:\n  - effects-on-by-default\n" if default_on
     if inline
       body << <<~YAML
         plugins:
@@ -37,11 +38,11 @@ RSpec.describe Rigor::CLI::SigGenCommand do
     path
   end
 
-  def run(*argv, effects: true, inline: false)
+  def run(*argv, effects: true, inline: false, default_on: false)
     out = StringIO.new
     err = StringIO.new
-    status = described_class.new(argv: argv + ["--config=#{config_file(effects: effects, inline: inline)}"],
-                                 out: out, err: err).run
+    config = config_file(effects: effects, inline: inline, default_on: default_on)
+    status = described_class.new(argv: argv + ["--config=#{config}"], out: out, err: err).run
     [status, out.string, err.string]
   end
 
@@ -146,6 +147,18 @@ RSpec.describe Rigor::CLI::SigGenCommand do
 
       expect(out).not_to include("effect_annotations")
       expect(out).not_to include("effect_reason")
+    end
+
+    # #3666 — until 135-S7, effects that are on only because the effects-on-by-default feature filled the absent
+    # key emit nothing; the written block (every example above) is what opts sig-gen in.
+    it "emits nothing when effects are on only by default" do
+      _status, off, = run("--print", effects: false)
+      _status, default_on, = run("--print", effects: false, default_on: true)
+      expect(Rigor::Configuration.load(File.join(root, ".rigor.yml")).effects_enabled?).to be(true)
+      _status, written, = run("--print", default_on: true)
+
+      expect(default_on).to eq(off)
+      expect(written).to match(/%a\{pure\}\n\s*def label:/)
     end
 
     # A flag that silently does nothing is worse than one that is refused; this one is neither.

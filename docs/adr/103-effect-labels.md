@@ -483,7 +483,8 @@ Owner ruling, 2026-12-04, recorded on [#409](https://github.com/rigortype/rigor/
 the flip, and WD16 made the CI `effect-budget` job the arbiter. The job has never met the wall bound. Over its 15
 weekly runs from 2026-08-24 to 2026-11-30 the wall delta ranged from +5.7 % to +11.7 %, and over the 10 runs from
 2026-09-28 it ranged from +5.7 % to +10.2 %. The 2026-11-30 run read +7.5 % wall and +9.2 % RSS, with both pairs of
-arms separated. RSS has been over 5 % in every run from 2026-11-09. The 2026-09-10 profile found the bound out of
+arms separated. RSS was over 5 % in the first three runs (2026-08-24 to 2026-09-07) and in every run from
+2026-11-09. The 2026-09-10 profile found the bound out of
 reach of any bounded change: even removing the second AST walk entirely leaves about +7 %. A budget nothing can
 meet does not gate a release. It only holds the flip back without saying what the flip costs.
 
@@ -496,10 +497,15 @@ decision of 2026-12-04.
 **The decision.**
 
 1. **A documented cost replaces the bound.** Turning collection on costs about **+8 % wall and +9 % peak RSS**,
-   and the project accepts that cost for default-on. The figure binds one configuration, which answers the
+   and the project accepts that cost for default-on. The two figures are different statistics. +8 % wall is
+   about the median of the 15 weekly runs (+7.8 %). +9 % RSS is the single 2026-11-30 reading (+9.2 %), which
+   is also the series maximum: the 15-run RSS median is +4.5 %, and the median of the last four runs is
+   +6.25 %. RSS is stated at its latest and highest reading because it rose from +6.6 % to +9.2 % between
+   the 2026-11-23 and 2026-11-30 runs (`a972c668a` to `1bc79b0c6`), and that rise has not been explained. The figure binds one configuration, which answers the
    question #424 left open: Mastodon at the tag in `data/oss-sweep/mastodon-sha.txt` (v4.5.10), analysed with
    `data/oss-sweep/mastodon-rigor.yml` (**no plugins**, `source_inference: false`), cold (`--no-cache`, cache
-   directory removed), YJIT on, on CI's `ubuntu-latest` runner, by `tool/effect_budget.rb` as the median of 5
+   directory removed), with YJIT left deferred (the default), on Ruby 4.0.9 (what `ruby-version: "4.0"` resolved
+   to on 2026-11-30) on CI's `ubuntu-latest` runner, by `tool/effect_budget.rb` as the median of 5
    interleaved reps per arm. A plugin-less project is where the relative cost is largest: the 2026-08-17
    corpus note measured +3.4 % with the full Rails plugin list, because a larger base divides the same
    per-file cost down. So the plugin-less figure is the one to state for the population default-on newly

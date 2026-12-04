@@ -181,12 +181,12 @@ jobs:
           print(f'Dynamic (opaque): {s[\"dynamic_opaque_count\"]}')
           " || true
 
-  # ── ADR-103 WD13 effect-collection budget (#409, advisory) ────────
+  # ── ADR-103 WD19 effect-collection regression band (#409, #3664) ──
   #
-  # The graduation criterion for effects-default-on is that WD13's "≤ ~5 % wall
-  # / RSS on mastodon" still holds AT THE RELEASE: the original figures were
-  # measured when only opted-in projects paid the cost, and default-on changes
-  # the population the budget has to hold for.
+  # WD19 replaced WD13's "≤ ~5 % wall / RSS on mastodon" budget, which no run
+  # ever met, with a documented cost (about +8 % wall, +9 % RSS on this
+  # plugin-less configuration). This job fails when either metric's median
+  # delta exceeds 12 % and the arms' ranges are separated.
   #
   # Its own job rather than a step in `sweep`, because that job restores a warm
   # analysis cache across weekly runs — exactly what a cold cost measurement
@@ -231,6 +231,9 @@ jobs:
           git -C /tmp/mastodon sparse-checkout set app lib config
 
       - name: Measure effects on vs off
+        # `shell: bash` runs the step with `-eo pipefail`. Without it, the
+        # pipeline's status is tee's and `--gate` can never fail the job.
+        shell: bash
         run: |
           bundle exec ruby tool/effect_budget.rb \
             --target /tmp/mastodon \

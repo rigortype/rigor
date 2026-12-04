@@ -2,6 +2,7 @@
 
 require "digest"
 require_relative "../typing_state"
+require_relative "../analysis/dependency_recorder"
 
 require_relative "access_denied_error"
 require_relative "../rooted_glob"
@@ -90,16 +91,26 @@ module Rigor
 
       # Records `entry` in the attributing sink, if one is installed, and touches {SINK} on the calling fiber's typing
       # state and on the installing fiber's (ADR-129 WD3, #2814).
+      #
+      # ADR-134 WD6 (#3200) — the row is also filed into every ADR-84 capture window open on either state
+      # ({Analysis::DependencyRecorder.boundary_read}), sink or no sink, so an answer a window computed carries the
+      # plugin reads it made, and a later hit hands them on as reads made where it is served
+      # ({Analysis::DependencyRecorder.replay} calls this for each).
       def self.attribute(entry)
         state = TypingState.current
         state.touch(SINK)
-        sink, owner = Thread.current.thread_variable_get(ATTRIBUTION_KEY)
+        sink, owner = installed
+        Analysis::DependencyRecorder.boundary_read(entry, state, owner)
         return nil if sink.nil?
 
         owner.touch(SINK)
         sink.push(entry)
         nil
       end
+
+      # @return the sink {.attributing} installed on this thread and the typing state of the fiber that installed
+      #   it, as a frozen pair, or nil when none is installed.
+      def self.installed = Thread.current.thread_variable_get(ATTRIBUTION_KEY)
 
       attr_reader :policy, :plugin_id
 

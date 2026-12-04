@@ -55,6 +55,33 @@ RSpec.describe "plugin attribution sinks as typing-state Resources (#2814)" do
     it "leaves a capture around plugin-free work unrefused (control)" do
       expect(described_class.attributing([]) { refused_around { File.read(path) } }).to be(false)
     end
+
+    # ADR-134 WD6 (#3200) — a return-memo hit appends its entry's boundary rows to the sink, which a `type_of` memo
+    # hit around it would skip as it would skip a live read.
+    it "refuses a capture open around a replay of a read set that holds a boundary row" do
+      recorder = Rigor::Analysis::DependencyRecorder
+      stored = nil
+      recorder.record_for("/app/first.rb") { _, stored = recorder.capture { boundary.read_file(path) } }
+      reads = []
+      refused = nil
+      described_class.attributing(reads) do
+        recorder.record_for("/app/second.rb") { refused = refused_around { recorder.replay(stored) } }
+      end
+
+      expect(refused).to be(true)
+      expect(reads).to eq(stored.boundary)
+    end
+
+    it "leaves a capture around a replay of a read set with no boundary row unrefused (control)" do
+      recorder = Rigor::Analysis::DependencyRecorder
+      stored = recorder::ReadSet.new(reads: Set[["/app/dep.rb", "Dep#x"]].freeze, missing: Set[].freeze)
+      refused = nil
+      described_class.attributing([]) do
+        recorder.record_for("/app/second.rb") { refused = refused_around { recorder.replay(stored) } }
+      end
+
+      expect(refused).to be(false)
+    end
   end
 
   describe Rigor::Analysis::RunDisclosureCredit do

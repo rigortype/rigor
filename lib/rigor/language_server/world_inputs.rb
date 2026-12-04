@@ -16,11 +16,13 @@ module Rigor
       # the ones the listing saw, and the listing need not be taken again. The survey says nothing about a file's
       # bytes: an edit moves no directory, and the holder validates the files it listed by their own stat.
       #
-      # A survey is trusted only once it is settled: every directory's modification time lies in a second before
-      # the one the survey was taken in. A directory changed in the survey's own second may be changed again in it
-      # without moving a timestamp the filesystem keeps to the second, or to a coarser tick than the clock (ADR-87,
-      # #1586), so such a survey answers "moved" and the holder lists again. `cache.validation: digest` trusts no
-      # survey.
+      # A survey is trusted only once it is settled: every directory's modification time and change time lie at
+      # least one whole second before the second the survey was taken in. A directory changed nearer the survey
+      # than that may be changed again without moving a timestamp the filesystem keeps to the second, to two
+      # seconds (FAT) or to a coarser tick than the clock (ADR-87, #1586), so such a survey answers "moved" and the
+      # holder lists again. The change time is held to the same rule because a tool that restores a directory's
+      # modification time after writing into it leaves only the change time to show the write.
+      # `cache.validation: digest` trusts no survey.
       #
       # The walk is the one `Dir.glob`'s `**/` makes: hidden directories and symlinked directories below the root
       # are not entered. Each directory is stat-ed before its children are read, so a directory created during the
@@ -59,10 +61,10 @@ module Rigor
           [stat.ino, Cache::FileDigest.ns_of(stat.mtime), Cache::FileDigest.ns_of(stat.ctime)].freeze
         end
 
-        # Whether a directory last modified at `mtime_ns` can be trusted by a survey taken at `instant_ns`: only
-        # when the modification lies in an earlier second.
-        def self.settled?(mtime_ns, instant_ns)
-          mtime_ns / NANOSECONDS < instant_ns / NANOSECONDS
+        # Whether a directory time `time_ns` (its modification or its change) can be trusted by a survey taken at
+        # `instant_ns`: only when a whole second lies between its second and the survey's.
+        def self.settled?(time_ns, instant_ns)
+          (time_ns / NANOSECONDS) + 1 < instant_ns / NANOSECONDS
         end
 
         def initialize(root, kind, tuples, instant)
@@ -80,7 +82,8 @@ module Rigor
           return false unless Cache::Descriptor::FileEntry.kind_of(@root) == @kind
 
           @tuples.all? do |dir, tuple|
-            self.class.settled?(tuple[1], @instant) && self.class.tuple(dir) == tuple
+            self.class.settled?(tuple[1], @instant) && self.class.settled?(tuple[2], @instant) &&
+              self.class.tuple(dir) == tuple
           end
         rescue SystemCallError
           false
@@ -113,18 +116,20 @@ module Rigor
         #
         # - `paths`, the configured files as they were listed: a file added under a configured path, or removed
         #   from one, is seen.
-        # - `signatures`, the records of the project's signature files ({WorldWatch.signature_records}): edited,
-        #   added or removed.
+        # - `environment` and `signatures`: the environment, and the pair of an environment and the records of
+        #   the project's signature files taken before it was built ({WorldWatch.signature_records}): edited, added
+        #   or removed. Two threads can each build an environment, so the pair is published as one object and is
+        #   only believed for the environment it names; a pair that names another one is an input that moved.
         # - `project_scan`, for every file a loaded plugin read, probed or listed through its
         #   {Plugin::IoBoundary}: the boundaries' own rows, validated as `rigor check` validates them
         #   ({Cache::Descriptor#fresh?}).
         #
         # It is asked once per {Cache::FileDigest} run, under the run's premise that the filesystem is stable: a
         # second question in the same run answers true without looking. Outside a run it opens one.
-        def fresh?(configuration, paths, signatures, project_scan)
+        def fresh?(configuration, paths, environment, signatures, project_scan)
           unless Cache::FileDigest.run?
             return Cache::FileDigest.with_run(strict: configuration.cache_validation_strict?) do
-              fresh?(configuration, paths, signatures, project_scan)
+              fresh?(configuration, paths, environment, signatures, project_scan)
             end
           end
 
@@ -133,7 +138,7 @@ module Rigor
 
           @asked_at = instant
           return false if paths && !paths_listed?(configuration, paths)
-          return false if signatures && !signatures_fresh?(configuration, signatures)
+          return false if environment && !environment_signatures_fresh?(configuration, environment, signatures)
 
           plugins = project_scan&.plugin_registry&.plugins
           plugins.nil? || plugin_rows_fresh?(plugins)
@@ -162,6 +167,11 @@ module Rigor
           listed = paths == Analysis::PathExpansion.configured_files(configuration)
           @paths = (HeldPaths.new(configuration, paths, surveys) if listed && surveys.all?)
           listed
+        end
+
+        def environment_signatures_fresh?(configuration, environment, signatures)
+          built, records = signatures
+          built.equal?(environment) && signatures_fresh?(configuration, records)
         end
 
         # Whether the signature files an environment was built from are the ones on disk now: the files listed now

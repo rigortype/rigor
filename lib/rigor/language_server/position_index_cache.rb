@@ -187,17 +187,26 @@ module Rigor
       end
 
       # The project's own signature files: every `.rbs` under a signature root that is a directory, and a root that
-      # is a file as it is spelled. A root that does not exist lists nothing, and is seen once it lists a file.
+      # is a file. A root that does not exist lists nothing, and is seen once it lists a file. Each file is listed
+      # once, by its real path, however many roots reach it (`sig` beside `sig/deep`, `./sig` or `sig/a.rbs`): the
+      # records are keyed by path, and a listing that named one file twice would never match them.
       def self.signature_files(configuration)
-        Environment.project_signature_root_candidates(configuration.signature_paths).flat_map do |root|
+        listed = Environment.project_signature_root_candidates(configuration.signature_paths).flat_map do |root|
           File.file?(root) ? [root.to_s] : RootedGlob.glob(root, "**/*.rbs")
         end
+        listed.map { |path| real_path(path) }.uniq
+      end
+
+      def self.real_path(path)
+        File.realpath(path)
+      rescue SystemCallError
+        File.expand_path(path)
       end
 
       # Issue #3634 — whether the inputs of a built world that no token member carries are the ones on disk now
       # ({Inputs#fresh?}). Called from the dispatch thread.
-      def inputs_fresh?(configuration, paths, signatures, project_scan)
-        @inputs.fresh?(configuration, paths, signatures, project_scan)
+      def inputs_fresh?(configuration, paths, environment, signatures, project_scan)
+        @inputs.fresh?(configuration, paths, environment, signatures, project_scan)
       end
 
       # Lets go of the last token, which holds the environment and the project scan it was read under. The stat

@@ -122,10 +122,12 @@ The server keeps, per open document, the parse of the document's current buffer 
   configured paths, the signature roots, a plugin row over `**/` and one name pattern) the server holds the
   inode, modification time and change time of every directory the listing entered, taken before the listing. An
   entry added to a directory, removed from it or renamed in it moves the directory's times, so while every held
-  tuple stands the names are the ones listed and no directory is read. A held tuple MUST NOT be trusted when the
-  directory's modification time is not in a second before the one the tuples were taken in: a second change in
-  that second need not move a timestamp the filesystem keeps coarser than the clock
-  ([#1586](https://github.com/rigortype/rigor/issues/1586)), so the listing is taken again. Under
+  tuple stands the names are the ones listed and no directory is read. A held tuple MUST NOT be trusted unless
+  the directory's modification time and change time both lie at least one whole second before the second the
+  tuples were taken in: a later change need not move a timestamp the filesystem keeps to one or two seconds, or
+  to a tick coarser than the clock ([#1586](https://github.com/rigortype/rigor/issues/1586)), and a tool that
+  restores a modification time leaves only the change time to show its write. Otherwise the listing is taken
+  again. Under
   `cache.validation: digest` no tuple is trusted. The tuples say nothing about a file's bytes: every signature
   file, every file a plugin read and every file a plugin's `:stat` row listed is still validated by its own
   stat on every request. A plugin row of any other pattern is validated in full on every request.

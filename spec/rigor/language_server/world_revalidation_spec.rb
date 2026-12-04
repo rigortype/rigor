@@ -20,8 +20,9 @@ require "rigor-activerecord"
 # - for an edit that moves a definer, `Reflection.method_definers`' targets through the same fold view.
 #
 # Every edit changes its file's size, so no example depends on a timestamp's resolution. Every directory of the
-# fixture is aged an hour, so the survey a warm server holds is settled and the listing tier is what each edit has
-# to get through: a request with nothing moved reads no directory.
+# fixture is aged an hour and every request's clock runs five seconds ahead (ageing a directory sets its change
+# time to now, and a survey trusts no time nearer than a second), so the survey a warm server holds is settled and
+# the listing tier is what each edit has to get through: a request with nothing moved reads no directory.
 RSpec.describe "LSP world revalidation with no client notification" do
   let(:dir) { File.realpath(Dir.mktmpdir("rigor-lsp-world-")) }
   let(:main_path) { File.join(dir, "lib", "main.rb") }
@@ -65,6 +66,9 @@ RSpec.describe "LSP world revalidation with no client notification" do
     write("sig/deep/keep.rbs", "class DeepKeep\nend\n")
     write("config/initializers/keep.rb", "KEEP = 1\n")
     age_directories
+    allow(Rigor::Cache::FileDigest).to receive(:now_ns).and_wrap_original do |clock|
+      clock.call + 5_000_000_000
+    end
   end
 
   def age_directories(at = Time.now - 3600)
@@ -89,14 +93,14 @@ RSpec.describe "LSP world revalidation with no client notification" do
 
   def uri_of(rel) = "file://#{File.join(dir, rel)}"
 
-  def configuration
-    Rigor::Configuration.new("paths" => %w[lib app more], "signature_paths" => ["sig"],
+  def configuration(signature_paths = ["sig"])
+    Rigor::Configuration.new("paths" => %w[lib app more], "signature_paths" => signature_paths,
                              "plugins" => ["rigor-activerecord"])
   end
 
-  def build_server
+  def build_server(config = configuration)
     table = Rigor::LanguageServer::BufferTable.new
-    context = Rigor::LanguageServer::ProjectContext.new(configuration: configuration)
+    context = Rigor::LanguageServer::ProjectContext.new(configuration: config)
     hover = Rigor::LanguageServer::HoverProvider.new(buffer_table: table, project_context: context)
     server = Rigor::LanguageServer::Server.new(buffer_table: table, project_context: context, log: ->(_) {},
                                                hover_provider: hover)
@@ -314,15 +318,62 @@ RSpec.describe "LSP world revalidation with no client notification" do
       expect(hover_type(server, :greeted)).not_to eq("String")
     end
 
-    it "takes a modification in the survey's own second as unsettled, and an earlier one as settled" do
+    it "takes a time as settled only when a whole second lies between its second and the survey's" do
       survey = Rigor::LanguageServer::WorldWatch::TreeSurvey
       second = 1_000_000_000
 
-      expect(survey.settled?(41 * second, (42 * second) + 1)).to be(true)
-      expect(survey.settled?((41 * second) + 999_999_999, 42 * second)).to be(true)
+      expect(survey.settled?(40 * second, 42 * second)).to be(true)
+      expect(survey.settled?((40 * second) + 999_999_999, 42 * second)).to be(true)
+      expect(survey.settled?(41 * second, (42 * second) + 999_999_999)).to be(false)
+      expect(survey.settled?((41 * second) + 999_999_999, 42 * second)).to be(false)
       expect(survey.settled?(42 * second, (42 * second) + 500_000_000)).to be(false)
-      expect(survey.settled?((42 * second) + 1, (42 * second) + 2)).to be(false)
       expect(survey.settled?(43 * second, 42 * second)).to be(false)
+    end
+
+    # A directory whose modification time is old and whose change time is not: what `age_directories` leaves, and
+    # what a tool that restores modification times leaves. Without the clock running ahead it is not settled.
+    it "does not trust a survey while a directory's change time is within a second of it" do
+      allow(Rigor::Cache::FileDigest).to receive(:now_ns).and_call_original
+      context = Rigor::LanguageServer::ProjectContext.new(configuration: Rigor::Configuration.new("paths" => %w[more]))
+      2.times { context.world_token }
+      globs = counted(Dir, :glob)
+
+      context.world_token
+
+      expect(globs.call).to be > 0
+    end
+
+    # The modification time is put back after the write, so the change time is all that shows it.
+    it "sees a file added to a directory whose modification time was restored afterwards" do
+      server, = warm_server(:greeted)
+      context = server.project_context
+      environment = context.environment
+      stat = File.stat(File.join(dir, "more"))
+
+      write("more/child_more.rb", "class Child\n  def greet = 1\nend\n")
+      File.utime(stat.atime, stat.mtime, File.join(dir, "more"))
+      expect(File.stat(File.join(dir, "more")).mtime).to eq(stat.mtime)
+      hover_type(server, :greeted)
+
+      expect(context.environment.equal?(environment)).to be(false)
+    end
+
+    it "holds a directory's inode, modification time and change time" do
+      stat = File.stat(File.join(dir, "more"))
+      tuple = Rigor::LanguageServer::WorldWatch::TreeSurvey.tuple(File.join(dir, "more"))
+      nanoseconds = ->(time) { (time.tv_sec * 1_000_000_000) + time.tv_nsec }
+
+      expect(tuple).to eq([stat.ino, nanoseconds.call(stat.mtime), nanoseconds.call(stat.ctime)])
+    end
+
+    it "does not follow a symlinked directory, so a cycle ends the walk" do
+      File.symlink(File.join(dir, "more"), File.join(dir, "more/deep/loop"))
+      survey = Rigor::LanguageServer::RequestScope.run(configuration) do
+        Rigor::LanguageServer::WorldWatch::TreeSurvey.take("more")
+      end
+
+      expect(survey.nil?).to be(false)
+      expect(survey.instance_variable_get(:@tuples).keys).to contain_exactly("more", "more/deep")
     end
 
     # The survey must watch every directory the listing reads: one it missed could gain a file unseen.
@@ -349,7 +400,7 @@ RSpec.describe "LSP world revalidation with no client notification" do
       plugin = Object.new.tap { |fake| fake.instance_variable_set(:@io_boundary, boundary) }
       scan = Struct.new(:plugin_registry).new(Struct.new(:plugins).new([plugin]))
       watch = Rigor::LanguageServer::WorldWatch.new
-      fresh = -> { watch.inputs_fresh?(configuration, nil, nil, scan) }
+      fresh = -> { watch.inputs_fresh?(configuration, nil, nil, nil, scan) }
 
       expect(fresh.call).to be(true)
       globs = counted(Dir, :glob)
@@ -386,6 +437,23 @@ RSpec.describe "LSP world revalidation with no client notification" do
       context.world_token
 
       expect(globs.call).to be > 0
+    end
+  end
+
+  # PR #3661 review M1 — a signature file two roots reach is listed once, so the listing matches the records, which
+  # are keyed by path. Listed twice, it never did, and every request rebuilt the world.
+  [%w[sig sig/deep], %w[sig sig], %w[sig ./sig], %w[sig sig/factory.rbs]].each do |roots|
+    it "keeps one environment over idle requests when the signature roots are #{roots.join(' and ')}" do
+      server = build_server(configuration(roots))
+      context = server.project_context
+      hover_type(server, :nick)
+      environment = context.environment
+      builds = counted(Rigor::Inference::ScopeIndexer, :index)
+
+      3.times { hover_type(server, :nick) }
+
+      expect(context.environment.equal?(environment)).to be(true)
+      expect(builds.call).to eq(0)
     end
   end
 

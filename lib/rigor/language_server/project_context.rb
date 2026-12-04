@@ -413,21 +413,23 @@ module Rigor
       # Called on the dispatch thread, so the reset is settled here: left to the next entry into the cache
       # ({#settle_world_reset}), it would drop the index this request is about to build under the new world.
       def revalidate_world(configuration)
-        return if @world_watch.inputs_fresh?(configuration, @discovery_paths, @signatures, @project_scan)
+        return if @world_watch.inputs_fresh?(configuration, @discovery_paths, @environment, @signatures, @project_scan)
 
         reset_world
         settle_world_reset
       end
 
       # The stat records of the signature files are taken before the environment reads them, so a file written
-      # while the environment was built reads as moved.
+      # while the environment was built reads as moved. They are published as one object with the environment they
+      # belong to: two threads can each build one, and the revalidation believes the records only for the
+      # environment that won.
       def build_environment
         records = WorldWatch.signature_records(@configuration)
         # Issue #1700 — the features are the configured paths' files overlaid with the open buffers; {#note_buffers}
         # rebuilds the environment when an edit or a save changes the set.
         features = (@environment_features = required_features)
         environment = ProjectEnvironment.for_scan(@configuration, project_scan, cache_store, features)
-        @signatures = records
+        @signatures = [environment, records].freeze
         environment
       end
 

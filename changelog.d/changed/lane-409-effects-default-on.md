@@ -1,0 +1,8 @@
+- **[effects]** Effect collection and the envelope check are on by default, so a `.rigor.yml` with no `effects:` key behaves as `effects: {}` and `effects: false` opts out. ([#3690](https://github.com/rigortype/rigor/pull/3690))
+  - A project carrying `%a{pure}` or `%a{rigor:v1:effect …}` in its own signatures has those bounds checked from the first run after the upgrade; write `effects: false` to keep them as documentation. Collection adds no other `rigor check` diagnostic.
+  - The envelope check cannot fail on a label a plugin supplies (`io.db.*`, `cache.*`, `job.enqueue`, `email.send`); `rigor effects check` against a committed snapshot is where those are enforced (ADR-103 WD17).
+  - Collection costs about +8 % wall time and +9 % peak memory on a project with no plugins (Mastodon in CI, ADR-103 WD19), less where plugins already do more work per file. At gitlab scale the effect-graph closure takes about 1.34 s against the 1 s the design aimed for; [#424](https://github.com/rigortype/rigor/issues/424) tracks it.
+  - `effect.annotations-unchecked` is retired and never fires: the state it reported, annotations with no `effects:` block, now collects and checks. A `disable:` entry or `# rigor:disable` token naming it still loads and can be removed.
+  - The `effects-on-by-default` bleeding-edge feature has graduated; a `bleeding_edge:` list naming it still loads and changes nothing.
+  - `rigor sig-gen` still writes `%a{pure}` only under an `effects:` block written in `.rigor.yml`, and `rigor lsp` still collects only under `effects.lsp: true`.
+  - A `key?` guard with a computed key now withholds `call.possible-nil-receiver` on the guarded read when effect collection is on too; before this change an opted-in project still got that report.

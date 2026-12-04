@@ -47,6 +47,28 @@ RSpec.describe Rigor::Inference::MemoAudit, ".key_audit" do
     expect(mismatches.first.backtrace.first).to include("memo_audit_key_audit_spec.rb")
   end
 
+  # #3674 — ReadAudit's `MemoHook` stays prepended once any read audit ran, so its frames sit between the miss site and
+  # the audit's own: the crash row still names the miss site, with the read audit off or running.
+  describe "under ReadAudit's prepended MemoHook" do
+    before { Rigor::ReadAudit.install! }
+
+    def first_frame = mismatches.first.backtrace.first
+
+    it "names the miss site while the read audit is off" do
+      typer.with_yield_value_type(value) { audit.key_audit("probe") { read_yield } }
+
+      expect(first_frame).to include("memo_audit_key_audit_spec.rb")
+    end
+
+    it "names the miss site while a read audit runs" do
+      Rigor::ReadAudit.audit(sites: false) do
+        typer.with_yield_value_type(value) { audit.key_audit("probe") { read_yield } }
+      end
+
+      expect(first_frame).to include("memo_audit_key_audit_spec.rb")
+    end
+  end
+
   it "accepts a Frame the key read through key_frame" do
     typer.with_yield_value_type(value) do
       key = audit.key { [state.key_frame(yield_slot)] }

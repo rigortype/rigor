@@ -237,12 +237,12 @@ module Rigor
 
       private
 
-      # STDIN is read frame-by-frame via the gem's `Io::Reader`; STDOUT is wrapped in `SynchronizedWriter` so
+      # STDIN is read frame-by-frame by `FrameReader`; STDOUT is wrapped in `SynchronizedWriter` so
       # concurrent writes from the main dispatch thread + the Debouncer's async threads don't interleave frames. The
       # Loop runs until either STDIN hits EOF or `server.exited?`; the process then exits with the server's recorded
       # code (0 after a clean shutdown+exit, 1 otherwise). With a wire log, both directions are logged inside the lock.
       def serve(config_path:, log:)
-        reader = ::LanguageServer::Protocol::Transport::Io::Reader.new($stdin)
+        reader = LanguageServer::FrameReader.new($stdin)
         frame_writer = ::LanguageServer::Protocol::Transport::Io::Writer.new($stdout)
         if log
           reader = WireLogReader.new(reader, log)

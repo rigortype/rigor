@@ -27,9 +27,11 @@ module Rigor
     #
     # Both apply only once the server is initialized; any other request or notification is dispatched as before.
     #
-    # JSON parse errors at the framing boundary surface as an LSP `ParseError` (-32700) response with
-    # `id: null` per JSON-RPC spec § 5.1, written after the messages read before the malformed frame are
-    # handled. Reading stops at the parse error, as it stops at EOF.
+    # A frame {FrameReader} could not parse (no `Content-Length`, a body that is not JSON) is answered in its place
+    # with `ParseError` (-32700) and `id: null` per JSON-RPC spec § 5.1, and a message that is not a JSON object with
+    # `InvalidRequest` (-32600), as is an object that is neither a request, a notification nor a response, or whose `id`
+    # is an object or an array; reading goes on (#3521). Whatever ends the reader, the messages read before it are
+    # handled first, and an exception it raised is then raised from {#run}.
     class Loop
       ERROR_REQUEST_CANCELLED = -32_800
       ERROR_CONTENT_MODIFIED  = -32_801
@@ -51,10 +53,13 @@ module Rigor
       EndOfInput = Struct.new(:error)
       private_constant :EndOfInput
 
-      def initialize(reader:, writer:, server:)
+      # @param log — receives one line per exception a handler raised (#3521). Defaults to `warn`: the server's
+      #   STDERR, which the wire log captures.
+      def initialize(reader:, writer:, server:, log: ->(message) { warn "rigor-lsp: #{message}" })
         @reader = reader
         @writer = writer
         @server = server
+        @log = log
       end
 
       def run
@@ -78,10 +83,15 @@ module Rigor
 
       def start_reader(inbox)
         thread = Thread.new do
-          @reader.read { |message| inbox << message }
-          inbox << EndOfInput.new(nil)
-        rescue StandardError => e
-          inbox << EndOfInput.new(e)
+          failure = nil
+          begin
+            @reader.read { |message| inbox << message }
+          rescue Exception => e # rubocop:disable Lint/RescueException -- {#finish} raises it on the loop's thread
+            failure = e
+          ensure
+            # Always queued, so the loop never waits on a reader that is gone (#3521).
+            inbox << EndOfInput.new(failure)
+          end
         end
         thread.report_on_exception = false
         thread
@@ -131,21 +141,54 @@ module Rigor
       end
 
       def handle(message, pending, cancelled)
+        return reject(message) unless message.is_a?(Hash)
+
         method = message[:method]
         params = message[:params]
         id = message[:id]
-        # A response to a request the server sent (`window/showDocument`, #2728): nothing waits on it.
-        return if method.nil? && !id.nil?
+        return invalid_request(id, "`id` must be an Integer or a String") if id.is_a?(Hash) || id.is_a?(Array)
+
+        if method.nil?
+          # A response to a request the server sent (`window/showDocument`, #2728): JSON-RPC never answers one.
+          return if message.key?(:result) || message.key?(:error)
+
+          return invalid_request(id, "a message must carry a `method`, or a `result` or `error` as a response")
+        end
 
         unless id.nil?
           error = withheld(message, pending, cancelled.delete(id))
           return @writer.write(id: id, error: error) if error && @server.state == :initialized
         end
 
-        result = @server.dispatch(method, params)
+        result = dispatch(method, params)
         return if id.nil? # notification — no response.
 
         write_response(id, result)
+      end
+
+      # Issue #3521: an exception a handler or provider raises ends only the message that raised it. A request
+      # answers `InternalError` (-32603); a notification is dropped. Either way the exception is logged. Only the
+      # dispatch is covered, so a failing writer still ends the loop, and only `StandardError`, so a signal or `exit`
+      # still ends the process.
+      def dispatch(method, params)
+        @server.dispatch(method, params)
+      rescue StandardError => e
+        @log.call("#{method} raised #{e.class}: #{e.message}\n  #{Array(e.backtrace).first(5).join("\n  ")}")
+        { error: { code: Server::ERROR_INTERNAL_ERROR, message: "#{method}: #{e.message}" } }
+      end
+
+      # Issue #3521: a frame the reader could not parse answers its error, and a JSON value that is not an object
+      # (a batch included, which LSP does not use) answers InvalidRequest, both with `id: null`; the session goes on.
+      def reject(message)
+        return invalid_request(nil, "a message must be a JSON object") unless message.is_a?(FrameReader::Malformed)
+
+        @writer.write(id: nil, error: { code: message.code, message: message.message })
+      end
+
+      # Answers `InvalidRequest` under `id` when it is a valid id, else under `id: null`.
+      def invalid_request(id, reason)
+        id = nil unless id.is_a?(Integer) || id.is_a?(String)
+        @writer.write(id: id, error: { code: Server::ERROR_INVALID_REQUEST, message: reason })
       end
 
       # The error a queued request answers instead of running, or nil when it runs.
@@ -175,14 +218,11 @@ module Rigor
         document[:uri] if document.is_a?(Hash)
       end
 
-      # Reading stopped and every message read before it has been handled: a malformed frame is answered, any
-      # other reader failure is raised from {#run}, as it was when the loop read on its own thread.
+      # Reading stopped and every message read before it has been handled: a reader failure is raised from {#run}, as it
+      # was when the loop read on its own thread.
       def finish(end_of_input)
         error = end_of_input.error
-        return if error.nil?
-        raise error unless error.is_a?(JSON::ParserError)
-
-        @writer.write(id: nil, error: { code: Server::ERROR_PARSE_ERROR, message: error.message })
+        raise error unless error.nil?
       end
 
       # Maps the dispatcher's return value to a JSON-RPC response envelope. `Server#dispatch` returns one of

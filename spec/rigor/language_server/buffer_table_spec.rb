@@ -134,6 +134,27 @@ RSpec.describe Rigor::LanguageServer::BufferTable do
       expect(table[uri].bytes).to eq("resynced\n")
     end
 
+    it "keeps the mark through a range edit, which splices stale text, until a full-text change (#3521)" do
+      table.open(uri: uri, bytes: "x = 1\n", version: 1)
+      table.apply_changes(uri: uri, changes: [bad_change], version: 2)
+      marks = [table.desynchronized?(uri)]
+      range_edit = { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, text: "y" }
+      table.apply_changes(uri: uri, changes: [range_edit], version: 3)
+      marks << table.desynchronized?(uri)
+      table.apply_changes(uri: uri, changes: [{ text: "resynced\n" }], version: 4)
+      marks << table.desynchronized?(uri)
+
+      expect(marks).to eq([true, true, false])
+    end
+
+    it "marks a URI desynchronised on #desynchronize without touching its text" do
+      table.open(uri: uri, bytes: "x = 1\n", version: 1)
+      table.desynchronize(uri: uri, reason: "unreadable didChange")
+
+      expect([table.desynchronized?(uri), table.desynchronization_reason(uri), table[uri].bytes])
+        .to eq([true, "unreadable didChange", "x = 1\n"])
+    end
+
     it "clears the mark on a re-open" do
       table.open(uri: uri, bytes: "x = 1\n", version: 1)
       table.apply_changes(uri: uri, changes: [bad_change], version: 2)

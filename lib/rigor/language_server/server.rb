@@ -27,6 +27,10 @@ module Rigor
       ERROR_SERVER_NOT_INITIALIZED = -32_002
       ERROR_INVALID_REQUEST_AFTER_SHUTDOWN = -32_600
 
+      # A handler's params are not the shape the method takes (#3521); {#dispatch} answers it with InvalidParams.
+      class InvalidParams < StandardError; end
+      private_constant :InvalidParams
+
       # `TextDocumentSyncKind::Incremental = 2`: `didChange` carries range edits, which `IncrementalSync`
       # splices into the buffer the table already holds instead of re-sending — and re-parsing — the whole
       # document on every keystroke. The full-text entry form (a `contentChanges` entry with no `range`) stays
@@ -128,6 +132,11 @@ module Rigor
         return route(method, params) unless TYPED_REQUESTS.include?(method)
 
         RequestScope.run(@project_context&.configuration) { route(method, params) }
+      rescue InvalidParams => e
+        # Issue #3521: a request answers InvalidParams and the session goes on; the loop drops the answer to a
+        # notification, so the log line is all a malformed notification leaves.
+        @log.call("#{method}: #{e.message}")
+        rpc_error(ERROR_INVALID_PARAMS, e.message)
       end
 
       private
@@ -279,12 +288,12 @@ module Rigor
       # `languageId`, `version`, and the full initial `text`. Triggers a `publishDiagnostics` push when a
       # publisher is wired.
       def handle_did_open(params)
-        doc = params.fetch(:textDocument)
-        uri = doc.fetch(:uri)
+        doc = param(params, :textDocument)
+        uri = param(doc, :uri)
         @buffer_table.open(
           uri: uri,
-          bytes: doc.fetch(:text),
-          version: doc.fetch(:version)
+          bytes: param(doc, :text),
+          version: param(doc, :version)
         )
         note_buffers
         @publisher&.publish_for(uri)
@@ -297,20 +306,30 @@ module Rigor
       # `IncrementalSync`; the table keeps the last known-good text and flags the URI when a change cannot be
       # applied. Triggers `publishDiagnostics` either way: a desynchronised buffer publishes an EMPTY set,
       # which clears the markers instead of leaving stale ones on screen.
+      #
+      # Issue #3521: once the URI is known, a change that cannot be read (a missing `contentChanges` or `version`, or
+      # any exception while applying it) marks the URI desynchronised before the error is answered, so no later range
+      # edit splices into text the editor has moved past.
       def handle_did_change(params)
-        doc = params.fetch(:textDocument)
-        changes = params.fetch(:contentChanges)
-        return nil if changes.empty?
+        doc = param(params, :textDocument)
+        uri = param(doc, :uri)
+        begin
+          changes = param(params, :contentChanges)
+          return nil if changes.is_a?(Array) && changes.empty?
 
-        uri = doc.fetch(:uri)
-        @buffer_table.apply_changes(
-          uri: uri,
-          changes: changes,
-          version: doc.fetch(:version)
-        )
+          @buffer_table.apply_changes(uri: uri, changes: changes, version: param(doc, :version))
+        rescue StandardError => e
+          @buffer_table.desynchronize(uri: uri, reason: e.message)
+          publish_change(uri)
+          raise
+        end
+        publish_change(uri)
+        nil
+      end
+
+      def publish_change(uri)
         note_buffers
         @publisher&.publish_for(uri)
-        nil
       end
 
       # textDocument/didSave notification. Marks the buffer clean — the client has written it, so the held
@@ -322,7 +341,7 @@ module Rigor
       # buffer binding at all. Design: `docs/design/20260517-language-server.md` § "Whole-project publishes
       # on save".
       def handle_did_save(params)
-        uri = params.fetch(:textDocument).fetch(:uri)
+        uri = param(param(params, :textDocument), :uri)
         @buffer_table.save(uri: uri)
         note_buffers
         @publisher&.publish_project(uri)
@@ -335,12 +354,12 @@ module Rigor
       def handle_hover(params)
         return method_not_found("textDocument/hover") unless @hover_provider
 
-        doc = params.fetch(:textDocument)
-        pos = params.fetch(:position)
+        doc = param(params, :textDocument)
+        pos = param(params, :position)
         @hover_provider.provide(
-          uri: doc.fetch(:uri),
-          line: pos.fetch(:line),
-          character: pos.fetch(:character)
+          uri: param(doc, :uri),
+          line: param(pos, :line),
+          character: param(pos, :character)
         )
       end
 
@@ -374,8 +393,8 @@ module Rigor
         return method_not_found("textDocument/inlayHint") unless @inlay_hint_provider
 
         @inlay_hint_provider.provide(
-          uri: params.fetch(:textDocument).fetch(:uri),
-          range: params.fetch(:range),
+          uri: param(param(params, :textDocument), :uri),
+          range: param(params, :range),
           settings: effective_editor_settings
         )
       end
@@ -388,7 +407,7 @@ module Rigor
         context = params[:context]
         range = params[:range]
         @code_action_provider.provide(
-          uri: params.fetch(:textDocument).fetch(:uri),
+          uri: param(param(params, :textDocument), :uri),
           context: context.is_a?(Hash) ? context : {},
           range: range.is_a?(Hash) ? range : nil,
           versioned_edits: client_capability(:workspace, :workspaceEdit, :documentChanges) == true,
@@ -401,12 +420,12 @@ module Rigor
       def handle_definition(params)
         return method_not_found("textDocument/definition") unless @definition_provider
 
-        doc = params.fetch(:textDocument)
-        pos = params.fetch(:position)
+        doc = param(params, :textDocument)
+        pos = param(params, :position)
         @definition_provider.provide(
-          uri: doc.fetch(:uri),
-          line: pos.fetch(:line),
-          character: pos.fetch(:character),
+          uri: param(doc, :uri),
+          line: param(pos, :line),
+          character: param(pos, :character),
           link_support: client_capability(:textDocument, :definition, :linkSupport) == true
         )
       end
@@ -430,9 +449,9 @@ module Rigor
       def handle_prepare_rename(params)
         return method_not_found("textDocument/prepareRename") unless @rename_provider
 
-        pos = params.fetch(:position)
+        pos = param(params, :position)
         @rename_provider.prepare(
-          uri: params.fetch(:textDocument).fetch(:uri), line: pos.fetch(:line), character: pos.fetch(:character),
+          uri: param(param(params, :textDocument), :uri), line: param(pos, :line), character: param(pos, :character),
           versioned_edits: client_capability(:workspace, :workspaceEdit, :documentChanges) == true
         )
       end
@@ -442,10 +461,10 @@ module Rigor
       def handle_rename(params)
         return method_not_found("textDocument/rename") unless @rename_provider
 
-        pos = params.fetch(:position)
+        pos = param(params, :position)
         @rename_provider.rename(
-          uri: params.fetch(:textDocument).fetch(:uri), line: pos.fetch(:line), character: pos.fetch(:character),
-          new_name: params.fetch(:newName),
+          uri: param(param(params, :textDocument), :uri), line: param(pos, :line), character: param(pos, :character),
+          new_name: param(params, :newName),
           versioned_edits: client_capability(:workspace, :workspaceEdit, :documentChanges) == true
         )
       end
@@ -500,9 +519,9 @@ module Rigor
       def handle_selection_range(params)
         return method_not_found("textDocument/selectionRange") unless @selection_range_provider
 
-        doc = params.fetch(:textDocument)
-        positions = params.fetch(:positions)
-        @selection_range_provider.provide(doc.fetch(:uri), positions)
+        doc = param(params, :textDocument)
+        positions = param(params, :positions)
+        @selection_range_provider.provide(param(doc, :uri), positions)
       end
 
       # textDocument/foldingRange REQUEST. Routes to the folding-range provider when wired; `MethodNotFound`
@@ -510,8 +529,8 @@ module Rigor
       def handle_folding_range(params)
         return method_not_found("textDocument/foldingRange") unless @folding_range_provider
 
-        doc = params.fetch(:textDocument)
-        @folding_range_provider.provide(doc.fetch(:uri))
+        doc = param(params, :textDocument)
+        @folding_range_provider.provide(param(doc, :uri))
       end
 
       # textDocument/signatureHelp REQUEST. Routes to the signature-help provider when wired; `MethodNotFound`
@@ -519,13 +538,13 @@ module Rigor
       def handle_signature_help(params)
         return method_not_found("textDocument/signatureHelp") unless @signature_help_provider
 
-        doc = params.fetch(:textDocument)
-        pos = params.fetch(:position)
+        doc = param(params, :textDocument)
+        pos = param(params, :position)
         context = params[:context]
         @signature_help_provider.provide(
-          uri: doc.fetch(:uri),
-          line: pos.fetch(:line),
-          character: pos.fetch(:character),
+          uri: param(doc, :uri),
+          line: param(pos, :line),
+          character: param(pos, :character),
           context: context
         )
       end
@@ -535,13 +554,13 @@ module Rigor
       def handle_completion(params)
         return method_not_found("textDocument/completion") unless @completion_provider
 
-        doc = params.fetch(:textDocument)
-        pos = params.fetch(:position)
+        doc = param(params, :textDocument)
+        pos = param(params, :position)
         context = params[:context] || {}
         @completion_provider.provide(
-          uri: doc.fetch(:uri),
-          line: pos.fetch(:line),
-          character: pos.fetch(:character),
+          uri: param(doc, :uri),
+          line: param(pos, :line),
+          character: param(pos, :character),
           trigger_character: context[:triggerCharacter]
         )
       end
@@ -551,16 +570,16 @@ module Rigor
       def handle_document_symbol(params)
         return method_not_found("textDocument/documentSymbol") unless @document_symbol_provider
 
-        doc = params.fetch(:textDocument)
-        @document_symbol_provider.provide(doc.fetch(:uri))
+        doc = param(params, :textDocument)
+        @document_symbol_provider.provide(param(doc, :uri))
       end
 
       # textDocument/didClose. Drops the buffer table entry AND publishes an empty diagnostic set so clients
       # clear inline markers — per LSP spec § "publishDiagnostics" the standard way to indicate "no
       # diagnostics remain for this URI".
       def handle_did_close(params)
-        doc = params.fetch(:textDocument)
-        uri = doc.fetch(:uri)
+        doc = param(params, :textDocument)
+        uri = param(doc, :uri)
         @buffer_table.close(uri: uri)
         note_buffers
         @publisher&.publish_empty(uri)
@@ -605,6 +624,16 @@ module Rigor
           acc[File.expand_path(path)] = entry.bytes if path&.end_with?(".rb") && entry
         end
         @project_context.note_buffers(sources)
+      end
+
+      # The member `key` of the params object `container`. Raises {InvalidParams} when `container` is not an object or
+      # has no such member, so a malformed message is answered instead of ending the session (#3521).
+      def param(container, key)
+        unless container.is_a?(Hash) && container.key?(key)
+          raise InvalidParams, "params: expected an object with `#{key}`"
+        end
+
+        container[key]
       end
 
       def method_not_found(method)

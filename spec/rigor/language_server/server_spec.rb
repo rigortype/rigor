@@ -48,6 +48,81 @@ RSpec.describe Rigor::LanguageServer::Server do
     end
   end
 
+  describe "params that are not the method's shape (#3521)" do
+    it "answers InvalidParams for a member that is not an object, and logs the method" do
+      logged = []
+      server = described_class.new(log: ->(message) { logged << message })
+      server.dispatch("initialize", {})
+
+      result = server.dispatch("textDocument/didSave", { textDocument: "x" })
+
+      expect(result.dig(:error, :code)).to eq(described_class::ERROR_INVALID_PARAMS)
+      expect(logged).to eq(["textDocument/didSave: params: expected an object with `uri`"])
+    end
+
+    it "answers InvalidParams naming a missing member" do
+      server = described_class.new(log: ->(_) {})
+      server.dispatch("initialize", {})
+
+      result = server.dispatch("textDocument/didChange", { textDocument: { uri: "file:///a.rb", version: 2 } })
+
+      expect(result).to eq(error: { code: described_class::ERROR_INVALID_PARAMS,
+                                    message: "params: expected an object with `contentChanges`" })
+    end
+  end
+
+  # Issue #3521: a didChange the server cannot read leaves the held text behind the editor's, so it marks the URI
+  # desynchronised; a later range edit must not splice into the stale text as if it were current.
+  describe "a didChange the server cannot read" do
+    let(:uri) { "file:///a.rb" }
+
+    # Each publish the server asks for, so a change it could not read is seen to clear the document's diagnostics.
+    let(:publishes) { [] }
+    let(:publisher) do
+      publishes = self.publishes
+      Class.new do
+        define_method(:publish_for) { |uri| publishes << uri }
+        def announce_config_warnings(*) = nil
+        def cancel_pending(*) = nil
+      end.new
+    end
+
+    def after_change(params)
+      table = Rigor::LanguageServer::BufferTable.new
+      server = described_class.new(buffer_table: table, publisher: publisher, log: ->(_) {})
+      server.dispatch("initialize", {})
+      server.dispatch("textDocument/didOpen",
+                      { textDocument: { uri: uri, languageId: "ruby", version: 1, text: "abc\n" } })
+      publishes.clear
+      result = server.dispatch("textDocument/didChange", params)
+      [table[uri].bytes, table[uri].version, table.desynchronized?(uri), result&.dig(:error, :code)]
+    end
+
+    [nil, 5, true, {}].each do |changes|
+      it "marks the buffer desynchronised for contentChanges #{changes.inspect}, keeping its text" do
+        expect(after_change({ textDocument: { uri: uri, version: 2 }, contentChanges: changes }))
+          .to eq(["abc\n", 1, true, nil])
+      end
+    end
+
+    it "marks the buffer desynchronised, publishes it, and answers InvalidParams when contentChanges is missing" do
+      expect(after_change({ textDocument: { uri: uri, version: 2 } }))
+        .to eq(["abc\n", 1, true, described_class::ERROR_INVALID_PARAMS])
+      expect(publishes).to eq([uri])
+    end
+
+    it "marks the buffer desynchronised and answers InvalidParams when the version is missing" do
+      expect(after_change({ textDocument: { uri: uri }, contentChanges: [{ text: "new\n" }] }))
+        .to eq(["abc\n", 1, true, described_class::ERROR_INVALID_PARAMS])
+    end
+
+    it "leaves the buffer as it is for an empty contentChanges" do
+      expect(after_change({ textDocument: { uri: uri, version: 2 },
+                            contentChanges: [] })).to eq(["abc\n", 1, false, nil])
+      expect(publishes).to be_empty
+    end
+  end
+
   describe "state-violation errors" do
     it "returns ServerNotInitialized (-32002) for non-initialize methods before initialize" do
       result = server.dispatch("textDocument/hover", {})

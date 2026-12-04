@@ -1,0 +1,5 @@
+- **[lsp]** The language server answers a malformed message, or a request whose handler raises, with a JSON-RPC error and keeps serving instead of exiting. ([#3696](https://github.com/rigortype/rigor/pull/3696))
+  - A frame without `Content-Length` or with a body that is not JSON gets `ParseError`, and a message that is not a JSON object gets `InvalidRequest`. When a frame has no `Content-Length`, the server picks up again at the next `Content-Length` header.
+  - A request whose `params`, `textDocument` or `position` is not an object, or is missing, gets `InvalidParams`. Any other exception a handler raises gets `InternalError`. Either kind of notification is logged and dropped.
+  - Input that ends partway through a frame ends the session with a log line, not a stack trace.
+  - A `didChange` the server cannot read marks the document out of sync, so a later range edit is not applied to stale text. A range edit no longer clears that mark; only a full-text change or a re-open does.

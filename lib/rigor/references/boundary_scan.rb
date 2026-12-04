@@ -38,8 +38,7 @@ module Rigor
                              Regexp::NOENCODING)
         found = []
         offset = 0
-        while (hit = pattern.match(source, offset))
-          start = hit.begin(0)
+        while (start = source.byteindex(pattern, offset))
           found << [start, start + stem.bytesize]
           offset = start + stem.bytesize
         end

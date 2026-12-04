@@ -16,9 +16,6 @@ module Rigor
     # `git` executable) it is a directory walk, and nothing is ignored but the vendor trees. Nothing here writes: the
     # git child runs with `GIT_OPTIONAL_LOCKS=0`, so it does not refresh the index either.
     class Corpus
-      # A file the corpus holds: its path relative to the root, and its kind.
-      Entry = Data.define(:path, :kind)
-
       # Extensions read as Ruby source.
       RUBY_EXTENSIONS = %w[.rb .rake .ru .gemspec .thor .jbuilder .builder .rabl].freeze
 

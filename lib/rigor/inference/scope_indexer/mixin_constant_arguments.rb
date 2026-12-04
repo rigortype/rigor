@@ -77,11 +77,10 @@ module Rigor
         # Yields the rvalue of the one write of `name` among `earlier`, and answers the block's answer when the file
         # writes `name` nowhere else and nothing between the write and the include rebinds what the answer names.
         def bound(name, earlier)
-          return unless census[:writes][name] == 1
-          return if census[:edited].include?(name) || census[:edited].include?(ANY)
-
           position = earlier.rindex { |statement| statement.is_a?(Prism::ConstantWriteNode) && statement.name == name }
-          return if position.nil?
+          # The file census is read only for a name the body writes: most mixin arguments name a module.
+          return if position.nil? || census[:writes][name] != 1
+          return if census[:edited].include?(name) || census[:edited].include?(ANY)
 
           answer = yield earlier[position].value
           return if answer.nil?

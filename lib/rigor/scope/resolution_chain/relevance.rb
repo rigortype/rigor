@@ -47,7 +47,7 @@ module Rigor
           key = [mark, name]
           recording = Analysis::DependencyRecorder.active?
           unless Analysis::CarryingCache.hit?(memo, key)
-            entry = Analysis::CarryingCache.store(memo, key) do
+            entry = Analysis::CarryingCache.keep(memo, key) do
               Inference::MemoAudit.key_audit("resolution chain relevance") { compute(scope, chain.flavor, mark, name) }
             end
             replay(scope, entry.last) if recording

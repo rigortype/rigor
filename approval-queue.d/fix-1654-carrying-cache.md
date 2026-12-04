@@ -22,4 +22,4 @@ The narrower reading for the first, conversion for the second, and the sentinel 
 
 ## To undo
 
-A row-reading slot converts by routing its table through `CarryingCache.fetch` (or `hit?` and `store`), with no change to the cache itself; S5a's family conversions are where that is due. To restore `store_unless_recorded`, bring back the method and the `recording` term of `ancestor_memo_slot`'s key from this PR's parent; the two memos' call sites are the only users. Moving the read sets out of the table changes `CarryingCache.hit?` and `.store` alone.
+A row-reading slot converts by routing its table through `CarryingCache.fetch` (or `hit?` and `keep`), with no change to the cache itself; S5a's family conversions are where that is due. To restore `store_unless_recorded`, bring back the method and the `recording` term of `ancestor_memo_slot`'s key from this PR's parent; the two memos' call sites are the only users. Moving the read sets out of the table changes `CarryingCache.hit?` and `.keep` alone.

@@ -151,15 +151,15 @@ RSpec.describe Rigor::Analysis::CarryingCache do
     expect(outside.last).to equal(recorder::EMPTY_READ_SET)
   end
 
-  describe ".hit? and .store" do
-    it "answer a hit only for an entry that may be served, and store what a recording computed with its read set" do
+  describe ".hit? and .keep" do
+    it "answer a hit only for an entry that may be served, and keep what a recording computed with its read set" do
       table = {}
-      described_class.store(table, :plain) { :value }
+      described_class.keep(table, :plain) { :value }
       window = nil
       recorder.record_for("/app/reader.rb") do
         expect(described_class.hit?(table, :plain)).to be(false) # stored with nothing recording
         expect(described_class.hit?(table, :absent)).to be(false)
-        described_class.store(table, :plain) do
+        described_class.keep(table, :plain) do
           recorder.read_site("/app/dep.rb:1")
           :value
         end

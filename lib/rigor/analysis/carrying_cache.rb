@@ -6,7 +6,7 @@ require_relative "../memo_audit"
 module Rigor
   module Analysis
     # ADR-134 WD5 — the carrying cache: a keyed memo whose hit leaves an ADR-46 recording holding what its miss
-    # filed (invariant I6). {fetch}, or the pair {hit?} and {store} it is made of, is the sole reader and writer of a
+    # filed (invariant I6). {fetch}, or the pair {hit?} and {keep} it is made of, is the sole reader and writer of a
     # table it serves.
     #
     # A miss under a recording runs in an ADR-84 capture window ({DependencyRecorder.carry}) and stores the window's
@@ -36,12 +36,12 @@ module Rigor
       def fetch(table, key, label, context = nil, &)
         return MemoAudit.check(label, table[key], context, key, &) if hit?(table, key)
 
-        store(table, key) { MemoAudit.key_audit(label, &) }
+        keep(table, key) { MemoAudit.key_audit(label, &) }
       end
 
       # Whether `table` holds an entry for `key` that may be served here, having filed the entry's read set when it
       # may. False for an entry stored with nothing recording when this thread records: the caller computes it again
-      # through {store}. For a cache whose hit and miss cannot be one block ({fetch}); the caller reads `table[key]`
+      # through {keep}. For a cache whose hit and miss cannot be one block ({fetch}); the caller reads `table[key]`
       # itself, and runs its memo audit after this.
       def hit?(table, key)
         return false unless table.key?(key)
@@ -51,7 +51,7 @@ module Rigor
 
       # Computes the block's value as `table`'s entry for `key`, stores it, with the read set of its computation
       # when this thread records, and returns it.
-      def store(table, key, &)
+      def keep(table, key, &)
         return table[key] = yield unless DependencyRecorder.active? && DependencyRecorder.recording?
 
         value, read_set = DependencyRecorder.capture(&)
@@ -59,7 +59,7 @@ module Rigor
         table[key] = value
       end
 
-      # Drops `table`'s entry for `key` and its read set: for an answer {store} kept whose reads depended on where it
+      # Drops `table`'s entry for `key` and its read set: for an answer {keep} kept whose reads depended on where it
       # was asked as well as on `key`, which a later ask then computes again instead of carrying a partial read set.
       def forget(table, key)
         table.delete(key)

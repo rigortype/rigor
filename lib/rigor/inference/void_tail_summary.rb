@@ -132,7 +132,7 @@ module Rigor
         end
 
         entered = visited[def_node] = visited.size
-        origin = Analysis::CarryingCache.store(memo, def_node) do
+        origin = Analysis::CarryingCache.keep(memo, def_node) do
           MemoAudit.key_audit("void tail walk") { compute(def_node, owner, kind, visited) }
         end
         cut = visited[CYCLE_CUT]

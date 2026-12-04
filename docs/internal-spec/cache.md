@@ -1753,7 +1753,7 @@ other file it serves, and a run-scoped memo is hit from other files directly. AD
 
 - An engine memo whose miss computation files a dependency read (a positive edge, a name-keyed entry or a
   plugin boundary row) MUST be a **carrying cache**, read and written only through
-  `Rigor::Analysis::CarryingCache` (`fetch`, or `hit?` and `store` where the hit and the miss cannot be one
+  `Rigor::Analysis::CarryingCache` (`fetch`, or `hit?` and `keep` where the hit and the miss cannot be one
   block), or, for a cache that keeps its own entry objects, through `DependencyRecorder.carry` and
   `DependencyRecorder.serve`.
 - A miss made while the thread records runs in an ADR-84 capture window, and the entry is stored with the

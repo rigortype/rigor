@@ -623,7 +623,7 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
   side, and for `Object`, `Kernel` and `BasicObject`. The test reaches an ancestor only through RBS, so asking the
   receiver's class alone would miss a refinement of a project superclass or of an included module. A chain cut at
   its budget refuses as `refined`.
-- **A constant.** The reference is resolved by `Reflection.resolve_constant_binding`, which runs the ladder
+- **A constant.** The reference is resolved by `Reflection::ConstantBinding.resolve`, which runs the ladder
   `Reflection.resolve_constant_type` runs and answers the name that ladder found the type under
   ([`reflection.md`](reflection.md)). The scope it is asked under carries the two facts the typer's scope carries
   at the read, taken from the declaration walk over the buffer (`Reflection::DefinitionSites#lexical_place`):
@@ -648,7 +648,7 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
 
 *Implementation:* `Rigor::LanguageServer::DefinitionProvider` (`SyntacticLane`, `Target`),
 `Rigor::Reflection::DefinitionAnswer`, `Rigor::Reflection::DefinitionSites`, `Rigor::Reflection::LocalBinding`,
-`Rigor::Reflection.method_definers`, `Rigor::Reflection.resolve_constant_binding`. *Pinned:*
+`Rigor::Reflection.method_definers`, `Rigor::Reflection::ConstantBinding.resolve`. *Pinned:*
 `spec/integration/definition_witness_spec.rb` (owner level: each fixture in a child Ruby, the candidate owners
 against Ruby's owner), `spec/integration/definition_position_witness_spec.rb` (position level, end to end: the
 answer holds every location Ruby reports for the method, or is `null` with the pinned reason, or the fixture is a

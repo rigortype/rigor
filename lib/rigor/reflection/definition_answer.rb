@@ -31,7 +31,7 @@ module Rigor
                               member_reader: :site_unrecoverable, absent: :site_unrecoverable }.freeze
       # Header mechanisms in presentation order: a `class` header with a superclass clause leads.
       HEADER_ORDER = { superclass_header: 0 }.freeze
-      IMPLICIT_TAIL = %w[Object Kernel BasicObject].product([:instance]).freeze
+      IMPLICIT_TAIL = Ractor.make_shareable(%w[Object Kernel BasicObject].product([:instance]))
       EMPTY = [].freeze
       private_constant :SITE_STATUS_REASONS, :HEADER_ORDER, :IMPLICIT_TAIL, :EMPTY
 
@@ -81,14 +81,14 @@ module Rigor
       end
 
       # The headers and class-creating constant writes of the class or module the reference `name` resolves to
-      # under `scope` ({Reflection.resolve_constant_binding}; `rooted:` is its argument).
+      # under `scope` ({ConstantBinding.resolve}; `rooted:` is its argument).
       #
       # A binding found through an ancestor of the enclosing class stands only where that class's chain is a
       # fact: under an order mark (a conditional `include`, a mixin no name spells) or a cut, another ancestor
       # may own the name first, and this slice does not list them. A path whose tail the ladder found under no
       # lexical candidate is refused too: its head's chain is not read here.
       def for_constant(name, scope:, sites:, rooted: false)
-        binding = Reflection.resolve_constant_binding(name, scope: scope, rooted: rooted)
+        binding = ConstantBinding.resolve(name, scope: scope, rooted: rooted)
         return refusal(:no_definer) if binding.nil?
         return refusal(:site_unrecoverable) if binding.undecided?
         return refusal(:site_unrecoverable) if !rooted && inherited_binding?(binding, name, scope) &&

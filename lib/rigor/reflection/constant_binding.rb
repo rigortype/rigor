@@ -1,12 +1,11 @@
 # frozen_string_literal: true
 
 module Rigor
-  # {Reflection}'s answer to "which constant does this reference name", for the features that list or edit
-  # declarations (#143 `textDocument/definition`, issue #3563). {.resolve_constant_type} answers the type the
-  # ladder finds; {.resolve_constant_binding} runs that same ladder and answers the qualified name it found the
-  # type under, so the two cannot name different constants for one spelling.
   module Reflection
-    # The constant a reference resolves to.
+    # #143 S3 (issue #3563) — the constant a reference resolves to, for the features that list or edit declarations
+    # (`textDocument/definition`). {Reflection.resolve_constant_type} answers the type the constant ladder finds;
+    # {.resolve} runs that same ladder and answers the qualified name it found the type under, so the two cannot
+    # name different constants for one spelling.
     #
     # - `name` — the qualified name the ladder answered under, as the discovery tables key it; nil for
     #   `:undecided`.
@@ -22,54 +21,57 @@ module Rigor
       def undecided? = kind == :undecided
     end
 
-    UNDECIDED_BINDING = ConstantBinding.new(name: nil, kind: :undecided)
-    BINDING_TRACE = :rigor_reflection_constant_binding_trace
-    private_constant :UNDECIDED_BINDING, :BINDING_TRACE
+    class ConstantBinding
+      UNDECIDED = new(name: nil, kind: :undecided)
+      TRACE = :rigor_reflection_constant_binding_trace
+      private_constant :UNDECIDED, :TRACE
 
-    module_function
+      class << self
+        # The constant the reference `name` resolves to under `scope`'s lexical context, or nil where no source
+        # knows it. `rooted:` is {Reflection.resolve_constant_type}'s.
+        #
+        # It runs {Reflection.resolve_constant_type} and reads which candidates that run found: every candidate
+        # the ladder consults for the reference's last segment that some source answers ({.note}). A candidate
+        # the project writes and no source types is where the ladder stops, so it is the binding whatever a lower
+        # rung holds. Otherwise one name is the binding; several are `:undecided`, and so is a stop behind an
+        # RBS-only mixin's ancestry.
+        def resolve(name, scope: Scope.empty, rooted: false)
+          found = []
+          type = tracing(found) { Reflection.resolve_constant_type(name, scope: scope, rooted: rooted) }
+          return UNDECIDED if found.any? { |_candidate, kind, _type| kind == :mixin_stop }
 
-    # The constant the reference `name` resolves to under `scope`'s lexical context, or nil where no source knows
-    # it. `rooted:` is {.resolve_constant_type}'s.
-    #
-    # It runs {.resolve_constant_type} and reads which candidates that run found: every candidate the ladder
-    # consults for the reference's last segment that some source answers. A candidate the project writes and no
-    # source types is where the ladder stops, so it is the binding whatever a lower rung holds. Otherwise one name
-    # is the binding; several are `:undecided`, and so is a stop behind an RBS-only mixin's ancestry.
-    def resolve_constant_binding(name, scope: Scope.empty, rooted: false)
-      found = []
-      type = tracing_bindings(found) { resolve_constant_type(name, scope: scope, rooted: rooted) }
-      return UNDECIDED_BINDING if found.any? { |_candidate, kind, _type| kind == :mixin_stop }
+          written = found.filter_map { |candidate, kind, _type| candidate if kind == :written }.uniq
+          return single(written, :written) unless written.empty?
+          return type && UNDECIDED if found.empty?
 
-      written = found.filter_map { |candidate, kind, _type| candidate if kind == :written }.uniq
-      return single_binding(written, :written) unless written.empty?
-      return type && UNDECIDED_BINDING if found.empty?
+          _candidate, kind, answered = found.fetch(0)
+          names = found.map { |other, _kind, _type| other }.uniq
+          type == answered ? single(names, kind) : UNDECIDED
+        end
 
-      _candidate, kind, answered = found.first
-      names = found.map { |other, _kind, _type| other }.uniq
-      type == answered ? single_binding(names, kind) : UNDECIDED_BINDING
+        # The ladder's answer for one candidate, noted for a {.resolve} run in progress on this fiber, and handed
+        # back. One fiber-local read where no such run is. `Reflection.constant_type_at` passes every answer
+        # through here; nothing else calls it.
+        def note(candidate, kind, type)
+          found = Thread.current[TRACE]
+          found << [candidate, kind, type].freeze if found
+          type
+        end
+
+        private
+
+        def tracing(found)
+          outer = Thread.current[TRACE]
+          Thread.current[TRACE] = found
+          yield
+        ensure
+          Thread.current[TRACE] = outer
+        end
+
+        def single(names, kind)
+          names.size == 1 ? new(name: names.fetch(0), kind: kind) : UNDECIDED
+        end
+      end
     end
-
-    def single_binding(names, kind)
-      names.size == 1 ? ConstantBinding.new(name: names.first, kind: kind) : UNDECIDED_BINDING
-    end
-    private_class_method :single_binding
-
-    def tracing_bindings(found)
-      outer = Thread.current[BINDING_TRACE]
-      Thread.current[BINDING_TRACE] = found
-      yield
-    ensure
-      Thread.current[BINDING_TRACE] = outer
-    end
-    private_class_method :tracing_bindings
-
-    # {.constant_type_at}'s answer, noted for a {.resolve_constant_binding} run in progress on this fiber. One
-    # fiber-local read where no such run is.
-    def bound_constant(candidate, kind, type)
-      found = Thread.current[BINDING_TRACE]
-      found << [candidate, kind, type].freeze if found
-      type
-    end
-    private_class_method :bound_constant
   end
 end

@@ -13,7 +13,7 @@ module Rigor
       # block. It reads the buffer's Prism tree alone, recognises no definer and derives no declaration context:
       # which class a `def` belongs to, what `Module.nesting` is at a read and what a constant names are the
       # discovery side's answers (`Reflection::DefinitionSites#def_key` and `#lexical_place`,
-      # `Reflection.resolve_constant_binding`).
+      # `Reflection::ConstantBinding.resolve`).
       #
       # `origin` is the byte range `[start, finish]` of the name under the cursor.
       module Target

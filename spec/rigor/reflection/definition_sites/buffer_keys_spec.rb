@@ -177,8 +177,8 @@ RSpec.describe "Rigor::Reflection::DefinitionSites reads for a position" do
     end
 
     def class_binding(name, scope, node)
-      binding = Rigor::Reflection.resolve_constant_binding(name, scope: scope,
-                                                                 rooted: Rigor::Source::ConstantPath.rooted?(node))
+      rooted = Rigor::Source::ConstantPath.rooted?(node)
+      binding = Rigor::Reflection::ConstantBinding.resolve(name, scope: scope, rooted: rooted)
       binding.name if binding && class_kinds.include?(binding.kind)
     end
 

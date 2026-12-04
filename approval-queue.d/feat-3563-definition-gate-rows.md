@@ -17,9 +17,8 @@ declaration node kind, and fails on one it does not list (ADR-119 WD6). Two new 
   `class << expr`.
 - `Reflection::DefinitionSites::FileRead::PlaceCollector` is a `DeclarationWalk` collector.
 
-Two other pins move with the change: the source-shape example of `spec/rigor/reflection/definition_sites_spec.rb`
-counts the files of the site reader (two, now three with `buffer_keys.rb`) before it scans them, and
-`spec/rigor/public_api_drift_spec.rb` lists `resolve_constant_binding` among `Reflection`'s functions.
+One other pin moves with the change: the source-shape example of `spec/rigor/reflection/definition_sites_spec.rb`
+counts the files of the site reader (two, now three with `buffer_keys.rb`) before it scans them.
 
 ## Options and trade-offs
 

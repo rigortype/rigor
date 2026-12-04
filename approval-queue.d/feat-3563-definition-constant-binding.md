@@ -1,4 +1,4 @@
-# The constant ladder notes which candidate answered, and `Reflection.resolve_constant_binding` reads it
+# The constant ladder notes which candidate answered, and `Reflection::ConstantBinding.resolve` reads it
 
 - **PR:** [#0000](https://github.com/rigortype/rigor/pull/0000)
 - **Issue:** [#3563](https://github.com/rigortype/rigor/issues/3563)
@@ -20,8 +20,8 @@ function existed. `resolve_constant_type` answers a type; a type does not say wh
 - **Rebuild the candidates after the fact** and keep the one whose type equals the answer. It needs the same
   rungs to enumerate candidates, and two constants of one type are indistinguishable.
 - **Note the answering candidate inside the one ladder.** `constant_type_at` is the single function every rung
-  asks. It now passes each answer through `bound_constant`, which appends `[candidate, kind, type]` to a
-  fiber-local list while a `resolve_constant_binding` call is in progress and does nothing otherwise. The cost
+  asks. It now passes each answer through `ConstantBinding.note`, which appends `[candidate, kind, type]` to a
+  fiber-local list while a `ConstantBinding.resolve` call is in progress and does nothing otherwise. The cost
   outside such a call is one fiber-local read per candidate that some source answers; a candidate no source
   answers pays nothing.
 
@@ -30,13 +30,16 @@ function existed. `resolve_constant_type` answers a type; a type does not say wh
 Note the candidate inside the ladder. ADR-119's amendment took the same shape for methods: `candidate_set` and
 `resolve` "run one computation", so the value a listing reader gets cannot disagree with the verdict a typing
 reader gets. The binding is the one name noted; several names, or a stop behind an RBS-only mixin's ancestry,
-answer `:undecided`, on which a reader that lists refuses. `resolve_constant_binding` joins the `Reflection`
-facade as an engine-facing function: the public API drift snapshot lists it as a change detector, and
-`docs/internal-spec/public-api.md` says it is not plugin API, as it does for `method_definers`. No signature for it is added under `sig/`: its value is a
-`Data.define`, whose rows need a `# sig-gen gap:` marker this change was not authorised to add.
+answer `:undecided`, on which a reader that lists refuses.
+
+The read is `Reflection::ConstantBinding.resolve`, a function of the value it answers, and not the
+`Reflection.resolve_constant_binding` the issue spells. A public function of the `Reflection` facade must have a
+row in `sig/rigor/reflection.rbs` (the RBS sig drift example of `spec/rigor/public_api_drift_spec.rb`), and this
+change was told to stop before any `sig/` row or provenance pin moved. Nothing but the spelling differs; moving it
+onto the facade is one delegating function and the signature row.
 
 ## To undo
 
-Delete `lib/rigor/reflection/constant_binding.rb` and the five `bound_constant` calls in `lib/rigor/reflection.rb`
+Delete `lib/rigor/reflection/constant_binding.rb` and the six `ConstantBinding.note` calls in `lib/rigor/reflection.rb`
 (each wraps a value the function returned before). `Reflection::DefinitionAnswer.for_constant` is the only
 reader.

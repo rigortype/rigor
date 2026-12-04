@@ -3,9 +3,9 @@
 require "spec_helper"
 require_relative "../../support/definition_project"
 
-# Issue #3563 (#143 S3) — `Reflection.resolve_constant_binding`: the name the constant ladder answered under,
-# read from the same run of the ladder that answers the type.
-RSpec.describe "Rigor::Reflection.resolve_constant_binding" do
+# Issue #3563 (#143 S3) — `Reflection::ConstantBinding.resolve`: the name the constant ladder answered under, read
+# from the same run of the ladder that answers the type.
+RSpec.describe Rigor::Reflection::ConstantBinding do
   let(:projects) { [] }
 
   after { projects.each(&:remove) }
@@ -13,7 +13,7 @@ RSpec.describe "Rigor::Reflection.resolve_constant_binding" do
   def project(files, **) = DefinitionProject.new(files, **).tap { |made| projects << made }
 
   def binding(scope, name, rooted: false)
-    Rigor::Reflection.resolve_constant_binding(name, scope: scope, rooted: rooted)&.to_h
+    described_class.resolve(name, scope: scope, rooted: rooted)&.to_h
   end
 
   it "names a class the project declares under the nesting entry that owns it, and a rooted one at the top level" do
@@ -73,7 +73,7 @@ RSpec.describe "Rigor::Reflection.resolve_constant_binding" do
     scope = project("module A\n  class Foo; end\nend\nclass Bar; end\n").scope_in("A")
     inner = nil
     outer = []
-    Rigor::Reflection.send(:tracing_bindings, outer) do
+    described_class.send(:tracing, outer) do
       inner = binding(scope, "Bar")
       Rigor::Reflection.resolve_constant_type("Foo", scope: scope)
     end

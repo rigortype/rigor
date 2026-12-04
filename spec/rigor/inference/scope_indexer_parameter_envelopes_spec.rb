@@ -38,6 +38,19 @@ RSpec.describe "ScopeIndexer parameter envelopes (#992)" do
     expect(envelopes("list.include(:symbol, 'string', 1)\n").select { |_owner, bucket| bucket.key?(mark) }).to be_empty
   end
 
+  it "marks the enclosing module for self as the argument, and nothing for a constant receiver's mixin" do
+    mark = Rigor::Scope::DiscoveryIndex::ENVELOPE_OBJECT_EXTENDED_MARK
+    table = envelopes(<<~RUBY)
+      class Item; end
+      Item.prepend(Kept)
+      module Mod
+        [Item.new].each { |item| item.extend(self) }
+      end
+    RUBY
+
+    expect(table.select { |_owner, bucket| bucket.key?(mark) }.keys).to eq(["Mod"])
+  end
+
   it "records a def's envelope under [kind, name], on both sides of the class" do
     table = envelopes(<<~RUBY)
       class A

@@ -28,7 +28,8 @@ RSpec.describe "ADR-136 must-not-break corpus" do
     rows = by_source.transform_values { |group| group.map { |fixture| fixture.spec.fetch("source").split[-1] } }
     rows["definitions"] = by_source[nil].map { |fixture| fixture.spec.fetch("source")[/(?:team|ADR-136) (\w+)/, 1] }
 
-    expect(rows["rename red team"].uniq).to match_array(MustNotBreakCorpus::RED_TEAM_ROWS)
+    expect(rows["rename red team"].tally)
+      .to eq(MustNotBreakCorpus::RED_TEAM_ROWS.to_h { |row| [row, row == "A6" ? 5 : 1] })
     expect(rows["v1 witness"]).to match_array(MustNotBreakCorpus::V1_WITNESSES)
     expect(rows["definitions"]).to match_array(MustNotBreakCorpus::DEFINITION_ROWS)
   end
@@ -47,7 +48,8 @@ RSpec.describe "ADR-136 must-not-break corpus" do
       it "has the tier-0/1 rows the sidecar lists, one per match" do
         result = Rigor::References::OccurrenceScan.new(fixture.dir).scan(fixture.spec.fetch("name"))
 
-        expect(MustNotBreakCorpus.tier1_rows(result, fixture.dir)).to eq(fixture.spec.fetch("tier1"))
+        expect(MustNotBreakCorpus.tier1_rows(result, fixture.dir))
+          .to eq(MustNotBreakCorpus.sorted(fixture.spec.fetch("tier1")))
         expect([result.spelled_rows.size, result.unreadable, result.binary]).to eq([result.match_count, [], []])
       end
 

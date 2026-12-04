@@ -37,31 +37,41 @@ module MustNotBreakCorpus
 
   module_function
 
+  # Every fixture. A fixture directory without its sidecar, or a sidecar without its directory, raises: either
+  # would drop a fixture from the corpus without a failing example.
   def all
-    Dir.glob(File.join(ROOT, "*.yml")).map do |path|
-      id = File.basename(path, ".yml")
-      Fixture.new(id: id, dir: File.join(ROOT, id), spec: YAML.safe_load_file(path))
+    sidecars = Dir.glob("*.yml", base: ROOT).map { |name| File.basename(name, ".yml") }
+    dirs = Dir.glob("*/", base: ROOT).map { |name| name.delete_suffix("/") }
+    unpaired = (sidecars - dirs) + (dirs - sidecars)
+    raise "must-not-break corpus: no sidecar or no directory for #{unpaired.sort.join(', ')}" unless unpaired.empty?
+
+    sidecars.sort.map do |id|
+      Fixture.new(id: id, dir: File.join(ROOT, id), spec: YAML.safe_load_file(File.join(ROOT, "#{id}.yml")))
     end
   end
 
-  # The rows a scan returned, in the sidecar's form.
+  # The rows a scan returned, in the sidecar's form and order (see {sorted}).
   def tier1_rows(result, dir)
-    result.rows.group_by(&:path).to_h do |path, rows|
+    sorted(result.rows.group_by(&:path).to_h do |path, rows|
       bytes = File.binread(File.join(dir, path))
       [path, rows.map { |row| [line_of(bytes, row.range.begin), row.shape.to_s, row.verdict&.to_s, row.reason] }]
-    end
+    end)
   end
+
+  # Rows per file in one order, so neither the scan's row order nor the sidecar's is part of the comparison.
+  def sorted(rows_by_path) = rows_by_path.to_h { |path, rows| [path, rows.sort_by { |row| row.map(&:to_s) }] }
 
   def line_of(bytes, offset) = bytes.byteslice(0, offset).count("\n") + 1
 
   # Runs the fixture's entry file in a copy of its root, after applying `edit` when given, and returns what Ruby
-  # printed and whether it exited 0.
+  # printed and whether it exited 0. The child runs in that copy's directory with core dumps off: A9's edit crashes
+  # CRuby, and a core file must not land in the checkout.
   def outcome(fixture, edit: nil)
     Dir.mktmpdir("rigor-must-not-break-") do |tmp|
       root = File.join(tmp, fixture.id)
       FileUtils.cp_r(fixture.dir, root)
       apply(root, fixture.spec.fetch("name"), edit) if edit
-      out, _err, status = RubyRun.capture(File.join(root, fixture.spec.fetch("run")))
+      out, _err, status = RubyRun.capture(File.join(root, fixture.spec.fetch("run")), chdir: root, rlimit_core: 0)
       [out, status.success?]
     end
   end

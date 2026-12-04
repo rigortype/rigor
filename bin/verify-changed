@@ -417,6 +417,10 @@ self_check_gates_spec=spec/rigor/self_check_gates_config_spec.rb
 # oracle-row helper and registry (H-F0, #3554) also select their own spec.
 mut_matrix_spec=spec/integration/mut_soundness_matrix_spec.rb
 oracle_rows_spec=spec/tool/oracle_rows_spec.rb
+# ADR-136 WD9 gate 1: the must-not-break corpus enumerates spec/fixtures/references/ at run time, and
+# occurrence_scan_spec reads the A4 fixture there. Named, since the directory match falls through to
+# `references`, which every references spec names (55 specs for one fixture edit).
+references_corpus_specs=(spec/rigor/references/must_not_break_corpus_spec.rb spec/rigor/references/occurrence_scan_spec.rb)
 engine_drift_specs=(
   "$snapshot_gate_spec"
   "$self_check_suppressions_spec"
@@ -473,6 +477,9 @@ for path in ${changed[@]+"${changed[@]}"}; do
     spec/rigor/declaration_facts/* | spec/integration/fixtures/declaration_witness/* | spec/support/declaration_*)
       for spec in "${declaration_fact_specs[@]}"; do add_spec "$spec"; done
       ;;
+    spec/fixtures/references/*)
+      for spec in "${references_corpus_specs[@]}"; do add_spec "$spec"; done
+      ;;
     spec/spec_helper.rb | spec/support/* | spec/*/support/*)
       uncovered+="$path (shared spec setup: the suite depends on it)"$'\n'
       # The G3 classifier and its helpers: provenance_spec is their only user.
@@ -482,6 +489,9 @@ for path in ${changed[@]+"${changed[@]}"}; do
       # The call ladder's two readers: the specs that run the pin and the port are their only users.
       [[ "$path" == spec/support/call_ladder_pin.rb || "$path" == spec/support/call_ladder_port.rb ]] &&
         for spec in "${call_ladder_specs[@]}"; do add_spec "$spec"; done
+      # The must-not-break corpus's loader: the corpus spec is its only user.
+      [[ "$path" == spec/support/must_not_break_corpus.rb ]] &&
+        for spec in "${references_corpus_specs[@]}"; do add_spec "$spec"; done
       ;;
     spec/*_spec.rb) add_spec "$path" ;;
     spec/integration/snapshots/*)

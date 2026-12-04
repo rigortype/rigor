@@ -38,7 +38,7 @@ module RbsDispatchReach
                      OverloadSelector.contested_matches OverloadSelector.select OverloadSelector.select_candidates
                      OverloadSelector.select_declared],
     block_reach: %w[ArgumentDistribution.lists FacetDistribution.select KeywordArguments.distributions
-                    OverloadSelector.select OverloadSelector.select_declared]
+                    OverloadSelector.contested_matches OverloadSelector.select_declared]
   }.freeze
 
   module_function

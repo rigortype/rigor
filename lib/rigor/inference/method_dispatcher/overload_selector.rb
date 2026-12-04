@@ -96,14 +96,12 @@ module Rigor
         # rubocop:disable-next Metrics/ParameterLists -- the selection keywords plus the member-wise switch.
         # @param keywords_last — the call's last argument is a keyword hash (`f(a, k: 1)`, not `f(a, { k: 1 })`).
         # @param splats — the indices of `arg_types` that are splat arguments (`f(*xs)`), or nil (#1801).
-        # @param block_fallback — false keeps a block call nothing matches on the block-less fallback (#2429): the
-        #   block-parameter probe binds no parameters from an overload the call does not match.
         def select_candidates(definition, arg_types:, self_type:, instance_type:, type_vars: {},
                               block_required: false, environment: nil, member_wise: true, keywords_last: false,
-                              splats: nil, block_fallback: true)
+                              splats: nil)
           unless FacetDistribution.faceted?(arg_types)
             return select_declared(definition, arg_types, self_type, instance_type, type_vars, block_required,
-                                   environment, false, keywords_last, splats, block_fallback)
+                                   environment, false, keywords_last, splats, true)
           end
 
           FacetDistribution.select(arg_types, definition, member_wise:, environment:) do |args, member|
@@ -111,7 +109,7 @@ module Rigor
             # gradually matches every arm and the strict pass's pick is the first by position, so the member-wise answer
             # is every gradual match (`:joined`), as the block probe reads it (#1750); the caller joins their returns.
             select_declared(definition, args, self_type, instance_type, type_vars, block_required, environment,
-                            member || (member_wise && :joined), keywords_last, splats, block_fallback)
+                            member || (member_wise && :joined), keywords_last, splats, true)
           end
         end
 

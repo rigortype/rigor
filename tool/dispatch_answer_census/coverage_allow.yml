@@ -102,12 +102,6 @@
   reason: >-
     A class revisited by the extend walk. Only a superclass cycle or a diamond in the superclass chain revisits one,
     and Ruby has neither.
-- method: block_reach
-  expression: return UNMATCHED unless method_type
-  reason: >-
-    The probe's selection answering no overload. With `block_fallback: false` the no-match fallback
-    (`no_match_fallback.rb`) answers the first overload that takes no block, or the first, whenever the method
-    declares one.
 - method: distributed_argument_return
   expression: record_dispatch_provenance(
   reason: >-

@@ -94,7 +94,7 @@ RSpec.describe "tool/dispatch_answer_census.rb" do
     end
 
     it "refuses an edit that leaves the file as it was" do
-      mutant = { id: "noop", find: [[/block_fallback: false/, "block_fallback: false"]] }
+      mutant = { id: "noop", find: [[/def block_reach\(resolved, args\)/, "def block_reach(resolved, args)"]] }
       expect { DispatchAnswerCensus.apply_mutant(mutant, files) }.to raise_error(ArgumentError, /changes nothing/)
     end
   end

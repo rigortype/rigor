@@ -42,13 +42,13 @@ module DispatchParity
     # Marker rows.
     pos_int: { dumps: [":r0", "P0"], relation: :parity },
     pos_str: { dumps: [":r1", "P1"], relation: :parity },
-    pos_union: { dumps: [":r0 | :r1", "P0"], relation: :drift, rule: :union_or_supertype_argument },
+    pos_union: { dumps: [":r0 | :r1", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
     pos_any: { dumps: ["Dynamic[:r0 | :r1]", "P0"], relation: :drift, rule: :imprecise_argument },
     gra_any: { dumps: ["Dynamic[:r0 | :r1]", "P0"], relation: :drift, rule: :imprecise_argument },
     facet_sealed: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity, rule: :faceted_argument },
     facet_unsealed: { dumps: [":r0", "P0"], relation: :parity, rule: :faceted_argument },
     sup_numeric: {
-      dumps: ["Dynamic[top]", "P0"], relation: :drift, rule: :union_or_supertype_argument,
+      dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument,
       diagnostics: ["call.argument-type-mismatch: argument type mismatch at `flo' on K: expected Integer | Float, " \
                     "got Numeric"]
     },
@@ -58,7 +58,7 @@ module DispatchParity
     kwp_union: { dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
     pos_splat: { dumps: ["Dynamic[:r0 | :r1]", "Dynamic[top]"], relation: :parity, rule: :splat },
     pos_sym: {
-      dumps: ["Dynamic[top]", "P0"], relation: :drift, rule: :no_overload_takes_call,
+      dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :no_overload_takes_call,
       diagnostics: ["call.argument-type-mismatch: argument type mismatch at `pos' on K: expected Integer | String, " \
                     "got :sym"]
     },
@@ -94,7 +94,10 @@ module DispatchParity
     sequence_element: { dumps: ["Array[Dynamic[top]]", "Integer"] },
     kw_nominal_hash: { dumps: [":r0", "P0"], relation: :parity, rule: :keyword_trigger },
     optional_block_none: { dumps: [":r0"], rule: :block_required },
-    optional_block_union: { dumps: [":r0 | :r1", "P0"], relation: :drift, rule: :union_or_supertype_argument },
+    optional_block_union: {
+      dumps: [":r0 | :r1", "Dynamic[top]"],
+      relation: :parity, rule: :union_or_supertype_argument
+    },
     class_keyed: { dumps: ["P2"], rule: :class_keyed_block_params },
     class_keyed_any: { dumps: ["Dynamic[top]"], rule: :class_keyed_block_params },
     # Reach rows (review round 1): branches of the tier no row above runs. Gate C's coverage report names what is
@@ -191,6 +194,13 @@ module DispatchParity
     interface_nilable_disagree: { dumps: ["Dynamic[top]"] },
     plugin_ancestor_attr_ahead: { dumps: ["Dynamic[top]"] },
     kw_over_limit: { dumps: ["Dynamic[top]", "Dynamic[top]"] },
+    pos_over_limit: { dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
+    pos_union_untaken: {
+      dumps: ["Dynamic[top]", "Dynamic[top]"],
+      relation: :parity, rule: :union_or_supertype_argument
+    },
+    pos_union_agree: { dumps: [":r0 | :r1", "Integer"], rule: :union_or_supertype_argument },
+    num_over_limit: { dumps: ["Dynamic[top]", "Dynamic[top]"], relation: :parity, rule: :union_or_supertype_argument },
     sum_no_seed: { dumps: ["Dynamic[top]"] },
     sum_float_over_ints: { dumps: ["Dynamic[top]"] },
     sum_rational_over_floats: { dumps: ["Dynamic[top]"] },

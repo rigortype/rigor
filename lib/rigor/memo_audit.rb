@@ -25,12 +25,21 @@ module Rigor
   # does not carry, and that neither the computation installed itself nor the site declared ({key_declaration}), is a
   # {KeyMismatch}: kept on this thread's list like a raised mismatch, and not raised, since the computation's answer
   # is correct for this caller.
+  #
+  # **The carry audit** (ADR-134 I6) checks what a hit leaves behind under an ADR-46 recording: {check} runs the
+  # recomputation with its dependency reads withheld and compares them with what the consumer's accumulator and the
+  # innermost open capture window hold once the hit is served. A read either lacks is a {CarryMismatch}, kept on the
+  # list and not raised: the hit's value is right, and it is the recorded dependencies that are short.
   module MemoAudit
     # A memo hit whose stored value differs from a fresh computation.
     class Mismatch < StandardError; end
 
     # A memo miss whose computation read a Frame its key does not carry (ADR-129 WD1's key audit).
     class KeyMismatch < Mismatch; end
+
+    # A memo hit under ADR-46 recording that left the consumer's accumulator, or a capture window open around it,
+    # without a dependency read a fresh computation files (ADR-134 I6).
+    class CarryMismatch < Mismatch; end
 
     # What a miss site declares beside its key terms (ADR-129 WD1), by Frame slot name:
     # - `forced`: Frames the memo installs at a constant (or a value derived from its key) before the key is built,
@@ -108,7 +117,7 @@ module Rigor
     def check(label, stored, key, key2 = nil, &)
       return stored unless @enabled && !TypingState.current[SUSPENDED]
 
-      fresh = suspended(&)
+      fresh = carried_recompute(label, key, key2, &)
       return stored if fresh == stored
 
       mismatch = Mismatch.new(
@@ -189,6 +198,34 @@ module Rigor
 
     def suspended(&)
       TypingState.current.with(SUSPENDED, true, &)
+    end
+
+    # ADR-134 I6 — a hit's recomputation, and under ADR-46 recording the carry audit of the hit: the recomputation
+    # runs with its dependency reads withheld, and each one the consumer's accumulator or the innermost open capture
+    # window lacks once the hit has been served is a {CarryMismatch} named by `label`. The recomputation bypasses
+    # every memo, so it files what a computation from nothing files; a hit site therefore replays before it checks.
+    def carried_recompute(label, key, key2, &)
+      recorder = Analysis::DependencyRecorder if defined?(Analysis::DependencyRecorder)
+      return suspended(&) unless recorder&.recording?
+
+      fresh, read_set = recorder.withhold { suspended(&) }
+      lacking = recorder.lacking(read_set)
+      report_carry_mismatch(label, key, key2, lacking) if lacking
+      fresh
+    end
+
+    # Keeps one {CarryMismatch} per label on the list until it is drained: a cache that does not carry repeats it at
+    # every hit under a window.
+    def report_carry_mismatch(label, key, key2, lacking)
+      state = TypingState.current
+      prefix = "carry audit: a hit of the #{label} memo left the recording without "
+      pending = state.read(MISMATCHES)
+      return if pending&.any? { |mismatch| mismatch.message.start_with?(prefix) }
+
+      mismatch = CarryMismatch.new("#{prefix}#{lacking.first(3).inspect[0, 200]} (#{lacking.size} in all), which " \
+                                   "computing #{[key, key2].inspect[0, 120]} files (ADR-134 I6)")
+      mismatch.set_backtrace(caller.drop_while { |frame| KEY_AUDIT_OWN_FRAMES.any? { |own| frame.include?(own) } })
+      state.append(MISMATCHES, mismatch)
     end
 
     # A frozen {KeyDeclaration} for a miss site, built once into a constant so an audit that is off allocates nothing.

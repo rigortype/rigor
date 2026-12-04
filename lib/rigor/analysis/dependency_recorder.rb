@@ -430,6 +430,57 @@ module Rigor
         accumulator.hold!(read_set)
       end
 
+      # ADR-134 WD5 — the miss half of a carrying cache: runs the block and returns `[block_result, read_set]`, the
+      # read set of a {capture} window around it when this thread is recording and nil when it is not. The cache
+      # stores the read set beside the value and hands it to {serve} on every hit. A nil read set says nothing was
+      # watching, which an empty one does not: {serve} refuses the first under a recording.
+      def carry(&)
+        return [yield, nil] unless recording?
+
+        capture(&)
+      end
+
+      # ADR-134 WD5 — the hit half of a carrying cache: whether an entry stored with `read_set` ({carry}) may be
+      # served to this thread, having filed the set into the consumer's accumulator and every open capture window
+      # ({replay}) when it may. An entry stored with nothing recording (a nil read set) is refused under a
+      # recording, and its cache computes it again as a miss: its computation filed nothing, so serving it would
+      # leave the consumer and the windows without what a fresh computation files. Callers guard on {active?}.
+      def serve(read_set) # rubocop:disable Naming/PredicateMethod -- it files the read set; the answer says whether it did
+        return !recording? if read_set.nil?
+
+        replay(read_set)
+        true
+      end
+
+      # ADR-134 I6 — the events of `read_set` that the current consumer's accumulator, or the innermost open capture
+      # (and so some open capture, see CAPTURES), does not hold: what a cache hit that should have carried the set
+      # left out. Nil when both hold every one, and when nothing is recording. A read of the consumer's own file is
+      # held by a capture only. The set's plugin boundary rows are not compared: a withheld window hands its rows
+      # on ({withhold}), so the audit's recomputation files them into the open windows itself. The memo audit's
+      # question ({MemoAudit.check}); typing never asks it.
+      def lacking(read_set)
+        state = TypingState.current
+        accumulator = state[RECORDER]
+        return nil if accumulator.nil? || read_set.nil? || read_set.equal?(EMPTY_READ_SET)
+
+        capture = state[CAPTURES]&.last
+        lacking = read_set.reads.reject { |pair| holds_pair?(accumulator, capture, pair) }
+        lacking.concat(read_set.missing.reject { |entry| holds_name?(accumulator, capture, entry) })
+        lacking.empty? ? nil : lacking
+      end
+
+      def holds_pair?(accumulator, capture, pair)
+        return false unless capture.nil? || capture.reads.include?(pair)
+
+        pair[0] == accumulator.consumer || accumulator.holds_read?(pair[0], pair[1])
+      end
+      private_class_method :holds_pair?
+
+      def holds_name?(accumulator, capture, entry)
+        accumulator.missing.include?(entry) && (capture.nil? || capture.missing.include?(entry))
+      end
+      private_class_method :holds_name?
+
       # #1590 — runs the block, which files a resolution chain's edges from entry `start` (nil: the root and the
       # whole chain) against `discovery`, unless the current consumer's accumulator AND the innermost open capture
       # already hold that filing; the block files the same edges every time, so skipping it there changes nothing.

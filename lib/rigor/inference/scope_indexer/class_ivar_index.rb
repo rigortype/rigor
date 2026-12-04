@@ -546,10 +546,48 @@ module Rigor
 
           child_cref = DeclarationWalk::Rules.unnameable_decl?(node, self_decl, singleton_cref)
           collect_class_body_ivar_writes(node.body, child_prefix.join("::"), init_writes) if init_writes && !child_cref
-          walk_class_ivars(node.body, child_cref ? [] : child_prefix,
-                           DeclarationWalk::Rules.scope_entering_declaration(default_scope, node.constant_path),
+          body_scope = DeclarationWalk::Rules.scope_entering_declaration(default_scope, node.constant_path)
+          walk_class_ivars(node.body, child_cref ? [] : child_prefix, body_scope,
                            accumulator, mutated_ivars, read_before_write, init_writes, method_assign_effects,
                            singleton_cref: child_cref)
+          join_self_extended_body_writes(node, child_prefix, body_scope, accumulator, mutated_ivars) unless child_cref
+        end
+
+        # Issue #3635 — a module whose body says `extend self` or `module_function` runs its instance `def`s on the
+        # module object too, whose ivars are the ones the module body writes. Those writes join the census entry of
+        # each ivar a `def` writes, typed with the module's singleton as `self`; without them a body's `@done = false`
+        # exempted the read-before-write `nil` ({.exempt_class_body_writes!}) and added nothing, so `return if @done`
+        # read only the `def`'s own `@done = true` and folded always-truthy. They only widen: an ivar no `def` writes
+        # gains no entry, since an includer's instance never sees the body's value (`@ready = true` would fold
+        # `return unless @ready` on an instance whose `@ready` is `nil`). Its `&&=` / `op=` writes are left out.
+        def join_self_extended_body_writes(node, prefix, scope, accumulator, mutated_ivars)
+          return unless node.is_a?(Prism::ModuleNode) && !prefix.empty? && self_extending_body?(node.body)
+
+          class_name = prefix.join("::")
+          entries = accumulator[class_name]
+          return if entries.nil?
+
+          body_scope = CensusScope.census_body_scope(scope, prefix, Type::Combinator.singleton_of(class_name))
+          body_writes = { CONSTANT_IVAR_VALUES => accumulator[CONSTANT_IVAR_VALUES] }
+          gather_ivar_writes(node.body, body_scope, class_name, body_writes, EMPTY_GUARDED_IVARS, mutated_ivars)
+          body_writes.fetch(class_name, {}).each do |ivar_name, type|
+            entries[ivar_name] = Type::Combinator.union(entries[ivar_name], type) if entries.key?(ivar_name)
+          end
+        end
+
+        # A top-level statement of the module body is `module_function` (bare or with names) or `extend self`, on the
+        # implicit or `self` receiver.
+        def self_extending_body?(body)
+          return false unless body.is_a?(Prism::StatementsNode)
+
+          body.body.any? do |stmt|
+            next false unless stmt.is_a?(Prism::CallNode)
+            next false unless stmt.receiver.nil? || stmt.receiver.is_a?(Prism::SelfNode)
+            next true if stmt.name == :module_function
+
+            args = stmt.arguments&.arguments
+            stmt.name == :extend && args&.size == 1 && args.first.is_a?(Prism::SelfNode)
+          end
         end
 
         def collect_def_ivar_writes(def_node, qualified_prefix, default_scope, accumulator, mutated_ivars, # rubocop:disable Metrics/ParameterLists
@@ -1999,6 +2037,7 @@ module Rigor
                              :collect_read_before_write_evidence, :initializer_own_nil_reads, :runs_object_code?,
                              :additional_initializer?,
                              :class_matches_constraint?, :collect_class_body_ivar_writes,
+                             :join_self_extended_body_writes, :self_extending_body?,
                              :collect_define_method_argument_writes, :define_method_block_call?,
                              :method_body_block_call?, :detect_read_before_write, :detect_multi_write_target_writes,
                              :each_census_child, :gather_ivar_writes, :record_reflective_ivar_write,

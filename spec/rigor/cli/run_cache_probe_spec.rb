@@ -185,6 +185,24 @@ RSpec.describe "ADR-87 WD4 run-cache hit probe (subprocess)" do
       expect(check_run("--incremental")[1]).to eq(0)
     end
 
+    # #3667 — effects on by default (the bleeding-edge preview of the v0.5.0 default) keep the engine-free null
+    # run while no envelope can fire, and lose it, run after run, once one can.
+    it "serves a null run engine-free under effects on by default, and not once an envelope can fire" do
+      write_failing_project
+      File.write(File.join(dir, ".rigor.yml"),
+                 "severity_profile: balanced\nbleeding_edge:\n  - effects-on-by-default\n")
+
+      cold_status, cold_engine, cold_out = check_run("--incremental")
+      expect(cold_engine).to be > 0
+      status, engine, out = check_run("--incremental")
+      expect(engine).to eq(0)
+      expect([status, out]).to eq([cold_status, cold_out])
+
+      File.write(File.join(dir, "lib", "a.rb"), "class Widget\n  # @rbs %a{pure}\n  def price\n    10\n  end\nend\n")
+      expect(check_run("--incremental")[1]).to be > 0
+      expect(check_run("--incremental")[1]).to be > 0
+    end
+
     it "declines under --explain, for which the session writes no slot (#1533)" do
       write_project
       check_run("--incremental")

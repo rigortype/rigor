@@ -87,12 +87,13 @@ module Rigor
 
       # The first `[name, content, line]` carrying an effect annotation, or nil. Line numbers are
       # 1-based and count into `content`, which for a `virtual:` buffer is the SYNTHESIZED text — the
-      # caller re-anchors it against the Ruby file when that matters.
+      # caller re-anchors it against the Ruby file when that matters. The line is the one the annotation
+      # opens on. The match runs over the whole content, as {RbsExtended::EnvelopeScanner}'s pre-filter
+      # does, so an annotation written across lines (`%a{` / `pure` / `}`) is found too (#3680).
       def first_annotated(sources)
         sources.each do |name, content|
-          content.each_line.with_index(1) do |line, number|
-            return [name, content, number] if ANNOTATION_HINT.match?(line)
-          end
+          match = ANNOTATION_HINT.match(content)
+          return [name, content, content[0, match.begin(0)].count("\n") + 1] if match
         end
         nil
       end

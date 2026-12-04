@@ -1,0 +1,3 @@
+- **[cache]** With effect collection on, a `rigor check --incremental` run where nothing changed again skips the analysis engine, provided no effect envelope could fire. ([#3680](https://github.com/rigortype/rigor/pull/3680))
+  - Such a run used to go through the full incremental path whenever collection was on, which after the effects-on-by-default flip would be every project.
+  - The fast path is still skipped while `effects.check` is on and the project declares an `effects:` policy list or carries `%a{pure}` or `%a{rigor:v1:effect …}` in its signatures or in an rbs-inline comment, because those envelope findings are worked out again on every run.

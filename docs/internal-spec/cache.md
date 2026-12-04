@@ -2160,7 +2160,9 @@ guarantee, is [ADR-45](../adr/45-unchanged-project-fast-path.md) WD2; this is th
   `dependencies:` rows for the opted-in gems included (#1814) —
   over the session's analysed-path set, plus an `incremental.roots` config entry over the
   analysis roots, normalised to absolute paths and sorted (`IncrementalRunSlot::Target`,
-  `.normalize_roots`). The producer id and the roots entry each keep it apart from
+  `.normalize_roots`). With effect collection on, it adds an `incremental.effects` config entry
+  over the `effects:` block as loaded (`.effects_entries`, #3667), which `Configuration#to_h`
+  leaves out; with collection off the key is unchanged. The producer id and the roots entry each keep it apart from
   `analysis.run-diagnostics` on their own. A project whose plugins claim template globs is
   written and served: the template rows below validate what the plain key's
   `template-units` slot would key.
@@ -2243,7 +2245,9 @@ guarantee, is [ADR-45](../adr/45-unchanged-project-fast-path.md) WD2; this is th
     report a change time from before a save; nothing detects that.
 - **Not written** for an editor buffer, a pool run, an `--explain` run (the key has no
   explain slot), a project with effect collection
-  on, a run with an opaque plugin, a run in which a boundary row changed during the
+  on whose envelopes could fire (`IncrementalRunSlot.envelope_quiet?`, #3667: under
+  `effects.check`, an `effects:` policy list, or an effect annotation in the signature tree or
+  in any configured or analysed source, where rbs-inline writes one), a run with an opaque plugin, a run in which a boundary row changed during the
   per-file loop without being credited to a file, or a run after which the session holds no content digest for some analysed file
   — the #1536 source-RBS gate forgets the digest of a file saved after the closure was
   decided (`forget_unbound_digests`), and no row could then say what that file's readers
@@ -2251,8 +2255,9 @@ guarantee, is [ADR-45](../adr/45-unchanged-project-fast-path.md) WD2; this is th
   closure, and an analysed file's row declines for any edit whatever it decided. Nor
   when the write guard sees an input that changed after its mark.
   **Not served** under `--no-cache`, `--verify-incremental`, `--explain`,
-  a worker pool, `--coverage`, `--cache-stats`, a `RIGOR_*_TRACE` probe, or effect
-  collection.
+  a worker pool, `--coverage`, `--cache-stats`, or a `RIGOR_*_TRACE` probe. A slot written with
+  effect collection on holds no envelope-pass row and owes none: everything the write-time
+  judgment read is a validated row or in the key.
 
 A hit reads and writes nothing of the snapshot, as a null recheck already writes
 nothing (ADR-87 WD3).

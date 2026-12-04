@@ -974,7 +974,7 @@ module Rigor
         # Known before the run: none of these can be written afterwards, so the stamp and the recomputed
         # fingerprint would be spent for nothing.
         # `WriteGuard.start` would also refuse (it recomputes the fingerprint without `explain:`); say so here.
-        return nil unless @workers.zero? && !@configuration.effects_enabled? && !@explain
+        return nil unless @workers.zero? && !@explain
 
         IncrementalRunSlot::WriteGuard.start(
           configuration: @configuration, roots: @paths || @configuration.paths, cache_root: @cache_store.root,
@@ -983,12 +983,23 @@ module Rigor
       end
 
       # The runs whose answer the slot may hold: a writable store, no editor buffer (whose bytes exist only in
-      # the editor), a sequential run (a pool worker's plugin reads never reach this process), effect collection
-      # off ({IncrementalRunSlot.serve} declines it), and no opaque plugin — the next full-path run would then be
+      # the editor), a sequential run (a pool worker's plugin reads never reach this process), no effect envelope
+      # that could fire ({#slot_envelope_quiet?}), and no opaque plugin — the next full-path run would then be
       # cold, not the warm run the probe stands in for.
       def run_slot_writable?
         !@cache_store.nil? && !@cache_store.read_only? && @buffer.nil? && @workers.zero? &&
-          !@configuration.effects_enabled? && !@explain && !opaque_fact_surface? && !@last_runner.nil?
+          !@explain && !opaque_fact_surface? && !@last_runner.nil? && slot_envelope_quiet?
+      end
+
+      # #3667 — with effect collection on, the slot holds the run's answer only when no envelope can fire
+      # ({IncrementalRunSlot.envelope_quiet?}); the probe then owes no envelope judgment. The sources read are the
+      # analysed set and every configured file, which is where the envelope pass finds rbs-inline annotations.
+      def slot_envelope_quiet?
+        return true unless @configuration.effects_enabled?
+
+        configured = PathExpansion.ruby_files(@configuration.paths, @configuration.exclude_patterns,
+                                              base: @configuration.exclude_base)
+        IncrementalRunSlot.envelope_quiet?(configuration: @configuration, files: Array(@analyzed) | configured)
       end
 
       def start_chain(rows)

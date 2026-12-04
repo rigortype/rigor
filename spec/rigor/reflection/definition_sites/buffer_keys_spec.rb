@@ -99,7 +99,8 @@ RSpec.describe "Rigor::Reflection::DefinitionSites reads for a position" do
     end
 
     it "holds one nesting entry per class or module keyword whose body holds the position" do
-      expect(place("module A\n  class B::C\n    X\n  end\nend\n").to_h).to eq(nesting: ["A::B::C", "A"], side: :singleton)
+      expect(place("module A\n  class B::C\n    X\n  end\nend\n").to_h).to eq(nesting: ["A::B::C", "A"],
+                                                                              side: :singleton)
     end
 
     it "reads a header's own path and superclass outside the body the header opens" do

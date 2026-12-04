@@ -4,8 +4,9 @@ require "spec_helper"
 require "tmpdir"
 
 # ADR-46 recording runs serve three memos the recorder once forced them to bypass: the two
-# `RbsDispatch` ancestor-dispatch memos, which store only answers whose computation recorded nothing,
-# and `Reflection`'s constant-ancestor walk, which replays the walk's class edges on a hit. A memo that
+# `RbsDispatch` ancestor-dispatch memos, which are carrying caches (ADR-134 WD5: an answer is stored with the
+# edges its computation filed, and a hit files them again), and `Reflection`'s constant-ancestor walk, which
+# replays the walk's class edges on a hit. A memo that
 # swallowed an edge would under-record, and a replay in the wrong order would change the snapshot, so
 # this pins the recorded dependencies of a memoised run to those of a run that recomputes every answer,
 # record for record, in order and byte for byte.
@@ -71,9 +72,10 @@ RSpec.describe "ADR-46 recording through the dispatch and constant-ancestor memo
     end
   end
 
-  # What a recording run did before the memos were opened to it: every answer is recomputed.
+  # What a recording run did before the memos were opened to it: every answer is recomputed. No carrying cache
+  # serves a hit, so the comparison holds every one of them to what its computations file.
   def recompute_every_answer
-    allow(dispatch).to(receive(:store_unless_recorded).and_wrap_original { |_original, *, &block| block.call })
+    allow(Rigor::Analysis::CarryingCache).to receive(:hit?).and_return(false)
     allow(Rigor::Reflection).to receive(:recorded_ancestor_constant_scopes)
       .and_wrap_original do |_original, class_name, scope|
         Rigor::Reflection.send(:compute_ancestor_constant_scopes, class_name, scope)
@@ -149,7 +151,7 @@ RSpec.describe "ADR-46 recording through the dispatch and constant-ancestor memo
       dispatch.send(:core_stdlib_ancestor_method, environment, "SubHash", :instance, method_name, scope)
     end
 
-    it "recomputes a dispatch answer that filed an edge, so a later window files it too" do
+    it "serves a dispatch answer that filed an edge from the memo, and files the edge into a later window" do
       allow(dispatch).to receive(:compute_core_stdlib_ancestor_method).and_call_original
       window = nil
       recorder.record_for("app/reader.rb") do
@@ -158,6 +160,17 @@ RSpec.describe "ADR-46 recording through the dispatch and constant-ancestor memo
       end
 
       expect(window.reads).to include(["app/sub_hash.rb", nil])
+      expect(dispatch).to have_received(:compute_core_stdlib_ancestor_method).once
+    end
+
+    # ADR-134 WD5 — an answer stored with nothing recording has no read set, so a recording caller computes it
+    # again instead of taking it without its edge.
+    it "computes a dispatch answer again for a recording caller when it was stored with nothing recording" do
+      allow(dispatch).to receive(:compute_core_stdlib_ancestor_method).and_call_original
+      expect(ask(:has_key?)).not_to be_nil
+      record = recorder.record_for("app/reader.rb") { ask(:has_key?) }
+
+      expect(record.ancestry_sources).to include("app/sub_hash.rb")
       expect(dispatch).to have_received(:compute_core_stdlib_ancestor_method).twice
     end
 

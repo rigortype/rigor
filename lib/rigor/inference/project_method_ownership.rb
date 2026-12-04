@@ -69,13 +69,7 @@ module Rigor
         return false if scope.nil?
 
         by_method = (memo(scope)[kind][class_name] ||= {})
-        if by_method.key?(method_sym)
-          return MemoAudit.check("project method defines", by_method[method_sym], class_name, method_sym) do
-            compute_defines?(class_name, method_sym, kind, scope)
-          end
-        end
-
-        by_method[method_sym] = MemoAudit.key_audit("project method defines") do
+        Analysis::CarryingCache.fetch(by_method, method_sym, "project method defines", class_name) do
           compute_defines?(class_name, method_sym, kind, scope)
         end
       end
@@ -83,8 +77,9 @@ module Rigor
       # One slot per thread, keyed on the identity of the scope's frozen discovery index and its environment —
       # the only inputs {.defines?} and the ancestry step read — and replaced, not accumulated, when either
       # changes: the shape of `ExpressionTyper#class_graph_buckets`, whose rationale applies unchanged. A
-      # `Scope` merges each file's discovery with the project pre-pass, so the slot turns over per file, and
-      # an ADR-46 dependency the first lookup recorded belongs to the file every later hit serves. Pool
+      # `Scope` merges each file's discovery with the project pre-pass, so the slot turns over per file. An
+      # ADR-46 dependency the first lookup recorded belongs to the file every later hit serves, but not to a
+      # capture window open around a later hit, so {.defines?} is a carrying cache (ADR-134 WD5). Pool
       # workers are separate processes, and a Ractor has its own {TypingState}. The `:ancestry` bucket
       # belongs to {ClosureEscapeAnalyzer}'s ancestry step. The `:block_runs` bucket belongs to
       # {BlockRunCount}.

@@ -186,13 +186,7 @@ module Rigor
           return false unless scope.known_user_class?(class_name)
 
           by_method = (ProjectMethodOwnership.memo(scope)[:ancestry][class_name] ||= {})
-          if by_method.key?(method_sym)
-            return MemoAudit.check("ancestry non-escaping", by_method[method_sym], class_name, method_sym) do
-              compute_ancestry_non_escaping?(class_name, method_sym, scope)
-            end
-          end
-
-          by_method[method_sym] = MemoAudit.key_audit("ancestry non-escaping") do
+          Analysis::CarryingCache.fetch(by_method, method_sym, "ancestry non-escaping", class_name) do
             compute_ancestry_non_escaping?(class_name, method_sym, scope)
           end
         end

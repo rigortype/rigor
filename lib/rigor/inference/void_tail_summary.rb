@@ -74,6 +74,11 @@ module Rigor
       )
       private_constant :MEMO
 
+      # The key {#walk} files a cycle cut under in its visited table. A chain is a path in a functional graph, so a
+      # walk meets at most one cut and enters no def after it.
+      CYCLE_CUT = Object.new.freeze
+      private_constant :CYCLE_CUT
+
       def initialize(scope)
         @scope = scope
         @environment = scope.environment
@@ -90,7 +95,7 @@ module Rigor
         return nil if def_node.nil?
 
         memo = memo_bucket
-        if memo.key?(def_node)
+        if Analysis::CarryingCache.hit?(memo, def_node)
           return MemoAudit.check("void tail origin", memo[def_node], def_node) do
             walk(def_node, owner, kind, {}.compare_by_identity)
           end
@@ -104,20 +109,35 @@ module Rigor
       attr_reader :scope, :environment
 
       # Memo + cycle-guarded computation. A def already on the current chain rejects WITHOUT memoising
-      # (it is mid-computation; its true result is memoised when its own frame completes).
+      # (it is mid-computation; its true result is memoised when its own frame completes). `visited` maps each
+      # def on the chain to the order it was entered in, and {CYCLE_CUT} to the order of the def a cut met.
+      #
+      # ADR-134 I6 — a def whose chain was cut at a def entered BEFORE it is not memoised either. Its answer is
+      # right (every def on the cycle answers nil), but its window saw the cycle only from itself to the cut, so a
+      # hit would carry fewer edges than computing it from nothing files. The def the cut met, and every def
+      # entered before that one, saw the whole cycle and stay memoised; a later ask of the others meets them.
       def walk(def_node, owner, kind, visited)
         return nil if def_node.nil?
-        return nil if visited.key?(def_node)
+
+        if (met = visited[def_node])
+          visited[CYCLE_CUT] = met
+          return nil
+        end
 
         memo = memo_bucket
-        if memo.key?(def_node)
+        if Analysis::CarryingCache.hit?(memo, def_node)
           return MemoAudit.check("void tail walk", memo[def_node], def_node) do
             walk(def_node, owner, kind, {}.compare_by_identity)
           end
         end
 
-        visited[def_node] = true
-        memo[def_node] = MemoAudit.key_audit("void tail walk") { compute(def_node, owner, kind, visited) }
+        entered = visited[def_node] = visited.size
+        origin = Analysis::CarryingCache.keep(memo, def_node) do
+          MemoAudit.key_audit("void tail walk") { compute(def_node, owner, kind, visited) }
+        end
+        cut = visited[CYCLE_CUT]
+        Analysis::CarryingCache.forget(memo, def_node) if cut && cut < entered
+        origin
       end
 
       def compute(def_node, owner, kind, visited)

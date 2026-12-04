@@ -1,0 +1,4 @@
+- **[check]** `--incremental` now re-checks a file whose answer came from a method return computed for another file, when a method that return was resolved through changes. ([#3689](https://github.com/rigortype/rigor/pull/3689))
+  - A lookup answered from a per-file memo recorded no dependency, so the return carried none to the other files it was reused for ([#1654](https://github.com/rigortype/rigor/issues/1654)).
+  - A return the recursion guard cut short inside a cycle of mutually recursive methods now carries the whole cycle's dependencies.
+  - A method return first computed while a `pre_eval:` file was typed, before the constants it publishes existed, was reused for the analysed files with no dependency recorded. The `pre_eval:` pass now keeps its returns apart, so a method that returns a `pre_eval:` constant is typed with the constant's published type in every run, `--no-cache` included.

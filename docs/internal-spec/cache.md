@@ -1560,8 +1560,8 @@ nothing has no key.
   file the hit serves and into every window open around the hit, so an entry
   computed around a hit carries them too. The sink takes them whichever fiber
   the hit runs on, with or without a dependency recording on it. A window that
-  withholds its edges does not withhold a row. `RbsDispatch`'s recording-mode
-  ancestor memos store only an answer whose window saw no edge and no row.
+  withholds its edges does not withhold a row. Every carrying cache (§ "Carrying
+  caches") stores the rows with the edges and hands both on at a hit.
   A read made outside any file's analysis (in `#prepare`, or by a producer
   computed there) is credited to no file and moves nothing into this closure.
 - **Cost.** Every recheck pays one validation per distinct row: a `File.stat`
@@ -1742,6 +1742,65 @@ contributes to explains no edge (it names every file, as a whole-table read does
 rows. Whole-table reads are listed by site with the number of contributing files. `constant_sources` is judged
 against the fold like any other fold member: `ReadAudit::FoldWorld` adds
 `ScopeIndexer.recording_seed_tables` to the tables `ProjectSeedTables.from_index` maps. `tool/read_audit_census.rb` prints the report.
+
+### Carrying caches ([ADR-134](../adr/134-read-ledger.md) WD5, [#1654](https://github.com/rigortype/rigor/issues/1654))
+
+A memo hit answers without running the computation, so it files none of the ADR-46 dependency reads the
+computation files. That is sound only while every hit is for the consumer that computed the entry and no capture
+window is open: the run-wide return memo replays the read set of the window it computed an entry in into every
+other file it serves, and a run-scoped memo is hit from other files directly. ADR-134's invariant I6 is the rule:
+**a hit leaves the consumer's accumulator and every open capture window holding what its miss filed.**
+
+- An engine memo whose miss computation files a dependency read (a positive edge, a name-keyed entry or a
+  plugin boundary row) MUST be a **carrying cache**, read and written only through
+  `Rigor::Analysis::CarryingCache` (`fetch`, or `hit?` and `keep` where the hit and the miss cannot be one
+  block), or, for a cache that keeps its own entry objects, through `DependencyRecorder.carry` and
+  `DependencyRecorder.serve`.
+- A miss made while the thread records runs in an ADR-84 capture window, and the entry is stored with the
+  window's read set: its edges, its name-keyed entries and its plugin boundary rows. A hit replays the set
+  (`DependencyRecorder.replay`): into the consumer's accumulator, without the reads of the consumer's own file,
+  and into every capture window open around the hit, so an entry computed around a hit carries the hit's reads
+  too.
+- **An entry stored with nothing recording is a miss under a recording.** It has no read set; a recording
+  caller computes it again in a window and stores the result with one.
+- **A pass that types ahead of the analysed files keeps its own buckets.** The `pre_eval:` pre-pass types its
+  files with nothing recording and before the constants it publishes exist, so it runs under a run generation
+  of its own: the return memo and every other memo keyed on the generation hold its answers apart, and every
+  run, recording or not, computes the analysed files' answer.
+- **An entry whose read set a cut left short is not carried as it is.**
+  - The void-tail walk cuts a cycle of tail calls at the def it meets again. A def entered after that one is
+    computed in a window that saw the cycle only from itself to the cut, so it is not memoised
+    (`CarryingCache.forget`), and a later ask computes it again from the memoised def the cut met; that def,
+    and every def entered before it, saw the whole cycle. Every def on the cycle answers nil, so what is
+    memoised changes no answer.
+  - The return memo keeps a `Dynamic[top]` computed inside a recursion cycle (ADR-84 WD6) although the guard
+    answered an in-flight frame from its summary, and that answer depends on where it was asked, so it is kept
+    as it is. Under a recording such an entry, and every entry whose computation was served one before it was
+    completed, is held until the outermost frame's window closes; that window's read set then joins each held
+    entry's. A run that records keeps and serves what a run that does not keeps and serves.
+- A run that records nothing pays one integer test per call (`DependencyRecorder.active?`), and a table holds
+  no read set until a recording stores one: the read sets live in the table under `CarryingCache::READ_SETS`.
+- The carrying caches are the return memo (ADR-84 WD2, the first one), the class-graph definer memos
+  (`class graph user def`, `class graph typing def`, `class graph singleton def`) and the fold grant computed
+  through them (`class graph self pure`), `project method defines`,
+  `ancestry non-escaping`, `overridable method gate`, `user class fallback defines name`, the two `RbsDispatch`
+  ancestor memos (`core stdlib ancestor dispatch`, `mixin ancestor dispatch`) and the void-tail summary
+  (`void tail origin`, `void tail walk`). `spec/integration/carry_audit_spec.rb` reaches a hit of each under the
+  carry audit.
+- Three memos carry by hand, storing the edges with the entry or deriving them from it, and filing them at
+  every hit: `singleton hook verdict`, `resolution chain relevance` and `recorded ancestor constant scopes`.
+  `resolution chain relevance` is a carrying cache as well: its verdict's computation reads each closure
+  entry's visibility slot for the name, which the kept edges do not name, and a hit files those reads before
+  the kept edges.
+  `instance def owners` and `subclassing opacity` file their reads at every call. A resolution chain's own
+  edges are filed where the chain is used (`DependencyRecorder.file_chain_once`), not by the memo that builds it.
+- **The carry audit.** With `RIGOR_MEMO_AUDIT` on, `MemoAudit.check` runs a hit's recomputation with its
+  dependency reads withheld when the thread records, and each read the consumer's accumulator or the innermost
+  open window lacks once the hit is served is a `MemoAudit::CarryMismatch` on the thread's list, named by the
+  memo's label. A hit site therefore files before it checks. The recomputation bypasses every memo, so its reads
+  are those of a computation from nothing. It compares edges and name-keyed entries, not plugin boundary rows: a
+  withheld window hands its rows on, so the recomputation files them itself. The audit sees a memo only at a
+  `MemoAudit.check` site: a memo with no audit label, a memo field and a memo a Frame holds are outside it.
 
 ### `return_summaries` — semantic propagation gates ([ADR-89](../adr/89-semantic-propagation-gates.md))
 

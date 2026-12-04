@@ -97,14 +97,7 @@ module Rigor
           by_singleton = (typer.class_graph_buckets[:singleton_def] ||= {}.compare_by_identity)
           cache = (by_singleton[typer.scope.discovered_singleton_def_nodes] ||= {})
           table = (cache[class_name.to_s] ||= {})
-          key = method_name.to_sym
-          if table.key?(key)
-            return MemoAudit.check("class graph singleton def", table[key], class_name, key) do
-              compute_singleton_def_with_owner(class_name, method_name, typer.scope)
-            end
-          end
-
-          table[key] = MemoAudit.key_audit("class graph singleton def") do
+          Analysis::CarryingCache.fetch(table, method_name.to_sym, "class graph singleton def", class_name) do
             compute_singleton_def_with_owner(class_name, method_name, typer.scope)
           end
         end

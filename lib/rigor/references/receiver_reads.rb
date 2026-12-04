@@ -158,7 +158,8 @@ module Rigor
 
       # Whether some project descendant of `upto` holds, ahead of `upto` in its own chain, an entry the block accepts:
       # a subclass, a module a subclass or an includer mixes in, a library module. Those run only on the descendant's
-      # instances. A chain that never reaches `upto` may hold one anywhere.
+      # instances. The closing `true` is a guard: the inversion found each descendant on a chain that holds `upto`, so
+      # the walk always reaches it; a chain that did not may hold one anywhere.
       def below_any?(upto, key, &)
         @ancestry.descendants(*upto).any? do |below|
           memo = [below, upto, key]

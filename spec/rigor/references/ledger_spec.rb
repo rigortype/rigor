@@ -223,6 +223,20 @@ RSpec.describe Rigor::References::Ledger do
         .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
     end
 
+    it "names site.lower-bound-receiver where a subclass mixes in a library module RBS shows declaring the name" do
+      project("main.rb" => <<~RUBY)
+        class Factory
+          def clamp = Item.new
+          def show = clamp.label
+        end
+        class SubFactory < Factory
+          include Comparable
+        end
+      RUBY
+
+      expect(call_at("main.rb", 3)).to eq([:call, :unresolved, "site.lower-bound-receiver"])
+    end
+
     it "keeps a receiver bound past a library module that lacks the name, and past an extender's copy of the def" do
       project("main.rb" => <<~RUBY)
         class Factory

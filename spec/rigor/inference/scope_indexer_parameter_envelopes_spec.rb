@@ -35,6 +35,7 @@ RSpec.describe "ScopeIndexer parameter envelopes (#992)" do
 
     expect(table.select { |_owner, bucket| bucket.key?(mark) }.keys)
       .to contain_exactly("Loud", "Prepended", "Copy", "?")
+    expect(envelopes("list.include(:symbol, 'string', 1)\n").select { |_owner, bucket| bucket.key?(mark) }).to be_empty
   end
 
   it "records a def's envelope under [kind, name], on both sides of the class" do

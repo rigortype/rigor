@@ -33,6 +33,12 @@ RSpec.describe Rigor::Inference::DefinerCandidates do
     end
   end
 
+  it "reads a declared module's name the census binds to another value as any module" do
+    found = definers("#{item}module Quiet; end\nQuiet = Loud\nItem.new.extend(Quiet)\n")
+
+    expect([found.closed?, found.candidate_set.tainted]).to eq([false, [:object_extension]])
+  end
+
   it "reads a module RBS knows as a library's, which leaves other names closed" do
     found = definers("#{item}class Box\n  def size = 1\nend\nItem.new.extend(Comparable)\n", klass: "Box", name: :size)
 

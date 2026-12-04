@@ -88,6 +88,8 @@ module Rigor
       # A mixin may add any module: some spelling a mixin call off a constant and off lexical `self` names is no module
       # the project declares (a constant alias, `Loud.dup`, a gem the signatures do not know), or an object extension
       # the indexer marked is (`Inference::DefinerCandidates.extension_of_any_module?`, the candidate set's reader).
+      # The second is a guard beside the first: the scan reads every Ruby file of the corpus, the indexer the
+      # configured ones, so every call the indexer marks the scan has read.
       def any_module?
         modules = project_names.select { |name| module?(name) }
         @opened.any? { |spelling| Inference::ObjectExtensions.undeclared_spelling?(@scope, spelling, modules) } ||

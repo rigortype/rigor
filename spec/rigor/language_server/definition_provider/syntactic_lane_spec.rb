@@ -140,6 +140,12 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       expect(at("a.rb", "greet")).to eq(["b.rb:1:17"])
     end
 
+    it "does not count a file's byte-order mark in the first line's columns" do
+      write("a.rb" => "class C\n  def run = greet\nend\n", "b.rb" => "\uFEFFclass C; def greet = 1; end\n")
+
+      expect(at("a.rb", "greet")).to eq(["b.rb:0:13"])
+    end
+
     it "answers under another open document's own URI when its bytes are the ones on disk" do
       write("a.rb" => "class C\n  def run = greet\nend\n", "b.rb" => "class C\n  def greet = 1\nend\n")
       open_document("b.rb")
@@ -257,6 +263,27 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
     end
   end
 
+  # A chain cut at its budget may hold a refined ancestor past the cut. That refuses only where a refinement can
+  # be in effect at all: a buffer that activates none is not asked.
+  describe "a chain cut at its budget" do
+    let(:chain) do
+      "#{DefinitionWitnessFixtures::CHAIN_OF_102}class K101\n  def near = 1\n  def run = near\nend\n"
+    end
+
+    it "answers a hit ahead of the cut where the buffer activates no refinement" do
+      write("a.rb" => chain)
+
+      expect(at("a.rb", "near", nth: 1)).to eq(["a.rb:103:6"])
+    end
+
+    it "refuses as refined where the buffer activates one" do
+      write("a.rb" => "module Loud\n  refine(String) { def shout = upcase }\nend\nusing Loud\n#{chain}")
+
+      expect(at("a.rb", "near", nth: 1)).to be_nil
+      expect(log).to eq(refusal(:refined, "a.rb"))
+    end
+  end
+
   describe "a refusal" do
     def expect_refusal(reason, files, needle, nth: 0)
       write(files)
@@ -322,6 +349,15 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       open_document("b.rb", "# unsaved\nclass C\n  def greet = 1\nend\n")
 
       expect_refusal(:target_moved, files, "greet")
+    end
+
+    it "logs target_moved where a file holding an ownerless def of the name moved under the request" do
+      files = { "a.rb" => "class C\n  def greet = 1\n  def run = greet\nend\n",
+                "b.rb" => "[Object].each { |k| k.class_eval { def greet = 2 } }\n" }
+      write(files)
+      open_document("b.rb", "# unsaved\n#{files.fetch('b.rb')}")
+
+      expect_refusal(:target_moved, files, "greet", nth: 1)
     end
 
     it "logs rbs_site_unavailable for a method RBS declares on the implicit tail or on an ancestor" do

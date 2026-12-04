@@ -111,14 +111,17 @@ module Rigor
           return Answer.refusal(:no_target) if key.nil?
 
           scope = view.scope
-          refined = ->(name, side) { refined?(name, target.node, scope, side) }
           Answer.for_method(key.owner, target.node.name, Answer.self_sides(key.owner, key.sides, scope: scope),
-                            scope: scope, sites: sites, refined: refined)
+                            scope: scope, sites: sites, refined: refinement_test(target.node, scope))
         end
 
-        def refined?(name, call, scope, side)
-          @lexical_sites ||= Analysis::CheckRules::LexicalMethodSites.new(@root)
-          ReceiverPredicates.refined_method_in_effect?(name, call, scope, side, @lexical_sites)
+        # The refinement test for `call`, or nil where the buffer activates no refinement and no plugin declares
+        # one: nothing can be in effect at the call, and the answer asks nothing.
+        def refinement_test(call, scope)
+          lexical = Analysis::CheckRules::LexicalMethodSites.new(@root)
+          return nil if lexical.refinements.empty? && scope.declared_refinements.empty?
+
+          ->(name, side) { ReceiverPredicates.refined_method_in_effect?(name, call, scope, side, lexical) }
         end
 
         def view = (@view ||= @project_context.fold_view_for(path: @path, bytes: @entry.bytes))

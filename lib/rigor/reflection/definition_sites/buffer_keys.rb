@@ -27,7 +27,9 @@ module Rigor
       def def_key(path, start, finish)
         bundle = @bundles[path]
         file = bundle && read(path, bundle)
-        node = file&.def_at(start, finish)
+        return nil if file.nil?
+
+        node = file.def_at(start, finish)
         return nil if node.nil?
 
         _from, _to, name, kind, owner = range_rows(bundle).find { |from, to, *| from == start && to == finish }

@@ -43,20 +43,24 @@ module DefinitionPositionWitness
   # reason, as a Symbol read from the log line.
   def answer(fixture)
     project(fixture) do |dir, context|
-      table = Rigor::LanguageServer::BufferTable.new
-      log = []
-      provider = Rigor::LanguageServer::DefinitionProvider.new(buffer_table: table, project_context: context,
-                                                               log: ->(line) { log << line })
       name, source = sources(fixture).to_a.last
-      uri = "file://#{File.join(dir, name)}"
-      table.open(uri: uri, bytes: source, version: 1)
       line = source.lines.size - 2
-      column = source.lines.fetch(line).index("= ") + 2
-      locations = provider.provide(uri: uri, line: line, character: column)
+      locations, log = provide(context, "file://#{File.join(dir, name)}", source,
+                               line: line, character: source.lines.fetch(line).index("= ") + 2)
       next log.fetch(0)[/null \((\w+)\)/, 1].to_sym if locations.nil?
 
       locations.map { |location| [File.basename(location.fetch(:uri)), location.dig(:range, :start, :line) + 1] }
     end
+  end
+
+  # `[locations, log lines]` of one request on a fresh provider with `source` open at `uri`.
+  def provide(context, uri, source, **position)
+    table = Rigor::LanguageServer::BufferTable.new
+    log = []
+    provider = Rigor::LanguageServer::DefinitionProvider.new(buffer_table: table, project_context: context,
+                                                             log: ->(line) { log << line })
+    table.open(uri: uri, bytes: source, version: 1)
+    [provider.provide(uri: uri, **position), log]
   end
 
   def worlds(fixture) = fixture.files.values.any? { |source| source.include?('ENV["Q"]') } ? [false, true] : [false]

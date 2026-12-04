@@ -80,12 +80,35 @@ module Rigor
         Answer.new(sites: ordered(found), reason: nil, tainted: EMPTY, closed: false)
       end
 
-      # The headers and class-creating constant writes of the class or module a {ConstantBinding} names.
-      def for_constant(binding, sites:)
+      # The headers and class-creating constant writes of the class or module the reference `name` resolves to
+      # under `scope` ({Reflection.resolve_constant_binding}; `rooted:` is its argument).
+      #
+      # A binding found through an ancestor of the enclosing class stands only where that class's chain is a
+      # fact: under a mark (a conditional `include`, a mixin no name spells), a fork or a cut, another ancestor
+      # may own the name first, and this slice does not list them. So does a path whose head an ancestor owns.
+      def for_constant(name, scope:, sites:, rooted: false)
+        binding = Reflection.resolve_constant_binding(name, scope: scope, rooted: rooted)
         return refusal(:no_definer) if binding.nil?
         return refusal(:site_unrecoverable) if binding.undecided?
+        return refusal(:site_unrecoverable) if !rooted && inherited_binding?(binding, name, scope) &&
+                                               (name.include?("::") || open_ancestry?(scope))
 
         for_declaration(binding.name, sites: sites, absent: binding_absence(binding.kind))
+      end
+
+      # Whether the ladder found the binding under no lexical candidate: not under an entry of `Module.nesting`,
+      # and not at the top level.
+      def inherited_binding?(binding, name, scope)
+        lexical = Reflection.lexical_nesting_chain(scope).map { |entry| "#{entry}::#{name}" }
+        binding.name != name && !lexical.include?(binding.name)
+      end
+
+      def open_ancestry?(scope)
+        owner, = Reflection.lexical_nesting_chain(scope)
+        return false if owner.nil?
+
+        chain = Scope::ResolutionChain.for(scope, owner, :instance, :constants)
+        chain.truncated? || chain.marked? || chain.forks.positive?
       end
 
       # The headers and class-creating constant writes of the class or module the fold keys as `name`.
@@ -201,8 +224,9 @@ module Rigor
         Answer.new(sites: EMPTY, reason: reason, tainted: set ? set.tainted : EMPTY, closed: false)
       end
 
-      private_class_method :side_answer, :refined_on_chain?, :external_refusal, :tail_definers, :no_hit_reason, :candidate_sites,
-                           :key_sites, :ordered, :binding_absence
+      private_class_method :side_answer, :refined_on_chain?, :external_refusal, :tail_definers, :no_hit_reason,
+                           :candidate_sites, :key_sites, :ordered, :binding_absence, :inherited_binding?,
+                           :open_ancestry?
     end
   end
 end

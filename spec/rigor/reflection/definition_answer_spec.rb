@@ -1,0 +1,172 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require_relative "../../support/definition_project"
+
+# Issue #3563 (#143 S3) — the answer table of `textDocument/definition` for a method and for a constant: every
+# site of every candidate, or one refusal reason. The provider's end-to-end behaviour is
+# `spec/rigor/language_server/definition_provider/syntactic_lane_spec.rb` and the position-level witness.
+RSpec.describe Rigor::Reflection::DefinitionAnswer do
+  let(:projects) { [] }
+
+  after { projects.each(&:remove) }
+
+  def project(files, **) = DefinitionProject.new(files, **).tap { |made| projects << made }
+
+  def method_lines(made, owner, name, sides = [:instance], **)
+    made.lines(described_class.for_method(owner, name, sides, scope: made.scope, sites: made.sites, **))
+  end
+
+  describe ".for_method" do
+    it "answers the union of the sides, and nothing for a side with no definer" do
+      made = project("module M\n  extend self\n  def helper = 1\n  def self.helper = 2\n  def lone = 3\nend\n" \
+                     "class C\n  def only = 4\nend\n")
+
+      expect(method_lines(made, "M", :helper, %i[instance singleton])).to eq(["a.rb:3", "a.rb:4"])
+      expect(method_lines(made, "C", :only, %i[instance singleton])).to eq(["a.rb:8"])
+      expect(method_lines(made, "C", :nope, %i[instance singleton])).to eq(:no_definer)
+    end
+
+    it "reads the singleton key of a module that extends itself from the instance key's def" do
+      made = project("module M\n  extend self\n  def lone = 3\nend\n")
+
+      expect(method_lines(made, "M", :lone, [:singleton])).to eq(["a.rb:3"])
+    end
+
+    it "refuses the union where one side refuses for a reason other than no definer" do
+      made = project("class C\n  def name = 1\nend\n")
+
+      expect(method_lines(made, "C", :name, [:instance])).to eq(["a.rb:2"])
+      expect(method_lines(made, "C", :name, %i[instance singleton])).to eq(:rbs_site_unavailable)
+    end
+
+    it "refuses a chain that ends in a superclass no table names" do
+      made = project("class K < Struct.new(:a)\n  def run = 1\nend\n")
+
+      expect(method_lines(made, "K", :nope)).to eq(:external_unknown)
+      expect(method_lines(made, "K", :run)).to eq(["a.rb:2"])
+    end
+
+    it "answers past a module the project declares only where its bodies are concern-shaped" do
+      shaped = "module Handling\n  extend ActiveSupport::Concern\n  included do\n  end\nend\n"
+      other = "module Handling\n  delegate :greet, to: :inner\nend\n"
+      classes = "class Base\n  def greet = 1\nend\nclass C < Base\n  include Handling\nend\n"
+
+      expect(method_lines(project({ "a.rb" => classes, "b.rb" => shaped }), "C", :greet)).to eq(["a.rb:2"])
+      expect(method_lines(project({ "a.rb" => classes, "b.rb" => other }), "C", :greet)).to eq(:external_unknown)
+    end
+
+    it "asks the refinement test for every entry of the chain and for the implicit tail, on each entry's side" do
+      made = project("module M; end\nmodule E; end\nclass Base; end\nclass C < Base\n  include M\n  extend E\n  " \
+                     "def greet = 1\n  def self.build = 2\nend\n")
+      asked = []
+      refined = lambda do |name, side|
+        asked << [name, side]
+        false
+      end
+      described_class.for_method("C", :greet, [:instance], scope: made.scope, sites: made.sites, refined: refined)
+      instance = asked.dup
+      asked.clear
+      described_class.for_method("C", :build, [:singleton], scope: made.scope, sites: made.sites, refined: refined)
+
+      expect(instance).to eq([["C", :instance], ["M", :instance], ["Base", :instance], ["Object", :instance],
+                              ["Kernel", :instance], ["BasicObject", :instance]])
+      expect(asked).to include(["C", :singleton], ["E", :instance], ["Base", :singleton])
+    end
+
+    it "refuses as refined where the test answers for any one of them" do
+      made = project("module M; end\nclass C\n  include M\n  def greet = 1\nend\n")
+
+      expect(method_lines(made, "C", :greet, refined: ->(name, _side) { name == "M" })).to eq(:refined)
+      expect(method_lines(made, "C", :greet, refined: ->(name, _side) { name == "Kernel" })).to eq(:refined)
+      expect(method_lines(made, "C", :greet, refined: ->(_name, _side) { false })).to eq(["a.rb:4"])
+    end
+
+    it "reports the taints and whether every set it read is closed, for a census" do
+      made = project("class Base\n  def greet = 1\nend\nclass C < Base\n  def greet = 2\n  remove_method :greet\n" \
+                     "end\nclass D\n  def greet = 3\nend\n")
+      removed = described_class.for_method("C", :greet, [:instance], scope: made.scope, sites: made.sites)
+      plain = described_class.for_method("D", :greet, [:instance], scope: made.scope, sites: made.sites)
+
+      expect([made.lines(removed), removed.tainted, removed.closed]).to eq([["a.rb:2", "a.rb:5"], [:removal], false])
+      expect([made.lines(plain), plain.tainted, plain.closed]).to eq([["a.rb:9"], [], true])
+    end
+  end
+
+  describe ".self_sides" do
+    it "adds the singleton side to an instance def of a module that extends itself, a bare module_function included" do
+      made = project("module ES\n  extend self\nend\nmodule MF\n  module_function\nend\nmodule Plain; end\n")
+      sides = ->(owner, filed) { described_class.self_sides(owner, filed, scope: made.scope) }
+
+      expect([sides.call("ES", [:instance]), sides.call("MF", [:instance])]).to all(eq(%i[instance singleton]))
+      expect([sides.call("Plain", [:instance]), sides.call("ES", [:singleton])]).to eq([[:instance], [:singleton]])
+    end
+  end
+
+  describe ".for_constant" do
+    def constant_lines(made, name, *nesting, **)
+      made.lines(described_class.for_constant(name, scope: made.scope_in(*nesting, instance: true),
+                                                    sites: made.sites, **))
+    end
+
+    it "answers every header of the class, the one with a superclass clause first" do
+      made = project({ "a.rb" => "class Foo\nend\nclass Base; end\n", "b.rb" => "class Foo < Base\nend\n" })
+
+      expect(constant_lines(made, "Foo")).to eq(["b.rb:1", "a.rb:1"])
+    end
+
+    it "answers a class an ancestor owns where the enclosing class's chain is a fact" do
+      made = project("class Base\n  class Config; end\nend\nclass C < Base\nend\n")
+
+      expect(constant_lines(made, "Config", "C")).to eq(["a.rb:2"])
+    end
+
+    # Ruby reads `B::X` without `Q` and `A::X` with it; the ladder answers one of them.
+    it "refuses a class an ancestor owns where a mark stands on the chain" do
+      made = project("module A; class X; end; end\nmodule B; class X; end; end\nclass C\n  include B\n  " \
+                     "include A if ENV['Q']\nend\n")
+
+      expect(constant_lines(made, "X", "C")).to eq(:site_unrecoverable)
+      expect(constant_lines(made, "A::X", "C")).to eq(["a.rb:1"])
+    end
+
+    it "refuses a path whose tail an ancestor of its head owns" do
+      made = project("module P\n  class Base; class Leaf; end; end\n  class A < Base; end\nend\n")
+
+      expect(constant_lines(made, "A::Leaf", "P")).to eq(:site_unrecoverable)
+      expect(constant_lines(made, "Base::Leaf", "P")).to eq(["a.rb:2"])
+    end
+
+    it "names why a constant that is no project class has no site" do
+      made = project("LIMIT = 5\n")
+
+      expect(%w[String Math::PI LIMIT Nope].map { |name| constant_lines(made, name) })
+        .to eq(%i[rbs_site_unavailable rbs_site_unavailable site_unrecoverable no_definer])
+    end
+  end
+
+  describe ".for_declaration and .for_key" do
+    it "refuses a declaration whose file moved, and a name no bundle declares" do
+      made = project({ "a.rb" => "class Foo; end\n", "b.rb" => "class Foo; end\n" })
+      read = made.lines(described_class.for_declaration("Foo", sites: made.sites))
+      File.write(made.path("b.rb"), "# moved\nclass Foo; end\n")
+      moved = Rigor::Reflection::DefinitionSites.for_fold(made.fold)
+
+      expect(read).to eq(["a.rb:1", "b.rb:1"])
+      expect(described_class.for_declaration("Foo", sites: moved).reason).to eq(:target_moved)
+      expect(described_class.for_declaration("Nope", sites: made.sites).reason).to eq(:site_unrecoverable)
+    end
+
+    it "answers the defs of a key on each of its sides, or the reason one side's set is not whole" do
+      made = project("module M\n  module_function\n  def helper = 1\nend\nclass C\n  attr_reader :name\n  " \
+                     "def name = 2\nend\n")
+      key = Rigor::Reflection::DefinitionSites::DefKey
+      both = described_class.for_key(key.new(owner: "M", name: :helper, sides: %i[instance singleton]),
+                                     scope: made.scope, sites: made.sites)
+      attr = described_class.for_key(key.new(owner: "C", name: :name, sides: [:instance]),
+                                     scope: made.scope, sites: made.sites)
+
+      expect([made.lines(both), made.lines(attr)]).to eq([["a.rb:3"], :site_unrecoverable])
+    end
+  end
+end

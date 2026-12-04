@@ -85,9 +85,7 @@ module Rigor
           lexical = target.lexical
           return Answer.refusal(:unknown_self) if lexical.nil?
 
-          binding = Reflection.resolve_constant_binding(target.name, scope: lexical.over(view.scope),
-                                                                     rooted: target.rooted)
-          Answer.for_constant(binding, sites: sites)
+          Answer.for_constant(target.name, scope: lexical.over(view.scope), sites: sites, rooted: target.rooted)
         end
 
         # A constant write that creates no class or module is a value constant's, whose writes this slice does not

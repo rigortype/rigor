@@ -15,26 +15,28 @@ require_relative "../support/definition_position_witness"
 # delegator and a `Struct` member are member sites, which no slice reads yet: each answers `null`, and the table of
 # refusals below pins the reason.
 RSpec.describe "definition witness (position level)" do
-  witness = DefinitionPositionWitness
+  let(:witness) { DefinitionPositionWitness }
 
   # The fixtures whose answer is `null`, with the reason. A fixture leaving this table answers, and one entering
   # it stops answering: both are reviewed changes.
-  refusals = {
-    site_unrecoverable: %w[possible_def attr_reader literal_define_method alias def_then_attr def_then_alias
-                           def_then_define_method conditional_defs r3d D3_alias_then_def D9
-                           real_conditional_singleton_defs dynamic_surface_behind_a_possible_hit
-                           singleton_attr_reader settled_fork_behind_a_possible_def off_chain_attr_reader
-                           attr_reader_on_a_local singleton_class_attr_reader],
-    rbs_site_unavailable: %w[external_declares open_order_external_declares mp],
-    external_unknown: %w[external_unknown open_order_external r3a r3c r3e E2_nonconst_include_alone r3f r3g r3i],
-    stray_copy: %w[stray_copy stray_copy_behind_the_read],
-    singleton_hook: %w[singleton_hook_behind_the_read sf_hook_extend possible_singleton_def_under_a_hook],
-    chain_truncated: %w[truncated_chain]
-  }.flat_map { |reason, ids| ids.map { |id| [id, reason] } }.to_h
+  let(:refusals) do
+    {
+      site_unrecoverable: %w[possible_def attr_reader literal_define_method alias def_then_attr def_then_alias
+                             def_then_define_method conditional_defs r3d D3_alias_then_def D9
+                             real_conditional_singleton_defs dynamic_surface_behind_a_possible_hit
+                             singleton_attr_reader settled_fork_behind_a_possible_def off_chain_attr_reader
+                             attr_reader_on_a_local singleton_class_attr_reader],
+      rbs_site_unavailable: %w[external_declares open_order_external_declares mp],
+      external_unknown: %w[external_unknown open_order_external r3a r3c r3e E2_nonconst_include_alone r3f r3g r3i],
+      stray_copy: %w[stray_copy stray_copy_behind_the_read],
+      singleton_hook: %w[singleton_hook_behind_the_read sf_hook_extend possible_singleton_def_under_a_hook],
+      chain_truncated: %w[truncated_chain]
+    }.flat_map { |reason, ids| ids.map { |id| [id, reason] } }.to_h
+  end
 
   # The owner-level residuals that refuse at position level: Ruby's definer is one the member reader or the RBS
   # reader will name, so until then there is no answer to be wrong.
-  refused_residuals = %w[mp attr_reader_on_a_local singleton_class_attr_reader].freeze
+  let(:refused_residuals) { %w[mp attr_reader_on_a_local singleton_class_attr_reader] }
 
   DefinitionWitnessFixtures::ALL.each do |fixture|
     describe fixture.id do
@@ -43,7 +45,8 @@ RSpec.describe "definition witness (position level)" do
       it "answers every location Ruby reports, or null#{" (#{fixture.note})" if fixture.note}" do
         verdict = witness.verdict(answer, witness.ruby_locations(fixture))
         residual = fixture.expect == :residual && !refused_residuals.include?(fixture.id)
-        expect(verdict).to eq(residual ? :wrong : (refusals.key?(fixture.id) ? :refused : :holds))
+        expected = refusals.key?(fixture.id) ? :refused : :holds
+        expect(verdict).to eq(residual ? :wrong : expected)
         expect(answer).to eq(refusals.fetch(fixture.id)) if verdict == :refused
       end
 

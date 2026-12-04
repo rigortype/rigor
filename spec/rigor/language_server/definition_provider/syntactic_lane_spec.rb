@@ -35,14 +35,14 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
 
   def uri(name) = "file://#{File.join(dir, name)}"
 
-  def open(name, text = File.read(File.join(dir, name)))
+  def open_document(name, text = File.read(File.join(dir, name)))
     buffer_table.open(uri: uri(name), bytes: text, version: 1)
     text
   end
 
   # The provider's raw answer with the cursor on the `nth` occurrence of `needle` in the open buffer of `name`.
   def provide(name, needle, nth: 0, link_support: false)
-    text = buffer_table[uri(name)]&.bytes || open(name)
+    text = buffer_table[uri(name)]&.bytes || open_document(name)
     offset = (0..nth).inject(-1) { |from, _| text.index(needle, from + 1) }
     before = text.byteslice(0, text.byteslice(0, offset).bytesize)
     line = before.count("\n")
@@ -117,8 +117,9 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
     end
 
     it "reads the buffer's unsaved bytes, and measures the answer in them" do
-      open("a.rb", "# moved\n#{File.read(File.join(dir, 'a.rb'))}".sub("def only_base = 1", "def only_base = 1; def fresh = 2")
-                                                                .sub("only_base]", "only_base, fresh]"))
+      unsaved = "# moved\n#{File.read(File.join(dir, 'a.rb'))}"
+                .sub("def only_base = 1", "def only_base = 1; def fresh = 2").sub("only_base]", "only_base, fresh]")
+      open_document("a.rb", unsaved)
 
       expect(at("a.rb", "fresh", nth: 1)).to eq(["a.rb:6:25"])
       expect(at("a.rb", "helper", nth: 1)).to eq(["a.rb:2:6"])
@@ -141,10 +142,10 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
 
     it "answers under another open document's own URI when its bytes are the ones on disk" do
       write("a.rb" => "class C\n  def run = greet\nend\n", "b.rb" => "class C\n  def greet = 1\nend\n")
-      open("b.rb")
+      open_document("b.rb")
 
       expect(provide("a.rb", "greet")).to eq([{ uri: uri("b.rb"), range: { start: position(1, 6),
-                                                                            end: position(1, 11) } }])
+                                                                           end: position(1, 11) } }])
     end
   end
 
@@ -227,22 +228,24 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
   end
 
   describe "a refinement in effect" do
-    source = <<~RUBY
-      class Base; def greet = :base; end
-      module Polite; def hello = :polite; end
-      module Shout
-        refine(Base) { def greet = :refined }
-        refine(Polite) { def hello = :refined }
-      end
-      using Shout
-      class C < Base
-        include Polite
-        def run = greet
-        def wave = hello
-        def plain = unrefined
-        def unrefined = :own
-      end
-    RUBY
+    let(:source) do
+      <<~RUBY
+        class Base; def greet = :base; end
+        module Polite; def hello = :polite; end
+        module Shout
+          refine(Base) { def greet = :refined }
+          refine(Polite) { def hello = :refined }
+        end
+        using Shout
+        class C < Base
+          include Polite
+          def run = greet
+          def wave = hello
+          def plain = unrefined
+          def unrefined = :own
+        end
+      RUBY
+    end
 
     it "refuses a call a refinement of an ancestor or of an included module may answer" do
       write("a.rb" => source)
@@ -255,78 +258,81 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
   end
 
   describe "a refusal" do
-    def refused(reason, files, needle, nth: 0)
+    def expect_refusal(reason, files, needle, nth: 0)
       write(files)
       expect(at(files.keys.fetch(0), needle, nth: nth)).to be_nil
       expect(log).to eq(refusal(reason, files.keys.fetch(0)))
     end
 
     # Asked on a witness fixture, at the self call its probe appends.
-    def refused_witness(reason, id)
+    def expect_witness_refusal(reason, id)
       fixture = DefinitionWitnessFixtures::ALL.find { |candidate| candidate.id == id }
       files = DefinitionPositionWitness.sources(fixture).to_a.reverse.to_h
-      refused(reason, files, fixture.name.to_s, nth: files.values.fetch(0).scan(fixture.name.to_s).size - 1)
+      expect_refusal(reason, files, fixture.name.to_s, nth: files.values.fetch(0).scan(fixture.name.to_s).size - 1)
     end
 
     it "logs unknown_self for a constant in the singleton class of an object" do
-      refused(:unknown_self, { "a.rb" => "SOURCE = Object.new\nclass << SOURCE\n  def first = String\nend\n" }, "String")
+      expect_refusal(:unknown_self, { "a.rb" => "SOURCE = Object.new\nclass << SOURCE\n  def first = String\nend\n" },
+                     "String")
     end
 
     it "logs chain_truncated where the chain is cut before a definer" do
-      refused_witness(:chain_truncated, "truncated_chain")
+      expect_witness_refusal(:chain_truncated, "truncated_chain")
     end
 
     it "logs stray_copy where a singleton copy is stray" do
-      refused_witness(:stray_copy, "stray_copy")
+      expect_witness_refusal(:stray_copy, "stray_copy")
     end
 
     it "logs singleton_hook where a singleton-side hook edge may sit ahead of the hit" do
-      refused_witness(:singleton_hook, "sf_hook_extend")
+      expect_witness_refusal(:singleton_hook, "sf_hook_extend")
     end
 
     it "logs external_unknown for an ancestor neither RBS nor the project knows" do
-      refused(:external_unknown, { "a.rb" => "class C < Unknown::Base\n  def run = greet\nend\n" }, "greet")
+      expect_refusal(:external_unknown, { "a.rb" => "class C < Unknown::Base\n  def run = greet\nend\n" }, "greet")
     end
 
     it "logs external_unknown for a module the project declares whose body is not concern-shaped" do
-      refused_witness(:external_unknown, "r3c")
+      expect_witness_refusal(:external_unknown, "r3c")
     end
 
     it "logs unsettled_no_definer for no hit under a mark that says the set of mixins is unknown" do
-      refused(:unsettled_no_definer,
-              { "a.rb" => "MODS = [].freeze\nclass C\n  include(*MODS)\n  def run = greet\nend\n" }, "greet")
+      expect_refusal(:unsettled_no_definer,
+                     { "a.rb" => "MODS = [].freeze\nclass C\n  include(*MODS)\n  def run = greet\nend\n" }, "greet")
     end
 
     it "logs no_definer where nothing defines the name" do
-      refused(:no_definer, { "a.rb" => "class C\n  def run = nope\nend\n" }, "nope")
+      expect_refusal(:no_definer, { "a.rb" => "class C\n  def run = nope\nend\n" }, "nope")
     end
 
     it "logs site_unrecoverable for a definer that is no def" do
-      refused(:site_unrecoverable, { "a.rb" => "class C\n  attr_reader :name\n  def run = name\nend\n" }, "name", nth: 1)
+      expect_refusal(:site_unrecoverable, { "a.rb" => "class C\n  attr_reader :name\n  def run = name\nend\n" }, "name",
+                     nth: 1)
     end
 
     it "logs site_unrecoverable where a literal define_method of the name stands where no owner places it" do
-      refused(:site_unrecoverable, { "a.rb" => "class C\n  def run = greet\n  def greet = 1\nend\n",
-                                     "b.rb" => "[Object].each { |k| k.define_method(:greet) { 2 } }\n" }, "greet")
+      files = { "a.rb" => "class C\n  def run = greet\n  def greet = 1\nend\n",
+                "b.rb" => "[Object].each { |k| k.define_method(:greet) { 2 } }\n" }
+      expect_refusal(:site_unrecoverable, files, "greet")
     end
 
     it "logs target_moved where another open document's bytes are not the ones the fold read" do
       files = { "a.rb" => "class C\n  def run = greet\nend\n", "b.rb" => "class C\n  def greet = 1\nend\n" }
       write(files)
-      open("b.rb", "# unsaved\nclass C\n  def greet = 1\nend\n")
+      open_document("b.rb", "# unsaved\nclass C\n  def greet = 1\nend\n")
 
-      refused(:target_moved, files, "greet")
+      expect_refusal(:target_moved, files, "greet")
     end
 
     it "logs rbs_site_unavailable for a method RBS declares on the implicit tail or on an ancestor" do
-      refused(:rbs_site_unavailable, { "a.rb" => "class C\n  include Comparable\n  def run = [puts, clamp(1, 2)]\nend\n" },
-              "puts")
+      files = { "a.rb" => "class C\n  include Comparable\n  def run = [puts, clamp(1, 2)]\nend\n" }
+      expect_refusal(:rbs_site_unavailable, files, "puts")
       expect(at("a.rb", "clamp")).to be_nil
       expect(log.last).to eq(refusal(:rbs_site_unavailable, "a.rb").fetch(0))
     end
 
     it "logs no_target for a self call in a def discovery files under no owner, and outside the project" do
-      refused(:no_target, { "a.rb" => "def helper = 1\ndef script = helper\n" }, "helper", nth: 1)
+      expect_refusal(:no_target, { "a.rb" => "def helper = 1\ndef script = helper\n" }, "helper", nth: 1)
       outside = "file:///rigor-definition-lane/outside.rb"
       buffer_table.open(uri: outside, bytes: "class Lone\n  def solo = 1\n  def run = solo\nend\n", version: 1)
 
@@ -348,9 +354,8 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
     root = File.expand_path("../../../../lib/rigor", __dir__)
     files = %w[language_server/definition_provider.rb language_server/definition_provider/syntactic_lane.rb
                reflection/definition_answer.rb]
-    picks = files.flat_map do |file|
-      File.readlines(File.join(root, file)).grep_v(/^\s*#/).grep(/\.first\b|\.last\b|\[0\]|\[-1\]|fetch\(0\)|\.sample\b|\.take\(/)
-    end
+    pick = /\.first\b|\.last\b|\[0\]|\[-1\]|fetch\(0\)|\.sample\b|\.take\(/
+    picks = files.flat_map { |file| File.readlines(File.join(root, file)).grep_v(/^\s*#/).grep(pick) }
 
     expect(picks).to eq([])
   end

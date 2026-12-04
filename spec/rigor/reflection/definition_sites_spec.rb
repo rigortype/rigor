@@ -811,7 +811,7 @@ RSpec.describe Rigor::Reflection::DefinitionSites do
     # The reader takes one file's own rows; the folded tables are another reader's (`DefinerResolution`).
     it "names neither folded def table, nor the resolver that falls back by name" do
       sources = Dir[File.expand_path("../../../lib/rigor/reflection/definition_sites{.rb,/*.rb}", __dir__)]
-      expect(sources.size).to eq(2)
+      expect(sources.size).to eq(3)
       text = sources.map { |path| File.read(path) }.join
       expect(text.scan(/\b(?:discovered_(?:singleton_)?def_(?:nodes|sources)|(?:singleton_)?def_sources)\b/)).to eq([])
       expect(text.scan(/DefNodeResolver|FileDigest/)).to eq([])

@@ -103,9 +103,11 @@ from it. The boundary is not a sandbox, and the engine does not detect such a
 read. A plugin that keeps an index of its own revalidates it through the IO
 boundary's rows, not through a fingerprint it computes itself.
 
-A boundary row is credited to whatever the engine computed while the read was
-made. Beside the boundary's own tables and the per-file attribution
-(`IoBoundary.attributing`), a row is filed into every ADR-84 capture window
+A file, probe or listing row (`#read_file`, `#file?` / `#directory?`,
+`#list_directory`, `#list_directory_kinds`, `#glob`) is credited to whatever
+the engine computed while the read was made; an `#open_url` row is not, as it
+reaches no per-file attribution. Beside the boundary's own tables and the
+per-file attribution (`IoBoundary.attributing`), such a row is filed into every ADR-84 capture window
 open at the read, so a cached answer of the engine's carries the plugin reads
 of its computation and a hit hands them to the file it serves
 ([#3200](https://github.com/rigortype/rigor/issues/3200); see

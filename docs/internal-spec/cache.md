@@ -1549,14 +1549,17 @@ nothing has no key.
   joins the closure.
 - **Engine reuse.** A value the engine reuses is credited with the reads of its
   computation ([ADR-134](../adr/134-read-ledger.md) WD6 and I9,
-  [#3200](https://github.com/rigortype/rigor/issues/3200)). Every boundary row
+  [#3200](https://github.com/rigortype/rigor/issues/3200)). The rows are the
+  file, probe and listing rows this section names; an `#open_url` row reaches
+  no attributing sink and is outside it. Every such row
   is filed into each ADR-84 capture window open on the reading fiber, and on
   the fiber that installed the attributing sink, when it is recorded, a row
   `IoBoundary#replay` hands back included, and a window closes into a read set
   that holds its rows beside its edges. A hit of the cross-file inferred-return
   memo replays the entry's read set: its rows go to the attributing sink of the
   file the hit serves and into every window open around the hit, so an entry
-  computed around a hit carries them too. A window that
+  computed around a hit carries them too. The sink takes them whichever fiber
+  the hit runs on, with or without a dependency recording on it. A window that
   withholds its edges does not withhold a row. `RbsDispatch`'s recording-mode
   ancestor memos store only an answer whose window saw no edge and no row.
   A read made outside any file's analysis (in `#prepare`, or by a producer

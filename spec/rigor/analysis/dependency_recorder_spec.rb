@@ -560,6 +560,22 @@ RSpec.describe Rigor::Analysis::DependencyRecorder do
       expect(late).to eq(stored.boundary)
     end
 
+    # The sink is a thread's and an accumulator a fiber's: a hit on a fiber that records nothing still serves the
+    # consumer whose sink is installed. The same holds for a sink installed with no `record_for`.
+    it "hands a replayed set's rows to the sink from a fiber that installed no accumulator" do
+      stored = nil
+      recorder.record_for("/app/first.rb") { _, stored = recorder.capture { boundary.read_file(data("read.txt")) } }
+      inside_fiber = []
+      Rigor::Plugin::IoBoundary.attributing(inside_fiber) do
+        recorder.record_for("/app/second.rb") { Enumerator.new { |y| y << recorder.replay(stored) }.next }
+      end
+      unrecorded = []
+      Rigor::Plugin::IoBoundary.attributing(unrecorded) { recorder.replay(stored) }
+
+      expect(inside_fiber).to eq(stored.boundary)
+      expect(unrecorded).to eq(stored.boundary)
+    end
+
     it "files a replayed set's rows into every window open around the replay" do
       stored = nil
       recorder.record_for("/app/first.rb") { _, stored = recorder.capture { boundary.read_file(data("read.txt")) } }

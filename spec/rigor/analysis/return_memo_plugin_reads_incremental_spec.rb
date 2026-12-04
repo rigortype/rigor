@@ -118,6 +118,20 @@ RSpec.describe "IncrementalSession: a return-memo hit carries the plugin reads o
     expect(basenames(recheck.affected)).to eq(%w[c.rb d.rb r1.rb r2.rb r3.rb])
   end
 
+  # `r1.rb` is credited with `C.w`'s rows by its second call, a hit, before it computes `D.x` around a third:
+  # the window `D.x` is computed in still lacks the rows, although the file's sink holds them. `r2.rb` then hits
+  # `D.x`'s entry.
+  it "re-checks a reader served by an entry computed around a hit its own file was already credited with" do
+    credited = tree.merge("d.rb" => "class D; def self.x(k) = C.w(k); end\n",
+                          "r1.rb" => "puts 'a' if C.w(2) == 4\nputs 'b' if C.w(2) == 4\nputs 'c' if D.x(2) == 4\n",
+                          "r2.rb" => "puts 'hit' if D.x(2) == 4\n")
+    baseline, recheck = recheck_after_policy_edit(credited)
+
+    expect(truthy_readers(baseline).uniq).to eq(%w[r1.rb r2.rb u.rb])
+    expect(truthy_readers(recheck.diagnostics)).to eq(%w[u.rb])
+    expect(basenames(recheck.affected)).to eq(%w[c.rb d.rb r1.rb r2.rb])
+  end
+
   # I9's second clause: the rows a file holds after a hit are the rows computing the entry gave the file that
   # missed. A `:stat` row carries its recording instant, so the rows are compared by what they name.
   it "credits a file served by a hit with the rows the miss was credited with" do

@@ -410,12 +410,12 @@ module Rigor
       def replay(read_set)
         state = TypingState.current
         accumulator = state[RECORDER]
-        return if accumulator.nil? || read_set.nil? || read_set.equal?(EMPTY_READ_SET)
+        return if read_set.nil? || read_set.equal?(EMPTY_READ_SET)
 
         replay_to_windows(state, accumulator, read_set)
         # Each set keeps its own insertion order whichever target is filled first, and a skipped replay is one
         # that could only have re-added what the target already holds.
-        return if accumulator.holds?(read_set)
+        return if accumulator.nil? || accumulator.holds?(read_set)
 
         consumer = accumulator.consumer
         read_set.reads.each do |pair|
@@ -454,13 +454,16 @@ module Rigor
         captures.each { |capture| capture.chain_filed!(chain, start, discovery) } if open
       end
 
-      # {replay}'s share that does not wait on the accumulator's held mark: the open captures, and the plugin
-      # boundary rows.
+      # {replay}'s share that does not wait on the accumulator's held mark: the plugin boundary rows, and the open
+      # captures. The rows are handed on with no accumulator installed too: the attributing sink is a thread's and
+      # an accumulator a fiber's, so a hit on a fiber that records nothing (plugin code typing from inside an
+      # `Enumerator`, or a sink installed with no {record_for}) still serves a consumer that keeps its plugin reads.
+      # The edges go nowhere there, as {read_site} files none.
       def replay_to_windows(state, accumulator, read_set)
         captures = state[CAPTURES]
         open = captures && !captures.empty?
         replay_boundary(accumulator, read_set, open && !captures.last.holds?(read_set)) unless read_set.boundary.empty?
-        tee_read_set(state, captures, read_set) if open
+        tee_read_set(state, captures, read_set) if open && accumulator
       end
       private_class_method :replay_to_windows
 
@@ -470,13 +473,13 @@ module Rigor
       # capture holds the set (`window_lacks` false; then every open capture does, see CAPTURES) and this
       # accumulator has handed the set to the sink now installed. The accumulator's own held mark is not asked: it
       # says what the accumulator holds, and a sink is not installed for an accumulator's extent ({withhold} swaps
-      # the accumulator and keeps the sink).
+      # the accumulator and keeps the sink). With no accumulator there is no mark, and every replay hands the rows on.
       def replay_boundary(accumulator, read_set, window_lacks)
         sink, = Plugin::IoBoundary.installed
-        return unless window_lacks || (sink && !accumulator.credited?(sink, read_set))
+        return unless window_lacks || (sink && !accumulator&.credited?(sink, read_set))
 
         read_set.boundary.each { |entry| Plugin::IoBoundary.attribute(entry) }
-        accumulator.credit!(sink, read_set) if sink
+        accumulator.credit!(sink, read_set) if sink && accumulator
       end
       private_class_method :replay_boundary
 

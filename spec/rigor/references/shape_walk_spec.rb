@@ -129,7 +129,7 @@ RSpec.describe Rigor::References::ShapeWalk do
 
   describe "comments and syntax" do
     it "refuses a code-shaped comment word and leaves prose inert" do
-      expect(claims("# the label\n# call .label or label() or #label\n## label\n").map { |_, _, verdict, _| verdict })
+      expect(claims("# the label\n# call .label or label() or #label\n#label\n").map { |_, _, verdict, _| verdict })
         .to eq(%i[inert unresolved unresolved unresolved inert])
     end
 

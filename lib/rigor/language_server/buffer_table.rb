@@ -49,18 +49,24 @@ module Rigor
       # change, or a range edit for a URI with no held buffer — the held text is left EXACTLY as it was and the
       # URI is marked desynchronised: the server's view and the editor's view have diverged, and every position
       # computed from the stale text would be wrong. Consumers check {#desynchronized?} and decline to answer
-      # rather than answering wrongly; the mark clears on the next `didOpen` or full-text change.
+      # rather than answering wrongly; the mark clears on the next `didOpen` or full-text change. A range edit applied
+      # to a desynchronised buffer keeps the mark (#3521): it splices text that was already wrong.
       #
       # @return true when the changes were applied.
       def apply_changes(uri:, changes:, version:)
         text = IncrementalSync.apply_all(@entries[uri]&.bytes, changes)
-        @desynchronized.delete(uri)
+        @desynchronized.delete(uri) if changes.any? { |change| change[:range].nil? }
         @dirty[uri] = true
         @entries[uri] = Entry.new(uri: uri, bytes: text, version: version)
         true
       rescue IncrementalSync::UnappliableChange => e
         @desynchronized[uri] = e.message
         false
+      end
+
+      # Marks `uri` desynchronised without touching its text: a `didChange` the server could not read (#3521).
+      def desynchronize(uri:, reason:)
+        @desynchronized[uri] = reason
       end
 
       # @return true when the last `didChange` for `uri` could not be applied, so the held text no

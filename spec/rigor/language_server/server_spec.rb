@@ -61,12 +61,51 @@ RSpec.describe Rigor::LanguageServer::Server do
     end
 
     it "answers InvalidParams naming a missing member" do
+      server = described_class.new(log: ->(_) {})
       server.dispatch("initialize", {})
 
       result = server.dispatch("textDocument/didChange", { textDocument: { uri: "file:///a.rb", version: 2 } })
 
       expect(result).to eq(error: { code: described_class::ERROR_INVALID_PARAMS,
                                     message: "params: expected an object with `contentChanges`" })
+    end
+  end
+
+  # Issue #3521: a didChange the server cannot read leaves the held text behind the editor's, so it marks the URI
+  # desynchronised; a later range edit must not splice into the stale text as if it were current.
+  describe "a didChange the server cannot read" do
+    let(:uri) { "file:///a.rb" }
+
+    def after_change(params)
+      table = Rigor::LanguageServer::BufferTable.new
+      server = described_class.new(buffer_table: table, log: ->(_) {})
+      server.dispatch("initialize", {})
+      server.dispatch("textDocument/didOpen",
+                      { textDocument: { uri: uri, languageId: "ruby", version: 1, text: "abc\n" } })
+      result = server.dispatch("textDocument/didChange", params)
+      [table[uri].bytes, table[uri].version, table.desynchronized?(uri), result&.dig(:error, :code)]
+    end
+
+    [nil, 5, true, {}].each do |changes|
+      it "marks the buffer desynchronised for contentChanges #{changes.inspect}, keeping its text" do
+        expect(after_change({ textDocument: { uri: uri, version: 2 }, contentChanges: changes }))
+          .to eq(["abc\n", 1, true, nil])
+      end
+    end
+
+    it "marks the buffer desynchronised and answers InvalidParams when contentChanges is missing" do
+      expect(after_change({ textDocument: { uri: uri, version: 2 } }))
+        .to eq(["abc\n", 1, true, described_class::ERROR_INVALID_PARAMS])
+    end
+
+    it "marks the buffer desynchronised and answers InvalidParams when the version is missing" do
+      expect(after_change({ textDocument: { uri: uri }, contentChanges: [{ text: "new\n" }] }))
+        .to eq(["abc\n", 1, true, described_class::ERROR_INVALID_PARAMS])
+    end
+
+    it "leaves the buffer as it is for an empty contentChanges" do
+      expect(after_change({ textDocument: { uri: uri, version: 2 },
+                            contentChanges: [] })).to eq(["abc\n", 1, false, nil])
     end
   end
 

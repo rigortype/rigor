@@ -29,9 +29,9 @@ module Rigor
     #
     # A frame {FrameReader} could not parse (no `Content-Length`, a body that is not JSON) is answered in its place
     # with `ParseError` (-32700) and `id: null` per JSON-RPC spec § 5.1, and a message that is not a JSON object with
-    # `InvalidRequest` (-32600); reading goes on (#3521). A reader that raises `JSON::ParserError` instead, as the
-    # gem's `Io::Reader` does, gets the same `ParseError` once the messages read before it are handled, and reading
-    # stops there, as it stops at EOF.
+    # `InvalidRequest` (-32600), as is an object that is neither a request, a notification nor a response, or whose `id`
+    # is an object or an array; reading goes on (#3521). Whatever ends the reader, the messages read before it are
+    # handled first, and an exception it raised is then raised from {#run}.
     class Loop
       ERROR_REQUEST_CANCELLED = -32_800
       ERROR_CONTENT_MODIFIED  = -32_801
@@ -83,10 +83,15 @@ module Rigor
 
       def start_reader(inbox)
         thread = Thread.new do
-          @reader.read { |message| inbox << message }
-          inbox << EndOfInput.new(nil)
-        rescue StandardError => e
-          inbox << EndOfInput.new(e)
+          failure = nil
+          begin
+            @reader.read { |message| inbox << message }
+          rescue Exception => e # rubocop:disable Lint/RescueException -- {#finish} raises it on the loop's thread
+            failure = e
+          ensure
+            # Always queued, so the loop never waits on a reader that is gone (#3521).
+            inbox << EndOfInput.new(failure)
+          end
         end
         thread.report_on_exception = false
         thread
@@ -141,8 +146,14 @@ module Rigor
         method = message[:method]
         params = message[:params]
         id = message[:id]
-        # A response to a request the server sent (`window/showDocument`, #2728): nothing waits on it.
-        return if method.nil? && !id.nil?
+        return invalid_request(id, "`id` must be an Integer or a String") if id.is_a?(Hash) || id.is_a?(Array)
+
+        if method.nil?
+          # A response to a request the server sent (`window/showDocument`, #2728): JSON-RPC never answers one.
+          return if message.key?(:result) || message.key?(:error)
+
+          return invalid_request(id, "a message must carry a `method`, or a `result` or `error` as a response")
+        end
 
         unless id.nil?
           error = withheld(message, pending, cancelled.delete(id))
@@ -169,12 +180,15 @@ module Rigor
       # Issue #3521: a frame the reader could not parse answers its error, and a JSON value that is not an object
       # (a batch included, which LSP does not use) answers InvalidRequest, both with `id: null`; the session goes on.
       def reject(message)
-        error = if message.is_a?(FrameReader::Malformed)
-                  { code: message.code, message: message.message }
-                else
-                  { code: Server::ERROR_INVALID_REQUEST, message: "a message must be a JSON object" }
-                end
-        @writer.write(id: nil, error: error)
+        return invalid_request(nil, "a message must be a JSON object") unless message.is_a?(FrameReader::Malformed)
+
+        @writer.write(id: nil, error: { code: message.code, message: message.message })
+      end
+
+      # Answers `InvalidRequest` under `id` when it is a valid id, else under `id: null`.
+      def invalid_request(id, reason)
+        id = nil unless id.is_a?(Integer) || id.is_a?(String)
+        @writer.write(id: id, error: { code: Server::ERROR_INVALID_REQUEST, message: reason })
       end
 
       # The error a queued request answers instead of running, or nil when it runs.
@@ -204,14 +218,11 @@ module Rigor
         document[:uri] if document.is_a?(Hash)
       end
 
-      # Reading stopped and every message read before it has been handled: a malformed frame is answered, any
-      # other reader failure is raised from {#run}, as it was when the loop read on its own thread.
+      # Reading stopped and every message read before it has been handled: a reader failure is raised from {#run}, as it
+      # was when the loop read on its own thread.
       def finish(end_of_input)
         error = end_of_input.error
-        return if error.nil?
-        raise error unless error.is_a?(JSON::ParserError)
-
-        @writer.write(id: nil, error: { code: Server::ERROR_PARSE_ERROR, message: error.message })
+        raise error unless error.nil?
       end
 
       # Maps the dispatcher's return value to a JSON-RPC response envelope. `Server#dispatch` returns one of

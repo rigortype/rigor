@@ -306,20 +306,30 @@ module Rigor
       # `IncrementalSync`; the table keeps the last known-good text and flags the URI when a change cannot be
       # applied. Triggers `publishDiagnostics` either way: a desynchronised buffer publishes an EMPTY set,
       # which clears the markers instead of leaving stale ones on screen.
+      #
+      # Issue #3521: once the URI is known, a change that cannot be read (a missing `contentChanges` or `version`, or
+      # any exception while applying it) marks the URI desynchronised before the error is answered, so no later range
+      # edit splices into text the editor has moved past.
       def handle_did_change(params)
         doc = param(params, :textDocument)
-        changes = param(params, :contentChanges)
-        return nil if changes.empty?
-
         uri = param(doc, :uri)
-        @buffer_table.apply_changes(
-          uri: uri,
-          changes: changes,
-          version: param(doc, :version)
-        )
+        begin
+          changes = param(params, :contentChanges)
+          return nil if changes.is_a?(Array) && changes.empty?
+
+          @buffer_table.apply_changes(uri: uri, changes: changes, version: param(doc, :version))
+        rescue StandardError => e
+          @buffer_table.desynchronize(uri: uri, reason: e.message)
+          raise
+        ensure
+          publish_change(uri) unless changes.is_a?(Array) && changes.empty?
+        end
+        nil
+      end
+
+      def publish_change(uri)
         note_buffers
         @publisher&.publish_for(uri)
-        nil
       end
 
       # textDocument/didSave notification. Marks the buffer clean — the client has written it, so the held

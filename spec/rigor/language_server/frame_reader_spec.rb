@@ -59,4 +59,56 @@ RSpec.describe Rigor::LanguageServer::FrameReader do
     expect(yielded).to eq([first])
     expect(logged).to contain_exactly("input ended inside a header block after 11 bytes")
   end
+
+  it "reads a header name in any case, beside other headers" do
+    body = JSON.generate(first)
+    yielded, = read_all("content-length: #{body.bytesize}\r\n" \
+                        "Content-Type: application/vscode-jsonrpc; charset=utf-8\r\n\r\n#{body}")
+
+    expect(yielded).to eq([first])
+  end
+
+  it "counts a multi-byte body in bytes" do
+    message = { jsonrpc: "2.0", method: "note", params: { text: "日本語 é" } }
+    yielded, = read_all(frame(message) + frame(first))
+
+    expect(yielded).to eq([message, first])
+  end
+
+  it "puts its IO into binary mode" do
+    read, write = IO.pipe
+    described_class.new(read, log: ->(_) {})
+
+    expect(read).to be_binmode
+  ensure
+    [read, write].each(&:close)
+  end
+
+  it "reads a header block whose lines end in a bare LF" do
+    body = JSON.generate(first)
+    yielded, logged = read_all("Content-Length: #{body.bytesize}\n\n#{body}#{frame(second)}")
+
+    expect(yielded).to eq([first, second])
+    expect(logged).to be_empty
+  end
+
+  it "does not read X-Content-Length as Content-Length" do
+    body = JSON.generate(first)
+    yielded, = read_all("X-Content-Length: 3\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}#{frame(second)}")
+
+    expect(yielded).to eq([first, second])
+  end
+
+  it "resynchronises at the last Content-Length after a skipped body that holds the header's text" do
+    yielded, = read_all("Bogus: 1\r\n\r\n{\"x\":\"Content-Length: 3\"}#{frame(first)}#{frame(second)}")
+
+    expect(yielded.drop(1)).to eq([first, second])
+  end
+
+  it "reads a body whose Content-Length is far beyond what arrives in chunks, ending at end of input" do
+    yielded, logged = read_all("Content-Length: 99999999999999999\r\n\r\n{}")
+
+    expect(yielded).to be_empty
+    expect(logged).to eq(["input ended inside a 99999999999999999-byte body after 2 bytes"])
+  end
 end

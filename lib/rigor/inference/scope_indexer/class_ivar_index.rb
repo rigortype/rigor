@@ -13,6 +13,7 @@ require_relative "../hash_lookup_mutation"
 require_relative "../index_write_widening"
 require_relative "../macro_block_self_type"
 require_relative "../method_dispatcher"
+require_relative "../module_function_state"
 require_relative "../multi_target_binder"
 require_relative "../mutation_widening"
 require_relative "../narrowing"
@@ -553,40 +554,70 @@ module Rigor
           join_self_extended_body_writes(node, child_prefix, body_scope, accumulator, mutated_ivars) unless child_cref
         end
 
-        # Issue #3635 — a module whose body says `extend self` or `module_function` runs its instance `def`s on the
-        # module object too, whose ivars are the ones the module body writes. Those writes join the census entry of
-        # each ivar a `def` writes, typed with the module's singleton as `self`; without them a body's `@done = false`
-        # exempted the read-before-write `nil` ({.exempt_class_body_writes!}) and added nothing, so `return if @done`
-        # read only the `def`'s own `@done = true` and folded always-truthy. They only widen: an ivar no `def` writes
-        # gains no entry, since an includer's instance never sees the body's value (`@ready = true` would fold
-        # `return unless @ready` on an instance whose `@ready` is `nil`). Its `&&=` / `op=` writes are left out.
+        # Issue #3635 — a module's instance `def` that runs on the module object too (every one under `extend self`;
+        # under `module_function`, the ones {.module_object_def_ivars} names) reads the ivars the module body writes.
+        # Those writes join the census entry of each ivar such a `def` writes, typed with the module's singleton as
+        # `self`; without them a body's `@done = false` exempted the read-before-write `nil`
+        # ({.exempt_class_body_writes!}) and added nothing, so `return if @done` read only the `def`'s own
+        # `@done = true` and folded always-truthy. They only widen: an ivar no such `def` writes gains nothing, since an
+        # includer's instance never sees the body's value (`@ready = true` would fold `return unless @ready` on an
+        # instance whose `@ready` is `nil`, and a `def` that is no module function would read `"a" | 1` for an ivar its
+        # instance only ever holds `1` in). Its `&&=` / `op=` writes are left out.
         def join_self_extended_body_writes(node, prefix, scope, accumulator, mutated_ivars)
-          return unless node.is_a?(Prism::ModuleNode) && !prefix.empty? && self_extending_body?(node.body)
+          return unless node.is_a?(Prism::ModuleNode) && !prefix.empty?
 
           class_name = prefix.join("::")
           entries = accumulator[class_name]
-          return if entries.nil?
+          ivars = module_object_def_ivars(node.body) if entries
+          return if ivars.nil? || ivars.empty?
 
           body_scope = CensusScope.census_body_scope(scope, prefix, Type::Combinator.singleton_of(class_name))
           body_writes = { CONSTANT_IVAR_VALUES => accumulator[CONSTANT_IVAR_VALUES] }
           gather_ivar_writes(node.body, body_scope, class_name, body_writes, EMPTY_GUARDED_IVARS, mutated_ivars)
           body_writes.fetch(class_name, {}).each do |ivar_name, type|
-            entries[ivar_name] = Type::Combinator.union(entries[ivar_name], type) if entries.key?(ivar_name)
+            next unless entries.key?(ivar_name) && (ivars == :all || ivars.include?(ivar_name))
+
+            entries[ivar_name] = Type::Combinator.union(entries[ivar_name], type)
           end
         end
 
-        # A top-level statement of the module body is `module_function` (bare or with names) or `extend self`, on the
-        # implicit or `self` receiver.
-        def self_extending_body?(body)
-          return false unless body.is_a?(Prism::StatementsNode)
+        # The ivars the module's instance `def`s that also run on the module object write, read from the body's own
+        # statements: `:all` under a receiverless or `self.` `extend self`, and otherwise those of each direct `def`
+        # a bare `module_function` covers with no reset between ({ModuleFunctionState.each_singleton_sibling}), a
+        # `module_function def x` passes, or a named `module_function :x` copies ({.each_singleton_copy}). A body with
+        # a body-level `rescue` reads no statements.
+        def module_object_def_ivars(body)
+          statements = body.is_a?(Prism::StatementsNode) ? body.body : []
+          return :all if statements.any? { |stmt| extends_self_statement?(stmt) }
 
-          body.body.any? do |stmt|
-            next false unless stmt.is_a?(Prism::CallNode)
-            next false unless stmt.receiver.nil? || stmt.receiver.is_a?(Prism::SelfNode)
-            next true if stmt.name == :module_function
+          written = Set.new
+          ModuleFunctionState.each_singleton_sibling(statements) do |stmt, module_function_on, named_call|
+            module_function_defs(stmt, statements, module_function_on, named_call).each do |def_node|
+              define_method_written_ivars(def_node.body, written)
+            end
+          end
+          written
+        end
 
-            args = stmt.arguments&.arguments
-            stmt.name == :extend && args&.size == 1 && args.first.is_a?(Prism::SelfNode)
+        # A receiverless or `self.` `extend self`.
+        def extends_self_statement?(stmt)
+          return false unless stmt.is_a?(Prism::CallNode) && stmt.name == :extend
+          return false unless stmt.receiver.nil? || stmt.receiver.is_a?(Prism::SelfNode)
+
+          args = stmt.arguments&.arguments
+          args&.size == 1 && args.first.is_a?(Prism::SelfNode)
+        end
+
+        # The `def`s one statement of {.module_object_def_ivars}'s walk makes module functions.
+        def module_function_defs(stmt, statements, module_function_on, named_call)
+          if named_call
+            copied = []
+            ModuleFunctionState.each_singleton_copy(stmt, statements) { |_name, def_node| copied << def_node }
+            stmt.arguments.arguments.grep(Prism::DefNode) + copied
+          elsif module_function_on == true && stmt.is_a?(Prism::DefNode) && stmt.receiver.nil?
+            [stmt]
+          else
+            []
           end
         end
 
@@ -2037,7 +2068,8 @@ module Rigor
                              :collect_read_before_write_evidence, :initializer_own_nil_reads, :runs_object_code?,
                              :additional_initializer?,
                              :class_matches_constraint?, :collect_class_body_ivar_writes,
-                             :join_self_extended_body_writes, :self_extending_body?,
+                             :join_self_extended_body_writes, :module_object_def_ivars,
+                             :extends_self_statement?, :module_function_defs,
                              :collect_define_method_argument_writes, :define_method_block_call?,
                              :method_body_block_call?, :detect_read_before_write, :detect_multi_write_target_writes,
                              :each_census_child, :gather_ivar_writes, :record_reflective_ivar_write,

@@ -243,6 +243,7 @@ members:
     - lib/rigor/inference/call_ladder/project_singleton.rb
     - lib/rigor/inference/definer_answers.rb
     - lib/rigor/inference/definer_resolution.rb
+    - lib/rigor/references/receiver_reads.rb
     copies:
     - lib/rigor/inference/project_seed_tables.rb
     justified:
@@ -257,6 +258,8 @@ members:
       lib/rigor/analysis/runner.rb:
       - paired_copy
       lib/rigor/inference/call_ladder/project_singleton.rb:
+      - consults_contested
+      lib/rigor/references/receiver_reads.rb:
       - consults_contested
       lib/rigor/inference/definer_answers.rb:
       - consults_contested

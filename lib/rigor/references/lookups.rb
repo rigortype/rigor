@@ -22,11 +22,14 @@ module Rigor
       # external entries, or the implicit `Object`.
       ABSENT_DECLINES = [:absent, :external, :implicit_object, nil].freeze
 
-      def initialize(name:, scope:, sites:, family:)
+      UNPLACED = Landing.new(kind: :unsure, target: nil, reason: "surface.incomplete-hierarchy")
+
+      def initialize(name:, scope:, sites:, family:, ancestry:)
         @name = name.to_sym
         @scope = scope
         @sites = sites
         @family = family
+        @ancestry = ancestry
         @memo = {}
         @forwarding = {}
       end
@@ -47,7 +50,11 @@ module Rigor
         definers = Reflection.method_definers(owner, @name, kind: side, scope: @scope, sites: @sites)
         if definers.closed? && definers.targets.size == 1
           target = definers.targets.first
-          return Landing.new(kind: @family.member?(target.owner, target.side) ? :in : :out, target: target, reason: nil)
+          return Landing.new(kind: :in, target: target, reason: nil) if @family.member?(target.owner, target.side)
+          # A definer whose class the tables cannot place may descend from the family.
+          return UNPLACED if @ancestry.unplaced?(target.owner, target.side)
+
+          return Landing.new(kind: :out, target: target, reason: nil)
         end
 
         reason = unsure_reason(definers)

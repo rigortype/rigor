@@ -114,16 +114,75 @@ RSpec.describe Rigor::References::Ledger do
     end
 
     it "names site.unknown-self for a self call at the top level, in an opaque block, and a chain from one" do
-      project("main.rb" => <<~RUBY)
+      project("main.rb" => <<~'RUBY')
         label
         class Item
           def show = configure { label }
           def chain = configure { itself.label }
+          def quoted = "#{run { label }}"
+          def kept = configure { @item.label }
         end
       RUBY
 
-      expect([call_at("main.rb", 1), call_at("main.rb", 3), call_at("main.rb", 4)])
+      # Line 5's block is one the evaluator never enters: the index walk marks its `self` unknown.
+      expect([1, 3, 4, 5, 6].map { |line| call_at("main.rb", line) })
         .to all(eq([:call, :unresolved, "site.unknown-self"]))
+    end
+
+    it "names site.lower-bound-receiver for a receiver a descendant's override or ivar write may change" do
+      project("main.rb" => <<~RUBY)
+        class Other
+          def label = "other"
+        end
+        class Factory
+          def make = Item.new
+          def self.build = Item.new
+          def show = make.label
+          def show_self = self.make.label
+          def self.show = build.label
+          def initialize = @item = Item.new
+          def held = @item.label
+        end
+        class SubFactory < Factory
+          def make = Other.new
+          def self.build = Other.new
+          def initialize = @item = Other.new
+        end
+      RUBY
+
+      expect([7, 8, 9, 11].map { |line| call_at("main.rb", line) })
+        .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
+    end
+
+    it "names site.lower-bound-receiver for a self call's receiver in a module an includer's override may change" do
+      project("main.rb" => <<~RUBY)
+        module Maker
+          def make = Item.new
+          def show = make.label
+        end
+        class Shop
+          include Maker
+          def make = 1
+        end
+      RUBY
+
+      expect(call_at("main.rb", 3)).to eq([:call, :unresolved, "site.lower-bound-receiver"])
+    end
+
+    it "keeps a receiver bound where no descendant overrides the call or writes the ivar" do
+      project("main.rb" => <<~RUBY)
+        class Factory
+          def make = Item.new
+          def show = make.label
+          def initialize = @item = Item.new
+          def held = @item.label
+        end
+        class SubFactory < Factory
+          def other = 1
+        end
+      RUBY
+
+      expect([3, 5].map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
     end
 
     it "names site.lower-bound-receiver for a receiver a parameter's call-site union types" do
@@ -168,6 +227,46 @@ RSpec.describe Rigor::References::Ledger do
 
       expect([2, 3, 4].map { |line| call_at("main.rb", line) })
         .to all(eq([:call, :unresolved, "site.unresolved-class"]))
+    end
+
+    # A value its signature types as `Object` may be any class: here an `Item`, though the project reopens `Object`.
+    it "names site.unresolved-class for an Object receiver where the project defines the name on Object" do
+      project("main.rb" => <<~RUBY, "sig/factory.rbs" => "class Factory\n  def make: () -> Object\nend\n")
+        class Object
+          def label = "object"
+        end
+        class Factory
+          def make = Item.new
+        end
+        Factory.new.make.label
+      RUBY
+
+      expect([call_at("main.rb", 7), rows_at("main.rb", 2)])
+        .to eq([[:call, :unresolved, "site.unresolved-class"], [[:def, :bound, nil]]])
+    end
+
+    it "reads a lookup that lands on a private method behind another receiver, or a protected one, as absent" do
+      project("main.rb" => <<~RUBY)
+        class Guarded
+          private def label = "guarded"
+          def method_missing(name, *) = name
+          def respond_to_missing?(*) = true
+          def own = self.label
+        end
+        class Shielded
+          protected def label = "shielded"
+          def method_missing(name, *) = name
+          def respond_to_missing?(*) = true
+          def peer(other) = other.label
+        end
+        Guarded.new.label
+        Shielded.new.label
+      RUBY
+
+      targets = { 13 => "Guarded#label", 14 => "Shielded#label", 5 => "Guarded#label" }
+      expect(targets.map { |line, target| call_at("main.rb", line, target: target) })
+        .to eq([[:call, :unresolved, "site.forwarding-receiver"], [:call, :unresolved, "site.forwarding-receiver"],
+                [:call, :bound, nil]])
     end
 
     it "names site.forwarding-receiver for a class whose method_missing may answer it" do
@@ -273,6 +372,68 @@ RSpec.describe Rigor::References::Ledger do
       expect(rows_at("spec/fake.rb", 2)).to eq([[:def, :unresolved, "definer.outside-analysis"]])
     end
 
+    it "reads a module a constant alias or a copy names as open, so its def is unowned and no call is bound" do
+      project("main.rb" => <<~RUBY)
+        module Loud
+          def label = "loud"
+        end
+        module Other
+          Copy = Loud
+        end
+        L = Loud
+        i = Item.new
+        i.extend(L)
+        [Item].each { |k| k.prepend(L) }
+        i.singleton_class.include(Other::Copy)
+        i.extend(Loud.dup)
+        Item.new.label
+      RUBY
+
+      expect([rows_at("main.rb", 2), call_at("main.rb", 13)])
+        .to eq([[[:def, :unresolved, "definer.unowned"]], [:call, :unresolved, "surface.incomplete-hierarchy"]])
+    end
+
+    it "takes a module a descendant includes into the family when it defines the name" do
+      project("main.rb" => <<~'RUBY')
+        module Loud
+          def label = "loud:#{super}"
+        end
+        class Shout < Item
+          include Loud
+        end
+        Shout.new.label
+      RUBY
+
+      expect(current.ledger("label", "Item#label").family.definers).to include(["Loud", :instance])
+      expect([call_at("main.rb", 7), rows_at("main.rb", 2)])
+        .to eq([[:call, :bound, nil], [[:def, :bound, nil], [:super, :bound, nil]]])
+    end
+
+    it "proves no def foreign, and lands no call outside the family, on a class whose superclass the tables lack" do
+      project("main.rb" => <<~RUBY)
+        def base_class = Item
+        class Sub < base_class
+          def label = "sub"
+        end
+        Anon = Class.new(Item) do
+          def label = "anon"
+        end
+        Sub.new.label
+        Anon.new.label
+      RUBY
+
+      expect([rows_at("main.rb", 3), rows_at("main.rb", 6)]).to all(eq([[:def, :unresolved, "definer.unowned"]]))
+      expect([8, 9].map { |line| call_at("main.rb", line) })
+        .to all(eq([:call, :unresolved, "surface.incomplete-hierarchy"]))
+    end
+
+    it "keeps every bound row unresolved while some chain of the project is cut" do
+      chain = (1..101).map { |i| "module M#{i}; include M#{i - 1}; end" }.join("\n")
+      project("main.rb" => "module M0; def other = 1; end\n#{chain}\nclass Deep; include M101; end\nItem.new.label\n")
+
+      expect(call_at("main.rb", 104)).to eq([:call, :unresolved, "surface.incomplete-hierarchy"])
+    end
+
     it "keeps every call unresolved while an open module outside the family defines the name" do
       project("main.rb" => "module Loud\n  def label = 1\nend\n[Item].each { |k| k.prepend(Loud) }\nItem.new.label\n")
 
@@ -310,8 +471,8 @@ RSpec.describe Rigor::References::Ledger do
       expect(rows_at("sig/item.rbs", 2)).to eq([[:rbs_word, :unresolved, "mention.unparsed"]])
     end
 
-    it "reads a call row of a file past the typing budget as world.incomplete" do
-      project({ "a.rb" => "Item.new.label\n", "b.rb" => "Item.new.label\n" }, typing_budget: 1)
+    it "reads a call row of a file the typing deadline left untyped as world.incomplete" do
+      project({ "a.rb" => "Item.new.label\n", "b.rb" => "Item.new.label\n" }, typing_deadline: 0)
 
       expect([call_at("a.rb", 1), call_at("b.rb", 1)])
         .to eq([[:call, :bound, nil], [:call, :unresolved, "world.incomplete"]])

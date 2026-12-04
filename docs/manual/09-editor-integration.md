@@ -384,10 +384,16 @@ show which `def` it reaches. These are left out:
   tell (an RSpec `it` block, a DSL block);
 - a call on a class with a `method_missing` that may answer it, or that
   reaches the method on some subclasses and another `def` on others;
+- a call on a value a subclass may produce differently: `make.label`
+  where a subclass overrides `make`, or `@item.label` where a subclass
+  assigns `@item`;
+- a call from outside the class to a private or protected method, which
+  Ruby refuses (or hands to `method_missing`);
 - a call on a class whose ancestry Rigor cannot pin down: a module mixed
   in by a call it cannot follow (`[A, B].each { |k| k.include(M) }`,
-  `obj.extend(M)`), a `remove_method`, a `class_eval` that writes the
-  method;
+  `obj.extend(M)`, or a module named through a constant alias such as
+  `L = M`), a superclass written as an expression (`class Sub < base`),
+  a `remove_method`, a `class_eval` that writes the method;
 - a symbol, a string or a comment that names the method, and a word in
   a template or another text file.
 
@@ -398,10 +404,12 @@ The server's output log lists each one with its reason, as
 `lib/use.rb:2:17 call site.untyped-receiver`. A file you have edited
 but not saved, other than the one you asked from, is read as it is on
 disk, so its calls are left out with the reason `world.unsaved`. A
-name spelled in very many files (`to_s`, `call`) types at most a
-hundred of them per request; the calls in the rest are left out with
-the reason `world.incomplete`, so the request answers in seconds. The
-exact rules are in the
+request spends about two seconds typing files after the one you asked
+from; a name spelled in very many files (`to_s`, `call`) leaves the
+calls in the files it did not reach out, with the reason
+`world.incomplete`, and the message says so. Where Rigor gives no
+answer at all, the message names the reason instead. The exact rules
+are in the
 [language-server specification](../internal-spec/language-server.md#references).
 
 ## Rename

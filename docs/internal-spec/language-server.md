@@ -805,9 +805,13 @@ than a missing one, and a missing one is counted.
   - a `window/logMessage` (type 4) listing each unresolved row as `path:line:column shape reason` (1-based) and
     each such file, on every request;
   - a `window/showMessage` (type 3) counting them: how many references are shown, how many unresolved sites are
-    not (and how many of those have an untyped receiver), and how many unclassified files mention the name. It is
-    sent once per symbol and world token (`ProjectContext#world_token`): a repeated request for the same family in
-    the same world sends no second one. Rows in an unclassified file are counted with the file, not as sites.
+    not (how many of those have an untyped receiver, and how many files the typing deadline left untyped), and how
+    many unclassified files mention the name. It is sent once per family, world token (`ProjectContext#world_token`)
+    and set of counts: a repeated request for a family in the same world that leaves out what an earlier one did
+    sends no second one, whatever other families were asked between, and one whose counts moved (a file outside
+    `paths:` saved, which the token does not cover) sends it again. Rows in an unclassified file are counted with
+    the file, not as sites.
+- A `null` answer also sends a `window/showMessage` (type 3), `Rigor: no references here (<reason>).`
 - `references` is a project request (§ "Request order and cancellation") and runs in the request scope
   (§ "The request scope"). Every request reads the world token, so a sibling saved since the last request is read
   as saved (#3634).
@@ -823,9 +827,10 @@ than a missing one, and a missing one is counted.
   whose buffer is not its file's bytes is not an input of the request (ADR-124 WD2), and its open rows are
   `world.unsaved`.
 - A location MUST be converted with a line index over the bytes its row came from.
-- **The typing budget.** A request types at most 100 files (`ReferencesProvider::TYPING_BUDGET`), the cursor's
-  first, then in path order; a call row of a file past the budget is `world.incomplete`. Every other row of such a
-  file is decided as usual.
+- **The typing deadline.** A request types files for at most 2 s after the first one it types
+  (`ReferencesProvider::TYPING_DEADLINE`; the cursor's, for a call under the cursor), in path order; a call row of
+  a file left untyped is `world.incomplete`. Every other row of such a file is decided as usual. The answer then
+  depends on the machine's speed, and the message says the deadline cut it short.
 
 ### The ledger's tier 2
 
@@ -834,7 +839,10 @@ match of the name, with the verdict syntax decides. Tier 2 (`References::Ledger`
 open, for the family of the definer under the cursor.
 
 **The family** (WD2) is `F`, the sides that define the name in `H`, and `H` the ancestors and project
-descendants of every side of `F`, to a fixpoint. A side is a class or module with `:instance` or `:singleton`;
+descendants of every side of `F` and the project ancestors of those descendants (a module a subclass includes
+overrides the definer for it), to a fixpoint; the descendants of an ancestor that does not define the name are never
+read. `Object`, `Kernel` and `BasicObject` join `H` where the project defines the name on one and `F` holds a
+class's instance side: every class's chain ends in them. A side is a class or module with `:instance` or `:singleton`;
 both sides of a module whose `def` `module_function` covers are in one family. Ancestors are the project entries
 of `Scope::ResolutionChain`; descendants are reverse ancestry (`References::ReverseAncestry`), every project
 chain inverted on both sides, so a module's includers and prependers reach it on the instance side and its
@@ -844,12 +852,15 @@ extenders' class objects on the singleton side.
 `include`, `prepend` or `extend` whose receiver is neither a constant nor lexical `self` names it or has an
 argument that could be any module (`References::MixinScan`, which reads every Ruby file of the corpus). A literal
 that cannot be a module opens nothing, and a receiverless `include(...)` that is another call's argument (an
-RSpec matcher) is no mixin call. This is the one reader of that fact for references; the definition reader's
+RSpec matcher) is no mixin call. A spelling that names no module the project declares (a constant alias, `M.dup`,
+a constant written under another namespace, a gem module RBS does not know), or a constant the census binds, may be
+any module, and opens every module's includer set; so does an object extension the indexer marked under such a name
+(`Inference::ObjectExtensions`, which the candidate set reads too). This is the one reader of that fact for references; the definition reader's
 unnamed and object-extended modules agree with it on the definition fixtures `h5`, `h6`, `h7`, `h7b` and `ty2`.
 
 | Row | Verdict |
 | --- | --- |
-| `def` | `bound` when its owner's side is in `F`; `foreign` when proven outside `H` (a class not in `H`, or a module whose includer set is closed and none of whose descendants is in `H`); else `definer.unowned`. A `def` discovery files under no owner is `definer.unowned`; one in a file the fold did not read is `definer.outside-analysis`. |
+| `def` | `bound` when its owner's side is in `F`; `foreign` when proven outside `H` (a class not in `H` whose ancestry the tables place, other than `Object`, `Kernel` and `BasicObject`, or a module whose includer set is closed and none of whose descendants is in `H`); else `definer.unowned`. A class whose chain is cut, or ends in a superclass written as an expression or created by a constant write, is not placed. A `def` discovery files under no owner is `definer.unowned`; one in a file the fold did not read is `definer.outside-analysis`. |
 | A call | Typed below. |
 | `super` | The name looked up past its `def`'s owner (`Scope::ResolutionChain#ancestors_start`): on the owner's chain for a class, on every includer's for a module, `site.open-mixin-self` for a module whose includer set is open. In a block inside the `def`: `site.unknown-self`. In a `def` discovery files under no owner: `definer.unowned`; in a file the fold did not read: `definer.outside-analysis`. |
 | A signature word (a `.rbs` file's, an rbs-inline comment's) | `mention.unparsed`: R3 types no signature. |
@@ -865,11 +876,12 @@ decides:
 | --- | --- |
 | `self` is unknown and the receiver reads it: an implicit or explicit `self` or a chain from one, at the top level or in a block whose `self` the engine does not model | `site.unknown-self` |
 | The receiver's type has a `Dynamic` or `top` member | `site.untyped-receiver` |
-| The receiver is a lower bound (rooted at an inferred parameter) | `site.lower-bound-receiver` |
+| The receiver is a lower bound: rooted at an inferred parameter; or a link of its chain is a call some project descendant of that link's receiver class overrides (`make.label` where a subclass's `make` returns another class), or an instance variable some project descendant of `self`'s class writes, read from the descendant's declaring bodies | `site.lower-bound-receiver` |
 | A plugin's `dynamic_return` answered the call | `site.plugin-answered` |
 | The receiver is rooted at a local a loop, block or lambda of the same `def` writes | `site.fragile-flow` |
 | The type names no class (an intersection, a carrier with no arm), or an instance of `Object`, `BasicObject` or `Kernel` | `site.unresolved-class` |
 | Lookups land inside and outside `F` | `site.split-receiver` |
+| A lookup lands on a definer whose class the tables cannot place (above) and that is not in `F` | `surface.incomplete-hierarchy` |
 | A lookup's set is not closed | `surface.open` for a removal, a rewritten surface or an unnamed mixin; `definer.unowned` for a block or unattributed `def`; else `surface.incomplete-hierarchy` |
 | A lookup finds no definer | `site.forwarding-receiver` where a `method_missing` other than `BasicObject`'s may answer, else `site.unresolved-class` (for `super`: `site.forwarding-super`) |
 | Every lookup lands in `F` | `bound`, unless the row is a compound write (`site.paired-accessor`: its other half is another name) |
@@ -878,15 +890,18 @@ decides:
 A `bound` or `foreign` verdict is `surface.incomplete-hierarchy` while a module outside `F` whose includer set is
 open defines the name on its instance side (it may be mixed in ahead of any definer; for a module of a file the fold
 did not read, one whose header's last segment some mixin call may name), or while the computation of `F` was cut; a `foreign` one is, too, while a module of `F` has an open includer set. `x&.name` does not look
-`NilClass` up.
+`NilClass` up. A lookup that lands on a private method behind an explicit receiver other than `self`, or on a protected
+one where `self` is not an instance of its owner or a descendant, lands nowhere (`NoMethodError`, or a
+`method_missing`); one whose visibility the tables hold as contested is not closed.
 
 *Known limits.* References read no reflective spelling ([ADR-132](../adr/132-reflective-call-view.md) is R5b's): a
-method a computed `define_method` overrides still reads as the family's, and a computed `send` is no row. A mixin a
-descendant includes that defines the name is outside `H` (WD2 takes the ancestors of `F`'s sides only): its `def`
-is `definer.unowned` and a call that lands on it `foreign`, so the answer leaves it out.
+method a computed `define_method` overrides still reads as the family's, and a computed `send` is no row. A receiver
+whose type a descendant's override of a method outside the receiver chain changes (a value passed in from such a
+call) is not read as a lower bound.
 
 *Implementation:* `Rigor::LanguageServer::ReferencesProvider`, `Rigor::References::Ledger` (`Family`,
-`ReverseAncestry`, `MixinScan`, `Lookups`, `VerdictRules`, `FileSites`, `ReceiverClasses`). *Pinned:*
+`ReverseAncestry`, `MixinScan`, `Lookups`, `VerdictRules`, `ReceiverReads`, `FileSites`, `ReceiverClasses`),
+`Rigor::Inference::ObjectExtensions`. *Pinned:*
 `spec/rigor/references/ledger_spec.rb` (one example per verdict and per `site.*` reason),
 `spec/rigor/references/reverse_ancestry_spec.rb` (with the agreement of the two open-mixin readers),
 `spec/rigor/references/mixin_scan_spec.rb`, `spec/rigor/references/must_not_break_corpus_spec.rb` (tier 2's rows

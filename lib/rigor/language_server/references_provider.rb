@@ -32,9 +32,9 @@ module Rigor
       # How many Ruby files' mixin scans the provider keeps across requests, keyed by content digest.
       MIXIN_MEMO_LIMIT = 50_000
 
-      # How many files one request types: the rest of the files that spell the name keep their call rows out as
+      # Seconds of typing one request spends after the cursor's file: the files left untyped keep their call rows out as
       # `world.incomplete`, so a name every file spells (`to_s`) answers in seconds rather than minutes.
-      TYPING_BUDGET = 100
+      TYPING_DEADLINE = 2.0
 
       # @param log — receives one line per `null` answer, as the definition provider's does.
       def initialize(buffer_table:, project_context:, log: ->(message) { warn "rigor-lsp: #{message}" })
@@ -42,7 +42,8 @@ module Rigor
         @project_context = project_context
         @log = log
         @mixin_memo = {}
-        @shown = nil
+        @shown_token = nil
+        @shown = Set.new
       end
 
       # @param include_declaration — `context.includeDeclaration`.
@@ -50,15 +51,15 @@ module Rigor
       # @return an Array of LSP `Location`s, or nil.
       def provide(uri:, line:, character:, include_declaration: false, notify: ->(_method, _params) {})
         path, entry = buffer_for(uri)
-        return refuse(:buffer_unsynced, uri) if entry.nil?
-        return refuse(:syntax_error, uri) unless @project_context.parse_for(path, entry).errors.empty?
+        return refuse(:buffer_unsynced, uri, notify) if entry.nil?
+        return refuse(:syntax_error, uri, notify) unless @project_context.parse_for(path, entry).errors.empty?
 
         request = Request.new(self, path, entry, uri)
-        return refuse(:outside_project, uri) if request.rel.nil?
+        return refuse(:outside_project, uri, notify) if request.rel.nil?
 
         offset = LineIndex.new(entry.bytes).offset(line, character)
         row = offset && request.row_at(offset)
-        return refuse(:no_target, uri) if row.nil?
+        return refuse(:no_target, uri, notify) if row.nil?
 
         answer(request, row, include_declaration, notify)
       end
@@ -71,7 +72,7 @@ module Rigor
       def answer(request, row, include_declaration, notify)
         reader = References::Ledger.new(scan: request.scan, context: request.context)
         cursor = reader.cursor(row)
-        return refuse(cursor.reason, request.uri) if cursor.reason
+        return refuse(cursor.reason, request.uri, notify) if cursor.reason
 
         ledger = reader.build(cursor.seeds)
         report(request, ledger, cursor.seeds, notify)
@@ -84,7 +85,9 @@ module Rigor
       end
 
       # The rows left out, and the files the scan could not classify, as one `logMessage` per request and one
-      # `showMessage` per symbol and world token.
+      # `showMessage` per family, world token and set of counts: a request that leaves out what an earlier one for the
+      # same family in the same world did says nothing new, and one whose counts moved (a file outside `paths:` saved,
+      # which no token covers) does.
       def report(request, ledger, seeds, notify)
         files = ledger.unclassified_files
         left = ledger.rows.select { |row| row.verdict == :unresolved && !files.include?(row.path) }
@@ -93,24 +96,36 @@ module Rigor
         symbol = seeds.map { |owner, side| Reflection::SymbolId.new(owner: owner, name: ledger.name, side: side).to_s }
                       .sort.join(", ")
         notify.call("window/logMessage", { type: MESSAGE_LOG, message: log_lines(request, symbol, left, files) })
-        key = [symbol, @project_context.world_token]
-        return if @shown == key
+        return unless first_showing?([symbol, left.size, ledger.untyped_receivers, files.size])
 
-        @shown = key
         notify.call("window/showMessage", { type: MESSAGE_INFO, message: summary(ledger, symbol, left, files) })
+      end
+
+      def first_showing?(key)
+        token = @project_context.world_token
+        @shown.clear unless token == @shown_token
+        @shown_token = token
+        !@shown.add?(key).nil?
       end
 
       def summary(ledger, symbol, left, files)
         shown = ledger.bound_rows.count { |row| row.shape != :def }
         parts = ["Rigor: #{shown} #{shown == 1 ? 'reference' : 'references'} to #{symbol}"]
-        unless left.empty?
-          untyped = ledger.untyped_receivers
-          parts << "#{left.size} unresolved #{left.size == 1 ? 'site is' : 'sites are'} not shown" \
-                   "#{" (#{untyped} on an untyped receiver)" if untyped.positive?}"
-        end
+        parts << left_out(ledger, left) unless left.empty?
         parts << "#{files.size} unclassified #{files.size == 1 ? 'file mentions' : 'files mention'} the name" \
           unless files.empty?
         "#{parts.join('; ')}. The output log lists them."
+      end
+
+      def left_out(ledger, left)
+        untyped = ledger.untyped_receivers
+        cut = left.select { |row| row.reason == "world.incomplete" }.map(&:path).uniq.size
+        notes = []
+        notes << "#{untyped} on an untyped receiver" if untyped.positive?
+        notes << "the #{TYPING_DEADLINE} s typing deadline left #{cut} #{cut == 1 ? 'file' : 'files'} untyped" \
+          if cut.positive?
+        "#{left.size} unresolved #{left.size == 1 ? 'site is' : 'sites are'} not shown" \
+          "#{" (#{notes.join('; ')})" unless notes.empty?}"
       end
 
       def log_lines(request, symbol, left, files)
@@ -123,8 +138,9 @@ module Rigor
         lines.join("\n")
       end
 
-      def refuse(reason, uri)
+      def refuse(reason, uri, notify)
         @log.call("references: null (#{reason}) for #{uri}")
+        notify.call("window/showMessage", { type: MESSAGE_INFO, message: "Rigor: no references here (#{reason})." })
         nil
       end
 
@@ -160,7 +176,7 @@ module Rigor
         def context
           @context ||= References::Ledger::Context.new(
             scope: view.scope, sites: sites, fold_path: ->(rel) { fold_paths[rel] }, bytes_of: method(:bytes_of),
-            ruby_version: ruby_version, mixins: mixins, unsaved: unsaved, typing_budget: TYPING_BUDGET
+            ruby_version: ruby_version, mixins: mixins, unsaved: unsaved, typing_deadline: TYPING_DEADLINE
           )
         end
 

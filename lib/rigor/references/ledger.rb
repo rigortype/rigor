@@ -45,11 +45,12 @@ module Rigor
       # - `mixins` — the {MixinScan::Found} of every Ruby file of the corpus;
       # - `unsaved` — the corpus files open in the editor with bytes the world does not read (ADR-124 WD2): their
       #   open rows are `world.unsaved`;
-      # - `typing_budget` — how many files the ledger types, or nil for every one. A call row of a file past the
-      #   budget is `world.incomplete` (WD4: a budget stopped). Files are typed in the order rows are decided: the
-      #   cursor's first, then by path.
-      Context = Data.define(:scope, :sites, :fold_path, :bytes_of, :ruby_version, :mixins, :unsaved, :typing_budget) do
-        def initialize(typing_budget: nil, **) = super
+      # - `typing_deadline` — seconds of typing the ledger spends after its first typed file (the cursor's, for a call
+      #   under the cursor), or nil for no limit. A call row of a file left untyped when it runs out is
+      #   `world.incomplete` (WD4: a budget stopped). Files are typed in the order rows are decided, by path.
+      Context = Data.define(:scope, :sites, :fold_path, :bytes_of, :ruby_version, :mixins, :unsaved,
+                            :typing_deadline) do
+        def initialize(typing_deadline: nil, **) = super
       end
 
       # The ledger of one name: every row with its verdict, the family, and the facts the surface reports.
@@ -109,19 +110,22 @@ module Rigor
       end
 
       # The scope index of a corpus file: the scope each node of its tree is typed in, under the fold's scope.
-      # Nil for a file the typing budget leaves untyped.
+      # Nil for a file the typing deadline leaves untyped.
       def index(rel)
         entry = file(rel)
         return entry[2] if entry[2]
 
-        budget = @context.typing_budget
-        return nil if budget && @typed.to_i >= budget
+        deadline = @context.typing_deadline
+        return nil if deadline && @typing_from && clock - @typing_from >= deadline
 
-        @typed = @typed.to_i + 1
         entry[2] = Inference::ScopeIndexer.index(entry[0], default_scope: @context.scope)
+        @typing_from ||= clock
+        entry[2]
       end
 
       def scope = @context.scope
+
+      def sites = @context.sites
 
       # Whether the fold read `rel`: only then does discovery say who owns its `def`s.
       def fold_read?(rel) = !@context.fold_path.call(rel).nil?
@@ -139,11 +143,14 @@ module Rigor
 
       private
 
+      def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
       def prepare(seeds, keys)
         @ancestry ||= ReverseAncestry.new(@context.scope, @context.mixins)
         @family = Family.of(seeds, name: @name, scope: @context.scope, ancestry: @ancestry,
                                    both_sides: both_sides(keys))
-        @lookups = Lookups.new(name: @name, scope: @context.scope, sites: @context.sites, family: @family)
+        @lookups = Lookups.new(name: @name, scope: @context.scope, sites: @context.sites, family: @family,
+                               ancestry: @ancestry)
         @rules = VerdictRules.new(ledger: self, family: @family, ancestry: @ancestry, lookups: @lookups,
                                   interceptors: interceptors(keys))
       end
@@ -227,9 +234,12 @@ module Rigor
         [:unresolved, targets, "definer.unowned"]
       end
 
-      # WD3: a class not in `H`, or a module whose includer set is closed and none of whose descendants is in `H`.
+      # WD3: a class not in `H` whose ancestry the tables place, or a module whose includer set is closed and none of
+      # whose descendants is in `H`.
       def proven_outside?(owner, side)
-        return false if @family.related?(owner, side)
+        return false if @family.related?(owner, side) || @ancestry.unplaced?(owner, side)
+        # Every class descends from these, without a table edge to say so.
+        return false if ReceiverClasses::ROOTS.include?(owner)
         return true unless @ancestry.module?(owner)
 
         !@ancestry.open?(owner) && @ancestry.descendants(owner, side).none? { |found| @family.related?(*found) }

@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "receiver_classes"
+require_relative "receiver_reads"
 require_relative "lookups"
 
 module Rigor
@@ -34,6 +35,7 @@ module Rigor
         @lookups = lookups
         @interceptors = interceptors
         @name = family.name
+        @reads = ReceiverReads.new(name: @name, scope: ledger.scope, ancestry: ancestry, sites: ledger.sites)
       end
 
       def call_verdict(row)
@@ -58,7 +60,7 @@ module Rigor
         reason, sides = receiver(row, call, index, scope)
         return [reason] if reason
 
-        [nil, sides.map { |side| [side, @lookups.landing(*side)] }]
+        [nil, sides.map { |side| [side, @reads.reachable(@lookups.landing(*side), call.node, scope)] }]
       end
 
       # Why a lookup that is not one definer has none to stand on, for a reader that needs one.
@@ -97,6 +99,7 @@ module Rigor
         classes = ReceiverClasses.of(type)
         reason = downgrade(classes, call, scope)
         return [reason] if reason
+        return ["site.lower-bound-receiver"] if !implicit && @reads.overridable?(receiver, index, scope)
 
         classes = classes.reject { |owner, side| owner == "NilClass" && side == :instance } if safe_nil?(call.node)
         receiver_sides(classes, implicit, row, call)
@@ -145,10 +148,12 @@ module Rigor
         def_owner == owner && def_sides.include?(:singleton)
       end
 
-      # Whether a receiver chain starts at `self`: an explicit `self` or a call with no receiver.
+      # Whether a receiver chain starts at `self`: an explicit `self`, a call with no receiver, or an instance variable
+      # (`self`'s state).
       def self_rooted?(node)
         node = node.receiver while node.is_a?(Prism::CallNode) && node.receiver
-        node.is_a?(Prism::SelfNode) || (node.is_a?(Prism::CallNode) && node.receiver.nil?)
+        node.is_a?(Prism::SelfNode) || node.is_a?(Prism::InstanceVariableReadNode) ||
+          (node.is_a?(Prism::CallNode) && node.receiver.nil?)
       end
 
       def unknown_self?(scope) = scope.opaque_block_self? || scope.walked_block_self_unknown?

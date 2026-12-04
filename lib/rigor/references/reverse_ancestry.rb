@@ -25,7 +25,7 @@ module Rigor
       def initialize(scope, mixins)
         @scope = scope
         @opened = mixins.flat_map(&:opened).uniq
-        @anywhere = mixins.any? { |found| !found.anywhere.empty? }
+        @anywhere = mixins.any? { |found| !found.anywhere.empty? } || any_module?
         @descendants = Hash.new { |hash, key| hash[key] = Set.new }
         @truncated = false
         invert
@@ -67,6 +67,14 @@ module Rigor
       # The chain of `[name, side]`, for the readers that need its project entries.
       def chain(name, side) = Scope::ResolutionChain.for(@scope, name, side, :methods)
 
+      # Whether the tables cannot place `[name, side]` among its ancestors: its chain is cut, or ends in a superclass
+      # written as an expression or created by a constant write (`class K < pick_base`, `K = Class.new(Item)`), which
+      # may be any class of the project.
+      def unplaced?(name, side)
+        chain = chain(name, side)
+        chain.truncated? || chain.opaque_tail?(@scope)
+      end
+
       # The project entries of `[name, side]`'s chain, the side itself first, as sides.
       def ancestors(name, side)
         chain(name, side).entries.reject(&:external?).map { |entry| [entry.name, entry.side] }
@@ -76,6 +84,15 @@ module Rigor
       private_constant :EMPTY
 
       private
+
+      # A mixin may add any module: some spelling a mixin call off a constant and off lexical `self` names is no module
+      # the project declares (a constant alias, `Loud.dup`, a gem the signatures do not know), or an object extension
+      # the indexer marked is (`Inference::DefinerCandidates.extension_of_any_module?`, the candidate set's reader).
+      def any_module?
+        modules = project_names.select { |name| module?(name) }
+        @opened.any? { |spelling| Inference::ObjectExtensions.undeclared_spelling?(@scope, spelling, modules) } ||
+          Inference::DefinerCandidates.extension_of_any_module?(@scope)
+      end
 
       def invert
         project_names.each do |name|

@@ -52,6 +52,17 @@ RSpec.describe Rigor::LanguageServer::ReferencesProvider do
     end
   end
 
+  # The answer with the cursor on the `nth` occurrence (0-based) of `needle` in the open document `name`.
+  def references_at(name, needle, nth)
+    text = buffer_table[uri(name)].bytes
+    offset = (0..nth).inject(-1) { |from, _| text.index(needle, from + 1) }
+    before = text.byteslice(0, offset)
+    Rigor::LanguageServer::RequestScope.run(context.configuration) do
+      provider.provide(uri: uri(name), line: before.count("\n"), character: before[/[^\n]*\z/].size,
+                       notify: ->(*note) { notes << note })
+    end
+  end
+
   def shown = notes.filter_map { |method, params| params[:message] if method == "window/showMessage" }
 
   def logged = notes.filter_map { |method, params| params[:message] if method == "window/logMessage" }
@@ -118,11 +129,39 @@ RSpec.describe Rigor::LanguageServer::ReferencesProvider do
     expect(logged.first).to include("lib/other.rb:1:10 call world.unsaved")
   end
 
-  it "answers null, logging the reason, for a call it cannot stand on" do
+  it "answers null for a call it cannot stand on, logging the reason and showing it" do
     write("lib/item.rb" => item, "lib/use.rb" => "def show(x) = x.label\n")
 
     expect(references("lib/use.rb", "label")).to be_nil
     expect(log).to eq(["references: null (site.untyped-receiver) for #{uri('lib/use.rb')}"])
+    expect(shown).to eq(["Rigor: no references here (site.untyped-receiver)."])
+  end
+
+  it "shows each family's message once per world, however the requests alternate" do
+    write("lib/item.rb" => item, "lib/other.rb" => "class Other\n  def label = 1\nend\n",
+          "lib/use.rb" => "Item.new.label\nOther.new.label\ndef show(x) = x.label\n")
+    open_document("lib/use.rb")
+
+    [0, 1, 0].each { |nth| references_at("lib/use.rb", "label", nth) }
+    expect(shown.size).to eq(2)
+  end
+
+  it "shows the message again when what it counts moves in a file no world token covers" do
+    write("lib/item.rb" => item, "lib/use.rb" => "Item.new.label\ndef show(x) = x.label\n")
+    references("lib/use.rb", "label")
+
+    FileUtils.mkdir_p(File.join(dir, "exe"))
+    File.write(File.join(dir, "exe/tool"), "#!/usr/bin/env ruby\ndef run(y) = y.label\n")
+    references("lib/use.rb", "label")
+    expect(shown.size).to eq(2)
+  end
+
+  it "says when the typing deadline left files untyped" do
+    stub_const("#{described_class}::TYPING_DEADLINE", 0.0)
+    write("lib/item.rb" => item, "lib/a.rb" => "Item.new.label\n", "lib/b.rb" => "Item.new.label\n")
+
+    expect(references("lib/a.rb", "label")).to eq(["lib/a.rb:0:9"])
+    expect(shown.first).to include("1 unresolved site is not shown (the 0.0 s typing deadline left 1 file untyped)")
   end
 
   it "answers null for a cursor on no method name, and for a buffer that does not parse" do

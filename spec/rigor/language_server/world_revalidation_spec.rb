@@ -339,6 +339,28 @@ RSpec.describe "LSP world revalidation with no client notification" do
       expect(surveyed).to include("more", "more/deep")
     end
 
+    # A `:stat` listing row with no file row beside it: the plugin listed the files and read none through its
+    # boundary, so only the tuples held with the row see an edit once the tree is surveyed.
+    it "sees an edit to a file a plugin listed and did not read, with the tree still" do
+      policy = Rigor::Plugin::TrustPolicy.new(allowed_read_roots: [dir])
+      boundary = Rigor::Plugin::IoBoundary.new(policy: policy, plugin_id: "demo")
+      row = Rigor::Cache::Descriptor::GlobEntry.compute(root: File.join(dir, "config"), pattern: "**/*.rb")
+      boundary.replay(Rigor::Cache::Descriptor.new(globs: [row]))
+      plugin = Object.new.tap { |fake| fake.instance_variable_set(:@io_boundary, boundary) }
+      scan = Struct.new(:plugin_registry).new(Struct.new(:plugins).new([plugin]))
+      watch = Rigor::LanguageServer::WorldWatch.new
+      fresh = -> { watch.inputs_fresh?(configuration, nil, nil, scan) }
+
+      expect(fresh.call).to be(true)
+      globs = counted(Dir, :glob)
+      expect(fresh.call).to be(true)
+      expect(globs.call).to eq(0)
+
+      write("config/initializers/keep.rb", "KEEP = 22\n")
+
+      expect(fresh.call).to be(false)
+    end
+
     # A configured path that does not exist has no directory to survey; what is held is that it is absent.
     it "rebuilds the world when a configured path that did not exist appears" do
       later = Rigor::Configuration.new("paths" => %w[more later])

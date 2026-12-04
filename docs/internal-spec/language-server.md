@@ -118,6 +118,17 @@ The server keeps, per open document, the parse of the document's current buffer 
   (`ProjectContext#fold_view_for`), and needs no `workspace/didChangeWatchedFiles`. Only a part of the world that
   is already built is checked. A plugin that reads a file outside its boundary is not covered, as it is not for
   `rigor check`'s caches.
+- **A listing is taken again only when a directory under its root moved.** With each listing that agreed (the
+  configured paths, the signature roots, a plugin row over `**/` and one name pattern) the server holds the
+  inode, modification time and change time of every directory the listing entered, taken before the listing. An
+  entry added to a directory, removed from it or renamed in it moves the directory's times, so while every held
+  tuple stands the names are the ones listed and no directory is read. A held tuple MUST NOT be trusted when the
+  directory's modification time is not in a second before the one the tuples were taken in: a second change in
+  that second need not move a timestamp the filesystem keeps coarser than the clock
+  ([#1586](https://github.com/rigortype/rigor/issues/1586)), so the listing is taken again. Under
+  `cache.validation: digest` no tuple is trusted. The tuples say nothing about a file's bytes: every signature
+  file, every file a plugin read and every file a plugin's `:stat` row listed is still validated by its own
+  stat on every request. A plugin row of any other pattern is validated in full on every request.
 - **Freshness is the stat tier.** Each configured file's digest is held as an ADR-87 stat pack, taken inside the
   request scope, so its recording instant is the request's start. An unmoved, settled tuple is one `File::Stat`;
   a moved or racy tuple re-hashes that file; `cache.validation: digest` re-hashes every file on every request.
@@ -147,7 +158,8 @@ The server keeps, per open document, the parse of the document's current buffer 
   `rename` parses the buffer's bytes as binary with no file path, which is not this parse, and reads neither.
 
 *Implementation:* `Rigor::LanguageServer::PositionIndexCache`, `WorldWatch` and `WorldToken`, reached through
-`ProjectContext`. *Pinned:* `spec/rigor/language_server/position_index_cache_spec.rb`; the revalidation in
+`ProjectContext`; the revalidation is `WorldWatch::Inputs` and `WorldWatch::TreeSurvey`. *Pinned:*
+`spec/rigor/language_server/position_index_cache_spec.rb`; the revalidation in
 `spec/rigor/language_server/world_revalidation_spec.rb`.
 
 ## Effects in the editor

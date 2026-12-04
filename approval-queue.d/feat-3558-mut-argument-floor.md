@@ -51,6 +51,16 @@ event-kinds table in the internal spec; the slice's brief asked for the argument
   reach the loop join, and it made the floor non-idempotent (the floor's own unknown store widened an already floored
   slot), so it is not taken. A straight-line store on the gradual carrier stays declined, which leaves it gradual.
   `it` is read as a local of its block where a closure's receiver is judged.
+- **The same store in a block (review round 3).** The block and memo seams (`join_content_to_fixpoint`, which
+  `join_memo_content` calls) read a gradual seed as no collection, so `row = nil; [1, 2].each { row = [1];
+  o.keep(row); row << 2 }; row` kept the `nil` from before the block, where the store on the nominal drops it;
+  through #3653's receiver floor, `row.frob!` in place of `o.keep(row)`, that reported on code master leaves
+  silent. Taken: the seam reads each gradual seed as the carrier it wraps and re-wraps that name's answer, as the
+  loop join does. A block that stores nothing still joins nothing and keeps its `nil`.
+- **An undefined method on the carrier's own class (WD13).** The gradual top quiets `call.undefined-method` on
+  the floored local: `s = +"a"; s.frob!; s.even?` and `a = [1]; o.keep(a); a.upcase` report on master and not
+  here. A closed hash shape keeps its keys and still reports. Accepted under the WD13 ruling, with no code
+  change; the PR body lists it as a known limit.
 - **Probes.** `dump_type(a)` and `assert_type(t, a)` are no use of `a`, as in M1's prototype. Without it every
   probe in a spec floors what it probes.
 - **The frozen proof.** ADR-135 WD5 holds *frozen* as a grant in the `Scope`. Taken: read it off the frame at the
@@ -115,8 +125,9 @@ event-kinds table in the internal spec; the slice's brief asked for the argument
 
 The options marked taken. Measured on the PR's head against its merge base (figures in the PR body): no
 diagnostic row added or removed on `lib`, Redmine and Mastodon; `shaped_share` moves by −0.0001 on `lib`, inside
-the 0.0002 slack, and no ratchet pin moves; the `sig-gen --print` output over `lib` is identical; every typo'd-key
-detection after a rowless hand-off is kept.
+the 0.0002 slack, and no ratchet pin moves; the `sig-gen --print` output over `lib` loses one proposal
+(`ScopeIndexer#record_extend_targets`, which returns a local it has handed on); every typo'd-key detection after
+a rowless hand-off is kept.
 
 ## To undo
 

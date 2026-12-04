@@ -620,6 +620,15 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
           def kept_by_container: () -> Array[Integer]
           def control: (untyped) -> String
         end
+
+        class Blocks
+          def each_arg: (untyped) -> Array[Integer]
+          def each_recv: () -> Array[Integer]
+          def times_hash: (untyped) -> Hash[Symbol, Integer]
+          def map_container: () -> Array[Integer]
+          def with_index: (untyped) -> Array[Integer]
+          def control: (untyped) -> Array[Integer]
+        end
       RBS
     end
 
@@ -695,6 +704,79 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
 
+    # The same stores in a block the call runs here, which the block seam joins: the `nil` from before the block is
+    # dropped as the same store on the nominal drops it. The control stores nothing, so nothing joins and its `nil`
+    # stays.
+    let(:blocks) do
+      <<~RUBY
+        class Array
+          def frob! = self
+        end
+
+        class Blocks
+          def each_arg(o)
+            row = nil
+            [1, 2].each do
+              row = [1]
+              o.keep(row)
+              row << 2
+            end
+            row
+          end
+
+          def each_recv
+            row = nil
+            [1, 2].each do
+              row = [1]
+              row.frob!
+              row << 2
+            end
+            row
+          end
+
+          def times_hash(o)
+            h = nil
+            2.times do
+              h = {}
+              o.keep(h)
+              h[:a] = 1
+            end
+            h
+          end
+
+          def map_container
+            rows = []
+            last = nil
+            [1, 2].map do |n|
+              last = [n]
+              rows << last
+              last << 0
+            end
+            last
+          end
+
+          def with_index(o)
+            row = nil
+            [1, 2].each_with_index do |_x, i|
+              row = [i]
+              o.keep(row)
+              row << 2
+            end
+            row
+          end
+
+          def control(o)
+            row = nil
+            [].each do
+              row = [1]
+              o.keep(row)
+            end
+            row
+          end
+        end
+      RUBY
+    end
+
     def reported(source, sig)
       analyze(files: { "code.rb" => source }, sig: sig).diagnostics.reject { |d| d.severity == :info }
                                                        .map { |d| [d.line, d.qualified_rule] }
@@ -702,6 +784,31 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
 
     it "reports nothing where a loop stores into a local it has handed on, and still reports the nil a loop leaves" do
       expect(reported(loops, sig)).to eq([[57, "def.return-type-mismatch"]])
+    end
+
+    it "reports nothing where a block stores into a local it has handed on, and still reports one storing nothing" do
+      expect(reported(blocks, sig)).to eq([[57, "def.return-type-mismatch"]])
+    end
+
+    it "joins a store into a gradual carrier in a block and in an each_with_object memo" do
+      joined = ["Dynamic[Array[2 | Dynamic[Integer]]]", "Dynamic[Array[1 | 2 | Dynamic[Integer]]]"]
+      expect(dumped_types(<<~RUBY)).to eq(joined)
+        def captured(o)
+          row = nil
+          [1, 2].each do
+            row = [1]
+            o.keep(row)
+            row << 2
+          end
+          dump_type(row)
+        end
+
+        def memo(o)
+          m = [0]
+          o.keep(m)
+          dump_type([1, 2].each_with_object(m) { |x, memo| memo << x })
+        end
+      RUBY
     end
 
     it "leaves the carrier a loop stores into gradual, with what the store added, and a nil beside it as it was" do

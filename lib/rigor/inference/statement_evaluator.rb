@@ -7618,6 +7618,9 @@ module Rigor
       # must not read an outer `y = [0]`. Every site also lists the locals it reads that the body writes
       # ({#shadow_rebound_reads}).
       def join_content_to_fixpoint(sites, seeds, entry, shadows = NO_SHADOWS)
+        carriers = gradual_seed_carriers(seeds)
+        return join_gradual_seeds(sites, seeds, carriers, entry, shadows) unless carriers.empty?
+
         kinds = seeds.filter_map { |name, seed| (kind = content_kind(seed)) && [name, kind] }.to_h
         return {} if kinds.empty?
 
@@ -7631,6 +7634,21 @@ module Rigor
           evidence = evidence.merge(converge_content_evidence(sites, seeds, kinds.slice(*moving), base, shadows))
         end
         kinds.to_h { |name, kind| [name, join_content_evidence(seeds[name], kind, name, evidence)] }
+      end
+
+      # ADR-135 WD13 (#3558) — the block and memo seams' {#join_gradual_content}: a seed that is or holds a gradual
+      # carrier (`carriers` maps its name to the carrier it wraps) joins as that carrier, and the carrier in its answer
+      # is gradual again. Declined as no collection, a store after the floor (`row = nil; [1, 2].each { row = [1];
+      # o.keep(row); row << 2 }`) left the `nil` from before the block on the local, where the same store on the
+      # nominal drops it.
+      def join_gradual_seeds(sites, seeds, carriers, entry, shadows)
+        joined = join_content_to_fixpoint(sites, seeds.merge(carriers), entry, shadows)
+        joined.to_h { |name, type| [name, carriers.key?(name) ? MutationWidening.regradual(type) : type] }
+      end
+
+      # Each seed's name that is or holds a gradual carrier, mapped to the carrier it wraps.
+      def gradual_seed_carriers(seeds)
+        seeds.filter_map { |name, seed| (carrier = MutationWidening.gradual_carrier(seed)) && [name, carrier] }.to_h
       end
 
       # The pre-state's collection kind, or nil when the join has no carrier to rederive — the dispatch

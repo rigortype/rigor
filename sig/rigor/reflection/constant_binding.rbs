@@ -2,7 +2,6 @@ module Rigor
   module Reflection
     class ConstantBinding < ::Data
       def self.resolve: (String | Symbol name, ?scope: Scope, ?rooted: bool) -> (Rigor::Reflection::ConstantBinding | nil)
-      def self.source_of: (String candidate, Scope scope, Array[String] shadows) -> (:class | :project_class | :rbs_constant | :value | :written | nil)
     end
   end
 end

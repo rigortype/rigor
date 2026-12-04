@@ -526,6 +526,21 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       expect(log).to eq(["definition: null (no_target) for #{outside}"] * 2)
     end
 
+    # `Target.at` answers one of four targets or nil, and the provider refuses nil before it builds a lane; the
+    # lane itself still answers for anything else it is handed.
+    it "answers no_target for a target that is none of the lane's" do
+      write("a.rb" => "class C; end\n")
+      context = Rigor::LanguageServer::ProjectContext.new(
+        configuration: Rigor::Configuration.load(File.join(dir, ".rigor.yml"))
+      )
+      path = File.join(dir, "a.rb")
+      entry = buffer_table.open(uri: uri("a.rb"), bytes: File.read(path), version: 1)
+      lane = described_class.new(path: path, entry: entry, root: Prism.parse(entry.bytes).value,
+                                 buffer_table: buffer_table, project_context: context)
+
+      expect(lane.answer(Object.new).to_h).to include(sites: [], reason: :no_target)
+    end
+
     it "names only reasons of the internal spec's closed list" do
       spec = File.read(File.expand_path("../../../../docs/internal-spec/language-server.md", __dir__))
       listed = spec[/The reasons are a closed list:(.*?)\.\n/m, 1].scan(/`(\w+)`/).flatten.map(&:to_sym)

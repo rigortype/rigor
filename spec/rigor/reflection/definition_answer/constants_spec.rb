@@ -120,6 +120,15 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer::Constants do
       expect(ruby_line(source)).to eq(10)
     end
 
+    # An outer lexical scope is read before any ancestor of the innermost one.
+    it "answers an outer scope's constant ahead of an ancestor's" do
+      source = "class X; end\nmodule A; class X; end; end\nmodule Outer\n  class X; end\n  " \
+               "class C\n    include A\n    def self.x = X\n  end\nend\n"
+
+      expect(ask(source)).to eq(["a.rb:4"])
+      expect(ruby_line(source, "Outer::C.x")).to eq(4)
+    end
+
     it "answers a rooted reference at the top level" do
       expect(ask("#{rivals}MODS = [A]\nclass C\n  include(*MODS)\n  def self.x = ::X\nend\n")).to eq(["a.rb:1"])
     end

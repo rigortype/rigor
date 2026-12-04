@@ -52,8 +52,6 @@ knows the messages queued behind that request (#3493).
   then applies the `didChange`.
 - Both answers apply once the server is initialized. Before `initialize` and after `shutdown`, a request gets the
   state error it got before.
-- A frame whose body is not valid JSON stops reading: the messages read before it are handled first, then the
-  `ParseError` (-32700) is written.
 - A `$/cancelRequest` is consumed only as a notification whose `params` is an object with an Integer or String
   `id`. Any other `$/cancelRequest` is handled as before: sent with an `id`, it is answered `MethodNotFound`
   (-32601). A request or `didChange` whose `params.textDocument` is not an object is handled as before and
@@ -61,6 +59,29 @@ knows the messages queued behind that request (#3493).
 
 *Implementation:* `Rigor::LanguageServer::Loop`. *Pinned:* `spec/rigor/language_server/loop_spec.rb` § "queued
 requests".
+
+## Malformed input
+
+A malformed message MUST NOT end the session (#3521). Each shape below is answered, or dropped with a log line on
+STDERR, and the server goes on reading:
+
+- A frame header block with no `Content-Length` is answered with `ParseError` (-32700) and `id: null`. The bytes up
+  to the next header block are skipped: the search for `Content-Length` is not anchored to a line start, so a body
+  sent without a length is read as the prefix of the next header block, and the stream resynchronises there.
+- A framed body that is not valid JSON is answered with `ParseError` (-32700) and `id: null`, in its place among the
+  messages read around it.
+- A body that is valid JSON but not an object (an array, which is how JSON-RPC spells a batch LSP does not use, or a
+  scalar) is answered with `InvalidRequest` (-32600) and `id: null`.
+- A request whose `params`, or a member the method reads (`textDocument`, `position`, `uri`, …), is not an object or
+  is missing is answered with `InvalidParams` (-32602). The same notification is logged and dropped.
+- End of input inside a header block or a body ends the session as end of input does, after a log line, with no
+  stack trace. `rigor lsp` then exits with the server's exit code, `0` when the client never sent `exit`.
+
+The member checks stop at the object structure: a `uri` that is not a String, or a `line` that is not an Integer, is
+passed to the provider as it was before.
+
+*Implementation:* `Rigor::LanguageServer::FrameReader`, `Loop`, and `Server#param`. *Pinned:*
+`spec/rigor/language_server/frame_reader_spec.rb`, `spec/rigor/language_server/loop_spec.rb` § "malformed input".
 
 ## The request scope
 

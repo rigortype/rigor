@@ -27,9 +27,11 @@ module Rigor
     #
     # Both apply only once the server is initialized; any other request or notification is dispatched as before.
     #
-    # JSON parse errors at the framing boundary surface as an LSP `ParseError` (-32700) response with
-    # `id: null` per JSON-RPC spec § 5.1, written after the messages read before the malformed frame are
-    # handled. Reading stops at the parse error, as it stops at EOF.
+    # A frame {FrameReader} could not parse (no `Content-Length`, a body that is not JSON) is answered in its place
+    # with `ParseError` (-32700) and `id: null` per JSON-RPC spec § 5.1, and a message that is not a JSON object with
+    # `InvalidRequest` (-32600); reading goes on (#3521). A reader that raises `JSON::ParserError` instead, as the
+    # gem's `Io::Reader` does, gets the same `ParseError` once the messages read before it are handled, and reading
+    # stops there, as it stops at EOF.
     class Loop
       ERROR_REQUEST_CANCELLED = -32_800
       ERROR_CONTENT_MODIFIED  = -32_801
@@ -131,6 +133,8 @@ module Rigor
       end
 
       def handle(message, pending, cancelled)
+        return reject(message) unless message.is_a?(Hash)
+
         method = message[:method]
         params = message[:params]
         id = message[:id]
@@ -146,6 +150,17 @@ module Rigor
         return if id.nil? # notification — no response.
 
         write_response(id, result)
+      end
+
+      # Issue #3521: a frame the reader could not parse answers its error, and a JSON value that is not an object
+      # (a batch included, which LSP does not use) answers InvalidRequest, both with `id: null`; the session goes on.
+      def reject(message)
+        error = if message.is_a?(FrameReader::Malformed)
+                  { code: message.code, message: message.message }
+                else
+                  { code: Server::ERROR_INVALID_REQUEST, message: "a message must be a JSON object" }
+                end
+        @writer.write(id: nil, error: error)
       end
 
       # The error a queued request answers instead of running, or nil when it runs.

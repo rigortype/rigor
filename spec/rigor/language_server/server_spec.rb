@@ -48,6 +48,26 @@ RSpec.describe Rigor::LanguageServer::Server do
     end
   end
 
+  describe "params that are not the method's shape (#3521)" do
+    it "answers InvalidParams for a member that is not an object, and logs the method" do
+      logged = []
+      server = described_class.new(log: ->(message) { logged << message })
+      server.dispatch("initialize", {})
+
+      result = server.dispatch("textDocument/didSave", { textDocument: "x" })
+
+      expect(result.dig(:error, :code)).to eq(described_class::ERROR_INVALID_PARAMS)
+      expect(logged).to eq(["textDocument/didSave: params: expected an object with `uri`"])
+    end
+
+    it "answers InvalidParams for a missing member" do
+      server.dispatch("initialize", {})
+
+      expect(server.dispatch("textDocument/didClose", {}).dig(:error, :code))
+        .to eq(described_class::ERROR_INVALID_PARAMS)
+    end
+  end
+
   describe "state-violation errors" do
     it "returns ServerNotInitialized (-32002) for non-initialize methods before initialize" do
       result = server.dispatch("textDocument/hover", {})

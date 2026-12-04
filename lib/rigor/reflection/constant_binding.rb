@@ -4,71 +4,80 @@ module Rigor
   module Reflection
     # #143 S3 (issue #3563) — the constant a reference resolves to, for the features that list or edit declarations
     # (`textDocument/definition`). {Reflection.resolve_constant_type} answers the type the constant ladder finds;
-    # {.resolve} runs that same ladder and answers the qualified name it found the type under, so the two cannot
-    # name different constants for one spelling.
+    # {.resolve} answers the qualified name that type was found under, and holds its answer to the ladder's: a
+    # name stands only where asking for it alone gives the type the ladder gave.
     #
     # - `name` — the qualified name the ladder answered under, as the discovery tables key it; nil for
     #   `:undecided`.
-    # - `kind` — which source answered: `:class` (the class registry: a class or module RBS or the registry
-    #   knows), `:project_class` (a class or module only the project's source declares), `:value` (a constant the
-    #   project writes), `:rbs_constant` (a constant RBS declares), `:written` (a constant the project writes that
-    #   no source types, where Ruby's lookup stops), or `:undecided`.
+    # - `kind` — which source answers for the name: `:class` (the class registry: a class or module RBS or the
+    #   registry knows), `:project_class` (a class or module only the project's source declares), `:value` (a
+    #   constant the project writes), `:rbs_constant` (a constant RBS declares), `:written` (a constant the
+    #   project writes that no source types, where Ruby's lookup stops), or `:undecided`.
     #
-    # `:undecided` says the ladder answered and no one name stands behind the answer: two ancestors own the name
-    # and the order of the chain is not a fact, or an RBS-only mixin's ancestry may own it. A reader that lists
-    # refuses on it.
+    # `:undecided` says the ladder answered and no one name here stands behind the answer: it answered through a
+    # rung this read does not walk (a path's tail under an ancestor of its head, the breadth-first order of a
+    # chain that did not settle), or stopped behind an RBS-only mixin whose ancestry may own the name. A reader
+    # that lists refuses on it.
     ConstantBinding = Data.define(:name, :kind) do
       def undecided? = kind == :undecided
     end
 
     class ConstantBinding
       UNDECIDED = new(name: nil, kind: :undecided)
-      TRACE = :rigor_reflection_constant_binding_trace
-      private_constant :UNDECIDED, :TRACE
+      private_constant :UNDECIDED
 
       class << self
         # The constant the reference `name` resolves to under `scope`'s lexical context, or nil where no source
         # knows it. `rooted:` is {Reflection.resolve_constant_type}'s.
         #
-        # It runs {Reflection.resolve_constant_type} and reads which candidates that run found: every candidate
-        # the ladder consults for the reference's last segment that some source answers ({.note}). A candidate
-        # the project writes and no source types is where the ladder stops, so it is the binding whatever a lower
-        # rung holds. Otherwise one name is the binding; several are `:undecided`, and so is a stop behind an
-        # RBS-only mixin's ancestry.
+        # It asks the ladder for the type, then walks the names Ruby's lookup spells, in its order: the name under
+        # each entry of `Module.nesting`, under each project ancestor of the innermost one, then alone. The first
+        # of them some source knows is the binding when the ladder, asked for that name alone, answers the type
+        # it answered for the reference; otherwise the answer is `:undecided`. A name the project writes that no
+        # source types is where the ladder stops, so it is the binding whatever the ladder answered.
         def resolve(name, scope: Scope.empty, rooted: false)
-          found = []
-          type = tracing(found) { Reflection.resolve_constant_type(name, scope: scope, rooted: rooted) }
-          return UNDECIDED if found.any? { |_candidate, kind, _type| kind == :mixin_stop }
-
-          written = found.filter_map { |candidate, kind, _type| candidate if kind == :written }.uniq
-          return single(written, :written) unless written.empty?
-          return type && UNDECIDED if found.empty?
-
-          _candidate, kind, _type = found.fetch(0)
-          single(found.map { |candidate, _kind, _type| candidate }.uniq, kind)
-        end
-
-        # The ladder's answer for one candidate, noted for a {.resolve} run in progress on this fiber, and handed
-        # back. One fiber-local read where no such run is. `Reflection.constant_type_at` passes every answer
-        # through here; nothing else calls it.
-        def note(candidate, kind, type)
-          found = Thread.current[TRACE]
-          found << [candidate, kind, type].freeze if found
-          type
+          name = name.to_s
+          type = Reflection.resolve_constant_type(name, scope: scope, rooted: rooted)
+          shadows = scope.shadowing_constant_names(name)
+          spellings(name, scope, rooted).each do |candidate|
+            kind = source_of(candidate, scope, shadows)
+            return held(candidate, kind, type, scope) if kind
+          end
+          type && UNDECIDED
         end
 
         private
 
-        def tracing(found)
-          outer = Thread.current[TRACE]
-          Thread.current[TRACE] = found
-          yield
-        ensure
-          Thread.current[TRACE] = outer
+        def held(candidate, kind, type, scope)
+          return new(name: candidate, kind: kind) if kind == :written
+
+          alone = Reflection.resolve_constant_type(candidate, scope: scope, rooted: true)
+          alone == type ? new(name: candidate, kind: kind) : UNDECIDED
         end
 
-        def single(names, kind)
-          names.size == 1 ? new(name: names.fetch(0), kind: kind) : UNDECIDED
+        # The names the reference can stand for, in the order Ruby's lookup reads them.
+        def spellings(name, scope, rooted)
+          return [name] if rooted
+
+          nesting = Reflection.lexical_nesting_chain(scope)
+          innermost, = nesting
+          ancestors = innermost ? Scope::ResolutionChain.for(scope, innermost, :instance, :constants).entries : []
+          (nesting + ancestors.filter_map(&:name)).uniq.map { |owner| "#{owner}::#{name}" } << name
+        end
+
+        # Which source answers for one name, in the ladder's own precedence, or nil.
+        def source_of(candidate, scope, shadows)
+          environment = scope.environment
+          return :class if environment.singleton_for_name(candidate)
+          return :project_class if Reflection.discovered_class?(candidate, scope: scope)
+
+          # `constant_type_for` answers the project's value ahead of the one RBS declares.
+          declared = environment.constant_for_name(candidate)
+          value = Reflection.constant_type_for(candidate, scope: scope)
+          return :value if value && !value.equal?(declared)
+          return :rbs_constant if declared
+
+          :written if shadows.include?(candidate)
         end
       end
     end

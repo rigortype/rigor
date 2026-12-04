@@ -56,6 +56,8 @@ members:
     - lib/rigor/inference/refined_dispatch/own_method.rb
     - lib/rigor/inference/self_call_ivar_writes.rb
     - lib/rigor/inference/singleton_hook_decline.rb
+    - lib/rigor/references/lookups.rb
+    - lib/rigor/references/reverse_ancestry.rb
     - lib/rigor/reflection.rb
     - lib/rigor/reflection/constant_ancestors.rb
     - lib/rigor/reflection/definition_sites.rb
@@ -84,6 +86,7 @@ members:
     - lib/rigor/inference/block_call_timing.rb
     - lib/rigor/inference/refined_dispatch/constructed_class.rb
     - lib/rigor/lens/run.rb
+    - lib/rigor/references/reverse_ancestry.rb
     - lib/rigor/reflection/definition_sites.rb
     - lib/rigor/sig_gen/bot_proposal_guard.rb
     copies:

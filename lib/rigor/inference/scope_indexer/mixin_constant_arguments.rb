@@ -36,9 +36,10 @@ module Rigor
           Prism::ConstantPathTargetNode
         ].freeze
         DECLARATIONS = [Prism::ClassNode, Prism::ModuleNode].freeze
+        BINDERS = (WRITE_NODES + DECLARATIONS).freeze
         CONSTANT_EDITS = %i[const_set remove_const].freeze
         SEND_NAMES = %i[send public_send __send__].freeze
-        private_constant :WRITE_NODES, :DECLARATIONS, :CONSTANT_EDITS, :SEND_NAMES
+        private_constant :WRITE_NODES, :DECLARATIONS, :BINDERS, :CONSTANT_EDITS, :SEND_NAMES
 
         def initialize(program)
           @program = program
@@ -121,7 +122,7 @@ module Rigor
           node.compact_child_nodes.any? { |child| rebinds?(child, roots) }
         end
 
-        def binder?(node) = (WRITE_NODES + DECLARATIONS).any? { |kind| node.is_a?(kind) }
+        def binder?(node) = BINDERS.any? { |kind| node.is_a?(kind) }
 
         # The last segment a write or a declaration binds.
         def declared_segment(node)

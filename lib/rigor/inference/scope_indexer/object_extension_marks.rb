@@ -22,7 +22,7 @@ module Rigor
       # other walkers use too: `ScopeIndexer.lexical_self_receiver?`, `singleton_class_of_receiver?`,
       # `mixin_call_view`, `constant_receiver_candidates` and `record_surface_mark`. `scope_indexer.rb` requires this
       # file, and this file does not require it back.
-      module ObjectMixins
+      module ObjectExtensionMarks
         module_function
 
         # Mixin arguments Ruby raises on, which therefore mix nothing in.

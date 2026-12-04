@@ -83,6 +83,40 @@ RSpec.describe Rigor::Inference::ScopeIndexer::MixinConstantArguments do
       expect(includes("class C\n  H = Polite::X\n  Polite = Other\n  include H\nend\n")).to eq("C" => ["H"])
     end
 
+    it "lists the first segment of each reference written on the owner's bound side" do
+      expect(tables("class C\n  H = A::Polite\n  include H\nend\n").fetch(:unpositioned)).to eq("C" => { bound: ["A"] })
+      expect(tables("class C\n  MODS = [A, B::X].freeze\n  include(*MODS)\nend\n").fetch(:unpositioned))
+        .to eq("C" => { bound: %w[A B] })
+    end
+
+    it "keeps the name of a `::`-rooted reference, alone or in a frozen array (#3698's review)" do
+      expect(includes("class C\n  H = ::Polite\n  include H\nend\n")).to eq("C" => ["H"])
+      expect(tables("class C\n  MODS = [A, ::Polite].freeze\n  include(*MODS)\nend\n"))
+        .to include(includes: {}, unpositioned: { "C" => unnamed })
+    end
+
+    it "keeps the name when an enclosing declaration declares the reference's first segment anywhere in its body" do
+      expect(includes("class C\n  module Polite; end\n  H = Polite\n  include H\nend\n")).to eq("C" => ["H"])
+      expect(includes("class C\n  H = Polite\n  include H\n  module Polite; end\nend\n")).to eq("C" => ["H"])
+      expect(includes("module N\n  class C\n    H = Polite\n    include H\n  end\n  Polite = Other\nend\n"))
+        .to eq("N::C" => ["H"])
+    end
+
+    it "keeps a top-level include's name when a statement between the write and the include declares the segment" do
+      toplevel = Rigor::Inference::ObjectMixins::TOPLEVEL_INCLUDE_KEY
+      expect(includes("H = Polite\nmodule Polite; end\ninclude H\n")).to eq(toplevel => ["H"])
+      expect(includes("H = Polite\ninclude H\n")).to eq(toplevel => ["Polite"])
+    end
+
+    it "still rewrites when a declaration outside the enclosing ones declares the first segment" do
+      expect(includes("class D\n  module Polite; end\nend\nclass C\n  H = Polite\n  include H\nend\n"))
+        .to eq("C" => ["Polite"])
+    end
+
+    it "keeps a receiver-form argument, whose lexical scope is not its owner's" do
+      expect(includes("class C\n  H = Polite\n  D.include(H)\nend\n")).to eq("D" => ["H"])
+    end
+
     it "keeps a qualified argument whose last segment the body binds" do
       expect(includes("class C\n  H = Polite\n  include Other::H\nend\n")).to eq("C" => ["Other::H"])
     end
@@ -135,6 +169,36 @@ RSpec.describe Rigor::Inference::ScopeIndexer::MixinConstantArguments do
     it "declines a splat of a module constant and of a method call" do
       expect(tables("class C\n  MODS = A\n  include(*MODS)\nend\n").fetch(:unpositioned)).to eq("C" => unnamed)
       expect(tables("class C\n  include(*mods)\nend\n").fetch(:unpositioned)).to eq("C" => unnamed)
+    end
+  end
+
+  describe ".guard, the project-wide decline of a bound edge (#3698's review)" do
+    def guarded(unpositioned, declared, nestings = {})
+      table = unpositioned.transform_values(&:dup)
+      described_class.guard(table, nestings, ->(name) { declared.include?(name) })
+      table
+    end
+
+    it "marks the owner unnamed when the project declares the first segment in the owner itself" do
+      expect(guarded({ "E" => { bound: ["Polite"] } }, ["E::Polite", "Polite"]))
+        .to eq("E" => { bound: ["Polite"], include: ["*", "?"] })
+    end
+
+    it "marks it when the project declares the first segment in a header-nesting entry, alternatives included" do
+      expect(guarded({ "N::G" => { bound: ["Polite"] } }, ["N::Polite"], { "N::G" => ["N"] }).dig("N::G", :include))
+        .to eq(["*", "?"])
+      expect(guarded({ "N::G" => { bound: ["Polite"] } }, ["M::Polite"], { "N::G" => [["N"], ["M"]] })
+               .dig("N::G", :include)).to eq(["*", "?"])
+    end
+
+    it "keeps the owner's own include list beside the marker" do
+      expect(guarded({ "E" => { include: ["X"], bound: ["Polite"] } }, ["E::Polite"]).dig("E", :include))
+        .to eq(["X", "*", "?"])
+    end
+
+    it "leaves an owner whose first segments the project declares only at the top level or elsewhere" do
+      table = { "E" => { bound: ["Polite"] }, "F" => { include: ["*"] } }
+      expect(guarded(table, ["Polite", "D::Polite"])).to eq(table)
     end
   end
 end

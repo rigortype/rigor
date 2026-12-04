@@ -6721,6 +6721,7 @@ module Rigor
         # Issue #644 — resolve the cross-file constant-reassignment rule here, where the whole project's
         # write census is known, and turn the surviving literals into their published `Type::Constant`.
         acc[:constant_values], acc[:constant_sources] = finalize_constant_writes(acc[:constant_writes])
+        guard_bound_mixins(acc)
         # ADR-119 WD1 — the two passes below rewrite `def_nodes`, `singleton_def_nodes` and `methods`, and each carries
         # its sibling along. `subtract_def_methods` drops `def`-declared names from `methods`, and
         # {#subtract_sibling_methods!} applies the same drop to `possible_discovered_methods`. The extends fold copies
@@ -6740,6 +6741,13 @@ module Rigor
           acc[key].each_value(&:freeze)
         end
         acc.transform_values(&:freeze)
+      end
+
+      # #3698's review — a bound mixin argument whose reference another file's declaration redirects declines
+      # ({MixinConstantArguments.guard}), now that the whole project's classes and constant writes are known.
+      def guard_bound_mixins(acc)
+        MixinConstantArguments.guard(acc[:unpositioned_mixins], acc[:header_nestings],
+                                     ->(name) { acc[:class_sources].key?(name) || acc[:constant_sources].key?(name) })
       end
 
       # The project-wide extends fold over the accumulator's tables and siblings.

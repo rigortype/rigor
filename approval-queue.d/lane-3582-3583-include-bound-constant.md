@@ -37,7 +37,15 @@ The second. The walk rewrites the argument only when: the write is a plain `NAME
 of the same body, and the include is a statement of that body; the rvalue is a constant reference (a plain
 argument) or `[A, B].freeze` of constant references (a splat); the file writes no other constant of that last
 segment in any form and passes that name, or a name no literal spells, to no `const_set` / `remove_const`; and no
-statement between declares or writes the reference's first segment. The one residual is another file rebinding the
+statement between declares or writes the reference's first segment.
+
+The review of #3698 found that the rewritten reference goes through the mixin-name resolver, which drops a leading
+`::` (#2483) and does not search the include's own class (#3177). So the walk also declines a `::`-rooted
+reference, and one whose first segment a declaration enclosing the include binds anywhere in its body in the file.
+Each rewrite also lists those first segments on the owner's `:bound` side of `unpositioned_mixins`. After the
+project fold, an owner whose segment another file declares under the owner or an entry of its header nesting is
+marked unnamed, as before the rewrite. The rewrite is limited to a receiverless or `self.` call, whose lexical
+scopes are its owner's. The one residual is another file rebinding the
 constant between the two statements, which needs a `require`, `load` or `const_set` call in the class body between
 them; the walk does not look for that. Only the instance side (`include` / `prepend`) is rewritten; `extend` keeps
 its reading.

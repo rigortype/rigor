@@ -25,7 +25,16 @@ module Rigor
       #   multiple-assignment target, `self::NAME =`) and passes the name to no `const_set` or `remove_const`, so
       #   the constant is assigned once;
       # - no statement between the write and the include declares or writes the rvalue's first segment, which would
-      #   make the reference at the include name another constant than the write read.
+      #   make the reference at the include name another constant than the write read;
+      # - the reference is not `::`-rooted, and no declaration enclosing the include (its own class or module and each
+      #   one around it) declares or writes the reference's first segment anywhere in its body in this file. The
+      #   rewritten name is resolved as a written mixin name is, which drops a leading `::` (#2483) and does not search
+      #   the include's own class (#3177), so a reference one of those would read differently is declined (#3698's
+      #   review).
+      #
+      # A rewrite answers the first segment of each reference it wrote ({#expand}), which the include walk lists on the
+      # owner's `:bound` side: `ScopeIndexer#guard_bound_mixins!` declines the edge when another file declares that
+      # segment in one of the include's lexical scopes.
       #
       # It reads the file through {#initialize}'s program body once, on the first question.
       class MixinConstantArguments
@@ -41,42 +50,63 @@ module Rigor
         SEND_NAMES = %i[send public_send __send__].freeze
         private_constant :WRITE_NODES, :DECLARATIONS, :BINDERS, :CONSTANT_EDITS, :SEND_NAMES
 
+        # #3698's review — marks the instance side of each owner whose `:bound` side ({MixinAccumulator#bind}) lists a
+        # first segment the project declares in one of the include's lexical scopes: the owner itself, which a written
+        # mixin name's resolution does not search (#3177), and each entry of its header nesting. Ruby's reference then
+        # names that constant, not the one the rewritten name resolves to, so the side lists the unnamed marker, as it
+        # did before the rewrite. `declared` answers whether a qualified name is a class, a module or a constant some
+        # file writes. Called once per project, after the fold (`ScopeIndexer#finalize_def_index`).
+        def self.guard(unpositioned, header_nestings, declared)
+          unpositioned.each do |owner, sides|
+            roots = sides[MixinAccumulator::BOUND]
+            next if roots.nil? || roots.empty?
+
+            scopes = [owner, *Array(header_nestings[owner]).flatten]
+            next unless roots.any? { |root| scopes.any? { |scope| declared.call("#{scope}::#{root}") } }
+
+            sides[:include] = (sides[:include] || []) | [MixinAccumulator::WILDCARD, MixinAccumulator::UNNAMED]
+          end
+        end
+
         def initialize(program)
           @program = program
           @census = nil
+          @enclosing = nil
         end
 
-        # `arguments` with each argument bound by an earlier statement of `body` replaced by the constant references
-        # it stands for; the same Array when none is.
+        # `[arguments, roots]`: `arguments` with each argument bound by an earlier statement of `body` replaced by the
+        # constant references it stands for (the same Array when none is), and the first segment of each reference
+        # written (empty when none is).
         def expand(call, arguments, body)
-          return arguments if body.nil?
+          return [arguments, NO_ROOTS] if body.nil?
 
           earlier = body.body.first(body.body.index { |statement| statement.equal?(call) })
-          expanded = arguments.map { |argument| references(argument, earlier) }
+          expanded = arguments.map { |argument| references(argument, earlier, body) }
           # No argument bound: the caller's own Array, not a copy of it.
-          return arguments if expanded.none?
+          return [arguments, NO_ROOTS] if expanded.none?
 
-          expanded.zip(arguments).flat_map { |references, argument| references || [argument] }
+          written = expanded.zip(arguments).flat_map { |references, argument| references || [argument] }
+          [written, expanded.compact.flatten(1).map { |reference| root_segment(reference).to_s }.uniq]
         end
 
         private
 
         # The constant references `argument` stands for, or nil.
-        def references(argument, earlier)
+        def references(argument, earlier, body)
           case argument
           when Prism::ConstantReadNode
-            bound(argument.name, earlier) { |rvalue| constant_reference?(rvalue) ? [rvalue] : nil }
+            bound(argument.name, earlier, body) { |rvalue| constant_reference?(rvalue) ? [rvalue] : nil }
           when Prism::SplatNode
             name = argument.expression
             return unless name.is_a?(Prism::ConstantReadNode)
 
-            bound(name.name, earlier) { |rvalue| frozen_references(rvalue) }
+            bound(name.name, earlier, body) { |rvalue| frozen_references(rvalue) }
           end
         end
 
         # Yields the rvalue of the one write of `name` among `earlier`, and answers the block's answer when the file
         # writes `name` nowhere else and nothing between the write and the include rebinds what the answer names.
-        def bound(name, earlier)
+        def bound(name, earlier, body)
           position = earlier.rindex { |statement| statement.is_a?(Prism::ConstantWriteNode) && statement.name == name }
           # The file census is read only for a name the body writes: most mixin arguments name a module.
           return if position.nil? || census[:writes][name] != 1
@@ -85,9 +115,17 @@ module Rigor
           answer = yield earlier[position].value
           return if answer.nil?
 
-          between = earlier.drop(position + 1)
           roots = answer.map { |reference| root_segment(reference) }
-          answer unless between.any? { |statement| rebinds?(statement, roots) }
+          answer unless roots.include?(nil) || redirected?(roots, body, earlier.drop(position + 1))
+        end
+
+        # Whether a declaration enclosing the include binds one of `roots` anywhere in its body, or, for an include of
+        # the file's top level, which no declaration encloses, a statement `between` the write and the include does.
+        def redirected?(roots, body, between)
+          declarations = enclosing(body)
+          return between.any? { |statement| rebinds?(statement, roots) } if declarations.empty?
+
+          declarations.any? { |declaration| rebinds?(declaration.body, roots) }
         end
 
         def constant_reference?(node)
@@ -107,7 +145,7 @@ module Rigor
           array.elements
         end
 
-        # The first segment a reference is looked up by, or nil for a `::`-rooted one, which no body rebinds.
+        # The first segment a reference is looked up by, or nil for a `::`-rooted one, which the caller declines.
         def root_segment(reference)
           node = reference
           node = node.parent while node.is_a?(Prism::ConstantPathNode) && node.parent
@@ -128,6 +166,23 @@ module Rigor
           node = node.constant_path if DECLARATIONS.any? { |kind| node.is_a?(kind) }
           node = node.target if node.respond_to?(:target) && node.target.is_a?(Prism::ConstantPathNode)
           node.name
+        end
+
+        # The class and module declarations whose body holds `body`, innermost last: the lexical scopes of a statement
+        # of `body`. Built over the file once, on the first question.
+        def enclosing(body)
+          @enclosing ||= {}.compare_by_identity.tap { |table| index_declarations(@program, [], table) }
+          @enclosing[body] || NO_DECLARATIONS
+        end
+
+        def index_declarations(node, stack, table)
+          return unless node.is_a?(Prism::Node)
+
+          if DECLARATIONS.any? { |kind| node.is_a?(kind) }
+            stack += [node]
+            table[node.body] = stack if node.body
+          end
+          node.compact_child_nodes.each { |child| index_declarations(child, stack, table) }
         end
 
         # `{writes: {last segment => count}, edited: Set[names a const_set / remove_const call passes]}` for the file.
@@ -177,7 +232,9 @@ module Rigor
         end
 
         ANY = :*
-        private_constant :ANY
+        NO_ROOTS = [].freeze
+        NO_DECLARATIONS = [].freeze
+        private_constant :ANY, :NO_ROOTS, :NO_DECLARATIONS
       end
     end
   end

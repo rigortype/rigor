@@ -940,6 +940,10 @@ RSpec.describe Rigor::Inference::ScopeIndexer::ClassIvarIndex do
       end
     end
 
+    it "joins only the ivars a module function writes, not those of a def beside it" do
+      expect(m("#{run}def set = @ready = 2\nmodule_function :run\n")).to eq(:@done => "bool", :@ready => "2")
+    end
+
     it "types a body write with the module as self, past a nested declaration's write" do
       expect(m("extend self\n#{run}", "@done = self\nmodule N; @done = 1; end\n"))
         .to eq(:@done => "singleton(M) | true")

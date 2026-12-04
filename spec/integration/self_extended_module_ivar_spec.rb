@@ -37,14 +37,15 @@ RSpec.describe "a module ivar the body sets and a self-run method reads (#3635)"
   end
 
   # Review of #3681 — a def that is no module function runs only on an includer's instance, which never holds the
-  # body's `"a"`. Ruby prints `1` for each.
-  [["def helper = 1\n  module_function :helper\n", ""], ["", "  module_function\n"],
+  # body's `"a"`. Ruby prints `1` for each. The last two are guards here: `get` reads `"a" | 1` without the fix, but the
+  # rule does not fire on those layouts; the census examples in `class_ivar_index_spec.rb` pin them.
+  [["  def helper = 1\n  module_function :helper\n", ""], ["", "  module_function\n"],
    ["  module_function\n  public\n", ""]].each do |before, after|
     it "does not join the body's write into a def that is no module function: #{(before + after).inspect}" do
-      source = "module Helpers\n  @x = 'a'\n#{before}  def set = @x = 1\n  #: () -> Integer\n  def get = @x\n#{after}" \
+      source = "module Helpers\n  @x = 'a'\n#{before}  def set = @x = 1\n  def get = @x\n#{after}" \
                "end\nclass User\n  include Helpers\n  def go = (set; get)\nend\np User.new.go\n"
-
-      rules = analyze(files: { "helpers.rb" => source }).diagnostics.map(&:rule)
+      sig = { "helpers.rbs" => "module Helpers\n  def get: () -> Integer\nend\n" }
+      rules = analyze(files: { "helpers.rb" => source }, sig: sig).diagnostics.map(&:rule)
 
       expect(rules).not_to include("def.return-type-mismatch")
     end

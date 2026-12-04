@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=schemas/rigor-config.schema.json
+# The self-check with effect collection on, the default Rigor ships since v0.5.0 (#409). `.rigor.dist.yml` opts
+# out so the gates and the bench keep measuring the engine they always measured; CI's "Self-check (bleeding-edge)"
+# job reads this file instead, so one per-PR job still runs collection and the envelope check over real code.
+includes:
+  - .rigor.dist.yml
+effects: {}

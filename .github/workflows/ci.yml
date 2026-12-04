@@ -1118,6 +1118,13 @@ jobs:
   # correctness is spec'd in the suite (byte-identity with the feature
   # off), not exercised here.
   #
+  # It reads `.rigor.effects.yml`, the self-check with effect collection on:
+  # `.rigor.dist.yml` writes `effects: false` so the gates and the bench keep
+  # their series (#409), and this is the one per-PR job that still runs
+  # collection and the envelope check over real code, as the shipped
+  # default does. It cost nothing new: until v0.5.0 `--bleeding-edge`
+  # adopted `effects-on-by-default`, so this job already collected.
+  #
   # Runs cold on purpose — deterministic, no cache interplay: no cache
   # restore and no JSON artifact, since the exit code is the whole
   # assertion.
@@ -1140,7 +1147,7 @@ jobs:
           bundler-cache: true
 
       - name: Run rigor self-check under the bleeding-edge overlay
-        run: bundle exec exe/rigor check --bleeding-edge --fail-on=warning lib
+        run: bundle exec exe/rigor check --config .rigor.effects.yml --bleeding-edge --fail-on=warning lib
 
   # ── Engine allocation A/B (advisory, #1507) ─────────────────────
   # The PR's engine and its merge base's engine each run `rigor check

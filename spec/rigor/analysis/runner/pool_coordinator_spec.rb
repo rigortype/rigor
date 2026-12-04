@@ -587,6 +587,27 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
       )
     end
 
+    # #409 — a run that collects effects (the default) records too, and says which record needs the fork.
+    it "names effect collection when that is what pins a run without fork to sequential" do
+      coordinator = build_coordinator
+      allow(Process).to receive(:respond_to?).and_call_original
+      allow(Process).to receive(:respond_to?).with(:fork).and_return(false)
+      allow(coordinator).to receive(:analyze_files_sequentially_fallback).and_return([:seq_result])
+
+      expect(coordinator.dispatch_pool(["a.rb"])).to eq([:seq_result])
+      expect(coordinator).to have_received(:analyze_files_sequentially_fallback).with(
+        ["a.rb"], reason: "parallel effect collection requires fork; analysing sequentially", source_files: ["a.rb"]
+      )
+    end
+
+    # `RIGOR_POOL_BACKEND=ractor` does not move a collecting run off the fork pool.
+    it "keeps a collecting run on the fork pool when the Ractor backend is selected" do
+      coordinator = build_coordinator
+      allow(coordinator).to receive_messages(pool_backend: :ractor, analyze_files_in_fork_pool: [:fork_result])
+
+      expect(coordinator.dispatch_pool(["a.rb"])).to eq([:fork_result])
+    end
+
     # The backend choice applies only to a run that records nothing: a collecting run (effects are on by default
     # since v0.5.0) is pinned to the fork pool above, so these three build with `effects: false`.
     it "routes to the Ractor pool when pool_backend resolves to :ractor" do

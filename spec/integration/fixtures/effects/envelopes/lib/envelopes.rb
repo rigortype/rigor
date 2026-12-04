@@ -35,9 +35,10 @@ module Envelopes
   end
 
   class Memo
-    # Declared `%a{pure}`, and memoising is a `mutate.self` write — the finding ADR-103 WD4 names.
+    # Declared `%a{pure}`, and a plain ivar write is a `mutate.self` write — the finding ADR-103 WD4 names. A
+    # memoizing `@value ||= 42` would be `mutate.self.memo`, which every envelope tolerates (WD20).
     def value
-      @value ||= 42
+      @value = 42
     end
   end
 

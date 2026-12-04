@@ -44,6 +44,9 @@
 # and the job pays the key-off cost. Otherwise cwd-based discovery applies. The rule is {gates_config}: it names the
 # gates file only when every tree the comparison checks has one, so the two engines can never run under different
 # configurations. Callers pass the one corpus tree both engines check, so both arms share one choice.
+# {measured_config} then pins `effects: false` when that configuration carries no `effects:` key (#409): a v0.5.0
+# engine collects by default and an older one does not, so without it the delta would be the default, not the
+# engine. A corpus that writes its own `effects:` is run as written.
 #
 # ## Output
 #
@@ -225,6 +228,38 @@ module EngineAllocAB
 
   def config_label(config) = config ? "--config #{config}" : "default discovery"
 
+  # The configuration-discovery order `Rigor::Configuration` uses, spelled again so this coordinator loads no Rigor.
+  DISCOVERY_ORDER = %w[.rigor.yml .rigor.dist.yml].freeze
+  # Written into a corpus whose configuration says nothing about `effects:` (#409).
+  EFFECTS_OFF_CONFIG = ".rigor.effects-off.yml"
+
+  # The configuration both arms run: {gates_config}, except that a corpus whose configuration chain carries no
+  # `effects:` key gets a generated {EFFECTS_OFF_CONFIG} that includes it and writes `effects: false` (#409).
+  # Effect collection is on by default since v0.5.0, so a corpus cut before then would otherwise be checked
+  # with collection on by an engine that defaults it on and off by one that does not: the delta would be the
+  # flip, not the engine. Pinning off keeps every series on the configuration it was calibrated under.
+  def measured_config(corpus_dir)
+    config = gates_config(corpus_dir)
+    source = config || DISCOVERY_ORDER.find { |name| File.file?(File.join(corpus_dir, name)) }
+    return config if source && effects_key?(File.join(corpus_dir, source))
+
+    body = source ? "includes:\n  - #{source}\neffects: false\n" : "effects: false\n"
+    File.write(File.join(corpus_dir, EFFECTS_OFF_CONFIG), body)
+    EFFECTS_OFF_CONFIG
+  end
+
+  # Whether `path` or a file it includes writes an `effects:` key.
+  def effects_key?(path, seen = {})
+    return false if seen[path] || !File.file?(path)
+
+    seen[path] = true
+    data = YAML.safe_load_file(path) || {}
+    return false unless data.is_a?(Hash)
+    return true if data.key?("effects")
+
+    Array(data["includes"]).any? { |inc| effects_key?(File.expand_path(inc.to_s, File.dirname(path)), seen) }
+  end
+
   # `env` and `prefix` are for `tool/engine_wall_ab.rb`: a YJIT setting, and a `perf stat` wrapper.
   def run_child(engine_dir, corpus_dir, target, config: nil, env: {}, prefix: [])
     raw, status = Open3.capture2(env, *prefix, RbConfig.ruby, File.expand_path(__FILE__), "--measure", engine_dir,
@@ -272,7 +307,7 @@ module EngineAllocAB
       materialise(revs[:base], base_dir, ENGINE_PATHS)
       materialise(revs[:head], head_dir, ENGINE_PATHS)
       # One choice for the one corpus both engines check, handed to both.
-      revs[:config] = gates_config(corpus)
+      revs[:config] = measured_config(corpus)
       base = run_child(base_dir, corpus, revs[:target], config: revs[:config])
       head = run_child(head_dir, corpus, revs[:target], config: revs[:config])
       report(revs, base, head, warn_pct(options.fetch(:thresholds)), options[:summary])

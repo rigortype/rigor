@@ -33,7 +33,8 @@ module Rigor
     #   {LabelIntent} reads intent off.
     #
     # `mutate.local` is tolerated by **every** envelope, `%a{pure}` included: a method may freely
-    # mutate what its own frame allocated and never let escape.
+    # mutate what its own frame allocated and never let escape. So is `mutate.self.memo`, a write that only
+    # ever fills one of the receiver's ivars once (ADR-103 WD20).
     class Envelope < Data.define(:owner_key, :bound, :source, :location, :spelling, :unknown_labels,
                                  :declared_labels)
       NO_LABELS = [].freeze
@@ -57,9 +58,13 @@ module Rigor
         bound.top?
       end
 
-      # Whether `label` is inside the bound. `mutate.local` always is.
+      # Labels every envelope admits whatever it says: `mutate.local`, and the memoizing self write
+      # `mutate.self.memo` (ADR-103 WD20).
+      TOLERATED = LabelSet.new(%w[mutate.local mutate.self.memo])
+
+      # Whether `label` is inside the bound. {TOLERATED} always is.
       def tolerates?(label)
-        bound.admits?(label) || Summary::TRIVIAL_BOUND.admits?(label)
+        bound.admits?(label) || TOLERATED.admits?(label)
       end
 
       # The members of `label_set` this envelope does NOT admit, sorted. One diagnostic per member.

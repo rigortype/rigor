@@ -1057,15 +1057,15 @@ module Rigor
         # naming it keeps resolving instead of turning into an unknown-rule finding on upgrade.
         CheckRules::RULE_EFFECT_ANNOTATIONS_UNCHECKED => Entry.new(
           id: CheckRules::RULE_EFFECT_ANNOTATIONS_UNCHECKED,
-          summary: "Retired in 0.5.0: effect collection is on by default, so effect annotations are always " \
-                   "checked unless `.rigor.yml` writes `effects: false`.",
+          summary: "Retired in 0.5.0: effect collection is on by default, so effect annotations are checked " \
+                   "unless `.rigor.yml` writes `effects: false` or `effects: {check: false}`.",
           fires_when: [
             "Never, since 0.5.0. Before it, it fired once per run when the project's own signatures carried a " \
             "`%a{pure}` or `%a{rigor:v1:effect …}` annotation and `.rigor.yml` carried no `effects:` block."
           ],
           does_not_fire_when: [
             "Any configuration, since 0.5.0. With no `effects:` key collection runs and `effect.envelope-exceeded` " \
-            "checks the annotations; `effects: false` is a deliberate opt-out."
+            "checks the annotations; `effects: false` and `effects: {check: false}` are deliberate opt-outs."
           ],
           suppression: "Nothing to suppress. An existing `disable:` entry or `# rigor:disable` token naming the id " \
                        "still resolves and can be removed.",

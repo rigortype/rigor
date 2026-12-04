@@ -84,6 +84,23 @@ RSpec.describe "The self-check's gates configuration" do
     expect(gates.except("config_path")).to eq(dist.except("config_path").merge("parameter_inference" => false))
   end
 
+  # #409 — the self-check opts out of effect collection (`effects: false` in `.rigor.dist.yml`), and
+  # `.rigor.effects.yml` is the same configuration on the shipped default, read by CI's "Self-check
+  # (bleeding-edge)" job so one per-PR job still collects over Rigor's own code.
+  it "keeps .rigor.effects.yml the dist configuration with effects on, and CI's bleeding-edge job on it" do
+    raw = YAML.safe_load_file(File.join(repo_root, ".rigor.effects.yml"))
+    expect(raw).to eq("includes" => [".rigor.dist.yml"], "effects" => {})
+
+    dist = Rigor::Configuration.load(File.join(repo_root, ".rigor.dist.yml"))
+    on = Rigor::Configuration.load(File.join(repo_root, ".rigor.effects.yml"))
+    expect([dist.effects_enabled?, on.effects_enabled?]).to eq([false, true])
+
+    ci = YAML.safe_load_file(File.join(repo_root, ".github/workflows/ci.yml"))
+    runs = ci.dig("jobs", "self-check-bleeding-edge", "steps").filter_map { |step| step["run"] }
+    expect(runs.grep(%r{exe/rigor check})).to all(include("--config .rigor.effects.yml"))
+    expect(runs.grep(%r{exe/rigor check})).not_to be_empty
+  end
+
   makefile_key_off.each do |target, count|
     it "passes the gates config on every rigor command of `make #{target}`" do
       commands = rigor_commands(makefile_recipe(target))

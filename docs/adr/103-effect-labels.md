@@ -26,7 +26,8 @@ those six preconditions, on 2026-08-22 — the sixth is the release-notes migrat
 the release, so nothing about the default changes before the flip; WD17, which rules that the declared
 lane is never judged and names the snapshot gate as what enforces it, on 2026-08-24; WD18, which moves the
 flip from v0.4.0 to v0.5.0, on 2026-10-26; WD19, which replaces WD13's cost bound with a documented cost and
-turns the CI job into a regression band, on 2026-12-04). Implementation is sliced as GitHub issues under the umbrella
+turns the CI job into a regression band, on 2026-12-04; WD20, which lets every envelope tolerate a memoizing
+write to the receiver's own state, on 2026-12-05). Implementation is sliced as GitHub issues under the umbrella
 [#376](https://github.com/rigortype/rigor/issues/376) (18 tracer-bullet slices, #377–#394; tracker
 convention: [ADR-98](98-development-flow-document-roles.md)).
 
@@ -533,6 +534,43 @@ waiting buys nothing short of a redesign of collection, and no redesign is plann
 and keep calling it a budget.* That would make one number do two jobs: the cost the project accepts, and the
 drift CI catches. A cost of +8 % with a band of 12 % keeps the two apart. *Bind the plugin-loaded
 configuration.* Its smaller relative figure would understate what a plugin-less project pays.
+
+## Amendment 2026-12-05 — WD20: a memoizing write is not a change of state an envelope bounds
+
+Owner ruling, 2026-12-05, recorded on [#3690](https://github.com/rigortype/rigor/pull/3690) (the default-on flip,
+[#409](https://github.com/rigortype/rigor/issues/409)).
+
+**Why.** With collection on by default, every `%a{pure}` a project already carries is checked from the first run.
+A memoizing reader is the most common shape among them, and it read as `mutate.self (ivar-write)`:
+`def full_name; @full_name ||= "#{@first} #{@last}"; end` reported, and so did a `%a{pure}` method that only calls
+one. On Steep, 9 of the 11 rows the flip added had this shape: six `Collection#*_type` methods reaching
+`Factory#type_name_resolver` (`@type_name_resolver ||= …`), `ModuleContext#class_variables`, and two through
+`Options#collection_lock`. An author who writes `%a{pure}` on a memoizing reader means "calling this changes
+nothing a caller can observe", which a fill-once cache honours.
+
+**The decision.**
+
+1. A write to the receiver's own instance variable in the **memo shape** carries the label `mutate.self.memo`,
+   not `mutate.self`. The memo shape is `@x ||= expr`, `@x = expr unless @x` (or `unless defined?(@x)`), and
+   `return @x if @x` (or `if defined?(@x)`) followed by `@x = expr` in the same statement list.
+2. It is classified **only** when every write to that ivar in the method is such a guarded write. A second,
+   unguarded write (`@x = nil` on a reset path, `@x += 1`, a multiple assignment) keeps every write to that ivar
+   `mutate.self`. A singleton method's ivar write stays `mutate.static`.
+3. Every envelope tolerates `mutate.self.memo`, as it tolerates `mutate.local`, directly and when the label
+   reaches a caller along a call edge. The liskov check reads the same tolerance.
+4. Nothing else the memoizing method does is excused: the memoized expression is scanned as usual, so a memoized
+   file read still carries `io.fs.read` and a mutated argument still carries `mutate.instance`.
+5. `mutate.self.memo` is a **leaf under `mutate.self`**, so a bound written as `mutate.self` still admits it and
+   no previously accepted program becomes rejected. Per the registry's evolution policy a leaf addition does not
+   bump the vocabulary version. A committed snapshot does show the new spelling on its next `update`.
+
+**What does not change.** The report and `rigor effects --pure` keep listing a memoizing method with its label:
+`Summary#trivial?` still means "nothing beyond `mutate.local`", so `rigor sig-gen` does not start writing
+`%a{pure}` on memoizing readers. Only the envelope's judgment tolerates the label.
+
+**Rejected.** *A sibling label `mutate.memo`.* A bound written as `mutate.self` would stop admitting the memo write
+it admitted before, which is the breaking change a leaf avoids. *Tolerating every write to an ivar the method also
+reads first.* That admits `@count = @count + 1`, which is the state change an envelope exists to catch.
 
 ## Rejected and deferred alternatives
 

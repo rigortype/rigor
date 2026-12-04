@@ -65,6 +65,9 @@ labels:
   - mutate.self
   - mutate.instance
   - mutate.static
+  # ADR-103 WD20 — a memoizing write to self's own ivar (`@x ||= …`), which every envelope tolerates. A
+  # child of `mutate.self`, so a bound naming `mutate.self` still admits it.
+  - mutate.self.memo
 
   # Proposed shared core leaves, to raise with Steins: a `SELECT` is a read whichever language
   # issued it, an `INSERT` a write, `BEGIN`/`COMMIT` neither.

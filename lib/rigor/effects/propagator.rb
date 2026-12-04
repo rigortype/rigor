@@ -56,8 +56,9 @@ module Rigor
 
         summaries = collection.summaries
         state = seed(summaries, discharge)
-        edges = resolve_edges(collection, state, declined_unit_keys)
-        iterate(state, edges)
+        constructed = {}
+        edges = resolve_edges(collection, state, declined_unit_keys, constructed)
+        iterate(state, edges, constructed)
         EffectTable.new(build_entries(summaries, edges, state))
       rescue StandardError
         EffectTable.empty
@@ -65,17 +66,27 @@ module Rigor
 
       # `{caller_key => [callee_key]}`, sorted and de-duplicated. Seeds the `unresolved-super` taint in
       # the same pass, because whether a `super` resolved is exactly what this resolution answers.
-      def resolve_edges(collection, state, declined_unit_keys = nil)
+      #
+      # `constructed` receives `{caller_key => Set[callee_key]}` for the `#initialize` a caller reaches ONLY
+      # through `Const.new` (#409): {#absorb} reads that callee's `mutate.self` as `mutate.local`. A callee the
+      # caller also reaches by an ordinary edge or a `super` keeps its labels as they are.
+      def resolve_edges(collection, state, declined_unit_keys = nil, constructed = {})
         index = Index.new(collection, declined_unit_keys: declined_unit_keys)
         collection.edges.each_with_object({}) do |(caller_key, list), out|
+          fresh = Set.new
+          other = Set.new
           targets = list.flat_map do |edge|
             resolved = index.resolve(edge)
             taint_unresolved_super(state, caller_key, edge) if edge.super_call && resolved.empty?
             taint_unresolved_callee(state, caller_key, edge) if edge.taint_if_unresolved && resolved.empty?
             mark_unclaimed(state, caller_key) if edge.unclaimed && !edge.super_call && !index.owner_resolved?(edge)
+            initializers = index.constructed_initializers(edge)
+            resolved.each { |callee| (initializers.include?(callee) ? fresh : other) << callee }
             resolved
           end.uniq.sort
           out[caller_key] = targets.freeze unless targets.empty?
+          fresh.subtract(other)
+          constructed[caller_key] = fresh.freeze unless fresh.empty?
         end
       end
 
@@ -165,7 +176,7 @@ module Rigor
       # and a pooled run agrees with a sequential one bit for bit. (The lattice is finite and every step
       # monotone, so the least fixpoint is unique and visit order cannot change it; the sorted pass keeps
       # the *work* reproducible too.)
-      def iterate(state, edges)
+      def iterate(state, edges, constructed = {})
         order = state.keys.sort
         callers = reverse_edges(edges)
         pending = nil
@@ -179,7 +190,8 @@ module Rigor
             next if list.nil?
 
             changed = false
-            list.each { |callee| changed = true if absorb(state, key, callee) }
+            fresh = constructed[key]
+            list.each { |callee| changed = true if absorb(state, key, callee, constructed: fresh&.include?(callee)) }
             next unless changed
 
             (dirty ||= Set.new).merge(callers[key]) if callers.key?(key)
@@ -197,16 +209,16 @@ module Rigor
         end
       end
 
-      def absorb(state, key, callee)
+      def absorb(state, key, callee, constructed: false)
         target = state[key]
         source = state[callee]
         return false if source.nil? || target.equal?(source)
 
         # Each lane is named literally rather than looped over an array: this runs once per edge per
         # visit, and a literal array of lane names would allocate one per call for nothing.
-        changed = join_lane(target, source, :proven)
-        changed = true if join_lane(target, source, :undischarged)
-        changed = true if join_lane(target, source, :declared)
+        changed = join_lane(target, source, :proven, constructed: constructed)
+        changed = true if join_lane(target, source, :undischarged, constructed: constructed)
+        changed = true if join_lane(target, source, :declared, constructed: constructed)
         if target[:exhaustive] && !source[:exhaustive]
           target[:exhaustive] = false
           changed = true
@@ -223,11 +235,26 @@ module Rigor
       # Joins one label lane in place along an edge, answering whether it moved. {LabelSet#join} returns
       # the receiver untouched when the source adds nothing, so a converged region costs a comparison and
       # no allocation at all.
-      def join_lane(target, source, lane)
-        joined = target[lane].join(source[lane])
+      def join_lane(target, source, lane, constructed: false)
+        incoming = constructed ? localize(source[lane]) : source[lane]
+        joined = target[lane].join(incoming)
         moved = joined != target[lane]
         target[lane] = joined if moved
         moved
+      end
+
+      SELF_MUTATION = "mutate.self"
+      FRAME_MUTATION = "mutate.local"
+      private_constant :SELF_MUTATION, :FRAME_MUTATION
+
+      # #409 — what `Const.new` charges its caller for the `#initialize` it runs. That body's `self` is the
+      # object `new` just allocated, which the caller owns and nothing else has seen, so a write to it
+      # (`@x = x`) is a mutation of a frame-owned object: `mutate.local`, which every envelope tolerates. Every
+      # other label — I/O, a mutated argument, a global — travels unchanged.
+      def localize(set)
+        return set unless set.include?(SELF_MUTATION)
+
+        LabelSet.new(set.to_a - [SELF_MUTATION] + [FRAME_MUTATION])
       end
 
       def build_entries(summaries, edges, state)
@@ -249,7 +276,7 @@ module Rigor
 
       private_class_method :resolve_edges, :taint_unresolved_super, :taint_unresolved_callee,
                            :mark_unclaimed, :seed, :iterate,
-                           :reverse_edges, :absorb, :join_lane, :build_entries
+                           :reverse_edges, :absorb, :join_lane, :localize, :build_entries
 
       # The class graph a run's collections describe, and the edge resolution over it. Built once per
       # propagation; every lookup is a Hash read.
@@ -266,6 +293,8 @@ module Rigor
           # #391 — `{memo key => whether the receiver's own ancestry answered}`, filled by
           # {#call_targets} so {#owner_resolved?} costs a Hash read rather than a second ancestor walk.
           @owner_resolved = {}
+          # #409 — `{memo key => the #initialize keys {#constructor_targets} resolved}`.
+          @constructed = {}
         end
 
         # Every project method key `edge` may reach: the definition its ancestry resolves to, plus every
@@ -316,6 +345,13 @@ module Rigor
         def owner_resolved?(edge)
           targets_for(edge)
           @owner_resolved.fetch(memo_key(edge), false)
+        end
+
+        # The `#initialize` keys among `edge`'s targets that run on the object `Const.new` allocates (#409):
+        # what {#constructor_targets} resolved, never a subclass's own `.new`, whose `self` is the class.
+        def constructed_initializers(edge)
+          targets_for(edge)
+          @constructed.fetch(memo_key(edge), NO_TARGETS)
         end
 
         private
@@ -394,7 +430,9 @@ module Rigor
           @owner_resolved[memo_key] = true
           targets = owner ? [owner] : []
           targets.concat(subclass_constructors(edge.receiver_class)) unless edge.constant_receiver
-          targets.uniq.freeze
+          targets = targets.uniq.freeze
+          @constructed[memo_key] = targets.select { |key| key.end_with?("##{INITIALIZE_SELECTOR}") }.freeze
+          targets
         end
 
         # Whether the `new` rewrite applies to this edge at all — the guards of {#constructor_targets},

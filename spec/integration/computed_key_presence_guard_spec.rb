@@ -460,6 +460,21 @@ RSpec.describe "a key? guard with a non-literal key withholds the nil-receiver r
     expect(diagnostics(guarded, effects: false)).to eq([])
   end
 
+  # The re-walk types the file a second time, under guards, inside the file's collection window. It runs with no
+  # accumulator installed, so nothing it types records into the file's effect summary.
+  it "runs the guarded re-walk with the effect collector suspended" do
+    accumulator = Rigor::Effects::Collector.send(:const_get, :ACCUMULATOR)
+    seen = []
+    allow(Rigor::Inference::KeyPresenceGuard).to receive(:rewalk).and_wrap_original do |original, *args|
+      seen << Rigor::TypingState.current[accumulator]
+      original.call(*args)
+    end
+
+    expect(diagnostics(guarded, effects: {})).to eq([])
+    expect(seen).not_to be_empty
+    expect(seen).to all(be_nil)
+  end
+
   it "keeps reporting where the guard no longer proves the read, and on the false branch" do
     expect(diagnostics(unguarded)).to eq(marked_lines(unguarded, "call.possible-nil-receiver"))
   end

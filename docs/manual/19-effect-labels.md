@@ -57,7 +57,7 @@ This is the whole shipped vocabulary:
 | Root | Labels | Means |
 | --- | --- | --- |
 | `io` | `io`, `io.db`, `io.db.read`, `io.db.write`, `io.db.transaction`, `io.fs`, `io.fs.read`, `io.fs.write`, `io.net`, `io.net.http`, `io.input`, `io.output`, `io.output.stdout`, `io.output.stderr`, `io.output.buffer`, `io.output.header`, `io.ipc`, `io.process`, `io.signal` | Talks to something outside the process — a file, a socket, a database, a terminal, a subprocess |
-| `mutate` | `mutate`, `mutate.local`, `mutate.self`, `mutate.instance`, `mutate.static` | Changes state in place: an object the frame allocated (`local`), the receiver's own state (`self`), some other object (`instance`), or class-level state (`static`) |
+| `mutate` | `mutate`, `mutate.local`, `mutate.self`, `mutate.self.memo`, `mutate.instance`, `mutate.static` | Changes state in place: an object the frame allocated (`local`), the receiver's own state (`self`), a memoizing fill of one of the receiver's ivars (`self.memo`, `@x ||= …`), some other object (`instance`), or class-level state (`static`) |
 | `nondet` | `nondet`, `nondet.random`, `nondet.time` | Reads something that differs between two identical runs |
 | `global` | `global.read`, `global.write` | Process-wide state — `ENV`, `$stdout`, a class variable |
 | `exit` | `exit` | Can end the process (`exit`, `abort`) |
@@ -69,7 +69,14 @@ Two things to internalise now, because everything below depends on them:
 
 - **`mutate.local` is free.** Mutating an object the method itself allocated and
   never let out is not an effect anybody bounds, and every envelope tolerates
-  it. A method whose only label is `mutate.local` is a pure method.
+  it. A method whose only label is `mutate.local` is a pure method. So is an
+  object `Foo.new` just built: its `#initialize` setting `@x` reaches the caller
+  as `mutate.local`.
+- **A memoizing reader stays pure under an envelope.** `@x ||= expr` (and
+  `@x = expr unless @x`, or `return @x if @x` before `@x = expr`) is
+  `mutate.self.memo`, which every envelope, `%a{pure}` included, tolerates, as
+  long as the method writes that ivar no other way. What `expr` does still
+  counts: a memoized file read is still `io.fs.read`.
 - **Plugins add roots.** `rails.i18n.translate`, `rails.session.write`,
   `rails.flash.write` and the rest of `rails.*` come from the Rails plugins, not
   from the shipped file. Your own project can open any root it likes with

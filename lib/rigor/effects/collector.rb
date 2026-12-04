@@ -22,7 +22,7 @@ module Rigor
     #
     # The recorder is **observational**. It never triggers inference, never resolves what the dispatcher
     # declined, and never touches `Scope` — it reads the receiver type the typer computed anyway and the
-    # `dynamic_origins` cause the typer already recorded. With no `effects:` block nothing calls
+    # `dynamic_origins` cause the typer already recorded. Under `effects: false` nothing calls
     # {collect_for}, `@active_count` stays zero, and `rigor check` is byte-identical.
     module Collector
       # ADR-129 WD1 — the installed accumulator is a Frame whose contents are a Resource; only {record_root} touches it

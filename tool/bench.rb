@@ -33,8 +33,10 @@
 # From v0.4.9 the corpus's `.rigor.dist.yml` turns `parameter_inference` on (#3353), which #3324 measured at about
 # three times the cost. The series before it was measured with the key off, so a corpus that ships `.rigor.gates.yml`
 # (the same configuration with the key off, the file `make coverage` reads) is run with `--config .rigor.gates.yml`.
-# A corpus without one keeps cwd-based discovery, as every corpus before v0.4.9 did. The run prints which it used,
-# and the suggested baseline records it as `"config"`.
+# A corpus without one keeps cwd-based discovery, as every corpus before v0.4.9 did. Effect collection is on by
+# default from v0.5.0 (#409), so when the chosen configuration writes no `effects:` key the run uses a generated
+# `.rigor.effects-off.yml` that includes it and writes `effects: false`: every corpus up to v0.4.9 was calibrated
+# with collection off. The run prints which it used, and the suggested baseline records it as `"config"`.
 #
 # ## Sampling: every rep is a FRESH PROCESS (#987)
 #
@@ -255,9 +257,10 @@ module Bench
     File.file?(path) ? 1 : Dir.glob("**/*.rb", base: path).size
   end
 
-  # `.rigor.gates.yml` when the corpus ships one, else nil (cwd-based discovery). See "Configuration" in the header.
-  # The per-PR A/B's rule (`EngineAllocAB.gates_config`), so the two series read one configuration.
-  def corpus_config(corpus_dir) = EngineAllocAB.gates_config(corpus_dir)
+  # `.rigor.gates.yml` when the corpus ships one, else nil (cwd-based discovery), with `effects: false` pinned when the
+  # corpus's configuration says nothing about effects (#409). See "Configuration" in the header. The per-PR A/B's
+  # rule (`EngineAllocAB.measured_config`), so the two series read one configuration.
+  def corpus_config(corpus_dir) = EngineAllocAB.measured_config(corpus_dir)
 
   # The committed baseline, read BEFORE measuring: it names the corpus. Unreadable used to mean "uncalibrated, pass";
   # now it would mean "measure some other tree", so it stops instead.

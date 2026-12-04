@@ -111,7 +111,10 @@ RSpec.describe "tool/engine_wall_ab.rb (#1507)" do
       seen = []
       allow(EngineAllocAB).to receive(:materialise) do |_rev, dir, paths = []|
         FileUtils.mkdir_p(dir)
-        File.write(File.join(dir, ".rigor.gates.yml"), "parameter_inference: false\n") if gates && paths.empty?
+        if gates && paths.empty?
+          File.write(File.join(dir, ".rigor.gates.yml"),
+                     "parameter_inference: false\neffects: false\n")
+        end
       end
       allow(EngineAllocAB).to receive(:run_child) do |dir, _corpus, _target, config:, **|
         seen << [File.basename(dir), config]
@@ -129,8 +132,8 @@ RSpec.describe "tool/engine_wall_ab.rb (#1507)" do
       expect(EngineWallAB).to have_received(:report).with(hash_including(config: ".rigor.gates.yml"), any_args)
     end
 
-    it "passes discovery to every run of both arms when the corpus has no gates file" do
-      expect(configs_seen(gates: false).map(&:last).uniq).to eq([nil])
+    it "pins effects off for every run of both arms when the corpus has no gates file (#409)" do
+      expect(configs_seen(gates: false).map(&:last).uniq).to eq([".rigor.effects-off.yml"])
     end
 
     it "is named in the summary's introduction" do

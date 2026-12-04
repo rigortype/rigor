@@ -75,9 +75,9 @@ module Rigor
           # ADR-100 — a new required diagnostic (ADR-50 WD1), so it is `:off` in every shipped profile and
           # reaches a user only through the `use-of-void-value` bleeding-edge feature, which overrides this
           # to `:warning`.
-          # ADR-103 WD8 / #383 — opt-in twice over (the `effects:` block, then the author's own
-          # envelope directive), so it is never unsolicited noise and needs no bleeding-edge gate:
-          # `:warning` even under lenient, `:error` under strict.
+          # ADR-103 WD8 / #383 — fires only on the author's own envelope directive, so it is never
+          # unsolicited noise and needs no bleeding-edge gate (collection itself is on by default since
+          # v0.5.0, #409): `:warning` even under lenient, `:error` under strict.
           "effect.envelope-exceeded" => :warning,
           # ADR-103 WD14 / #386 — the inherited-bound reading rides its sibling's severities exactly:
           # both-sides-authored (someone wrote the ancestor's envelope), and as strict as proven.

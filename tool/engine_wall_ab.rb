@@ -9,8 +9,9 @@
 # each over one frozen corpus, alternating in ABBA order so a drift in the host charges both arms alike, every run
 # a fresh process, after one discarded warm-up run of each arm. It reuses `tool/engine_alloc_ab.rb`'s engine arms,
 # corpus and child, so the load-path proof and the failure rules are the same, and its configuration rule
-# (`EngineAllocAB.gates_config`): `--config .rigor.gates.yml` when the corpus ships it, else cwd-based discovery,
-# chosen once and passed to every run of both arms.
+# (`EngineAllocAB.measured_config`): `--config .rigor.gates.yml` when the corpus ships it, else cwd-based discovery,
+# with `effects: false` pinned when that configuration says nothing about effects (#409), chosen once and passed to
+# every run of both arms.
 #
 # Per run: wall, process CPU (user + system, every thread) and GC time, all over the `rigor check` call alone, and
 # allocations, which check that each arm did the same work every run. With `--perf`, `perf stat` also counts
@@ -139,7 +140,7 @@ module EngineWallAB
       dirs = { base: File.join(tmp, "base"), head: File.join(tmp, "head") }
       dirs.each { |arm, dir| EngineAllocAB.materialise(revs[arm], dir, EngineAllocAB::ENGINE_PATHS) }
       # One choice for the one corpus, passed to every run of both arms.
-      config = revs[:config] = EngineAllocAB.gates_config(corpus)
+      config = revs[:config] = EngineAllocAB.measured_config(corpus)
       # Discarded: the first runs after unpacking pay for a cold page cache and a cold host.
       %i[base head].each { |arm| run_one(dirs.fetch(arm), corpus, revs[:target], options.fetch(:yjit), nil, config) }
       schedule(options.fetch(:reps)).each_with_index do |arm, i|

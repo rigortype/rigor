@@ -1,0 +1,18 @@
+module MemoWrites
+  class Profile
+    def initialize: (String name) -> void
+    def display_name: () -> String
+  end
+
+  class Person
+    def initialize: (String first, String last, Profile profile) -> void
+    %a{pure} def full_name: () -> String
+    %a{pure} def label: () -> String
+    %a{pure} def touch: () -> bool
+    %a{pure} def cached_tags: (Array[Symbol] tags) -> Array[Symbol]
+    %a{pure} def guarded_unless: () -> Integer
+    %a{pure} def reset_too: () -> Integer?
+    def lazy: () -> String
+    def compute: () -> Integer
+  end
+end

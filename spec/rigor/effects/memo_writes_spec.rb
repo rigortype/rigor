@@ -1,0 +1,53 @@
+# frozen_string_literal: true
+
+require "rigor"
+require "rigor/analysis/runner"
+
+# ADR-103 WD20 (owner ruling 2026-12-05, #409) — a memoizing write to the receiver's own ivar is
+# `mutate.self.memo`, and every envelope tolerates it, directly and through a call edge. Classified only when
+# every write to that ivar in the method is the guarded memo write; anything else the method does still counts.
+RSpec.describe "memoizing ivar writes under an effect envelope" do
+  def fixture
+    File.expand_path("../../integration/fixtures/effects/memo_writes", __dir__)
+  end
+
+  let(:result) do
+    config = Rigor::Configuration.new("paths" => ["lib"], "signature_paths" => ["sig"])
+    Dir.chdir(fixture) do
+      runner = Rigor::Analysis::Runner.new(configuration: config, cache_store: nil)
+      diagnostics = guarded_run(runner, ["lib"]).diagnostics
+      [runner.effect_table, diagnostics.select { |d| d.rule == "effect.envelope-exceeded" }]
+    end
+  end
+
+  def proven(key) = result.first["MemoWrites::#{key}"].proven.to_a
+
+  it "labels each memo spelling mutate.self.memo, and a plain write mutate.self" do
+    expect(proven("Person#full_name")).to eq(["mutate.self.memo"])
+    expect(proven("Person#guarded_unless")).to eq(["mutate.self.memo"])
+    expect(proven("Profile#display_name")).to eq(["mutate.self.memo"])
+    expect(proven("Person#touch")).to eq(["mutate.self"])
+  end
+
+  it "keeps mutate.self when the ivar also has an unguarded write in the method" do
+    expect(proven("Person#reset_too")).to include("mutate.self")
+  end
+
+  it "keeps whatever the memoized expression does" do
+    expect(proven("Person#lazy")).to eq(%w[io.fs.read mutate.self.memo])
+    expect(proven("Person#cached_tags")).to eq(%w[mutate.instance mutate.self.memo])
+  end
+
+  it "leaves a memoizing %a{pure} method silent, directly and through a call edge" do
+    silent = result.last.map(&:method_name)
+
+    expect(silent).not_to include("full_name", "label", "guarded_unless")
+  end
+
+  it "still reports a plain ivar write, an argument the memo mutates, and a memo with a second write" do
+    rows = result.last.map { |d| [d.method_name, d.message[/performs (\S+)/, 1]] }
+
+    expect(rows).to contain_exactly(%w[touch mutate.self], %w[cached_tags mutate.instance],
+                                    %w[reset_too mutate.self])
+  end
+end

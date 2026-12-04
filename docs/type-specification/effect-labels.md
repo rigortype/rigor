@@ -54,7 +54,7 @@ The shipped registry is the shared base plus three layers:
 | --- | --- | --- |
 | Shared base | Steins' v1 set: `exit`, `ffi`, `global.read`, `global.write`, `io`, `io.db`, `io.fs`, `io.fs.read`, `io.fs.write`, `io.input`, `io.ipc`, `io.net`, `io.net.http`, `io.output`, `io.output.buffer`, `io.output.header`, `io.output.stdout`, `io.output.stderr`, `io.process`, `io.signal`, `mutate`, `mutate.local`, `nondet`, `nondet.random`, `nondet.time` | Steins and Rigor jointly; a divergence is raised upstream before it ships |
 | Steins-side, unproduced here | `failure`, `failure.environment`, `failure.input`, `failure.resource` | Steins (its ADR-0042); registered here so a policy written against Steins parses |
-| Ruby leaves | `mutate.self` (self's state), `mutate.instance` (a receiver that is neither self nor frame-owned), `mutate.static` | Rigor |
+| Ruby leaves | `mutate.self` (self's state), `mutate.self.memo` (a memoizing fill of one of self's ivars, [ADR-103](../adr/103-effect-labels.md) WD20), `mutate.instance` (a receiver that is neither self nor frame-owned), `mutate.static` | Rigor |
 | Proposed shared core leaves | `io.db.read`, `io.db.write`, `io.db.transaction` | Rigor, pending adoption by Steins |
 | Application meaning | `telemetry`, `email.send`, `job.enqueue`, `cache.read`, `cache.write` | Rigor, proposed to Steins ([ADR-103](../adr/103-effect-labels.md) WD16). These are the labels a policy names and a `tolerated:` set grips, so a project must not need a plugin before it can write one — but Steins holds ecosystem labels outside its builtin set and supplies them through a plugin manifest, so the shared spelling is an intent, not yet an agreement |
 
@@ -152,7 +152,7 @@ class UserRepository
 end
 ```
 
-`%a{pure}` is the **only** purity spelling. It reads as the empty envelope, tolerating `mutate.local` — a method may freely mutate objects its own frame allocated and never let escape. `rigor:v1:pure` is not implemented and is not part of the language; [control-flow-analysis.md](control-flow-analysis.md) § Purity policy names `%a{pure}`.
+`%a{pure}` is the **only** purity spelling. It reads as the empty envelope, tolerating `mutate.local` — a method may freely mutate objects its own frame allocated and never let escape — and `mutate.self.memo`, a fill-once cache of one of its receiver's ivars. `rigor:v1:pure` is not implemented and is not part of the language; [control-flow-analysis.md](control-flow-analysis.md) § Purity policy names `%a{pure}`.
 
 `%a{pure}` and `%a{rigor:v1:effect …}` on one declaration are contradictory; `pure` wins, and the conflict is reported through the existing `RBS::Extended` conflict channel.
 
@@ -165,7 +165,8 @@ The bound is checked against the method's **proven** lane, transitively: its own
 Three rules keep this from spending false-positive budget:
 
 - **The declared lane and the exhaustiveness bit are not read.** A summary that could not resolve every call reads "these effects, and possibly more"; the *possibly* never produces a finding, and what was proven still does. This is "as strict as proven" ([robustness-principle.md](robustness-principle.md)) applied to the second dimension.
-- **`mutate.local` is tolerated by every envelope**, `%a{pure}` included.
+- **`mutate.local` and `mutate.self.memo` are tolerated by every envelope**, `%a{pure}` included, directly and when they reach a caller along a call edge. `mutate.self.memo` is a write to the receiver's own instance variable in the memo shape — `@x ||= expr`, `@x = expr unless @x` (or `unless defined?(@x)`), or `return @x if @x` (or `if defined?(@x)`) followed by `@x = expr` in the same statement list — and only when every write to that ivar in the method has that shape ([ADR-103](../adr/103-effect-labels.md) WD20). Whatever the memoized expression does is labelled as usual.
+- **The object `Const.new` allocates is the caller's own.** Along a `Const.new` edge the `#initialize` it runs contributes its `mutate.self` as `mutate.local` ([#409](https://github.com/rigortype/rigor/issues/409)); every other label the constructor carries reaches the caller unchanged.
 - **`effects.tolerated:` discharges per origin, not per label** (§ Discharge by policy). What the check compares against is the proven lane *minus every origin bundle the policy discharges*, so a policy silences a whole origin and never a label wherever it came from.
 
 A proven label the bound does not admit is one `effect.envelope-exceeded` diagnostic per (method, label), **positioned at the Ruby `def`** rather than at the `.rbs` line — that is where the fix goes and where `# rigor:disable` is read. Where the method has no Ruby `def` (a synthesized `attr_*` accessor reached by class-level distribution) the position falls back to the class's own file. The message names the label, the shortest path to the origin that proves it, the author's own spelling of the bound, and where that bound was written; the identifier taxonomy and its severities are [diagnostic-policy.md](diagnostic-policy.md).
@@ -302,7 +303,7 @@ For the envelope check the discharge applies transitively: what a bound is compa
 
 ## Emission
 
-> **Implemented as of this writing** ([#391](https://github.com/rigortype/rigor/issues/391)): `rigor sig-gen` writes `%a{pure}` from the proven lane, and `%a{rigor:v1:effect …}` under `--effect-envelopes`. It emits only when the configuration writes an `effects:` block itself; effects that are on only because the effects-on-by-default feature filled an absent key emit nothing ([#3666](https://github.com/rigortype/rigor/issues/3666)). 135-S7 can move a pure verdict in either direction, so until it lands an annotation is written only for a project that opted in by name.
+> **Implemented as of this writing** ([#391](https://github.com/rigortype/rigor/issues/391)): `rigor sig-gen` writes `%a{pure}` from the proven lane, and `%a{rigor:v1:effect …}` under `--effect-envelopes`. It emits only when the configuration writes an `effects:` block itself; effects that are on only because the v0.5.0 default filled an absent key emit nothing ([#3666](https://github.com/rigortype/rigor/issues/3666), [#409](https://github.com/rigortype/rigor/issues/409)). 135-S7 can move a pure verdict in either direction, so until it lands an annotation is written only for a project that opted in by name.
 
 Emission is the inverse of the envelope check, and it is bound by the same asymmetry: a check that is too strict costs a finding, and an emission that is too generous writes a contract nothing re-derives. A method is annotated only when **every** condition below holds, and a generator MUST NOT widen the set:
 

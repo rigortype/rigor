@@ -504,12 +504,14 @@ module Rigor
         # @param source_files — the file list every worker's / the fallback's environment is
         #   built over — the whole project (issue #793), defaulting to `files` for direct callers.
         def dispatch_pool(files, source_files: files)
+          # A recording run (an `--incremental` one, or one that collects effects, which is every run since v0.5.0
+          # unless `effects: false`) is pinned to the fork pool: only its workers marshal the records back. So
+          # `RIGOR_POOL_BACKEND=ractor` applies only to a run that records neither.
           if @record_dependencies || @record_effects
             return analyze_files_in_fork_pool(files, source_files: source_files) if Process.respond_to?(:fork)
 
             return analyze_files_sequentially_fallback(
-              files, reason: "incremental parallelism requires fork; recording sequentially",
-                     source_files: source_files
+              files, reason: recording_fallback_reason, source_files: source_files
             )
           end
           case pool_backend
@@ -521,6 +523,13 @@ module Rigor
                      source_files: source_files
             )
           end
+        end
+
+        # Why a recording run without `fork` runs sequentially: the dependency records of `--incremental`, or effect
+        # collection, which a run without `effects: false` does since v0.5.0 (#409).
+        def recording_fallback_reason
+          what = @record_dependencies ? "incremental parallelism" : "parallel effect collection"
+          "#{what} requires fork; analysing sequentially"
         end
 
         # Coordinator-side Environment used by the sequential code path. Pool mode builds one Environment

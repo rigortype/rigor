@@ -188,4 +188,39 @@ RSpec.describe "a Const.new call in an effect summary" do
     expect(pooled["ConstructorEdge::Client#bare"]).not_to be_unclaimed
     expect(pooled["ConstructorEdge::Reopener#sticky"]).to be_unclaimed
   end
+
+  # #409 — `Const.new`'s receiver is the object it allocates, owned by the caller, so `#initialize`'s writes
+  # to its own ivars reach the caller as `mutate.local` and an `%a{pure}` caller stays silent. A label the
+  # constructor carries for anything else — the argument it mutates — still travels and still reports.
+  describe "the object Const.new allocates (#409)" do
+    def fresh_fixture
+      File.expand_path("../../integration/fixtures/effects/constructor_fresh_self", __dir__)
+    end
+
+    def fresh_run
+      config = Rigor::Configuration.new("paths" => ["lib"], "signature_paths" => ["sig"])
+      Dir.chdir(fresh_fixture) do
+        runner = Rigor::Analysis::Runner.new(configuration: config, cache_store: nil)
+        [runner, guarded_run(runner, ["lib"]).diagnostics]
+      end
+    end
+
+    it "charges the caller mutate.local for the constructor's own ivar writes, and keeps its mutate.self" do
+      runner, = fresh_run
+      table = runner.effect_table
+
+      expect(table["FreshSelf::Point#initialize"].proven.to_a).to eq(["mutate.self"])
+      expect(table["FreshSelf::Shape#origin"].proven.to_a).to eq(["mutate.local"])
+      expect(table["FreshSelf::Shape#bag"].proven.to_a).to eq(%w[mutate.instance mutate.local])
+    end
+
+    it "leaves an %a{pure} caller of a self-writing constructor silent, and reports one whose constructor " \
+       "mutates its argument" do
+      _, diagnostics = fresh_run
+      rows = diagnostics.select { |d| d.rule == "effect.envelope-exceeded" }
+
+      expect(rows.map(&:method_name)).to eq(["bag"])
+      expect(rows.first.message).to include("mutate.instance (receiver-mutation via FreshSelf::Bag#initialize)")
+    end
+  end
 end

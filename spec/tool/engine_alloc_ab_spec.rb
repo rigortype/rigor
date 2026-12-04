@@ -149,7 +149,10 @@ RSpec.describe "tool/engine_alloc_ab.rb (#1507)" do
     def ab(gates:)
       allow(EngineAllocAB).to receive(:materialise) do |_rev, dir, paths = []|
         FileUtils.mkdir_p(dir)
-        File.write(File.join(dir, ".rigor.gates.yml"), "parameter_inference: false\n") if gates && paths.empty?
+        if gates && paths.empty?
+          File.write(File.join(dir, ".rigor.gates.yml"),
+                     "parameter_inference: false\neffects: false\n")
+        end
       end
       allow(EngineAllocAB).to receive_messages(engine_changed?: true, run_child: run(1_000_000))
       allow(EngineAllocAB).to receive(:report)
@@ -166,9 +169,12 @@ RSpec.describe "tool/engine_alloc_ab.rb (#1507)" do
       expect(EngineAllocAB).to have_received(:report).with(hash_including(config: ".rigor.gates.yml"), any_args)
     end
 
-    it "is discovery for both engines when the corpus has no gates file" do
+    # #409 — a corpus with no configuration at all writes no `effects:` key, so both engines run the generated
+    # `effects: false` file rather than discovery: a v0.5.0 engine collects by default and an older one does not.
+    it "pins effects off for both engines when the corpus has no gates file" do
       ab(gates: false)
-      expect(EngineAllocAB).to have_received(:run_child).with(anything, anything, "lib", config: nil).twice
+      expect(EngineAllocAB).to have_received(:run_child)
+        .with(anything, anything, "lib", config: ".rigor.effects-off.yml").twice
     end
 
     it "is named in the summary" do

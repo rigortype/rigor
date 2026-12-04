@@ -126,7 +126,8 @@ RSpec.describe "a Hash receiver mutation in an effect summary" do
     it "keeps an allocating receiver frame-local under an ivar memo" do
       entry = table["Registry#memo"]
 
-      expect(entry.proven.to_a).to eq(%w[mutate.local mutate.self])
+      # The memo write itself is `mutate.self.memo` (ADR-103 WD20).
+      expect(entry.proven.to_a).to eq(%w[mutate.local mutate.self.memo])
       expect(entry).to be_exhaustive
     end
 

@@ -1,0 +1,14 @@
+module FreshSelf
+  class Point
+    def initialize: (Integer x, Integer y) -> void
+  end
+
+  class Bag
+    def initialize: (Array[Symbol] list) -> void
+  end
+
+  class Shape
+    %a{pure} def origin: () -> Point
+    %a{pure} def bag: (Array[Symbol] list) -> Bag
+  end
+end

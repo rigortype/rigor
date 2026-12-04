@@ -104,4 +104,41 @@ RSpec.describe "IncrementalSession: a cache hit inside a capture window carries 
       expect(sorted(recorded)).to eq(sorted(cold))
     end
   end
+
+  # `first.rb` types `Cyc#a`; `second.rb` asks `asked` and calls `foo_bar` on it. The edit makes `b` return 1.
+  def recheck_after_cycle_edit(cycle, asked, before: "d")
+    write("cyc.rb" => format(cycle, before), "first.rb" => "x = Cyc.new.a\nputs x\n",
+          "second.rb" => "y = Cyc.new.#{asked}\ny.foo_bar\n")
+    session = Rigor::Analysis::IncrementalSession.new(configuration: config)
+    guarded_baseline(session)
+    write("cyc.rb" => format(cycle, "1"))
+    [guarded_recheck(session), cold]
+  end
+
+  # ADR-84 WD6 keeps a `Dynamic[top]` return computed inside a recursion cycle although the guard cut its body walk
+  # at an in-flight frame. `a`'s body reaches `d`, whose body re-enters `a`: `d`'s window saw `Cyc#a` only, and
+  # `second.rb` was served `d`'s entry with no edge to `b`. Once `b` returns 1, `d` returns an Integer.
+  it "re-checks a file served a return the recursion guard cut, when a method later on the cycle changes" do
+    cycle = "class Cyc\n  def a\n    b\n  end\n\n  def b\n    %s\n  end\n\n  def d\n    a\n  end\nend\n"
+    recheck, fresh = recheck_after_cycle_edit(cycle, "d")
+
+    expect(sorted(fresh).map { |row| [File.basename(row[0]), row[1], row[3]] })
+      .to include(["second.rb", 2, "call.undefined-method"])
+    expect(sorted(recheck.diagnostics)).to eq(sorted(fresh))
+    expect(basenames(recheck.affected)).to include("second.rb")
+  end
+
+  # `b` asks `h` once `d` is stored: `h`'s computation is not cut, so it is stored as it is, but it was served `d`'s
+  # entry before `a`'s window closed, and its own window saw only what `d`'s held by then. Once `b` returns 1, `h`
+  # returns an Integer.
+  it "re-checks a file served a return computed from a cut one before the cycle closed" do
+    cycle = "class Cyc\n  def a\n    b\n  end\n\n  def b\n    %s\n  end\n\n  def d\n    a\n  end\n\n  " \
+            "def h\n    d\n  end\nend\n"
+    recheck, fresh = recheck_after_cycle_edit(cycle, "h", before: "r = d\n    h\n    r")
+
+    expect(sorted(fresh).map { |row| [File.basename(row[0]), row[1], row[3]] })
+      .to include(["second.rb", 2, "call.undefined-method"])
+    expect(sorted(recheck.diagnostics)).to eq(sorted(fresh))
+    expect(basenames(recheck.affected)).to include("second.rb")
+  end
 end

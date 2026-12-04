@@ -431,7 +431,7 @@ module Rigor
       private_constant :RETURN_MEMO_REFUSED
 
       # The calling thread's return memo bucket (`{ def_node => { descriptor => MemoEntry } }`), or nil.
-      def self.current_return_memo = TypingState.current[RETURN_MEMO]&.last
+      def self.current_return_memo = TypingState.current[RETURN_MEMO]&.[](1)
 
       # Issue #720 — the value the block passed by the call site currently being re-typed evaluates to, or
       # `nil` outside such a frame. Read by {#type_of_yield}.
@@ -2780,7 +2780,7 @@ module Rigor
         memo_key = return_memo_key(body_scope, receiver, arg_types, positionals_unknown: positionals_unknown)
         entry = recall_return_memo(per_def, def_node, memo_key)
         if entry && (!Analysis::DependencyRecorder.active? || Analysis::DependencyRecorder.serve(entry.read_set))
-          BudgetTrace.hit(BudgetTrace::MEMO_HITS)
+          note_return_memo_hit(entry)
           return entry.result
         end
         BudgetTrace.hit(BudgetTrace::MEMO_MISSES)
@@ -2788,20 +2788,82 @@ module Rigor
 
         entry_depth = stack.size
         event_mark = transient_event_mark
+        cut_mark = cut_carry_hits(entry_depth)
         result, read_set = MemoAudit.key_audit("return memo", RETURN_MEMO_KEY_AUDIT, memo_key) do
           compute_with_read_capture(def_node, body_scope, stack, receiver, arg_types, plain_signature,
                                     positionals_unknown)
         end
 
-        if context_tainted?(event_mark, entry_depth) && !top_result?(result)
-          BudgetTrace.hit(BudgetTrace::MEMO_REFUSE_TRANSIENT)
-          per_def[RETURN_MEMO_REFUSED] = true
+        tainted = context_tainted?(event_mark, entry_depth)
+        if tainted && !top_result?(result)
+          refuse_return_memo(per_def)
         else
-          store_return_memo(per_def, def_node, memo_key,
-                            MemoEntry.new(result: result, read_set: read_set, receiver: receiver, arg_types: arg_types,
-                                          positionals_unknown: positionals_unknown))
+          entry = MemoEntry.new(result: result, read_set: read_set, receiver: receiver, arg_types: arg_types,
+                                positionals_unknown: positionals_unknown)
+          store_computed_return(per_def, def_node, memo_key, entry, tainted || cut_carry_hits > cut_mark)
         end
+        complete_cut_carries(read_set) if entry_depth.zero?
         result
+      end
+
+      # ADR-134 I6 (#1654) — a read set the recursion guard cut short. ADR-84 WD6 stores a `Dynamic[top]` return
+      # computed inside a recursion cycle although the guard answered an in-flight frame's re-entry from its
+      # summary: the entry's window saw the cycle only from its own frame to that frame, and a hit served from it,
+      # in another file or another window, carried no edge to the rest. Under a recording such an entry, and every
+      # entry whose computation was served one before it was completed, is held until the outermost frame's window
+      # closes, which saw the whole computation; its read set then joins each held entry's. Values and what the
+      # memo holds are as they were, so a run that records answers what one that does not answers.
+      #
+      # The held entries live in the return-memo slot beside the bucket, as `[entries, hits]`: `entries` maps each
+      # held entry to where it is stored, and `hits` counts the hits served from one. Nil until one is held.
+      def cut_carries = typing_state[RETURN_MEMO]&.[](2)
+
+      # How many hits the held entries served so far. At the outermost frame it first drops what an earlier
+      # outermost frame left held (one that raised), which stays as it was stored.
+      def cut_carry_hits(entry_depth = nil)
+        slot = typing_state[RETURN_MEMO]
+        slot[2] = nil if entry_depth&.zero? && slot&.[](2)
+        slot&.[](2)&.[](1) || 0
+      end
+
+      # A hit: counted for the budget trace, and as a hit served from a held entry when it is one.
+      def note_return_memo_hit(entry)
+        BudgetTrace.hit(BudgetTrace::MEMO_HITS)
+        return unless Analysis::DependencyRecorder.active?
+
+        held = cut_carries
+        held[1] += 1 if held && held[0].key?(entry)
+      end
+
+      # ADR-84 WD3 — the bracket saw a below-entry transient event and its result is not `Dynamic[top]`: nothing is
+      # stored, and the per-def table notes that a result it served is not among its entries (#3160).
+      def refuse_return_memo(per_def)
+        BudgetTrace.hit(BudgetTrace::MEMO_REFUSE_TRANSIENT)
+        per_def[RETURN_MEMO_REFUSED] = true
+      end
+
+      # Stores `entry`, and holds it when a recording stored it with a read set a cut may have left short (`cut`).
+      def store_computed_return(per_def, def_node, memo_key, entry, cut)
+        store_return_memo(per_def, def_node, memo_key, entry)
+        return unless cut && entry.read_set
+
+        held = (typing_state[RETURN_MEMO][2] ||= [{}.compare_by_identity, 0])
+        held[0][entry] = [per_def, def_node, memo_key]
+      end
+
+      # Joins the outermost frame's `read_set` into every held entry still stored, and drops the hold.
+      def complete_cut_carries(read_set)
+        slot = typing_state[RETURN_MEMO]
+        held = slot[2]
+        return if held.nil? || read_set.nil?
+
+        slot[2] = nil
+        held[0].each do |entry, (per_def, def_node, memo_key)|
+          next unless per_def[memo_key].equal?(entry)
+
+          joined = Analysis::DependencyRecorder.join(entry.read_set, read_set)
+          store_return_memo(per_def, def_node, memo_key, entry.with(read_set: joined))
+        end
       end
 
       # The return memo's key: the call descriptor, the body scope's `:self` grant, and the yield-value Frame, read as a

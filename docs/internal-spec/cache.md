@@ -1762,13 +1762,22 @@ other file it serves, and a run-scoped memo is hit from other files directly. AD
   and into every capture window open around the hit, so an entry computed around a hit carries the hit's reads
   too.
 - **An entry stored with nothing recording is a miss under a recording.** It has no read set; a recording
-  caller computes it again in a window and stores the result with one. The `pre_eval:` pre-pass types its
-  files with nothing recording and in the run's own return-memo bucket, so this is reached on every run that
-  lists a `pre_eval:` file whose constants call project methods.
-- **An answer whose reads depend on where it was asked is not kept** (`CarryingCache.forget`). The void-tail
-  walk cuts a cycle of tail calls at the def it meets again. A def entered after that one is computed in a
-  window that saw the cycle only from itself to the cut, so it is not memoised, and a later ask computes it
-  again from the memoised def the cut met; that def, and every def entered before it, saw the whole cycle.
+  caller computes it again in a window and stores the result with one.
+- **A pass that types ahead of the analysed files keeps its own buckets.** The `pre_eval:` pre-pass types its
+  files with nothing recording and before the constants it publishes exist, so it runs under a run generation
+  of its own: the return memo and every other memo keyed on the generation hold its answers apart, and every
+  run, recording or not, computes the analysed files' answer.
+- **An entry whose read set a cut left short is not carried as it is.**
+  - The void-tail walk cuts a cycle of tail calls at the def it meets again. A def entered after that one is
+    computed in a window that saw the cycle only from itself to the cut, so it is not memoised
+    (`CarryingCache.forget`), and a later ask computes it again from the memoised def the cut met; that def,
+    and every def entered before it, saw the whole cycle. Every def on the cycle answers nil, so what is
+    memoised changes no answer.
+  - The return memo keeps a `Dynamic[top]` computed inside a recursion cycle (ADR-84 WD6) although the guard
+    answered an in-flight frame from its summary, and that answer depends on where it was asked, so it is kept
+    as it is. Under a recording such an entry, and every entry whose computation was served one before it was
+    completed, is held until the outermost frame's window closes; that window's read set then joins each held
+    entry's. A run that records keeps and serves what a run that does not keeps and serves.
 - A run that records nothing pays one integer test per call (`DependencyRecorder.active?`), and a table holds
   no read set until a recording stores one: the read sets live in the table under `CarryingCache::READ_SETS`.
 - The carrying caches are the return memo (ADR-84 WD2, the first one), the class-graph definer memos

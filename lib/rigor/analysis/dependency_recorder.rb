@@ -452,6 +452,16 @@ module Rigor
         true
       end
 
+      # ADR-134 I6 — the union of two read sets: `first`'s events, then the ones only `second` holds, each set in its
+      # filing order. For an entry whose read set a cut left short, joined with the set of a window that saw the rest.
+      def join(first, second)
+        return first if second.nil? || second.equal?(EMPTY_READ_SET) || first.equal?(second)
+        return second if first.nil? || first.equal?(EMPTY_READ_SET)
+
+        ReadSet.new(reads: (first.reads | second.reads).freeze, missing: (first.missing | second.missing).freeze,
+                    boundary: (first.boundary | second.boundary).freeze)
+      end
+
       # ADR-134 I6 — the events of `read_set` that the current consumer's accumulator, or the innermost open capture
       # (and so some open capture, see CAPTURES), does not hold: what a cache hit that should have carried the set
       # left out. Nil when both hold every one, and when nothing is recording. A read of the consumer's own file is

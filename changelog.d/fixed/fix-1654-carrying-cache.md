@@ -1,0 +1,3 @@
+- **[check]** `--incremental` now re-checks a file whose answer came from a method return computed for another file, when a method that return was resolved through changes. ([#3689](https://github.com/rigortype/rigor/pull/3689))
+  - A lookup answered from a per-file memo recorded no dependency, so the return carried none to the other files it was reused for ([#1654](https://github.com/rigortype/rigor/issues/1654)).
+  - The same held for a return first computed while a `pre_eval:` file was typed, which no file was recorded against.

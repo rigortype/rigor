@@ -13,15 +13,16 @@ module Rigor
     #
     # Inside a git work tree the file list is `git ls-files --cached --others --exclude-standard`, which applies
     # `.gitignore`, `.git/info/exclude` and the user's global excludes the way git does. Outside one (or without a
-    # `git` executable) it is a directory walk, and nothing is ignored but the vendor trees. Nothing here writes: the
-    # git child runs with `GIT_OPTIONAL_LOCKS=0`, so it does not refresh the index either.
+    # `git` executable) it is a directory walk, and nothing is ignored but the vendor trees. Nothing here writes:
+    # `rev-parse`, `check-ignore` and `ls-files` take no lock and leave the index alone. The child still runs with
+    # `GIT_OPTIONAL_LOCKS=0`, a guard against a git that would refresh the index for a read.
     class Corpus
       # Extensions read as Ruby source.
-      RUBY_EXTENSIONS = %w[.rb .rake .ru .gemspec .thor .jbuilder .builder .rabl].freeze
+      RUBY_EXTENSIONS = %w[.rb .rake .ru .gemspec .thor .jbuilder .builder .rabl .rbi].freeze
 
       # Extension-less (or dotfile) basenames read as Ruby source: the `*file` DSLs and the REPL init files.
       RUBY_BASENAMES = %w[
-        Rakefile Gemfile Guardfile Capfile Thorfile Vagrantfile Berksfile Dangerfile Steepfile Brewfile
+        Rakefile rakefile Gemfile Guardfile Capfile Thorfile Vagrantfile Berksfile Dangerfile Steepfile Brewfile
         Podfile Fastfile Appfile Matchfile Pluginfile Puppetfile Deliverfile Snapfile Scanfile Gymfile
         .irbrc .pryrc .simplecov
       ].freeze
@@ -32,8 +33,9 @@ module Rigor
       # The Rigor configuration files whose keys can spell `Owner#name` (`mention.rigor-config`).
       RIGOR_CONFIG_BASENAMES = %w[.rigor.yml .rigor.dist.yml .rigor-effects.yml].freeze
 
-      # A first line naming Ruby as the interpreter: `#!/usr/bin/env ruby`, `#!/usr/bin/ruby -w`, `ruby3.4`.
-      RUBY_SHEBANG = %r{\A#!\S*(?:/|\s)ruby[\d.]*(?:\s|\z)}n
+      # A first line naming Ruby as the interpreter: `#!/usr/bin/env ruby`, `#!/usr/bin/ruby -w`, `#! ruby`,
+      # `#!/usr/bin/env -S ruby -w`, `ruby3.4`, `jruby`, `truffleruby`.
+      RUBY_SHEBANG = %r{\A#!(?:[^\n]*[\s/])?(?:j|truffle)?ruby[\d.]*(?:\s|\z)}n
 
       # git's own heuristic: a NUL byte in the first 8000 bytes makes a file binary.
       BINARY_PROBE_BYTES = 8000
@@ -43,26 +45,32 @@ module Rigor
 
       attr_reader :root
 
+      # The paths of the last {#paths} call that are not valid UTF-8, as binary strings. They are not read: a
+      # consumer that needs every file refuses on them.
+      attr_reader :undecodable
+
       def initialize(root)
         @root = File.expand_path(root)
+        @undecodable = []
       end
 
       # Every candidate path relative to the root: regular files only, symlinks and submodule entries left out.
       def paths
-        listed = git_paths || walked_paths
-        Analysis::Reachability::ProjectFiles.own(listed.uniq, @root).select do |rel|
+        listed, @undecodable = (git_paths || walked_paths).uniq.partition(&:valid_encoding?)
+        @undecodable = @undecodable.map(&:b)
+        Analysis::Reachability::ProjectFiles.own(listed, @root).select do |rel|
           full = File.join(@root, rel)
           File.file?(full) && !File.symlink?(full)
         end.sort
       end
 
-      # The kind of `rel`, given its bytes, or nil for a binary file.
+      # The kind of `rel`, given its bytes, or nil for a binary file. A Ruby file is Ruby whatever bytes it holds:
+      # a raw NUL inside a string literal loads, so the binary test applies to the other kinds only.
       def kind(rel, bytes)
-        return nil if binary?(bytes)
-
         basename = File.basename(rel)
         extension = File.extname(basename)
         return :ruby if ruby?(basename, extension, bytes)
+        return nil if binary?(bytes)
         return :rbs if extension == ".rbs"
         return :template if TEMPLATE_EXTENSIONS.include?(extension)
         return :rigor_config if RIGOR_CONFIG_BASENAMES.include?(basename)

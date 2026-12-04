@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "shape_walk/rbs_inline"
 require_relative "shape_walk/tables"
 
 module Rigor
@@ -68,6 +69,7 @@ module Rigor
         @unparsed = result.failure?
         return if @unparsed
 
+        @rbs_comments = RbsInline.declaration_offsets(@source, result.comments)
         visit(result.value, nil, false)
         result.comments.each { |comment| send(@arms[:comment], comment.location) } if @arms.key?(:comment)
         send(@arms[:data], result.data_loc) if result.data_loc && @arms.key?(:data)
@@ -263,7 +265,11 @@ module Rigor
         claim_words(location, :data, :unresolved, "mention.unparsed")
       end
 
+      # An rbs-inline declaration comment is a signature Rigor reads: its words are `:rbs_comment` rows for tier 2,
+      # as a `.rbs` file's are. In any other comment, a word after `.` or `#`, or before `(`, is code-shaped.
       def claim_comment_arm(location)
+        return claim_words(location, :rbs_comment, nil, nil) if @rbs_comments.key?(location.start_offset)
+
         each_word(location) do |range, before, after|
           code = before == "." || after == "(" || (before == "#" && !leading_hash?(location, range.begin))
           @claims << if code

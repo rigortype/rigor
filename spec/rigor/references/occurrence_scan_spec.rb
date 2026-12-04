@@ -28,6 +28,8 @@ RSpec.describe Rigor::References::OccurrenceScan do
       expect(result.files.keys).not_to include("vendor/gems/other.rb")
     end
 
+    # Structural: every match yields one row by construction. The A4 count pins the number of matches, and the
+    # examples above pin which rows they are.
     it "has one row per identifier-boundary match" do
       expect([result.rows.size, result.match_count]).to eq([10, 10])
     end
@@ -38,6 +40,8 @@ RSpec.describe Rigor::References::OccurrenceScan do
     # call, a local, a symbol and a word in strings and comments (`name`), and one-letter stems that meet regexp
     # flags and `%w[]` delimiters (`i`, `w`).
     %i[name end then nil? i w].each do |name|
+      # Rows equal matches by construction; the check that matters is the empty `stray` list, since a match no arm
+      # classifies becomes an `unclassified` row rather than a missing one.
       it "classifies every match of #{name} with exactly one row" do
         result = described_class.new(File.expand_path("../../../lib", __dir__)).scan(name)
         stray = result.rows.select { |row| %i[unclassified unparsed].include?(row.shape) }
@@ -86,6 +90,38 @@ RSpec.describe Rigor::References::OccurrenceScan do
       expect(described_class.new(root).scan(:label).rows.map(&:shape)).to eq(%i[unclassified call])
     end
 
+    it "covers a match only from a claim starting at most two bytes before it, the reach of `@@`" do
+      write("a.rb", "xx@@label\n")
+      claim = Rigor::References::ShapeWalk::Claim
+      scan = lambda do |start|
+        walk = instance_double(Rigor::References::ShapeWalk, unparsed?: false, super_claims: [], claims: [
+                                 claim.new(range: start...9, shape: :cvar, verdict: :other_name, reason: nil)
+                               ])
+        allow(Rigor::References::ShapeWalk).to receive(:new).and_return(walk)
+        described_class.new(root).scan(:label).rows.first.shape
+      end
+
+      expect([scan.call(2), scan.call(1)]).to eq(%i[cvar unclassified])
+    end
+
+    it "counts a Ruby file that holds a raw NUL byte, which loads" do
+      write("a.rb", "def label = puts(\"called\")\nlabel\nX = \"a\x00b\"\n")
+      result = described_class.new(root).scan(:label)
+
+      expect([result.files, result.rows.map(&:shape), result.binary]).to eq([{ "a.rb" => :ruby }, %i[def call], []])
+    end
+
+    it "lists a skipped binary file that holds a match, and a path that is not UTF-8, for a consumer to refuse on" do
+      write("blob.bin", "label\x00")
+      write("other.bin", "nothing\x00")
+      scan = described_class.new(root)
+      corpus = scan.instance_variable_get(:@corpus)
+      allow(corpus).to receive(:undecodable).and_return(["caf\xE9.rb".b])
+      result = scan.scan(:label)
+
+      expect([result.binary, result.unreadable, result.match_count]).to eq([%w[blob.bin], ["caf\xE9.rb".b], 0])
+    end
+
     it "keeps a `super` row apart from the rows that cover a match" do
       write("a.rb", "def label = super\n")
       result = described_class.new(root).scan(:label)
@@ -93,10 +129,12 @@ RSpec.describe Rigor::References::OccurrenceScan do
       expect([result.rows.map(&:shape), result.spelled_rows.size, result.match_count]).to eq([%i[def super], 1, 1])
     end
 
-    it "reads a sigiled word in a text file as another name" do
-      write("notes.txt", "label and @label\n")
+    it "reads a sigiled word in a text file as another name, its range starting at the sigil" do
+      write("notes.txt", "label and @label, @@label, $label\n")
 
-      expect(described_class.new(root).scan(:label).rows.map(&:verdict)).to eq(%i[unresolved other_name])
+      expect(described_class.new(root).scan(:label).rows.map { |row| [row.range, row.verdict] }).to eq(
+        [[0...5, :unresolved], [10...16, :other_name], [18...25, :other_name], [27...33, :other_name]]
+      )
     end
 
     it "gives `.rigor-effects.yml` its own reason, RBS no verdict, and skips a binary file" do

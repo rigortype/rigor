@@ -133,6 +133,24 @@ RSpec.describe Rigor::References::ShapeWalk do
         .to eq(%i[inert unresolved unresolved unresolved inert])
     end
 
+    it "reads every rbs-inline declaration form as an `:rbs_comment` row for tier 2" do
+      source = <<~RUBY
+        #: () -> label
+        def a = 1
+        # @rbs label: Integer
+        # @rbs return: label
+        def b(label) = 1
+        # @rbs! def label: () -> Integer
+        # @rbs!
+        #   def label: () -> Integer
+        #   def other: (label) -> void
+        # the label, prose again
+      RUBY
+      rows = claims(source).reject { |_, shape, _, _| shape == :local }.map { |_, shape, verdict, _| [shape, verdict] }
+
+      expect(rows).to eq(([[:rbs_comment, nil]] * 6) + [%i[comment inert]])
+    end
+
     it "reads keywords and delimiters as inert syntax" do
       source = "if x then 1 end\nnil\n%w[a]\n"
 

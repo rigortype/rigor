@@ -27,9 +27,11 @@ module Rigor
       # row, the keyword). `verdict` is nil where tier 2 decides; `targets` stays empty until tier 2 fills it.
       Row = Data.define(:path, :digest, :range, :shape, :verdict, :targets, :reason)
 
-      # The rows for one name, how many identifier-boundary matches tier 0 counted, the kind of every file that
-      # spells the name, and the files that could not be read.
-      Result = Data.define(:name, :rows, :match_count, :files, :unreadable) do
+      # The rows for one name, how many identifier-boundary matches tier 0 counted, and the kind of every file that
+      # spells the name. Three lists name what the rows do not cover, so a consumer can refuse on them: `unreadable`,
+      # the files that could not be read or whose path is not valid UTF-8 (as binary strings); `binary`, the
+      # non-Ruby files skipped as binary that hold a match of the stem. Their matches are not in `match_count`.
+      Result = Data.define(:name, :rows, :match_count, :files, :unreadable, :binary) do
         # The rows that cover a match: every row but the `super` rows.
         def spelled_rows = rows.reject { |row| row.shape == :super }
 
@@ -47,8 +49,6 @@ module Rigor
         }
       )
 
-      SIGILS = ["@", "$"].freeze
-
       # How far before a match a claim covering it can start: a name token's sigil (`@@`) or a whole literal no
       # longer than the stem plus a suffix. Claims starting further back cannot cover the match.
       MAX_TOKEN_REACH = 2
@@ -63,9 +63,11 @@ module Rigor
         stem = BoundaryScan.stem(name)
         rows = []
         files = {}
-        unreadable = []
+        binary = []
         match_count = 0
-        @corpus.paths.each do |rel|
+        paths = @corpus.paths
+        unreadable = @corpus.undecodable.dup
+        paths.each do |rel|
           bytes = read(rel)
           next unreadable << rel if bytes.nil?
           next unless bytes.include?(stem)
@@ -74,13 +76,14 @@ module Rigor
           next if matches.empty?
 
           kind = @corpus.kind(rel, bytes)
-          next if kind.nil?
+          next binary << rel if kind.nil?
 
           match_count += matches.size
           files[rel] = kind
           rows.concat(file_rows(rel, bytes, kind, name.to_sym, stem, matches))
         end
-        Result.new(name: name.to_sym, rows: rows, match_count: match_count, files: files, unreadable: unreadable)
+        Result.new(name: name.to_sym, rows: rows, match_count: match_count, files: files, unreadable: unreadable,
+                   binary: binary)
       end
 
       private
@@ -104,11 +107,14 @@ module Rigor
         end
       end
 
+      # A match after a sigil is another name, and its row's range starts at the sigil, as a Ruby row's does.
       def word_tuples(bytes, kind, matches)
         shape, verdict, reason = WORD_ROWS.fetch(kind)
         matches.map do |from, to|
-          if from.positive? && SIGILS.include?(bytes.byteslice(from - 1, 1))
-            [from...to, shape, :other_name, nil]
+          start = [from - 2, 0].max
+          sigil = bytes.byteslice(start, from - start).to_s[/(?:@@|@|\$)\z/n]
+          if sigil
+            [(from - sigil.bytesize)...to, shape, :other_name, nil]
           else
             [from...to, shape, verdict, reason]
           end
@@ -137,8 +143,9 @@ module Rigor
         found = []
         (index - 1).downto(0) do |i|
           claim = claims[i]
-          found << claim if claim.range.end >= to
           break if from - claim.range.begin > MAX_TOKEN_REACH
+
+          found << claim if claim.range.end >= to
         end
         found
       end

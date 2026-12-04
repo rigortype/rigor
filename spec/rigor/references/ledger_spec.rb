@@ -245,6 +245,12 @@ RSpec.describe Rigor::References::Ledger do
         .to eq([[:call, :unresolved, "site.unresolved-class"], [[:def, :bound, nil]]])
     end
 
+    it "reads a lookup whose method's visibility the tables hold as contested as not closed" do
+      project("main.rb" => "class Shown\n  def label = 1\n  private :label if ENV[\"HIDE\"]\nend\nShown.new.label\n")
+
+      expect(call_at("main.rb", 5, target: "Shown#label")).to eq([:call, :unresolved, "surface.incomplete-hierarchy"])
+    end
+
     it "reads a lookup that lands on a private method behind another receiver, or a protected one, as absent" do
       project("main.rb" => <<~RUBY)
         class Guarded
@@ -391,6 +397,28 @@ RSpec.describe Rigor::References::Ledger do
 
       expect([rows_at("main.rb", 2), call_at("main.rb", 13)])
         .to eq([[[:def, :unresolved, "definer.unowned"]], [:call, :unresolved, "surface.incomplete-hierarchy"]])
+    end
+
+    it "opens every includer set for a mixin spelling no declared module names, in a method body too" do
+      project("main.rb" => <<~RUBY)
+        module Loud
+          def label = "loud"
+        end
+        L = Loud
+        class Wrap
+          def wrap(k) = k.include(L)
+        end
+        Item.new.label
+      RUBY
+
+      expect([rows_at("main.rb", 2), call_at("main.rb", 8)])
+        .to eq([[[:def, :unresolved, "definer.unowned"]], [:call, :unresolved, "surface.incomplete-hierarchy"]])
+    end
+
+    it "proves no def on Object, Kernel or BasicObject outside the family, every class's ancestors" do
+      project("main.rb" => "module Labeled\n  def label = 1\nend\nclass Object\n  def label = 2\nend\n")
+
+      expect(rows_at("main.rb", 5, target: "Labeled#label")).to eq([[:def, :unresolved, "definer.unowned"]])
     end
 
     it "takes a module a descendant includes into the family when it defines the name" do

@@ -845,7 +845,11 @@ plugin, an envelope or a project definition), carries no authored
 bound of its own, and is free of surviving labels in the `≤` lane. Nothing else is annotated, and
 `--effect-envelopes` adds Rigor's own labelled spelling for methods
 that do have a footprint. With no `effects:` block the output is
-byte-for-byte what it was before. See
+byte-for-byte what it was before, and that holds when effects are on
+only because the
+[`effects-on-by-default`](03-configuration.md#effect-labels) feature fills
+the absent key: sig-gen annotates only when `.rigor.yml` writes the
+block itself. See
 [handbook chapter 11](../handbook/11-sig-gen.md#emitting-effect-annotations).
 
 Every signature is parsed before it is emitted. A method whose

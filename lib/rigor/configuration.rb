@@ -83,6 +83,12 @@ module Rigor
       !@effects.nil?
     end
 
+    # Whether the configuration writes an `effects:` block itself (any body but `false`), as opposed to
+    # collecting only because the effects-on-by-default feature filled an absent key.
+    def effects_written?
+      @effects_written != false
+    end
+
     # ADR-103 WD14 / #383 — whether author-declared effect envelopes (`%a{pure}`,
     # `%a{rigor:v1:effect …}`) are checked against the collected summaries, surfacing
     # `effect.envelope-exceeded`. Defaults to **true when the `effects:` block is present**: the block is

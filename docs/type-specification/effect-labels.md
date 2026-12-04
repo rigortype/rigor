@@ -302,7 +302,7 @@ For the envelope check the discharge applies transitively: what a bound is compa
 
 ## Emission
 
-> **Implemented as of this writing** ([#391](https://github.com/rigortype/rigor/issues/391)): `rigor sig-gen` writes `%a{pure}` from the proven lane, and `%a{rigor:v1:effect …}` under `--effect-envelopes`.
+> **Implemented as of this writing** ([#391](https://github.com/rigortype/rigor/issues/391)): `rigor sig-gen` writes `%a{pure}` from the proven lane, and `%a{rigor:v1:effect …}` under `--effect-envelopes`. It emits only when the configuration writes an `effects:` block itself; effects that are on only because the effects-on-by-default feature filled an absent key emit nothing ([#3666](https://github.com/rigortype/rigor/issues/3666)). 135-S7 can move a pure verdict in either direction, so until it lands an annotation is written only for a project that opted in by name.
 
 Emission is the inverse of the envelope check, and it is bound by the same asymmetry: a check that is too strict costs a finding, and an emission that is too generous writes a contract nothing re-derives. A method is annotated only when **every** condition below holds, and a generator MUST NOT widen the set:
 

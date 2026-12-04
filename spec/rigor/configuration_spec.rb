@@ -1191,6 +1191,19 @@ RSpec.describe Rigor::Configuration do
       expect(configuration.effects).to be_frozen
     end
 
+    # #3666 — what `rigor sig-gen` gates `%a{pure}` on: a block the file writes, not one the
+    # effects-on-by-default feature fills in for an absent key.
+    it "says whether the block is written, apart from whether effects are on" do
+      expect(described_class.new({ "effects" => {} }).effects_written?).to be(true)
+      expect(described_class.new({ "effects" => nil }).effects_written?).to be(true)
+      expect(described_class.new({ "effects" => false }).effects_written?).to be(false)
+      expect(described_class.new({}).effects_written?).to be(false)
+
+      default_on = described_class.new({ "bleeding_edge" => ["effects-on-by-default"] })
+      expect(default_on.effects_enabled?).to be(true)
+      expect(default_on.effects_written?).to be(false)
+    end
+
     # The ad-hoc opt-in `rigor effects` uses when the project configures nothing.
     describe "#with_effects_enabled" do
       it "returns a frozen sibling with an implicit empty block" do

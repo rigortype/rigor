@@ -1,0 +1,2 @@
+- **[sig-gen]** `rigor sig-gen` writes effect annotations only when `.rigor.yml` writes an `effects:` block itself, not when effects are on only through `bleeding_edge: [effects-on-by-default]`. ([#3676](https://github.com/rigortype/rigor/pull/3676))
+  - This holds until the v0.6 ownership change (135-S7), which can change whether a method reads as pure in either direction, so an annotation written earlier could start flagging correct code.

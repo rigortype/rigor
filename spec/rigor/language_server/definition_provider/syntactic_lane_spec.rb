@@ -1,0 +1,357 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "fileutils"
+require "tmpdir"
+require "rigor/language_server"
+require "rigor/configuration"
+require_relative "../../../support/ruby_run"
+require_relative "../../../support/definition_witness_fixtures"
+require_relative "../../../support/definition_position_witness"
+
+# Issue #3563 (#143 S3) — the syntactic lane of `textDocument/definition`: a constant naming a class or module, a
+# `class` / `module` header, a `def`'s name, and an implicit-self call in a `def` outside every block, answered
+# from the request's fold view without typing the buffer.
+RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
+  let(:dir) { File.realpath(Dir.mktmpdir("rigor-definition-lane-")) }
+  let(:buffer_table) { Rigor::LanguageServer::BufferTable.new }
+  let(:log) { [] }
+
+  after { FileUtils.rm_rf(dir) }
+
+  def write(files)
+    files.each { |name, source| File.write(File.join(dir, name), source) }
+    File.write(File.join(dir, ".rigor.yml"), "paths:\n  - .\n")
+  end
+
+  def provider
+    @provider ||= begin
+      configuration = Rigor::Configuration.load(File.join(dir, ".rigor.yml"))
+      context = Rigor::LanguageServer::ProjectContext.new(configuration: configuration)
+      Rigor::LanguageServer::DefinitionProvider.new(buffer_table: buffer_table, project_context: context,
+                                                    log: ->(line) { log << line })
+    end
+  end
+
+  def uri(name) = "file://#{File.join(dir, name)}"
+
+  def open(name, text = File.read(File.join(dir, name)))
+    buffer_table.open(uri: uri(name), bytes: text, version: 1)
+    text
+  end
+
+  # The provider's raw answer with the cursor on the `nth` occurrence of `needle` in the open buffer of `name`.
+  def provide(name, needle, nth: 0, link_support: false)
+    text = buffer_table[uri(name)]&.bytes || open(name)
+    offset = (0..nth).inject(-1) { |from, _| text.index(needle, from + 1) }
+    before = text.byteslice(0, text.byteslice(0, offset).bytesize)
+    line = before.count("\n")
+    character = before[/[^\n]*\z/].encode(Encoding::UTF_16LE).bytesize / 2
+    provider.provide(uri: uri(name), line: line, character: character, link_support: link_support)
+  end
+
+  # The answer as `["a.rb:line:character", ...]` (0-based, as the protocol counts).
+  def at(name, needle, nth: 0)
+    provide(name, needle, nth: nth)&.map do |location|
+      start = location.fetch(:range).fetch(:start)
+      "#{File.basename(location.fetch(:uri))}:#{start.fetch(:line)}:#{start.fetch(:character)}"
+    end
+  end
+
+  def refusal(reason, name) = ["definition: null (#{reason}) for #{uri(name)}"]
+
+  def position(line, character) = { line: line, character: character }
+
+  describe "an implicit-self call in a def" do
+    before do
+      write("a.rb" => <<~RUBY, "b.rb" => "class C\n  def greet = :c\nend\n")
+        module Util
+          def helper = 1
+        end
+        class Base
+          def greet = :base
+          def only_base = 1
+        end
+        class C < Base
+          include Util
+          def run = [greet, helper, only_base]
+          def self.build = make
+          def self.make = new
+          def looped = [1].each { greet }
+          def explicit = self.greet
+        end
+        def script_helper = 1
+        class D
+          def go = script_helper
+        end
+      RUBY
+    end
+
+    it "answers the def of the first class on the chain that records the name, in another file" do
+      expect(at("a.rb", "greet", nth: 1)).to eq(["b.rb:1:6"])
+      expect(log).to be_empty
+    end
+
+    it "answers a def of an included module, of a superclass and of the class object" do
+      expect(at("a.rb", "helper", nth: 1)).to eq(["a.rb:1:6"])
+      expect(at("a.rb", "only_base", nth: 1)).to eq(["a.rb:5:6"])
+      expect(at("a.rb", "make")).to eq(["a.rb:11:11"])
+    end
+
+    it "answers a top-level def for a call that reaches the implicit tail" do
+      expect(at("a.rb", "script_helper", nth: 1)).to eq(["a.rb:15:4"])
+    end
+
+    it "answers a LocationLink whose origin is the call's name and whose target is the whole def" do
+      expect(provide("a.rb", "greet", nth: 1, link_support: true)).to eq(
+        [{ originSelectionRange: { start: position(9, 13), end: position(9, 18) }, targetUri: uri("b.rb"),
+           targetRange: { start: position(1, 2), end: position(1, 16) },
+           targetSelectionRange: { start: position(1, 6), end: position(1, 11) } }]
+      )
+    end
+
+    it "leaves a call in a block and a call with a receiver to the typed lane" do
+      expect(at("a.rb", "greet", nth: 2)).to be_nil
+      expect(at("a.rb", "greet", nth: 3)).to be_nil
+      expect(log).to eq(refusal(:no_target, "a.rb") * 2)
+    end
+
+    it "reads the buffer's unsaved bytes, and measures the answer in them" do
+      open("a.rb", "# moved\n#{File.read(File.join(dir, 'a.rb'))}".sub("def only_base = 1", "def only_base = 1; def fresh = 2")
+                                                                .sub("only_base]", "only_base, fresh]"))
+
+      expect(at("a.rb", "fresh", nth: 1)).to eq(["a.rb:6:25"])
+      expect(at("a.rb", "helper", nth: 1)).to eq(["a.rb:2:6"])
+    end
+
+    it "does not type the buffer: ScopeIndexer.index raising leaves every syntactic target answered" do
+      allow(Rigor::Inference::ScopeIndexer).to receive(:index).and_raise("the syntactic lane typed the buffer")
+
+      expect([at("a.rb", "greet", nth: 1), at("a.rb", "Base", nth: 1), at("a.rb", "C < Base"), at("a.rb", "run")])
+        .to eq([["b.rb:1:6"], ["a.rb:3:6"], ["a.rb:7:6", "b.rb:0:6"], ["a.rb:9:6"]])
+    end
+  end
+
+  describe "positions" do
+    it "converts a site against the bytes of its own file, in UTF-16 code units" do
+      write("a.rb" => "class C\n  def run = greet\nend\n", "b.rb" => "class C\n  A = \"あ😀\"; def greet = 1\nend\n")
+
+      expect(at("a.rb", "greet")).to eq(["b.rb:1:17"])
+    end
+
+    it "answers under another open document's own URI when its bytes are the ones on disk" do
+      write("a.rb" => "class C\n  def run = greet\nend\n", "b.rb" => "class C\n  def greet = 1\nend\n")
+      open("b.rb")
+
+      expect(provide("a.rb", "greet")).to eq([{ uri: uri("b.rb"), range: { start: position(1, 6),
+                                                                            end: position(1, 11) } }])
+    end
+  end
+
+  describe "a def's name" do
+    it "answers that def and the other defs of its key" do
+      write("a.rb" => "class C\n  def greet = 1\nend\n", "b.rb" => "class C\n  def greet = 2\nend\n")
+
+      expect(at("a.rb", "greet")).to eq(["a.rb:1:6", "b.rb:1:6"])
+    end
+
+    it "answers that def alone where the key's site set is not whole, and logs nothing" do
+      write("a.rb" => "class C\n  attr_reader :name\n  def name = 1\nend\n")
+
+      expect(at("a.rb", "name", nth: 1)).to eq(["a.rb:2:6"])
+      expect(log).to be_empty
+    end
+
+    it "answers that def for a def discovery files under no owner, and in a buffer outside the project" do
+      write("a.rb" => "def helper = 1\n[1].each { def nested = 2 }\n")
+      outside = "file:///rigor-definition-lane/outside.rb"
+      buffer_table.open(uri: outside, bytes: "class Lone\n  def solo = 1\nend\n", version: 1)
+
+      expect([at("a.rb", "helper"), at("a.rb", "nested")]).to eq([["a.rb:0:4"], ["a.rb:1:15"]])
+      expect(provider.provide(uri: outside, line: 1, character: 7))
+        .to eq([{ uri: outside, range: { start: position(1, 6), end: position(1, 10) } }])
+    end
+
+    it "answers both sides' defs for a def module_function covers" do
+      write("a.rb" => "module M\n  module_function\n  def helper = 1\n  def caller = helper\nend\n")
+
+      expect([at("a.rb", "helper"), at("a.rb", "helper", nth: 1)]).to eq([["a.rb:2:6"], ["a.rb:2:6"]])
+    end
+  end
+
+  describe "a constant and a header" do
+    before do
+      write("a.rb" => <<~RUBY, "b.rb" => "class Foo < Base\nend\nclass Base; end\n")
+        class Foo; end
+        module A
+          class Foo; end
+          K = Class.new(Foo)
+          LIMIT = 5
+          def self.nested = Foo
+          def self.rooted = ::Foo
+          def self.made = K
+          def self.value = LIMIT
+          def self.core = String
+          def self.unknown = Nope
+          def self.path = A::Foo
+        end
+      RUBY
+    end
+
+    it "answers the class Ruby's lexical lookup finds, and the top-level one for a rooted reference" do
+      expect(at("a.rb", "Foo", nth: 3)).to eq(["a.rb:2:8"])
+      expect(at("a.rb", "Foo", nth: 4)).to eq(["b.rb:0:6", "a.rb:0:6"])
+      expect(at("a.rb", "A::Foo")).to eq(["a.rb:1:7"])
+      expect(at("a.rb", "Foo", nth: 5)).to eq(["a.rb:2:8"])
+    end
+
+    it "answers every header of a class, the one with a superclass clause first" do
+      expect(at("a.rb", "Foo")).to eq(["b.rb:0:6", "a.rb:0:6"])
+      expect(at("b.rb", "Base")).to eq(["b.rb:2:6"])
+    end
+
+    it "answers the constant write that creates a class, from a reference and from the write itself" do
+      expect(at("a.rb", "K", nth: 1)).to eq(["a.rb:3:2"])
+      expect(at("a.rb", "K")).to eq(["a.rb:3:2"])
+    end
+
+    it "refuses a value constant, whose writes this slice does not read" do
+      expect([at("a.rb", "LIMIT", nth: 1), at("a.rb", "LIMIT")]).to eq([nil, nil])
+      expect(log).to eq(refusal(:site_unrecoverable, "a.rb") * 2)
+    end
+
+    it "refuses a class RBS alone declares, and a constant nothing declares" do
+      expect([at("a.rb", "String"), at("a.rb", "Nope")]).to eq([nil, nil])
+      expect(log).to eq(refusal(:rbs_site_unavailable, "a.rb") + refusal(:no_definer, "a.rb"))
+    end
+  end
+
+  describe "a refinement in effect" do
+    source = <<~RUBY
+      class Base; def greet = :base; end
+      module Polite; def hello = :polite; end
+      module Shout
+        refine(Base) { def greet = :refined }
+        refine(Polite) { def hello = :refined }
+      end
+      using Shout
+      class C < Base
+        include Polite
+        def run = greet
+        def wave = hello
+        def plain = unrefined
+        def unrefined = :own
+      end
+    RUBY
+
+    it "refuses a call a refinement of an ancestor or of an included module may answer" do
+      write("a.rb" => source)
+
+      expect(RubyRun.stdout("#{source}p [C.new.run, C.new.wave]\n")).to eq("[:refined, :refined]\n")
+      expect([at("a.rb", "greet", nth: 2), at("a.rb", "hello", nth: 2)]).to eq([nil, nil])
+      expect(log).to eq(refusal(:refined, "a.rb") * 2)
+      expect(at("a.rb", "unrefined")).to eq(["a.rb:12:6"])
+    end
+  end
+
+  describe "a refusal" do
+    def refused(reason, files, needle, nth: 0)
+      write(files)
+      expect(at(files.keys.fetch(0), needle, nth: nth)).to be_nil
+      expect(log).to eq(refusal(reason, files.keys.fetch(0)))
+    end
+
+    # Asked on a witness fixture, at the self call its probe appends.
+    def refused_witness(reason, id)
+      fixture = DefinitionWitnessFixtures::ALL.find { |candidate| candidate.id == id }
+      files = DefinitionPositionWitness.sources(fixture).to_a.reverse.to_h
+      refused(reason, files, fixture.name.to_s, nth: files.values.fetch(0).scan(fixture.name.to_s).size - 1)
+    end
+
+    it "logs unknown_self for a constant in the singleton class of an object" do
+      refused(:unknown_self, { "a.rb" => "SOURCE = Object.new\nclass << SOURCE\n  def first = String\nend\n" }, "String")
+    end
+
+    it "logs chain_truncated where the chain is cut before a definer" do
+      refused_witness(:chain_truncated, "truncated_chain")
+    end
+
+    it "logs stray_copy where a singleton copy is stray" do
+      refused_witness(:stray_copy, "stray_copy")
+    end
+
+    it "logs singleton_hook where a singleton-side hook edge may sit ahead of the hit" do
+      refused_witness(:singleton_hook, "sf_hook_extend")
+    end
+
+    it "logs external_unknown for an ancestor neither RBS nor the project knows" do
+      refused(:external_unknown, { "a.rb" => "class C < Unknown::Base\n  def run = greet\nend\n" }, "greet")
+    end
+
+    it "logs external_unknown for a module the project declares whose body is not concern-shaped" do
+      refused_witness(:external_unknown, "r3c")
+    end
+
+    it "logs unsettled_no_definer for no hit under a mark that says the set of mixins is unknown" do
+      refused(:unsettled_no_definer,
+              { "a.rb" => "MODS = [].freeze\nclass C\n  include(*MODS)\n  def run = greet\nend\n" }, "greet")
+    end
+
+    it "logs no_definer where nothing defines the name" do
+      refused(:no_definer, { "a.rb" => "class C\n  def run = nope\nend\n" }, "nope")
+    end
+
+    it "logs site_unrecoverable for a definer that is no def" do
+      refused(:site_unrecoverable, { "a.rb" => "class C\n  attr_reader :name\n  def run = name\nend\n" }, "name", nth: 1)
+    end
+
+    it "logs site_unrecoverable where a literal define_method of the name stands where no owner places it" do
+      refused(:site_unrecoverable, { "a.rb" => "class C\n  def run = greet\n  def greet = 1\nend\n",
+                                     "b.rb" => "[Object].each { |k| k.define_method(:greet) { 2 } }\n" }, "greet")
+    end
+
+    it "logs target_moved where another open document's bytes are not the ones the fold read" do
+      files = { "a.rb" => "class C\n  def run = greet\nend\n", "b.rb" => "class C\n  def greet = 1\nend\n" }
+      write(files)
+      open("b.rb", "# unsaved\nclass C\n  def greet = 1\nend\n")
+
+      refused(:target_moved, files, "greet")
+    end
+
+    it "logs rbs_site_unavailable for a method RBS declares on the implicit tail or on an ancestor" do
+      refused(:rbs_site_unavailable, { "a.rb" => "class C\n  include Comparable\n  def run = [puts, clamp(1, 2)]\nend\n" },
+              "puts")
+      expect(at("a.rb", "clamp")).to be_nil
+      expect(log.last).to eq(refusal(:rbs_site_unavailable, "a.rb").fetch(0))
+    end
+
+    it "logs no_target for a self call in a def discovery files under no owner, and outside the project" do
+      refused(:no_target, { "a.rb" => "def helper = 1\ndef script = helper\n" }, "helper", nth: 1)
+      outside = "file:///rigor-definition-lane/outside.rb"
+      buffer_table.open(uri: outside, bytes: "class Lone\n  def solo = 1\n  def run = solo\nend\n", version: 1)
+
+      expect(provider.provide(uri: outside, line: 2, character: 12)).to be_nil
+      expect(log.last).to eq("definition: null (no_target) for #{outside}")
+    end
+
+    it "names only reasons of the internal spec's closed list" do
+      spec = File.read(File.expand_path("../../../../docs/internal-spec/language-server.md", __dir__))
+      listed = spec[/The reasons are a closed list:(.*?)\.\n/m, 1].scan(/`(\w+)`/).flatten.map(&:to_sym)
+
+      expect(Rigor::LanguageServer::DefinitionProvider::REASONS - listed).to be_empty
+    end
+  end
+
+  # ADR-119 A5 — a consumer that lists never takes the first candidate. The provider, the lane and the answer table
+  # hold candidate sets and site lists; none of them indexes into one.
+  it "takes no first element of a candidate set or a site list" do
+    root = File.expand_path("../../../../lib/rigor", __dir__)
+    files = %w[language_server/definition_provider.rb language_server/definition_provider/syntactic_lane.rb
+               reflection/definition_answer.rb]
+    picks = files.flat_map do |file|
+      File.readlines(File.join(root, file)).grep_v(/^\s*#/).grep(/\.first\b|\.last\b|\[0\]|\[-1\]|fetch\(0\)|\.sample\b|\.take\(/)
+    end
+
+    expect(picks).to eq([])
+  end
+end

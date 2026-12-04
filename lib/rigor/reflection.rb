@@ -250,7 +250,9 @@ module Rigor
         hit = candidate.call(entry)
         next hit if hit
 
-        MIXIN_ANCESTRY_STOP if mixin_ancestry_stop?(entry, scope, external, &candidate)
+        next nil unless mixin_ancestry_stop?(entry, scope, external, &candidate)
+
+        bound_constant(entry, :mixin_stop, MIXIN_ANCESTRY_STOP)
       end
     end
     private_class_method :ancestor_constant_type
@@ -327,7 +329,7 @@ module Rigor
       env = scope.environment
 
       singleton = env.singleton_for_name(candidate)
-      return singleton if singleton
+      return bound_constant(candidate, :class, singleton) if singleton
 
       # Issue #639 — the class-EXISTENCE edge. Without it a reference-only consumer (`Foo` with no call on
       # it) recorded nothing, so deleting the declaring file left the warm `--incremental` run serving
@@ -336,14 +338,17 @@ module Rigor
       # the key, so one call covers the candidates instead of a branch around each.
       scope.record_class_existence(candidate) if Analysis::DependencyRecorder.active?
       in_source_class = scope.discovered_classes[candidate]
-      return in_source_class if in_source_class
+      return bound_constant(candidate, :project_class, in_source_class) if in_source_class
 
       if (in_source_value = scope.in_source_constants[candidate])
         scope.record_constant_dependency(candidate) if Analysis::DependencyRecorder.active?
-        return in_source_value
+        return bound_constant(candidate, :value, in_source_value)
       end
 
-      env.constant_for_name(candidate) || (WRITTEN_CANDIDATE if shadows&.include?(candidate))
+      declared = env.constant_for_name(candidate)
+      return bound_constant(candidate, :rbs_constant, declared) if declared
+
+      bound_constant(candidate, :written, WRITTEN_CANDIDATE) if shadows&.include?(candidate)
     end
     private_class_method :constant_type_at
 
@@ -514,3 +519,4 @@ require_relative "reflection/constant_path"
 require_relative "reflection/project_method"
 require_relative "reflection/declarations"
 require_relative "reflection/method_definers"
+require_relative "reflection/constant_binding"

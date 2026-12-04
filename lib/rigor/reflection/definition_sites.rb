@@ -354,3 +354,5 @@ module Rigor
     end
   end
 end
+
+require_relative "definition_sites/buffer_keys"

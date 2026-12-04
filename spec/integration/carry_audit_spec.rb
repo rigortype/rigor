@@ -241,4 +241,23 @@ RSpec.describe "MemoAudit's carry audit over the carrying caches", type: :runner
       expect(diagnostics.map(&:message).grep(/carry audit|internal analyzer error/)).to be_empty
     end
   end
+
+  # `include Q if ...` marks `C`'s chain, so each arity read of `foo` asks whether `Q`'s closure can answer it. The
+  # verdict's computation reads `Q`'s visibility slot for `foo` (`visibility:Q#foo`), which the edges the memo keeps
+  # beside the verdict do not name; the second ask in `a.rb`, and `Util#go`'s inside its return-memo window, are hits.
+  context "with a conditional mixin the arity read asks about" do
+    let(:project) do
+      { "lib/c.rb" => "class C\n  def foo(x) = x\n  include Q if ENV[\"X\"]\nend\n",
+        "lib/q.rb" => "module Q\n  def bar = 1\nend\n",
+        "lib/a.rb" => "C.new.foo\nC.new.foo(1, 2)\nUtil.new.go\n",
+        "lib/util.rb" => "class Util\n  def go = C.new.foo(1, 2)\n\n  def go2 = C.new.foo(1, 2, 3)\nend\n" }
+    end
+
+    it "carries what the relevance verdict read" do
+      diagnostics, filing = audited_run
+
+      expect(filing["resolution chain relevance"]).to be_positive
+      expect(diagnostics.map(&:message).grep(/carry audit|internal analyzer error/)).to be_empty
+    end
+  end
 end

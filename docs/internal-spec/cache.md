@@ -1780,6 +1780,9 @@ other file it serves, and a run-scoped memo is hit from other files directly. AD
   carry audit.
 - Three memos carry by hand, storing the edges with the entry or deriving them from it, and filing them at
   every hit: `singleton hook verdict`, `resolution chain relevance` and `recorded ancestor constant scopes`.
+  `resolution chain relevance` is a carrying cache as well: its verdict's computation reads each closure
+  entry's visibility slot for the name, which the kept edges do not name, and a hit files those reads before
+  the kept edges.
   `instance def owners` and `subclassing opacity` file their reads at every call. A resolution chain's own
   edges are filed where the chain is used (`DependencyRecorder.file_chain_once`), not by the memo that builds it.
 - **The carry audit.** With `RIGOR_MEMO_AUDIT` on, `MemoAudit.check` runs a hit's recomputation with its

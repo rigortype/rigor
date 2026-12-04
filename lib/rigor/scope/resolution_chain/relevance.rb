@@ -38,15 +38,17 @@ module Rigor
 
         module_function
 
+        # The memo is a carrying cache (ADR-134 WD5) as well: the verdict's computation files reads of its own, the
+        # visibility slot of each closure entry for the name among them, which the kept edges do not name, so a hit
+        # files them again ({Analysis::CarryingCache.hit?}) before it files the kept edges.
         def discharged?(scope, chain, mark, name)
           name = name.to_sym
           memo = ResolutionChain.relevance_memo(scope, chain.flavor)
           key = [mark, name]
-          entry = memo[key]
           recording = Analysis::DependencyRecorder.active?
-          if entry.nil?
-            entry = memo[key] = Inference::MemoAudit.key_audit("resolution chain relevance") do
-              compute(scope, chain.flavor, mark, name)
+          unless Analysis::CarryingCache.hit?(memo, key)
+            entry = Analysis::CarryingCache.store(memo, key) do
+              Inference::MemoAudit.key_audit("resolution chain relevance") { compute(scope, chain.flavor, mark, name) }
             end
             replay(scope, entry.last) if recording
             return entry.first
@@ -54,6 +56,7 @@ module Rigor
 
           # Filed before the hit is audited: the carry audit (ADR-134 I6) compares what a recomputation files, its
           # reads withheld by {Inference::MemoAudit.check}, with what the recording holds by then.
+          entry = memo[key]
           replay(scope, entry.last) if recording
           Inference::MemoAudit.check("resolution chain relevance", entry, mark, name) do
             compute(scope, chain.flavor, mark, name)

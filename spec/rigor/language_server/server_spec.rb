@@ -60,11 +60,13 @@ RSpec.describe Rigor::LanguageServer::Server do
       expect(logged).to eq(["textDocument/didSave: params: expected an object with `uri`"])
     end
 
-    it "answers InvalidParams for a missing member" do
+    it "answers InvalidParams naming a missing member" do
       server.dispatch("initialize", {})
 
-      expect(server.dispatch("textDocument/didClose", {}).dig(:error, :code))
-        .to eq(described_class::ERROR_INVALID_PARAMS)
+      result = server.dispatch("textDocument/didChange", { textDocument: { uri: "file:///a.rb", version: 2 } })
+
+      expect(result).to eq(error: { code: described_class::ERROR_INVALID_PARAMS,
+                                    message: "params: expected an object with `contentChanges`" })
     end
   end
 

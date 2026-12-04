@@ -529,10 +529,14 @@ index; an answer on a candidate set that is not closed, under the rules below; n
   `refined`, `site_unrecoverable`, `target_moved`, `rbs_site_unavailable`, `generated`.
 - `textDocument/definition` is a position request (§ "Request order and cancellation") and runs in the request
   scope (§ "The request scope").
-- A method answer is for the receiver's static class. For an implicit-self call that class is the owner of the
-  enclosing `def`; a `def` an includer or a subclass overrides is not part of the answer. A call with a receiver
-  whose value may be an instance of a project subclass or includer also lists what such a class defines ahead of
-  the static class (§ "The typed lane").
+- A method answer starts from the receiver's static class: for an implicit-self call the owner of the enclosing
+  `def`, else the class the receiver's type names. Where the value may be an instance of a project subclass,
+  includer or extender of that class (`self`, implicit or written, and any receiver whose value is not of exactly
+  its class), the answer also lists what such a class defines ahead of the static class, or refuses where the
+  objects that may run the code are beyond the tables (§ "Overrides"). A wrong single location is worse than a list
+  or a refusal, so the static class is never answered alone where an override may run (the coordinator's ruling
+  of 2026-12-05 on [#3701](https://github.com/rigortype/rigor/pull/3701); it replaces the static-class rule this
+  section stated for self calls).
 
 ### Positions
 
@@ -696,7 +700,8 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
   The owner and the sides are the ones the file's rows record for the `def`
   (`Reflection::DefinitionSites#def_key`): one side, or both for a `def` `module_function` covers. A `def` the rows
   file under no owner or no side (a top-level `def`, a `def` in a block or in another `def`, a `def` on another
-  object's singleton) is the typed lane's: its `self` is read from the typed buffer.
+  object's singleton) is the typed lane's: its `self` is read from the typed buffer. The answer is widened by
+  overrides as § "Overrides" says, with `unknown_self` where the module's includers are beyond the tables.
 - **Both sides.** An instance `def` of a module that extends itself (a bare `module_function` is recorded so) is
   asked on the singleton side as well. The answer is the union of the sides' answers: a side with no definer
   contributes nothing, a side that refuses for any other reason refuses the request, and `no_definer` stands when
@@ -824,17 +829,39 @@ read as the syntactic lane reads them. A buffer the fold did not read answers `n
 - **A plugin's member.** Where a plugin answers the name on the member's type (the typer's synthetic-method and
   `dynamic_return` tiers, `MethodDispatcher.plugin_member_answers?`), the answer is `generated`: the tables hold no
   such member, so a project `def` of the name further up the chain is not what Ruby calls.
-- **Subclasses and includers.** A receiver written with one (`x.greet`, `self.greet`) may be an instance of a
-  project subclass of the class its type names, or of an includer of the module, so the member's answer also holds
-  every definer such a class or module puts ahead of it on its chain (`DefinitionAnswer.with_descendants`); a
-  member on which the name is a closed absence answers those alone. Where one of them is an external entry that
-  may define the name, or an entry a class macro names it on, the answer is that refusal. A receiver whose value is
-  of exactly its class is not widened: a constant (the class object it names), a literal, and `Foo.new` on a
-  constant. An implicit-self call is answered for the class of its `def`, as the syntactic lane answers it, and a
-  `def` an includer or a subclass overrides is not part of that answer.
+- **Overrides.** Every member's answer is widened as § "Overrides" says, `self` (implicit or written) included, with
+  `unknown_self` for `self` and `opaque_receiver` for another receiver where a module's includers are beyond the
+  tables. A receiver whose value is of exactly its class is not widened: a constant (the class object it names), a
+  literal, and `Foo.new` on a constant.
+- **A receiver an override may build.** A receiver read from a method a project subclass, includer or extender may
+  override (a call in the receiver's chain, or in a write of the local it starts at, on `self` or on a receiver not
+  of exactly its class), or from an instance variable a class whose instances may run the `def` writes itself, is
+  `opaque_receiver`: the typer reads it from the static class's `def` or write, and the override need not build the
+  same class (`make.label` where a subclass's `make` builds another; #3697's review, shape f2).
+
+### Overrides
+
+A call whose receiver may be an instance of a project subclass, includer or extender of its static class (every
+self call, and every typed receiver not of exactly its class) answers the static class's sites and the sites of
+every definer such a class puts ahead of the static class on its chain
+(`Reflection::DefinitionAnswer.with_descendants`, `Overrides.descendants`): a subclass's or includer's own `def`, a
+module it mixes in ahead, an extender's singleton `def`. Where the static class has no definer of the name and the set is a closed absence, the
+answer is those definers alone. The answer refuses with the reason of the first such entry that may define the
+name out of the tables' sight: an external entry (`rbs_site_unavailable`, `external_unknown`) or an entry a class
+macro names it on (`site_unrecoverable`).
+
+The set is *open* where the objects that may run a module's instance side are beyond the tables
+(`Overrides.open_includers?`): the module, or a project module that holds it, is mixed into no project class's
+instances and is not its own extender (`extend self`, `module_function`). A Rails helper the framework mixes into
+its views, and a module a class macro includes from its method body, are open. An extender's class object does not
+close the set, because the tables read an `include` in a class macro's body as the macro module's own and put the
+included module on the extenders' class objects. An open set refuses: `unknown_self` for a self call,
+`opaque_receiver` for another receiver.
+
+A class's subclasses outside the project (a gem's or a test's) are not read: a class is not open.
 
 *Implementation:* `Rigor::LanguageServer::DefinitionProvider` (`SyntacticLane`, `TypedLane`, `Target`, `Files`),
-`Rigor::Reflection::DefinitionAnswer`, `Rigor::Reflection::DefinitionSites`, `Rigor::Reflection::LocalBinding`,
+`Rigor::Reflection::DefinitionAnswer` (with `Absence` and `Overrides`), `Rigor::Reflection::DefinitionSites`, `Rigor::Reflection::LocalBinding`,
 `Rigor::Reflection.method_definers`, `Rigor::Reflection::ConstantBinding.resolve`. *Pinned:*
 `spec/integration/definition_witness_spec.rb` (owner level: each fixture in a child Ruby, the candidate owners
 against Ruby's owner), `spec/integration/definition_position_witness_spec.rb` (position level, end to end: the
@@ -844,10 +871,14 @@ reviewed residual), `spec/rigor/language_server/definition_provider_spec.rb`,
 with `ScopeIndexer.index` raising, no first element taken of a candidate set),
 `spec/rigor/language_server/definition_provider/target_spec.rb` (the lexical place, and its agreement with the
 typed constant ladder over every constant read of the integration fixtures),
-`spec/rigor/language_server/definition_provider/typed_lane_spec.rb` (one example per typed refusal, one
+`spec/rigor/language_server/definition_provider/syntactic_lane_spec.rb` § "a self call a subclass or an includer
+may override" (§ "Overrides"), `spec/rigor/language_server/definition_provider/typed_lane_spec.rb` (one example per
+typed refusal, one
 `with_scope_index` call per request inside the request scope, and the two lanes' agreement on every implicit-self
 call in a `def` and outside every block of the integration fixtures), `spec/integration/definition_typed_witness_spec.rb`
-(each typed fixture against the methods a child Ruby enters from the call),
+(each typed fixture against the methods a child Ruby enters from the call), `tool/definition_oracle.rb` (falsifier
+F-11: a project's tests under `TracePoint`, every call site asked, each answer read against the method Ruby
+entered),
 `spec/rigor/reflection/definition_answer_spec.rb`, `spec/rigor/reflection/definition_answer/constants_spec.rb`
 (when a constant's binding stands, each row against Ruby), `spec/rigor/reflection/local_binding_spec.rb`.
 `tool/definition_census.rb` reports the answer rate, the refusals and the taints over a project.

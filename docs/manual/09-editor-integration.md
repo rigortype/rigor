@@ -381,9 +381,11 @@ answer nothing:
   out of step with the editor's.
 
 Each case is logged with its reason in the server's output
-(`definition: null (no_definer) for …`). The answer for a call without
-a receiver is for the class the `def` is written in: a method that a
-subclass or an including class overrides is not listed. For a class or a method the
+(`definition: null (no_definer) for …`). A call without a receiver,
+or on `self`, lists the method of the class the `def` is written in
+and every override a project subclass or including class defines, and
+answers nothing inside a module that no project class includes, such
+as a Rails helper, since any class may override it there. For a class or a method the
 server reads the project's files as they are on disk, and the open file
 as it is in the editor. The exact rules are in the
 [language-server specification](../internal-spec/language-server.md#definition).

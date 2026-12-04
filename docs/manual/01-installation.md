@@ -478,10 +478,10 @@ with Ruby 4.0 in its closure — nothing else need be on the host:
 
 ```sh
 # Run without installing:
-nix run github:rigortype/rigor#rigor -- check
+nix run github:rigortype/rigor/v0.4.9#rigor -- check
 
 # Or install it into your profile:
-nix profile install github:rigortype/rigor
+nix profile install github:rigortype/rigor/v0.4.9
 ```
 
 ## Developing inside a container

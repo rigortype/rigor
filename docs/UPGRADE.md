@@ -57,7 +57,8 @@ In a project on Ruby 4.0 pinned with mise, run `rigor check`; where mise is not 
 agent shells, run `mise exec -- rigor check`.
 
 With asdf or rbenv, write `ASDF_RUBY_VERSION=<a 4.0.x>` or `RBENV_VERSION=<a 4.0.x>` in place of
-`mise exec ruby@4.0 --` in the commands on this page.
+`mise exec ruby@4.0 --` in the commands on this page, and install that Ruby with `asdf install ruby <a 4.0.x>`
+or `rbenv install <a 4.0.x>` in place of `mise install ruby@4.0`.
 
 ## Upgrade the pinned version
 

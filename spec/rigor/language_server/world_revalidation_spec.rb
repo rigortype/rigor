@@ -29,12 +29,12 @@ RSpec.describe "LSP world revalidation with no client notification" do
         def run
           made = Sibling.new.make
           kid = Child.new
-          kid.greet
+          greeted = kid.greet
           built = Factory.new.build
           extra = Factory.new.extra
           user = User.find(1)
           nick = user.nickname
-          [made, kid, built, extra, nick]
+          [made, greeted, built, extra, nick]
         end
       end
     RUBY
@@ -48,8 +48,10 @@ RSpec.describe "LSP world revalidation with no client notification" do
 
   before do
     write("lib/alpha.rb", "class Alpha\n  def greet = \"a\"\nend\n\nclass Beta\n  def greet = :b\nend\n")
-    write("lib/sibling.rb", "class Sibling\n  def make = Alpha.new\nend\n")
-    write("lib/child.rb", "class Child < Alpha\nend\n")
+    # `more` is a configured path no plugin lists, so only the listing of the configured paths sees a file added
+    # there: rigor-activerecord lists `lib` and `app/models` itself.
+    write("more/sibling.rb", "class Sibling\n  def make = Alpha.new\nend\n")
+    write("more/child.rb", "class Child < Alpha\nend\n")
     write("lib/factory.rb", "class Factory\nend\n")
     write("sig/factory.rbs", "class Factory\n  def build: () -> Alpha\nend\n")
     write("app/models/application_record.rb", "class ApplicationRecord\nend\n")
@@ -77,7 +79,7 @@ RSpec.describe "LSP world revalidation with no client notification" do
   def uri_of(rel) = "file://#{File.join(dir, rel)}"
 
   def configuration
-    Rigor::Configuration.new("paths" => %w[lib app], "signature_paths" => ["sig"],
+    Rigor::Configuration.new("paths" => %w[lib app more], "signature_paths" => ["sig"],
                              "plugins" => ["rigor-activerecord"])
   end
 
@@ -158,19 +160,20 @@ RSpec.describe "LSP world revalidation with no client notification" do
   end
 
   edits = {
-    "an edit to a sibling's method body" => [:made, ->(spec) { spec.write("lib/sibling.rb", <<~RUBY) }],
+    "an edit to a sibling's method body" => [:made, ->(spec) { spec.write("more/sibling.rb", <<~RUBY) }],
       class Sibling
         def make = Beta.new
       end
     RUBY
-    "a method added to a sibling" => [:kid, ->(spec) { spec.write("lib/child.rb", <<~RUBY) }],
+    "a method added to a sibling" => [:greeted, ->(spec) { spec.write("more/child.rb", <<~RUBY) }],
       class Child < Alpha
         def greet = 1
       end
     RUBY
     "a method added in a new file under a configured path" =>
-      [:kid, ->(spec) { spec.write("lib/child_more.rb", "class Child\n  def greet = 1\nend\n") }],
-    "a file removed from a configured path" => [:made, ->(spec) { File.delete(File.join(spec.dir, "lib/sibling.rb")) }],
+      [:greeted, ->(spec) { spec.write("more/child_more.rb", "class Child\n  def greet = 1\nend\n") }],
+    "a file removed from a configured path" =>
+      [:made, ->(spec) { File.delete(File.join(spec.dir, "more/sibling.rb")) }],
     "an edit to a sig/ file" =>
       [:built, ->(spec) { spec.write("sig/factory.rbs", "class Factory\n  def build: () -> Beta\nend\n") }],
     "a new sig/ file" =>
@@ -234,7 +237,7 @@ RSpec.describe "LSP world revalidation with no client notification" do
   end
 
   # The listings and the stats are a request's, not a read's: a request that reads the token and then builds an
-  # index asks once. (The edit resets the world here: rigor-activerecord read every file under `lib`.)
+  # index asks once.
   it "revalidates once per request" do
     server, = warm_server(:nick)
     asked = counted(Rigor::Analysis::Runner::DependencyRows, :plugin_boundary_rows)
@@ -242,7 +245,7 @@ RSpec.describe "LSP world revalidation with no client notification" do
     hover_type(server, :nick)
     expect(asked.call).to eq(1)
 
-    write("lib/sibling.rb", "class Sibling\n  def make = Beta.new\nend\n")
+    write("more/sibling.rb", "class Sibling\n  def make = Beta.new\nend\n")
     builds = counted(Rigor::Inference::ScopeIndexer, :index)
     hover_type(server, :nick)
 

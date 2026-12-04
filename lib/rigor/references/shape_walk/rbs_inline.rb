@@ -34,8 +34,8 @@ module Rigor
           offsets
         end
 
-        # Spaces between the `#` and the comment's first other byte.
-        def indent(text) = text[1..].to_s[/\A */n].to_s.bytesize
+        # Spaces and tabs between the `#` and the comment's first other byte.
+        def indent(text) = text[1..].to_s[/\A[ \t]*/n].to_s.bytesize
       end
     end
   end

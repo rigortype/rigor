@@ -35,7 +35,7 @@ module Rigor
 
       # A first line naming Ruby as the interpreter: `#!/usr/bin/env ruby`, `#!/usr/bin/ruby -w`, `#! ruby`,
       # `#!/usr/bin/env -S ruby -w`, `ruby3.4`, `jruby`, `truffleruby`.
-      RUBY_SHEBANG = %r{\A#!(?:[^\n]*[\s/])?(?:j|truffle)?ruby[\d.]*(?:\s|\z)}n
+      RUBY_SHEBANG = %r{\A#!(?:[^\n]*[ \t/])?(?:j|truffle)?ruby[\d.]*(?:\s|\z)}n
 
       # git's own heuristic: a NUL byte in the first 8000 bytes makes a file binary.
       BINARY_PROBE_BYTES = 8000

@@ -151,6 +151,12 @@ RSpec.describe Rigor::References::ShapeWalk do
       expect(rows).to eq(([[:rbs_comment, nil]] * 6) + [%i[comment inert]])
     end
 
+    it "keeps a tab-indented `@rbs!` block open past its opener" do
+      source = "#\t@rbs!\n#\t\tdef label: () -> Integer\n#\tthe label\n"
+
+      expect(claims(source).map { |_, shape, _, _| shape }).to eq(%i[rbs_comment comment])
+    end
+
     it "reads keywords and delimiters as inert syntax" do
       source = "if x then 1 end\nnil\n%w[a]\n"
 

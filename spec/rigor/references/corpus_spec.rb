@@ -43,6 +43,7 @@ RSpec.describe Rigor::References::Corpus do
 
       expect(kinds).to all(eq(:ruby))
       expect(corpus.kind("bin/tool", "#!/usr/bin/env rubyx\n")).to eq(:text)
+      expect(corpus.kind("bin/tool", "#!/bin/sh\nruby \"x = foo\"\n")).to eq(:text)
     end
 
     it "reads a Ruby file with a raw NUL byte as Ruby, not as binary: it loads" do

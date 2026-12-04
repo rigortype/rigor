@@ -207,6 +207,20 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
         .to eq(["a.rb:2", "a.rb:5"])
     end
 
+    # `f2` of #3697's review: the typer reads the receiver from the static class's `def` or write.
+    it "logs opaque_receiver for a receiver read from a call or an ivar a subclass may override" do
+      classes = "class Item\n  def label = 1\nend\nclass Other\n  def label = 2\nend\n"
+      call = "#{classes}class Factory\n  def make = Item.new\n  def show = make.label\n  " \
+             "def local = (made = make; made.label)\nend\nclass SubFactory < Factory\n  def make = Other.new\nend\n"
+      ivar = "#{classes}class Box\n  def initialize = @item = Item.new\n  def show = @item.label\nend\n" \
+             "class SubBox < Box\n  def initialize = @item = Other.new\nend\n"
+
+      expect([ask(call, "label", nth: 2), ask(call, "label", nth: 3), ask(ivar, "label", nth: 2)])
+        .to all(eq(:opaque_receiver))
+      expect(ask(call.sub("def make = Other.new", "def other = 3"), "label", nth: 2)).to eq(["a.rb:2"])
+      expect(ask(ivar.sub("def initialize = @item = Other.new", "def other = 3"), "label", nth: 2)).to eq(["a.rb:2"])
+    end
+
     it "logs unknown_self for self in a block the typer cannot prove runs under its caller's self" do
       source = "class C\n  def greet = 1\n  def run = foo { greet }\n  def run2 = foo { self.greet }\n  " \
                "def run3 = foo { @c.greet }\n  def run4 = foo { helper.greet }\nend\n"

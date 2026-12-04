@@ -357,7 +357,10 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
                  "def self.greet = 2\nend\n"
 
       expect(ask(included, "greet", nth: 1)).to eq(["a.rb:2", "a.rb:7"])
-      expect(ask(extended, "greet", nth: 1)).to eq(["a.rb:2", "a.rb:7"])
+      expect(ask("#{extended}class Plain\n  include Macros\nend\n", "greet", nth: 1)).to eq(["a.rb:2", "a.rb:7"])
+      # An extender alone does not close the set: the tables read an `include` in a class macro's body as the
+      # macro module's own, which puts the included module on its extenders' class objects (F-11 on Redmine).
+      expect(ask(extended, "greet", nth: 1)).to eq(:unknown_self)
     end
 
     it "refuses as unknown_self where the module, or a module holding it, is mixed into nothing the tables name" do

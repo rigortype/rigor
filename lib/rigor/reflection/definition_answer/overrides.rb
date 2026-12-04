@@ -81,10 +81,15 @@ module Rigor
         end
 
         # Whether the objects that may run the instance side of the project module `class_name` are beyond the
-        # tables: the module, or a project module that holds it, is mixed into nothing the tables name as an
-        # object, neither a project class's instances nor a class or module object that extends it (a Rails helper
-        # the framework mixes into its views, a module a macro includes from a method body). Any class may then
-        # stand ahead of it. A class, and a module's singleton side, are not open.
+        # tables: the module, or a project module that holds it, is mixed into no project class's instances the
+        # tables name (a Rails helper the framework mixes into its views) and is not its own extender (`extend self`,
+        # `module_function`), whose module object runs it. Any class may then stand ahead of it.
+        #
+        # An extender's class object does not close the set: the tables read an `include` written in a class
+        # macro's body (`def acts_as_customizable = include(InstanceMethods)`) as the macro module's own, which
+        # puts the included module on its extenders' class objects, while Ruby mixes it into their instances.
+        # F-11 found two wrong single locations on Redmine there. A class, and a module's singleton side, are not
+        # open.
         def open_includers?(class_name, side, scope)
           return false unless side == :instance && module?(scope, class_name)
 
@@ -95,7 +100,7 @@ module Rigor
           classes = owners.reject { |owner| module?(scope, owner) }
           containers.any? do |container|
             classes.none? { |owner| holds?(scope, owner, :instance, container) } &&
-              owners.none? { |owner| holds?(scope, owner, :singleton, container) }
+              !holds?(scope, container, :singleton, container)
           end
         end
 

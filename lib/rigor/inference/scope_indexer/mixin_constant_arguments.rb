@@ -51,22 +51,39 @@ module Rigor
         private_constant :WRITE_NODES, :DECLARATIONS, :BINDERS, :CONSTANT_EDITS, :SEND_NAMES
 
         # #3698's review — marks the instance side of each owner whose `:bound` side ({MixinAccumulator#bind}) lists a
-        # first segment the project declares in one of the include's lexical scopes: the owner itself, which a written
-        # mixin name's resolution does not search (#3177), and each entry of its header nesting. Ruby's reference then
-        # names that constant, not the one the rewritten name resolves to, so the side lists the unnamed marker, as it
-        # did before the rewrite. `declared` answers whether a qualified name is a class, a module or a constant some
-        # file writes. Called once per project, after the fold (`ScopeIndexer#finalize_def_index`).
-        def self.guard(unpositioned, header_nestings, declared)
-          unpositioned.each do |owner, sides|
+        # first segment the project declares anywhere below the top level: a class, a module or a written constant
+        # named `…::<segment>`. Ruby's lookup of the reference searches the include's lexical scopes and then the
+        # ancestors of its class (a superclass's module, a module an included module holds) before the top level, and
+        # a written mixin name's resolution searches neither the class itself (#3177) nor its ancestors (#3705). Any
+        # such declaration may therefore be what Ruby reads, so the side lists the unnamed marker, as it did before the
+        # rewrite. `declared_tables` answers the tables whose keys are every qualified name the project declares or
+        # writes; it is called only when some owner lists a segment. Called once per project, after the fold
+        # (`ScopeIndexer#finalize_def_index`).
+        def self.guard(unpositioned, declared_tables)
+          nested = nil
+          unpositioned.each_value do |sides|
             roots = sides[MixinAccumulator::BOUND]
             next if roots.nil? || roots.empty?
 
-            scopes = [owner, *Array(header_nestings[owner]).flatten]
-            next unless roots.any? { |root| scopes.any? { |scope| declared.call("#{scope}::#{root}") } }
+            nested ||= nested_segments(declared_tables.call)
+            next unless roots.any? { |root| nested.include?(root) }
 
             sides[:include] = (sides[:include] || []) | [MixinAccumulator::WILDCARD, MixinAccumulator::UNNAMED]
           end
         end
+
+        # The last segments of the qualified names below the top level, over the keys of each table.
+        def self.nested_segments(tables)
+          segments = Set.new
+          tables.each do |table|
+            table.each_key do |name|
+              separator = name.rindex("::")
+              segments << name[(separator + 2)..] if separator
+            end
+          end
+          segments
+        end
+        private_class_method :nested_segments
 
         def initialize(program)
           @program = program

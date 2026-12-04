@@ -6746,8 +6746,8 @@ module Rigor
       # #3698's review — a bound mixin argument whose reference another file's declaration redirects declines
       # ({MixinConstantArguments.guard}), now that the whole project's classes and constant writes are known.
       def guard_bound_mixins(acc)
-        MixinConstantArguments.guard(acc[:unpositioned_mixins], acc[:header_nestings],
-                                     ->(name) { acc[:class_sources].key?(name) || acc[:constant_sources].key?(name) })
+        MixinConstantArguments.guard(acc[:unpositioned_mixins],
+                                     -> { [acc[:class_sources], acc[:constant_sources]] })
       end
 
       # The project-wide extends fold over the accumulator's tables and siblings.

@@ -43,8 +43,11 @@ The review of #3698 found that the rewritten reference goes through the mixin-na
 `::` (#2483) and does not search the include's own class (#3177). So the walk also declines a `::`-rooted
 reference, and one whose first segment a declaration enclosing the include binds anywhere in its body in the file.
 Each rewrite also lists those first segments on the owner's `:bound` side of `unpositioned_mixins`. After the
-project fold, an owner whose segment another file declares under the owner or an entry of its header nesting is
-marked unnamed, as before the rewrite. The rewrite is limited to a receiverless or `self.` call, whose lexical
+project fold, an owner whose segment any file declares as a class, a module or a written constant below the top
+level (`…::Segment`) is marked unnamed, as before the rewrite. The second review round chose this cut over walking
+the owner's ancestors: Ruby's lookup searches the ancestors of the include's class (a superclass's module, a module
+an included module holds) before the top level, and the cheapest sound decline is any nested declaration of the
+name. The rewrite is limited to a receiverless or `self.` call, whose lexical
 scopes are its owner's. The one residual is another file rebinding the
 constant between the two statements, which needs a `require`, `load` or `const_set` call in the class body between
 them; the walk does not look for that. Only the instance side (`include` / `prepend`) is rewritten; `extend` keeps

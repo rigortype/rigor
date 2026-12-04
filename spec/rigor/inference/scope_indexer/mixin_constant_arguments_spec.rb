@@ -173,32 +173,35 @@ RSpec.describe Rigor::Inference::ScopeIndexer::MixinConstantArguments do
   end
 
   describe ".guard, the project-wide decline of a bound edge (#3698's review)" do
-    def guarded(unpositioned, declared, nestings = {})
+    def guarded(unpositioned, declared)
       table = unpositioned.transform_values(&:dup)
-      described_class.guard(table, nestings, ->(name) { declared.include?(name) })
+      described_class.guard(table, -> { [declared.to_h { |name| [name, true] }] })
       table
     end
 
-    it "marks the owner unnamed when the project declares the first segment in the owner itself" do
+    it "marks the owner unnamed when the project declares the first segment under any namespace" do
       expect(guarded({ "E" => { bound: ["Polite"] } }, ["E::Polite", "Polite"]))
         .to eq("E" => { bound: ["Polite"], include: ["*", "?"] })
+      expect(guarded({ "Sub" => { bound: ["Polite"] } }, %w[Polite Other Other::Polite]).dig("Sub", :include))
+        .to eq(["*", "?"])
     end
 
-    it "marks it when the project declares the first segment in a header-nesting entry, alternatives included" do
-      expect(guarded({ "N::G" => { bound: ["Polite"] } }, ["N::Polite"], { "N::G" => ["N"] }).dig("N::G", :include))
-        .to eq(["*", "?"])
-      expect(guarded({ "N::G" => { bound: ["Polite"] } }, ["M::Polite"], { "N::G" => [["N"], ["M"]] })
-               .dig("N::G", :include)).to eq(["*", "?"])
+    it "marks it for a dynamic-target constant write of the segment" do
+      expect(guarded({ "E" => { bound: ["Polite"] } }, ["Polite", "*::Polite"]).dig("E", :include)).to eq(["*", "?"])
     end
 
     it "keeps the owner's own include list beside the marker" do
-      expect(guarded({ "E" => { include: ["X"], bound: ["Polite"] } }, ["E::Polite"]).dig("E", :include))
+      expect(guarded({ "E" => { include: ["X"], bound: ["Polite"] } }, ["A::B::Polite"]).dig("E", :include))
         .to eq(["X", "*", "?"])
     end
 
-    it "leaves an owner whose first segments the project declares only at the top level or elsewhere" do
+    it "leaves an owner whose first segments the project declares only at the top level, or as a prefix" do
       table = { "E" => { bound: ["Polite"] }, "F" => { include: ["*"] } }
-      expect(guarded(table, ["Polite", "D::Polite"])).to eq(table)
+      expect(guarded(table, ["Polite", "Polite::Inner", "D::Politeness"])).to eq(table)
+    end
+
+    it "reads the declared names only when some owner lists a segment" do
+      expect(described_class.guard({ "F" => { include: ["*"] } }, -> { raise "read" })).to be_a(Hash)
     end
   end
 end

@@ -121,4 +121,81 @@ RSpec.describe "a bound mixin argument whose reference the lexical scope redirec
     }
     expect(diagnostics(files)).to be_empty
   end
+
+  # Round 2 of the review: Ruby's lookup searches the ancestors of the include's class before the top level.
+  it "declines a reference a module the superclass includes holds, and resolves one it does not" do
+    source = <<~RUBY
+      #{top}module Other
+        module Polite
+          def greet = "other"
+        end
+      end
+      class Base5
+        include Other
+      end
+      class Sub5 < Base5
+        HELPER = Polite
+        include HELPER
+        def run = greet.upcase
+      end
+      #{calm}class Sub6 < Base5
+        CH = Calm
+        include CH
+        def run = greet
+      end
+      #{testing}assert_type("2", Sub6.new.run)
+    RUBY
+    expect(diagnostics("a.rb" => source)).to be_empty
+  end
+
+  it "declines a reference a grandparent declares, and resolves one it does not" do
+    source = <<~RUBY
+      #{top}class G0
+        module Polite
+          def greet = "grand"
+        end
+      end
+      class G1 < G0
+      end
+      class G2 < G1
+        HELPER = Polite
+        include HELPER
+        def run = greet.upcase
+      end
+      #{calm}class G3 < G1
+        CH = Calm
+        include CH
+        def run = greet
+      end
+      #{testing}assert_type("2", G3.new.run)
+    RUBY
+    expect(diagnostics("a.rb" => source)).to be_empty
+  end
+
+  it "declines a reference a module a grand-superclass includes holds, and resolves one it does not" do
+    source = <<~RUBY
+      #{top}module Other
+        module Polite
+          def greet = "other"
+        end
+      end
+      class S0
+        include Other
+      end
+      class S1 < S0
+      end
+      class S2 < S1
+        H2 = Polite
+        include H2
+        def run = greet.upcase
+      end
+      #{calm}class S3 < S1
+        CH = Calm
+        include CH
+        def run = greet
+      end
+      #{testing}assert_type("2", S3.new.run)
+    RUBY
+    expect(diagnostics("a.rb" => source)).to be_empty
+  end
 end

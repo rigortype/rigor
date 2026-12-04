@@ -73,6 +73,19 @@ RSpec.describe Rigor::References::OccurrenceScan do
       expect(described_class.new(root).scan(:label).rows.map(&:reason)).to eq(["mention.unparsed"] * 2)
     end
 
+    it "makes a match two different claims cover `mention.unclassified`, and keeps a match one claim covers" do
+      write("a.rb", "label\nlabel\n")
+      claim = Rigor::References::ShapeWalk::Claim
+      walk = instance_double(Rigor::References::ShapeWalk, unparsed?: false, super_claims: [], claims: [
+                               claim.new(range: 0...5, shape: :call, verdict: nil, reason: nil),
+                               claim.new(range: 0...5, shape: :local, verdict: :other_name, reason: nil),
+                               claim.new(range: 6...11, shape: :call, verdict: nil, reason: nil)
+                             ])
+      allow(Rigor::References::ShapeWalk).to receive(:new).and_return(walk)
+
+      expect(described_class.new(root).scan(:label).rows.map(&:shape)).to eq(%i[unclassified call])
+    end
+
     it "keeps a `super` row apart from the rows that cover a match" do
       write("a.rb", "def label = super\n")
       result = described_class.new(root).scan(:label)

@@ -71,6 +71,11 @@ module Rigor
       self_call_resolution_recorder: "a process switch (WD5): its records are a journaled Table, never read back"
     }.freeze
 
+    # The audit's own frames above a key mismatch's miss site, dropped from its backtrace so the crash row names where
+    # the memo missed: this file's, and ReadAudit's `MemoHook`, which stays prepended once any read audit ran (#3674).
+    KEY_AUDIT_OWN_FRAMES = %w[/memo_audit.rb: /read_audit.rb:].freeze
+    private_constant :KEY_AUDIT_OWN_FRAMES
+
     # ADR-129 WD1 — a Resource: the named exceptions key audits on this thread met, `[label, slot name] => reason`.
     # Typing never reads it.
     KEY_EXCEPTIONS = TypingState.resource(
@@ -268,7 +273,7 @@ module Rigor
       return if pending&.any? { |mismatch| mismatch.message == message }
 
       mismatch = KeyMismatch.new(message)
-      mismatch.set_backtrace(caller.drop_while { |frame| frame.include?("/memo_audit.rb:") })
+      mismatch.set_backtrace(caller.drop_while { |frame| KEY_AUDIT_OWN_FRAMES.any? { |own| frame.include?(own) } })
       state.append(MISMATCHES, mismatch)
     end
   end

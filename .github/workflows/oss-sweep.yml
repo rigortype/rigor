@@ -10,11 +10,12 @@ name: OSS sweep
 # thresholds as a workflow artifact.  Download the artifact and commit
 # data/oss-sweep/mastodon-thresholds.json to activate the gate.
 #
-# A second job, `effect-budget`, re-verifies ADR-103 WD13's effect-collection
-# cost budget against the same pinned target (#409). It is advisory: it reports
-# the delta and never fails the run, following the perf-bench precedent
-# (ADR-50 WD6) that a measurement earns the power to fail a release only once
-# its band is known to be stable on the measuring host.
+# A second job, `effect-budget`, measures the cost of turning effect
+# collection on against the same pinned target (#409). Since ADR-103 WD19 it
+# gates a 12 % regression band around the documented cost (about +8 % wall and
+# +9 % RSS): it fails when a metric's median delta exceeds 12 % and the arms'
+# ranges are separated. The release gate still calls this workflow as a check
+# that is not required (ADR-50 WD6).
 #
 # Pinned target: data/oss-sweep/mastodon-sha.txt
 # Rigor config:  data/oss-sweep/mastodon-rigor.yml
@@ -180,12 +181,12 @@ jobs:
           print(f'Dynamic (opaque): {s[\"dynamic_opaque_count\"]}')
           " || true
 
-  # ── ADR-103 WD13 effect-collection budget (#409, advisory) ────────
+  # ── ADR-103 WD19 effect-collection regression band (#409, #3664) ──
   #
-  # The graduation criterion for effects-default-on is that WD13's "≤ ~5 % wall
-  # / RSS on mastodon" still holds AT THE RELEASE: the original figures were
-  # measured when only opted-in projects paid the cost, and default-on changes
-  # the population the budget has to hold for.
+  # WD19 replaced WD13's "≤ ~5 % wall / RSS on mastodon" budget, which no run
+  # ever met, with a documented cost (about +8 % wall, +9 % RSS on this
+  # plugin-less configuration). This job fails when either metric's median
+  # delta exceeds 12 % and the arms' ranges are separated.
   #
   # Its own job rather than a step in `sweep`, because that job restores a warm
   # analysis cache across weekly runs — exactly what a cold cost measurement
@@ -195,7 +196,7 @@ jobs:
   # a developer laptop shares its cores with a browser. tool/bench.rb already
   # names the CI runner the authoritative measurement host.
   effect-budget:
-    name: Effect-collection budget (advisory)
+    name: Effect-collection regression band
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -230,12 +231,16 @@ jobs:
           git -C /tmp/mastodon sparse-checkout set app lib config
 
       - name: Measure effects on vs off
+        # `shell: bash` runs the step with `-eo pipefail`. Without it, the
+        # pipeline's status is tee's and `--gate` can never fail the job.
+        shell: bash
         run: |
           bundle exec ruby tool/effect_budget.rb \
             --target /tmp/mastodon \
             --base-config data/oss-sweep/mastodon-rigor.yml \
             --reps 5 \
-            --bound-pct 5.0 \
+            --bound-pct 12.0 \
+            --gate \
             --json /tmp/mastodon-effect-budget.json \
             | tee /tmp/mastodon-effect-budget.txt
 
@@ -243,7 +248,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "### ADR-103 WD13 effect budget (advisory)"
+            echo "### ADR-103 WD19 effect-collection regression band (12 %)"
             echo
             echo '```'
             tail -3 /tmp/mastodon-effect-budget.txt 2>/dev/null || echo "no measurement"

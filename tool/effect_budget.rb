@@ -1,11 +1,11 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# ADR-103 WD13 / #409 — what does turning effect collection ON cost?
+# ADR-103 WD19 / #409 — what does turning effect collection ON cost?
 #
-# The graduation criterion for effects-default-on is a re-verification of WD13's working budget,
-# "≤ ~5 % wall / RSS on mastodon", **at the release** — the figures were measured when only opted-in
-# projects paid the cost, and default-on changes the population the budget has to hold for.
+# WD19 replaced WD13's working budget ("≤ ~5 % wall / RSS on mastodon", never met in CI) with a
+# documented cost, about +8 % wall and +9 % RSS on plugin-less Mastodon, and a 12 % regression band
+# that the weekly CI job gates with `--gate --bound-pct 12.0`.
 #
 # Method, and why each part is there:
 #
@@ -24,11 +24,10 @@
 #
 # Usage:
 #   ruby tool/effect_budget.rb --target /tmp/mastodon --base-config data/oss-sweep/mastodon-rigor.yml \
-#     [--reps 5] [--bound-pct 5.0] [--json OUT] [--gate]
+#     [--reps 5] [--bound-pct 12.0] [--json OUT] [--gate]
 #
-# Exits 0 unless `--gate` is given AND a metric exceeds the bound. Advisory by default, following the
-# perf-bench precedent (ADR-50 WD6): a measurement earns the power to fail a release only once its band
-# is known to be stable on the measuring host.
+# Exits 0 unless `--gate` is given AND a metric exceeds the bound with the arms separated. Advisory by
+# default; the weekly CI job passes `--gate`, since 15 weekly runs established its band (ADR-103 WD19).
 
 require "fileutils"
 require "json"
@@ -36,7 +35,7 @@ require "optparse"
 require "tmpdir"
 
 options = {
-  target: nil, base_config: nil, reps: 5, bound_pct: 5.0, json: nil, gate: false,
+  target: nil, base_config: nil, reps: 5, bound_pct: 12.0, json: nil, gate: false,
   rigor_root: File.expand_path("..", __dir__)
 }
 OptionParser.new do |o|
@@ -174,7 +173,7 @@ if options[:gate]
     row["delta_pct"] && row["delta_pct"] > options[:bound_pct] && row["separated"]
   end
   unless over.empty?
-    warn("WD13 budget exceeded on: #{over.join(', ')}")
+    warn("WD19 regression band exceeded on: #{over.join(', ')}")
     exit 1
   end
 end

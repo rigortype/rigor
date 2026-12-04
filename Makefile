@@ -218,10 +218,11 @@ BENCH_ARGS ?=
 bench-perf:
 	bundle exec ruby tool/bench.rb --target lib $(BENCH_ARGS)
 
-# ADR-103 WD13 / #409 effect-collection cost budget. Interleaved A/B of
+# ADR-103 WD19 / #409 effect-collection cost. Interleaved A/B of
 # `rigor check` with and without `effects:` over an external corpus target,
-# reporting median wall / peak-RSS deltas against the ~5% bound. Advisory,
-# and like `bench-perf` deliberately NOT in `verify`. The authoritative host
+# reporting median wall / peak-RSS deltas against WD19's 12% regression band.
+# Advisory here (CI's weekly job adds `--gate`), and like `bench-perf`
+# deliberately NOT in `verify`. The authoritative host
 # is Linux CI (peak RSS reads from /proc, and a laptop shares its cores with
 # a browser) — `.github/workflows/oss-sweep.yml` runs it against the pinned
 # Mastodon. Locally: make effect-budget TARGET=~/repo/ruby/rigor-survey/redmine \

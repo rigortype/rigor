@@ -25,7 +25,8 @@ v0.4.0 default-on ruling and its preconditions, both on 2026-08-17; WD16, which 
 those six preconditions, on 2026-08-22 — the sixth is the release-notes migration note, written at
 the release, so nothing about the default changes before the flip; WD17, which rules that the declared
 lane is never judged and names the snapshot gate as what enforces it, on 2026-08-24; WD18, which moves the
-flip from v0.4.0 to v0.5.0, on 2026-10-26). Implementation is sliced as GitHub issues under the umbrella
+flip from v0.4.0 to v0.5.0, on 2026-10-26; WD19, which replaces WD13's cost bound with a documented cost and
+turns the CI job into a regression band, on 2026-12-04). Implementation is sliced as GitHub issues under the umbrella
 [#376](https://github.com/rigortype/rigor/issues/376) (18 tracer-bullet slices, #377–#394; tracker
 convention: [ADR-98](98-development-flow-document-roles.md)).
 
@@ -234,6 +235,10 @@ effects consumers only when absent. Typing consumers (WD9) fork the identity as
 fail-soft: an exception drops that file's summary as non-exhaustive and never fails a check.
 Editor mode does not run effects in v1. (§ 10.1.)
 
+> **Amended 2026-12-04 by [WD19](#amendment-2026-12-04--wd19-a-documented-cost-replaces-wd13s-bound).** The working budget "≤ ~5 % wall / RSS on mastodon" is replaced
+> by a documented cost, about +8 % wall and +9 % RSS on plugin-less Mastodon, with a 12 % regression band
+> in CI. The ≤ 1 s gitlab fixpoint stays a target that is disclosed, not a gate (WD16).
+
 ### WD14 — Pre-implementation decisions (grilling session, 2026-08-17)
 
 Settled before the first slice, because the first slices bake them in; each is a decision the
@@ -315,6 +320,10 @@ was written; **WD16 resolves 1-4 and 6** (2026-08-22):
 3. **The WD13 cost budget is re-verified on the corpus at the release** — the ≤5% wall/RSS and ≤1s
    fixpoint figures were measured pre-default-on, when only opted-in projects paid the cost; universality
    changes the population the budget has to hold for.
+
+   > **Amended 2026-12-04 by [WD19](#amendment-2026-12-04--wd19-a-documented-cost-replaces-wd13s-bound).** Re-verification against ≤5 % is replaced by WD19's
+   > documented cost and its regression band.
+
 4. **`effects.lsp` semantics are defined** for editor mode — WD13 deliberately left effects out of editor
    mode in v1, and a default-on flip should not silently leave that seat empty forever.
 5. **A release-notes migration note** exists for a project already carrying `%a{pure}` or relying on
@@ -372,6 +381,10 @@ unretracted and is the live figure, but it is a closure cost paid once per run a
 in the corpus, not a per-project tax: it becomes the optimisation target of
 [#424](https://github.com/rigortype/rigor/issues/424) across the v0.3.5-v0.3.9 window and does **not**
 gate the flip, provided the release notes disclose it.
+
+> **Amended 2026-12-04 by [WD19](#amendment-2026-12-04--wd19-a-documented-cost-replaces-wd13s-bound).** The job no longer arbitrates WD13's bound. It gates a
+> 12 % regression band around WD19's documented cost. The gitlab half and its disclosure condition are
+> unchanged.
 
 **4 — `effects.lsp`: editor mode stays effect-free, and the config says so.** WD13's "editor mode
 does not run effects in v1" becomes the standing answer rather than a v1 caveat, spelled as a real
@@ -459,6 +472,67 @@ Every "v0.4.0" that names this flip now reads "v0.5.0": the "before the flip" he
 `docs/manual/ci-templates/`, and [#409](https://github.com/rigortype/rigor/issues/409)'s title. WD15's text
 stays as ruled, with a pointer to this section. Dated notes and released changelog sections keep the version
 they were written against.
+
+## Amendment 2026-12-04 — WD19: a documented cost replaces WD13's bound
+
+Owner ruling, 2026-12-04, recorded on [#409](https://github.com/rigortype/rigor/issues/409) and filed as
+[#3664](https://github.com/rigortype/rigor/issues/3664). Grounding: the CI `effect-budget` job's weekly runs and
+[`20260910-effect-collection-profile.md`](../notes/20260910-effect-collection-profile.md).
+
+**Why.** WD13 set a working budget of ≤ ~5 % wall / RSS on mastodon, WD15 precondition 3 required it to hold at
+the flip, and WD16 made the CI `effect-budget` job the arbiter. The job has never met the wall bound. Over its 15
+weekly runs from 2026-08-24 to 2026-11-30 the wall delta ranged from +5.7 % to +11.7 %, and over the 10 runs from
+2026-09-28 it ranged from +5.7 % to +10.2 %. The 2026-11-30 run read +7.5 % wall and +9.2 % RSS, with both pairs of
+arms separated. RSS was over 5 % in the first three runs (2026-08-24 to 2026-09-07) and in every run from
+2026-11-09. The 2026-09-10 profile found the bound out of
+reach of any bounded change: even removing the second AST walk entirely leaves about +7 %. A budget nothing can
+meet does not gate a release. It only holds the flip back without saying what the flip costs.
+
+**History of the bound.** The 2026-08-19 verification note
+([`20260819-wd13-effect-budget-verification.md`](../notes/20260819-wd13-effect-budget-verification.md)) said the
+bound "is not being widened to fit a measurement". On 2026-09-26 the owner ruled the flip No-Go for v0.4.0 on that
+bound, and said it would stand until a new WD of this ADR superseded it. This WD supersedes it, by the owner's
+decision of 2026-12-04.
+
+**The decision.**
+
+1. **A documented cost replaces the bound.** Turning collection on costs about **+8 % wall and +9 % peak RSS**,
+   and the project accepts that cost for default-on. The two figures are different statistics. +8 % wall is
+   about the median of the 15 weekly runs (+7.8 %). +9 % RSS is the single 2026-11-30 reading (+9.2 %), which
+   is also the series maximum: the 15-run RSS median is +4.5 %, and the median of the last four runs is
+   +6.25 %. RSS is stated at its latest and highest reading because it rose from +6.6 % to +9.2 % between
+   the 2026-11-23 and 2026-11-30 runs (`a972c668a` to `1bc79b0c6`), and that rise has not been explained
+   ([#3669](https://github.com/rigortype/rigor/issues/3669)). The figure binds one configuration, which answers the
+   question #424 left open: Mastodon at the tag in `data/oss-sweep/mastodon-sha.txt` (v4.5.10), analysed with
+   `data/oss-sweep/mastodon-rigor.yml` (**no plugins**, `source_inference: false`), cold (`--no-cache`, cache
+   directory removed), with YJIT left deferred (the default), on Ruby 4.0.9 (what `ruby-version: "4.0"` resolved
+   to on 2026-11-30) on CI's `ubuntu-latest` runner, by `tool/effect_budget.rb` as the median of 5
+   interleaved reps per arm. A plugin-less project is where the relative cost is largest: the 2026-08-17
+   corpus note measured +3.4 % with the full Rails plugin list, because a larger base divides the same
+   per-file cost down. So the plugin-less figure is the one to state for the population default-on newly
+   charges.
+2. **The CI job becomes a regression band of 12 %.** The `effect-budget` job in
+   `.github/workflows/oss-sweep.yml` runs with `--gate --bound-pct 12.0`. It fails when either metric's median
+   delta exceeds 12 % and the two arms' ranges are separated. Ranges that overlap cannot tell the arms apart,
+   so they never fail it. 12 % sits above every reading the job has recorded (+11.7 % wall on 2026-08-31,
+   +9.2 % RSS on 2026-11-30), and about 4 points above the accepted cost, which is roughly the spread of the
+   10 runs from 2026-09-28. Passing the band means the cost has not grown. It does not mean the cost is right
+   at every scale. The 2026-08-19 note's condition for `--gate` was "a few weekly runs establishing the CI
+   band", and 15 runs now meet it. The release gate still calls the sweep as a check that is not required
+   (ADR-50 WD6), so a red band is a signal, not a publish blocker.
+3. **The gitlab-scale closure stays disclosed, not gated.** `Propagator.propagate` takes 1.34 s at gitlab scale
+   against WD13's 1 s. That still does not meet WD13, and WD16's condition still holds: the release notes for
+   the flip disclose it. It remains #424's optimisation target. No CI job measures it, because gitlab is not in
+   the sweep.
+
+**What does not change.** Collection off stays free: byte-identical `rigor check`, and wall clock within noise.
+Collection on stays observational. WD15's other preconditions, their WD16 resolutions and WD18's version stand.
+
+**Rejected.** *Keep the No-Go and move the flip to v0.6.* The profile shows no bounded change reaches 5 %, so
+waiting buys nothing short of a redesign of collection, and no redesign is planned. *Widen the bound to 12 %
+and keep calling it a budget.* That would make one number do two jobs: the cost the project accepts, and the
+drift CI catches. A cost of +8 % with a band of 12 % keeps the two apart. *Bind the plugin-loaded
+configuration.* Its smaller relative figure would understate what a plugin-less project pays.
 
 ## Rejected and deferred alternatives
 

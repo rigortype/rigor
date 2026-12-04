@@ -119,6 +119,15 @@ RSpec.describe Rigor::LanguageServer::FrameReader do
     expect(yielded).to eq([first, second])
   end
 
+  it "takes the last of two Content-Length headers" do
+    body = JSON.generate(first)
+    yielded, = read_all("Content-Length: 1\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}#{frame(second)}")
+
+    expect(yielded).to eq([first, second])
+  end
+
+  # Guard: the skipped body's own line is not a whole `Content-Length` line once it is cut at its last
+  # `Content-Length:`, so it pins the repro, not a line of the reader alone.
   it "takes the header line after a skipped body that ends in a line break of its own" do
     yielded, = read_all("Bogus: 1\r\n\r\n{\"x\":\"Content-Length: 3\"}\r\n#{frame(first)}#{frame(second)}")
 

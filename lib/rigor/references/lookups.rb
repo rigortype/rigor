@@ -39,36 +39,7 @@ module Rigor
         @forwarding.fetch([owner, side]) { @forwarding[[owner, side]] = forwards?(owner, side) }
       end
 
-      # Whether a lookup past `from` on `chain` that the definer read declines on its external entries reaches a
-      # `method_missing` and nothing else: no project entry there records the name, RBS knows every external entry and
-      # declares the name on none, and one has a `method_missing` that may forward (`SimpleDelegator`, red team A11).
-      def forwards_past?(chain, from)
-        entries = chain.entries.drop(from)
-        externals = entries.select(&:external?)
-        return false if externals.empty?
-        return false if entries.any? { |entry| !entry.external? && records?(entry.name, entry.side) }
-
-        spellings = externals.map(&:candidates)
-        known = spellings.all? { |names| names.any? { |name| rbs_known?(name) } }
-        known && forwards_only?(spellings.flatten, chain.side)
-      end
-
       private
-
-      # No external spelling declares the name, and one has a forwarding `method_missing`.
-      def forwards_only?(names, side)
-        names.none? { |name| rbs_method(name, side, @name) } && names.any? { |name| rbs_forwards?(name, side) }
-      end
-
-      def records?(owner, side)
-        if side == :singleton
-          !@scope.singleton_def_for(owner, @name).nil? || @scope.discovered_method?(owner, @name, :singleton)
-        else
-          !@scope.user_def_for(owner, @name).nil? || @scope.discovered_method?(owner, @name, :instance)
-        end
-      end
-
-      def rbs_known?(name) = Reflection.rbs_class_known?(name, scope: @scope)
 
       def compute(owner, side)
         return external(owner, side) unless project?(owner)

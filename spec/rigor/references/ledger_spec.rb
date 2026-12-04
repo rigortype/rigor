@@ -89,11 +89,18 @@ RSpec.describe Rigor::References::Ledger do
     end
 
     it "holds both sides of a `module_function` method, whose self calls also run with the module as self" do
-      project("main.rb" => "module Shell\n  module_function\n\n  def label = 1\n  def show = label\nend\nShell.label\n")
+      project("main.rb" => <<~RUBY)
+        module Shell
+          def label = 1
+          def show = label
+          module_function :label, :show
+        end
+        Shell.label
+      RUBY
 
       members = current.ledger("label", "Shell#label").family.definers
       expect(members).to contain_exactly(["Shell", :instance], ["Shell", :singleton])
-      expect([5, 7].map { |line| call_at("main.rb", line, target: "Shell#label") }).to all(eq([:call, :bound, nil]))
+      expect([3, 6].map { |line| call_at("main.rb", line, target: "Shell#label") }).to all(eq([:call, :bound, nil]))
     end
   end
 
@@ -248,6 +255,18 @@ RSpec.describe Rigor::References::Ledger do
         .to eq([[[:def, :unresolved, "definer.unowned"]], [:def, :unresolved, "definer.unowned"]])
     end
 
+    it "keeps a call unresolved as definer.unowned while a def no owner files may define the name anywhere" do
+      project("main.rb" => "def patch(klass) = klass.class_eval { def label = \"eval\" }\nItem.new.label\n")
+
+      expect(call_at("main.rb", 2)).to eq([:call, :unresolved, "definer.unowned"])
+    end
+
+    it "keeps a call unresolved as surface.open where a removal taints its lookup, though the read is Known" do
+      project("main.rb" => "class Sub < Item\n  def label = 1\n  remove_method :label\nend\nSub.new.label\n")
+
+      expect(call_at("main.rb", 5, target: "Sub#label")).to eq([:call, :unresolved, "surface.open"])
+    end
+
     it "is definer.outside-analysis for a def in a file the fold did not read" do
       project({ "spec/fake.rb" => "class Fake\n  def label = 1\nend\n" }, fold: ["item.rb"])
 
@@ -305,11 +324,11 @@ RSpec.describe Rigor::References::Ledger do
       expect(current.cursor("label", "item.rb", 2)).to eq([[["Item", :instance]], nil])
     end
 
-    it "names the definer a call lands on, and the reason where it lands on none" do
-      project("main.rb" => "Item.new.label\ndef show(x) = x.label\n")
+    it "names the definer a call lands on, and the reason where its receiver or its lookup stands on none" do
+      project("main.rb" => "Item.new.label\ndef show(x) = x.label\nclass Other; end\nOther.new.label\n")
 
-      expect([current.cursor("label", "main.rb", 1), current.cursor("label", "main.rb", 2)])
-        .to eq([[[["Item", :instance]], nil], [nil, "site.untyped-receiver"]])
+      expect([1, 2, 4].map { |line| current.cursor("label", "main.rb", line) })
+        .to eq([[[["Item", :instance]], nil], [nil, "site.untyped-receiver"], [nil, "site.unresolved-class"]])
     end
 
     it "refuses a call whose definers lie in two families" do

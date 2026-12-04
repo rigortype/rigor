@@ -64,6 +64,13 @@ RSpec.describe Rigor::LanguageServer::ReferencesProvider do
     expect([log, notes]).to eq([[], []])
   end
 
+  it "reads the request's own document as its buffer, unsaved edits included" do
+    write("lib/item.rb" => item, "lib/use.rb" => "Item.new.label\n")
+    open_document("lib/use.rb", "x = 1\nItem.new.label\n")
+
+    expect(references("lib/use.rb", "label")).to eq(["lib/use.rb:1:9"])
+  end
+
   it "adds the family's definers on includeDeclaration, and answers from a call's name" do
     write("lib/item.rb" => item, "lib/sub.rb" => "class Sub < Item\n  def label = super\nend\n",
           "lib/use.rb" => "Sub.new.label\n")

@@ -192,17 +192,9 @@ module Rigor
 
         case Inference::DefinerResolution.resolve(@ledger.scope, start, @name, side, question: :site, from: from)
         in Inference::DefinerResolution::Known(owner:) then landed(owner, side)
-        in Inference::DefinerResolution::UNKNOWN then declined_past(start, side, from)
+        in Inference::DefinerResolution::UNKNOWN then unsure("surface.incomplete-hierarchy")
         in Inference::DefinerResolution::ABSENT then Lookups::Landing.new(kind: :absent, target: nil, reason: nil)
         end
-      end
-
-      # A read past the definer that declines may still be a `method_missing` reached through an external ancestor
-      # that RBS says lacks the name (`SimpleDelegator`): that is `site.forwarding-super`, not an unknown definer.
-      def declined_past(start, side, from)
-        return unsure("surface.incomplete-hierarchy") unless @lookups.forwards_past?(@ancestry.chain(start, side), from)
-
-        Lookups::Landing.new(kind: :absent, target: nil, reason: nil)
       end
 
       # On a singleton chain a module entry is an extended module's instance side.

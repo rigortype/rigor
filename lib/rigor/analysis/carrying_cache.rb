@@ -59,6 +59,14 @@ module Rigor
         table[key] = value
       end
 
+      # Drops `table`'s entry for `key` and its read set: for an answer {store} kept whose reads depended on where it
+      # was asked as well as on `key`, which a later ask then computes again instead of carrying a partial read set.
+      def forget(table, key)
+        table.delete(key)
+        table[READ_SETS]&.delete(key)
+        nil
+      end
+
       def read_sets_like(table)
         table.compare_by_identity? ? {}.compare_by_identity : {}
       end

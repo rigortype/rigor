@@ -1765,6 +1765,10 @@ other file it serves, and a run-scoped memo is hit from other files directly. AD
   caller computes it again in a window and stores the result with one. The `pre_eval:` pre-pass types its
   files with nothing recording and in the run's own return-memo bucket, so this is reached on every run that
   lists a `pre_eval:` file whose constants call project methods.
+- **An answer whose reads depend on where it was asked is not kept** (`CarryingCache.forget`). The void-tail
+  walk cuts a cycle of tail calls at the def it meets again. A def entered after that one is computed in a
+  window that saw the cycle only from itself to the cut, so it is not memoised, and a later ask computes it
+  again from the memoised def the cut met; that def, and every def entered before it, saw the whole cycle.
 - A run that records nothing pays one integer test per call (`DependencyRecorder.active?`), and a table holds
   no read set until a recording stores one: the read sets live in the table under `CarryingCache::READ_SETS`.
 - The carrying caches are the return memo (ADR-84 WD2, the first one), the class-graph definer memos

@@ -223,4 +223,22 @@ RSpec.describe "MemoAudit's carry audit over the carrying caches", type: :runner
     expect(filing.select { |_, count| count.positive? }.keys).to include(*carrying_labels, *hand_carried_labels)
     expect(diagnostics.map(&:message).grep(/carry audit|internal analyzer error/)).to be_empty
   end
+
+  # The void-tail walk cuts a cycle at the def it meets again. Evaluating `a`'s body asks `b`'s summary first, so
+  # the walk enters `b`, `d`, `a` and is cut at `b`: `d` and `a` are computed in windows that saw the cycle only
+  # from themselves to `b`, and `first.rb` and `second.rb` then ask `a` and `d`.
+  context "with a tail-call cycle" do
+    let(:project) do
+      { "lib/cyc.rb" => "class Cyc\n  def a\n    b\n  end\n\n  def b\n    d\n  end\n\n  def d\n    a\n  end\nend\n",
+        "lib/first.rb" => "x = Cyc.new.a\nputs x\n",
+        "lib/second.rb" => "y = Cyc.new.d\nputs y\n" }
+    end
+
+    it "carries the whole cycle at a hit of any def on it" do
+      diagnostics, filing = audited_run
+
+      expect(filing["void tail origin"]).to be_positive
+      expect(diagnostics.map(&:message).grep(/carry audit|internal analyzer error/)).to be_empty
+    end
+  end
 end

@@ -101,6 +101,19 @@ RSpec.describe Rigor::Analysis::CarryingCache do
     expect(computed).to eq(a: 1, o: 1)
   end
 
+  # `forget` drops the read set too: an entry stored again with nothing recording would otherwise be served to a
+  # recording caller with the read set of the computation that was forgotten.
+  it "computes a forgotten entry again, and drops its read set with it" do
+    table = {}
+    recorder.record_for("/app/first.rb") { answer(table, :a) }
+    described_class.forget(table, :a)
+    answer(table, :a)
+    second = recorder.record_for("/app/second.rb") { answer(table, :a) }
+
+    expect(second.symbol_sources).to eq("/app/a.rb" => Set["Dep#a"])
+    expect(computed).to eq(a: 3)
+  end
+
   it "keeps the read sets of an identity-keyed table by identity" do
     table = {}.compare_by_identity
     key = +"k"

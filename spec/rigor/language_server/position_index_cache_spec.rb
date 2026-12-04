@@ -872,8 +872,10 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
       expect(context.world_token == before).to be(false)
     end
 
+    # The file is configured by name, so it stays listed while it is gone. One a configured directory lists leaves
+    # the listing instead, and the world is rebuilt (#3634, `world_revalidation_spec.rb`).
     it "moves when a configured file stops being readable, and again when it returns" do
-      context = context_for
+      context = context_for(configuration("paths" => %w[lib/maker.rb lib/lib.rb lib/other.rb lib/main.rb]))
       before = context.world_token
       body = File.binread(File.join(dir, "lib/other.rb"))
 

@@ -36,6 +36,11 @@ module Rigor
     #   incremental snapshot fingerprint and the `effects:` identity with the ones its session was primed with,
     #   re-baselining on any change — so no file watcher or `didChangeConfiguration` is needed for
     #   `.rigor.yml`, `sig/`, `pre_eval:` or lockfile edits (#1613).
+    # - Every position request first checks what the world was built from against the disk (#3634): the listing
+    #   of the configured paths, the project's signature files, and every file a loaded plugin read through its
+    #   `IoBoundary`. A move drops the world, as below, without bumping the generation.
+    # - The first whole-project round compares its key with the one the world was built under, so an input edited
+    #   between a position request's build and that round re-baselines too (#3658).
     # - `#invalidate!` drops the cached environment AND project scan + bumps the generation counter; the next
     #   reader rebuilds. Watched-file changes (`workspace/didChangeWatchedFiles`) and configuration refreshes
     #   (`workspace/didChangeConfiguration`) both trigger this — the next publish observes the new project
@@ -58,9 +63,9 @@ module Rigor
       # is added here with the member that covers it, or the position-index cache serves across its change.
       WORLD_FIELDS = {
         environment: :environment, environment_features: :environment, disk_feature_files: :environment,
-        disk_sig_names: :environment, project_scan: :project_scan, discovery_paths: :files,
-        discovery_real_paths: :files, discovery_bundles: :files,
-        incremental_session: nil, session_primed: nil, primed_key: nil
+        disk_sig_names: :environment, signatures: :environment, project_scan: :project_scan,
+        discovery_paths: :files, discovery_real_paths: :files, discovery_bundles: :files,
+        incremental_session: nil, session_primed: nil, world_key: nil
       }.freeze
 
       # What {#fold_view_for} answers: the seeded `scope` and the `fold` (tables, bundles, renames) it was seeded from.
@@ -80,7 +85,8 @@ module Rigor
       def initialize(configuration:, configuration_loader: nil)
         @configuration = configuration.for_editor
         @configuration_loader = configuration_loader
-        @primed_key = nil
+        @world_key = nil
+        @signatures = nil
         @buffer_sources = {}
         @disk_feature_files = nil
         @disk_sig_names = nil
@@ -129,36 +135,18 @@ module Rigor
       # The runner attaches its own per-call reporter pair onto the shared env's `Reporters` slot at the start
       # of each `#analyze_files` — so diagnostic events stay scoped to a single publish and do NOT accumulate
       # across publishes.
-      def environment
-        @environment ||= Environment.for_project(
-          libraries: @configuration.libraries,
-          signature_paths: @configuration.signature_paths,
-          cache_store: cache_store,
-          plugin_registry: project_scan.plugin_registry,
-          dependency_source_index: project_scan.dependency_source_index,
-          synthetic_method_index: project_scan.synthetic_method_index,
-          project_patched_methods: project_scan.project_patched_methods,
-          # Issue #1700 — the configured paths' files overlaid with the open buffers; {#note_buffers}
-          # rebuilds this when an edit or a save changes the set.
-          required_features: (@environment_features = required_features),
-          **ProjectEnvironment.dependency_discovery_options(@configuration)
-        )
-      end
+      def environment = @environment || build_environment
 
       # Returns the per-session read-only `Cache::Store`. Read-only so multiple LSP sessions against the same
       # project don't race on cache writes — same contract editor mode v1 already uses for the CLI
       # `--tmp-file` path.
-      def cache_store
-        @cache_store ||= Cache::Store.new(root: @configuration.cache_path, read_only: true)
-      end
+      def cache_store = (@cache_store ||= Cache::Store.new(root: @configuration.cache_path, read_only: true))
 
       # Returns the cached {Rigor::Analysis::ProjectScan} for this session, building it lazily by spinning up a
       # project-only `Runner` (no buffer binding, no `paths` override) and calling `#prepare_project_scan`. The
       # cold build pays the full pre-pass cost once per generation; every subsequent
       # `Runner.new(prebuilt: project_scan)` skips it.
-      def project_scan
-        @project_scan ||= build_project_scan
-      end
+      def project_scan = (@project_scan ||= build_project_scan)
 
       # Issue #2147 — the cross-file discovery tables a per-buffer publish seeds its `Runner` with
       # (`discovery_seed:`, #260). A `prebuilt:` runner runs no discovery pass of its own, so without them every
@@ -204,7 +192,11 @@ module Rigor
       # #143 S2 — the fold view of one buffer: the seeded scope of {#seeded_scope_for}, and the fold it was seeded
       # from ({#discovery_fold_for}), whose bundles describe the same bytes the scope's tables do. One fold answers
       # both, so a reader of owners (the scope) and a reader of sites (the bundles) cannot see different projects.
+      #
+      # Issue #3634 — like {#world_token}, it first revalidates what the world was built from, so a request that
+      # types without the position-index cache reads the project as it is now too.
       def fold_view_for(path:, bytes:)
+        revalidate_world(@configuration)
         fold = Tempfile.create(["rigor-lsp-query-", ".rb"]) do |tmp|
           # Staged as the publisher stages them; the seed's job is to withhold the stale on-disk declarations of
           # this file, so an empty-bytes stage is not observable by design.
@@ -250,7 +242,12 @@ module Rigor
       #
       # Read inside a request scope, the token is taken at the request's recording instant. Outside one it opens a
       # digest run for the read.
+      #
+      # Issue #3634 — reading the token first revalidates what the world was built from and the token does not carry
+      # ({#revalidate_world}), so a token read after a signature file, a plugin's input or the set of configured
+      # files moved is a token of the rebuilt world.
       def world_token(configuration = @configuration)
+        revalidate_world(configuration)
         @world_watch.token(environment: environment, project_scan: project_scan, paths: discovery_paths,
                            configuration: configuration)
       end
@@ -300,19 +297,23 @@ module Rigor
       # priming is not a change: that session keeps rechecking.
       # {#generation} is deliberately NOT bumped: the round that notices the change is itself computed from the
       # new inputs, and the publisher discards a round whose generation moved.
+      #
+      # Issue #3658 — the key compared is the one the world was built under ({#world_key}), not the one the session
+      # was primed with: a position request can build the environment before the first round, and an input edited
+      # between the two would otherwise be recorded as the inputs of an environment that never read it.
       def project_diagnostics
         reload_configuration
-        fingerprint = current_fingerprint
-        key = [fingerprint, Effects::Identity.digest(configuration: @configuration), @configuration.effects_mode]
-        rebaseline if @session_primed && key != @primed_key
+        key = world_key
+        rebaseline if @world_key && key != @world_key
+        # What the round builds from here on, it builds from the inputs `key` names.
+        @world_key ||= key
         session = (@incremental_session ||= build_incremental_session)
         return session.recheck.diagnostics if @session_primed
 
         @session_primed = true
-        @primed_key = key
         diagnostics, = session.run_incremental(
           snapshot: Cache::IncrementalSnapshot.new(root: @configuration.cache_path),
-          fingerprint: fingerprint,
+          fingerprint: key.first,
           persist: false
         )
         diagnostics
@@ -362,6 +363,7 @@ module Rigor
         @environment_features = nil
         @disk_feature_files = nil
         @disk_sig_names = nil
+        @signatures = nil
         @project_scan = nil
         @discovery_paths = nil
         @discovery_real_paths = nil
@@ -370,7 +372,7 @@ module Rigor
         # outlive them. The next save round primes a fresh one.
         @incremental_session = nil
         @session_primed = false
-        @primed_key = nil
+        @world_key = nil
         # ADR-134 WD7 — the position-index cache and the world watch belong to the thread that dispatches requests,
         # and this method also runs on the save round's thread ({#rebaseline}). It only moves the epoch; the dispatch
         # thread drops the indexes at its next entry ({#settle_world_reset}).
@@ -403,8 +405,38 @@ module Rigor
         @cache_store = nil
       end
 
-      def current_fingerprint
-        Cache::IncrementalSnapshot.fingerprint(configuration: @configuration, roots: @configuration.paths)
+      # Issue #3634 (ADR-134, the F-4 falsifier of #3567) — drops the world when something it was built from, and
+      # that {WorldToken} does not carry, moved on disk ({WorldWatch#inputs_fresh?}). The rebuilt environment and
+      # project scan are new objects, so the token read next is a new token and every position index built under the
+      # old one is rebuilt. No client notification is needed.
+      #
+      # Called on the dispatch thread, so the reset is settled here: left to the next entry into the cache
+      # ({#settle_world_reset}), it would drop the index this request is about to build under the new world.
+      def revalidate_world(configuration)
+        return if @world_watch.inputs_fresh?(configuration, @discovery_paths, @signatures, @project_scan)
+
+        reset_world
+        settle_world_reset
+      end
+
+      # The stat records of the signature files are taken before the environment reads them and kept with it, so a
+      # file written while the environment was built reads as moved.
+      def build_environment
+        @world_key ||= world_key
+        records = WorldWatch.signature_records(@configuration)
+        # Issue #1700 — the features are the configured paths' files overlaid with the open buffers; {#note_buffers}
+        # rebuilds the environment when an edit or a save changes the set.
+        features = (@environment_features = required_features)
+        environment = ProjectEnvironment.for_scan(@configuration, project_scan, cache_store, features)
+        @signatures = records
+        @environment = environment
+      end
+
+      # Issue #3658 — what {#project_diagnostics} compares between rounds, taken when the first part of a world is
+      # built: the incremental fingerprint and the `effects:` identity of the inputs that part read.
+      def world_key
+        [Cache::IncrementalSnapshot.fingerprint(configuration: @configuration, roots: @configuration.paths),
+         Effects::Identity.digest(configuration: @configuration), @configuration.effects_mode]
       end
 
       # A load that raises (a half-typed `.rigor.yml`) keeps the previous configuration: the editor must not
@@ -430,19 +462,17 @@ module Rigor
       end
 
       # The configured project files, expanded as `rigor check` expands its configured paths.
-      def discovery_paths
-        @discovery_paths ||= Analysis::PathExpansion.configured_files(@configuration).freeze
-      end
+      def discovery_paths = (@discovery_paths ||= Analysis::PathExpansion.configured_files(@configuration).freeze)
 
       def discovery_real_paths
         @discovery_real_paths ||= discovery_paths.map { |path| Rigor::Analysis::BufferBinding.real_path(path) }.freeze
       end
 
-      def discovery_bundles
-        @discovery_bundles ||= Protection::DiscoverySeed.bundles(paths: discovery_paths)
-      end
+      def discovery_bundles = (@discovery_bundles ||= Protection::DiscoverySeed.bundles(paths: discovery_paths))
 
       def build_project_scan
+        @world_key ||= world_key
+        discovery_paths
         runner = Analysis::Runner.new(
           configuration: @configuration,
           cache_store: cache_store,

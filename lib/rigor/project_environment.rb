@@ -79,6 +79,26 @@ module Rigor
       bare(configuration, features)
     end
 
+    # The environment of an already built {Analysis::ProjectScan}: the scan's plugin registry, dependency-source
+    # index, synthetic-method index and patched-method registry beside the configuration's libraries, signature
+    # paths and dependency-discovery axes, which is what `Analysis::Runner#run` builds for itself. The language
+    # server's one environment per world is built here.
+    #
+    # @param required_features — the {Environment::RequiredFeatures} set the caller scanned.
+    def for_scan(configuration, project_scan, cache_store, required_features)
+      Environment.for_project(
+        libraries: configuration.libraries,
+        signature_paths: configuration.signature_paths,
+        cache_store: cache_store,
+        plugin_registry: project_scan.plugin_registry,
+        dependency_source_index: project_scan.dependency_source_index,
+        synthetic_method_index: project_scan.synthetic_method_index,
+        project_patched_methods: project_scan.project_patched_methods,
+        required_features: required_features,
+        **dependency_discovery_options(configuration)
+      )
+    end
+
     # The patched-method registry `rigor check` types against for the project's `pre_eval:` files. It depends
     # on those files alone, so it is built by the same {Inference::ProjectPatchedScanner} the Runner's project
     # pre-pass calls, over the same resolved `configuration.pre_eval` entries (glob-expanded at config load,

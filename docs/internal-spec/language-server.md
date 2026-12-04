@@ -107,6 +107,17 @@ The server keeps, per open document, the parse of the document's current buffer 
   its own. The token says nothing about open buffers: an unsaved buffer other than the request's own is not an
   input of a request ([ADR-124](../adr/124-editor-publish-cross-file-discovery.md) WD2), and reaches the world
   only when it moves the required-feature set, which rebuilds the environment.
+- **The world is revalidated before the token is read.** The token compares the environment and the project scan
+  by identity, so an input they were built from and that is no member of the token MUST be checked against the
+  disk first ([#3634](https://github.com/rigortype/rigor/issues/3634)): the configured files are listed again, so
+  a file added under a configured path or removed from one is seen; the project's signature files are listed
+  again and each is validated under the stat tier; and every row a loaded plugin's `Plugin::IoBoundary` holds (a
+  file it read or probed, a directory it listed) is validated as `rigor check` validates it. When any of them
+  moved, the world is reset and rebuilt, so the token read next is a new token. The check runs once per request
+  scope, at the first of the token read and the seeded scope of a request that types without the cache
+  (`ProjectContext#fold_view_for`), and needs no `workspace/didChangeWatchedFiles`. Only a part of the world that
+  is already built is checked. A plugin that reads a file outside its boundary is not covered, as it is not for
+  `rigor check`'s caches.
 - **Freshness is the stat tier.** Each configured file's digest is held as an ADR-87 stat pack, taken inside the
   request scope, so its recording instant is the request's start. An unmoved, settled tuple is one `File::Stat`;
   a moved or racy tuple re-hashes that file; `cache.validation: digest` re-hashes every file on every request.
@@ -122,7 +133,7 @@ The server keeps, per open document, the parse of the document's current buffer 
   closes and when a change supersedes its buffer, and the cache holds slots for at most
   `PositionIndexCache::MAX_ENTRIES` documents, the least recently used going first. The first request under a new
   token drops every index built under another, and a world reset (`ProjectContext#invalidate!`, the save round's
-  rebaseline) drops every index, with the tokens that hold the old environment; the parses stay.
+  rebaseline, the revalidation above) drops every index, with the tokens that hold the old environment; the parses stay.
 - **The cache is single-threaded.** Its slots and the `WorldWatch` are read and written by the thread that
   dispatches requests and by no other, and they take no lock. A world reset may run on the save round's thread, so
   it MUST NOT touch them: it moves an epoch, and the dispatch thread applies it at its next entry into the cache
@@ -136,7 +147,8 @@ The server keeps, per open document, the parse of the document's current buffer 
   `rename` parses the buffer's bytes as binary with no file path, which is not this parse, and reads neither.
 
 *Implementation:* `Rigor::LanguageServer::PositionIndexCache`, `WorldWatch` and `WorldToken`, reached through
-`ProjectContext`. *Pinned:* `spec/rigor/language_server/position_index_cache_spec.rb`.
+`ProjectContext`. *Pinned:* `spec/rigor/language_server/position_index_cache_spec.rb`; the revalidation in
+`spec/rigor/language_server/world_revalidation_spec.rb`.
 
 ## Effects in the editor
 

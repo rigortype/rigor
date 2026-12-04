@@ -285,6 +285,24 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
       expect(rebaselines? { File.write(sig, "class Foo\n  def bar: (String) -> String\nend\n") }).to be(true)
     end
 
+    # #3658 — a position request builds the environment before the first round. The round compares its key with the
+    # one that environment was built under, so an input edited in between is not recorded as the environment's own.
+    it "re-baselines at the first round when sig/foo.rbs changed after the environment was built" do
+      environment = context.environment
+      File.write(File.join(project_dir, "sig", "foo.rbs"), "class Foo\n  def bar: (String) -> String\nend\n")
+
+      expect(messages).to eq([])
+      expect(context.environment.equal?(environment)).to be(false)
+      expect(messages).to eq(cold)
+    end
+
+    it "keeps the environment a position request built when the first round finds its inputs unchanged" do
+      environment = context.environment
+
+      expect(messages.map(&:last)).to include(a_string_matching(/argument type mismatch/))
+      expect(context.environment.equal?(environment)).to be(true)
+    end
+
     # #2517 — a selected core is an input the session reads like `sig/`, so regenerating it in place reaches the
     # next save round.
     it "matches a cold run after a file of the selected core_root: changes" do

@@ -22,7 +22,7 @@ design + capability matrix lives in
 | `textDocument/publishDiagnostics` | Pushed on every `didChange`, 200ms debounced. Severity / rule / source map directly to Rigor's diagnostic taxonomy; the rule is the qualified id, `plugin.<id>.<rule>` for a plugin's diagnostic, as `rigor check` prints it. |
 | `textDocument/hover` | Type-aware markdown. Per-node-class dispatch surfaces receiver type + RBS signature for method calls, FQN + singleton type + defined-in path for constants, narrowed type + bound-at for locals, canonical refinement names (`non-empty-string`, …) for `Refined` / `Difference` carriers. |
 | `textDocument/completion` | Method completion after `.` (driven by inferred receiver type), constant-path completion after `::`. Composite receivers (Union → intersection of methods, Tuple / HashShape → ancestor nominal, Refined → underlying nominal) handled. Parse-recovery sentinel makes mid-edit `obj.` / `Foo::` buffers work. |
-| `textDocument/definition` | [Go to definition](#go-to-definition) for a local variable, a parameter or a block parameter: where it is declared. Methods and constants are not answered yet. |
+| `textDocument/definition` | [Go to definition](#go-to-definition) for a local variable, a parameter or a block parameter; for a class or module name; and for a method called without a receiver inside a `def`. A call with a receiver is not answered yet. |
 | `textDocument/rename` / `prepareRename` | [Rename](#rename) for a local variable, a parameter or a block parameter, within the open file. A rename that could change what the program does is refused with the reason. Methods and constants are not renamed yet. |
 | `textDocument/documentSymbol` | Outline tree from Prism AST: `class` / `module` / `def` with nesting. |
 | `textDocument/inlayHint` | [Inferred types and parameter names](#inlay-hints) inline: a local's type where it is first assigned, a block parameter's type, an unsigned `def`'s return type, and the parameter name before a positional argument. |
@@ -310,14 +310,59 @@ to the enclosing declaration, and a block parameter that shadows a
 local jumps to the block parameter. `...` passed on as an argument
 jumps to the `...` parameter.
 
-Nothing is answered for the implicit block parameter `it` or a numbered
-parameter (`_1`), for a method call or a constant (later releases add
-those), while the file has a syntax error, or while the server's copy
-of the file has fallen out of step with the editor's. Each case is
-logged with its reason in the server's output (`definition: null
-(implicit_local) for …`). It reads the open file only, so it answers
-at once on any project size. The exact rules are in the
-[language-server specification](../internal-spec/language-server.md#locals).
+For a local, nothing is answered on the implicit block parameter `it`
+or a numbered parameter (`_1`). A local is read from the open file
+only, so it answers at once on any project size.
+
+On the name of a class or module, whether a reference, a `class` or
+`module` header, or `Name = Class.new`, go to definition lists every
+place the project declares it: each `class Name` and `module Name` in
+every file, the one with a superclass first, and each constant
+assignment that creates it. The name is resolved as Ruby resolves it
+where it is written, so `Foo` inside `module Admin` jumps to
+`Admin::Foo` when there is one and `::Foo` to the top-level class.
+
+On a method called without a receiver inside a `def`, it jumps to the
+`def` that call reaches from the class the `def` belongs to: the
+class's own, a mixin's or a superclass's, or a top-level `def`. When the
+project gives Rigor more than one candidate, every one is listed and
+the editor shows the list: a method the class defines in two files, a
+`def` after a `remove_method`, a module mixed in under a condition, or
+a `def` written inside a block that Rigor cannot attach to a class.
+Where the class does something Rigor cannot follow (it defines or
+removes methods under computed names, an object of it is extended at
+run time, a module is mixed in by a call that names none), the list
+also holds every other `def` of that name on the class's ancestors and
+in the project's modules, since any of them may be the one that runs. On
+the name of a `def` it lists that `def` and the other `def`s of the
+same method.
+
+Rigor gives no answer where it cannot stand behind every candidate. A
+single wrong jump would look the same as a right one, so these cases
+answer nothing:
+
+- a method that is not written with `def`: `attr_reader`,
+  `define_method`, an alias, a `Struct` member (`site_unrecoverable`);
+- a method or a class that only RBS or Ruby itself declares, such as
+  `puts` or `String` (`rbs_site_unavailable`);
+- a constant that holds a value rather than a class (`site_unrecoverable`);
+- a class with an ancestor Rigor has no signature for, which may define
+  the method first (`external_unknown`);
+- a call that a refinement activated with `using` may answer (`refined`);
+- a method nothing in the project defines (`no_definer`);
+- a target file that has unsaved changes in the editor (`target_moved`);
+- a call with a receiver (`user.name`), a call inside a block, and a
+  call outside any `def` (`no_target`): later releases add those;
+- a file with a syntax error, and a file whose server copy has fallen
+  out of step with the editor's.
+
+Each case is logged with its reason in the server's output
+(`definition: null (no_definer) for …`). The answer for a self call is
+for the class the `def` is written in: a method that a subclass or an
+including class overrides is not listed. For a class or a method the
+server reads the project's files as they are on disk, and the open file
+as it is in the editor. The exact rules are in the
+[language-server specification](../internal-spec/language-server.md#definition).
 
 ## Rename
 
@@ -465,7 +510,7 @@ Cold start is dominated by RBS environment build; warm starts
 
 LSP v1 + v2 landed in v0.1.6 and ship in the `0.1.x` line. Queued
 follow-ups (`textDocument/signatureHelp`, hash-key completion,
-`textDocument/definition` for methods and constants, Ractor pool dispatch,
+`textDocument/definition` for calls with a receiver, Ractor pool dispatch,
 method rename / semanticTokens)
 are demand-driven; the current queue is the open
 [`area:editor` issues](https://github.com/rigortype/rigor/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Aeditor).

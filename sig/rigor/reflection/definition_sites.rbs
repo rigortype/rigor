@@ -1,0 +1,21 @@
+module Rigor
+  module Reflection
+    class DefinitionSites
+      def self.for_fold: (untyped, ?source: untyped) -> Rigor::Reflection::DefinitionSites
+      def initialize: (bundles: untyped, discovery: untyped, ?renames: untyped, ?source: untyped) -> void
+      def method_sites: (String | Symbol owner, String | Symbol name, Symbol side) -> Rigor::Reflection::DefinitionSites::KeySites
+      def header_sites: (String | Symbol name) -> Rigor::Reflection::DefinitionSites::KeySites
+      def ownerless: (String | Symbol name) -> Rigor::Reflection::DefinitionSites::Ownerless
+      class Site < ::Data
+      end
+      class KeySites < ::Data
+      end
+      class BlockDefinition < ::Data
+      end
+      class Placement < ::Data
+      end
+      class Ownerless < ::Data
+      end
+    end
+  end
+end

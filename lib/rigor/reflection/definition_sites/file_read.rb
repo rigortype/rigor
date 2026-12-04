@@ -24,7 +24,8 @@ module Rigor
                         Prism::SingletonClassNode, Prism::SuperNode, Prism::ForwardingSuperNode,
                         Prism::YieldNode].freeze
         ATTR_CALLS = %i[attr attr_reader attr_writer attr_accessor].freeze
-        private_constant :CONCERN_BLOCKS, :CONCERN_PATH, :ACTIVE_NODES, :ATTR_CALLS
+        DYNAMIC_CONSTANT_CALLS = %i[const_set autoload].freeze
+        private_constant :CONCERN_BLOCKS, :CONCERN_PATH, :ACTIVE_NODES, :ATTR_CALLS, :DYNAMIC_CONSTANT_CALLS
 
         # The `class` / `module` headers of a file under the names the declaration walk keys their bodies by, and the
         # constant writes that create a class or module (`K = Class.new`, `S = Struct.new(:a)`).
@@ -55,6 +56,45 @@ module Rigor
         end
         private_constant :HeaderCollector
 
+        # Where `self` and `Module.nesting` change in a file, from the declaration walk's own contexts: one row
+        # `[start, finish, nesting, side]` per `class` / `module` body and per `def`. `nesting` is the walk's chain
+        # there (nil below a header that renders no name), read under the variants the def-nesting table is
+        # recorded with, so a `def`'s row is the chain the typer reads for its body. `side` is `:instance` in a
+        # receiverless `def` outside `class <<`, `:singleton` in a class body, a `def self.x` and a `def` of a
+        # `class <<` body, and nil for a `def` on any other receiver.
+        class PlaceCollector
+          include Inference::DeclarationWalk::Collector
+
+          VARIANTS = Inference::ScopeIndexer::DefNestingsCollector::VARIANTS
+
+          attr_reader :places
+
+          def initialize
+            @places = []
+          end
+
+          def on_declaration(node, _context, body_context)
+            body = node.body
+            note(body.location, body_context.nesting, :singleton) if body
+            Inference::DeclarationWalk::DESCEND
+          end
+
+          def on_def(node, context)
+            receiver = node.receiver
+            side = :instance if receiver.nil? && !context.singleton_cref
+            side ||= :singleton if receiver.nil? || receiver.is_a?(Prism::SelfNode)
+            note(node.location, context.nesting, side)
+            Inference::DeclarationWalk::DESCEND
+          end
+
+          private
+
+          def note(location, nesting, side)
+            @places << [location.start_offset, location.end_offset, nesting, side].freeze
+          end
+        end
+        private_constant :PlaceCollector
+
         attr_reader :path, :digest
 
         # @param bytes — the bytes to read `path` as: the open buffer's, or the file's on disk.
@@ -74,8 +114,11 @@ module Rigor
           @defs_by_id = {}
           @defs_by_range = {}
           @placed = {}.compare_by_identity
+          @nested = {}.compare_by_identity
+          @object_defs = {}.compare_by_identity
+          @dynamic_constants = []
           @attrs = Hash.new { |table, header| table[header] = [] }.compare_by_identity
-          index(@parsed.value, nil)
+          index(@parsed.value, nil, nil)
         end
 
         # The `def` a handle row `[node_id, name, fingerprint, nesting]` names, or nil. The node must carry the
@@ -97,6 +140,28 @@ module Rigor
         # `def`s land on a class the tables can name (an includer of the module, or its `ClassMethods`).
         def concern_block_def?(node) = @placed.key?(node)
 
+        # The side of the includer a concern block's `def` lands on: `:singleton` for a `def` of a `class_methods`
+        # block and for a `def self.x` of an `included` or `prepended` one, else `:instance`. Nil for any other
+        # `def`.
+        def concern_block_side(node) = @placed[node]
+
+        # The name the file's rows give the class or module whose method table a nested `def` writes: a
+        # receiverless `def` written in another `def`, with nothing but `def`s between it and a `class` / `module`
+        # body, defines an instance method of that class when the outer `def` runs. Nil for any other `def`: one
+        # below a block, a lambda or a `class <<`, where the tree does not say whose method table is written.
+        def nested_def_owner(node)
+          header = @nested[node]
+          header && headers.find { |_declared, declaring| declaring.equal?(header) }&.fetch(0)
+        end
+
+        # Whether `node` is a receiverless `def` written as a direct statement of a `class << expr` body for an
+        # `expr` other than `self`: a singleton method of that object.
+        def object_singleton_def?(node) = @object_defs.key?(node)
+
+        # Whether a call in the file gives a constant of this name by a literal: `const_set(:X, …)` or
+        # `autoload :X, …`, on any receiver. No table records which namespace it lands in.
+        def dynamic_constant?(name) = @dynamic_constants.include?(name.to_sym)
+
         # Whether an `attr`, `attr_reader`, `attr_writer` or `attr_accessor` call names `base` by a literal, in a
         # body of the class or module the file's rows call `owner`, or where no body places it (a call with a
         # receiver, at the top level, or below a `class <<`, a `def` or a block of any class). By name only: it
@@ -105,6 +170,15 @@ module Rigor
           return true if @attrs[nil].include?(base)
 
           headers.any? { |declared, node| declared == owner && @attrs[node].include?(base) }
+        end
+
+        # `[nesting, side]` of the innermost `class` / `module` body or `def` that holds byte `offset`
+        # ({PlaceCollector}), `[[], :singleton]` at the top level. The rows are in the walk's order, outermost
+        # first, so of two rows of one range (a body that is one `def`) the later one is the inner.
+        def place_at(offset)
+          holding = declaration_tables.fetch(2).select { |start, finish, *| offset.between?(start, finish) }
+          _start, _finish, nesting, side = holding.reverse.min_by { |start, finish, *| finish - start }
+          holding.empty? ? [EMPTY, :singleton] : [nesting, side]
         end
 
         # `[[qualified name, node], ...]` in source order: a `Prism::ClassNode`, a `Prism::ModuleNode`, or the
@@ -134,36 +208,62 @@ module Rigor
         EMPTY = [].freeze
         private_constant :EMPTY
 
-        def nestings = declaration_tables.last
+        def nestings = declaration_tables.fetch(1)
 
-        # One declaration walk for both tables: the headers, and the `Module.nesting` each `def` is written under,
-        # from the collector the bundle's handle rows were recorded with.
+        # One declaration walk for the three tables: the headers, the `Module.nesting` each `def` is written
+        # under, from the collector the bundle's handle rows were recorded with, and the places.
         def declaration_tables
           @declaration_tables ||= begin
             headers = HeaderCollector.new
             nestings = Inference::ScopeIndexer::DefNestingsCollector.new
-            Inference::DeclarationWalk.run(@parsed.value, [headers, nestings],
+            places = PlaceCollector.new
+            Inference::DeclarationWalk.run(@parsed.value, [headers, nestings, places],
                                            Inference::DeclarationWalk::Context.root(nesting: EMPTY))
-            [headers.headers.freeze, nestings.table].freeze
+            [headers.headers.freeze, nestings.table, places.places.freeze].freeze
           end
         end
 
         # `body` is the `class` / `module` node whose direct body the walk is in, nil once a `class <<`, a `def` or
-        # a block stands between.
-        def index(node, body)
+        # a block stands between. `lexical` is that node kept through `def`s: a `def` met below one writes the
+        # method table of `lexical` ({#nested_def_owner}; a `def` of the body itself has a row of its own and is
+        # never asked).
+        def index(node, body, lexical)
           case node
           when Prism::DefNode
-            @defs_by_id[node.node_id] = node
-            @defs_by_range[[node.location.start_offset, node.location.end_offset].freeze] = node
+            note_def(node, lexical)
             body = nil
-          when Prism::ModuleNode
-            place_block_defs(node)
-            body = node
-          when Prism::ClassNode then body = node
-          when Prism::SingletonClassNode, Prism::BlockNode, Prism::LambdaNode then body = nil
-          when Prism::CallNode then note_attr(node, body)
+          when Prism::ModuleNode, Prism::ClassNode
+            place_block_defs(node) if node.is_a?(Prism::ModuleNode)
+            body = lexical = node
+          when Prism::SingletonClassNode, Prism::BlockNode, Prism::LambdaNode
+            note_object_defs(node)
+            body = lexical = nil
+          when Prism::CallNode then note_call(node, body)
           end
-          node.rigor_each_child { |child| index(child, body) }
+          node.rigor_each_child { |child| index(child, body, lexical) }
+        end
+
+        def note_object_defs(node)
+          return unless node.is_a?(Prism::SingletonClassNode) && !node.expression.is_a?(Prism::SelfNode)
+
+          statements = node.body.is_a?(Prism::StatementsNode) ? node.body.body : EMPTY
+          statements.each do |statement|
+            @object_defs[statement] = true if statement.is_a?(Prism::DefNode) && statement.receiver.nil?
+          end
+        end
+
+        def note_def(node, lexical)
+          @defs_by_id[node.node_id] = node
+          @defs_by_range[[node.location.start_offset, node.location.end_offset].freeze] = node
+          @nested[node] = lexical if lexical && node.receiver.nil?
+        end
+
+        def note_call(call, body)
+          note_attr(call, body)
+          return unless DYNAMIC_CONSTANT_CALLS.include?(call.name)
+
+          name = call.arguments&.arguments&.fetch(0, nil)
+          @dynamic_constants << name.unescaped.to_sym if name.is_a?(Prism::SymbolNode) || name.is_a?(Prism::StringNode)
         end
 
         def note_attr(call, body)
@@ -181,7 +281,10 @@ module Rigor
           body_statements(header).each do |statement|
             next unless concern_block?(statement)
 
-            block_statements(statement.block).each { |node| @placed[node] = true if node.is_a?(Prism::DefNode) }
+            singleton = statement.name == :class_methods
+            block_statements(statement.block).each do |node|
+              @placed[node] = singleton || node.receiver ? :singleton : :instance if node.is_a?(Prism::DefNode)
+            end
           end
         end
 

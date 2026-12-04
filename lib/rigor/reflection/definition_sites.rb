@@ -48,17 +48,29 @@ module Rigor
 
       # A `def` written in an `included`, `prepended` or `class_methods` block of a concern, with the keys a
       # handle of its file attributes it to. It lands on an includer of the module, or on its `ClassMethods`.
-      BlockDefinition = Data.define(:owners, :site)
+      # `side` is the side of the includer it lands on: `:singleton` for a `def` of a `class_methods` block and for
+      # a `def self.x` of an `included` or `prepended` one, else `:instance`.
+      BlockDefinition = Data.define(:owners, :site, :side)
+
+      # What the tree says of where one of {Ownerless}' `unattributed` sites lands.
+      #
+      # - `owner` — for a receiverless `def` written in another `def` of a class or module: that class, under the
+      #   fold's name. It defines an instance method of that class when the outer `def` runs. Nil otherwise.
+      # - `side` — for a `def` of a concern block that no handle names (an earlier `def` of a name the concern
+      #   defines twice): the side of the includer it lands on. Nil otherwise.
+      Placement = Data.define(:site, :owner, :side)
 
       # The `def`s of one name that the range rows of the project file under no owner:
       #
       # - `block_definitions` — those a concern block places ({BlockDefinition});
       # - `unattributed` — every other one, as sites: a `def` in a `class_eval` or DSL block, in another `def`, on
       #   a local's singleton. It may land on any class;
+      # - `placements` — what the tree says of where an `unattributed` site lands ({Placement}), for the ones it
+      #   says anything of; each site is in `unattributed` too;
       # - `member_rows` — whether some row of the name is no `def` (a literal `define_method` or `alias_method`
       #   name), which only the member reader can place;
       # - `unread` — the files holding such a row whose bytes are not the ones the fold read.
-      Ownerless = Data.define(:block_definitions, :unattributed, :member_rows, :unread) do
+      Ownerless = Data.define(:block_definitions, :unattributed, :placements, :member_rows, :unread) do
         # Whether nothing but concern-block definitions stands: every other member can define the name anywhere.
         def placed? = unattributed.empty? && !member_rows && unread.empty?
       end
@@ -87,6 +99,7 @@ module Rigor
         @renames = renames
         @source = source || ->(path) { File.read(path) }
         @files = {}
+        @dynamic_sources = {}
         @ownerless = {}
       end
 
@@ -98,6 +111,20 @@ module Rigor
           file_method_sites(path, bundle, local, name, side)
         end
         key_sites(results)
+      end
+
+      # The owners, under the fold's names, that some file records the method `name` for on `side`: a row of its
+      # existence table for the side, or a handle. A top-level `def` has none.
+      def method_owners(name, side)
+        name = name.to_sym
+        owners = @bundles.each_value.flat_map do |bundle|
+          rows = bundle[:methods] || {}
+          handles = handle_table(bundle, side)
+          (rows.keys | handles.keys).select do |local|
+            handles.dig(local, name) || SIDE_KINDS.fetch(side).include?(rows.dig(local, name))
+          end
+        end
+        (owners.uniq - [TOP_LEVEL]).map { |local| folded_name(local) }.uniq
       end
 
       # The headers that declare the class or module `name`, and the constant writes that create it.
@@ -158,20 +185,6 @@ module Rigor
 
       private
 
-      def read_ownerless(name)
-        found = { block_definitions: [], unattributed: [], member_rows: false, unread: [] }
-        @bundles.each do |path, bundle|
-          rows = range_rows(bundle).select { |row| row[2] == name && row[3].nil? }
-          next if rows.empty?
-
-          file = read(path, bundle)
-          next found[:unread] << path if file.nil?
-
-          rows.each { |row| file_ownerless(found, file, bundle, row, name) }
-        end
-        Ownerless.new(**found.transform_values { |value| value.is_a?(Array) ? value.freeze : value })
-      end
-
       def key_sites(results)
         return KeySites.new(sites: EMPTY, status: :absent) if results.empty?
 
@@ -197,9 +210,13 @@ module Rigor
         end
       end
 
-      def class_contributors(name)
+      def class_contributors(name) = declaring_classes { |folded| folded == name }
+
+      # `[path, bundle, the class's name in that file's rows]` for each class or module a file declares whose
+      # name, as the fold keys it, the block accepts.
+      def declaring_classes
         @bundles.flat_map do |path, bundle|
-          local_names(name, bundle[:classes]).map { |local| [path, bundle, local] }
+          (bundle[:classes]&.keys || EMPTY).filter_map { |local| [path, bundle, local] if yield(folded_name(local)) }
         end
       end
 
@@ -294,18 +311,6 @@ module Rigor
 
       def range_rows(bundle) = (bundle[:deferred_ranges] || {}).each_value.flat_map(&:itself)
 
-      def file_ownerless(found, file, bundle, row, name)
-        node = file.def_at(row[0], row[1])
-        return found[:member_rows] = true if node.nil?
-
-        owners = file.concern_block_def?(node) ? handle_owners(file, bundle, node, name) : EMPTY
-        if owners.empty?
-          found[:unattributed] << def_site(file, node, :unattributed_def)
-        else
-          found[:block_definitions] << BlockDefinition.new(owners: owners, site: def_site(file, node, :block_def))
-        end
-      end
-
       # The keys a handle of the file attributes `node` to, as {SymbolId}s under the fold's names. Each handle is
       # read strictly.
       def handle_owners(file, bundle, node, name)
@@ -354,3 +359,6 @@ module Rigor
     end
   end
 end
+
+require_relative "definition_sites/buffer_keys"
+require_relative "definition_sites/ownerless_rows"

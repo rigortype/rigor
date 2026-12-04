@@ -1,0 +1,14 @@
+module Rigor
+  module Reflection
+    class DefinitionSites
+      def reads?: (String path) -> (false | true)
+      def def_key: (String path, Integer start, Integer finish) -> (Rigor::Reflection::DefinitionSites::DefKey | nil)
+      def object_singleton_defs: (String | Symbol name) -> [Array[untyped], Array[untyped]]
+      def lexical_place: (String path, Integer offset) -> (Rigor::Reflection::DefinitionSites::LexicalPlace | nil)
+      class DefKey < ::Data
+      end
+      class LexicalPlace < ::Data
+      end
+    end
+  end
+end

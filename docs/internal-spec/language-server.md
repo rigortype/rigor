@@ -442,8 +442,11 @@ or `null`. A client cannot tell a guessed location from a resolved one, so a sin
 answer, a list is better, and `null` is better than a list that leaves a candidate out.
 
 The server declares `definitionProvider`. As of this writing it answers locals, parameters and block parameters
-(§ "Locals"); every other target answers `null` with `no_target` until the slices that build it land. This section
-binds those slices too;
+(§ "Locals") and the targets of the syntactic lane (§ "The syntactic lane"): a constant naming a project class or
+module, a `class` / `module` header, a `def`'s name, and an implicit-self call written in a `def` and outside every
+block. A target of the typed lane (a call with a receiver, a call in a block) answers `null` with `no_target`. No
+RBS site and no member site is read yet, so a set that needs one answers `rbs_site_unavailable` or
+`site_unrecoverable`. This section binds the slices that are still to land too;
 the decisions and their reasons are [ADR-119](../adr/119-discovery-fact-certainty.md) § "Amendment 2026-12-02",
 which quotes the maintainer's three rulings: a projection over the request's fold and def handles, not a standing
 index; an answer on a candidate set that is not closed, under the rules below; no cap on a list.
@@ -455,6 +458,12 @@ index; an answer on a candidate set that is not closed, under the rules below; n
 - An answer MUST hold every site of every candidate. The server MUST NOT answer part of a candidate set, MUST NOT
   choose among candidates, and MUST NOT cap a list. Order is presentation: path, then offset; for a class or
   module, headers with a superclass clause first.
+- A candidate set that carries a taint MUST NOT be answered as its first hit alone (the maintainer's ruling of
+  2026-12-04 on [#3662](https://github.com/rigortype/rigor/pull/3662)). A taint says the tables may not hold what
+  Ruby calls, so the answer is every plausible candidate, which a client shows as a list to pick from: beside the
+  set's own candidates, every project entry of the chain that records the name, and every project module off the
+  chain whose instance side records it. Where the project holds no second candidate the answer is the one
+  location. A set with no taint is answered as the rules below say.
 - The server MUST answer whether or not the candidate set is closed. As the slices land,
   `Reflection.method_definers` reports two verdicts: `known?`, ADR-119's `Known`, and `closed?`, which is
   `known?` with no taint (an unknown-mixins mark, a mixin hook on the chain, a removal, an object extension) and
@@ -505,7 +514,7 @@ index; an answer on a candidate set that is not closed, under the rules below; n
 | A constant RBS alone declares | Every RBS declaration of the type name. |
 | A value constant; a literal `const_set` on `self` | Every write. |
 | A method call's name | The sites of its candidate set (below). |
-| A `def`'s name | That `def`, always, and the other sites of its key when the key's set answers. |
+| A `def`'s name | That `def`, always, and the other `def`s of its key (its owner, name and side, in every file) where the key's site set is whole. |
 | `Foo.new` | A project `self.new` if one resolves; else `initialize`; else the class's own sites. |
 | Anything else | `no_target`. |
 
@@ -560,14 +569,23 @@ For a class, a side and a name, the candidates are:
 1. **The hits**: the first entry of the resolution chain that records the name and, while that entry is possible,
    the next. Under an undischarged order mark, every entry that records it. An entry that also removes the name (a
    literal `undef`, `remove_method` or `undef_method`) is asked past, so the next definer joins.
-2. **Block definitions**: a chain entry behind the first hit whose `def` of the name is written in a block of the
-   module body (`included do`, `prepended do`).
+2. **Block definitions**: every `def` of the name written in a concern block (`included do`, `prepended do`,
+   `class_methods do`), in any project file, on the side it lands on: the singleton side for a `def` of
+   `class_methods do` and for a `def self.x` of the other two, else the instance side. The block's `def` lands on
+   every includer, and an `include` the mixin walk does not record leaves the includer's chain without the module
+   ([#3606](https://github.com/rigortype/rigor/issues/3606)), so the candidates are not narrowed to the modules the
+   class's chain holds until the walk records those spellings.
 3. **Unnamed mixins**: when a mark on the chain says a module no name spells was mixed in, or a chain entry defines
    a mixin hook, every project module off the chain that records the name.
 4. **Object extensions**: every project module that some method body passes to `extend`, or prepends to an
    object's singleton class, and that records the name.
 5. **Unattributed definitions**: every `def` of the name, in any project file, that discovery files under no owner.
-6. **Externals**: each external entry that may answer ahead of the last hit, or anywhere among the mixins under an
+   A receiverless `def` written in another `def` of a class or module, with nothing but `def`s between it and the
+   class body, defines an instance method of that class; it is a candidate only where that class is an
+   instance-side entry of the receiver's chain.
+6. **Under a taint**: every project entry of the chain that records the name, wherever it sits, and every project
+   module off the chain whose instance side records the name.
+7. **Externals**: each external entry that may answer ahead of the last hit, or anywhere among the mixins under an
    undischarged order mark.
 
 | The set | Answer |
@@ -580,7 +598,7 @@ For a class, a side and a name, the candidates are:
 | No hit, and an undischarged mark that says the set of mixins is unknown | `unsettled_no_definer` |
 | No hit, and only order marks | The RBS declarations of the externals that declare the name; `no_definer` when none does |
 | No hit, no external that may answer, no mark | A closed `method_missing` on the same chain; else `no_definer` |
-| Otherwise | The sites of candidates 1–5 and the RBS declaration of every external that declares the name |
+| Otherwise | The sites of candidates 1–6 and the RBS declaration of every external that declares the name |
 
 A candidate that is a plugin-generated or synthetic method with no literal the reader can re-find: `generated`.
 
@@ -609,11 +627,109 @@ without the tables being able to name the owner. Three of them the amendment nam
 - Every other target types the buffer once per request. As of this writing no position-index cache exists; when
   one does, the typed lane MUST go through the one entry it also serves.
 
-*Implementation:* `Rigor::LanguageServer::DefinitionProvider`, `Rigor::Reflection::DefinitionSites`,
-`Rigor::Reflection::LocalBinding`, `Rigor::Reflection.method_definers`. *Pinned:*
-`spec/integration/definition_witness_spec.rb` (each fixture in a child Ruby: the answer contains the location Ruby
-reports for a `def`, an `attr_*` and a `define_method`, or is `null`; an alias, a delegator and a `Struct` member
-answer their marked line), `spec/rigor/language_server/definition_provider_spec.rb`, `spec/rigor/reflection/local_binding_spec.rb`.
+### The syntactic lane
+
+The lane reads the buffer's Prism tree for what is under the cursor, the request's fold view for everything else
+(`ProjectContext#fold_view_for`: the seeded scope for owners, the fold's bundles for sites), and MUST NOT call
+`ScopeIndexer.index`.
+
+- **The buffer.** The lane answers only for a buffer the fold read: one of the configured files, whose bundle
+  describes the buffer's bytes. For any other buffer a `def`'s name answers that `def` and every other target
+  answers `no_target`.
+- **A self call.** The call has no receiver, and no block, lambda, `class`, `module` or `class <<` body stands
+  between it and its `def`; a call in the `def`'s parameter defaults counts. `self.name` is a call with a receiver.
+  The owner and the sides are the ones the file's rows record for the `def`
+  (`Reflection::DefinitionSites#def_key`): one side, or both for a `def` `module_function` covers. A `def` the rows
+  file under no owner or no side (a top-level `def`, a `def` in a block or in another `def`, a `def` on another
+  object's singleton) answers `no_target`.
+- **Both sides.** An instance `def` of a module that extends itself (a bare `module_function` is recorded so) is
+  asked on the singleton side as well. The answer is the union of the sides' answers: a side with no definer
+  contributes nothing, a side that refuses for any other reason refuses the request, and `no_definer` stands when
+  no side has a definer.
+- **The implicit tail.** Where the candidate set reports the implicit tail or declines as absent, the project's
+  definers on `Object`, `Kernel` and `BasicObject` join (`Reflection.implicit_tail_definers`; a top-level `def` is
+  `Object`'s). Where RBS declares the name on the tail the answer is `rbs_site_unavailable`, and where the chain
+  ends in a superclass no table names, `external_unknown`. An instance of a class that descends from `BasicObject`
+  without `Object` has no such tail, and nothing joins; its class object is an `Object` and has one.
+- **No hit.** A set with no hit and no definer on the implicit tail refuses, whatever unnamed mixin, object
+  extension or ownerless `def` stands beside it: `unsettled_no_definer` under a mark that says the set of mixins is
+  unknown, else `no_definer`. A closed `method_missing` is not read yet.
+- **Ownerless `def`s.** A concern block's `def` joins on the side it lands on only. A `def` nested in a `def` of a
+  class joins only where that class is an instance-side entry of the receiver's chain. Any other ownerless `def`
+  of the name joins. A receiverless `def` written directly in `class << expr` for an object joins an instance-side answer as
+  `def expr.name` does: one on a local always, one on a constant that is no class where the set is tainted (it
+  always is: such a method is an object extension).
+- **Ownerless rows.** A file holding an ownerless row of the name whose bytes moved refuses with `target_moved`. A
+  row of the name that is no `def` (a literal `define_method` or `alias_method` where no owner places it) refuses
+  with `site_unrecoverable`: it may define the name on any class, and its site is the member reader's.
+- **Refinements.** The refinement test (`CheckRules::ReceiverPredicates#refined_method_in_effect?`) is asked for
+  every entry of the receiver's chain, under each spelling an external entry may resolve to and on the entry's own
+  side, and for `Object`, `Kernel` and `BasicObject`. The test reaches an ancestor only through RBS, so asking the
+  receiver's class alone would miss a refinement of a project superclass or of an included module. A chain cut at
+  its budget refuses as `refined`.
+- **A constant.** The reference is resolved by `Reflection::ConstantBinding.resolve`, which answers
+  the name `Reflection.resolve_constant_type` found the type under, held to that type
+  ([`reflection.md`](reflection.md)). The scope it is asked under carries the two facts the typer's scope carries
+  at the read, taken from the declaration walk over the buffer (`Reflection::DefinitionSites#lexical_place`):
+  `Module.nesting` (one entry per `class` / `module` keyword whose body holds the read, so a header's own path and
+  superclass are read outside the body the header opens) and `self` as the innermost class's instance (in a
+  receiverless `def` outside `class << self`) or its class object. The lane MUST NOT derive the nesting from the
+  tree itself. Below `class << expr` or `def expr.name` for any `expr` but `self`, and where the walk lost the
+  chain, the answer is `unknown_self`.
+- **What a constant answers.** A binding the project declares as a class or module answers its headers and the
+  constant writes that create it. `no_definer` where no source knows the name. `rbs_site_unavailable` for a class
+  or constant RBS alone declares. `site_unrecoverable` for a value constant, for a constant the project writes that
+  no source types, and for a binding no one name stands behind.
+- **When a binding stands.** Ruby reads a constant in the lexical scopes, innermost first, then in the ancestors
+  of the innermost one, then at the top level. A reference written with a leading `::` names the top level and is
+  not asked any of the following.
+  - A binding found through an ancestor or at the top level sits behind every ancestor of the innermost scope.
+    It is `site_unrecoverable` where that scope's constant chain is *open* and the project holds another constant
+    under the reference's first segment (a class or module some file declares, or a constant the census records
+    a write of, under any other name). The chain is open where it carries an order mark (a conditional `include`,
+    a mixin no name spells, a hook that mixes in), is cut, ends in a superclass written as an expression or
+    created by a constant write, or holds an entry that is a constant the project binds (`S = Base; class C < S`,
+    `Mod = A; include Mod`); and where the class object's own chain carries an order mark or is cut, which is
+    where an `extended` hook and a class macro of an extended module leave theirs.
+  - An ancestor that is not the project's and has no signature (a gem's class or module) does not open the
+    chain, and what it declares is not known: a constant it owns is not seen, and the answer is the project's
+    (`class CLI < Thor`, where `Error` is `Thor::Error`). Treating every such chain as open would refuse nearly
+    every constant read in a class of a Rails application; the limit is stated, not closed.
+  - An ancestor RBS knows, ahead of the binding's own on the chain, that declares the name answers
+    `rbs_site_unavailable`: Ruby reads `File::Stat` for `Stat` in a subclass of `File`.
+  - A path whose tail the ladder found through an ancestor of its head is `site_unrecoverable`.
+  - A top-level binding read in a class that descends from `BasicObject` without `Object` is `no_definer`:
+    Ruby raises there.
+  - A binding is `site_unrecoverable` where a lexical scope nearer than its own, or an ancestor ahead of it, has
+    a body that calls `const_set` with the name as a literal (in any file), or is declared in a file that holds a
+    literal `const_set` or `autoload` of the name; or where the buffer holds one on any receiver and the binding
+    is not the innermost scope's own. The census records neither call as a write. A `const_set` on a receiver in
+    a file that is neither the buffer nor one that declares the scope is not seen.
+  - A read inside a `class << self` body is `site_unrecoverable` where some `class << self` body of the buffer
+    declares, anywhere in it, a class, a module or a constant write of the reference's first segment: Ruby may
+    read a singleton class's constant, which no name spells. A declaration in another file is not seen.
+- **A header.** A cursor on the last segment of a `class` / `module` header's path, or on the name a constant
+  write assigns, answers the sites of the class the file's rows declare there
+  (`Reflection::DefinitionSites#declared_name`); a write that creates no class or module is a value constant's,
+  `site_unrecoverable`. Any other segment of a header's path, and its superclass, is a constant reference.
+- **Locations.** Each site is converted with a line index over the bytes the reader read it from: the buffer's,
+  another open document's (answered under that document's own URI), else the file's. An open document whose bytes
+  are not the ones the fold read is `target_moved`.
+
+*Implementation:* `Rigor::LanguageServer::DefinitionProvider` (`SyntacticLane`, `Target`),
+`Rigor::Reflection::DefinitionAnswer`, `Rigor::Reflection::DefinitionSites`, `Rigor::Reflection::LocalBinding`,
+`Rigor::Reflection.method_definers`, `Rigor::Reflection::ConstantBinding.resolve`. *Pinned:*
+`spec/integration/definition_witness_spec.rb` (owner level: each fixture in a child Ruby, the candidate owners
+against Ruby's owner), `spec/integration/definition_position_witness_spec.rb` (position level, end to end: the
+answer holds every location Ruby reports for the method, or is `null` with the pinned reason, or the fixture is a
+reviewed residual), `spec/rigor/language_server/definition_provider_spec.rb`,
+`spec/rigor/language_server/definition_provider/syntactic_lane_spec.rb` (one example per refusal reason, the lane
+with `ScopeIndexer.index` raising, no first element taken of a candidate set),
+`spec/rigor/language_server/definition_provider/target_spec.rb` (the lexical place, and its agreement with the
+typed constant ladder over every constant read of the integration fixtures),
+`spec/rigor/reflection/definition_answer_spec.rb`, `spec/rigor/reflection/definition_answer/constants_spec.rb`
+(when a constant's binding stands, each row against Ruby), `spec/rigor/reflection/local_binding_spec.rb`.
+`tool/definition_census.rb` reports the answer rate, the refusals and the taints over a project.
 
 ## Rename
 

@@ -106,7 +106,11 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider do
     expect(provider.provide(uri: uri, line: 1, character: 11)).to eq([{ uri: uri, range: range(0, 0, 2) }])
   end
 
+  # A self call is the syntactic lane's (`definition_provider/syntactic_lane_spec.rb`), which reads the fold view;
+  # this buffer is no file of the project, so the lane has nothing to answer from.
   it "answers null, logging no_target, on a method call" do
+    fold = Rigor::LanguageServer::ProjectContext.new(configuration: configuration)
+    allow(project_context).to receive(:fold_view_for) { |**arguments| fold.fold_view_for(**arguments) }
     open("x = 1\ndef m = x\n")
 
     expect(provider.provide(uri: uri, line: 1, character: 8)).to be_nil

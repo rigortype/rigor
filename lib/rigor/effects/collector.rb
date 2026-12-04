@@ -134,6 +134,13 @@ module Rigor
         @active_count.positive?
       end
 
+      # Runs `block` with no accumulator installed, so nothing it types records into the file's collection. For a
+      # second walk of a file the collection has already read (`Inference::KeyPresenceGuard`'s guarded re-walk):
+      # recording it would add the re-walk's call sites, typed under guards, to the file's summary.
+      def suspended(&)
+        TypingState.current.with(ACCUMULATOR, nil, &)
+      end
+
       # The parsed root of the file being analyzed. Recorded by the analysis body once the parse is known
       # to have succeeded, so the scan runs over exactly what the typer saw.
       def record_root(root)

@@ -86,9 +86,11 @@ module Rigor
       # localization: a receiver mutation, or the call on another receiver further down.
       def direct_origin(entry, label, constructed: false)
         entry.direct.bundles.find do |origin, labels|
-          labels.include?(label) && !(constructed && origin.source == Origin::CONSTRUCT && origin.name == IVAR_ASSIGNMENT)
+          labels.include?(label) && !(constructed && ivar_assignment?(origin))
         end&.first
       end
+
+      def ivar_assignment?(origin) = origin.source == Origin::CONSTRUCT && origin.name == IVAR_ASSIGNMENT
 
       IVAR_ASSIGNMENT = "ivar-write"
       SELF_MUTATION = "mutate.self"
@@ -102,7 +104,7 @@ module Rigor
           !trail[-2].end_with?(INITIALIZE_SUFFIX)
       end
 
-      private_class_method :walk, :direct_origin, :constructor_hop?
+      private_class_method :walk, :direct_origin, :constructor_hop?, :ivar_assignment?
     end
   end
 end

@@ -67,7 +67,8 @@ module Rigor
 
         if WRITE_NODES.any? { |klass| node.is_a?(klass) }
           by_name[node.name] << node
-          memo = node.is_a?(Prism::InstanceVariableOrWriteNode) && memo_use?(node, ancestors) && !flag_value?(node.value)
+          memo = node.is_a?(Prism::InstanceVariableOrWriteNode) && memo_use?(node, ancestors) &&
+                 !flag_value?(node.value)
           guarded << node if memo
         elsif (name = reflective_write_name(node))
           by_name[name] << node

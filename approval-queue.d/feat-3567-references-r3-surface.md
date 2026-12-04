@@ -1,4 +1,4 @@
-# references applies the any-document ContentModified rule alone, types at most a hundred files, and reports only what it leaves out
+# references applies the any-document ContentModified rule alone, types against a two-second deadline, and reports what it leaves out once per family, token and counts
 
 - **PR:** [#3697](https://github.com/rigortype/rigor/pull/3697)
 - **Issue:** [#3567](https://github.com/rigortype/rigor/issues/3567)
@@ -27,18 +27,23 @@ edits, is read. The issue names the cursor targets only as "the definer under th
 - **Targets.** A `def` name and a call's message (a call, an attribute or compound write, a multiple-assignment
   target); a `super` keyword and a symbol answer `null` (`no_target`).
 - **A typing budget.** None (measured on a private redmine copy: `to_s` took 78 s and `params` 18 s, with the
-  server's single loop blocked meanwhile), or a cap on the files one request types, the rest of whose call rows read
-  `world.incomplete` (WD4: "a budget stops"). A file-count cap is deterministic where a time cap is not; 100 files
-  types in a few seconds on redmine.
+  server's single loop blocked meanwhile), a cap on the files one request types, or a wall-clock deadline; the call
+  rows of the files left untyped read `world.incomplete` (WD4: "a budget stops"). The first push took a 100-file cap;
+  the review of #3697 measured that typing still dominated (redmine `to_s` 15.6 s with 14 s typing), and the
+  coordinator decided a deadline of about 2 s after the cursor's file: the answer depends on the machine's speed,
+  and the message says when the deadline cut it short.
+- **When the message is sent.** Once per symbol and token (the first push: alternating families re-toast, and a file
+  outside `paths:` the token does not cover never re-toasts), or once per family, token and set of counts. A
+  refusal is shown too, as a short message naming its reason (review of #3697, m3).
 
 ## Decision
 
-`references` alone; the message only when something is left out; other unsaved buffers' rows as `world.unsaved`;
-the two targets; a 100-file typing budget. Each leaves the answer partial and labelled rather than wrong, and the rename half of WD7 lands
+`references` alone; the message only when something is left out, keyed per family, token and counts; a refusal's
+message; other unsaved buffers' rows as `world.unsaved`; the two targets; the two-second typing deadline. Each leaves the answer partial and labelled rather than wrong, and the rename half of WD7 lands
 with the slice whose rename reads the project.
 
 ## To undo
 
-`Loop::PROJECT_REQUESTS`, `ReferencesProvider#report`, `ReferencesProvider::TYPING_BUDGET` and `Request#unsaved`, with their examples in
+`Loop::PROJECT_REQUESTS`, `ReferencesProvider#report`, `ReferencesProvider::TYPING_DEADLINE` and `Request#unsaved`, with their examples in
 `spec/rigor/language_server/loop_spec.rb` and `references_provider_spec.rb` and the binding text in
 `docs/internal-spec/language-server.md` § "Request order and cancellation" and § "References".

@@ -15,7 +15,9 @@ inversion, and `References::Lookups` asks `discovered_classes.key?` whether a re
 producer list (`spec/rigor/declaration_facts/producers.yml`) lists every method whose code matches a class, module
 or `class <<` body or a mixin call: `References::FileSites` tracks which body holds a `def`, and
 `References::MixinScan` finds the mixin calls off a constant and off lexical `self` (ADR-136 WD3's open includer
-set).
+set). The fix round added `References::ReceiverReads#reachable`, which reads a landing's recorded visibility and
+whether that slot is contested: a `discovered_method_visibilities` read, justified as `consults_contested`, and a
+producer entry for its `:private` / `:protected` arms.
 
 ## Options and trade-offs
 
@@ -31,7 +33,8 @@ set).
 
 ## Decision
 
-Record the three census rows and the six producer entries with their reasons; neither entry computes a
+Record the four census rows (with the visibility read's `consults_contested` justification) and the seven producer
+entries with their reasons; neither entry computes a
 `Module.nesting` or files a fact. The precedent is the same gates' rows for `DefinitionSites` in #3562.
 
 ## To undo

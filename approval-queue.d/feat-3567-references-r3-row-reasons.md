@@ -13,10 +13,11 @@ ADR-136 WD3 says a call row is bound only when every lookup from its receiver la
 reasons for receivers, but not the reason a row carries when the receiver is typed and its lookup's candidate set is
 not closed (a taint, a decline, a block `def`). WD4 lists `surface.open`, `surface.incomplete-hierarchy` and
 `definer.unowned` as family-level refusals for rename. R2 left the words of `.rbs` files and rbs-inline comments with
-no verdict for tier 2, and no WD4 code names a signature. Three further readings were open: a receiver typed as an
+no verdict for tier 2, and no WD4 code names a signature. Further readings were open: a receiver typed as an
 instance of `Object`, `BasicObject` or `Kernel`, whose descendants no table records; a module outside the family
-that defines the name and whose includer set is open; and a module a descendant includes, which WD2's `H` (the
-ancestors and descendants of `F`'s sides) leaves out.
+that defines the name and whose includer set is open; a module a descendant includes, which WD2's `H` (the
+ancestors and descendants of `F`'s sides) leaves out; and, from the review of #3697, a receiver a descendant's
+override produces (`make.label` where a subclass's `make` returns another class), which WD3 names no code for.
 
 ## Options and trade-offs
 
@@ -34,15 +35,21 @@ ancestors and descendants of `F`'s sides) leaves out.
 - **An open module outside the family.** Ignore it (A5b's shape: `[Item].each { |k| k.prepend(Shouting) }` is
   recorded nowhere, so `Item`'s set is closed and the call would read bound while Ruby calls `Shouting#label`), or
   refuse every bound and foreign verdict of the name while one exists.
-- **A descendant's mixin.** Widen `H` to the ancestors of descendants (closer to "override-connected"), or keep
-  WD2's letter (the mixin's `def` is `definer.unowned`, a call landing on it `foreign` and left out).
+- **A descendant's mixin.** Widen `H` to the project ancestors of the family's descendants (override-connected), or
+  keep WD2's letter (the mixin's `def` is `definer.unowned`, a call landing on it `foreign` and left out). The
+  coordinator decided the widening in the review of #3697: the descendants of an ancestor that does not define the
+  name are still never read. `Object`, `Kernel` and `BasicObject` join `H` where the project defines the name on one,
+  being every class's ancestors.
+- **An overridable receiver.** A new `site.*` code, or `site.lower-bound-receiver`, whose meaning (the receiver's
+  type is a lower bound of what runs) the shape is.
 
 ## Decision
 
 The WD4 codes by cause, in that order of precedence, so a set with an unnamed mixin reads `surface.open` (`g1`);
 `mention.unparsed` for signature words; `site.unresolved-class` for an `Object`, `BasicObject` or `Kernel` instance;
 an open module outside the family that defines the name on its instance side makes every bound or foreign verdict
-`surface.incomplete-hierarchy`; WD2's letter for `H`. Each choice only moves a row toward unresolved or leaves it
+`surface.incomplete-hierarchy`; the widened `H`; `site.lower-bound-receiver` for an overridable receiver, so the
+table gains no code. Each choice only moves a row toward unresolved or leaves it
 out of the answer, which is the direction the false-positive rule allows, and every reason is one WD4 already
 defines. The precedent is R0's corpus entry, which made the sidecar's shape by the same reading of the design
 record.
@@ -50,6 +57,7 @@ record.
 ## To undo
 
 Change the precedence in `References::Lookups#unsure_reason`, the signature row in `References::Ledger#decide`,
-`References::ReceiverClasses::ROOTS`, `References::Ledger#interceptors`, or `References::Family#compute`, with the
+`References::ReceiverClasses::ROOTS`, `References::Ledger#interceptors`, `References::Family#hierarchy_of` or
+`References::ReceiverReads#overridable?`, with the
 examples in `spec/rigor/references/ledger_spec.rb` and the binding text in `docs/internal-spec/language-server.md`
 § "References". The corpus's tier-2 reason check reads these codes.

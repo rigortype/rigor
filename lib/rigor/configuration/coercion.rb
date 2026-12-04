@@ -29,6 +29,15 @@ module Rigor
         effects.fetch("check", true) != false
       end
 
+      # ADR-103 WD16 item 4 — `effects.lsp:` — whether `rigor lsp` collects effects. False by default and
+      # without a block; only an explicit `true` turns it on, so the editor stays effect-free unless a project
+      # asks for the per-publish cost by name.
+      def coerce_effects_lsp?(effects)
+        return false if effects.nil?
+
+        effects.fetch("lsp", false) == true
+      end
+
       VALID_EFFECTS_GATES = %i[symmetric additions].freeze
       private_constant :VALID_EFFECTS_GATES
 

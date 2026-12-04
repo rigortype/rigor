@@ -352,9 +352,10 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
       request.call
       expect(builds.call).to eq(2)
 
-      # The `effects:` block is not in `Configuration#to_h`; the token reads its identity beside it.
+      # The `effects:` block is not in `Configuration#to_h`; the token reads its identity beside it. The editor reads
+      # it only under `lsp: true` (#3665).
       silenced = loaded.to_h
-      loaded = configuration("disable" => ["call.undefined-method"], "effects" => { "check" => false })
+      loaded = configuration("disable" => ["call.undefined-method"], "effects" => { "lsp" => true, "check" => false })
       expect(loaded.to_h).to eq(silenced)
       context.send(:reload_configuration)
       request.call

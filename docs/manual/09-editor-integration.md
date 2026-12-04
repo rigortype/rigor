@@ -391,8 +391,8 @@ request types the whole file, which can take seconds on a large one,
 and Rigor answers nothing else meanwhile. It is not offered for a method `rigor sig-gen` would not
 write (a private one, `initialize`, one whose return types as
 `untyped`), while the file has unsaved changes or a syntax error, when
-the existing `sig/` file does not parse, or in a project with the
-`effects:` opt-in.
+the existing `sig/` file does not parse, or in a project whose
+`.rigor.yml` writes an `effects:` block.
 
 ## Troubleshooting
 

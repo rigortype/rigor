@@ -332,13 +332,14 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
       expect(context.generation).to eq(generation)
     end
 
+    # #3665 — the editor collects effects only under `effects.lsp: true`, so both blocks carry it.
     it "re-baselines when only the effects: block of .rigor.yml changes" do
       File.write(File.join(project_dir, "sig", "foo.rbs"), "class Foo\n  %a{pure} def bar: () -> nil\nend\n")
       File.write(File.join(project_dir, "a.rb"), "class Foo\n  def bar\n    puts 1\n  end\nend\n")
-      write_config("effects: {}\n")
+      write_config("effects:\n  lsp: true\n")
       messages
       session = context.instance_variable_get(:@incremental_session)
-      write_config("effects:\n  snapshot:\n    reach: [rails-controllers]\n")
+      write_config("effects:\n  lsp: true\n  snapshot:\n    reach: [rails-controllers]\n")
       rebaselined = messages
 
       expect(context.instance_variable_get(:@incremental_session)).not_to equal(session)

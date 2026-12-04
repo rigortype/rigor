@@ -83,6 +83,12 @@ module Rigor
       !@effects.nil?
     end
 
+    # Whether the configuration writes an `effects:` block itself (any body but `false`), as opposed to
+    # collecting only because the effects-on-by-default feature filled an absent key.
+    def effects_written?
+      @effects_written != false
+    end
+
     # ADR-103 WD14 / #383 — whether author-declared effect envelopes (`%a{pure}`,
     # `%a{rigor:v1:effect …}`) are checked against the collected summaries, surfacing
     # `effect.envelope-exceeded`. Defaults to **true when the `effects:` block is present**: the block is
@@ -91,6 +97,12 @@ module Rigor
     # snapshot — untouched. Always false without the block, so an annotation alone changes nothing.
     def effects_check?
       @effects_check
+    end
+
+    # ADR-103 WD16 item 4 — whether the editor (`rigor lsp`) collects effects. Read through {#for_editor};
+    # false unless the `effects:` block writes `lsp: true`.
+    def effects_lsp?
+      @effects_lsp
     end
 
     # The test roots a run uses: the declared `test_paths:` as written (already resolved against the
@@ -213,6 +225,7 @@ module Rigor
       # means "on", so the key's presence in the loaded data is what {#effects_enabled?} reads. The raw
       # input is kept so {#with_bleeding_edge} re-derives the effects block from the same source.
       @effects_key_present = effects_key_present
+      @effects_editor_off = false
       @effects_written = Ractor.make_shareable(data.fetch("effects", false))
       derive_bleeding_edge(data.fetch("bleeding_edge", DEFAULTS.fetch("bleeding_edge")))
       derive_effects
@@ -430,6 +443,21 @@ module Rigor
       copy.freeze
     end
 
+    # ADR-103 WD16 item 4 — the configuration `rigor lsp` analyses with: the receiver with effect
+    # collection turned off unless `effects.lsp: true`, every other field shared. Under effects on by default
+    # every buffer publish would otherwise collect, and the write-signature code action, which declines while
+    # effects are on, would disappear for every project. The written block is kept, so {#effects_written?}
+    # still answers for the project, and a later {#with_bleeding_edge} re-derives collection as off.
+    #
+    # Same `dup` + re-`freeze` shape as {#with_effects_enabled}.
+    def for_editor
+      return self if !effects_enabled? || effects_lsp?
+
+      copy = dup
+      copy.send(:turn_effects_off_for_editor)
+      copy.freeze
+    end
+
     private
 
     # ADR-50 § WD2 / ADR-103 WD15 — derives the bleeding-edge selector and the two ivars the
@@ -439,6 +467,12 @@ module Rigor
       @bleeding_edge = Coercion.coerce_bleeding_edge(value)
       @bleeding_edge_severity_overrides = BleedingEdge.severity_overrides_for(@bleeding_edge)
       @bleeding_edge_active_ids = BleedingEdge.active_ids_for(@bleeding_edge)
+    end
+
+    # {#for_editor}'s half on the copy: the flag {#coerce_effects} reads, then the same derivation.
+    def turn_effects_off_for_editor
+      @effects_editor_off = true
+      derive_effects
     end
 
     # ADR-103 WD13 / WD15 — derives the `effects:` block and its snapshot and policy ivars from the raw
@@ -462,6 +496,7 @@ module Rigor
     # `effects: false` — `effects_key_present == true` — always stays off regardless of the feature, and a
     # written block always wins outright: the feature can only fill an *absence*.
     def coerce_effects(value, effects_key_present:)
+      return nil if @effects_editor_off
       return {}.freeze if value == false && !effects_key_present && effects_forced_on_by_bleeding_edge?
       return nil if value == false
 
@@ -492,6 +527,7 @@ module Rigor
     # `effect.unknown-label`'s job (#384), and it fails open.
     def coerce_effects_snapshot(effects)
       @effects_check = Coercion.coerce_effects_check?(effects)
+      @effects_lsp = Coercion.coerce_effects_lsp?(effects)
       snapshot = effects&.fetch("snapshot", nil)
       snapshot = {} unless snapshot.is_a?(Hash)
       @effects_snapshot_path = (snapshot.fetch("path", nil) || DEFAULT_EFFECTS_SNAPSHOT_PATH).to_s.freeze

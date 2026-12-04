@@ -1,7 +1,7 @@
 # `rigor lsp`: the language server
 
 Status: **Draft, binding on the implementation.** This page holds the contracts of `rigor lsp` that a
-client or a later change must keep: positions (#2795), request order and cancellation (#3493), the request scope (#3493), the position-index cache (#3493), the editor settings
+client or a later change must keep: positions (#2795), request order and cancellation (#3493), the request scope (#3493), the position-index cache (#3493), effects in the editor (#3665), the editor settings
 (#2726), inlay hints (#2727), code actions (#2728), definition (#143) and rename (#2730). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
 and [ADR-19](../adr/19-language-server-packaging.md). The user-facing guide is
 [manual ch. 9](../manual/09-editor-integration.md). A change to the behaviour below updates this page in the
@@ -137,6 +137,18 @@ The server keeps, per open document, the parse of the document's current buffer 
 
 *Implementation:* `Rigor::LanguageServer::PositionIndexCache`, `WorldWatch` and `WorldToken`, reached through
 `ProjectContext`. *Pinned:* `spec/rigor/language_server/position_index_cache_spec.rb`.
+
+## Effects in the editor
+
+The server analyses with `Configuration#for_editor`: the project's configuration with effect collection off unless its
+`effects:` block writes `lsp: true` ([ADR-103](../adr/103-effect-labels.md) WD16 item 4). Effects being on, by a
+written block or by the effects-on-by-default feature, MUST NOT make a buffer publish collect effects when `lsp:` is
+not `true`. The configuration a later save round re-reads goes through the same method. The written block is kept on
+the editor configuration, so `effects_written?` still answers for the project. `effects.lsp` is not part of the effects
+cache identity or the snapshot's `config_digest`: it decides where collection runs, not what a summary means.
+
+*Implementation:* `Rigor::Configuration#for_editor`, applied in `Rigor::LanguageServer::ProjectContext`. *Pinned:*
+`spec/rigor/language_server/project_context_effects_spec.rb`.
 
 ## Editor settings
 
@@ -355,7 +367,8 @@ None is offered when:
 - the request's `context.triggerKind` is `2` (`Automatic`): a refactor request the client made on its own;
 - the buffer's current version is not the version of the diagnostics last published for it, the buffer's bytes differ
   from the file on disk (sig-gen reads the file), or the buffer does not parse;
-- the project has the `effects:` opt-in, where sig-gen would add effect annotations from a whole-project check;
+- the project's configuration writes an `effects:` block (`Configuration#effects_written?`), where sig-gen would add
+  effect annotations from a whole-project check;
 - the client does not declare `workspace.workspaceEdit.documentChanges` and `workspace.workspaceEdit.changeAnnotationSupport`.
 
 **The target.** The writer's merge of the one candidate decides it. When the target file does not exist, the edit is a

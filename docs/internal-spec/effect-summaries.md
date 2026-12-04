@@ -16,7 +16,7 @@ This is what makes the two settings of the switch interchangeable for `rigor che
 
 ## Activation
 
-Collection runs when, and only when, the loaded configuration carries an `effects:` block — **presence, not truthiness**; `effects: {}` and a bare `effects:` key both enable it. `rigor effects` enables it for its own run by loading the project's configuration and applying an implicit empty block when it has none (`Configuration#with_effects_enabled`).
+Collection runs when, and only when, the loaded configuration carries an `effects:` block — **presence, not truthiness**; `effects: {}` and a bare `effects:` key both enable it. `rigor lsp` analyses with `Configuration#for_editor`, which turns collection off unless the block writes `lsp: true`. `rigor effects` enables it for its own run by loading the project's configuration and applying an implicit empty block when it has none (`Configuration#with_effects_enabled`).
 
 Nothing else turns collection on. In particular an `%a{rigor:v1:effect …}` or `%a{pure}` annotation in a project's RBS MUST NOT: an annotation must not create a project-wide cost cliff. (The `:info` residual that surfaces such an annotation as unread is [#384](https://github.com/rigortype/rigor/issues/384).)
 
@@ -580,7 +580,7 @@ The file lists the interesting, so a method that *becomes* impure arrives as an 
 
 ### Header and determinism
 
-The header carries `schema` (this document's shape), `rigor` (`Rigor::VERSION`), `vocabulary` (`Registry#vocabulary_version`) and `config_digest` — the SHA-256 of the canonicalised `effects:` block, keys sorted at every depth and rendered as JSON, so the digest does not depend on the order the block was written in. A mismatch on any of the four is a **regeneration event**: the record was written under different rules and the two sides are not comparable.
+The header carries `schema` (this document's shape), `rigor` (`Rigor::VERSION`), `vocabulary` (`Registry#vocabulary_version`) and `config_digest` — the SHA-256 of the canonicalised `effects:` block, keys sorted at every depth and rendered as JSON, so the digest does not depend on the order the block was written in. `effects.lsp` is left out: it decides whether the editor collects (`docs/internal-spec/language-server.md` § "Effects in the editor"), not what a summary means, so toggling it moves neither the header nor the cache identity. A mismatch on any of the four is a **regeneration event**: the record was written under different rules and the two sides are not comparable.
 
 Output is deterministic by construction: keys and labels sorted, no timestamps, and every rendering derived from the sorted `EffectTable`. Two `update`s over one tree, and a pooled run against a sequential one, are byte-identical.
 

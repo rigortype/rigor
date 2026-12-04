@@ -292,7 +292,7 @@
   },
   "$defs": {
     "effectsBlock": {
-      "description": "The body of the `effects:` opt-in. Every key but `views:` is read: `check:` and `envelopes:` decide the envelope contract (#383 / #385), `snapshot:` and `tolerated:` the committed record and its gate (#381), `labels:` the project's vocabulary and `attribution:` its claims about code Rigor does not analyse (#385). `views:` is reserved — declared, accepted, and not yet read by this implementation.",
+      "description": "The body of the `effects:` opt-in. Every key but `views:` is read: `check:` and `envelopes:` decide the envelope contract (#383 / #385), `lsp:` whether the editor collects, `snapshot:` and `tolerated:` the committed record and its gate (#381), `labels:` the project's vocabulary and `attribution:` its claims about code Rigor does not analyse (#385). `views:` is reserved — declared, accepted, and not yet read by this implementation.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -300,6 +300,11 @@
           "description": "Whether authored envelopes (`%a{pure}`, `%a{rigor:v1:effect …}`) are checked against the collected summaries, surfacing `effect.envelope-exceeded`. Default `true` under a present `effects:` block, and never on without one. `false` keeps collection, the report and the snapshot while silencing the diagnostic. READ.",
           "type": "boolean",
           "default": true
+        },
+        "lsp": {
+          "description": "Whether `rigor lsp` collects effects. Default `false`: the editor analyses with collection off, so a buffer publish pays no effect cost and the write-signature code action stays available. `true` turns collection on in the editor as well (ADR-103 WD16). Only an explicit `true` enables it. READ.",
+          "type": "boolean",
+          "default": false
         },
         "snapshot": {
           "description": "The committed effect snapshot and its drift gate — `rigor effects update` / `check` / `diff` / `explain` (ADR-103 WD7). READ.",

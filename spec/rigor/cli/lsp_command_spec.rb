@@ -39,6 +39,26 @@ RSpec.describe Rigor::CLI::LspCommand do
     expect(err.string).to include("cannot open --log file")
   end
 
+  # Issue #3521: STDIN is read by `FrameReader`, so a header without Content-Length is answered and the session ends
+  # cleanly at end of input; the gem's reader raised NoMethodError from `serve`.
+  it "answers a frame without Content-Length on STDIN with ParseError and returns the server's exit code" do
+    command = described_class.new(argv: [], out: StringIO.new, err: StringIO.new)
+    allow(command).to receive(:build_server) do |writer:, reader:, **|
+      server = Rigor::LanguageServer::Server.new(log: ->(_) {})
+      [server, Rigor::LanguageServer::Loop.new(reader: reader, writer: writer, server: server)]
+    end
+    saved = $stdin
+    $stdin = StringIO.new(+"Bogus: 1\r\n\r\n")
+    status = nil
+
+    expect { status = command.send(:serve, config_path: nil, log: nil) }
+      .to output(a_string_including('"code":-32700')).to_stdout
+      .and output(/no Content-Length/).to_stderr
+    expect(status).to eq(0)
+  ensure
+    $stdin = saved
+  end
+
   # The server's debug output (`warn`) goes to the wire log for the session, and $stderr is restored after it.
   it "routes the server's debug output into the --log file for the session" do
     Dir.mktmpdir("rigor-lsp-log-") do |dir|
@@ -50,7 +70,7 @@ RSpec.describe Rigor::CLI::LspCommand do
       allow(loop_runner).to receive(:run) { warn "debug marker" }
       server = instance_double(Rigor::LanguageServer::Server, exit_code: 0)
       allow(command).to receive(:build_server).and_return([server, loop_runner])
-      allow(LanguageServer::Protocol::Transport::Io::Reader).to receive(:new).and_return(StringIO.new)
+      allow(Rigor::LanguageServer::FrameReader).to receive(:new).and_return(StringIO.new)
       allow(LanguageServer::Protocol::Transport::Io::Writer).to receive(:new).and_return(StringIO.new)
 
       expect(command.send(:serve, config_path: nil, log: log)).to eq(0)
@@ -71,7 +91,7 @@ RSpec.describe Rigor::CLI::LspCommand do
       allow(loop_runner).to receive(:run) { raise "loop boom" }
       server = instance_double(Rigor::LanguageServer::Server, exit_code: 0)
       allow(command).to receive(:build_server).and_return([server, loop_runner])
-      allow(LanguageServer::Protocol::Transport::Io::Reader).to receive(:new).and_return(StringIO.new)
+      allow(Rigor::LanguageServer::FrameReader).to receive(:new).and_return(StringIO.new)
       allow(LanguageServer::Protocol::Transport::Io::Writer).to receive(:new).and_return(StringIO.new)
 
       expect { command.send(:serve, config_path: nil, log: log) }.to raise_error(RuntimeError, "loop boom")
@@ -176,7 +196,7 @@ RSpec.describe Rigor::CLI::LspCommand do
       end
       server = instance_double(Rigor::LanguageServer::Server, exit_code: 0)
       allow(command).to receive(:build_server).and_return([server, loop_runner])
-      allow(LanguageServer::Protocol::Transport::Io::Reader).to receive(:new).and_return(StringIO.new)
+      allow(Rigor::LanguageServer::FrameReader).to receive(:new).and_return(StringIO.new)
       allow(LanguageServer::Protocol::Transport::Io::Writer).to receive(:new).and_return(StringIO.new)
 
       command.send(:serve, config_path: nil, log: log)

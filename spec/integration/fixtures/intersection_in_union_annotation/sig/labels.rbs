@@ -1,0 +1,10 @@
+class Labels
+  %a{rigor:v1:return: non-empty-lowercase-string}
+  def slug: () -> String
+
+  %a{rigor:v1:param: x is non-empty-array[Integer | non-empty-lowercase-string]}
+  def take: (Array[Integer | String] x) -> void
+
+  %a{rigor:v1:return: non-empty-array[Integer | non-empty-lowercase-string]}
+  def slugs: () -> Array[Integer | String]
+end

@@ -51,12 +51,10 @@ RSpec.describe "Rigor type algebra properties" do
     end
 
     # § "Member absorption": absorption never changes which values the union admits, so the join still
-    # accepts each operand (a `Dynamic` operand is accepted through its own arm). Draws holding an
-    # `Intersection` are left out until the counterexample below is fixed.
+    # accepts each operand (a `Dynamic` operand is accepted through its own arm), an `Intersection` operand
+    # included (#3515).
     it "accepts each of its operands" do
       for_all_types(2) do |a, b|
-        next unless intersection_free?(a, b)
-
         joined = combinator.union(a, b)
         expect([joined.accepts(a).trinary, joined.accepts(b).trinary]).to all(eq(Rigor::Trinary.yes))
       end
@@ -68,40 +66,18 @@ RSpec.describe "Rigor type algebra properties" do
     # rarely do.
     it "accepts an operand beside a wider reading of it" do
       for_all_types(1, widened: 1) do |narrow, wide|
-        next unless intersection_free?(narrow, wide)
-
         joined = combinator.union(narrow, wide)
         expect([joined.accepts(narrow).trinary, joined.accepts(wide).trinary]).to all(eq(Rigor::Trinary.yes))
       end
     end
   end
 
-  # The counterexample the two union-acceptance laws above leave out: an `Intersection` argument is checked
-  # member by member against the union before the union's own members are asked, and no union member accepts
-  # `non-empty-string` or `lowercase-string` alone, so the union answers `no` for a value it holds.
+  # The counterexample the two union-acceptance laws above once left out (#3515): no union member accepts
+  # `non-empty-string` or `lowercase-string` alone, so asking only the intersection's members answered `no`.
   it "accepts an intersection operand of a union" do
-    skip "counterexample: (Integer | non-empty-lowercase-string).accepts(non-empty-lowercase-string) is no; see #3515"
     intersection = combinator.non_empty_lowercase_string
     joined = combinator.union(combinator.nominal_of("Integer"), intersection)
     expect(joined.accepts(intersection).trinary).to eq(Rigor::Trinary.yes)
-  end
-
-  def intersection_free?(*types)
-    types.none? { |type| holds_intersection?(type) }
-  end
-
-  def holds_intersection?(type)
-    children =
-      case type
-      when Rigor::Type::Intersection then return true
-      when Rigor::Type::Union then type.members
-      when Rigor::Type::Tuple then type.elements
-      when Rigor::Type::HashShape then type.pairs.values
-      when Rigor::Type::Nominal then type.type_args
-      when Rigor::Type::Refined, Rigor::Type::Difference then [type.base]
-      else []
-      end
-    children.any? { |child| holds_intersection?(child) }
   end
 
   # value-lattice.md binds `T & top = T` and `T & bot = bot` for the ordinary value lattice, which `Dynamic` is

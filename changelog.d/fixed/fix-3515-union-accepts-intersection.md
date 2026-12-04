@@ -1,0 +1,1 @@
+- **[type-system]** A union or intersection now accepts an intersection type it holds, so a refinement such as `non-empty-lowercase-string` inside `Integer | non-empty-lowercase-string` in an `RBS::Extended` `param:` or `return:` annotation no longer reports an argument-type or return-type mismatch on correct code. ([#3695](https://github.com/rigortype/rigor/pull/3695))

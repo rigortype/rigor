@@ -368,7 +368,10 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       through_a_module = "#{lone}module Outer\n  include Helper\nend\n"
       unrecorded = "#{lone}class View\nend\n[View].each { |k| k.include(Helper) }\n"
 
-      expect([lone, through_a_module, unrecorded].map { |source| ask(source, "greet", nth: 1) })
+      # A class includes it, but so does a module nothing the tables name includes in turn.
+      beside = "#{through_a_module}class C\n  include Helper\nend\n"
+
+      expect([lone, through_a_module, unrecorded, beside].map { |source| ask(source, "greet", nth: 1) })
         .to all(eq(:unknown_self))
       expect(ask("#{through_a_module}class C\n  include Outer\nend\n", "greet", nth: 1)).to eq(["a.rb:2"])
     end

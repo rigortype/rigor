@@ -19,7 +19,9 @@ require "rigor-activerecord"
 #   takes for a file that is not an open document;
 # - for an edit that moves a definer, `Reflection.method_definers`' targets through the same fold view.
 #
-# Every edit changes its file's size, so no example depends on a timestamp's resolution.
+# Every edit changes its file's size, so no example depends on a timestamp's resolution. Every directory of the
+# fixture is aged an hour, so the survey a warm server holds is settled and the listing tier is what each edit has
+# to get through: a request with nothing moved reads no directory.
 RSpec.describe "LSP world revalidation with no client notification" do
   let(:dir) { File.realpath(Dir.mktmpdir("rigor-lsp-world-")) }
   let(:main_path) { File.join(dir, "lib", "main.rb") }
@@ -58,6 +60,15 @@ RSpec.describe "LSP world revalidation with no client notification" do
     write("app/models/user.rb", "class User < ApplicationRecord\nend\n")
     write("db/schema.rb", schema("string"))
     write("lib/main.rb", main_source)
+    # Subdirectories, and a tree only a plugin lists (rigor-activerecord lists `config`, which is not configured).
+    write("more/deep/keep.rb", "class DeepKeep\nend\n")
+    write("sig/deep/keep.rbs", "class DeepKeep\nend\n")
+    write("config/initializers/keep.rb", "KEEP = 1\n")
+    age_directories
+  end
+
+  def age_directories(at = Time.now - 3600)
+    Dir.glob("**/", base: dir).each { |rel| File.utime(at, at, File.join(dir, rel)) }
   end
 
   def write(rel, text)
@@ -172,12 +183,18 @@ RSpec.describe "LSP world revalidation with no client notification" do
     RUBY
     "a method added in a new file under a configured path" =>
       [:greeted, ->(spec) { spec.write("more/child_more.rb", "class Child\n  def greet = 1\nend\n") }],
+    "a method added in a new file in a subdirectory of a configured path" =>
+      [:greeted, ->(spec) { spec.write("more/deep/child_more.rb", "class Child\n  def greet = 1\nend\n") }],
+    "a method added in a new subdirectory of a configured path" =>
+      [:greeted, ->(spec) { spec.write("more/fresh/child_more.rb", "class Child\n  def greet = 1\nend\n") }],
     "a file removed from a configured path" =>
       [:made, ->(spec) { File.delete(File.join(spec.dir, "more/sibling.rb")) }],
     "an edit to a sig/ file" =>
       [:built, ->(spec) { spec.write("sig/factory.rbs", "class Factory\n  def build: () -> Beta\nend\n") }],
     "a new sig/ file" =>
       [:extra, ->(spec) { spec.write("sig/factory_extra.rbs", "class Factory\n  def extra: () -> Beta\nend\n") }],
+    "a new sig/ file in a subdirectory" =>
+      [:extra, ->(spec) { spec.write("sig/deep/extra.rbs", "class Factory\n  def extra: () -> Beta\nend\n") }],
     "an edit to db/schema.rb, which a plugin read" =>
       [:nick, ->(spec) { spec.write("db/schema.rb", spec.schema("integer")) }]
   }
@@ -207,6 +224,131 @@ RSpec.describe "LSP world revalidation with no client notification" do
       original.call(*args, **kwargs, &block)
     end
     -> { calls }
+  end
+
+  # The listing tier (#3661). Each example starts from a settled survey, which the first expectation shows: the
+  # request before the change read no directory.
+  describe "the listing tier" do
+    def rename(from, to) = File.rename(File.join(dir, from), File.join(dir, to))
+
+    def remove(rel) = File.delete(File.join(dir, rel))
+
+    moves = {
+      "a file renamed under a configured path" => ->(spec) { spec.rename("more/child.rb", "more/kid.rb") },
+      "a file renamed in a subdirectory of a configured path" =>
+        ->(spec) { spec.rename("more/deep/keep.rb", "more/deep/kept.rb") },
+      "a sig/ file renamed" => ->(spec) { spec.rename("sig/deep/keep.rbs", "sig/deep/kept.rbs") },
+      "a sig/ file removed" => ->(spec) { spec.remove("sig/deep/keep.rbs") },
+      "a file added in a subdirectory only a plugin lists" =>
+        ->(spec) { spec.write("config/initializers/more.rb", "MORE = 1\n") },
+      "a file removed from a subdirectory only a plugin lists" =>
+        ->(spec) { spec.remove("config/initializers/keep.rb") },
+      "a file renamed in a subdirectory only a plugin lists" =>
+        ->(spec) { spec.rename("config/initializers/keep.rb", "config/initializers/kept.rb") },
+      "an edit to a file only a plugin lists" => ->(spec) { spec.write("config/initializers/keep.rb", "KEEP = 22\n") }
+    }
+
+    moves.each do |label, apply|
+      it "rebuilds the world after #{label}" do
+        server, = warm_server(:nick)
+        context = server.project_context
+        environment = context.environment
+        globs = counted(Dir, :glob)
+        hover_type(server, :nick)
+        expect(globs.call).to eq(0)
+
+        apply.call(self)
+        hover_type(server, :nick)
+
+        expect(context.environment.equal?(environment)).to be(false)
+      end
+    end
+
+    it "lists again, and keeps the world, when a directory is touched and nothing in it changed" do
+      server, before = warm_server(:nick)
+      context = server.project_context
+      environment = context.environment
+      globs = counted(Dir, :glob)
+
+      now = Time.now
+      %w[more more/deep sig sig/deep config/initializers].each { |rel| File.utime(now, now, File.join(dir, rel)) }
+      hover_type(server, :nick)
+
+      expect(globs.call).to be > 0
+      expect(context.environment.equal?(environment)).to be(true)
+      expect(context.world_token == before).to be(true)
+    end
+
+    it "keeps the world when a file under a configured path is touched and not changed" do
+      server, before = warm_server(:nick)
+      context = server.project_context
+      environment = context.environment
+      later = Time.now + 10
+
+      File.utime(later, later, File.join(dir, "more/child.rb"))
+      hover_type(server, :nick)
+
+      expect(context.environment.equal?(environment)).to be(true)
+      expect(context.world_token == before).to be(true)
+    end
+
+    # A filesystem that keeps a directory's times to the second, or to a tick coarser than the clock, does not
+    # move them for a second change inside one tick. Simulated here: `more` always answers the tuple it had, with
+    # a modification time not earlier than any survey's second, so only the settled rule stands between the new
+    # file and a stale answer.
+    it "does not trust a survey taken in the second a directory was modified in" do
+      frozen = nil
+      survey = Rigor::LanguageServer::WorldWatch::TreeSurvey
+      allow(survey).to receive(:tuple).and_wrap_original do |original, path|
+        tuple = original.call(path)
+        next tuple unless path == "more"
+
+        frozen ||= [tuple[0], (Time.now.to_i + 60) * 1_000_000_000, tuple[2]].freeze
+      end
+      server, = warm_server(:greeted)
+      2.times { hover_type(server, :greeted) }
+
+      write("more/child_more.rb", "class Child\n  def greet = 1\nend\n")
+
+      expect(hover_type(server, :greeted)).to eq(hover_type(build_server, :greeted))
+      expect(hover_type(server, :greeted)).not_to eq("String")
+    end
+
+    it "takes a modification in the survey's own second as unsettled, and an earlier one as settled" do
+      survey = Rigor::LanguageServer::WorldWatch::TreeSurvey
+      second = 1_000_000_000
+
+      expect(survey.settled?(41 * second, (42 * second) + 1)).to be(true)
+      expect(survey.settled?((41 * second) + 999_999_999, 42 * second)).to be(true)
+      expect(survey.settled?(42 * second, (42 * second) + 500_000_000)).to be(false)
+      expect(survey.settled?((42 * second) + 1, (42 * second) + 2)).to be(false)
+      expect(survey.settled?(43 * second, 42 * second)).to be(false)
+    end
+
+    # The survey must watch every directory the listing reads: one it missed could gain a file unseen.
+    it "surveys every directory a `**/` listing enters" do
+      write("more/.hidden/in.rb", "")
+      write("elsewhere/linked.rb", "")
+      File.symlink(File.join(dir, "elsewhere"), File.join(dir, "more/link"))
+      surveyed = Rigor::LanguageServer::RequestScope.run(configuration) do
+        Rigor::LanguageServer::WorldWatch::TreeSurvey.take("more").instance_variable_get(:@tuples).keys
+      end
+      entered = Rigor::RootedGlob.glob("more", "**/*.rb").map { |path| File.dirname(path) }.uniq
+
+      expect(surveyed).to include(*entered)
+      expect(surveyed).to include("more", "more/deep")
+    end
+
+    it "trusts no survey under cache.validation: digest" do
+      strict = Rigor::Configuration.new("paths" => %w[more], "cache" => { "validation" => "digest" })
+      context = Rigor::LanguageServer::ProjectContext.new(configuration: strict)
+      2.times { context.world_token }
+      globs = counted(Dir, :glob)
+
+      context.world_token
+
+      expect(globs.call).to be > 0
+    end
   end
 
   it "keeps the world, and serves the index, when nothing on disk moved" do

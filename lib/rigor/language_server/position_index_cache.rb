@@ -9,8 +9,6 @@ require_relative "../inference/scope_indexer"
 require_relative "../plugin/io_boundary"
 require_relative "../rooted_glob"
 require_relative "../environment"
-require_relative "../analysis/path_expansion"
-require_relative "../analysis/runner/dependency_rows"
 
 module Rigor
   module LanguageServer
@@ -142,7 +140,6 @@ module Rigor
           Cache::FileDigest.record_digest(record) if record
         end
       end
-      private_constant :Records
 
       # The stat record of each of the project's signature files ({.signature_files}) as the files are now, for a
       # holder that builds an environment from them afterwards and hands the records to {#inputs_fresh?}. Callable
@@ -168,10 +165,7 @@ module Rigor
 
       def initialize
         @files = Records.new
-        @signatures = nil
-        @signature_records = nil
-        @signature_digests = nil
-        @asked_at = nil
+        @inputs = Inputs.new
         @configuration = nil
         @configuration_content = nil
         @token = nil
@@ -200,36 +194,10 @@ module Rigor
         end
       end
 
-      # Issue #3634 (ADR-134, the F-4 falsifier of #3567) — whether the inputs of a built world that no token member
-      # carries are the ones on disk now. Each argument but the configuration is the part of the world as it is
-      # held, nil for a part not built yet, which is not checked: it will read the files as they are.
-      #
-      # - `paths`, the configured files as they were listed: re-listed, so a file added under a configured path, or
-      #   removed from one, is seen.
-      # - `signatures`, the records of the project's signature files (`signatures_fresh?`): edited, added or removed.
-      # - `project_scan`, for every file a loaded plugin read, probed or listed through its {Plugin::IoBoundary}:
-      #   the boundaries' own rows, validated as `rigor check` validates them ({Cache::Descriptor#fresh?}).
-      #
-      # An answer of true costs a listing per configured root, signature root and plugin-listed glob, and a
-      # `File::Stat` per signature file and plugin-read file. It is asked once per {Cache::FileDigest} run, under
-      # the run's premise that the filesystem is stable: a second question in the same run answers true without
-      # looking. Outside a run it opens one for the question. Called from the dispatch thread.
+      # Issue #3634 — whether the inputs of a built world that no token member carries are the ones on disk now
+      # ({Inputs#fresh?}). Called from the dispatch thread.
       def inputs_fresh?(configuration, paths, signatures, project_scan)
-        unless Cache::FileDigest.run?
-          return Cache::FileDigest.with_run(strict: configuration.cache_validation_strict?) do
-            inputs_fresh?(configuration, paths, signatures, project_scan)
-          end
-        end
-
-        instant = Cache::FileDigest.recording_instant_ns
-        return true if @asked_at == instant
-
-        @asked_at = instant
-        return false if paths && paths != Analysis::PathExpansion.configured_files(configuration)
-        return false if signatures && !signatures_fresh?(signatures, self.class.signature_files(configuration))
-
-        plugins = project_scan&.plugin_registry&.plugins
-        plugins.nil? || plugin_rows_fresh?(plugins)
+        @inputs.fresh?(configuration, paths, signatures, project_scan)
       end
 
       # Lets go of the last token, which holds the environment and the project scan it was read under. The stat
@@ -239,26 +207,6 @@ module Rigor
       end
 
       private
-
-      # Plugins read the same files and list the same directories as one another, so each distinct row is
-      # validated once.
-      def plugin_rows_fresh?(plugins)
-        rows = Analysis::Runner::DependencyRows.plugin_boundary_rows(plugins)
-        Cache::Descriptor.new(files: rows.files.uniq, globs: rows.globs.uniq).fresh?
-      end
-
-      # Whether the signature files an environment was built from are the ones on disk now: `paths` (the signature
-      # files listed now) is the list `records` holds, and every file still has the bytes its record names.
-      # `records` is what {.signature_records} answered before the environment read the files; it is compared by
-      # identity, and the watch revalidates its own copy, so an answer of true costs one `File::Stat` per settled file.
-      def signatures_fresh?(records, paths)
-        unless records.equal?(@signature_records)
-          @signature_records = records
-          @signatures = Records.new(records)
-          @signature_digests = @signatures.digests
-        end
-        @signatures.digests_at(paths).equal?(@signature_digests)
-      end
 
       # The configuration's content and its `effects:` identity, which `Configuration#to_h` leaves out. Computed once
       # per configuration object; a reload that changes nothing keeps the previous value's object.
@@ -426,3 +374,5 @@ module Rigor
     end
   end
 end
+
+require_relative "world_inputs"

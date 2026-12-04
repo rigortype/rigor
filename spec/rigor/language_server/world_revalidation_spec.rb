@@ -457,6 +457,25 @@ RSpec.describe "LSP world revalidation with no client notification" do
     end
   end
 
+  it "lists a signature file once, by its real path, however its roots are spelled" do
+    listed = Rigor::LanguageServer::WorldWatch.signature_files(configuration(%w[sig ./sig sig/deep sig/factory.rbs]))
+
+    expect(listed).to contain_exactly(File.join(dir, "sig/factory.rbs"), File.join(dir, "sig/deep/keep.rbs"))
+  end
+
+  # PR #3661 review m3 — two threads can each build an environment. The records are believed only for the
+  # environment they were published with; beside another one they are an input that moved.
+  it "does not believe signature records published with another environment" do
+    watch = Rigor::LanguageServer::WorldWatch.new
+    records = Rigor::LanguageServer::WorldWatch.signature_records(configuration)
+    won = Object.new
+    lost = Object.new
+
+    expect(watch.inputs_fresh?(configuration, nil, won, [won, records].freeze, nil)).to be(true)
+    expect(watch.inputs_fresh?(configuration, nil, won, [lost, records].freeze, nil)).to be(false)
+    expect(watch.inputs_fresh?(configuration, nil, nil, [lost, records].freeze, nil)).to be(true)
+  end
+
   it "keeps the world, and serves the index, when nothing on disk moved" do
     server, before = warm_server(:nick)
     context = server.project_context

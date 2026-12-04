@@ -35,23 +35,73 @@ module Rigor
       # `scope` with each local floored that `node` (a call, a `super` or a `yield`) is handed bare and does not
       # borrow. `before` is the scope the call, or the statement that holds it, was entered with.
       #
-      # The verdict on the call is asked once, and only when an argument is a local the floor would change: nearly
-      # every call passes none, and a local already at its floor (a shape whose values are gradual) asks nothing.
+      # The call is judged once, and only when an argument is a local the floor could change: nearly every call
+      # passes none, and a shape already at its floor asks nothing. The floored types are built after the verdict,
+      # since most hand-offs of a literal are borrows and building them allocates.
       def argument_floor(node, scope, nesting, evaluator, before)
         arguments = node.arguments&.arguments
         block = node.block if node.instance_of?(Prism::CallNode) || node.instance_of?(Prism::SuperNode)
-        return scope if arguments.nil? && !block.instance_of?(Prism::BlockArgumentNode)
+        block = nil unless block.instance_of?(Prism::BlockArgumentNode)
+        return scope unless hands_content_local?(arguments, block, scope, nesting)
+        return scope unless escaping_hand_off?(node, evaluator, scope)
 
-        verdict = nil
         each_handed_local(arguments, block, nesting) do |name, copied|
           type = scope.local(name)
           floored = hand_off_floor(type, before.local(name), copied)
-          next if floored.nil?
-
-          verdict = escaping_hand_off?(node, evaluator, scope) if verdict.nil?
-          scope = floor_handed_local(scope, name, type, floored) if verdict
+          scope = floor_handed_local(scope, name, type, floored) unless floored.nil?
         end
         scope
+      end
+
+      # Whether an argument or the block-pass is a local of this frame that holds a content fact. It runs for every
+      # call of a statement in a frame that holds one, so it reads the argument list with index loops and no block:
+      # the yielding walk below allocates, and runs only for a call this admits.
+      def hands_content_local?(arguments, block, scope, nesting)
+        return true if block && content_read?(block.expression, scope, nesting)
+        return false if arguments.nil?
+
+        index = 0
+        size = arguments.size
+        while index < size
+          argument = arguments[index]
+          index += 1
+          klass = argument.class
+          if klass == Prism::KeywordHashNode
+            return true if keyword_content_local?(argument.elements, scope, nesting)
+          elsif content_read?(klass == Prism::SplatNode ? argument.expression : argument, scope, nesting)
+            return true
+          end
+        end
+        false
+      end
+
+      def keyword_content_local?(elements, scope, nesting)
+        index = 0
+        size = elements.size
+        while index < size
+          value = elements[index].value
+          index += 1
+          value = value.value if value.instance_of?(Prism::ImplicitNode)
+          return true if content_read?(value, scope, nesting)
+        end
+        false
+      end
+
+      def content_read?(node, scope, nesting)
+        return false unless node.instance_of?(Prism::LocalVariableReadNode) && node.depth >= nesting
+
+        type = scope.local(node.name)
+        !type.nil? && AliasMutationFloor.literal_shape?(type) && !floored_shape?(type)
+      end
+
+      # A closed hash shape whose values are all gradual: what the floor leaves of a shape, and what it would
+      # leave again. Read with an index loop, since it is asked of every hand-off of a floored shape.
+      def floored_shape?(type)
+        return false unless type.instance_of?(Type::HashShape) && type.closed? && !type.pairs.empty?
+
+        gradual = true
+        type.pairs.each_value { |value| gradual &&= UnknownStoreWidening.gradual_top?(value) }
+        gradual
       end
 
       # The floor a hand-off would give a local of `type`, or nil when it would change nothing: the local holds no
@@ -90,7 +140,7 @@ module Rigor
           else yield_frame_local(argument, nesting, false, &)
           end
         end
-        yield_frame_local(block.expression, nesting, false, &) if block.instance_of?(Prism::BlockArgumentNode)
+        yield_frame_local(block.expression, nesting, false, &) if block
       end
 
       def each_keyword_local(keyword_hash, nesting, &)

@@ -204,8 +204,12 @@ The server keeps, per open document, the parse of the document's current buffer 
   is re-walked by one fold. The buffer's own file keeps the bundle held for its bytes on disk.
 - `hover`, `inlayHint`, `completion` and `signatureHelp` read the index. `completion` and `signatureHelp` read it
   for the buffer as it stands; a buffer they parse with a sentinel spliced in is not the buffer, and is typed
-  for that request alone. `definition`, `documentSymbol`, `selectionRange` and `foldingRange` read the parse.
-  `rename` parses the buffer's bytes as binary with no file path, which is not this parse, and reads neither.
+  for that request alone. `definition` reads the parse, and its typed lane the index (§ "The typed lane").
+  `documentSymbol`, `selectionRange` and `foldingRange` read the parse. `rename` parses the buffer's bytes as
+  binary with no file path, which is not this parse, and reads neither.
+- The index carries the discovery fold its scope was seeded from (`PositionIndex#fold`: tables, per-file bundles,
+  compact-header renames), so a reader of sites served from the cache reads the project the scope describes and
+  does not fold again.
 
 *Implementation:* `Rigor::LanguageServer::PositionIndexCache`, `WorldWatch` and `WorldToken`, reached through
 `ProjectContext`; the revalidation is `WorldWatch::Inputs` and `WorldWatch::TreeSurvey`. *Pinned:*
@@ -489,11 +493,10 @@ or `null`. A client cannot tell a guessed location from a resolved one, so a sin
 answer, a list is better, and `null` is better than a list that leaves a candidate out.
 
 The server declares `definitionProvider`. As of this writing it answers locals, parameters and block parameters
-(§ "Locals") and the targets of the syntactic lane (§ "The syntactic lane"): a constant naming a project class or
+(§ "Locals"), the targets of the syntactic lane (§ "The syntactic lane"): a constant naming a project class or
 module, a `class` / `module` header, a `def`'s name, and an implicit-self call written in a `def` and outside every
-block. A target of the typed lane (a call with a receiver, a call in a block) answers `null` with `no_target`. No
-RBS site and no member site is read yet, so a set that needs one answers `rbs_site_unavailable` or
-`site_unrecoverable`. This section binds the slices that are still to land too;
+block; and the targets of the typed lane (§ "The typed lane"): every other call's name. No RBS site and no member
+site is read yet, so a set that needs one answers `rbs_site_unavailable` or `site_unrecoverable`. This section binds the slices that are still to land too;
 the decisions and their reasons are [ADR-119](../adr/119-discovery-fact-certainty.md) § "Amendment 2026-12-02",
 which quotes the maintainer's three rulings: a projection over the request's fold and def handles, not a standing
 index; an answer on a candidate set that is not closed, under the rules below; no cap on a list.
@@ -644,7 +647,7 @@ For a class, a side and a name, the candidates are:
 | An external that may answer is a module the project declares, and some declaring body of it holds a direct statement other than a constant write, a nested declaration, `extend ActiveSupport::Concern`, or an `included` / `prepended` / `class_methods` block; or no body holds the `extend` | `external_unknown` |
 | No hit, and an undischarged mark that says the set of mixins is unknown | `unsettled_no_definer` |
 | No hit, and only order marks | The RBS declarations of the externals that declare the name; `no_definer` when none does |
-| No hit, no external that may answer, no mark | A closed `method_missing` on the same chain; else `no_definer` |
+| No hit, no external that may answer, no mark | A closed `method_missing` on the same chain; else `no_definer` (a closed absence, § "The typed lane") |
 | Otherwise | The sites of candidates 1–6 and the RBS declaration of every external that declares the name |
 
 A candidate that is a plugin-generated or synthetic method with no literal the reader can re-find: `generated`.
@@ -671,8 +674,11 @@ without the tables being able to name the owner. Three of them the amendment nam
 - A constant, a header, a `def` name and an implicit-self call written in a `def` and outside every block MUST NOT
   type the file. The call's owner and side are those discovery recorded for the enclosing `def`; a `def` it
   recorded no owner for goes to the typed lane.
-- Every other target types the buffer once per request. As of this writing no position-index cache exists; when
-  one does, the typed lane MUST go through the one entry it also serves.
+- Every other target types the buffer once per request, through the position-index cache's one entry
+  (`ProjectContext#with_scope_index`, § "The position-index cache"), called once. The lane reads the fold the
+  index's scope was seeded from off the index (`PositionIndex#fold`) and MUST NOT fold for it: a request folds at
+  most once for the index and once for the syntactic lane, and not at all for the typed lane when the cache serves
+  the index.
 
 ### The syntactic lane
 
@@ -688,7 +694,7 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
   The owner and the sides are the ones the file's rows record for the `def`
   (`Reflection::DefinitionSites#def_key`): one side, or both for a `def` `module_function` covers. A `def` the rows
   file under no owner or no side (a top-level `def`, a `def` in a block or in another `def`, a `def` on another
-  object's singleton) answers `no_target`.
+  object's singleton) is the typed lane's: its `self` is read from the typed buffer.
 - **Both sides.** An instance `def` of a module that extends itself (a bare `module_function` is recorded so) is
   asked on the singleton side as well. The answer is the union of the sides' answers: a side with no definer
   contributes nothing, a side that refuses for any other reason refuses the request, and `no_definer` stands when
@@ -700,7 +706,15 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
   without `Object` has no such tail, and nothing joins; its class object is an `Object` and has one.
 - **No hit.** A set with no hit and no definer on the implicit tail refuses, whatever unnamed mixin, object
   extension or ownerless `def` stands beside it: `unsettled_no_definer` under a mark that says the set of mixins is
-  unknown, else `no_definer`. A closed `method_missing` is not read yet.
+  unknown, else `no_definer`. Where the class is one RBS knows, a set with no hit is `rbs_site_unavailable` when
+  its declaration holds the name (a project reopening of a core class records only the reopening's methods), and
+  where it is neither the project's nor RBS's, `external_unknown`.
+- **A closed absence.** A `no_definer` set is a closed absence where nothing may define the name out of the tables'
+  sight: no taint, no `def` of the name discovery files under no owner, and no external entry that may answer. An
+  object extension cannot reach an instance of `NilClass`, `TrueClass`, `FalseClass`, `Integer`, `Float` or
+  `Symbol`, so that taint leaves their sets closed. On a closed absence Ruby calls `method_missing`, so the side
+  answers the sites of its `method_missing` instead; where only `BasicObject`'s answers, it keeps the closed
+  absence, and any other refusal for `method_missing` stands.
 - **Ownerless `def`s.** A concern block's `def` joins on the side it lands on only. A `def` nested in a `def` of a
   class joins only where that class is an instance-side entry of the receiver's chain. Any other ownerless `def`
   of the name joins. A receiverless `def` written directly in `class << expr` for an object joins an instance-side answer as
@@ -763,7 +777,50 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
   another open document's (answered under that document's own URI), else the file's. An open document whose bytes
   are not the ones the fold read is `target_moved`.
 
-*Implementation:* `Rigor::LanguageServer::DefinitionProvider` (`SyntacticLane`, `Target`),
+### The typed lane
+
+The lane answers every call the syntactic lane does not: a call with a receiver (`x.greet`, `self.greet`,
+`x&.greet`, `Foo.new`, an operator), an implicit-self call with a block, a lambda or a class body between it and
+the nearest `def` or with no `def` around it, and an implicit-self call in a `def` discovery files under no owner.
+It reads the scope the typer built at the call for the receiver's type or `self`, and the request's typed index
+(§ "Lanes") for everything else: the index's seeded scope for owners and the fold it was seeded from for sites,
+read as the syntactic lane reads them. A buffer the fold did not read answers `no_target`.
+
+- **The receiver's class.** The receiver's type maps to a class and a side as `call.undefined-method` maps it
+  (`CheckRules::ReceiverPredicates.concrete_class_name`): a class object to its class's singleton side, an
+  instance, a literal, a tuple, a hash shape or a refinement to its class's instance side. A union answers each
+  member (§ "Targets"); `x&.m` leaves `nil` out. A type that names no class (`Dynamic`, `top`, `bot`, an
+  intersection, an interface, a struct carrier) or a union holding one is `opaque_receiver`.
+- **A widened local.** A receiver whose value is read from a local (the local itself, or a call chain on it) is
+  `opaque_receiver` where the scope that declares the local passes it to `extend`, `define_singleton_method`,
+  `singleton_class`, `instance_eval` or `instance_exec`, opens `class << x` on it, or writes `def x.name`: the
+  typer keeps the local's class, and Ruby looks the method up on its singleton class first.
+- **`self`.** An implicit-self call and a `self.` receiver read `self`'s type at the call. It is the typer's
+  model only where no block stands between the call and its `def` or class body but one the typer proves runs
+  under its caller's `self` (`Inference::SelfPreservingBlock`: a catalogued iterator such as `each`, `map`,
+  `times`; issue #316), and where every `def` around the call is in such a place too: a `def` written in an
+  `included do` block lands on the includer, and the typer reads the module as `self`. Elsewhere the answer is
+  `unknown_self`, and so it is at the top level, in a `def` at the top level and in a `def` of another object's
+  singleton, where the typer has no `self`. A receiver read from `self` (an instance variable, an implicit-self
+  call, `super`) is `unknown_self` where `self` is.
+- **Both sides.** Where `self` is the owner discovery filed the enclosing `def` under, the sides are the `def`'s:
+  both for a `def` `module_function` covers. An instance of a module that extends itself is asked on the singleton
+  side as well, as in the syntactic lane.
+- **A union.** The answer is every member's sites. A member on which the name is a closed absence (§ "The
+  syntactic lane") contributes its `method_missing`'s sites, or nothing where only `BasicObject`'s answers; a member
+  that refuses for any other reason refuses the request, a `no_definer` that is not a closed absence included;
+  `no_definer` when no member has a definer.
+- **`Foo.new`.** A class object's `new` with a receiver answers the class's singleton `new` where the project
+  defines one, else its `initialize`, else, where neither has a project definer (`no_definer` or
+  `rbs_site_unavailable`), the class's own sites as a constant naming it answers them. Any other refusal for
+  either stands.
+- **A plugin's member.** Where a plugin answers the name on the member's type (the typer's synthetic-method and
+  `dynamic_return` tiers, `MethodDispatcher.plugin_member_answers?`), the answer is `generated`: the tables hold no
+  such member, so a project `def` of the name further up the chain is not what Ruby calls.
+- **The static class.** A member's answer is for the class its type names. A `def` a subclass of that class, or an
+  includer of that module, overrides is not part of the answer.
+
+*Implementation:* `Rigor::LanguageServer::DefinitionProvider` (`SyntacticLane`, `TypedLane`, `Target`, `Files`),
 `Rigor::Reflection::DefinitionAnswer`, `Rigor::Reflection::DefinitionSites`, `Rigor::Reflection::LocalBinding`,
 `Rigor::Reflection.method_definers`, `Rigor::Reflection::ConstantBinding.resolve`. *Pinned:*
 `spec/integration/definition_witness_spec.rb` (owner level: each fixture in a child Ruby, the candidate owners
@@ -774,6 +831,10 @@ reviewed residual), `spec/rigor/language_server/definition_provider_spec.rb`,
 with `ScopeIndexer.index` raising, no first element taken of a candidate set),
 `spec/rigor/language_server/definition_provider/target_spec.rb` (the lexical place, and its agreement with the
 typed constant ladder over every constant read of the integration fixtures),
+`spec/rigor/language_server/definition_provider/typed_lane_spec.rb` (one example per typed refusal, one
+`with_scope_index` call per request inside the request scope, and the two lanes' agreement on every implicit-self
+call in a `def` and outside every block of the integration fixtures), `spec/integration/definition_typed_witness_spec.rb`
+(each typed fixture against the methods a child Ruby enters from the call),
 `spec/rigor/reflection/definition_answer_spec.rb`, `spec/rigor/reflection/definition_answer/constants_spec.rb`
 (when a constant's binding stands, each row against Ruby), `spec/rigor/reflection/local_binding_spec.rb`.
 `tool/definition_census.rb` reports the answer rate, the refusals and the taints over a project.

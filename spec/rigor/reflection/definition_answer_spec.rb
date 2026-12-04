@@ -107,6 +107,76 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
     end
   end
 
+  # #143 S4 (issue #3564) — what Ruby calls where the name has no definer, and the union of a receiver's classes.
+  describe "a closed absence" do
+    def answer(made, owner, name, sides = [:instance])
+      described_class.for_method(owner, name, sides, scope: made.scope, sites: made.sites)
+    end
+
+    it "answers the class's method_missing where the name has no definer and the set is closed" do
+      made = project("class Ghost\n  def method_missing(name, *) = 1\nend\nclass Plain\nend\n")
+
+      expect(method_lines(made, "Ghost", :greet)).to eq(["a.rb:2"])
+      expect(answer(made, "Plain", :greet).to_h).to include(reason: :no_definer, closed: true)
+    end
+
+    it "is no closed absence under a taint or beside a def no owner holds, and keeps no_definer" do
+      tainted = project("class C\nend\nclass Runner\n  def run(x) = x.extend(Loud)\nend\nmodule Loud\n  " \
+                        "def greet = 1\nend\nclass Ghost\n  def method_missing(*) = 1\nend\n")
+      unowned = project("class C\nend\ndef install(k) = k.class_eval { def greet = 1 }\n")
+
+      expect(answer(tainted, "C", :greet).to_h).to include(reason: :no_definer, closed: false)
+      expect(answer(unowned, "C", :greet).to_h).to include(reason: :no_definer, closed: false)
+    end
+
+    it "lets no object extension open the set of a class whose instances have no singleton class" do
+      made = project("class Runner\n  def run(x) = x.extend(Loud)\nend\nmodule Loud\n  def greet = 1\nend\n")
+
+      expect(answer(made, "NilClass", :greet).to_h).to include(reason: :no_definer, closed: true)
+      expect(answer(made, "Runner", :greet).to_h).to include(reason: :no_definer, closed: false)
+    end
+
+    it "reads a class RBS knows from its signature, and refuses one neither RBS nor the project knows" do
+      made = project("class String\n  def shout = upcase\nend\n")
+
+      expect(method_lines(made, "String", :upcase)).to eq(:rbs_site_unavailable)
+      expect(method_lines(made, "String", :shout)).to eq(["a.rb:2"])
+      expect(method_lines(made, "NoSuchGemClass", :greet)).to eq(:external_unknown)
+    end
+
+    it "keeps the closed absence where only BasicObject's method_missing answers, and keeps a refusal for another" do
+      made = project("class Plain\nend\nclass Base\n  define_method(:method_missing) { |*| 1 }\nend\n" \
+                     "class Wrap < Base\nend\n")
+
+      expect(answer(made, "Plain", :greet).to_h).to include(reason: :no_definer, closed: true)
+      expect(method_lines(made, "Wrap", :greet)).to eq(:site_unrecoverable)
+    end
+  end
+
+  describe ".union" do
+    def answer(made, owner, name)
+      described_class.for_method(owner, name, [:instance], scope: made.scope, sites: made.sites)
+    end
+
+    it "answers every member's sites, and nothing for a member whose set is a closed absence" do
+      made = project("class C\n  def greet = 1\nend\nclass D\n  def greet = 2\nend\nclass E\nend\n")
+      union = described_class.union([answer(made, "C", :greet), answer(made, "D", :greet), answer(made, "E", :greet)])
+
+      expect(made.lines(union)).to eq(["a.rb:2", "a.rb:5"])
+      expect(described_class.union([answer(made, "E", :greet)]).to_h).to include(reason: :no_definer, closed: true)
+    end
+
+    it "refuses where a member refuses, a no_definer that is no closed absence included" do
+      made = project("class C\n  def greet = 1\nend\nclass E\nend\ndef install(k) = k.class_eval { def greet = 2 }\n")
+      open = answer(made, "E", :greet)
+
+      expect(open.to_h).to include(reason: :no_definer, closed: false)
+      expect(described_class.union([answer(made, "C", :greet), open]).reason).to eq(:no_definer)
+      expect(described_class.union([answer(made, "C", :greet), answer(made, "C", :to_s)]).reason)
+        .to eq(:rbs_site_unavailable)
+    end
+  end
+
   describe ".self_sides" do
     it "adds the singleton side to an instance def of a module that extends itself, a bare module_function included" do
       made = project("module ES\n  extend self\nend\nmodule MF\n  module_function\nend\nmodule Plain; end\n")

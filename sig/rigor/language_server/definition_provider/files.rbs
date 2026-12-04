@@ -1,0 +1,10 @@
+module Rigor
+  module LanguageServer
+    class DefinitionProvider
+      class Files
+        def initialize: (path: String, entry: untyped, buffer_table: BufferTable) -> void
+        def position_range: (String path, Array[Integer] range) -> { start: { line: untyped, character: untyped }, end: { line: untyped, character: untyped } }
+      end
+    end
+  end
+end

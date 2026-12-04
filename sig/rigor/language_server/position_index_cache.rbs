@@ -13,15 +13,17 @@ module Rigor
       # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
       attr_reader scope: Rigor::Scope
       # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
+      attr_reader fold: untyped
+      # sig-gen gap: #1150 — `Data.define` members carry no type, so sig-gen proposes `untyped`; the shape is hand-written.
       attr_reader index: Hash[untyped, Rigor::Scope]
 
       # sig-gen gap: #1150 — `Data.define` members carry no type, so the constructor's keywords are `untyped` in sig-gen.
-      def self.new: (parse_result: Prism::ParseResult, scope: Rigor::Scope, index: Hash[untyped, Rigor::Scope]) -> instance
-                  | (Prism::ParseResult parse_result, Rigor::Scope scope, Hash[untyped, Rigor::Scope] index) -> instance
+      def self.new: (parse_result: Prism::ParseResult, scope: Rigor::Scope, fold: untyped, index: Hash[untyped, Rigor::Scope]) -> instance
+                  | (Prism::ParseResult parse_result, Rigor::Scope scope, untyped fold, Hash[untyped, Rigor::Scope] index) -> instance
     end
 
     class PositionIndexCache
-      def initialize: (seeded_scope: untyped) -> void
+      def initialize: (fold_view: untyped) -> void
       def size: () -> Integer
       def retain: (untyped) -> nil
       def parse: (untyped, untyped, untyped) -> Prism::ParseResult

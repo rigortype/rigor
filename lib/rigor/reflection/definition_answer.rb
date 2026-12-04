@@ -18,7 +18,9 @@ module Rigor
       # `sites` are {DefinitionSites::Site}s in presentation order when `reason` is nil, and empty otherwise.
       # `reason` is one of the internal spec's refusal reasons. `tainted` lists the taints of the candidate sets the
       # answer was read from (`Inference::DefinerCandidates::TAINTS`); `closed` is true when every one of them is
-      # `closed?`. Both are for a census: the answer does not depend on either.
+      # `closed?`. Both are for a census: the answer does not depend on either. One refusal reads `closed` too: a
+      # `no_definer` whose sets are closed is a closed absence ({.closed_absence?}), which a union of receivers
+      # drops ({.union}) where it refuses on any other.
       Answer = Data.define(:sites, :reason, :tainted, :closed) do
         def refused? = !reason.nil?
       end
@@ -44,13 +46,21 @@ module Rigor
       # `module_function` covers). A side with no definer contributes nothing; a side that refuses for any other
       # reason refuses the answer; `no_definer` when no side has one.
       #
+      # A side on which the name is a closed absence ({.closed_absence?}) answers its `method_missing` instead,
+      # which is what Ruby calls there: the project's, or nothing where only Ruby's default stands.
+      #
       # @param refined — called with a class or module name and the side it is read on, answers whether a
       #   refinement of the method into it is in effect at the call (or one that cannot be read is). It is asked
       #   for every entry of the receiver's chain and for the implicit tail.
       def for_method(class_name, name, sides, scope:, sites:, refined: nil)
-        answers = sides.map { |side| side_answer(class_name.to_s, name.to_sym, side, scope, sites, refined) }
+        class_name = class_name.to_s
+        name = name.to_sym
+        answers = sides.map do |side|
+          answer = side_answer(class_name, name, side, scope, sites, refined)
+          closed_absence?(answer) && name != :method_missing ? missing(class_name, side, scope, sites, refined) : answer
+        end
         standing = answers.reject { |answer| answer.reason == :no_definer }
-        return refusal(:no_definer) if standing.empty?
+        return Absence.of(answers) if standing.empty?
 
         refusal = standing.find(&:refused?)
         return refusal if refusal
@@ -58,6 +68,26 @@ module Rigor
         Answer.new(sites: ordered(standing.flat_map(&:sites)), reason: nil,
                    tainted: standing.flat_map(&:tainted).uniq.freeze, closed: standing.all?(&:closed))
       end
+
+      # #143 S4 — the answer for a receiver that may be any of several classes (a union type), from each member's
+      # answer: every site of every member. A member on which the name is a closed absence contributes nothing (its
+      # `method_missing` is already its answer, {.for_method}); a member that refuses for any other reason refuses
+      # the union, a `no_definer` that is not closed included, since a definer the tables do not hold may stand
+      # there. `no_definer` when no member has a definer.
+      def union(answers)
+        standing = answers.reject { |answer| closed_absence?(answer) }
+        return Absence.of(answers) if standing.empty?
+
+        refusal = standing.find(&:refused?)
+        return refusal if refusal
+
+        Answer.new(sites: ordered(standing.flat_map(&:sites)), reason: nil,
+                   tainted: standing.flat_map(&:tainted).uniq.freeze, closed: standing.all?(&:closed))
+      end
+
+      # Whether `answer` is a closed absence: `no_definer` read from sets that are closed, so no definer the tables
+      # do not hold may stand on the receiver's chain.
+      def closed_absence?(answer) = answer.reason == :no_definer && answer.closed
 
       # The sides the body of a `def` runs on, given the `sides` discovery filed it under for `owner`: those, and
       # the singleton side as well for an instance `def` of a module that extends itself (a bare `module_function`
@@ -121,7 +151,8 @@ module Rigor
         set = definers.candidate_set
         tail = tail_definers(set, chain, name, scope)
         blocked = tail.is_a?(Symbol) ? tail : external_refusal(set, scope, sites)
-        return refusal(blocked || no_hit_reason(set), set) if blocked || (set.hits.empty? && tail.empty?)
+        return refusal(blocked, set) if blocked
+        return Absence.no_hit(definers, chain, name, scope) if set.hits.empty? && tail.empty?
 
         keys = definers.targets | tail
         keys |= tainted_candidates(chain, name, scope, sites) unless set.tainted.empty?
@@ -203,8 +234,16 @@ module Rigor
         chain.entries.any? { |entry| entry.external? && entry.superclass_edge && entry.candidates == ["BasicObject"] }
       end
 
-      def no_hit_reason(set)
-        set.tainted.include?(:set_unknown_mark) ? :unsettled_no_definer : :no_definer
+      # A side's answer where the name is a closed absence there: its `method_missing`. Where no `method_missing`
+      # but Ruby's own answers (`BasicObject`'s, which RBS declares, and no project one), the side keeps its closed
+      # absence. Any other answer for `method_missing`, a refusal included, stands.
+      def missing(class_name, side, scope, sites, refined)
+        answer = side_answer(class_name, :method_missing, side, scope, sites, refined)
+        return answer unless answer.refused?
+        return Absence.closed if answer.reason == :no_definer
+        return answer unless answer.reason == :rbs_site_unavailable
+
+        Absence.default_missing?(class_name, side, scope) ? Absence.closed : answer
       end
 
       # Every site of every candidate, or the reason one of them yields none: the keys' own sites, and the `def`s
@@ -266,10 +305,11 @@ module Rigor
       end
 
       private_class_method :side_answer, :chain_answer, :tainted_candidates, :constant_objects, :refined_on_chain?,
-                           :external_refusal, :tail_definers, :rootless?, :no_hit_reason, :candidate_sites,
-                           :ownerless_sites, :on_chain?, :key_sites, :ordered, :binding_absence
+                           :external_refusal, :tail_definers, :rootless?, :missing,
+                           :candidate_sites, :ownerless_sites, :on_chain?, :key_sites, :ordered, :binding_absence
     end
   end
 end
 
 require_relative "definition_answer/constants"
+require_relative "definition_answer/absence"

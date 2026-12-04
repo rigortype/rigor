@@ -717,12 +717,14 @@ RSpec.describe Rigor::LanguageServer::PositionIndexCache do
     # A cache whose build reads through `during_build`, and a lookup of one buffer under one token.
     def lookups(during_build: -> {})
       builds = 0
-      seeded_scope = lambda do |**|
+      fold_view = lambda do |**|
         builds += 1
         during_build.call
-        Rigor::Scope.empty(environment: Rigor::Environment.default)
+        Rigor::LanguageServer::ProjectContext::FoldView.new(
+          scope: Rigor::Scope.empty(environment: Rigor::Environment.default), fold: nil
+        )
       end
-      cache = described_class.new(seeded_scope: seeded_scope)
+      cache = described_class.new(fold_view: fold_view)
       entry = Rigor::LanguageServer::BufferTable.new.open(uri: uri, bytes: "x = 1\n", version: 1)
       token = Object.new
       lookup = lambda do |&block|

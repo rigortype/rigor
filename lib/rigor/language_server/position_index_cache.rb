@@ -231,9 +231,11 @@ module Rigor
       end
     end
 
-    # What a position request reads of one buffer: its parse, the seeded scope its nodes were typed from, and the
-    # node-to-scope index.
-    PositionIndex = Data.define(:parse_result, :scope, :index)
+    # What a position request reads of one buffer: its parse, the seeded scope its nodes were typed from, the
+    # discovery fold that scope was seeded from (#143 S4: a site reader takes the fold's bundles from here, so its
+    # sites and the scope's owners describe one project and nothing folds a second time), and the node-to-scope
+    # index.
+    PositionIndex = Data.define(:parse_result, :scope, :fold, :index)
 
     # ADR-134 WD7 — the language server's position-index cache: one slot per open document, holding the parse of
     # the document's current buffer and, once a request asked for it, the scope index with its receipt.
@@ -253,10 +255,10 @@ module Rigor
       Slot = Struct.new(:buffer, :target_ruby, :parse_result, :token, :position, :reads, :receipt, :receipt_size)
       private_constant :Slot
 
-      # @param seeded_scope — `seeded_scope.call(path:, bytes:)` answers the scope a buffer's nodes are typed from
-      #   ({ProjectContext#seeded_scope_for}).
-      def initialize(seeded_scope:)
-        @seeded_scope = seeded_scope
+      # @param fold_view — `fold_view.call(path:, bytes:)` answers the fold view a buffer's nodes are typed from: the
+      #   seeded `scope` and the `fold` it was seeded from ({ProjectContext#fold_view_for}).
+      def initialize(fold_view:)
+        @fold_view = fold_view
         @slots = {}
         @world = nil
       end
@@ -360,9 +362,9 @@ module Rigor
 
       def build(path, slot)
         parse_result = slot.parse_result
-        scope = @seeded_scope.call(path: path, bytes: slot.buffer.bytes)
-        index = Inference::ScopeIndexer.index(parse_result.value, default_scope: scope)
-        PositionIndex.new(parse_result: parse_result, scope: scope, index: index)
+        view = @fold_view.call(path: path, bytes: slot.buffer.bytes)
+        index = Inference::ScopeIndexer.index(parse_result.value, default_scope: view.scope)
+        PositionIndex.new(parse_result: parse_result, scope: view.scope, fold: view.fold, index: index)
       end
 
       # An index built under a world that has since moved keeps that world's environment alive, so the first request

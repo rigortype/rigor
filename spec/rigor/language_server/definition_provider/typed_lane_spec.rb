@@ -1,0 +1,262 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "fileutils"
+require "tmpdir"
+require "rigor/language_server"
+require "rigor/configuration"
+require "rigor/protection/discovery_seed"
+require_relative "../../../support/ruby_run"
+require_relative "../../../support/definition_position_witness"
+
+# Issue #3564 (#143 S4) — the typed lane of `textDocument/definition`: a call with a receiver, an implicit-self call
+# in a block or outside a `def`, and a self call in a `def` discovery files under no owner, answered from the
+# receiver's type or the typed `self`.
+RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
+  def ask(...) = DefinitionPositionWitness.ask(...)
+
+  describe "a call with a receiver" do
+    it "answers the def of the class a local's type names, and of a call's result" do
+      source = "class C\n  def greet = 1\nend\nclass R\n  def run\n    c = C.new\n    c.greet\n  end\n  " \
+               "def chained = C.new.greet\nend\n"
+
+      expect(ask(source, "greet", nth: 1)).to eq(["a.rb:2"])
+      expect(ask(source, "greet", nth: 2)).to eq(["a.rb:2"])
+    end
+
+    it "answers a class object's method on a constant, and an instance's on an explicit self" do
+      source = "class C\n  def self.build = 1\n  def greet = 1\n  def run = self.greet\nend\nC.build\n"
+
+      expect(ask(source, "build")).to eq(["a.rb:2"])
+      expect(ask(source, "greet")).to eq(["a.rb:3"])
+    end
+
+    it "answers every member of a union" do
+      source = "class C\n  def greet = 1\nend\nclass D\n  def greet = 2\nend\n" \
+               "class R\n  def run = (ENV['Q'] ? C.new : D.new).greet\nend\n"
+
+      expect(ask(source, "greet")).to eq(["a.rb:2", "a.rb:5"])
+    end
+
+    # `ty` — a member on which the name is a closed absence answers what Ruby calls there, its `method_missing`.
+    it "answers the method_missing of a union member that has no definer of the name" do
+      source = "class C\n  def greet = 1\nend\nclass Ghost\n  def method_missing(name, *) = 2\n  " \
+               "def respond_to_missing?(*) = true\nend\nclass R\n  " \
+               "def run = (ENV['Q'] ? C.new : Ghost.new).greet\nend\n"
+
+      expect(ask(source, "greet")).to eq(["a.rb:2", "a.rb:5"])
+      expect(RubyRun.stdout("#{source}p R.new.run\n")).to eq("2\n")
+    end
+
+    it "contributes nothing for nil, by safe navigation and as a union member whose set is a closed absence" do
+      source = "class C\n  def greet = 1\nend\nclass R\n  def run\n    c = C.new if ENV['Q']\n    " \
+               "[c&.greet, c.greet]\n  end\nend\n"
+
+      expect(ask(source, "greet", nth: 1)).to eq(["a.rb:2"])
+      expect(ask(source, "greet", nth: 2)).to eq(["a.rb:2"])
+    end
+
+    it "refuses a union whose other member's set is no closed absence" do
+      source = "class C\n  def greet = 1\nend\nclass D; end\n" \
+               "def install(klass) = klass.class_eval { def greet = 2 }\n" \
+               "class R\n  def run = (ENV['Q'] ? C.new : D.new).greet\nend\n"
+
+      expect(ask(source, "greet")).to eq(:no_definer)
+      expect(ask(source.sub("D.new", "C.new"), "greet")).to eq(["a.rb:2", "a.rb:5"])
+    end
+
+    it "answers Foo.new with a project self.new, else initialize, else the class's own sites" do
+      expect(ask("class C\n  def self.new = super\nend\nC.new\n", "new")).to eq(["a.rb:2"])
+      expect(ask("class C\n  def initialize = nil\nend\nC.new\n", "new")).to eq(["a.rb:2"])
+      expect(ask("class Base\n  def initialize = nil\nend\nclass C < Base; end\nC.new\n", "new")).to eq(["a.rb:2"])
+      expect(ask("class C\nend\nclass C\nend\nC.new\n", "new")).to eq(["a.rb:1", "a.rb:3"])
+    end
+
+    it "reads a core class's own methods from its signature" do
+      expect(ask("class R\n  def run = [1].each { 2 }\nend\n", "each")).to eq(:rbs_site_unavailable)
+      expect(ask("class C\n  def greet = 1\nend\nclass R\n  def run = [C.new, 'x'].sample.upcase\nend\n",
+                 "upcase")).to eq(:rbs_site_unavailable)
+    end
+  end
+
+  describe "a self call the typed lane reads self for" do
+    it "answers an implicit-self call in a block proved to run under its caller's self" do
+      source = "class C\n  def greet = 1\n  def run = [1].each { greet }\n  " \
+               "def twice = 2.times { [3].map { greet } }\nend\n"
+
+      expect(ask(source, "greet", nth: 1)).to eq(["a.rb:2"])
+      expect(ask(source, "greet", nth: 2)).to eq(["a.rb:2"])
+    end
+
+    it "answers both sides in a block of a def module_function covers" do
+      source = "module U\n  module_function\n  def helper = 1\n  def run = [1].each { helper }\nend\n"
+
+      expect(ask(source, "helper", nth: 1)).to eq(["a.rb:3"])
+      expect(ask(source.sub("module_function\n", ""), "helper", nth: 1)).to eq(["a.rb:2"])
+    end
+
+    it "answers a class macro called in a class body" do
+      expect(ask("class Base\n  def self.macro = 1\nend\nclass C < Base\n  macro\nend\n", "macro", nth: 1))
+        .to eq(["a.rb:2"])
+    end
+  end
+
+  describe "a refusal" do
+    it "logs opaque_receiver for a Dynamic receiver, and for a union holding one" do
+      expect(ask("class C\n  def greet = 1\nend\nclass R\n  def run(x) = x.greet\nend\n", "greet", nth: 1))
+        .to eq(:opaque_receiver)
+      expect(ask("class C\n  def greet = 1\nend\nclass R\n  def run(x) = (ENV['Q'] ? C.new : x).greet\nend\n",
+                 "greet", nth: 1)).to eq(:opaque_receiver)
+    end
+
+    # `ty2` — the typer does not widen a local's type for what its own scope does to the object.
+    it "logs opaque_receiver for a local its scope extends, opens the singleton class of, or defines a method on" do
+      widenings = ["x.extend(Loud)", "class << x\n      def greet = 3\n    end", "def x.greet = 3",
+                   "x.define_singleton_method(:greet) { 3 }", "x.singleton_class.include(Loud)",
+                   "x.instance_eval { 3 }"]
+      sources = widenings.map do |widening|
+        "module Loud\n  def greet = 2\nend\nclass C\n  def greet = 1\nend\nclass R\n  def run\n    x = C.new\n    " \
+          "#{widening}\n    x.greet\n  end\nend\n"
+      end
+
+      expect(sources.map { |source| ask(source, "x.greet", offset: 2) }).to all(eq(:opaque_receiver))
+      expect(ask(sources.fetch(0).sub("x.extend(Loud)", "y = 1"), "x.greet", offset: 2)).to eq(["a.rb:5"])
+    end
+
+    it "logs unknown_self for self in a block the typer cannot prove runs under its caller's self" do
+      source = "class C\n  def greet = 1\n  def run = foo { greet }\n  def run2 = foo { self.greet }\n  " \
+               "def run3 = foo { @c.greet }\n  def run4 = foo { helper.greet }\nend\n"
+
+      expect((1..4).map { |nth| ask(source, "greet", nth: nth) }).to all(eq(:unknown_self))
+    end
+
+    it "logs unknown_self for a def written in such a block, a top-level def and an object's singleton def" do
+      concern = "module M\n  def self.included(base) = base.class_eval { 1 }\n  included do\n    " \
+                "def from_block = greet\n  end\n  def greet = 1\nend\n"
+
+      expect(ask(concern, "greet", nth: 0)).to eq(:unknown_self)
+      expect(ask("def greet = 1\ndef script = greet\n", "greet", nth: 1)).to eq(:unknown_self)
+      expect(ask("def greet = 1\nOBJ = Object.new\ndef OBJ.run = greet\n", "greet", nth: 1)).to eq(:unknown_self)
+    end
+
+    it "logs generated for a member a plugin supplies" do
+      allow(Rigor::Inference::MethodDispatcher).to receive(:plugin_member_answers?).and_return(true)
+
+      expect(ask("class C\n  def greet = 1\nend\nC.new.greet\n", "greet", nth: 1)).to eq(:generated)
+    end
+
+    it "logs no_target outside the project" do
+      log = []
+      table = Rigor::LanguageServer::BufferTable.new
+      outside = "file:///rigor-definition-typed/outside.rb"
+      table.open(uri: outside, bytes: "class C\n  def greet = 1\nend\nC.new.greet\n", version: 1)
+      context = Rigor::LanguageServer::ProjectContext.new(configuration: Rigor::Configuration.new("paths" => []))
+      provider = Rigor::LanguageServer::DefinitionProvider.new(buffer_table: table, project_context: context,
+                                                               log: ->(line) { log << line })
+
+      expect(provider.provide(uri: outside, line: 3, character: 7)).to be_nil
+      expect(log).to eq(["definition: null (no_target) for #{outside}"])
+    end
+  end
+
+  # The typed lane reaches the typed buffer through one entry, the position-index cache's, and reads the fold its
+  # scope was seeded from off the index: a request folds once to build the index, and not at all when the cache
+  # serves it.
+  describe "the typed index" do
+    let(:dir) { File.realpath(Dir.mktmpdir("rigor-definition-typed-")) }
+    let(:source) { "class C\n  def greet = 1\nend\nclass R\n  def run = C.new.greet\nend\n" }
+    let(:context) do
+      File.write(File.join(dir, "a.rb"), source)
+      File.write(File.join(dir, ".rigor.yml"), "paths:\n  - .\n")
+      Rigor::LanguageServer::ProjectContext.new(configuration: Rigor::Configuration.load(File.join(dir, ".rigor.yml")))
+    end
+
+    after { FileUtils.rm_rf(dir) }
+
+    it "is reached by one with_scope_index call per request, inside the request scope, and folds only to build it" do
+      scoped = []
+      allow(context).to receive(:with_scope_index).and_wrap_original do |original, *args, &block|
+        scoped << Rigor::Cache::FileDigest.run?
+        original.call(*args, &block)
+      end
+      allow(context).to receive(:fold_view_for).and_call_original
+      table = Rigor::LanguageServer::BufferTable.new
+      uri = "file://#{File.join(dir, 'a.rb')}"
+      table.open(uri: uri, bytes: source, version: 1)
+      provider = Rigor::LanguageServer::DefinitionProvider.new(buffer_table: table, project_context: context,
+                                                               log: ->(_line) {})
+      request = -> { Rigor::LanguageServer::RequestScope.run(context.configuration) { provider.provide(uri: uri, line: 4, character: 20) } }
+
+      expect(request.call).to eq([{ uri: uri,
+                                    range: { start: { line: 1, character: 6 }, end: { line: 1, character: 11 } } }])
+      expect([scoped, context]).to match([[true], have_received(:fold_view_for).once])
+      request.call
+      expect(scoped).to eq([true, true])
+      expect(context).to have_received(:fold_view_for).once
+    end
+  end
+
+  # The two lanes read one question two ways: the syntactic lane takes a self call's owner and sides from the rows
+  # discovery filed its `def` under, the typed lane from the `self` the typer built at the call. Over every
+  # implicit-self call in a `def` and outside every block of the integration fixtures, read as single-file
+  # projects, they answer the same.
+  describe "agreement with the syntactic lane over the integration fixtures" do
+    let(:fixtures) { Dir[File.expand_path("../../../integration/fixtures/**/*.rb", __dir__)] }
+    let(:dp) { Rigor::LanguageServer::DefinitionProvider }
+
+    def answers_of(path)
+      bytes = File.read(path)
+      parsed = Prism.parse(bytes, filepath: path)
+      calls = parsed.errors.empty? ? self_calls(parsed.value) : []
+      return [] if calls.empty?
+
+      syntactic, typed, position = lanes(path, bytes, parsed)
+      calls.filter_map do |target|
+        lane = syntactic.answer(target)
+        [target, lane, typed.answer_in(position, target.origin.fetch(0))] if lane
+      end
+    end
+
+    # Both lanes over one single-file project, and the typed index the typed lane reads.
+    def lanes(path, bytes, parsed)
+      seed = Rigor::Protection::DiscoverySeed
+      fold = seed.fold_for_buffer(paths: [path], bundles: seed.bundles(paths: [path]), buffer: nil)
+      scope = seed.seeded_scope(environment: Rigor::Environment.default, seed: fold.tables)
+      index = Rigor::Inference::ScopeIndexer.index(parsed.value, default_scope: scope)
+      entry = Rigor::LanguageServer::BufferTable::Entry.new(uri: "file://#{path}", bytes: bytes, version: 1)
+      files = dp::Files.new(path: path, entry: entry, buffer_table: Rigor::LanguageServer::BufferTable.new)
+      view = Rigor::LanguageServer::ProjectContext::FoldView.new(scope: scope, fold: fold)
+      [dp::SyntacticLane.new(path: path, entry: entry, root: parsed.value, files: files, project_context: nil,
+                             view: view),
+       described_class.new(path: path, entry: entry, files: files, project_context: nil),
+       Rigor::LanguageServer::PositionIndex.new(parse_result: parsed, scope: scope, fold: fold, index: index)]
+    end
+
+    def self_calls(root)
+      found = []
+      Rigor::Source::NodeWalker.each(root) do |node|
+        next unless node.is_a?(Prism::CallNode) && node.receiver.nil? && node.message_loc
+
+        target = dp::Target.at(root, node.message_loc.start_offset)
+        found << target if target.is_a?(dp::Target::SelfCall)
+      end
+      found
+    end
+
+    it "answers what the syntactic lane answers" do
+      agreed = 0
+      disagreed = []
+      fixtures.each do |path|
+        answers_of(path).each do |target, lane, typed|
+          next agreed += 1 if [lane.sites, lane.reason] == [typed.sites, typed.reason]
+
+          disagreed << "#{File.basename(path)}:#{target.node.location.start_line} #{target.node.name} " \
+                       "#{lane.reason || lane.sites.size} != #{typed.reason || typed.sites.size}"
+        end
+      end
+
+      expect(disagreed).to eq([])
+      expect(agreed).to be > 500
+    end
+  end
+end

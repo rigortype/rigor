@@ -1,8 +1,8 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# The definition census (#143 S3, issue #3563): what `textDocument/definition`'s syntactic lane answers over a
-# whole project, and how long a warm request takes.
+# The definition census (#143 S3 and S4, issues #3563 and #3564): what `textDocument/definition`'s syntactic and
+# typed lanes answer over a whole project, and how long a warm request takes.
 #
 #   ruby tool/definition_census.rb [--config FILE] [--json FILE] [--latency FILE]... [--requests N] [--only-latency]
 #
@@ -11,20 +11,20 @@
 #
 # ## What it asks
 #
-# Every syntactic target of every configured file: each constant reference, each `class` / `module` header name and
-# class-creating constant write, each `def` name, and each implicit-self call written in a `def` and outside every
-# block. One `LanguageServer::DefinitionProvider::SyntacticLane` per file answers all of that file's targets, so a
-# file is folded once and not once per target; the answers are the ones a request at that position gets from an
-# open buffer holding the file's bytes on disk.
+# Every target of every configured file: each constant reference, each `class` / `module` header name and
+# class-creating constant write, each `def` name, each implicit-self call written in a `def` and outside every
+# block, and (the typed lane's) every other call's name. One `LanguageServer::DefinitionProvider::SyntacticLane`
+# per file answers all of that file's syntactic targets, so a file is folded once and not once per target, and one
+# `TypedLane` per file answers the rest, through the position-index cache, so a file is typed once; the answers are
+# the ones a request at that position gets from an open buffer holding the file's bytes on disk.
 #
 # ## What it reports
 #
 # - Per kind of target: how many, how many answered (one location, or a list), and the answer rate.
 # - The refusals, by reason and kind.
-# - Per taint of the candidate sets, how many answered self calls it touched, how many answered self calls read
-#   only closed sets, and how many tainted ones answer a list or one location.
-# - The calls it did not ask, which are the typed lane's: a call with a receiver, and an implicit-self call in a
-#   block or outside a `def`.
+# - Per taint of the candidate sets, how many answered calls it touched, how many answered calls read only closed
+#   sets, and how many tainted ones answer a list or one location, for the self calls in a `def` and for the
+#   typed lane's calls.
 #
 # It has no oracle: an answer counted here is not checked against Ruby. The position-level witness
 # (`spec/integration/definition_position_witness_spec.rb`) is what holds answers to Ruby's locations.
@@ -46,8 +46,12 @@ require "rigor/language_server"
 module DefinitionCensus
   Target = Rigor::LanguageServer::DefinitionProvider::Target
   Lane = Rigor::LanguageServer::DefinitionProvider::SyntacticLane
+  TypedLane = Rigor::LanguageServer::DefinitionProvider::TypedLane
+  Files = Rigor::LanguageServer::DefinitionProvider::Files
   KINDS = { Target::SelfCall => :self_call, Target::Constant => :constant, Target::Declaration => :declaration,
             Target::DefName => :def_name }.freeze
+  # The kinds whose answers read a method's candidate set, whose taints the report counts.
+  CALL_KINDS = %i[self_call receiver_call typed_self_call].freeze
 
   module_function
 
@@ -75,9 +79,7 @@ module DefinitionCensus
   end
 
   def census(context, configuration)
-    tally = { files: 0, unparsed: 0, kinds: {}, refusals: {}, taints: Hash.new(0), closed_self_calls: 0,
-              tainted_self_calls: Hash.new(0),
-              typed_lane: Hash.new(0) }
+    tally = { files: 0, unparsed: 0, kinds: {}, refusals: {}, taints: {}, closed: Hash.new(0), tainted: {} }
     Rigor::Analysis::PathExpansion.configured_files(configuration).each do |file|
       path = File.expand_path(file)
       bytes = File.read(path)
@@ -92,24 +94,30 @@ module DefinitionCensus
 
   def file_census(tally, context, path, bytes, root)
     entry = Rigor::LanguageServer::BufferTable::Entry.new(uri: "file://#{path}", bytes: bytes, version: 1)
-    lane = Lane.new(path: path, entry: entry, root: root, buffer_table: Rigor::LanguageServer::BufferTable.new,
-                    project_context: context)
-    each_target(root, tally[:typed_lane]) { |target| count(tally, KINDS.fetch(target.class), lane.answer(target)) }
+    files = Files.new(path: path, entry: entry, buffer_table: Rigor::LanguageServer::BufferTable.new)
+    lane = Lane.new(path: path, entry: entry, root: root, files: files, project_context: context)
+    typed = TypedLane.new(path: path, entry: entry, files: files, project_context: context)
+    each_target(root) do |target|
+      result = lane.answer(target) unless target.is_a?(Target::Call)
+      next count(tally, KINDS.fetch(target.class), result) if result
+
+      count(tally, typed_kind(target), typed.answer(target.origin.fetch(0)))
+    end
   end
 
-  # Yields each syntactic target of the tree once, and counts the calls that are the typed lane's.
-  def each_target(root, typed_lane)
+  # A call with a receiver, or an implicit-self call the typed lane reads `self` for: in a block, outside a `def`,
+  # or in a `def` discovery files under no owner.
+  def typed_kind(target) = target.is_a?(Target::Call) && target.node.receiver ? :receiver_call : :typed_self_call
+
+  # Yields each target of the tree once.
+  def each_target(root)
     seen = {}
     Rigor::Source::NodeWalker.each(root) do |node|
       location = name_location(node)
       next if location.nil?
 
       target = Target.at(root, location.start_offset)
-      if target.nil?
-        typed_lane[node.receiver ? :explicit_receiver : :self_call_outside_a_def] += 1 if node.is_a?(Prism::CallNode)
-        next
-      end
-      next if seen[[target.class, target.origin]]
+      next if target.nil? || seen[[target.class, target.origin]]
 
       seen[[target.class, target.origin]] = true
       yield target
@@ -137,11 +145,15 @@ module DefinitionCensus
     end
 
     row[result.sites.size == 1 ? :single : :list] += 1
-    return unless kind == :self_call
+    count_taints(tally, kind, result) if CALL_KINDS.include?(kind)
+  end
 
-    result.tainted.each { |taint| tally[:taints][taint] += 1 }
-    tally[:tainted_self_calls][result.sites.size == 1 ? :single : :list] += 1 unless result.tainted.empty?
-    tally[:closed_self_calls] += 1 if result.closed
+  def count_taints(tally, kind, result)
+    taints = (tally[:taints][kind] ||= Hash.new(0))
+    result.tainted.each { |taint| taints[taint] += 1 }
+    tainted = (tally[:tainted][kind] ||= Hash.new(0))
+    tainted[result.sites.size == 1 ? :single : :list] += 1 unless result.tainted.empty?
+    tally[:closed][kind] += 1 if result.closed
   end
 
   def report(tally)
@@ -154,7 +166,7 @@ module DefinitionCensus
       lines << "| #{kind} | #{row[:targets]} | #{answered} | #{row[:single]} | #{row[:list]} | #{rate(answered,
                                                                                                       row[:targets])} |"
     end
-    lines.concat(refusal_lines(tally), taint_lines(tally), typed_lane_lines(tally)).join("\n")
+    lines.concat(refusal_lines(tally), *CALL_KINDS.map { |kind| taint_lines(tally, kind) }).join("\n")
   end
 
   def rate(part, whole) = whole.zero? ? "n/a" : format("%.1f%%", 100.0 * part / whole)
@@ -168,23 +180,18 @@ module DefinitionCensus
      *rows]
   end
 
-  def taint_lines(tally)
-    row = tally[:kinds][:self_call] || { single: 0, list: 0 }
+  def taint_lines(tally, kind)
+    row = tally[:kinds][kind] || { single: 0, list: 0 }
     answered = row[:single] + row[:list]
-    closed = tally[:closed_self_calls]
-    tainted = tally[:tainted_self_calls]
-    taints = Rigor::Inference::DefinerCandidates::TAINTS.map { |taint| "| `#{taint}` | #{tally[:taints][taint]} |" }
-    ["", "### Answered self calls by taint", "",
+    closed = tally[:closed][kind]
+    tainted = tally[:tainted][kind] || Hash.new(0)
+    touched = tally[:taints][kind] || Hash.new(0)
+    taints = Rigor::Inference::DefinerCandidates::TAINTS.map { |taint| "| `#{taint}` | #{touched[taint]} |" }
+    ["", "### Answered #{kind} targets by taint", "",
      "#{answered} answered; #{closed} of them read only closed sets (#{rate(closed, answered)}).",
      "#{tainted[:single] + tainted[:list]} read a tainted set: #{tainted[:list]} answer a list, " \
      "#{tainted[:single]} one location (the only candidate the project holds).",
-     "", "| Taint | Answered self calls it touched |", "| --- | ---: |", *taints]
-  end
-
-  def typed_lane_lines(tally)
-    ["", "### Not asked (the typed lane's)", "", "| Call | Count |", "| --- | ---: |",
-     "| with a receiver | #{tally[:typed_lane][:explicit_receiver]} |",
-     "| implicit self, in a block or outside a `def` | #{tally[:typed_lane][:self_call_outside_a_def]} |", ""]
+     "", "| Taint | Answered targets it touched |", "| --- | ---: |", *taints, ""]
   end
 
   def latency_report(context, configuration, options)
@@ -203,7 +210,7 @@ module DefinitionCensus
     bytes = File.read(path)
     root = Prism.parse(bytes, filepath: path, version: configuration.target_ruby).value
     calls = []
-    each_target(root, Hash.new(0)) { |target| calls << target if target.is_a?(Target::SelfCall) }
+    each_target(root) { |target| calls << target if target.is_a?(Target::SelfCall) }
     return nil if calls.empty?
 
     log = []

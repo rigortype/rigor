@@ -110,10 +110,14 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       )
     end
 
-    it "leaves a call in a block and a call with a receiver to the typed lane" do
-      expect(at("a.rb", "greet", nth: 2)).to be_nil
-      expect(at("a.rb", "greet", nth: 3)).to be_nil
-      expect(log).to eq(refusal(:no_target, "a.rb") * 2)
+    # #143 S4 — the typed lane answers them, from the typed `self` and the receiver's type.
+    it "leaves a call in a block and a call with a receiver to the typed lane, which answers them" do
+      allow(Rigor::LanguageServer::DefinitionProvider::TypedLane).to receive(:new).and_call_original
+
+      expect(at("a.rb", "greet", nth: 2)).to eq(["b.rb:1:6"])
+      expect(at("a.rb", "greet", nth: 3)).to eq(["b.rb:1:6"])
+      expect(Rigor::LanguageServer::DefinitionProvider::TypedLane).to have_received(:new).twice
+      expect(log).to be_empty
     end
 
     it "reads the buffer's unsaved bytes, and measures the answer in them" do
@@ -311,11 +315,12 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
                             "puts((B.new.run rescue $!.class))\n")).to eq("NameError\n")
     end
 
-    it "answers no Object def for a call a BasicObject proxy forwards through method_missing" do
+    # #143 S4 — the name is a closed absence on the proxy's chain, so Ruby calls its `method_missing`.
+    it "answers no Object def for a call a BasicObject proxy forwards through method_missing, but the proxy's own" do
       files = { "a.rb" => "class Proxy < BasicObject\n  def method_missing(n, *a) = 1\n  def run = greet\nend\n",
                 "b.rb" => "class Object\n  def greet = :object\nend\n" }
 
-      expect(ask(files, "greet")).to eq(:no_definer)
+      expect(ask(files, "greet")).to eq(["a.rb:2"])
     end
 
     it "still answers the class's own def, and the tail for its class object and for a module" do
@@ -507,8 +512,11 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       expect(log.last).to eq(refusal(:rbs_site_unavailable, "a.rb").fetch(0))
     end
 
-    it "logs no_target for a self call in a def discovery files under no owner, and outside the project" do
-      expect_refusal(:no_target, { "a.rb" => "def helper = 1\ndef script = helper\n" }, "helper", nth: 1)
+    # #143 S4 — the typed lane answers a self call in a `def` discovery files under no owner; a top-level `def` runs
+    # on whatever object calls it, which the typer does not model.
+    it "leaves a self call in a def discovery files under no owner to the typed lane, and logs no_target outside " \
+       "the project" do
+      expect_refusal(:unknown_self, { "a.rb" => "def helper = 1\ndef script = helper\n" }, "helper", nth: 1)
       outside = "file:///rigor-definition-lane/outside.rb"
       buffer_table.open(uri: outside, bytes: "class Lone\n  def solo = 1\n  def run = solo\nend\n", version: 1)
 
@@ -535,8 +543,9 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       )
       path = File.join(dir, "a.rb")
       entry = buffer_table.open(uri: uri("a.rb"), bytes: File.read(path), version: 1)
-      lane = described_class.new(path: path, entry: entry, root: Prism.parse(entry.bytes).value,
-                                 buffer_table: buffer_table, project_context: context)
+      files = Rigor::LanguageServer::DefinitionProvider::Files.new(path: path, entry: entry, buffer_table: buffer_table)
+      lane = described_class.new(path: path, entry: entry, root: Prism.parse(entry.bytes).value, files: files,
+                                 project_context: context)
 
       expect(lane.answer(Object.new).to_h).to include(sites: [], reason: :no_target)
     end
@@ -554,6 +563,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
   it "takes no first element of a candidate set or a site list" do
     root = File.expand_path("../../../../lib/rigor", __dir__)
     files = %w[language_server/definition_provider.rb language_server/definition_provider/syntactic_lane.rb
+               language_server/definition_provider/typed_lane.rb language_server/definition_provider/files.rb
                reflection/definition_answer.rb reflection/definition_answer/constants.rb]
     pick = /\.first\b|\.last\b|\[0\]|\[-1\]|fetch\(0\)|\.sample\b|\.take\(/
     picks = files.flat_map { |file| File.readlines(File.join(root, file)).grep_v(/^\s*#/).grep(pick) }

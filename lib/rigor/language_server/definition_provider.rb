@@ -6,20 +6,21 @@ require_relative "uri"
 require_relative "buffer_resolution"
 require_relative "line_index"
 require_relative "../reflection/local_binding"
+require_relative "definition_provider/files"
 require_relative "definition_provider/syntactic_lane"
+require_relative "definition_provider/typed_lane"
 
 module Rigor
   module LanguageServer
-    # Issues #3561 and #3563 (#143 S1, S3) — answers `textDocument/definition`.
+    # Issues #3561, #3563 and #3564 (#143 S1, S3, S4) — answers `textDocument/definition`.
     #
     # - **Locals**, parameters and block parameters, by {Reflection::LocalBinding} over the buffer's Prism tree: no
     #   discovery fold and no typing.
     # - **The syntactic lane** ({SyntacticLane}): a constant naming a class or module, a `class` / `module` header's
     #   name, a `def`'s name, and an implicit-self call written in a `def` and outside every block. It reads the
     #   request's fold view and does not type the buffer.
-    #
-    # Every other target (an explicit receiver, a call in a block) answers `null` with the reason `no_target` until
-    # the typed lane of #143 lands.
+    # - **The typed lane** ({TypedLane}): every other call, and a self call in a `def` discovery files under no
+    #   owner. It types the buffer once, through the position-index cache's entry.
     #
     # The contract is `docs/internal-spec/language-server.md` § "Definition": a list of `Location`s, or of
     # `LocationLink`s for a client that declares `textDocument.definition.linkSupport`, or `null`; every `null` is
@@ -28,7 +29,7 @@ module Rigor
       include BufferResolution
 
       # The reasons the provider can refuse with as of this slice; the closed list is the internal spec's.
-      REASONS = (%i[no_target syntax_error buffer_unsynced implicit_local unknown_self] +
+      REASONS = (%i[no_target syntax_error buffer_unsynced implicit_local unknown_self opaque_receiver generated] +
                  Reflection::DefinitionAnswer::REASONS).freeze
 
       # @param log — receives one line per `null` answer. Defaults to the server's STDERR, which editors show in their
@@ -59,9 +60,9 @@ module Rigor
         target = Target.at(parse_result.value, offset)
         return refuse(:no_target, uri) if target.nil?
 
-        lane = SyntacticLane.new(path: path, entry: entry, root: parse_result.value, buffer_table: @buffer_table,
-                                 project_context: @project_context)
-        sites(lane, lane.answer(target), name_range(line_index, *target.origin), uri, link_support)
+        files = Files.new(path: path, entry: entry, buffer_table: @buffer_table)
+        sites(files, answer(target, path, entry, parse_result.value, files, offset),
+              name_range(line_index, *target.origin), uri, link_support)
       end
 
       private
@@ -88,17 +89,27 @@ module Rigor
         }]
       end
 
+      # The syntactic lane's answer, or the typed lane's for a call that lane does not answer.
+      def answer(target, path, entry, root, files, offset)
+        unless target.is_a?(Target::Call)
+          found = SyntacticLane.new(path: path, entry: entry, root: root, files: files,
+                                    project_context: @project_context).answer(target)
+          return found if found
+        end
+        TypedLane.new(path: path, entry: entry, files: files, project_context: @project_context).answer(offset)
+      end
+
       # Every site of the lane's answer as a location, each converted against the bytes the lane read it from.
-      def sites(lane, result, origin, uri, link_support)
+      def sites(files, result, origin, uri, link_support)
         return refuse(result.reason, uri) if result.reason
 
         result.sites.map do |site|
-          target_uri = lane.uri_of(site.path)
-          selection = lane.position_range(site.path, site.selection)
+          target_uri = files.uri_of(site.path)
+          selection = files.position_range(site.path, site.selection)
           next { uri: target_uri, range: selection } unless link_support
 
           { originSelectionRange: origin, targetUri: target_uri,
-            targetRange: lane.position_range(site.path, site.range), targetSelectionRange: selection }
+            targetRange: files.position_range(site.path, site.range), targetSelectionRange: selection }
         end
       end
 

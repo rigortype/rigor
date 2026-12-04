@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "tmpdir"
+require "fileutils"
 
 # ADR-46 slice 1 — the cross-file dependency recorder. Verifies that analysing a file records the OTHER files its
 # inference read from; `Incremental.invert` builds the `dependents` index from these records and the body tier
@@ -474,6 +475,164 @@ RSpec.describe Rigor::Analysis::DependencyRecorder do
   end
 
   # #1590 — a resolution chain's filing is skipped only where every target the filing would reach already holds it.
+  # ADR-134 WD6 / I9 (#3200) — a plugin boundary row is an input of what a window computed, as an edge is: the
+  # window's read set carries it, and a replay hands it to the consumer the set is served to.
+  describe "plugin boundary rows in a capture window" do
+    let(:recorder) { described_class }
+    let(:tmpdir) { Dir.mktmpdir("rigor-recorder-boundary-spec-") }
+    let(:boundary) do
+      Rigor::Plugin::IoBoundary.new(policy: Rigor::Plugin::TrustPolicy.new(allowed_read_roots: [tmpdir]),
+                                    plugin_id: "demo")
+    end
+
+    after { FileUtils.rm_rf(tmpdir) }
+
+    def data(name)
+      File.join(tmpdir, name).tap { |path| File.write(path, name) }
+    end
+
+    def names(rows) = rows.map { |row| File.basename(row.path) }
+
+    # Two probes of one path record equal presence rows; a content row carries its recording instant.
+    it "closes every window open around a read into a read set carrying its row once" do
+      inner_set = nil
+      outer_set = nil
+      sink = []
+      Rigor::Plugin::IoBoundary.attributing(sink) do
+        recorder.record_for("/app/first.rb") do
+          _, outer_set = recorder.capture do
+            _, inner_set = recorder.capture { boundary.read_file(data("inner.txt")) }
+            2.times { boundary.file?(data("outer.txt")) }
+          end
+        end
+      end
+
+      expect(names(inner_set.boundary)).to eq(%w[inner.txt])
+      expect(names(outer_set.boundary)).to eq(%w[inner.txt outer.txt])
+      expect(outer_set.boundary).to eq(sink.uniq)
+      expect(outer_set.boundary).to be_frozen
+      expect(inner_set.reads).to be_empty
+      expect(inner_set).not_to be(recorder::EMPTY_READ_SET)
+    end
+
+    it "files the row with no sink installed, and keeps a set without one equal to an edge-only set" do
+      set = nil
+      recorder.record_for("/app/first.rb") { _, set = recorder.capture { boundary.read_file(data("read.txt")) } }
+
+      expect(names(set.boundary)).to eq(%w[read.txt])
+      expect(recorder::ReadSet.new(reads: Set[], missing: Set[]).boundary).to be(recorder::EMPTY_BOUNDARY)
+    end
+
+    # The rows held after a hit are the rows a recompute would hold (I9).
+    it "hands a replayed set's rows to the sink of the consumer it serves, once per sink" do
+      stored = nil
+      first = []
+      Rigor::Plugin::IoBoundary.attributing(first) do
+        recorder.record_for("/app/first.rb") do
+          _, stored = recorder.capture { boundary.read_file(data("read.txt")) }
+        end
+      end
+      second = []
+      Rigor::Plugin::IoBoundary.attributing(second) do
+        recorder.record_for("/app/second.rb") { 3.times { recorder.replay(stored) } }
+      end
+      third = []
+      Rigor::Plugin::IoBoundary.attributing(third) { recorder.record_for("/app/third.rb") { recorder.replay(stored) } }
+
+      expect(second).to eq(first)
+      expect(third).to eq(first)
+    end
+
+    # The accumulator's marks are per sink: a sink is not installed for an accumulator's extent.
+    it "hands the rows over to a sink installed after the consumer's accumulator took the set" do
+      stored = nil
+      recorder.record_for("/app/first.rb") { _, stored = recorder.capture { boundary.read_file(data("read.txt")) } }
+      early = []
+      late = []
+      Rigor::Plugin::IoBoundary.attributing(early) do
+        recorder.record_for("/app/second.rb") do
+          recorder.replay(stored)
+          Rigor::Plugin::IoBoundary.attributing(late) { recorder.replay(stored) }
+        end
+      end
+
+      expect(early).to eq(stored.boundary)
+      expect(late).to eq(stored.boundary)
+    end
+
+    # The sink is a thread's and an accumulator a fiber's: a hit on a fiber that records nothing still serves the
+    # consumer whose sink is installed. The same holds for a sink installed with no `record_for`.
+    it "hands a replayed set's rows to the sink from a fiber that installed no accumulator" do
+      stored = nil
+      recorder.record_for("/app/first.rb") { _, stored = recorder.capture { boundary.read_file(data("read.txt")) } }
+      inside_fiber = []
+      Rigor::Plugin::IoBoundary.attributing(inside_fiber) do
+        recorder.record_for("/app/second.rb") { Enumerator.new { |y| y << recorder.replay(stored) }.next }
+      end
+      unrecorded = []
+      Rigor::Plugin::IoBoundary.attributing(unrecorded) { recorder.replay(stored) }
+
+      expect(inside_fiber).to eq(stored.boundary)
+      expect(unrecorded).to eq(stored.boundary)
+    end
+
+    it "files a replayed set's rows into every window open around the replay" do
+      stored = nil
+      recorder.record_for("/app/first.rb") { _, stored = recorder.capture { boundary.read_file(data("read.txt")) } }
+      inner_set = nil
+      outer_set = nil
+      recorder.record_for("/app/second.rb") do
+        _, outer_set = recorder.capture do
+          _, inner_set = recorder.capture { recorder.replay(stored) }
+        end
+      end
+
+      expect(inner_set.boundary).to eq(stored.boundary)
+      expect(outer_set.boundary).to eq(stored.boundary)
+    end
+
+    it "does not withhold a plugin read from the windows around a withheld one" do
+      outer_set = nil
+      withheld = nil
+      recorder.record_for("/app/first.rb") do
+        _, outer_set = recorder.capture do
+          _, withheld = recorder.withhold do
+            recorder.read_site("/app/dep.rb:1", "Dep#x")
+            boundary.read_file(data("read.txt"))
+          end
+        end
+      end
+
+      expect(names(outer_set.boundary)).to eq(%w[read.txt])
+      expect(outer_set.reads).to be_empty # the control: the edge is withheld
+      expect(names(withheld.boundary)).to eq(%w[read.txt])
+    end
+
+    # `RbsDispatch`'s recording-mode memos serve an answer again without its window, so they keep only an answer
+    # whose window stayed empty; the control stores.
+    it "leaves an answer whose window saw only a boundary row out of a recording-mode dispatch memo" do
+      lookup = Rigor::Inference::MethodDispatcher::RbsDispatch::MethodLookup
+      memo = {}
+      recorder.record_for("/app/first.rb") do
+        lookup.send(:store_unless_recorded, memo, :read) { boundary.read_file(data("read.txt")) }
+        lookup.send(:store_unless_recorded, memo, :plain) { :answer }
+      end
+
+      expect(memo).to eq(plain: :answer)
+    end
+
+    it "files a read made inside an Enumerator into the windows of the fiber that installed the sink" do
+      set = nil
+      Rigor::Plugin::IoBoundary.attributing([]) do
+        recorder.record_for("/app/first.rb") do
+          _, set = recorder.capture { Enumerator.new { |y| y << boundary.read_file(data("read.txt")) }.next }
+        end
+      end
+
+      expect(names(set.boundary)).to eq(%w[read.txt])
+    end
+  end
+
   describe ".file_chain_once" do
     let(:recorder) { described_class }
     let(:chain) { Object.new }

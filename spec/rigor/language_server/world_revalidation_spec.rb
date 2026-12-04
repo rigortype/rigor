@@ -339,6 +339,22 @@ RSpec.describe "LSP world revalidation with no client notification" do
       expect(surveyed).to include("more", "more/deep")
     end
 
+    # A configured path that does not exist has no directory to survey; what is held is that it is absent.
+    it "rebuilds the world when a configured path that did not exist appears" do
+      later = Rigor::Configuration.new("paths" => %w[more later])
+      context = Rigor::LanguageServer::ProjectContext.new(configuration: later)
+      2.times { context.world_token }
+      environment = context.environment
+      globs = counted(Dir, :glob)
+      context.world_token
+      expect(globs.call).to eq(0)
+
+      write("later/added.rb", "class Added\nend\n")
+      context.world_token
+
+      expect(context.environment.equal?(environment)).to be(false)
+    end
+
     it "trusts no survey under cache.validation: digest" do
       strict = Rigor::Configuration.new("paths" => %w[more], "cache" => { "validation" => "digest" })
       context = Rigor::LanguageServer::ProjectContext.new(configuration: strict)

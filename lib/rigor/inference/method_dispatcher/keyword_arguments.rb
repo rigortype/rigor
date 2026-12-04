@@ -189,6 +189,18 @@ module Rigor
 
         def any_declares?(method_types) = method_types.any? { |method_type| declares?(method_type.type) }
 
+        # Issue #3651 — whether no overload of `method_types` takes `count` positional arguments. An overload with a
+        # rest parameter, or one whose parameters cannot be read, takes any count.
+        def none_takes_count?(method_types, count)
+          method_types.none? do |method_type|
+            fun = method_type.type
+            next true unless fun.respond_to?(:required_positionals)
+
+            positionals = fun.required_positionals.size + fun.optional_positionals.size + fun.trailing_positionals.size
+            fun.rest_positionals || count <= positionals
+          end
+        end
+
         # Issue #1800 — a keyword hash an overload declares and takes as its keywords is no positional argument of
         # another. Both RBS (the first overload in declared order that takes the call) and Ruby (a method that accepts
         # keywords binds `a: 1` to them) read `(a: Integer) -> Integer | (Object) -> String`'s `ob(a: 1)` as the

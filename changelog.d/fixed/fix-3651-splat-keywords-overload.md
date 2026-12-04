@@ -1,0 +1,2 @@
+- **[inference]** A call that ends in `**opts` to a method that takes no keywords selects its overload from the positional arguments alone, so `[1, 2].each.sum(0.0, **opts)` reads `Float`, as it does without `**opts`. ([#3651](https://github.com/rigortype/rigor/issues/3651))
+  - An empty `**opts` passes no argument, and a non-empty one is an error the method's own signature already reports.

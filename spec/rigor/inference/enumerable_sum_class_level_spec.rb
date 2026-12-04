@@ -38,6 +38,16 @@ RSpec.describe "Enumerable#sum's return read at class level", type: :runner do
       expect(rules(result, "flow.always-truthy-condition")).to be_empty
     end
 
+    it "reads a Float seed as Float when the call also passes **opts" do
+      # Runtime: 3.0. `sum` declares no keywords, so `**opts` reaches it as a trailing positional Hash and
+      # the seed is still the first argument.
+      result = run(<<~RUBY)
+        opts = {}
+        dump_type([1, 2].each.sum(0.0, **opts))
+      RUBY
+      expect(dumped_types(result)).to eq(["Float"])
+    end
+
     it "reads a Float seed over a bounded integer element as Float" do
       # Runtime: a Float for every ARGV, 0.0 for an empty one.
       expect(dumped_types(run("dump_type(ARGV.map(&:size).each.sum(0.0))"))).to eq(["Float"])

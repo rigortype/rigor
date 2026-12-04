@@ -5,6 +5,7 @@ require_relative "../../../rbs_extended"
 require_relative "../../rbs_type_translator"
 require_relative "../../void_origin"
 require_relative "../../optimistic_origin"
+require_relative "../argument_nodes"
 require_relative "reach"
 require_relative "type_var_binding"
 require_relative "enumerable_sum"
@@ -26,6 +27,7 @@ module Rigor
             # joined by the distribution's own rule. The return-type override (ADR-7 § "Slice 4-A/4-B") is read by the
             # caller before it builds `resolved`, so an override allocates none.
             def translate_return_type(resolved, args, block_type)
+              args = ArgumentNodes.without_unaccepted_splat_keywords(resolved.definition, resolved.call_node, args)
               reached = Reach.return_reach(resolved, args, !block_type.nil?)
               return Type::Combinator.untyped if reached.equal?(Reach::OVER_LIMIT)
               # Nothing reached: the tier declines, so a later tier, such as the project's own definition, answers.

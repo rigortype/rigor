@@ -19,6 +19,11 @@ committed, Rigor-only pinned bundle at `.github/rigor/` a documented
 channel below the version manager, and WD10 lets the VS Code extension
 install that bundle's per-user form for first-time users (landing
 with WD10); WD1 no longer rules the isolated bundle out.
+**Amended 2026-12-03 (#3632, decided by the maintainer):** the
+version-manager channel (WD2) pins only a project that runs Rigor's
+Ruby, or one its team chooses to move there; any other project pins
+with WD9's bundle; and a
+global install (WD6) is recommended only in disposable environments.
 
 ## Context
 
@@ -88,7 +93,8 @@ The recommended channels, in priority order:
 1. **Front-line — a runtime-version manager (`mise`, `asdf`).** The
    headline recommendation. A version manager provisions *both*
    Ruby 4.0 *and* a pinned `rigortype` version, per project, with no
-   `Gemfile` contamination (WD2).
+   `Gemfile` contamination, for a project that runs Rigor's Ruby
+   (WD2).
 
 2. **CI — a standalone workflow template.** A copy-pasteable
    `.github/workflows/rigor.yml` that runs Rigor in its own isolated
@@ -105,14 +111,15 @@ The recommended channels, in priority order:
    is worth a spike. Uncommitted (WD5).
 
 5. **Secondary — a pinned bundle.** A committed Rigor-only `Gemfile`
-   and lockfile at `.github/rigor/`, selected with `BUNDLE_GEMFILE`,
-   for teams that run everything through Bundler; it does not
-   provision Ruby (WD9). The VS Code extension installs a per-user
-   form of it for a first-time user (WD10).
+   and lockfile at `.github/rigor/`, selected with `BUNDLE_GEMFILE`:
+   the pin for a project on another Ruby, for asdf users and for teams
+   that run everything through Bundler; it does not provision Ruby
+   (WD9). The VS Code extension installs a per-user form of it for a
+   first-time user (WD10).
 
-6. **Retained — global `gem install rigortype`.** Kept as a
-   documented simple path for users who already have a Ruby 4.0 on
-   `PATH`, but no longer the headline (WD6).
+6. **Disposable environments — global `gem install rigortype`.**
+   For CI jobs and containers that already run Ruby 4.0, with the
+   version named (WD6).
 
 Nix (a `packages` / `apps` flake output) is retained as an
 alternative for users and CI that already run Nix and want a
@@ -155,6 +162,25 @@ has for Ruby projects, solves *both* halves of the problem:
   pins the `rigortype` version next to the Ruby version, committed to
   the repo, reproducible between local and CI, with zero `Gemfile`
   involvement.
+
+**This holds for a project that runs Rigor's Ruby, or one its team
+chooses to move there** *(amended 2026-12-03, #3632)*. A version manager keeps one
+Ruby selection per directory, so `mise use ruby@4.0` in a project on
+another Ruby replaces the project's own (measured with mise 2026.10.9:
+a directory pinned to 3.3.11 then ran 4.0.6), which is what WD1 and
+WD7 exist to prevent. And a `gem:rigortype` first installed under the
+project's Ruby fails on `required_ruby_version`. Such a project pins
+with WD9. To try Rigor without writing anything, the documented
+command is `mise install ruby@4.0`, then `MISE_RUBY_VERSION=4.0 mise x
+ruby@4.0 gem:rigortype@<version> -- rigor …`; the variable makes the
+first install use Ruby 4.0 (measured on #3632), and without the first
+line a machine with no Ruby 4.0 failed. A committed `gem:rigortype`
+line is not a pin for such a project: it records no Ruby, and
+`install_env`, a second listed Ruby and task-level `tools` did not
+supply one ([measurements](../notes/20261203-rigor-launcher-design.md)).
+
+asdf has no gem backend and records only Ruby, so its users pin
+Rigor with WD9 as well.
 
 `mise` is on a clear trajectory toward being the community-standard
 runtime/tool manager for Ruby projects, which makes it both the most
@@ -264,14 +290,17 @@ launcher script, or an AppImage / squashfs-style bundle. This is a
 genuine engineering project, not a packaging tweak; it is **queued,
 uncommitted**, with no milestone.
 
-### WD6 — Global `gem install` is retained but de-emphasised
+### WD6 — A global install is for disposable environments
 
-`gem install rigortype` stays documented as the simplest path for a
-user who already has a Ruby 4.0 on `PATH`. It is honest and useful
-for that audience, but it is no longer the headline: it provides no
-per-project version pinning (local/CI drift) and still presupposes a
-Ruby 4.0 the user mostly will not have. It sits below the
-version-manager channel in all onboarding material.
+*Amended 2026-12-03, #3632; it was "retained but de-emphasised".*
+`gem install rigortype -v <version>` and `mise use -g` are
+recommended only where the environment is thrown away: a CI job or a
+container. On a development machine they record nothing beside the
+project, so contributors and CI drift apart; `mise use -g ruby@4.0`
+also changes the user's default Ruby, and a plain RubyGems binstub
+runs under whatever `ruby` is first on `PATH`. Documented install
+commands name a version, and `spec/docs/install_version_pins_spec.rb`
+holds the named version to the release.
 
 ### WD7 — Rigor stays latest-Ruby-only; 3.3 / 3.4 support is rejected
 
@@ -326,7 +355,8 @@ line and the current version constraint, is
 [#2759](https://github.com/rigortype/rigor/issues/2759).
 
 It ranks below the version manager and above a bare `gem install`
-(WD6). What it buys: isolation from the project's bundle (Rigor's
+(WD6), and it is the per-project pin for a project the version manager
+cannot serve (WD2). What it buys: isolation from the project's bundle (Rigor's
 gems never meet the application's resolution), Dependabot updates, one
 pin read by local runs and CI alike, and a home for third-party plugin
 gems that a version manager's `gem:` backend may not load
@@ -476,7 +506,8 @@ install can then use the release lockfile).
   resolution; no Steep-in-`Gemfile`-class conflicts.
 - **Per-project reproducibility without `Gemfile` involvement.** The
   version-manager channel pins Ruby 4.0 and the `rigortype` version
-  in `mise.toml` / `.tool-versions`, committed and reproducible.
+  in `mise.toml` / `.tool-versions` for a project that runs that Ruby,
+  and WD9's bundle pins it for any other.
 - **CI is a transparent, copy-paste workflow.** A standalone
   `.github/workflows/rigor.yml` running Rigor in its own job is
   legible to any Ruby CI maintainer — no third-party action, no Nix

@@ -29,14 +29,18 @@ Gem::Specification.new do |spec|
   # only hook that reaches a Ruby-4.0 project where `bundle add` *succeeds* — there the Gemfile entry is
   # a delayed trap that surfaces at the next boot, not at install time.
   spec.post_install_message = <<~MESSAGE
-    Rigor installs as a standalone CLI, not a project dependency. Run `rigor check app lib` from your
-    project root — no `bundle exec`.
+    Rigor installs as a standalone CLI, not a dependency of your application. Run `rigor check app lib`
+    from your project root.
 
-    If this came from `bundle add rigortype` or a Gemfile entry, remove it: Rigor runs on its own Ruby
-    and analyses your project from the outside, so in a Gemfile it constrains your application's Ruby
-    and dependency resolution without giving you anything. Per-project version pinning without that
-    cost, plus every other channel, is documented in
+    If this came from `bundle add rigortype` or an entry in your application's Gemfile, remove it there:
+    Rigor runs on its own Ruby and analyses your project from the outside, so in that Gemfile it
+    constrains your application's Ruby and dependency resolution without giving you anything. A Gemfile
+    that holds only Rigor, such as .github/rigor/Gemfile, is how to pin it: keep that one and run Rigor
+    from it with `bundle exec`. Pinning and every other channel are documented in
     https://github.com/rigortype/rigor/blob/master/docs/install.md
+
+    Upgrading? What to do and which habits to change:
+    https://github.com/rigortype/rigor/blob/master/docs/UPGRADE.md
   MESSAGE
 
   spec.metadata = {
@@ -59,6 +63,7 @@ Gem::Specification.new do |spec|
       skills/*/SKILL.md
       skills/*/references/*.md
       docs/install.md
+      docs/UPGRADE.md
       docs/llms.txt
       docs/manual/**/*.md
       docs/handbook/**/*.md

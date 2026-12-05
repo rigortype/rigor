@@ -37,7 +37,8 @@ copy — just proceed. If `rigor` is not on `PATH`, this task needs it: run
 
 ## When to use
 
-- You just ran `mise use gem:rigortype` / `gem update rigortype` and want
+- You just upgraded Rigor (mise, or `bundle update rigortype` in the
+  `.github/rigor/` bundle) and want
   to understand what the new version changed about your project's
   diagnostics.
 

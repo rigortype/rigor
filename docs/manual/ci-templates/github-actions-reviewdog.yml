@@ -24,7 +24,7 @@ jobs:
           ruby-version: "4.0"
 
       # Installed standalone, never in your project's Gemfile (ADR-27).
-      - run: gem install rigortype
+      - run: gem install rigortype -v 0.4.9
 
       - uses: reviewdog/action-setup@v1
         with:

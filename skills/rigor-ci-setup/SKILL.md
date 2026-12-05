@@ -125,7 +125,7 @@ analogue of a baseline).
 
 ## Phase 3 — Pin Rigor's version (reproducible CI)
 
-The templates install the latest `rigortype` at run time. To pin it, use a
+The templates name a `rigortype` version. To keep it current, use a
 **CI-only `Gemfile`** (`.github/rigor/Gemfile`, read only by the Rigor job,
 Dependabot-updatable) or a **pinned `gem install rigortype -v "X.Y.Z"`**.
 The exact recipe (the `BUNDLE_GEMFILE` wiring, the Dependabot entry) is in

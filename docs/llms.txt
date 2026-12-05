@@ -25,6 +25,7 @@ Skill with `rigor skill <name>`. (The canonical web copy is
 
 - `install` — install Rigor (mise / asdf / gem). The one doc that precedes a
   local `rigor`, so an agent reads it from the web until Rigor is installed.
+- `upgrade` — for an existing user: what to do, which habits to change, how to move the pin.
 - `01-installation` — installation channels and the tool-not-a-library rule.
 - `02-cli-reference` — every command and flag.
 - `03-configuration` — `.rigor.yml` keys, discovery, `includes:` layering.

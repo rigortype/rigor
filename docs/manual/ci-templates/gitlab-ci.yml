@@ -8,7 +8,7 @@ rigor:
   image: ruby:4.0
   script:
     # Installed standalone, never in your project's Gemfile (ADR-27).
-    - gem install rigortype
+    - gem install rigortype -v 0.4.9
     - rigor check --format gitlab > gl-code-quality-report.json
     # Effect labels (opt-in until v0.5.0, then the default): if the project has
     # an `effects:` block and a committed .rigor-effects.yml, uncomment this to

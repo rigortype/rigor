@@ -47,19 +47,26 @@ The same prompt is available in sixteen languages in the
 
 ### The manual path: mise
 
-If you prefer to drive the setup yourself, the recommended runtime
-version manager is [`mise`](https://mise.jdx.dev/), which
-provisions both Ruby 4.0 and Rigor:
+To try Rigor in a project without changing its Ruby or any config,
+with [`mise`](https://mise.jdx.dev/) installed:
 
 ```sh
-mise use ruby@4.0
-mise use gem:rigortype
+mise install ruby@4.0
+MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.4.9 -- rigor check
+```
+
+To keep it in a project that already runs Ruby 4.0:
+
+```sh
+mise use ruby@4.0               # skip if the project already selects a 4.0
+mise use --pin gem:rigortype
 ```
 
 With mise activated in your shell, `rigor` is on your `PATH`. The
 gem is named `rigortype` (the name `rigor` was taken on RubyGems);
-the executable it installs is `rigor`. If you already have Ruby
-4.0, `gem install rigortype` works too. If the project's bundle lists `rbs`, the `rbs` that `gem:rigortype` puts on `PATH` can shadow it; see the [install guide's note on `rbs` shadowing](../install.md#case-a--mise-is-available-recommended).
+the executable it installs is `rigor`. A project on any other Ruby
+commits [a pinned bundle](../manual/01-installation.md#secondary--a-pinned-bundle)
+instead. If the project's bundle lists `rbs`, the `rbs` that `gem:rigortype` puts on `PATH` can shadow it; see the [install guide's note on `rbs` shadowing](../install.md#case-a--mise-is-available-recommended).
 
 For shell activation and shims, `asdf`, and developing inside a
 container, see [Installing Rigor](../manual/01-installation.md);

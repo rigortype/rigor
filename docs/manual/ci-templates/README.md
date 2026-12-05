@@ -38,12 +38,12 @@ is [chapter 19, "Effect labels"](../19-effect-labels.md).
 ## Other runners (generic recipe)
 
 On any CI system, the four steps are: provision Ruby 4.0, install
-`rigortype`, run `rigor check`, and (optionally) publish the report.
+a named version of `rigortype`, run `rigor check`, and (optionally) publish the report.
 
 ```sh
 # 1. Ruby 4.0 must be the active Ruby (rbenv/asdf/mise/container image).
 # 2. Install Rigor — kept out of your project's Gemfile (see ADR-27).
-gem install rigortype
+gem install rigortype -v 0.4.9
 # 3. Run it. Pick the format your platform renders, or plain text for logs.
 rigor check                           # human-readable, exit 1 on errors
 rigor check --format sarif      > rigor.sarif      # SARIF 2.1.0

@@ -53,11 +53,26 @@ conversation) in your mother tongue. Ready-made prompts in 16
 languages are in
 [Installing Rigor § Set up in your language](01-installation.md#set-up-in-your-language).
 
-Open a terminal **in your project root** and run:
+First check which Ruby your application selects (`.ruby-version`,
+`.tool-versions`, `mise.toml`, or the `Gemfile`'s `ruby` line). Most
+Rails applications run a Ruby other than 4.0. For those, do **not**
+run `mise use ruby@4.0`, which would replace the application's Ruby:
+commit [a pinned bundle](01-installation.md#secondary--a-pinned-bundle)
+instead, and read every `rigor` below as
+`BUNDLE_GEMFILE=.github/rigor/Gemfile mise exec ruby@4.0 -- bundle exec rigor`.
+To try Rigor before committing anything:
 
 ```sh
-mise use ruby@4.0
-mise use gem:rigortype
+mise install ruby@4.0
+MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.4.9 -- rigor check
+```
+
+If your application already runs Ruby 4.0, open a terminal **in your
+project root** and run:
+
+```sh
+mise use ruby@4.0               # skip if the project already selects a 4.0
+mise use --pin gem:rigortype
 ```
 
 `mise use` records the chosen versions in a `mise.toml` in the

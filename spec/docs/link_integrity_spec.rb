@@ -20,6 +20,7 @@
 # `main` branch this repository has never had. Every one of them 404ed for as long as it shipped.
 
 require "spec_helper"
+require "rigor/version"
 require "fileutils"
 require "tmpdir"
 
@@ -101,6 +102,12 @@ LINK_INTEGRITY_SELF_REF_FILES = Dir.chdir(LINK_INTEGRITY_REPO_ROOT) do
     ]
   ).grep_v(%r{\Adocs/(notes/|CHANGELOG-0\.\d+\.x\.md\z)}).sort
 end.freeze
+
+# The releases the changelogs record, and the last one cut before `docs/UPGRADE.md` existed.
+LINK_INTEGRITY_RELEASES = Dir.glob(File.expand_path("../../{CHANGELOG.md,docs/CHANGELOG-*.md}", __dir__))
+                             .flat_map { |path| File.read(path, encoding: "utf-8").scan(/^## \[(\d+\.\d+\.\d+)\]/) }
+                             .flatten.freeze
+LINK_INTEGRITY_LAST_RELEASE_WITHOUT_UPGRADE = "0.4.9"
 
 module LinkIntegrityHelpers
   # `TrackedFiles` returns byte-exact names (its own header says why), so a tracked path whose name
@@ -339,11 +346,45 @@ RSpec.describe "documentation link integrity" do
     # A tag would resolve too, and is deliberately NOT allowed: `blob/v0.4.0/…` 404s for every build made
     # between the version bump and the tag push, which is precisely the window a contributor reads these URLs
     # in. Pin to the default branch, or drop the ref entirely and use the published docs host.
+    # The one exception: `docs/UPGRADE.md` keeps only the current edition and links an earlier one at its release
+    # tag. That release must have the page (it came after `LINK_INTEGRITY_LAST_RELEASE_WITHOUT_UPGRADE`), be below
+    # `Rigor::VERSION`, so its tag is already pushed, and have a changelog heading, so it was cut at all. Tags are
+    # not consulted: a CI checkout need not have them.
+    define_method(:without_earlier_upgrade_editions) do |path, content, current: Rigor::VERSION,
+                                                         released: LINK_INTEGRITY_RELEASES|
+      next content unless path == "docs/UPGRADE.md"
+
+      content.gsub(%r{https://github\.com/rigortype/rigor/blob/v(\d+\.\d+\.\d+)/docs/UPGRADE\.md}) do |url|
+        version = Regexp.last_match(1)
+        number = Gem::Version.new(version)
+        exists = number > Gem::Version.new(LINK_INTEGRITY_LAST_RELEASE_WITHOUT_UPGRADE) &&
+                 number < Gem::Version.new(current) && released.include?(version)
+        exists ? "" : url
+      end
+    end
+
+    it "reads the released versions out of the changelogs" do
+      expect(LINK_INTEGRITY_RELEASES).to include("0.3.0", LINK_INTEGRITY_LAST_RELEASE_WITHOUT_UPGRADE)
+    end
+
+    it "excuses only an earlier edition of the upgrade page that exists" do
+      edition = ->(version) { "https://github.com/rigortype/rigor/blob/v#{version}/docs/UPGRADE.md" }
+      releases = %w[0.4.8 0.4.9 0.5.0 9.9.9]
+      rejected = %w[0.4.8 0.4.9 0.5.1 9.9.9].map { |version| edition.call(version) }
+      rejected << "https://github.com/rigortype/rigor/blob/v0.5.0/README.md"
+      content = [edition.call("0.5.0"), *rejected].join(" ")
+
+      expect(without_earlier_upgrade_editions("docs/UPGRADE.md", content, current: "9.9.9", released: releases))
+        .to eq([nil, *rejected].join(" "))
+      expect(without_earlier_upgrade_editions("README.md", content, current: "9.9.9", released: releases))
+        .to eq(content)
+    end
+
     it "all name the repository's default branch" do
       offenders = LINK_INTEGRITY_SELF_REF_FILES.filter_map do |path|
-        refs = File.read(File.join(LINK_INTEGRITY_REPO_ROOT, path), encoding: "utf-8")
-                   .scan(LINK_INTEGRITY_SELF_REF_URL).flatten.uniq
-                   .reject { |ref| ref == LINK_INTEGRITY_DEFAULT_BRANCH }
+        content = File.read(File.join(LINK_INTEGRITY_REPO_ROOT, path), encoding: "utf-8")
+        refs = without_earlier_upgrade_editions(path, content).scan(LINK_INTEGRITY_SELF_REF_URL).flatten.uniq
+                                                              .reject { |ref| ref == LINK_INTEGRITY_DEFAULT_BRANCH }
         "  → #{path}: #{refs.join(', ')}" unless refs.empty?
       end
       expect(offenders).to be_empty,

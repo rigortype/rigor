@@ -71,7 +71,7 @@ no separate gem channel.
 `Gemfile`** — install it standalone per the manual's Installing
 Rigor chapter (`rigor docs manual/01-installation`, or pre-install
 <https://github.com/rigortype/rigor/blob/master/docs/manual/01-installation.md>;
-`mise use gem:rigortype` is the recommended channel). The
+the chapter picks the channel by the Ruby the project runs). The
 project's Gemfile is untouched by this workflow.
 
 ## The template

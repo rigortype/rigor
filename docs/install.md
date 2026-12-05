@@ -10,6 +10,10 @@ skill (`rigor-project-init` for a project that has never run Rigor).
 **Do not add Rigor to the project's `Gemfile`** — Rigor is a
 standalone tool, not a library.
 
+If the project or the machine already uses Rigor, read
+[UPGRADE.md](UPGRADE.md)
+first: it lists what to change in an existing setup.
+
 **Install the latest release, not whatever is already on the
 machine.** A `rigor` already on PATH, or a version manager that
 resolves to an older release, is not a reason to stop early: Rigor
@@ -21,7 +25,25 @@ installs it and Step 3 checks it.
 
 ## Step 1 — Detect the environment
 
-Run these checks and note which tools are available:
+First find the Ruby **the project** uses: read `.ruby-version`,
+`.tool-versions`, `mise.toml` (or `.mise.toml`), the `Gemfile`'s
+`ruby` line and any `ruby-version:` in `.github/workflows/`. This
+decides how Rigor is pinned:
+
+- **The project already uses Ruby 4.0** → Case A, B or C below.
+- **The project uses any other Ruby** → Case P. Do not run `mise use
+  ruby@4.0` or anything else that changes the project's Ruby
+  selection. If the user wants that anyway, tell them first which
+  version it replaces.
+- **None of those files names a Ruby** → ask the user which Ruby the
+  project runs on. Recording `ruby = "4.0"` would move everyone who
+  works on it to 4.0, so use Case A only when they agree; otherwise
+  Case P.
+
+If `.github/rigor/Gemfile.lock` already exists, Rigor is already
+pinned: skip to Case P's "Already pinned" paragraph.
+
+Then run these checks and note which tools are available:
 
 ```sh
 which mise    # preferred — see Step 2A
@@ -46,11 +68,60 @@ guessing one.
 
 An existing `rigor` older than `<LATEST>` still goes through Step 2;
 tell the user which version they have and which you are installing.
-Then proceed to the **first** matching case below.
+Then proceed to Case P if the first check sent you there, and
+otherwise to the **first** matching case below.
 
 ---
 
 ## Step 2 — Install Ruby 4.0 and Rigor
+
+### Case P — pin Rigor in its own bundle
+
+**Already pinned** (`.github/rigor/Gemfile.lock` exists): do not
+recreate the files. Run the commands below and continue at Step 3
+with the version the lockfile names; offer an upgrade (`bundle update
+rigortype` under the same prefix) when it is older than `<LATEST>`.
+
+Otherwise pin Rigor in a bundle of its own at `.github/rigor/`. It never enters
+the application's `Gemfile` and leaves its Ruby alone. Create
+`.github/rigor/Gemfile`; write `<LATEST>`'s first two components in
+the constraint (the lockfile records the exact version):
+
+```ruby
+source "https://rubygems.org"
+ruby ">= 4.0.0", "< 4.1"
+gem "rigortype", "~> 0.4"
+```
+
+Install it under Ruby 4.0, selected on the command line:
+
+```sh
+mise install ruby@4.0
+BUNDLE_GEMFILE=.github/rigor/Gemfile mise exec ruby@4.0 -- bundle install
+BUNDLE_GEMFILE=.github/rigor/Gemfile mise exec ruby@4.0 -- bundle exec rigor --version
+```
+
+With asdf, install a 4.0.x (`asdf install ruby latest:4.0`) in place of
+the first line, and prefix the other two with
+`ASDF_RUBY_VERSION=<that version>` instead of `mise exec ruby@4.0 --`;
+with rbenv, install a 4.0.x from `rbenv install -l` in place of the
+first line and use `RBENV_VERSION=<that version>` as the prefix.
+With neither, follow Case D to install mise. Commit the `Gemfile` and
+`Gemfile.lock`.
+
+Do not pin with a `gem:rigortype` line in the project's mise config
+instead: the line records no Ruby, so a teammate's `mise install`
+fails on it. If the project already has one, tell the user, and offer
+to delete it once this bundle works. With mise, `mise prune` can
+remove the Ruby 4.0 this bundle uses, since no config file selects it;
+the first two commands above bring it back.
+
+**Wherever the rest of this guide, or a Rigor skill, says `rigor`, run
+`BUNDLE_GEMFILE=.github/rigor/Gemfile mise exec ruby@4.0 -- bundle exec rigor`**
+(or the asdf / rbenv form). Tell the user that this is the command.
+Continue at Step 3.
+
+---
 
 ### Case A — mise is available (recommended)
 
@@ -83,7 +154,8 @@ set") means mise's built-in default is in effect and you can recommend
 `<LATEST>`; a value means the user configured it, so recommend
 respecting it.
 
-Then run in the project root, with the version the user agreed to:
+Then run in the project root, with the version the user agreed to
+(skip the first command if the project already selects a Ruby 4.0):
 
 ```sh
 mise use ruby@4.0
@@ -153,44 +225,24 @@ Then re-run `rigor --version`. If it still fails, run
 
 ### Case B — asdf is available
 
-`asdf` follows the same model as mise but has no gem backend, so the
-gem is installed with `gem install` after setting the Ruby version.
-
-```sh
-asdf install ruby latest:4.0
-asdf local ruby latest:4.0
-gem install rigortype -v <LATEST>
-asdf reshim ruby
-```
-
-Verify:
-
-```sh
-rigor --version
-```
-
-Note: unlike mise, `gem install` here does not pin the version in a
-project config file. Consider switching to mise for per-project
-pinning; see <https://mise.jdx.dev/getting-started.html>.
+asdf has no gem backend, so it cannot record a Rigor version beside
+the project. Pin with the bundle from Case P, using its asdf form.
 
 ---
 
-### Case C — Ruby 4.0 is already on PATH
+### Case C — Ruby 4.0 is already on PATH, with no version manager
 
-If `ruby --version` reports `ruby 4.0.*`, install the gem directly:
+On a development machine, pin Rigor with the bundle from Case P,
+without `mise install` and the `mise exec ruby@4.0 --` prefix: `rigor` below is then
+`BUNDLE_GEMFILE=.github/rigor/Gemfile bundle exec rigor`.
+
+In a disposable environment (a CI job, a throwaway container), install
+the gem with its version:
 
 ```sh
 gem install rigortype -v <LATEST>
-```
-
-Verify:
-
-```sh
 rigor --version
 ```
-
-No version is pinned per project with this approach; a version manager
-(Case A or B) is better for shared codebases.
 
 ---
 
@@ -206,7 +258,8 @@ curl https://mise.run | sh
 ```
 
 After mise is installed and activated in your shell, come back and
-follow **Case A**.
+follow **Case A**, or **Case P** if the project selects another
+Ruby.
 
 ---
 
@@ -216,7 +269,7 @@ If none of the above is workable in your environment, you can run
 Rigor inside a Docker container:
 
 ```sh
-docker run --rm -v "$(pwd):/app" -w /app ghcr.io/rigortype/rigor:latest rigor check
+docker run --rm -v "$(pwd):/app" -w /app ghcr.io/rigortype/rigor:latest check
 ```
 
 This approach adds overhead from the container filesystem boundary
@@ -225,7 +278,7 @@ host-side Ruby 4.0 is genuinely unavailable (for example, Windows
 without WSL). For all other environments, prefer Case A–D above.
 
 With Docker there is no `rigor` on the host PATH, so Step 3 checks the
-image instead: `docker run --rm ghcr.io/rigortype/rigor:latest rigor
+image instead: `docker run --rm ghcr.io/rigortype/rigor:latest
 --version`. The image can trail RubyGems by a release; report its
 version to the user rather than treating a mismatch as a failure.
 

@@ -9,8 +9,8 @@ module Rigor
     # `rigor docs` — serve the documentation bundled with the `rigortype` gem OFFLINE (ADR-74). The skills (`rigor skill
     # <name>`) already ride in the gem; this is the doc twin, so once Rigor is installed an agent can read the guidance
     # the SKILL-driven UX routes to without the network. The canonical web copy is rigor.typedduck.fail/llms.txt; the
-    # gem ships `docs/install.md`, `docs/llms.txt`, and the full user-facing **manual** and **handbook** (the
-    # drive-Rigor chapters — the contributor-facing ADR / spec / notes corpus stays web-only).
+    # gem ships `docs/install.md`, `docs/UPGRADE.md`, `docs/llms.txt`, and the full user-facing **manual** and
+    # **handbook** (the drive-Rigor chapters — the contributor-facing ADR / spec / notes corpus stays web-only).
     #
     # Grammar (mirrors `rigor skill`): the positional slot is always a doc *name*; alternative outputs are flags, so a
     # page named `list` or `path` can never be shadowed by a verb.
@@ -33,7 +33,7 @@ module Rigor
           rigor docs --path <name>        Print the absolute path of a doc
           rigor docs --list [<category>]  List bundled docs (optionally one category)
 
-        Categories: manual, handbook (plus the top-level install guide).
+        Categories: manual, handbook (plus the top-level install and upgrade guides).
         A page is addressable by its category-qualified path
         (`handbook/03-narrowing`), its prefixed name (`03-narrowing`),
         or its short name (`narrowing`, when unique across categories).
@@ -165,13 +165,17 @@ module Rigor
       PACKAGED_CATEGORIES = %w[manual handbook].freeze
       private_constant :PACKAGED_CATEGORIES
 
+      # A document at the repository root (`CHANGELOG.md`), whose key has no `/` to tell it from a typo.
+      ROOT_DOCUMENT = /\A[A-Z][A-Z_-]*\.md\z/
+      private_constant :ROOT_DOCUMENT
+
       # A key the rendered pages hand out for a document the gem does not carry (ADR-74 ships the manual and
       # handbook; the ADR / specification / notes corpus and the repository trees stay out). The key is
       # still answerable — it names a real path — so this routes rather than failing: a reader who followed
       # `[ADR-103][adr/103-effect-labels]` out of `rigor docs` gets told where that document is, which is the
       # whole point of handing them the key instead of a dead relative path or a `master` URL.
       def unpackaged_doc(query)
-        return nil unless query.include?("/")
+        return nil unless query.include?("/") || ROOT_DOCUMENT.match?(query)
         return nil if PACKAGED_CATEGORIES.include?(query.split("/").first)
 
         path = DocLinks.repository_path(query)
@@ -184,9 +188,9 @@ module Rigor
       end
 
       # Every bundled doc, each carrying the aliases `rigor docs <name>` accepts and the category used by `--list`.
-      # `install.md` sits at the docs root (category `guide`); the rest are manual / handbook chapters.
+      # `install.md` and `UPGRADE.md` sit at the docs root (category `guide`); the rest are manual / handbook chapters.
       def discover_docs
-        paths = [File.join(DOCS_ROOT, "install.md")]
+        paths = %w[install.md UPGRADE.md].map { |name| File.join(DOCS_ROOT, name) }
         paths += RootedGlob.glob(MANUAL_ROOT, "**/*.md") # Dir.glob is already sorted
         paths += RootedGlob.glob(HANDBOOK_ROOT, "**/*.md")
         paths.select { |path| File.file?(path) }.map { |path| doc_entry(path) }
@@ -203,8 +207,9 @@ module Rigor
           relative: relative,
           path: path,
           category: category,
-          # Always-unique addresses: the `docs/`-relative path and the prefixed basename.
-          exact_aliases: [relative, base].uniq,
+          # Always-unique addresses: the `docs/`-relative path and the prefixed basename, which also answers in
+          # lower case (`rigor docs upgrade`).
+          exact_aliases: [relative, base, base.downcase].uniq,
           # The prefix-stripped short name (`narrowing`); ambiguous when two categories carry the same chapter slug
           # (`plugins`).
           short_name: short

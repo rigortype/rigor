@@ -11,10 +11,10 @@ require "rigor/language_server"
 # some of them where the legacy list diverged from the table; `spec/fixtures/object_effects/corrections.yml` records
 # each move, and a projection that answers anything but its legacy value with its corrections applied fails.
 RSpec.describe "the legacy selector lists as projections of the object-effects table (ADR-135 WD3)" do
-  FIXTURES = File.expand_path("../../fixtures/object_effects", __dir__)
+  def self.fixture(name) = YAML.safe_load_file(File.expand_path("../../fixtures/object_effects/#{name}", __dir__))
 
-  let(:legacy) { YAML.safe_load_file(File.join(FIXTURES, "legacy_constants.yml")) }
-  let(:corrections) { YAML.safe_load_file(File.join(FIXTURES, "corrections.yml")) }
+  let(:legacy) { self.class.fixture("legacy_constants.yml") }
+  let(:corrections) { self.class.fixture("corrections.yml") }
 
   def self.value_of(path)
     owner, _, name = path.rpartition("::")
@@ -60,7 +60,9 @@ RSpec.describe "the legacy selector lists as projections of the object-effects t
   end
 
   def expected(constant)
-    Array(corrections[constant]).reduce(legacy[constant]) { |value, correction| self.class.corrected(value, correction) }
+    Array(corrections[constant]).reduce(legacy[constant]) do |value, correction|
+      self.class.corrected(value, correction)
+    end
   end
 
   it "has one projection for every pinned or added constant, and pins every projection's constant" do

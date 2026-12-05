@@ -75,7 +75,6 @@ require_relative "scope_indexer/declaration_artifacts"
 require_relative "scope_indexer/mixin_effects"
 require_relative "scope_indexer/object_extension_marks"
 require_relative "scope_indexer/class_mixin_marks"
-require_relative "scope_indexer/mixin_installs"
 require_relative "scope_indexer/mixin_tables"
 require_relative "scope_indexer/census_scope"
 require_relative "scope_indexer/class_ivar_index"
@@ -1524,7 +1523,6 @@ module Rigor
         when Prism::CallNode
           census_literal_arguments(node, qualified_prefix, methods_acc) if methods_acc.mentions_refine?
           if DeclarationWalk::Rules.receiver_eval_call?(node)
-            MixinInstalls.record_computed(node, qualified_prefix, methods_acc.at(node))
             record_singleton_eval_definers(node, owner_prefix, in_singleton_class, methods_acc.at(node))
             record_constant_singleton_eval_defs(node, qualified_prefix, methods_acc.at(node))
             return walk_eval_methods_and_defs(node, qualified_prefix, in_singleton_class, methods_acc,
@@ -1988,7 +1986,6 @@ module Rigor
           end
         end
         record_computed_definer(def_node, qualified_prefix, tables, side) if definer
-        MixinInstalls.record_hook(def_node, side, qualified_prefix, tables)
         record_hook_extends(def_node, qualified_prefix, tables, side)
       end
 

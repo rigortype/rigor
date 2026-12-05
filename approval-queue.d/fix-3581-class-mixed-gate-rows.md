@@ -25,9 +25,7 @@ records per file.
 
 ## Decision
 
-Five `producers.yml` rows under `lib/rigor/inference/scope_indexer/class_mixin_marks.rb`, five under
-`lib/rigor/inference/scope_indexer/mixin_installs/scan.rb` (the allowlist walk of round 3, which resolves each
-constant a hook mixes in against the prefix its caller passes), a
+Five `producers.yml` rows under `lib/rigor/inference/scope_indexer/class_mixin_marks.rb`, a
 reflective-spelling ratchet row for `class_mixed.rb#records?` with the `DEPENDENCY_KIND` reason (its `:method`
 dependency edge kind, as `relevance.rb#project_clean?` has), and
 `lib/rigor/scope/resolution_chain/class_mixed.rb` under `discovered_parameter_envelopes` reads, justified

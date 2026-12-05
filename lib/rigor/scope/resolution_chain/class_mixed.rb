@@ -15,8 +15,8 @@ module Rigor
       # rule: a name stands unless a listed module, or an entry of its own instance chain, defines it by a project
       # record (a `def`, an existence row, a recorded visibility; a concern's `class_methods` block is recorded on the
       # concern itself) or by RBS. An entry that may put names on the class it is mixed into beyond its own methods
-      # answers every name ({.every_name?}): one with any mixin hook, a computed definer or a string eval of its body
-      # (`Inference::ScopeIndexer::MixinInstalls`), a module macro or a body call, or a rewritten or open surface. An
+      # answers every name ({.every_name?}): one with any mixin hook, a module macro or a body call, or a rewritten or
+      # open surface (a computed definer or a string eval of its body leaves the `<dynamic>` mark). An
       # external entry is read through the project module it names, if the project declares one, and otherwise
       # through RBS; one RBS does not know either answers every name. A `method_missing` adds no name (it answers only
       # names nothing defines). So `k = Page; k.prepend(Loud)` declines `greet`, which `Loud` defines, on every chain,
@@ -33,11 +33,9 @@ module Rigor
 
         OPEN_MARKS = [DiscoveryIndex::ENVELOPE_OPEN_NAMES_MARK, DiscoveryIndex::ENVELOPE_OPEN_INSTANCE_NAMES_MARK,
                       DiscoveryIndex::ENVELOPE_OPEN_SINGLETON_NAMES_MARK].freeze
-        # The entry kinds that say a module may put names on a class that mixes it in beyond its own methods: a mixin
-        # hook or a computed definer (`Inference::ScopeIndexer::MixinInstalls`), a module macro, a class-body call or
-        # a hook-block body call.
-        EVERY_KINDS = [DiscoveryIndex::ENVELOPE_HOOK_INSTALLS_KIND, DiscoveryIndex::ENVELOPE_LITERAL_DEFINES_KIND,
-                       DiscoveryIndex::ENVELOPE_COMPUTED_DEFINER_KIND, DiscoveryIndex::ENVELOPE_BODY_CALL_KIND,
+        # The entry kinds that say a module may put names on a class that mixes it in beyond its own methods: a module
+        # macro, a class-body call or a hook-block body call.
+        EVERY_KINDS = [DiscoveryIndex::ENVELOPE_COMPUTED_DEFINER_KIND, DiscoveryIndex::ENVELOPE_BODY_CALL_KIND,
                        DiscoveryIndex::ENVELOPE_HOOK_BODY_CALL_KIND].freeze
         private_constant :OPEN_MARKS, :EVERY_KINDS
 
@@ -113,11 +111,12 @@ module Rigor
           scope.discovered_parameter_envelopes[name]&.key?(DiscoveryIndex::ENVELOPE_MODULE_MARK) || false
         end
 
-        # Whether a project entry may put every name on a class that mixes it in: a mixin hook, a computed definer or a
-        # string eval of its body, a module macro or a body call ({EVERY_KINDS}), a rewritten or open surface, or a
-        # mixin hook on its singleton defined some other way (`define_singleton_method(:included) { … }`, or the
-        # instance `included` of a module it extends, which the singleton tables answer for `owner` too). Memoised per
-        # entry in the flavor's bucket.
+        # Whether a project entry may put every name on a class that mixes it in: a module macro or a body call
+        # ({EVERY_KINDS}); a rewritten or open surface, which a computed definer or a string eval of its body leaves;
+        # or a mixin hook ({DiscoveryIndex::MIXIN_HOOK_NAMES}) on its singleton, however it is defined (`def
+        # self.included`, `def Loud.included`, `define_singleton_method(:included) { … }`, a `def` in a
+        # `singleton_class.class_eval` block, or the instance `included` of a module it extends), as the singleton
+        # tables answer it. Memoised per entry in the flavor's bucket.
         def every_name?(scope, flavor, owner)
           memo = (ResolutionChain.send(:flavor_bucket, scope.discovery, flavor)[:class_mixed_every] ||= {})
           memo.fetch(owner) { memo[owner] = read_every(scope, owner, scope.discovered_parameter_envelopes[owner]) }

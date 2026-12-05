@@ -266,11 +266,8 @@ module Rigor
       # Issue #3581 — a constant write whose value may be another class or module (`K = Page`, `K = const_get(n)`,
       # `K = c ? A : B`), on each name the write can denote: a mixin on `K` may then reach a class no table names.
       ENVELOPE_CONSTANT_ALIAS_MARK = :"<constant-alias>"
-      # Issue #3581 — `[ENVELOPE_HOOK_INSTALLS_KIND, "*"]` on a module that defines a mixin hook ({MIXIN_HOOK_NAMES}),
-      # and `[ENVELOPE_LITERAL_DEFINES_KIND, "*"]` on one whose body calls a definer under a name no literal spells or a
-      # string eval (`ScopeIndexer::MixinInstalls`): either may put any name on a class that mixes the module in.
-      ENVELOPE_HOOK_INSTALLS_KIND = :hook_installs
-      ENVELOPE_LITERAL_DEFINES_KIND = :literal_defines
+      # Issue #3581 — the hooks Ruby calls on a module as it is mixed in or on a class as it is subclassed; a listed
+      # module that answers one on its singleton may put any name on a class that mixes it in (`ResolutionChain::ClassMixed`).
       MIXIN_HOOK_NAMES = %i[included extended prepended inherited append_features prepend_features extend_object].freeze
       ENVELOPE_REFINED_MARK = :"<refined>"
       # Issue #2793 — a class-body macro defines methods under names its syntax does not spell

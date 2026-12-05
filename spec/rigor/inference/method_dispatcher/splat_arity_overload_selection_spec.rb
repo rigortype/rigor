@@ -144,9 +144,10 @@ RSpec.describe "Overload selection behind a splat argument (#1801)", type: :runn
   end
 
   it "binds block parameters from the overload a splat of a known tuple selects" do
-    expect(dumped_types(<<~RUBY)).to eq(%w[String Integer])
+    expect(dumped_types(<<~RUBY)).to eq(%w[String Integer String])
       s.each_two(*[1, 2]) { |v| dump_type(v) }
       s.each_two(*[1]) { |v| dump_type(v) }
+      s.each_two(*[1], 2) { |v| dump_type(v) }
     RUBY
   end
 end

@@ -9,16 +9,47 @@ module Rigor
       class Error < StandardError
       end
 
+      class Row
+        def initialize: (owner: String, selector: Symbol, side: Symbol, facets: Hash[untyped, untyped]) -> void
+
+        # The row's values for `facet`, `[]` when the row is silent on it.
+        def values: (String facet) -> (Array[untyped] | [untyped])
+      end
+
       class Table
         def initialize: (Hash[String, untyped] raw) -> void
+
+        def row: (String klass, Symbol | String selector, ?side: Symbol) -> Row?
+
+        def selectors: (String klass, ?side: Symbol) -> Array[untyped]
+
+        private
+
+        def build_rows: (Hash[untyped, untyped] raw, Symbol side) -> Hash[untyped, untyped]
+      end
+
+      class Query
+        def initialize: (Hash[String, untyped] spec) -> void
+
+        def holds?: (Row row) -> bool
+
+        def selectors: (Table table) -> Array[untyped]
+
+        def matches?: (Table table, String klass, Symbol selector) -> bool
       end
 
       class Projection
         def initialize: (Table table, Hash[String, untyped] spec) -> void
+
+        private
+
+        def argument_indices: (String klass, Symbol selector, Symbol side) -> Array[untyped]
       end
 
       # The table in `path`, shareable across Ractors.
       def self?.load_file: (String path) -> Table
+
+      def self?.satisfies?: (Row row, Hash[String, untyped] spec) -> bool
 
       # `"1"`, `"1..2"`, `"1.."` as a Range.
       def self?.parse_arity: (String text) -> Range[Integer]

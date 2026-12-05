@@ -27,7 +27,17 @@ module Rigor
 
       # One row, resolved: the module that owns it, its selector, the side (`:instance` or `:singleton`) and its
       # facets, `{ "facet" => [values] }`.
-      Row = Data.define(:owner, :selector, :side, :facets) do
+      class Row
+        attr_reader :owner, :selector, :side, :facets
+
+        def initialize(owner:, selector:, side:, facets:)
+          @owner = owner
+          @selector = selector
+          @side = side
+          @facets = facets
+          freeze
+        end
+
         # The row's values for `facet`, always an Array (`[]` when the row is silent on it).
         def values(facet)
           value = facets[facet]
@@ -46,15 +56,15 @@ module Rigor
         attr_reader :rows, :ancestry, :projections, :positions, :samples, :generated
 
         def initialize(raw)
-          @ancestry = (raw["ancestry"] || {}).transform_values(&:freeze).freeze
+          @ancestry = build_ancestry(Hash(raw["ancestry"]))
           @rows = {
-            instance: build_rows(raw["rows"] || {}, :instance),
-            singleton: build_rows(raw["singleton_rows"] || {}, :singleton)
+            instance: build_rows(Hash(raw["rows"]), :instance),
+            singleton: build_rows(Hash(raw["singleton_rows"]), :singleton)
           }.freeze
-          @projections = (raw["projections"] || {}).transform_keys(&:to_sym).freeze
-          @positions = (raw["positions"] || {}).freeze
-          @samples = (raw["samples"] || {}).freeze
-          @generated = (raw["generated"] || {}).freeze
+          @projections = Hash(raw["projections"]).to_h { |name, spec| [String(name).to_sym, Hash(spec)] }.freeze
+          @positions = Hash(raw["positions"]).freeze
+          @samples = Hash(raw["samples"]).freeze
+          @generated = Hash(raw["generated"]).freeze
           @cache = {}
           freeze_projections
           freeze
@@ -63,20 +73,24 @@ module Rigor
         # The row `klass` answers `selector` with on `side`: its own, or the nearest one of its core ancestry.
         def row(klass, selector, side: :instance)
           table = rows.fetch(side)
+          name = selector.to_sym
           lineage(klass).each do |owner|
-            found = table.dig(owner, selector.to_sym)
-            return found if found
+            found = table.dig(owner, name)
+            return found if found.is_a?(Row)
           end
           nil
         end
 
         # The modules `klass`'s rows are looked up through, nearest first.
-        def lineage(klass) = ancestry.fetch(klass, [klass])
+        def lineage(klass)
+          found = ancestry.fetch(klass, nil)
+          found.is_a?(Array) ? found : [klass]
+        end
 
         # The selectors `klass` has a row for on `side`, its ancestry's included.
         def selectors(klass, side: :instance)
           table = rows.fetch(side)
-          lineage(klass).flat_map { |owner| (table[owner] || {}).keys }.uniq
+          lineage(klass).flat_map { |owner| table.fetch(owner, {}).keys }.uniq
         end
 
         # The frozen value the projection `name` answers ({ObjectEffects.projection}).
@@ -86,37 +100,108 @@ module Rigor
 
         private
 
+        def build_ancestry(raw)
+          raw.to_h { |klass, lineage| [String(klass), Array(lineage).map { |owner| String(owner) }.freeze] }.freeze
+        end
+
         def build_rows(raw, side)
           raw.to_h do |owner, selectors|
-            built = (selectors || {}).to_h do |selector, facets|
-              [selector.to_sym, Row.new(owner:, selector: selector.to_sym, side:, facets: (facets || {}).freeze)]
+            built = Hash(selectors).to_h do |selector, facets|
+              name = String(selector).to_sym
+              [name, Row.new(owner: String(owner), selector: name, side:, facets: Hash(facets).freeze)]
             end
-            [owner, built.freeze]
+            [String(owner), built.freeze]
           end.freeze
         end
 
         # Every projection is computed once, at load: the seams read them as constants.
         def freeze_projections
-          projections.each_key { |name| @cache[name] = Projection.new(self, projections.fetch(name)).value }
+          projections.each { |name, spec| @cache[name] = Projection.new(self, spec).value }
           @cache.freeze
         end
       end
 
-      # One projection's query, evaluated against a {Table}.
-      class Projection
+      # One (sub-)projection's query, read from its spec once: the classes it asks (`of:`), the side, `own:`, its
+      # curated `names:`, its `except:` and `plus:` rows, and its `where:`, `not:` and `only:` facets.
+      class Query
         WRITES = %w[adds removes reorders rewrites replaces reconfigures].freeze
 
+        attr_reader :classes, :side, :own, :names, :except, :plus, :where, :exclude, :only
+
+        def initialize(spec)
+          @classes = strings(spec["of"])
+          @side = String(spec.fetch("side", "instance")).to_sym
+          @own = spec["own"] == true
+          @names = spec.key?("names") ? symbols(spec["names"]) : nil
+          @except = symbols(Hash(spec["except"]).keys)
+          @plus = symbols(Hash(spec["plus"]).keys)
+          @where = facets(spec["where"])
+          @exclude = facets(spec["not"])
+          @only = facets(spec["only"])
+          freeze
+        end
+
+        # Whether `row` satisfies `where:` (each facet shares a value), `not:` (no facet shares one) and `only:`
+        # (every value of each facet is among those given; a silent facet fails).
+        def holds?(row)
+          return false unless where.all? { |facet, values| row.values(facet).intersect?(values) }
+          return false if exclude.any? { |facet, values| row.values(facet).intersect?(values) }
+
+          only.all? { |facet, values| only_values?(row.values(facet), values) } ? true : false
+        end
+
+        # The selectors the query answers on `table`, in order: its curated `names:`, or the rows of its classes
+        # that match it, with the `except:` rows removed and the `plus:` rows added.
+        def selectors(table)
+          curated = names
+          return curated if curated.is_a?(Array)
+
+          found = []
+          classes.each do |klass|
+            found.concat(table.selectors(klass, side:).select { |selector| matches?(table, klass, selector) })
+          end
+          found.uniq - except + plus
+        end
+
+        def matches?(table, klass, selector)
+          row = table.row(klass, selector, side:)
+          return false if row.nil?
+          return false if own && row.owner != klass
+
+          holds?(row)
+        end
+
+        private
+
+        # Whether `have` is a stated facet whose every value is among `allowed`.
+        def only_values?(have, allowed) = !have.empty? && (have - allowed).empty?
+
+        def strings(raw) = Array(raw).map { |item| String(item) }
+
+        def symbols(raw) = strings(raw).map(&:to_sym)
+
+        # `writes` stands for every receiver kind but `reads`.
+        def facets(raw)
+          Hash(raw).to_h do |facet, values|
+            [String(facet), Array(values).flat_map { |value| value == "writes" ? WRITES : [value] }]
+          end
+        end
+      end
+
+      # One projection's value, evaluated against a {Table}.
+      class Projection
         def initialize(table, spec)
           @table = table
           @spec = spec
+          @query = Query.new(spec)
         end
 
         def value
           case shape
-          when "set" then names_of(@spec).to_set.freeze
-          when "array" then names_of(@spec).freeze
-          when "by_class" then by_class { |spec| names_of(spec) }
-          when "by_class_set" then by_class { |spec| names_of(spec).to_set.freeze }
+          when "set" then @query.selectors(@table).to_set.freeze
+          when "array" then @query.selectors(@table).freeze
+          when "by_class" then by_class { |query| query.selectors(@table) }
+          when "by_class_set" then by_class { |query| query.selectors(@table).to_set.freeze }
           when "groups" then groups
           when "indexed" then indexed
           when "by_class_indexed" then by_class_indexed
@@ -127,56 +212,38 @@ module Rigor
 
         private
 
-        def shape = @spec.fetch("shape", "set")
+        def shape = String(@spec.fetch("shape", "set"))
 
-        def classes(spec = @spec) = Array(spec.fetch("of"))
-
-        # The selectors a (sub-)projection answers, in order: curated `names:`, or the query's answer with the
-        # `except:` rows removed and the `plus:` rows added.
-        def names_of(spec)
-          return Array(spec["names"]).map(&:to_sym) if spec.key?("names")
-
-          found = classes(spec).flat_map do |klass|
-            @table.selectors(klass, side: side(spec)).select { |selector| matches?(spec, klass, selector) }
-          end.uniq
-          found - Array(spec["except"]&.keys).map(&:to_sym) + Array(spec["plus"]&.keys).map(&:to_sym)
-        end
-
-        def side(spec) = spec.fetch("side", "instance").to_sym
-
-        def matches?(spec, klass, selector)
-          row = @table.row(klass, selector, side: side(spec))
-          return false if row.nil?
-          return false if spec["own"] && row.owner != klass
-
-          ObjectEffects.satisfies?(row, spec)
-        end
-
-        # `{ "Array" => value, … }` over `of:`, each class its own sub-query (`names:` may be keyed by class).
+        # `{ "Array" => value, … }` over `of:`, each class its own sub-query (`side:` and `names:` may be keyed by
+        # class).
         def by_class
-          classes.to_h do |klass|
-            sub = @spec.merge("of" => [klass])
-            sub = sub.merge("side" => @spec["side"].fetch(klass)) if @spec["side"].is_a?(Hash)
-            sub = sub.merge("names" => @spec["names"].fetch(klass, [])) if @spec["names"].is_a?(Hash)
-            [klass, yield(sub).freeze]
-          end.freeze
+          @query.classes.to_h { |klass| [klass, yield(Query.new(class_spec(klass))).freeze] }.freeze
+        end
+
+        def class_spec(klass)
+          spec = @spec.merge("of" => [klass])
+          sides = @spec["side"]
+          spec = spec.merge("side" => sides.fetch(klass)) if sides.is_a?(Hash)
+          names = @spec["names"]
+          spec = spec.merge("names" => names.fetch(klass, [])) if names.is_a?(Hash)
+          spec
         end
 
         # `{ group => Set }`, each group a sub-query that inherits the projection's `of:` and side.
         def groups
-          @spec.fetch("groups").to_h do |group, sub|
-            [group.to_sym, names_of(@spec.slice("of", "side").merge(sub)).to_set.freeze]
+          Hash(@spec["groups"]).to_h do |group, sub|
+            query = Query.new(@spec.slice("of", "side").merge(Hash(sub)))
+            [String(group).to_sym, query.selectors(@table).to_set.freeze]
           end.freeze
         end
 
         # `{ selector => [index, …] }`: the argument positions each matching row's result may be.
         def indexed
-          sources = Array(@spec["sources"] || [@spec])
           answer = Hash.new { |hash, key| hash[key] = [] }
-          sources.each do |source|
-            sub = @spec.slice("where", "not", "only", "own").merge(source)
-            names_of(sub).each do |selector|
-              classes(sub).each { |klass| answer[selector] |= argument_indices(klass, selector, side(sub)) }
+          Array(@spec["sources"] || [@spec]).each do |source|
+            query = Query.new(@spec.slice("where", "not", "only", "own").merge(Hash(source)))
+            query.selectors(@table).each do |selector|
+              query.classes.each { |klass| answer[selector] |= argument_indices(klass, selector, query.side) }
             end
           end
           answer.transform_values { |indices| indices.sort.freeze }.to_h.freeze
@@ -191,23 +258,23 @@ module Rigor
 
         # `{ "Array" => { selector => [type-argument position, …] } }`: the positions of the parts each row writes.
         def by_class_indexed
-          by_class do |sub|
-            klass = sub.fetch("of").first
-            map = @table.positions.fetch(klass)
-            names_of(sub).to_h do |selector|
-              parts = @table.row(klass, selector).values("parts")
-              [selector, parts.map { |part| map.fetch(part) }.sort.freeze]
+          by_class do |query|
+            klass = query.classes.first
+            map = Hash(@table.positions.fetch(klass))
+            query.selectors(@table).to_h do |selector|
+              row = @table.row(klass, selector) or raise Error, "no row for #{klass}##{selector}"
+              [selector, row.values("parts").map { |part| map.fetch(part) }.sort.freeze]
             end.freeze
           end
         end
 
         # `{ selector => Range }`: the argument counts under which each row's result is one part of the receiver.
         def arities
-          names_of(@spec).to_h do |selector|
-            arity = classes.filter_map { |klass| @table.row(klass, selector)&.facets&.fetch("part_arity", nil) }.first
-            raise Error, "no part_arity for #{selector}" if arity.nil?
+          @query.selectors(@table).to_h do |selector|
+            arity = @query.classes.filter_map { |klass| @table.row(klass, selector)&.facets&.fetch("part_arity", nil) }
+            raise Error, "no part_arity for #{selector}" if arity.empty?
 
-            [selector, ObjectEffects.parse_arity(arity.to_s)]
+            [selector, ObjectEffects.parse_arity(String(arity.first))]
           end.freeze
         end
       end
@@ -222,19 +289,8 @@ module Rigor
         Ractor.make_shareable(Table.new(Ractor.make_shareable(raw)))
       end
 
-      # Whether `row` satisfies a query's `where:` (each facet shares a value), `not:` (no facet shares one) and
-      # `only:` (every value of each facet is among those given; a silent facet fails).
-      def satisfies?(row, query)
-        (query["where"] || {}).all? { |facet, values| row.values(facet).intersect?(expand(values)) } &&
-          (query["not"] || {}).none? { |facet, values| row.values(facet).intersect?(expand(values)) } &&
-          (query["only"] || {}).all? do |facet, values|
-            have = row.values(facet)
-            !have.empty? && (have - expand(values)).empty?
-          end
-      end
-
-      # `writes` stands for every receiver kind but `reads`.
-      def expand(values) = Array(values).flat_map { |value| value == "writes" ? Projection::WRITES : [value] }
+      # Whether `row` satisfies the `where:`, `not:` and `only:` of a projection's spec ({Query#holds?}).
+      def satisfies?(row, spec) = Query.new(spec).holds?(row)
 
       # `"1"`, `"0..0"`, `"1.."`, `"1..2"` as a Range.
       def parse_arity(text)

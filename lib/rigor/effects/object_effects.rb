@@ -251,6 +251,10 @@ module Rigor
 
       # The row `klass` answers `selector` with, through its core ancestry; `nil` when the table has none.
       def row(klass, selector, side: :instance) = TABLE.row(klass, selector, side:)
+
+      # The rule for a generated method of `kind` (`attr_reader`, `struct_member_reader`, `delegator`, …): a method
+      # the project generates has no body to read, so it takes a rule rather than an empty row.
+      def generated(kind) = TABLE.generated.fetch(kind.to_s)
     end
   end
 end

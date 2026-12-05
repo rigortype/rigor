@@ -1,0 +1,1108 @@
+# The value every legacy selector list of the mutation seams held on origin/master 0b7f6f277, before ADR-135 135-S1
+# (#3559) defined each as a projection of the object-effects table (`data/effects/object_effects.yml`). Read by
+# `spec/rigor/effects/object_effects_projections_spec.rb`, which holds each constant to this value: a projection that
+# answers anything else is a behaviour change, which belongs to 135-S2.
+#
+# Each value is `set:` (a frozen Set of selectors, sorted here), `array:` (a frozen Array, in order), `hash:` (a frozen
+# Hash whose values are values of this grammar) or `range:` (a Range, as `inspect` spells it).
+Rigor::Inference::MutationWidening::ARRAY_MUTATORS:
+  set:
+  - !!str '<<'
+  - "[]="
+  - append
+  - clear
+  - collect!
+  - compact!
+  - concat
+  - delete
+  - delete_at
+  - delete_if
+  - fill
+  - filter!
+  - flatten!
+  - insert
+  - keep_if
+  - map!
+  - pop
+  - prepend
+  - push
+  - reject!
+  - replace
+  - reverse!
+  - rotate!
+  - select!
+  - shift
+  - shuffle!
+  - slice!
+  - sort!
+  - sort_by!
+  - uniq!
+  - unshift
+Rigor::Inference::MutationWidening::HASH_MUTATORS:
+  set:
+  - "[]="
+  - clear
+  - compact!
+  - delete
+  - delete_if
+  - filter!
+  - keep_if
+  - merge!
+  - reject!
+  - replace
+  - select!
+  - shift
+  - store
+  - transform_keys!
+  - transform_values!
+  - update
+Rigor::Inference::MutationWidening::NIL_REMOVERS:
+  set:
+  - clear
+  - compact!
+  - delete_if
+  - filter!
+  - keep_if
+  - pop
+  - reject!
+  - select!
+  - shift
+  - slice!
+  - subtract
+Rigor::Inference::MutationWidening::VALUE_REWRITING_MUTATORS:
+  set:
+  - "[]="
+  - collect!
+  - fill
+  - map!
+  - merge!
+  - replace
+  - store
+  - transform_values!
+  - update
+Rigor::Inference::MutationWidening::PURE_SELF_RETURNERS:
+  array:
+  - freeze
+  - dup
+  - clone
+  - itself
+Rigor::Inference::SetMutation::MUTATORS:
+  set:
+  - !!str '<<'
+  - add
+  - add?
+  - clear
+  - collect!
+  - compare_by_identity
+  - delete
+  - delete?
+  - delete_if
+  - filter!
+  - flatten!
+  - keep_if
+  - map!
+  - merge
+  - reject!
+  - replace
+  - reset
+  - select!
+  - subtract
+Rigor::Inference::SetMutation::CONTENT_ADDERS:
+  set:
+  - !!str '<<'
+  - add
+  - add?
+  - merge
+  - replace
+Rigor::Inference::StringMutation::MUTATORS:
+  set:
+  - !!str '<<'
+  - "[]="
+  - append_as_bytes
+  - bit_clear
+  - bit_flip
+  - bit_set
+  - bitwise_and!
+  - bitwise_not!
+  - bitwise_or!
+  - bitwise_xor!
+  - bytesplice
+  - capitalize!
+  - chomp!
+  - chop!
+  - clear
+  - concat
+  - delete!
+  - delete_prefix!
+  - delete_suffix!
+  - downcase!
+  - encode!
+  - force_encoding
+  - gsub!
+  - insert
+  - lstrip!
+  - next!
+  - prepend
+  - replace
+  - reverse!
+  - rstrip!
+  - scrub!
+  - setbyte
+  - slice!
+  - squeeze!
+  - strip!
+  - sub!
+  - succ!
+  - swapcase!
+  - tr!
+  - tr_s!
+  - unicode_normalize!
+  - upcase!
+Rigor::Inference::StringMutation::EMPTY_PRESERVING:
+  set:
+  - !!str '<<'
+  - append_as_bytes
+  - bit_clear
+  - bit_flip
+  - bit_set
+  - bitwise_and!
+  - bitwise_not!
+  - bitwise_or!
+  - bitwise_xor!
+  - capitalize!
+  - concat
+  - downcase!
+  - force_encoding
+  - insert
+  - next!
+  - prepend
+  - reverse!
+  - setbyte
+  - squeeze!
+  - succ!
+  - swapcase!
+  - unicode_normalize!
+  - upcase!
+Rigor::Inference::StringMutation::TRANSLATORS:
+  set:
+  - tr!
+  - tr_s!
+Rigor::Inference::HashLookupMutation::MUTATORS:
+  set:
+  - compare_by_identity
+  - default=
+  - default_proc=
+Rigor::Inference::ContentJoin::ARRAY_CONTENT_ADDERS:
+  set:
+  - !!str '<<'
+  - "[]="
+  - append
+  - concat
+  - fill
+  - insert
+  - prepend
+  - push
+  - replace
+  - unshift
+Rigor::Inference::ContentJoin::HASH_CONTENT_ADDERS:
+  set:
+  - "[]="
+  - store
+Rigor::Inference::RefinementMutation::EMPTY_PRESERVING:
+  hash:
+    Array:
+      set:
+      - !!str '<<'
+      - append
+      - collect!
+      - concat
+      - insert
+      - map!
+      - prepend
+      - push
+      - reverse!
+      - rotate!
+      - shuffle!
+      - sort!
+      - sort_by!
+      - unshift
+    Hash:
+      set:
+      - "[]="
+      - merge!
+      - store
+      - transform_keys!
+      - transform_values!
+      - update
+Rigor::Inference::RewriteMutation::REPLACED:
+  hash:
+    Array:
+      hash:
+        map!:
+          array:
+          - 0
+        collect!:
+          array:
+          - 0
+        flatten!:
+          array:
+          - 0
+        replace:
+          array:
+          - 0
+    Hash:
+      hash:
+        transform_keys!:
+          array:
+          - 0
+        transform_values!:
+          array:
+          - 1
+        replace:
+          array:
+          - 0
+          - 1
+    Set:
+      hash:
+        map!:
+          array:
+          - 0
+        collect!:
+          array:
+          - 0
+        flatten!:
+          array:
+          - 0
+        replace:
+          array:
+          - 0
+Rigor::Inference::RewriteMutation::JOINED:
+  hash:
+    Array:
+      hash:
+        fill:
+          array:
+          - 0
+    Hash:
+      hash:
+        merge!:
+          array:
+          - 0
+          - 1
+        update:
+          array:
+          - 0
+          - 1
+Rigor::Inference::RewriteMutation::TYPED_CARRIERS:
+  hash:
+    Array:
+      array:
+      - map!
+      - collect!
+      - flatten!
+    Set:
+      array:
+      - map!
+      - collect!
+Rigor::Inference::RemoverNarrowing::NIL_REJECTORS:
+  set:
+  - compact!
+Rigor::Inference::RemoverNarrowing::NIL_LITERAL_DELETERS:
+  set:
+  - delete
+  - delete?
+Rigor::Inference::RemoverNarrowing::FALSEY_KEEPERS:
+  set:
+  - delete_if
+  - reject!
+Rigor::Inference::RemoverNarrowing::TRUTHY_KEEPERS:
+  set:
+  - filter!
+  - keep_if
+  - select!
+Rigor::Inference::MutationRejoin::SYNTHESISED_REMOVERS:
+  set:
+  - clear
+  - compact!
+  - delete
+  - delete?
+  - delete_at
+  - delete_if
+  - filter!
+  - keep_if
+  - pop
+  - reject!
+  - select!
+  - shift
+  - slice!
+  - subtract
+Rigor::Inference::UnknownStoreWidening::VALUE_PRESERVING:
+  set:
+  - clear
+  - compact!
+  - delete
+  - delete_at
+  - delete_if
+  - filter!
+  - keep_if
+  - pop
+  - reject!
+  - reverse!
+  - rotate!
+  - select!
+  - shift
+  - shuffle!
+  - slice!
+  - sort!
+  - sort_by!
+  - uniq!
+Rigor::Effects::MutationClassifier::HASH_MUTATORS:
+  set:
+  - "[]="
+  - clear
+  - compact!
+  - compare_by_identity
+  - default=
+  - default_proc=
+  - delete
+  - delete_if
+  - filter!
+  - keep_if
+  - merge!
+  - rehash
+  - reject!
+  - replace
+  - select!
+  - shift
+  - store
+  - transform_keys!
+  - transform_values!
+  - update
+Rigor::Inference::UnmodelledUse::KEEPERS:
+  hash:
+    Array:
+      set:
+      - !!str '<<'
+      - "[]="
+      - append
+      - fill
+      - insert
+      - prepend
+      - push
+      - unshift
+    Hash:
+      set:
+      - "[]="
+      - default=
+      - store
+    Set:
+      set:
+      - !!str '<<'
+      - add
+      - add?
+Rigor::Inference::UnmodelledUse::OBJECT_KEEPERS:
+  set:
+  - enum_for
+  - instance_variable_set
+  - to_enum
+Rigor::Inference::ConstructionEscape::READERS:
+  hash:
+    Array:
+      set:
+      - "=="
+      - "[]"
+      - all?
+      - any?
+      - compact
+      - count
+      - dig
+      - drop
+      - dup
+      - empty?
+      - fetch
+      - filter
+      - find_index
+      - first
+      - flatten
+      - include?
+      - index
+      - join
+      - last
+      - length
+      - map
+      - max
+      - min
+      - none?
+      - reject
+      - reverse
+      - select
+      - size
+      - sort
+      - sort_by
+      - sum
+      - take
+      - to_h
+      - to_set
+      - uniq
+    Hash:
+      set:
+      - "=="
+      - "[]"
+      - any?
+      - count
+      - dig
+      - dup
+      - empty?
+      - fetch
+      - filter
+      - has_key?
+      - has_value?
+      - include?
+      - key?
+      - keys
+      - length
+      - map
+      - member?
+      - reject
+      - select
+      - size
+      - to_a
+      - value?
+      - values
+    Set:
+      set:
+      - "=="
+      - any?
+      - count
+      - dup
+      - empty?
+      - filter
+      - first
+      - include?
+      - length
+      - map
+      - member?
+      - reject
+      - select
+      - size
+      - to_a
+Rigor::Inference::ConstructionEscape::ITERATORS:
+  hash:
+    Array:
+      set:
+      - each
+      - each_index
+      - each_with_index
+      - reverse_each
+    Hash:
+      set:
+      - each
+      - each_key
+      - each_pair
+      - each_value
+      - each_with_index
+    Set:
+      set:
+      - each
+Rigor::Inference::RemoverHolderScan::SELF_CONVERSIONS:
+  array:
+  - to_a
+  - to_h
+  - to_set
+Rigor::Inference::RemoverHolderScan::IMMEDIATE_BLOCK_CALLS:
+  set:
+  - tap
+  - then
+  - yield_self
+Rigor::Inference::KeyPresenceGuard::PREDICATES:
+  set:
+  - has_key?
+  - include?
+  - key?
+  - member?
+Rigor::Inference::KeyPresenceGuard::Scan::READ_ONLY_RECEIVER_CALLS:
+  set:
+  - "!="
+  - "=="
+  - "[]"
+  - any?
+  - clone
+  - count
+  - dig
+  - dup
+  - empty?
+  - eql?
+  - equal?
+  - fetch
+  - fetch_values
+  - frozen?
+  - has_key?
+  - hash
+  - include?
+  - inspect
+  - instance_of?
+  - is_a?
+  - key?
+  - keys
+  - kind_of?
+  - length
+  - member?
+  - nil?
+  - none?
+  - respond_to?
+  - size
+  - to_a
+  - to_s
+  - values
+  - values_at
+Rigor::Inference::ElementReadWidening::ELEMENT_READERS:
+  set:
+  - "[]"
+  - dig
+  - first
+  - last
+Rigor::Inference::AliasMutationFloor::ELEMENT_READS:
+  set:
+  - "[]"
+  - dig
+  - fetch
+  - first
+  - last
+Rigor::Inference::DefReturnTyper::GUARDABLE_LOOKUPS:
+  array:
+  - "[]"
+  - first
+  - last
+  - dig
+Rigor::Inference::ScopeIndexer::MutatedElementCensus::READERS:
+  hash:
+    "[]":
+      range: 1..1
+    first:
+      range: 0..0
+    last:
+      range: 0..0
+    dig:
+      range: 1..
+    at:
+      range: 1..1
+    fetch:
+      range: 1..2
+Rigor::Effects::MemoShape::READS:
+  set:
+  - clone
+  - dup
+  - freeze
+  - frozen?
+  - hash
+  - inspect
+  - itself
+  - to_s
+  - to_str
+  - to_sym
+Rigor::Effects::LocalOwnership::COPYING_SELECTORS:
+  set:
+  - clone
+  - dup
+Rigor::Inference::StatementEvaluator::MEMO_VALUE_READERS:
+  set:
+  - "!="
+  - "=="
+  - "[]"
+  - "[]="
+  - any?
+  - class
+  - clone
+  - count
+  - delete
+  - dig
+  - dup
+  - empty?
+  - eql?
+  - equal?
+  - fetch
+  - fetch_values
+  - first
+  - frozen?
+  - has_key?
+  - has_value?
+  - hash
+  - include?
+  - inspect
+  - instance_of?
+  - is_a?
+  - join
+  - key
+  - key?
+  - keys
+  - kind_of?
+  - last
+  - length
+  - max
+  - member?
+  - min
+  - nil?
+  - none?
+  - pop
+  - respond_to?
+  - shift
+  - size
+  - store
+  - sum
+  - to_s
+  - value?
+  - values
+  - values_at
+Rigor::Inference::StatementEvaluator::MEMO_BLOCK_VALUE_DROPPING:
+  set:
+  - downto
+  - each
+  - each_byte
+  - each_char
+  - each_cons
+  - each_entry
+  - each_index
+  - each_key
+  - each_line
+  - each_pair
+  - each_slice
+  - each_value
+  - each_with_index
+  - loop
+  - reverse_each
+  - step
+  - times
+  - upto
+Rigor::Inference::MethodDispatcher::ConstantFolding::CONSTANT_SELF_RETURNERS:
+  set:
+  - clone
+  - dup
+  - freeze
+  - itself
+Rigor::Inference::CalleeWriteCensus::RECEIVER_RESULTS:
+  hash:
+    always:
+      set:
+      - "+@"
+      - capitalize
+      - clamp
+      - deconstruct
+      - deconstruct_keys
+      - extend
+      - freeze
+      - itself
+      - scrub!
+      - tap
+      - to_a
+      - to_ary
+      - to_h
+      - to_hash
+      - to_s
+      - to_set
+      - to_str
+      - unicode_normalize
+    with_block:
+      set:
+      - bytes
+      - chars
+      - codepoints
+      - combination
+      - each
+      - each_byte
+      - each_char
+      - each_codepoint
+      - each_cons
+      - each_entry
+      - each_grapheme_cluster
+      - each_index
+      - each_key
+      - each_line
+      - each_pair
+      - each_slice
+      - each_value
+      - each_with_index
+      - grapheme_clusters
+      - lines
+      - permutation
+      - product
+      - repeated_combination
+      - repeated_permutation
+      - reverse_each
+      - scan
+      - split
+      - upto
+Rigor::Inference::CalleeWriteCensus::ARGUMENT_RESULTS:
+  hash:
+    fetch:
+      array:
+      - 1
+    sum:
+      array:
+      - 0
+    tally:
+      array:
+      - 0
+    each_with_object:
+      array:
+      - 0
+    inject:
+      array:
+      - 0
+    reduce:
+      array:
+      - 0
+    clamp:
+      array:
+      - 0
+      - 1
+    Array:
+      array:
+      - 0
+    Hash:
+      array:
+      - 0
+    String:
+      array:
+      - 0
+    try_convert:
+      array:
+      - 0
+Rigor::Inference::CalleeWriteCensus::IDENTITY_RESULTS:
+  set:
+  - freeze
+  - itself
+  - tap
+Rigor::Inference::CalleeWriteCensus::CENSUS_RECEIVER_RESULTS:
+  set:
+  - freeze
+  - itself
+  - tap
+  - to_a
+  - to_h
+  - to_s
+Rigor::Inference::CalleeWriteCensus::SELF_YIELDERS:
+  set:
+  - tap
+  - then
+  - yield_self
+Rigor::Inference::CalleeWriteCensus::BLOCK_RETURNERS:
+  set:
+  - then
+  - yield_self
+Rigor::Inference::CalleeWriteCensus::MEMO_FIRST:
+  set:
+  - inject
+  - reduce
+Rigor::Inference::CalleeWriteCensus::MEMO_RETURNERS:
+  set:
+  - each_with_object
+  - inject
+  - reduce
+Rigor::Inference::CalleeWriteCensus::SLICERS:
+  set:
+  - each_cons
+  - each_slice
+Rigor::Inference::CalleeWriteCensus::ARGUMENT_COPIERS:
+  set:
+  - first
+  - last
+  - max
+  - min
+Rigor::Inference::CalleeWriteCensus::OPAQUE_ARGUMENTS:
+  set:
+  - call
+  - class_exec
+  - instance_exec
+  - module_exec
+Rigor::Inference::AliasMutationFloor::ForeignLocals::FRESH_STRING_CALLS:
+  set:
+  - "+@"
+  - clone
+  - dup
+Rigor::Inference::CensusForeignBlock::COPIES:
+  set:
+  - clone
+  - dup
+  - itself
+Rigor::Inference::StatementEvaluator::FRESH_DUPLICATORS:
+  set:
+  - clone
+  - dup
+Rigor::Inference::StatementEvaluator::FRESH_COPIERS:
+  set:
+  - "+"
+  - "-"
+  - collect
+  - map
+  - merge
+  - reject
+  - select
+Rigor::Inference::StatementEvaluator::FRESH_OPERATORS:
+  set:
+  - "+"
+  - "-"
+Rigor::Inference::StatementEvaluator::CENSUS_COPIERS:
+  set:
+  - collect_concat
+  - compact
+  - drop
+  - except
+  - filter
+  - filter_map
+  - flat_map
+  - flatten
+  - group_by
+  - inspect
+  - keys
+  - partition
+  - reverse
+  - slice
+  - sort
+  - sort_by
+  - take
+  - transform_keys
+  - transform_values
+  - uniq
+  - values
+  - zip
+Rigor::Inference::StatementEvaluator::FRESH_RESULTS:
+  set:
+  - "+"
+  - "-"
+  - clone
+  - collect
+  - dup
+  - join
+  - map
+  - merge
+  - reject
+  - select
+Rigor::Inference::StatementEvaluator::OPAQUE_SINKS:
+  set:
+  - call
+  - class_exec
+  - instance_exec
+  - module_exec
+Rigor::Inference::ReceiverAlias::ELEMENT_EXPOSING_CALLS:
+  set:
+  - clone
+  - dup
+  - each
+  - each_with_index
+  - map
+  - values
+  - with_index
+Rigor::Inference::ClosureEscapeAnalyzer::OBJECT_NON_ESCAPING:
+  array:
+  - tap
+  - then
+  - yield_self
+Rigor::Inference::ClosureEscapeAnalyzer::ENUMERABLE_NON_ESCAPING:
+  array:
+  - each
+  - reverse_each
+  - map
+  - collect
+  - flat_map
+  - collect_concat
+  - select
+  - filter
+  - reject
+  - filter_map
+  - find
+  - detect
+  - find_index
+  - find_all
+  - any?
+  - all?
+  - none?
+  - one?
+  - count
+  - tally
+  - sum
+  - inject
+  - reduce
+  - each_with_index
+  - each_with_object
+  - min_by
+  - max_by
+  - sort_by
+  - minmax_by
+  - partition
+  - group_by
+  - chunk
+  - chunk_while
+  - slice_when
+  - slice_before
+  - slice_after
+  - take_while
+  - drop_while
+  - zip
+Rigor::Inference::ClosureEscapeAnalyzer::ARRAY_EXTRA:
+  array:
+  - each_index
+  - rfind
+  - index
+  - rindex
+Rigor::Inference::ClosureEscapeAnalyzer::HASH_EXTRA:
+  array:
+  - each_pair
+  - each_key
+  - each_value
+  - transform_keys
+  - transform_values
+  - delete_if
+  - keep_if
+  - any?
+  - all?
+  - none?
+  - one?
+Rigor::Inference::ClosureEscapeAnalyzer::RANGE_EXTRA:
+  array:
+  - step
+Rigor::Inference::ClosureEscapeAnalyzer::INTEGER_EXTRA:
+  array:
+  - times
+  - upto
+  - downto
+Rigor::Inference::ClosureEscapeAnalyzer::IO_ITERATION:
+  array:
+  - each_line
+  - each
+  - each_byte
+  - each_char
+  - each_codepoint
+Rigor::Inference::ClosureEscapeAnalyzer::IO_SINGLETON_ITERATION:
+  array:
+  - foreach
+Rigor::Inference::ClosureEscapeAnalyzer::DEFERRED_ENUMERATOR_METHODS:
+  array:
+  - chunk
+  - chunk_while
+  - slice_when
+  - slice_before
+  - slice_after
+Rigor::Inference::ClosureEscapeAnalyzer::ESCAPING:
+  hash:
+    Module:
+      array:
+      - define_method
+    Class:
+      array:
+      - define_method
+    Thread:
+      array:
+      - new
+      - start
+      - fork
+    Fiber:
+      array:
+      - new
+    Proc:
+      array:
+      - new
+Rigor::Inference::BlockCallTiming::EXACTLY_ONCE_IMMEDIATE:
+  hash:
+    Kernel:
+      array:
+      - tap
+      - then
+      - yield_self
+Rigor::Inference::RefineSelf::CORE_ITERATORS:
+  set:
+  - each
+  - each_key
+  - each_pair
+  - each_value
+  - each_with_index
+  - each_with_object
+  - flat_map
+  - map
+  - reject
+  - select
+  - times
+Rigor::Inference::ExpressionTyper::BLOCK_VALUE_DISCARDING:
+  set:
+  - downto
+  - each
+  - each_byte
+  - each_char
+  - each_codepoint
+  - each_cons
+  - each_entry
+  - each_index
+  - each_key
+  - each_line
+  - each_pair
+  - each_slice
+  - each_value
+  - each_with_index
+  - each_with_object
+  - reverse_each
+  - step
+  - times
+  - upto
+Rigor::Inference::MethodDispatcher::SelfSubstitute::TYPE_PRESERVING:
+  set:
+  - clear
+  - compact!
+  - compare_by_identity
+  - delete
+  - delete_if
+  - filter!
+  - keep_if
+  - rehash
+  - reject!
+  - reset
+  - reverse!
+  - rotate!
+  - select!
+  - shuffle!
+  - sort!
+  - sort_by!
+  - subtract
+  - uniq!
+Rigor::Inference::MethodDispatcher::SelfSubstitute::ELEMENT_ADDERS:
+  set:
+  - !!str '<<'
+  - add
+  - add?
+  - append
+  - prepend
+  - push
+  - unshift
+Rigor::Inference::MethodDispatcher::SelfSubstitute::COLLECTION_ADDERS:
+  set:
+  - concat
+  - merge
+  - merge!
+  - update
+Rigor::Inference::ScopeIndexer::ARRAY_ITERATORS:
+  array:
+  - each
+  - each_with_index
+  - map
+Rigor::Inference::ScopeIndexer::HASH_ITERATORS:
+  array:
+  - each
+  - each_pair
+  - each_key
+  - each_value
+  - map
+Rigor::Inference::ScopeIndexer::MainSelfCalls::SELF_KEEPING_ITERATORS:
+  array:
+  - each
+  - each_with_index
+  - each_with_object
+  - map
+  - times
+  - upto
+  - downto
+  - tap
+  - then
+  - loop
+Rigor::Inference::ScopeIndexer::MainSelfCalls::RECEIVERLESS_ITERATORS:
+  array:
+  - tap
+  - then
+  - loop

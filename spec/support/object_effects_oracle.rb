@@ -14,7 +14,8 @@ require "timeout"
 # - reachability: whether the receiver was reachable from a result that was not the receiver ("holds self");
 # - retention: whether an argument, or the block's value, was reachable from the receiver afterwards ("kept");
 # - block: whether a block form returned before its block ran and ran it once its result was consumed
-#   ("immediate"), and whether `self` inside the block was the receiver ("rebinds self").
+#   ("immediate"), whether `self` inside the block was the receiver ("rebinds self"), and whether a truthy and a
+#   falsy block left a different result or receiver (the block's value is read, so not "discarded").
 #
 # An oracle refutes a row; none proves one. A method no sample can call (every form raised) is observed as
 # "exercised: 0", which the samples spec reads as a row whose hand claim has nothing behind it.
@@ -87,7 +88,8 @@ module ObjectEffectsOracle
 
   Observation = Struct.new(
     :exercised, :frozen_raise, :results, :argument_results, :kept_arguments, :result_kept_arguments, :kept_block_value, :block_ran,
-    :block_not_run, :block_deferred, :block_self, :emptied, :holds_self, :part, :fresh, :fresh_parts, :value,
+    :block_not_run, :block_deferred, :block_self, :block_value_used, :emptied, :holds_self, :part, :fresh,
+    :fresh_parts, :value,
     keyword_init: true
   )
 
@@ -152,6 +154,7 @@ module ObjectEffectsOracle
       exercised: 0, frozen_raise: false, results: Set.new, argument_results: Set.new, kept_arguments: false,
       result_kept_arguments: false,
       kept_block_value: false, block_ran: 0, block_not_run: 0, block_deferred: false, block_self: false,
+      block_value_used: false,
       emptied: false, holds_self: false, part: false, fresh: false, fresh_parts: false, value: false
     )
     return seen if SKIPPED.include?(name)
@@ -161,7 +164,9 @@ module ObjectEffectsOracle
         next unless answers?(make, name, owner)
 
         ARGUMENT_SHAPES.each do |shape|
-          BLOCK_FORMS.each { |block| observe_form(seen, make, name, shape, block) }
+          outcomes = BLOCK_FORMS.to_h { |block| [block, observe_form(seen, make, name, shape, block)] }
+          truthy, falsy = outcomes.values_at(:truthy, :falsy)
+          seen.block_value_used = true if truthy && falsy && truthy != falsy
         end
       end
     end
@@ -195,11 +200,14 @@ module ObjectEffectsOracle
     seen.exercised += 1
     record(seen, receiver, before, result, passed, block, marker)
     seen.emptied = true if !was_empty && receiver.respond_to?(:empty?) && receiver.empty?
-    return unless block
-
-    ran ? seen.block_ran += 1 : seen.block_not_run += 1
-    seen.block_self = true if ran && block_self.equal?(receiver)
-    seen.block_deferred = true if !ran && ran_later?(result) { ran }
+    if block
+      ran ? seen.block_ran += 1 : seen.block_not_run += 1
+      seen.block_self = true if ran && block_self.equal?(receiver)
+      seen.block_deferred = true if !ran && ran_later?(result) { ran }
+    end
+    # What the form left, compared between a truthy and a falsy block: a call whose result or receiver differs read
+    # its block's value.
+    [result.inspect, receiver.inspect]
   rescue StandardError, NotImplementedError, Timeout::Error
     nil
   ensure

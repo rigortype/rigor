@@ -1,0 +1,3 @@
+- **[inference]** A splat of a local or an array literal that holds a known number of elements now selects the method overload the spelled-out call selects, instead of joining every overload some argument count reaches. ([#3734](https://github.com/rigortype/rigor/pull/3734))
+  - `xs = [1, 2]; two(*xs)` against `(Integer, Integer) -> Integer | (String) -> String` is `Integer`, and a block's parameters bind from that overload; it was `Dynamic[Integer | String]`.
+  - An array of unknown length, a call or instance-variable operand, and an array that may hold a `Hash` keep the joined answer.

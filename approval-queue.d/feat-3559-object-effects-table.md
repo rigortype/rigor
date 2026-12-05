@@ -44,7 +44,7 @@ of each class the table rows, and a few facet values the legacy lists need and W
   list is a whitelist whose miss costs only precision; each name must hold the list's query, and `violations:`
   records where it does not: `ConstructionEscape::READERS`' blockless Enumerator forms, and
   `ENUMERABLE_NON_ESCAPING`'s `tally` and `chunk` family (#1311). 135-S2 settles each.
-- Rows cover the selectors the projections name and every method that refuses a frozen receiver: 358 instance
+- Rows cover the selectors the projections name and every method that refuses a frozen receiver: 360 instance
   and 9 singleton rows, beyond the four classes only for the block and opaque-sink lists (Integer, Range, IO,
   Module, Proc, Thread, Fiber). The oracle spec prints the rest of each class's public methods.
 - Facet values beyond WD3's table: `kept_by_result`, `removes:` qualifiers, `parts:`, `empties:`,

@@ -30,7 +30,7 @@ design + capability matrix lives in
 | `textDocument/codeAction` | [Quick fixes](#code-actions) on a Rigor diagnostic: suppress it on its line or in the file, or open its rule's documentation. On a method nothing declares, a refactoring that writes its inferred signature to `sig/`. |
 | `workspace/executeCommand` | Runs the one command the quick fixes use, `rigor.server.openRuleDocumentation`. |
 | `workspace/didChangeWatchedFiles` | Invalidates the per-session `Environment` + `Cache::Store` cache so saved files repropagate. |
-| `workspace/didChangeConfiguration` | Same — re-reads `.rigor.yml` / `Gemfile.lock` etc. — and replaces the [editor settings](#editor-settings), then re-publishes the open files with them. |
+| `workspace/didChangeConfiguration` | Replaces the [editor settings](#editor-settings), drops the same per-session cache as `didChangeWatchedFiles`, then re-publishes the open files with the new settings. It does not re-read `.rigor.yml`; the next save does. |
 | `window/showMessage` | One warning per [configuration warning](03-configuration.md) — the lines `rigor check` prints on STDERR, such as a key that has no effect or a `disable:` token that names no rule. Sent on `initialized`, and again after a save only when re-reading `.rigor.yml` changed the set of warnings. |
 | `workspace/inlayHint/refresh` | Sent, to a client that supports it, when the [inlay-hint](#inlay-hints) kinds in force change: after a `workspace/didChangeConfiguration`, or after a save re-reads `lsp.inlay_hints` in `.rigor.yml`. The editor then asks for the hints it shows again. |
 

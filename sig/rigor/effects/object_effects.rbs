@@ -21,7 +21,7 @@ module Rigor
       def self?.load_file: (String path) -> Table
 
       # `"1"`, `"1..2"`, `"1.."` as a Range.
-      def self?.parse_arity: (String text) -> Range[untyped]
+      def self?.parse_arity: (String text) -> Range[Integer]
 
       # The readers a legacy constant is defined with, one per shape of projection: the collection is known, its
       # members come from the data file.

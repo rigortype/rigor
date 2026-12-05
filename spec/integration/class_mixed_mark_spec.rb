@@ -336,6 +336,18 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
+  it "opens every name of a string `class_eval` that interpolates a `def` name it cannot read" do
+    expect(check(<<~'RUBY')).to be_empty
+      NAMES = %i[greet].freeze
+      module Tpl
+        NAMES.each { |op| class_eval("def other2 = 1; def #{op} = :loud") }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
   it "keeps folding a name an interpolated-heredoc `class_eval` does not spell" do
     expect(check(<<~'RUBY')).to eq([21])
       module Tpl

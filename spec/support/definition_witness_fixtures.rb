@@ -377,7 +377,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
         def greet = :c
       end
     RUBY
-    fixture("E2_nonconst_include_alone", <<~RUBY, expect: :refuses, note: "engine issue #3583"),
+    fixture("E2_nonconst_include_alone", <<~RUBY),
       module Polite; def greet = :polite; end
       class C
         HELPER = Polite

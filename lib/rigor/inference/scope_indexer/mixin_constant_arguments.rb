@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../../source/constant_path"
+require_relative "../../source/reflective_call"
 
 module Rigor
   module Inference
@@ -47,8 +48,7 @@ module Rigor
         DECLARATIONS = [Prism::ClassNode, Prism::ModuleNode].freeze
         BINDERS = (WRITE_NODES + DECLARATIONS).freeze
         CONSTANT_EDITS = %i[const_set remove_const].freeze
-        SEND_NAMES = %i[send public_send __send__].freeze
-        private_constant :WRITE_NODES, :DECLARATIONS, :BINDERS, :CONSTANT_EDITS, :SEND_NAMES
+        private_constant :WRITE_NODES, :DECLARATIONS, :BINDERS, :CONSTANT_EDITS
 
         # #3698's review — marks the instance side of each owner whose `:bound` side ({MixinAccumulator#bind}) lists a
         # first segment the project declares anywhere below the top level: a class, a module or a written constant
@@ -231,28 +231,27 @@ module Rigor
           literal ? [literal.to_sym] : [ANY]
         end
 
-        # The arguments after the name of a `const_set` / `remove_const` call, its own or a `send`'s; nil for any
-        # other call.
+        # The arguments a `const_set` / `remove_const` call passes, its own or those of a reflective spelling that names
+        # it by a literal (`send(:remove_const, :X)`, read through {Source::ReflectiveCall}); an empty list when a splat
+        # hides them, which reads as every name; nil for any other call.
         def edit_arguments(call)
-          arguments = call.arguments&.arguments || []
-          return arguments if CONSTANT_EDITS.include?(call.name)
+          return call.arguments&.arguments || NO_ARGUMENTS if CONSTANT_EDITS.include?(call.name)
 
-          arguments.drop(1) if SEND_NAMES.include?(call.name) && edit_literal?(arguments.first)
+          invocation = Source::ReflectiveCall.invocation(call)
+          return if invocation.nil? || !CONSTANT_EDITS.include?(invocation.method_name)
+
+          Source::ReflectiveCall.argument_nodes(invocation) || NO_ARGUMENTS
         end
 
         def name_literal(node)
           node.unescaped if node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
         end
 
-        def edit_literal?(node)
-          literal = name_literal(node)
-          !literal.nil? && CONSTANT_EDITS.any? { |name| name.name == literal }
-        end
-
         ANY = :*
         NO_ROOTS = [].freeze
         NO_DECLARATIONS = [].freeze
-        private_constant :ANY, :NO_ROOTS, :NO_DECLARATIONS
+        NO_ARGUMENTS = [].freeze
+        private_constant :ANY, :NO_ROOTS, :NO_DECLARATIONS, :NO_ARGUMENTS
       end
     end
   end

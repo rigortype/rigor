@@ -98,8 +98,7 @@ module Rigor
           # this bail: `RegularExpressionNode` carries the same latent miscount.
           return nil if pattern.extended
 
-          unconditional = unconditional_capture_groups(pattern.source)
-          names = unconditional_capture_names(pattern.source, unconditional)
+          unconditional, names = unconditional_captures(pattern.source)
           truthy, falsey = regex_match_predicate_scopes(scope, unconditional, names)
           # #164 — layer whole-receiver refinement onto the truthy edge without disturbing the
           # match-global logic above. A successful `str =~ /\A\d+\z/` proves the WHOLE string
@@ -381,8 +380,7 @@ module Rigor
           pattern = match_call_pattern(call, scope)
           return nil if pattern.nil?
 
-          groups = unconditional_capture_groups(pattern.source)
-          names = unconditional_capture_names(pattern.source, groups)
+          groups, names = unconditional_captures(pattern.source)
           [MATCH_GROUPS_KNOWN, *(groups.to_a + names.to_a).map { |key| capture_group_fact(key) }]
         end
 
@@ -434,6 +432,13 @@ module Rigor
         # `Regexp.last_match(:name)`. `$~[` cannot begin a global variable's name in Ruby source, so the slot never
         # collides with a program's own global, and `Scope#forget_match_globals` clears it with `$~`.
         def named_group_global(name) = :"$~[#{name}]"
+
+        # Issue #3735 — `[groups, names]`, {.unconditional_capture_groups} and {.unconditional_capture_names} of
+        # `source`.
+        def unconditional_captures(source)
+          groups = unconditional_capture_groups(source)
+          [groups, unconditional_capture_names(source, groups)]
+        end
 
         # Issue #3735 — the names of the named groups in `source` that every match sets: a name is vouched for when
         # any group carrying it is in `unconditional` (the Set {.unconditional_capture_groups} returns for `source`).

@@ -2849,14 +2849,17 @@ rows:
     group: correction
     route: a positional remover floors a grown synthesised carrier and takes its stored nil out
     note: "135-S2: delete_at joins pop, shift and slice! as a nil remover; the legacy list left it out"
-    mutation: ["a << (ARGV.empty? ? nil : \"b\")"]
+    mutation: ["a << nil"]
     state: withheld(grown-floor)
-    dumps: ["\"a\" | Dynamic[top] | String"]
+    dumps: ["Dynamic[top] | String"]
     program: |
-      a = Array.new(2, "a")
-      a << (ARGV.empty? ? nil : "b")
-      a.delete_at(-1)
-      dump_type(a.first)
+      def f(n)
+        a = Array.new(n, "a")
+        a << nil
+        a.delete_at(-1)
+        dump_type(a.first)
+      end
+      f(2)
   - id: correction-3719-extend-result-alias
     from: [3719]
     group: correction

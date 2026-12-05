@@ -1,4 +1,4 @@
-# A mixin call off a constant and off self outside a method body marks its module object-extended, and a marked name no module declares reads as any module
+# A mixin call off a constant and off self outside a method body marks its module object-extended, and a marked name the census binds reads as any module
 
 - **PR:** [#3697](https://github.com/rigortype/rigor/pull/3697)
 - **Issue:** [#3567](https://github.com/rigortype/rigor/issues/3567)
@@ -26,14 +26,19 @@ anywhere, and the indexer's mark is read the same way.
   bodies hold the hook parameters (`base.include(InstanceMethods)`), which #2991 already reads as a hook taint;
   marking them too would taint every concern's names in a Rails application. Outside method bodies only.
 - **Which names open everything.** Every marked name no module declares (a gem module RBS knows included), or not
-  those RBS knows, whose surface the chain already reads. Not those, and not another spelling of a marked declared
-  module (`NS::M` beside `M`, the candidates a constant written in a namespace resolves to).
+  those RBS knows, whose surface the chain already reads. The first push of the fix round read every undeclared,
+  RBS-unknown name as any module. The second review (rd, rs) found that one `logger.extend(SomeGem::TaggedLogging)`
+  in a method body, or a `config.include FactoryBot::Syntax::Methods` in a spec helper, then opened every name of
+  the project; the coordinator ruled that such a name opens only when the project could own it: a constant the
+  census binds, or whose namespace it binds. A constant path the project neither declares nor writes is a
+  library's module and opens nothing project-side.
 
 ## Decision
 
-Mark outside method bodies; read a marked name the census binds, or that no module declares, no other spelling
-names, and RBS does not know, as any module (`Inference::ObjectExtensions`, which `References::ReverseAncestry`
-reads for its mixin scan's spellings too). On the definition witness six residuals (`extend_in_a_block`,
+Mark outside method bodies; read a marked name the census binds, or one of whose namespaces it binds, or the
+indexer's `?` for an argument that names no constant, as any module (`Inference::ObjectExtensions`, which
+`References::ReverseAncestry` reads for its mixin scan's spellings too). A constant alias the census does not see
+(one written in a file the fold does not read) is not read as one. On the definition witness six residuals (`extend_in_a_block`,
 `extend_in_a_lambda`, `extend_in_define_method`, `prepend_in_a_lambda`, `prepend_through_const_get`,
 `hook_from_an_iterator`; the first five were closed and wrong) now hold Ruby's owner, and three concern fixtures included on a local or through an
 iterator or `const_get` now answer `null` (`site_unrecoverable`) instead of a list: a wrong single answer became

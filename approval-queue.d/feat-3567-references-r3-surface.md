@@ -1,4 +1,4 @@
-# references applies the any-document ContentModified rule alone, types against a two-second deadline, and reports what it leaves out once per family, token and counts
+# references applies the any-document ContentModified rule alone, types against a two-second deadline from the request's start, and reports what it leaves out once per family and token
 
 - **PR:** [#3697](https://github.com/rigortype/rigor/pull/3697)
 - **Issue:** [#3567](https://github.com/rigortype/rigor/issues/3567)
@@ -31,15 +31,19 @@ edits, is read. The issue names the cursor targets only as "the definer under th
   rows of the files left untyped read `world.incomplete` (WD4: "a budget stops"). The first push took a 100-file cap;
   the review of #3697 measured that typing still dominated (redmine `to_s` 15.6 s with 14 s typing), and the
   coordinator decided a deadline of about 2 s after the cursor's file: the answer depends on the machine's speed,
-  and the message says when the deadline cut it short.
+  and the message says when the deadline cut it short. The second review (m-C) moved the clock's start to the
+  request's: the cursor's file is always typed, every other one only within the deadline.
 - **When the message is sent.** Once per symbol and token (the first push: alternating families re-toast, and a file
-  outside `paths:` the token does not cover never re-toasts), or once per family, token and set of counts. A
-  refusal is shown too, as a short message naming its reason (review of #3697, m3).
+  outside `paths:` the token does not cover never re-toasts), once per family, token and set of counts (the fix
+  round), or once per family and token. The second review (m-B) found the counts re-toast a repeated request only
+  because the deadline cut it at another file; the coordinator chose family and token. A refusal is shown too, as
+  a short message naming its reason (review of #3697, m3).
 
 ## Decision
 
-`references` alone; the message only when something is left out, keyed per family, token and counts; a refusal's
-message; other unsaved buffers' rows as `world.unsaved`; the two targets; the two-second typing deadline. Each leaves the answer partial and labelled rather than wrong, and the rename half of WD7 lands
+`references` alone; the message only when something is left out, keyed per family and token; a refusal's
+message; other unsaved buffers' rows as `world.unsaved`; the two targets; the two-second typing deadline from the
+request's start, the cursor's file always typed. Each leaves the answer partial and labelled rather than wrong, and the rename half of WD7 lands
 with the slice whose rename reads the project.
 
 ## To undo

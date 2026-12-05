@@ -41,7 +41,15 @@ override produces (`make.label` where a subclass's `make` returns another class)
   name are still never read. `Object`, `Kernel` and `BasicObject` join `H` where the project defines the name on one,
   being every class's ancestors.
 - **An overridable receiver.** A new `site.*` code, or `site.lower-bound-receiver`, whose meaning (the receiver's
-  type is a lower bound of what runs) the shape is.
+  type is a lower bound of what runs) the shape is. How far to follow it: the receiver chain's links only (the fix
+  round), or the receiver's value through locals, parentheses, branches, the rescue modifier and the writes of an
+  instance variable in `self`'s class and its project ancestors. The second review found `x = make; x.label`,
+  `(make).label` and an ivar written from an overridden `build` still bound (x1, x2, x4); the coordinator aligned the
+  reading with #3701's: follow the value, downgrade where any written value holds a call a project descendant,
+  includer or extender may override, and downgrade too where a read cannot be followed and the receiver is typed.
+- **Visibility.** The target's own visibility (the fix round), or the first entry for the name along the receiver's
+  chain. The second review found a subclass's `private :label`, with no def of its own, read as public (v1); Ruby's
+  ZSUPER method entry is that first entry, so it is read.
 
 ## Decision
 

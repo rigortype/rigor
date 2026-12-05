@@ -724,9 +724,6 @@ RSpec.describe Rigor::References::Ledger do
           ["target = Object\ntarget::L = Loud\n", "[Item].each { |k| k.include(L) }\nItem.new.label\n"],
         "a namespace an alias binds (b2)" =>
           ["NS = Loud\n", "[Item].each { |k| k.include(NS::Inner) }\nItem.new.label\n"],
-        "an alias under nested namespaces (b2)" =>
-          ["module Outer\n  module NS\n    L = Loud\n  end\nend\n",
-           "module Outer; [Item].each { |k| k.include(NS::L) }; end\nItem.new.label\n"],
         "a const_set of a computed name (b4)" =>
           ["def alias_as(name) = Object.const_set(name, Loud)\n",
            "RSpec.configure { |c| c.include FactoryBot::Syntax::Methods }\nItem.new.label\n"]
@@ -738,6 +735,15 @@ RSpec.describe Rigor::References::Ledger do
           expect(call_at("main.rb", 5)).to eq([:call, :unresolved, "surface.incomplete-hierarchy"])
         end
       end
+    end
+
+    it "reads a spelling inside a namespace as the alias a corpus file writes under nested namespaces (b2)" do
+      project({ "main.rb" => "module Loud\n  def label = 1\nend\nItem.new.label\n",
+                "config/initializers/alias.rb" => "module Outer\n  module NS\n    L = Loud\n  end\nend\n",
+                "spec/helper.rb" => "module Outer\n  [Item].each { |k| k.include(NS::L) }\nend\n" },
+              fold: %w[item.rb main.rb])
+
+      expect(call_at("main.rb", 4)).to eq([:call, :unresolved, "surface.incomplete-hierarchy"])
     end
 
     it "proves no def on Object, Kernel or BasicObject outside the family, every class's ancestors" do

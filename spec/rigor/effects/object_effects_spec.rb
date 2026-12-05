@@ -182,6 +182,14 @@ RSpec.describe Rigor::Effects::ObjectEffects do
       expect(value).to eq(always: Set[:put, :drop, :sort, :lookup], with_block: Set[:spin])
     end
 
+    it "runs its groups on the projection's side" do
+      value = project(
+        "shape" => "groups", "of" => ["Box"], "side" => "singleton",
+        "groups" => { "built" => { "where" => { "result" => ["arg0"] } } }
+      )
+      expect(value).to eq(built: Set[:build])
+    end
+
     it "answers the argument positions a result may be, over every source" do
       value = project(
         "shape" => "indexed", "where" => { "result" => %w[arg0 arg1] },

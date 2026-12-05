@@ -1604,9 +1604,10 @@ module Rigor
       def class_mixed_key?(mark)
         index = Scope::DiscoveryIndex
         return mark.first == index::ENVELOPE_CLASS_MIXED_VIA_KIND if mark.is_a?(Array)
+        return true if mark.is_a?(Symbol) && mark.start_with?(index::ENVELOPE_CLASS_MIXED_ON_PREFIX)
 
-        [index::ENVELOPE_CLASS_MIXED_MARK, index::ENVELOPE_CLASS_MIXED_SINGLETON_MARK,
-         index::ENVELOPE_CLASS_MIXED_VIA_MARK, index::ENVELOPE_CONSTANT_ALIAS_MARK].include?(mark)
+        [index::ENVELOPE_CLASS_MIXED_MARK, index::ENVELOPE_CLASS_MIXED_VIA_MARK, index::ENVELOPE_CLASS_MIXED_ON_MARK,
+         index::ENVELOPE_CONSTANT_ALIAS_MARK].include?(mark)
       end
 
       # Whether the `:class_mixed` list may have moved: such a mark moved, or a module mark moved on a name some file,

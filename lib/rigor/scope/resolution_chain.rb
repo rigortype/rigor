@@ -1279,7 +1279,7 @@ module Rigor
 
         # Issue #3581 — a chain's linearisation carries the project-wide `:class_mixed` mark ({ClassMixed}) beside the
         # marks of its nodes; a memoised linearisation does not, so a module's sub-chain is the same either way.
-        def chain_lin(root, side) = ClassMixed.marked(lin_for(root, side), @scope, @bucket, side)
+        def chain_lin(root, side) = ClassMixed.marked(lin_for(root, side), @scope, @bucket, root, side)
 
         # The retro world, built only for a chain with exactly one skip (two or more settle to master without
         # it) and abandoned — nil, which settles to master — once it holds more than {LIMIT} project entries.

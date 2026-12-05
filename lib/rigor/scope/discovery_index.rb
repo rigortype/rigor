@@ -256,10 +256,6 @@ module Rigor
       # lists the marked names the project declares as modules (`ResolutionChain::ClassMixed`), so a read of a name one
       # of them may answer declines.
       ENVELOPE_CLASS_MIXED_MARK = :"<class-mixed>"
-      # Issue #3581 — the same on a receiver that is a singleton class (`x.singleton_class.prepend(Loud)`): it reaches
-      # the object's singleton, a class's class side at most, so only singleton-side chains list the module. The
-      # object's own reads are the object-extended mark's.
-      ENVELOPE_CLASS_MIXED_SINGLETON_MARK = :"<class-mixed-singleton>"
       # Issue #3581 — `[ENVELOPE_CLASS_MIXED_VIA_KIND, "K"]` on a module: an `include` or `prepend` on the constant
       # receiver `K` mixes it in. `ResolutionChain::ClassMixed` lists the module when `K` carries
       # {ENVELOPE_CONSTANT_ALIAS_MARK} (`K = Page; K.prepend(Loud)`).
@@ -267,6 +263,16 @@ module Rigor
       # The class mark a module carrying any `ENVELOPE_CLASS_MIXED_VIA_KIND` entry carries too, so the reader scans
       # the entries of those buckets alone.
       ENVELOPE_CLASS_MIXED_VIA_MARK = :"<class-mixed-via>"
+      # Issue #3581 — the class mark `:"<class-mixed-on:C>"` ({.class_mixed_on_mark}) on a module: an `include` or
+      # `prepend` on the singleton class of a local whose every write is `C.new(...)`
+      # (`x = Object.new; x.singleton_class.prepend(Comparable)`) mixes it into one `C` object, so
+      # `ResolutionChain::ClassMixed` lists it on `C`'s instance chain alone. The module carries
+      # `ENVELOPE_CLASS_MIXED_ON_MARK` too. Both are class marks, not `[kind, name]` entries: an entry on an RBS
+      # module's bucket (`Comparable`) would read as a project declaration of it.
+      ENVELOPE_CLASS_MIXED_ON_MARK = :"<class-mixed-on>"
+      ENVELOPE_CLASS_MIXED_ON_PREFIX = "<class-mixed-on:"
+
+      def self.class_mixed_on_mark(class_name) = :"#{ENVELOPE_CLASS_MIXED_ON_PREFIX}#{class_name}>"
       # Issue #3581 — a constant write whose value may be another class or module (`K = Page`, `K = const_get(n)`,
       # `K = c ? A : B`), on each name the write can denote: a mixin on `K` may then reach a class no table names.
       ENVELOPE_CONSTANT_ALIAS_MARK = :"<constant-alias>"

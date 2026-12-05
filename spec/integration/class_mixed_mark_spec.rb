@@ -92,8 +92,9 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     expect(check(source)).to be_empty
   end
 
-  # A mixin on `x.singleton_class` reaches a class's class side at most, never an instance chain. Ruby 4.0.5 prints
-  # `fold` for the first (`Page.cm` is `Loud#cm`) and nothing for the second (`Page#greet` answers).
+  # A mixin on `x.singleton_class` reaches what `x` holds. Ruby 4.0.5 prints `fold` for the first (`Page.cm` is
+  # `Loud#cm`) and the third (`x.greet` is `Loud#greet`), and nothing for the second: an `Object.new` local reaches
+  # one `Object`, never a `Page` (#1740's arity fixture).
   it "reads the class side as open when a local's `singleton_class` takes the prepend" do
     source = "class Page\n  def self.cm = :page\nend\nmodule Loud\n  def cm = :loud\nend\n" \
              "k = Page\nk.singleton_class.prepend(Loud)\nputs 'fold' if Page.cm == :loud\n"
@@ -104,6 +105,13 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
   it "keeps an instance read's fold when an object's `singleton_class` takes the prepend" do
     expect(check("x = Object.new\nx.singleton_class.prepend(Loud)\nputs 'fold' if Page.new.run == :loud\n"))
       .to eq([13])
+  end
+
+  it "reads the name as open on the class a local's `singleton_class` holds an object of" do
+    expect(check("x = Page.new
+x.singleton_class.prepend(Loud)
+puts 'fold' if x.greet == :loud
+")).to be_empty
   end
 
   it "keeps folding a name the mixed-in module does not define" do

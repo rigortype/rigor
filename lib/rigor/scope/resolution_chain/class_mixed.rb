@@ -41,20 +41,45 @@ module Rigor
 
         module_function
 
-        # A linearisation (`Builder#lin_for`'s `[entries, starts, classes, forks, marks, retro_ok]`) on `side` with the
-        # {.mark} among its marks.
-        def marked(lin, scope, bucket, side)
-          mixed = mark(scope, bucket, side)
+        # A linearisation (`Builder#lin_for`'s `[entries, starts, classes, forks, marks, retro_ok]`) of `root`'s
+        # `side` with the {.mark} among its marks: on an instance chain, with the modules mixed into the singleton
+        # class of a `root` object alone ({DiscoveryIndex.class_mixed_on_mark}) listed too.
+        def marked(lin, scope, bucket, root, side)
+          mixed = side == :instance ? rooted_mark(scope, bucket, root) : mark(scope, bucket)
           return lin if mixed.nil?
 
           lin.dup.tap { |copy| copy[4] = (copy[4] | [mixed]).freeze }
         end
 
-        # The {Mark}, one per discovery index, flavor and side, or nil when nothing is listed.
-        def mark(scope, bucket, side)
-          singleton = side == :singleton
-          key = singleton ? :class_mixed_singleton : :class_mixed
-          bucket.fetch(key) { bucket[key] = build(scope, singleton) }
+        # The {Mark}, one per discovery index and flavor, or nil when nothing is listed.
+        def mark(scope, bucket) = bucket.fetch(:class_mixed) { bucket[:class_mixed] = build(scope) }
+
+        # The {.mark} with the modules mixed into a `root` object's singleton class listed beside it.
+        def rooted_mark(scope, bucket, root)
+          extra = bucket.fetch(:class_mixed_on) { bucket[:class_mixed_on] = build_on(scope) }[root]
+          return mark(scope, bucket) if extra.nil?
+
+          memo = (bucket[:class_mixed_rooted] ||= {})
+          memo.fetch(root) do
+            listed = ((mark(scope, bucket)&.listed || []) | extra).sort.freeze
+            memo[root] = Mark.new(node: nil, kind: KIND, listed: listed, multi_file: false)
+          end
+        end
+
+        # `root => modules` for each listed module a `root` object's singleton class mixes in.
+        def build_on(scope)
+          on = Hash.new { |hash, key| hash[key] = [] }
+          scope.discovered_parameter_envelopes.each do |owner, entries|
+            next unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_ON_MARK)
+            next unless entries.key?(DiscoveryIndex::ENVELOPE_MODULE_MARK) || rbs_module?(scope, owner)
+
+            entries.each_key do |key|
+              next unless key.is_a?(Symbol) && key.start_with?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_ON_PREFIX)
+
+              on[key.to_s.delete_prefix(DiscoveryIndex::ENVELOPE_CLASS_MIXED_ON_PREFIX).delete_suffix(">")] << owner
+            end
+          end
+          on.to_h { |root, owners| [root, owners.uniq.freeze] }.freeze
         end
 
         # Whether the `:class_mixed` mark on `chain` is not discharged for `name`: a reader that walks the chain itself
@@ -161,14 +186,11 @@ module Rigor
           unknown
         end
 
-        # A singleton-side chain also lists a module mixed into a singleton class
-        # ({DiscoveryIndex::ENVELOPE_CLASS_MIXED_SINGLETON_MARK}); an instance-side chain does not.
-        def build(scope, singleton)
+        def build(scope)
           envelopes = scope.discovered_parameter_envelopes
           listed = []
           envelopes.each do |owner, entries|
-            next unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK) || aliased_via?(envelopes, entries) ||
-                        (singleton && entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_SINGLETON_MARK))
+            next unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK) || aliased_via?(envelopes, entries)
             next unless entries.key?(DiscoveryIndex::ENVELOPE_MODULE_MARK) || rbs_module?(scope, owner)
 
             listed << owner
@@ -193,9 +215,9 @@ module Rigor
           false
         end
 
-        private_class_method :build, :aliased_via?, :rbs_module?, :module_answers?, :resolver_admits?,
-                             :entry_answers?, :declared_module?, :every_name?, :read_every, :open_surface?, :records?,
-                             :rbs_answers?
+        private_class_method :build, :build_on, :rooted_mark, :aliased_via?, :rbs_module?, :module_answers?,
+                             :resolver_admits?, :entry_answers?, :declared_module?, :every_name?, :read_every,
+                             :open_surface?, :records?, :rbs_answers?
       end
     end
   end

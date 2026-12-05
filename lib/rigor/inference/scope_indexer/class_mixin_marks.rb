@@ -59,8 +59,11 @@ module Rigor
           receiver = node.receiver
           if constant?(receiver)
             record_via(receiver, arguments, qualified_prefix, tables)
-          elsif ObjectExtensionMarks.receiver?(receiver) && !fresh_local?(receiver, enclosing_scope(tables.root, node))
-            record_mixed(arguments, qualified_prefix, tables, receiver)
+          elsif ObjectExtensionMarks.receiver?(receiver)
+            scope = enclosing_scope(tables.root, node)
+            return if fresh_local?(receiver, scope)
+
+            record_mixed(arguments, qualified_prefix, tables, constructed_classes(receiver, scope, qualified_prefix))
           end
         end
 
@@ -75,7 +78,7 @@ module Rigor
           return unless ObjectExtensionMarks.receiver?(receiver)
           return if hook_parameter?(def_node, side, receiver) || fresh_local?(receiver, def_node)
 
-          record_mixed(arguments, qualified_prefix, tables, receiver)
+          record_mixed(arguments, qualified_prefix, tables, constructed_classes(receiver, def_node, qualified_prefix))
         end
 
         # A constant write whose value may be another class or module ({.alias_value?}) marks each name it can denote
@@ -107,14 +110,39 @@ module Rigor
           end
         end
 
-        # A receiver that is a singleton class reaches singleton-side chains only, so it takes the singleton mark.
-        def record_mixed(arguments, qualified_prefix, tables, receiver)
-          mark = if ScopeIndexer.singleton_class_of_receiver?(receiver)
-                   Scope::DiscoveryIndex::ENVELOPE_CLASS_MIXED_SINGLETON_MARK
-                 else
-                   Scope::DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK
-                 end
-          each_module_name(arguments, qualified_prefix) { |name| ScopeIndexer.record_surface_mark(tables, name, mark) }
+        # The class-mixed mark on each module, or, when the receiver is the singleton class of objects of `classes`
+        # alone, a class mark naming each such class.
+        def record_mixed(arguments, qualified_prefix, tables, classes)
+          index = Scope::DiscoveryIndex
+          each_module_name(arguments, qualified_prefix) do |name|
+            next ScopeIndexer.record_surface_mark(tables, name, index::ENVELOPE_CLASS_MIXED_MARK) unless classes
+
+            ScopeIndexer.record_surface_mark(tables, name, index::ENVELOPE_CLASS_MIXED_ON_MARK)
+            classes.each { |klass| ScopeIndexer.record_surface_mark(tables, name, index.class_mixed_on_mark(klass)) }
+          end
+        end
+
+        # The classes `receiver` reaches objects of when it is `x.singleton_class` and every write of the local `x` in
+        # `scope` is `C.new(...)` on a constant `C` other than `Class` or `Module`; nil otherwise.
+        def constructed_classes(receiver, scope, qualified_prefix)
+          return nil unless ScopeIndexer.singleton_class_of_receiver?(receiver) && scope
+
+          object = receiver.receiver
+          return nil unless object.is_a?(Prism::LocalVariableReadNode)
+
+          writes = []
+          each_write(scope, object.name, true) { |write| writes << write }
+          return nil if writes.empty? || !writes.all? { |write| constructed?(write) }
+
+          classes = writes.flat_map do |write|
+            ScopeIndexer.constant_receiver_candidates(write.value.receiver, qualified_prefix)
+          end
+          classes.empty? ? nil : classes.uniq
+        end
+
+        def constructed?(write)
+          value = write.is_a?(Prism::LocalVariableWriteNode) && write.value
+          value.is_a?(Prism::CallNode) && value.name == :new && constant?(value.receiver) && !factory?(value)
         end
 
         def record_via(receiver, arguments, qualified_prefix, tables)
@@ -196,7 +224,7 @@ module Rigor
 
         def constant?(node) = node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
         private_class_method :record_mixed, :record_via, :each_module_name, :hook_parameter?, :each_write, :fresh?,
-                             :factory?, :enclosing_scope, :constant?, :alias_value?
+                             :factory?, :constructed_classes, :constructed?, :enclosing_scope, :constant?, :alias_value?
       end
     end
   end

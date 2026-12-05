@@ -73,14 +73,7 @@ module Rigor
 
           # Issue #3651 — the argument lists a trailing `**` hash stands for on a method that declares no keywords
           # (`[[arg_types, answer], …]`): the call without it, with it as a positional `Hash`, or both.
-          class Readings
-            attr_reader :lists
-
-            def initialize(lists)
-              @lists = lists
-              freeze
-            end
-          end
+          Readings = Data.define(:lists)
 
           # Every difference between the two paths. `return` and `probe` say what each path does; `kind` and its field
           # say why the difference stands: `:drift` with its `issue`, `:design` with its `reason`, `:unclassified` with

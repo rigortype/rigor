@@ -110,10 +110,14 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       )
     end
 
-    it "leaves a call in a block and a call with a receiver to the typed lane" do
-      expect(at("a.rb", "greet", nth: 2)).to be_nil
-      expect(at("a.rb", "greet", nth: 3)).to be_nil
-      expect(log).to eq(refusal(:no_target, "a.rb") * 2)
+    # #143 S4 — the typed lane answers them, from the typed `self` and the receiver's type.
+    it "leaves a call in a block and a call with a receiver to the typed lane, which answers them" do
+      allow(Rigor::LanguageServer::DefinitionProvider::TypedLane).to receive(:new).and_call_original
+
+      expect(at("a.rb", "greet", nth: 2)).to eq(["b.rb:1:6"])
+      expect(at("a.rb", "greet", nth: 3)).to eq(["b.rb:1:6"])
+      expect(Rigor::LanguageServer::DefinitionProvider::TypedLane).to have_received(:new).twice
+      expect(log).to be_empty
     end
 
     it "reads the buffer's unsaved bytes, and measures the answer in them" do
@@ -311,7 +315,9 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
                             "puts((B.new.run rescue $!.class))\n")).to eq("NameError\n")
     end
 
-    it "answers no Object def for a call a BasicObject proxy forwards through method_missing" do
+    # #143 S4 fix round 1 — a name with no definer is never answered with the `method_missing` Ruby calls instead:
+    # a subclass's, or a gem's, may stand there.
+    it "answers no Object def for a call a BasicObject proxy forwards through method_missing, and refuses" do
       files = { "a.rb" => "class Proxy < BasicObject\n  def method_missing(n, *a) = 1\n  def run = greet\nend\n",
                 "b.rb" => "class Object\n  def greet = :object\nend\n" }
 
@@ -325,7 +331,105 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
         .to eq(["a.rb:2"])
       expect(ask({ "a.rb" => "class B < BasicObject\n  def self.run = greet\nend\n" }.merge(top), "greet"))
         .to eq(["b.rb:1"])
-      expect(ask({ "a.rb" => "module M\n  def run = greet\nend\n" }.merge(top), "greet")).to eq(["b.rb:1"])
+      # A module's instance side answers for whatever includes it, which the tables need not hold (#3564).
+      expect(ask({ "a.rb" => "module M\n  def run = greet\nend\nclass C\n  include M\nend\n" }.merge(top), "greet"))
+        .to eq(:unknown_self)
+    end
+  end
+
+  # #143 S4 (the coordinator's ruling on #3701): `self` in a `def` may be an instance of a subclass or includer of
+  # the `def`'s owner, so a self call lists what such a class defines ahead of the owner, or refuses where the
+  # objects that may run the `def` are beyond the tables. F-11 found 37 wrong single locations on Redmine before.
+  describe "a self call a subclass or an includer may override" do
+    def ask(...) = DefinitionPositionWitness.ask(...)
+
+    it "lists a subclass's override beside the owner's def, on either side" do
+      source = "class User\n  def logged? = true\n  def run = logged?\n  def self.build = make\n  " \
+               "def self.make = 1\nend\nclass AnonymousUser < User\n  def logged? = false\n  def self.make = 2\nend\n"
+
+      expect(ask(source, "logged?", nth: 1)).to eq(["a.rb:2", "a.rb:8"])
+      expect(ask(source, "make", nth: 0)).to eq(["a.rb:5", "a.rb:9"])
+    end
+
+    it "lists what an includer defines ahead of a module that extends itself, and refuses for any other module" do
+      included = "module Helper\n  def greet = 1\n  def run = greet\nend\nclass View\n  include Helper\n  " \
+                 "def greet = 2\nend\n"
+      own = "module Helper\n  extend self\n  def greet = 1\n  def run = greet\nend\nclass View\n  include Helper\n  " \
+            "def greet = 2\nend\n"
+      function = "module Helper\n  module_function\n  def greet = 1\n  def run = greet\nend\n"
+
+      expect(ask(included, "greet", nth: 1)).to eq(:unknown_self)
+      expect(ask(own, "greet", nth: 1)).to eq(["a.rb:3", "a.rb:8"])
+      expect(ask(function, "greet", nth: 1)).to eq(["a.rb:3"])
+    end
+
+    # The coordinator's ruling in fix round 1 of #3701: a module's instance side runs on whatever includes it, and
+    # the tables need not hold that class (a Rails helper, a concern a test class includes, a module mixed into a
+    # gem's class or into `Object`).
+    it "refuses as unknown_self in a module's instance method, whichever classes the tables say include it" do
+      lone = "module Helper\n  def greet = 1\n  def run = greet\nend\n"
+      included = "#{lone}class C\n  include Helper\nend\n"
+      extended = "#{lone}class C\n  extend Helper\nend\n"
+      gem_class = "#{lone}class Object\n  include Helper\nend\n"
+
+      expect([lone, included, extended, gem_class].map { |source| ask(source, "greet", nth: 1) })
+        .to all(eq(:unknown_self))
+    end
+
+    it "refuses as site_unrecoverable where a subclass defines names no table reads" do
+      source = "class Base\n  def greet = 1\n  def run = greet\nend\nclass Sub < Base\n  " \
+               "%i[greet].each { |n| define_method(n) { 2 } }\nend\n"
+
+      expect(ask(source, "greet", nth: 1)).to eq(:site_unrecoverable)
+      expect(ask(source.sub("%i[greet].each { |n| define_method(n) { 2 } }", "def other = 2"), "greet", nth: 1))
+        .to eq(["a.rb:2"])
+    end
+
+    # Fix round 2 of #3701: a module the tables cannot name, mixed into a class, may stand ahead of any method of the
+    # objects whose chain holds that class.
+    it "refuses where an ancestor, the class or a subclass mixes in a module no source declares, and nowhere else" do
+      loud = "module Loud\n  def greet = 2\nend\nL = Loud\n"
+      base = "class Base\n  def greet = 1\n  def run = greet\nend\n" \
+             "class Other\n  def greet = 3\n  def run = greet\nend\n"
+      rooted = "#{loud}class Root\n  def initialize = extend(L)\nend\n#{base.sub('class Base', 'class Base < Root')}"
+      subclassed = "#{loud}#{base}class Sub < Base\n  def initialize = extend(L)\nend\n"
+      own = "#{loud}#{base}class Base\n  def initialize = extend(L)\nend\n"
+
+      expect([own, subclassed, rooted].map { |source| ask(source, "greet", nth: 2) }).to all(eq(:unknown_self))
+      # The unrelated class answers; the object-extension taint lists the extended module beside its def.
+      expect(ask(subclassed, "greet", nth: 4)).to eq(["a.rb:2", "a.rb:10"])
+      # A module RBS knows, and a project module named under the nesting it is read in, are placed.
+      placed = "#{subclassed}module Outer\n  module Helper\n  end\n  class Box\n    include Helper\n    " \
+               "include Comparable\n    def greet = 4\n    def run = greet\n  end\nend\n"
+      expect(ask(placed, "greet", nth: -1)).to eq(["a.rb:2", "a.rb:22"])
+    end
+
+    # (h11) The other files are read for the Ruby the project targets: `h[0, k: 1] = 2` parses for 3.3 only.
+    it "reads a file the fold does not read for the configured target_ruby" do
+      files = { "lib/tag.rb" => "class Tag\n  def render_all = render\n  def render = 'tag'\nend\n",
+                "test/legacy_test.rb" => "class Legacy < Tag\n  def render = 'legacy'\nend\n" \
+                                         "h = {}\nh[0, k: 1] = 2 if false\n" }
+
+      expect(ask(files, "render", nth: 1, paths: ["lib"], config: "target_ruby: \"3.3\"\n")).to eq(:unknown_self)
+    end
+
+    it "refuses as unknown_self where a file the fold does not read spells the name and the class" do
+      source = "class Base\n  def greet = 1\n  def run = greet\nend\n"
+      test = "class FakeBase < Base\n  def greet = 2\nend\n"
+      unrelated = "class Other\n  def greet = 2\nend\n"
+
+      in_lib = lambda do |other, at = "test/a_test.rb"|
+        ask({ "lib/a.rb" => source, at => other }, "greet", nth: 1, paths: ["lib"])
+      end
+
+      expect(in_lib.call(test)).to eq(:unknown_self)
+      expect(in_lib.call(unrelated)).to eq(["lib/a.rb:2"])
+      expect(in_lib.call("class Other < Base\nend\n")).to eq(["lib/a.rb:2"])
+      expect(in_lib.call(test, "vendor/bundle/gem.rb")).to eq(["lib/a.rb:2"])
+      # A file that names only a project subclass of the class.
+      with_sub = { "lib/a.rb" => "#{source}class Sub < Base\nend\n",
+                   "db/deep.rb" => "class Deep < Sub\n  def greet = 3\nend\n" }
+      expect(ask(with_sub, "greet", nth: 1, paths: ["lib"])).to eq(:unknown_self)
     end
   end
 
@@ -507,8 +611,11 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       expect(log.last).to eq(refusal(:rbs_site_unavailable, "a.rb").fetch(0))
     end
 
-    it "logs no_target for a self call in a def discovery files under no owner, and outside the project" do
-      expect_refusal(:no_target, { "a.rb" => "def helper = 1\ndef script = helper\n" }, "helper", nth: 1)
+    # #143 S4 — the typed lane answers a self call in a `def` discovery files under no owner; a top-level `def` runs
+    # on whatever object calls it, which the typer does not model.
+    it "leaves a self call in a def discovery files under no owner to the typed lane, and logs no_target outside " \
+       "the project" do
+      expect_refusal(:unknown_self, { "a.rb" => "def helper = 1\ndef script = helper\n" }, "helper", nth: 1)
       outside = "file:///rigor-definition-lane/outside.rb"
       buffer_table.open(uri: outside, bytes: "class Lone\n  def solo = 1\n  def run = solo\nend\n", version: 1)
 
@@ -535,8 +642,9 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       )
       path = File.join(dir, "a.rb")
       entry = buffer_table.open(uri: uri("a.rb"), bytes: File.read(path), version: 1)
-      lane = described_class.new(path: path, entry: entry, root: Prism.parse(entry.bytes).value,
-                                 buffer_table: buffer_table, project_context: context)
+      files = Rigor::LanguageServer::DefinitionProvider::Files.new(path: path, entry: entry, buffer_table: buffer_table)
+      lane = described_class.new(path: path, entry: entry, root: Prism.parse(entry.bytes).value, files: files,
+                                 project_context: context)
 
       expect(lane.answer(Object.new).to_h).to include(sites: [], reason: :no_target)
     end
@@ -554,6 +662,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
   it "takes no first element of a candidate set or a site list" do
     root = File.expand_path("../../../../lib/rigor", __dir__)
     files = %w[language_server/definition_provider.rb language_server/definition_provider/syntactic_lane.rb
+               language_server/definition_provider/typed_lane.rb language_server/definition_provider/files.rb
                reflection/definition_answer.rb reflection/definition_answer/constants.rb]
     pick = /\.first\b|\.last\b|\[0\]|\[-1\]|fetch\(0\)|\.sample\b|\.take\(/
     picks = files.flat_map { |file| File.readlines(File.join(root, file)).grep_v(/^\s*#/).grep(pick) }

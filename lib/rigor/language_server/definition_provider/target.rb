@@ -8,12 +8,12 @@ require_relative "../../source/constant_path"
 module Rigor
   module LanguageServer
     class DefinitionProvider
-      # #143 S3 (issue #3563) — what the cursor is on, for the syntactic lane: a constant reference, a `class` /
+      # #143 S3 (issue #3563) — what the cursor is on: for the syntactic lane a constant reference, a `class` /
       # `module` header's name, a `def`'s name, or an implicit-self call written in a `def` and outside every
-      # block. It reads the buffer's Prism tree alone, recognises no definer and derives no declaration context:
-      # which class a `def` belongs to, what `Module.nesting` is at a read and what a constant names are the
-      # discovery side's answers (`Reflection::DefinitionSites#def_key` and `#lexical_place`,
-      # `Reflection::ConstantBinding.resolve`).
+      # block; for the typed lane (#143 S4, issue #3564) any other call's name. It reads the buffer's Prism tree
+      # alone, recognises no definer and derives no declaration context: which class a `def` belongs to, what
+      # `Module.nesting` is at a read and what a constant names are the discovery side's answers
+      # (`Reflection::DefinitionSites#def_key` and `#lexical_place`, `Reflection::ConstantBinding.resolve`).
       #
       # `origin` is the byte range `[start, finish]` of the name under the cursor.
       module Target
@@ -29,6 +29,10 @@ module Rigor
         DefName = Data.define(:range, :selection, :origin)
         # An implicit-self call in a `def` (`def_range`) with no block, lambda or class body between them.
         SelfCall = Data.define(:node, :def_range, :origin)
+        # Any other call, with the cursor on its name: one with a receiver (`x.greet`, `self.greet`, `x&.greet`,
+        # `Foo.new`), or an implicit-self call with a block, a lambda or a class body between it and the nearest
+        # `def`, or with no `def` around it. The typed lane's.
+        Call = Data.define(:node, :origin)
 
         # The nodes that give a body its own `self`, or its own method definee.
         FRAMES = [Prism::DefNode, Prism::BlockNode, Prism::LambdaNode, Prism::ClassNode, Prism::ModuleNode,
@@ -50,7 +54,7 @@ module Rigor
           when Prism::ConstantReadNode then constant(path, offset)
           when Prism::ConstantPathNode then constant(path, offset) if on?(leaf.name_loc, offset)
           when Prism::DefNode then def_name(leaf) if on?(leaf.name_loc, offset)
-          when Prism::CallNode then self_call(path, offset)
+          when Prism::CallNode then call(path, offset)
           when *CONSTANT_WRITES then constant_write(leaf, offset)
           end
         end
@@ -122,14 +126,15 @@ module Rigor
           DefName.new(range: range_of(node.location), selection: selection, origin: selection)
         end
 
-        def self_call(path, offset)
+        def call(path, offset)
           call = path.last
-          return nil unless call.receiver.nil? && on?(call.message_loc, offset)
+          return nil unless on?(call.message_loc, offset)
 
+          origin = range_of(call.message_loc)
           frame = path[0...-1].rfind { |node| FRAMES.include?(node.class) }
-          return nil unless frame.is_a?(Prism::DefNode)
+          return Call.new(node: call, origin: origin) unless call.receiver.nil? && frame.is_a?(Prism::DefNode)
 
-          SelfCall.new(node: call, def_range: range_of(frame.location), origin: range_of(call.message_loc))
+          SelfCall.new(node: call, def_range: range_of(frame.location), origin: origin)
         end
 
         # Whether a `class << expr` body or a `def expr.name` for an `expr` other than `self` holds the last node
@@ -174,8 +179,8 @@ module Rigor
           declared&.split("::", 2)&.fetch(0)
         end
 
-        private_class_method :path_to, :on?, :range_of, :constant, :header?, :name_range, :constant_write,
-                             :written_name, :def_name, :self_call, :foreign_self?, :singleton_scoped?,
+        private_class_method :on?, :range_of, :constant, :header?, :name_range, :constant_write,
+                             :written_name, :def_name, :call, :foreign_self?, :singleton_scoped?,
                              :singleton_body?, :singleton_declared, :declared_head
       end
     end

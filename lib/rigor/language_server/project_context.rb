@@ -14,6 +14,7 @@ require_relative "../protection/discovery_seed"
 require_relative "../config_audit"
 require_relative "../cache/file_digest"
 require_relative "position_index_cache"
+require_relative "corpus_cache"
 
 module Rigor
   module LanguageServer
@@ -102,8 +103,12 @@ module Rigor
         @world_watch = WorldWatch.new
         @world_epoch = 0
         @settled_epoch = 0
-        @positions = PositionIndexCache.new(seeded_scope: method(:seeded_scope_for))
+        @positions = PositionIndexCache.new(fold_view: method(:fold_view_for))
+        @corpus_cache = CorpusCache.new
       end
+
+      # #143 S4 — what go to definition reads of each project Ruby file, kept by digest ({CorpusCache}).
+      attr_reader :corpus_cache
 
       # Issue #2231 — the {ConfigAudit} warnings for the configuration as last loaded that the editor has not been
       # shown yet, or an empty array. `rigor check` prints these on every run; the server is one long run, so it
@@ -219,11 +224,12 @@ module Rigor
       end
 
       # ADR-134 WD7 — yields the {PositionIndex} of an open buffer: {#parse_for}'s parse, the seeded scope
-      # ({#seeded_scope_for}) and the `ScopeIndexer` index over it. This is the one method a position provider
-      # reaches a scope index through. Inside a request scope the index comes from the position-index cache, which
-      # serves it while {#world_token} and the buffer entry are the ones it was built under and rebuilds it otherwise;
-      # typing done inside the block joins the entry's receipt, which is why the index is yielded and not returned.
-      # Outside a request scope nothing is served or kept: the index is built for the call, as before the cache.
+      # ({#seeded_scope_for}) with the fold it was seeded from ({#fold_view_for}), and the `ScopeIndexer` index over
+      # it. This is the one method a position provider reaches a scope index through. Inside a request scope the
+      # index comes from the position-index cache, which serves it while {#world_token} and the buffer entry are the
+      # ones it was built under and rebuilds it otherwise; typing done inside the block joins the entry's receipt,
+      # which is why the index is yielded and not returned. Outside a request scope nothing is served or kept: the
+      # index is built for the call, as before the cache.
       #
       # Call it only for a buffer whose parse has no errors.
       # @return the block's value.

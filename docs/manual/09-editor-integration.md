@@ -22,7 +22,7 @@ design + capability matrix lives in
 | `textDocument/publishDiagnostics` | Pushed on every `didChange`, 200ms debounced. Severity / rule / source map directly to Rigor's diagnostic taxonomy; the rule is the qualified id, `plugin.<id>.<rule>` for a plugin's diagnostic, as `rigor check` prints it. |
 | `textDocument/hover` | Type-aware markdown. Per-node-class dispatch surfaces receiver type + RBS signature for method calls, FQN + singleton type + defined-in path for constants, narrowed type + bound-at for locals, canonical refinement names (`non-empty-string`, …) for `Refined` / `Difference` carriers. |
 | `textDocument/completion` | Method completion after `.` (driven by inferred receiver type), constant-path completion after `::`. Composite receivers (Union → intersection of methods, Tuple / HashShape → ancestor nominal, Refined → underlying nominal) handled. Parse-recovery sentinel makes mid-edit `obj.` / `Foo::` buffers work. |
-| `textDocument/definition` | [Go to definition](#go-to-definition) for a local variable, a parameter or a block parameter; for a class or module name; and for a method called without a receiver inside a `def`. A call with a receiver is not answered yet. |
+| `textDocument/definition` | [Go to definition](#go-to-definition) for a local variable, a parameter or a block parameter; for a class or module name; and for a method call, with or without a receiver, where Rigor knows the receiver's class. |
 | `textDocument/references` | [Find references](#find-references) for a method, from its `def` or from a call: the calls Rigor can show reach that method, in every Ruby file of the project. Calls it cannot type are left out and counted in a message. |
 | `textDocument/rename` / `prepareRename` | [Rename](#rename) for a local variable, a parameter or a block parameter, within the open file. A rename that could change what the program does is refused with the reason. Methods and constants are not renamed yet. |
 | `textDocument/documentSymbol` | Outline tree from Prism AST: `class` / `module` / `def` with nesting. |
@@ -338,6 +338,17 @@ in the project's modules, since any of them may be the one that runs. On
 the name of a `def` it lists that `def` and the other `def`s of the
 same method.
 
+On a method called with a receiver (`user.name`, `self.name`,
+`user&.name`), and on a method called without one inside a block or a
+class body, it reads the receiver's class from the type Rigor infers
+for it, and answers as above for that class. When the receiver may be
+one of several classes (`user || guest`), every class's method is
+listed, and `x&.name` leaves `nil` out; if one of the classes lacks the
+method, nothing is answered. Since `user` may hold an instance of a
+subclass, the list also holds the method of each project subclass that
+overrides it. On `Foo.new` it jumps to the project's `Foo.new` if there
+is one, else to `initialize`, else to the class itself.
+
 Rigor gives no answer where it cannot stand behind every candidate. A
 single wrong jump would look the same as a right one, so these cases
 answer nothing:
@@ -350,17 +361,57 @@ answer nothing:
 - a class with an ancestor Rigor has no signature for, which may define
   the method first (`external_unknown`);
 - a call that a refinement activated with `using` may answer (`refined`);
-- a method nothing in the project defines (`no_definer`);
+- a method nothing in the project defines, even where the class has a
+  `method_missing`, and a private or protected method called on
+  another object (`no_definer`);
+- a class that defines or removes methods under computed names, up to
+  the class that defines the method (`site_unrecoverable`);
 - a target file that has unsaved changes in the editor (`target_moved`);
-- a call with a receiver (`user.name`), a call inside a block, and a
-  call outside any `def` (`no_target`): later releases add those;
+- a receiver whose class Rigor does not infer, such as an untyped
+  parameter (`opaque_receiver`); on code without signatures this is
+  most calls with a receiver;
+- a receiver that holds the result of a method call (`make.label`,
+  `item = make; item.label`), a block parameter, a global variable, or
+  an instance variable the project sets from a call: the typed result
+  is the method's in the class Rigor reads, and a subclass's override
+  may return something else (`opaque_receiver`). `Foo.new` is read as a
+  `Foo`, unless the project defines `new` for it;
+- a local or an instance variable the project extends with a module
+  (directly or through `send`), opens `class << x` on, or defines a
+  singleton method on, whose class no longer says which method runs
+  (`opaque_receiver`);
+- a call inside a block that Rigor cannot prove runs with the
+  surrounding `self`, such as a DSL block, a call in a
+  `class << self` body, and a call at the top level (`unknown_self`); a
+  block of a core iterator like `each`, `map` or `times` keeps `self`
+  and is answered;
+- a method a plugin supplies, such as a model's column reader or an
+  association (`generated`), and one a class macro such as `delegate`
+  or `alias_attribute` defines ahead of a `def` (`site_unrecoverable`);
 - a file with a syntax error, and a file whose server copy has fallen
   out of step with the editor's.
 
 Each case is logged with its reason in the server's output
-(`definition: null (no_definer) for …`). The answer for a self call is
-for the class the `def` is written in: a method that a subclass or an
-including class overrides is not listed. For a class or a method the
+(`definition: null (no_definer) for …`). A call without a receiver,
+or on `self`, lists the method of the class the `def` is written in
+and every override a project subclass or including class defines. It
+answers nothing inside a module's instance methods (unless the module
+uses `extend self` or `module_function`), such as a Rails helper or a
+concern, since a class Rigor does not see may include it; and nothing
+where another Ruby file under the project's directory that Rigor does
+not analyze, such as a test or a rake task, declares a subclass of one
+of those classes (directly or through another such file), or a module
+one includes, that may define the method. Where any Ruby file of the
+project mixes a module into an object whose class no name spells
+(`x.extend(M)`, `send(:extend, M)` on a local), a call with a receiver
+and a call on `self`
+answer nothing anywhere in the project, since that module may stand in
+front of any class's method; where a class mixes in a module Rigor
+cannot name (`L = Loud; extend(L)`, `include(filter)`), they answer
+nothing on that class, its ancestors and the classes that hold it. A
+module's `self.included(base)` hook that mixes a module into `base`
+counts as that module on each class that includes the hook's owner. For
+a class or a method the
 server reads the project's files as they are on disk, and the open file
 as it is in the editor. The exact rules are in the
 [language-server specification](../internal-spec/language-server.md#definition).
@@ -563,8 +614,7 @@ Cold start is dominated by RBS environment build; warm starts
 
 LSP v1 + v2 landed in v0.1.6 and ship in the `0.1.x` line. Queued
 follow-ups (`textDocument/signatureHelp`, hash-key completion,
-`textDocument/definition` for calls with a receiver, Ractor pool dispatch,
-method rename / semanticTokens)
+Ractor pool dispatch, method rename / semanticTokens)
 are demand-driven; the current queue is the open
 [`area:editor` issues](https://github.com/rigortype/rigor/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Aeditor).
 

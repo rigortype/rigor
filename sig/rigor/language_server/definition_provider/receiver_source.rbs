@@ -1,0 +1,10 @@
+module Rigor
+  module LanguageServer
+    class DefinitionProvider
+      class ReceiverSource
+        def initialize: (root: Prism::Node, index: Hash[untyped, Rigor::Scope], scope: Rigor::Scope, sites: Reflection::DefinitionSites, files: Files, fold_paths: Array[String]) -> void
+        def exact_new?: (Prism::Node node) -> (false | true)
+      end
+    end
+  end
+end

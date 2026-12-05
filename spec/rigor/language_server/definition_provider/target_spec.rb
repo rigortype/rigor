@@ -70,18 +70,22 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Target do
       )
     end
 
-    it "reads no self call where a block, a lambda or a class body stands between the def and the call" do
+    # #143 S4 — each is the typed lane's call.
+    it "reads a call, no self call, where a block, a lambda or a class body stands between the def and the call" do
       sources = ["def run = [1].each { greet }\n", "def run = -> { greet }\n", "def run = Class.new { greet }\n",
                  "class C\n  greet\nend\n", "greet\n", "def run\n  class << self\n    greet\n  end\nend\n"]
 
-      expect(sources.map { |source| target(source, "greet") }).to all(be_nil)
+      calls = sources.map { |source| target(source, "greet") }
+      expect(calls).to all(be_a(described_class::Call))
+      expect(calls.map { |call| call.node.name }).to all(eq(:greet))
     end
 
-    it "reads no self call from a call with a receiver, a safe navigation or a symbol" do
-      sources = ["def run = self.greet\n", "def run = other.greet\n", "def run = other&.greet\n",
-                 "def run = method(:greet)\n", "def run = super\n"]
+    it "reads a call with a receiver or a safe navigation as a call, and nothing from a symbol or super" do
+      sources = ["def run = self.greet\n", "def run = other.greet\n", "def run = other&.greet\n"]
 
-      expect(sources.map { |source| target(source, source.include?("super") ? "super" : "greet") }).to all(be_nil)
+      expect(sources.map { |source| target(source, "greet") }).to all(be_a(described_class::Call))
+      expect(target("def run = Foo.new\n", "new")).to be_a(described_class::Call).and have_attributes(origin: [14, 17])
+      expect([target("def run = method(:greet)\n", "greet"), target("def run = super\n", "super")]).to all(be_nil)
     end
 
     it "reads the name of a call that takes a block as a call outside the block" do

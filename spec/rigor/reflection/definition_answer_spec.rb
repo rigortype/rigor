@@ -87,13 +87,28 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
     it "lists every chain entry and every off-chain module that records the name where the set is tainted" do
       classes = "class Base\n  def greet = 1\nend\nmodule Loud\n  def greet = 2\nend\n" \
                 "class Other\n  def greet = 3\nend\n"
-      tainted = project("#{classes}class C < Base\n  def greet = 4\n  send(:remove_method, :greet)\nend\n")
+      tainted = project("#{classes}class C < Base\n  def greet = 4\nend\n" \
+                        "class Base\n  class_eval 'def other = 1'\nend\n")
       plain = project("#{classes}class C < Base\n  def greet = 4\nend\n")
       set = ->(made) { Rigor::Reflection.method_definers("C", :greet, kind: :instance, scope: made.scope).candidate_set }
 
       expect([set.call(tainted).tainted, set.call(plain).tainted]).to eq([[:dynamic_surface], []])
       expect(method_lines(tainted, "C", :greet)).to eq(["a.rb:2", "a.rb:5", "a.rb:11"])
       expect(method_lines(plain, "C", :greet)).to eq(["a.rb:11"])
+    end
+
+    # #143 S4 fix round 1: the code that carries the dynamic mark may define the name after the `def` the tables hold,
+    # at a site no table holds, so a list of what the tables record may miss what Ruby runs.
+    it "refuses where an entry up to the first hit carries the dynamic mark, and answers one behind it" do
+      ahead = project("class Base\n  def greet = 1\nend\nclass C < Base\n  " \
+                      "%i[greet].each { |n| define_method(n) { 2 } }\nend\n")
+      at_the_hit = project("class C\n  def greet = 1\n  %i[greet].each { |n| define_method(n) { 2 } }\nend\n")
+      behind = project("class Base\n  %i[greet].each { |n| define_method(n) { 2 } }\nend\nclass C < Base\n  " \
+                       "def greet = 1\nend\n")
+
+      expect(method_lines(ahead, "C", :greet)).to eq(:site_unrecoverable)
+      expect(method_lines(at_the_hit, "C", :greet)).to eq(:site_unrecoverable)
+      expect(method_lines(behind, "C", :greet)).to eq(["a.rb:5"])
     end
 
     it "reports the taints and whether every set it read is closed, for a census" do
@@ -104,6 +119,134 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
 
       expect([made.lines(removed), removed.tainted, removed.closed]).to eq([["a.rb:2", "a.rb:5"], [:removal], false])
       expect([made.lines(plain), plain.tainted, plain.closed]).to eq([["a.rb:9"], [], true])
+    end
+  end
+
+  # #143 S4 (issue #3564) — a name with no definer, and the union of a receiver's classes.
+  describe "a name with no definer" do
+    # Fix round 1 of #3701: Ruby calls a `method_missing` there, but a subclass's, an includer's or a gem's may stand
+    # ahead of the class's own, so the answer is no `method_missing`.
+    it "refuses as no_definer whatever method_missing the class defines" do
+      made = project("class Ghost\n  def method_missing(name, *) = 1\nend\nclass Plain\nend\n")
+
+      expect(method_lines(made, "Ghost", :greet)).to eq(:no_definer)
+      expect(method_lines(made, "Plain", :greet)).to eq(:no_definer)
+    end
+
+    it "reads a class RBS knows from its signature, and refuses one neither RBS nor the project knows" do
+      made = project("class String\n  def shout = upcase\nend\n")
+
+      expect(method_lines(made, "String", :upcase)).to eq(:rbs_site_unavailable)
+      expect(method_lines(made, "String", :shout)).to eq(["a.rb:2"])
+      expect(method_lines(made, "NoSuchGemClass", :greet)).to eq(:external_unknown)
+    end
+
+    it "refuses as unsettled_no_definer where a mark says the set of mixins is unknown" do
+      made = project("module Loud\nend\nMODS = [Loud].freeze\nclass C\n  include(*MODS)\nend\n")
+
+      expect(method_lines(made, "C", :greet)).to eq(:unsettled_no_definer)
+    end
+  end
+
+  describe "the definers ahead of a set's own" do
+    it "refuses where a class macro names the method on an entry ahead of the first hit" do
+      made = project("class Base\n  def name = 1\nend\nclass Group < Base\n  alias_attribute :name, :lastname\nend\n" \
+                     "class Plain < Base\nend\n")
+
+      expect(method_lines(made, "Group", :name)).to eq(:site_unrecoverable)
+      expect(method_lines(made, "Plain", :name)).to eq(["a.rb:2"])
+    end
+
+    it "widens an answer with what a subclass or an includer puts ahead of the class, on the side asked" do
+      made = project("module M\n  def greet = 1\nend\nclass Base\n  include M\n  def self.make = 2\nend\n" \
+                     "class Sub < Base\n  def greet = 3\n  def self.make = 4\nend\nclass Other\n  def greet = 5\nend\n")
+      widened = lambda do |owner, name, side|
+        own = described_class.for_method(owner, name, [side], scope: made.scope, sites: made.sites)
+        made.lines(described_class.with_descendants(own, owner, name, [side], scope: made.scope, sites: made.sites,
+                                                                              open: :unknown_self))
+      end
+
+      expect(widened.call("Base", :greet, :instance)).to eq(["a.rb:2", "a.rb:9"])
+      expect(widened.call("Base", :make, :singleton)).to eq(["a.rb:6", "a.rb:10"])
+      expect(widened.call("Sub", :greet, :instance)).to eq(["a.rb:9"])
+      # The coordinator's ruling in fix round 1 of #3701: a module's instance side is open.
+      expect(widened.call("M", :greet, :instance)).to eq(:unknown_self)
+    end
+
+    it "widens a module's instance side only where the module is its own extender" do
+      made = project("module M\n  extend self\n  def greet = 1\nend\nclass C\n  include M\n  def greet = 2\nend\n" \
+                     "module F\n  module_function\n  def greet = 3\nend\n" \
+                     "class Model\n  extend F\n  def self.greet = 4\nend\n")
+      widened = lambda do |owner|
+        own = described_class.for_method(owner, :greet, [:instance], scope: made.scope, sites: made.sites)
+        made.lines(described_class.with_descendants(own, owner, :greet, [:instance],
+                                                    scope: made.scope, sites: made.sites, open: :unknown_self))
+      end
+
+      expect(widened.call("M")).to eq(["a.rb:3", "a.rb:7"])
+      # An extender's class object runs the module's instance side too.
+      expect(widened.call("F")).to eq(["a.rb:11", "a.rb:15"])
+    end
+
+    it "refuses where a holder ahead of the class carries the dynamic mark" do
+      made = project("class Base\n  def greet = 1\nend\nclass Sub < Base\n  " \
+                     "%i[other].each { |n| define_method(n) { 2 } }\nend\nclass Plain\n  def greet = 3\nend\n")
+      widened = lambda do |owner|
+        own = described_class.for_method(owner, :greet, [:instance], scope: made.scope, sites: made.sites)
+        described_class.with_descendants(own, owner, :greet, [:instance], scope: made.scope, sites: made.sites,
+                                                                          open: :unknown_self)
+      end
+
+      expect(widened.call("Base").reason).to eq(:site_unrecoverable)
+      expect(made.lines(widened.call("Plain"))).to eq(["a.rb:8"])
+    end
+
+    it "names the class and every project class or module whose chain holds it" do
+      made = project("module M\nend\nclass Base\n  include M\nend\nclass Sub < Base\nend\n" \
+                     "class Model\n  extend M\nend\n")
+
+      expect(described_class.holder_names("Base", [:instance], scope: made.scope)).to eq(%w[Base Sub])
+      expect(described_class.holder_names("M", [:instance], scope: made.scope).sort).to eq(%w[Base M Model Sub])
+    end
+
+    it "keeps a refusal, the class's own no_definer included: a subclass's definer does not answer for it" do
+      made = project("class Base\nend\nclass Sub < Base\n  def greet = 1\nend\n")
+      bare = described_class.for_method("Base", :greet, [:instance], scope: made.scope, sites: made.sites)
+
+      expect(described_class.with_descendants(bare, "Base", :greet, [:instance], scope: made.scope, sites: made.sites,
+                                                                                 open: :unknown_self).reason)
+        .to eq(:no_definer)
+    end
+
+    it "refuses where a holder ahead of the class has an external entry that may define the name" do
+      made = project("class Base\n  def greet = 0\nend\nclass Gem < Base\n  include SomeGem\nend\n")
+      own = described_class.for_method("Base", :greet, [:instance], scope: made.scope, sites: made.sites)
+
+      expect(described_class.with_descendants(own, "Base", :greet, [:instance], scope: made.scope, sites: made.sites,
+                                                                                open: :unknown_self).reason)
+        .to eq(:external_unknown)
+    end
+  end
+
+  describe ".union" do
+    def answer(made, owner, name)
+      described_class.for_method(owner, name, [:instance], scope: made.scope, sites: made.sites)
+    end
+
+    it "answers every member's sites" do
+      made = project("class C\n  def greet = 1\nend\nclass D\n  def greet = 2\nend\n")
+
+      expect(made.lines(described_class.union([answer(made, "C", :greet), answer(made, "D", :greet)])))
+        .to eq(["a.rb:2", "a.rb:5"])
+    end
+
+    it "refuses where a member refuses, a no_definer included" do
+      made = project("class C\n  def greet = 1\nend\nclass E\nend\n")
+
+      expect(described_class.union([answer(made, "C", :greet), answer(made, "E", :greet)]).reason).to eq(:no_definer)
+      expect(described_class.union([answer(made, "E", :greet)]).reason).to eq(:no_definer)
+      expect(described_class.union([answer(made, "C", :greet), answer(made, "C", :to_s)]).reason)
+        .to eq(:rbs_site_unavailable)
     end
   end
 

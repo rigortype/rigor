@@ -10,7 +10,6 @@ module Rigor
       def self?.refined_on_chain?: (String class_name, Symbol side, Scope scope, untyped refined) -> (false | true)
       def self?.external_refusal: (Inference::DefinerCandidates::Candidates set, Scope scope, DefinitionSites sites) -> (:external_unknown | :rbs_site_unavailable | nil)
       def self?.tail_definers: (Inference::DefinerCandidates::Candidates set, Scope::ResolutionChain chain, Symbol name, Scope scope) -> (:external_unknown | :rbs_site_unavailable | Array[Rigor::Reflection::SymbolId])
-      def self?.no_hit_reason: (Inference::DefinerCandidates::Candidates set) -> (:no_definer | :unsettled_no_definer)
       def self?.refusal: (Symbol reason, ?Inference::DefinerCandidates::Candidates? set) -> Rigor::Reflection::DefinitionAnswer::Answer
       class Answer < ::Data
         def refused?: () -> (false | true)

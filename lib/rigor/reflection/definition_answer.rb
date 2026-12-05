@@ -42,7 +42,8 @@ module Rigor
       #
       # Several sides are a union: the receiver may be either (a `def` of a module that extends itself, or that
       # `module_function` covers). A side with no definer contributes nothing; a side that refuses for any other
-      # reason refuses the answer; `no_definer` when no side has one.
+      # reason refuses the answer; `no_definer` when no side has one. A name with no definer is never answered with
+      # the `method_missing` Ruby may call instead: a subclass's, an includer's or a gem's may stand there.
       #
       # @param refined — called with a class or module name and the side it is read on, answers whether a
       #   refinement of the method into it is in effect at the call (or one that cannot be read is). It is asked
@@ -57,6 +58,17 @@ module Rigor
 
         Answer.new(sites: ordered(standing.flat_map(&:sites)), reason: nil,
                    tainted: standing.flat_map(&:tainted).uniq.freeze, closed: standing.all?(&:closed))
+      end
+
+      # #143 S4 — the answer for a receiver that may be any of several classes (a union type), from each member's
+      # answer: every site of every member. A member that refuses refuses the union, a `no_definer` included: Ruby
+      # calls that member's `method_missing`, or a definer the tables do not hold. `no_definer` for no member.
+      def union(answers)
+        refusal = answers.empty? ? refusal(:no_definer) : answers.find(&:refused?)
+        return refusal if refusal
+
+        Answer.new(sites: ordered(answers.flat_map(&:sites)), reason: nil,
+                   tainted: answers.flat_map(&:tainted).uniq.freeze, closed: answers.all?(&:closed))
       end
 
       # The sides the body of a `def` runs on, given the `sides` discovery filed it under for `owner`: those, and
@@ -121,7 +133,13 @@ module Rigor
         set = definers.candidate_set
         tail = tail_definers(set, chain, name, scope)
         blocked = tail.is_a?(Symbol) ? tail : external_refusal(set, scope, sites)
-        return refusal(blocked || no_hit_reason(set), set) if blocked || (set.hits.empty? && tail.empty?)
+        return refusal(blocked, set) if blocked
+        return Absence.no_hit(definers, chain, name, scope) if set.hits.empty? && tail.empty?
+
+        stop = first_hit(set, chain)
+        if Overrides.macro_ahead?(chain, stop, name, scope) || Overrides.dynamic_through?(chain, stop, scope)
+          return refusal(:site_unrecoverable, set)
+        end
 
         keys = definers.targets | tail
         keys |= tainted_candidates(chain, name, scope, sites) unless set.tainted.empty?
@@ -203,10 +221,6 @@ module Rigor
         chain.entries.any? { |entry| entry.external? && entry.superclass_edge && entry.candidates == ["BasicObject"] }
       end
 
-      def no_hit_reason(set)
-        set.tainted.include?(:set_unknown_mark) ? :unsettled_no_definer : :no_definer
-      end
-
       # Every site of every candidate, or the reason one of them yields none: the keys' own sites, and the `def`s
       # of the name discovery files under no owner, in any file ({.ownerless_sites}).
       def candidate_sites(keys, chain, name, scope, sites)
@@ -246,6 +260,49 @@ module Rigor
         chain.entries.any? { |entry| entry.name == owner && entry.side == :instance }
       end
 
+      # The index of the set's first hit on `chain`, or the chain's length where it has none.
+      def first_hit(set, chain) = set.hits.map(&:index).min || chain.entries.size
+
+      # #143 S4 — `answer` for a receiver or a `self` whose class may be a project subclass, includer or extender
+      # of `class_name`: its sites and the sites of every definer such a class puts ahead of `class_name` on one of
+      # `sides` ({Overrides.descendants}), or the reason one of them yields none. A refusal stands. Where the classes
+      # a module's instance may belong to are beyond the tables ({Overrides.open_includers?}), the answer is `open`,
+      # the caller's refusal reason.
+      def with_descendants(answer, class_name, name, sides, scope:, sites:, open:)
+        return answer if answer.refused?
+        return refusal(open) if sides.any? { |side| Overrides.open_includers?(class_name.to_s, side, scope) }
+
+        keys = sides.flat_map do |side|
+          found = Overrides.descendants(class_name.to_s, name.to_sym, side, scope)
+          return refusal(found) if found.is_a?(Symbol)
+
+          found
+        end
+        return answer if keys.empty?
+
+        extra = keys.uniq.flat_map do |key|
+          read = key_sites(key, scope, sites)
+          return refusal(read) if read.is_a?(Symbol)
+
+          read
+        end
+        Answer.new(sites: ordered(answer.sites + extra), reason: nil, tainted: answer.tainted, closed: false)
+      end
+
+      # The names of `class_name` and of every project class or module whose chain holds it on one of `sides`
+      # ({Overrides.holders}): the classes a test file names when it subclasses or reopens one of them.
+      def holder_names(class_name, sides, scope:)
+        [class_name.to_s, *sides.flat_map { |side| Overrides.holders(class_name.to_s, side, scope).map(&:first) }].uniq
+      end
+
+      # The names a dispatch on `class_name` on one of `sides` may read: every entry of its chains (an external
+      # entry under each name it may resolve to) and its holders ({.holder_names}).
+      def reached_names(class_name, sides, scope:)
+        entries = sides.flat_map { |side| Scope::ResolutionChain.for(scope, class_name.to_s, side, :methods).entries }
+        names = entries.flat_map { |entry| entry.external? ? entry.candidates : [entry.name] }
+        (names + holder_names(class_name, sides, scope: scope)).uniq
+      end
+
       # A key's whole site set, or the reason it is not one. The singleton key of a module that extends itself is
       # in no file's rows: its `def` is the instance key's.
       def key_sites(key, scope, sites)
@@ -266,10 +323,12 @@ module Rigor
       end
 
       private_class_method :side_answer, :chain_answer, :tainted_candidates, :constant_objects, :refined_on_chain?,
-                           :external_refusal, :tail_definers, :rootless?, :no_hit_reason, :candidate_sites,
-                           :ownerless_sites, :on_chain?, :key_sites, :ordered, :binding_absence
+                           :external_refusal, :tail_definers, :rootless?, :first_hit,
+                           :candidate_sites, :ownerless_sites, :on_chain?, :key_sites, :ordered, :binding_absence
     end
   end
 end
 
 require_relative "definition_answer/constants"
+require_relative "definition_answer/absence"
+require_relative "definition_answer/overrides"

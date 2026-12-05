@@ -137,6 +137,11 @@ How long namespace lists get is closed by ratified decision 3.
 > - A method answer is for the receiver's static class. For an implicit-self call that class is the owner of the
 >   enclosing `def`; a `def` an includer or a subclass overrides is not part of the answer.
 >
+>   *Superseded 2026-12-05* (the coordinator's ruling on [#3701](https://github.com/rigortype/rigor/pull/3701),
+>   after F-11 found 37 wrong single locations among Redmine's self calls): where a subclass, includer or extender
+>   may override the method, the answer lists the override, or refuses where the set is open.
+>   [`language-server.md`](../internal-spec/language-server.md) § "Overrides" binds.
+>
 > ### Positions
 >
 > - A site is byte ranges into one file's bytes, with the SHA-256 of those bytes. It MUST be converted to UTF-16

@@ -2,9 +2,9 @@
 
 require "digest"
 
-require_relative "../uri"
-require_relative "../line_index"
+require_relative "files"
 require_relative "target"
+require_relative "corpus"
 require_relative "../../reflection/definition_answer"
 require_relative "../../analysis/check_rules/lexical_method_sites"
 require_relative "../../analysis/check_rules/receiver_predicates"
@@ -17,8 +17,8 @@ module Rigor
       # and outside every block. It reads the request's fold view ({ProjectContext#fold_view_for}): the seeded
       # scope for owners, the fold's bundles for sites, and never `ScopeIndexer.index`.
       #
-      # One lane serves one request: the files it read are held for the conversion of their sites to positions,
-      # so a position is always measured in the bytes its site was read from.
+      # One lane serves one request. It reads files through the request's {Files}, which the conversion of its
+      # sites to positions reads too, so a position is always measured in the bytes its site was read from.
       class SyntacticLane
         # What {#answer} returns: `sites` to show (never empty), or the `reason` there is none. `tainted` and
         # `closed` are the answer's own ({Reflection::DefinitionAnswer::Answer}), for a census.
@@ -29,37 +29,38 @@ module Rigor
         ReceiverPredicates = Analysis::CheckRules::ReceiverPredicates
         private_constant :Sites, :Answer, :ReceiverPredicates
 
-        def initialize(path:, entry:, root:, buffer_table:, project_context:)
+        # @param files — the request's {Files}.
+        # @param view — the fold view to read (`scope` and `fold`); nil reads the request's own
+        #   ({ProjectContext#fold_view_for}) the first time the lane needs it.
+        def initialize(path:, entry:, root:, files:, project_context:, view: nil)
           @path = path
           @entry = entry
           @root = root
-          @buffer_table = buffer_table
+          @files = files
           @project_context = project_context
-          @bytes = { path => entry.bytes }
-          @from_disk = []
+          @view = view
+        end
+
+        # The refinement test for `call` in the tree under `root`, or nil where the buffer activates no refinement
+        # and no plugin declares one: nothing can be in effect at the call, and the answer asks nothing.
+        def self.refinement_test(root, call, scope)
+          lexical = Analysis::CheckRules::LexicalMethodSites.new(root)
+          return nil if lexical.refinements.empty? && scope.declared_refinements.empty?
+
+          ->(name, side) { ReceiverPredicates.refined_method_in_effect?(name, call, scope, side, lexical) }
         end
 
         # @param target — a {Target} value.
+        # @return a {Result}, or nil for a self call in a `def` discovery files under no owner, which is the typed
+        #   lane's ({TypedLane}).
         def answer(target)
           own = own_def(target)
           found = sites.reads?(@path) ? read(target) : Answer.refusal(:no_target)
+          return nil if found.nil?
           return Result.new(**found.to_h) if own.nil?
 
           others = found.sites.reject { |site| site.path == own.path && site.range == own.range }
           Result.new(**found.to_h, sites: [own, *others], reason: nil)
-        end
-
-        # The LSP position range of `range`, a byte range of `path` as this lane read it.
-        def position_range(path, range)
-          index = (@indexes ||= {})[path] ||= LineIndex.new(bytes_of(path), skip_bom: @from_disk.include?(path))
-          start, finish = range
-          { start: index.position(start), end: index.position(finish) }
-        end
-
-        # The URI of `path`: an open document's own, as the client spelled it (the request's buffer is one), else
-        # the file's.
-        def uri_of(path)
-          open_documents.fetch(File.expand_path(path)) { Uri.from_path(File.expand_path(path)) }
         end
 
         private
@@ -109,51 +110,34 @@ module Rigor
 
         def self_call(target)
           key = sites.def_key(@path, *target.def_range)
-          # A `def` discovery filed under no owner: the typed lane's, which this slice does not have.
-          return Answer.refusal(:no_target) if key.nil?
+          # A `def` discovery filed under no owner: the typed lane reads its `self` from the typed buffer.
+          return nil if key.nil?
 
           scope = view.scope
-          Answer.for_method(key.owner, target.node.name, Answer.self_sides(key.owner, key.sides, scope: scope),
-                            scope: scope, sites: sites, refined: refinement_test(target.node, scope))
+          name = target.node.name
+          sides = Answer.self_sides(key.owner, key.sides, scope: scope)
+          refined = self.class.refinement_test(@root, target.node, scope)
+          own = Answer.for_method(key.owner, name, sides, scope: scope, sites: sites, refined: refined)
+          # `self` may be an instance of a subclass or includer of the `def`'s owner, a test file's among them.
+          found = Answer.with_descendants(own, key.owner, name, sides, scope: scope, sites: sites, open: :unknown_self)
+          found.refused? || !unplaced?(key.owner, name, sides, scope) ? found : Answer.refusal(:unknown_self)
         end
 
-        # The refinement test for `call`, or nil where the buffer activates no refinement and no plugin declares
-        # one: nothing can be in effect at the call, and the answer asks nothing.
-        def refinement_test(call, scope)
-          lexical = Analysis::CheckRules::LexicalMethodSites.new(@root)
-          return nil if lexical.refinements.empty? && scope.declared_refinements.empty?
+        # Whether code the tables do not place may define the name ahead of the owner's for `self`: a mixin
+        # ({Corpus#wild?}) or a file the fold does not read ({Corpus#open?}).
+        def unplaced?(owner, name, sides, scope)
+          corpus.wild?(scope, Answer.reached_names(owner, sides, scope: scope), name) ||
+            corpus.open?(name, Answer.holder_names(owner, sides, scope: scope))
+        end
 
-          ->(name, side) { ReceiverPredicates.refined_method_in_effect?(name, call, scope, side, lexical) }
+        def corpus
+          @corpus ||= Corpus.new(project_context: @project_context, files: @files, fold_paths: view.fold.bundles.keys,
+                                 sites: sites)
         end
 
         def view = (@view ||= @project_context.fold_view_for(path: @path, bytes: @entry.bytes))
 
-        def sites = (@sites ||= Sites.for_fold(view.fold, source: method(:bytes_of)))
-
-        # The bytes to read `path` as, once per request: the buffer's, another open document's, else the file's.
-        # Nil for a document the server could not keep in sync, and for a file that cannot be read.
-        def bytes_of(path)
-          return @bytes[path] if @bytes.key?(path)
-
-          uri = open_documents[File.expand_path(path)]
-          @bytes[path] = uri ? open_bytes(uri) : disk_bytes(path)
-        end
-
-        def open_bytes(uri) = @buffer_table.desynchronized?(uri) ? nil : @buffer_table[uri]&.bytes
-
-        def disk_bytes(path)
-          @from_disk << path
-          File.read(path)
-        rescue SystemCallError
-          nil
-        end
-
-        def open_documents
-          @open_documents ||= @buffer_table.uris.filter_map do |uri|
-            path = Uri.to_path(uri)
-            [File.expand_path(path), uri] if path
-          end.to_h
-        end
+        def sites = (@sites ||= Sites.for_fold(view.fold, source: @files.method(:bytes_of)))
       end
     end
   end

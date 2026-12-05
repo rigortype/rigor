@@ -74,7 +74,7 @@ jobs:
       # The Bundler that ships with the Ruby, not the one this repository's
       # Gemfile.lock names: it writes the lockfile's BUNDLED WITH.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.338.0
+        uses: ruby/setup-ruby@v1.346.0
         with:
           ruby-version: "4.0"
           bundler: default
@@ -152,7 +152,7 @@ jobs:
       # Gemfile.lock names, and not the lockfile's BUNDLED WITH either (the
       # script sets BUNDLE_VERSION=system, as the extension does).
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1.338.0
+        uses: ruby/setup-ruby@v1.346.0
         with:
           ruby-version: "4.0"
           bundler: default

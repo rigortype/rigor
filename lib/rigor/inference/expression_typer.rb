@@ -1615,7 +1615,7 @@ module Rigor
         shared = AliasMutationFloor.shared_arguments(call_node, arguments, arg_types, scope)
         arg_types = AliasMutationFloor.floor_shared_arguments(arguments, arg_types, shared) if shared
         unless splat_arguments?(call_node)
-          return [arg_types[0...-1], false] if MethodDispatcher::ArgumentNodes.literal_empty_double_splat?(arguments&.last)
+          return [arg_types[0...-1], false] if literal_empty_double_splat?(arguments&.last)
           return [[UNKNOWN_KEYWORDS], true] if unknown_double_splat?(arguments&.last, arg_types.last)
 
           return [arg_types, false]
@@ -1631,6 +1631,11 @@ module Rigor
 
       UNKNOWN_KEYWORDS = Type::Combinator.hash_shape_of({}, extra_keys: :open)
       private_constant :UNKNOWN_KEYWORDS
+
+      # Issue #3099 — {MethodDispatcher::ArgumentNodes.literal_empty_double_splat?}, as overload selection asks it.
+      def literal_empty_double_splat?(argument)
+        MethodDispatcher::ArgumentNodes.literal_empty_double_splat?(argument)
+      end
 
       # Issues #3099 / #3191 — whether `argument` is a keyword hash holding a double splat whose type (`type`) is
       # not a non-empty closed shape. Ruby passes such a hash as a trailing positional `Hash` to a method that
@@ -1664,11 +1669,11 @@ module Rigor
 
         last = arguments.last
         trailing_keywords = last.is_a?(Prism::KeywordHashNode)
-        return nil if trailing_keywords && !MethodDispatcher::ArgumentNodes.literal_empty_double_splat?(last) && !keyword_shape?(arg_types.last)
+        return nil if trailing_keywords && !literal_empty_double_splat?(last) && !keyword_shape?(arg_types.last)
 
         expanded = []
         arguments.each_with_index do |argument, index|
-          next if argument.equal?(last) && trailing_keywords && MethodDispatcher::ArgumentNodes.literal_empty_double_splat?(last)
+          next if argument.equal?(last) && trailing_keywords && literal_empty_double_splat?(last)
           next expanded << arg_types[index] unless argument.is_a?(Prism::SplatNode)
 
           elements = literal_splat_elements(argument, shared)

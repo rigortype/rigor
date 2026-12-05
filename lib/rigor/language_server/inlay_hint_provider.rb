@@ -24,14 +24,14 @@ module Rigor
       include BufferResolution
 
       # The kind names, as the client's `inlayHints` setting map and `.rigor.yml`'s `lsp.inlay_hints` (snake-cased)
-      # spell them, with the value a kind takes when neither side sets it. Every kind is off until the editor switches
-      # it on: requests run serially on the server's loop, cannot be cancelled and re-type the whole file each time,
-      # so on a large file each one holds hover and completion for seconds.
+      # spell them, with the value a kind takes when neither side sets it. Every kind is on (#3493): a repeated request
+      # on an unchanged buffer is answered from the position-index cache without re-typing the file, and the loop
+      # answers a request the client cancelled, or edited its document behind, without running it.
       DEFAULT_KINDS = {
-        "variableTypes" => false,
-        "blockParameterTypes" => false,
-        "returnTypes" => false,
-        "parameterNames" => false
+        "variableTypes" => true,
+        "blockParameterTypes" => true,
+        "returnTypes" => true,
+        "parameterNames" => true
       }.freeze
 
       # LSP `InlayHintKind`.

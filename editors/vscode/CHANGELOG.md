@@ -134,7 +134,7 @@ the extension is versioned independently of the `rigortype` gem.
 - Inlay hints (#2727): inferred types after a local where it is first
   assigned, after a block parameter and after an unsigned `def`, and
   parameter names before positional arguments. Each kind has a
-  `rigor.inlayHints.<kind>` setting (off by default), and
+  `rigor.inlayHints.<kind>` setting (on by default), and
   **Rigor: Toggle Inlay Hints** turns them all on or off for the
   session without touching `editor.inlayHints.enabled`.
 - Quick fixes from the server (#2728): suppress a Rigor diagnostic on

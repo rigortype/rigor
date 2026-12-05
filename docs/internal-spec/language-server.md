@@ -272,7 +272,7 @@ existed.
 | Key | Type | Default | Effect |
 | --- | --- | --- | --- |
 | `diagnostics.minimumSeverity` | `"error"`, `"warning"`, `"info"` or `"hint"` | `"hint"` | A published diagnostic whose LSP severity is less severe than this is left out. A publish whose diagnostics are all left out MUST still be sent, with an empty list, so the markers already shown are cleared. |
-| `inlayHints` | object of kind name to Boolean | `{}` | Switches each [inlay-hint kind](#inlay-hints) on or off; a kind left out takes its default (off). A kind name the server does not define is kept, without a log line. |
+| `inlayHints` | object of kind name to Boolean | `{}` | Switches each [inlay-hint kind](#inlay-hints) on or off; a kind left out takes its default (on). A kind name the server does not define is kept, without a log line. |
 
 There is no hover-verbosity key: the hover has one form, so there is nothing for such a key to switch.
 
@@ -343,10 +343,13 @@ withholding every local a block writes would catch it.
 | `returnTypes` | After a `def`'s parameter list (or its name, when it has none) | `-> T`, the return `rigor sig-gen` would write: the same inferred type, elaborated and erased to RBS and parenthesised as a union | The `def` is declared: an RBS signature for the method on its class (its own or inherited), or an rbs-inline annotation (`#:` or `# @rbs`) in the comment block right above it or on its line. A top-level `def`, a `def` on an object other than `self`, and `initialize`. |
 | `parameterNames` | Before a positional argument | `name:` | The call has fewer than two positional arguments; it has a splat or `...`; the argument is a local or method call spelled as the parameter; the receiver's type does not name one class whose RBS declares the method (a `Dynamic` or union receiver); the overloads that take that many positional arguments disagree on the name, name none, or bind the argument to a rest; the call is `send`, `public_send` or `__send__`, or a method not called by name: `[]`, `[]=`, an attribute writer or an operator. Keyword and block arguments never get a hint. |
 
-Each kind defaults off: the server answers requests serially on its loop, cannot interrupt one that is running,
-and types the whole file for each, so the requests an editor sends on its own (on open, after an edit, on scroll) would hold hover and
-completion behind them on a large file. An editor switches a kind with the `inlayHints` setting; a project switches one off with
-`lsp.inlay_hints` (§ "Precedence over the project").
+Each kind defaults on (#3493). The requests an editor sends on its own (on open, after an edit, on scroll) are
+answered from the position-index cache while the buffer and the world are unchanged (§ "The position-index cache"),
+so only the first request after a change types the file; a request the client cancelled, or whose document a queued
+`didChange` changed, is answered without running (§ "Request order and cancellation"). An editor switches a kind
+off with the `inlayHints` setting; a project switches one off with `lsp.inlay_hints` (§ "Precedence over the
+project"). *Pinned:* `spec/rigor/language_server/inlay_hint_provider_spec.rb` § "switches every kind on by
+default".
 
 A client keeps the hints it was last given until it asks again. The server MUST therefore send
 `workspace/inlayHint/refresh` (#3493) to a client that advertised `workspace.inlayHint.refreshSupport` when the kinds

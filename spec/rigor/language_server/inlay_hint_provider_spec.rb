@@ -260,10 +260,11 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
       expect(hints("a = ENV['A']\ndef broken\n")).to eq([])
     end
 
-    it "switches every kind off by default" do
+    # Issue #3493 — on by default once the position-index cache and request cancellation landed.
+    it "switches every kind on by default" do
       source = "a = ENV['A']\n'abc'.center(10, '*')\n"
 
-      expect(hints(source, settings: Rigor::LanguageServer::EditorSettings::DEFAULT)).to eq([])
+      expect(hints(source, settings: Rigor::LanguageServer::EditorSettings::DEFAULT)).to eq(hints(source))
       expect(hints(source).size).to eq(3)
     end
 

@@ -148,27 +148,27 @@
         },
         "rigor.inlayHints.variableTypes": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "scope": "resource",
-          "markdownDescription": "Show the inferred type after a local variable where it is first assigned (`total = items.sum` → `total: Integer`). Not shown when the right-hand side is a literal or `X.new`, or the type is unknown. A project's `.rigor.yml` can switch this kind off (`lsp.inlay_hints`); this setting cannot switch it back on. Off by default: each request types the whole file. `Rigor: Toggle Inlay Hints` turns every kind on or off for the session."
+          "markdownDescription": "Show the inferred type after a local variable where it is first assigned (`total = items.sum` → `total: Integer`). Not shown when the right-hand side is a literal or `X.new`, or the type is unknown. A project's `.rigor.yml` can switch this kind off (`lsp.inlay_hints`); this setting cannot switch it back on. `Rigor: Toggle Inlay Hints` turns every kind on or off for the session."
         },
         "rigor.inlayHints.blockParameterTypes": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "scope": "resource",
-          "markdownDescription": "Show the inferred type after a block parameter (`items.each { |item| … }` → `item: Item`). Not shown when the type is unknown. A project's `.rigor.yml` can switch this kind off (`lsp.inlay_hints`); this setting cannot switch it back on. Off by default: each request types the whole file. `Rigor: Toggle Inlay Hints` turns every kind on or off for the session."
+          "markdownDescription": "Show the inferred type after a block parameter (`items.each { |item| … }` → `item: Item`). Not shown when the type is unknown. A project's `.rigor.yml` can switch this kind off (`lsp.inlay_hints`); this setting cannot switch it back on. `Rigor: Toggle Inlay Hints` turns every kind on or off for the session."
         },
         "rigor.inlayHints.returnTypes": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "scope": "resource",
-          "markdownDescription": "Show the inferred return type after a `def` that no RBS or inline signature declares, as `rigor sig-gen` would write it (`def total` → `-> Integer`). A project's `.rigor.yml` can switch this kind off (`lsp.inlay_hints`); this setting cannot switch it back on. Off by default: each request types the whole file. `Rigor: Toggle Inlay Hints` turns every kind on or off for the session."
+          "markdownDescription": "Show the inferred return type after a `def` that no RBS or inline signature declares, as `rigor sig-gen` would write it (`def total` → `-> Integer`). A project's `.rigor.yml` can switch this kind off (`lsp.inlay_hints`); this setting cannot switch it back on. `Rigor: Toggle Inlay Hints` turns every kind on or off for the session."
         },
         "rigor.inlayHints.parameterNames": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "scope": "resource",
-          "markdownDescription": "Show the parameter name before a positional argument (`resize(10, 20)` → `width: 10, height: 20`). Not shown for a single argument, an argument already named like the parameter, or a call Rigor cannot resolve. A project's `.rigor.yml` can switch this kind off (`lsp.inlay_hints`); this setting cannot switch it back on. Off by default: each request types the whole file. `Rigor: Toggle Inlay Hints` turns every kind on or off for the session."
+          "markdownDescription": "Show the parameter name before a positional argument (`resize(10, 20)` → `width: 10, height: 20`). Not shown for a single argument, an argument already named like the parameter, or a call Rigor cannot resolve. A project's `.rigor.yml` can switch this kind off (`lsp.inlay_hints`); this setting cannot switch it back on. `Rigor: Toggle Inlay Hints` turns every kind on or off for the session."
         }
       }
     },

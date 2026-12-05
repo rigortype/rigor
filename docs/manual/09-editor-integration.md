@@ -258,11 +258,12 @@ The VS Code extension sends its `rigor.diagnostics.minimumSeverity` and
 
 ## Inlay hints
 
-The server answers `textDocument/inlayHint` with four kinds of hint.
-Each is off until switched on: the server types the whole file for every
-request, one request at a time, so on a large file the requests an
-editor sends on its own (on open, after edits, on scroll) can keep
-hover and completion waiting for seconds.
+The server answers `textDocument/inlayHint` with four kinds of hint,
+each on by default. The server keeps each open file's types between
+requests, so the requests an editor sends on its own (on open, after
+edits, on scroll) type a file again only after it or the project
+changed, and a request the editor cancels, or edits the file behind, is
+answered without being run.
 
 | Kind | Example |
 |---|---|
@@ -295,11 +296,12 @@ lsp:
     parameter_names: false
 ```
 
-In Neovim, switch kinds on with
-`settings = { rigor = { inlayHints = { variableTypes = true } } }` and
-show them with `vim.lsp.inlay_hint.enable(true)`. In VS Code, set
-`rigor.inlayHints.<kind>`, or run `Rigor: Toggle Inlay Hints`, which
-turns every kind on (or off) for the session without touching
+In Neovim, show them with `vim.lsp.inlay_hint.enable(true)`, and switch
+a kind off with
+`settings = { rigor = { inlayHints = { parameterNames = false } } }`.
+In VS Code they show without setup: set `rigor.inlayHints.<kind>` to
+`false` to switch a kind off, or run `Rigor: Toggle Inlay Hints`, which
+turns every kind off (or on) for the session without touching
 `editor.inlayHints.enabled`, which would hide every extension's.
 
 ## Go to definition
@@ -605,9 +607,12 @@ current laptop):
 - `didChange` → `publishDiagnostics`: p50 < 250ms, p95 < 500ms.
 - `hover`: p95 < 100ms.
 - `documentSymbol`: p95 < 50ms.
-- `inlayHint` (off by default): the same class as `hover`. Both type the whole file on
-  each request, so both grow with its size: measured warm on a 513-line
-  file at about 0.1s, and on a 2,351-line one at about 2s.
+- `inlayHint`: the same class as `hover`. On a file that has not changed
+  since the last request both are answered from the types the server
+  keeps: measured warm on a 2,351-line file, a 60-line range at 6–16ms
+  (p50) and a hover at about 1ms. The first request after an edit types
+  the file once, about 0.25s there for either, and about 0.05s on a
+  513-line file.
 - Memory steady-state: < 600 MB.
 
 Cold start is dominated by RBS environment build; warm starts

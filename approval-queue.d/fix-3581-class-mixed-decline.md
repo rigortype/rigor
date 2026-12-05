@@ -31,7 +31,7 @@ to 298. The coordinator ruled the round-1 fix (a)/(b) below.
 The mark is written for an `include` or `prepend` (or its `send` spelling), in a method body or outside one:
 
 - on a receiver that is neither a constant nor lexical `self`;
-- on a constant receiver that a project write binds (`K = Page; K.prepend(Loud)`). No resolution places the module
+- on a constant receiver whose write may bind another class: a constant reference, a `const_get`-family call or a branch holding one (`K = Page; K.prepend(Loud)`). No resolution places the module
   on the aliased class.
 
 The listed modules are those the project declares with `module`, or that RBS declares as modules. The mark is not

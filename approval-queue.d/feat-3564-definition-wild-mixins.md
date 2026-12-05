@@ -20,7 +20,7 @@ This is the coordinator's decision on #3701's second fix round (2026-12-05), app
 
 ## Decision
 
-The coordinator asked for the first. Measured on this branch: Redmine has 31 mixins of the first kind in 20 files (28 of them `base.extend(ClassMethods)` / `base.send(:include, …)` in a module's `self.included(base)` hook, one `target_root.prepend(MenuItem.new(…))` on a tree), so every typed and widened answer there refuses either way. Liquid has none of the first kind and one of the second, `include(filter)` in `Liquid::StrainerTemplate#add_filter`; project-wide, it refuses every Liquid answer. This branch takes the second option, which is the first's rule applied to the objects the mixin can reach, and the coordinator should confirm it or ask for the first; the F-11 tables in #3701's body give both counts.
+The coordinator asked for the first. Measured on this branch: Redmine has 31 mixins of the first kind in 20 files (28 of them `base.extend(ClassMethods)` / `base.send(:include, …)` in a module's `self.included(base)` hook, one `target_root.prepend(MenuItem.new(…))` on a tree), so every typed and widened answer there refuses either way. Liquid has none of the first kind and one of the second, `include(filter)` in `Liquid::StrainerTemplate#add_filter`; project-wide, it refuses every Liquid answer; scoped, Liquid answers 316 of its 2,581 traced call sites, 0 of them wrong. This branch takes the second option, which is the first's rule applied to the objects the mixin can reach, and the coordinator should confirm it or ask for the first; the F-11 tables in #3701's body give both counts.
 
 ## To undo
 

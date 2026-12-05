@@ -43,8 +43,8 @@ RSpec.describe "selector lists outside the object-effects table (ADR-135 I3)" do
   # The figure 135-S1 left: the selector lists still outside the table. It only goes down.
   it "pins the lists still outside the table" do
     outside = ObjectEffectsRatchet::ROWS.select { |_, (_, reason)| reason.nil? }
-    expect(outside.values.sum(&:first)).to eq(15)
-    expect(outside.keys.map { it.split("#").first }.uniq.size).to eq(15)
+    expect(outside.values.sum(&:first)).to eq(22)
+    expect(outside.keys.map { it.split("#").first }.uniq.size).to eq(20)
   end
 
   # A scan that read nothing, or a visitor that missed a form, would pass the exact comparison above against an empty
@@ -58,11 +58,17 @@ RSpec.describe "selector lists outside the object-effects table (ADR-135 I3)" do
         def m(x)
           Set[:clear, :fill].include?(x) || { push: 1, pop: 2 }[x]
         end
+        def n(x)
+          case x
+          when :push, :pop then 1
+          when :clear then 2
+          end
+        end
         %w[push pop]
       end
     RUBY
     expect(ObjectEffectsRatchetScan.scan(sources, %w[push << size pop shift clear fill].to_set)).to eq(
-      "x.rb#ADDERS" => 1, "x.rb#NESTED" => 1, "x.rb#m" => 2
+      "x.rb#ADDERS" => 1, "x.rb#NESTED" => 1, "x.rb#m" => 2, "x.rb#n" => 1
     )
   end
 

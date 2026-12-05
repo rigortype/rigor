@@ -14,12 +14,13 @@ RSpec.describe "the legacy selector lists as projections of the object-effects t
     Object.const_get(owner).const_get(name)
   end
 
-  # The fixture's spelling of a value: the kind (Set, Array, Hash, Range) is part of what is pinned.
+  # The fixture's spelling of a value: the collection's kind (Set, Array, Hash, Range) and, through `inspect`, the kind
+  # of every member and key are part of what is pinned, so a Set of Strings where Symbols were fails.
   def self.spelled(value)
     case value
-    when Set then { "set" => value.map(&:to_s).sort }
-    when Array then { "array" => value.map { |item| item.is_a?(Symbol) ? item.to_s : item } }
-    when Hash then { "hash" => value.to_h { |key, item| [key.to_s, spelled(item)] } }
+    when Set then { "set" => value.map(&:inspect).sort }
+    when Array then { "array" => value.map(&:inspect) }
+    when Hash then { "hash" => value.to_h { |key, item| [key.inspect, spelled(item)] } }
     when Range then { "range" => value.inspect }
     else raise ArgumentError, "no spelling for #{value.inspect}"
     end

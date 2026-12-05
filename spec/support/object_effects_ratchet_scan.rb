@@ -6,11 +6,11 @@ require "prism"
 # rows, outside the table itself. Read by `spec/rigor/effects/object_effects_ratchet_spec.rb`.
 #
 # A *selector list* is a literal collection whose Symbol literals name two or more selectors the table has a row for
-# (on any class, either side): an Array literal (`%i[]`, `[...]`), the arguments of a `Set[...]` call, or the keys of a
-# Hash literal. A String names a class or a file far more often than a selector here, so only Symbols count. A list
-# nested in another counts once, at the outermost. A row is one site: the innermost `def` or constant assignment that
-# encloses the list, keyed `"path#name"` with the path relative to `lib/` (`"path#<file>"` outside both), and it
-# counts the lists there.
+# (on any class, either side): an Array literal (`%i[]`, `[...]`), the arguments of a `Set[...]` call, the keys of a
+# Hash literal, or the conditions of a `when` clause. A String names a class or a file far more often than a selector
+# here, so only Symbols count. A list nested in another counts once, at the outermost. A row is one site: the innermost
+# `def` or constant assignment that encloses the list, keyed `"path#name"` with the path relative to `lib/`
+# (`"path#<file>"` outside both), and it counts the lists there.
 module ObjectEffectsRatchetScan
   TABLE = "rigor/effects/object_effects.rb"
   LIB = File.expand_path("../../lib", __dir__)
@@ -32,6 +32,7 @@ module ObjectEffectsRatchetScan
     def visit_constant_or_write_node(node) = within(node.name) { super }
 
     def visit_array_node(node) = list(node.elements) { super }
+    def visit_when_node(node) = list(node.conditions) { super }
     def visit_hash_node(node) = list(node.elements.grep(Prism::AssocNode).map(&:key)) { super }
 
     def visit_call_node(node)

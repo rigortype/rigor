@@ -13,6 +13,7 @@ require_relative "../source/node_children"
 require_relative "../source/node_walker"
 require_relative "../source/parameter_envelope"
 require_relative "../cache/file_digest"
+require_relative "../effects/object_effects"
 require_relative "../typing_state"
 require_relative "../memo_audit"
 require_relative "../analysis/check_rules/published_constant_guard"
@@ -7272,4 +7273,3 @@ end
 
 # Last, so that the typing-state slot it declares keeps its place after the ones the module body above declares.
 require_relative "scope_indexer/node_propagation"
-require_relative "../effects/object_effects"

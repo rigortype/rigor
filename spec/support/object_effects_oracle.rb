@@ -26,35 +26,52 @@ module ObjectEffectsOracle
     "Array" => {
       "populated" => -> { [[1], nil, [2]] },
       "empty" => -> { [] },
-      "ordered" => -> { %w[c a b] }
+      "ordered" => -> { %w[c a b] },
+      "repeated" => -> { [1, 1] },
+      "pairs" => -> { [[:a, [1]], [:b, [2]]] }
     },
     "Hash" => {
       "populated" => -> { { a: [1], b: nil } },
-      "empty" => -> { {} }
+      "empty" => -> { {} },
+      "object_keys" => -> { { [1] => 1 } }
     },
     "Set" => {
       "populated" => -> { Set[[1], nil] },
       "empty" => -> { Set[] },
-      "nested" => -> { Set[Set[1], 2] }
+      "nested" => -> { Set[Set[1], 2] },
+      "comparable" => -> { Set[[1], [2]] }
     },
     "String" => {
       "populated" => -> { +"ab" },
       "empty" => -> { +"" },
       "ascii" => -> { (+"ab").encode("US-ASCII") },
-      "invalid" => -> { (+"a\xFF").force_encoding("UTF-8") }
+      "invalid" => -> { (+"a\xFF").force_encoding("UTF-8") },
+      "upper" => -> { +"AB" },
+      "padded" => -> { +"ab \n" },
+      "doubled" => -> { +"aab" }
     },
-    "Enumerator" => { "populated" => -> { [[1], [2]].each }, "empty" => -> { [].each } },
+    "Enumerator" => {
+      "populated" => -> { [[1], [2]].each },
+      "empty" => -> { [].each },
+      "held" => -> { HELD.dup.each }
+    },
     "Integer" => { "three" => -> { 3 }, "zero" => -> { 0 } },
     "Range" => { "populated" => -> { 1..3 }, "empty" => -> { 1...1 } },
     "IO" => { "file" => -> { File.open(__FILE__) } }
   }.freeze
+
+  # The array an Enumerator sample holds: its block forms answer it, an object the receiver held before the call.
+  HELD = [[1], [2]].freeze
+
+  # A Proc argument (`default_proc=` answers it). One object for every call, which a result can be compared with.
+  PROC_ARGUMENT = proc { |*| }
 
   # The argument shapes every method is called with. Mutable values are copied per call, so a result or the
   # receiver can be compared with the very object passed.
   ARGUMENT_SHAPES = [
     [], [0], [1], [-1], [:a], [[2]], [:a, 1], [:a, [2]], [1, 1], [0, 1], [1, 0], [0, [2]], [0, "x"], [{ b: 2 }],
     [nil], ["a"], [/a/], ["aa", "zz"], ["ad"], ["a", "b"], ["a", "aa"], ["a", ""], ["a", "_"], [Comparable], [[1], nil],
-    [Set[[1]]], [0..0], [0, 1, "x"]
+    [Set[[1]]], [0..0], [0, 1, "x"], ["b"], [PROC_ARGUMENT]
   ].freeze
 
   # Methods no sample calls: `cycle` never returns with a block on a populated receiver; `display` writes to
@@ -91,43 +108,8 @@ module ObjectEffectsOracle
 
   def arguments(shape) = shape.map { |value| mutable?(value) ? value.dup : value }
 
-  # Whether `target` is reachable from `root` through the objects Ruby marks from it, to a small depth.
-  def reachable?(root, target, depth = 0, seen = {}.compare_by_identity)
-    return true if root.equal?(target)
-    return false if depth > 3 || seen.key?(root) || root.is_a?(ObjectSpace::InternalObjectWrapper)
-
-    seen[root] = true
-    (ObjectSpace.reachable_objects_from(root) || []).any? { |child| reachable?(child, target, depth + 1, seen) }
-  rescue StandardError
-    false
-  end
-
-  # Whether `value` is an object Ruby never allocates (`nil`, `true`, an Integer, a Symbol), which identity cannot
-  # tell from a part of the receiver.
-  def immediate?(value) = value.nil? || value == true || value == false || value.is_a?(Integer) || value.is_a?(Symbol)
-
-  # `receiver`'s own parts: its elements, or its keys and values.
-  def parts(receiver)
-    case receiver
-    when Hash then receiver.keys + receiver.values
-    when Array, Set then receiver.to_a.dup
-    else []
-    end
-  end
-
-  # Whether `value` is one of `parts` (a receiver's, taken before the call: `pop` answers a part it removed).
-  def part_of?(parts, value)
-    return false if immediate?(value)
-
-    parts.any? { |part| part.equal?(value) }
-  end
-
-  # Whether a new container `result` holds one of `before` (the receiver's parts), directly or one level down.
-  def holds_parts?(before, result)
-    parts(result).any? do |value|
-      part_of?(before, value) || (value.is_a?(Array) && value.any? { |inner| part_of?(before, inner) })
-    end
-  end
+  # Whether an argument is an object a result or a holder can be compared with by identity.
+  def trackable?(value) = mutable?(value) || value.is_a?(Proc)
 
   # Everything the samples showed `name` does on the classes that answer for `owner`, memoised per row.
   def observe(owner, name)
@@ -180,7 +162,7 @@ module ObjectEffectsOracle
     frozen_form(seen, make, name, shape, block)
     receiver = make.call
     was_empty = receiver.respond_to?(:empty?) && receiver.empty?
-    before = parts(receiver)
+    before = held(receiver)
     passed = arguments(shape)
     probe = BlockProbe.new(block)
     result = Timeout.timeout(1) { receiver.public_send(name, *passed, &(probe.to_proc if block)) }
@@ -239,7 +221,7 @@ module ObjectEffectsOracle
       seen.results << (block ? :self_block : :self)
     elsif block && result.equal?(marker)
       seen.results << :block
-    elsif (index = passed.index { |value| mutable?(value) && result.equal?(value) })
+    elsif (index = passed.index { |value| trackable?(value) && result.equal?(value) })
       seen.argument_results << index
     else
       record_kind(seen, receiver, before, result)
@@ -248,7 +230,8 @@ module ObjectEffectsOracle
     seen.kept_block_value = true if block && reachable?(receiver, marker)
   end
 
-  # What a result that is neither the receiver, the block's value nor an argument is.
+  # What a result that is neither the receiver, the block's value nor an argument is. A result the receiver held
+  # before the call is a part, never `fresh`.
   def record_kind(seen, receiver, before, result)
     if part_of?(before, result)
       seen.part = true
@@ -264,7 +247,7 @@ module ObjectEffectsOracle
   # Whether an argument is reachable afterwards: from the receiver ("kept"), or only from a result that holds it.
   def record_retention(seen, receiver, result, passed)
     passed.each do |value|
-      next if !mutable?(value) || result.equal?(value)
+      next if !trackable?(value) || result.equal?(value)
 
       if reachable?(receiver, value)
         seen.kept_arguments = true
@@ -302,5 +285,69 @@ module ObjectEffectsOracle
     end
 
     def truthy? = @kind == :truthy
+  end
+end
+
+# What a result or an argument is, against what the receiver held before the call.
+module ObjectEffectsOracle
+  module_function
+
+  # Whether `target` is reachable from `root` through the objects Ruby marks from it, to a small depth.
+  def reachable?(root, target, depth = 0, seen = {}.compare_by_identity)
+    return true if root.equal?(target)
+    return false if depth > 3 || seen.key?(root) || root.is_a?(ObjectSpace::InternalObjectWrapper)
+
+    seen[root] = true
+    (ObjectSpace.reachable_objects_from(root) || []).any? { |child| reachable?(child, target, depth + 1, seen) }
+  rescue StandardError
+    false
+  end
+
+  # Whether `value` is an object Ruby never allocates (`nil`, `true`, an Integer, a Symbol), which identity cannot
+  # tell from a part of the receiver.
+  def immediate?(value) = value.nil? || value == true || value == false || value.is_a?(Integer) || value.is_a?(Symbol)
+
+  # `receiver`'s own parts: its elements, or its keys and values.
+  def parts(receiver)
+    case receiver
+    when Hash then receiver.keys + receiver.values
+    when Array, Set then receiver.to_a.dup
+    else []
+    end
+  end
+
+  # Every object `receiver` reaches before the call, as an identity set: its own parts, and what Ruby marks from it
+  # to a small depth (an Enumerator's held array, a part's parts). A result among them is no new object, even when
+  # the call has since removed it from the receiver (`pop`).
+  def held(receiver)
+    found = {}.compare_by_identity
+    parts(receiver).each { |part| found[part] = true }
+    collect_held(receiver, found, {}.compare_by_identity, 0)
+    found.delete(receiver)
+    found
+  end
+
+  def collect_held(root, found, visited, depth)
+    return if depth > 2 || visited.key?(root) || root.is_a?(ObjectSpace::InternalObjectWrapper)
+
+    visited[root] = true
+    (ObjectSpace.reachable_objects_from(root) || []).each do |child|
+      next if immediate?(child) || child.is_a?(ObjectSpace::InternalObjectWrapper) || child.is_a?(Module)
+
+      found[child] = true
+      collect_held(child, found, visited, depth + 1)
+    end
+  rescue StandardError
+    nil
+  end
+
+  # Whether `value` is an object the receiver held before the call.
+  def part_of?(before, value) = !immediate?(value) && before.key?(value)
+
+  # Whether a new container `result` holds an object the receiver held before the call, directly or one level down.
+  def holds_parts?(before, result)
+    parts(result).any? do |value|
+      part_of?(before, value) || (value.is_a?(Array) && value.any? { |inner| part_of?(before, inner) })
+    end
   end
 end

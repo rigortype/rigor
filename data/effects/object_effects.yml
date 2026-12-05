@@ -169,15 +169,15 @@ rows:
     sort: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
     sort!: { receiver: [reorders], parts: [elements], empties: false, result: [self] }
     sort_by!: { receiver: [reorders], parts: [elements], empties: false, result: [self_block, holds_self], block: immediate, samples: [oracle] }
-    sum: { receiver: [reads], result: [value, fresh, arg0], block: immediate, samples: [oracle] }
+    sum: { receiver: [reads], result: [value, fresh, fresh_parts, arg0], block: immediate, samples: [oracle] }
     take: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
     take_while: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
     to_a: { receiver: [reads], result: [self], samples: [oracle] }
     to_ary: { receiver: [reads], result: [self], samples: [oracle] }
-    to_h: { receiver: [reads], result: [fresh], samples: [oracle] }
+    to_h: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
     to_s: { receiver: [reads], result: [fresh], samples: [oracle] }
     uniq: { receiver: [reads], result: [fresh, fresh_parts], block: immediate, samples: [oracle] }
-    uniq!: { receiver: [removes], removes: [duplicates], empties: false, result: [value, self_block], block: immediate, samples: [oracle] }
+    uniq!: { receiver: [removes], removes: [duplicates], empties: false, result: [value, self], block: immediate, samples: [oracle] }
     unshift: { receiver: [adds], parts: [elements], empties: false, result: [self], arguments: [kept] }
     values_at: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
     zip: { receiver: [reads], result: [value, fresh, fresh_parts], block: immediate, samples: [oracle] }
@@ -192,7 +192,7 @@ rows:
     compare_by_identity: { receiver: [reconfigures], empties: false, result: [self] }
     deconstruct_keys: { receiver: [reads], result: [self], samples: [oracle] }
     "default=": { receiver: [reconfigures], empties: false, result: [value, arg0], arguments: [kept] }
-    "default_proc=": { receiver: [reconfigures], empties: false, result: [value], arguments: [kept] }
+    "default_proc=": { receiver: [reconfigures], empties: false, result: [value, arg0], arguments: [kept] }
     delete: { receiver: [removes], removes: [argument], empties: true, result: [value, part, block], block: immediate, samples: [oracle] }
     delete_if: { receiver: [removes], removes: [block_truthy], empties: true, result: [self_block, holds_self], block: immediate, samples: [oracle] }
     dig: { receiver: [reads], result: [value, part], samples: [oracle] }
@@ -215,9 +215,9 @@ rows:
     include?: { receiver: [reads], result: [value], samples: [oracle] }
     inspect: { receiver: [reads], result: [fresh], samples: [oracle] }
     keep_if: { receiver: [removes], removes: [block_falsey], empties: true, result: [self_block, holds_self], block: immediate, samples: [oracle] }
-    key: { receiver: [reads], result: [value], samples: [oracle] }
+    key: { receiver: [reads], result: [value, part], samples: [oracle] }
     key?: { receiver: [reads], result: [value], samples: [oracle] }
-    keys: { receiver: [reads], result: [fresh], samples: [oracle] }
+    keys: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
     length: { receiver: [reads], result: [value], samples: [oracle] }
     member?: { receiver: [reads], result: [value], samples: [oracle] }
     merge: { receiver: [reads], result: [fresh, fresh_parts], block: immediate, samples: [oracle] }
@@ -230,7 +230,7 @@ rows:
     select!: { receiver: [removes], removes: [block_falsey], empties: true, result: [value, self_block, holds_self], block: immediate, samples: [oracle] }
     shift: { receiver: [removes], removes: [position], empties: true, result: [value, fresh_parts] }
     size: { receiver: [reads], result: [value], samples: [oracle] }
-    slice: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    slice: { receiver: [reads], result: [fresh, fresh_parts], arguments: [kept_by_result], samples: [oracle] }
     store: { receiver: [adds, rewrites], parts: [keys, values], empties: false, result: [value, arg1], arguments: [kept] }
     to_a: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
     to_h: { receiver: [reads], result: [fresh, self], samples: [oracle] }
@@ -238,7 +238,7 @@ rows:
     to_s: { receiver: [reads], result: [fresh], samples: [oracle] }
     transform_keys: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
     transform_keys!: { receiver: [rewrites, removes], removes: [duplicates], parts: [keys], empties: false, result: [self, holds_self], block: immediate, samples: [oracle] }
-    transform_values: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
+    transform_values: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
     transform_values!: { receiver: [rewrites], parts: [values], empties: false, result: [self_block, holds_self], block: immediate, samples: [oracle] }
     update: { receiver: [adds, rewrites], parts: [keys, values], empties: false, result: [self], arguments: [parts_kept], block: immediate, samples: [oracle] }
     value?: { receiver: [reads], result: [value], samples: [oracle] }
@@ -298,15 +298,15 @@ rows:
     capitalize: { receiver: [reads], result: [fresh, self], samples: [oracle] }
     capitalize!: { receiver: [rewrites], empties: false, result: [value, self] }
     chars: { receiver: [reads], result: [fresh, self_block], block: immediate, samples: [oracle] }
-    chomp!: { receiver: [removes], removes: [position], empties: true, result: [value] }
+    chomp!: { receiver: [removes], removes: [position], empties: true, result: [value, self] }
     chop!: { receiver: [removes], removes: [position], empties: true, result: [value, self] }
     clear: { receiver: [removes], removes: [all], empties: true, result: [self] }
     codepoints: { receiver: [reads], result: [fresh, self_block], block: immediate, samples: [oracle] }
     concat: { receiver: [adds], empties: false, result: [self] }
     delete!: { receiver: [removes], removes: [argument], empties: true, result: [value, self] }
     delete_prefix!: { receiver: [removes], removes: [argument], empties: true, result: [value, self] }
-    delete_suffix!: { receiver: [removes], removes: [argument], empties: true, result: [value] }
-    downcase!: { receiver: [rewrites], empties: false, result: [value] }
+    delete_suffix!: { receiver: [removes], removes: [argument], empties: true, result: [value, self] }
+    downcase!: { receiver: [rewrites], empties: false, result: [value, self] }
     dup: { receiver: [reads], result: [fresh], samples: [oracle] }
     each_byte: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
     each_char: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
@@ -329,14 +329,14 @@ rows:
     replace: { receiver: [replaces], empties: true, result: [self] }
     reverse: { receiver: [reads], result: [fresh], samples: [oracle] }
     reverse!: { receiver: [reorders], empties: false, result: [self] }
-    rstrip!: { receiver: [removes], removes: [position], empties: true, result: [value] }
+    rstrip!: { receiver: [removes], removes: [position], empties: true, result: [value, self] }
     scan: { receiver: [reads], result: [fresh, self_block], block: immediate, samples: [oracle] }
     scrub!: { receiver: [rewrites, removes], removes: [argument], empties: true, result: [self], block: immediate, samples: [oracle] }
     setbyte: { receiver: [rewrites], empties: false, result: [value] }
     slice: { receiver: [reads], result: [value, fresh], samples: [oracle] }
     slice!: { receiver: [removes], removes: [position], empties: true, result: [value, fresh], samples: [oracle] }
     split: { receiver: [reads], result: [fresh, self_block], block: immediate, samples: [oracle] }
-    squeeze!: { receiver: [removes], removes: [duplicates], empties: false, result: [value] }
+    squeeze!: { receiver: [removes], removes: [duplicates], empties: false, result: [value, self] }
     strip!: { receiver: [removes], removes: [position], empties: true, result: [value, self] }
     sub!: { receiver: [rewrites, adds, removes], removes: [argument], empties: true, result: [value, self], block: immediate, samples: [oracle] }
     succ!: { receiver: [rewrites, adds], empties: false, result: [self] }
@@ -376,18 +376,18 @@ rows:
     first: { receiver: [reads], result: [value, fresh, fresh_parts, part], samples: [oracle] }
     flat_map: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
     group_by: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
-    inject: { receiver: [reads], result: [value, block, arg0], block: immediate, yields: [memo_first, parts], samples: [oracle] }
+    inject: { receiver: [reads], result: [value, fresh_parts, block, arg0], block: immediate, yields: [memo_first, parts], samples: [oracle] }
     map: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
-    max: { receiver: [reads], result: [value, fresh], samples: [oracle] }
+    max: { receiver: [reads], result: [value, fresh, fresh_parts, part], samples: [oracle] }
     max_by: { receiver: [reads], result: [value, fresh, fresh_parts, part, holds_self], block: immediate, samples: [oracle] }
     member?: { receiver: [reads], result: [value], samples: [oracle] }
-    min: { receiver: [reads], result: [value, fresh, fresh_parts], samples: [oracle] }
+    min: { receiver: [reads], result: [value, fresh, fresh_parts, part], samples: [oracle] }
     min_by: { receiver: [reads], result: [value, fresh, fresh_parts, part, holds_self], block: immediate, samples: [oracle] }
     minmax_by: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
     none?: { receiver: [reads], result: [value], block: immediate, samples: [oracle] }
     one?: { receiver: [reads], result: [value], block: immediate, samples: [oracle] }
     partition: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
-    reduce: { receiver: [reads], result: [value, block, arg0], block: immediate, yields: [memo_first, parts], samples: [oracle] }
+    reduce: { receiver: [reads], result: [value, fresh_parts, block, arg0], block: immediate, yields: [memo_first, parts], samples: [oracle] }
     reject: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
     reverse_each: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
     select: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
@@ -407,15 +407,16 @@ rows:
   Comparable:
     clamp: { receiver: [reads], result: [self, arg0, arg1], samples: [oracle] }
   Enumerator:
-    each: { receiver: [reads], result: [value, fresh, self], block: immediate, samples: [oracle] }
-    each_with_index: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
-    with_index: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
+    each: { receiver: [reads], result: [value, part, self], block: immediate, samples: [oracle] }
+    each_with_index: { receiver: [reads], result: [part, holds_self], block: immediate, samples: [oracle] }
+    with_index: { receiver: [reads], result: [part, holds_self], block: immediate, samples: [oracle] }
   Kernel:
     Array: { receiver: [reads], result: [arg0, fresh, fresh_parts], samples: [hand], why: "Kernel#Array: the argument when it is an Array already (Array(a).equal?(a)), else a new one." }
     Hash: { receiver: [reads], result: [arg0, fresh, fresh_parts], samples: [hand], why: "Kernel#Hash: the argument when it is a Hash already, else a new one." }
     String: { receiver: [reads], result: [arg0, fresh], samples: [hand], why: "Kernel#String: the argument when it is a String already, else a new one." }
     class: { receiver: [reads], result: [value], samples: [oracle] }
     clone: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    define_singleton_method: { receiver: [reconfigures], result: [value], why: "Defines a method on the receiver's singleton class and answers its name; refuses a frozen receiver." }
     dup: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
     enum_for: { receiver: [reads], result: [holds_self], arguments: [kept_by_result], samples: [oracle], why: "As to_enum." }
     extend: { receiver: [reconfigures], result: [self], why: "Adds a module to the receiver's singleton ancestry." }
@@ -428,6 +429,7 @@ rows:
     kind_of?: { receiver: [reads], result: [value], samples: [oracle] }
     loop: { block: immediate, block_value: discarded, samples: [hand], why: "Kernel#loop runs its block until it breaks or raises StopIteration, and answers the StopIteration's result." }
     nil?: { receiver: [reads], result: [value], samples: [oracle] }
+    remove_instance_variable: { receiver: [reconfigures], why: "Removes an instance variable; refuses a frozen receiver." }
     respond_to?: { receiver: [reads], result: [value], samples: [oracle] }
     tap: { receiver: [reads], result: [self], block: immediate, yields: [self], samples: [oracle], why: "Answers its receiver from every form that returns; the blockless form raises." }
     then: { receiver: [reads], result: [value, block, holds_self], block: immediate, yields: [self], samples: [oracle] }

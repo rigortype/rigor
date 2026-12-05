@@ -23,6 +23,18 @@ RSpec.describe "overload selection over a trailing ** hash", type: :runner do
         def blk: (Integer) { (Integer) -> void } -> :int
                | (String) { (String) -> void } -> :str
 
+        def split: (Integer) -> :none
+                 | (Integer, Hash[Symbol, untyped]) -> :hash
+                 | (Integer, k: Integer) -> :kw
+
+        def plain_split: (Integer) -> :none
+                       | (Integer, Hash[Symbol, untyped]) -> :hash
+
+        def id: [T] (T, ?Hash[Symbol, untyped]) -> T
+
+        def wide: (Integer | String, Integer | String, Integer | String, Integer | String) -> :first
+                | (Float, Float, Float, Float) -> :second
+
         def each_form: (Integer) { (Integer) -> void } -> void
                      | (Integer, Hash[Symbol, Integer]) { (String) -> void } -> void
       end
@@ -75,6 +87,23 @@ RSpec.describe "overload selection over a trailing ** hash", type: :runner do
 
   it "leaves a method that declares keywords to the keyword rules" do
     expect(dumped_types("dump_type(r.kw(1, **opts))")).to eq([":kw"])
+  end
+
+  it "reads the call as given where a keyword overload could split the readings" do
+    expect(dumped_types("dump_type(r.split(1, **opts))")).to eq(["Dynamic[:hash | :kw]"])
+  end
+
+  it "leaves a call with a positional splat as given" do
+    expect(dumped_types("dump_type(r.plain_split(*[1], **opts))")).to eq([":hash"])
+  end
+
+  it "binds no type variable where both readings select the same overload (#303)" do
+    # Ruby: `id(1, **opts)` passes one argument for an empty `opts` and two otherwise.
+    expect(dumped_types("dump_type(r.id(1, **opts))")).to eq(["Dynamic[top]"])
+  end
+
+  it "keeps a reading whose union arguments are past the distribution limit" do
+    expect(dumped_types(%(u = opts ? 1 : "s"\ndump_type(r.wide(u, u, u, u, **opts))))).to eq(["Dynamic[top]"])
   end
 
   it "binds block parameters past the hash (#3711)" do

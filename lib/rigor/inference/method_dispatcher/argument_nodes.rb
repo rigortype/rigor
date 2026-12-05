@@ -27,14 +27,22 @@ module Rigor
         # a stale read of a hash a callee filled (#3191). Meaningful only where {.keyword_hash_last?} holds.
         def double_splat_count(call_node, args)
           hash = call_node.arguments.arguments.last
+          return :none if literal_empty_double_splat?(hash)
           return nil unless hash.elements.all?(Prism::AssocSplatNode)
-          return :none if hash.elements.all? { |splat| empty_hash_literal?(splat.value) }
 
           shape = args.last
           shape.is_a?(Type::HashShape) && !shape.required_keys.empty? ? nil : :either
         end
 
-        def empty_hash_literal?(node) = node.is_a?(Prism::HashNode) && node.elements.empty?
+        # Issue #3099 — whether `argument` is a keyword hash built only of literal empty double splats (`**{}`),
+        # which Ruby passes as no argument at all.
+        def literal_empty_double_splat?(argument)
+          argument.is_a?(Prism::KeywordHashNode) &&
+            argument.elements.all? do |element|
+              element.is_a?(Prism::AssocSplatNode) && element.value.is_a?(Prism::HashNode) &&
+                element.value.elements.empty?
+            end
+        end
       end
     end
   end

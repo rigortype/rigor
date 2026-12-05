@@ -348,7 +348,7 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
-  # A string whose bytes are not valid in its encoding, or whose parts join no encoding, is read as bytes, not raised on.
+  # A string not valid in its encoding, or whose parts share no encoding, is read as bytes, not raised on.
   it "reads a string `class_eval`'s def name beside bytes not valid in its encoding" do
     expect(check(<<~'RUBY')).to be_empty
       module Tpl

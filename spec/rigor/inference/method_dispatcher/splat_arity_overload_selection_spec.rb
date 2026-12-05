@@ -28,6 +28,8 @@ RSpec.describe "Overload selection behind a splat argument (#1801)", type: :runn
                  | (String) -> String
         def kw: (Integer, Integer, a: Integer) -> Integer
               | (Integer, Integer, Hash[Symbol, Integer]) -> String
+        def mix: (String, Integer) -> Integer
+               | (String, String, Integer) -> String
       end
     RBS
   end
@@ -102,21 +104,24 @@ RSpec.describe "Overload selection behind a splat argument (#1801)", type: :runn
   # Issue #1813 — a splat of a tuple, whose arity is known, is the positional call it spells out, so it selects as
   # that call does. CRuby: `def two(*a) = a; xs = [1, 2]; two(*xs)` is `[1, 2]`.
   it "selects the overload a splat of a known tuple spells out" do
-    expect(dumped_types(<<~RUBY)).to eq(%w[Integer String Integer Integer])
+    expect(dumped_types(<<~RUBY)).to eq(%w[Integer String Integer Integer Integer])
       ts = [1, 2]
       dump_type(s.two(*ts))
       dump_type(s.two(*["a"]))
       dump_type(s.two(*[1, 2]))
       dump_type(s.two(1, *[2]))
+      dump_type(s.mix(*["a"], 1))
     RUBY
   end
 
-  # An `Array[E]` of unknown length, and a union of tuples of different arities, keep the count open.
+  # An `Array[E]` of unknown length, a union of tuples of different arities and an anonymous `*` keep the count
+  # open.
   it "keeps the join for a splat whose length is unknown" do
-    expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Integer | String]", "Dynamic[Integer | String]"])
+    expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Integer | String]"] * 3)
       dump_type(s.two(*xs))
       us = s.list.empty? ? [1, 2] : ["a"]
       dump_type(s.two(*us))
+      def fwd(*) = dump_type(S.new.two(*))
     RUBY
   end
 

@@ -55,7 +55,6 @@ require_relative "runner/pool_coordinator"
 require_relative "runner/diagnostic_aggregator"
 require_relative "template_units"
 require_relative "runner/effect_envelope_pass"
-require_relative "runner/effect_annotation_residual_pass"
 require_relative "runner/buffer_pool_dispatcher"
 require_relative "runner/dependency_rows"
 require_relative "runner/effect_cache_entries"
@@ -83,7 +82,7 @@ module Rigor
                   # prepare / degraded rows into `analyze_files`'s return). `IncrementalSession` caches ONLY
                   # this and serves reused files from it without re-stamping: a run-level row is regenerated
                   # every run wherever it is positioned, and slicing the run's full stream by path cached the
-                  # file-positioned ones (`effect.annotations-unchecked`, `source-rbs-*`).
+                  # file-positioned ones (`source-rbs-*`).
                   :per_file_diagnostics,
                   # PR #2286 review M1 — the ADR-16 index this run's pre-pass built; `IncrementalSession` digests it
                   # to tell when a class-body DSL edit moved what a served file's dispatch read.
@@ -647,11 +646,6 @@ module Rigor
         # the `effects:` block is absent from the diagnostics cache identity, so a finding written into
         # that entry would outlive the configuration that produced it. See {EffectEnvelopePass}.
         diagnostics += effect_envelope_diagnostics(expansion)
-        # ADR-103 WD13 commitment 1 / #384 — the mirror image: a project that wrote effect annotations
-        # and NO `effects:` block. Same placement rationale (the block is absent from the diagnostics
-        # cache identity, so a residual stored there would outlive the edit that answers it), and the
-        # opposite gate, so exactly one of the two ever runs.
-        diagnostics += effect_annotation_residual_diagnostics
 
         Result.new(
           diagnostics: @diagnostic_aggregator.apply_severity_profile(diagnostics),
@@ -1249,11 +1243,11 @@ module Rigor
               :peek_effect_collections, :store_effect_collections, :write_effect_entry,
               :storable_effect_table, :forced_file_effects
 
-      # ADR-103 WD8 / #383 — the envelope check. Nothing at all without an `effects:` block, and nothing
-      # under `effects.check: false`; with both, one walk of the project's own RBS for `%a{pure}` /
-      # `%a{rigor:v1:effect …}`, and only if that finds an envelope does anything else run (the discovery
-      # tables the `def` positions come from are forced from inside the judgment, on the first finding
-      # built — a judged-clean envelope forces no discovery at all).
+      # ADR-103 WD8 / #383 — the envelope check. Nothing at all under `effects: false` (collection is on by default
+      # since v0.5.0), and nothing under `effects.check: false`; otherwise one walk of the project's own RBS for
+      # `%a{pure}` / `%a{rigor:v1:effect …}`, and only if that finds an envelope does anything else run (the discovery
+      # tables the `def` positions come from are forced from inside the judgment, on the first finding built — a
+      # judged-clean envelope forces no discovery at all).
       #
       # The environment is the one the cacheable path already resolved when there is one, so a warm run
       # reads the envelopes off the loader it built anyway rather than building a second.
@@ -1275,23 +1269,6 @@ module Rigor
           # #387 — the same compiled plugin tables the collection window scanned under, so an envelope may
           # name a label a plugin opened and the unknown-label check agrees with the scan.
           plugin_facts: effect_plugin_facts
-        ).diagnostics
-      end
-
-      # The residual takes the virtual RBS the run ALREADY resolved — never `envelope_rbs_loader`, which
-      # builds one on demand. This runs on the effects-off path, where an environment build is a cost
-      # the project did not ask for; the `signature_paths:` `.rbs` stratum is always read, and the
-      # rbs-inline stratum rides whatever the run happened to have.
-      #
-      # #441 — two sources, because two shapes of run resolve an environment and only one of them keeps
-      # it: `@run_environment` is assigned solely by the ADR-45 result-cacheable path, while every
-      # ANALYZING run (`--no-cache`, `--workers N`, `--incremental`, an editor buffer) builds one inside
-      # {PoolCoordinator} and lets it go. The snapshot is that run's carrier, and taking it second
-      # preserves the cacheable path's byte-identical behaviour.
-      def effect_annotation_residual_diagnostics
-        EffectAnnotationResidualPass.new(
-          configuration: @configuration,
-          virtual_rbs: @run_environment&.rbs_loader&.virtual_rbs || @snapshots.effect_annotation_carrier
         ).diagnostics
       end
 
@@ -1319,8 +1296,7 @@ module Rigor
          @project_discovered_class_sources]
       end
 
-      private :effect_envelope_diagnostics, :effect_annotation_residual_diagnostics,
-              :envelope_rbs_loader, :envelope_discovery_tables
+      private :effect_envelope_diagnostics, :envelope_rbs_loader, :envelope_discovery_tables
 
       # ADR-103 WD13 — fail-soft at the run level too: a propagator that raises leaves the table empty and
       # the run untouched. `Propagator.propagate` already swallows its own failures; this guards the merge.

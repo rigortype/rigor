@@ -76,6 +76,13 @@ RSpec.describe Rigor::Analysis::CheckRules::UnusedSuppression do
       end
     end
 
+    # #409 — `effect.annotations-unchecked` is retired and never fires, but its id stays known so the markers that
+    # silenced it keep loading on upgrade. Reporting each of them as unused would turn the retirement into new rows.
+    it "never reports a line or file marker naming the retired effect.annotations-unchecked" do
+      expect(unused("x # rigor:disable effect.annotations-unchecked\n")).to be_empty
+      expect(unused("# rigor:disable-file effect.annotations-unchecked\nx\n")).to be_empty
+    end
+
     it "reports a family only when every member can be judged and none fired" do
       expect(unused("x # rigor:disable flow\n").size).to eq(1)
       expect(unused("x # rigor:disable flow\n", inactive: Set["flow.dead-assignment"])).to be_empty

@@ -36,9 +36,8 @@ RSpec.describe "incremental effect collection" do
   end
 
   def configuration(dir, effects: true)
-    data = { "paths" => [dir] }
-    data["effects"] = {} if effects
-    Rigor::Configuration.new(data)
+    # `effects: false` is written out: an absent key collects since v0.5.0 (#409).
+    Rigor::Configuration.new({ "paths" => [dir], "effects" => effects ? {} : false })
   end
 
   def session_for(dir, effects: true)

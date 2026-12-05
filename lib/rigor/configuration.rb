@@ -26,11 +26,6 @@ module Rigor
     AUTOWIRED_RBS_INLINE_GEM = Loader::AUTOWIRED_RBS_INLINE_GEM
     AUTOWIRED_RBS_INLINE_ID = Loader::AUTOWIRED_RBS_INLINE_ID
 
-    # ADR-103 WD15 — the {BleedingEdge::FEATURES} id that, when adopted, makes a loaded file with no
-    # `effects:` key behave as `effects: {}`. See {#coerce_effects}.
-    EFFECTS_ON_BY_DEFAULT_FEATURE_ID = "effects-on-by-default"
-    private_constant :EFFECTS_ON_BY_DEFAULT_FEATURE_ID
-
     # Top-level keys the loaded config carried that this implementation does not own — neither a
     # {DEFAULTS} key, nor `includes:`, nor a reserved namespace. Recorded rather than acted on: an
     # unknown key stays as inert at run time as it has always been, and {ConfigAudit} turns the record
@@ -75,32 +70,31 @@ module Rigor
       target_ruby
     end
 
-    # ADR-103 WD13 — whether effect collection runs. True exactly when the loaded configuration carried an
-    # `effects:` block, whatever its body; `rigor effects` enables it for its own run by loading an
-    # implicit `effects: {}` instead of by consulting anything else. Nothing else — no annotation, no
-    # plugin, no severity profile — can turn collection on.
+    # ADR-103 WD13 / WD15 — whether effect collection runs. Since v0.5.0 (WD18, #409) that is every
+    # configuration except one that writes `effects: false` and the editor's ({#for_editor}): a file with no
+    # `effects:` key reads as `effects: {}`. No annotation, plugin or severity profile changes the answer.
     def effects_enabled?
       !@effects.nil?
     end
 
     # Whether the configuration writes an `effects:` block itself (any body but `false`), as opposed to
-    # collecting only because the effects-on-by-default feature filled an absent key.
+    # collecting only because the key is absent and the default filled it (#3676).
     def effects_written?
-      @effects_written != false
+      @effects_key_present && @effects_written != false
     end
 
     # ADR-103 WD14 / #383 — whether author-declared effect envelopes (`%a{pure}`,
     # `%a{rigor:v1:effect …}`) are checked against the collected summaries, surfacing
-    # `effect.envelope-exceeded`. Defaults to **true when the `effects:` block is present**: the block is
-    # the opt-in, and a project that asked for effects asked for its own declarations to hold. An explicit
-    # `check: false` disables the diagnostic and leaves collection — and therefore `rigor effects` and the
-    # snapshot — untouched. Always false without the block, so an annotation alone changes nothing.
+    # `effect.envelope-exceeded`. Defaults to **true whenever collection is on** (an absent key included, since
+    # v0.5.0): a project's own declarations are expected to hold. An explicit `check: false` disables the
+    # diagnostic and leaves collection — and therefore `rigor effects` and the snapshot — untouched. Always
+    # false under `effects: false`, so an annotation alone changes nothing.
     def effects_check?
       @effects_check
     end
 
     # #3665 — whether {#for_editor} turned off collection the project's configuration has on. The editor then
-    # reports no `effect.*` diagnostic at all, `effect.annotations-unchecked` included.
+    # reports no `effect.*` diagnostic at all.
     def effects_off_for_editor?
       @effects_editor_off
     end
@@ -185,20 +179,21 @@ module Rigor
     # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/MethodLength, Metrics/PerceivedComplexity
     #
     # @param effects_key_present — ADR-103 WD15 — whether the file this `data` came from carried an
-    #   `effects:` key at all, independent of its value. Defaults to `data.key?("effects")`, which is the
-    #   right answer for a caller that passes a raw (non-`DEFAULTS`-merged) hash directly — the common shape
-    #   in specs — but is always `true` once `data` has been through `DEFAULTS.merge`, because `DEFAULTS`
-    #   itself carries the key; {.load} therefore computes this from the pre-merge file and passes it
-    #   explicitly. See {#coerce_effects}. **Positional, deliberately not a keyword**: a bare (unbraced)
-    #   `"key" => value` hash literal — this class's usual call shape, all over the spec suite — is coerced
-    #   into keyword arguments by Ruby whenever the method declares ANY keyword parameter, which would break
-    #   every `Configuration.new("some_key" => value)` call site with an "unknown keyword" `ArgumentError`.
+    #   `effects:` key at all, independent of its value. Defaults to `data.key?("effects")` (false for the bare
+    #   `DEFAULTS`), which is the right answer for a caller that passes a raw (non-`DEFAULTS`-merged) hash
+    #   directly — the common shape in specs — but is always `true` once `data` has been through
+    #   `DEFAULTS.merge`, because `DEFAULTS` itself carries the key; {.load} therefore computes this from the
+    #   pre-merge file and passes it explicitly. See {#coerce_effects} and {#effects_written?}. **Positional,
+    #   deliberately not a keyword**: a bare (unbraced) `"key" => value` hash literal — this class's usual call
+    #   shape, all over the spec suite — is coerced into keyword arguments by Ruby whenever the method declares
+    #   ANY keyword parameter, which would break every `Configuration.new("some_key" => value)` call site with an
+    #   "unknown keyword" `ArgumentError`.
     # @param target_ruby_key_present — ADR-47 WD5 amendment (#1692) — whether the file set `target_ruby:` itself,
     #   captured before `DEFAULTS.merge` for the same reason as `effects_key_present` and positional for the same
     #   reason. See {#stated_runtime_ruby}. The default reads the key off `data`, which is right only for a hash that
     #   has not been through `DEFAULTS.merge` (DEFAULTS carries the key); a caller that merges passes it explicitly.
     #   The bare `Configuration.new` is not explicit.
-    def initialize(data = DEFAULTS, effects_key_present = data.key?("effects"),
+    def initialize(data = DEFAULTS, effects_key_present = data.key?("effects") && !data.equal?(DEFAULTS),
                    target_ruby_key_present = data.key?("target_ruby") && !data.equal?(DEFAULTS))
       # Record before the per-key fetches below discard the evidence. Top level only, deliberately —
       # see {ConfigAudit.unknown_key_warnings} for why a nested check cannot key on DEFAULTS.
@@ -236,8 +231,8 @@ module Rigor
       # silently enable the gate; only the literal `true` activates the check-walk collector pre-pass.
       @parameter_inference = data.fetch("parameter_inference", DEFAULTS.fetch("parameter_inference")) == true
       # ADR-103 WD13 — presence, not truthiness: `effects:` written with no body parses as nil and still
-      # means "on", so the key's presence in the loaded data is what {#effects_enabled?} reads. The raw
-      # input is kept so {#with_bleeding_edge} re-derives the effects block from the same source.
+      # means "on". The raw input and the key's presence are kept so {#with_effects_enabled} and
+      # {#for_editor} re-derive the effects block from the same source.
       @effects_key_present = effects_key_present
       @effects_editor_off = false
       @effects_written = Ractor.make_shareable(data.fetch("effects", false))
@@ -395,13 +390,13 @@ module Rigor
     # (every other ivar is the receiver's deeply-frozen value, safe to share read-only), the replacements
     # are themselves deeply frozen, and the re-`freeze` keeps the result `Ractor.shareable?` for the worker
     # path. **Every ivar `#initialize` derives from the bleeding-edge selector has to be re-derived here** — it
-    # calls the same {#derive_bleeding_edge} and {#derive_effects} that `#initialize` does, so the selector,
-    # the severity map, the active-id set and the `effects:` default (ADR-103 WD15's "effects-on-by-default")
-    # all follow the new value, and a derived ivar added to `#initialize` is picked up without a second edit.
+    # calls the same {#derive_bleeding_edge} that `#initialize` does, so the selector, the severity map and the
+    # active-id set all follow the new value. The `effects:` default no longer reads the selector: the
+    # "effects-on-by-default" feature graduated at v0.5.0 (ADR-103 WD18, #409), so the selector cannot move it,
+    # and {#derive_effects} is not re-run here (#2578 was the bug of forgetting it while it still did).
     def with_bleeding_edge(value)
       copy = dup
       copy.send(:derive_bleeding_edge, value)
-      copy.send(:derive_effects)
       copy.freeze
     end
 
@@ -445,8 +440,8 @@ module Rigor
     #
     # Same `dup` + re-`freeze` shape as {#with_bleeding_edge}: every other ivar is the receiver's deeply
     # frozen value, safe to share read-only, and the result stays `Ractor.shareable?` for the worker path.
-    # The implicit block is recorded as a written empty one, so a later {#with_bleeding_edge} re-derives
-    # it instead of falling back to the absent-key default and dropping it.
+    # The implicit block is recorded as a written empty one, which is what lifts an explicit `effects: false`
+    # for the `rigor effects` verb's own run.
     def with_effects_enabled
       return self if effects_enabled?
 
@@ -461,7 +456,7 @@ module Rigor
     # collection turned off unless `effects.lsp: true`, every other field shared. Under effects on by default
     # every buffer publish would otherwise collect, and the write-signature code action, which declines while
     # effects are on, would disappear for every project. The written block is kept, so {#effects_written?}
-    # still answers for the project, and a later {#with_bleeding_edge} re-derives collection as off.
+    # still answers for the project.
     #
     # Same `dup` + re-`freeze` shape as {#with_effects_enabled}.
     def for_editor
@@ -490,8 +485,7 @@ module Rigor
     end
 
     # ADR-103 WD13 / WD15 — derives the `effects:` block and its snapshot and policy ivars from the raw
-    # `effects:` input the instance kept (`@effects_written`, `@effects_key_present`). The effects-on-by-default
-    # default reads the active-id set, so {#derive_bleeding_edge} must run first.
+    # `effects:` input the instance kept (`@effects_written`, `@effects_key_present`).
     def derive_effects
       @effects = coerce_effects(@effects_written, effects_key_present: @effects_key_present)
       coerce_effects_snapshot(@effects)
@@ -504,28 +498,16 @@ module Rigor
     # rejected here: tier 1 (the schema) is where the body's shape is answered, and each sub-key reader
     # below validates its own value.
     #
-    # ADR-103 WD15 — a loaded file that carries no `effects:` key AT ALL (`effects_key_present == false`,
-    # so `value` can only be the `false` DEFAULTS fallback here, never a user's own explicit `false`) behaves
-    # as `effects: {}` when the "effects-on-by-default" bleeding-edge feature is adopted. An explicit
-    # `effects: false` — `effects_key_present == true` — always stays off regardless of the feature, and a
-    # written block always wins outright: the feature can only fill an *absence*.
+    # ADR-103 WD15 / WD18 (#409) — a configuration that carries no `effects:` key AT ALL
+    # (`effects_key_present == false`) behaves as `effects: {}`: since v0.5.0 collection is on by default. An
+    # explicit `effects: false` — `effects_key_present == true` — stays off, and a written block always wins
+    # outright: the default can only fill an *absence*.
     def coerce_effects(value, effects_key_present:)
       return nil if @effects_editor_off
-      return {}.freeze if value == false && !effects_key_present && effects_forced_on_by_bleeding_edge?
+      return {}.freeze unless effects_key_present
       return nil if value == false
 
       (value.is_a?(Hash) ? value : {}).freeze
-    end
-
-    # ADR-103 WD15 — guarded by {BleedingEdge.known_id?} rather than calling {#bleeding_edge_active?}
-    # directly: that predicate RAISES for an id neither queued nor graduated, which is correct for a
-    # contributor's typo against the registry in this same checkout, but a spec that stubs
-    # `BleedingEdge::FEATURES` down to an unrelated single feature (a common pattern for isolating the
-    # selector plumbing — see `spec/rigor/configuration_spec.rb`) must not have Configuration construction
-    # explode merely because the id this internal default-application reads is not the one under test.
-    def effects_forced_on_by_bleeding_edge?
-      BleedingEdge.known_id?(EFFECTS_ON_BY_DEFAULT_FEATURE_ID) &&
-        bleeding_edge_active?(EFFECTS_ON_BY_DEFAULT_FEATURE_ID)
     end
 
     # ADR-103 WD7 / WD14 — the snapshot keys and the minimal `tolerated:` policy list (#381).

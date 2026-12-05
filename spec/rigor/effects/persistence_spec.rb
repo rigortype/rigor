@@ -20,9 +20,8 @@ RSpec.describe "effect-summary persistence" do
   end
 
   def configuration(effects: true, root: fixture)
-    data = { "paths" => [root] }
-    data["effects"] = {} if effects
-    Rigor::Configuration.new(data)
+    # `effects: false` is written out: an absent key collects since v0.5.0 (#409).
+    Rigor::Configuration.new({ "paths" => [root], "effects" => effects ? {} : false })
   end
 
   # One analysis against `cache_root`, through a fresh `Store` so its counters describe exactly this run

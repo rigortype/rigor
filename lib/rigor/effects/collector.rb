@@ -22,7 +22,7 @@ module Rigor
     #
     # The recorder is **observational**. It never triggers inference, never resolves what the dispatcher
     # declined, and never touches `Scope` — it reads the receiver type the typer computed anyway and the
-    # `dynamic_origins` cause the typer already recorded. With no `effects:` block nothing calls
+    # `dynamic_origins` cause the typer already recorded. Under `effects: false` nothing calls
     # {collect_for}, `@active_count` stays zero, and `rigor check` is byte-identical.
     module Collector
       # ADR-129 WD1 — the installed accumulator is a Frame whose contents are a Resource; only {record_root} touches it
@@ -132,6 +132,13 @@ module Rigor
 
       def active?
         @active_count.positive?
+      end
+
+      # Runs `block` with no accumulator installed, so nothing it types records into the file's collection. For a
+      # second walk of a file the collection has already read (`Inference::KeyPresenceGuard`'s guarded re-walk):
+      # recording it would add the re-walk's call sites, typed under guards, to the file's summary.
+      def suspended(&)
+        TypingState.current.with(ACCUMULATOR, nil, &)
       end
 
       # The parsed root of the file being analyzed. Recorded by the analysis body once the parse is known
@@ -248,6 +255,13 @@ module Rigor
           unit_owner: accumulator.unit_owner
         )
       rescue StandardError
+        FileCollection.new(path: accumulator.path, failed: true)
+      rescue SystemStackError => e
+        # #409 — a unit body nested deeper than the recursive per-unit scans can walk is that file's failed
+        # collection, as an analysis crash on the same file is that file's row. One raised from C carries no
+        # backtrace and leaves no stack to recover on, so it is re-raised (`Analysis::CrashSignature`'s rule).
+        raise if e.backtrace.nil?
+
         FileCollection.new(path: accumulator.path, failed: true)
       end
 

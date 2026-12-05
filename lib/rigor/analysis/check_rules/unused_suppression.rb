@@ -23,6 +23,9 @@ module Rigor
         # - the `effect.*` rows and `rbs.contradicting-signature` are produced after per-file analysis, by the
         #   envelope pass and the run-level aggregator, and run their own suppression there; the `effects:` block
         #   is not even part of the per-file cache identity;
+        # - `effect.annotations-unchecked`, retired at v0.5.0 (#409): nothing emits it, so every marker naming it
+        #   would read as unused. Its id stays known so the markers that silenced it before keep loading, and
+        #   reporting them would make the retirement itself a new row on upgrade;
         # - `call.self-undefined-method`, a deliberate deferral: it was exempt because only the sequential runner
         #   recorded it, and since #3520 the worker pool records it too. Lifting the exemption means dropping the
         #   id here and pinning its `suppression.unused` answer in the run-shape spec, as #2545 did for the rest;

@@ -61,7 +61,6 @@ RSpec.describe Rigor::Analysis::Runner::RunLevelFacts do
       quarantined_signatures: [["sig/broken.rbs", 2]],
       env_build_failure: ["RBS::DuplicatedDeclarationError", "dup", ["sig/a.rbs"]],
       conformance_results: [conformance],
-      effect_annotation_carrier: [["virtual:synth:memo.rb", annotated]],
       definition_build_failures: [["Acme", "RBS::DuplicatedMethodDefinitionError", "::Acme#label", ["sig/acme.rbs"]]],
       hkt_scan_failure: ["NameError", "simulated scan bug", nil, :scan],
       class_decl_paths: { "Acme" => "sig/acme.rbs" },
@@ -71,7 +70,7 @@ RSpec.describe Rigor::Analysis::Runner::RunLevelFacts do
 
   let(:environment) do
     loader = RunLevelFactsSpecLoader.new(
-      fact_values.except(:effect_annotation_carrier, :hkt_scan_failure, :conformance_results)
+      fact_values.except(:hkt_scan_failure, :conformance_results)
                  .merge(virtual_rbs: [["virtual:synth:plain.rb", "class Plain\nend\n"],
                                       ["virtual:synth:memo.rb", annotated]])
     )
@@ -103,7 +102,9 @@ RSpec.describe Rigor::Analysis::Runner::RunLevelFacts do
     }
     snapshots = Rigor::Analysis::Runner::RunSnapshots.new
     environment.reporter = reporters[:rbs_extended]
-    configuration = Rigor::Configuration.new("signature_paths" => ["sig"])
+    # `effects: false`: a collecting run is pinned to the fork pool (`PoolCoordinator#dispatch_pool`), so the
+    # Ractor and fallback paths this spec compares exist only with collection off (on by default since v0.5.0).
+    configuration = Rigor::Configuration.new("signature_paths" => ["sig"], "effects" => false)
     cache_store = path == :ractor ? Rigor::Cache::Store.new(root: File.join(Dir.pwd, ".rigor-cache")) : nil
     coordinator = Rigor::Analysis::Runner::PoolCoordinator.new(
       configuration: configuration, cache_store: cache_store, explain: false,
@@ -250,8 +251,7 @@ RSpec.describe Rigor::Analysis::Runner::RunLevelFacts do
     # conformance scan — which demands definitions the `:analysis` drain then reads — comes last.
     it "collects the :environment facts in declaration order" do
       read = []
-      context = described_class::Context.new(project_signature_paths: true, plugin_signature_paths: true,
-                                             record_effects: false)
+      context = described_class::Context.new(project_signature_paths: true, plugin_signature_paths: true)
       facts.select { |fact| fact.source == :environment }.each do |fact|
         allow(described_class::Collect).to receive(fact.name) { read << fact.name }
       end
@@ -259,8 +259,7 @@ RSpec.describe Rigor::Analysis::Runner::RunLevelFacts do
       described_class.harvest(:environment, context) { nil }
 
       expect(read).to eq(%i[signature_standdowns vendored_standdowns synthesized_namespaces
-                            quarantined_signatures env_build_failure conformance_results
-                            effect_annotation_carrier])
+                            quarantined_signatures env_build_failure conformance_results])
     end
   end
 

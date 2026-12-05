@@ -115,10 +115,10 @@ RSpec.describe Rigor::CLI::ShowBleedingedgeCommand do
     end
   end
 
-  # ADR-50 § WD7. Nothing has graduated yet, so the section must stay invisible — today's output is the
-  # baseline the manual documents.
+  # ADR-50 § WD7. The section stays invisible while nothing has graduated, and lists what has.
   describe "graduated ids" do
     it "prints no section while the list is empty" do
+      stub_const("Rigor::BleedingEdge::GRADUATED", [].freeze)
       _status, out, = run([])
       expect(out).not_to include("Graduated")
       expect(JSON.parse(run(["--format", "json"])[1])["graduated"]).to eq([])
@@ -130,6 +130,13 @@ RSpec.describe Rigor::CLI::ShowBleedingedgeCommand do
       expect(out).to include("Graduated — on by default, no longer selectable:")
       expect(out).to include("  feat-old")
       expect(JSON.parse(run(["--format", "json"])[1])["graduated"]).to eq(%w[feat-old])
+    end
+
+    # #409 — effects-on-by-default graduated at v0.5.0, so the shipped registry prints the section.
+    it "lists effects-on-by-default from the shipped registry" do
+      _status, out, = run([])
+      expect(out).to include("Graduated — on by default, no longer selectable:", "  effects-on-by-default")
+      expect(JSON.parse(run(["--format", "json"])[1])["graduated"]).to eq(%w[effects-on-by-default])
     end
   end
 

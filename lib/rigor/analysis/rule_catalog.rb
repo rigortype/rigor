@@ -1050,33 +1050,27 @@ module Rigor
           since: "0.3.4"
         ),
 
+        # ADR-103 WD15 precondition 5 / #409 — retired at v0.5.0. It answered "annotations are present and no
+        # `effects:` block enables anything that reads them"; once an absent block means collection on, the only
+        # way to be off is writing `effects: false`, a deliberate answer of the kind this rule always stayed quiet
+        # for. The id stays catalogued so an existing `disable:` entry, severity override or suppression comment
+        # naming it keeps resolving instead of turning into an unknown-rule finding on upgrade.
         CheckRules::RULE_EFFECT_ANNOTATIONS_UNCHECKED => Entry.new(
           id: CheckRules::RULE_EFFECT_ANNOTATIONS_UNCHECKED,
-          summary: "Effect annotations are present, but no `effects:` block enables anything that " \
-                   "reads them.",
+          summary: "Retired in 0.5.0: effect collection is on by default, so effect annotations are checked " \
+                   "unless `.rigor.yml` writes `effects: false` or `effects: {check: false}`.",
           fires_when: [
-            "The project's own `signature_paths:` RBS carries a `%a{pure}` or " \
-            "`%a{rigor:v1:effect …}` annotation.",
-            "`.rigor.yml` carries no `effects:` block, so effect collection never runs and nothing " \
-            "checks those annotations. One diagnostic per run, positioned at the first such " \
-            "annotation."
+            "Never, since 0.5.0. Before it, it fired once per run when the project's own signatures carried a " \
+            "`%a{pure}` or `%a{rigor:v1:effect …}` annotation and `.rigor.yml` carried no `effects:` block."
           ],
           does_not_fire_when: [
-            "An `effects:` block is present — including `effects: {}` and `effects: {check: false}`, " \
-            "both of which are deliberate answers to the question this asks.",
-            "No project-authored effect annotation exists.",
-            "The annotation is written only as an rbs-inline `# @rbs %a{…}` comment and this run " \
-            "did not already have an RBS environment at hand: detecting it would mean building one " \
-            "on a surface that must stay free, so the residual stays quiet rather than paying for " \
-            "an `:info`."
+            "Any configuration, since 0.5.0. With no `effects:` key collection runs and `effect.envelope-exceeded` " \
+            "checks the annotations; `effects: false` and `effects: {check: false}` are deliberate opt-outs."
           ],
-          suppression: "Add an `effects:` block (`effects: {}` enables collection), or " \
-                       "`disable: [\"effect.annotations-unchecked\"]` in `.rigor.yml` to keep the " \
-                       "annotations documentary.",
+          suppression: "Nothing to suppress. An existing `disable:` entry or `# rigor:disable` token naming the id " \
+                       "still resolves and can be removed.",
           severity_authored: :info,
           severity_by_profile: { lenient: :info, balanced: :info, strict: :info },
-          # Purely a presence report about the project's own files — nothing is inferred, so there is
-          # no proof to be wrong about.
           evidence_tier: nil,
           since: "0.3.4"
         ),

@@ -117,23 +117,6 @@ RSpec.describe "ADR-87 WD4 run-cache hit probe (subprocess)" do
     expect(hit_engine).to be > 0
   end
 
-  # The pass the probe reproduces rather than declines for. `effect.annotations-unchecked` was built to be
-  # free — a glob and a regex over the project's own signature tree — so a hit can run it for itself, and
-  # this example is what pins that it stays engine-free while doing so.
-  it "reproduces effect.annotations-unchecked on an engine-free HIT" do
-    write_project
-    FileUtils.mkdir_p(File.join(dir, "sig"))
-    File.write(File.join(dir, "sig", "widget.rbs"),
-               "class Widget\n  %a{pure}\n  def price: () -> Integer\nend\n")
-
-    check_run # cold miss primes the cache
-
-    hit_status, hit_engine, hit_stdout = check_run
-    expect(hit_status).to eq(0)
-    expect(hit_engine).to eq(0)
-    expect(hit_stdout).to include("effect collection never runs")
-  end
-
   # ADR-45 WD2 (#1507) — the `--incremental` twin. The session writes its own run-result slot after each run, and
   # a null `rigor check --incremental` is served from it before the engine loads, with the banner the full path
   # prints for a warm run.
@@ -185,12 +168,11 @@ RSpec.describe "ADR-87 WD4 run-cache hit probe (subprocess)" do
       expect(check_run("--incremental")[1]).to eq(0)
     end
 
-    # #3667 — effects on by default (the bleeding-edge preview of the v0.5.0 default) keep the engine-free null
-    # run while no envelope can fire, and lose it, run after run, once one can.
+    # #3667 — effects on by default (v0.5.0, #409: a `.rigor.yml` with no `effects:` key) keep the engine-free
+    # null run while no envelope can fire, and lose it, run after run, once one can.
     it "serves a null run engine-free under effects on by default, and not once an envelope can fire" do
       write_failing_project
-      File.write(File.join(dir, ".rigor.yml"),
-                 "severity_profile: balanced\nbleeding_edge:\n  - effects-on-by-default\n")
+      File.write(File.join(dir, ".rigor.yml"), "severity_profile: balanced\n")
 
       cold_status, cold_engine, cold_out = check_run("--incremental")
       expect(cold_engine).to be > 0

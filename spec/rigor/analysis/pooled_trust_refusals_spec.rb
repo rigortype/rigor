@@ -212,8 +212,14 @@ RSpec.describe "Trust-policy refusal rows under the worker pool (#1900)" do
   end
 
   # The pool's no-worker fallback, reached here the way the CLI reaches it on any platform: the Ractor
-  # backend refuses to run without a cache store and degrades before spawning anything.
+  # backend refuses to run without a cache store and degrades before spawning anything. The Ractor backend is
+  # chosen only for a run that collects nothing, so this context writes `effects: false` (collection is on by
+  # default since v0.5.0, and a collecting run is pinned to the fork pool).
   context "with the sequential fallback" do
+    def configuration(dir)
+      Rigor::Configuration.new("paths" => [dir], "plugins" => ["rigor-pooled-trust-refusal-probe"], "effects" => false)
+    end
+
     around do |example|
       original = ENV.fetch("RIGOR_POOL_BACKEND", nil)
       ENV["RIGOR_POOL_BACKEND"] = "ractor"

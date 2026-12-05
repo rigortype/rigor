@@ -392,10 +392,31 @@ RSpec.describe "tool/bench.rb sampling and corpus (ADR-50 WD4, #987, #1507)" do
       File.join(dir, name).tap { |path| File.write(path, content) }
     end
 
-    it "is the corpus's gates file when it has one" do
+    it "is the corpus's gates file when it has one and it writes effects:" do
       Dir.mktmpdir do |dir|
-        expect(Bench.corpus_config(dir)).to be_nil
-        write(dir, ".rigor.gates.yml", "parameter_inference: false\n")
+        write(dir, ".rigor.gates.yml", "parameter_inference: false\neffects: false\n")
+        expect(Bench.corpus_config(dir)).to eq(".rigor.gates.yml")
+      end
+    end
+
+    # #409 — every corpus up to v0.4.9 was calibrated with effect collection off, which a v0.5.0 engine no longer
+    # defaults to, so a configuration that says nothing about effects is wrapped with `effects: false` pinned.
+    it "pins effects: false over a configuration that writes no effects: key" do
+      Dir.mktmpdir do |dir|
+        expect(Bench.corpus_config(dir)).to eq(".rigor.effects-off.yml")
+        expect(File.read(File.join(dir, ".rigor.effects-off.yml"))).to eq("effects: false\n")
+
+        write(dir, ".rigor.dist.yml", "paths: [lib]\n")
+        expect(Bench.corpus_config(dir)).to eq(".rigor.effects-off.yml")
+        expect(File.read(File.join(dir, ".rigor.effects-off.yml")))
+          .to eq("includes:\n  - .rigor.dist.yml\neffects: false\n")
+
+        write(dir, ".rigor.gates.yml", "includes:\n  - .rigor.dist.yml\nparameter_inference: false\n")
+        expect(Bench.corpus_config(dir)).to eq(".rigor.effects-off.yml")
+        expect(File.read(File.join(dir, ".rigor.effects-off.yml")))
+          .to eq("includes:\n  - .rigor.gates.yml\neffects: false\n")
+
+        write(dir, ".rigor.dist.yml", "paths: [lib]\neffects: false\n")
         expect(Bench.corpus_config(dir)).to eq(".rigor.gates.yml")
       end
     end
@@ -464,6 +485,31 @@ RSpec.describe "tool/bench.rb sampling and corpus (ADR-50 WD4, #987, #1507)" do
           .to raise_error(SystemExit).and output(/corpus v0.4.8, default discovery/).to_stdout
         expect(JSON.parse(File.read(File.join(dir, "baseline.updated.json"))))
           .to include("config" => "default discovery")
+      end
+    end
+
+    # #409 — the generated effects-off file lives in a scratch corpus, so the record describes it instead.
+    it "records a pinned configuration by what it includes, never by the generated file's name" do
+      Dir.mktmpdir do |dir|
+        write(dir, ".rigor.gates.yml", "parameter_inference: false\n")
+        config = Bench.corpus_config(dir)
+        expect(config).to eq(".rigor.effects-off.yml")
+        expect(EngineAllocAB.stable_config_label(dir, config)).to eq(".rigor.gates.yml + effects: false")
+        expect(EngineAllocAB.stable_config_label(dir, ".rigor.gates.yml")).to eq(".rigor.gates.yml")
+        expect(EngineAllocAB.stable_config_label(dir, nil)).to eq("default discovery")
+
+        File.delete(File.join(dir, ".rigor.gates.yml"))
+        expect(EngineAllocAB.stable_config_label(dir, Bench.corpus_config(dir)))
+          .to eq("default discovery + effects: false")
+
+        options = { baseline: write(dir, "baseline.json", "{}"), thresholds: File.join(dir, "none.yml"),
+                    write: nil, reps: 1, config: ".rigor.effects-off.yml",
+                    config_record: ".rigor.gates.yml + effects: false" }
+        results = { "lib" => sample(wall: 1.0, allocations: 2, rss: nil) }
+        expect { Bench.gate(results, { "calibrated" => true, "targets" => results }, "v0.4.9", options) }
+          .to raise_error(SystemExit).and output.to_stdout
+        expect(JSON.parse(File.read(File.join(dir, "baseline.updated.json"))))
+          .to include("config" => ".rigor.gates.yml + effects: false")
       end
     end
   end

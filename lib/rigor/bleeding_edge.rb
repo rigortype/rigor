@@ -26,8 +26,7 @@ module Rigor
   # current selector. A behaviour feature that altered analysis results themselves would poison
   # warm caches across selector changes, because the selector is not part of the cache key. The
   # two mutation-measurement consumers (#253, #254) change what a separate command measures, not
-  # what `check` analyses, so neither is affected; `effects-on-by-default` spells out its own
-  # argument at its entry.
+  # what `check` analyses, so neither is affected.
   #
   # Each feature carries a **stable feature id** — part of the ADR-50 WD1 contract
   # vocabulary: the config, the `show` command, and the eventual CHANGELOG migration note all
@@ -170,29 +169,6 @@ module Rigor
                  "the two corpora measured so far (Rigor's own `lib`, redmine `app/models`) it added no " \
                  "kills — every surviving breakage there is one the analyzer reports nowhere at all, not one " \
                  "it reports in a caller."
-      ),
-      # ADR-103 WD15 — the owner-ruled preview of the v0.5.0 default. `:behaviour` because it moves no rule's
-      # severity; safe under the header comment's cache-identity rule for a reason specific to this feature
-      # rather than the generic WD13 argument, so it is spelled out here: `effects:` collection is
-      # OBSERVATIONAL (ADR-103 WD13) and the `effects:` block itself is deliberately absent from the
-      # diagnostics cache-key identity, so whether this feature is adopted never changes what a `rigor check`
-      # diagnostics entry holds — only whether the (separately identity-keyed) effects sidecar slot
-      # (`Effects::Identity.descriptor`, `lib/rigor/analysis/runner.rb`) gets populated. Envelope findings
-      # (`effect.envelope-exceeded`) are recomputed every run from that sidecar and are never written into
-      # the diagnostics entry (ADR-103 WD12), so a warm diagnostics HIT is correct whichever way this feature
-      # is set, exactly like every other `:behaviour` feature. Verified against `Runner#compute_run_diagnostics`
-      # / `#serve_effect_collections` on 2026-08-17.
-      Feature.new(
-        id: "effects-on-by-default",
-        kind: :behaviour,
-        summary: "With it, a project whose `.rigor.yml` carries no `effects:` key at all behaves as though " \
-                 "it had written `effects: {}` — effect collection, the `rigor effects` verbs' cache sharing, " \
-                 "and `effects.check` all turn on with every sub-key at its default. Writing `effects: false` " \
-                 "explicitly still opts out, and a project that writes its own `effects:` block keeps that " \
-                 "block's shape untouched either way. Graduates to default-on at v0.5.0 (owner ruling, " \
-                 "2026-10-26, moving the v0.4.0 date of 2026-08-17): ADR-50 § WD7 reads \"at a major\" as the " \
-                 "version that ruling names, for this feature on the 0.x evaluation line. See ADR-103 § WD15 " \
-                 "for the preconditions that gate the flip and § WD18 for the move."
       )
     ].freeze
 
@@ -204,7 +180,11 @@ module Rigor
     # cleanup can lag graduation by as many releases as it takes. The id also stays in the
     # contract vocabulary the CHANGELOG migration note keys on. Entries are removed only once
     # no call site names them.
-    GRADUATED = [].freeze
+    #
+    # - `effects-on-by-default` — ADR-103 WD15, graduated at v0.5.0 (WD18, #409): a `.rigor.yml` with no
+    #   `effects:` key behaves as `effects: {}`. The default lives in `Configuration::DEFAULTS` now, so no
+    #   call site asks about the id; it stays here so a `bleeding_edge:` list naming it keeps resolving.
+    GRADUATED = ["effects-on-by-default"].freeze
 
     module_function
 

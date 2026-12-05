@@ -576,9 +576,10 @@ RSpec.describe Rigor::Configuration do
             end
           end
 
-          it "turns effect collection on for --bleeding-edge against a file that writes no effects: key" do
-            expect(described_class.new({}).with_bleeding_edge(true).effects_enabled?).to be(true)
+          # ADR-103 WD18 (#409) — the default graduated, so no selector moves it.
+          it "keeps effect collection on for a file that writes no effects: key, whatever the selector" do
             expect(described_class.new({}).with_bleeding_edge(true).effects).to eq({})
+            expect(described_class.new({}).with_bleeding_edge(false).effects).to eq({})
           end
 
           it "keeps effects off for --bleeding-edge against an explicit effects: false" do
@@ -591,11 +592,11 @@ RSpec.describe Rigor::Configuration do
             expect(Ractor.shareable?(configured.with_bleeding_edge(true))).to be(true)
           end
 
-          it "turns the default back off when --no-bleeding-edge follows a bleeding-edge config" do
+          it "keeps the default on when --no-bleeding-edge follows a bleeding-edge config" do
             enabled = described_class.new({ "bleeding_edge" => true })
 
             expect(enabled.effects_enabled?).to be(true)
-            expect(enabled.with_bleeding_edge(false).effects_enabled?).to be(false)
+            expect(enabled.with_bleeding_edge(false).effects_enabled?).to be(true)
           end
 
           it "keeps an effects: block written in the file when the selector changes" do
@@ -1170,13 +1171,26 @@ RSpec.describe Rigor::Configuration do
     end
   end
 
-  # ADR-103 WD13 — the effect-labels opt-in. PRESENCE is the switch, not truthiness: an annotation in a
-  # project's RBS must never create a project-wide cost cliff, so `effects:` in the config file is the
-  # only thing (besides running `rigor effects`) that turns collection on.
+  # ADR-103 WD13 / WD18 (#409) — the effects block. PRESENCE is the switch, not truthiness, and since v0.5.0 an
+  # absent key is the presence default: only `effects: false` turns collection off.
   describe "#effects_enabled?" do
-    it "is false with no effects: key" do
-      expect(described_class.new({}).effects_enabled?).to be(false)
-      expect(described_class.new({}).effects).to be_nil
+    it "is true with no effects: key, every sub-key defaulted" do
+      configuration = described_class.new({})
+
+      expect(configuration.effects_enabled?).to be(true)
+      expect(configuration.effects).to eq({})
+      expect(configuration.effects_check?).to be(true)
+      expect(configuration.effects_snapshot_path).to eq(Rigor::Configuration::DEFAULT_EFFECTS_SNAPSHOT_PATH)
+    end
+
+    it "is true for the bare Configuration.new, which reads DEFAULTS" do
+      expect(described_class.new.effects_enabled?).to be(true)
+      expect(described_class.new.effects_written?).to be(false)
+    end
+
+    it "is false for an explicit effects: false" do
+      expect(described_class.new({ "effects" => false }).effects_enabled?).to be(false)
+      expect(described_class.new({ "effects" => false }).effects).to be_nil
     end
 
     it "is true for an empty block, and for the bare key YAML parses as nil" do
@@ -1191,23 +1205,22 @@ RSpec.describe Rigor::Configuration do
       expect(configuration.effects).to be_frozen
     end
 
-    # #3666 — what `rigor sig-gen` gates `%a{pure}` on: a block the file writes, not one the
-    # effects-on-by-default feature fills in for an absent key.
+    # #3666 — what `rigor sig-gen` gates `%a{pure}` on: a block the file writes, not the default that fills
+    # an absent key.
     it "says whether the block is written, apart from whether effects are on" do
       expect(described_class.new({ "effects" => {} }).effects_written?).to be(true)
       expect(described_class.new({ "effects" => nil }).effects_written?).to be(true)
       expect(described_class.new({ "effects" => false }).effects_written?).to be(false)
-      expect(described_class.new({}).effects_written?).to be(false)
 
-      default_on = described_class.new({ "bleeding_edge" => ["effects-on-by-default"] })
+      default_on = described_class.new({})
       expect(default_on.effects_enabled?).to be(true)
       expect(default_on.effects_written?).to be(false)
     end
 
     # The ad-hoc opt-in `rigor effects` uses when the project configures nothing.
     describe "#with_effects_enabled" do
-      it "returns a frozen sibling with an implicit empty block" do
-        enabled = described_class.new({ "paths" => ["app"] }).with_effects_enabled
+      it "returns a frozen sibling with an implicit empty block, lifting an explicit effects: false" do
+        enabled = described_class.new({ "paths" => ["app"], "effects" => false }).with_effects_enabled
 
         expect(enabled.effects_enabled?).to be(true)
         expect(enabled.paths).to eq(["app"])
@@ -1222,23 +1235,18 @@ RSpec.describe Rigor::Configuration do
     end
   end
 
-  # ADR-103 WD15 — the "effects-on-by-default" bleeding-edge preview of the v0.5.0 default. The shipped
-  # feature id is used directly (not stubbed): these examples pin the coercion-path wiring, not the
-  # registry's shape, which `spec/rigor/bleeding_edge_spec.rb` already covers. Every example constructs a
-  # raw, non-`DEFAULTS`-merged hash so an absent `"effects"` key genuinely means "the file never wrote
-  # `effects:`" — merging `DEFAULTS` first would make the key present (with value `false`) and could never
-  # exercise the forcing branch.
-  describe "effects-on-by-default (ADR-103 WD15)" do
-    it "turns effects on with every sub-key defaulted when adopted and the file writes no effects: key" do
-      configuration = described_class.new({ "bleeding_edge" => ["effects-on-by-default"] })
+  # ADR-103 WD15 / WD18 (#409) — the "effects-on-by-default" feature graduated at v0.5.0. The default no longer
+  # reads the selector; these examples pin that a graduated id still resolves and that the opt-out holds.
+  describe "effects-on-by-default, graduated (ADR-103 WD18)" do
+    it "is graduated: active for every selector, and no longer a queued feature" do
+      configuration = described_class.new({})
 
-      expect(configuration.effects_enabled?).to be(true)
-      expect(configuration.effects).to eq({})
-      expect(configuration.effects_check?).to be(true)
-      expect(configuration.effects_snapshot_path).to eq(Rigor::Configuration::DEFAULT_EFFECTS_SNAPSHOT_PATH)
+      expect(Rigor::BleedingEdge.graduated?("effects-on-by-default")).to be(true)
+      expect(Rigor::BleedingEdge.feature("effects-on-by-default")).to be_nil
+      expect(configuration.bleeding_edge_active?("effects-on-by-default")).to be(true)
     end
 
-    it "keeps effects off when the file writes effects: false explicitly, whatever the feature says" do
+    it "keeps effects off when the file writes effects: false, whatever the selector says" do
       configuration = described_class.new({ "bleeding_edge" => ["effects-on-by-default"], "effects" => false })
 
       expect(configuration.effects_enabled?).to be(false)
@@ -1246,61 +1254,37 @@ RSpec.describe Rigor::Configuration do
     end
 
     it "leaves a written effects: block exactly as written — the block always wins" do
-      configuration = described_class.new(
-        { "bleeding_edge" => ["effects-on-by-default"], "effects" => { "check" => false } }
-      )
+      configuration = described_class.new({ "effects" => { "check" => false } })
 
       expect(configuration.effects_enabled?).to be(true)
       expect(configuration.effects).to eq({ "check" => false })
       expect(configuration.effects_check?).to be(false)
     end
 
-    it "changes nothing when the feature is not adopted" do
-      configuration = described_class.new({})
-
-      expect(configuration.effects_enabled?).to be(false)
-      expect(configuration.effects).to be_nil
-    end
-
-    it "is also turned on by bleeding_edge: true (adopting the whole overlay)" do
-      configuration = described_class.new({ "bleeding_edge" => true })
-
-      expect(configuration.effects_enabled?).to be(true)
-      expect(configuration.effects).to eq({})
-    end
-
-    it "does not turn effects on for an unrelated adopted feature" do
-      configuration = described_class.new({ "bleeding_edge" => ["reject-unparseable-signatures"] })
-
-      expect(configuration.effects_enabled?).to be(false)
-    end
-
     # ADR-103 WD15 — `Configuration.load`'s own capture of `effects_key_present`, from the file BEFORE the
-    # `DEFAULTS.merge` that would otherwise make "no `effects:` key" indistinguishable from "`effects:
-    # false`".
-    it "reads the same distinction through Configuration.load" do
+    # `DEFAULTS.merge` that would otherwise make "no `effects:` key" indistinguishable from "`effects: {}`".
+    it "reads the same distinctions through Configuration.load" do
       Dir.mktmpdir do |dir|
         path = File.join(dir, ".rigor.yml")
-        File.write(path, "bleeding_edge:\n  - effects-on-by-default\n")
-        expect(described_class.load(path).effects_enabled?).to be(true)
+        File.write(path, "paths:\n  - lib\n")
+        absent = described_class.load(path)
+        expect([absent.effects_enabled?, absent.effects_written?]).to eq([true, false])
 
-        File.write(path, "bleeding_edge:\n  - effects-on-by-default\neffects: false\n")
+        File.write(path, "effects: {}\n")
+        written = described_class.load(path)
+        expect([written.effects_enabled?, written.effects_written?]).to eq([true, true])
+
+        File.write(path, "effects: false\n")
         expect(described_class.load(path).effects_enabled?).to be(false)
       end
     end
 
-    # A spec elsewhere in this file stubs `BleedingEdge::FEATURES` down to a single unrelated feature to
-    # isolate the selector plumbing (e.g. the `#bleeding_edge_active?` examples above). Constructing a
-    # Configuration under that stub, with no `effects:` key, must not raise merely because
-    # "effects-on-by-default" is not the id under test.
-    it "does not raise when FEATURES is stubbed to a registry that does not carry this id" do
-      stub_const(
-        "Rigor::BleedingEdge::FEATURES",
-        [Rigor::BleedingEdge::Feature.new(id: "feat-b", summary: "s", kind: :behaviour)].freeze
-      )
+    it "is on for Configuration.load with no file at all" do
+      Dir.mktmpdir do |dir|
+        configuration = described_class.load(File.join(dir, "missing.yml"))
 
-      expect { described_class.new({ "bleeding_edge" => true }) }.not_to raise_error
-      expect(described_class.new({ "bleeding_edge" => true }).effects_enabled?).to be(false)
+        expect([configuration.effects_enabled?, configuration.effects_written?]).to eq([true, false])
+      end
     end
   end
 

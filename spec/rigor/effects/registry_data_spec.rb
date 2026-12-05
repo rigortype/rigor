@@ -19,7 +19,7 @@ RSpec.describe "the shipped effect-label registry" do
   end
 
   # Ruby's `mutate` leaves (Steins ADR-0055's names, ADR-103 WD14): no `mutate.arg`.
-  let(:ruby_leaves) { %w[mutate.self mutate.instance mutate.static] }
+  let(:ruby_leaves) { %w[mutate.self mutate.self.memo mutate.instance mutate.static] }
 
   # Proposed shared core leaves, to raise with Steins.
   let(:proposed_shared) { %w[io.db.read io.db.write io.db.transaction] }

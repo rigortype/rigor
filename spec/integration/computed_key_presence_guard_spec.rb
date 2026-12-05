@@ -18,11 +18,11 @@ require "rigor/analysis/runner"
 require "rigor/configuration"
 
 RSpec.describe "a key? guard with a non-literal key withholds the nil-receiver report on the index read (#1703)" do
-  def diagnostics(source)
+  def diagnostics(source, effects: {})
     FileUtils.mkdir_p("lib")
     File.write(File.join("lib", "mapper.rb"), source)
     configuration = Rigor::Configuration.new(
-      Rigor::Configuration::DEFAULTS.merge("paths" => %w[lib], "workers" => 0)
+      Rigor::Configuration::DEFAULTS.merge("paths" => %w[lib], "workers" => 0, "effects" => effects)
     )
     result = guarded_run(
       Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil), %w[lib]
@@ -451,6 +451,28 @@ RSpec.describe "a key? guard with a non-literal key withholds the nil-receiver r
 
   it "drops the miss nil for a local, a reader chain and an ivar key, under every presence predicate" do
     expect(diagnostics(guarded)).to eq([])
+  end
+
+  # #409 — the re-walk used to decline while the effect collector was active, so a collecting run (the default
+  # since v0.5.0) reported every guarded read. It now runs with the collector suspended.
+  it "drops the miss nil with effect collection on and off alike" do
+    expect(diagnostics(guarded, effects: {})).to eq([])
+    expect(diagnostics(guarded, effects: false)).to eq([])
+  end
+
+  # The re-walk types the file a second time, under guards, inside the file's collection window. It runs with no
+  # accumulator installed, so nothing it types records into the file's effect summary.
+  it "runs the guarded re-walk with the effect collector suspended" do
+    accumulator = Rigor::Effects::Collector.send(:const_get, :ACCUMULATOR)
+    seen = []
+    allow(Rigor::Inference::KeyPresenceGuard).to receive(:rewalk).and_wrap_original do |original, *args|
+      seen << Rigor::TypingState.current[accumulator]
+      original.call(*args)
+    end
+
+    expect(diagnostics(guarded, effects: {})).to eq([])
+    expect(seen).not_to be_empty
+    expect(seen).to all(be_nil)
   end
 
   it "keeps reporting where the guard no longer proves the read, and on the false branch" do

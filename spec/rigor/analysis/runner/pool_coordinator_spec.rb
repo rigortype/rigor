@@ -72,13 +72,8 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
     )
   end
 
-  # A registry in the shape ADR-93 puts almost every project in: `rigor-rbs-inline` is auto-wired, so
-  # `source_rbs_synthesizers` is non-empty and virtual RBS — and with it a non-empty effect-annotation
-  # carrier — is possible. `Registry::EMPTY` (the `build_coordinator` default) is the opted-out shape, where
-  # `Environment.collect_virtual_rbs` returns `[]` before it walks a single file.
-  def synthesizing_registry
-    instance_double(Rigor::Plugin::Registry, signature_paths: [],
-                                             source_rbs_synthesizers: [[:plugin, ->(_path) {}]])
+  def non_collecting_configuration
+    Rigor::Configuration.new(Rigor::Configuration::DEFAULTS.merge("effects" => false))
   end
 
   describe "#pool_mode?" do
@@ -192,45 +187,6 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
       expect(snapshots.signature_paths).to eq([].freeze)
     end
 
-    # #441 — the environment stays a LOCAL here (it must go GC-eligible when the path returns), so the one
-    # thing the run needs from it afterwards is carried out as data: the FIRST virtual buffer carrying an
-    # effect annotation, which is what `effect.annotations-unchecked` reports for the rbs-inline lane.
-    # Reduced to one entry on purpose — a one-`:info`-per-run pass cannot spend a whole virtual tree.
-    it "carries the first effect-annotated virtual buffer out of the sequential path" do
-      snapshots = Rigor::Analysis::Runner::RunSnapshots.new
-      coordinator = build_coordinator(snapshots: snapshots)
-      loader = instance_double(
-        Rigor::Environment::RbsLoader,
-        virtual_rbs: [["virtual:x:plain.rb", "class Plain\nend\n"],
-                      ["virtual:x:memo.rb", "class Memo\n  %a{pure}\n  def value: () -> Integer\nend\n"],
-                      ["virtual:x:other.rb", "class Other\n  %a{pure}\nend\n"]],
-        definition_build_failures: []
-      )
-
-      coordinator.analyze_files_sequentially(
-        ["a.rb"], instance_double(Rigor::Environment, rbs_loader: loader, hkt_registry: nil, hkt_scan_failure: nil)
-      )
-
-      expect(snapshots.effect_annotation_carrier.map(&:first)).to eq(["virtual:x:memo.rb"])
-    end
-
-    # Collection ON is the envelope pass's lane, and it reads the loader directly — so the walk here is
-    # skipped rather than duplicated, and a collecting run pays nothing for a diagnostic it cannot emit.
-    it "carries nothing when effect collection is on" do
-      snapshots = Rigor::Analysis::Runner::RunSnapshots.new
-      coordinator = build_coordinator(
-        configuration: Rigor::Configuration.new(Rigor::Configuration::DEFAULTS.merge("effects" => {})),
-        snapshots: snapshots
-      )
-      loader = instance_double(Rigor::Environment::RbsLoader, definition_build_failures: [])
-
-      coordinator.analyze_files_sequentially(
-        ["a.rb"], instance_double(Rigor::Environment, rbs_loader: loader, hkt_registry: nil, hkt_scan_failure: nil)
-      )
-
-      expect(snapshots.effect_annotation_carrier).to eq([])
-    end
-
     # Issue #696 — the timing contract. Definition builds are LAZY (ADR-54 WD1: per class, on first demand),
     # so the class that fails is not known until the per-file loop has run. A snapshot taken beside the
     # signature-state ones, which fire BEFORE `files.flat_map`, would read empty on every run — including
@@ -330,31 +286,9 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
       expect(snapshots.hkt_scan_failure).to eq(tuple)
     end
 
-    # #788 round 6 — the residual pass reads the effect-annotation carrier the coordinator snapshots off
-    # the environment; only the non-empty path used to fill it. Now that run-level rows are never served
-    # from the per-file cache, an empty-closure recheck must fill it from the environment it resolves, or
-    # an inline-only `effect.annotations-unchecked` goes 1 → 0 on every warm nothing-changed run.
-    it "snapshots the effect-annotation carrier from the environment an empty run resolves (#788)" do
-      annotated = ["lib/demo.rb", "class Memo\n  %a{pure}\n  def value: () -> Integer\nend\n"]
-      loader = instance_double(Rigor::Environment::RbsLoader, definition_build_failures: [],
-                                                              virtual_rbs: [["lib/plain.rb", "class P\nend\n"],
-                                                                            annotated])
-      resolved = instance_double(Rigor::Environment, hkt_registry: nil, hkt_scan_failure: nil, rbs_loader: loader)
-      allow(Rigor::Environment).to receive(:for_project).and_return(resolved)
-      snapshots = Rigor::Analysis::Runner::RunSnapshots.new
-
-      build_coordinator(snapshots: snapshots, plugin_registry: synthesizing_registry).analyze_files(
-        [], project_files: ["a.rb"]
-      )
-
-      expect(snapshots.effect_annotation_carrier).to eq([annotated])
-    end
-
-    # Issue #794 — the saving the gate above buys. `virtual_rbs` is exactly what the registry's synthesizers
-    # produced, so a project with no synthesizer, no `signature_paths:` and nothing plugin-deferred has an
-    # empty carrier and empty signature state whatever environment it builds — and therefore builds none.
-    # The counterpart is the example above: with a synthesizer declared, the environment IS resolved.
-    it "builds no environment for an empty run whose registry declares no synthesizer (#794)" do
+    # Issue #794 — a project with no `signature_paths:` and nothing plugin-deferred has empty signature state
+    # whatever environment it builds, so an empty run with a replay in hand builds none.
+    it "builds no environment for an empty run with no signature state to read (#794)" do
       allow(Rigor::Environment).to receive(:for_project)
       snapshots = Rigor::Analysis::Runner::RunSnapshots.new
       rows = Rigor::Cache::IncrementalSnapshot::RunLevelRows.new(definition_build_failures: [],
@@ -365,22 +299,6 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
       )
 
       expect(Rigor::Environment).not_to have_received(:for_project)
-      expect(snapshots.effect_annotation_carrier).to eq([])
-    end
-
-    # The environment the caller already handed in costs nothing to read, so the synthesizer gate is not
-    # asked at all: its loader may carry virtual buffers by a route this coordinator never saw (a restored
-    # env cache, an override), and declining on an empty registry would drop them.
-    it "reads the carrier off an environment already in hand whatever the registry declares (#794)" do
-      annotated = ["lib/demo.rb", "class Memo\n  %a{pure}\n  def value: () -> Integer\nend\n"]
-      loader = instance_double(Rigor::Environment::RbsLoader, definition_build_failures: [],
-                                                              virtual_rbs: [annotated])
-      override = instance_double(Rigor::Environment, hkt_registry: nil, hkt_scan_failure: nil, rbs_loader: loader)
-      snapshots = Rigor::Analysis::Runner::RunSnapshots.new
-
-      build_coordinator(snapshots: snapshots, environment_override: override).analyze_files([])
-
-      expect(snapshots.effect_annotation_carrier).to eq([annotated])
     end
 
     # Round 9 (user's reviewer, P1) — the same branch owes the run its project-signature state: with the
@@ -669,8 +587,31 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
       )
     end
 
-    it "routes to the Ractor pool when pool_backend resolves to :ractor" do
+    # #409 — a run that collects effects (the default) records too, and says which record needs the fork.
+    it "names effect collection when that is what pins a run without fork to sequential" do
       coordinator = build_coordinator
+      allow(Process).to receive(:respond_to?).and_call_original
+      allow(Process).to receive(:respond_to?).with(:fork).and_return(false)
+      allow(coordinator).to receive(:analyze_files_sequentially_fallback).and_return([:seq_result])
+
+      expect(coordinator.dispatch_pool(["a.rb"])).to eq([:seq_result])
+      expect(coordinator).to have_received(:analyze_files_sequentially_fallback).with(
+        ["a.rb"], reason: "parallel effect collection requires fork; analysing sequentially", source_files: ["a.rb"]
+      )
+    end
+
+    # `RIGOR_POOL_BACKEND=ractor` does not move a collecting run off the fork pool.
+    it "keeps a collecting run on the fork pool when the Ractor backend is selected" do
+      coordinator = build_coordinator
+      allow(coordinator).to receive_messages(pool_backend: :ractor, analyze_files_in_fork_pool: [:fork_result])
+
+      expect(coordinator.dispatch_pool(["a.rb"])).to eq([:fork_result])
+    end
+
+    # The backend choice applies only to a run that records nothing: a collecting run (effects are on by default
+    # since v0.5.0) is pinned to the fork pool above, so these three build with `effects: false`.
+    it "routes to the Ractor pool when pool_backend resolves to :ractor" do
+      coordinator = build_coordinator(configuration: non_collecting_configuration)
       allow(coordinator).to receive_messages(pool_backend: :ractor, analyze_files_in_pool: [:ractor_result])
 
       expect(coordinator.dispatch_pool(["a.rb"])).to eq([:ractor_result])
@@ -678,7 +619,7 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
     end
 
     it "routes to the fork pool when pool_backend resolves to :fork" do
-      coordinator = build_coordinator
+      coordinator = build_coordinator(configuration: non_collecting_configuration)
       allow(coordinator).to receive_messages(pool_backend: :fork, analyze_files_in_fork_pool: [:fork_result])
 
       expect(coordinator.dispatch_pool(["a.rb"])).to eq([:fork_result])
@@ -686,7 +627,7 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
     end
 
     it "degrades to sequential when pool_backend resolves to :sequential (no fork-capable backend)" do
-      coordinator = build_coordinator
+      coordinator = build_coordinator(configuration: non_collecting_configuration)
       allow(coordinator).to receive_messages(pool_backend: :sequential,
                                              analyze_files_sequentially_fallback: [:seq_result])
 
@@ -1534,9 +1475,8 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
       )
     end
 
-    # `Environment.for_project` un-stubbed, so this pins the chain the carrier depends on rather than a
-    # keyword list: a plugin-synthesized buffer is on the built environment's loader, where
-    # `RunLevelFacts::Collect.effect_annotation_carrier` reads it. No RBS environment is demanded (the loader is lazy
+    # `Environment.for_project` un-stubbed, so this pins the chain rather than a keyword list: a
+    # plugin-synthesized buffer is on the built environment's loader. No RBS environment is demanded (the loader is lazy
     # and `cache_store: nil` makes `#prewarm` a no-op), and the paths deliberately do not exist, so the
     # synthesizer is invoked directly rather than through the cache-store memo.
     it "carries the plugin-synthesized virtual RBS the rbs-inline lane is read from" do
@@ -1554,8 +1494,6 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
       warm_env = coordinator.send(:prewarm_rbs_cache_for_pool, source_files: ["plain.rb", "memo.rb"])
 
       expect(warm_env.rbs_loader.virtual_rbs).to eq([["virtual:synth:memo.rb", annotated]])
-      expect(Rigor::Effects::SignatureSources.annotated_carrier(warm_env.rbs_loader.virtual_rbs))
-        .to eq([["virtual:synth:memo.rb", annotated]])
     end
   end
 
@@ -1587,16 +1525,11 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
     end
   end
 
-  # The inline stratum of `effect.annotations-unchecked` had the same shape of gap on this backend as #798:
-  # every other analysis path snapshots the effect-annotation carrier, and this one never did, so an effect
-  # annotation living only in an rbs-inline comment had no producer under `RIGOR_POOL_BACKEND=ractor` — on
-  # a healthy run, with no worker lost. Same harness as the #798 example above: `workers: 0` reaches the
-  # coordinator's own pre-dispatch reads and spawns no Ractor. The prewarm is handed the WHOLE project
-  # (`source_files:`), never the analyze set — the buffer that carries the annotation may belong to a file
-  # this run does not analyse.
-  describe "#analyze_files_in_pool effect-annotation carrier" do
-    it "carries the first effect-annotated virtual buffer off the cache-prewarm environment, built over " \
-       "the whole project, before any worker is dispatched" do
+  # Same harness as the #798 example above: `workers: 0` reaches the coordinator's own pre-dispatch reads and
+  # spawns no Ractor. The prewarm is handed the WHOLE project (`source_files:`), never the analyze set — a
+  # virtual buffer may belong to a file this run does not analyse.
+  describe "#analyze_files_in_pool prewarm scope" do
+    it "builds the cache-prewarm environment over the whole project before any worker is dispatched" do
       snapshots = Rigor::Analysis::Runner::RunSnapshots.new
       cache_store = instance_double(Rigor::Cache::Store, root: "/tmp/rigor-ractor-carrier-cache-root-stub")
       coordinator = build_coordinator(workers: 0, cache_store: cache_store, snapshots: snapshots)
@@ -1613,7 +1546,6 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
 
       expect(coordinator).to have_received(:prewarm_rbs_cache_for_pool)
         .with(source_files: ["plain.rb", "memo.rb"], locked_gems: anything)
-      expect(snapshots.effect_annotation_carrier.map(&:first)).to eq(["virtual:x:memo.rb"])
     end
   end
 

@@ -57,7 +57,7 @@ This is the whole shipped vocabulary:
 | Root | Labels | Means |
 | --- | --- | --- |
 | `io` | `io`, `io.db`, `io.db.read`, `io.db.write`, `io.db.transaction`, `io.fs`, `io.fs.read`, `io.fs.write`, `io.net`, `io.net.http`, `io.input`, `io.output`, `io.output.stdout`, `io.output.stderr`, `io.output.buffer`, `io.output.header`, `io.ipc`, `io.process`, `io.signal` | Talks to something outside the process — a file, a socket, a database, a terminal, a subprocess |
-| `mutate` | `mutate`, `mutate.local`, `mutate.self`, `mutate.instance`, `mutate.static` | Changes state in place: an object the frame allocated (`local`), the receiver's own state (`self`), some other object (`instance`), or class-level state (`static`) |
+| `mutate` | `mutate`, `mutate.local`, `mutate.self`, `mutate.self.memo`, `mutate.instance`, `mutate.static` | Changes state in place: an object the frame allocated (`local`), the receiver's own state (`self`), a memoizing fill of one of the receiver's ivars (`self.memo`, `@x ||= …`), some other object (`instance`), or class-level state (`static`) |
 | `nondet` | `nondet`, `nondet.random`, `nondet.time` | Reads something that differs between two identical runs |
 | `global` | `global.read`, `global.write` | Process-wide state — `ENV`, `$stdout`, a class variable |
 | `exit` | `exit` | Can end the process (`exit`, `abort`) |
@@ -69,7 +69,17 @@ Two things to internalise now, because everything below depends on them:
 
 - **`mutate.local` is free.** Mutating an object the method itself allocated and
   never let out is not an effect anybody bounds, and every envelope tolerates
-  it. A method whose only label is `mutate.local` is a pure method.
+  it. A method whose only label is `mutate.local` is a pure method. So is an
+  object `Foo.new` just built: its `#initialize` setting `@x` reaches the caller
+  as `mutate.local`. What the constructor does to other objects (adding itself
+  to a parent it was handed) still reaches the caller as it is.
+- **A memoizing reader stays pure under an envelope.** `@x ||= expr` (and
+  `@x = expr unless @x`, or `return @x if @x` before `@x = expr`) is
+  `mutate.self.memo`, which every envelope, `%a{pure}` included, tolerates, as
+  long as the method writes that ivar no other way and does not go on to
+  change the memoized object itself (`(@x ||= []) << item` still reports). A
+  flag such as `@closed ||= true` is state, not a cache, and still reports. What
+  `expr` does still counts: a memoized file read is still `io.fs.read`.
 - **Plugins add roots.** `rails.i18n.translate`, `rails.session.write`,
   `rails.flash.write` and the rest of `rails.*` come from the Rails plugins, not
   from the shipped file. Your own project can open any root it likes with
@@ -92,29 +102,32 @@ normative in the effect-labels specification, which the gem does not ship:
 
 ## Turning it on
 
-One line in `.rigor.yml`:
+Since **v0.5.0** it is on by default: a `.rigor.yml` with no `effects:` key
+behaves as
 
 ```yaml
 effects: {}
 ```
 
-The *presence* of the block is the switch; the empty hash means "every sub-key
-at its default". Nothing else turns collection on — in particular an
-`%a{pure}` annotation in your signatures does not, because one line in one file
-must not make every run of the project more expensive. A project with
-annotations and no block gets told so, once per run:
+which means "every sub-key at its default". Collection, the report and the
+envelope check all run, so a `%a{pure}` already in your signatures is checked
+against what Rigor proves from the first run after the upgrade. Collection is
+observational: it never adds or removes an ordinary `rigor check` diagnostic,
+and the only new findings come from bounds you wrote yourself.
 
+It costs time. On a project with no plugins, turning collection on costs about
++8 % wall time and +9 % peak memory (Mastodon, measured in CI; ADR-103 § WD19);
+a project whose plugins already do more work per file pays a smaller share. If
+that is not worth it to you, opt out:
+
+```yaml
+effects: false
 ```
-sig/slug.rbs:2:1: info: Effect annotations (`%a{pure}` / `%a{rigor:v1:effect …}`) are present in your project's signatures, but `.rigor.yml` carries no `effects:` block, so effect collection never runs and nothing checks them — they are documentation, not a contract. Add `effects: {}` to have Rigor prove what your methods do and check these bounds against it (ADR-103); an annotation alone never turns collection on, because that would make one line in one signature file more expensive for every run of the project.
-```
 
-From **v0.5.0** collection is the default: a config with no `effects:` key at
-all behaves as `effects: {}`, and `effects: false` is how you opt out. Until
-then you can preview that with `bleeding_edge: [effects-on-by-default]`.
-
-One exception to all of this: `rigor effects` — the bare report — runs under an
-implicit empty block whether or not you configured one, so you can look before
-you commit to anything.
+`rigor check` is then byte-identical to a run that never collects, and your
+annotations go back to being documentation. `rigor effects` — the bare report —
+still runs under an implicit empty block, so you can look without opting back in.
+The editor stays effect-free unless you write `effects: { lsp: true }`.
 
 ## The report
 
@@ -662,8 +675,10 @@ The rule and the evidence behind it are
 
 ## The diagnostics
 
-Four rules. Three of them need an `effects:` block; the fourth exists to tell
-you that you have not written one. The default text output does not print rule
+Three rules, all silent under `effects: false`. A fourth,
+`effect.annotations-unchecked`, told a project before v0.5.0 that its
+annotations went unchecked for want of an `effects:` block; it is retired and
+never fires, and a `disable:` entry naming it still loads. The default text output does not print rule
 IDs — `--format json` carries the `rule` field, and `rigor explain <rule>`
 prints the catalogue entry for any of them.
 
@@ -672,7 +687,6 @@ prints the catalogue entry for any of them.
 | [`effect.envelope-exceeded`](04-diagnostics.md#rule-effect-envelope-exceeded) | A method's proven labels are not covered by the envelope declared on it, on its class, or by a stanza | `warning` |
 | [`effect.liskov-widened`](04-diagnostics.md#rule-effect-liskov-widened) | An override escapes the envelope written on the method it overrides — an implementation may be purer than the bound it inherits, never less pure | `warning` |
 | [`effect.unknown-label`](04-diagnostics.md#rule-effect-unknown-label) | A declaration names a label the registry does not know, so the whole tag reads as unbounded | `info` |
-| [`effect.annotations-unchecked`](04-diagnostics.md#rule-effect-annotations-unchecked) | Your signatures carry envelopes but `.rigor.yml` has no `effects:` block | `info` |
 
 They take `disable:` and `severity_overrides:` by ID like any other rule
 ([Diagnostics](04-diagnostics.md)). `# rigor:disable` comments are not read out

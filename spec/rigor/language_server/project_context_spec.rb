@@ -365,11 +365,11 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
     end
 
     # #3665 — `effects.lsp` alone switches editor collection, and the `effects:` identity digest leaves `lsp` out;
-    # `""` and `effects: {}` digest alike too, yet differ in whether `effect.annotations-unchecked` is owed. Each
-    # pair, in both directions, re-baselines to what a cold round answers.
+    # `""` (no key, on by default since v0.5.0) and `effects: {}` digest alike too. Each pair, in both directions,
+    # re-baselines to what a cold round answers.
     {
       "effects.lsp" => ["effects: {}\n", "effects:\n  lsp: true\n"],
-      "the effects: block itself" => ["", "effects: {}\n"]
+      "effects.lsp against an absent effects: key" => ["", "effects:\n  lsp: true\n"]
     }.each do |what, (one, other)|
       it "re-baselines when only #{what} changes, in both directions" do
         File.write(File.join(project_dir, "sig", "foo.rbs"), "class Foo\n  %a{pure} def bar: () -> nil\nend\n")
@@ -385,8 +385,8 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
       end
     end
 
-    # #3665 — with collection on and `effects.lsp` off, the editor prints no `effect.*` row: neither the envelope
-    # pass's (it does not collect) nor `effect.annotations-unchecked`, whose message would say there is no block.
+    # #3665 — with collection on and `effects.lsp` off, the editor prints no `effect.*` row: the envelope pass does
+    # not run, because the editor does not collect.
     it "prints no effect.* diagnostic under a written effects: block with effects.lsp off" do
       File.write(File.join(project_dir, "sig", "foo.rbs"), "class Foo\n  %a{pure} def bar: () -> nil\nend\n")
       File.write(File.join(project_dir, "a.rb"), "class Foo\n  def bar\n    puts 1\n  end\nend\n")

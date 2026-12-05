@@ -56,8 +56,9 @@ module Rigor
 
         summaries = collection.summaries
         state = seed(summaries, discharge)
-        edges = resolve_edges(collection, state, declined_unit_keys)
-        iterate(state, edges)
+        relations = {}
+        edges = resolve_edges(collection, state, declined_unit_keys, relations)
+        iterate(state, edges, relations)
         EffectTable.new(build_entries(summaries, edges, state))
       rescue StandardError
         EffectTable.empty
@@ -65,18 +66,53 @@ module Rigor
 
       # `{caller_key => [callee_key]}`, sorted and de-duplicated. Seeds the `unresolved-super` taint in
       # the same pass, because whether a `super` resolved is exactly what this resolution answers.
-      def resolve_edges(collection, state, declined_unit_keys = nil)
+      #
+      # `relations` receives, per caller, how it reaches each callee (#409), which {#absorb} reads:
+      #
+      # - `:fresh` — an `#initialize` reached ONLY through `Const.new`, which runs on an object the caller just
+      #   allocated;
+      # - `:own` — a callee reached only on the caller's own receiver: an implicit-self call or a `super`;
+      # - anything else is a call on another receiver, and wins over the other two for a callee reached both ways.
+      def resolve_edges(collection, state, declined_unit_keys = nil, relations = {})
         index = Index.new(collection, declined_unit_keys: declined_unit_keys)
         collection.edges.each_with_object({}) do |(caller_key, list), out|
+          fresh = Set.new
+          own = Set.new
+          other = Set.new
           targets = list.flat_map do |edge|
-            resolved = index.resolve(edge)
-            taint_unresolved_super(state, caller_key, edge) if edge.super_call && resolved.empty?
-            taint_unresolved_callee(state, caller_key, edge) if edge.taint_if_unresolved && resolved.empty?
-            mark_unclaimed(state, caller_key) if edge.unclaimed && !edge.super_call && !index.owner_resolved?(edge)
+            resolved = resolve_edge(index, state, caller_key, edge)
+            initializers = index.constructed_initializers(edge)
+            resolved.each { |callee| relation_set(edge, callee, initializers, fresh, own, other) << callee }
             resolved
           end.uniq.sort
           out[caller_key] = targets.freeze unless targets.empty?
+          record_relations(relations, caller_key, fresh, own, other)
         end
+      end
+
+      # A callee reached on another receiver anywhere is `:other`; one reached on the caller's own and by `new` is
+      # `:own`, because the own-receiver reading is the conservative one for its labels.
+      def record_relations(relations, caller_key, fresh, own, other)
+        own.subtract(other)
+        fresh.subtract(other).subtract(own)
+        relations[caller_key] = { fresh: fresh.freeze, own: own.freeze }.freeze unless fresh.empty? && own.empty?
+      end
+
+      # A constructor target is `:fresh` even on a self call: a receiver-less `new` in a singleton body
+      # (`Union.build` → `new(types:)`) is an implicit-self call that allocates.
+      def relation_set(edge, callee, initializers, fresh, own, other)
+        return fresh if initializers.include?(callee)
+
+        edge.self_call || edge.super_call ? own : other
+      end
+
+      # One edge's targets, seeding the taints and the unclaimed bit its resolution decides.
+      def resolve_edge(index, state, caller_key, edge)
+        resolved = index.resolve(edge)
+        taint_unresolved_super(state, caller_key, edge) if edge.super_call && resolved.empty?
+        taint_unresolved_callee(state, caller_key, edge) if edge.taint_if_unresolved && resolved.empty?
+        mark_unclaimed(state, caller_key) if edge.unclaimed && !edge.super_call && !index.owner_resolved?(edge)
+        resolved
       end
 
       # A `super` the project's own ancestry does not answer — the implementation is in a gem, in Ruby's
@@ -147,14 +183,39 @@ module Rigor
       # allocated twice on every visit of every edge.
       def seed(summaries, discharge)
         summaries.transform_values do |summary|
+          unknown_mutation = summary.causes.any? { |cause, _| cause == UNKNOWN_OWNERSHIP }
+          undischarged = discharge.inert? ? summary.proven : discharge.undischarged(summary.bundles)
           {
-            proven: summary.proven,
-            undischarged: discharge.inert? ? summary.proven : discharge.undischarged(summary.bundles),
+            # #409 — a method that mutates a receiver of unknown owner may be mutating the object its own memo
+            # write filled (`list = if c then @x ||= [] end; list << y`), so its own memo label reads `mutate.self`
+            # too, as one arriving along an edge does.
+            proven: unknown_mutation ? unmemo(summary.proven) : summary.proven,
+            undischarged: unknown_mutation ? unmemo(undischarged) : undischarged,
             declared: summary.declared,
             exhaustive: summary.exhaustive?, causes: Set.new(summary.causes),
-            unclaimed: summary.unclaimed?
+            unclaimed: summary.unclaimed?,
+            # #409 — whether a `mutate.self` in this key's closure is anything but a plain `@x = …` on its own
+            # receiver: a receiver mutation (`@x << …`, `@x[k] = …`, whatever `@x` holds), or a label that came
+            # along a call on ANOTHER receiver and keeps that callee's spelling. A constructor edge localizes only
+            # a constructor whose bit is clear.
+            foreign_self: kept_self?(summary),
+            # #409 — whether this method mutates a receiver whose owner the scan could not name (typically what
+            # a call returned, `listeners << l`). A memoizing write that reaches it along an edge may be the very
+            # object it changes, so the edge does not carry the memo tolerance: it arrives as `mutate.self`.
+            unknown_mutation: unknown_mutation
           }
         end
+      end
+
+      IVAR_ASSIGNMENT = "ivar-write"
+      UNKNOWN_OWNERSHIP = "unknown-ownership"
+      private_constant :IVAR_ASSIGNMENT, :UNKNOWN_OWNERSHIP
+
+      # A `mutate.self` in the direct summary from anything but an ivar assignment: the receiver-mutation
+      # origin, a catalogue row, or a declared bound.
+      def kept_self?(summary)
+        summary.bundles.any? { |origin, labels| labels.include?(SELF_MUTATION) && origin.name != IVAR_ASSIGNMENT } ||
+          summary.declared.include?(SELF_MUTATION)
       end
 
       # A worklist to a fixpoint. `state[key]` changing can only change the methods that CALL `key`, so a
@@ -165,7 +226,7 @@ module Rigor
       # and a pooled run agrees with a sequential one bit for bit. (The lattice is finite and every step
       # monotone, so the least fixpoint is unique and visit order cannot change it; the sorted pass keeps
       # the *work* reproducible too.)
-      def iterate(state, edges)
+      def iterate(state, edges, relations = {})
         order = state.keys.sort
         callers = reverse_edges(edges)
         pending = nil
@@ -179,7 +240,8 @@ module Rigor
             next if list.nil?
 
             changed = false
-            list.each { |callee| changed = true if absorb(state, key, callee) }
+            relation = relations[key]
+            list.each { |callee| changed = true if absorb(state, key, callee, relation: relation_of(relation, callee)) }
             next unless changed
 
             (dirty ||= Set.new).merge(callers[key]) if callers.key?(key)
@@ -197,16 +259,34 @@ module Rigor
         end
       end
 
-      def absorb(state, key, callee)
+      def relation_of(relation, callee)
+        return :other if relation.nil?
+        return :fresh if relation[:fresh].include?(callee)
+
+        relation[:own].include?(callee) ? :own : :other
+      end
+
+      def absorb(state, key, callee, relation: :other)
         target = state[key]
         source = state[callee]
         return false if source.nil? || target.equal?(source)
 
+        # Localized only when every `mutate.self` the constructor carries is a write to its own receiver.
+        constructed = relation == :fresh && !source[:foreign_self]
+        changed = absorb_foreign_self(target, source, relation)
         # Each lane is named literally rather than looped over an array: this runs once per edge per
         # visit, and a literal array of lane names would allocate one per call for nothing.
-        changed = join_lane(target, source, :proven)
-        changed = true if join_lane(target, source, :undischarged)
-        changed = true if join_lane(target, source, :declared)
+        unmemo = target[:unknown_mutation]
+        changed = true if join_lane(target, source, :proven, constructed: constructed, unmemo: unmemo)
+        changed = true if join_lane(target, source, :undischarged, constructed: constructed, unmemo: unmemo)
+        changed = true if join_lane(target, source, :declared, constructed: constructed, unmemo: unmemo)
+        changed = true if absorb_bits(target, source)
+        changed
+      end
+
+      # The exhaustiveness bit, the unclaimed bit and the causes along an edge, answering whether any moved.
+      def absorb_bits(target, source)
+        changed = false
         if target[:exhaustive] && !source[:exhaustive]
           target[:exhaustive] = false
           changed = true
@@ -220,14 +300,58 @@ module Rigor
         changed
       end
 
+      # #409 — `foreign_self` along an edge: a call on another receiver makes every `mutate.self` the callee
+      # carries foreign to the caller; an own-receiver call (implicit self, `super`) passes the callee's own flag
+      # on, and so does a constructor edge: a constructor with no foreign `mutate.self` contributes `mutate.local`,
+      # and one with a foreign `mutate.self` is joined unlocalized, which makes that label foreign here too.
+      def absorb_foreign_self(target, source, relation)
+        return false if target[:foreign_self]
+
+        foreign = relation == :other ? self_mutation?(source) : source[:foreign_self]
+        target[:foreign_self] = true if foreign
+        foreign
+      end
+
+      def self_mutation?(entry)
+        entry[:proven].include?(SELF_MUTATION) || entry[:undischarged].include?(SELF_MUTATION) ||
+          entry[:declared].include?(SELF_MUTATION)
+      end
+
       # Joins one label lane in place along an edge, answering whether it moved. {LabelSet#join} returns
       # the receiver untouched when the source adds nothing, so a converged region costs a comparison and
       # no allocation at all.
-      def join_lane(target, source, lane)
-        joined = target[lane].join(source[lane])
+      def join_lane(target, source, lane, constructed: false, unmemo: false)
+        incoming = constructed ? localize(source[lane]) : source[lane]
+        incoming = unmemo(incoming) if unmemo
+        joined = target[lane].join(incoming)
         moved = joined != target[lane]
         target[lane] = joined if moved
         moved
+      end
+
+      SELF_MUTATION = "mutate.self"
+      FRAME_MUTATION = "mutate.local"
+      private_constant :SELF_MUTATION, :FRAME_MUTATION
+
+      # #409 — what `Const.new` charges its caller for the `#initialize` it runs. That body's `self` is the
+      # object `new` just allocated, which the caller owns and nothing else has seen, so a write to it
+      # (`@x = x`) is a mutation of a frame-owned object: `mutate.local`, which every envelope tolerates. Every
+      # other label — I/O, a mutated argument, a global — travels unchanged.
+      def localize(set)
+        return set unless set.include?(SELF_MUTATION)
+
+        LabelSet.new(set.to_a - [SELF_MUTATION] + [FRAME_MUTATION])
+      end
+
+      MEMO_MUTATION = "mutate.self.memo"
+      private_constant :MEMO_MUTATION
+
+      # #409 — the memo tolerance does not cross an edge into a method that mutates a receiver of unknown
+      # owner (see `unknown_mutation` in {seed}): the memoizing write arrives as `mutate.self`.
+      def unmemo(set)
+        return set unless set.include?(MEMO_MUTATION)
+
+        LabelSet.new(set.to_a - [MEMO_MUTATION] + [SELF_MUTATION])
       end
 
       def build_entries(summaries, edges, state)
@@ -247,9 +371,11 @@ module Rigor
         end
       end
 
-      private_class_method :resolve_edges, :taint_unresolved_super, :taint_unresolved_callee,
+      private_class_method :resolve_edges, :resolve_edge, :taint_unresolved_super, :taint_unresolved_callee,
                            :mark_unclaimed, :seed, :iterate,
-                           :reverse_edges, :absorb, :join_lane, :build_entries
+                           :reverse_edges, :absorb, :join_lane, :localize, :build_entries,
+                           :relation_set, :relation_of, :absorb_foreign_self, :self_mutation?,
+                           :record_relations, :absorb_bits, :kept_self?, :unmemo
 
       # The class graph a run's collections describe, and the edge resolution over it. Built once per
       # propagation; every lookup is a Hash read.
@@ -266,6 +392,8 @@ module Rigor
           # #391 — `{memo key => whether the receiver's own ancestry answered}`, filled by
           # {#call_targets} so {#owner_resolved?} costs a Hash read rather than a second ancestor walk.
           @owner_resolved = {}
+          # #409 — `{memo key => the #initialize keys {#constructor_targets} resolved}`.
+          @constructed = {}
         end
 
         # Every project method key `edge` may reach: the definition its ancestry resolves to, plus every
@@ -316,6 +444,13 @@ module Rigor
         def owner_resolved?(edge)
           targets_for(edge)
           @owner_resolved.fetch(memo_key(edge), false)
+        end
+
+        # The `#initialize` keys among `edge`'s targets that run on the object `Const.new` allocates (#409):
+        # what {#constructor_targets} resolved, never a subclass's own `.new`, whose `self` is the class.
+        def constructed_initializers(edge)
+          targets_for(edge)
+          @constructed.fetch(memo_key(edge), NO_TARGETS)
         end
 
         private
@@ -394,7 +529,9 @@ module Rigor
           @owner_resolved[memo_key] = true
           targets = owner ? [owner] : []
           targets.concat(subclass_constructors(edge.receiver_class)) unless edge.constant_receiver
-          targets.uniq.freeze
+          targets = targets.uniq.freeze
+          @constructed[memo_key] = targets.select { |key| key.end_with?("##{INITIALIZE_SELECTOR}") }.freeze
+          targets
         end
 
         # Whether the `new` rewrite applies to this edge at all — the guards of {#constructor_targets},

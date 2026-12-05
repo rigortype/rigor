@@ -194,34 +194,34 @@ RSpec.describe "effect envelope diagnostics across a cache hit" do
     it_behaves_like "a declared envelope that survives a cache hit"
   end
 
-  # `effect.annotations-unchecked` — the mirror-image pass, on the effects-OFF surface. It went the same way
-  # for the same reason, and comes back by a different route: the probe reproduces it rather than declining,
-  # because it was built to cost a glob and a regex.
-  context "with annotations and no `effects:` block" do
+  # ADR-103 WD18 (#409) — since v0.5.0 a project that writes no `effects:` key collects, so its annotations are
+  # judged by the same route as a written block's, cold and warm alike.
+  context "with annotations and no `effects:` key" do
     before do
       write_project
       write_config("paths:\n  - app\n")
       write_signature(pure_signature)
     end
 
-    it "reports the residual `:info` cold and warm alike" do
+    it_behaves_like "a declared envelope that survives a cache hit"
+  end
+
+  # The opt-out: no effect row, cold or warm, and the warm run is cache-served.
+  context "with annotations and `effects: false`" do
+    before do
+      write_project
+      write_config("paths:\n  - app\neffects: false\n")
+      write_signature(pure_signature)
+    end
+
+    it "reports nothing cold and warm, and the warm run really was cache-served" do
       cold, cold_analysed = check
       warm, warm_analysed = check
 
-      expect(cold).to include(a_string_matching(/effect collection never runs/))
+      expect(cold).to be_empty
       expect(warm).to eq(cold)
       expect(cold_analysed).to be(true)
       expect(warm_analysed).to be(false)
-    end
-
-    it "stops reporting it once the annotation is removed, with no Ruby file touched" do
-      check
-      warm, = check
-      expect(warm).to include(a_string_matching(/effect collection never runs/))
-
-      write_signature("class Reader\n  def read_it: () -> String\nend\n")
-      answered, = check
-      expect(answered).to be_empty
     end
   end
 end

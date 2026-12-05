@@ -6,6 +6,7 @@ require_relative "../source/constant_path"
 require_relative "../source/node_children"
 require_relative "ancestry_recorder"
 require_relative "attribution"
+require_relative "context_walk"
 require_relative "definition_context"
 require_relative "envelope_index"
 require_relative "file_collection"
@@ -128,27 +129,26 @@ module Rigor
       end
 
       # `context` is the {DefinitionContext} of the class-body position `node` sits at. A `class <<` body
-      # and a block that rebinds `self` move it; a nested namespace starts afresh.
-      def walk(node, prefix, context)
-        return unless node.is_a?(Prism::Node)
-
-        case node
-        when Prism::ClassNode, Prism::ModuleNode
-          return walk_namespace(node, prefix)
-        when Prism::DefNode
-          return enter_def(node, prefix, context)
-        when Prism::ConstantWriteNode, Prism::ConstantPathWriteNode
-          @ancestry.record_constant_class(node, prefix)
-        when Prism::AliasMethodNode
-          return record_initialize_alias(prefix) if @ancestry.alias_to_initialize?(node, context)
-        when Prism::CallNode
-          harvest_class_body_macro(node, prefix)
-          return record_initialize_alias(prefix) if @ancestry.alias_to_initialize?(node, context)
-          return record_declaration(node, prefix, context) if declaration?(node)
+      # and a block that rebinds `self` move it; a nested namespace starts afresh. The traversal is
+      # {ContextWalk}'s explicit stack (#409): the block descends into a node only by answering `DESCEND`.
+      def walk(root, prefix, context)
+        ContextWalk.each(root, context) do |node, node_context|
+          case node
+          when Prism::ClassNode, Prism::ModuleNode
+            next walk_namespace(node, prefix)
+          when Prism::DefNode
+            next enter_def(node, prefix, node_context)
+          when Prism::ConstantWriteNode, Prism::ConstantPathWriteNode
+            @ancestry.record_constant_class(node, prefix)
+          when Prism::AliasMethodNode
+            next record_initialize_alias(prefix) if @ancestry.alias_to_initialize?(node, node_context)
+          when Prism::CallNode
+            harvest_class_body_macro(node, prefix)
+            next record_initialize_alias(prefix) if @ancestry.alias_to_initialize?(node, node_context)
+            next record_declaration(node, prefix, node_context) if declaration?(node)
+          end
+          ContextWalk::DESCEND
         end
-
-        rebinds = DefinitionContext.rebinds?(node)
-        node.rigor_each_child { |child| walk(child, prefix, rebinds ? context.for_child(node, child) : context) }
       end
 
       def walk_namespace(node, prefix)

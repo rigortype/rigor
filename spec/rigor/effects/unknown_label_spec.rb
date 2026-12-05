@@ -199,8 +199,16 @@ RSpec.describe "effect.unknown-label" do
   end
 
   describe "the gate" do
-    it "is silent without an `effects:` block" do
-      expect(diagnostics_for(configuration(effects: :absent))).to be_empty
+    it "is silent under `effects: false`" do
+      expect(diagnostics_for(configuration(effects: false))).to be_empty
+    end
+
+    # Since v0.5.0 (#409) an absent key is `effects: {}`.
+    it "reports with no `effects:` key, exactly as under `effects: {}`" do
+      absent = diagnostics_for(configuration(effects: :absent))
+
+      expect(absent).not_to be_empty
+      expect(absent.map(&:to_h)).to eq(diagnostics_for(configuration).map(&:to_h))
     end
 
     it "is silent under `effects.check: false`" do

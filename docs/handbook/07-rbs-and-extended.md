@@ -213,16 +213,13 @@ so io.net.http exceeds the envelope.
 
 Two things it will not do. It never reports an effect it only
 *suspects*: a call Rigor could not resolve makes the summary
-read "and possibly more", and possibly is not a finding. And
-none of this happens unless you asked for it — the check needs
-an `effects:` block in `.rigor.yml`, so an `%a{pure}` already
-sitting in your signatures for Steep's benefit stays inert
-until you opt in. Set `effects.check: false` to keep the
-`rigor effects` report and its snapshot while silencing the
-diagnostic. Inert is not the same as unmentioned: annotations
-with no `effects:` block earn one
-[`effect.annotations-unchecked`](../manual/04-diagnostics.md#rule-effect-annotations-unchecked)
-`:info` per run, so a bound nobody checks never goes unnoticed.
+read "and possibly more", and possibly is not a finding. Since
+v0.5.0 effect collection is on by default, so an `%a{pure}`
+already sitting in your signatures for Steep's benefit is checked
+from the first run after the upgrade. Set `effects.check: false`
+to keep the `rigor effects` report and its snapshot while
+silencing the diagnostic, or `effects: false` to turn collection
+off and leave the annotations as documentation.
 
 Misspell a label and the annotation does not narrow to the part
 Rigor recognised — the **whole** tag reads as unbounded, so a

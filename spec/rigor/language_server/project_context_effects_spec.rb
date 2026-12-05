@@ -8,8 +8,8 @@ require "rigor/language_server"
 require "rigor/configuration"
 
 # Issue #3665 / ADR-103 WD16 item 4 — the editor stays free of effects unless `effects.lsp: true`. Specified in
-# `docs/internal-spec/language-server.md` § "Effects in the editor". Default-on is simulated with the
-# `effects-on-by-default` bleeding-edge feature, which makes a configuration with no `effects:` key collect.
+# `docs/internal-spec/language-server.md` § "Effects in the editor". Since v0.5.0 (#409) a configuration with no
+# `effects:` key collects.
 RSpec.describe "effects in the editor" do
   def tracer
     File.expand_path("../../integration/fixtures/effects/tracer", __dir__)
@@ -19,7 +19,7 @@ RSpec.describe "effects in the editor" do
     Rigor::Configuration.new({ "paths" => [tracer] }.merge(extra.transform_keys(&:to_s)))
   end
 
-  let(:default_on) { configuration(bleeding_edge: ["effects-on-by-default"]) }
+  let(:default_on) { configuration }
 
   describe Rigor::Configuration do
     it "drops effects for the editor when they are on by default" do

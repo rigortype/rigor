@@ -32,7 +32,7 @@ module Rigor
         "trace" => "Replay how the engine typed FILE as a terminal animation",
         "type-scan" => "Report Scope#type_of coverage across PATHs",
         "effects" => "Report each method's effect labels, and the committed effect snapshot " \
-                     "(opt-in; effects update/check/diff/explain)",
+                     "(effects update/check/diff/explain)",
         "explain" => "Print the description of one or all CheckRules",
         "diff" => "Compare current diagnostics to a saved `rigor check --format=json` result",
         "baseline" => "Manage the baseline file (baseline generate/regenerate/dump/drift/prune)",

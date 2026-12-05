@@ -65,7 +65,7 @@ module Rigor
       #   costs precision, never a finding).
       def self.build(configuration:, environment: nil, plugin_facts: nil)
         # Required here rather than at the top of the file: the reader pulls in the whole
-        # `RbsExtended` surface, and this build runs only under an `effects:` block.
+        # `RbsExtended` surface, and this build runs only while effects are collected.
         require_relative "../rbs_extended/envelope_scanner"
 
         registry = Registry.for_configuration(configuration, plugin_facts: plugin_facts)

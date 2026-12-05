@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "memo_shape"
 require_relative "../inference/mutation_widening"
 require_relative "label_set"
 require_relative "local_ownership"

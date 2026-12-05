@@ -467,7 +467,7 @@ end
 
 Five conditions have to hold before an annotation is written,
 and every one of them exists to keep a wrong one off the
-page. An emitted annotation is not a hint — the effects opt-in reads
+page. An emitted annotation is not a hint — effect collection reads
 it back as an **envelope** and enforces it on the method and
 on everything the method reaches, so a `%a{pure}` `sig-gen`
 invented would put `effect.envelope-exceeded` on code that
@@ -544,8 +544,10 @@ therefore not annotated in place; the reader for those is
 `rigor effects --pure`, and writing them is still a hand
 edit.
 
-With no `effects:` block in `.rigor.yml`, none of this runs
-and the output is byte-for-byte what it was before.
+With no `effects:` block written in `.rigor.yml`, none of this runs
+and the output is byte-for-byte what it was before — even though
+collection itself is on by default since v0.5.0. `sig-gen` writes
+annotations only when you write the block.
 
 The three `sig.generated.*` identifiers
 (`sig.generated.new-file` / `new-method` / `tighter-return`)

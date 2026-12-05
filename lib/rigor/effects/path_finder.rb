@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "effect_table"
+require_relative "origin"
 
 module Rigor
   module Effects
@@ -42,7 +43,7 @@ module Rigor
         entry = table[symbol]
         return nil if entry.nil?
 
-        walk(table, symbol, label)
+        walk(table, symbol, label) || memo_walk(table, symbol, label)
       end
 
       # Every label of `symbol`'s transitive summary, explained. Sorted by label, so the output is stable.
@@ -53,6 +54,17 @@ module Rigor
         entry.proven.to_a.filter_map { |label| shortest(table, symbol: symbol, label: label) }
       end
 
+      # #409 — a `mutate.self` the propagator converted from `mutate.self.memo` (a memo write beside a mutation of
+      # a receiver of unknown owner) has no direct origin under its own spelling; when nothing else explains it,
+      # the memo write that was converted does.
+      def memo_walk(table, start, label)
+        return nil unless label == SELF_MUTATION
+
+        path = walk(table, start, MEMO_MUTATION)
+        path && Path.new(symbol: path.symbol, label: label, chain: path.chain, origin: path.origin,
+                         origin_source: path.origin_source)
+      end
+
       def walk(table, start, label)
         queue = [[start]]
         seen = { start => true }
@@ -61,7 +73,7 @@ module Rigor
           entry = table[trail.last]
           next if entry.nil?
 
-          origin = direct_origin(entry, label)
+          origin = direct_origin(entry, label, constructed: constructor_hop?(trail, label))
           if origin
             return Path.new(symbol: start, label: label, chain: trail.freeze,
                             origin: origin.name, origin_source: origin.source)
@@ -79,11 +91,32 @@ module Rigor
 
       # Which origin of this method's own summary carries the label. Sorted by rendering, so a method
       # coloured by two rows explains through the same one every time.
-      def direct_origin(entry, label)
-        entry.direct.bundles.find { |_origin, labels| labels.include?(label) }&.first
+      #
+      # #409 — past a constructor hop an `#initialize`'s own ivar assignment is not what carries `mutate.self` to
+      # the caller (the propagator localizes it), so the explanation looks past it for what blocked the
+      # localization: a receiver mutation, or the call on another receiver further down.
+      def direct_origin(entry, label, constructed: false)
+        entry.direct.bundles.find do |origin, labels|
+          labels.include?(label) && !(constructed && ivar_assignment?(origin))
+        end&.first
       end
 
-      private_class_method :walk, :direct_origin
+      def ivar_assignment?(origin) = origin.source == Origin::CONSTRUCT && origin.name == IVAR_ASSIGNMENT
+
+      IVAR_ASSIGNMENT = "ivar-write"
+      SELF_MUTATION = "mutate.self"
+      MEMO_MUTATION = "mutate.self.memo"
+      INITIALIZE_SUFFIX = "#initialize"
+      private_constant :IVAR_ASSIGNMENT, :SELF_MUTATION, :MEMO_MUTATION, :INITIALIZE_SUFFIX
+
+      # A hop into `#initialize` from a method that is not one is a `Const.new` edge; from another `#initialize`
+      # it is a `super`, whose receiver is the same object.
+      def constructor_hop?(trail, label)
+        label == SELF_MUTATION && trail.size >= 2 && trail.last.end_with?(INITIALIZE_SUFFIX) &&
+          !trail[-2].end_with?(INITIALIZE_SUFFIX)
+      end
+
+      private_class_method :walk, :memo_walk, :direct_origin, :constructor_hop?, :ivar_assignment?
     end
   end
 end

@@ -129,8 +129,16 @@ RSpec.describe "effect.envelope-exceeded over the envelopes fixture" do
   end
 
   describe "the gate" do
-    it "is silent without an `effects:` block, however many envelopes the RBS carries" do
-      expect(findings(configuration(effects: :absent))).to be_empty
+    it "is silent under `effects: false`, however many envelopes the RBS carries" do
+      expect(findings(configuration(effects: false))).to be_empty
+    end
+
+    # Since v0.5.0 (#409) an absent key is `effects: {}`: the same findings as the written empty block.
+    it "judges the envelopes with no `effects:` key, exactly as under `effects: {}`" do
+      absent = findings(configuration(effects: :absent))
+
+      expect(absent).not_to be_empty
+      expect(absent.map(&:to_h)).to eq(findings(configuration).map(&:to_h))
     end
 
     it "is silent under `effects.check: false`, while collection still runs" do

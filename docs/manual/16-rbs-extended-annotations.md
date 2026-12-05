@@ -233,9 +233,9 @@ class UserRepository
 end
 ```
 
-Three things follow, and all three need an `effects:` block in
-`.rigor.yml` — an annotation alone never turns effect collection
-on:
+Two things follow while effect collection is on, which it is by
+default since v0.5.0; `effects: false` in `.rigor.yml` turns both
+off and leaves the annotation as documentation:
 
 - A method whose proven effects escape its bound fires
   [`effect.envelope-exceeded`](04-diagnostics.md#rule-effect-envelope-exceeded),
@@ -246,13 +246,6 @@ on:
   label, says so as
   [`effect.unknown-label`](04-diagnostics.md#rule-effect-unknown-label)
   at the declaration.
-- Without the block, one
-  [`effect.annotations-unchecked`](04-diagnostics.md#rule-effect-annotations-unchecked)
-  `:info` per run tells you the annotations are inert — from either
-  lane, with one exception: a run that analyses **no file at all**
-  (a warm `rigor check --incremental` with nothing changed) has no
-  synthesised RBS to read, so it reports a `.rbs` annotation and not
-  an inline one. Any run that analyses something reports both.
 
 Two practical notes. Annotating one method in a `.rbs` file forces you to
 declare its whole signature — RBS has no way to annotate a method it does

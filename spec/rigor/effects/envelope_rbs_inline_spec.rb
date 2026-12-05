@@ -52,7 +52,7 @@ RSpec.describe "effect envelopes written as rbs-inline comments" do
         # @rbs %a{pure}
         # @rbs return: Integer
         def value
-          @value ||= 42
+          @value = 42
         end
       end
     RUBY
@@ -71,7 +71,7 @@ RSpec.describe "effect envelopes written as rbs-inline comments" do
         # @rbs %a{rigor:v1:effect mutate.self}
         # @rbs return: Integer
         def value
-          @value ||= 42
+          @value = 42
         end
       end
     RUBY
@@ -110,12 +110,12 @@ RSpec.describe "effect envelopes written as rbs-inline comments" do
         class Memo
           # @rbs %a{pure}
           def first
-            @a ||= 1
+            @a = 1
           end
 
           # @rbs %a{pure}
           def second
-            @b ||= 2
+            @b = 2
           end
         end
       RUBY
@@ -131,11 +131,11 @@ RSpec.describe "effect envelopes written as rbs-inline comments" do
         #{licence.chomp}
         class Memo
           def first
-            @a ||= 1
+            @a = 1
           end
 
           def second
-            @b ||= 2
+            @b = 2
           end
         end
       RUBY

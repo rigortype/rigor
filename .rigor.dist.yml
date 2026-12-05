@@ -14,3 +14,6 @@ severity_overrides:
   static.value-use.void: warning
 cache:
   path: .rigor/cache
+# Effect collection is on by default since v0.5.0 (ADR-103 WD18, #409). The self-check opts out so its gates
+# and the bench series keep measuring the engine they measured before the flip; `.rigor.gates.yml` inherits it.
+effects: false

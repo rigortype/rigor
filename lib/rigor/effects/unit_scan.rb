@@ -257,6 +257,7 @@ module Rigor
 
       # Walks `body` and returns `[Summary, edges]`.
       def run(body)
+        @memo = MemoShape::Lazy.new(body) # ADR-103 WD20 — which ivar writes are memoizing, walked on first ask
         walk(body)
         apply_unit_callees
         summary = Summary.new(
@@ -383,7 +384,7 @@ module Rigor
           add(CVAR_WRITE, MUTATE_STATIC)
         when Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode,
              Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode
-          add(IVAR_WRITE, @singleton ? MUTATE_STATIC : MUTATE_SELF)
+          add(IVAR_WRITE, @singleton ? MUTATE_STATIC : @memo.label(node, MUTATE_SELF))
         when Prism::AliasMethodNode, Prism::AliasGlobalVariableNode
           add(ALIAS, MUTATE_STATIC)
         when Prism::UndefNode

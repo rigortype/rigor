@@ -100,8 +100,10 @@ RSpec.describe "the declared lane at call sites and the inherited bound" do
       expect(liskov.map(&:message).join).not_to include("MemRepo", "PureRepo")
     end
 
-    it "is silent without an `effects:` block and under `effects.check: false`" do
-      expect(liskov(configuration(effects: :absent))).to be_empty
+    # Since v0.5.0 (#409) a config with no `effects:` key collects, so the signature-tree bounds are judged.
+    it "fires with no `effects:` key, and is silent under `effects: false` and `effects.check: false`" do
+      expect(liskov(configuration(effects: :absent))).not_to be_empty
+      expect(liskov(configuration(effects: false))).to be_empty
       expect(liskov(configuration(effects: { "check" => false, "envelopes" => envelopes }))).to be_empty
     end
 

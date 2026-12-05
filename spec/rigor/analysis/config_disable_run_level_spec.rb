@@ -5,8 +5,8 @@ require "tmpdir"
 require "rigor/analysis/runner"
 
 # Issue #1895 — what the `.rigor.yml` `disable:` list reaches. `disable: [all]` drops every built-in check-rule row,
-# including one no per-file filter sees (the `effect.annotations-unchecked` residual). The run-level rows outside
-# the check-rule catalogue (the plugin loader, ADR-10 dependency-source, `rbs.coverage.*`) and a plugin's own
+# including one no per-file filter sees (an `effect.envelope-exceeded` row, judged after the run). The run-level rows
+# outside the check-rule catalogue (the plugin loader, ADR-10 dependency-source, `rbs.coverage.*`) and a plugin's own
 # `plugin.<id>.*` rows are not reached, by their id or by `all`: the diagnostic policy keeps them on
 # `severity_overrides:` (diagnostic-policy.md, the `rbs.coverage.*` row), and whether that should change is open.
 RSpec.describe "config `disable:` over run-level rows" do
@@ -61,7 +61,7 @@ RSpec.describe "config `disable:` over run-level rows" do
 
   # Runs a sequential, uncached check of `a.rb` (holding `source`) with `extra` merged into the configuration and
   # returns the diagnostics the run kept. `plugin` is what every `plugins:` entry loads; without one, the entry
-  # fails to load. `annotated_sig` adds a signature carrying an effect annotation and no `effects:` block.
+  # fails to load. `annotated_sig` adds a signature carrying a `%a{pure}` envelope over `Widget#price`.
   def run_diagnostics(extra = {}, plugin: nil, source: "x = 1\n", annotated_sig: false)
     Dir.mktmpdir("rigor-1895-") do |dir|
       Dir.chdir(dir) do
@@ -107,13 +107,13 @@ RSpec.describe "config `disable:` over run-level rows" do
 
   it "drops every check-rule row under `disable: [all]` and keeps the run-level, plugin and rule-less rows" do
     extra = missing_plugin.merge(missing_gem).merge("paths" => ["a.rb", "ghost.rb"])
-    source = "x = 1\nx.no_such_method_1895\n"
+    source = "x = 1\nx.no_such_method_1895\nclass Widget\n  def price\n    puts \"priced\"\n    1\n  end\nend\n"
     expect(run_rows(extra, source: source, annotated_sig: true))
-      .to include("call.undefined-method", "effect.annotations-unchecked")
+      .to include("call.undefined-method", "effect.envelope-exceeded")
 
     kept = run_diagnostics(extra.merge("disable" => ["all"]), source: source, annotated_sig: true)
     rows = kept.map(&:qualified_rule)
-    expect(rows).not_to include("call.undefined-method", "effect.annotations-unchecked")
+    expect(rows).not_to include("call.undefined-method", "effect.envelope-exceeded")
     expect(rows).to include(*run_level_rows)
     # The path-error row for `ghost.rb` carries no rule and stays: a nil-rule row is never suppressed.
     expect(kept.select { |d| d.rule.nil? }.map(&:path)).to eq(["ghost.rb"])

@@ -116,7 +116,7 @@
       "type": "boolean"
     },
     "effects": {
-      "description": "ADR-103 — effect labels. The PRESENCE of this block is the opt-in: `effects: {}` (or the bare key, which YAML parses as null) turns effect collection on with every sub-key at its default, and its absence keeps `rigor check` byte-identical and free. `false` is the explicit-disable form, useful in `.rigor.yml` to override an upstream `.rigor.dist.yml`'s block — the same shape `baseline:` uses. Nothing else enables collection: an `%a{rigor:v1:effect …}` or `%a{pure}` annotation in a project's RBS does not, because an annotation must not create a project-wide cost cliff. `rigor effects` runs under an implicit `effects: {}` when the key is absent. Every sub-key but `views:` is read; `views:` stays declared-and-unread until its slice, which is the same discipline ADR-99 applies to a sibling implementation's namespace.",
+      "description": "ADR-103 — effect labels. On by default since v0.5.0 (WD18): an absent key behaves as `effects: {}`, which (like the bare key, which YAML parses as null) turns effect collection, the `rigor effects` verbs and the envelope check on with every sub-key at its default. `false` opts out and keeps `rigor check` byte-identical to a run that never collects; it is also the form a `.rigor.yml` uses to override an upstream `.rigor.dist.yml`'s block — the same shape `baseline:` uses. `rigor sig-gen` writes `%a{pure}` only when the block is written, not when the default fills it. `rigor lsp` collects only under `lsp: true`. Every sub-key but `views:` is read; `views:` stays declared-and-unread until its slice, which is the same discipline ADR-99 applies to a sibling implementation's namespace.",
       "oneOf": [
         { "$ref": "#/$defs/effectsBlock" },
         { "type": "null" },
@@ -292,7 +292,7 @@
   },
   "$defs": {
     "effectsBlock": {
-      "description": "The body of the `effects:` opt-in. Every key but `views:` is read: `check:` and `envelopes:` decide the envelope contract (#383 / #385), `lsp:` whether the editor collects, `snapshot:` and `tolerated:` the committed record and its gate (#381), `labels:` the project's vocabulary and `attribution:` its claims about code Rigor does not analyse (#385). `views:` is reserved — declared, accepted, and not yet read by this implementation.",
+      "description": "The body of the `effects:` block. Every key but `views:` is read: `check:` and `envelopes:` decide the envelope contract (#383 / #385), `lsp:` whether the editor collects, `snapshot:` and `tolerated:` the committed record and its gate (#381), `labels:` the project's vocabulary and `attribution:` its claims about code Rigor does not analyse (#385). `views:` is reserved — declared, accepted, and not yet read by this implementation.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

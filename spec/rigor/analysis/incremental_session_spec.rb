@@ -2096,8 +2096,10 @@ end
         session = described_class.new(configuration: config, paths: [project], plugin_requirer: rbs_inline_requirer,
                                       cache_store: store)
         guarded_baseline(session)
-        # One hit per project file: the stamps really were read back through the store.
-        expect(store.stats.fetch(:by_producer).fetch("plugin.source_rbs_synthesizer")).to include(hits: 3)
+        # Two hits per project file: the stamps really were read back through the store, once by the analysis
+        # environment and once by the effect-envelope walk's own whole-project environment (#795), which runs
+        # because effect collection is on by default (v0.5.0, #409).
+        expect(store.stats.fetch(:by_producer).fetch("plugin.source_rbs_synthesizer")).to include(hits: 6)
 
         write_greeter(project, "  #: () -> String\n", body: '"hello"')
         recheck = guarded_recheck(session)
@@ -3976,12 +3978,10 @@ end
 
   # #788 rounds 5–6 — a narrowed run now builds its environment over the whole project (#793), so every
   # run-level row that is POSITIONED at a project file is regenerated for files the run did not analyse:
-  # `effect.annotations-unchecked` at the first annotated file, `source-rbs-annotation-not-honoured` at the
-  # annotated source. The per-file cache must therefore hold only what per-file analysis produced
-  # (`Runner#per_file_diagnostics`), or a recheck serves the cached copy beside the fresh one and
-  # `--verify-incremental` goes red — and an empty-closure recheck must fill the effect-annotation carrier
-  # itself, or the inline-only residual goes 1 → 0 on every warm nothing-changed run. Both fixtures use the
-  # bundled rbs-inline plugin, the shipping ADR-93 shape.
+  # `source-rbs-annotation-not-honoured` at the annotated source. The per-file cache must therefore hold only
+  # what per-file analysis produced (`Runner#per_file_diagnostics`), or a recheck serves the cached copy beside
+  # the fresh one and `--verify-incremental` goes red. The fixtures use the bundled rbs-inline plugin, the
+  # shipping ADR-93 shape.
   describe "run-level rows positioned at project files across incremental paths (#788)" do
     rbs_inline_lib = File.expand_path("../../../plugins/rigor-rbs-inline/lib", __dir__)
     $LOAD_PATH.unshift(rbs_inline_lib) unless $LOAD_PATH.include?(rbs_inline_lib)
@@ -4037,42 +4037,6 @@ end
 
         File.write(File.join(dir, "a_consumer.rb"), "x = 2\n")
         expect(rows(guarded_recheck(session).diagnostics, rule)).to eq([["b_provider.rb", 1]])
-      end
-    end
-
-    # An inline `# @rbs %a{pure}` with no `effects:` block is the ADR-103 WD13 residual: one
-    # `effect.annotations-unchecked` at b_provider.rb, produced once per run off the environment. A warm
-    # `--incremental` run that changed nothing has an empty closure, so nothing per-file could carry it —
-    # the empty path must fill the carrier from the environment it resolves.
-    it "keeps one effect.annotations-unchecked on a warm nothing-changed run_incremental" do
-      Dir.mktmpdir do |dir|
-        File.write(File.join(dir, "a_consumer.rb"), "x = 1\n")
-        File.write(File.join(dir, "b_provider.rb"), <<~RUBY)
-          # rbs_inline: enabled
-          class Provider
-            # @rbs %a{pure}
-            # @rbs return: Integer
-            def n
-              1
-            end
-          end
-        RUBY
-        config = inline_config(dir)
-        rule = "effect.annotations-unchecked"
-        cache_root = File.join(dir, ".rigor", "cache")
-        store = Rigor::Cache::Store.new(root: cache_root)
-        snapshot = Rigor::Cache::IncrementalSnapshot.new(root: cache_root)
-        fp = fingerprint(config, dir)
-
-        cold, warm1 = guarded_run_incremental(inline_session(config, dir, cache_store: store),
-                                              snapshot: snapshot, fingerprint: fp)
-        expect(warm1).to be(false)
-        expect(rows(cold, rule).size).to eq(1)
-
-        warm, warm2 = guarded_run_incremental(inline_session(config, dir, cache_store: store),
-                                              snapshot: snapshot, fingerprint: fp)
-        expect(warm2).to be(true)
-        expect(rows(warm, rule)).to eq(rows(cold, rule))
       end
     end
 
@@ -4311,7 +4275,7 @@ end
   # analysis one #793 fixed) over `target_files(expansion)`, the narrowed analyze set, rather than the
   # whole project. `effect.unknown-label` (and its envelope-pass siblings, `effect.envelope-exceeded` /
   # `effect.liskov-widened`) is positioned at the declaration — a project `.rb` line for an inline
-  # rbs-inline annotation — the same shape `effect.annotations-unchecked` is in the describe block above.
+  # rbs-inline annotation — the same shape `source-rbs-annotation-not-honoured` is in the describe block above.
   # But it is not a per-file cache duplication risk the way that row was: `IncrementalSession` caches only
   # `Runner#per_file_diagnostics` (#788 round 7), and the envelope pass's findings are produced by
   # `EffectEnvelopePass`, never by per-file analysis, so they were never in that cache to begin with. The
@@ -4820,10 +4784,13 @@ end
         allow(Rigor::Inference::HktRegistry).to receive(:scan_rbs_loader).and_raise(NameError, "simulated scan bug")
       end
 
+      # `effects: false`: with collection on (the default since v0.5.0) the effect-envelope walk resolves its own
+      # whole-project environment on every run the result cache does not serve (`Runner#envelope_rbs_loader`),
+      # which is not the #794 saving this pins.
       it "replays the cold run's hkt-scan-failed row on a warm nothing-changed run, resolving no environment" do
         Dir.mktmpdir do |dir|
           File.write(File.join(dir, "app.rb"), "JSON.parse(\"{}\")\n")
-          config = configuration(dir)
+          config = Rigor::Configuration.new("paths" => [dir], "effects" => false)
           cache_root = File.join(dir, ".rigor", "cache")
           snapshot = Rigor::Cache::IncrementalSnapshot.new(root: cache_root)
           run = incremental_runner(config, dir, cache_root, snapshot, fingerprint(config, dir))

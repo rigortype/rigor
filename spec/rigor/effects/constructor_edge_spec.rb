@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require "fileutils"
+require "stringio"
+require "tmpdir"
+
 require "rigor"
 require "rigor/analysis/runner"
 
@@ -187,5 +191,97 @@ RSpec.describe "a Const.new call in an effect summary" do
     expect(pooled["ConstructorEdge::Client#inherit"].proven.to_a).to include("io.fs.write")
     expect(pooled["ConstructorEdge::Client#bare"]).not_to be_unclaimed
     expect(pooled["ConstructorEdge::Reopener#sticky"]).to be_unclaimed
+  end
+
+  # #409 — `Const.new`'s receiver is the object it allocates, owned by the caller, so `#initialize`'s writes
+  # to its own ivars reach the caller as `mutate.local` and an `%a{pure}` caller stays silent. A label the
+  # constructor carries for anything else — the argument it mutates — still travels and still reports.
+  describe "the object Const.new allocates (#409)" do
+    def fresh_fixture
+      File.expand_path("../../integration/fixtures/effects/constructor_fresh_self", __dir__)
+    end
+
+    def fresh_run
+      config = Rigor::Configuration.new("paths" => ["lib"], "signature_paths" => ["sig"])
+      Dir.chdir(fresh_fixture) do
+        runner = Rigor::Analysis::Runner.new(configuration: config, cache_store: nil)
+        [runner, guarded_run(runner, ["lib"]).diagnostics]
+      end
+    end
+
+    it "charges the caller mutate.local for the constructor's own ivar writes, and keeps its mutate.self" do
+      runner, = fresh_run
+      table = runner.effect_table
+
+      expect(table["FreshSelf::Point#initialize"].proven.to_a).to eq(["mutate.self"])
+      expect(table["FreshSelf::Shape#origin"].proven.to_a).to eq(["mutate.local"])
+      # A receiver-less `new` in a factory method is still the allocating edge, not a call on the caller's self.
+      expect(table["FreshSelf::Point.at"].proven.to_a).to eq(["mutate.local"])
+      expect(table["FreshSelf::Shape#via_factory"].proven.to_a).to eq(["mutate.local"])
+      expect(table["FreshSelf::Shape#bag"].proven.to_a).to eq(%w[mutate.instance mutate.local])
+    end
+
+    it "keeps mutate.self for a caller that also reaches the #initialize through super" do
+      runner, = fresh_run
+
+      expect(runner.effect_table["FreshSelf::Twin#initialize"].proven.to_a).to eq(["mutate.self"])
+    end
+
+    it "leaves an %a{pure} caller of a self-writing constructor silent, and reports one whose constructor " \
+       "mutates its argument" do
+      _, diagnostics = fresh_run
+      rows = diagnostics.select { |d| d.rule == "effect.envelope-exceeded" }
+
+      fresh = rows.select { |d| d.message.include?("FreshSelf::") }
+      expect(fresh.map(&:method_name)).to eq(["bag"])
+      expect(fresh.first.message).to include("mutate.instance (receiver-mutation via FreshSelf::Bag#initialize)")
+    end
+
+    # A constructor that mutates an object it was handed, or a shared one, through a call on THAT object: the
+    # callee's `mutate.self` is the other object's, so it reaches the caller unlocalized and still reports.
+    # `rigor sig-gen` under a written `effects:` block annotates `origin` (its constructor only sets its own
+    # ivars) and must not annotate `leaf` or `node`, whose constructors mutate a shared or handed-in object.
+    it "lets sig-gen write %a{pure} on a self-writing constructor's caller and not on a shared-receiver one" do
+      require "rigor/cli/sig_gen_command"
+      Dir.mktmpdir do |dir|
+        FileUtils.cp_r(File.join(fresh_fixture, "lib"), dir)
+        FileUtils.mkdir_p(File.join(dir, "sig"))
+        File.write(File.join(dir, ".rigor.yml"), "paths: [lib]\nsignature_paths: [sig]\neffects: {}\n")
+        out = StringIO.new
+        Dir.chdir(dir) do
+          Rigor::CLI::SigGenCommand.new(argv: ["--print", "--no-cache"], out: out, err: StringIO.new).run
+        end
+
+        expect(out.string).to match(/%a\{pure\}\n\s*def origin:/)
+        expect(out.string).not_to match(/%a\{pure\}\n\s*def (leaf|node|client|alias_const|alias_arg):/)
+        expect(out.string).to include("def leaf:")
+      end
+    end
+
+    # A receiver mutation through an ivar is never localized, whatever the ivar holds: `@options` is the caller's
+    # hash, `@items` a shared constant, `@list` an argument. A part the constructor built and then mutates still
+    # reports too, and the message names the call that blocked the localization rather than the ivar write.
+    it "keeps every receiver mutation a constructor makes through its ivars" do
+      runner, diagnostics = fresh_run
+      rows = diagnostics.select { |d| d.rule == "effect.envelope-exceeded" && d.message.include?("IvarAlias::") }
+
+      expect(rows.map(&:method_name)).to contain_exactly("client", "alias_const", "alias_arg", "composite", "control")
+      expect(rows.find { |d| d.method_name == "client" }.message)
+        .to include("mutate.self (receiver-mutation via IvarAlias::Client#initialize)")
+      expect(rows.find { |d| d.method_name == "composite" }.message)
+        .to include("via IvarAlias::Composite#initialize → IvarAlias::Parts#add")
+      expect(runner.effect_table["IvarAlias::Maker#client"].proven.to_a).to include("mutate.self")
+    end
+
+    it "keeps a mutation of another receiver that a constructor makes, beside a direct one" do
+      runner, diagnostics = fresh_run
+      rows = diagnostics.select { |d| d.rule == "effect.envelope-exceeded" && d.message.include?("SharedReceiver::") }
+
+      expect(rows.map(&:method_name)).to contain_exactly("kid", "node", "leaf", "direct")
+      # The constructor's own ivar write through an implicit-self helper is still its own receiver's.
+      expect(runner.effect_table["SharedReceiver::Maker#box"].proven.to_a).to eq(["mutate.local"])
+      expect(runner.effect_table["SharedReceiver::Maker#leaf"].proven.to_a).to eq(["mutate.self"])
+      expect(runner.effect_table["SharedReceiver::Maker#node"].proven.to_a).to eq(["mutate.self"])
+    end
   end
 end

@@ -63,10 +63,10 @@ module Rigor
       # may be purer than the bound they inherit, never less pure; both-sides-authored in the ADR-35 sense,
       # so nothing fires unless someone wrote an envelope on the ancestor.
       RULE_EFFECT_LISKOV_WIDENED = "effect.liskov-widened"
-      # ADR-103 WD13 commitment 1 / #384 — the residual. A project whose RBS carries `%a{pure}` /
-      # `%a{rigor:v1:effect …}` but no `effects:` block gets ONE `:info` per run saying so. An
-      # annotation must never turn collection on by itself (that would be a project-wide cost cliff
-      # nobody asked for), and it must equally never be silently inert.
+      # ADR-103 WD13 commitment 1 / #384 — the residual, retired at v0.5.0 (#409): it reported a project whose
+      # RBS carried `%a{pure}` / `%a{rigor:v1:effect …}` but no `effects:` block, and since effects are on by
+      # default that state collects and checks. No pass emits it; the id stays so `disable:` entries, overrides
+      # and suppression tokens naming it keep resolving.
       RULE_EFFECT_ANNOTATIONS_UNCHECKED = "effect.annotations-unchecked"
       # ADR-112 WD5 / #1075 — two statements of one member's contract that contradict: a `sig/` declaration
       # against an inline `@rbs` / `#:` one (and, once #1073 reads it, `@rbs` / `#:` against `@extrbs`), or a

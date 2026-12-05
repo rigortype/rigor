@@ -1,0 +1,88 @@
+module FreshSelf
+  class Point
+    def initialize: (Integer x, Integer y) -> void
+    def self.at: (Integer x) -> Point
+  end
+
+  class Bag
+    def initialize: (Array[Symbol] list) -> void
+  end
+
+  class Twin < Point
+    def initialize: () -> void
+  end
+
+  class Shape
+    %a{pure} def origin: () -> Point
+    %a{pure} def via_factory: () -> Point
+    %a{pure} def bag: (Array[Symbol] list) -> Bag
+  end
+end
+
+module SharedReceiver
+  class Hub
+    def initialize: () -> void
+    def add: (untyped obj) -> nil
+  end
+
+  HUB: Hub
+
+  class Node
+    def initialize: (Hub parent) -> void
+  end
+
+  class Leaf
+    def initialize: () -> void
+  end
+
+  class Kid
+    def initialize: (Hub parent) -> void
+    private def attach: (Hub parent) -> nil
+  end
+
+  class Box
+    def initialize: (Integer value) -> void
+    private def store: (Integer value) -> Integer
+  end
+
+  class Maker
+    %a{pure} def kid: (Hub hub) -> Kid
+    %a{pure} def box: () -> Box
+    %a{pure} def node: (Hub hub) -> Node
+    %a{pure} def leaf: () -> Leaf
+    %a{pure} def direct: (Hub hub) -> nil
+  end
+end
+
+module IvarAlias
+  ITEMS: Array[untyped]
+
+  class Client
+    def initialize: (Hash[Symbol, Integer] options) -> void
+  end
+
+  class AliasConst
+    def initialize: () -> void
+  end
+
+  class AliasArg
+    def initialize: (Array[untyped] list) -> void
+  end
+
+  class Parts
+    def initialize: () -> void
+    def add: (Integer value) -> nil
+  end
+
+  class Composite
+    def initialize: () -> void
+  end
+
+  class Maker
+    %a{pure} def client: (Hash[Symbol, Integer] opts) -> Client
+    %a{pure} def alias_const: () -> AliasConst
+    %a{pure} def alias_arg: (Array[untyped] list) -> AliasArg
+    %a{pure} def composite: () -> Composite
+    %a{pure} def control: (Hash[Symbol, Integer] opts) -> Hash[Symbol, Integer]
+  end
+end

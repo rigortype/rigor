@@ -1240,7 +1240,7 @@ RSpec.describe Rigor::Analysis::IncrementalRunSlot do
 
     it "serves a warm null run when effects are on by default and nothing declares an envelope" do
       write_project
-      config = effects_config("bleeding_edge:\n  - effects-on-by-default\n")
+      config = effects_config("")
       expect(config.effects_enabled?).to be(true)
 
       diagnostics, = incremental_run(config)
@@ -1339,10 +1339,11 @@ RSpec.describe Rigor::Analysis::IncrementalRunSlot do
 
     it "never serves a slot written with collection off" do
       write_project
-      incremental_run(effects_config(""))
-      expect(served(effects_config(""))).not_to be_nil
+      incremental_run(effects_config("effects: false\n"))
+      expect(served(effects_config("effects: false\n"))).not_to be_nil
 
       expect(served(effects_config("effects: {}\n"))).to be_nil
+      expect(served(effects_config(""))).to be_nil
     end
   end
 

@@ -420,12 +420,11 @@ rigor effects [PATH...]                       # the report
 rigor effects {update,check,diff,explain}     # the snapshot
 ```
 
-With no paths the report analyses the configured `paths:`. It
-runs with effect collection enabled even when your `.rigor.yml`
-carries no `effects:` block, so you can try it before
-configuring anything; such an ad-hoc run shares no cache with
-`rigor check`, because a run served from that cache would have
-collected nothing.
+With no paths the report analyses the configured `paths:`.
+Collection is on by default since v0.5.0, and the report runs with
+it on even when your `.rigor.yml` writes `effects: false`; such an
+ad-hoc run shares no cache with `rigor check`, because a run served
+from that cache would have collected nothing.
 
 Passing paths narrows the **analysis**, not just the output.
 Labels are transitive over what was analysed, so a method whose
@@ -781,7 +780,7 @@ rigor sig-gen [paths]
 | `--params=untyped\|observed\|observed-strict` | Parameter-typing policy. Default `untyped`. |
 | `--observe=PATH` | Scan `PATH` for call-site observations. Repeatable. Default: the configured `test_paths:` (unset: whichever of `spec/` and `test/` exist). |
 | `--new-files` / `--new-methods` / `--tighter-returns` | Emit only that classification. |
-| `--effect-envelopes` | Also emit `%a{rigor:v1:effect …}` for effectful methods. Needs the `effects:` opt-in. |
+| `--effect-envelopes` | Also emit `%a{rigor:v1:effect …}` for effectful methods. Needs an `effects:` block written in `.rigor.yml`. |
 | `--no-cache` | Do not read or write the analysis cache. Only effect collection uses it. |
 | `--format=text\|json` | Output format. |
 
@@ -844,12 +843,10 @@ so), **claimed** (every callee is described by a catalogue row, a
 plugin, an envelope or a project definition), carries no authored
 bound of its own, and is free of surviving labels in the `≤` lane. Nothing else is annotated, and
 `--effect-envelopes` adds Rigor's own labelled spelling for methods
-that do have a footprint. With no `effects:` block the output is
-byte-for-byte what it was before, and that holds when effects are on
-only because the
-[`effects-on-by-default`](03-configuration.md#effect-labels) feature fills
-the absent key: sig-gen annotates only when `.rigor.yml` writes the
-block itself. See
+that do have a footprint. With no `effects:` block written the output
+is byte-for-byte what it was before, although
+[collection is on by default](03-configuration.md#effect-labels):
+sig-gen annotates only when `.rigor.yml` writes the block itself. See
 [handbook chapter 11](../handbook/11-sig-gen.md#emitting-effect-annotations).
 
 Every signature is parsed before it is emitted. A method whose
@@ -1487,14 +1484,16 @@ Queued today:
 | `plugin-api-surface` | severity | In plugin source (a class that inherits `Rigor::Plugin::Base`), a call on a `Rigor::Plugin` interface value (a hook's `scope`, `scope.environment`, ...) to a member the interface does not declare is reported as `plugin.api-surface` (`warning`). |
 | `discovery-seeded-mutation-sites` | behaviour | [`rigor coverage --protection --mutation`](15-type-protection-coverage.md) measures against the same cross-file project discovery Tier 1 already uses — both when picking the sites and when deciding whether a breakage was caught — so a call on a project class declared in a *sibling* file is measured instead of dropped, and a breakage there can actually be caught. **Adds sites to the denominator, so the reported effectiveness ratio moves** — check it against any `--threshold` you pin in CI before adopting. |
 | `dependent-closure-kill-oracle` | behaviour | [`rigor coverage --protection --mutation`](15-type-protection-coverage.md) counts a breakage as caught when the diagnostic appears anywhere in the mutated file **or the files that depend on it**, instead of in the mutated file alone — so changing what a method returns counts as caught when the error lands in its callers. Can only **add** kills, so the ratio moves up or not at all; it costs about a third more wall time per mutant, and a ratio measured under it is not comparable with one measured without it. |
-| `effects-on-by-default` | behaviour | A project whose `.rigor.yml` carries no [`effects:`](03-configuration.md#effect-labels) key at all is treated as if it had written `effects: {}` — [effect collection](03-configuration.md#effect-labels), the `rigor effects` verbs' cache sharing, and `effects.check` all turn on with every sub-key at its default. Writing `effects: false` explicitly still opts out. **Scheduled to graduate at v0.5.0** ([ADR-103](../adr/103-effect-labels.md) § WD15, moved from v0.4.0 by § WD18) rather than at the next major — an owner ruling specific to this feature, ahead of the general v1.0.0 majors-only cadence below. |
 
 Once a feature **graduates** — it becomes the default at a major
 ([ADR-50](../adr/50-release-engineering-and-stability-strategy.md) § WD7)
 — it leaves the queued list and appears under `Graduated`, an
 acknowledgement that naming it in `bleeding_edge:` no longer does
 anything: the behaviour is on for everyone. The section is absent while
-nothing has graduated. In `--format json` the same information is the
+nothing has graduated. Graduated so far: `effects-on-by-default`, at
+v0.5.0 — a config with no [`effects:`](03-configuration.md#effect-labels)
+key collects effects ([ADR-103](../adr/103-effect-labels.md) § WD15,
+moved from v0.4.0 by § WD18). In `--format json` the same information is the
 `graduated` array, alongside `overlay` (every queued feature, each with
 its `kind`), `active`, and `unknown_selected`.
 
@@ -1642,7 +1641,7 @@ operational knobs read the environment instead.
 | `NO_COLOR` | Disable coloured output (honoured by `rigor annotate`; `--no-color` does the same). |
 | `RIGOR_CI_DETECT=0` | Turn off CI auto-detection — the same as `--no-ci-detect`. See [Running Rigor in CI § auto-detection](11-ci.md). |
 | `RIGOR_RACTOR_WORKERS=N` | Worker count for parallel analysis. Sits between the CLI flag and the config key in precedence: `--workers=N` > `RIGOR_RACTOR_WORKERS` > `parallel.workers:` > `0` (sequential). |
-| `RIGOR_POOL_BACKEND=ractor` | Opt back into the (off-by-default) Ractor worker pool instead of the active fork-based pool ([ADR-15](../adr/15-ractor-concurrency.md)). Only relevant with a non-zero worker count; the fork pool is the supported backend. |
+| `RIGOR_POOL_BACKEND=ractor` | Opt back into the (off-by-default) Ractor worker pool instead of the active fork-based pool ([ADR-15](../adr/15-ractor-concurrency.md)). Only relevant with a non-zero worker count, and only for a run that collects no effects and is not `--incremental`: those record per file and always use the fork pool, so since v0.5.0, when effects are on by default, the variable applies only under `effects: false`. The fork pool is the supported backend. |
 | `RIGOR_LSP_POOL_MIN_BATCH=N` | Fewest buffers an [`rigor lsp`](#rigor-lsp) batch must carry before analysis is dispatched across the worker pool rather than run in-process (default `16`). Lower it if your project's per-file analysis is expensive enough that pooling pays off sooner. |
 | `RIGOR_PLUGIN_ISOLATION=none\|process\|ruby_box` | How a plugin's direct calls into its target library are isolated. Overrides the `plugins_isolation:` configuration key. Default `process`. See [Using plugins § Isolation strategy](07-plugins.md). `RIGOR_BOX` is a legacy alias for `ruby_box`. |
 | `RIGOR_STRICT_VALIDATION=1` | Force full-content cache validation for one run (the same as `cache.validation: digest`, and winning over it) — re-hash every file's content instead of trusting its stat metadata. Use it if a filesystem's timestamps or inode numbers cannot be trusted. See [Caching § How a file is checked for changes](12-caching.md#how-a-file-is-checked-for-changes). |

@@ -386,11 +386,11 @@ RSpec.describe Rigor::LanguageServer::SignatureAction do
       expect(actions_at("lib/e.rb", 1)).to eq([])
     end
 
-    # #3665 — under effects on by default (simulated by the bleeding-edge feature) the editor drops effects, and
-    # with no `effects:` block written the action is offered as it was before collection was on.
+    # #3665 — under effects on by default (v0.5.0, #409) the editor drops effects, and with no `effects:` block
+    # written the action is offered as it was before collection was on.
     it "offers the action when effects are on only by default" do
       write("lib/e.rb", "class E\n  def ok = 1\nend\n")
-      File.write(".rigor.yml", "paths:\n  - lib\nbleeding_edge:\n  - effects-on-by-default\n")
+      File.write(".rigor.yml", "paths:\n  - lib\n")
       expect(Rigor::Configuration.load(nil).effects_enabled?).to be(true)
 
       expect(actions_at("lib/e.rb", 1)).not_to be_empty

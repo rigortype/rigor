@@ -11,9 +11,9 @@ RSpec.describe "effect collection over the tracer fixture" do
   end
 
   def configuration(effects: true, workers: 0)
-    data = { "paths" => [fixture], "parallel" => { "workers" => workers } }
-    data["effects"] = {} if effects
-    Rigor::Configuration.new(data)
+    # `effects: false` is written out: an absent key collects since v0.5.0 (#409).
+    Rigor::Configuration.new({ "paths" => [fixture], "parallel" => { "workers" => workers },
+                               "effects" => effects ? {} : false })
   end
 
   def analyze(configuration)
@@ -163,7 +163,7 @@ RSpec.describe "effect collection over the tracer fixture" do
       .to eq(sequential.map { |entry| [entry.key, entry.proven.to_a, entry.exhaustive?, entry.causes] })
   end
 
-  describe "with no effects: block" do
+  describe "under effects: false" do
     it "never activates the collector and answers an empty table" do
       runner, = analyze(configuration(effects: false))
 

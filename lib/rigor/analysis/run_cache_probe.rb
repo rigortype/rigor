@@ -4,7 +4,6 @@ require_relative "result"
 require_relative "run_cache_key"
 require_relative "path_expansion"
 require_relative "severity_stamp"
-require_relative "runner/effect_annotation_residual_pass"
 require_relative "../cache/store"
 require_relative "../cache/file_digest"
 require_relative "../effects/signature_sources"
@@ -28,23 +27,15 @@ module Rigor
     #
     # ## What the slot does NOT contain (#428)
     #
-    # ADR-103 puts the two effect diagnostics OUTSIDE the cached run assembly on purpose: the `effects:`
+    # ADR-103 puts the effect diagnostics OUTSIDE the cached run assembly on purpose: the `effects:`
     # block is deliberately absent from the diagnostics cache identity, so a finding written into that
     # entry would outlive the configuration that produced it. `Runner#run_analysis` therefore appends them
     # after `#compute_run_diagnostics` — which is exactly the code a served hit skips. Serving the slot
-    # verbatim silently dropped both of them on every warm run, and a check that only ever fires on a cold
-    # cache is worse than one that never fires at all.
+    # verbatim silently dropped them on every warm run, and a check that only ever fires on a cold cache is
+    # worse than one that never fires at all.
     #
-    # A probe that serves a slot has to answer for what the slot omits, so this one does, per pass:
-    #
-    # - `effect.annotations-unchecked` is **reproduced here**. It was built to be free (a glob and a regex
-    #   over the project's own signature tree — {Effects::SignatureSources}), so the probe simply runs it,
-    #   with no virtual RBS: the inline stratum is the documented fail-quiet direction of that pass, and it
-    #   is the stratum a run without an environment never had. #441 — that omission is unreachable rather
-    #   than merely tolerated, because a project whose plugins synthesise virtual RBS is exactly the one
-    #   whose probe key omits the `rbs.virtual_rbs` entry (§ above), so it misses here and the full path —
-    #   which carries the stratum in every run mode — answers instead.
-    # - `effect.envelope-exceeded` / `effect.liskov-widened` / `effect.unknown-label` cannot be: they read
+    # A probe that serves a slot has to answer for what the slot omits. `effect.envelope-exceeded` /
+    # `effect.liskov-widened` / `effect.unknown-label` cannot be reproduced: they read
     #   the propagated effect graph and the cross-file discovery tables, i.e. the engine this path exists
     #   to skip. So the probe **declines** for a project that could earn one ({#envelope_lane_live?}) and
     #   the full path — which caches both halves in its own two slots, and re-judges them every run —
@@ -79,7 +70,7 @@ module Rigor
         return nil if envelope_lane_live?
 
         Result.new(
-          diagnostics: SeverityStamp.apply(diagnostics + residual_diagnostics, @configuration), stats: nil
+          diagnostics: SeverityStamp.apply(diagnostics, @configuration), stats: nil
         )
       rescue StandardError
         nil
@@ -113,14 +104,7 @@ module Rigor
           !@configuration.effects_labels.empty? || !@configuration.effects_attribution.empty?
       end
 
-      # `effect.annotations-unchecked`, reproduced verbatim — the pass self-gates on `effects_enabled?`,
-      # so exactly one of it and {#envelope_lane_live?} is ever non-empty, as on the full path.
-      def residual_diagnostics
-        Runner::EffectAnnotationResidualPass.new(configuration: @configuration).diagnostics
-      end
-
-      # One walk, whichever of the two lanes asks: the residual pass collects its own (it is the one that
-      # runs when effects are off), so the memo only ever serves the envelope-lane decline.
+      # The project's own signature tree, walked once per probe for the envelope-lane decline.
       def signature_sources
         @signature_sources ||= Effects::SignatureSources.collect(
           signature_paths: @configuration.signature_paths

@@ -120,17 +120,21 @@ module Rigor
 
       # Whether `call.possible-nil-receiver` should withhold its report on `call_node`, whose receiver the file's
       # analysis types `receiver_type`: true only when the guarded re-walk types that receiver as exactly
-      # `receiver_type` without `nil`. False for a file with no guard-shaped call, while an effect or flow trace
-      # records the walk, and on any failure.
+      # `receiver_type` without `nil`. False for a file with no guard-shaped call, while a flow trace records the
+      # walk, and on any failure. Under effect collection the re-walk runs with the collector suspended, so the
+      # file's summary holds only the analysis's own call sites; declining instead reported the `nil` a guard rules
+      # out on every collecting run, and collection is on by default since v0.5.0 (#409).
       def withholds_nil?(call_node, receiver_type, root, scope_index)
         return false if root.nil? || active?
-        return false if Effects::Collector.active? || FlowTracer.active?
+        return false if FlowTracer.active?
 
-        guarded_index = rewalk(root, scope_index)
-        scope = guarded_index && guarded_index[call_node]
-        return false if scope.nil?
+        guarded_type = Effects::Collector.suspended do
+          guarded_index = rewalk(root, scope_index)
+          scope = guarded_index && guarded_index[call_node]
+          scope && with_guards(root) { scope.type_of(call_node.receiver) }
+        end
+        return false if guarded_type.nil?
 
-        guarded_type = with_guards(root) { scope.type_of(call_node.receiver) }
         expected = Narrowing.narrow_non_nil(receiver_type)
         !expected.equal?(receiver_type) && expected == guarded_type && guarded_type != receiver_type
       rescue StandardError

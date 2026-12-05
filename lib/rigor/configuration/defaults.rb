@@ -101,24 +101,24 @@ module Rigor
         # lifted): the incremental session recomputes the table each run and diffs it against its snapshot,
         # re-checking any callee whose seeds moved.
         "parameter_inference" => false,
-        # ADR-103 WD13 — the effect-labels opt-in, and the ONLY thing that turns effect collection on
-        # besides running `rigor effects`. **Presence is the switch**: `effects: {}` — or the bare key, which
-        # YAML parses as nil — enables collection with every sub-key at its default, because an annotation in
-        # a project's RBS must never create a project-wide cost cliff (that case earns a `:info` residual
-        # instead, #384).
+        # ADR-103 WD13 / WD15 — the effect-labels block. **Presence is still the switch** (`effects: {}`, or the
+        # bare key, which YAML parses as nil, enables collection with every sub-key at its default), and since
+        # v0.5.0 (WD18, #409) an absent key is the presence default: this `{}` is what a `.rigor.yml` with no
+        # `effects:` key reads as, so collection, the `rigor effects` verbs' cache sharing and `effects.check`
+        # are on unless the file opts out. `effects: false` is the opt-out, and also the form a `.rigor.yml`
+        # uses to override an upstream `.rigor.dist.yml`'s `effects:` block — the same shape `baseline:` uses.
         #
-        # The default is `false` rather than `nil` precisely because presence is the switch and
-        # `Configuration.load` merges these DEFAULTS UNDER the loaded file: a `nil` default would be
-        # indistinguishable from a user's bare `effects:` key and would turn collection on for every project
-        # in existence. `false` is also the explicit-disable form a `.rigor.yml` uses to override an upstream
-        # `.rigor.dist.yml`'s `effects:` block — the same shape `baseline:` uses.
+        # `Configuration.load` merges these DEFAULTS UNDER the loaded file, so "the file wrote `effects: {}`"
+        # and "the file wrote nothing" collapse to the same value once merged. {Configuration#effects_written?}
+        # needs the difference (sig-gen writes `%a{pure}` only under a written block, #3676), so the loader
+        # captures key presence from the raw file before the merge and passes it beside the data.
         #
         # The sub-keys are declared in `schemas/rigor-config.schema.json`. `check` (#383,
-        # {Configuration#effects_check?}), `snapshot.{path,reach,gate}`, `tolerated` (#381) and the policy trio
-        # `labels` / `attribution` / `envelopes` (#385, {Configuration#coerce_effects_policy}) are read; `views` lands
-        # with the slice that implements it (#390). Reserving a sub-key's shape before a reader exists is
-        # the same discipline the schema applies to a sibling implementation's namespace (ADR-99).
-        "effects" => false,
+        # {Configuration#effects_check?}), `lsp` (WD16 item 4), `snapshot.{path,reach,gate}`, `tolerated` (#381)
+        # and the policy trio `labels` / `attribution` / `envelopes` (#385, {Configuration#coerce_effects_policy})
+        # are read; `views` lands with the slice that implements it (#390). Reserving a sub-key's shape before a
+        # reader exists is the same discipline the schema applies to a sibling implementation's namespace (ADR-99).
+        "effects" => {}.freeze,
         "cache" => {
           "path" => ".rigor/cache",
           # LRU eviction cap in bytes (ADR-54 WD3). The least-recently-used entries are removed at the end of a

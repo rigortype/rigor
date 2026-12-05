@@ -154,8 +154,7 @@ module Rigor
       # writes the slot only for a run that could earn none of them ({.envelope_quiet?}, #3667), so a served entry
       # owes none. What that judgment read stays as it was while the entry validates: the signature tree and the
       # configured sources are rows, and the key carries the `effects:` block's digest ({.effects_entries}). With
-      # collection off, the only effect row a run can print is `effect.annotations-unchecked`, which is a function
-      # of the signature tree and the analysed files' annotations — both validated rows — so it is served as stored.
+      # collection off (`effects: false`) a run prints no effect row at all.
       def serve(configuration:, cache_root:, paths:)
         files = PathExpansion.ruby_files(paths, configuration.exclude_patterns, base: configuration.exclude_base)
         slot_key = key(configuration: configuration, target: Target.new(files: files, roots: paths))

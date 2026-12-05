@@ -65,7 +65,9 @@ abort("base config already sets `effects:` — the A/B needs a base with it abse
 def write_variants(target)
   off = File.join(target, ".rigor.budget-off.yml")
   on  = File.join(target, ".rigor.budget-on.yml")
-  File.write(off, BASE)
+  # Since v0.5.0 an absent `effects:` key collects (ADR-103 WD18, #409), so the off arm has to write the
+  # opt-out; the on arm keeps writing `effects: {}` so either arm reads the same on any version.
+  File.write(off, "#{BASE}\neffects: false\n")
   File.write(on, "#{BASE}\neffects: {}\n")
   [off, on]
 end

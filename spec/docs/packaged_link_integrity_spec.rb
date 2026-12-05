@@ -68,16 +68,16 @@ RSpec.describe "packaged documentation links" do
                             "#{unanswerable.first(20).join("\n  ")}"
   end
 
-  # A root document's key has no `/`, so `rigor docs` routes only the ones it names; a page that links another
-  # would hand the reader a key answered with "Unknown doc".
-  it "names every repository-root document a shipped page links" do
-    root_keys = relative_links.filter_map do |doc, target|
+  # A key with no `/` is one `rigor docs` names, or it is read as a page name: `skills`, for the directory,
+  # printed the skills chapter, and `types` answered "Unknown doc". A directory link carries its trailing slash.
+  it "hands out no unpackaged bare key but those `rigor docs` routes" do
+    bare_keys = relative_links.filter_map do |doc, target|
       key = Rigor::CLI::DocLinks.key_for(target, File.dirname(File.join(repo_root, doc)))
-      key if key && !key.include?("/") && key.end_with?(".md")
+      key if key && !key.include?("/") && !packaged.include?("docs/#{key}.md")
     end
 
-    expect(root_keys).to include("CHANGELOG.md")
-    expect(root_keys.uniq - Rigor::CLI::DocsCommand.const_get(:ROOT_DOCUMENTS)).to be_empty
+    expect(bare_keys).to include("CHANGELOG.md")
+    expect(bare_keys.uniq - Rigor::CLI::DocsCommand.const_get(:BARE_KEYS)).to be_empty
   end
 
   # The scheme's whole benefit is that the source needs no host in it. One pointer per README is the

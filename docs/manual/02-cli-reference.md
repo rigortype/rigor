@@ -1440,7 +1440,7 @@ rigor docs [<name>] [--path <name>] [--list [<category>]]
 | Form | Purpose |
 | --- | --- |
 | (none) | Print the bundled `llms.txt` offline doc index — the map of what `rigor docs <name>` can serve. |
-| `<name>` | Print a doc page to stdout, prefixed with a provenance comment. Accepts a category-qualified path (`handbook/03-narrowing`), the chapter's prefixed name (`02-cli-reference`), its short name (`cli-reference`, when unique), `install`, or `upgrade`; a `.md` suffix is accepted where the name without it is one page. |
+| `<name>` | Print a doc page to stdout, prefixed with a provenance comment. Accepts a category-qualified path (`handbook/03-narrowing`), the chapter's prefixed name (`02-cli-reference`), its short name (`cli-reference`, when unique), `install`, or `upgrade`; a `docs/` prefix or `.md` suffix is accepted where the name without them is one page. |
 | `--path <name>` | Print the single-line absolute path of a doc, suitable as input to a file-reading tool. |
 | `--list [<category>]` | Table of every bundled doc (name + absolute path); pass `manual` or `handbook` to filter. |
 

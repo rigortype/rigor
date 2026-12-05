@@ -531,7 +531,7 @@ projections:
     of: [Array, Hash]
     where: { receiver: [adds, reorders, rewrites], empties: [false] }
     except:
-      fill: Cannot leave a non-empty Array empty, but the witness list never had it (135-S2).
+      fill: Never empties a non-empty Array itself, but its block or a to_int-converted argument runs code that can (a.fill { a.clear; 0 }), so the witness list stays without it (135-S2).
   value_rewriting_mutators:
     constant: Rigor::Inference::MutationWidening::VALUE_REWRITING_MUTATORS
     of: [Array, Hash]

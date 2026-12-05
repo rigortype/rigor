@@ -50,6 +50,7 @@ RSpec.describe "tool/release_lockfile.rb" do
       expect(gemfile_problems(edit(gemfile, "https://rubygems.org", "https://gems.example"))).to include("no `source")
       expect(gemfile_problems("#{gemfile}system(\"id\")\n")).to include('unexpected line "system')
       expect(gemfile_problems(edit(gemfile, '"< 4.1"', "RUBY_VERSION"))).to include("unexpected line")
+      expect(gemfile_problems(edit(gemfile, '"< 4.1"', '"4.0; system(1)"'))).to include("unexpected line")
       expect(gemfile_problems("#{gemfile}gem \"rigortype\", \"= 0.4.9\"\n")).to include("more than one gem line")
     end
   end
@@ -75,6 +76,8 @@ RSpec.describe "tool/release_lockfile.rb" do
       expect(lockfile_problems(no_prism)).to eq(["no SHA256 checksum for prism (1.9.0)"])
       sha512 = edit(lockfile, "sha256=7b530c", "sha512=7b530c")
       expect(lockfile_problems(sha512)).to eq(["no SHA256 checksum for prism (1.9.0)"])
+      short = edit(lockfile, /sha256=7b530c\h+/, "sha256=7b530c")
+      expect(lockfile_problems(short)).to eq(["no SHA256 checksum for prism (1.9.0)"])
       expect(lockfile_problems(edit(lockfile, /CHECKSUMS\n(  .*\n)+/, ""))).to eq(["no CHECKSUMS section"])
     end
 
@@ -97,13 +100,14 @@ RSpec.describe "tool/release_lockfile.rb" do
     let(:versions) do
       [
         { "number" => "0.5.0.rc1", "platform" => "ruby", "prerelease" => true, "ruby_version" => ">= 4.0.0" },
+        { "number" => "0.4.10", "platform" => "java", "ruby_version" => ">= 3.0", "sha" => "cd" },
         { "number" => "0.4.10", "platform" => "ruby", "ruby_version" => ">= 4.0.0, < 4.1", "sha" => "ab" },
         { "number" => "0.4.9", "platform" => "ruby", "ruby_version" => ">= 0" }
       ]
     end
     let(:fetch) { -> { versions } }
 
-    it "reads a version's Ruby requirement and SHA, and drops a requirement of any Ruby" do
+    it "reads the ruby-platform gem's Ruby requirement and SHA, and drops a requirement of any Ruby" do
       expect(ReleaseLockfile.published("0.4.10", fetch: fetch)).to eq([[">= 4.0.0", "< 4.1"], "ab"])
       expect(ReleaseLockfile.published("0.4.9", fetch: fetch)).to eq([[], nil])
       expect(ReleaseLockfile.published("9.9.9", fetch: fetch)).to be_nil

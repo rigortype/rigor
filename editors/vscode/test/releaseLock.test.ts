@@ -214,6 +214,7 @@ describe("lockfileProblems", () => {
   it("refuses a gem without a SHA256 checksum, or no CHECKSUMS at all", () => {
     assert.match(lockfileProblems(edit(/^  prism \(1\.9\.0\) sha256=.*\n/m, ""), VERSION).join(), /no SHA256 checksum for prism \(1\.9\.0\)/);
     assert.match(lockfileProblems(edit(/sha256=7b530c/, "sha512=7b530c"), VERSION).join(), /no SHA256 checksum for prism/);
+    assert.match(lockfileProblems(edit(/sha256=7b530c[0-9a-f]+/, "sha256=7b530c"), VERSION).join(), /no SHA256 checksum for prism/);
     assert.match(lockfileProblems(edit(/CHECKSUMS\n(  .*\n)+/, ""), VERSION).join(), /no CHECKSUMS section/);
   });
 

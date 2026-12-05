@@ -182,7 +182,7 @@ module ReleaseLockfile
   end
 
   def latest_release(fetch: method(:fetch_versions))
-    fetch.call.reject { |v| v["prerelease"] }.map { |v| v["number"] }.grep(RELEASE_VERSION)
+    fetch.call.map { |v| v["number"] }.grep(RELEASE_VERSION)
          .max_by { |n| Gem::Version.new(n) }
   end
 

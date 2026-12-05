@@ -316,12 +316,14 @@ describe("installing from a release lockfile", () => {
   const storage = (): string => path.join(sb.dir, "storage");
   const bundleLog = (): string => path.join(sb.dir, "bundle.log");
   const mismatchMarker = (): string => path.join(sb.dir, "checksums-mismatch");
+  const failMarker = (): string => path.join(sb.dir, "install-fails");
 
   /**
    * A Ruby that answers the probe and acts as its own Bundler: `install`
    * logs its environment and fails frozen on a lockfile that pins
-   * `tsort (0.2.99)`, which rubygems.org does not serve, or fails every
-   * install with Bundler's checksum refusal while the marker file exists;
+   * `tsort (0.2.99)`, which rubygems.org does not serve; while a marker
+   * file exists, it fails every install with Bundler's checksum refusal or
+   * with a network error;
    * `exec` prints `rigor 0.4.9`.
    */
   function fakeRuby(): void {
@@ -335,6 +337,7 @@ describe("installing from a release lockfile", () => {
         "  install)",
         `    echo "frozen=\${BUNDLE_FROZEN:-} gemfile=$(cat "$BUNDLE_GEMFILE")" >> "${bundleLog()}"`,
         `    if [ -f "${mismatchMarker()}" ]; then echo "Bundler found mismatched checksums. This is a potential security risk."; exit 37; fi`,
+        `    if [ -f "${failMarker()}" ]; then echo "Could not fetch specs from https://rubygems.org/"; exit 17; fi`,
         '    case "$(cat "$BUNDLE_GEMFILE.lock" 2>/dev/null)" in',
         '      *"tsort (0.2.99)"*) if [ "$BUNDLE_FROZEN" = true ]; then echo "Could not find tsort-0.2.99 in rubygems repository https://rubygems.org/"; exit 7; fi;;',
         "    esac",
@@ -390,6 +393,14 @@ describe("installing from a release lockfile", () => {
     assert.deepEqual(attempts().map((l) => l.split(" ")[0]), ["frozen=true"]);
     assert.equal(fs.existsSync(path.join(storage(), "runtime", VERSION)), false);
     assert.match(stub.messages.map((m) => m.text).join(), /checksum differs from the one the release lockfile records/);
+  });
+
+  it("an unlocked install that fails is not tried twice", async () => {
+    write(failMarker());
+    setReleaseLockFetch(serve({}));
+    assert.equal(await installManagedResult(channel() as never, { version: VERSION }), "failed");
+    assert.deepEqual(attempts().map((l) => l.split(" ")[0]), ["frozen="]);
+    assert.deepEqual(stub.warnings(), []);
   });
 
   it("a release lockfile that installs is installed frozen, once", async () => {

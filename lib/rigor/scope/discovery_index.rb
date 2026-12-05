@@ -266,17 +266,11 @@ module Rigor
       # Issue #3581 — a constant write whose value may be another class or module (`K = Page`, `K = const_get(n)`,
       # `K = c ? A : B`), on each name the write can denote: a mixin on `K` may then reach a class no table names.
       ENVELOPE_CONSTANT_ALIAS_MARK = :"<constant-alias>"
-      # Issue #3581 — the names a module puts on a class that mixes it in beyond its own methods
-      # (`ScopeIndexer::MixinInstalls`): `[ENVELOPE_HOOK_INSTALLS_KIND, name]` for a name a mixin hook defines on its
-      # parameter, `[ENVELOPE_HOOK_MIXIN_KIND, name]` for a module the hook mixes into it, and
-      # `[ENVELOPE_LITERAL_DEFINES_KIND, name]` for a name a computed definer of the body spells through a literal
-      # array iterator or a string eval; `"*"` for a name a hook, an eval or a rewriting call of the body the walk
-      # could not read completely puts there. `[ENVELOPE_HOOK_READ_KIND, hook]` says the walk read the singleton
-      # method `hook` (one of {MIXIN_HOOK_NAMES}) the module defines, so one it defines unread reads as every name.
+      # Issue #3581 — `[ENVELOPE_HOOK_INSTALLS_KIND, "*"]` on a module that defines a mixin hook ({MIXIN_HOOK_NAMES}),
+      # and `[ENVELOPE_LITERAL_DEFINES_KIND, "*"]` on one whose body calls a definer under a name no literal spells or a
+      # string eval (`ScopeIndexer::MixinInstalls`): either may put any name on a class that mixes the module in.
       ENVELOPE_HOOK_INSTALLS_KIND = :hook_installs
-      ENVELOPE_HOOK_MIXIN_KIND = :hook_mixin
       ENVELOPE_LITERAL_DEFINES_KIND = :literal_defines
-      ENVELOPE_HOOK_READ_KIND = :hook_read
       MIXIN_HOOK_NAMES = %i[included extended prepended inherited append_features prepend_features extend_object].freeze
       ENVELOPE_REFINED_MARK = :"<refined>"
       # Issue #2793 — a class-body macro defines methods under names its syntax does not spell

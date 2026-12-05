@@ -28,8 +28,8 @@ RSpec.describe "Overload selection behind a splat argument (#1801)", type: :runn
                  | (String) -> String
         def kw: (Integer, Integer, a: Integer) -> Integer
               | (Integer, Integer, Hash[Symbol, Integer]) -> String
-        def mix: (String, Integer) -> Integer
-               | (String, String, Integer) -> String
+        def mix: (String, String, Integer) -> String
+               | (String, Integer) -> Integer
       end
     RBS
   end

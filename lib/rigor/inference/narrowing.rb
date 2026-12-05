@@ -624,9 +624,9 @@ module Rigor
         regexes = conditions.grep(Prism::RegularExpressionNode)
         return scope if regexes.empty?
 
-        source = regexes.first.unescaped if regexes.size == 1
-        unconditional, names = source ? RegexMatch.unconditional_captures(source) : [Set.new] * 2
-        truthy, falsey = RegexMatch.regex_match_predicate_scopes(scope, unconditional, names)
+        captures = RegexMatch.literal_captures(regexes.first) if regexes.size == 1
+        groups, names = captures || [Set.new, Set.new]
+        truthy, falsey = RegexMatch.regex_match_predicate_scopes(scope, groups, names, read: !captures.nil?)
         return truthy if regexes.size == conditions.size
 
         empty_truthy, empty_falsey = RegexMatch.regex_match_predicate_scopes(scope, Set.new)
@@ -678,7 +678,8 @@ module Rigor
       # and so is each numbered group {#yielded_capture_groups} vouches for; every other group is unbound, so it
       # reads the RBS `String?` whatever an earlier match in the method bound it to.
       def yielded_match_scope(scope, pattern)
-        RegexMatch.regex_match_predicate_scopes(scope, yielded_capture_groups(pattern)).first
+        groups = yielded_capture_groups(pattern)
+        RegexMatch.regex_match_predicate_scopes(scope, groups, read: !groups.equal?(NO_GROUPS)).first
       end
 
       # The pattern sources {#yielded_capture_groups} reads groups from: literal characters, `.`, the anchors, the

@@ -91,20 +91,22 @@ module Rigor
           arg = node.arguments.arguments.first
           pattern = regex_match_pattern(node.receiver, arg, scope)
           return nil if pattern.nil?
-          # Extended mode (`//x`) lets the pattern carry free whitespace and `#` comments, and a
-          # comment may contain a literal `(` — which the light char-scan walker would miscount as a
-          # capturing group, shifting `$N` indices and narrowing the wrong global. That is a
-          # false-negative-class misnarrowing, so bail rather than risk it. The literal path shares
-          # this bail: `RegularExpressionNode` carries the same latent miscount.
-          return nil if pattern.extended
 
-          unconditional, names = unconditional_captures(pattern.source)
-          truthy, falsey = regex_match_predicate_scopes(scope, unconditional, names)
+          # Extended mode (`//x`) lets the pattern carry free whitespace and `#` comments, and a comment may hold a
+          # literal `(` the group walk would count as a group. {.group_source} drops them first (#3735); a pattern
+          # it cannot read that way (an inline `x` toggle) is declined as an extended one was before.
+          source = group_source(pattern.source, pattern.extended)
+          return nil if source.nil?
+
+          unconditional, names = unconditional_captures(source)
+          truthy, falsey = regex_match_predicate_scopes(scope, unconditional, names, read: true)
           # #164 — layer whole-receiver refinement onto the truthy edge without disturbing the
           # match-global logic above. A successful `str =~ /\A\d+\z/` proves the WHOLE string
           # matched, so the string operand narrows to the imported refinement the anchored pattern
           # names. The falsey edge is untouched: a failed match proves nothing about the shape.
-          truthy = apply_whole_receiver_refinement(truthy, node.receiver, arg, pattern.source, scope) if refine
+          return [truthy, falsey] unless refine && !pattern.extended
+
+          truthy = apply_whole_receiver_refinement(truthy, node.receiver, arg, source, scope)
           [truthy, falsey]
         end
 
@@ -331,7 +333,11 @@ module Rigor
         # Issue #3735 — `names` is the Set of group names {.unconditional_capture_names} vouches for. Each binds the
         # match-frame slot {.named_group_global} names, which no Ruby source can spell, so that `$~[:name]` reads
         # `String` for it and `String?` for any other name ({MethodDispatcher::MatchDataFolding}).
-        def regex_match_predicate_scopes(scope, unconditional, names = NO_NAMES)
+        #
+        # `read:` says the groups come from a pattern the walk read, which binds {PATTERN_READ_GLOBAL} on the match
+        # edge: a `$~[...]` read answers from the group slots only where it is bound, and keeps the RBS answer
+        # elsewhere (an interpolated `when`, a `gsub` block whose pattern is not a plain literal, `when /a/, /b/`).
+        def regex_match_predicate_scopes(scope, unconditional, names = NO_NAMES, read: false)
           string_t = Type::Combinator.nominal_of("String")
           match_data_t = Type::Combinator.nominal_of("MatchData")
           nil_t = Type::Combinator.constant_of(nil)
@@ -339,6 +345,7 @@ module Rigor
           truthy = scope.forget_match_globals
           falsey = truthy
           truthy = truthy.with_global(:$~, match_data_t)
+          truthy = truthy.with_global(PATTERN_READ_GLOBAL, Type::Combinator.constant_of(true)) if read
           falsey = falsey.with_global(:$~, nil_t)
           REGEX_MATCH_GLOBALS.each do |name|
             next if name == :$~
@@ -365,6 +372,52 @@ module Rigor
 
         NO_NAMES = Set.new.freeze
 
+        # Issue #3735 — the match-frame slot that records the match's pattern was read ({.regex_match_predicate_scopes}
+        # `read:`). No Ruby source spells it, and `Scope#forget_match_globals` clears it with `$~`.
+        PATTERN_READ_GLOBAL = :"$~()"
+
+        # Issue #3735 — an inline option group that turns extended mode on or off (`(?x)`, `(?-x)`, `(?ix:…)`), whose
+        # comment scope {.group_source} does not follow.
+        INLINE_EXTENDED_TOGGLE = /\(\?[imx]*-?[imx]*x[imx]*[:)]/
+
+        # Issue #3735 — `source` as the group walk reads it, or nil when it cannot. An extended pattern drops, as
+        # Onigmo does, its unescaped whitespace, its `#` comments to the end of the line and its `(?#…)` comments
+        # outside a character class; a bracket class keeps its whitespace and `#`. A pattern with an inline `x`
+        # toggle is not read.
+        def group_source(source, extended)
+          return nil if INLINE_EXTENDED_TOGGLE.match?(source)
+
+          extended ? strip_extended(source) : source
+        end
+
+        EXTENDED_SPACE = [" ", "\t", "\n", "\r", "\f", "\v"].freeze
+        private_constant :EXTENDED_SPACE
+
+        def strip_extended(source)
+          out = +""
+          pos = 0
+          pos = strip_extended_step(source, pos, out) while pos < source.length
+          out
+        end
+
+        # Copies or drops the token of an extended `source` at `pos` into `out`; returns the position after it.
+        def strip_extended_step(source, pos, out)
+          chr = source[pos]
+          if chr == "\\"
+            out << source[pos, 2]
+            pos + 2
+          elsif chr == "["
+            close = skip_char_class(source, pos)
+            out << source[pos..close]
+            close + 1
+          elsif chr == "#" || source[pos, 3] == "(?#"
+            (source.index(chr == "#" ? "\n" : ")", pos) || (source.length - 1)) + 1
+          else
+            out << chr unless EXTENDED_SPACE.include?(chr)
+            pos + 1
+          end
+        end
+
         # Issue #3735 — the construction facts (`Scope#construction_fact?`) a local bound to `recv.match(re)` carries:
         # {MATCH_GROUPS_KNOWN}, which says the engine read the pattern, and one fact per group every match sets
         # ({.capture_group_fact}). A merge keeps only the facts both arms hold, so a group stays vouched for only when
@@ -378,15 +431,16 @@ module Rigor
         # pattern the engine reads (see {.match_call_pattern}), or nil.
         def match_call_facts(call, scope)
           pattern = match_call_pattern(call, scope)
-          return nil if pattern.nil?
+          source = pattern && group_source(pattern.source, pattern.extended)
+          return nil if source.nil?
 
-          groups, names = unconditional_captures(pattern.source)
+          groups, names = unconditional_captures(source)
           [MATCH_GROUPS_KNOWN, *(groups.to_a + names.to_a).map { |key| capture_group_fact(key) }]
         end
 
         # The pattern of `re.match(str)` (`Regexp#match`) or `str.match(re)` (`String#match` / `Symbol#match`, every
         # member of the receiver a String or a Symbol), with an optional position argument and no block, whose regex
-        # is a literal or a value-pinned constant without the `x` flag ({.regex_operand_pattern}); nil otherwise. The
+        # is a literal or a value-pinned constant ({.regex_operand_pattern}); nil otherwise. The
         # MatchData such a call answers, when it is not nil, is a match of that pattern.
         def match_call_pattern(call, scope)
           args = plain_match_call_arguments(call)
@@ -398,7 +452,7 @@ module Rigor
 
             pattern = regex_operand_pattern(args.first, scope)
           end
-          pattern if pattern.is_a?(RegexMatchPattern) && !pattern.extended
+          pattern if pattern.is_a?(RegexMatchPattern)
         end
 
         # The one or two positional arguments of a `match` call with a receiver and no block, or nil.
@@ -432,6 +486,12 @@ module Rigor
         # `Regexp.last_match(:name)`. `$~[` cannot begin a global variable's name in Ruby source, so the slot never
         # collides with a program's own global, and `Scope#forget_match_globals` clears it with `$~`.
         def named_group_global(name) = :"$~[#{name}]"
+
+        # Issue #3735 — `[groups, names]` of a regex literal whose source {.group_source} reads, or nil.
+        def literal_captures(node)
+          source = group_source(node.unescaped, node.extended?)
+          source && unconditional_captures(source)
+        end
 
         # Issue #3735 — `[groups, names]`, {.unconditional_capture_groups} and {.unconditional_capture_names} of
         # `source`.
@@ -612,7 +672,8 @@ module Rigor
                              :regex_match_pattern, :regex_operand_pattern, :regex_operand_from_constant,
                              :each_structural_char, :named_groups?, :scan_group_char, :finalize_frame,
                              :next_quantifier_optional?, :capturing_group?, :named_group?, :skip_char_class,
-                             :capture_group_names, :never_captures?, :string_or_symbol_receiver?,
+                             :never_captures?, :string_or_symbol_receiver?, :strip_extended,
+                             :strip_extended_step,
                              :plain_match_call_arguments
       end
     end

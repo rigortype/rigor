@@ -1,4 +1,5 @@
 - **[inference]** `MatchData#[]` with a constant index or name now reads `String?` for a capture group the pattern can leave unset. ([#3741](https://github.com/rigortype/rigor/pull/3741))
   - `"y" =~ /(x)?(y)/; $~[1]` read `String`, but Ruby gives `nil` for the optional group. `$~[n]`, `$~[:name]`, `Regexp.last_match[n]`, `Regexp.last_match(:name)`, and `m[n]` / `m[:name]` on a local bound to `str.match(re)` now read `String` only for a group every match sets, as `$1` already did.
-  - On a match whose pattern Rigor does not read (an `x`-flag pattern, for one), `$~[...]` reads `String?` for every group, as `$1` does there. A MatchData held any other way keeps the `String` it read before.
+  - A read keeps the `String` it had before wherever Rigor does not read the pattern: an interpolated pattern, a `gsub` block over a constant, a pattern with an inline `(?x)`, or a MatchData held any other way.
+  - Rigor now reads an extended (`/x`) pattern's capture groups without the whitespace and comments, so `$1` after `=~` with such a pattern is narrowed as it is for any other pattern.
   - A group inside a negative lookahead such as `(?!(a))` is no longer read as `String` through `$1`: a match never sets it.

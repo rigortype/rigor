@@ -2128,10 +2128,19 @@ def not_match_after_match(line, t)
   assert_type("String?", $3)
 end
 
-# Controls. An extended-mode pattern declines as it does for `=~`; the read stays `String?`.
+# An extended-mode pattern is read without its comments (#3735): `(b)` is in a comment, so `$2` is no group. A
+# pattern with an inline `x` toggle is not read, as `=~` declines it; the read stays `String?`.
 def not_match_extended(line)
   return if line !~ /(a) # (b)
                     /x
+
+  assert_type("String", $1)
+  assert_type("String?", $2)
+end
+
+def not_match_inline_extended(line)
+  return if line !~ /(a)(?x) # (b)
+                    /
 
   assert_type("String?", $1)
 end

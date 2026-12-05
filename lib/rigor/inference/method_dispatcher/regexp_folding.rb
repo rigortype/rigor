@@ -115,14 +115,23 @@ module Rigor
         # Issue #3735 — a group name (`(:name)`, `("name")`) reads the same way, through the slot the match edge binds
         # for each name its pattern sets on every match (`RegexMatch.named_group_global`): `String` when it is bound,
         # `String?` for any other name, one the pattern does not define included (Ruby raises `IndexError` there,
-        # which is not modelled).
+        # which is not modelled). It does so only where the match's pattern was read ({.pattern_read?}); elsewhere
+        # it defers to RBS.
         def fold_last_match_group(arg, scope)
           return nil unless arg.is_a?(Type::Constant)
 
           key = arg.value
-          return nil unless (key.is_a?(Integer) && key.positive?) || key.is_a?(String) || key.is_a?(Symbol)
+          return nil unless (key.is_a?(Integer) && key.positive?) || (name_key?(key) && pattern_read?(scope))
 
           group_type(frame_group_set?(key, scope))
+        end
+
+        def name_key?(key) = key.is_a?(String) || key.is_a?(Symbol)
+
+        # Issue #3735 — whether the frame's proven match came from a pattern whose groups the match edge read
+        # (`RegexMatch::PATTERN_READ_GLOBAL`).
+        def pattern_read?(scope)
+          scope.global(Narrowing::RegexMatch::PATTERN_READ_GLOBAL).is_a?(Type::Constant)
         end
 
         # Whether the frame's proven match sets the group `key` (a positive Integer or a name) on every match.

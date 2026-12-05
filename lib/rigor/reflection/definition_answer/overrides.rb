@@ -139,8 +139,7 @@ module Rigor
 
         def dynamic?(scope, entries)
           entries.any? do |entry|
-            !entry.external? &&
-              Inference::DefinerCandidates.dynamic?(scope.parameter_envelopes_of(entry.name), entry.side)
+            Inference::DefinerCandidates.dynamic?(scope.parameter_envelopes_of(entry.name), entry.side)
           end
         end
 

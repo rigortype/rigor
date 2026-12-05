@@ -85,11 +85,10 @@ module Rigor
         # `def @x.name`. A file whose text spells the variable is parsed; one that cannot be read widens it.
         def ivar_widened?(name)
           spelled = ->(node) { node.is_a?(Prism::InstanceVariableReadNode) && node.name == name }
-          pattern = /#{Regexp.escape(name.to_s)}(?!\w)/
           @fold_paths.any? do |path|
             text = @files.bytes_of(path)
             next true if text.nil?
-            next false unless text.include?(name.to_s) && text.scrub.match?(pattern)
+            next false unless text.include?(name.to_s)
 
             Source::NodeWalker.each(Prism.parse(text).value) { |node| return true if widening?(node, spelled) }
             false

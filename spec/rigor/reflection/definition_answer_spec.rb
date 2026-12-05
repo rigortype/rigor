@@ -175,7 +175,8 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
 
     it "widens a module's instance side only where the module is its own extender" do
       made = project("module M\n  extend self\n  def greet = 1\nend\nclass C\n  include M\n  def greet = 2\nend\n" \
-                     "module F\n  module_function\n  def greet = 3\nend\n")
+                     "module F\n  module_function\n  def greet = 3\nend\n" \
+                     "class Model\n  extend F\n  def self.greet = 4\nend\n")
       widened = lambda do |owner|
         own = described_class.for_method(owner, :greet, [:instance], scope: made.scope, sites: made.sites)
         made.lines(described_class.with_descendants(own, owner, :greet, [:instance],
@@ -183,7 +184,8 @@ RSpec.describe Rigor::Reflection::DefinitionAnswer do
       end
 
       expect(widened.call("M")).to eq(["a.rb:3", "a.rb:7"])
-      expect(widened.call("F")).to eq(["a.rb:11"])
+      # An extender's class object runs the module's instance side too.
+      expect(widened.call("F")).to eq(["a.rb:11", "a.rb:15"])
     end
 
     it "refuses where a holder ahead of the class carries the dynamic mark" do

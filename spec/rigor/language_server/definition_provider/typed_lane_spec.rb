@@ -49,6 +49,13 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(RubyRun.stdout("#{source}p R.new.run\n")).to eq("2\n")
     end
 
+    it "lists a subclass's override of a class the project declares with no body" do
+      source = "module Kernel\n  def greet = 0\nend\nclass Base\nend\nclass Sub < Base\n  def greet = 1\nend\n" \
+               "class R\n  def run = (b = Base.new; b.greet)\nend\n"
+
+      expect(ask(source, "greet", nth: 2)).to eq(["a.rb:2", "a.rb:7"])
+    end
+
     it "refuses an explicit receiver's call that a subclass's private method or a top-level def may hide" do
       overridden = "class C\n  def greet = 1\nend\nclass Sub < C\n  private def greet = 2\nend\nclass R\n  " \
                    "def run = (c = C.new; c.greet)\nend\n"
@@ -287,10 +294,12 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
                  "class SubBox < Box\n  def initialize = @n = 'x'\nend\n"]
 
       expect(writers.map { |writer| ask("#{source}#{writer}", "double", nth: 1) }).to all(eq(:opaque_receiver))
-      # A class-level instance variable: the census records no write in a `def self.`.
-      singleton = "class Integer\n  def double = self * 2\nend\nclass Box\n  def self.setup = @n = 1\n  " \
-                  "def self.show = @n.double\nend\n"
+      # A class-level instance variable (the census records no write in a `def self.`), and a module's.
+      singleton = "class Integer\n  def double = self * 2\nend\nclass Box\n  def self.show\n    @n = 1\n    " \
+                  "@n.double\n  end\nend\n"
       expect(ask(singleton, "double", nth: 1)).to eq(:opaque_receiver)
+      expect(ask(singleton.sub("class Box", "module Box").sub("def self.show", "def show"), "double", nth: 1))
+        .to eq(:opaque_receiver)
     end
 
     it "logs opaque_receiver for a global variable, a block parameter and a constant holding an instance" do
@@ -314,7 +323,8 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       bodies = ["x = begin\n      C.new\n    rescue StandardError\n      make\n    end",
                 "x = begin\n      C.new\n    rescue StandardError\n      nil\n    else\n      make\n    end",
                 "x = C.new\n    x ||= make", "x = C.new\n    binding.local_variable_set(:x, make)",
-                "x = C.new\n    x.send(name, Comparable)", "x = unless name\n      make\n    end"]
+                "x = C.new\n    x.send(name, Comparable)", "x = unless name\n      make\n    end",
+                "x = C.new || make", "x = (y = make)", "x, y = make, 1"]
 
       expect(bodies.map { |body| ask("#{head}#{body}\n    x.greet\n  end\nend\n", "x.greet", offset: 2) })
         .to all(eq(:opaque_receiver))

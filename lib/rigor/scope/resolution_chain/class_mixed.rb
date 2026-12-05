@@ -5,11 +5,11 @@ module Rigor
     class ResolutionChain
       # Issue #3581 — the `:class_mixed` mark every chain carries while some `include` or `prepend` outside a hook mixes
       # a module into a class or module no table names (`Inference::ScopeIndexer::ClassMixinMarks`): a receiver that
-      # is no constant and no lexical `self` (`k = Page; k.prepend(Loud)`), or a constant a write may bind to another class
-      # (`K = Page; K.prepend(Loud)`). The call may have put the module ahead of any chain's own definers, so the mark
-      # lists each such module: one the project declares with `module`, or one RBS declares as a module (`Enumerable`).
-      # A marked name that is neither (a class, a library constant RBS does not know) is not listed: a class cannot be
-      # mixed in, and nothing names what an unknown library module defines.
+      # is no constant and no lexical `self` (`k = Page; k.prepend(Loud)`), or a constant a write may bind to another
+      # class (`K = Page; K.prepend(Loud)`). The call may have put the module ahead of any chain's own definers, so the
+      # mark lists each such module: one the project declares with `module`, or one RBS declares as a module
+      # (`Enumerable`). A marked name that is neither (a class, a library constant RBS does not know) is not listed: a
+      # class cannot be mixed in, and nothing names what an unknown library module defines.
       #
       # The mark is discharged for a name by {.compute} (which {Relevance.compute} hands it), not by the listed-mark
       # rule: a name stands unless a listed module, or an entry of its own instance chain, defines it by a project

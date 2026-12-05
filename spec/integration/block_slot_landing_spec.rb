@@ -224,5 +224,12 @@ RSpec.describe "where a block literal's positional values land (#3533)" do
       expect(dumps_for("KReq.new.each { |a| Rigor.dump_type(a) }\n")).to eq(["dump_type: Integer"])
       expect(dumps_for("KOpt.new.lead { |a, b| Rigor.dump_type(a) }\n")).to eq(["dump_type: Integer"])
     end
+
+    # Guard: a block that takes a keyword or `**` parameter receives the Hash there, not in a positional slot.
+    it "keeps the positional slot of a block that takes the keywords itself" do
+      expect(dumps_for("KOpt.new.each { |a, k:| Rigor.dump_type(a) }\n")).to eq(["dump_type: Integer"])
+      expect(dumps_for("KOpt.new.each { |a, **| Rigor.dump_type(a) }\n")).to eq(["dump_type: Integer"])
+      expect(dumps_for("KOpt.new.each { |a, **nil| Rigor.dump_type(a) }\n")).to eq(["dump_type: Dynamic[top]"])
+    end
   end
 end

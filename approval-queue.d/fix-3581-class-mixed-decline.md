@@ -31,8 +31,8 @@ answer; the walk became an allowlist.
 
   The walk is an allowlist: a spot in a hook, an eval or a computed definer it does not read completely makes that
   module define every name, and so do a module macro that runs a computed `define_method`, a hook the walk does not
-  read (`append_features`, a rest parameter, `def Loud.included`, `define_singleton_method(:included)`), an `extend` of
-  a project module whose instance method is a hook, and a `<dynamic>` or open-names mark no read spot explains. Every
+  read (a rest parameter, `def Loud.included`, `Tpl.singleton_class.class_eval { def included … }`,
+  `define_singleton_method(:included)`), an `extend` of a project module whose instance method is a hook, and a `<dynamic>` or open-names mark no read spot explains. Every
   other name stands. `method_missing` adds no name, and neither does an ancestor RBS does not know.
 - **Open every name on every chain** for any doubt. This is sound for `k.prepend(mod)`, but it silenced whole
   projects (yard, pycall).

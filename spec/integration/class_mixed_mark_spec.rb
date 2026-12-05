@@ -248,7 +248,7 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
-  it "reads the name as open when the module mixed in through a local has a hook's `send` whose name a constant holds" do
+  it "opens every name of a module whose hook `send`s a name a constant holds" do
     expect(check(<<~RUBY)).to be_empty
       NAME = :define_method
       module Tpl

@@ -15,8 +15,10 @@ module Rigor
       # rule: a name stands unless a listed module, or an entry of its own instance chain, defines it by a project
       # record (a `def`, an existence row, a recorded visibility; a concern's `class_methods` block is recorded on the
       # concern itself) or by RBS, or puts it on the class it is mixed into ({.installs}): a name a mixin hook
-      # defines on its parameter, a module the hook mixes into it, a name a computed definer spells through a literal
-      # array iterator, and every name for a hook or computed definer the walk cannot read. A `method_missing` adds no
+      # defines on its parameter, a module the hook mixes into it, a name a computed definer or a string eval spells
+      # through a literal array iterator, and every name for any spot of the allowlist walk it did not read completely
+      # (`Inference::ScopeIndexer::MixinInstalls`), a module macro, a singleton hook the walk did not read, or an
+      # `extend` of a project module whose instance method is a hook. A `method_missing` adds no
       # name (it answers only names nothing defines), and an external entry RBS does not know adds none. So
       # `k = Page; k.prepend(Loud)` declines `greet`, which `Loud` defines, on every chain, and no other name.
       #
@@ -132,37 +134,21 @@ module Rigor
           read = Reading.new(Set.new, [], false, false, false, Set.new)
           bucket&.each_key { |key| read_install(read, key) if key.is_a?(Array) }
           every = read.every || read.computed || (!bucket.nil? && !read.literal && open_surface?(bucket)) ||
-                  unread_hook?(scope, owner, read) || extender_hook?(scope, owner)
+                  unread_hook?(scope, owner, read)
           return NO_INSTALLS if bucket.nil? && !every
 
           Installs.new(names: read.names.freeze, every: every, mixins: read.mixins.freeze)
         end
 
-        # Whether `owner` defines a mixin hook on its singleton that the walk did not read
-        # (`Loud.define_singleton_method(:included) { … }`).
+        # Whether `owner` answers a mixin hook on its singleton that the walk did not read: one defined some other way
+        # (`define_singleton_method(:included) { … }`), or an instance method of a module it extends (`extend Installer`
+        # where `Installer` defines `included`), which the singleton tables answer for `owner` too.
         def unread_hook?(scope, owner, read)
           DiscoveryIndex::MIXIN_HOOK_NAMES.any? do |hook|
             next false if read.hooks.include?(hook.to_s)
 
             !scope.singleton_def_for(owner, hook).nil? || scope.discovered_method?(owner, hook, :singleton)
           end
-        end
-
-        # Whether `owner` extends a project module whose instance method is a mixin hook (`extend Installer` where
-        # `Installer` defines `included`): that hook then runs on every class `owner` is mixed into, unread.
-        def extender_hook?(scope, owner)
-          (scope.discovered_extends[owner] || []).any? do |raw|
-            extender_candidates(owner, raw.to_s).any? do |candidate|
-              DiscoveryIndex::MIXIN_HOOK_NAMES.any? { |hook| !scope.user_def_for(candidate, hook).nil? }
-            end
-          end
-        end
-
-        # The names a raw `extend` argument written in `owner` may denote: each enclosing namespace's, then the top's.
-        def extender_candidates(owner, raw)
-          segments = owner.split("::")
-          raw = raw.delete_prefix("::")
-          (0...segments.size).map { |depth| [*segments.first(segments.size - depth), raw].join("::") } << raw
         end
 
         def read_install(read, key)
@@ -235,7 +221,6 @@ module Rigor
 
         private_class_method :build, :aliased_via?, :rbs_module?, :module_answers?, :resolver_admits?,
                              :entry_answers?, :mixin_answers?, :installs, :read_installs, :read_install, :unread_hook?,
-                             :extender_hook?, :extender_candidates,
                              :add_name, :open_surface?, :records?,
                              :rbs_answers?
       end

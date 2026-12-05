@@ -859,7 +859,7 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
-  it "declines the name through an `included` hook defined through `define_singleton_method` with an unknown call on its parameter" do
+  it "declines the name through a `define_singleton_method(:included)` hook with an unknown call on its parameter" do
     expect(check(<<~RUBY)).to be_empty
       class Page
         def self.make(n) = define_method(n) { :loud }

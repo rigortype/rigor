@@ -13,7 +13,9 @@
 may hold as open, or place the module when the local provably holds one class. It also left open which receivers
 and arguments count. The first cut opened every name on every chain whenever the module's closure held a hook, a
 `method_missing`, a dynamic surface or an unknown ancestor. That dropped yard's typed user-method calls from 25,803
-to 298. The coordinator ruled the round-1 fix (a)/(b) below.
+to 298. The coordinator ruled the round-1 fix (a)/(b) below. The round-3 review found the round-2 reader enumerated
+what it understood and ignored what it skipped, so a skipped spot beside a read one stood as a name the module did not
+answer; the walk became an allowlist.
 
 ## Options and trade-offs
 
@@ -24,10 +26,14 @@ to 298. The coordinator ruled the round-1 fix (a)/(b) below.
   project record, or RBS) or puts it on the class it is mixed into:
   - a name a mixin hook defines on its parameter;
   - a module the hook mixes into its parameter;
-  - a name a computed definer spells through a literal array iterator.
+  - a name a computed definer spells through a literal array iterator, or a string `class_eval` defines once the
+    iterated value is put in each hole and the source is parsed.
 
-  A hook or computed definer the walk cannot read makes that module define every name. Every other name stands.
-  `method_missing` adds no name, and neither does an ancestor RBS does not know.
+  The walk is an allowlist: a spot in a hook, an eval or a computed definer it does not read completely makes that
+  module define every name, and so do a module macro that runs a computed `define_method`, a hook the walk does not
+  read (`append_features`, a rest parameter, `def Loud.included`, `define_singleton_method(:included)`), an `extend` of
+  a project module whose instance method is a hook, and a `<dynamic>` or open-names mark no read spot explains. Every
+  other name stands. `method_missing` adds no name, and neither does an ancestor RBS does not know.
 - **Open every name on every chain** for any doubt. This is sound for `k.prepend(mod)`, but it silenced whole
   projects (yard, pycall).
 

@@ -126,7 +126,7 @@ module Rigor
         # Whether code the tables do not place may define the name ahead of the owner's for `self`: a mixin
         # ({Corpus#wild?}) or a file the fold does not read ({Corpus#open?}).
         def unplaced?(owner, name, sides, scope)
-          corpus.wild?(scope, Answer.reached_names(owner, sides, scope: scope)) ||
+          corpus.wild?(scope, Answer.reached_names(owner, sides, scope: scope), name) ||
             corpus.open?(name, Answer.holder_names(owner, sides, scope: scope))
         end
 

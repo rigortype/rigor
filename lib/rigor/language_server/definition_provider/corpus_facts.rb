@@ -18,15 +18,21 @@ module Rigor
       #   (`x.extend(M)`, `base.include(M)`, `x.singleton_class.include(M)`, `send(:extend, M)` on such a receiver), an
       #   `extend_object` of anything but `self` or a constant, and a mixin in `class << x` for such an `x`. Its
       #   target may be any object.
+      # - A *hook* mixin is one on the parameter of a declaration's `self.included(base)`, `extended(base)`,
+      #   `prepended(base)` or `inherited(sub)` hook (`base.extend(ClassMethods)`, `base.send(:include, M)`, an
+      #   `include` in `base.class_eval { }`): its target is whatever includes, extends, prepends or subclasses the
+      #   hook's owner, not any object.
       class CorpusFacts
         Decl = Data.define(:name, :superclass, :mixins, :text)
         Mixin = Data.define(:argument, :nesting, :target)
-        Facts = Data.define(:decls, :mixins, :wild)
+        Hook = Data.define(:argument, :nesting, :owner, :kind)
+        Facts = Data.define(:decls, :mixins, :wild, :hooks)
 
         MIXINS = %i[include prepend extend].to_set.freeze
         SENDS = %i[send public_send __send__].to_set.freeze
         EVALS = %i[class_eval class_exec module_eval module_exec].to_set.freeze
         BUILDERS = %i[new].to_set.freeze
+        HOOKS = %i[included extended prepended inherited].to_set.freeze
         CONSTANTS = [Prism::ConstantReadNode, Prism::ConstantPathNode].freeze
         # The arguments that are no module: `Module#include` raises on them, so a call that passes only these is
         # another method of the name (`rdoc_files.include("README")`).
@@ -35,12 +41,12 @@ module Rigor
                     Prism::ImaginaryNode, Prism::ArrayNode, Prism::HashNode, Prism::KeywordHashNode, Prism::NilNode,
                     Prism::TrueNode, Prism::FalseNode, Prism::RegularExpressionNode,
                     Prism::InterpolatedRegularExpressionNode, Prism::RangeNode].freeze
-        private_constant :MIXINS, :SENDS, :EVALS, :BUILDERS, :CONSTANTS, :LITERALS
+        private_constant :MIXINS, :SENDS, :EVALS, :BUILDERS, :HOOKS, :CONSTANTS, :LITERALS
 
         # The facts of `bytes`; a file that does not parse is all wild.
         def self.read(bytes)
           result = Prism.parse(bytes)
-          return Facts.new(decls: [].freeze, mixins: [].freeze, wild: 1) unless result.errors.empty?
+          return Facts.new(decls: [].freeze, mixins: [].freeze, wild: 1, hooks: [].freeze) unless result.errors.empty?
 
           new.read(result.value)
         end
@@ -48,12 +54,16 @@ module Rigor
         def initialize
           @decls = []
           @mixins = []
+          @hooks = []
           @wild = 0
+          @hook = nil
+          @singleton = false
         end
 
         def read(root)
           visit(root, [], nil)
-          Facts.new(decls: @decls.map { |decl| finish(decl) }.freeze, mixins: @mixins.freeze, wild: @wild)
+          Facts.new(decls: @decls.map { |decl| finish(decl) }.freeze, mixins: @mixins.freeze, wild: @wild,
+                    hooks: @hooks.freeze)
         end
 
         private
@@ -67,9 +77,32 @@ module Rigor
           when Prism::SingletonClassNode then singleton_class(node, nesting, decl)
           when Prism::ConstantWriteNode, Prism::ConstantPathWriteNode then constant_write(node, nesting, decl)
           when Prism::CallNode then call(node, nesting, decl)
+          when Prism::DefNode then define(node, nesting, decl)
           else node.compact_child_nodes.each { |child| visit(child, nesting, decl) }
           end
         end
+
+        # A `def` body; a hook's body reads its parameter as the hook's targets ({#hook_of}).
+        def define(node, nesting, decl)
+          outer = @hook
+          @hook = hook_of(node, decl)
+          node.compact_child_nodes.each { |child| visit(child, nesting, decl) }
+        ensure
+          @hook = outer
+        end
+
+        # `def self.included(base)` (or `def included(base)` in `class << self`) of a named declaration.
+        def hook_of(node, decl)
+          return nil unless HOOKS.include?(node.name) && decl.is_a?(Hash) && decl[:name].is_a?(String)
+          return nil unless node.receiver.is_a?(Prism::SelfNode) || (node.receiver.nil? && @singleton)
+
+          parameter = node.parameters&.requireds&.first
+          return nil unless parameter.is_a?(Prism::RequiredParameterNode)
+
+          { parameter: parameter.name, owner: decl[:name], kind: node.name }
+        end
+
+        def hook_parameter?(node) = @hook && node.is_a?(Prism::LocalVariableReadNode) && node.name == @hook[:parameter]
 
         def declaration(node, nesting)
           name = qualify(nesting, spelled(node.constant_path))
@@ -83,9 +116,14 @@ module Rigor
           target = node.expression
           inner = if target.is_a?(Prism::SelfNode) then decl
                   elsif CONSTANTS.include?(target.class) then constant_decl(target, nesting, node.slice)
+                  elsif hook_parameter?(target) then :hook
                   else :object
                   end
+          singleton = @singleton
+          @singleton = target.is_a?(Prism::SelfNode)
           visit(node.body, nesting, inner)
+        ensure
+          @singleton = singleton
         end
 
         # `Name = Class.new(Super) { … }` declares `Name`.
@@ -134,6 +172,7 @@ module Rigor
           receiver = node.receiver
           inner = if receiver.nil? || receiver.is_a?(Prism::SelfNode) then decl
                   elsif CONSTANTS.include?(receiver.class) then constant_decl(receiver, nesting, node.block.slice)
+                  elsif hook_parameter?(receiver) then :hook
                   else :object
                   end
           visit(node.block, nesting, inner)
@@ -155,15 +194,24 @@ module Rigor
 
           target = if receiver.nil? || receiver.is_a?(Prism::SelfNode) then decl
                    elsif CONSTANTS.include?(receiver.class) then constant_decl(receiver, nesting, "")
+                   elsif hook_parameter?(receiver) then :hook
                    else :object
                    end
           return @wild += 1 if target == :object
+          return hooked(arguments, nesting) if target == :hook
 
           arguments.each do |argument|
             entry = Mixin.new(argument: argument_of(argument), nesting: nesting.dup.freeze,
                               target: target && target[:name])
             @mixins << entry
             target[:mixins] << entry if target
+          end
+        end
+
+        def hooked(arguments, nesting)
+          arguments.each do |argument|
+            @hooks << Hook.new(argument: argument_of(argument), nesting: nesting.dup.freeze, owner: @hook[:owner],
+                               kind: @hook[:kind])
           end
         end
 

@@ -229,7 +229,7 @@ module Rigor
             names = members.flat_map do |class_name, sides, _type|
               Answer.reached_names(class_name, sides, scope: @scope)
             end
-            @corpus.wild?(@scope, names)
+            @corpus.wild?(@scope, names, @call.name)
           end
 
           # Whether the call has a receiver other than `self` and the method may be private or protected there:

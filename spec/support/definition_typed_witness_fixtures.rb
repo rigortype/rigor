@@ -2,6 +2,7 @@
 
 require_relative "definition_typed_witness"
 require_relative "definition_typed_review_fixtures"
+require_relative "definition_typed_round_fixtures"
 require_relative "definition_witness_fixtures"
 
 # The fixtures of `spec/integration/definition_typed_witness_spec.rb` (#143 S4, issue #3564): one call each, with the
@@ -220,5 +221,5 @@ module DefinitionTypedWitnessFixtures
   ].freeze
 
   ALL = (CORE + DefinitionTypedReviewFixtures::F2 + DefinitionTypedReviewFixtures::REVIEW +
-         DefinitionTypedReviewFixtures::ROUND2).freeze
+         DefinitionTypedRoundFixtures::ROUND2 + DefinitionTypedRoundFixtures::ROUND3).freeze
 end

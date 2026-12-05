@@ -96,7 +96,8 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Corpus do
 
       expect(corpus(open: { path => "class Fake < Tag\n  def render = 1\nend\n" }).open?(:render, ["Tag"])).to be(true)
       File.chmod(0o000, path)
-      expect([corpus.open?(:render, ["Tag"]), corpus.wild?(Rigor::Scope.empty, ["Unrelated"])]).to eq([true, true])
+      expect([corpus.open?(:render, ["Tag"]),
+              corpus.wild?(Rigor::Scope.empty, ["Unrelated"], :greet)]).to eq([true, true])
     ensure
       File.chmod(0o644, path)
     end
@@ -112,7 +113,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Corpus do
       expect(mixins.map do |text|
         FileUtils.rm_rf(Dir.glob(File.join(root, "*")))
         write("lib/a.rb", "module Loud\nend\n#{text}\n")
-        corpus.wild?(scope, ["Unrelated"])
+        corpus.wild?(scope, ["Unrelated"], :greet)
       end).to all(be(true))
     end
 
@@ -120,26 +121,27 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Corpus do
       write("test/loud.rb", "module Outer\n  module Loud\n  end\nend\n")
       fold = write("lib/a.rb", "class C\n  include Outer::Loud\n  extend self\nend\n")
 
-      expect(corpus(fold: [fold]).wild?(scope, ["C"])).to be(false)
+      expect(corpus(fold: [fold]).wild?(scope, ["C"], :greet)).to be(false)
       File.write(fold, "L = Outer::Loud\nclass C\n  include L\nend\n")
       # The module reaches `C` and whatever holds it, not a class whose chain and holders do not name `C`.
-      expect([corpus(fold: [fold]).wild?(scope, ["C"]), corpus(fold: [fold]).wild?(scope, ["D"])]).to eq([true, false])
+      expect([corpus(fold: [fold]).wild?(scope, ["C"], :greet),
+              corpus(fold: [fold]).wild?(scope, ["D"], :greet)]).to eq([true, false])
     end
 
     it "reads a module another file declares under any nesting, and an unknown one at another file's top level" do
       write("test/loud.rb", "module Outer\n  module Loud\n  end\nend\n")
       fold = write("lib/a.rb", "class C\n  include Loud\nend\n")
 
-      expect(corpus(fold: [fold]).wild?(scope, ["C"])).to be(false)
+      expect(corpus(fold: [fold]).wild?(scope, ["C"], :greet)).to be(false)
       write("test/test_helper.rb", "include SomeGem::Helpers\n")
-      expect(corpus(fold: [fold]).wild?(scope, ["D"])).to be(true)
+      expect(corpus(fold: [fold]).wild?(scope, ["D"], :greet)).to be(true)
     end
 
     it "reads no call that passes only literals as a mixin, and no mixin into a class only another file declares" do
       write("Rakefile", "rdoc.rdoc_files.include('README')\n")
       write("test/a_test.rb", "class ATest\n  include SomeGem::Helpers\nend\n")
 
-      expect(corpus.wild?(scope, ["ATest"])).to be(false)
+      expect(corpus.wild?(scope, ["ATest"], :greet)).to be(false)
     end
   end
 end

@@ -4,6 +4,7 @@ require "find"
 
 require_relative "corpus_facts"
 require_relative "../../reflection"
+require_relative "../../reflection/definition_answer"
 
 module Rigor
   module LanguageServer
@@ -36,7 +37,8 @@ module Rigor
         DYNAMIC = /\b(?:define_method|alias_method|method_missing|class_eval|module_eval|class_exec|module_exec|
                      instance_eval|instance_exec|define_singleton_method|send|public_send|__send__|delegate|
                      def_delegators?|def_instance_delegators?)\b|\battr_(?:reader|writer|accessor)\s*\(?\s*\*/x
-        private_constant :EXTENSIONS, :NAMES, :SCRIPT_DIRECTORIES, :PRUNED, :DYNAMIC
+        OPAQUE = Source::ParameterEnvelope::OPAQUE
+        private_constant :EXTENSIONS, :NAMES, :SCRIPT_DIRECTORIES, :PRUNED, :DYNAMIC, :OPAQUE
 
         # @param fold_paths — the paths the fold reads.
         def initialize(project_context:, files:, fold_paths:)
@@ -56,29 +58,33 @@ module Rigor
           closure(holders, decls).any? { |decl| defines?(decl, name, declared) }
         end
 
-        # Whether a mixin the tables cannot place may stand on the chain of an object whose class's chain, or a holder
-        # of it, names one of `classes`: a file mixes a module into an object no constant names (any object), at the
-        # top level (`Object`), or into one of `classes` a module no source declares. `scope` is the request's seeded
-        # scope.
-        def wild?(scope, classes)
-          targets = foreign_targets(scope)
-          return true if targets == :anywhere
+        # Whether a mixin the tables cannot place may put a definer of `name` on the chain of an object whose class's
+        # chain, or a holder of it, names one of `classes`: a file mixes a module into an object no constant names
+        # (any object), at the top level (`Object`), or into one of `classes` a module no source declares; or a hook
+        # of a module or class mixes into one of `classes` a module that may define `name` ({#hook_defines?}).
+        # `scope` is the request's seeded scope.
+        def wild?(scope, classes, name)
+          state = mixin_state(scope)
+          return true if state == :anywhere
 
-          names = classes.to_set { |name| last(name) }
-          targets.any? { |target| names.include?(last(target)) }
+          names = classes.to_set { |each| last(each) }
+          return true if state[:foreign].any? { |target| names.include?(last(target)) }
+
+          state[:hooks].any? { |member, hook| names.include?(last(member)) && hook_defines?(hook, name, scope) }
         end
 
         private
 
         # `:anywhere` where a file cannot be read, mixes into an object no constant names, or mixes at the top level a
-        # module no source declares; else the classes and modules such a module is mixed into, as spelled.
-        def foreign_targets(scope)
-          return @foreign_targets if defined?(@foreign_targets)
+        # module no source declares; else `{foreign:, hooks:}`: the classes and modules a module no source declares is
+        # mixed into, as spelled, and each hook mixin with each class or module it reaches ({#hook_members}).
+        def mixin_state(scope)
+          return @mixin_state if defined?(@mixin_state)
 
-          @foreign_targets = compute_targets(scope)
+          @mixin_state = compute_state(scope)
         end
 
-        def compute_targets(scope)
+        def compute_state(scope)
           fold = @fold_paths.map { |path| facts_of(path) }
           outside = outside_facts
           all = fold + outside
@@ -86,7 +92,64 @@ module Rigor
 
           declared = outside.flat_map(&:decls).map(&:name).grep(String).to_set
           foreign = checked(fold, outside, scope).reject { |mixin| resolved?(mixin, scope, declared) }
-          foreign.any? { |mixin| mixin.target.nil? } ? :anywhere : foreign.map(&:target).uniq.freeze
+          return :anywhere if foreign.any? { |mixin| mixin.target.nil? }
+
+          targets = foreign.map(&:target).uniq.freeze
+          { foreign: targets, hooks: hook_members(all.flat_map(&:hooks), scope, outside, targets) }
+        end
+
+        # Each hook mixin with each class or module it may land on: the project's and the other files' classes and
+        # modules that include, extend, prepend or subclass the hook's owner (its holders, and the outside closure),
+        # and the targets of a mixin no source declares, which may be the owner under another name. The set is known
+        # wherever no mixin's target is unknown, which {#compute_state} has already refused.
+        def hook_members(hooks, scope, outside, foreign)
+          decls = outside.flat_map(&:decls)
+          hooks.flat_map do |hook|
+            project = Reflection::DefinitionAnswer::Overrides.holders(hook.owner, :instance, scope).map(&:first)
+            members = project + closure([hook.owner], decls).map(&:name).grep(String) + foreign
+            members.uniq.map { |member| [member, hook] }
+          end
+        end
+
+        # Whether the module a hook mixes in may define `name`: one RBS knows that declares it, a project module whose
+        # instance chain records it, may define it under no literal name or holds an external entry that may, an
+        # outside module that may ({#defines?}), and any module no source declares.
+        def hook_defines?(hook, name, scope)
+          argument = hook.argument == :self ? hook.owner : hook.argument
+          return true unless argument.is_a?(String)
+
+          candidates = hook.nesting.reverse.map { |outer| "#{outer}::#{argument}" } << argument
+          project = candidates.find { |candidate| Reflection.discovered_class?(candidate, scope: scope) }
+          return chain_defines?(project, name, scope) if project
+
+          known = candidates.find { |candidate| Reflection.rbs_class_known?(candidate, scope: scope) }
+          return !Scope::ResolutionChain::Relevance.external_lacks_on?(scope, [known], :instance, name) if known
+
+          outside_defines?(argument, name)
+        end
+
+        def chain_defines?(owner, name, scope)
+          chain = Scope::ResolutionChain.for(scope, owner, :instance, :methods)
+          return true if chain.truncated?
+
+          chain.entries.any? { |entry| entry_defines?(entry, name, scope) }
+        end
+
+        def entry_defines?(entry, name, scope)
+          if entry.external?
+            return !Scope::ResolutionChain::Relevance.external_lacks_on?(scope, entry.candidates, entry.side, name)
+          end
+
+          bucket = scope.parameter_envelopes_of(entry.name)
+          Inference::DefinerCandidates.records?(scope, entry, name) ||
+            Inference::DefinerCandidates.dynamic?(bucket, entry.side) || bucket[[entry.side, name]] == OPAQUE
+        end
+
+        def outside_defines?(argument, name)
+          decls = outside_facts.flat_map(&:decls)
+          declared = decls.filter_map { |decl| last(decl.name) }.to_set
+          found = decls.select { |decl| decl.name == argument || decl.name.to_s.end_with?("::#{argument}") }
+          found.empty? || found.any? { |decl| defines?(decl, name, declared) }
         end
 
         # The mixins whose target is a project class: every one a file the fold reads writes, and those another

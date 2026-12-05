@@ -41,9 +41,21 @@ describe("InlayHintToggle", () => {
   const ask = (toggle: InlayHintToggle) =>
     toggle.provideInlayHints("doc", "range", "token", next);
 
+  it("turns every kind off first under the defaults, which show every kind", () => {
+    const toggle = new InlayHintToggle();
+    const defaults = { get: <T>(_key: string, fallback?: T) => fallback };
+    assert.equal(anyKindOn(defaults), true);
+
+    assert.equal(toggle.toggle(anyKindOn(defaults)), false);
+    assert.deepEqual(ask(toggle), []);
+  });
+
   it("turns every kind on first when the settings show none, then flips", () => {
     const toggle = new InlayHintToggle();
-    const none = { get: <T>(_key: string, fallback?: T) => fallback };
+    const none = {
+      get: <T>(key: string, fallback?: T) =>
+        (key.startsWith("inlayHints.") ? false : fallback) as T | undefined,
+    };
     assert.equal(toggle.override, undefined);
     assert.deepEqual(ask(toggle), ["hint"]);
 

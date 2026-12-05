@@ -30,8 +30,9 @@ design + capability matrix lives in
 | `textDocument/codeAction` | [Quick fixes](#code-actions) on a Rigor diagnostic: suppress it on its line or in the file, or open its rule's documentation. On a method nothing declares, a refactoring that writes its inferred signature to `sig/`. |
 | `workspace/executeCommand` | Runs the one command the quick fixes use, `rigor.server.openRuleDocumentation`. |
 | `workspace/didChangeWatchedFiles` | Invalidates the per-session `Environment` + `Cache::Store` cache so saved files repropagate. |
-| `workspace/didChangeConfiguration` | Same — re-reads `.rigor.yml` / `Gemfile.lock` etc. — and replaces the [editor settings](#editor-settings), then re-publishes the open files with them. |
+| `workspace/didChangeConfiguration` | Replaces the [editor settings](#editor-settings), drops the same per-session cache as `didChangeWatchedFiles`, then re-publishes the open files with the new settings. It does not re-read `.rigor.yml`; the next save does. |
 | `window/showMessage` | One warning per [configuration warning](03-configuration.md) — the lines `rigor check` prints on STDERR, such as a key that has no effect or a `disable:` token that names no rule. Sent on `initialized`, and again after a save only when re-reading `.rigor.yml` changed the set of warnings. |
+| `workspace/inlayHint/refresh` | Sent, to a client that supports it, when the [inlay-hint](#inlay-hints) kinds in force change: after a `workspace/didChangeConfiguration`, or after a save re-reads `lsp.inlay_hints` in `.rigor.yml`. The editor then asks for the hints it shows again. |
 
 A hover, an inlay hint, a completion or a signature help reads the project
 as it is on disk. A file added under a configured path, an edited `sig/`
@@ -257,11 +258,12 @@ The VS Code extension sends its `rigor.diagnostics.minimumSeverity` and
 
 ## Inlay hints
 
-The server answers `textDocument/inlayHint` with four kinds of hint.
-Each is off until switched on: the server types the whole file for every
-request, one request at a time, so on a large file the requests an
-editor sends on its own (on open, after edits, on scroll) can keep
-hover and completion waiting for seconds.
+The server answers `textDocument/inlayHint` with four kinds of hint,
+each on by default. The server keeps each open file's types between
+requests, so the requests an editor sends on its own (on open, after
+edits, on scroll) type a file again only after it or the project
+changed, and a request the editor cancels, or edits the file behind, is
+answered without being run.
 
 | Kind | Example |
 |---|---|
@@ -272,7 +274,9 @@ hover and completion waiting for seconds.
 
 A hint states what Rigor proves, so Rigor shows none where it does not
 know: no type hint for an `untyped` value or one with an `untyped`
-part, none for a local assigned a literal or `X.new`, none for a `def`
+part, none for a local assigned a literal or `X.new`, directly, as a
+copy (`+''`, `[].dup`) or through a chained assignment (`a = @a = []`),
+none for a `def`
 that RBS or an inline `#:` / `# @rbs` annotation already declares, and
 no parameter name for a single argument, an argument already named like
 the parameter, an index call (`h[k] = v`), or a call Rigor cannot
@@ -294,11 +298,12 @@ lsp:
     parameter_names: false
 ```
 
-In Neovim, switch kinds on with
-`settings = { rigor = { inlayHints = { variableTypes = true } } }` and
-show them with `vim.lsp.inlay_hint.enable(true)`. In VS Code, set
-`rigor.inlayHints.<kind>`, or run `Rigor: Toggle Inlay Hints`, which
-turns every kind on (or off) for the session without touching
+In Neovim, show them with `vim.lsp.inlay_hint.enable(true)`, and switch
+a kind off with
+`settings = { rigor = { inlayHints = { parameterNames = false } } }`.
+In VS Code they show without setup: set `rigor.inlayHints.<kind>` to
+`false` to switch a kind off, or run `Rigor: Toggle Inlay Hints`, which
+turns every kind off (or on) for the session without touching
 `editor.inlayHints.enabled`, which would hide every extension's.
 
 ## Go to definition
@@ -604,9 +609,12 @@ current laptop):
 - `didChange` → `publishDiagnostics`: p50 < 250ms, p95 < 500ms.
 - `hover`: p95 < 100ms.
 - `documentSymbol`: p95 < 50ms.
-- `inlayHint` (off by default): the same class as `hover`. Both type the whole file on
-  each request, so both grow with its size: measured warm on a 513-line
-  file at about 0.1s, and on a 2,351-line one at about 2s.
+- `inlayHint`: the same class as `hover`. On a file that has not changed
+  since the last request both are answered from the types the server
+  keeps: measured warm on a 2,351-line file, a 60-line range at 6–16ms
+  (p50) and a hover at about 1ms. The first request after an edit types
+  the file once, 0.25–0.35s there for either, and about 0.05s on a
+  513-line file.
 - Memory steady-state: < 600 MB.
 
 Cold start is dominated by RBS environment build; warm starts

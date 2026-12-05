@@ -104,6 +104,7 @@ module ReflectiveSpellingRatchet
     "rigor/language_server/config_warning_announcer.rb#announce" => [{ reader: 1 }, HASH_KEY],
     "rigor/language_server/diagnostic_publisher.rb#notify" => [{ reader: 1 }, HASH_KEY],
     "rigor/language_server/inlay_hint_provider.rb#FORWARDING_CALLS" => [{ sender: 3 }, nil],
+    "rigor/language_server/inlay_hint_refresh.rb#request" => [{ reader: 1 }, HASH_KEY],
     "rigor/language_server/loop.rb#cancel_target" => [{ reader: 1 }, HASH_KEY],
     "rigor/language_server/loop.rb#cancellable?" => [{ reader: 2 }, HASH_KEY],
     "rigor/language_server/loop.rb#change?" => [{ reader: 1 }, HASH_KEY],

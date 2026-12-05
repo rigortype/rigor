@@ -272,7 +272,7 @@ existed.
 | Key | Type | Default | Effect |
 | --- | --- | --- | --- |
 | `diagnostics.minimumSeverity` | `"error"`, `"warning"`, `"info"` or `"hint"` | `"hint"` | A published diagnostic whose LSP severity is less severe than this is left out. A publish whose diagnostics are all left out MUST still be sent, with an empty list, so the markers already shown are cleared. |
-| `inlayHints` | object of kind name to Boolean | `{}` | Switches each [inlay-hint kind](#inlay-hints) on or off; a kind left out takes its default (off). A kind name the server does not define is kept, without a log line. |
+| `inlayHints` | object of kind name to Boolean | `{}` | Switches each [inlay-hint kind](#inlay-hints) on or off; a kind left out takes its default (on). A kind name the server does not define is kept, without a log line. |
 
 There is no hover-verbosity key: the hover has one form, so there is nothing for such a key to switch.
 
@@ -292,8 +292,8 @@ switch off what the project leaves on. The merge is `Rigor::LanguageServer::Edit
 takes the project's switches as input. The project's switches are `.rigor.yml`'s `lsp.inlay_hints` (one Boolean
 per kind, snake-cased: `variable_types`, `block_parameter_types`, `return_types`, `parameter_names`); `false`
 switches the kind off, `true` (the default) leaves it to the editor. The server reads them from the configuration
-as last loaded on every inlay-hint request, so a `.rigor.yml` change applies once the server re-reads it (on a
-save, or a `didChangeConfiguration`).
+as last loaded on every inlay-hint request, so a `.rigor.yml` change applies once a save round re-reads it, and the
+client is then asked to refresh its hints (§ "Inlay hints").
 
 The editor settings the server keeps, and that an ignored value falls back to, are the editor's input before
 this merge, never the merged result: when the project stops switching a kind off, the kind is back as the
@@ -311,8 +311,11 @@ for a request whose kinds are all switched off. Positions are UTF-16 code units,
 
 Every type hint MUST NOT be emitted when the type is `Dynamic` (`untyped`) or carries a `Dynamic` anywhere: as a
 union member, as a type argument, or as a generic whose arguments the engine does not know. Nor for `top` or
-`bot`. A hint never reads `untyped`. A union of more than three members is shortened to its first three and a
-trailing `| …`.
+`bot`. A hint never reads `untyped`. A type label MUST NOT hide that the value can be `nil`. A union with more
+than three members besides `nil` is shortened to its first three, a `| …`, and a last `| nil` when `nil` is a member
+(`"4" | "7" | "e" | … | nil`); a return label is shortened the same way. A label longer than 100 characters is cut
+with a `…`, keeping a trailing `?`, `| nil` or `| nil)`; `nil` is moved last first when the cut would otherwise drop
+it. Within those limits a label is what hover writes.
 
 Inside the body of a `while`, `until` or `for` loop, or of a block or lambda, at any depth, a `variableTypes` or
 `blockParameterTypes` hint MUST NOT be emitted when the type pins values: a literal (including `nil`), a bounded
@@ -338,15 +341,29 @@ withholding every local a block writes would catch it.
 
 | Kind | Where | Label | Withheld when |
 | --- | --- | --- | --- |
-| `variableTypes` | After a local variable's name where the local is first bound in its scope (a `def`, `class`, `module` or the file; a block sees the enclosing locals) | `: T`, `T` as hover and `rigor type-of` describe the assignment | The right-hand side is a literal (number, string, symbol, regexp, `true` / `false` / `nil`, array, hash, range, lambda) or `X.new` on a constant; the local is reassigned, op-assigned (`x += 1`, `x \|\|= y`) or bound by a multiple assignment, `rescue => e`, a `for` loop or a pattern. |
+| `variableTypes` | After a local variable's name where the local is first bound in its scope (a `def`, `class`, `module` or the file; a block sees the enclosing locals) | `: T`, `T` as hover and `rigor type-of` describe the assignment | The right-hand side is a literal (number, string, symbol, regexp, `true` / `false` / `nil`, array, hash, range, lambda) or `X.new` on a constant, a copy of either through unary `+` / `-` or `.dup` (`+''`, `[].dup`), or one of these at the end of a chained assignment (`a = @a = []`); the local is reassigned, op-assigned (`x += 1`, `x \|\|= y`) or bound by a multiple assignment, `rescue => e`, a `for` loop or a pattern. |
 | `blockParameterTypes` | After a block's required or optional parameter | `: T`, the parameter's type at block entry, as a read of it there describes it | Numbered parameters and `it`, which have no place to put a hint. |
 | `returnTypes` | After a `def`'s parameter list (or its name, when it has none) | `-> T`, the return `rigor sig-gen` would write: the same inferred type, elaborated and erased to RBS and parenthesised as a union | The `def` is declared: an RBS signature for the method on its class (its own or inherited), or an rbs-inline annotation (`#:` or `# @rbs`) in the comment block right above it or on its line. A top-level `def`, a `def` on an object other than `self`, and `initialize`. |
 | `parameterNames` | Before a positional argument | `name:` | The call has fewer than two positional arguments; it has a splat or `...`; the argument is a local or method call spelled as the parameter; the receiver's type does not name one class whose RBS declares the method (a `Dynamic` or union receiver); the overloads that take that many positional arguments disagree on the name, name none, or bind the argument to a rest; the call is `send`, `public_send` or `__send__`, or a method not called by name: `[]`, `[]=`, an attribute writer or an operator. Keyword and block arguments never get a hint. |
 
-Each kind defaults off: the server answers requests serially on its loop, cannot interrupt one that is running,
-and types the whole file for each, so the requests an editor sends on its own (on open, after an edit, on scroll) would hold hover and
-completion behind them on a large file. An editor switches a kind with the `inlayHints` setting; a project switches one off with
-`lsp.inlay_hints` (§ "Precedence over the project").
+Each kind defaults on (#3493). The requests an editor sends on its own (on open, after an edit, on scroll) are
+answered from the position-index cache while the buffer and the world are unchanged (§ "The position-index cache"),
+so only the first request after a change types the file; a request the client cancelled, or whose document a queued
+`didChange` changed, is answered without running (§ "Request order and cancellation"). An editor switches a kind
+off with the `inlayHints` setting; a project switches one off with `lsp.inlay_hints` (§ "Precedence over the
+project"). *Pinned:* `spec/rigor/language_server/inlay_hint_provider_spec.rb` § "switches every kind on by
+default".
+
+A client keeps the hints it was last given until it asks again. The server MUST therefore send
+`workspace/inlayHint/refresh` (#3493) to a client that advertised `workspace.inlayHint.refreshSupport` when the kinds
+in force change: the set of kinds the editor's settings, merged with the project's switches, turn on. It compares
+that set after each `workspace/didChangeConfiguration` and after each save round re-reads `.rigor.yml`, against
+the set it last recorded, and sends one request per change. It sends none at `initialize`, none for a push or a
+reload that leaves the set as it was (an editor switching on a kind the project holds off included), none to a
+client without the capability, and none after the `shutdown` response: a request a save round is already sending
+when `shutdown` arrives goes out before that response. The client's response is not read. A save round that fails to
+send the request (the client closed its end) logs the error and still publishes its diagnostics. *Implementation:*
+`Rigor::LanguageServer::InlayHintRefresh`. *Pinned:* `spec/rigor/language_server/inlay_hint_refresh_spec.rb`.
 
 *Implementation:* `Rigor::LanguageServer::InlayHintProvider`; the return type is `Rigor::SigGen::InferredReturn`,
 which `rigor sig-gen` also calls. The hint spells it with the bare RBS erasure, without sig-gen's alias folding

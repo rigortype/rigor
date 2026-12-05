@@ -16,7 +16,7 @@ exposes settings, and surfaces lifecycle state.
 | Hover | Type-aware tooltip — receiver type + RBS signature for calls, FQN + singleton type for constants, narrowed type for locals. |
 | Completion | Method completion after `.`, constant-path completion after `::`, driven by the inferred receiver type. |
 | Signature help | Parameter list of the method being called, after `(` and `,`. |
-| Inlay hints | Inferred types inline — a local's type where it is first assigned, a block parameter's type, an unsigned `def`'s return type — and parameter names before positional arguments. Off by default; each kind has its own setting, and **Rigor: Toggle Inlay Hints** turns them all on or off. |
+| Inlay hints | Inferred types inline — a local's type where it is first assigned, a block parameter's type, an unsigned `def`'s return type — and parameter names before positional arguments. On by default; each kind has its own setting, and **Rigor: Toggle Inlay Hints** turns them all off or on. |
 | Quick fixes | On a Rigor diagnostic: suppress it on its line or in its file with a `# rigor:disable` comment, open the rule's documentation, or run **Explain Rule**. |
 | Outline | Class / module / method tree in the Outline view, breadcrumbs, and symbol search. |
 | Folding and selection | Folding ranges for classes, methods and blocks; Expand / Shrink Selection by syntax node. |
@@ -257,10 +257,10 @@ Use an absolute path — the setting is not `~`-expanded.
 | `rigor.runtime.rubyPath` | `""` | Ruby 4.0 the managed Rigor is installed with. Empty searches `PATH` and the version managers' install directories, in that order; a prerelease Ruby is used only when named here. |
 | `rigor.trace.server` | `off` | JSON-RPC trace into the output channel. |
 | `rigor.diagnostics.minimumSeverity` | `hint` | The least severe diagnostic shown: `error`, `warning`, `info` or `hint`. Hides the rest in this editor only; `rigor check` still reports them. |
-| `rigor.inlayHints.variableTypes` | `false` | The inferred type after a local where it is first assigned (`home = ENV["HOME"]` → `home: String?`). None for a literal or `X.new` right-hand side, or an `untyped` value. |
-| `rigor.inlayHints.blockParameterTypes` | `false` | The inferred type after a block parameter (`\|name\|` → `name: String`). |
-| `rigor.inlayHints.returnTypes` | `false` | The return type `rigor sig-gen` would write, after a `def` that no RBS or inline annotation declares (`def label` → `-> String`). |
-| `rigor.inlayHints.parameterNames` | `false` | The parameter name before a positional argument (`center(10, "*")` → `width: 10, pad_string: "*"`). None for a single argument, an argument already named like the parameter, or a call Rigor cannot resolve. |
+| `rigor.inlayHints.variableTypes` | `true` | The inferred type after a local where it is first assigned (`home = ENV["HOME"]` → `home: String?`). None for a literal or `X.new` right-hand side, or an `untyped` value. |
+| `rigor.inlayHints.blockParameterTypes` | `true` | The inferred type after a block parameter (`\|name\|` → `name: String`). |
+| `rigor.inlayHints.returnTypes` | `true` | The return type `rigor sig-gen` would write, after a `def` that no RBS or inline annotation declares (`def label` → `-> String`). |
+| `rigor.inlayHints.parameterNames` | `true` | The parameter name before a positional argument (`center(10, "*")` → `width: 10, pad_string: "*"`). None for a single argument, an argument already named like the parameter, or a call Rigor cannot resolve. |
 
 `rootDir` and the `server.*` settings are per-folder; changing one
 restarts the server. The `diagnostics.*` and `inlayHints.*` settings are per-folder too and apply
@@ -276,13 +276,12 @@ relative `configPath` or `logPath` resolves against it.
   folder the `rigortype` version, how `rigor` was found, and its state.
   Include it in a bug report.
 - **Rigor: Show Server Log** (when `rigor.server.logPath` is set)
-- **Rigor: Toggle Inlay Hints** — turns every inlay-hint kind on in
-  this window when the settings show none, and off when they show some;
-  each later use flips it. It overrides the `rigor.inlayHints.*`
-  settings until the window reloads, and leaves
+- **Rigor: Toggle Inlay Hints** — turns every inlay-hint kind off in
+  this window when the settings show some (as they do by default), and on
+  when they show none; each later use flips it. It overrides the
+  `rigor.inlayHints.*` settings until the window reloads, and leaves
   `editor.inlayHints.enabled` (which would hide every extension's hints)
-  alone. The kinds are off by default because the server types the whole
-  file for each request and answers one at a time.
+  alone.
 - **Rigor: Check Workspace** — runs `rigor check` for the folder of the
   active editor (or asks which folder, when the editor has none of
   them). Its results go to the Problems panel, as described below.

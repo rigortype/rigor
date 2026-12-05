@@ -1,0 +1,4 @@
+- **[lsp]** `rigor lsp` shows every inlay-hint kind by default, and asks the editor to show its hints again (`workspace/inlayHint/refresh`) when a settings change or a save that re-reads `.rigor.yml` changes the kinds in force. ([#3728](https://github.com/rigortype/rigor/pull/3728))
+  - On a 2,351-line file a warm inlay-hint request over 60 lines now takes 6–16 ms and a hover about 1 ms; the first request after an edit types the file once, 0.25–0.35 s there for either.
+  - The VS Code extension's `rigor.inlayHints.<kind>` settings default to `true`; set one to `false`, or switch a kind off for the whole project with `lsp.inlay_hints` in `.rigor.yml`.
+  - The refresh goes only to an editor that advertises `workspace.inlayHint.refreshSupport`.

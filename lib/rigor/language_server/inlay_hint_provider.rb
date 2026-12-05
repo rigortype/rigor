@@ -10,6 +10,7 @@ require_relative "../type"
 require_relative "../inference/scope_indexer"
 require_relative "../sig_gen/inferred_return"
 require_relative "../sig_gen/type_elaborator"
+require_relative "../effects/object_effects"
 
 module Rigor
   module LanguageServer
@@ -24,22 +25,34 @@ module Rigor
       include BufferResolution
 
       # The kind names, as the client's `inlayHints` setting map and `.rigor.yml`'s `lsp.inlay_hints` (snake-cased)
-      # spell them, with the value a kind takes when neither side sets it. Every kind is off until the editor switches
-      # it on: requests run serially on the server's loop, cannot be cancelled and re-type the whole file each time,
-      # so on a large file each one holds hover and completion for seconds.
+      # spell them, with the value a kind takes when neither side sets it. Every kind is on (#3493): a repeated request
+      # on an unchanged buffer is answered from the position-index cache without re-typing the file, and the loop
+      # answers a request the client cancelled, or edited its document behind, without running it.
       DEFAULT_KINDS = {
-        "variableTypes" => false,
-        "blockParameterTypes" => false,
-        "returnTypes" => false,
-        "parameterNames" => false
+        "variableTypes" => true,
+        "blockParameterTypes" => true,
+        "returnTypes" => true,
+        "parameterNames" => true
       }.freeze
 
       # LSP `InlayHintKind`.
       KIND_TYPE = 1
       KIND_PARAMETER = 2
 
-      # A union of more members than this is shortened with a trailing `| …`.
+      # A union of more members than this besides `nil` is shortened with a `| …`; `nil` is always shown.
       UNION_BUDGET = 3
+
+      # A label longer than this many characters is cut with a `…`, its trailing `?` or `| nil` kept.
+      LABEL_BUDGET = 100
+
+      # The kinds `settings` switches on: each kind's value in its `inlayHints` map, or the kind's default.
+      #
+      # @param settings — the effective {EditorSettings}.
+      # @return a Set of kind names.
+      def self.enabled_kinds(settings)
+        switches = settings.inlay_hints
+        DEFAULT_KINDS.filter_map { |kind, default| kind if switches.fetch(kind, default) }.to_set
+      end
 
       def initialize(buffer_table:, project_context:)
         @buffer_table = buffer_table
@@ -54,7 +67,7 @@ module Rigor
         path, entry = buffer_for(uri)
         return [] if entry.nil?
 
-        kinds = enabled_kinds(settings)
+        kinds = InlayHintProvider.enabled_kinds(settings)
         return [] if kinds.empty?
 
         return [] unless @project_context.parse_for(path, entry).errors.empty?
@@ -66,13 +79,6 @@ module Rigor
                         comments: parse_result.comments, line_index: LineIndex.new(entry.bytes))
                    .collect(parse_result.value)
         end
-      end
-
-      private
-
-      def enabled_kinds(settings)
-        switches = settings.inlay_hints
-        DEFAULT_KINDS.filter_map { |kind, default| kind if switches.fetch(kind, default) }.to_set
       end
 
       # One walk over a parsed buffer. It visits every node, so the locals bound before the requested range are known,
@@ -87,6 +93,16 @@ module Rigor
           Prism::TrueNode, Prism::FalseNode, Prism::NilNode,
           Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::LambdaNode
         ].freeze
+
+        # Assignments whose value is their right-hand side, read through in a chained assignment (`a = @a = []`).
+        WRITE_NODES = [
+          Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode, Prism::ClassVariableWriteNode,
+          Prism::GlobalVariableWriteNode, Prism::ConstantWriteNode, Prism::ConstantPathWriteNode
+        ].freeze
+
+        # Calls that answer their receiver or a copy of it: `+''`, `-''`, `[].dup` (the object-effects table's
+        # `literal_copies` projection).
+        COPYING_CALLS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:literal_copies))
 
         # Calls whose positional arguments are another method's, so the callee's own parameter names mislead.
         FORWARDING_CALLS = %i[send public_send __send__].freeze
@@ -244,10 +260,15 @@ module Rigor
           visit_children(node, bound)
         end
 
+        # A right-hand side whose type the source already spells: a literal, `X.new` on a constant, a copy of one
+        # (`+''`, `[].dup`), or one of those reached through a chained assignment (`a = @a = []`).
         def obvious?(value)
+          value = value.value while WRITE_NODES.any? { |klass| value.is_a?(klass) }
           return true if LITERAL_NODES.any? { |klass| value.is_a?(klass) }
+          return false unless value.is_a?(Prism::CallNode)
+          return obvious?(value.receiver) if COPYING_CALLS.include?(value.name)
 
-          value.is_a?(Prism::CallNode) && value.name == :new &&
+          value.name == :new &&
             (value.receiver.is_a?(Prism::ConstantReadNode) || value.receiver.is_a?(Prism::ConstantPathNode))
         end
 
@@ -294,7 +315,8 @@ module Rigor
           return nil if value_precise?(inferred) && contains_for?(node.body)
 
           rendered = SigGen::TypeElaborator.elaborate(inferred, environment: @environment).erase_to_rbs
-          SigGen::InferredReturn.paren_wrap_union(shorten_rbs(rendered))
+          text = union_text(SigGen::InferredReturn.top_level_union_parts(rendered), rendered)
+          capped(SigGen::InferredReturn.paren_wrap_union(text))
         end
 
         def contains_for?(node)
@@ -440,18 +462,45 @@ module Rigor
           safe { @index[node].type_of(node) }
         end
 
-        # The type as hover and `rigor type-of` describe it, a union over {UNION_BUDGET} members shortened; nil for a
-        # type that claims nothing, or one that pins values inside a loop or block ({#in_loop}) or after a `for`
-        # ({#visit_for}).
+        # The type as hover and `rigor type-of` describe it, its union shortened and the label capped
+        # ({#union_text}, {#capped}); nil for a type that claims nothing, or one that pins values inside a loop or
+        # block ({#in_loop}) or after a `for` ({#visit_for}).
         def describe(type)
           return nil if type.nil? || opaque?(type)
           return nil if (@loop_depth.positive? || @after_for) && value_precise?(type)
 
-          if type.is_a?(Type::Union) && type.members.size > UNION_BUDGET
-            return "#{type.members.first(UNION_BUDGET).map(&:describe).join(' | ')} | …"
-          end
+          described = type.describe
+          parts = type.is_a?(Type::Union) ? type.members.map(&:describe) : [described]
+          capped(union_text(parts, described))
+        end
 
-          type.describe
+        # `full`, a type written whole, given its top-level union `parts`: {#shortened} when the union is over budget,
+        # and with `nil` moved last when {#capped} will cut it, so the cut keeps `nil`; `full` otherwise.
+        def union_text(parts, full)
+          shortened = shortened(parts)
+          return shortened if shortened
+          return full unless full.length > LABEL_BUDGET && parts.include?("nil") && !full.end_with?("?", " | nil")
+
+          [*parts.reject { |part| part == "nil" }, "nil"].join(" | ")
+        end
+
+        # A union's members over {UNION_BUDGET} besides `nil`, as the first {UNION_BUDGET}, a `…` and `nil` when it is a
+        # member, so an optional value never reads as non-optional (hover writes `nil` last too). Nil when the union is
+        # within the budget.
+        def shortened(parts)
+          others = parts.reject { |part| part == "nil" }
+          return nil if others.size <= UNION_BUDGET
+
+          [*others.first(UNION_BUDGET), "…", *("nil" if parts.include?("nil"))].join(" | ")
+        end
+
+        # A label over {LABEL_BUDGET} characters, cut with a `…` before its trailing `?`, `| nil` or `| nil)`, which
+        # stay: the cut never hides that the value can be nil.
+        def capped(label)
+          return label if label.length <= LABEL_BUDGET
+
+          tail = label[/(?:\?| \| nil\)?)\z/].to_s
+          "#{label[0, LABEL_BUDGET - tail.length - 1]}…#{tail}"
         end
 
         # Whether the type pins values rather than a class: a literal, a bounded integer or float range, or a type
@@ -467,11 +516,6 @@ module Rigor
           when Type::Refined, Type::Difference then value_precise?(type.base)
           else false
           end
-        end
-
-        def shorten_rbs(rendered)
-          parts = SigGen::InferredReturn.top_level_union_parts(rendered)
-          parts.size > UNION_BUDGET ? "#{parts.first(UNION_BUDGET).join(' | ')} | …" : rendered
         end
 
         # True when the type is `top` / `bot`, or carries a `Dynamic` anywhere: as itself, a union member or a type

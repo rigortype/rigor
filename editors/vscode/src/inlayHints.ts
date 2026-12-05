@@ -4,9 +4,11 @@
 // extension's). The kinds are specified in
 // `docs/internal-spec/language-server.md` § "Inlay hints".
 //
-// Every kind is off by default: the server answers each request by typing
-// the whole file, serially and without cancellation, so on a large file the
-// requests an editor sends on its own would hold hover and completion.
+// Every kind is on by default (#3493): the server keeps each open
+// document's scope index between requests, so the requests an editor sends
+// on its own (on open, after an edit, on scroll) re-type a file only after
+// it changed, and a request the editor cancels, or edits the document
+// behind, is answered without running.
 
 /** The kinds, as `rigor.inlayHints.<kind>` and the server spell them. */
 export const INLAY_HINT_KINDS = [
@@ -17,7 +19,7 @@ export const INLAY_HINT_KINDS = [
 ] as const;
 
 /** The default of every `rigor.inlayHints.<kind>` setting (package.json). */
-export const INLAY_HINT_DEFAULT = false;
+export const INLAY_HINT_DEFAULT = true;
 
 /** The part of `WorkspaceConfiguration` this module reads. */
 export interface KindReader {

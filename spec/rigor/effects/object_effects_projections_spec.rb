@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+# `InlayHintProvider::Collector::COPYING_CALLS` (#3493) is a projection too, and `require "rigor"` leaves the language
+# server out.
+require "rigor/language_server"
 
 # ADR-135 135-S1 (#3559) is neutral: every legacy selector list of the mutation seams became a projection of the
 # object-effects table, and each must answer what its constant held before. The values are pinned in

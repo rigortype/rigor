@@ -805,6 +805,18 @@ projections:
     of: [String]
     names: [+@, dup, clone]
     where: { result: [fresh] }
+  literal_copies:
+    constant: Rigor::LanguageServer::InlayHintProvider::Collector::COPYING_CALLS
+    why: >-
+      The calls an inlay hint reads through to a literal right-hand side (`+''`, `-'a'`, `[].dup`, #3493): each answers
+      its receiver or a copy of it, so the source already spells the type. A miss shows a hint the source spells.
+    of: [Array, Hash, String]
+    names: ["+@", "-@", dup]
+    only: { result: [self, fresh, fresh_parts] }
+    violations:
+      "-@": >-
+        String#-@ has no row yet. It answers the receiver when that is frozen and otherwise a frozen, deduplicated copy,
+        so its type is the receiver's.
   copies:
     constant: Rigor::Inference::CensusForeignBlock::COPIES
     of: [Array, Hash, Set, String]

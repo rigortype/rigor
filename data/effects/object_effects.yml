@@ -730,15 +730,18 @@ projections:
     only: { result: [self, self_block, fresh, fresh_parts] }
   receiver_results:
     constant: Rigor::Inference::CalleeWriteCensus::RECEIVER_RESULTS
-    why: The calls whose result may be their receiver, from #3540's identity oracle; a mutator's own widening reads it.
+    why: >-
+      The calls whose result may be their receiver, from #3540's identity oracle. A writer of Array, Hash, Set or String
+      is left out: its mutator table widens the receiver at the call.
     shape: groups
     of: [Array, Hash, Set, String]
     groups:
       always:
-        where: { receiver: [reads], result: [self] }
-        plus:
-          extend: Refuses a frozen receiver, so the identity oracle left it to the mutator tables; it has no widening of its own.
-          scrub!: Writes only an invalid byte, which #3540's samples never held; read as a reader there (135-S2).
+        sources:
+          - where: { receiver: [reads], result: [self] }
+          # A writer's alias through its result is left to its mutator table, which widens the receiver at the call;
+          # Kernel's self-returning writers (extend) have no table, so they are listed whatever they write.
+          - { of: [Kernel], own: true, where: { result: [self] } }
       with_block:
         where: { receiver: [reads], result: [self_block] }
         not: { result: [self] }

@@ -34,3 +34,11 @@ Rigor::Inference::MethodDispatcher::SelfSubstitute::TYPE_PRESERVING:
     why: >-
       Answers the receiver when it removed, and changes no element type. Neutral today: SelfSubstitute already kept
       the type arguments of a name outside the Array and Hash mutator lists that does not end in "!".
+Rigor::Inference::CalleeWriteCensus::RECEIVER_RESULTS:
+  - issue: 3719
+    at: [":always"]
+    removed: [":scrub!"]
+    why: >-
+      A String mutator, so StringMutation widens its receiver to String at the call and an alias through its result
+      has no fact left to stale; #3540's samples, which held no invalid byte, read it as a reader. extend stays, now
+      read off Kernel's own rows: Kernel has no mutator table to widen its receiver.

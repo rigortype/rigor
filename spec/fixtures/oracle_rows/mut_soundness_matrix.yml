@@ -2853,6 +2853,34 @@ rows:
       a << (ARGV.empty? ? nil : "b")
       a.delete_at(-1)
       dump_type(a.first)
+  - id: correction-3719-extend-result-alias
+    from: [3719]
+    group: correction
+    route: a store through the result of extend, which answers its receiver
+    note: "135-S2: extend stays a receiver result, now read off Kernel's own rows rather than a hand plus: row"
+    no_control: "a.extend floors a where it is extended (#3541), so the store through b moves nothing: the row pins that"
+    state: withheld(mutable-value-floor)
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    program: |
+      module Grow3719
+      end
+      a = [1]
+      b = a.extend(Grow3719)
+      b << "s"
+      dump_type(a.dup)
+  - id: correction-3719-scrub-result-alias
+    from: [3719]
+    group: correction
+    route: a store through the result of scrub!, which answers its receiver
+    note: "135-S2: scrub! leaves the receiver results; its own String widening floors s at the call"
+    no_control: "s.scrub! widens s to String itself, so the store through t moves nothing: the row pins that"
+    state: sound
+    dumps: ["String"]
+    program: |
+      s = +"ab"
+      t = s.scrub!
+      t << "Z"
+      dump_type(s.dup)
   - id: open-3457-probe-widens
     from: [3457]
     group: open-issue

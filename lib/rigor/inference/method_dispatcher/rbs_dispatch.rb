@@ -162,7 +162,7 @@ module Rigor
           override = ReturnTranslation.merged_return_type(method_definition, environment: context.environment)
           return override if override
 
-          args = context.args || []
+          args = selection_args(context)
           descriptor = [class_name, :singleton, NO_RECEIVER_ARGS]
           resolved = Resolved.for_return(method_definition, descriptor, context.receiver, NO_RECEIVER_TYPE_VARS,
                                          context, args, nil)
@@ -172,11 +172,19 @@ module Rigor
         class << self
           private
 
+          # Issue #1813 — the argument list overload selection reads: the call's own, with each splat of a known
+          # tuple spelled out ({SplatArity.tuple_expansion}). An interface member reads the call as given
+          # ({InterfaceShape.accepting} reads its shape off the call node).
+          def selection_args(context)
+            args = context.args || []
+            SplatArity.tuple_expansion(context.call_node, args, context.scope) || args
+          end
+
           # The tier reads `context`'s method name, block, environment, scope, call node and `public_only` as given;
           # the receiver, the argument list and the `self` override are passed on their own, since a union member, a
           # sequence's element and a nil argument list each replace them.
           def dispatch_for(context)
-            args = context.args || []
+            args = selection_args(context)
             receiver = context.receiver
             case receiver
             when Type::Union
@@ -253,7 +261,7 @@ module Rigor
             return nil unless descriptor
 
             class_name, kind, receiver_args = descriptor
-            return dispatch_interface(receiver, descriptor, args, context) if kind == :interface
+            return dispatch_interface(receiver, descriptor, context.args || [], context) if kind == :interface
 
             method_definition = MethodLookup.lookup_method(environment, class_name, kind, method_name, context.scope,
                                                            call_node: context.call_node)

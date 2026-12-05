@@ -1705,12 +1705,6 @@ module Rigor
         types if types.all? { |type| provably_not_hash?(type) }
       end
 
-      # Classes no instance of which is a `Hash`. A `Nominal` of any other class may be a `Hash` subclass.
-      NON_HASH_CLASSES = %w[
-        Integer Float Rational Complex String Symbol Array Range Regexp NilClass TrueClass FalseClass Proc
-      ].to_set.freeze
-      private_constant :NON_HASH_CLASSES
-
       # `*([1, 2])`'s array literal, or the node itself when it is not a parenthesised single expression.
       def unparenthesized(node)
         return node unless node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode)
@@ -1719,17 +1713,8 @@ module Rigor
         statements.size == 1 ? statements.first : node
       end
 
-      # Whether no value of `type` is a `Hash`. Anything this does not recognise answers false. A `Constant` never
-      # carries a `Hash` (it holds scalars only).
-      def provably_not_hash?(type)
-        case type
-        when Type::Constant, Type::Tuple, Type::IntegerRange then true
-        when Type::Nominal then NON_HASH_CLASSES.include?(type.class_name)
-        when Type::Union then type.members.all? { |member| provably_not_hash?(member) }
-        when Type::Refined, Type::Difference then provably_not_hash?(type.base)
-        else false
-        end
-      end
+      # {MethodDispatcher::ArgumentNodes.provably_not_hash?}, which overload selection asks of a splatted tuple too.
+      def provably_not_hash?(type) = MethodDispatcher::ArgumentNodes.provably_not_hash?(type)
 
       # The rungs below the dispatcher, for a call `MethodDispatcher` could not answer: {#call_result_type_for}
       # continues here, in the order of {CallLadder::RUNGS}.

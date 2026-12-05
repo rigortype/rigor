@@ -14,8 +14,9 @@ module Rigor
     # FactoryBot::Syntax::Methods`): a library's module, which adds nothing the project defines. The chain reads a
     # module RBS knows (`DefinerCandidates.opaque_chain?`).
     #
-    # `DefinerCandidates.object_extended` asks {.undeclared?} of every marked name; `References::ReverseAncestry` asks
-    # {.undeclared_spelling?} of every spelling its mixin scan read. One test, two readers of the same calls.
+    # `DefinerCandidates.object_extended` asks {.undeclared?} of every marked name, over the fold's census.
+    # `References::ReverseAncestry#alias_bound?` asks the same of every spelling its mixin scan read, over a census of
+    # every Ruby file of the corpus (`References::CorpusCensus`), which the definition lane does not read.
     module ObjectExtensions
       module_function
 
@@ -24,9 +25,6 @@ module Rigor
 
       # Whether the marked name `owner` may stand for any module.
       def undeclared?(scope, owner) = owner == UNNAMED || bound_path?(scope, owner)
-
-      # Whether the mixin scan's `spelling` may stand for any module: the census binds it or a namespace of it.
-      def undeclared_spelling?(scope, spelling) = bound_path?(scope, spelling)
 
       # Whether a constant write the census records binds `path` or one of its namespaces, as written or under a
       # namespace the write sits in (a write `NS::L` binds the spelling `L` read inside `NS`).

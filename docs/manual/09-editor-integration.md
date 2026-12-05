@@ -384,17 +384,19 @@ show which `def` it reaches. These are left out:
   tell (an RSpec `it` block, a DSL block);
 - a call on a class with a `method_missing` that may answer it, or that
   reaches the method on some subclasses and another `def` on others;
-- a call on a value a subclass may produce differently: `make.label`
-  or `x = make; x.label` where a subclass overrides `make`, or
-  `@item.label` where `@item = build` and a subclass overrides `build`,
-  or where a subclass assigns `@item`;
+- a call on a value that comes from `self` (`make.label`,
+  `x = make; x.label`, `send(:make).label`, `@item.label`) in a class
+  that has a subclass, an includer or an extender defining any method
+  or assigning any instance variable, since that subclass may hand back
+  something else; and `@item.label` where code anywhere in the project
+  sets `@item` from outside (`instance_variable_set`, `instance_eval`);
 - a call from outside the class to a private or protected method, which
   Ruby refuses (or hands to `method_missing`), a subclass's
   `private :name` included;
 - a call on a class whose ancestry Rigor cannot pin down: a module mixed
   in by a call it cannot follow (`[A, B].each { |k| k.include(M) }`,
   `obj.extend(M)`, or a module named through a constant alias such as
-  `L = M`), a superclass written as an expression (`class Sub < base`),
+  `L = M`, written in any file of the project), a superclass written as an expression (`class Sub < base`),
   a `remove_method`, a `class_eval` that writes the method;
 - a symbol, a string or a comment that names the method, and a word in
   a template or another text file.

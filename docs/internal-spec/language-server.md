@@ -852,12 +852,14 @@ extenders' class objects on the singleton side.
 `include`, `prepend` or `extend` whose receiver is neither a constant nor lexical `self` names it or has an
 argument that could be any module (`References::MixinScan`, which reads every Ruby file of the corpus). A literal
 that cannot be a module opens nothing, and a receiverless `include(...)` that is another call's argument (an
-RSpec matcher) is no mixin call. A spelling the constant census binds, or whose namespace it binds (a constant
-alias, `L = Loud`, `NS = Loud` read as `NS::Inner`), may be any module, and opens every module's includer set; so does
-an object extension the indexer marked under such a name or for an argument that names no constant (`M.dup`)
-(`Inference::ObjectExtensions`, which the candidate set reads too). A constant path the project neither declares nor
-writes (`config.include FactoryBot::Syntax::Methods`, `logger.extend(SomeGem::TaggedLogging)`) is a library's module
-and opens nothing. This is the one reader of that fact for references; the definition reader's
+RSpec matcher) is no mixin call. A spelling that a constant write anywhere in the corpus binds, or whose namespace
+one binds, may be any module, and opens every module's includer set (`ReverseAncestry#alias_bound?` over
+`References::CorpusCensus`, which reads every Ruby file of the corpus, the ones outside `paths:` included: `L = Loud`,
+`SomeGem::Helpers = Loud`, `NS = Loud` read as `NS::Inner`, a literal `const_set`; a `const_set` whose name is no
+literal binds every spelling). So does an object extension the indexer marked under such a name, or for an argument
+that names no constant (`M.dup`; `Inference::ObjectExtensions`, which the candidate set reads over the fold's census).
+A constant path the project neither declares nor writes (`config.include FactoryBot::Syntax::Methods`,
+`logger.extend(SomeGem::TaggedLogging)`) is a library's module and opens nothing. This is the one reader of that fact for references; the definition reader's
 unnamed and object-extended modules agree with it on the definition fixtures `h5`, `h6`, `h7`, `h7b` and `ty2`.
 
 | Row | Verdict |
@@ -878,7 +880,7 @@ decides:
 | --- | --- |
 | `self` is unknown and the receiver reads it: an implicit or explicit `self` or a chain from one, at the top level or in a block whose `self` the engine does not model | `site.unknown-self` |
 | The receiver's type has a `Dynamic` or `top` member | `site.untyped-receiver` |
-| The receiver is a lower bound: rooted at an inferred parameter; or a value it may hold (`References::ValueSources`: the whole receiver expression, parentheses, `begin`, the rescue modifier, `if`, the ternary, `&&` and `||` included; a local followed to every write of it in its `def` or body, a parameter default and a block parameter's call included; an instance variable to every write of it in the bodies of `self`'s class and its project ancestors) holds a call that some entry of a project descendant's chain ahead of that call's receiver class may answer (`make.label`, `x = make; x.label`, `@item = build` read as `@item.label`, where a subclass's `make` or `build`, or a module a subclass mixes in, returns another class; a library module answers unless RBS knows it and it lacks the name; an extender's copy of the module's own def is not an override), or, where that class cannot be typed, a call of a name the project defines anywhere; or an instance variable such an entry of a descendant of `self`'s class may write (a project entry's declaring bodies are read; a library module may write any unless RBS knows it); or a read no write can be followed to (a class or global variable, `yield`, a local no write binds, an instance variable an `attr_writer`, `attr_accessor` or `instance_variable_set` may write, a body that cannot be read as the fold read it) | `site.lower-bound-receiver` |
+| The receiver is a lower bound: rooted at an inferred parameter; or a value it may hold (`References::ValueSources`: the whole receiver expression, parentheses, `begin`, the rescue modifier, `if`, the ternary, `&&` and `||` included, a local followed to every write of it in its `def` or body) comes from `self` (a receiverless or `self.` call, a `send`, `public_send`, `__send__` or `method(...)` on `self` included, or an instance variable read) while `self`'s class or module has a project descendant, includer or extender that defines any method or writes any instance variable, or a library module RBS does not know ahead of it, or is a module whose includer set is open (`ReceiverReads#self_open?`); or reads an instance variable that code anywhere in the corpus may write on another object (`instance_variable_set`, an `instance_eval` or `instance_exec` block; a computed name, or an `instance_eval` of a string, makes every one so); or holds a call on another receiver that some entry of a project descendant's chain ahead of its class may answer (a library module answers unless RBS knows it and it lacks the name; an extender's copy of the module's own def is not an override), or, on an untyped receiver, a call of a name the project defines anywhere; or holds a class or global variable or `yield` | `site.lower-bound-receiver` |
 | A plugin's `dynamic_return` answered the call | `site.plugin-answered` |
 | The receiver is rooted at a local a loop, block or lambda of the same `def` writes | `site.fragile-flow` |
 | The type names no class (an intersection, a carrier with no arm), or an instance of `Object`, `BasicObject` or `Kernel` | `site.unresolved-class` |
@@ -901,8 +903,7 @@ tables hold as contested is not closed.
 *Known limits.* References read no reflective spelling ([ADR-132](../adr/132-reflective-call-view.md) is R5b's): a
 method a computed `define_method` overrides still reads as the family's, and a computed `send` is no row. A receiver
 whose type a descendant's override of a method outside the receiver chain changes (a value passed in from such a
-call into a parameter, or an instance variable another object writes through `instance_variable_set`) is not read as
-a lower bound.
+call into a parameter) is not read as a lower bound.
 
 *Implementation:* `Rigor::LanguageServer::ReferencesProvider`, `Rigor::References::Ledger` (`Family`,
 `ReverseAncestry`, `MixinScan`, `Lookups`, `VerdictRules`, `ReceiverReads`, `FileSites`, `ReceiverClasses`),

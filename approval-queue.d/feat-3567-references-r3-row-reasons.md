@@ -47,6 +47,14 @@ override produces (`make.label` where a subclass's `make` returns another class)
   `(make).label` and an ivar written from an overridden `build` still bound (x1, x2, x4); the coordinator aligned the
   reading with #3701's: follow the value, downgrade where any written value holds a call a project descendant,
   includer or extender may override, and downgrade too where a read cannot be followed and the receiver is typed.
+  The third review found the same class again in new spellings (wrapper hops, `send` on `self`, an ivar another
+  object writes), as each round before it had. The coordinator replaced the precision with a coarse rule: a value
+  that may come from `self` (a receiverless or `self.` call, `send`/`public_send`/`__send__`, `method(...).call`, an
+  ivar read, through any local, wrapper or self-method hop) is a lower bound wherever `self`'s class or module has any
+  project descendant, includer or extender that defines any method or writes any ivar; an ivar that
+  `instance_variable_set` or an `instance_eval`/`instance_exec` block anywhere in the corpus writes is one too (a
+  computed name, every ivar). The precise checks on other receivers stay, so the rule is a superset of the earlier
+  rounds'; following an ivar's writes is gone.
 - **Visibility.** The target's own visibility (the fix round), or the first entry for the name along the receiver's
   chain. The second review found a subclass's `private :label`, with no def of its own, read as public (v1); Ruby's
   ZSUPER method entry is that first entry, so it is read.

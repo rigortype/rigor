@@ -5,25 +5,17 @@ require "prism"
 
 module Rigor
   module References
-    # ADR-136 WD3 — the writes of an instance variable in the bodies that declare a class or module, for
-    # {ValueSources}: each write's value with the node holding its locals (the `def` it sits in, or the body), or
-    # {UNKNOWN} where a body may write it by a name no literal fixes (`instance_variable_set`), lets any caller write
-    # it (`attr_writer`, `attr_accessor`), or cannot be read as the fold read it. The bodies are
-    # `Reflection::DefinitionSites#header_sites`, parsed from bytes whose digest the site carries.
-    #
-    # Two readings are guards today: an attribute writer (the engine types an `attr_writer` or `attr_accessor`
-    # ivar as untyped, which the verdict reads first) and a multiple assignment's right-hand side (the engine types
-    # such an ivar as no class).
+    # ADR-136 WD3 — whether the bodies that declare a class or module write any instance variable, for
+    # {ReceiverReads#self_open?}: an ivar write of any name, an `instance_variable_set` or an attribute writer
+    # (`attr_writer`, `attr_accessor`). A body that cannot be read as the fold read it counts as writing one. The
+    # bodies are `Reflection::DefinitionSites#header_sites`, parsed from bytes whose digest the site carries; a nested
+    # class or module body is another class's.
     class IvarWrites
-      UNKNOWN = :unknown
       WRITES = [
         Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode,
-        Prism::InstanceVariableAndWriteNode
+        Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode
       ].freeze
-      # Calls that write an instance variable by a name no literal need fix.
-      SETTERS = %i[instance_variable_set instance_variables_set remove_instance_variable].freeze
-      # Macros that let any caller write the instance variable of a name they list.
-      WRITER_MACROS = %i[attr_writer attr_accessor].freeze
+      WRITER_CALLS = %i[instance_variable_set attr_writer attr_accessor].freeze
 
       def initialize(sites)
         @sites = sites
@@ -31,72 +23,33 @@ module Rigor
         @trees = {}
       end
 
-      # `[[value, root]…]` for every write of `ivar` in the bodies that declare `owner`, or {UNKNOWN}.
-      def of(owner, ivar) = @found.fetch([owner, ivar]) { @found[[owner, ivar]] = read(owner, ivar) }
+      # Whether a body declaring `owner` writes an instance variable.
+      def any?(owner) = @found.fetch(owner) { @found[owner] = read(owner) }
 
       private
 
-      def read(owner, ivar)
+      def read(owner)
         found = @sites.header_sites(owner)
-        return UNKNOWN unless found.whole?
+        return true unless found.whole?
 
-        writes = []
-        found.sites.each do |site|
+        found.sites.any? do |site|
           tree = tree_of(site)
           body = tree && node_spanning(tree, *site.range)
-          return UNKNOWN if body.nil? || collect(body, ivar, writes) == UNKNOWN
+          body.nil? || writes?(body)
         end
-        writes
       end
 
-      def collect(body, ivar, writes)
-        stack = [[body, body]]
+      def writes?(body)
+        stack = [body]
         until stack.empty?
-          node, root = stack.pop
+          node = stack.pop
           next if !node.equal?(body) && (node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode))
-          return UNKNOWN if unseen?(node, ivar)
+          return true if WRITES.any? { |kind| node.is_a?(kind) }
+          return true if node.is_a?(Prism::CallNode) && WRITER_CALLS.include?(node.name)
 
-          value = value_of(node, ivar)
-          writes << [value, root] if value
-          inner = node.is_a?(Prism::DefNode) ? node : root
-          node.compact_child_nodes.each { |child| stack << [child, inner] }
+          stack.concat(node.compact_child_nodes)
         end
-        writes
-      end
-
-      def value_of(node, ivar)
-        case node
-        when *WRITES then node.name == ivar ? node.value : nil
-        when Prism::MultiWriteNode then if targets([*node.lefts, node.rest,
-                                                    *node.rights]).include?(ivar)
-                                          node.value
-                                        end
-        when Prism::ForNode then targets(node.index).include?(ivar) ? node.collection : nil
-        end
-      end
-
-      def unseen?(node, ivar)
-        return false unless node.is_a?(Prism::CallNode)
-        return true if SETTERS.include?(node.name)
-        return false unless WRITER_MACROS.include?(node.name) && node.receiver.nil?
-
-        attribute = ivar.to_s.delete_prefix("@")
-        (node.arguments&.arguments || []).any? do |argument|
-          !(argument.is_a?(Prism::SymbolNode) || argument.is_a?(Prism::StringNode)) || argument.unescaped == attribute
-        end
-      end
-
-      def targets(node)
-        names = []
-        stack = node.is_a?(Array) ? node.dup : [node]
-        until stack.empty?
-          current = stack.pop
-          next if current.nil?
-
-          names << current.name if current.is_a?(Prism::InstanceVariableTargetNode)
-          stack.concat(current.compact_child_nodes)
-        end
-        names
+        false
       end
 
       # The tree of a declaring file, parsed from the bytes whose digest the site carries; nil when the file's bytes

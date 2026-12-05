@@ -82,6 +82,52 @@ RSpec.describe Rigor::References::MixinScan do
     end
   end
 
+  describe "the corpus census" do
+    it "binds each constant a write or a literal const_set names, as written and under its headers" do
+      census = scan(<<~RUBY).census
+        L = Loud
+        module NS
+          class Inner
+            M ||= Loud
+            Object.const_set(:K, Loud)
+            const_set("J", Loud)
+          end
+          SomeGem::Helpers = Loud
+          ::Top = Loud
+        end
+        obj::Loose = Loud
+      RUBY
+
+      expect(census.constants).to contain_exactly(
+        "L", "M", "NS::M", "NS::Inner::M", "K", "J", "NS::J", "NS::Inner::J",
+        "SomeGem::Helpers", "NS::SomeGem::Helpers", "Top"
+      )
+      expect([census.loose, census.constants_anywhere]).to eq([["Loose"], false])
+    end
+
+    it "binds anything for a const_set whose name is no literal" do
+      expect(scan("Object.const_set(name, Loud)\n").census.constants_anywhere).to be(true)
+    end
+
+    it "lists the ivars another object's code may write, and any for a computed name or an evaluated string" do
+      census = scan(<<~RUBY).census
+        box.instance_variable_set(:@item, 1)
+        box.instance_eval { @held = 1; def x = (@not_this = 1) }
+        box.instance_exec(1) { |v| @other = v }
+      RUBY
+
+      expect([census.ivars, census.ivars_anywhere]).to eq([%i[@item @held @other], false])
+      expect(scan("box.instance_variable_set(name, 1)\n").census.ivars_anywhere).to be(true)
+      expect(scan("box.instance_eval('@x = 1')\n").census.ivars_anywhere).to be(true)
+    end
+
+    it "is anything for a file that does not parse and may write" do
+      census = scan("L = (\n").census
+
+      expect([census.constants_anywhere, census.ivars_anywhere]).to eq([true, true])
+    end
+  end
+
   it "reads a spelling as every module whose name ends in it" do
     expect(%w[Overrides Installer::Overrides Other::Overrides XOverrides].select do |name|
       described_class.names?("Overrides", name)

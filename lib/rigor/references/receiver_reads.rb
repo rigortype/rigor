@@ -5,6 +5,7 @@ require "prism"
 require_relative "receiver_classes"
 require_relative "lookups"
 require_relative "value_sources"
+require_relative "ivar_writes"
 
 module Rigor
   module References
@@ -32,7 +33,10 @@ module Rigor
         @scope = scope
         @ancestry = ancestry
         @below = {}
-        @sources = ValueSources.new(reads: self, scope: scope, sites: sites, ancestry: ancestry)
+        @active = {}
+        @open = {}
+        @ivar_bodies = IvarWrites.new(sites)
+        @sources = ValueSources.new(reads: self, scope: scope, ancestry: ancestry)
       end
 
       # Whether the receiver's value, read in `frame` ({ValueSources::Frame}), may be a lower bound of what runs.
@@ -43,11 +47,14 @@ module Rigor
         below_any?([owner, side], [:call, name]) { |entry, modules| entry_defines?(entry, name, modules) }
       end
 
-      # Whether code that runs only on some project descendant of `upto` may write `ivar`.
-      def ivar_written_below?(upto, ivar)
-        below_any?(upto, [:ivar, ivar]) do |entry, _modules|
-          entry.external? ? !library_known?(entry) : @sources.ivar_writes(entry.name, ivar) != []
-        end
+      # Whether `self`'s class or module, any of `sides` (nil when unknown), has a project descendant, includer or
+      # extender that may change what a self call or an instance variable gives: one whose chain, ahead of it, holds
+      # a project entry that defines any method or writes any instance variable, or a library module RBS does not
+      # know; or a module whose includer set is open.
+      def self_open?(sides)
+        return true unless sides.is_a?(Array)
+
+        sides.any? { |side| @open.fetch(side) { @open[side] = side_open?(*side) } }
       end
 
       # The landing a call site whose receiver is `side` reaches, given the visibility Ruby's lookup meets first.
@@ -86,9 +93,11 @@ module Rigor
         nil
       end
 
+      INSTANCE_KINDS = [:instance, Scope::DiscoveryIndex::METHOD_KIND_BOTH].freeze
+      SINGLETON_KINDS = [:singleton, Scope::DiscoveryIndex::METHOD_KIND_BOTH].freeze
       ABSENT = Lookups::Landing.new(kind: :absent, target: nil, reason: nil)
       UNSURE = Lookups::Landing.new(kind: :unsure, target: nil, reason: "surface.incomplete-hierarchy")
-      private_constant :ABSENT, :UNSURE
+      private_constant :ABSENT, :UNSURE, :INSTANCE_KINDS, :SINGLETON_KINDS
 
       private
 
@@ -101,6 +110,41 @@ module Rigor
           memo = [below, upto, key]
           @below.fetch(memo) { @below[memo] = ahead_of?(below, upto, &) }
         end
+      end
+
+      def side_open?(owner, side)
+        return true if side == :instance && @ancestry.module?(owner) && @ancestry.open?(owner)
+
+        below_any?([owner, side], [:active]) do |entry, modules|
+          entry.external? ? !library_known?(entry) : active?(entry, modules)
+        end
+      end
+
+      # Whether a project chain entry defines a method of its own or writes an instance variable.
+      def active?(entry, modules)
+        @active.fetch([entry.name, entry.side, modules]) do
+          @active[[entry.name, entry.side, modules]] = defines_any?(entry, modules) || @ivar_bodies.any?(entry.name)
+        end
+      end
+
+      # The extend fold copies an extended module's instance methods onto the extender's singleton side: a singleton
+      # method that a module of the chain defines, with no def of the extender's own, is that module's.
+      def defines_any?(entry, modules)
+        singleton = entry.side == :singleton
+        kinds = singleton ? SINGLETON_KINDS : INSTANCE_KINDS
+        names = (@scope.discovered_methods[entry.name] || {}).filter_map { |name, kind| name if kinds.include?(kind) }
+        nodes = singleton ? @scope.discovered_singleton_def_nodes : @scope.discovered_def_nodes
+        names |= (nodes[entry.name] || {}).keys
+        return !names.empty? unless singleton
+
+        names.any? { |name| own_singleton?(entry.name, name, modules) }
+      end
+
+      def own_singleton?(owner, name, modules)
+        found = @scope.singleton_def_for(owner, name)
+        return modules.none? { |module_name| @scope.user_def_for(module_name, name).equal?(found) } if found
+
+        modules.none? { |module_name| @scope.discovered_method?(module_name, name, :instance) }
       end
 
       def ahead_of?(below, upto)

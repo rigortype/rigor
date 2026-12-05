@@ -169,20 +169,55 @@ RSpec.describe Rigor::References::Ledger do
       expect(call_at("main.rb", 3)).to eq([:call, :unresolved, "site.lower-bound-receiver"])
     end
 
-    it "keeps a receiver bound where no descendant overrides the call or writes the ivar" do
-      project("main.rb" => <<~RUBY)
-        class Factory
-          def make = Item.new
-          def show = make.label
-          def initialize = @item = Item.new
-          def held = @item.label
-        end
-        class SubFactory < Factory
-          def other = 1
-        end
-      RUBY
+    # The review's coarse rule: a value from `self` is a lower bound wherever any project descendant, includer or
+    # extender of `self`'s class defines a method or writes an ivar, whatever it defines.
+    describe "a receiver whose value may come from self (the coarse rule)" do
+      let(:factory) do
+        <<~RUBY
+          class Box
+            def initialize(value) = @value = value
+            def value = @value
+          end
+          class Factory
+            def make = Item.new
+            def wrap(x) = x
+            def initialize = @item = Item.new
+            def x1 = (x = make; x.label)
+            def x2 = (make).label
+            def x4 = @item.label
+            def x8 = wrap(make).label
+            def x9 = [make].first.label
+            def x10 = method(:make).call.label
+            def x11 = Box.new(make).value.label
+            def x12 = send(:make).label
+            def x12b = public_send(:make).label
+            def x13 = self.make.label
+            def plain = make.label
+          end
+        RUBY
+      end
 
-      expect([3, 5].map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
+      # x10 and x11 type as untyped today, which the verdict reads first; every shape stays unresolved.
+      it "names site.lower-bound-receiver for each where a subclass defines any method" do
+        project("main.rb" => "#{factory}class SubFactory < Factory\n  def unrelated = 1\nend\n")
+
+        expect([*9..13, *16..19].map { |line| call_at("main.rb", line) })
+          .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
+        expect([14, 15].map { |line| call_at("main.rb", line) })
+          .to all(eq([:call, :unresolved, "site.untyped-receiver"]))
+      end
+
+      it "keeps each bound where no descendant, includer or extender defines a method or writes an ivar" do
+        project("main.rb" => "#{factory}class SubFactory < Factory\nend\n")
+
+        expect([*9..13, *16..19].map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
+      end
+
+      it "keeps make.label bound for a class with no descendant (the control)" do
+        project("main.rb" => factory)
+
+        expect(call_at("main.rb", 19)).to eq([:call, :bound, nil])
+      end
     end
 
     it "names site.lower-bound-receiver where a module a subclass mixes in overrides the call or writes the ivar" do
@@ -318,18 +353,33 @@ RSpec.describe Rigor::References::Ledger do
       end
     end
 
-    it "names site.lower-bound-receiver for an ivar a computed name may write, and for a typed global" do
-      project("main.rb" => <<~RUBY)
-        class Till
-          def initialize = (@item = Item.new; instance_variable_set(:@other, 1))
-          def show = @item.label
-        end
-        $item = Item.new
-        def global_label = $item.label
-      RUBY
+    describe "an ivar code elsewhere in the corpus may write (iv1, iv2)" do
+      let(:till) { "class Till\n  def initialize = @item = Item.new\n  def show = @item.label\nend\n" }
 
-      expect([3, 6].map { |line| call_at("main.rb", line) })
-        .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
+      {
+        "instance_variable_set (iv1)" => "Till.new.instance_variable_set(:@item, Object.new)\n",
+        "an instance_eval block (iv2)" => "Till.new.instance_eval { @item = Object.new }\n",
+        "an instance_exec block" => "Till.new.instance_exec { @item = Object.new }\n",
+        "an instance_variable_set of a computed name" => "def poke(name) = Till.new.instance_variable_set(name, 1)\n"
+      }.each do |shape, source|
+        it "names site.lower-bound-receiver for an ivar #{shape} may write, from a file outside paths:" do
+          project({ "main.rb" => till, "spec/till_spec.rb" => source }, fold: %w[item.rb main.rb])
+
+          expect(call_at("main.rb", 3)).to eq([:call, :unresolved, "site.lower-bound-receiver"])
+        end
+      end
+
+      it "keeps an ivar bound that no code elsewhere writes by name" do
+        project("main.rb" => till, "spec/till_spec.rb" => "Till.new.instance_variable_set(:@other, 1)\n")
+
+        expect(call_at("main.rb", 3)).to eq([:call, :bound, nil])
+      end
+    end
+
+    it "names site.lower-bound-receiver for a typed global" do
+      project("main.rb" => "$item = Item.new\ndef global_label = $item.label\n")
+
+      expect(call_at("main.rb", 2)).to eq([:call, :unresolved, "site.lower-bound-receiver"])
     end
 
     it "keeps an ivar bound whose write is a constant's call, though the project defines that name elsewhere" do
@@ -643,6 +693,28 @@ RSpec.describe Rigor::References::Ledger do
       SPEC
 
       expect(call_at("main.rb", 7)).to eq([:call, :bound, nil])
+    end
+
+    describe "a constant alias written outside paths: (b2, b4)" do
+      let(:loud) { "module Loud\n  def label = 1\nend\n" }
+
+      {
+        "a constant write (b2)" => ["L = Loud\n", "[Item].each { |k| k.include(L) }\nItem.new.label\n"],
+        "a write into a library's namespace (b2)" =>
+          ["SomeGem::Helpers = Loud\n", "RSpec.configure { |c| c.include SomeGem::Helpers }\nItem.new.label\n"],
+        "a literal const_set (b4)" =>
+          ["Object.const_set(:L2, Loud)\n", "[Item].each { |k| k.include(L2) }\nItem.new.label\n"],
+        "a const_set of a computed name (b4)" =>
+          ["def alias_as(name) = Object.const_set(name, Loud)\n",
+           "RSpec.configure { |c| c.include FactoryBot::Syntax::Methods }\nItem.new.label\n"]
+      }.each do |shape, (initializer, use)|
+        it "reads a mixin of #{shape} as any module, so no call is bound" do
+          project({ "main.rb" => loud + use, "config/initializers/alias.rb" => initializer },
+                  fold: %w[item.rb main.rb])
+
+          expect(call_at("main.rb", 5)).to eq([:call, :unresolved, "surface.incomplete-hierarchy"])
+        end
+      end
     end
 
     it "proves no def on Object, Kernel or BasicObject outside the family, every class's ancestors" do

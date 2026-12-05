@@ -36,8 +36,11 @@ edits, is read. The issue names the cursor targets only as "the definer under th
 - **When the message is sent.** Once per symbol and token (the first push: alternating families re-toast, and a file
   outside `paths:` the token does not cover never re-toasts), once per family, token and set of counts (the fix
   round), or once per family and token. The second review (m-B) found the counts re-toast a repeated request only
-  because the deadline cut it at another file; the coordinator chose family and token. A refusal is shown too, as
-  a short message naming its reason (review of #3697, m3).
+  because the deadline cut it at another file; the coordinator chose family and token. The trade-off, which the
+  coordinator kept in the third review: a request whose counts moved in the same world (a file outside `paths:`
+  the token does not cover saved, or the deadline cutting it elsewhere) shows no new message; the log carries the
+  current counts on every request. A refusal is shown too, as a short message naming its reason (review of #3697,
+  m3).
 
 ## Decision
 

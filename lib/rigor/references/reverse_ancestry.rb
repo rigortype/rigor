@@ -25,6 +25,7 @@ module Rigor
       def initialize(scope, mixins)
         @scope = scope
         @opened = mixins.flat_map(&:opened).uniq
+        read_census(mixins.map(&:census))
         @anywhere = mixins.any? { |found| !found.anywhere.empty? } || any_module?
         @descendants = Hash.new { |hash, key| hash[key] = Set.new }
         @truncated = false
@@ -36,6 +37,24 @@ module Rigor
 
       # True when some chain was cut at its budget: a descendant may sit past the cut, so the sets above may miss one.
       def truncated? = @truncated
+
+      # Whether a constant write anywhere in the corpus ({CorpusCensus}) may bind `path` or one of its namespaces, as
+      # written or under a namespace the write sits in. A `const_set` whose name is no literal binds anything.
+      def alias_bound?(path)
+        return true if @constants_anywhere
+
+        segments = path.split("::")
+        (1..segments.size).any? do |count|
+          prefix = segments.first(count).join("::")
+          last = segments[count - 1]
+          @loose.include?(last) ||
+            @constants.fetch(last, EMPTY_NAMES).any? { |bound| bound == prefix || bound.end_with?("::#{prefix}") }
+        end
+      end
+
+      # Whether code anywhere in the corpus may write the instance variable `name` on another object
+      # (`instance_variable_set`, an `instance_eval` or `instance_exec` block).
+      def ivar_unknown?(name) = @ivars_anywhere || @ivars.include?(name)
 
       # Whether `name` is a module the project declares.
       def module?(name)
@@ -81,19 +100,36 @@ module Rigor
       end
 
       EMPTY = Set.new.freeze
-      private_constant :EMPTY
+      EMPTY_NAMES = [].freeze
+      private_constant :EMPTY, :EMPTY_NAMES
 
       private
 
-      # A mixin may add any module: some spelling a mixin call off a constant and off lexical `self` names is one the
-      # constant census binds, or a namespace of it is (a constant alias), or an object extension the indexer marked
-      # is (`Inference::DefinerCandidates.extension_of_any_module?`, the candidate set's reader). A spelling of a
-      # constant path the project neither declares nor writes (`config.include FactoryBot::Syntax::Methods`) is a
-      # library's module: it opens nothing. The second test is a guard beside the first: the scan reads every Ruby
-      # file of the corpus, the indexer the configured ones, so every call the indexer marks the scan has read.
+      # A mixin may add any module: some spelling a mixin call off a constant and off lexical `self` names is one a
+      # constant write anywhere in the corpus binds, or a namespace of it is ({#alias_bound?}: a constant alias, in a
+      # file outside `paths:` too), or an object extension the indexer marked is (the fold's census, read by
+      # `Inference::DefinerCandidates.extension_of_any_module?`, or the corpus's). A spelling of a constant path the
+      # project neither declares nor writes (`config.include FactoryBot::Syntax::Methods`) is a library's module: it
+      # opens nothing. The fold's census is a guard beside the corpus's: the corpus holds every file the fold reads.
       def any_module?
-        @opened.any? { |spelling| Inference::ObjectExtensions.undeclared_spelling?(@scope, spelling) } ||
+        @opened.any? { |spelling| alias_bound?(spelling) } || marked_names.any? { |name| alias_bound?(name) } ||
           Inference::DefinerCandidates.extension_of_any_module?(@scope)
+      end
+
+      # The names the indexer marked object-extended.
+      def marked_names
+        @scope.discovered_parameter_envelopes.filter_map do |owner, bucket|
+          owner if bucket.key?(Scope::DiscoveryIndex::ENVELOPE_OBJECT_EXTENDED_MARK)
+        end
+      end
+
+      def read_census(facts)
+        @constants = Hash.new { |hash, key| hash[key] = [] }
+        facts.each { |found| found.constants.each { |name| @constants[name.split("::").last] << name } }
+        @loose = facts.flat_map(&:loose).to_set
+        @constants_anywhere = facts.any?(&:constants_anywhere)
+        @ivars = facts.flat_map(&:ivars).to_set
+        @ivars_anywhere = facts.any?(&:ivars_anywhere)
       end
 
       def invert

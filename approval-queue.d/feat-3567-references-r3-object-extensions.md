@@ -31,14 +31,19 @@ anywhere, and the indexer's mark is read the same way.
   in a method body, or a `config.include FactoryBot::Syntax::Methods` in a spec helper, then opened every name of
   the project; the coordinator ruled that such a name opens only when the project could own it: a constant the
   census binds, or whose namespace it binds. A constant path the project neither declares nor writes is a
-  library's module and opens nothing project-side.
+  library's module and opens nothing project-side. The third review found that narrowing reopened S1 for aliases
+  the fold's census cannot see (b2, an alias in `config/initializers` outside `paths:`; b4, `const_set`); the
+  coordinator ruled that references read a census of every Ruby file of the corpus (`References::CorpusCensus`, in
+  the mixin scan's parse): constant writes, literal `const_set` calls, and a `const_set` whose name is no literal
+  binding anything.
 
 ## Decision
 
 Mark outside method bodies; read a marked name the census binds, or one of whose namespaces it binds, or the
 indexer's `?` for an argument that names no constant, as any module (`Inference::ObjectExtensions`, which
-`References::ReverseAncestry` reads for its mixin scan's spellings too). A constant alias the census does not see
-(one written in a file the fold does not read) is not read as one. On the definition witness six residuals (`extend_in_a_block`,
+`References::ReverseAncestry` reads over the corpus census for its mixin scan's spellings). The definition lane reads
+the fold's census only: an alias written outside `paths:` and mixed in there leaves its candidate set closed, and the
+references ledger, which reads the corpus, keeps such calls unresolved. On the definition witness six residuals (`extend_in_a_block`,
 `extend_in_a_lambda`, `extend_in_define_method`, `prepend_in_a_lambda`, `prepend_through_const_get`,
 `hook_from_an_iterator`; the first five were closed and wrong) now hold Ruby's owner, and three concern fixtures included on a local or through an
 iterator or `const_get` now answer `null` (`site_unrecoverable`) instead of a list: a wrong single answer became

@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../source/constant_path"
 require_relative "../source/reflective_call"
+require_relative "corpus_census"
 
 module Rigor
   module References
@@ -22,6 +23,9 @@ module Rigor
     # call: a may-reading, so a wrong reading only opens more. One shape is read as no mixin call: a receiverless
     # `include(...)` whose value is another call's argument, `expect(x).to include(y)` (an RSpec matcher;
     # `Module#include` returns its receiver and is not written as an argument).
+    #
+    # The same parse reads the file's {CorpusCensus}: the constants it may rebind and the instance variables it may
+    # write on another object.
     module MixinScan
       MIXERS = %i[include prepend extend].freeze
 
@@ -41,9 +45,15 @@ module Rigor
       ].freeze
 
       # What one file opens: `opened`, the constant spellings (as written, `::` stripped) a mixin call off lexical
-      # `self` names; `anywhere`, the byte offsets of the mixin calls with an argument that could be any module.
-      Found = Data.define(:opened, :anywhere)
+      # `self` names; `anywhere`, the byte offsets of the mixin calls with an argument that could be any module;
+      # `census`, its {CorpusCensus::Facts}.
+      Found = Data.define(:opened, :anywhere, :census) do
+        def initialize(census: CorpusCensus::NOTHING, **) = super
+      end
       NOTHING = Found.new(opened: [].freeze, anywhere: [].freeze)
+      # The census of a file that does not parse: it may rebind any constant and write any ivar.
+      UNPARSED_CENSUS = CorpusCensus::Facts.new(constants: [].freeze, loose: [].freeze, constants_anywhere: true,
+                                                ivars: [].freeze, ivars_anywhere: true)
 
       # A byte test no file that mixes in can fail.
       PREFILTER = /(?<![A-Za-z0-9_])(?:include|prepend|extend)(?![A-Za-z0-9_])/n
@@ -55,16 +65,24 @@ module Rigor
 
       # @param bytes — one Ruby file's bytes.
       def scan(bytes, ruby_version: nil)
-        return NOTHING unless PREFILTER.match?(bytes.b)
+        mixes = PREFILTER.match?(bytes.b)
+        writes = CorpusCensus.prefilter?(bytes.b)
+        return NOTHING unless mixes || writes
 
         options = ruby_version ? { version: ruby_version } : {}
         result = Prism.parse(bytes, **options)
-        # A file that does not parse cannot be read for its mixin calls: it may hold any of them.
-        return Found.new(opened: [].freeze, anywhere: [0].freeze) if result.failure?
+        # A file that does not parse cannot be read for its mixin calls or its writes: it may hold any of them.
+        if result.failure?
+          return Found.new(opened: [].freeze, anywhere: mixes ? [0].freeze : [].freeze,
+                           census: writes ? UNPARSED_CENSUS : CorpusCensus::NOTHING)
+        end
+
+        census = writes ? CorpusCensus.scan(result.value) : CorpusCensus::NOTHING
+        return Found.new(opened: [].freeze, anywhere: [].freeze, census: census) unless mixes
 
         walk = Walk.new([:program], [], [])
         visit(result.value, walk, false)
-        Found.new(opened: walk.opened.uniq.freeze, anywhere: walk.anywhere.freeze)
+        Found.new(opened: walk.opened.uniq.freeze, anywhere: walk.anywhere.freeze, census: census)
       end
 
       # Whether `spelling` (as {Found#opened} spells it) can name the module `name`: the spelling is the name, or its

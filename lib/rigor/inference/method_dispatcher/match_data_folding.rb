@@ -50,6 +50,9 @@ module Rigor
 
           scope = context.scope
           return nil if scope.nil?
+
+          key = group_key(context)
+          return group_read(context.call_node, key, scope) unless key.nil?
           return nil unless last_match_read?(context.call_node, scope)
           return nil unless RegexpFolding.proven_match?(scope.global(:$~))
 
@@ -60,6 +63,53 @@ module Rigor
           return nil if indices.nil?
 
           Type::Combinator.tuple_of(*indices.map { |index| slot_type(index, scope) })
+        end
+
+        # Issue #3735 — the group a one-argument `[]` reads: a constant Integer index or a constant String or Symbol
+        # name, or nil for any other call.
+        def group_key(context)
+          return nil unless context.method_name == :[] && context.args.size == 1
+
+          key = constant_value(context.args.first)
+          key if key.is_a?(Integer) || key.is_a?(String) || key.is_a?(Symbol)
+        end
+
+        # Issue #3735 — `match[key]` for one group, where the engine knows which groups the match sets: on the frame's
+        # proven match (`$~[key]`, `Regexp.last_match[key]`), through the `$N` and named-group slots the match edge
+        # binds ({RegexpFolding.frame_group_set?}); on a local bound to `str.match(re)`, through the construction facts
+        # the write recorded (`RegexMatch.match_call_facts`). Index 0, the whole match, is a `String`; a group the
+        # match sets on every match is a `String`; any other index or name is `String?`, as Ruby gives nil for a group
+        # that did not take part, an index past the last group and a negative index past the first. Anywhere else the
+        # call defers to RBS.
+        def group_read(call_node, key, scope)
+          set = group_set_reader(call_node, scope)
+          return nil if set.nil?
+          return Type::Combinator.nominal_of("String") if key.is_a?(Integer) && key.zero?
+
+          RegexpFolding.group_type((!key.is_a?(Integer) || key.positive?) && set.call(key))
+        end
+
+        # A reader of whether the match `call_node`'s receiver holds sets a group on every match, or nil when the
+        # engine does not know the groups of that match.
+        def group_set_reader(call_node, scope)
+          if last_match_read?(call_node, scope)
+            return nil unless RegexpFolding.proven_match?(scope.global(:$~))
+
+            return ->(group) { RegexpFolding.frame_group_set?(group, scope) }
+          end
+          local = local_match_receiver(call_node, scope)
+          return nil if local.nil?
+
+          ->(group) { scope.construction_fact?(local, Narrowing::RegexMatch.capture_group_fact(group)) }
+        end
+
+        # The local a `[]` call reads, when its binding records the groups of the pattern it matched.
+        def local_match_receiver(call_node, scope)
+          receiver = call_node.is_a?(Prism::CallNode) ? call_node.receiver : nil
+          return nil unless receiver.is_a?(Prism::LocalVariableReadNode)
+          return nil unless scope.construction_fact?(receiver.name, Narrowing::RegexMatch::MATCH_GROUPS_KNOWN)
+
+          receiver.name
         end
 
         # The receiver expression reads the frame's current match: `$~`, or `last_match` with no arguments and no block
@@ -110,7 +160,7 @@ module Rigor
           indices.to_a
         end
 
-        # `[range]` or `[start, length]`. A single Integer index is left to RBS, which already reads `String`.
+        # `[range]` or `[start, length]`. A single index is {.group_read}'s.
         def index_slice(args)
           case args.size
           when 1 then range_indices(args.first)

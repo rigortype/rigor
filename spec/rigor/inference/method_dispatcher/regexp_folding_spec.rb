@@ -206,9 +206,15 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RegexpFolding do
       expect(fold_in(proven_scope, :last_match, string_t)).to be_nil
     end
 
-    it "declines a named-capture symbol or zero index, deferring to RBS" do
-      expect(fold_in(proven_scope, :last_match, c(:k))).to be_nil
+    it "declines a zero index, deferring to RBS" do
       expect(fold_in(proven_scope, :last_match, c(0))).to be_nil
+    end
+
+    it "reads a group name String only when the match edge bound its slot (#3735)" do
+      slot = Rigor::Inference::Narrowing::RegexMatch.named_group_global("k")
+      expect(fold_in(proven_scope(slot => string_t), :last_match, c(:k))).to eq(string_t)
+      expect(fold_in(proven_scope(slot => string_t), :last_match, c("k"))).to eq(string_t)
+      expect(fold_in(proven_scope, :last_match, c(:k))).to eq(Rigor::Type::Combinator.union(string_t, nil_t))
     end
 
     it "declines when no scope is threaded through the context" do

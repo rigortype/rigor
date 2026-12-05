@@ -80,7 +80,8 @@ module Rigor
         # * `(N)`  -> `String` when capture group N is unconditional on every successful match (the same
         #             set the `$N` globals narrow), else `String?` (an optional / alternation-reachable
         #             group is nil at runtime even on a successful match).
-        # * `(:name)` / `(0)` and other forms defer to RBS.
+        # * `(:name)` / `("name")` -> the same rule for a named group (issue #3735).
+        # * `(0)` and other forms defer to RBS.
         #
         # Declines (returns nil -> RBS) whenever `$~` is NOT proven non-nil: no match edge established it,
         # or a falsey edge bound it to `Constant[nil]`. Narrowing only on the proven edge keeps the bare
@@ -110,17 +111,31 @@ module Rigor
         # predicate edge already narrowed: present (`String`) means the group is unconditional, absent
         # means it is optional / alternation-reachable (nil at runtime on a success), so we surface
         # `String?`. A non-constant or non-positive index defers to RBS.
+        #
+        # Issue #3735 — a group name (`(:name)`, `("name")`) reads the same way, through the slot the match edge binds
+        # for each name its pattern sets on every match (`RegexMatch.named_group_global`): `String` when it is bound,
+        # `String?` for any other name, one the pattern does not define included (Ruby raises `IndexError` there,
+        # which is not modelled).
         def fold_last_match_group(arg, scope)
           return nil unless arg.is_a?(Type::Constant)
 
-          index = arg.value
-          return nil unless index.is_a?(Integer) && index.positive?
+          key = arg.value
+          return nil unless (key.is_a?(Integer) && key.positive?) || key.is_a?(String) || key.is_a?(Symbol)
 
+          group_type(frame_group_set?(key, scope))
+        end
+
+        # Whether the frame's proven match sets the group `key` (a positive Integer or a name) on every match.
+        def frame_group_set?(key, scope)
+          slot = key.is_a?(Integer) ? :"$#{key}" : Narrowing::RegexMatch.named_group_global(key)
+          group_global = scope.global(slot)
+          group_global.is_a?(Type::Nominal) && group_global.class_name == "String"
+        end
+
+        # `String` for a group every match sets, `String?` for one a match may leave unset.
+        def group_type(set)
           string_t = Type::Combinator.nominal_of("String")
-          group_global = scope.global(:"$#{index}")
-          return string_t if group_global.is_a?(Type::Nominal) && group_global.class_name == "String"
-
-          Type::Combinator.union(string_t, Type::Combinator.constant_of(nil))
+          set ? string_t : Type::Combinator.union(string_t, Type::Combinator.constant_of(nil))
         end
 
         # `Regexp.escape(str)` / `.quote(str)` — one String arg.

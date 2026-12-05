@@ -624,13 +624,9 @@ module Rigor
         regexes = conditions.grep(Prism::RegularExpressionNode)
         return scope if regexes.empty?
 
-        unconditional =
-          if regexes.size == 1
-            RegexMatch.unconditional_capture_groups(regexes.first.unescaped)
-          else
-            Set.new
-          end
-        truthy, falsey = RegexMatch.regex_match_predicate_scopes(scope, unconditional)
+        captures = RegexMatch.literal_captures(regexes.first) if regexes.size == 1
+        groups, names = captures || [Set.new, Set.new]
+        truthy, falsey = RegexMatch.regex_match_predicate_scopes(scope, groups, names, read: !captures.nil?)
         return truthy if regexes.size == conditions.size
 
         empty_truthy, empty_falsey = RegexMatch.regex_match_predicate_scopes(scope, Set.new)
@@ -682,7 +678,8 @@ module Rigor
       # and so is each numbered group {#yielded_capture_groups} vouches for; every other group is unbound, so it
       # reads the RBS `String?` whatever an earlier match in the method bound it to.
       def yielded_match_scope(scope, pattern)
-        RegexMatch.regex_match_predicate_scopes(scope, yielded_capture_groups(pattern)).first
+        groups = yielded_capture_groups(pattern)
+        RegexMatch.regex_match_predicate_scopes(scope, groups, read: !groups.equal?(NO_GROUPS)).first
       end
 
       # The pattern sources {#yielded_capture_groups} reads groups from: literal characters, `.`, the anchors, the
@@ -831,13 +828,14 @@ module Rigor
         # join after `if v; …; end` with no `else` lost the mark on both arms and read `v` as nil-free, although
         # a miss reaches that join through the implicit else. The truthy edge proves the value non-nil, so it
         # keeps dropping the mark.
+        # The truthy edge keeps the groups `m = str.match(re)` records ({RegexMatch.carry_match_facts}, #3735).
         def local_truthiness_edges(name, scope)
           current = scope.local(name)
           return nil if current.nil?
 
           falsey = scope.with_local(name, narrow_falsey(current))
           [
-            scope.with_local(name, narrow_truthy(current)),
+            RegexMatch.carry_match_facts(scope, scope.with_local(name, narrow_truthy(current)), name),
             OptimisticOrigin.carry_local_mark(scope, falsey, name, nil)
           ]
         end

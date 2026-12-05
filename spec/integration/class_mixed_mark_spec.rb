@@ -859,6 +859,54 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
+  it "declines the name through an `included` hook defined through `define_singleton_method` with an unknown call on its parameter" do
+    expect(check(<<~RUBY)).to be_empty
+      class Page
+        def self.make(n) = define_method(n) { :loud }
+      end
+      module Tpl
+        define_singleton_method(:included) { |base| base.make(:greet) }
+        %i[zzz].each { |n| define_method(n) { :z } }
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through an `included` hook a definer on `singleton_class` names" do
+    expect(check(<<~RUBY)).to be_empty
+      class Page
+        def self.make(n) = define_method(n) { :loud }
+      end
+      module Tpl
+        %i[zzz].each { |n| define_method(n) { :z } }
+      end
+      Tpl.singleton_class.send(:define_method, :included) { |base| base.make(:greet) }
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through an `extend` of a module whose `included` makes an unknown call on its parameter" do
+    expect(check(<<~RUBY)).to be_empty
+      class Page
+        def self.make(n) = define_method(n) { :loud }
+      end
+      module Installer
+        def included(base) = base.make(:greet)
+      end
+      module Tpl
+        extend Installer
+        %i[zzz].each { |n| define_method(n) { :z } }
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
   it "keeps folding a name a string `class_eval` spells with text after the hole" do
     expect(check(<<~'RUBY')).to eq([16])
       module Tpl

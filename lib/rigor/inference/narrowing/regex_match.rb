@@ -104,7 +104,7 @@ module Rigor
           # match-global logic above. A successful `str =~ /\A\d+\z/` proves the WHOLE string
           # matched, so the string operand narrows to the imported refinement the anchored pattern
           # names. The falsey edge is untouched: a failed match proves nothing about the shape.
-          return [truthy, falsey] unless refine && !pattern.extended
+          return [truthy, falsey] unless refine
 
           truthy = apply_whole_receiver_refinement(truthy, node.receiver, arg, source, scope)
           [truthy, falsey]

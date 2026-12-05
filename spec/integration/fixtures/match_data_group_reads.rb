@@ -50,6 +50,14 @@ def case_when_names(line)
   end
 end
 
+# A `when` whose pattern the walk does not read, or with two patterns, keeps RBS's String.
+def case_when_unread(line)
+  case line
+  when /(x)?(?x) (y)/ then assert_type("String", $~[1])
+  when /(?<a>x)?/, /(?<a>y)/ then assert_type("String", $~[:a])
+  end
+end
+
 def local_match
   m = "y".match(/(x)?(y)/)
   return unless m

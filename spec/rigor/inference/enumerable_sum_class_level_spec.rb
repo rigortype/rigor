@@ -81,6 +81,55 @@ RSpec.describe "Enumerable#sum's return read at class level", type: :runner do
       expect(dumped_types(result)).to eq(["String"])
     end
 
+    it "keeps the `**opts` hash behind a positional splat that fills no parameter by itself" do
+      # Runtime: :h for an empty `ys`.
+      result = analyze(<<~RUBY, sig: { "picker.rbs" => <<~RBS })
+        require "rigor/testing"
+        include Rigor::Testing
+        opts = { a: "s" }
+        ys = ARGV.map(&:size)
+        dump_type(Picker.new.pick(*ys, **opts))
+      RUBY
+        class Picker
+          def pick: (Hash[Symbol, String]) -> :h
+                  | (Integer) -> :i
+        end
+      RBS
+      expect(dumped_types(result)).to eq([":h"])
+    end
+
+    it "keeps the `**opts` hash when an overload takes it as one more positional" do
+      # Runtime: :two for this `opts`.
+      result = analyze(<<~RUBY, sig: { "picker.rbs" => <<~RBS })
+        require "rigor/testing"
+        include Rigor::Testing
+        opts = { a: 1 }
+        dump_type(Picker.new.pick(1, **opts))
+      RUBY
+        class Picker
+          def pick: (Integer) -> :one
+                  | (Integer, Hash[Symbol, Integer]) -> :two
+        end
+      RBS
+      expect(dumped_types(result)).to eq([":two"])
+    end
+
+    it "keeps the `**opts` hash when an overload declares keywords" do
+      # Runtime: :kw for this `opts`.
+      result = analyze(<<~RUBY, sig: { "picker.rbs" => <<~RBS })
+        require "rigor/testing"
+        include Rigor::Testing
+        opts = { a: 1 }
+        dump_type(Picker.new.pick(1, **opts))
+      RUBY
+        class Picker
+          def pick: (Integer) -> :pos
+                  | (Integer, a: Integer) -> :kw
+        end
+      RBS
+      expect(dumped_types(result)).to eq([":kw"])
+    end
+
     it "reads a Float seed over a bounded integer element as Float" do
       # Runtime: a Float for every ARGV, 0.0 for an empty one.
       expect(dumped_types(run("dump_type(ARGV.map(&:size).each.sum(0.0))"))).to eq(["Float"])

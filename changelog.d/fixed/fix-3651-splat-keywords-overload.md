@@ -1,2 +1,3 @@
-- **[inference]** A call that ends in `**opts` to a method that takes no keywords selects its overload from the positional arguments alone, so `[1, 2].each.sum(0.0, **opts)` reads `Float`, as it does without `**opts`. ([#3651](https://github.com/rigortype/rigor/issues/3651))
-  - An empty `**opts` passes no argument, and a non-empty one is an error the method's own signature already reports.
+- **[inference]** A call ending in `**opts` selects its return without that hash when no overload takes keywords or has room for one more positional argument. ([#3679](https://github.com/rigortype/rigor/pull/3679))
+  - `[1, 2].each.sum(0.0, **opts)` reads `Float`, as it does without `**opts` ([#3651](https://github.com/rigortype/rigor/issues/3651)).
+  - An empty `**opts` passes no argument. A non-empty one raises in Ruby, and Rigor does not report it.

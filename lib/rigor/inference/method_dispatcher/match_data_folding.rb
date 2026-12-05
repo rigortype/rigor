@@ -75,13 +75,13 @@ module Rigor
         end
 
         # Issue #3735 — `match[key]` for one group, where the engine knows which groups the match sets: on the frame's
-        # proven match (`$~[key]`, `Regexp.last_match[key]`), through the `$N` and named-group slots the match edge
-        # binds ({RegexpFolding.frame_group_set?}); on a local bound to `str.match(re)`, through the construction facts
-        # the write recorded (`RegexMatch.match_call_facts`). Index 0, the whole match, is a `String`; a group the
-        # match sets on every match is a `String`; any other index or name is `String?`, as Ruby gives nil for a group
-        # that did not take part, an index past the last group and a negative index past the first (no `$N` slot or
-        # group fact has a negative number, so a negative index is never vouched for). Anywhere else the call defers
-        # to RBS.
+        # proven match of a pattern the match edge read (`$~[key]`, `Regexp.last_match[key]`), through the `$N` and
+        # named-group slots the match edge binds ({RegexpFolding.frame_group_set?}); on a local bound to
+        # `str.match(re)`, through the construction facts the write recorded (`RegexMatch.match_call_facts`). Index 0,
+        # the whole match, is a `String`; a group the match sets on every match is a `String`; any other index or name
+        # is `String?`, as Ruby gives nil for a group that did not take part, an index past the last group and a
+        # negative index past the first (no `$N` slot or group fact has a negative number, so a negative index is never
+        # vouched for). Anywhere else the call defers to RBS.
         def group_read(call_node, key, scope)
           set = group_set_reader(call_node, scope)
           return nil if set.nil?
@@ -94,7 +94,7 @@ module Rigor
         # engine does not know the groups of that match.
         def group_set_reader(call_node, scope)
           if last_match_read?(call_node, scope)
-            return nil unless RegexpFolding.proven_match?(scope.global(:$~))
+            return nil unless RegexpFolding.proven_match?(scope.global(:$~)) && RegexpFolding.pattern_read?(scope)
 
             return ->(group) { RegexpFolding.frame_group_set?(group, scope) }
           end

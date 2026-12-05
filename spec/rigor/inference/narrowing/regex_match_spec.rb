@@ -48,6 +48,49 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
 
   def groups(source) = described_class.unconditional_capture_groups(source).to_a.sort
 
+  # Redmine's `ApplicationHelper::LINKS_RE` (app/helpers/application_helper.rb), an extended pattern with comments of
+  # neither kind, `\#` escapes and a POSIX bracket.
+  def links_re_source
+    <<~'RE'
+      <a( [^>]+?)?>(?<tag_content>.*?)</a>|
+      (?<leading>[\s\(,\-\[\>]|^)
+      (?<esc>!)?
+      (?<project_prefix>(?<project_identifier>[a-z0-9\-_]+):)?
+      (?<prefix>attachment|document|version|forum|news|message|project|commit|source|export|user)?
+      (
+      (
+      (?<sep1>\#\#?)|
+      (
+      (?<repo_prefix>(?<repo_identifier>[a-z0-9\-_]+)\|)?
+      (?<sep2>r)
+      )
+      )
+      (
+      (?<identifier1>((\d)+|(note)))
+      (?<comment_suffix>
+      (\#note)?
+      -(?<comment_id>\d+)
+      )?
+      )|
+      (
+      (?<sep3>:)
+      (?<identifier2>[^"\s<>][^\s<>]*?|"[^"]+?")
+      )|
+      (
+      (?<sep4>@)
+      (?<identifier3>[A-Za-z0-9_\-@\.]*?)
+      )
+      )
+      (?=
+      (?=[[:punct:]][^A-Za-z0-9_/])|
+      ,|
+      \s|
+      \]|
+      <|
+      $)
+    RE
+  end
+
   describe ".unconditional_capture_groups" do
     it "counts every plain group of a pattern with no quantifier or alternation" do
       expect(groups("(a)(b)")).to eq([1, 2])
@@ -133,6 +176,53 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
     end
   end
 
+  describe ".group_source (#3735)" do
+    def read(source, extended: true) = described_class.group_source(source, extended)
+
+    it "drops an extended pattern's unescaped whitespace and comments, as Onigmo does" do
+      expect(read("(a) # (b)\n (c)")).to eq("(a)(c)")
+      expect(read("(?#(x)(a) ?")).to eq("(a)?")
+      expect(read("a\\ (b)")).to eq("a\\ (b)")
+      expect(read("[ #](a) # c")).to eq("[ #](a)")
+    end
+
+    it "leaves a pattern without the flag as it is" do
+      expect(read("(a) # (b)", extended: false)).to eq("(a) # (b)")
+    end
+
+    it "does not read a pattern with an inline extended toggle" do
+      expect(read("(a)(?x) # (b)", extended: false)).to be_nil
+      expect(read("(?-x:(a) #)", extended: true)).to be_nil
+      expect(read("(?ix:(a))", extended: false)).to be_nil
+      expect(read("(?i:(a))", extended: false)).to eq("(?i:(a))")
+    end
+
+    # CRuby is the oracle: the walk must number the groups as Ruby does, and every group it vouches for must be set
+    # by every match of the sample subjects.
+    def oracle(source, subjects)
+      regexp = Regexp.new(source, Regexp::EXTENDED)
+      walked = read(source)
+      groups = described_class.unconditional_capture_groups(walked)
+      expect(described_class.capture_group_names(walked).values).to eq(regexp.names) unless regexp.names.empty?
+      matches = subjects.filter_map { |subject| regexp.match(subject) }
+      expect(matches).not_to be_empty
+      matches.each do |m|
+        groups.each { |index| expect(m[index]).not_to be_nil, "#{source}: group #{index} on #{m[0]}" }
+      end
+      groups.to_a.sort
+    end
+
+    it "agrees with CRuby on synthetic extended patterns with comments, escaped spaces and `[# ]` classes" do
+      expect(oracle("(a) # (b) a comment\n (c)? (d)", %w[ad acd])).to eq([1, 3])
+      expect(oracle("(?<x>a)\\ (?<y>[# ])? # (?<z>q)\n b", ["a  b", "a b", "a #b"])).to eq([1])
+      expect(oracle("(a) {1,2} (?#(b) (c)", %w[ac aac])).to eq([1, 2])
+    end
+
+    it "agrees with CRuby on Redmine's LINKS_RE: a top-level alternation leaves every group optional" do
+      expect(oracle(links_re_source, ["see #12", " r5", "<a href='x'>y</a>", " project:foo"])).to eq([])
+    end
+  end
+
   describe ".unconditional_capture_names (#3735)" do
     def names(source) = described_class.unconditional_capture_names(source).to_a.sort
 
@@ -162,8 +252,12 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
       expect(facts('/(?<a>x)(?<b>y)?/.match("y")')).to eq(%i[match_groups_known match_group:1 match_group:<a>])
     end
 
+    it "records the groups of an extended pattern from its source without comments" do
+      expect(facts("\"y\".match(/(x) # (z)\n (y)/x)")).to eq(%i[match_groups_known match_group:1 match_group:2])
+    end
+
     it "records nothing for a pattern it cannot read, a block, a receiver that is not a String, or another call" do
-      expect(facts('"y".match(/(x)/x)')).to be_nil
+      expect(facts('"y".match(/(x)(?-x)/x)')).to be_nil
       expect(facts('"y".match(/(x)/) { 1 }')).to be_nil
       expect(facts("1.match(/(x)/)")).to be_nil
       expect(facts('"y".match?(/(x)/)')).to be_nil
@@ -193,6 +287,15 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
       pair = described_class.regex_match_predicate_scopes(scope, Set.new)
 
       expect(globals(pair, %i[$~ $1 $+])).to eq([["MatchData", :unbound, :unbound], ["nil", :unbound, :unbound]])
+    end
+
+    it "binds the pattern-read slot on the match edge only when asked (#3735)" do
+      slot = described_class::PATTERN_READ_GLOBAL
+      read = described_class.regex_match_predicate_scopes(scope, Set[1], read: true)
+      unread = described_class.regex_match_predicate_scopes(scope, Set[1])
+
+      expect([globals(read, [slot]), globals(unread, [slot])]).to eq([[["true"], [:unbound]], [[:unbound], [:unbound]]])
+      expect(read.first.forget_match_globals.global(slot)).to be_nil
     end
 
     it "binds the slot of each vouched-for group name on both edges (#3735)" do
@@ -293,8 +396,10 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
       expect(match("/a/ =~ /b/", {})).to be_nil
     end
 
-    it "declines an extended-mode pattern, which the group walk would miscount" do
-      expect(match("s =~ /(a) # (\n(b)/x")).to be_nil
+    it "reads an extended-mode pattern without its comments, and declines an inline `x` toggle (#3735)" do
+      expect(globals(match("s =~ /(a) # (\n(b)/x"), %i[$1 $2 $3]))
+        .to eq([["String", "String", :unbound], ["nil", "nil", :unbound]])
+      expect(match("s =~ /(a)(?x) # (\n(b)/")).to be_nil
     end
 
     it "keeps the whole-match globals for a pattern with no group" do
@@ -342,8 +447,8 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
         end
       end
 
-      it "declines an unknown, a non-Regexp, an extended, a twice-assigned and an opaque constant" do
-        ["s =~ RE", "RE = \"(a)\"\ns =~ RE", "RE = /(a) # (\n(b)/x\ns =~ RE", "RE = /(a)/\nRE = /(b)(c)/\ns =~ RE",
+      it "declines an unknown, a non-Regexp, an inline-`x`, a twice-assigned and an opaque constant" do
+        ["s =~ RE", "RE = \"(a)\"\ns =~ RE", "RE = /(a)(?x) # (\n(b)/\ns =~ RE", "RE = /(a)/\nRE = /(b)(c)/\ns =~ RE",
          "RE = Object.new\ns =~ RE"].each do |source|
           expect(match(source)).to be_nil
         end
@@ -443,7 +548,7 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
 
     it "declines what `=~` declines" do
       expect(not_match("s !~ 1")).to be_nil
-      expect(not_match("s !~ /(a) # (\n(b)/x")).to be_nil
+      expect(not_match("s !~ /(a)(?x) # (\n(b)/")).to be_nil
     end
   end
 

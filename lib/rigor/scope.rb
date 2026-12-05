@@ -1323,9 +1323,9 @@ module Rigor
     # facts here. Always safe — only drops facts, so a subsequent read falls back to the default `String | nil`.
     # Program-level `$GLOBAL = ...` seeds use other names and are untouched.
     # Issue #1384 — the numbered groups are matched by name, not listed: a regex may carry more than nine captures, and
-    # `$10` and above are the same slot as `$1`..`$9`, so forgetting must clear them too. Issue #3735 — so does each
-    # `$~[name]` slot, the named-group record `Inference::Narrowing::RegexMatch.named_group_global` names.
-    MATCH_DATA_GLOBAL_NAME = /\A\$(?:~(?:\[.*\])?|&|`|'|\+|[1-9]\d*)\z/m
+    # `$10` and above are the same slot as `$1`..`$9`, so forgetting must clear them too. Issue #3735 — so do each
+    # `$~[name]` slot (`Inference::Narrowing::RegexMatch.named_group_global`) and the `$~()` pattern-read slot.
+    MATCH_DATA_GLOBAL_NAME = /\A\$(?:~(?:\[.*\]|\(\))?|&|`|'|\+|[1-9]\d*)\z/m
     private_constant :MATCH_DATA_GLOBAL_NAME
 
     def forget_match_globals

@@ -102,6 +102,34 @@ def duplicate_names
   assert_type("String", m[:a]) if m # "x": the last group of the name that matched
 end
 
+# An extended pattern is read without its whitespace and comments: the `(z)` in the comment is no group.
+def extended(line)
+  return unless line =~ /(?<a>x)? # (z) is a comment
+                         (?<b>y) [ #]/x
+
+  assert_type("String?", $~[:a])
+  assert_type("String", $~[:b])
+  assert_type("String", $~[2])
+  assert_type("String", $2)
+  assert_type("String?", $~[3])
+  m = "y #".match(/(x)? \ (y) # (z)
+                  /x)
+  assert_type("String?", m[1]) if m
+  assert_type("String", m[2]) if m
+end
+
+# A pattern the walk does not read keeps RBS's String: an inline `x` toggle, a `gsub` block over a constant pattern.
+LINKS = /(x)?(y)/
+def unread(text)
+  toggled = "y".match(/(x)?(?x) (y)/)
+  assert_type("String", toggled[1]) if toggled
+  text.gsub(LINKS) do
+    assert_type("String", $~[1])
+    assert_type("String", $~[:a])
+    "z"
+  end
+end
+
 # Two writes that reach the read: a group counts only when both patterns set it.
 def joined(flag)
   m = "xy".match(/(x)(y)/)

@@ -60,21 +60,28 @@ RSpec.describe Rigor::Inference::MethodDispatcher::MatchDataFolding do
   end
 
   describe "a single group read (#3735)" do
+    def read_slot = Rigor::Inference::Narrowing::RegexMatch::PATTERN_READ_GLOBAL
+
+    # The match edge of a pattern the walk read binds the pattern-read slot as well.
+    def read_scope(globals = { :$1 => string_t, :$3 => string_t })
+      proven_scope(globals.merge(read_slot => c(true)))
+    end
+
     it "reads an unconditional group String and any other index String?" do
-      expect(fold("$~[1]", :[], c(1))).to eq(string_t)
-      expect(fold("$~[2]", :[], c(2))).to eq(optional_string)
-      expect(fold("$~[4]", :[], c(4))).to eq(optional_string)
-      expect(fold("$~[-1]", :[], c(-1))).to eq(optional_string)
-      expect(fold("Regexp.last_match[3]", :[], c(3))).to eq(string_t)
+      expect(fold("$~[1]", :[], c(1), scope: read_scope)).to eq(string_t)
+      expect(fold("$~[2]", :[], c(2), scope: read_scope)).to eq(optional_string)
+      expect(fold("$~[4]", :[], c(4), scope: read_scope)).to eq(optional_string)
+      expect(fold("$~[-1]", :[], c(-1), scope: read_scope)).to eq(optional_string)
+      expect(fold("Regexp.last_match[3]", :[], c(3), scope: read_scope)).to eq(string_t)
     end
 
     it "reads index 0, the whole match, as String" do
-      expect(fold("$~[0]", :[], c(0), scope: proven_scope({}))).to eq(string_t)
+      expect(fold("$~[0]", :[], c(0), scope: read_scope({}))).to eq(string_t)
     end
 
     it "reads a name String only when the match edge bound its slot" do
       slot = Rigor::Inference::Narrowing::RegexMatch.named_group_global("b")
-      scope = proven_scope({ slot => string_t })
+      scope = read_scope({ slot => string_t })
       expect(fold("$~[:b]", :[], c(:b), scope: scope)).to eq(string_t)
       expect(fold("$~['b']", :[], c("b"), scope: scope)).to eq(string_t)
       expect(fold("$~[:a]", :[], c(:a), scope: scope)).to eq(optional_string)
@@ -91,9 +98,14 @@ RSpec.describe Rigor::Inference::MethodDispatcher::MatchDataFolding do
       expect(fold("m[:a]", :[], c(:a), scope: scope)).to eq(optional_string)
     end
 
+    it "declines a frame match whose pattern was not read, keeping RBS's String" do
+      expect(fold("$~[2]", :[], c(2))).to be_nil
+      expect(fold("$~[:b]", :[], c(:b))).to be_nil
+    end
+
     it "declines a local with no recorded groups, an unproven match and a non-constant index" do
       expect(fold("md[1]", :[], c(1))).to be_nil
-      expect(fold("$~[1]", :[], c(1), scope: Rigor::Scope.empty)).to be_nil
+      expect(fold("$~[1]", :[], c(1), scope: Rigor::Scope.empty.with_global(read_slot, c(true)))).to be_nil
       expect(fold("$~[i]", :[], Rigor::Type::Combinator.nominal_of("Integer"))).to be_nil
     end
   end

@@ -1,4 +1,4 @@
-# A mixin on a receiver no table names opens its module's names on every chain instead of placing the module
+# A mixin into a class no table names declines, on every chain, only the names the mixed-in module defines
 
 - **PR:** [#3732](https://github.com/rigortype/rigor/pull/3732)
 - **Issue:** [#3581](https://github.com/rigortype/rigor/issues/3581)
@@ -9,33 +9,45 @@
 ## Background
 
 `k = Page; k.prepend(Loud)` left no mark, so `Page#greet` was answered where Ruby answers `Loud#greet`, and
-`flow.always-truthy-condition` fired on a correct program. The issue allowed either marking the classes the local
-may hold as open or placing the module when the local provably holds one class, and left the shapes to cover
-(locals only, or also block parameters, method parameters, calls) and the arguments to read open.
+`flow.always-truthy-condition` fired on a correct program. The issue allowed two fixes: mark the classes the local
+may hold as open, or place the module when the local provably holds one class. It also left open which receivers
+and arguments count. The first cut opened every name on every chain whenever the module's closure held a hook, a
+`method_missing`, a dynamic surface or an unknown ancestor. That dropped yard's typed user-method calls from 25,803
+to 298. The coordinator ruled the round-1 fix (a)/(b) below.
 
 ## Options and trade-offs
 
-- **Place the module on the class the local holds.** Precise where it applies, but the indexer has no flow
-  typing: proving `k` holds exactly `Page` needs a single-write analysis per local scope, and it covers none of
-  the block-parameter, method-parameter or `send` shapes.
-- **Open the names of the mixed-in module on every chain** (taken). Every chain carries one `:class_mixed` mark
-  listing the module; a read of a name the module's closure may answer declines, any other name stands. It covers
-  every receiver shape at once, outside and inside method bodies.
-- **Open every name on every chain** (`"?"`, for any argument that is not a constant). Sound for
-  `k.prepend(mod)`, but Redmine's `target_root.prepend(MenuItem.new(...))` and every `String#prepend` /
-  `Array#prepend` on a local would silence the whole project.
+- **Place the module on the class the local holds.** Precise where it applies, but the indexer has no flow typing,
+  and it covers none of the block-parameter, method-parameter or `send` shapes.
+- **Open, on every chain, the names the module's closure defines** (taken). Every chain carries one `:class_mixed`
+  mark listing the module. A read of a name that the module, or an entry of its instance chain, defines (a project
+  record, or RBS) declines; every other name stands. Hooks, `method_missing` and dynamic surfaces in the closure act
+  on the receiver class and widen nothing. An ancestor RBS does not know adds no name.
+- **Open every name on every chain** for any doubt. This is sound for `k.prepend(mod)`, but it silenced whole
+  projects (yard, pycall).
 
 ## Decision
 
-Open per name, for constant arguments (and `self`) that the project declares as modules, on any receiver that is
-no constant and no lexical `self`, in or outside a method body; a call on an `included` / `extended` /
-`prepended` / `inherited` hook's parameter is left to the hook reading that already places it. A non-constant
-argument marks nothing. ADR-5 and the false-positive rule favour declining over guessing; the per-name relevance
-discharge (ADR-119 WD2) keeps the cost to the module's own names. Redmine, Mastodon and Rigor's `lib` change no
-row.
+The mark is written for an `include` or `prepend` (or its `send` spelling), in a method body or outside one:
+
+- on a receiver that is neither a constant nor lexical `self`;
+- on a constant receiver that a project write binds (`K = Page; K.prepend(Loud)`). No resolution places the module
+  on the aliased class.
+
+The listed modules are those the project declares with `module`, or that RBS declares as modules. The mark is not
+written for:
+
+- a non-constant argument;
+- a parameter of an `included`/`extended`/`prepended`/`inherited` hook written in its singleton context;
+- a local whose every write in its local scope is `Module.new`, `Class.new`, `const_set(_, Module.new)` or a
+  collection literal.
+
+A library module RBS does not know is not listed; it is a residual commented on #3733. ADR-5 and the false-positive
+rule favour declining over guessing, and the per-name discharge keeps the cost to the module's own names. Rigor's
+`lib`, Redmine and Mastodon change no row. The yard, pycall and tdiary-core typing census is in the PR body.
 
 ## To undo
 
-Drop `ResolutionChain::ClassMixed`, the `ENVELOPE_CLASS_MIXED_MARK` writes in `ObjectExtensionMarks` and the
-`mark:<class-mixed>` key; the ten definition-witness fixtures whose `known` turned false return to true. A placing
-reading can later replace the mark for the shapes it proves.
+Drop `ResolutionChain::ClassMixed`, `ScopeIndexer::ClassMixinMarks`, the two class-mixed marks and the
+constant-receiver entry kind, and the `mark:<class-mixed>` key. The ten definition-witness fixtures whose `known`
+turned false return to true. A placing reading can later replace the mark for the shapes it proves.

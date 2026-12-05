@@ -1,4 +1,4 @@
-- **[inference]** A module mixed in by `include` or `prepend` on a local, a block parameter or a method parameter is no longer ignored when a method it defines is called. ([#3732](https://github.com/rigortype/rigor/pull/3732))
+- **[inference]** A module mixed in by `include` or `prepend` on a local, a parameter, a block parameter or a constant alias is no longer ignored when a method it defines is called. ([#3732](https://github.com/rigortype/rigor/pull/3732))
   - `k = Page; k.prepend(Loud); puts "loud" if Page.new.run == :loud`, where `Page#run` calls `greet` and `Loud` defines `greet`, reported `condition is always falsey`. Ruby prints `loud`.
-  - Rigor cannot tell which class such a receiver holds, so it now reads every method name the module defines as possibly the module's, on every class, and types those calls `Dynamic`. Other method names are read as before.
-  - Only a module named by a constant (or `self`) counts: `s.prepend(other)` on a String or Array is not read as a mixin.
+  - Rigor cannot tell which class such a receiver holds. It now reads each method name the module defines as possibly the module's on every class, and types those calls `Dynamic`. Other method names are read as before.
+  - The module counts when a constant (or `self`) names it and it is your own module or one RBS declares, such as `Enumerable`. `s.prepend(other)` on a String or an Array is not read as a mixin. Neither is a mixin on a local that only ever holds `Module.new`, `Class.new` or an array or hash literal.

@@ -611,7 +611,7 @@ current laptop):
   since the last request both are answered from the types the server
   keeps: measured warm on a 2,351-line file, a 60-line range at 6–16ms
   (p50) and a hover at about 1ms. The first request after an edit types
-  the file once, about 0.25s there for either, and about 0.05s on a
+  the file once, 0.25–0.35s there for either, and about 0.05s on a
   513-line file.
 - Memory steady-state: < 600 MB.
 

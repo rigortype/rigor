@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "mixin_accumulator"
+require_relative "mixin_effects"
 require_relative "../../scope/discovery_index"
 
 module Rigor
@@ -22,11 +23,11 @@ module Rigor
       # mixin hook's own parameter.
       #
       # `ScopeIndexer.record_surface_evidence` calls {.receiver?}, which picks the call, and {.record}, which marks its
-      # arguments; `ScopeIndexer.record_def_body_evidence` calls {.record_def_body}. They call back six functions left
+      # arguments; `ScopeIndexer.record_def_body_evidence` calls {.record_def_body}. They call back five functions left
       # in `scope_indexer.rb`, recognisers and the recorder the other walkers use too:
       # `ScopeIndexer.lexical_self_receiver?`, `singleton_class_of_receiver?`, `mixin_call_view`,
-      # `constant_receiver_candidates`, `hook_param_receiver?` and `record_surface_mark`. `scope_indexer.rb` requires
-      # this file, and this file does not require it back.
+      # `constant_receiver_candidates` and `record_surface_mark`; and {.record_def_body} asks
+      # `MixinEffects.hook_def_params`. `scope_indexer.rb` requires this file, and this file does not require it back.
       module ObjectExtensionMarks
         module_function
 
@@ -98,11 +99,12 @@ module Rigor
         CLASS_MIXIN_KINDS = %i[include prepend].freeze
         private_constant :CLASS_MIXIN_KINDS
 
+        # A parameter of an `included`, `extended`, `prepended` or `inherited` hook, which the mixin walk reads as the
+        # hook's includer ({MixinEffects.hook_def_params}, {MixinEffects.taint_unrecorded_mixin}).
         def hook_parameter?(def_node, receiver)
-          return false unless Scope::ResolutionChain::Relevance::HOOKS.include?(def_node.name)
+          return false unless receiver.is_a?(Prism::LocalVariableReadNode)
 
-          parameter = def_node.parameters&.requireds&.first
-          parameter.is_a?(Prism::RequiredParameterNode) && ScopeIndexer.hook_param_receiver?(receiver, parameter.name)
+          MixinEffects.hook_def_params(def_node)&.include?(receiver.name) || false
         end
 
         def constant?(node) = node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)

@@ -97,14 +97,14 @@ curl -fsIL -o /dev/null https://github.com/rigortype/rigor/releases/download/v<L
 ```
 
 Then fetch the release's `Gemfile`, lockfile and checksums, check
-them, and put the first two at `.github/rigor/`. If `shasum` reports
+them, and put the first two at `.github/rigor/`. If the check reports
 anything but `OK`, stop and report it.
 
 ```sh
 mkdir -p .github/rigor && cd .github/rigor
 base=https://github.com/rigortype/rigor/releases/download/v<LATEST>
 for f in Gemfile Gemfile.lock SHA256SUMS; do curl -fsSLO "$base/rigortype-<LATEST>.$f"; done
-shasum -a 256 -c rigortype-<LATEST>.SHA256SUMS
+shasum -a 256 -c rigortype-<LATEST>.SHA256SUMS   # or sha256sum -c
 mv rigortype-<LATEST>.Gemfile Gemfile
 mv rigortype-<LATEST>.Gemfile.lock Gemfile.lock
 rm rigortype-<LATEST>.SHA256SUMS

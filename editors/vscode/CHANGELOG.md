@@ -117,11 +117,14 @@ the extension is versioned independently of the `rigortype` gem.
   for a `rigortype` release whose GitHub release carries its `Gemfile`,
   lockfile and `SHA256SUMS` (from v0.5.0 on), the install checks them
   and runs `bundle install` with `BUNDLE_FROZEN`, so every machine gets
-  the same dependency versions and Bundler checks each gem's checksum.
-  An older release, or an unreachable GitHub, installs as before and
-  logs that the install is not reproducible; files that do not verify
-  are not used, with a warning. Bundler is the Ruby's own
-  (`BUNDLE_VERSION=system`) for every managed install and server.
+  the same dependency versions and Bundler checks each gem it downloads
+  against the lockfile's checksums. An older release, or an unreachable
+  GitHub, installs as before and logs that the install is not
+  reproducible; files that do not verify are not used, with a warning.
+  A frozen install that fails for any reason but a checksum mismatch
+  starts again that way, with a warning; a checksum mismatch fails the
+  install. Every managed install and server keeps the Bundler the Ruby
+  probe found (`BUNDLE_VERSION=system`).
 - Editor-presentation settings sent to the server (#2726):
   `rigor.diagnostics.minimumSeverity` hides the diagnostics below a
   severity in this editor only, and applies without a restart;

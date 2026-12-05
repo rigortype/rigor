@@ -5,7 +5,7 @@
 // and a SHA256SUMS over both. The managed install fetches them for the exact
 // version and checks them here; `runtime.ts` then installs with
 // BUNDLE_FROZEN, so every machine gets the same gems, and Bundler checks each
-// one against the lockfile's CHECKSUMS.
+// gem it downloads against the lockfile's CHECKSUMS.
 //
 // The checks are the ones `tool/release_lockfile.rb` makes, on the same
 // grammar: the Gemfile holds nothing but `source`, `ruby` and the one

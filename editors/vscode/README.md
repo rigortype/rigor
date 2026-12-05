@@ -161,13 +161,15 @@ every project:
   dependencies resolve to their newest matching releases when you
   install, and the output channel says the install is not
   reproducible. Files that do not pass the checks are not used, and a
-  warning says so. Either way it then starts the server as
+  warning says so. A frozen install that fails starts again the
+  unlocked way, with a warning, unless Bundler refused a gem whose
+  checksum differs from the lockfile's, which fails the install. Either way it then starts the server as
   `ruby <bundle> exec rigor lsp` in the project. Bundler's config
   files are ignored, and the inherited `BUNDLE_*`, `GEM_HOME`,
   `GEM_PATH`, `RUBYOPT` and `RUBYLIB` variables are dropped, except
   `BUNDLE_MIRROR__*`: a mirror set that way is still used. Bundler is
-  the Ruby's own (`BUNDLE_VERSION=system`), so the lockfile's
-  `BUNDLED WITH` does not make it download another. Progress and
+  the one the Ruby search found (`BUNDLE_VERSION=system`), so the
+  lockfile's `BUNDLED WITH` does not make it download another. Progress and
   Bundler's output appear in the Rigor output channel. **Rigor: Show
   Server Version** reports the kind as `managed`.
 - **No Ruby 4.0, but `mise`** — the extension offers to run

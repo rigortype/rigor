@@ -382,9 +382,10 @@ Rigor runs on with each gem's SHA256 under `CHECKSUMS`, installs it
 frozen on Linux, macOS and Windows, and uploads it with a `SHA256SUMS`;
 an asset already on the release is never replaced. A bundle that
 installs those two files with `BUNDLE_FROZEN` gets the same gems as
-every other machine, each checked against the checksums the release
-recorded. A Dependabot update re-resolves the lockfile itself, so it
-gives that up until the next release's files replace it.
+every other machine, and Bundler checks each gem it downloads against
+the checksums the release recorded. A Dependabot update re-resolves
+the lockfile itself, so it gives that up until the next release's
+files replace it.
 
 Follow-ups: the VS Code extension discovers and runs `.github/rigor/`
 (done in [#2750](https://github.com/rigortype/rigor/issues/2750): kind
@@ -450,13 +451,17 @@ Tiers, by what the machine has (`editors/vscode/src/runtime.ts`):
   the release's `SHA256SUMS`, the `Gemfile` holds nothing but its
   `source`, `ruby` and `gem "rigortype", "= X"` lines, and the lockfile
   pins exactly that version from rubygems.org with a SHA256 for every
-  gem; it installs them with `BUNDLE_FROZEN`, under the Ruby's own
-  Bundler (`BUNDLE_VERSION=system`, so the lockfile's `BUNDLED WITH`
-  downloads nothing). Files that do not verify are not used, and the
-  user is told; a release without them, or an unreachable GitHub,
-  installs as before, logged as not reproducible. The server is
-  `ruby <bundler> exec rigor lsp` with the project as its working
-  directory.
+  gem; it installs them with `BUNDLE_FROZEN`, under the Bundler the
+  Ruby probe found (`BUNDLE_VERSION=system`, so the lockfile's
+  `BUNDLED WITH` downloads nothing). Files that do not verify are not
+  used, and the user is told; a release without them, or an unreachable
+  GitHub, installs as before, logged as not reproducible. A frozen
+  install that fails starts again that way too, with a warning, unless
+  Bundler refused a gem whose checksum differs, which fails the install:
+  a locked gem rubygems.org stops serving, or a Ruby, platform or
+  Bundler that refuses the lockfile, never strands the version. The
+  server is `ruby <bundler> exec rigor lsp` with the project as its
+  working directory.
 - **B — no Ruby 4.0, but mise.** The extension offers to run `mise
   install ruby@4.0` — its one deliberate `mise` invocation, after a
   click, with a prompt that says mise applies the user's own settings

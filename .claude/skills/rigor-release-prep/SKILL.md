@@ -663,6 +663,45 @@ In the split-publish case, push the `vx.y.z` tag manually after the gem is
 accepted by RubyGems, then run `rake release:github` once the tag is on
 `origin` to create the GitHub Release.
 
+### Watch the release lockfile
+
+Publishing the GitHub Release starts `.github/workflows/release-lockfile.yml`
+([#2754](https://github.com/rigortype/rigor/issues/2754)). The workflow
+resolves the release's `Gemfile.lock` and installs it frozen on Linux, macOS
+and Windows. It then attaches `rigortype-x.y.z.Gemfile`,
+`rigortype-x.y.z.Gemfile.lock` and `rigortype-x.y.z.SHA256SUMS` to the
+release. The VS Code extension's managed Rigor and the pinned-bundle steps
+install from those files, so the release is done only when all three are
+there. The workflow waits up to 15 minutes for rubygems.org to serve the
+version.
+
+It starts only if two things hold:
+
+- GitHub's immutable releases are off for the repository. The assets are
+  added after the release is published.
+- `gh release create` published the release under your own token, as
+  `rake release:github` does. A release published with the Actions token
+  starts no workflow.
+
+```sh
+gh run list --workflow release-lockfile.yml --limit 1     # the run the release started
+gh run watch <run-id>
+gh release view vx.y.z --json assets --jq '.assets[].name'  # the three rigortype-x.y.z.* files
+```
+
+When the run failed:
+
+- **Only `publish` failed**, for example a transient upload error: run
+  `gh run rerun <run-id> --failed`. It uploads the files the run already
+  resolved and verified.
+- **Anything else**, or a rerun that fails because an asset is already
+  there: delete whatever part of the three a partial upload left
+  (`gh release delete-asset vx.y.z <name> --yes`). Then run
+  `gh workflow run release-lockfile.yml -f version=x.y.z` and watch that run.
+
+The upload never overwrites an asset, so a published lockfile never changes
+under the people who installed from it.
+
 ## Advance the perf-gate corpus
 
 Once the tag exists, the perf gate's corpus moves to it, so the next cycle's
@@ -736,5 +775,8 @@ The development-loop post-mortem recurs after every release ([#2333](https://git
   version to x.y.z` commit intact (rebase / merge, not squash).
 - After publish: the `vx.y.z` tag, the RubyGems push, and the GitHub Release
   all exist; the release branch is deleted.
+- After publish: the GitHub Release carries `rigortype-x.y.z.Gemfile`,
+  `rigortype-x.y.z.Gemfile.lock` and `rigortype-x.y.z.SHA256SUMS` ("Watch
+  the release lockfile").
 - After publish: `bench/baseline.json` names `vx.y.z` as its corpus and is
   recalibrated on it, from a branch cut at the tag.

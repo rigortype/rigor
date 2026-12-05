@@ -336,10 +336,11 @@ export type BundleMode = "install" | "install-frozen" | "exec";
 /**
  * The environment for `bundle install` / `bundle exec` in `dir`: the clean
  * environment, with Bundler's settings set explicitly and its config
- * files (the user's and the project's) ignored. Bundler stays the Ruby's
- * own (`BUNDLE_VERSION=system`): a release lockfile records the Bundler
- * that resolved it, and without this Bundler would download that version
- * and restart with it.
+ * files (the user's and the project's) ignored. `BUNDLE_VERSION=system`
+ * keeps the Bundler the Ruby probe found (the one the manifest records): a
+ * release lockfile records the Bundler that resolved it in `BUNDLED WITH`,
+ * and without this Bundler would download that version and restart with
+ * it.
  */
 export function bundleEnv(dir: string, mode: BundleMode): NodeJS.ProcessEnv {
   const env = cleanEnv();
@@ -1269,8 +1270,9 @@ function showReplaceBlocked(version: string): void {
  * Write what `bundle install` installs in `staging`, and resolve whether
  * it installs frozen. When the version's GitHub release carries a lockfile
  * that verifies (#2754), that Gemfile and lockfile, installed frozen: every
- * machine then gets the same gems, each checked against the lockfile's
- * CHECKSUMS. Otherwise (a release from before v0.5.0, GitHub unreachable,
+ * machine then gets the same gems, and Bundler checks each gem it
+ * downloads against the lockfile's CHECKSUMS (`buildInto` starts again
+ * unlocked when that install fails for another reason). Otherwise (a release from before v0.5.0, GitHub unreachable,
  * or files that do not verify, which the user is also told about) a
  * one-line Gemfile whose dependencies resolve now, as before, and the
  * output channel says the install is not reproducible. The development

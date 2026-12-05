@@ -13,13 +13,22 @@ name: Release lockfile
 #   Gemfile, the lockfile and a SHA256SUMS over both to the release. An asset
 #   already there fails the upload instead of being replaced: a published
 #   lockfile never changes under the people who installed from it.
+#   A prerelease, or a tag that is not vX.Y.Z, gets no lockfile: the run
+#   skips rather than fails.
 # - workflow_dispatch: the same for a version named by hand, to retry a run
 #   that failed or to give a release published before this workflow its
 #   files. The release `v<version>` must exist.
 # - pull_request touching this file, the script, the gemspec, the Gemfile or
 #   the version (so the release PR runs it before the release does): a dry
 #   run of `lock` and `verify` for the current version, or the newest release
-#   while the current one is unpublished. It attaches nothing.
+#   while the current one is unpublished. It attaches nothing. It resolves a
+#   version rubygems.org already serves, so it checks this workflow, the
+#   script and the runners, not a gemspec or Gemfile change in the pull
+#   request itself: that reaches a lockfile only at the release that ships
+#   it, whose own `verify` checks it on every OS before anything is uploaded.
+#
+# `ruby-version` names the series rigortype.gemspec's required_ruby_version
+# admits; spec/docs/release_lockfile_ruby_sync_spec.rb fails when they part.
 
 on:
   release:
@@ -42,13 +51,16 @@ on:
 permissions:
   contents: read
 
+# One group per version, whether a release or a dispatch named it (with or
+# without its `v`), so a rerun never races the run it repeats.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.release.tag_name || inputs.version || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.release.tag_name || (inputs.version && (startsWith(inputs.version, 'v') && inputs.version || format('v{0}', inputs.version))) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lock:
     name: Resolve the lockfile
+    if: github.event_name != 'release' || !github.event.release.prerelease
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.lock.outputs.version }}
@@ -59,10 +71,13 @@ jobs:
           submodules: false
           persist-credentials: false
 
+      # The Bundler that ships with the Ruby, not the one this repository's
+      # Gemfile.lock names: it writes the lockfile's BUNDLED WITH.
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1.338.0
         with:
           ruby-version: "4.0"
+          bundler: default
 
       - name: Resolve
         id: lock
@@ -73,7 +88,13 @@ jobs:
           OUT: ${{ runner.temp }}/release-lockfile
         run: |
           case "$EVENT" in
-            release) version="${TAG#v}" ;;
+            release)
+              version="${TAG#v}"
+              if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::notice::$TAG is not a vX.Y.Z release tag, so it gets no lockfile"
+                exit 0
+              fi
+              ;;
             workflow_dispatch) version="${INPUT_VERSION#v}" ;;
             *) version="" ;;
           esac
@@ -103,6 +124,7 @@ jobs:
           cat "$OUT/$lock"
 
       - name: Keep the files for verify and publish
+        if: steps.lock.outputs.version != ''
         uses: actions/upload-artifact@v7.0.2
         with:
           name: release-lockfile
@@ -113,6 +135,7 @@ jobs:
   verify:
     name: Install it frozen (${{ matrix.os }})
     needs: lock
+    if: needs.lock.outputs.version != ''
     strategy:
       fail-fast: false
       matrix:
@@ -125,8 +148,9 @@ jobs:
           submodules: false
           persist-credentials: false
 
-      # The Ruby's own Bundler, as on a user's machine, rather than the one
-      # this repository's Gemfile.lock names.
+      # The Bundler that ships with the Ruby, not the one this repository's
+      # Gemfile.lock names, and not the lockfile's BUNDLED WITH either (the
+      # script sets BUNDLE_VERSION=system, as the extension does).
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1.338.0
         with:
@@ -149,7 +173,7 @@ jobs:
   publish:
     name: Attach to the release
     needs: [lock, verify]
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && needs.lock.outputs.version != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write

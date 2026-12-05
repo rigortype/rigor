@@ -9,6 +9,10 @@ module Rigor
     # a caller or a `rescue` fills. The sources are each write's value, a multiple assignment's or a `for`'s right-hand
     # side, a pattern's subject, a parameter default, and the call a block parameter's block is passed to. A nested
     # `def`, class, module or `class << …` body is a scope of its own and is not read.
+    #
+    # Two readings are guards today: a `for` variable's collection (the verdict reads a local a loop writes as
+    # `site.fragile-flow` first) and a parameter default (the engine types an optional parameter's reads as untyped,
+    # which the verdict reads first).
     module LocalSources
       module_function
 

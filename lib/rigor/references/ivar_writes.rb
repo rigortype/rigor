@@ -10,6 +10,10 @@ module Rigor
     # {UNKNOWN} where a body may write it by a name no literal fixes (`instance_variable_set`), lets any caller write
     # it (`attr_writer`, `attr_accessor`), or cannot be read as the fold read it. The bodies are
     # `Reflection::DefinitionSites#header_sites`, parsed from bytes whose digest the site carries.
+    #
+    # Two readings are guards today: an attribute writer (the engine types an `attr_writer` or `attr_accessor`
+    # ivar as untyped, which the verdict reads first) and a multiple assignment's right-hand side (the engine types
+    # such an ivar as no class).
     class IvarWrites
       UNKNOWN = :unknown
       WRITES = [

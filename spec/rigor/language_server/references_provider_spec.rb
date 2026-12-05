@@ -164,6 +164,16 @@ RSpec.describe Rigor::LanguageServer::ReferencesProvider do
     expect(shown.first).to include("1 unresolved site is not shown (the 0.0 s typing deadline left 1 file untyped)")
   end
 
+  it "counts the typing deadline from the request's start, and always types the cursor's file" do
+    stub_const("#{described_class}::TYPING_DEADLINE", 0.3)
+    write("lib/item.rb" => item, "lib/a.rb" => "Item.new.label\n", "lib/b.rb" => "Item.new.label\n")
+    allow(Rigor::References::OccurrenceScan).to receive(:new).and_wrap_original do |original, *args, **options|
+      original.call(*args, **options).tap { sleep 0.4 }
+    end
+
+    expect(references("lib/b.rb", "label")).to eq(["lib/b.rb:0:9"])
+  end
+
   it "answers null for a cursor on no method name, and for a buffer that does not parse" do
     write("lib/item.rb" => item, "lib/bad.rb" => "def broken(\n")
 

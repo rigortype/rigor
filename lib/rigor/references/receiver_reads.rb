@@ -68,7 +68,8 @@ module Rigor
       # `[visibility, [owner, side]]` of the first entry of `side`'s chain, up to the target's, that records the name's
       # visibility: a `private :label` in a subclass with no def of its own is an entry ahead of the definer's (Ruby's
       # ZSUPER method entry), which the call meets first. `:contested` where the tables hold that slot as contested;
-      # nil where no entry records one.
+      # nil where no entry records one. The stop at the target is a guard: discovery records the visibility of every
+      # `def`, so the walk meets the target's entry before it would pass it.
       def visibility_along(side, target)
         @ancestry.chain(*side).entries.each do |entry|
           next if entry.external?

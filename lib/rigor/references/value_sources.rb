@@ -57,6 +57,7 @@ module Rigor
 
       private
 
+      # The scope gate is a guard: a value expression holds no `def` or body whose value it takes.
       def expression_risky?(root, frame, seen, work)
         stack = [root]
         until stack.empty?
@@ -98,7 +99,8 @@ module Rigor
         sides.is_a?(Array) ? sides : nil
       end
 
-      # Queues the sources of a local; true where no write of it can be followed.
+      # Queues the sources of a local; true where no write of it can be followed. That branch is a guard: Prism reads a
+      # name as a local only where its scope writes it or takes it as a parameter.
       def local_risky?(name, frame, seen, work)
         return false unless seen.add?([:local, frame.root.object_id, name])
 
@@ -110,7 +112,8 @@ module Rigor
       end
 
       # Queues the writes of an instance variable in `self`'s classes and their project ancestors; true where a
-      # descendant may write it or a body cannot be listed.
+      # descendant may write it or a body cannot be listed. An unknown `self` is a guard: the verdict reads an
+      # ivar-rooted receiver there as `site.unknown-self` first.
       def ivar_risky?(ivar, frame, seen, work)
         return false unless seen.add?([:ivar, frame.sides, ivar])
         return true unless frame.sides.is_a?(Array)

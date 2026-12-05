@@ -295,6 +295,10 @@ RSpec.describe Rigor::References::Ledger do
             def chained = (x = (y = make); x.label)
             def matched; case make; in x then x.label; end; end
             def yielded = [make].each { |i| i.label }
+            def bound_by = (make => x; x.label)
+            def factory_for = Factory.new
+            def setup = @held = factory_for.make
+            def by_name = @held.label
           end
         RUBY
       end
@@ -302,7 +306,7 @@ RSpec.describe Rigor::References::Ledger do
       it "names site.lower-bound-receiver through a local, parentheses, begin, an ivar, a rescue, a branch and ||" do
         project("main.rb" => "#{factory}class SubFactory < Factory\n  def make = 1\n  def build = 1\nend\n")
 
-        expect([*6..12, *16..19].map { |line| call_at("main.rb", line) })
+        expect([*6..12, *16..20, 23].map { |line| call_at("main.rb", line) })
           .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
         expect([13, 14].map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
       end
@@ -310,8 +314,44 @@ RSpec.describe Rigor::References::Ledger do
       it "keeps each bound where no descendant overrides the call" do
         project("main.rb" => factory)
 
-        expect((6..19).map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
+        expect((6..20).map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
       end
+    end
+
+    it "names site.lower-bound-receiver for an ivar a computed name may write, and for a typed global" do
+      project("main.rb" => <<~RUBY)
+        class Till
+          def initialize = (@item = Item.new; instance_variable_set(:@other, 1))
+          def show = @item.label
+        end
+        $item = Item.new
+        def global_label = $item.label
+      RUBY
+
+      expect([3, 6].map { |line| call_at("main.rb", line) })
+        .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
+    end
+
+    it "keeps an ivar bound whose write is a constant's call, though the project defines that name elsewhere" do
+      project("main.rb" => <<~RUBY)
+        class Registry
+          def self.new = 1
+        end
+        class Shop
+          def initialize = @item = Item.new
+          def show = @item.label
+        end
+      RUBY
+
+      expect(call_at("main.rb", 6)).to eq([:call, :bound, nil])
+    end
+
+    it "reads a constant alias a file outside the fold spells by its last segment inside the alias's namespace" do
+      project({ "main.rb" => "module Loud\n  def label = 1\nend\nmodule NS\n  L = Loud\nend\nItem.new.label\n",
+                "spec/helper.rb" => "module NS\n  [Item].each { |k| k.include(L) }\nend\n" },
+              fold: %w[item.rb main.rb])
+
+      expect(call_at("main.rb", 7)).to eq([:call, :unresolved, "surface.incomplete-hierarchy"])
     end
 
     it "keeps an ivar receiver bound past a library module RBS knows, which writes no ivar of the project's (p1)" do

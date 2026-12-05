@@ -241,17 +241,17 @@ module Rigor
       # or a mixin hook (`def self.extended(o) = wire(o)`), or a constant that is no class answers the name on its
       # singleton ({.foreign_singleton?}).
       #
-      # Issue #3567 — a marked name that is no module the project declares, and no other spelling of a marked one, may
-      # be any module (`L = Loud; obj.extend(L)`, `Copy = Loud.dup`, an argument that names none): the extension is
-      # opaque for every name. So is a marked name the constant census binds: a constant write, not a declaration. A
-      # module RBS knows is a library's, whose surface the chain reads.
+      # Issue #3567 — a marked name the constant census binds, or one of its namespaces, may be any module (`L = Loud;
+      # obj.extend(L)`), and so may an argument that names no constant (`obj.extend(Loud.dup)`): the extension is
+      # opaque for every name ({ObjectExtensions.undeclared?}). A constant path the project neither declares nor writes
+      # is a library's module, which adds nothing the project defines; one RBS knows is read through its chain.
       def object_extended(scope, name, hits)
         Analysis::DependencyRecorder.read_name(:mark, "*") if Analysis::DependencyRecorder.active?
         reached = {}
         opaque = foreign_singleton?(scope, name)
         marked = object_extended_buckets(scope)
         marked.each_key do |owner|
-          opaque ||= ObjectExtensions.undeclared?(scope, owner, marked)
+          opaque ||= ObjectExtensions.undeclared?(scope, owner)
           chain = Scope::ResolutionChain.for(scope, owner, :instance, :methods)
           chain.entries.each { |entry| reached[entry.name] = true unless entry.external? }
           opaque ||= opaque_chain?(scope, chain, name)
@@ -264,7 +264,7 @@ module Rigor
       # candidate set and the references ledger's open includer set (`References::ReverseAncestry`) read.
       def extension_of_any_module?(scope)
         marked = object_extended_buckets(scope)
-        marked.each_key.any? { |owner| ObjectExtensions.undeclared?(scope, owner, marked) }
+        marked.each_key.any? { |owner| ObjectExtensions.undeclared?(scope, owner) }
       end
 
       def object_extended_buckets(scope)

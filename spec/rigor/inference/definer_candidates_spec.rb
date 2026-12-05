@@ -39,6 +39,23 @@ RSpec.describe Rigor::Inference::DefinerCandidates do
     expect([found.closed?, found.candidate_set.tainted]).to eq([false, [:object_extension]])
   end
 
+  it "reads a namespace the census binds as any module's, for a path under it" do
+    found = definers("#{item}module Quiet\n  module Inner; end\nend\nNS = Quiet\nItem.new.extend(NS::Inner)\n")
+
+    expect([found.closed?, found.candidate_set.tainted]).to eq([false, [:object_extension]])
+  end
+
+  # The review's rd and rs: a library's constant path the project neither declares nor writes adds nothing it defines.
+  {
+    "extended in a method body (rd)" => "class Log\n  def setup(logger) = logger.extend(SomeGem::TaggedLogging)\nend\n",
+    "included through a configuration object (rs)" =>
+      "RSpec.configure { |config| config.include FactoryBot::Syntax::Methods }\n"
+  }.each do |shape, source|
+    it "leaves a set closed past a library constant path #{shape}" do
+      expect(definers(item + source).closed?).to be(true)
+    end
+  end
+
   it "reads a module RBS knows as a library's, which leaves other names closed" do
     found = definers("#{item}class Box\n  def size = 1\nend\nItem.new.extend(Comparable)\n", klass: "Box", name: :size)
 

@@ -30,6 +30,8 @@ RSpec.describe "overload selection over a trailing ** hash", type: :runner do
         def plain_split: (Integer) -> :none
                        | (Integer, Hash[Symbol, untyped]) -> :hash
 
+        def ints: () -> Array[Integer]
+
         def id: [T] (T, ?Hash[Symbol, untyped]) -> T
 
         def wide: (Integer | String, Integer | String, Integer | String, Integer | String) -> :first
@@ -93,8 +95,17 @@ RSpec.describe "overload selection over a trailing ** hash", type: :runner do
     expect(dumped_types("dump_type(r.split(1, **opts))")).to eq(["Dynamic[:hash | :kw]"])
   end
 
+  # A splat of unknown length hides how many positionals precede the hash.
   it "leaves a call with a positional splat as given" do
-    expect(dumped_types("dump_type(r.plain_split(*[1], **opts))")).to eq([":hash"])
+    expect(dumped_types("dump_type(r.plain_split(*r.ints, **opts))")).to eq([":hash"])
+  end
+
+  # Issue #1813 — a splat of an array literal is the positional call it spells out, so it reads both ways as that
+  # call does. Ruby: `def plain_split(a, h = :absent)`; `plain_split(*[1], **{})` is `:none` and
+  # `plain_split(*[1], **{ k: 1 })` is `:hash`, as `plain_split(1, **…)` is.
+  it "reads a spelled-out splat's call both ways, as the positional call" do
+    expect(dumped_types("dump_type(r.plain_split(*[1], **opts))")).to eq(["Dynamic[:hash | :none]"])
+    expect(dumped_types("dump_type(r.plain_split(1, **opts))")).to eq(["Dynamic[:hash | :none]"])
   end
 
   it "binds no type variable where both readings select the same overload (#303)" do

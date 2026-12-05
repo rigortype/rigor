@@ -1,0 +1,18 @@
+module Rigor
+  module References
+    class VerdictRules
+      def call_verdict: (Rigor::References::OccurrenceScan::Row row) -> ([:bound | :foreign, Array[untyped], nil] | [:unresolved, Array[untyped], "site.forwarding-receiver" | "site.forwarding-super" | "site.unresolved-class"] | [:unresolved, Array[untyped], "site.paired-accessor"] | [:unresolved, Array[untyped], "site.split-receiver"] | [:unresolved, Array[untyped], "surface.incomplete-hierarchy"] | [:unresolved, Array[untyped], untyped] | [:unresolved, [], "mention.unclassified" | "site.fragile-flow" | "site.lower-bound-receiver" | "site.open-mixin-self" | "site.plugin-answered" | "site.unknown-self" | "site.unresolved-class" | "site.untyped-receiver" | "surface.incomplete-hierarchy" | "world.incomplete"])
+      def call_landings: (Rigor::References::OccurrenceScan::Row row) -> (["mention.unclassified"] | ["site.fragile-flow" | "site.lower-bound-receiver" | "site.open-mixin-self" | "site.plugin-answered" | "site.unknown-self" | "site.unresolved-class" | "site.untyped-receiver" | "surface.incomplete-hierarchy"] | ["world.incomplete"] | [nil, Array[[untyped, untyped]]])
+      def super_verdict: (Rigor::References::OccurrenceScan::Row row) -> ([:bound | :foreign, Array[untyped], nil] | [:unresolved, Array[untyped], "site.forwarding-receiver" | "site.forwarding-super" | "site.unresolved-class"] | [:unresolved, Array[untyped], "site.split-receiver"] | [:unresolved, Array[untyped], "surface.incomplete-hierarchy"] | [:unresolved, Array[untyped], untyped] | [:unresolved, [], "definer.outside-analysis" | "definer.unowned"] | [:unresolved, [], "mention.unclassified"] | [:unresolved, [], "site.unknown-self"])
+      def receiver: (Rigor::References::OccurrenceScan::Row row, Rigor::References::FileSites::Call call, Hash[Prism::Node, Rigor::Scope] index, Rigor::Scope scope) -> (["site.fragile-flow" | "site.lower-bound-receiver" | "site.plugin-answered" | "site.unresolved-class" | "site.untyped-receiver"] | ["site.open-mixin-self" | "surface.incomplete-hierarchy"] | ["site.unknown-self"] | [nil, Array[untyped]])
+      def frame: (Rigor::References::FileSites::Call call, Hash[Prism::Node, Rigor::Scope] index, Rigor::Scope scope) -> Rigor::References::ValueSources::Frame
+      def downgrade: (untyped classes, Rigor::References::FileSites::Call call, Rigor::Scope scope) -> ("site.fragile-flow" | "site.lower-bound-receiver" | "site.plugin-answered" | "site.unresolved-class" | "site.untyped-receiver" | nil)
+      def receiver_sides: (untyped classes, bool implicit, Rigor::References::OccurrenceScan::Row row, Rigor::References::FileSites::Call call) -> (["site.open-mixin-self" | "surface.incomplete-hierarchy"] | ["site.unresolved-class"] | [nil, Array[untyped]])
+      def self_rooted?: (Prism::Node? node) -> (false | true)
+      def landed: (String owner, Symbol chain_side) -> Rigor::References::Lookups::Landing
+      def unsure: (String reason) -> Rigor::References::Lookups::Landing
+      def combine: (Array[[[String, Symbol], Rigor::References::Lookups::Landing]] landings, Symbol kind) -> ([:bound | :foreign, Array[untyped], nil] | [:unresolved, Array[untyped], "site.forwarding-receiver" | "site.forwarding-super" | "site.unresolved-class"] | [:unresolved, Array[untyped], "site.split-receiver"] | [:unresolved, Array[untyped], untyped])
+      def absent_reason: ([String, Symbol] side, Symbol kind) -> ("site.forwarding-receiver" | "site.forwarding-super" | "site.unresolved-class")
+    end
+  end
+end

@@ -1,0 +1,21 @@
+module Rigor
+  module References
+    class FileSites
+      def initialize: (Prism::Node root) -> void
+      def enter: (Prism::Node node, Array[untyped] frames, Prism::DefNode? def_node, Integer flow, Prism::Node holder) -> ([:block] | [:body, "" | String | nil, false | true] | [:def, Rigor::References::FileSites::Def] | [:opaque] | [:singleton_body] | nil)
+      def body_frame: (Prism::ClassNode | Prism::ModuleNode node) -> [:body, "" | String | nil, false | true]
+      def record_def: (Prism::DefNode node, Array[untyped] frames) -> Rigor::References::FileSites::Def
+      def def_body: (Prism::DefNode node, Array[untyped] frames) -> ([untyped, :instance | :singleton, untyped] | [nil, nil, false])
+      def record_super: (Prism::SuperNode | Prism::ForwardingSuperNode node, Array[untyped] frames) -> nil
+      def note_call: (Prism::CallNode | Prism::CallTargetNode | Prism::CallOperatorWriteNode | Prism::CallOrWriteNode | Prism::CallAndWriteNode node, Array[untyped] frames, Prism::DefNode? def_node, Prism::Node holder) -> nil
+      def record_call: (Prism::CallNode | Prism::CallTargetNode | Prism::CallOperatorWriteNode | Prism::CallOrWriteNode | Prism::CallAndWriteNode node, untyped enclosing, bool top_level, Prism::DefNode? def_node, Prism::Node holder) -> (Rigor::References::FileSites::Call | nil)
+      def note_local_write: (untyped node, Prism::DefNode? def_node, Integer flow) -> (Array[untyped] | nil)
+      class Def < ::Data
+      end
+      class Super < ::Data
+      end
+      class Call < ::Data
+      end
+    end
+  end
+end

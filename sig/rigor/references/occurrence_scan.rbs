@@ -1,0 +1,8 @@
+module Rigor
+  module References
+    class OccurrenceScan
+      class Row < ::Data
+      end
+    end
+  end
+end

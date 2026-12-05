@@ -1,0 +1,14 @@
+module Rigor
+  module References
+    class ReceiverReads
+      def initialize: (name: String | Symbol, scope: Rigor::Scope, ancestry: Rigor::References::ReverseAncestry) -> void
+      def overridable?: (Prism::Node receiver, Rigor::References::ValueSources::Frame frame) -> (false | true)
+      def self_open?: (Array[[String, Symbol]]? sides) -> (false | true)
+      def visibility_along: ([String, Symbol] side, Rigor::Reflection::SymbolId target) -> ([:contested, [untyped, :instance | :singleton]] | [Symbol, [untyped, :instance | :singleton]] | nil)
+      def side_open?: (String owner, Symbol side) -> (false | true)
+      def ahead_of?: ([String, Symbol] below, [String, Symbol] upto) -> (false | true)
+      def rbs_method: (String owner, Symbol side, Symbol name) -> (RBS::Definition::Method | nil)
+      def self_within?: ([String, Symbol] owner_side, Rigor::Scope scope) -> (false | true)
+    end
+  end
+end

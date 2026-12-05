@@ -1,0 +1,14 @@
+module Rigor
+  module References
+    class Lookups
+      def landing: (String owner, Symbol side) -> Rigor::References::Lookups::Landing
+      def compute: (String owner, Symbol side) -> Rigor::References::Lookups::Landing
+      def external: (String owner, Symbol side) -> Rigor::References::Lookups::Landing
+      def forwards?: (String owner, Symbol side) -> (false | true)
+      def rbs_forwards?: (String owner, Symbol side) -> (false | true)
+      def rbs_method: (String owner, Symbol side, Symbol name) -> (RBS::Definition::Method | nil)
+      class Landing < ::Data
+      end
+    end
+  end
+end

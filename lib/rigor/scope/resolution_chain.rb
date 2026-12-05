@@ -451,7 +451,7 @@ module Rigor
         start = owner.nil? ? nil : @entries.index { |entry| entry.name == owner }
         Analysis::DependencyRecorder.file_chain_once(self, start, scope.discovery) do
           file_beyond(scope, start)
-          ClassMixed.file_edges(scope)
+          Analysis::DependencyRecorder.read_name(:mark, ClassMixed::KEY)
         end
         record_hooks(scope)
         record_extend_hooks(scope)

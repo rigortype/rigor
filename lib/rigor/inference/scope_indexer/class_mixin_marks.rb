@@ -15,8 +15,9 @@ module Rigor
       #   parameter, a block parameter, a call), each constant argument, and `self`, takes
       #   {Scope::DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK};
       # - on a constant receiver (`K.prepend(Loud)`), each argument takes `[ENVELOPE_CLASS_MIXED_VIA_KIND, name]` for
-      #   every name the receiver can denote, and the reader lists the module when one of them is a constant a write
-      #   binds rather than a class or module the project declares (`K = Page`).
+      #   every name the receiver can denote, and the reader lists the module when one of them carries
+      #   {Scope::DiscoveryIndex::ENVELOPE_CONSTANT_ALIAS_MARK}, which {.record_constant_alias} files for a constant
+      #   write whose value may be another class (`K = Page`).
       #
       # An argument that names no constant marks nothing: a local's `prepend(item)` is far more often `Array#prepend`
       # or `String#prepend` than a mixin. Two receivers mark nothing either:
@@ -46,7 +47,8 @@ module Rigor
           Prism::KeywordRestParameterNode, Prism::BlockParameterNode, Prism::BlockLocalVariableNode
         ].freeze
         FACTORIES = %w[Module Class].freeze
-        private_constant :KINDS, :SCOPE_GATES, :OPAQUE_WRITES, :FACTORIES
+        LOOKUPS = %i[const_get constantize safe_constantize].freeze
+        private_constant :KINDS, :SCOPE_GATES, :OPAQUE_WRITES, :FACTORIES, :LOOKUPS
 
         # The marks of a mixin call outside a method body; `tables.root` is the walked file.
         def record(node, qualified_prefix, tables)
@@ -73,6 +75,35 @@ module Rigor
           return if hook_parameter?(def_node, side, receiver) || fresh_local?(receiver, def_node)
 
           record_mixed(arguments, qualified_prefix, tables)
+        end
+
+        # A constant write whose value may be another class or module ({.alias_value?}) marks each name it can denote
+        # with {Scope::DiscoveryIndex::ENVELOPE_CONSTANT_ALIAS_MARK}, which tells `ResolutionChain::ClassMixed` that a
+        # mixin on that constant reaches a class no table names.
+        def record_constant_alias(node, qualified_prefix, tables)
+          return unless alias_value?(node.value)
+
+          names = if node.respond_to?(:target)
+                    ScopeIndexer.constant_receiver_candidates(node.target, qualified_prefix)
+                  else
+                    [[*qualified_prefix, node.name.to_s].join("::")]
+                  end
+          names.each do |name|
+            ScopeIndexer.record_surface_mark(tables, name, Scope::DiscoveryIndex::ENVELOPE_CONSTANT_ALIAS_MARK)
+          end
+        end
+
+        # A value that may be a class or module other than one it creates: a constant reference, a `const_get`-family
+        # call, or a branch, `||`, `&&` or parenthesis holding one.
+        def alias_value?(value)
+          case value
+          when Prism::ConstantReadNode, Prism::ConstantPathNode then true
+          when Prism::CallNode then LOOKUPS.include?(value.name)
+          when Prism::IfNode, Prism::UnlessNode, Prism::OrNode, Prism::AndNode, Prism::ParenthesesNode,
+               Prism::StatementsNode, Prism::ElseNode
+            value.compact_child_nodes.any? { |child| alias_value?(child) }
+          else false
+          end
         end
 
         def record_mixed(arguments, qualified_prefix, tables)
@@ -160,7 +191,7 @@ module Rigor
 
         def constant?(node) = node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
         private_class_method :record_mixed, :record_via, :each_module_name, :hook_parameter?, :each_write, :fresh?,
-                             :factory?, :enclosing_scope, :constant?
+                             :factory?, :enclosing_scope, :constant?, :alias_value?
       end
     end
   end

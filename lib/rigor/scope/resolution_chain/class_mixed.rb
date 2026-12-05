@@ -5,7 +5,7 @@ module Rigor
     class ResolutionChain
       # Issue #3581 — the `:class_mixed` mark every chain carries while some `include` or `prepend` outside a hook mixes
       # a module into a class or module no table names (`Inference::ScopeIndexer::ClassMixinMarks`): a receiver that
-      # is no constant and no lexical `self` (`k = Page; k.prepend(Loud)`), or a constant a write binds
+      # is no constant and no lexical `self` (`k = Page; k.prepend(Loud)`), or a constant a write may bind to another class
       # (`K = Page; K.prepend(Loud)`). The call may have put the module ahead of any chain's own definers, so the mark
       # lists each such module: one the project declares with `module`, or one RBS declares as a module (`Enumerable`).
       # A marked name that is neither (a class, a library constant RBS does not know) is not listed: a class cannot be
@@ -27,39 +27,32 @@ module Rigor
         # The dependency key a read files ({ResolutionChain#record_beyond}, {.open?}) and
         # `IncrementalSession#mark_affected` fires when the project's set of marked modules may have moved.
         KEY = "<class-mixed>"
-        # One listing per discovery index and flavor: the {Mark} (nil when nothing is listed) and the last segments of
-        # the constant receivers whose binding the listing read, each filed as a `constant:` edge.
-        Listing = Data.define(:mark, :segments)
 
         module_function
 
         # A linearisation (`Builder#lin_for`'s `[entries, starts, classes, forks, marks, retro_ok]`) with the {.mark}
         # among its marks.
         def marked(lin, scope, bucket)
-          mixed = listing(scope, bucket).mark
+          mixed = mark(scope, bucket)
           return lin if mixed.nil?
 
           lin.dup.tap { |copy| copy[4] = (copy[4] | [mixed]).freeze }
         end
 
-        def listing(scope, bucket) = bucket.fetch(:class_mixed) { bucket[:class_mixed] = build(scope) }
+        # The {Mark}, one per discovery index and flavor, or nil when nothing is listed.
+        def mark(scope, bucket) = bucket.fetch(:class_mixed) { bucket[:class_mixed] = build(scope) }
 
         # Whether the `:class_mixed` mark on `chain` is not discharged for `name`: a reader that walks the chain itself
         # rather than settling it (the class-side typing read, `CallLadder::ProjectSingleton`) asks this. It files the
-        # listing's edges ({.file_edges}), whichever way it answers.
+        # {KEY}, whichever way it answers.
         def open?(scope, chain, name)
           if Analysis::DependencyRecorder.active?
-            Analysis::DependencyRecorder.file_chain_once(chain, :class_mixed, scope.discovery) { file_edges(scope) }
+            Analysis::DependencyRecorder.file_chain_once(chain, :class_mixed, scope.discovery) do
+              Analysis::DependencyRecorder.read_name(:mark, KEY)
+            end
           end
           mark = chain.class_mixed_mark
           !mark.nil? && !Relevance.discharged?(scope, chain, mark, name)
-        end
-
-        # The edges any read of the listing files: {KEY}, and `constant:<segment>` of every constant receiver it read.
-        def file_edges(scope)
-          Analysis::DependencyRecorder.read_name(:mark, KEY)
-          segments = listing(scope, ResolutionChain.send(:flavor_bucket, scope.discovery, :methods)).segments
-          segments.each { |segment| Analysis::DependencyRecorder.read_name(:constant, segment) }
         end
 
         # `[verdict, edges]` for {Relevance}: the verdict is true (discharged) when no listed module's closure defines
@@ -114,38 +107,26 @@ module Rigor
         end
 
         def build(scope)
+          envelopes = scope.discovered_parameter_envelopes
           listed = []
-          segments = []
-          scope.discovered_parameter_envelopes.each do |owner, entries|
-            next unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK) || aliased_via?(scope, entries,
-                                                                                                segments)
+          envelopes.each do |owner, entries|
+            next unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK) || aliased_via?(envelopes, entries)
             next unless entries.key?(DiscoveryIndex::ENVELOPE_MODULE_MARK) || rbs_module?(scope, owner)
 
             listed << owner
           end
-          mark = listed.empty? ? nil : Mark.new(node: nil, kind: KIND, listed: listed.sort!.freeze, multi_file: false)
-          Listing.new(mark: mark, segments: segments.uniq.freeze)
+          listed.empty? ? nil : Mark.new(node: nil, kind: KIND, listed: listed.sort!.freeze, multi_file: false)
         end
 
-        # Whether a constant receiver that mixed the module in is a constant some write binds (`K = Page`; such a
-        # write is a class source too, so the declaration tables cannot tell it from `class K`). Each receiver read
-        # adds its last segment to `segments`.
-        def aliased_via?(scope, entries, segments)
+        # Whether a constant receiver that mixed the module in is a constant a write may bind to another class
+        # (`K = Page`, {DiscoveryIndex::ENVELOPE_CONSTANT_ALIAS_MARK}).
+        def aliased_via?(envelopes, entries)
           return false unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_VIA_MARK)
 
-          aliased = false
-          entries.each_key do |key|
-            next unless key.is_a?(Array) && key.first == DiscoveryIndex::ENVELOPE_CLASS_MIXED_VIA_KIND
-
-            via = key[1]
-            segments << via.split("::").last
-            aliased ||= bound?(scope, via)
+          entries.each_key.any? do |key|
+            key.is_a?(Array) && key.first == DiscoveryIndex::ENVELOPE_CLASS_MIXED_VIA_KIND &&
+              envelopes[key[1]]&.key?(DiscoveryIndex::ENVELOPE_CONSTANT_ALIAS_MARK)
           end
-          aliased
-        end
-
-        def bound?(scope, via)
-          scope.bound_constant_names(via).any? { |bound| bound == via || bound.end_with?("::#{via}") }
         end
 
         def rbs_module?(scope, owner)
@@ -154,7 +135,7 @@ module Rigor
           false
         end
 
-        private_class_method :build, :aliased_via?, :bound?, :rbs_module?, :module_answers?, :closure_answers?,
+        private_class_method :build, :aliased_via?, :rbs_module?, :module_answers?, :closure_answers?,
                              :resolver_admits?, :records?, :rbs_answers?
       end
     end

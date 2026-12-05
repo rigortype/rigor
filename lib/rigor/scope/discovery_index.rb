@@ -257,12 +257,15 @@ module Rigor
       # of them may answer declines.
       ENVELOPE_CLASS_MIXED_MARK = :"<class-mixed>"
       # Issue #3581 — `[ENVELOPE_CLASS_MIXED_VIA_KIND, "K"]` on a module: an `include` or `prepend` on the constant
-      # receiver `K` mixes it in. `ResolutionChain::ClassMixed` lists the module when `K` is a constant a write binds
-      # rather than a class or module the project declares (`K = Page; K.prepend(Loud)`).
+      # receiver `K` mixes it in. `ResolutionChain::ClassMixed` lists the module when `K` carries
+      # {ENVELOPE_CONSTANT_ALIAS_MARK} (`K = Page; K.prepend(Loud)`).
       ENVELOPE_CLASS_MIXED_VIA_KIND = :class_mixed_via
       # The class mark a module carrying any `ENVELOPE_CLASS_MIXED_VIA_KIND` entry carries too, so the reader scans
       # the entries of those buckets alone.
       ENVELOPE_CLASS_MIXED_VIA_MARK = :"<class-mixed-via>"
+      # Issue #3581 — a constant write whose value may be another class or module (`K = Page`, `K = const_get(n)`,
+      # `K = c ? A : B`), on each name the write can denote: a mixin on `K` may then reach a class no table names.
+      ENVELOPE_CONSTANT_ALIAS_MARK = :"<constant-alias>"
       ENVELOPE_REFINED_MARK = :"<refined>"
       # Issue #2793 — a class-body macro defines methods under names its syntax does not spell
       # (`def_delegators :@x, *NAMES`), so no table can enumerate the class's members: `call.undefined-method`

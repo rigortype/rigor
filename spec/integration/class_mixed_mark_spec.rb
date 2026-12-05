@@ -128,6 +128,14 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     expect(check("K = Page\nK.prepend(Loud)\nputs 'fold' if Page.new.run == :loud\n")).to be_empty
   end
 
+  it "reads a constant bound by `const_get` as an alias" do
+    expect(check("K = Object.const_get(:Page)\nK.prepend(Loud)\nputs 'fold' if Page.new.run == :loud\n")).to be_empty
+  end
+
+  it "reads a constant a constructor binds as the class it names, which no alias reaches" do
+    expect(check("Point = Data.define(:x)\nPoint.include(Loud)\nputs 'fold' if Page.new.run == :loud\n")).to eq([13])
+  end
+
   it "reads an instance method named `included` as no hook (g05)" do
     source = "class Wirer\n  def included(base) = base.prepend(Loud)\nend\nWirer.new.included(Page)\n" \
              "puts 'fold' if Page.new.run == :loud\n"

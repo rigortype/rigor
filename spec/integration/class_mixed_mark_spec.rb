@@ -124,6 +124,76 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     expect(check(source)).to be_empty
   end
 
+  it "reads a constant alias's prepend as a mixin into a class no table names (g09)" do
+    expect(check("K = Page\nK.prepend(Loud)\nputs 'fold' if Page.new.run == :loud\n")).to be_empty
+  end
+
+  it "reads an instance method named `included` as no hook (g05)" do
+    source = "class Wirer\n  def included(base) = base.prepend(Loud)\nend\nWirer.new.included(Page)\n" \
+             "puts 'fold' if Page.new.run == :loud\n"
+
+    expect(check(source)).to be_empty
+  end
+
+  it "reads an RBS module mixed in through a local as answering the names RBS declares on it (f08)" do
+    source = "class Base\n  def first = :base\nend\n" \
+             "class Sub < Base\n  def each = yield(:e)\n  def run = first\nend\n" \
+             "k = Sub\nk.include(Enumerable)\nputs 'fold' if Sub.new.run == :e\n"
+
+    expect(check(source)).to be_empty
+  end
+
+  it "keeps folding a name the RBS module does not declare (f08's control)" do
+    source = "class Base\n  def other2 = :base\nend\nclass Sub < Base\n  def run = other2\nend\n" \
+             "k = Sub\nk.include(Enumerable)\nputs 'fold' if Sub.new.run == :e\n"
+
+    expect(check(source)).to eq([19])
+  end
+
+  # Ruby prints nothing for each: the mixed-in module defines no `greet`, so `Page#greet` answers. The module's
+  # closure holds what the old reading took to open every name; it opens none it does not define.
+  {
+    "a mixin hook (h01)" => "module Tpl\n  def self.included(base) = nil\n  def tpl = 1\nend\n",
+    "a `method_missing` (h02)" =>
+      "module Tpl\n  def method_missing(name, *) = :mm\n  def respond_to_missing?(*) = true\nend\n",
+    "a computed `define_method` (h03)" => "module Tpl\n  %i[a b].each { |n| define_method(n) { n } }\nend\n",
+    # Ruby needs a gem to declare `GemThing` (here, with no `greet`); RBS does not know it.
+    "an ancestor RBS does not know (h04)" => "module Tpl\n  include GemThing\nend\n",
+    "no method, only a constant (i01)" => "module Tpl\n  X = 1\nend\n",
+    "no method, only a nested class (i03)" => "module Tpl\n  class Inner; end\nend\n"
+  }.each do |shape, mod|
+    it "keeps an unrelated name's fold when the module mixed in through a local has #{shape}" do
+      source = "#{mod}k = Page\nk.include(Tpl)\nputs 'fold' if Page.new.run == :loud\n"
+
+      expect(check(source)).to eq([11 + mod.count("\n") + 2])
+    end
+  end
+
+  it "keeps an instance read's fold for a concern whose methods are all class methods (the FromUnion shape)" do
+    source = "module ActiveSupport\n  module Concern\n    def class_methods(&) = nil\n  end\nend\n" \
+             "module FromUnion\n  extend ActiveSupport::Concern\n  class_methods do\n    " \
+             "def from_union(*) = :union\n  end\nend\n" \
+             "k = Page\nk.include(FromUnion)\nputs 'fold' if Page.new.run == :loud\n"
+
+    expect(check(source)).to eq([24])
+  end
+
+  {
+    "a local built by `const_set(name, Module.new)` (the yard shape)" =>
+      "class Registry\n  def self.make(name)\n    mod = const_set(name, Module.new)\n    " \
+      "mod.send(:include, Loud)\n    mod\n  end\nend\nRegistry.make(:Made)\n",
+    "a local bound to an array literal" => "chain = []\nchain.prepend(Loud)\n",
+    "a local bound to `Class.new`" => "klass = Class.new\nklass.include(Loud)\n"
+  }.each do |shape, source|
+    it "reads no class mixin from #{shape}" do
+      expect(check("#{source}puts 'fold' if Page.new.run == :loud\n")).to eq([11 + source.count("\n")])
+    end
+  end
+
+  it "reads a local with any other write as possibly holding a class" do
+    expect(check("k = []\nk = Page\nk.prepend(Loud)\nputs 'fold' if Page.new.run == :loud\n")).to be_empty
+  end
+
   context "with --incremental" do
     def incremental_rows(paths)
       root = File.join(Dir.pwd, ".rigor", "cache")
@@ -161,6 +231,32 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
       expect(cold_rows).to eq([])
     end
 
+    it "re-checks a reader when a listed module that defined nothing gains the method" do
+      write("lib/loud.rb", "module Loud\nend\n")
+      write("lib/page.rb", page.sub("module Loud\n  def greet = :loud\nend\n", ""))
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      write("lib/wire.rb", "k = Page\nk.prepend(Loud)\n")
+      paths = %w[lib/loud.rb lib/page.rb lib/use.rb lib/wire.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/loud.rb", "module Loud\n  def greet = :loud\nend\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
+    it "re-checks a reader when a constant receiver becomes an alias" do
+      write("lib/page.rb", page)
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      write("lib/wire.rb", "K.prepend(Loud)\n")
+      write("lib/k.rb", "x = 1\n")
+      paths = %w[lib/k.rb lib/page.rb lib/use.rb lib/wire.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/k.rb", "K = Page\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
     it "re-checks a reader in another file when a file gains the prepend" do
       write("lib/page.rb", page)
       write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
@@ -184,7 +280,7 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
       chain = Rigor::Scope::ResolutionChain.for(scope_for("#{page}k = Page\nk.prepend(Loud)\n"), "Page", :instance,
                                                 :methods)
 
-      expect([chain.class_mixed_mark&.listed, chain.unsettled?]).to eq([["::Loud"], false])
+      expect([chain.class_mixed_mark&.listed, chain.unsettled?]).to eq([["Loud"], false])
     end
   end
 end

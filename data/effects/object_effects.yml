@@ -545,9 +545,13 @@ projections:
   nil_removers:
     constant: Rigor::Inference::MutationWidening::NIL_REMOVERS
     of: [Array, Hash, Set]
+    why: The removers that may take a nil out whatever their arguments; argument_removers' turn on the argument.
     where: { removes: [nil, argument_elements, block_truthy, block_falsey, position, all] }
-    except:
-      delete_at: A positional remover takes a nil out as pop and slice! do, but the list never had it (135-S2).
+  argument_removers:
+    constant: Rigor::Inference::MutationWidening::ARGUMENT_REMOVERS
+    why: The removers that take out what equals their argument, so they take a nil out only when it may be nil.
+    of: [Array, Hash, Set]
+    where: { removes: [argument] }
   synthesised_removers:
     constant: Rigor::Inference::MutationRejoin::SYNTHESISED_REMOVERS
     of: [Array, Hash, Set]

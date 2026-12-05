@@ -1,0 +1,17 @@
+# Where a projection of the object-effects table answers something other than its legacy value
+# (`legacy_constants.yml`): ADR-135 135-S2 (#3719) settles the divergences 135-S1 recorded, each a behaviour change
+# with its CRuby witness in the PR that made it. Read by `spec/rigor/effects/object_effects_projections_spec.rb`, which
+# holds each constant to its legacy value with these corrections applied, in order.
+#
+# Each constant maps to a list of corrections. A correction names its `issue` and its `why`, and either `new:` (a
+# constant 135-S2 added, spelt as `legacy_constants.yml` spells a value) or the members it `added` and `removed`, at
+# the key path `at` (each key spelt by `inspect`) of a Hash-valued constant. A member it adds was absent and a member
+# it removes present, so a correction that no longer moves anything fails.
+Rigor::Inference::MutationWidening::NIL_REMOVERS:
+  - issue: 3719
+    added: [":delete_at"]
+    why: A positional remover takes a nil out as pop, shift and slice! do.
+Rigor::Inference::MutationWidening::ARGUMENT_REMOVERS:
+  - issue: 3719
+    new: { set: [":delete", ":delete?"] }
+    why: The inline list of MutationWidening.removes_nil?, now the table's argument removers.

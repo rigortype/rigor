@@ -7,7 +7,8 @@
 #   id          unique; the spec names its example after it.
 #   from        where the row comes from: an issue number, `red-team`, `opaque-mutation` (the shapes
 #               lib/rigor/inference/opaque_mutation.rb names), or `i7` (a definer route ADR-135 I7 asks for).
-#   group       reprobe | defect | closed-seam | red-team | definer-route | open-issue.
+#   group       reprobe | defect | closed-seam | red-team | definer-route | open-issue | correction (a 135-S2
+#               correction of a legacy selector list, #3719, or of a rule it settles).
 #   route       the way the program reaches the object.
 #   record      a red-team row and its "Today" cell in the design record's Appendix A, which the spec reproduces;
 #               `correction` says where today's cell differs from the record and why.
@@ -35,7 +36,7 @@
 # effects ownership question), #2674 (a cross-file over-floor), and #3088 and #3089 (refinements a signature
 # carries) have no content-fact cell to run.
 harness: mut-soundness-matrix
-required_sources: [1285, 2425, 2672, 3539, 3540, 3541, 3578, 3340, 2608, 2621, 2555, opaque-mutation, red-team, i7, 601, 2374, 2401, 2416, 2494, 2632, 2633, 2639, 2667, 2673, 2700, 2703, 2704, 3331, 2396, 2431, 2495, 2613, 2625, 2695, 2697, 2701, 2702, 2913, 3109, 3351, 1008, 2376, 2609, 2612, 2634, 2640, 2641, 2642, 2669, 2675, 2393, 2498, 2499, 3124, 3125, 3126, 3134, 3136, 3172, 1251, 1298, 1311, 2434, 2629, 3457, 3646]
+required_sources: [3719, 1285, 2425, 2672, 3539, 3540, 3541, 3578, 3340, 2608, 2621, 2555, opaque-mutation, red-team, i7, 601, 2374, 2401, 2416, 2494, 2632, 2633, 2639, 2667, 2673, 2700, 2703, 2704, 3331, 2396, 2431, 2495, 2613, 2625, 2695, 2697, 2701, 2702, 2913, 3109, 3351, 1008, 2376, 2609, 2612, 2634, 2640, 2641, 2642, 2669, 2675, 2393, 2498, 2499, 3124, 3125, 3126, 3134, 3136, 3172, 1251, 1298, 1311, 2434, 2629, 3457, 3646]
 red_team_rows: [A1, A2, A3, A4, B1, B2, B3, B4, C1, C2, C3, D1, D2, E1, E2, F1, G1, G2, G3, H1, H2, I1, I2, I3, J1, J2, J3, K1, K2, K4, L2]
 rows:
   # --- Re-probes (#3555 § Gate): the design found these fixed (E11). ---
@@ -2838,6 +2839,19 @@ rows:
       a = Array.new(2, "a")
       a << (ARGV.empty? ? nil : "b")
       a.pop
+      dump_type(a.first)
+  - id: correction-3719-delete-at-nil-remover
+    from: [3719]
+    group: correction
+    route: a positional remover floors a grown synthesised carrier and takes its stored nil out
+    note: "135-S2: delete_at joins pop, shift and slice! as a nil remover; the legacy list left it out"
+    mutation: ["a << (ARGV.empty? ? nil : \"b\")"]
+    state: withheld(grown-floor)
+    dumps: ["\"a\" | Dynamic[top] | String"]
+    program: |
+      a = Array.new(2, "a")
+      a << (ARGV.empty? ? nil : "b")
+      a.delete_at(-1)
       dump_type(a.first)
   - id: open-3457-probe-widens
     from: [3457]

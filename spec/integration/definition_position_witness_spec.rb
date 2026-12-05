@@ -40,7 +40,8 @@ RSpec.describe "definition witness (position level)" do
        extended_module_defines_in_an_iterator extended_module_string_class_eval extended_module_hook
        hook_defined_on_the_module_by_name external_hook_behind_the_hit concern_block_included_in_an_iterator
        concern_block_included_through_const_get concern_block_included_on_a_local
-       concern_block_included_by_a_helper]
+       concern_block_included_by_a_helper
+       C_splat_prepend E2_nonconst_include_alone]
   end
 
   let(:witness) { DefinitionPositionWitness }
@@ -55,7 +56,7 @@ RSpec.describe "definition witness (position level)" do
                              singleton_attr_reader settled_fork_behind_a_possible_def off_chain_attr_reader
                              attr_reader_on_a_local singleton_class_attr_reader define_method_in_a_class_macro
                              delegate_in_a_class_body macro_on_a_superclass macro_in_an_extended_module
-                             g1_project g1 C_splat_prepend] + dynamic_through_the_hit,
+                             g1_project g1] + dynamic_through_the_hit,
       rbs_site_unavailable: %w[external_declares open_order_external_declares mp],
       external_unknown: %w[external_unknown open_order_external r3a r3c r3e r3f r3g r3i],
       stray_copy: %w[stray_copy stray_copy_behind_the_read],

@@ -197,8 +197,8 @@ module Rigor
         end
 
         def shebang?(path)
-          File.open(path, "rb") { |file| file.readline(200).match?(/\A#!.*\bruby\b/) }
-        rescue SystemCallError, EOFError
+          File.binread(path, 200).to_s.match?(/\A#!.*\bruby\b/)
+        rescue SystemCallError
           false
         end
       end

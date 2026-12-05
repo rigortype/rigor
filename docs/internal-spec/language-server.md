@@ -876,8 +876,8 @@ helper the framework mixes into its views, a concern a test class includes, a mo
 into `Object`. An open set refuses: `unknown_self` for a self call, `opaque_receiver` for another receiver.
 
 The tables do not read every Ruby file of the project, so the lanes read the others' trees too
-(`DefinitionProvider::Corpus`, over each file's `CorpusFacts`, kept between requests by the file's digest in the
-project context's `CorpusCache`). The project's Ruby files are every `.rb`, `.rake`, `.ru`, `.gemspec` and `.thor`
+(`DefinitionProvider::Corpus`, over each file's `CorpusFacts`, parsed for the configured `target_ruby` and kept
+between requests by the file's digest and that version in the project context's `CorpusCache`). The project's Ruby files are every `.rb`, `.rake`, `.ru`, `.gemspec` and `.thor`
 file under the configuration file's directory, `Rakefile`, `Gemfile`, and the files under `bin/` and `exe/` that start
 with a Ruby shebang, less `vendor/bundle`, `.bundle`, `node_modules` and dot-directories.
 
@@ -898,12 +898,14 @@ with a Ruby shebang, less `vendor/bundle`, `.bundle`, `node_modules` and dot-dir
   that holds it, names that target (`DefinitionAnswer.reached_names`), compared by the last segment. A call that
   passes only literals (`rdoc_files.include("README")`) is no mixin: `Module#include` raises on it. Nor is
   `extend_object` with other than one argument, nor a call on an unnamed object whose every argument is `Const.new`
-  of a project class no undeclared superclass may make a `Module` (`target_root.prepend(MenuItem.new(…))`). A file
+  of a project class with no project definer of a singleton `new` and no undeclared superclass, which might make it
+  a `Module` (`target_root.prepend(MenuItem.new(…))`). A file
   on disk that does not parse (an ERB template kept under a `.rb` name) is read as empty, since Ruby cannot load it;
   an open document that does not parse refuses everything, since its next edit is unknown.
 - **A hook's mixin.** A mixin on the parameter of a class's or module's `self.included(base)`, `extended(base)`,
   `prepended(base)` or `inherited(sub)` hook (`base.extend(ClassMethods)`, `base.send(:include, M)`, an `include` in
-  `base.class_eval { }` or `class << base`) lands on the owner's includers, extenders or subclasses: its holders.
+  `base.class_eval { }` or `class << base`) lands on the owner's includers, extenders or subclasses: its holders,
+  and the owner itself, which stands for a holder no table names (a test file's subclass).
   The files the fold does not read add theirs to the outside closure above, and a mixin no source declares, which
   may be the owner under another name, already refuses every answer its target reaches; so the set is known
   wherever no mixin's target is unknown (the case above refuses everything). An answer whose chain or holders name

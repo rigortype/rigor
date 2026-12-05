@@ -26,16 +26,7 @@ module Rigor
             # joined by the distribution's own rule. The return-type override (ADR-7 § "Slice 4-A/4-B") is read by the
             # caller before it builds `resolved`, so an override allocates none.
             def translate_return_type(resolved, args, block_type)
-              reached = Reach.return_reach(resolved, args, !block_type.nil?)
-              return Type::Combinator.untyped if reached.equal?(Reach::OVER_LIMIT)
-              # Nothing reached: the tier declines, so a later tier, such as the project's own definition, answers.
-              return nil if reached.equal?(Reach::UNMATCHED)
-
-              call_site = [resolved.class_name, resolved.method_name, resolved.kind]
-              return selected_return(reached, resolved, args, block_type, call_site) if reached.is_a?(Array)
-              return distributed_keyword_return(reached, resolved, args, block_type, call_site) if reached.keyword?
-
-              distributed_argument_return(reached, resolved, block_type, call_site)
+              translate_reached(Reach.return_reach(resolved, args, !block_type.nil?), resolved, args, block_type)
             end
 
             # ADR-7 § "Slice 4-A/4-B" — folds the `RBS::Extended` `return:` directive (and any other
@@ -50,6 +41,34 @@ module Rigor
             end
 
             private
+
+            # The return of what {Reach.return_reach} answered for `args`.
+            def translate_reached(reached, resolved, args, block_type)
+              return Type::Combinator.untyped if reached.equal?(Reach::OVER_LIMIT)
+              # Nothing reached: the tier declines, so a later tier, such as the project's own definition, answers.
+              return nil if reached.equal?(Reach::UNMATCHED)
+
+              call_site = [resolved.class_name, resolved.method_name, resolved.kind]
+              return selected_return(reached, resolved, args, block_type, call_site) if reached.is_a?(Array)
+              return readings_return(reached, resolved, block_type) if reached.is_a?(Reach::Readings)
+              return distributed_keyword_return(reached, resolved, args, block_type, call_site) if reached.keyword?
+
+              distributed_argument_return(reached, resolved, block_type, call_site)
+            end
+
+            # Issue #3651 — each list a `**` hash stands for answers as the call written with it. Nothing says which one
+            # runs, so differing returns join as `Dynamic`, as the #521 join does.
+            def readings_return(readings, resolved, block_type)
+              returns = readings.lists.map do |arg_types, reached|
+                translate_reached(reached, resolved, arg_types, block_type)
+              end
+              return nil if returns.any?(&:nil?)
+
+              distinct = returns.uniq
+              return distinct.first if distinct.size == 1
+
+              Type::Combinator.dynamic(Type::Combinator.union(*distinct))
+            end
 
             # The return of the overloads the call selected as given: their join.
             def selected_return(candidates, resolved, args, block_type, call_site)

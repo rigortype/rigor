@@ -19,6 +19,22 @@ module Rigor
           arguments = call_node.arguments&.arguments
           !arguments.nil? && arguments.size == args.size && arguments.last.is_a?(Prism::KeywordHashNode)
         end
+
+        # Issue #3651 — how many arguments a keyword hash built only of `**` splats (`f(a, **opts)`) passes to a
+        # method that declares no keywords, which Ruby gives nothing when the hash is empty and one positional `Hash`
+        # when it is not. `:none` for literal empty splats (`**{}`), `:either` where the hash may be empty, and nil
+        # for any other call, a hash shape with a required key included. An empty shape answers `:either`: it may be
+        # a stale read of a hash a callee filled (#3191). Meaningful only where {.keyword_hash_last?} holds.
+        def double_splat_count(call_node, args)
+          hash = call_node.arguments.arguments.last
+          return nil unless hash.elements.all?(Prism::AssocSplatNode)
+          return :none if hash.elements.all? { |splat| empty_hash_literal?(splat.value) }
+
+          shape = args.last
+          shape.is_a?(Type::HashShape) && !shape.required_keys.empty? ? nil : :either
+        end
+
+        def empty_hash_literal?(node) = node.is_a?(Prism::HashNode) && node.elements.empty?
       end
     end
   end

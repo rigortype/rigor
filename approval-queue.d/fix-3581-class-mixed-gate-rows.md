@@ -8,22 +8,24 @@
 
 ## Background
 
-`ObjectExtensionMarks` now names `:include` / `:prepend` to pick the calls that write the class-mixed mark, which
-makes it and `record_class_mixins` declaration producers by `producers_spec.rb`'s test, and
+`ScopeIndexer::ClassMixinMarks` names `:include` / `:prepend` to pick the calls that write the class-mixed marks, and
+finds the local scope that holds a call and the writes of its receiver local, which makes its module, `record`,
+`record_def_body`, `enclosing_scope` and `each_write` declaration producers by `producers_spec.rb`'s test, and
 `ResolutionChain::ClassMixed.listed_modules` reads `discovered_parameter_envelopes`, which the admission census
 records per file.
 
 ## Options and trade-offs
 
-- **Record the rows with reasons** (taken): the producer computes no declaration context (the receiver names no
-  class; the argument's candidates come from `ScopeIndexer.constant_receiver_candidates`), and the census read
-  asks only whether two class marks are present on a bucket.
+- **Record the rows with reasons** (taken): the producers compute no declaration context. The receiver names no
+  class, the argument's candidates come from `ScopeIndexer.constant_receiver_candidates`, and the local scope is
+  only where a local is visible. The census read asks only whether class marks and constant-receiver entries are
+  present on a bucket.
 - **Move the writer onto `DeclarationWalk::Context`.** The mark is filed from the surface walk and the method-body
   scan, which already pass the prefix they computed; nothing about the context changes.
 
 ## Decision
 
-Two `producers.yml` rows under `lib/rigor/inference/scope_indexer/object_extension_marks.rb`, and
+Five `producers.yml` rows under `lib/rigor/inference/scope_indexer/class_mixin_marks.rb`, and
 `lib/rigor/scope/resolution_chain/class_mixed.rb` under `discovered_parameter_envelopes` reads, justified
 `existence`, as `definer_candidates.rb`'s object-extended scan of the same table is.
 

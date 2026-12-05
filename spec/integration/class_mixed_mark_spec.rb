@@ -263,8 +263,8 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
       expect(cold_rows).to eq([])
     end
 
-    # #2930's shape: the listed module defines nothing and includes a module that defines nothing, so neither is a
-    # chain entry; the included module then gains the method.
+    # The listed module defines nothing and includes a module that defines nothing; the included module then gains
+    # the method (#2930's mechanism, through a listed module).
     it "re-checks a reader when a module a listed method-less module includes gains the method" do
       write("lib/inner.rb", "module Inner\nend\n")
       write("lib/loud.rb", "module Loud\n  include Inner\nend\n")

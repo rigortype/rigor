@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "rigor/cli/doc_links"
+require "rigor/cli/docs_command"
 
 # Issue #430 — every link in the shipped documentation must reach the reader who has only the gem.
 #
@@ -65,6 +66,18 @@ RSpec.describe "packaged documentation links" do
     expect(unanswerable).to be_empty,
                             "`rigor docs` hands these keys to a reader and cannot answer them:\n  " \
                             "#{unanswerable.first(20).join("\n  ")}"
+  end
+
+  # A root document's key has no `/`, so `rigor docs` routes only the ones it names; a page that links another
+  # would hand the reader a key answered with "Unknown doc".
+  it "names every repository-root document a shipped page links" do
+    root_keys = relative_links.filter_map do |doc, target|
+      key = Rigor::CLI::DocLinks.key_for(target, File.dirname(File.join(repo_root, doc)))
+      key if key && !key.include?("/") && key.end_with?(".md")
+    end
+
+    expect(root_keys).to include("CHANGELOG.md")
+    expect(root_keys.uniq - Rigor::CLI::DocsCommand.const_get(:ROOT_DOCUMENTS)).to be_empty
   end
 
   # The scheme's whole benefit is that the source needs no host in it. One pointer per README is the

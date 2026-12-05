@@ -37,6 +37,7 @@ module Rigor
         A page is addressable by its category-qualified path
         (`handbook/03-narrowing`), its prefixed name (`03-narrowing`),
         or its short name (`narrowing`, when unique across categories).
+        A `.md` suffix is accepted where the name without it is one page.
 
         Examples:
           rigor docs
@@ -146,6 +147,7 @@ module Rigor
         query, anchor = DocLinks.split_anchor(query)
         @err.puts("rigor: (section `#{anchor}`)") if anchor && !anchor.empty?
         docs = discover_docs
+        query = page_name(query, docs)
 
         exact = docs.find { |doc| doc.fetch(:exact_aliases).include?(query) }
         return exact if exact
@@ -158,6 +160,18 @@ module Rigor
         end
       end
 
+      # A packaged page may also be asked for by its file name (`UPGRADE.md`, `docs/install.md`). Any other
+      # query is returned unchanged, so `CHANGELOG.md` still reaches its route and a typo is reported as typed;
+      # so is a file name two pages share (`README.md`), which names neither.
+      def page_name(query, docs)
+        return query unless query.end_with?(".md")
+
+        stem = query.delete_prefix("docs/").delete_suffix(".md")
+        exact = docs.count { |doc| doc.fetch(:exact_aliases).include?(stem) }
+        known = exact == 1 || (exact.zero? && docs.any? { |doc| doc.fetch(:short_name) == stem })
+        known ? stem : query
+      end
+
       # Categories this command serves itself. A name that fails to resolve inside one of them is a typo,
       # not an unpackaged document, and must reach the did-you-mean listing rather than be routed to a
       # repository path that does not exist — `rigor docs list` and `rigor docs pathh` are the cases
@@ -165,9 +179,10 @@ module Rigor
       PACKAGED_CATEGORIES = %w[manual handbook].freeze
       private_constant :PACKAGED_CATEGORIES
 
-      # A document at the repository root (`CHANGELOG.md`), whose key has no `/` to tell it from a typo.
-      ROOT_DOCUMENT = /\A[A-Z][A-Z_-]*\.md\z/
-      private_constant :ROOT_DOCUMENT
+      # The repository-root documents a rendered page hands out as a key. Such a key has no `/` to tell it
+      # from a typo, so they are named; `spec/docs/packaged_link_integrity_spec.rb` asks for one a page adds.
+      ROOT_DOCUMENTS = %w[CHANGELOG.md].freeze
+      private_constant :ROOT_DOCUMENTS
 
       # A key the rendered pages hand out for a document the gem does not carry (ADR-74 ships the manual and
       # handbook; the ADR / specification / notes corpus and the repository trees stay out). The key is
@@ -175,7 +190,7 @@ module Rigor
       # `[ADR-103][adr/103-effect-labels]` out of `rigor docs` gets told where that document is, which is the
       # whole point of handing them the key instead of a dead relative path or a `master` URL.
       def unpackaged_doc(query)
-        return nil unless query.include?("/") || ROOT_DOCUMENT.match?(query)
+        return nil unless query.include?("/") || ROOT_DOCUMENTS.include?(query)
         return nil if PACKAGED_CATEGORIES.include?(query.split("/").first)
 
         path = DocLinks.repository_path(query)

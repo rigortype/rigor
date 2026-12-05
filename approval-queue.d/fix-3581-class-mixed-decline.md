@@ -19,6 +19,13 @@ review found new spellings the reading missed (`n << "t"`, destructuring or opti
 round-3 walk crashed on `define_method(_1)` in a project with no mixin at all. Per contribution-flow step 5 the
 escalated reviewer's conservative cut replaced the per-name reading.
 
+Round 4 removed `ScopeIndexer::MixinInstalls` beyond the reviewer's cut, and the `singleton_def_for` test, after a
+mutation sweep found them redundant. The delta check found that wrong. A hook defined on the module's singleton
+from outside its body (`def Tpl.included`, `def Tpl.prepended`, `Tpl.singleton_class.class_eval { def included … }`,
+`Tpl.singleton_class.define_method(:included)`) then reported on correct code. The existing rows missed it because
+each had a `def self.included` beside it. The reviewer's fix reads the bucket's `[:singleton, hook]` and
+object-singleton entries, and four cold rows and three `--incremental` rows now pin those shapes alone.
+
 ## Options and trade-offs
 
 - **Place the module on the class the local holds.** Precise where it applies, but the indexer has no flow typing,

@@ -982,6 +982,25 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
+  # #3732 delta check — a hook defined on the module's singleton from outside its body, with no `def self.included`
+  # beside it (which made the n35-style rows vacuous). Ruby prints `fold` for each: the hook defines `greet` on Page.
+  {
+    "`def Tpl.included`" => ["def Tpl.included(base) = base.define_method(:greet) { :loud }\n", "include"],
+    "`def Tpl.prepended`" => ["def Tpl.prepended(base) = base.define_method(:greet) { :loud }\n", "prepend"],
+    "a `def included` in `Tpl.singleton_class.class_eval`" =>
+      ["Tpl.singleton_class.class_eval do\n  def included(base) = base.define_method(:greet) { :loud }\nend\n",
+       "include"],
+    "`Tpl.singleton_class.define_method(:included)`" =>
+      ["Tpl.singleton_class.define_method(:included) { |base| base.define_method(:greet) { :loud } }\n", "include"]
+  }.each do |shape, (hook, kind)|
+    it "declines the name through a hook defined outside the module body as #{shape} (delta check)" do
+      source = "module Tpl\n  def zzz = :z\nend\n#{hook}" \
+               "k = Page\nk.#{kind}(Tpl)\nputs 'fold' if Page.new.run == :loud\n"
+
+      expect(check(source)).to be_empty
+    end
+  end
+
   {
     "a local built by `const_set(name, Module.new)` (the yard shape)" =>
       "class Registry\n  def self.make(name)\n    mod = const_set(name, Module.new)\n    " \
@@ -1085,6 +1104,47 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
       expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
 
       write("lib/k.rb", "K = Page\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
+    it "re-checks a reader when another file adds a hook as def Tpl.included (delta check 0)" do
+      write("lib/page.rb", page)
+      write("lib/tpl.rb", "module Tpl\n  def zzz = :z\nend\nk = Page\nk.include(Tpl)\n")
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      write("lib/hook.rb", "x = 1\n")
+      paths = %w[lib/hook.rb lib/page.rb lib/tpl.rb lib/use.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/hook.rb", "def Tpl.included(base) = base.define_method(:greet) { :loud }\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
+    it "re-checks a reader when another file adds a hook as singleton_class.class_eval (delta check 1)" do
+      write("lib/page.rb", page)
+      write("lib/tpl.rb", "module Tpl\n  def zzz = :z\nend\nk = Page\nk.include(Tpl)\n")
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      write("lib/hook.rb", "x = 1\n")
+      paths = %w[lib/hook.rb lib/page.rb lib/tpl.rb lib/use.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/hook.rb",
+            "Tpl.singleton_class.class_eval do\n  def included(base) = base.define_method(:greet) { :loud }\nend\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
+    it "re-checks a reader when another file adds a hook as singleton_class.define_method (delta check 2)" do
+      write("lib/page.rb", page)
+      write("lib/tpl.rb", "module Tpl\n  def zzz = :z\nend\nk = Page\nk.include(Tpl)\n")
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      write("lib/hook.rb", "x = 1\n")
+      paths = %w[lib/hook.rb lib/page.rb lib/tpl.rb lib/use.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/hook.rb",
+            "Tpl.singleton_class.define_method(:included) { |base| base.define_method(:greet) { :loud } }\n")
       expect(incremental_rows(paths)).to eq([[], true])
       expect(cold_rows).to eq([])
     end

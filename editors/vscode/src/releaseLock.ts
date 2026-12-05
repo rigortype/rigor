@@ -278,13 +278,14 @@ export function redirectTarget(from: string, location: string): string | undefin
  * GET `url`, following up to five redirects (a release asset redirects to
  * GitHub's storage host), never from HTTPS to anything else. A 404 is
  * `not-found`; any other failure, a timeout or a body over 1 MiB is an
- * `error`.
+ * `error`. A reason names the URL asked for, not the signed storage URL
+ * it redirected to.
  */
 export function download(
   url: string,
-  options: { timeoutMs?: number; maxBytes?: number; redirects?: number } = {},
+  options: { timeoutMs?: number; maxBytes?: number; redirects?: number; shown?: string } = {},
 ): Promise<Fetched> {
-  const { timeoutMs = 15000, maxBytes = MAX_BYTES, redirects = MAX_REDIRECTS } = options;
+  const { timeoutMs = 15000, maxBytes = MAX_BYTES, redirects = MAX_REDIRECTS, shown = url } = options;
   return new Promise((resolve) => {
     let settled = false;
     const settle = (result: Fetched): void => {
@@ -297,12 +298,12 @@ export function download(
     try {
       parsed = new URL(url);
     } catch {
-      settle({ status: "error", reason: `not a URL: ${url}` });
+      settle({ status: "error", reason: `not a URL: ${shown}` });
       return;
     }
     const client = parsed.protocol === "https:" ? https : parsed.protocol === "http:" ? http : undefined;
     if (!client) {
-      settle({ status: "error", reason: `not an HTTP URL: ${url}` });
+      settle({ status: "error", reason: `not an HTTP URL: ${shown}` });
       return;
     }
     const request = client.get(parsed, { timeout: timeoutMs }, (response) => {
@@ -312,11 +313,11 @@ export function download(
         response.resume();
         const next = redirectTarget(url, location);
         if (!next) {
-          settle({ status: "error", reason: `${url} redirected to ${location}, which is not HTTPS` });
+          settle({ status: "error", reason: `${shown} redirected to ${location}, which is not HTTPS` });
         } else if (redirects <= 0) {
-          settle({ status: "error", reason: `${url} redirected too many times` });
+          settle({ status: "error", reason: `${shown} redirected too many times` });
         } else {
-          void download(next, { timeoutMs, maxBytes, redirects: redirects - 1 }).then(settle);
+          void download(next, { timeoutMs, maxBytes, redirects: redirects - 1, shown }).then(settle);
         }
         return;
       }
@@ -327,7 +328,7 @@ export function download(
       }
       if (code !== 200) {
         response.resume();
-        settle({ status: "error", reason: `${url} answered ${code}` });
+        settle({ status: "error", reason: `${shown} answered ${code}` });
         return;
       }
       const chunks: Buffer[] = [];
@@ -335,7 +336,7 @@ export function download(
       response.on("data", (chunk: Buffer) => {
         size += chunk.length;
         if (size > maxBytes) {
-          settle({ status: "error", reason: `${url} is larger than ${maxBytes} bytes` });
+          settle({ status: "error", reason: `${shown} is larger than ${maxBytes} bytes` });
           request.destroy();
         } else {
           chunks.push(chunk);

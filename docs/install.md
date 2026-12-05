@@ -80,12 +80,43 @@ otherwise to the **first** matching case below.
 **Already pinned** (`.github/rigor/Gemfile.lock` exists): do not
 recreate the files. Run the commands below and continue at Step 3
 with the version the lockfile names; offer an upgrade (`bundle update
-rigortype` under the same prefix) when it is older than `<LATEST>`.
+rigortype` under the same prefix) when it is older than `<LATEST>`. A
+`Gemfile` that pins an exact version (`gem "rigortype", "= X.Y.Z"`)
+came from a release; upgrade it by fetching `<LATEST>`'s files as
+below instead.
 
 Otherwise pin Rigor in a bundle of its own at `.github/rigor/`. It never enters
-the application's `Gemfile` and leaves its Ruby alone. Create
-`.github/rigor/Gemfile`; write `<LATEST>`'s first two components in
-the constraint (the lockfile records the exact version):
+the application's `Gemfile` and leaves its Ruby alone.
+
+**When the `<LATEST>` release carries its own lockfile** (releases from
+v0.5.0 on), install from it, so every machine gets the dependency
+versions that release was installed with. This exits 0 when it does:
+
+```sh
+curl -fsIL -o /dev/null https://github.com/rigortype/rigor/releases/download/v<LATEST>/rigortype-<LATEST>.Gemfile.lock
+```
+
+Then fetch the release's `Gemfile`, lockfile and checksums, check
+them, and put the first two at `.github/rigor/`. If `shasum` reports
+anything but `OK`, stop and report it.
+
+```sh
+mkdir -p .github/rigor && cd .github/rigor
+base=https://github.com/rigortype/rigor/releases/download/v<LATEST>
+for f in Gemfile Gemfile.lock SHA256SUMS; do curl -fsSLO "$base/rigortype-<LATEST>.$f"; done
+shasum -a 256 -c rigortype-<LATEST>.SHA256SUMS
+mv rigortype-<LATEST>.Gemfile Gemfile
+mv rigortype-<LATEST>.Gemfile.lock Gemfile.lock
+rm rigortype-<LATEST>.SHA256SUMS
+cd -
+```
+
+Install it with the commands below, with `BUNDLE_FROZEN=true` added in
+front of the `bundle install` line.
+
+Otherwise create `.github/rigor/Gemfile`; write `<LATEST>`'s first
+two components in the constraint (the lockfile records the exact
+version):
 
 ```ruby
 source "https://rubygems.org"

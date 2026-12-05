@@ -113,6 +113,15 @@ the extension is versioned independently of the `rigortype` gem.
   windows; it installs beside the current version on **Install update**
   and is used after a restart, and **Later** is remembered. Never in an
   untrusted workspace; a failed check logs one line.
+- The managed Rigor installs from the release's own lockfile (#2754):
+  for a `rigortype` release whose GitHub release carries its `Gemfile`,
+  lockfile and `SHA256SUMS` (from v0.5.0 on), the install checks them
+  and runs `bundle install` with `BUNDLE_FROZEN`, so every machine gets
+  the same dependency versions and Bundler checks each gem's checksum.
+  An older release, or an unreachable GitHub, installs as before and
+  logs that the install is not reproducible; files that do not verify
+  are not used, with a warning. Bundler is the Ruby's own
+  (`BUNDLE_VERSION=system`) for every managed install and server.
 - Editor-presentation settings sent to the server (#2726):
   `rigor.diagnostics.minimumSeverity` hides the diagnostics below a
   severity in this editor only, and applies without a restart;

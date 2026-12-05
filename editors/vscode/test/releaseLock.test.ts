@@ -360,6 +360,12 @@ describe("download", () => {
     assert.match((await download(`${base}/big`, { maxBytes: 16 }) as { reason: string }).reason, /larger than 16 bytes/);
   });
 
+  it("names the URL asked for, not the storage URL it redirected to", async () => {
+    routes.set("/asset", (res) => res.writeHead(302, { location: "/signed?sig=secret" }).end());
+    routes.set("/signed?sig=secret", (res) => res.writeHead(500).end());
+    assert.equal((await download(`${base}/asset`) as { reason: string }).reason, `${base}/asset answered 500`);
+  });
+
   it("a connection that fails is an error", async () => {
     const closed = base;
     await new Promise<void>((resolve) => server.close(() => resolve()));

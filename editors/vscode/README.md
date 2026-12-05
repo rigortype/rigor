@@ -147,15 +147,27 @@ every project:
   Ruby cannot load OpenSSL or another standard library, the next Ruby
   that qualifies is tried once (not when `rigor.runtime.rubyPath`
   named it); a certificate error or a missing compiler is reported
-  with a hint instead. The
-  extension runs `bundle install` for a one-line
-  `Gemfile` (`gem 'rigortype', '= X'`), then starts the server as
+  with a hint instead. When the version's GitHub release carries its
+  own `Gemfile` and lockfile (releases from v0.5.0 on), the extension
+  downloads them, checks them against the release's `SHA256SUMS`,
+  checks that the `Gemfile` holds nothing but its `source`, `ruby` and
+  `gem "rigortype", "= X"` lines and that the lockfile pins exactly that
+  version from rubygems.org with a checksum for every gem, and runs
+  `bundle install` with `BUNDLE_FROZEN`: every machine then gets the
+  same dependency versions, and Bundler refuses a gem whose checksum
+  differs. For an older release, or when GitHub cannot be reached, it
+  runs `bundle install` for a one-line `Gemfile`
+  (`gem 'rigortype', '= X'`) instead: only `rigortype` is pinned, its
+  dependencies resolve to their newest matching releases when you
+  install, and the output channel says the install is not
+  reproducible. Files that do not pass the checks are not used, and a
+  warning says so. Either way it then starts the server as
   `ruby <bundle> exec rigor lsp` in the project. Bundler's config
   files are ignored, and the inherited `BUNDLE_*`, `GEM_HOME`,
   `GEM_PATH`, `RUBYOPT` and `RUBYLIB` variables are dropped, except
-  `BUNDLE_MIRROR__*`: a mirror set that way is still used. Only
-  `rigortype` is pinned; its dependencies resolve to their newest
-  matching releases when you install. Progress and
+  `BUNDLE_MIRROR__*`: a mirror set that way is still used. Bundler is
+  the Ruby's own (`BUNDLE_VERSION=system`), so the lockfile's
+  `BUNDLED WITH` does not make it download another. Progress and
   Bundler's output appear in the Rigor output channel. **Rigor: Show
   Server Version** reports the kind as `managed`.
 - **No Ruby 4.0, but `mise`** — the extension offers to run

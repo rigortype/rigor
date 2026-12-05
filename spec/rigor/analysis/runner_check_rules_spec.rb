@@ -2175,7 +2175,7 @@ RSpec.describe Rigor::Analysis::Runner do
 
       it "does not fire on a reachable clause (subject not disjoint)" do
         result = analyze(<<~RUBY)
-          x = [1, "a"].sample
+          x = rand < 0.5 ? 1 : "a"
           case x
           when Integer
             "i"
@@ -2183,7 +2183,7 @@ RSpec.describe Rigor::Analysis::Runner do
             "s"
           end
         RUBY
-        # x is Integer | String — both clauses are reachable.
+        # x is `1 | "a"` — both clauses are reachable.
         expect(clause_diags(result)).to be_empty
       end
 
@@ -2426,7 +2426,7 @@ RSpec.describe Rigor::Analysis::Runner do
 
       it "WD2: words a per-clause-disjoint dead clause as `disjoint`" do
         result = analyze(<<~RUBY)
-          x = [1, "a"].sample
+          x = rand < 0.5 ? 1 : "a"
           case x
           when Float
             "f"
@@ -2436,7 +2436,7 @@ RSpec.describe Rigor::Analysis::Runner do
             "s"
           end
         RUBY
-        # x is Integer|String; `when Float` is disjoint, both later clauses live.
+        # x is `1 | "a"`; `when Float` is disjoint, both later clauses live.
         diag = clause_diags(result).first
         expect(diag.message).to include("when Float")
         expect(diag.message).to include("disjoint")
@@ -2462,7 +2462,7 @@ RSpec.describe Rigor::Analysis::Runner do
 
       it "WD2: flags a dead trailing `else` when the whens exhaust the subject" do
         result = analyze(<<~RUBY)
-          x = [1, "a"].sample
+          x = rand < 0.5 ? 1 : "a"
           case x
           when Integer
             "i"
@@ -2479,7 +2479,7 @@ RSpec.describe Rigor::Analysis::Runner do
 
       it "WD2: does NOT flag a defensive `else raise` (deliberate guard)" do
         result = analyze(<<~RUBY)
-          x = [1, "a"].sample
+          x = rand < 0.5 ? 1 : "a"
           case x
           when Integer
             "i"
@@ -2494,7 +2494,7 @@ RSpec.describe Rigor::Analysis::Runner do
 
       it "WD2: does not flag a live `else` (subject not exhausted)" do
         result = analyze(<<~RUBY)
-          x = [1, "a"].sample
+          x = rand < 0.5 ? 1 : "a"
           case x
           when Integer
             "i"
@@ -2502,7 +2502,7 @@ RSpec.describe Rigor::Analysis::Runner do
             "fallthrough"
           end
         RUBY
-        # only String reaches the else — it is live.
+        # only `"a"` reaches the else — it is live.
         expect(clause_diags(result)).to be_empty
       end
 
@@ -2599,7 +2599,7 @@ RSpec.describe Rigor::Analysis::Runner do
 
       it "WD3a: flags a dead `else` once the `in` clauses exhaust the subject" do
         result = analyze(<<~RUBY)
-          x = [1, "a"].sample
+          x = rand < 0.5 ? 1 : "a"
           case x
           in Integer
             "i"
@@ -2612,6 +2612,20 @@ RSpec.describe Rigor::Analysis::Runner do
         diag = clause_diags(result).find { |d| d.message.include?("else") }
         expect(diag).not_to be_nil
         expect(diag.message).to include("`in' clauses")
+      end
+
+      # Issue #3753 — a subject whose nil-freeness is a bet (a `shift` past the array's known length) may be the `nil`
+      # its type omits, so no clause and no `else` of its `case` is read as dead. Ruby 4.0.5 answers `:none` from each
+      # spelling.
+      def optimistic_case(clauses) = "xs = [:a]\nxs.shift\nx = xs.shift\ncase x\n#{clauses}\nend\n"
+
+      it "reports no clause and no else dead over a subject whose nil-freeness is optimistic" do
+        clauses = [
+          "when Symbol then :sym\nwhen NilClass then :none",
+          "when Symbol then :sym\nelse :none",
+          "when :a then :sym\nelse :none"
+        ]
+        expect(clauses.flat_map { |spelling| clause_diags(analyze(optimistic_case(spelling))) }).to be_empty
       end
     end
 

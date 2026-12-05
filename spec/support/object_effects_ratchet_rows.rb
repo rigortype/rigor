@@ -162,7 +162,6 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
     "rigor/inference/method_dispatcher/struct_materialization.rb#fresh_materialization_tail?" => [1, DISPATCH],
     "rigor/inference/method_dispatcher/struct_materialization.rb#materialization_call?" => [1, DISPATCH],
     "rigor/inference/method_dispatcher/universal_object_dispatch.rb#RETURN_TYPES" => [1, DISPATCH],
-    "rigor/inference/mutation_widening.rb#removes_nil?" => [1, nil],
     "rigor/inference/narrowing.rb#analyse_call" => [1, EQUALITY],
     "rigor/inference/narrowing.rb#dispatch_call_simple" => [4, PREDICATE],
     "rigor/inference/narrowing.rb#simple_dispatch_name?" => [1, PREDICATE],

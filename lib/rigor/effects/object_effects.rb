@@ -229,12 +229,17 @@ module Rigor
           spec
         end
 
-        # `{ group => Set }`, each group a sub-query that inherits the projection's `of:` and side.
+        # `{ group => Set }`, each group a sub-query that inherits the projection's `of:` and side, or the union of its
+        # `sources:`, each a sub-query of its own.
         def groups
           Hash(@spec["groups"]).to_h do |group, sub|
-            query = Query.new(@spec.slice("of", "side").merge(Hash(sub)))
-            [String(group).to_sym, query.selectors(@table).to_set.freeze]
+            [String(group).to_sym, group_selectors(Hash(sub)).to_set.freeze]
           end.freeze
+        end
+
+        def group_selectors(sub)
+          base = @spec.slice("of", "side").merge(sub.except("sources"))
+          Array(sub["sources"] || [{}]).flat_map { |source| Query.new(base.merge(Hash(source))).selectors(@table) }
         end
 
         # `{ selector => [index, …] }`: the argument positions each matching row's result may be.

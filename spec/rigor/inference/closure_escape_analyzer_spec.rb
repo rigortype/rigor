@@ -64,13 +64,20 @@ RSpec.describe Rigor::Inference::ClosureEscapeAnalyzer do
       end
 
       # `chunk` / `chunk_while` / `slice_*` return an Enumerator that keeps the block and runs it only when the
-      # Enumerator is consumed, so the block is not invoked during the call.
-      it "leaves the Enumerator-returning Enumerable methods unknown on IO / File / StringIO instances" do
+      # Enumerator is consumed, so the block is not invoked during the call. #1311: the collection entries listed them
+      # until 135-S2 (#3719) took them out of `ENUMERABLE_NON_ESCAPING`.
+      it "leaves the Enumerator-returning Enumerable methods unknown on every catalogued receiver" do
         deferred = %i[chunk chunk_while slice_when slice_before slice_after]
-        %w[IO File StringIO].each do |name|
-          stream = Rigor::Type::Combinator.nominal_of(name)
-          deferred.each { |m| expect(classify(stream, m)).to eq(:unknown), "expected #{name}##{m} unknown" }
+        receivers = %w[IO File StringIO Hash Set Range Enumerator].map { |name| Rigor::Type::Combinator.nominal_of(name) }
+        receivers << array_nominal << Rigor::Type::Tuple.new([Rigor::Type::Combinator.constant_of("a")])
+        receivers.each do |receiver|
+          deferred.each { |m| expect(classify(receiver, m)).to eq(:unknown), "expected #{receiver.describe}##{m}" }
         end
+      end
+
+      # `tally` takes no block, so the catalogue rows none for it (135-S2, #3719): one given to it reads as unknown.
+      it "leaves tally unknown" do
+        expect(classify(array_nominal, :tally)).to eq(:unknown)
       end
 
       it "recognises Object#tap / then / yield_self on any receiver" do

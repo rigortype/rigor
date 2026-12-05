@@ -38,13 +38,14 @@ module Rigor
     # - `Array`, `Hash`, `Range`, `Set`, `Enumerator`, `Enumerator::Lazy` iteration methods (`each`, `map`,
     #   `select`, `reject`, `flat_map`, `find`/`detect`, `any?`, `all?`, `none?`, `one?`, `count`,
     #   `inject`/`reduce`, `each_with_index`, `each_with_object`, `min_by`, `max_by`, `sort_by`, `partition`,
-    #   `group_by`, `tally`, `sum`, `take_while`, `drop_while`, `chunk_while`, `slice_when`, `zip`, `collect`,
-    #   `collect_concat`, `filter`, `filter_map`).
+    #   `group_by`, `sum`, `take_while`, `drop_while`, `zip`, `collect`, `collect_concat`, `filter`, `filter_map`).
+    #   The {DEFERRED_ENUMERATOR_METHODS} (`chunk`, `chunk_while`, `slice_when`, `slice_before`, `slice_after`) are
+    #   not: each answers an Enumerator that holds the block and runs it once consumed (#1311). Nor is `tally`,
+    #   which takes no block.
     # - `Hash`-only iteration: `each_pair`, `each_key`, `each_value`, `transform_keys`, `transform_values`.
     # - `Integer#times`, `Integer#upto`, `Integer#downto`, `Range#each`, `Range#step`.
     # - `IO` / `File` / `StringIO` line iteration (`each`, `each_line`, `each_byte`, `each_char`,
-    #   `each_codepoint`, the singleton `foreach`) and the same Enumerable methods minus
-    #   {DEFERRED_ENUMERATOR_METHODS}.
+    #   `each_codepoint`, the singleton `foreach`) and the same Enumerable methods.
     # - `Object#tap`, `Object#then`, `Object#yield_self`. The stronger "yields exactly once, before returning"
     #   fact for these three lives in {BlockCallTiming}; that table is expected to move to the same
     #   `RBS::Extended` call-timing effect as this one.
@@ -255,19 +256,18 @@ module Rigor
       # The three are also `Enumerable[String]` over lines (rbs core declares it for `IO`;
       # `data/core_overlay/string_io.rbs` for `StringIO`). An eager Enumerable method runs its block from inside
       # the call, through `each`, so `io.each_with_index { … }` / `io.detect { … }` carry the same contract and
-      # take `ENUMERABLE_NON_ESCAPING` — minus {DEFERRED_ENUMERATOR_METHODS}, whose block outlives the call. On
-      # the `singleton(File)` / `singleton(IO)` side those names only ever meet `IO.select`, which takes no
+      # take `ENUMERABLE_NON_ESCAPING`, which leaves out {DEFERRED_ENUMERATOR_METHODS}, whose block outlives the
+      # call. On the `singleton(File)` / `singleton(IO)` side those names only ever meet `IO.select`, which takes no
       # block and so never retains one. The key is the exact class name: a subclass (`Tempfile`, a user
       # `StringIO` subclass) stays `:unknown`.
       IO_ITERATION = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:io_iteration))
       IO_SINGLETON_ITERATION = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:io_singleton_iteration))
 
       # Enumerable methods that return an Enumerator holding the block and run it only when that Enumerator is
-      # consumed, so the block may run after locals it reads or writes have changed. They are NOT
-      # non-escaping. `ENUMERABLE_NON_ESCAPING` still lists them for the collection entries — a defect tracked
-      # as #1311; the stream entries below leave them out rather than inherit it.
+      # consumed, so the block may run after locals it reads or writes have changed. They are NOT non-escaping, and
+      # since 135-S2 `ENUMERABLE_NON_ESCAPING` leaves them out for every entry (#1311), so a block given to one
+      # classifies `:unknown`. `spec/rigor/inference/closure_escape_analyzer_spec.rb` holds them out of every entry.
       DEFERRED_ENUMERATOR_METHODS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:deferred_enumerators))
-      STREAM_ENUMERABLE_NON_ESCAPING = (ENUMERABLE_NON_ESCAPING - DEFERRED_ENUMERATOR_METHODS).freeze
 
       NON_ESCAPING = {
         "Array" => (ENUMERABLE_NON_ESCAPING + ARRAY_EXTRA).freeze,
@@ -277,19 +277,18 @@ module Rigor
         "Integer" => INTEGER_EXTRA,
         "Enumerator" => ENUMERABLE_NON_ESCAPING,
         "Enumerator::Lazy" => ENUMERABLE_NON_ESCAPING,
-        "IO" => (STREAM_ENUMERABLE_NON_ESCAPING | IO_ITERATION | IO_SINGLETON_ITERATION).freeze,
-        "File" => (STREAM_ENUMERABLE_NON_ESCAPING | IO_ITERATION | IO_SINGLETON_ITERATION).freeze,
-        "StringIO" => (STREAM_ENUMERABLE_NON_ESCAPING | IO_ITERATION).freeze
+        "IO" => (ENUMERABLE_NON_ESCAPING | IO_ITERATION | IO_SINGLETON_ITERATION).freeze,
+        "File" => (ENUMERABLE_NON_ESCAPING | IO_ITERATION | IO_SINGLETON_ITERATION).freeze,
+        "StringIO" => (ENUMERABLE_NON_ESCAPING | IO_ITERATION).freeze
       }.freeze
 
       # Issue #1234 — the catalogued modules a project class reaches only through its ancestry, read only by
       # {.ancestry_non_escaping?} after the project has been ruled out as the method's owner. `Enumerable`'s
-      # methods run the block from inside the call, through the includer's `each` — minus
-      # {DEFERRED_ENUMERATOR_METHODS}, whose Enumerator outlives it, and minus `each` itself, which
+      # methods run the block from inside the call, through the includer's `each` — but `each` itself, which
       # `Enumerable` does not declare: the includer supplies it, so nothing here speaks for it. For that
       # reason a receiver typed as the bare module is not a key of {NON_ESCAPING} either.
       MIXIN_NON_ESCAPING = {
-        "Enumerable" => (STREAM_ENUMERABLE_NON_ESCAPING - %i[each]).freeze
+        "Enumerable" => (ENUMERABLE_NON_ESCAPING - %i[each]).freeze
       }.freeze
 
       # Every name a {NON_ESCAPING} entry lists as iteration, for {.iterator_name?} and the ancestry gate.

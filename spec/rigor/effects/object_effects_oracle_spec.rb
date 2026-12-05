@@ -152,11 +152,14 @@ RSpec.describe "the object-effects table against the interpreter (ADR-135 WD4)" 
   end
 
   describe "the projections" do
-    # Each sub-query of a projection, its `groups:` or `sources:` merged over it.
+    # Each sub-query of a projection, its `groups:` or `sources:` merged over it, and a group's own `sources:` over
+    # the group.
     def self.queries(spec)
       base = spec.except("groups", "sources")
       parts = spec["groups"]&.values || spec["sources"] || [{}]
-      parts.map { |part| base.merge(part) }
+      parts.flat_map do |part|
+        Array(part["sources"] || [{}]).map { |source| base.merge(part.except("sources")).merge(source) }
+      end
     end
 
     def holds?(query, klass, selector)

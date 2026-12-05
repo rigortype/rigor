@@ -74,11 +74,12 @@ module Rigor
       # Enumerator). The names come from a Ruby identity oracle over the public methods Array, Hash, Set and String
       # define or inherit, `Kernel`'s included, on populated and empty receivers and under Array, Hash, String,
       # Regexp and Module arguments (`spec/rigor/inference/callee_write_census_receiver_results_spec.rb`): every call
-      # that does not refuse a frozen receiver and whose result is `equal?` to its receiver in some form. `extend`
-      # refuses a frozen receiver but has no widening of its own, so it is listed by hand. A name is read on any
-      # receiver: `to_a`, `to_h` and `to_s` answer the receiver on one core class and a copy on another, `+@` only on
-      # an unfrozen String, `capitalize` only on an empty one, `clamp` only within its bounds, and a project class may
-      # define `each` to answer anything. So every name but the {IDENTITY_RESULTS} makes a may-alias, which
+      # that does not refuse a frozen receiver and whose result is `equal?` to its receiver in some form. A writer is
+      # left to its mutator table, which widens the receiver at the call; `Kernel`'s writers (`extend`) have no table,
+      # so the object-effects table lists Kernel's own self-returners whatever they write (135-S2). A name is read on
+      # any receiver: `to_a`, `to_h` and `to_s` answer the receiver on one core class and a copy on another, `+@` only
+      # on an unfrozen String, `capitalize` only on an empty one, `clamp` only within its bounds, and a project class
+      # may define `each` to answer anything. So every name but the {IDENTITY_RESULTS} makes a may-alias, which
       # {AliasMutationFloor} floors only gradually.
       RECEIVER_RESULTS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_groups(:receiver_results))
       # Issue #3540 — the calls whose result may be one of their arguments, by those arguments' indices: `fetch`'s

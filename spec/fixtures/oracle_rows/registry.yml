@@ -7,7 +7,6 @@
 open_issues:
   601: "Aliasing optimism: mutation and escape evidence updates exactly one binding (umbrella)"
   1298: Escaping-closure content floor drops the Array member of a mixed Array | Hash seed
-  1311: Closure-escape catalogue treats lazily invoked chunk / slice_* blocks as non-escaping
   2376: Callee mutation floor misses shrinking mutators, send(:[]=), and a lambda the callee calls
   2393: Element mutation widening misses ivar roots, readers outside ELEMENT_READERS, element-read iterator receivers
   2396: "Loop element mutation: block-local shadowing, each_slice/zip receivers, ivar index roots"

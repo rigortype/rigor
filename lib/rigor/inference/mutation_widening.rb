@@ -175,10 +175,13 @@ module Rigor
       end
 
       # Issue #2555 — the removers that may take a `nil` out, which is every one but a `delete` / `delete?` given a
-      # non-nil literal: false positives outrank, so a positional remover (`pop`, `shift`, `slice!`), `subtract`
-      # (whose argument may hold `nil`) and a `delete` of an unknown value count. `Hash#delete` removes by key, so
-      # whatever value the key held may go ({.floor_grown_carrier} reads the receiver for it).
+      # non-nil literal: false positives outrank, so a positional remover (`pop`, `shift`, `slice!`, `delete_at`),
+      # `subtract` (whose argument may hold `nil`) and a `delete` of an unknown value count. `Hash#delete` removes by
+      # key, so whatever value the key held may go ({.floor_grown_carrier} reads the receiver for it).
       NIL_REMOVERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:nil_removers))
+      # The removers that take out what equals their argument (`delete`, `delete?`): a `nil` only when the argument
+      # may be one.
+      ARGUMENT_REMOVERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:argument_removers))
       NON_NIL_LITERALS = [
         Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode,
         Prism::SymbolNode, Prism::TrueNode, Prism::FalseNode
@@ -187,7 +190,7 @@ module Rigor
 
       def removes_nil?(call_node)
         return true if NIL_REMOVERS.include?(call_node.name)
-        return false unless %i[delete delete?].include?(call_node.name)
+        return false unless ARGUMENT_REMOVERS.include?(call_node.name)
 
         argument = call_node.arguments&.arguments&.first
         NON_NIL_LITERALS.none? { |klass| argument.is_a?(klass) }

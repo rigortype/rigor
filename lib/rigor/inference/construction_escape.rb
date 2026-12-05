@@ -20,7 +20,9 @@ module Rigor
     # receiver for some class (`Set#merge`, `a.each`), or a method the project defines. So every reference escapes
     # unless it is in one of these positions:
     #
-    # - the receiver of a call on the per-class {READERS} list, which neither returns, keeps nor mutates its receiver;
+    # - the receiver of a call on the per-class {READERS} list, which neither returns, keeps nor mutates its receiver,
+    #   or of a {BLOCK_READERS} call given a literal block or a Symbol block argument (135-S2, #3719): without a block
+    #   it answers an Enumerator that holds the receiver;
     # - the receiver of an {ITERATORS} call or of a mutator the seams model ({.mutators_for}), with the call's value
     #   discarded;
     # - the body's value position (its last statement, or `return a`), after which nothing in the body runs;
@@ -41,6 +43,9 @@ module Rigor
 
       # The calls that answer a value other than the receiver, keep no reference to it, and change nothing in it.
       READERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.sets_by_class(:construction_readers))
+
+      # The {READERS} only in their block form: without a block each answers an Enumerator that holds the receiver.
+      BLOCK_READERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.sets_by_class(:construction_block_readers))
 
       # The calls that answer the receiver itself and yield only its members: safe with their value discarded.
       ITERATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.sets_by_class(:construction_iterators))
@@ -191,9 +196,18 @@ module Rigor
         discarded = !value_used?(ancestors, ancestors.size - 2, call)
         CLASSES.reject do |class_name|
           READERS.fetch(class_name).include?(call.name) ||
+            (given_block?(call) && BLOCK_READERS.fetch(class_name).include?(call.name)) ||
             (discarded && (ITERATORS.fetch(class_name).include?(call.name) ||
                            mutators_for(class_name).include?(call.name)))
         end
+      end
+
+      # Whether `call` surely runs with a block: a literal one, or a Symbol block argument (`&:name`). Any other block
+      # argument may be `nil`, which leaves the blockless form.
+      def given_block?(call)
+        block = call.block
+        block.is_a?(Prism::BlockNode) ||
+          (block.is_a?(Prism::BlockArgumentNode) && block.expression.is_a?(Prism::SymbolNode))
       end
 
       def in_closure?(ancestors)

@@ -6,11 +6,12 @@ require "timeout"
 # Issue #3540 — `CalleeWriteCensus::RECEIVER_RESULTS` and `ARGUMENT_RESULTS` list the calls whose result may be their
 # receiver or one of their arguments, which the alias floor reads. This pins both against Ruby rather than against a
 # hand list. Every public method Array, Hash, Set and String define or inherit (`Kernel`'s included) is called on a
-# populated and an empty receiver (and, for String, a US-ASCII one), under each argument shape below (Integers,
-# Symbols, nil, Arrays, Hashes, Strings, a Regexp and a Module), with and without a block. Each form that answers an
-# object `equal?` to its receiver must be in the receiver table (`:always`, or `:with_block` for a block form), and
-# each argument it answers must be in the argument table at that index. The receiver mutators (the methods that refuse
-# a frozen receiver) are left out: their own widening reads them.
+# populated and an empty receiver (and, for String, a US-ASCII one and, since 135-S2 (#3719), one holding an invalid
+# byte, the only receiver `scrub!` writes), under each argument shape below (Integers, Symbols, nil, Arrays, Hashes,
+# Strings, a Regexp and a Module), with and without a block. Each form that answers an object `equal?` to its receiver
+# must be in the receiver table (`:always`, or `:with_block` for a block form), and each argument it answers must be
+# in the argument table at that index. The receiver mutators (the methods that refuse a frozen receiver) are left
+# out: their own widening reads them.
 module ReceiverResultOracle
   module_function
 
@@ -18,7 +19,7 @@ module ReceiverResultOracle
     Array => [-> { [[1], [2]] }, -> { [] }],
     Hash => [-> { { a: [1] } }, -> { {} }],
     Set => [-> { Set[[1]] }, -> { Set[] }],
-    String => [-> { +"ab" }, -> { +"" }, -> { (+"ab").encode("US-ASCII") }]
+    String => [-> { +"ab" }, -> { +"" }, -> { (+"ab").encode("US-ASCII") }, -> { +"a\xFFb" }]
   }.freeze
   ARGUMENT_SHAPES = [
     [], [0], [1], [:a], [[2]], [:a, 1], [1, 1], [{ b: 2 }], [nil], ["a"], [/a/], %w[aa zz], ["ad"], [:a, [2]],

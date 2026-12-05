@@ -531,13 +531,11 @@ projections:
     of: [Array, Hash]
     where: { receiver: [adds, reorders, rewrites], empties: [false] }
     except:
-      fill: Cannot leave a non-empty Array empty, but the witness list never had it (135-S2).
+      fill: Never empties a non-empty Array itself, but its block or a to_int-converted argument runs code that can (a.fill { a.clear; 0 }), so the witness list stays without it (135-S2).
   value_rewriting_mutators:
     constant: Rigor::Inference::MutationWidening::VALUE_REWRITING_MUTATORS
     of: [Array, Hash]
     where: { receiver: [rewrites, replaces], parts: [elements, values] }
-    except:
-      flatten!: Splices a nested Array's elements into its slot, a new value in an existing slot, which the list never had (135-S2).
   value_preserving:
     constant: Rigor::Inference::UnknownStoreWidening::VALUE_PRESERVING
     of: [Array, Hash]
@@ -545,9 +543,13 @@ projections:
   nil_removers:
     constant: Rigor::Inference::MutationWidening::NIL_REMOVERS
     of: [Array, Hash, Set]
+    why: The removers that may take a nil out whatever their arguments; argument_removers' turn on the argument.
     where: { removes: [nil, argument_elements, block_truthy, block_falsey, position, all] }
-    except:
-      delete_at: A positional remover takes a nil out as pop and slice! do, but the list never had it (135-S2).
+  argument_removers:
+    constant: Rigor::Inference::MutationWidening::ARGUMENT_REMOVERS
+    why: The removers that take out what equals their argument, so they take a nil out only when it may be nil.
+    of: [Array, Hash, Set]
+    where: { removes: [argument] }
   synthesised_removers:
     constant: Rigor::Inference::MutationRejoin::SYNTHESISED_REMOVERS
     of: [Array, Hash, Set]
@@ -619,8 +621,6 @@ projections:
     of: [Array, Hash, Set]
     own: true
     where: { arguments: [kept] }
-    except:
-      default_proc=: Keeps its Proc argument as default= keeps its value, but the hand list never had it (135-S2).
   object_keepers:
     constant: Rigor::Inference::UnmodelledUse::OBJECT_KEEPERS
     of: [Kernel]
@@ -634,19 +634,24 @@ projections:
     shape: by_class_set
     of: [Array, Hash, Set]
     names:
-      Array: [size, length, count, empty?, any?, none?, all?, include?, first, last, "[]", dig, fetch, index, find_index, sum, min, max, join, dup, map, select, filter, reject, sort, sort_by, uniq, compact, flatten, reverse, take, drop, to_h, to_set, "=="]
-      Hash: [size, length, count, empty?, any?, include?, key?, has_key?, member?, value?, has_value?, "[]", dig, fetch, keys, values, dup, map, select, filter, reject, to_a, "=="]
-      Set: [size, length, count, empty?, any?, include?, member?, first, dup, map, select, filter, reject, to_a, "=="]
+      Array: [size, length, count, empty?, any?, none?, all?, include?, first, last, "[]", dig, fetch, sum, min, max, join, dup, sort, uniq, compact, flatten, reverse, take, drop, to_h, to_set, "=="]
+      Hash: [size, length, count, empty?, any?, include?, key?, has_key?, member?, value?, has_value?, "[]", dig, fetch, keys, values, dup, to_a, "=="]
+      Set: [size, length, count, empty?, any?, include?, member?, first, dup, to_a, "=="]
     where: { receiver: [reads] }
     not: { result: [self, self_block, holds_self] }
-    violations:
-      index: The blockless form answers an Enumerator that holds the receiver (135-S2).
-      find_index: The blockless form answers an Enumerator that holds the receiver (135-S2).
-      map: The blockless form answers an Enumerator that holds the receiver (135-S2).
-      select: The blockless form answers an Enumerator that holds the receiver (135-S2).
-      filter: The blockless form answers an Enumerator that holds the receiver (135-S2).
-      reject: The blockless form answers an Enumerator that holds the receiver (135-S2).
-      sort_by: The blockless form answers an Enumerator that holds the receiver (135-S2).
+  construction_block_readers:
+    constant: Rigor::Inference::ConstructionEscape::BLOCK_READERS
+    why: >-
+      The construction readers only in their block form: without a block each answers an Enumerator that holds the
+      receiver.
+    shape: by_class_set
+    of: [Array, Hash, Set]
+    names:
+      Array: [index, find_index, map, select, filter, reject, sort_by]
+      Hash: [map, select, filter, reject]
+      Set: [map, select, filter, reject]
+    where: { receiver: [reads], result: [holds_self], block: [immediate] }
+    not: { result: [self, self_block] }
   construction_iterators:
     constant: Rigor::Inference::ConstructionEscape::ITERATORS
     why: The calls that answer the receiver itself and yield only its members.
@@ -730,15 +735,18 @@ projections:
     only: { result: [self, self_block, fresh, fresh_parts] }
   receiver_results:
     constant: Rigor::Inference::CalleeWriteCensus::RECEIVER_RESULTS
-    why: The calls whose result may be their receiver, from #3540's identity oracle; a mutator's own widening reads it.
+    why: >-
+      The calls whose result may be their receiver, from #3540's identity oracle. A writer of Array, Hash, Set or String
+      is left out: its mutator table widens the receiver at the call.
     shape: groups
     of: [Array, Hash, Set, String]
     groups:
       always:
-        where: { receiver: [reads], result: [self] }
-        plus:
-          extend: Refuses a frozen receiver, so the identity oracle left it to the mutator tables; it has no widening of its own.
-          scrub!: Writes only an invalid byte, which #3540's samples never held; read as a reader there (135-S2).
+        sources:
+          - where: { receiver: [reads], result: [self] }
+          # A writer's alias through its result is left to its mutator table, which widens the receiver at the call;
+          # Kernel's self-returning writers (extend) have no table, so they are listed whatever they write.
+          - { of: [Kernel], own: true, where: { result: [self] } }
       with_block:
         where: { receiver: [reads], result: [self_block] }
         not: { result: [self] }
@@ -873,15 +881,8 @@ projections:
     why: The Enumerable calls that run their block from inside the call and do not keep it.
     shape: array
     of: [Array, Hash, Set]
-    names: [each, reverse_each, map, collect, flat_map, collect_concat, select, filter, reject, filter_map, find, detect, find_index, find_all, any?, all?, none?, one?, count, tally, sum, inject, reduce, each_with_index, each_with_object, min_by, max_by, sort_by, minmax_by, partition, group_by, chunk, chunk_while, slice_when, slice_before, slice_after, take_while, drop_while, zip]
+    names: [each, reverse_each, map, collect, flat_map, collect_concat, select, filter, reject, filter_map, find, detect, find_index, find_all, any?, all?, none?, one?, count, sum, inject, reduce, each_with_index, each_with_object, min_by, max_by, sort_by, minmax_by, partition, group_by, take_while, drop_while, zip]
     where: { block: [immediate] }
-    violations:
-      tally: Takes no block, so it keeps none; listed beside the counting calls.
-      chunk: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
-      chunk_while: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
-      slice_when: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
-      slice_before: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
-      slice_after: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
   array_non_escaping:
     constant: Rigor::Inference::ClosureEscapeAnalyzer::ARRAY_EXTRA
     shape: array
@@ -985,8 +986,6 @@ projections:
     own: true
     where: { result: [self, self_block] }
     only: { receiver: [removes, reorders, reconfigures] }
-    except:
-      delete?: Answers the receiver when it removed, and changes no element type, but the list never had it (135-S2).
   element_adders:
     constant: Rigor::Inference::MethodDispatcher::SelfSubstitute::ELEMENT_ADDERS
     why: Adders whose positional arguments are each a new element.

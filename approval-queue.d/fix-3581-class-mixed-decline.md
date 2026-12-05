@@ -13,9 +13,11 @@
 may hold as open, or place the module when the local provably holds one class. It also left open which receivers
 and arguments count. The first cut opened every name on every chain whenever the module's closure held a hook, a
 `method_missing`, a dynamic surface or an unknown ancestor. That dropped yard's typed user-method calls from 25,803
-to 298. The coordinator ruled the round-1 fix (a)/(b) below. The round-3 review found the round-2 reader enumerated
-what it understood and ignored what it skipped, so a skipped spot beside a read one stood as a name the module did not
-answer; the walk became an allowlist.
+to 298. The coordinator ruled the round-1 fix (a)/(b) below. Rounds 2 and 3 read which names a listed module's hooks,
+computed definers and string evals put on the class, first by enumeration and then as an allowlist; each round's
+review found new spellings the reading missed (`n << "t"`, destructuring or optional-parameter inner blocks), and the
+round-3 walk crashed on `define_method(_1)` in a project with no mixin at all. Per contribution-flow step 5 the
+escalated reviewer's conservative cut replaced the per-name reading.
 
 ## Options and trade-offs
 
@@ -23,18 +25,13 @@ answer; the walk became an allowlist.
   and it covers none of the block-parameter, method-parameter or `send` shapes.
 - **Open, on every chain, the names the module's closure defines** (taken). Every chain carries one `:class_mixed`
   mark listing the module. A read declines when the module, or an entry of its instance chain, defines the name (a
-  project record, or RBS) or puts it on the class it is mixed into:
-  - a name a mixin hook defines on its parameter;
-  - a module the hook mixes into its parameter;
-  - a name a computed definer spells through a literal array iterator, or a string `class_eval` defines once the
-    iterated value is put in each hole and the source is parsed.
-
-  The walk is an allowlist: a spot in a hook, an eval or a computed definer it does not read completely makes that
-  module define every name, and so do a module macro that runs a computed `define_method`, a hook the walk does not
-  read (a rest parameter, `def Loud.included`, `Tpl.singleton_class.class_eval { def included … }`,
-  `define_singleton_method(:included)`), an `extend` of a project module whose instance method is a hook, and a
-  `<dynamic>` or open-names mark no read spot explains. Every other name stands. `method_missing` adds no name, and
-  neither does an ancestor RBS does not know.
+  project record, or RBS). A module of the closure that may put names on the class beyond its own methods defines
+  every name: any mixin hook (however it is defined, `extend Installer` included), a definer under a name no literal
+  spells or a string `class_eval`, a module macro or a body call, or a rewritten or open surface. So does an ancestor
+  RBS does not know, unless the project declares it as a module, which is then read the same way. Every other name
+  stands. `method_missing` adds no name.
+- **Read which names a hook or a string eval installs** (rounds 2 and 3). More precise, but it did not converge:
+  each allowlist fix opened a new spelling it misread as installing nothing.
 - **Open every name on every chain** for any doubt. This is sound for `k.prepend(mod)`, but it silenced whole
   projects (yard, pycall).
 
@@ -55,18 +52,22 @@ written for:
   collection literal.
 
 A library module RBS does not know is not listed; it is a residual commented on #3733. ADR-5 and the false-positive
-rule favour declining over guessing, and the per-name discharge keeps the cost to the names the module defines or
-installs.
+rule favour declining over guessing. The per-name discharge keeps the cost to the names the module defines when no
+module of its closure can install names on the class, and to every name of the classes such a module reaches
+otherwise.
 
 The cost evidence is `tool/typing_census.rb` on the corpora that have the shape; the table is in the PR body. Rigor's
 `lib`, Redmine and Mastodon have no such mixin, so they change no row:
 
-- yard keeps every typed call;
-- pycall loses `Dict#[]`, through `extend_object`'s `cls.include PyObjectWrapper`;
-- tdiary-core loses the 13 pairs its `klass.send(:include, BaseDiary)` loop over every style class reaches.
+- yard keeps every typed call (0 lost);
+- pycall loses 102 typed calls over 20 pairs, every typed user-method call: `extend_object`'s
+  `cls.include PyObjectWrapper` lists `PyObjectWrapper`, whose closure holds mixin hooks and string `class_eval`s;
+- tdiary-core loses 52 typed calls over 13 pairs, those its `klass.send(:include, BaseDiary)` loop over every style
+  class reaches.
 
 ## To undo
 
-Drop `ResolutionChain::ClassMixed`, `ScopeIndexer::ClassMixinMarks`, `ScopeIndexer::MixinInstalls`, the class-mixed,
-constant-receiver and constant-alias marks, the install entry kinds, and the `mark:<class-mixed>` key. The ten definition-witness fixtures whose `known`
-turned false return to true. A placing reading can later replace the mark for the shapes it proves.
+Drop `ResolutionChain::ClassMixed`, `ScopeIndexer::ClassMixinMarks`, the class-mixed, constant-receiver and
+constant-alias marks, `DiscoveryIndex::MIXIN_HOOK_NAMES`, and the `mark:<class-mixed>` key. The ten
+definition-witness fixtures whose `known` turned false return to true. A placing reading can later replace the mark
+for the shapes it proves.

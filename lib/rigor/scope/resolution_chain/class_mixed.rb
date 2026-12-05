@@ -13,7 +13,7 @@ module Rigor
       # is the project's own modules' to place.
       #
       # It is not an order mark ({HOOK_MARK_KINDS}): a reader that does not decline keeps the chain's order. The
-      # candidate-set read ({ResolutionChain#settle} under `unknown_for:`) and the class-side typing read ({.open?})
+      # candidate-set read (the declining {ResolutionChain#settle}) and the class-side typing read ({.open?})
       # narrow it per name.
       module ClassMixed
         KIND = :class_mixed

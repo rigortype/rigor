@@ -215,7 +215,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
       module Hook4; def self.included(base) = base.prepend(BUILT); end
       class C; def greet = :c; include Hook4; end
     RUBY
-    fixture("h5", <<~RUBY, known: true, closed: false, tainted: [:hook_on_chain]),
+    fixture("h5", <<~RUBY, known: false, closed: false, tainted: [:hook_on_chain]),
       module Installer
         module Overrides; def greet = :over; end
         def self.install(base) = base.prepend(Overrides)
@@ -223,7 +223,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
       module Concern5; def self.included(base) = Installer.install(base); end
       class C; def greet = :c; include Concern5; end
     RUBY
-    fixture("hook_with_chain_module", <<~RUBY, known: true, closed: false, tainted: [:hook_on_chain]),
+    fixture("hook_with_chain_module", <<~RUBY, known: false, closed: false, tainted: [:hook_on_chain]),
       module Installer
         module Overrides; def greet = :over; end
         def self.install(base) = base.prepend(Overrides)
@@ -471,6 +471,9 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
   # #3567 — a mixin call outside a method body on a receiver that is no constant and no lexical `self` marks its
   # module object-extended, so the set lists the module beside its hits and is not closed.
   MARKED = { expect: :contains, known: true, closed: false }.freeze
+  # #3581 — an `include` or `prepend` there of a module the project declares also marks it class-mixed, so every
+  # chain carries the `:class_mixed` mark, which a name the module defines does not discharge: `known` is false.
+  MIXED = MARKED.merge(known: false).freeze
   OV = "module Ov; def greet = :ov; end\n"
 
   # Review round 1 on #3595: what the object-extended mark reaches.
@@ -552,13 +555,13 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
             truth: RUN, **UNSEEN),
     fixture("singleton_class_include",
             "#{L_AND_C}class Holder\n  def run(x) = x.tap { it.singleton_class.include(L) }\nend\n",
-            truth: RUN, **UNSEEN),
+            truth: RUN, expect: :residual, known: false, closed: false),
     fixture("singleton_def_at_top_level",
             "class C; def greet = :c; end\nX = C.new\nclass << X\n  def greet = :own\nend\n",
             truth: "X.method(:greet).owner", **SEEN, tainted: [:object_extension]),
     fixture("prepend_in_an_iterator", "#{W_AND_C}[C].each { |k| k.class_eval { prepend W } }\n", **UNSEEN),
-    fixture("prepend_in_a_lambda", "#{W_AND_C}Boot = ->(k) { k.prepend(W) }\nBoot.call(C)\n", **MARKED),
-    fixture("prepend_through_const_get", "#{W_AND_C}Object.const_get(:C).prepend(W)\n", **MARKED),
+    fixture("prepend_in_a_lambda", "#{W_AND_C}Boot = ->(k) { k.prepend(W) }\nBoot.call(C)\n", **MIXED),
+    fixture("prepend_through_const_get", "#{W_AND_C}Object.const_get(:C).prepend(W)\n", **MIXED),
     fixture("delegate_in_a_class_body",
             "#{BASE}class C < Base\n  delegate :greet, to: :inner\n  def inner = Base.new\nend\n",
             prelude: DELEGATE, **SEEN),
@@ -596,7 +599,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
         def self.greet = :c if ENV["Q"]
       end
     RUBY
-    fixture("hook_by_singleton_alias", <<~RUBY, known: true, closed: false, tainted: [:hook_on_chain]),
+    fixture("hook_by_singleton_alias", <<~RUBY, known: false, closed: false, tainted: [:hook_on_chain]),
       module O; def greet = :o; end
       module H
         def self.setup(base) = base.prepend(O)
@@ -604,7 +607,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
       end
       class C; def greet = :c; include H; end
     RUBY
-    fixture("off_chain_attr_reader", <<~RUBY, known: true, closed: false),
+    fixture("off_chain_attr_reader", <<~RUBY, known: false, closed: false),
       module Installer
         module Overrides; attr_reader :greet; end
         def self.install(base) = base.prepend(Overrides)
@@ -623,7 +626,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
             "module L\n  def greet = :instance\n  def self.greet = :singleton\nend\n#{RUNNER}",
             klass: "L", side: :singleton, closed: false, tainted: [:object_extension]),
     fixture("hook_and_object_extension",
-            <<~RUBY, known: true, closed: false, tainted: %i[hook_on_chain object_extension])
+            <<~RUBY, known: false, closed: false, tainted: %i[hook_on_chain object_extension])
               module Installer
                 module Overrides; def greet = :over; end
                 def self.install(base) = base.prepend(Overrides)
@@ -641,7 +644,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
                                              "k.prepend(Ov); end\"\nend\nclass C < Base; def greet = :c; end\n",
             **SEEN),
     fixture("hook_from_an_iterator", "#{OV}class Base\n  %i[inherited].each { |n| define_singleton_method(n) " \
-                                     "{ |k| k.prepend(Ov) } }\nend\nclass C < Base; def greet = :c; end\n", **MARKED),
+                                     "{ |k| k.prepend(Ov) } }\nend\nclass C < Base; def greet = :c; end\n", **MIXED),
     fixture("included_hook_from_a_string_class_eval",
             "#{OV}module H; class_eval \"def self.included(k) = k.prepend(Ov)\"; end\n" \
             "class C; def greet = :c; include H; end\n", **SEEN),
@@ -658,7 +661,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
     fixture("extended_module_hook", "module L0; def greet = :l0; end\nmodule L\n  def self.extended(o) = wire(o)\n  " \
                                     "def self.wire(o) = o.singleton_class.include(L0)\nend\n" \
                                     "class C; def greet = :c; end\n#{RUNNER}",
-            truth: THROUGH_RUNNER, **SEEN, tainted: [:object_extension]),
+            truth: THROUGH_RUNNER, **SEEN, known: false, tainted: [:object_extension]),
     fixture("macro_on_a_superclass",
             "class Base\n  def greet = :base\n  def self.mk(n) = define_method(n) { :c }\nend\n" \
             "class C < Base\n  mk :greet\nend\n", **SEEN),

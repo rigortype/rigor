@@ -700,6 +700,11 @@ lib/rigor/inference/scope_indexer/node_propagation.rb:
     Rigor::Inference::ScopeIndexer::NodePropagation#record_class_body_defs: records in the per-node scope table the self each def of a value-position class-body or refine block runs on (#1696); it records which scope a node is typed under, not what a declaration is
     Rigor::Inference::ScopeIndexer::NodePropagation#unentered_block_entry: the entry scope of a block the evaluator never entered; it passes the scope table to unentered_meta_class_body_entry, which records which scope a node is typed under, not what a declaration is
     Rigor::Inference::ScopeIndexer::NodePropagation#unentered_meta_class_body_entry: records the class-body self of a value-position Class.new / Module.new / Struct.new / Data.define block in the per-node scope table (#1696), under the name AnonymousMetaClass.name_for gives; it records which scope a node is typed under, not what a declaration is
+lib/rigor/inference/scope_indexer/object_extension_marks.rb:
+  computes: 'the modules a mixin on a receiver no table names (no constant, no lexical self) may add to an object or a class, for the object-extended and class-mixed marks (#3567, #3581)'
+  producers:
+    Rigor::Inference::ScopeIndexer::ObjectExtensionMarks: 'issue #3581, marks each module a constant argument of an include or prepend on a receiver that is no constant and no lexical self may name with the class-mixed mark, so every resolution chain may hold it; the receiver names no class it files under, the argument''s candidates come from ScopeIndexer.constant_receiver_candidates, and it derives no declaration context'
+    Rigor::Inference::ScopeIndexer::ObjectExtensionMarks#record_class_mixins: 'issue #3581, marks each module a constant argument of an include or prepend on a receiver that is no constant and no lexical self may name with the class-mixed mark, so every resolution chain may hold it; the receiver names no class it files under, the argument''s candidates come from ScopeIndexer.constant_receiver_candidates, and it derives no declaration context'
 lib/rigor/inference/scope_indexer/program_globals.rb:
   computes: the globals a file writes and the seed each one is bound to, with the censuses the same walk fills; the walk's one context question is whether a node sits outside every class and module body
   producers:

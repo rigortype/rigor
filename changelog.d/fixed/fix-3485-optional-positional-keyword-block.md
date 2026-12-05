@@ -1,0 +1,2 @@
+- **[engine]** A block literal or single-target `for` index over an `each` whose block type declares an optional positional and a keyword (`{ (?Integer, k: String) -> void }`) no longer binds its first parameter to the positional's type. ([#3754](https://github.com/rigortype/rigor/pull/3754))
+  - When no positional is yielded, Ruby passes the keyword Hash in that slot, so `each { |a| a.fetch(:k) }` no longer reports `call.undefined-method`; the slot binds `Dynamic[top]`. A required positional keeps its type.

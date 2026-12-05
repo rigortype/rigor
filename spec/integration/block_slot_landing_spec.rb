@@ -42,6 +42,15 @@ RSpec.describe "where a block literal's positional values land (#3533)" do
     class KW
       def rest: () { (Integer, *String) -> void } -> void
     end
+
+    class KOpt
+      def each: () { (?Integer, k: String) -> void } -> void
+      def lead: () { (Integer, ?Integer, k: String) -> void } -> void
+    end
+
+    class KReq
+      def each: () { (Integer, k: String) -> void } -> void
+    end
   RBS
 
   definition = <<~RUBY
@@ -68,6 +77,15 @@ RSpec.describe "where a block literal's positional values land (#3533)" do
 
     class KW
       def rest = yield(1, "x")
+    end
+
+    class KOpt
+      def each = yield(k: "x")
+      def lead = yield(1, k: "x")
+    end
+
+    class KReq
+      def each = yield(1, k: "x")
     end
   RUBY
 
@@ -188,6 +206,30 @@ RSpec.describe "where a block literal's positional values land (#3533)" do
 
       expect(findings_for(source)).to eq([])
       expect(dumps_for(source)).to eq(["dump_type: Dynamic[top]"])
+    end
+  end
+
+  # Issue #3485 — a block literal that takes no keyword receives the block type's keyword as one more positional
+  # Hash, after the values yielded: `KOpt#each` yields `k: "x"` alone, which binds `|a|` to `{k: "x"}`.
+  describe "a block type that declares a keyword" do
+    it "reports nothing on a slot the keyword Hash may fill" do
+      source = "KOpt.new.each { |a| p a.fetch(:k); Rigor.dump_type(a) }\n"
+
+      expect(findings_for(source)).to eq([])
+      expect(dumps_for(source)).to eq(["dump_type: Dynamic[top]"])
+      expect(dumps_for("KOpt.new.lead { |a, b| Rigor.dump_type(b) }\n")).to eq(["dump_type: Dynamic[top]"])
+    end
+
+    it "keeps a slot every count fills with a required positional" do
+      expect(dumps_for("KReq.new.each { |a| Rigor.dump_type(a) }\n")).to eq(["dump_type: Integer"])
+      expect(dumps_for("KOpt.new.lead { |a, b| Rigor.dump_type(a) }\n")).to eq(["dump_type: Integer"])
+    end
+
+    # Guard: a block that takes a keyword or `**` parameter receives the Hash there, not in a positional slot.
+    it "keeps the positional slot of a block that takes the keywords itself" do
+      expect(dumps_for("KOpt.new.each { |a, k:| Rigor.dump_type(a) }\n")).to eq(["dump_type: Integer"])
+      expect(dumps_for("KOpt.new.each { |a, **| Rigor.dump_type(a) }\n")).to eq(["dump_type: Integer"])
+      expect(dumps_for("KOpt.new.each { |a, **nil| Rigor.dump_type(a) }\n")).to eq(["dump_type: Dynamic[top]"])
     end
   end
 end

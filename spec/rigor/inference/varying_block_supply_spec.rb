@@ -32,6 +32,21 @@ RSpec.describe Rigor::Inference::VaryingBlockSupply do
     expect(interval.call("(Integer, ?String, Symbol)")).to eq([2, 3])
   end
 
+  # Issue #3485 — a keyword lands as a Hash after the positionals, at any index from the fewest count on.
+  it "reads whether the block type declares a keyword, and where its Hash may land" do
+    of = lambda do |source|
+      function = RBS::Parser.parse_method_type("() { #{source} -> void } -> void").block.type
+      described_class.of(function, [integer] * (function.required_positionals + function.optional_positionals).size)
+    end
+
+    expect([of.call("(?Integer, k: String)").keywords, of.call("(?Integer, ?k: String)").keywords,
+            of.call("(?Integer, **String)").keywords, of.call("(?Integer)").keywords]).to eq([true, true, true, false])
+    lead = of.call("(Integer, ?Integer, k: String)")
+    expect([lead.keyword_may_land?(0), lead.keyword_may_land?(1)]).to eq([false, true])
+    expect(of.call("(?Integer)").keyword_may_land?(0)).to be(false)
+    expect(described_class.agree?(of.call("(?Integer, k: String)"), of.call("(?Integer)"))).to be(false)
+  end
+
   it "keeps its interval through a copy" do
     copy = supply.dup
     copy[0] = string

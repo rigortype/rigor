@@ -214,6 +214,19 @@ RSpec.describe Rigor::Inference::BlockParameterBinder do
           expect(bound_over("foo { |a, b = 0| b }", supply)).to eq(a: integer_nominal, b: string_nominal)
         end
 
+        # Issue #3485 — `(?Integer, k: String)` yielded `k: "x"` alone binds `|a|` to the Hash.
+        it "floors a slot the keyword Hash of the block type may fill" do
+          supply = Rigor::Inference::VaryingBlockSupply.new([integer_nominal], fewest: 0, most: 1, keywords: true)
+          expect(bound_over("foo { |a| a }", supply)).to eq(a: untyped)
+          pairs = Rigor::Type::Combinator.tuple_of(integer_nominal, string_nominal)
+          supply = Rigor::Inference::VaryingBlockSupply.new([pairs], fewest: 0, most: 1, keywords: true)
+          expect(bound_over("foo { |a, b| a }", supply)).to eq(a: untyped, b: untyped)
+          supply = Rigor::Inference::VaryingBlockSupply.new(
+            [integer_nominal, string_nominal], fewest: 1, most: 2, keywords: true
+          )
+          expect(bound_over("foo { |a, b| a }", supply)).to eq(a: integer_nominal, b: untyped)
+        end
+
         it "reads the same types as a fixed count once the interval is one count" do
           supply = varying(integer_nominal, string_nominal, symbol_nominal, fewest: 3, most: 3)
 

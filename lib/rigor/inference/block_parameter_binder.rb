@@ -151,6 +151,7 @@ module Rigor
         params_node = params_root.parameters
         return {} if params_node.nil?
 
+        @takes_keywords = takes_keywords?(params_node)
         land { SlotDemand.of_block(params_root, strict: false) }
 
         bindings = {}
@@ -176,7 +177,7 @@ module Rigor
         return if count.zero?
 
         demand = yield
-        table = auto_splat_table(demand) if count == 1
+        table = auto_splat_table(demand) if count == 1 && !keyword_supply?
         if table
           @expected_param_types = table.types
           @optimistic_positions = table.optimistic_positions
@@ -196,14 +197,30 @@ module Rigor
       # yielded and a `String` when more are. An optional or trailing slot some count leaves empty is unfilled
       # too, since Ruby then reads the default or `nil` there: in the same block `a` is `0` at one value and
       # the `Integer` at more. A required leading slot keeps the type at its own index, short yield or not,
-      # as it does over a fixed list.
+      # as it does over a fixed list, unless the block type declares a keyword, the block takes none, and that
+      # index may hold its Hash instead (issue #3485, {#keyword_hash_may_land?}).
       def varying_landing(supply, demand)
         required, optional, rest, post = demand
         slots = SlotLanding.range(supply.fewest, supply.most, required, optional, rest, post, strict: false).first
         slots.each_with_index.map do |(indices, absent), slot|
-          firm = indices && indices.begin == indices.end && !(absent && slot >= required)
+          firm = indices && indices.begin == indices.end && !(absent && slot >= required) &&
+                 !keyword_hash_may_land?(indices.begin)
           firm ? indices.begin : SlotLanding::ABSENT
         end
+      end
+
+      # Issue #3485 — a supply whose one value may be the keyword Hash, which Ruby does not spread.
+      def keyword_supply? = keyword_hash_may_land?(0)
+
+      # Whether the keyword Hash of a {VaryingBlockSupply} may be the positional value at `index`. A block that takes
+      # a keyword or a `**` parameter (`|a, k:|`, `|a, **|`) receives the Hash there instead; `**nil` does not.
+      def keyword_hash_may_land?(index)
+        !@takes_keywords && @expected_param_types.is_a?(VaryingBlockSupply) &&
+          @expected_param_types.keyword_may_land?(index)
+      end
+
+      def takes_keywords?(params_node)
+        !params_node.keywords.empty? || params_node.keyword_rest.is_a?(Prism::KeywordRestParameterNode)
       end
 
       # Ruby blocks (NOT lambdas) auto-splat a single yielded array-ish value when the parameter list is

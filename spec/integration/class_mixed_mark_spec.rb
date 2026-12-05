@@ -387,6 +387,367 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
+  # #3732 fix round 3: the walk is an allowlist, so each spot below that it does not read completely files every
+  # name for its module beside an entry it did read. Each program prints `fold` on Ruby 4.0.5.
+  it "declines the name through a module macro's computed `define_method` (m01)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        def self.make(n) = define_method(n) { :loud }
+        make :greet
+        def self.prepended(base) = base.define_method(:zzz) { :z }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through a string `class_eval` that is a `define_method`, not a `def` (m02)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        class_eval "define_method(:greet) { :loud }"
+        def self.prepended(base) = base.define_method(:zzz) { :z }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through a string `class_eval` with a statement the walk does not read (m02)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        class_eval "def zzz2 = 1; puts(1); define_method(:greet) { :loud }"
+        def self.prepended(base) = base.define_method(:zzz) { :z }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through an `alias` in a string `class_eval` (n07)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        def impl = :loud
+        class_eval "alias greet impl"
+        def self.prepended(base) = base.define_method(:zzz) { :z }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through an `alias_method` in a string `class_eval` (n08)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        def impl = :loud
+        class_eval "alias_method :greet, :impl"
+        def self.prepended(base) = base.define_method(:zzz) { :z }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through a hook that assigns its parameter to a local (n01)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        def self.included(base)
+          target = base
+          target.define_method(:greet) { :loud }
+          base.define_method(:zzz) { :z }
+        end
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through a hook that puts its parameter in an array (n02)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        def self.included(base)
+          [base].each { |b| b.define_method(:greet) { :loud } }
+          base.define_method(:zzz) { :z }
+        end
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through a hook that passes its parameter to a helper (n06)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        def self.install(b) = b.define_method(:greet) { :loud }
+        def self.included(base)
+          install(base)
+          base.define_method(:zzz) { :z }
+        end
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through a hook's unknown call on its parameter (n22)" do
+    expect(check(<<~RUBY)).to be_empty
+      class Page
+        def self.make(n) = define_method(n) { :loud }
+      end
+      module Tpl
+        def self.included(base) = base.make(:greet)
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through an `append_features` hook (n27b)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        %i[zzz].each { |n| define_method(n) { :z } }
+        def self.append_features(base)
+          super
+          base.define_method(:greet) { :loud }
+        end
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through a `prepend_features` hook (n29b)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        %i[zzz].each { |n| define_method(n) { :z } }
+        def self.prepend_features(base)
+          super
+          base.define_method(:greet) { :loud }
+        end
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through an `included` hook with a rest parameter" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        %i[zzz].each { |n| define_method(n) { :z } }
+        def self.included(*args) = args.first.define_method(:greet) { :loud }
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through an `included` hook redefined through `define_singleton_method` (n34)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        def self.included(base) = base.define_method(:zzz) { :z }
+      end
+      Tpl.define_singleton_method(:included) { |base| base.define_method(:greet) { :loud } }
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through an `included` hook redefined as `def Tpl.included` (n35)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        def self.included(base) = base.define_method(:zzz) { :z }
+      end
+      def Tpl.included(base) = base.define_method(:greet) { :loud }
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through an interpolated `def` name with a `?` after the hole (r01)" do
+    expect(check(<<~'RUBY')).to be_empty
+      class Page
+        def greet? = :page
+        def run_q = greet?
+      end
+      module Tpl
+        [:greet].each { |n| class_eval("def #{n}? = :loud") }
+        def self.prepended(base) = base.define_method(:zzz) { :z }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run_q == :loud
+    RUBY
+  end
+
+  it "declines the name through an interpolated `def` name with text after the hole (m09)" do
+    expect(check(<<~'RUBY')).to be_empty
+      module Tpl
+        [:gr].each { |s| class_eval("def #{s}eet = :loud") }
+        def self.prepended(base) = base.define_method(:zzz) { :z }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through an interpolated `def` name with `_x` after the hole (n09)" do
+    expect(check(<<~'RUBY')).to be_empty
+      class Page
+        def greet_x = :page
+        def run_x = greet_x
+      end
+      module Tpl
+        [:greet].each { |n| class_eval("def #{n}_x = :loud") }
+        def self.prepended(base) = base.define_method(:zzz) { :z }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run_x == :loud
+    RUBY
+  end
+
+  it "declines the name through an interpolated `def` name with text before the hole (m08)" do
+    expect(check(<<~'RUBY')).to be_empty
+      module Tpl
+        [:reet].each { |s| class_eval("def g#{s} = :loud") }
+        def self.prepended(base) = base.define_method(:zzz) { :z }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through an iterated `attr_writer` (r06)" do
+    expect(check(<<~RUBY)).to be_empty
+      class Page
+        def greet=(_v)
+          :page
+        end
+
+        def run_w = public_send(:greet=, 1)
+      end
+      module Tpl
+        [:greet].each { |n| attr_writer n }
+        def self.prepended(base) = base.define_method(:zzz) { :z }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run_w == 1
+    RUBY
+  end
+
+  it "declines the name through an iterator block that reassigns its parameter (n13)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        %i[zzz2].each { |n| n = :greet; define_method(n) { :loud } }
+        def self.prepended(base) = base.define_method(:zzz) { :z }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through an `extend` of a module whose instance method is `included` (m05)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Installer
+        def included(base) = base.define_method(:greet) { :loud }
+      end
+      module Tpl
+        extend Installer
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through an `alias` in a hook's `class_eval` block (n04)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        def self.included(base)
+          base.class_eval do
+            def impl = :loud
+            alias greet impl
+          end
+        end
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through a hook's `module_eval` of a string beside a literal install (p01)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        EXPR = "def greet = :loud"
+        def self.included(base)
+          base.define_method(:zzz) { :z }
+          base.module_eval(EXPR)
+        end
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "declines the name through a hook's prepend of a `Module.new` beside a literal install (p02)" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        def self.included(base)
+          base.define_method(:zzz) { :z }
+          base.prepend(Module.new { def greet = :loud })
+        end
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "keeps folding a name a string `class_eval` spells with text after the hole" do
+    expect(check(<<~'RUBY')).to eq([16])
+      module Tpl
+        [:greet].each { |n| class_eval("def #{n}? = :loud") }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "keeps folding a name a hook that only queries its parameter does not put on the class" do
+    expect(check(<<~RUBY)).to eq([20])
+      module Tpl
+        def self.included(base)
+          return unless base.respond_to?(:new)
+
+          base.define_method(:zzz) { :loud }
+        end
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run2 == :loud
+    RUBY
+  end
+
   it "reads a module a hook extends its parameter with as answering on the class side" do
     source = "class Page\n  def self.cm = :page\nend\nmodule CM\n  def cm = :loud\nend\n" \
              "module Tpl\n  def self.included(base) = base.extend(CM)\nend\nclass Sub < Page\nend\n" \
@@ -507,6 +868,33 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
       expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
 
       write("lib/k.rb", "K = Page\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
+    it "re-checks a reader when another file redefines a listed module's read hook" do
+      write("lib/page.rb", page)
+      write("lib/tpl.rb", "module Tpl\n  def self.included(base) = base.define_method(:zzz) { :z }\nend\n" \
+                          "k = Page\nk.include(Tpl)\n")
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      write("lib/hook.rb", "x = 1\n")
+      paths = %w[lib/hook.rb lib/page.rb lib/tpl.rb lib/use.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/hook.rb", "Tpl.define_singleton_method(:included) { |base| base.define_method(:greet) { :loud } }\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
+    it "re-checks a reader when a module a listed module extends gains an instance `included`" do
+      write("lib/page.rb", page)
+      write("lib/installer.rb", "module Installer\nend\n")
+      write("lib/tpl.rb", "module Tpl\n  extend Installer\nend\nk = Page\nk.include(Tpl)\n")
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      paths = %w[lib/installer.rb lib/page.rb lib/tpl.rb lib/use.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/installer.rb", "module Installer\n  def included(base) = base.define_method(:greet) { :loud }\nend\n")
       expect(incremental_rows(paths)).to eq([[], true])
       expect(cold_rows).to eq([])
     end

@@ -32,7 +32,7 @@ module Rigor
         # What {.installs} answers for one entry.
         Installs = Data.define(:names, :every, :mixins)
         NO_INSTALLS = Installs.new(names: Set.new.freeze, every: false, mixins: [].freeze)
-        Reading = Struct.new(:names, :mixins, :every, :literal, :computed)
+        Reading = Struct.new(:names, :mixins, :every, :literal, :computed, :hooks)
         WILDCARD = "*"
         OPEN_MARKS = [DiscoveryIndex::ENVELOPE_OPEN_NAMES_MARK, DiscoveryIndex::ENVELOPE_OPEN_INSTANCE_NAMES_MARK,
                       DiscoveryIndex::ENVELOPE_OPEN_SINGLETON_NAMES_MARK].freeze
@@ -122,16 +122,47 @@ module Rigor
         # Memoised per entry in the flavor's bucket.
         def installs(scope, flavor, owner)
           memo = (ResolutionChain.send(:flavor_bucket, scope.discovery, flavor)[:class_mixed_installs] ||= {})
-          memo.fetch(owner) { memo[owner] = read_installs(scope.discovered_parameter_envelopes[owner]) }
+          memo.fetch(owner) { memo[owner] = read_installs(scope, owner, scope.discovered_parameter_envelopes[owner]) }
         end
 
-        def read_installs(bucket)
-          return NO_INSTALLS if bucket.nil?
+        # A module macro (`def self.make(n) = define_method(n) { }`) is a computed definer no install spells, so it
+        # opens every name whatever else was read; an open surface opens every name only when nothing was read, as each
+        # body call that left one and was not read completely already filed `"*"`.
+        def read_installs(scope, owner, bucket)
+          read = Reading.new(Set.new, [], false, false, false, Set.new)
+          bucket&.each_key { |key| read_install(read, key) if key.is_a?(Array) }
+          every = read.every || read.computed || (!bucket.nil? && !read.literal && open_surface?(bucket)) ||
+                  unread_hook?(scope, owner, read) || extender_hook?(scope, owner)
+          return NO_INSTALLS if bucket.nil? && !every
 
-          read = Reading.new(Set.new, [], false, false, false)
-          bucket.each_key { |key| read_install(read, key) if key.is_a?(Array) }
-          every = read.every || (!read.literal && (read.computed || open_surface?(bucket)))
           Installs.new(names: read.names.freeze, every: every, mixins: read.mixins.freeze)
+        end
+
+        # Whether `owner` defines a mixin hook on its singleton that the walk did not read
+        # (`Loud.define_singleton_method(:included) { … }`).
+        def unread_hook?(scope, owner, read)
+          DiscoveryIndex::MIXIN_HOOK_NAMES.any? do |hook|
+            next false if read.hooks.include?(hook.to_s)
+
+            !scope.singleton_def_for(owner, hook).nil? || scope.discovered_method?(owner, hook, :singleton)
+          end
+        end
+
+        # Whether `owner` extends a project module whose instance method is a mixin hook (`extend Installer` where
+        # `Installer` defines `included`): that hook then runs on every class `owner` is mixed into, unread.
+        def extender_hook?(scope, owner)
+          (scope.discovered_extends[owner] || []).any? do |raw|
+            extender_candidates(owner, raw.to_s).any? do |candidate|
+              DiscoveryIndex::MIXIN_HOOK_NAMES.any? { |hook| !scope.user_def_for(candidate, hook).nil? }
+            end
+          end
+        end
+
+        # The names a raw `extend` argument written in `owner` may denote: each enclosing namespace's, then the top's.
+        def extender_candidates(owner, raw)
+          segments = owner.split("::")
+          raw = raw.delete_prefix("::")
+          (0...segments.size).map { |depth| [*segments.first(segments.size - depth), raw].join("::") } << raw
         end
 
         def read_install(read, key)
@@ -143,6 +174,7 @@ module Rigor
             read.literal = true
             read.mixins << key[1]
           when DiscoveryIndex::ENVELOPE_COMPUTED_DEFINER_KIND then read.computed = true
+          when DiscoveryIndex::ENVELOPE_HOOK_READ_KIND then read.hooks << key[1]
           end
         end
 
@@ -202,7 +234,8 @@ module Rigor
         end
 
         private_class_method :build, :aliased_via?, :rbs_module?, :module_answers?, :resolver_admits?,
-                             :entry_answers?, :mixin_answers?, :installs, :read_installs, :read_install,
+                             :entry_answers?, :mixin_answers?, :installs, :read_installs, :read_install, :unread_hook?,
+                             :extender_hook?, :extender_candidates,
                              :add_name, :open_surface?, :records?,
                              :rbs_answers?
       end

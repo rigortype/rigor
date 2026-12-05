@@ -213,7 +213,7 @@ module Rigor
         diagnostics = @project_context.project_diagnostics
         # The round re-read the configuration; the reload stands even if the result does not.
         announce_config_warnings
-        @after_reload&.call
+        after_reload
         return if generation != @project_context.generation
 
         by_path = diagnostics.group_by(&:path)
@@ -229,6 +229,14 @@ module Rigor
                  version: @buffer_table[uri]&.version)
         end
         republish_dirty
+      end
+
+      # Issue #3493 — the callback runs on the round's thread, before the round publishes, so an exception it raises (a
+      # client that closed its end of the pipe) is logged here instead of dropping the round's diagnostics.
+      def after_reload
+        @after_reload&.call
+      rescue StandardError => e
+        warn "DiagnosticPublisher after_reload raised #{e.class}: #{e.message}"
       end
 
       # The dirty buffers the round may not speak for, re-published from their own bytes (ADR-124). The save that

@@ -10,7 +10,8 @@ module Rigor
     #
     # The kinds move on the dispatch thread (`workspace/didChangeConfiguration`) and on the save round's thread (the
     # round re-reads `.rigor.yml`). {#note} computes them and compares them under one lock, so the last call reads
-    # both inputs after their last write, and two calls that see one move send one request.
+    # both inputs after their last write, and two calls that see one move send one request. {#stop} takes the same
+    # lock, so no request follows the shutdown response.
     class InlayHintRefresh
       METHOD = "workspace/inlayHint/refresh"
 
@@ -33,6 +34,13 @@ module Rigor
           @supported = supported
           @kinds = yield
         end
+        nil
+      end
+
+      # Sends nothing from now on. `shutdown` calls it before the server answers, and it waits for a {#note} in progress
+      # on the save round's thread, so that note's request goes out before the shutdown response and none after it.
+      def stop
+        @lock.synchronize { @supported = false }
         nil
       end
 

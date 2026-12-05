@@ -286,6 +286,8 @@ module Rigor
         @state = :shutdown
         # Drop any in-flight debounced publishes so they don't fire after the client has stopped listening.
         @publisher&.cancel_pending
+        # Issue #3493 — and no inlay-hint refresh from a save round still running: one it is sending goes out first.
+        @inlay_refresh.stop
         nil
       end
 
@@ -629,12 +631,8 @@ module Rigor
 
       # Issue #3493 — sends `workspace/inlayHint/refresh` when the inlay-hint kinds in force are not the ones last
       # recorded ({InlayHintRefresh}). Called after a `didChangeConfiguration` on the dispatch thread, and after a
-      # save round's configuration reload on the round's thread; nothing is sent once the server is shut down.
-      def refresh_inlay_hints
-        return unless @state == :initialized
-
-        @inlay_refresh.note { inlay_kinds }
-      end
+      # save round's configuration reload on the round's thread; `shutdown` stops it ({InlayHintRefresh#stop}).
+      def refresh_inlay_hints = @inlay_refresh.note { inlay_kinds }
 
       def inlay_kinds = InlayHintProvider.enabled_kinds(effective_editor_settings)
 

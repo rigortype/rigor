@@ -110,7 +110,8 @@ module Rigor
       # file outside `paths:` too), or an object extension the indexer marked is (the fold's census, read by
       # `Inference::DefinerCandidates.extension_of_any_module?`, or the corpus's). A spelling of a constant path the
       # project neither declares nor writes (`config.include FactoryBot::Syntax::Methods`) is a library's module: it
-      # opens nothing. The fold's census is a guard beside the corpus's: the corpus holds every file the fold reads.
+      # opens nothing. Two tests are guards beside the spellings': the marked names (the scan reads every mixin call the
+      # indexer marks, as written) and the fold's census (the corpus holds every file the fold reads).
       def any_module?
         @opened.any? { |spelling| alias_bound?(spelling) } || marked_names.any? { |name| alias_bound?(name) } ||
           Inference::DefinerCandidates.extension_of_any_module?(@scope)

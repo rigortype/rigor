@@ -50,7 +50,8 @@ module Rigor
       # Whether `self`'s class or module, any of `sides` (nil when unknown), has a project descendant, includer or
       # extender that may change what a self call or an instance variable gives: one whose chain, ahead of it, holds
       # a project entry that defines any method or writes any instance variable, or a library module RBS does not
-      # know; or a module whose includer set is open.
+      # know; or a module whose includer set is open. An unknown `self` is a guard: the verdict reads a receiver rooted
+      # at it as `site.unknown-self`, and a value hop to a self call there falls to the by-name test beside it.
       def self_open?(sides)
         return true unless sides.is_a?(Array)
 

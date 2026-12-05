@@ -96,13 +96,14 @@ RSpec.describe Rigor::References::MixinScan do
           ::Top = Loud
         end
         obj::Loose = Loud
+        mod.const_set(:Dyn, Loud)
       RUBY
 
       expect(census.constants).to contain_exactly(
         "L", "M", "NS::M", "NS::Inner::M", "K", "J", "NS::J", "NS::Inner::J",
         "SomeGem::Helpers", "NS::SomeGem::Helpers", "Top"
       )
-      expect([census.loose, census.constants_anywhere]).to eq([["Loose"], false])
+      expect([census.loose, census.constants_anywhere]).to eq([%w[Loose Dyn], false])
     end
 
     it "binds anything for a const_set whose name is no literal" do

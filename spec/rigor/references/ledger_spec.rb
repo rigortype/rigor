@@ -213,6 +213,22 @@ RSpec.describe Rigor::References::Ledger do
         expect([*9..13, *16..19].map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
       end
 
+      it "names site.lower-bound-receiver where a subclass only writes an ivar, or sets one by name" do
+        fac = "class Factory\n  def make = Item.new\n  def show = make.label\nend\n"
+        project("main.rb" => "#{fac}class Sub < Factory\n  @count = 0\nend\n",
+                "other.rb" => "#{fac.gsub('Factory', 'Shop')}class Till < Shop\n  instance_variable_set(:@x, 1)\nend\n")
+
+        expect([call_at("main.rb", 3), call_at("other.rb", 3)])
+          .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
+      end
+
+      it "names site.lower-bound-receiver for a value from self in a module whose includer set is open" do
+        project("main.rb" => "module Helper\n  def make = Item.new\n  def show = make.label\nend\n" \
+                             "Object.new.extend(Helper)\n")
+
+        expect(call_at("main.rb", 3)).to eq([:call, :unresolved, "site.lower-bound-receiver"])
+      end
+
       it "keeps make.label bound for a class with no descendant (the control)" do
         project("main.rb" => factory)
 
@@ -704,6 +720,13 @@ RSpec.describe Rigor::References::Ledger do
           ["SomeGem::Helpers = Loud\n", "RSpec.configure { |c| c.include SomeGem::Helpers }\nItem.new.label\n"],
         "a literal const_set (b4)" =>
           ["Object.const_set(:L2, Loud)\n", "[Item].each { |k| k.include(L2) }\nItem.new.label\n"],
+        "a write through a base no name reaches (b2)" =>
+          ["target = Object\ntarget::L = Loud\n", "[Item].each { |k| k.include(L) }\nItem.new.label\n"],
+        "a namespace an alias binds (b2)" =>
+          ["NS = Loud\n", "[Item].each { |k| k.include(NS::Inner) }\nItem.new.label\n"],
+        "an alias under nested namespaces (b2)" =>
+          ["module Outer\n  module NS\n    L = Loud\n  end\nend\n",
+           "module Outer; [Item].each { |k| k.include(NS::L) }; end\nItem.new.label\n"],
         "a const_set of a computed name (b4)" =>
           ["def alias_as(name) = Object.const_set(name, Loud)\n",
            "RSpec.configure { |c| c.include FactoryBot::Syntax::Methods }\nItem.new.label\n"]

@@ -1,0 +1,2 @@
+- **[inference]** `include HELPER` with `HELPER = SomeModule`, and `include(*MODS)` with `MODS = [A, B].freeze`, now resolve methods through the modules the constant names instead of answering `Dynamic[top]` for every read past the include. ([#3698](https://github.com/rigortype/rigor/pull/3698))
+  - Only a binding written ahead of the include in the same class or module body, assigned once in the file, never passed to `const_set` or `remove_const`, and not under a condition, is followed; any other keeps the previous reading.

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "mixin_constant_arguments"
+
 module Rigor
   module Inference
     module ScopeIndexer
@@ -48,6 +50,8 @@ module Rigor
         # The name an owner side also lists when such a call mixes in a module the walk cannot name (#2991).
         UNNAMED = "?"
         UNNAMED_LIST = [WILDCARD, UNNAMED].freeze
+        # The side listing the first segments of the references a bound mixin argument was rewritten to (#3698).
+        BOUND = :bound
         WILDCARD_LIST = [WILDCARD].freeze
         private_constant :UNNAMED_LIST, :WILDCARD_LIST
 
@@ -69,6 +73,8 @@ module Rigor
           @class_bodies = nil
           @class_body_calls = nil
           @class_bodies_read = 0
+          @statement_bodies = nil
+          @constant_arguments = nil
         end
 
         # Marks the file's own top-level statements: a receiverless `include` among them is `main.include`,
@@ -120,7 +126,24 @@ module Rigor
             next unless DIRECT_STATEMENTS.any? { |kind| statement.is_a?(kind) }
 
             (@direct ||= Set.new.compare_by_identity) << statement
+            (@statement_bodies ||= {}.compare_by_identity)[statement] = body if statement.is_a?(Prism::CallNode)
           end
+        end
+
+        # Issues #3582 and #3583 — a direct statement's mixin arguments with each constant its body binds to modules
+        # replaced by their references ({MixinConstantArguments}); the arguments themselves for any other call.
+        # Answers `[arguments, roots]`, `roots` being the first segments of the references written.
+        def bound_arguments(call, arguments)
+          body = @statement_bodies && @statement_bodies[call]
+          (@constant_arguments ||= MixinConstantArguments.new(@program_body)).expand(call, arguments, body)
+        end
+
+        # Lists on `owner`'s {BOUND} side the first segments of the references a bound argument was rewritten to.
+        # `ScopeIndexer#guard_bound_mixins!` reads it once the whole project is folded: another file that declares one
+        # of them in a lexical scope of the include makes Ruby's reference a different module, and the side is then
+        # marked {UNNAMED} as a mixin the walk could not name. Not an edge: no reader of `:include` / `:extend` sees it.
+        def bind(owner, roots)
+          add(owner, BOUND, roots)
         end
 
         # Marks the block-carrying calls that are statements of a class or module body, whatever that declaration

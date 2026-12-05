@@ -639,6 +639,14 @@ lib/rigor/inference/scope_indexer/mixin_accumulator.rb:
   producers:
     Rigor::Inference::ScopeIndexer::MixinAccumulator: holds the walks' per-owner mixin lists and the unpositioned edges; the owner is resolved by the walk that fills it
     Rigor::Inference::ScopeIndexer::MixinAccumulator#direct_body: marks the statements of a body the caller already judged direct; it resolves no declaration context
+lib/rigor/inference/scope_indexer/mixin_constant_arguments.rb:
+  computes: the constant references a mixin argument stands for when a constant of the call's own body binds it to them (issues 3582 and 3583); the owner and the body are the include walk's
+  producers:
+    Rigor::Inference::ScopeIndexer::MixinConstantArguments: 'issues #3582 and #3583, DECLARATIONS and BINDERS list the class, module and constant-write nodes that may rebind a reference''s first segment between a write and an include; a node-class list a scan reads, and it derives no declaration context'
+    Rigor::Inference::ScopeIndexer::MixinConstantArguments#binder?: 'issues #3582 and #3583, tells a scan whether a node binds a constant name, so a reference the body rebinds is declined; it derives no declaration context'
+    Rigor::Inference::ScopeIndexer::MixinConstantArguments.guard: '#3698''s review, adds the unnamed marker to the :include side of an owner whose bound first segment the project declares in one of its lexical scopes; :include names the table side, and the owner and its header nesting are the fold''s, so it derives no declaration context'
+    Rigor::Inference::ScopeIndexer::MixinConstantArguments#declared_segment: 'issues #3582 and #3583, reads the last segment a write or a class / module header binds, compared with a reference''s first segment; it resolves no owner or cref and derives no declaration context'
+    Rigor::Inference::ScopeIndexer::MixinConstantArguments#index_declarations: '#3698''s review, maps each class or module body of the file to the declarations enclosing it, so a reference an enclosing body rebinds is declined; it records the lexical stack and derives no owner, cref or declaration context'
 lib/rigor/inference/scope_indexer/mixin_effects.rb:
   computes: what the include walk and the extend walk both ask about a call that mixes a module in or may, which is the ancestry sides it reshapes with their owners, and the taint of an owner side for a call the tables cannot hold (a mixin call the walk did not record, a send whose name is computed, an eval block on a receiver nothing names); the owner and the accumulator are the walk's, and it asks DeclarationWalk::Rules for a constant receiver's prefix and for the owner a class-creating constant write gives its block
   producers:

@@ -1,0 +1,13 @@
+---
+locals: {}
+assertions:
+  '1': ":polite"
+  '2': ":loud"
+  '3': ":loud"
+  '4': ":shout"
+  '5': Dynamic[top]
+  '6': Dynamic[top]
+  '7': Dynamic[top]
+  '8': Dynamic[top]
+  '9': Dynamic[top]
+  '10': Dynamic[top]

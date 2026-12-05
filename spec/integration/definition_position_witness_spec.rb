@@ -27,7 +27,7 @@ RSpec.describe "definition witness (position level)" do
                              singleton_attr_reader settled_fork_behind_a_possible_def off_chain_attr_reader
                              attr_reader_on_a_local singleton_class_attr_reader],
       rbs_site_unavailable: %w[external_declares open_order_external_declares mp],
-      external_unknown: %w[external_unknown open_order_external r3a r3c r3e E2_nonconst_include_alone r3f r3g r3i],
+      external_unknown: %w[external_unknown open_order_external r3a r3c r3e r3f r3g r3i],
       stray_copy: %w[stray_copy stray_copy_behind_the_read],
       singleton_hook: %w[singleton_hook_behind_the_read sf_hook_extend possible_singleton_def_under_a_hook],
       chain_truncated: %w[truncated_chain]

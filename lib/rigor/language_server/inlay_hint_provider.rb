@@ -10,6 +10,7 @@ require_relative "../type"
 require_relative "../inference/scope_indexer"
 require_relative "../sig_gen/inferred_return"
 require_relative "../sig_gen/type_elaborator"
+require_relative "../effects/object_effects"
 
 module Rigor
   module LanguageServer
@@ -99,8 +100,9 @@ module Rigor
           Prism::GlobalVariableWriteNode, Prism::ConstantWriteNode, Prism::ConstantPathWriteNode
         ].freeze
 
-        # Calls that answer a copy of their receiver: `+''`, `-''`, `[].dup`.
-        COPYING_CALLS = %i[+@ -@ dup].freeze
+        # Calls that answer their receiver or a copy of it: `+''`, `-''`, `[].dup` (the object-effects table's
+        # `literal_copies` projection).
+        COPYING_CALLS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:literal_copies))
 
         # Calls whose positional arguments are another method's, so the callee's own parameter names mislead.
         FORWARDING_CALLS = %i[send public_send __send__].freeze

@@ -815,6 +815,11 @@ Rigor::Inference::CalleeWriteCensus::OPAQUE_ARGUMENTS:
   - ":class_exec"
   - ":instance_exec"
   - ":module_exec"
+Rigor::LanguageServer::InlayHintProvider::Collector::COPYING_CALLS:
+  set:
+  - ":+@"
+  - ":-@"
+  - ":dup"
 Rigor::Inference::AliasMutationFloor::ForeignLocals::FRESH_STRING_CALLS:
   set:
   - ":+@"

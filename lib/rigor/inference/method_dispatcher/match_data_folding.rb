@@ -79,14 +79,15 @@ module Rigor
         # binds ({RegexpFolding.frame_group_set?}); on a local bound to `str.match(re)`, through the construction facts
         # the write recorded (`RegexMatch.match_call_facts`). Index 0, the whole match, is a `String`; a group the
         # match sets on every match is a `String`; any other index or name is `String?`, as Ruby gives nil for a group
-        # that did not take part, an index past the last group and a negative index past the first. Anywhere else the
-        # call defers to RBS.
+        # that did not take part, an index past the last group and a negative index past the first (no `$N` slot or
+        # group fact has a negative number, so a negative index is never vouched for). Anywhere else the call defers
+        # to RBS.
         def group_read(call_node, key, scope)
           set = group_set_reader(call_node, scope)
           return nil if set.nil?
           return Type::Combinator.nominal_of("String") if key.is_a?(Integer) && key.zero?
 
-          RegexpFolding.group_type((!key.is_a?(Integer) || key.positive?) && set.call(key))
+          RegexpFolding.group_type(set.call(key))
         end
 
         # A reader of whether the match `call_node`'s receiver holds sets a group on every match, or nil when the

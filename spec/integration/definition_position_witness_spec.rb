@@ -38,9 +38,7 @@ RSpec.describe "definition witness (position level)" do
        prepend_in_an_iterator prepend_in_a_lambda prepend_through_const_get hook_by_singleton_alias
        extended_module_singleton hook_and_object_extension hook_from_an_iterator hook_defined_on_the_constant
        extended_module_defines_in_an_iterator extended_module_string_class_eval extended_module_hook
-       hook_defined_on_the_module_by_name external_hook_behind_the_hit concern_block_included_in_an_iterator
-       concern_block_included_through_const_get concern_block_included_on_a_local
-       concern_block_included_by_a_helper
+       hook_defined_on_the_module_by_name external_hook_behind_the_hit concern_block_included_by_a_helper
        C_splat_prepend E2_nonconst_include_alone]
   end
 
@@ -56,7 +54,9 @@ RSpec.describe "definition witness (position level)" do
                              singleton_attr_reader settled_fork_behind_a_possible_def off_chain_attr_reader
                              attr_reader_on_a_local singleton_class_attr_reader define_method_in_a_class_macro
                              delegate_in_a_class_body macro_on_a_superclass macro_in_an_extended_module
-                             g1_project g1] + dynamic_through_the_hit,
+                             g1_project g1 concern_block_included_in_an_iterator
+                             concern_block_included_through_const_get concern_block_included_on_a_local] +
+        dynamic_through_the_hit,
       rbs_site_unavailable: %w[external_declares open_order_external_declares mp],
       external_unknown: %w[external_unknown open_order_external r3a r3c r3e r3f r3g r3i],
       stray_copy: %w[stray_copy stray_copy_behind_the_read],
@@ -133,8 +133,7 @@ RSpec.describe "definition witness (position level)" do
   # concern block's `def` joins whichever module holds it.
   it "lists a concern block's def beside the class's own, whether or not a chain holds the concern" do
     expect(witness.answer(fixture("h3"))).to eq([["a.rb", 4], ["a.rb", 7]])
-    # #143 S4 fix round 2: `k.include(Blk)` on a local makes the project's mixins unknown, so it refuses.
-    expect(witness.answer(fixture("concern_block_included_on_a_local"))).to eq(:unknown_self)
+    expect(witness.answer(fixture("concern_block_included_on_a_local"))).to eq(:site_unrecoverable)
   end
 
   it "lists the next definer behind a removal, and both files of a key two files define" do

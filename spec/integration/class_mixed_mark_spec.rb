@@ -141,14 +141,15 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
       expect(cold_rows).to eq([])
     end
 
-    it "re-checks a class-side reader in another file when a file gains the prepend" do
+    # In a method body the prepend leaves the class-mixed mark alone (no object-extended mark moves with it).
+    it "re-checks a class-side reader in another file when a file gains the prepend in a method body" do
       write("lib/page.rb", "#{page}class Page\n  def self.cm = :page\nend\nmodule Loud\n  def cm = :loud\nend\n")
       write("lib/use.rb", "puts 'fold' if Page.cm == :loud\n")
       write("lib/wire.rb", "x = 1\n")
       paths = %w[lib/page.rb lib/use.rb lib/wire.rb]
       expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
 
-      write("lib/wire.rb", "k = Page.singleton_class\nk.prepend(Loud)\n")
+      write("lib/wire.rb", "def wire(k) = k.prepend(Loud)\nwire(Page.singleton_class)\n")
       expect(incremental_rows(paths)).to eq([[], true])
       expect(cold_rows).to eq([])
     end

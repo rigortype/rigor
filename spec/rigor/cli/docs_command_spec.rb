@@ -78,6 +78,42 @@ RSpec.describe Rigor::CLI::DocsCommand do
       expect(err).not_to include("Unknown doc")
     end
 
+    it "serves a packaged page asked for by its file name" do
+      {
+        "UPGRADE.md" => "UPGRADE", "install.md" => "install", "docs/UPGRADE.md" => "UPGRADE",
+        "manual/02-cli-reference.md" => "02-cli-reference", "cli-reference.md" => "02-cli-reference",
+        "docs/install" => "install", "docs/manual/02-cli-reference" => "02-cli-reference"
+      }.each do |asked, page|
+        status, out, err = run([asked])
+        expect([asked, status, err]).to eq([asked, 0, ""])
+        expect(out).to start_with("<!-- rigor docs #{page} ")
+      end
+    end
+
+    it "does not claim an unpackaged root file for a name no document has" do
+      %w[INSTALL.md README.md NOPE.md docs/README.md docs/manual/nope.md].each do |asked|
+        status, _out, err = run([asked])
+        expect(status).to eq(1)
+        expect(err).to include("Unknown doc: #{asked}")
+        expect(err).not_to include("not packaged")
+      end
+    end
+
+    it "still routes a repository directory under the packaged tree" do
+      _status, _out, err = run(["docs/manual/ci-templates"])
+      expect(err).to include("it is `docs/manual/ci-templates` in the Rigor repository")
+    end
+
+    it "routes every bare key to a document the repository has" do
+      root = File.expand_path("../../..", __dir__)
+      described_class.const_get(:BARE_KEYS).each do |key|
+        path = Rigor::CLI::DocLinks.repository_path(key)
+        expect(File.file?(File.join(root, path))).to be(true), "#{key} names #{path}"
+        status, _out, err = run([key])
+        expect([status, err]).to match([1, include("it is `#{path}` in the Rigor repository")])
+      end
+    end
+
     it "accepts a chapter by its prefixed and stripped name" do
       _s1, prefixed, = run(["02-cli-reference"])
       _s2, stripped, = run(["cli-reference"])

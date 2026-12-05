@@ -1,0 +1,3 @@
+- **[cli]** `rigor docs` now prints a bundled page asked for by its file name, such as `rigor docs UPGRADE.md`, instead of saying it is not packaged. ([#3713](https://github.com/rigortype/rigor/pull/3713))
+  - The keys `types`, `compatibility`, `skills/` and `plugins/` that bundled pages print now point into the repository.
+  - A root file no bundled page links, such as `CONTRIBUTING.md`, is now reported as an unknown page.

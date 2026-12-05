@@ -1424,7 +1424,7 @@ Print the documentation bundled inside the `rigortype` gem
 read the drive-Rigor guidance the SKILL-driven UX routes to without the
 network ([ADR-74](../adr/74-offline-doc-access-and-llms-txt.md)). It is
 the doc twin of [`rigor skill`](#rigor-skill): the gem ships
-`docs/install.md`, `docs/llms.txt`, and the full user-facing
+`docs/install.md`, `docs/UPGRADE.md`, `docs/llms.txt`, and the full user-facing
 [manual](README.md) and [handbook](../handbook/README.md); the
 contributor-facing ADR / spec / notes corpus stays web-only on the site.
 
@@ -1437,7 +1437,7 @@ rigor docs [<name>] [--path <name>] [--list [<category>]]
 | Form | Purpose |
 | --- | --- |
 | (none) | Print the bundled `llms.txt` offline doc index — the map of what `rigor docs <name>` can serve. |
-| `<name>` | Print a doc page to stdout, prefixed with a provenance comment. Accepts a category-qualified path (`handbook/03-narrowing`), the chapter's prefixed name (`02-cli-reference`), its short name (`cli-reference`, when unique), or `install`. |
+| `<name>` | Print a doc page to stdout, prefixed with a provenance comment. Accepts a category-qualified path (`handbook/03-narrowing`), the chapter's prefixed name (`02-cli-reference`), its short name (`cli-reference`, when unique), `install`, or `upgrade`; a `docs/` prefix or `.md` suffix is accepted where the name without them is one page. |
 | `--path <name>` | Print the single-line absolute path of a doc, suitable as input to a file-reading tool. |
 | `--list [<category>]` | Table of every bundled doc (name + absolute path); pass `manual` or `handbook` to filter. |
 

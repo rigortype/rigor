@@ -37,6 +37,7 @@ module Rigor
         A page is addressable by its category-qualified path
         (`handbook/03-narrowing`), its prefixed name (`03-narrowing`),
         or its short name (`narrowing`, when unique across categories).
+        A `docs/` prefix or `.md` suffix is accepted where the name without them is one page.
 
         Examples:
           rigor docs
@@ -146,6 +147,7 @@ module Rigor
         query, anchor = DocLinks.split_anchor(query)
         @err.puts("rigor: (section `#{anchor}`)") if anchor && !anchor.empty?
         docs = discover_docs
+        query = page_name(query, docs)
 
         exact = docs.find { |doc| doc.fetch(:exact_aliases).include?(query) }
         return exact if exact
@@ -158,6 +160,18 @@ module Rigor
         end
       end
 
+      # A packaged page may also be asked for by its file name or repository path (`UPGRADE.md`,
+      # `docs/install`). Any other query is returned unchanged, so `CHANGELOG.md` still reaches its route and a
+      # typo is reported as typed; so is a name two pages share (`README.md`), which names neither.
+      def page_name(query, docs)
+        stem = query.delete_prefix("docs/").delete_suffix(".md")
+        return query if stem == query
+
+        exact = docs.count { |doc| doc.fetch(:exact_aliases).include?(stem) }
+        known = exact == 1 || (exact.zero? && docs.any? { |doc| doc.fetch(:short_name) == stem })
+        known ? stem : query
+      end
+
       # Categories this command serves itself. A name that fails to resolve inside one of them is a typo,
       # not an unpackaged document, and must reach the did-you-mean listing rather than be routed to a
       # repository path that does not exist — `rigor docs list` and `rigor docs pathh` are the cases
@@ -165,9 +179,10 @@ module Rigor
       PACKAGED_CATEGORIES = %w[manual handbook].freeze
       private_constant :PACKAGED_CATEGORIES
 
-      # A document at the repository root (`CHANGELOG.md`), whose key has no `/` to tell it from a typo.
-      ROOT_DOCUMENT = /\A[A-Z][A-Z_-]*\.md\z/
-      private_constant :ROOT_DOCUMENT
+      # The unpackaged documents whose rendered key has no `/` to tell it from a typo: a repository-root file,
+      # or a page directly under `docs/`. `spec/docs/packaged_link_integrity_spec.rb` asks for one a page adds.
+      BARE_KEYS = %w[CHANGELOG.md compatibility types].freeze
+      private_constant :BARE_KEYS
 
       # A key the rendered pages hand out for a document the gem does not carry (ADR-74 ships the manual and
       # handbook; the ADR / specification / notes corpus and the repository trees stay out). The key is
@@ -175,8 +190,8 @@ module Rigor
       # `[ADR-103][adr/103-effect-labels]` out of `rigor docs` gets told where that document is, which is the
       # whole point of handing them the key instead of a dead relative path or a `master` URL.
       def unpackaged_doc(query)
-        return nil unless query.include?("/") || ROOT_DOCUMENT.match?(query)
-        return nil if PACKAGED_CATEGORIES.include?(query.split("/").first)
+        return nil unless query.include?("/") || BARE_KEYS.include?(query)
+        return nil if PACKAGED_CATEGORIES.include?(query.split("/").first) || mistyped_page?(query)
 
         path = DocLinks.repository_path(query)
         return nil if path.nil?
@@ -185,6 +200,13 @@ module Rigor
                   "design records are not.")
         @err.puts("rigor: it is `#{path}` in the Rigor repository (#{DocLinks::REPOSITORY}).")
         1
+      end
+
+      # `docs/manual/nope.md` or `docs/README.md`: a file name under the packaged tree that {#page_name} could
+      # not place. Rendered keys drop `.md` there, so none is spelled this way, and the file it names is not one
+      # the repository has. A directory or other file (`docs/manual/ci-templates`) keeps its route.
+      def mistyped_page?(query)
+        query == "docs/README.md" || query.match?(%r{\Adocs/(?:manual|handbook)/.*\.md\z})
       end
 
       # Every bundled doc, each carrying the aliases `rigor docs <name>` accepts and the category used by `--list`.

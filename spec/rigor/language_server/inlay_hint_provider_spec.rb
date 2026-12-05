@@ -60,6 +60,22 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
       expect(hints("n = 1\ns = 'a'\na = [ENV['A']]\nk = Object.new\n", settings: settings)).to be_empty
     end
 
+    # Review of #3728 (Redmine's `password = +''` showed `: ""`): a copy of a literal is the literal's type.
+    it "gives no hint where the right-hand side copies a literal: unary `+` or `-`, `.dup`, `String.new`" do
+      source = "password = +''\nfrozen = -'a'\nlist = [].dup\ntext = 'a'.dup\nbuffer = String.new('a')\n"
+
+      expect(hints(source, settings: settings)).to be_empty
+      expect(labels("copied = +ENV.fetch('A')\n", settings: settings)).to eq([[0, 6, ": String"]])
+    end
+
+    # Review of #3728 (Redmine's `hidden_macros = @hidden_macros = []` showed `: []`).
+    it "gives no hint where a chained assignment's right-hand side is a literal" do
+      source = "hidden = @hidden = []\na = b = 1\nc = $g = {}\nd = K = 'k'\ne = @@e = :e\n"
+
+      expect(hints(source, settings: settings)).to be_empty
+      expect(labels("f = @f = ENV.fetch('A')\n", settings: settings)).to eq([[0, 1, ": String"]])
+    end
+
     it "hints only the first binding of a local in its scope, and never an op-assign" do
       source = <<~RUBY
         h = ENV['X']
@@ -127,9 +143,24 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
         .to eq([[0, 5, ": Array[String]"], [1, 18, ": String"]])
     end
 
-    it "shortens a union over three members" do
+    # Review of #3728: the shortened form dropped `nil`, which sorts last, so an optional value read as non-optional.
+    it "shortens a union over three members besides nil, and keeps nil" do
       expect(labels("e = [1, 's', :a, nil, 2.0].sample\n", settings: settings))
-        .to eq([[0, 1, ": \"s\" | 1 | 2.0 | …"]])
+        .to eq([[0, 1, ": \"s\" | 1 | 2.0 | … | nil"]])
+      expect(labels("e = [1, 's', :a, nil].sample\n", settings: settings))
+        .to eq([[0, 1, ": \"s\" | 1 | :a | nil"]])
+    end
+
+    # Review of #3728: a label ran to 600 characters. The cut keeps a trailing `?`, and moves `nil` last to keep it.
+    it "cuts a label over LABEL_BUDGET characters, keeping its nil" do
+      shape = "{ aaaaaaaaaa: ENV.fetch('A'), bbbbbbbbbb: ENV.fetch('B'), cccccccccc: ENV.fetch('C'), " \
+              "dddddddddd: ENV.fetch('D'), eeeeeeeeee: ENV.fetch('E') }"
+      optional, union = labels("o = [#{shape}, nil].sample\nu = [#{shape}, 1, nil].sample\n", settings: settings)
+                        .map(&:last)
+
+      expect([optional, union].map(&:length)).to eq([2 + described_class::LABEL_BUDGET] * 2)
+      expect(optional).to start_with(": { aaaaaaaaaa: String, ").and end_with("…?")
+      expect(union).to start_with(": 1 | { aaaaaaaaaa: String, ").and end_with("… | nil")
     end
 
     it "counts columns in UTF-16 code units" do
@@ -163,6 +194,7 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
             return 1 if x
             return "s" if x == 2
             return :a if x == 3
+            return 2.0 if x == 4
             nil
           end
 
@@ -171,7 +203,18 @@ RSpec.describe Rigor::LanguageServer::InlayHintProvider do
       RUBY
 
       expect(labels(source, settings: settings))
-        .to eq([[1, 13, "-> (\"s\" | 1 | :a | …)"], [8, 16, "-> String"]])
+        .to eq([[1, 13, "-> (\"s\" | 1 | Float | … | nil)"], [9, 16, "-> String"]])
+    end
+
+    it "cuts a return label over LABEL_BUDGET characters, keeping its nil" do
+      shape = "{ aaaaaaaaaa: ENV.fetch('A'), bbbbbbbbbb: ENV.fetch('B'), cccccccccc: ENV.fetch('C'), " \
+              "dddddddddd: ENV.fetch('D'), eeeeeeeeee: ENV.fetch('E') }"
+      source = "class Baz\n  def whole = #{shape}\n  def maybe(x) = x ? #{shape} : nil\nend\n"
+      whole, maybe = labels(source, settings: settings).map(&:last)
+
+      expect([whole, maybe].map(&:length)).to eq([3 + described_class::LABEL_BUDGET] * 2)
+      expect(whole).to start_with("-> { aaaaaaaaaa: String, ").and end_with("…")
+      expect(maybe).to start_with("-> ({ aaaaaaaaaa: String, ").and end_with("… | nil)")
     end
 
     it "withholds a value-precise return of a def whose body has a `for` loop" do

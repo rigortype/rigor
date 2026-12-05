@@ -274,7 +274,9 @@ answered without being run.
 
 A hint states what Rigor proves, so Rigor shows none where it does not
 know: no type hint for an `untyped` value or one with an `untyped`
-part, none for a local assigned a literal or `X.new`, none for a `def`
+part, none for a local assigned a literal or `X.new`, directly, as a
+copy (`+''`, `[].dup`) or through a chained assignment (`a = @a = []`),
+none for a `def`
 that RBS or an inline `#:` / `# @rbs` annotation already declares, and
 no parameter name for a single argument, an argument already named like
 the parameter, an index call (`h[k] = v`), or a call Rigor cannot

@@ -261,31 +261,49 @@ RSpec.describe "accumulator seeds (#2499)", type: :runner do
       expect(dumped.map(&:message)).to eq(["dump_type: String"])
     end
 
-    # Each guard keeps a literal local exact: the call is not an out-buffer call, so its fold still fires.
-    def expect_kept(body)
-      source = "def guard\n#{body}end\n"
+    # Each guard keeps a literal local exact: the call is not an out-buffer call, so its fold still fires. The
+    # callee is the project's, which only reads, so the argument hand-off floor (ADR-135 S3) does not apply either.
+    def expect_kept(body, prelude: "")
+      source = "#{prelude}def guard\n#{body}end\n"
       line = source.lines.index { |l| l.include?("puts 1") } + 1
       expect(folds("code.rb" => source)).to eq([["code.rb", line]])
     end
 
+    # The guards below hand the String to code nothing models (a constructor, a method only a signature answers), so
+    # ADR-135 S3 floors it to the gradual String, and no fold fires either way. What tells the rules apart is the
+    # type: the out-buffer widening leaves the `String` nominal, which the hand-off floor keeps, and the hand-off
+    # floor alone leaves `Dynamic[String]`.
+    def expect_not_widened(call)
+      source = "def guard\n  s = +\"\"\n  #{call}\n  dump_type(s)\nend\n"
+      dumps = analyze(source).diagnostics.select { |d| d.rule.to_s == "dump.type" }.map(&:message)
+      expect(dumps).to eq(["dump_type: Dynamic[String]"])
+    end
+
     it "keeps a Hash passed as the second argument of a `read` (guard)" do
-      expect_kept("  opts = { expires: 1 }\n  Store.new.read(:k, opts)\n  puts 1 if opts[:expires] == 2\n")
+      expect_kept("  opts = { expires: 1 }\n  Store.new.read(:k, opts)\n  puts 1 if opts[:expires] == 2\n",
+                  prelude: "class Store\n  def read(key, _options) = key\nend\n")
     end
 
-    it "keeps a String passed to another class's `new` (guard)" do
-      expect_kept("  s = +\"\"\n  Foo.new(s)\n  puts 1 if s.length > 0\n")
+    it "does not widen a String passed to another class's `new` (guard)" do
+      expect_not_widened("Foo.new(s)")
     end
 
-    it "keeps a String passed to a nested `Foo::StringIO.new` (guard)" do
-      expect_kept("  s = +\"\"\n  Foo::StringIO.new(s)\n  puts 1 if s.length > 0\n")
+    it "does not widen a String passed to a nested `Foo::StringIO.new` (guard)" do
+      expect_not_widened("Foo::StringIO.new(s)")
     end
 
-    it "keeps a String passed to a StringIO class method other than `new` (guard)" do
-      expect_kept("  s = +\"\"\n  StringIO.method_defined?(s)\n  puts 1 if s.length > 0\n")
+    it "does not widen a String passed to a StringIO class method other than `new` (guard)" do
+      expect_not_widened("StringIO.method_defined?(s)")
     end
 
-    it "keeps the only argument of a one-argument `read` (guard)" do
-      expect_kept("  s = +\"\"\n  File.read(s)\n  puts 1 if s.length > 0\n")
+    it "does not widen the only argument of a one-argument `read` (guard)" do
+      expect_not_widened("File.read(s)")
+    end
+
+    it "widens the buffer an out-buffer call fills, which the hand-off floor then keeps (control)" do
+      source = "def guard(io)\n  s = +\"\"\n  io.read(4, s)\n  dump_type(s)\nend\n"
+      dumps = analyze(source).diagnostics.select { |d| d.rule.to_s == "dump.type" }.map(&:message)
+      expect(dumps).to eq(["dump_type: String"])
     end
   end
 end

@@ -1070,8 +1070,12 @@ RSpec.describe "a hand-off inside a callee resolves its constants in the callee'
       expect(rules(union_source("flag ? R.new : SubW.new"))).to eq([])
     end
 
-    it "still reports a union whose members only read or are not project classes (u6)" do
-      expect(rules(union_source('flag ? R.new : "s"'))).to eq(always)
+    # The census does not floor (its floor would be the bare `Hash`). The receiver is a local read in a block, which
+    # proves no borrow (ADR-135 S3), so the hand-off floor keeps the keys of `o` with every value gradual.
+    it "leaves the census out of a union whose members only read or are not project classes (u6)" do
+      source = union_source('flag ? R.new : "s"').sub("    if o[:format]", "    dump_type(o)\n    if o[:format]")
+      dumped = analyze(source).diagnostics.select { |d| d.qualified_rule == "dump.type" }.map(&:message)
+      expect(dumped).to eq(["dump_type: { format: Dynamic[top] }"])
     end
   end
 

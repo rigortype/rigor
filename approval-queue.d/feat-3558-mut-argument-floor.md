@@ -60,7 +60,14 @@ event-kinds table in the internal spec; the slice's brief asked for the argument
 - **An undefined method on the carrier's own class (WD13).** The gradual top quiets `call.undefined-method` on
   the floored local: `s = +"a"; s.frob!; s.even?` and `a = [1]; o.keep(a); a.upcase` report on master and not
   here. A closed hash shape keeps its keys and still reports. Accepted under the WD13 ruling, with no code
-  change; the PR body lists it as a known limit.
+  change; the PR body lists it as a known limit. The same gradual member gives `call.possible-nil-receiver` no
+  nameable arm, so `t = h ? "J" : nil; list.include?(t); t.upcase` no longer reports either; the CI round found it
+  in three specs, which now take a String nominal, and lists it with the limit.
+- **A gradual receiver of a refined call (CI round).** `CallLadder::Refined` let any `Dynamic` receiver fall
+  through, and the floor now leaves a literal String `Dynamic[String]`: a refined call floors its receiver
+  (#3653), so the next refined call on it read the replaced core method (`to_s` typed `String` where the refine
+  body answers a Symbol). Taken: a gradual receiver is walked by its static facet, as the core signatures read
+  it; `Dynamic[top]` still answers nothing. `inference-engine.md` says so.
 - **Probes.** `dump_type(a)` and `assert_type(t, a)` are no use of `a`, as in M1's prototype. Without it every
   probe in a spec floors what it probes.
 - **The frozen proof.** ADR-135 WD5 holds *frozen* as a grant in the `Scope`. Taken: read it off the frame at the
@@ -79,8 +86,11 @@ event-kinds table in the internal spec; the slice's brief asked for the argument
 - **A refinement the call establishes.** An assertion signature (`%a{rigor:v1:assert value is
   non-empty-string}`) narrows its argument when the call returns. The statement pass would floor that
   refinement at the call that made it. Taken: a refinement that was not on the local when the statement was
-  entered, and names no literal, is kept; it floors at the next hand-off. The cost: a modelled mutation and an
-  unmodelled hand-off of one local in one statement that leave a refinement behind keep it.
+  entered is kept; it floors at the next hand-off. A literal is kept on the same terms unless the statement
+  writes the local (`a = [o.keep(a).size, 2]` floors): the CI round found the first form, which floored every
+  literal, undoing the rigor-rspec plugin's `expect(x).to eq("a")` narrowing, since `expect(x)` hands `x` on. The
+  cost: a modelled mutation and an unmodelled hand-off of one local in one statement that leave a refinement or a
+  literal behind keep it.
 - **Where the proof is read.** At the argument hand-off only. The receiver call, `yield`, frame access and the
   callee census floor a frozen local as before, so no floor a seam applies today is removed (WD11's condition).
 - **Scope.** Taken: the bare local as a positional argument, a keyword value, a splat or a block-pass of a call,

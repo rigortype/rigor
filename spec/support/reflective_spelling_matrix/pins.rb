@@ -1018,7 +1018,7 @@ module ReflectiveSpellingMatrix # rubocop:disable Metrics/ModuleLength -- a gene
       }
     },
     "rigor/inference/statement_evaluator.rb#SEND_HAND_OFFS" => {
-      digest: "2bdfebb53f3f",
+      digest: "65cee3e13eae",
       exceptions: {
         send_invalid_bytes: [%i[implicit self constant local], NO_LITERAL_NAME],
         send_splat: [%i[implicit self constant local], NO_LITERAL_NAME],

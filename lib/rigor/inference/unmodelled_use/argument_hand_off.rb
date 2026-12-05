@@ -29,17 +29,23 @@ module Rigor
       # The same on any receiver: the object keeps the argument in an instance variable or in an Enumerator.
       OBJECT_KEEPERS = %i[instance_variable_set to_enum enum_for].to_set.freeze
       LOCAL_READS = Set[Prism::LocalVariableReadNode, Prism::ItLocalVariableReadNode].freeze
-      private_constant :PROBES, :VALUE_CLASSES, :KEEPERS, :OBJECT_KEEPERS, :LOCAL_READS
+      # The writes of a local, which rebind it (`CapturedLocals::LOCAL_WRITE_NODES`, not loaded here).
+      LOCAL_WRITES = Set[
+        Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode,
+        Prism::LocalVariableAndWriteNode, Prism::LocalVariableTargetNode
+      ].freeze
+      private_constant :PROBES, :VALUE_CLASSES, :KEEPERS, :OBJECT_KEEPERS, :LOCAL_READS, :LOCAL_WRITES
 
       module_function
 
       # `scope` with each local floored that `node` (a call, a `super` or a `yield`) is handed bare and does not
-      # borrow. `before` is the scope the call, or the statement that holds it, was entered with.
+      # borrow. `before` is the scope the call, or the statement that holds it, was entered with, and `statement` that
+      # call or statement.
       #
       # The call is judged once, and only when an argument is a local the floor could change: nearly every call
       # passes none, and a shape already at its floor asks nothing. The floored types are built after the verdict,
       # since most hand-offs of a literal are borrows and building them allocates.
-      def argument_floor(node, scope, nesting, evaluator, before)
+      def argument_floor(node, scope, nesting, evaluator, before, statement)
         arguments = node.arguments&.arguments
         block = node.block if node.instance_of?(Prism::CallNode) || node.instance_of?(Prism::SuperNode)
         block = nil unless block.instance_of?(Prism::BlockArgumentNode)
@@ -48,7 +54,7 @@ module Rigor
 
         each_handed_local(arguments, block, nesting) do |name, copied|
           type = scope.local(name)
-          floored = hand_off_floor(type, before.local(name), copied)
+          floored = hand_off_floor(type, before.local(name), copied) { writes_local?(statement, name) }
           scope = floor_handed_local(scope, name, type, floored) unless floored.nil?
         end
         scope
@@ -107,14 +113,15 @@ module Rigor
 
       # The floor a hand-off would give a local of `type`, or nil when it would change nothing: the local holds no
       # content fact, is already at its floor, or holds a refinement the statement itself put there. `held` is what
-      # the local held when the statement was entered.
+      # the local held when the statement was entered; the block answers whether the statement writes the local.
       #
-      # A refinement that was not there before the statement and names no literal is what the call established on
-      # return, an assertion signature's `value is non-empty-string`: a contract, and not a fact the callee can have
-      # made stale by the time it returns.
+      # A refinement that was not there before the statement is what a call of the statement established on return:
+      # an assertion signature's `value is non-empty-string`, or the literal `expect(x).to eq("a")` narrows `x` to, a
+      # contract checked after the hand-off and not a fact the callee can have made stale. A literal the statement
+      # wrote is no such narrowing (`a = [o.keep(a).size, 2]`), and floors.
       def hand_off_floor(type, held, copied)
         return nil if type.nil? || !AliasMutationFloor.literal_shape?(type)
-        return nil if !type.equal?(held) && type != held && !literal_member?(type)
+        return nil if !type.equal?(held) && type != held && (!literal_member?(type) || !yield)
 
         floored = copied ? UnknownStoreWidening.splat_floor(type) : UnknownStoreWidening.mutable_value_floor(type)
         floored == type ? nil : floored
@@ -174,6 +181,15 @@ module Rigor
 
         loader = scope.environment.rbs_loader
         loader.nil? || !core_reader?(scope.type_of(receiver), sent_selector(node), scope, loader)
+      end
+
+      # Whether `statement` writes the local `name` anywhere in it, a closure's body included.
+      def writes_local?(statement, name)
+        return true if LOCAL_WRITES.include?(statement.class) && statement.name == name
+
+        found = false
+        statement.rigor_each_child { |child| found ||= writes_local?(child, name) }
+        found
       end
 
       # `it` is a local of the block that binds it, as `_1` is (which the parser reads as a local variable).

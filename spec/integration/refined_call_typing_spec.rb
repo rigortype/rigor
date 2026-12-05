@@ -566,6 +566,26 @@ RSpec.describe "Typing calls through Ruby refinements (#1664)", type: :runner do
     )
   end
 
+  # Issue #3558 — a refined call floors its receiver to the gradual String (ADR-135 WD13), which is walked by its
+  # static facet: the next refined call on it answers from the refine body, not from `String#to_s`. Ruby 4.0.5
+  # prints `1` and `:refined`.
+  it "types a refined call on a gradual receiver by the class it wraps" do
+    expect(dumps(<<~RUBY)).to eq(["Dynamic[String]", "1", ":refined"])
+      module Loud
+        refine(String) do
+          def whisper = 1
+          def to_s = :refined
+        end
+      end
+      using Loud
+      s = "a"
+      s.whisper
+      Rigor.dump_type(s)
+      Rigor.dump_type(s.whisper)
+      Rigor.dump_type(s.to_s)
+    RUBY
+  end
+
   # A constant write may have made `Point` (here `Struct.new`, whose superclass no table records and whose singleton
   # class defines `members`), so its lookup cannot be read and a refinement in effect for the name answers
   # `Dynamic[top]`, never the replaced `Module#name`'s `String`; a name nothing refines keeps its type. A refinement of

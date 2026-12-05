@@ -1100,10 +1100,13 @@ RSpec.describe Rigor::Analysis::Runner do
               end
             end
           RUBY
+          # The typo is on a second local: a call of a patched method floors its receiver to the gradual String
+          # (ADR-135 WD13), on which no undefined method reports.
           File.write(consumer_path, <<~RUBY)
             s = "hello world"
             puts s.to_url
-            puts s.to_url_typo
+            t = "hello world"
+            puts t.to_url_typo
           RUBY
           Dir.chdir(tmpdir) do
             configuration = Rigor::Configuration.new(
@@ -1492,11 +1495,13 @@ RSpec.describe Rigor::Analysis::Runner do
     end
 
     # `login&.blank?` yields `nil` (falsey) for a nil receiver rather than NilClass#blank?'s declared
-    # `true`, so the falsey edge admits nil and `login.downcase` really can raise.
+    # `true`, so the falsey edge admits nil and `login.downcase` really can raise. `login` holds a String nominal:
+    # a literal would take the receiver floor of a method a project signature declares (ADR-135 S3), and the
+    # gradual String it leaves witnesses no nil receiver (WD13).
     it "keeps the nil arm through a safe-navigation predicate" do
       run_with_signature(<<~RUBY) do |result|
         def probe(raw)
-          login = raw.nil? ? nil : "x"
+          login = raw.nil? ? nil : "\#{raw}"
           login.downcase unless login&.blank?
         end
       RUBY
@@ -1876,10 +1881,11 @@ RSpec.describe Rigor::Analysis::Runner do
 
     it "leaves the scope unchanged when the matcher shape is unrecognised" do
       # `to be_truthy` is intentionally NOT modelled; the post-call type of `x` should remain `String | nil` and
-      # `x.upcase` should still flag.
+      # `x.upcase` should still flag. `x` holds a String nominal: `expect(x)` floors a literal to the gradual String
+      # (ADR-135 S3), which witnesses no nil receiver (WD13).
       result = analyze(<<~RUBY)
         x = if rand < 0.5
-          "hello"
+          ARGV.first.to_s
         else
           nil
         end

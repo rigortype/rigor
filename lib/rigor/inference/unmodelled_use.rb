@@ -33,7 +33,8 @@ module Rigor
     #   frozen container its arity and keys, with each slot floored ({UnknownStoreWidening.frozen_container_floor}).
     #   A tuple or hash shape handed on as a splat (`*a`, `**h`) is copied by the call, so it floors the same way.
     #   A refinement the statement itself puts on the local (an assertion signature's
-    #   `value is non-empty-string`) is what the call established on return, and is kept;
+    #   `value is non-empty-string`, the literal `expect(x).to eq("a")` narrows `x` to) is what a call established on
+    #   return, and is kept, unless the statement writes the local;
     # - **a receiver call nothing models** ({.receiver_floor}): the receiver is a local, the call is written plainly,
     #   through a literal `send` / `public_send` / `__send__` (`a.send(:frob!)`), or as an attribute write
     #   (`a.zz += 1`, `a.zz ||= 1`, `a.zz, b = 1, 2`), and the selector is
@@ -123,7 +124,7 @@ module Rigor
       # where the call is an unmodelled use of them. `evaluator` is the one running the call: its callee census
       # says which hand-offs it owns. `before` is the scope the call was entered with.
       def floor(call_node, scope, evaluator, before)
-        scope = argument_floor(call_node, scope, 0, evaluator, before)
+        scope = argument_floor(call_node, scope, 0, evaluator, before, call_node)
         frame_floor(call_node, receiver_floor(call_node.receiver, sent_selector(call_node), scope, 0))
       end
 
@@ -133,7 +134,7 @@ module Rigor
       # Nothing floors in a frame no local of which holds a content fact, so such a statement is not walked: the
       # walk runs once per statement the evaluator runs.
       def after_statement(node, scope, evaluator, before)
-        content_local?(scope) ? sweep(node, scope, 0, true, evaluator, before) : scope
+        content_local?(scope) ? sweep(node, scope, 0, true, evaluator, before, node) : scope
       end
 
       # Whether a local of the frame holds a literal shape. No early exit: a `return` out of the block allocates.
@@ -150,11 +151,12 @@ module Rigor
       # interpolation, a write's value, a closure's body) the evaluator may type the node as a value and drop what
       # its branches did to the scope, so every statement list there is entered. A `def` body has a frame of its
       # own and is not entered. A class or module body in a closure is: a read there names its own locals, which
-      # the depth test in {.receiver_floor} keeps out of this frame.
-      def sweep(node, scope, nesting, flowing, evaluator, before)
+      # the depth test in {.receiver_floor} keeps out of this frame. `statement` is the node the walk started from,
+      # which {.argument_floor} reads for a write of a handed-on local.
+      def sweep(node, scope, nesting, flowing, evaluator, before, statement)
         klass = node.class
         if HAND_OFFS.include?(klass)
-          scope = argument_floor(node, scope, nesting, evaluator, before)
+          scope = argument_floor(node, scope, nesting, evaluator, before, statement)
           if klass == Prism::CallNode
             scope = frame_floor(node, receiver_floor(node.receiver, sent_selector(node), scope, nesting))
           end
@@ -168,7 +170,7 @@ module Rigor
         flowing &&= FLOW_NODES.include?(klass)
         node.rigor_each_child do |child|
           unless flowing && child.instance_of?(Prism::StatementsNode)
-            scope = sweep(child, scope, nesting, flowing, evaluator, before)
+            scope = sweep(child, scope, nesting, flowing, evaluator, before, statement)
           end
         end
         scope

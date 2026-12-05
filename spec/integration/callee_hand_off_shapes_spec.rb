@@ -19,6 +19,15 @@ RSpec.describe "the callee floor follows the remaining hand-off shapes (#2336)",
 
   let(:always) { ["flow.always-truthy-condition"] }
 
+  # The census's floor is the bare `Hash`; the argument hand-off floor (ADR-135 S3) keeps the keys of `options` with
+  # every value gradual, so the dump tells which one floored it.
+  let(:hand_off_floor) { ["dump_type: { format: Dynamic[top] }"] }
+
+  def dumped(source, sig: {})
+    analyze(files: { "code.rb" => source }, sig: sig).diagnostics.select { |d| d.qualified_rule == "dump.type" }
+                                                     .map(&:message)
+  end
+
   # `defs` is more top-level code, `call` the statement of `Caller#own` between the literal and the read, `own` more
   # methods of `Caller`.
   def program(defs, call, own: "")
@@ -311,17 +320,19 @@ RSpec.describe "the callee floor follows the remaining hand-off shapes (#2336)",
       expect(rules_with_sig(source, "class Bag < ::Hash[untyped, untyped]\nend\n")).to eq([])
     end
 
-    # A top-level def lives on `Object`, so the receiver's own core method (`Hash#store`) answers ahead of it.
-    it "keeps the literal when the receiver's class declares the name a top-level def has" do
+    # A top-level def lives on `Object`, so the receiver's own core method (`Hash#store`) answers ahead of it. The
+    # census does not floor, and `Hash#store` keeps its argument in the receiver, so the hand-off floor does.
+    it "leaves the census out when the receiver's class declares the name a top-level def has" do
       defs = "def store(k, v) = v[:format] = \"json\"\nclass Bag < Hash\nend"
-      source = program(defs, "Bag.new.store(:k, options)")
-      expect(rules_with_sig(source, "class Bag < ::Hash[untyped, untyped]\nend\n")).to eq(always)
+      source = program(defs, "Bag.new.store(:k, options)\n    dump_type(options)")
+      expect(dumped(source, sig: { "code.rbs" => "class Bag < ::Hash[untyped, untyped]\nend\n" })).to eq(hand_off_floor)
     end
 
-    # Guard: a module's plain instance def is not callable on the module; the literal stays.
-    it "keeps the literal for a module instance def that is no module function" do
+    # Guard: a module's plain instance def is not callable on the module, so the census reads no callee. The call is
+    # one nothing answers (Ruby raises), so the hand-off floor applies.
+    it "leaves the census out for a module instance def that is no module function" do
       defs = "module M\n  def poke(h) = h[:format] = \"json\"\nend"
-      expect(rules(program(defs, "M.poke(options)"))).to eq(always)
+      expect(dumped(program(defs, "M.poke(options)\n    dump_type(options)"))).to eq(hand_off_floor)
     end
   end
 

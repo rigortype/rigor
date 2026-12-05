@@ -80,33 +80,33 @@ module Rigor
       # an unfrozen String, `capitalize` only on an empty one, `clamp` only within its bounds, and a project class may
       # define `each` to answer anything. So every name but the {IDENTITY_RESULTS} makes a may-alias, which
       # {AliasMutationFloor} floors only gradually.
-      RECEIVER_RESULTS = Rigor::Effects::ObjectEffects.selector_groups(:receiver_results)
+      RECEIVER_RESULTS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_groups(:receiver_results))
       # Issue #3540 — the calls whose result may be one of their arguments, by those arguments' indices: `fetch`'s
       # default, `sum`'s initial value on an empty receiver, `tally`'s target hash, a memo iterator's memo on an empty
       # receiver, `clamp`'s bound, and `Kernel#Array` / `Hash` / `String` and `try_convert` on an argument already of
       # the class. The same oracle finds the instance methods; the rest are witnessed by hand. Read on any receiver,
       # as {RECEIVER_RESULTS} is, so every one is a may-alias.
-      ARGUMENT_RESULTS = Rigor::Effects::ObjectEffects.indices_by_selector(:argument_results)
+      ARGUMENT_RESULTS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.indices_by_selector(:argument_results))
       # The {RECEIVER_RESULTS} that answer their receiver on every receiver: `Kernel#tap` / `#itself` and `freeze`. A
       # link through any other name is a may-alias ({.may_result?}), which {AliasMutationFloor} floors only gradually.
-      IDENTITY_RESULTS = Rigor::Effects::ObjectEffects.selector_set(:identity_results)
+      IDENTITY_RESULTS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:identity_results))
       # The receiver results this census reads as the receiver itself, as it did before #3540. A parameter the census
       # reads as written takes its caller's precise floor, with no gradual channel for a may-alias, so it reads no
       # other name: a hand-off of `x.capitalize` to a writing helper would floor the caller's literal String to
       # `String`, and a later `name[0].upcase` would report. `to_a` / `to_h` / `to_s` stay as they were.
-      CENSUS_RECEIVER_RESULTS = Rigor::Effects::ObjectEffects.selector_set(:census_receiver_results)
+      CENSUS_RECEIVER_RESULTS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:census_receiver_results))
       # Calls whose block parameter is the receiver, and calls whose result is the block's value.
-      SELF_YIELDERS = Rigor::Effects::ObjectEffects.selector_set(:self_yielders)
-      BLOCK_RETURNERS = Rigor::Effects::ObjectEffects.selector_set(:block_returners)
+      SELF_YIELDERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:self_yielders))
+      BLOCK_RETURNERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:block_returners))
       # Memo iterators whose memo parameter comes first (`inject(m) { |memo, e| }`); `each_with_object` puts it last.
-      MEMO_FIRST = Rigor::Effects::ObjectEffects.selector_set(:memo_first)
+      MEMO_FIRST = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:memo_first))
       # Calls whose result is their memo argument's (`h.each_with_object({}) { ... }` is that `{}`).
-      MEMO_RETURNERS = Rigor::Effects::ObjectEffects.selector_set(:memo_returners)
+      MEMO_RETURNERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:memo_returners))
       # Iterators whose block parameter is a new array of the receiver's elements, and which return the receiver when
       # given a block and a new enumerator otherwise.
-      SLICERS = Rigor::Effects::ObjectEffects.selector_set(:slicers)
+      SLICERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:slicers))
       # Calls that copy (a new container of the receiver's elements) only when given an argument (`first(2)`).
-      ARGUMENT_COPIERS = Rigor::Effects::ObjectEffects.selector_set(:argument_copiers)
+      ARGUMENT_COPIERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:argument_copiers))
       # Every step {ID}, {WRAP} and {UNWRAP} compose to, as `{ outer => { inner => outer after inner } }`, closed once
       # at load: the steps are a handful of frozen tables, so the walk composes them without allocating.
       COMPOSED = begin
@@ -133,7 +133,7 @@ module Rigor
       ANONYMOUS_KEYWORD_REST = :**
       ANONYMOUS_FORWARDED = [ANONYMOUS_REST, ANONYMOUS_KEYWORD_REST].freeze
       # Calls whose arguments the walk cannot follow, on an explicit receiver for `call` and on any for the rest.
-      OPAQUE_ARGUMENTS = Rigor::Effects::ObjectEffects.selector_set(:opaque_arguments)
+      OPAQUE_ARGUMENTS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:opaque_arguments))
       # Dispatches whose target is their first argument: opaque to the walk when it is no literal name.
       SENDS = %i[send public_send __send__].to_set.freeze
       IVAR_ANY_KEY = %i[* ivar].freeze

@@ -22,9 +22,9 @@ module Rigor
       ].to_set.freeze
       # The core methods that keep an argument in the receiver, so the receiver is a second holder of the object.
       # A hand list until ADR-135 S1's object-effects table (#3559) holds the argument rows.
-      KEEPERS = Rigor::Effects::ObjectEffects.sets_by_class(:keepers)
+      KEEPERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.sets_by_class(:keepers))
       # The same on any receiver: the object keeps the argument in an instance variable or in an Enumerator.
-      OBJECT_KEEPERS = Rigor::Effects::ObjectEffects.selector_set(:object_keepers)
+      OBJECT_KEEPERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:object_keepers))
       LOCAL_READS = Set[Prism::LocalVariableReadNode, Prism::ItLocalVariableReadNode].freeze
       # The writes of a local, which rebind it (`CapturedLocals::LOCAL_WRITE_NODES`, not loaded here).
       LOCAL_WRITES = Set[

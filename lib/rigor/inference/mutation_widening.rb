@@ -98,13 +98,13 @@ module Rigor
       #
       # `<<` and `[]=` are the dominant survey cases; the bang variants and the size-mutators
       # cover the rest of the Mastodon cluster-4 G1 catalogue.
-      ARRAY_MUTATORS = Rigor::Effects::ObjectEffects.selector_set(:array_mutators)
+      ARRAY_MUTATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:array_mutators))
 
       # Hash mutators that invalidate a `HashShape` carrier. Same principle as `ARRAY_MUTATORS`:
       # only the receiver-mutating methods are listed. A name both classes define is listed in
       # both tables — being in `ARRAY_MUTATORS` does not put it here, and `shift`'s absence let
       # `k = { a: 1 }; k.shift` keep the literal shape of a hash that is empty at runtime.
-      HASH_MUTATORS = Rigor::Effects::ObjectEffects.selector_set(:hash_shape_mutators)
+      HASH_MUTATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:hash_shape_mutators))
 
       # Every method name {#widen_for_mutator} responds to — the one set a body scan asks "could an
       # in-place call on this name change its binding?" against (issue #587: the block-return
@@ -117,7 +117,7 @@ module Rigor
       # trigger widening or any other receiver-fact invalidation. The list is intentionally
       # narrow — only methods whose purity is unconditional and whose return value is the
       # receiver itself (or a copy that leaves the original untouched).
-      PURE_SELF_RETURNERS = Rigor::Effects::ObjectEffects.selector_list(:pure_self_returners)
+      PURE_SELF_RETURNERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:pure_self_returners))
 
       module_function
 
@@ -178,7 +178,7 @@ module Rigor
       # non-nil literal: false positives outrank, so a positional remover (`pop`, `shift`, `slice!`), `subtract`
       # (whose argument may hold `nil`) and a `delete` of an unknown value count. `Hash#delete` removes by key, so
       # whatever value the key held may go ({.floor_grown_carrier} reads the receiver for it).
-      NIL_REMOVERS = Rigor::Effects::ObjectEffects.selector_set(:nil_removers)
+      NIL_REMOVERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:nil_removers))
       NON_NIL_LITERALS = [
         Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode,
         Prism::SymbolNode, Prism::TrueNode, Prism::FalseNode
@@ -413,7 +413,7 @@ module Rigor
       # leave every surviving slot's value intact, so their widening keeps the pinning; what an ADDER
       # introduces is covered by the {#join_added_elements} join instead, which is why widening the
       # SEED's pinning under `<<` (the shape haml's hand-written sigs pin) is not needed either.
-      VALUE_REWRITING_MUTATORS = Rigor::Effects::ObjectEffects.selector_set(:value_rewriting_mutators)
+      VALUE_REWRITING_MUTATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:value_rewriting_mutators))
       private_constant :VALUE_REWRITING_MUTATORS
 
       # Returns the widened type for a binding whose receiver is about to be mutated by

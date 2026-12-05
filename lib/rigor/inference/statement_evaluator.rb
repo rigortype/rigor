@@ -634,7 +634,7 @@ module Rigor
         name != :call || !self_dispatch_call?(call_node)
       end
 
-      OPAQUE_SINKS = Rigor::Effects::ObjectEffects.selector_set(:opaque_sinks)
+      OPAQUE_SINKS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:opaque_sinks))
       private_constant :OPAQUE_SINKS
 
       # Issue #2510, #2515 — the `[def, 0, owner]` triple an explicit-receiver `recv.name(local)` call resolves to when
@@ -6701,17 +6701,17 @@ module Rigor
       end
 
       # The calls whose result {#callee_write_census} reads as a new object rather than an alias of the receiver.
-      FRESH_DUPLICATORS = Rigor::Effects::ObjectEffects.selector_set(:fresh_duplicators)
+      FRESH_DUPLICATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:fresh_duplicators))
       FRESH_CONSTRUCTED = %i[Array Hash String Set].to_set.freeze
-      FRESH_COPIERS = Rigor::Effects::ObjectEffects.selector_set(:fresh_copiers)
-      FRESH_OPERATORS = Rigor::Effects::ObjectEffects.selector_set(:fresh_operators)
+      FRESH_COPIERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:fresh_copiers))
+      FRESH_OPERATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:fresh_operators))
       # The calls {#callee_write_census} reads as a new container of the receiver's elements, on an Array, a Hash and a
       # String alike: a write to the result misses the receiver, an element of it may be a part. `to_a`, `to_h`
       # (without a block; `to_h { }` is read as one in {CalleeWriteCensus}), `to_s`, `each_slice`, `each_cons` and
       # `each_with_index` stay out: each returns its receiver on one of them.
-      CENSUS_COPIERS = Rigor::Effects::ObjectEffects.selector_set(:census_copiers)
+      CENSUS_COPIERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:census_copiers))
       # The calls whose result {#callee_write_census} reads as a new object holding nothing of the receiver's.
-      FRESH_RESULTS = Rigor::Effects::ObjectEffects.selector_set(:fresh_results)
+      FRESH_RESULTS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:fresh_results))
       private_constant :FRESH_DUPLICATORS, :FRESH_CONSTRUCTED, :FRESH_COPIERS, :FRESH_OPERATORS, :CENSUS_COPIERS,
                        :FRESH_RESULTS
 
@@ -8140,11 +8140,11 @@ module Rigor
       end
 
       # Methods of Hash and Array whose value is never the receiver itself, so using it hands nothing on.
-      MEMO_VALUE_READERS = Rigor::Effects::ObjectEffects.selector_set(:memo_value_readers)
+      MEMO_VALUE_READERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:memo_value_readers))
       private_constant :MEMO_VALUE_READERS
 
       # Iterators whose block's value the call never reads.
-      MEMO_BLOCK_VALUE_DROPPING = Rigor::Effects::ObjectEffects.selector_set(:memo_block_value_dropping)
+      MEMO_BLOCK_VALUE_DROPPING = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:memo_block_value_dropping))
       private_constant :MEMO_BLOCK_VALUE_DROPPING
 
       # Whether `node`'s value is dropped: a statement that is not its sequence's last, or the last one of a sequence

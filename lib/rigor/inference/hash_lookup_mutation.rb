@@ -20,7 +20,7 @@ module Rigor
     # keep their values. The effect classifier asks only whether the receiver was written, which each of these three
     # does, so it reads the two tables as one ({Effects::MutationClassifier::HASH_MUTATORS}).
     module HashLookupMutation
-      MUTATORS = Rigor::Effects::ObjectEffects.selector_set(:hash_lookup_mutators)
+      MUTATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:hash_lookup_mutators))
 
       module_function
 

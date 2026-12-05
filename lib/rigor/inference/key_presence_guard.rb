@@ -44,7 +44,7 @@ module Rigor
       # recomputes its type from the receiver, so the value carries nothing.
       PRESENT = Type::Combinator.constant_of(true)
 
-      PREDICATES = Rigor::Effects::ObjectEffects.selector_set(:key_presence_predicates)
+      PREDICATES = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:key_presence_predicates))
 
       # A plain reader's name: lower-case, no operator, writer or bang.
       READER_NAME = /\A[a-z_][a-z0-9_]*\??\z/

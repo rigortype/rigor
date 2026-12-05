@@ -67,7 +67,7 @@ module Rigor
       FLOOR = :withheld_mutation_floor
 
       # Mutators that only remove or reorder what the receiver already holds.
-      VALUE_PRESERVING = Rigor::Effects::ObjectEffects.selector_set(:value_preserving)
+      VALUE_PRESERVING = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:value_preserving))
 
       # A site that mutates a binding through a callee: `call` passes the variable, read by one of `arguments`, to
       # a parameter the callee content-mutates.

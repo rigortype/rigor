@@ -13,7 +13,7 @@ module Rigor
         # Blockless calls on a guarded receiver that cannot remove a key or rebind a slot, and do not answer the
         # receiver itself (so `x = h.itself` or `x = h.to_h` is a hand-on, not a read). Any other call on it, and any
         # call with a block, may break the guard (`h.delete(k)`, `h.send(:delete, k)`, `h.each { … h.clear }`).
-        READ_ONLY_RECEIVER_CALLS = Rigor::Effects::ObjectEffects.selector_set(:read_only_receiver_calls)
+        READ_ONLY_RECEIVER_CALLS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:read_only_receiver_calls))
 
         # The nodes whose `value` a write stores: storing the receiver or the key's root somewhere else aliases it.
         WRITE_NODES = [

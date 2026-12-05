@@ -4145,7 +4145,7 @@ module Rigor
       # nothing more — so the value pass lays no captured binding under their block: the fixpoint would buy a
       # type nothing reads, and `sum = 0; xs.each { |x| sum += x }` would pay it on top of the ADR-56
       # write-back's own. The #853 break-arm scan still lays it, since a `break` value is the call's.
-      BLOCK_VALUE_DISCARDING = Rigor::Effects::ObjectEffects.selector_set(:block_value_discarding)
+      BLOCK_VALUE_DISCARDING = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:block_value_discarding))
       private_constant :BLOCK_VALUE_DISCARDING
 
       # Whether the call may run its block more than once, so a later run reads a captured binding an earlier

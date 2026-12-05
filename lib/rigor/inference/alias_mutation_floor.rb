@@ -75,7 +75,7 @@ module Rigor
       ALL = :all
       NUMBERED_PARAMETER = /\A_[1-9]\z/
       SEND_NAMES = %i[send public_send __send__].to_set.freeze
-      ELEMENT_READS = Rigor::Effects::ObjectEffects.selector_set(:element_reads)
+      ELEMENT_READS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:element_reads))
       private_constant :FULL, :PART, :NO_KEYS, :NO_LINKS, :NO_NAMES, :ALL, :NUMBERED_PARAMETER,
                        :SEND_NAMES, :ELEMENT_READS
       private_constant :Memos

@@ -34,7 +34,7 @@ module Rigor
     # The summary is a pure query. It never raises on unrecognised input and answers `false` — keep the
     # `break | normal-return` union — whenever it cannot prove the call reaches the catalogued declaration.
     module BlockCallTiming
-      EXACTLY_ONCE_IMMEDIATE = Rigor::Effects::ObjectEffects.lists_by_class(:exactly_once_immediate)
+      EXACTLY_ONCE_IMMEDIATE = Ractor.make_shareable(Rigor::Effects::ObjectEffects.lists_by_class(:exactly_once_immediate))
 
       CANDIDATE_NAMES = EXACTLY_ONCE_IMMEDIATE.values.flatten.uniq.freeze
       private_constant :CANDIDATE_NAMES

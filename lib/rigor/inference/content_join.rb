@@ -39,11 +39,11 @@ module Rigor
       # argument type(s); `[]=`'s value is its LAST argument (the keys precede it). Subset of
       # {MutationWidening::ARRAY_MUTATORS}: only the element-INTRODUCING methods (removers /
       # reorderers add no new element evidence and are already covered by the arity-forget).
-      ARRAY_CONTENT_ADDERS = Rigor::Effects::ObjectEffects.selector_set(:array_content_adders)
+      ARRAY_CONTENT_ADDERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:array_content_adders))
 
       # Hash content-mutators that store a key→value pair. For `[]=` / `store` the key is the first
       # argument and the value the last.
-      HASH_CONTENT_ADDERS = Rigor::Effects::ObjectEffects.selector_set(:hash_content_adders)
+      HASH_CONTENT_ADDERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:hash_content_adders))
 
       # Every method name that adds to a collection's CONTENT — the evidence the joins read, and the
       # gate the straight-line path types its arguments behind. A String carries no element

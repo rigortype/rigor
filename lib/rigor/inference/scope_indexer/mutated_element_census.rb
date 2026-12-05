@@ -20,7 +20,7 @@ module Rigor
         # The calls that read ONE element of a container, with the argument counts that make them one. `first` /
         # `last` take none here (with one they return a sub-array), `[]` / `at` one, `fetch` one or two (the second
         # is a default), `dig` at least one.
-        READERS = Rigor::Effects::ObjectEffects.arities_by_selector(:element_census_readers)
+        READERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.arities_by_selector(:element_census_readers))
 
         # A literal Symbol or String key, which names one value of a `HashShape`. On a `Tuple` it names no position,
         # so every position widens, as a step that is not statically known does.

@@ -346,9 +346,10 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
 
     it "logs unknown_self for self in a block the typer cannot prove runs under its caller's self" do
       source = "class C\n  def greet = 1\n  def run = foo { greet }\n  def run2 = foo { self.greet }\n  " \
-               "def run3 = foo { @c.greet }\n  def run4 = foo { helper.greet }\nend\n"
+               "def run3 = foo { @c.greet }\n  def run4 = foo { helper.greet }\n  " \
+               "def run5 = foo { helper.name.greet }\nend\n"
 
-      expect((1..4).map { |nth| ask(source, "greet", nth: nth) }).to all(eq(:unknown_self))
+      expect((1..5).map { |nth| ask(source, "greet", nth: nth) }).to all(eq(:unknown_self))
     end
 
     it "logs unknown_self for a def written in such a block, a top-level def and an object's singleton def" do

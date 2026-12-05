@@ -27,7 +27,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::OutsideTexts do
   end
 
   it "answers yes for a file that spells the name and a holder's last segment, and no for either alone" do
-    write("test/a_test.rb", "class Fake < Liquid::Tag\n  def render = 2\nend\n")
+    write("test/a_test.rb", "module Liquid\n  class Fake < Tag\n    def render = 2\n  end\nend\n")
 
     expect(texts.mentions?(:render, ["Liquid::Tag"])).to be(true)
     expect(texts.mentions?(:render, ["Liquid::Block"])).to be(false)

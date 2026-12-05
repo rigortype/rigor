@@ -155,10 +155,10 @@ module DefinitionTypedReviewFixtures
     # (a6s) an instance variable's object extended through `send` in another method; every write of it is a
     # literal, so only the text of the project says so.
     fixture("send_extend_ivar", "@c.greet", "R.new.run", :opaque_receiver, <<~RUBY, offset: 3),
-      class Array; def greet = 1; end
+      class String; def greet = 1; end
       module Loud; def greet = 2; end
       class R
-        def initialize = @c = []
+        def initialize = @c = "x"
         def wire = @c.send(:extend, Loud)
         def run = (wire; @c.greet)
       end

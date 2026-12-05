@@ -361,6 +361,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(modules.drop(1).map { |mixin, source| ask("#{source}#{hook[mixin]}#{call}", "greet", nth: -1) })
         .to all(eq(:unknown_self))
       expect(ask(own, "greet", nth: -1)).to eq(:unknown_self)
+      expect(ask(own.sub("  def greet = 3\n", ""), "greet", nth: -1)).to eq(["a.rb:7"])
     end
 
     it "reads a hook's module another file declares, and refuses only where it may define the name" do

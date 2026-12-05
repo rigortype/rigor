@@ -51,7 +51,9 @@ non-Boolean value (`inlay_hints: false` included) is a load error. The block sta
 
 Every kind defaults off, in the server and in the VS Code extension's `rigor.inlayHints.<kind>` settings; the
 settings and `Rigor: Toggle Inlay Hints` turn them on. Default on waits on both a per-(uri, version) cache of the
-scope index (shared with hover) and request cancellation in the server loop.
+scope index (shared with hover) and request cancellation in the server loop. Both landed, and
+[#3728](https://github.com/rigortype/rigor/pull/3728) turns every kind on (`perf-3493-inlay-hints-default.md`);
+the key placement above stands.
 
 ## To undo
 

@@ -52,12 +52,12 @@ module Rigor
             node.compact_child_nodes.each { |child| scan(child, context, reading) }
           end
 
-          # A use of the class this walk does not read: a read or write of the parameter, `self` where it is the
+          # A use of the class this walk does not read: a read of the parameter, `self` where it is the
           # class, or a `class <<` on that class.
           def unread_use?(node, context)
             case node
             when Prism::SingletonClassNode then base?(node.expression, context)
-            when Prism::LocalVariableReadNode, *WRITES then context.params.include?(node.name)
+            when Prism::LocalVariableReadNode then context.params.include?(node.name)
             when Prism::SelfNode then context.self_base
             else false
             end

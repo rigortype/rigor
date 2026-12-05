@@ -57,7 +57,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby 4.0
-        uses: ruby/setup-ruby@v1.338.0
+        uses: ruby/setup-ruby@v1.346.0
         with:
           ruby-version: "4.0"
 
@@ -65,7 +65,7 @@ jobs:
       # build relies on the runner image's preinstalled Node. Keep the
       # version in sync with vscode-extension.yml.
       - name: Set up Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
 

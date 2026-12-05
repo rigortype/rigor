@@ -250,6 +250,12 @@ module Rigor
       ENVELOPE_MODULE_MARK = :"<module>"
       ENVELOPE_DYNAMIC_MARK = :"<dynamic>"
       ENVELOPE_OBJECT_EXTENDED_MARK = :"<object-extended>"
+      # Issue #3581 — an `include` or `prepend` outside a hook whose receiver is no constant and no lexical `self`
+      # (`k = Page; k.prepend(Loud)`, `[Page].each { |k| k.include(Loud) }`, `def wire(k) = k.prepend(Loud)`) mixes the
+      # constant argument into a class or module no table names. Every chain then carries a `:class_mixed` mark that
+      # lists the marked names the project declares as modules (`ResolutionChain::ClassMixed`), so a read of a name one
+      # of them may answer declines.
+      ENVELOPE_CLASS_MIXED_MARK = :"<class-mixed>"
       ENVELOPE_REFINED_MARK = :"<refined>"
       # Issue #2793 — a class-body macro defines methods under names its syntax does not spell
       # (`def_delegators :@x, *NAMES`), so no table can enumerate the class's members: `call.undefined-method`

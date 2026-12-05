@@ -64,6 +64,8 @@ RSpec.describe "callee floor budget, inherited self-calls and overridden constru
     expect(rules(source)).to eq([])
   end
 
+  # The census resolves nothing for the call (#2633), so the argument hand-off floor (ADR-135 S3) floors the hash to
+  # its keys with every value gradual: the census's own floor would be the bare `Hash`.
   it "resolves nothing for Const.new when the class defines its own self.new" do
     source = <<~RUBY
       class Opts
@@ -77,15 +79,12 @@ RSpec.describe "callee floor budget, inherited self-calls and overridden constru
         def run(argv)
           options = { format: "text" }
           OptionParser.new { |opts| Opts.new.add(opts, options) }.parse!(argv)
-          if options[:format] == "json"
-            puts "{}"
-          else
-            puts "text"
-          end
+          dump_type(options)
         end
       end
     RUBY
-    expect(rules(source)).to eq(always)
+    dumped = analyze(source).diagnostics.select { |d| d.qualified_rule == "dump.type" }.map(&:message)
+    expect(dumped).to eq(["dump_type: { format: Dynamic[top] }"])
   end
 
   it "terminates and floors through a ring of classes that hand off to each other" do

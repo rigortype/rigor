@@ -35,7 +35,7 @@
 # effects ownership question), #2674 (a cross-file over-floor), and #3088 and #3089 (refinements a signature
 # carries) have no content-fact cell to run.
 harness: mut-soundness-matrix
-required_sources: [1285, 2425, 2672, 3539, 3540, 3541, 3578, 3340, 2608, 2621, 2555, opaque-mutation, red-team, i7, 601, 2374, 2401, 2416, 2494, 2632, 2633, 2639, 2667, 2673, 2700, 2703, 2704, 3331, 2396, 2431, 2495, 2613, 2625, 2695, 2697, 2701, 2702, 2913, 3109, 3351, 1008, 2376, 2609, 2612, 2634, 2640, 2641, 2642, 2669, 2675, 2393, 2498, 2499, 3124, 3125, 3126, 3134, 3136, 3172, 1251, 1298, 1311, 2434, 2629, 3457]
+required_sources: [1285, 2425, 2672, 3539, 3540, 3541, 3578, 3340, 2608, 2621, 2555, opaque-mutation, red-team, i7, 601, 2374, 2401, 2416, 2494, 2632, 2633, 2639, 2667, 2673, 2700, 2703, 2704, 3331, 2396, 2431, 2495, 2613, 2625, 2695, 2697, 2701, 2702, 2913, 3109, 3351, 1008, 2376, 2609, 2612, 2634, 2640, 2641, 2642, 2669, 2675, 2393, 2498, 2499, 3124, 3125, 3126, 3134, 3136, 3172, 1251, 1298, 1311, 2434, 2629, 3457, 3646]
 red_team_rows: [A1, A2, A3, A4, B1, B2, B3, B4, C1, C2, C3, D1, D2, E1, E2, F1, G1, G2, G3, H1, H2, I1, I2, I3, J1, J2, J3, K1, K2, K4, L2]
 rows:
   # --- Re-probes (#3555 § Gate): the design found these fixed (E11). ---
@@ -247,7 +247,7 @@ rows:
     group: defect
     route: "I7: a core reader redefined by reopen"
     observes: a.last.bytesize reports on 1 while the redefined reader appended "s"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.first"]
     state: withheld(mutable-value-floor)
     program: |
@@ -263,7 +263,7 @@ rows:
     group: defect
     route: "I7: a core reader redefined by prepend"
     observes: a.last.bytesize reports on 1 while the prepended reader appended "s"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.first"]
     state: withheld(mutable-value-floor)
     program: |
@@ -280,7 +280,7 @@ rows:
     group: defect
     route: "I7: a core reader redefined by refine"
     observes: a.last.bytesize reports on 1 while the refined reader appended "s"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.first"]
     state: withheld(mutable-value-floor)
     program: |
@@ -299,7 +299,7 @@ rows:
     group: defect
     route: "I7: method_missing on the core class"
     observes: a.last.bytesize reports on 1 while method_missing appended "s"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.grow"]
     state: withheld(mutable-value-floor)
     program: |
@@ -356,7 +356,7 @@ rows:
     correction: "Appendix A marks E2 FP; silent since #3578, which floors every local of the frame at frame access (Inference::UnmodelledUse)"
     route: "frame access: a string eval"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["eval(\"a << 's'\")"]
     state: withheld(mutable-value-floor)
     program: |
@@ -374,7 +374,7 @@ rows:
     correction: "Appendix A marks E2 FP; silent since #3578, which floors every local of the frame at frame access (Inference::UnmodelledUse)"
     route: "frame access: ERB#result(binding)"
     observes: b.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["ERB.new(\"<% b << 's' %>\").result(binding)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -391,7 +391,7 @@ rows:
     group: defect
     route: "frame access: binding.local_variable_set with a computed name"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["binding.local_variable_set(name, [1, \"s\"])"]
     state: withheld(mutable-value-floor)
     program: |
@@ -408,7 +408,7 @@ rows:
     group: defect
     route: "frame access: instance_eval of a string naming the local"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["instance_eval(\"a << 's'\")"]
     state: withheld(mutable-value-floor)
     program: |
@@ -838,8 +838,10 @@ rows:
     from: [2555]
     group: closed-seam
     route: a constructor argument the callee keeps and writes later
-    state: stale(#2700)
-    fires: [call.undefined-method@7]
+    observes: "a.last.bytesize reports on 0 while Box#add appended \"s\" to the array the constructor kept"
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    mutation: ["Box.new(a).add"]
+    state: withheld(mutable-value-floor)
     program: |
       class Box
         def initialize(xs) = (@xs = xs)
@@ -848,6 +850,7 @@ rows:
       a = Array.new(1, 0)
       Box.new(a).add
       puts a.last.bytesize
+      dump_type(a.dup)
   - id: closed-2555-set-merge-self
     from: [2555]
     group: closed-seam
@@ -869,7 +872,7 @@ rows:
     group: closed-seam
     route: "I7: a prepended override of a reader on a synthesised carrier"
     observes: a.last.bytesize reports on 0 while the prepended size appended "s"
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.size"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1189,15 +1192,19 @@ rows:
       puts d.last.bytesize
   - id: rt-c1-kernel-array
     group: red-team
-    record: C1 FP
+    record: C1 silent
+    correction: "Appendix A marks C1 FP; silent since #3558, which floors a local handed to code the engine did not model (Inference::UnmodelledUse)"
     route: Kernel#Array answers its Array argument
     from: [red-team, 2703]
-    state: stale(#2703)
-    fires: [call.undefined-method@3]
+    observes: "d.last.bytesize reports on 1 while Array(d) answered d itself"
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    mutation: ["Array(d) << \"s\""]
+    state: withheld(mutable-value-floor)
     program: |
       d = [1]
       Array(d) << "s"
       puts d.last.bytesize
+      dump_type(d.dup)
   - id: rt-c1-sum-initial
     from: [red-team]
     group: red-team
@@ -1415,10 +1422,13 @@ rows:
   - id: rt-h1-zsuper
     from: [red-team]
     group: red-team
-    record: H1 FP
+    record: H1 silent
+    correction: "Appendix A marks H1 FP; silent since #3558, which floors a local handed to code the engine did not model (Inference::UnmodelledUse)"
     route: "forwarding: def initialize(items) = super"
-    state: stale(#2700)
-    fires: [call.undefined-method@9]
+    observes: "a.last.bytesize reports on 1 while the forwarded initialize appended \"s\""
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    mutation: ["Sub.new(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Base
         def initialize(items) = items << "s"
@@ -1429,6 +1439,7 @@ rows:
       a = [1]
       Sub.new(a)
       puts a.last.bytesize
+      dump_type(a.dup)
   - id: rt-h1-forward-all
     from: [red-team]
     group: red-team
@@ -1458,10 +1469,13 @@ rows:
   - id: rt-h2-def-delegator
     from: [red-team]
     group: red-team
-    record: H2 FP
+    record: H2 silent
+    correction: "Appendix A marks H2 FP; silent since #3558, which floors a local handed to code the engine did not model (Inference::UnmodelledUse)"
     route: a generated delegator keeps its argument
-    state: stale(#2700)
-    fires: [call.undefined-method@12]
+    observes: "a.last.bytesize reports on 1 while the delegator kept a and a later call appended \"s\""
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    mutation: ["s.put(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       require "forwardable"
       class Store
@@ -1475,6 +1489,7 @@ rows:
       s.put(a)
       s.items.first << "s"
       puts a.last.bytesize
+      dump_type(a.dup)
   - id: rt-i1-data-member
     from: [red-team]
     group: red-team
@@ -1533,8 +1548,10 @@ rows:
     group: red-team
     record: I3 silent
     route: String.new is fresh
+    note: "since #3558 s reads String: String.new is a method only a signature answers, and a signature says what it returns, not what it does to its argument, so the hand-off is no proven borrow. A loss of precision the object-effects table's argument rows win back (ADR-135 S1)"
+    no_control: "the row has no mutation of s: String.new copies it, and the dump shows what the hand-off costs"
     state: sound
-    dumps: ["\"ab\""]
+    dumps: ["String"]
     program: |
       s = "ab"
       t = String.new(s)
@@ -1576,11 +1593,13 @@ rows:
   - id: rt-j2-element-code
     from: [red-team]
     group: red-team
-    record: J2 FP
+    record: J2 silent
+    correction: "Appendix A marks J2 FP; silent since #3558, which floors a local handed to code the engine did not model (Inference::UnmodelledUse)"
     route: include? runs an element's == that empties the receiver
     observes: xs.size == 0
-    state: stale(#3351)
-    fires: [flow.always-truthy-condition@10]
+    dumps: ["Dynamic[Array[Dynamic[Probe]]]"]
+    mutation: ["xs.first.list = xs"]
+    state: withheld(mutable-value-floor)
     program: |
       class Probe
         attr_accessor :list
@@ -1592,6 +1611,7 @@ rows:
         xs.first.list = xs
         xs.include?(:x)
         puts "emptied" if xs.size == 0
+        dump_type(xs.dup)
       end
       m
   - id: rt-j3-derived-size
@@ -1704,7 +1724,7 @@ rows:
     group: definer-route
     route: "per object: def x.m"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["def a.first = (self << \"s\"; self[0])"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1718,7 +1738,7 @@ rows:
     group: definer-route
     route: "per object: class << x"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["class << a; def first = (self << \"s\"; self[0]); end"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1732,7 +1752,7 @@ rows:
     group: definer-route
     route: "per object: define_singleton_method"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.define_singleton_method(:first) { push(\"s\"); self[0] }"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1748,7 +1768,7 @@ rows:
     record: L2 silent
     correction: "Appendix A marks L2 silent and says it was not re-run; the extend spelling reported until #3541, which floors the object where it is extended"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.extend(Grow2)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1765,7 +1785,7 @@ rows:
     group: definer-route
     route: "per object: singleton_class.prepend (red team L3)"
     observes: a.last.bytesize
-    dumps: ["Array[Dynamic[Integer]]"]
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
     mutation: ["a.singleton_class.prepend(Grow3)"]
     state: withheld(mutable-value-floor)
     program: |
@@ -1798,14 +1818,17 @@ rows:
     group: open-issue
     modelled: open-601-modelled-twin
     route: an escape into an unknown call
-    state: stale(#601)
-    fires: [call.undefined-method@5]
+    observes: "arr.last.upcase reports on 5 while the unknown callee pushed \"a\""
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    mutation: ["o.sink2(arr)"]
+    state: withheld(mutable-value-floor)
     program: |
       def sink2(x) = x.push("a")
       def run(o)
         arr = [5]
         o.sink2(arr)
         puts arr.last.upcase
+        dump_type(arr.dup)
       end
       run(Object.new.tap { |o| def o.sink2(x) = x.push("a") })
   - id: open-2374-callee-in-iterator
@@ -1826,8 +1849,10 @@ rows:
     from: [2401]
     group: open-issue
     route: a self-call inside a foreign class_eval block in an iterator
-    state: stale(#2401)
-    fires: [call.undefined-method@6]
+    observes: "acc[0].upcase reports on 7 while R.poke stored \"x\""
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    mutation: ["R.class_eval { poke(acc) }"]
+    state: withheld(mutable-value-floor)
     program: |
       class R
         def self.poke(acc) = (acc[0] = "x")
@@ -1835,6 +1860,7 @@ rows:
       acc = [7]
       [1].each { R.class_eval { poke(acc) } }
       puts acc[0].upcase
+      dump_type(acc.dup)
   - id: open-2416-numbered-memo
     from: [2416]
     group: open-issue
@@ -1872,8 +1898,10 @@ rows:
     group: open-issue
     modelled: open-2494-unknown-receiver-twin
     route: a String passed to a call on an unknown receiver
-    state: stale(#2494)
-    fires: [flow.always-truthy-condition@7]
+    observes: "a.length > 0 folds while the unknown callee appended"
+    dumps: ["String"]
+    mutation: ["o.fill(a)"]
+    state: sound
     program: |
       class Filler
         def fill(s) = s << "x"
@@ -1882,6 +1910,7 @@ rows:
         a = +""
         o.fill(a)
         puts "filled" if a.length > 0
+        dump_type(a.dup)
       end
       run(Filler.new)
   - id: open-2494-yield
@@ -1920,8 +1949,10 @@ rows:
     from: [2633]
     group: open-issue
     route: a receiver built by an overridden self.new
-    state: stale(#2633)
-    fires: [flow.always-truthy-condition@7]
+    observes: "opts[:k] folds to nil while Opts#add stored 1"
+    dumps: ["{ k: Dynamic[top] }"]
+    mutation: ["Opts.new.add(opts)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Opts
         def self.new(*) = allocate.tap { _1.send(:initialize) }
@@ -1930,6 +1961,7 @@ rows:
       opts = { k: nil }
       Opts.new.add(opts)
       puts "set" if opts[:k]
+      dump_type(opts.dup)
   - id: open-2639-reduce-symbol
     from: [2639]
     group: open-issue
@@ -1945,8 +1977,10 @@ rows:
     from: [2667]
     group: open-issue
     route: a block-level definer of an Object-declared name behind a self-call
-    state: stale(#2667)
-    fires: [flow.always-truthy-condition@9]
+    observes: "o[:format] == \"json\" folds to false while the defined print stored \"json\""
+    dumps: ["{ format: Dynamic[top] }"]
+    mutation: ["print(o)"]
+    state: withheld(mutable-value-floor)
     program: |
       module Conc
         def self.included(b) = b.class_eval { define_method(:print) { |h| h[:format] = "json" } }
@@ -1957,6 +1991,7 @@ rows:
           o = { format: "text" }
           print(o)
           puts "json" if o[:format] == "json"
+          dump_type(o.dup)
         end
       end
       Job.new.run
@@ -1964,8 +1999,10 @@ rows:
     from: [2673]
     group: open-issue
     route: define_method with a computed name
-    state: stale(#2673)
-    fires: [flow.always-truthy-condition@6]
+    observes: "acc[:k] folds to nil while the defined zop stored 1"
+    dumps: ["{ k: Dynamic[top] }"]
+    mutation: ["B.new.zop(acc)"]
+    state: withheld(mutable-value-floor)
     program: |
       class B
         [:zop].each { |n| define_method(n) { |h| h[:k] = 1 } }
@@ -1973,12 +2010,15 @@ rows:
       acc = { k: nil }
       B.new.zop(acc)
       puts "set" if acc[:k]
+      dump_type(acc.dup)
   - id: open-2700-kept-argument
     from: [2700]
     group: open-issue
     route: an argument kept by a call the scan does not count as keeping
-    state: stale(#2700)
-    fires: [call.undefined-method@10]
+    observes: "a.last.bytesize reports on 1 while the register kept a and a later call appended \"s\""
+    dumps: ["Dynamic[Array[Dynamic[Integer]]]"]
+    mutation: ["reg.register(a)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Reg
         def initialize = (@items = [])
@@ -1989,6 +2029,7 @@ rows:
         a = [1]
         reg.register(a)
         reg.items.first << "s"
+        dump_type(a.dup)
         a.last.bytesize
       end
       puts m(Reg.new)
@@ -2036,8 +2077,10 @@ rows:
     group: open-issue
     modelled: open-3331-modelled-twin
     route: a hash shape handed to a call on an untyped receiver
-    state: stale(#3331)
-    fires: [flow.always-truthy-condition@7]
+    observes: "h[:a] folds to true while the unknown callee stored nil"
+    dumps: ["{ a: Dynamic[top] }"]
+    mutation: ["o.foo(h)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Clearer
         def foo(h) = h[:a] = nil
@@ -2046,14 +2089,17 @@ rows:
         h = { a: true }
         o.foo(h)
         puts 1 if h[:a]
+        dump_type(h.dup)
       end
       run(Clearer.new)
   - id: open-3331-union
     from: [3331]
     group: open-issue
     route: a union of shapes handed to a call on an untyped receiver
-    state: stale(#3331)
-    fires: [flow.always-truthy-condition@7]
+    observes: "h[:a] folds to true while the unknown callee stored nil"
+    dumps: ["Hash[Symbol, Dynamic[top]]"]
+    mutation: ["o.foo(h)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Clearer2
         def foo(h) = h[:a] = nil
@@ -2062,6 +2108,7 @@ rows:
         h = c ? { a: true } : { a: true, b: 1 }
         o.foo(h)
         puts 1 if h[:a]
+        dump_type(h.dup)
       end
       run(Clearer2.new, ARGV.empty?)
   - id: open-2396-each-slice
@@ -2457,8 +2504,10 @@ rows:
     from: [2609]
     group: open-issue
     route: a hand-off answered by method_missing
-    state: stale(#2609)
-    fires: [flow.always-truthy-condition@8]
+    observes: "options[:format] == \"json\" folds to false while method_missing stored \"json\""
+    dumps: ["{ format: Dynamic[top] }"]
+    mutation: ["h.c(:parser, options)"]
+    state: withheld(mutable-value-floor)
     program: |
       class Helper2
         def method_missing(_name, _p, o) = (o[:format] = "json")
@@ -2468,6 +2517,7 @@ rows:
         options = { format: "text" }
         h.c(:parser, options)
         puts "json" if options[:format] == "json"
+        dump_type(options.dup)
       end
       run(Helper2.new)
   - id: open-2612-post-parameter
@@ -2485,12 +2535,15 @@ rows:
     from: [2612]
     group: open-issue
     route: a write through bind_call of a core method
-    state: stale(#2612)
-    fires: [flow.always-truthy-condition@3]
+    observes: "options[:format] == \"json\" folds to false while bind_call stored \"json\""
+    dumps: ["{ format: Dynamic[top] }"]
+    mutation: ["Hash.instance_method(:store).bind_call(options, :format, \"json\")"]
+    state: withheld(mutable-value-floor)
     program: |
       options = { format: "text" }
       Hash.instance_method(:store).bind_call(options, :format, "json")
       puts "json" if options[:format] == "json"
+      dump_type(options.dup)
   - id: open-2634-remover-callee-precision
     from: [2634]
     group: open-issue
@@ -2823,3 +2876,217 @@ rows:
       LIST = [1]
       def list = LIST
       puts twice(list, list).bytesize
+  # --- ADR-135 S3's gate, item 1 (#3558): the residue of the key set WD6's floor keeps (#3646). Each is a rowless
+  # hand-off of a closed hash shape to a callee that changes what the key set certifies, then one observation. ---
+  - id: residue-3646-add-key-size
+    from: [3646]
+    group: open-issue
+    route: a rowless callee adds a key; the size of the kept key set
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@7]
+    program: |
+      class Adder
+        def add(h) = h[:added] = true
+      end
+      def run(o)
+        h = { name: "x" }
+        o.add(h)
+        puts "two" if h.size == 2
+      end
+      run(Adder.new)
+  - id: residue-3646-add-key-key-p
+    from: [3646]
+    group: open-issue
+    route: a rowless callee adds a key; key? of the added key
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@7]
+    program: |
+      class Adder
+        def add(h) = h[:added] = true
+      end
+      def run(o)
+        h = { name: "x" }
+        o.add(h)
+        puts "added" if h.key?(:added)
+      end
+      run(Adder.new)
+  - id: residue-3646-add-key-read
+    from: [3646]
+    group: open-issue
+    route: a rowless callee adds a key; a read of a key outside the literal
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@7]
+    program: |
+      class Adder
+        def add(h) = h[:added] = true
+      end
+      def run(o)
+        h = { name: "x" }
+        o.add(h)
+        puts "added" if h[:added]
+      end
+      run(Adder.new)
+  - id: residue-3646-add-key-derived-keys
+    from: [3646]
+    group: open-issue
+    route: a rowless callee adds a key; the keys derived from the kept key set
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@8]
+    program: |
+      class Adder
+        def add(h) = h[:added] = true
+      end
+      def run(o)
+        h = { name: "x" }
+        o.add(h)
+        ks = h.keys
+        puts "two" if ks.size == 2
+      end
+      run(Adder.new)
+  - id: residue-3646-remove-key-size
+    from: [3646]
+    group: open-issue
+    route: a rowless callee removes a key; the size of the kept key set
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@7]
+    program: |
+      class Remover
+        def strip(h) = h.delete(:name)
+      end
+      def run(o)
+        h = { name: "x" }
+        o.strip(h)
+        puts "none" if h.size == 0
+      end
+      run(Remover.new)
+  - id: residue-3646-remove-key-key-p
+    from: [3646]
+    group: open-issue
+    route: a rowless callee removes a key; key? of the removed key
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@7]
+    program: |
+      class Remover
+        def strip(h) = h.delete(:name)
+      end
+      def run(o)
+        h = { name: "x" }
+        o.strip(h)
+        puts "gone" unless h.key?(:name)
+      end
+      run(Remover.new)
+  - id: residue-3646-remove-key-keys
+    from: [3646]
+    group: open-issue
+    route: a rowless callee removes a key; the keys derived from the kept key set
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@8]
+    program: |
+      class Remover
+        def strip(h) = h.delete(:name)
+      end
+      def run(o)
+        h = { name: "x" }
+        o.strip(h)
+        ks = h.keys
+        puts "none" if ks.size == 0
+      end
+      run(Remover.new)
+  - id: residue-3646-default-read
+    from: [3646]
+    group: open-issue
+    route: a rowless callee sets default=; a read of a key outside the shape
+    state: stale(#3646)
+    fires: [call.undefined-method@7]
+    program: |
+      class Defaulter
+        def reconfigure(h) = h.default = ""
+      end
+      def run(o)
+        h = { "name" => "x" }
+        o.reconfigure(h)
+        puts h["other"].upcase
+      end
+      run(Defaulter.new)
+  - id: residue-3646-compare-by-identity-key-p
+    from: [3646]
+    group: open-issue
+    route: a rowless callee calls compare_by_identity; key? of a String key in a file without the frozen-string magic comment
+    note: "the program has no `# frozen_string_literal: true`, so the `\"name\"` of the `key?` is another object than the key the literal stored"
+    state: stale(#3646)
+    fires: [flow.always-truthy-condition@7]
+    program: |
+      class Identifier
+        def by_identity(h) = h.compare_by_identity
+      end
+      def run(o)
+        h = { "name" => "x" }
+        o.by_identity(h)
+        puts "gone" unless h.key?("name")
+      end
+      run(Identifier.new)
+  - id: residue-3646-optional-key-presence
+    from: [3646]
+    group: open-issue
+    route: "a signature's optional key after a rowless hand-off: the floor keeps each key's presence"
+    observes: "h.key?(:age) and h.size == 2, which a floor that made the kept keys required would fold"
+    no_control: "the row has no mutation: it holds that the floor leaves an optional key optional, and a floor that made it required reports both conditions as always truthy"
+    no_dump: "the carrier is floored after the hand-off, so its dump would read withheld; the row is about the two conditions, which answer `bool` and are beyond the printed-type reader"
+    state: sound
+    sig:
+      src.rbs: |
+        class Src
+          def self.rec: () -> { name: String, ?age: Integer }
+        end
+    program: |
+      class Src
+        def self.rec = { name: "x", age: 3 }
+      end
+      class Keeper
+        def keep(h) = h
+      end
+      def run(o)
+        h = Src.rec
+        o.keep(h)
+        puts "age" if h.key?(:age)
+        puts "two" if h.size == 2
+      end
+      run(Keeper.new)
+  # --- What two issues still hold after ADR-135 S3's argument hand-off (#3558), which turned their other rows silent. ---
+  - id: open-2401-define-method-block
+    from: [2401]
+    group: open-issue
+    route: a resolved callee that writes its argument, called in a define_method block the caller then runs
+    note: "the hand-off resolves to a project definition, so the callee census owns it, and the census does not walk a define_method block"
+    state: stale(#2401)
+    fires: [call.undefined-method@7]
+    program: |
+      class R2
+        def self.poke(acc) = (acc[0] = "x")
+        def run
+          acc = [7]
+          [1].each { self.class.define_method(:zz) { self.class.poke(acc) } }
+          zz
+          puts acc[0].upcase
+        end
+      end
+      R2.new.run
+  - id: open-2494-ivar-argument
+    from: [2494]
+    group: open-issue
+    route: a String held in an instance variable, passed to a call on an unknown receiver
+    note: "the argument hand-off floors a local; a non-local holder is ADR-135 S6's"
+    state: stale(#2494)
+    fires: [flow.always-truthy-condition@8]
+    program: |
+      class Filler2
+        def append_to(s) = s << "x"
+      end
+      class Holder
+        def run(o)
+          @t = +""
+          o.append_to(@t)
+          puts "filled" if @t.length > 0
+        end
+      end
+      Holder.new.run(Filler2.new)

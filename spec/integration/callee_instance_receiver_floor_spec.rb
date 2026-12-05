@@ -60,10 +60,13 @@ RSpec.describe "the callee floor follows instance receivers, chained hand-offs a
     end
 
     # Issue #1246 — the receiver is the untyped `argv`: the block is a receiver chain's, so the index now types its
-    # parameter, and `opts.add_format` is a genuine `undefined method` on `OptionParser`.
-    it "keeps the literal when the receiver type is unknown" do
-      call = in_block("argv.add_format(opts, options)")
-      expect(rules(program(klass, call))).to eq(always)
+    # parameter, and `opts.add_format` is a genuine `undefined method` on `OptionParser`. The census reads no
+    # callee (its floor would be the bare `Hash`); a call on an untyped receiver is the argument hand-off floor's
+    # (ADR-135 S3), which keeps the keys of `options` with every value gradual.
+    it "leaves the census out when the receiver type is unknown" do
+      call = "#{in_block('argv.add_format(opts, options)')}\n    dump_type(options)"
+      dumped = analyze(program(klass, call)).diagnostics.select { |d| d.qualified_rule == "dump.type" }.map(&:message)
+      expect(dumped).to eq(["dump_type: { format: Dynamic[top] }"])
     end
 
     it "reads the instance def, not a same-named singleton that writes" do

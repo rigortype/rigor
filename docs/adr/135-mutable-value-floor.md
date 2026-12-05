@@ -442,6 +442,9 @@ possession is `mutate.local`) and accounts for the one effects-snapshot diff acc
    - every typo'd-key detection base reports after a rowless hand-off kept (222 of 222 today), and at least 60%
      of all rowless detections kept (225 of 375 today);
    - the exposure of § "What would make this wrong", measured by its definition, under each of its thresholds.
+
+   The 60% line binds on M1's own seed set (the maintainer's ruling of 2026-12-04, #3660): a re-seeding from the
+   shipped classifier adds nested sites, which hold tuples more often than hash shapes and so move the mix.
 3. **The receiver-call and frame-access part ships either way.** A receiver call the core class does not answer
    or the project redefines (#3541) and frame access (#3578) floor whatever items 1 and 2 show. *Pass:* the four
    #3541 rows (`d3-project-def-on-core`, `d3-reopen-reader`, `d3-method-missing`, `i7-include`) and the three

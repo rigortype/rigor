@@ -14,7 +14,7 @@ locals:
   _regexp_union_mixed: "/a|(?-mix:b)/"
   _regexp_union_splat: "/a|b/"
   _uri_comp: '"hello%20world"'
-  str: '"hello" | "world"'
+  str: Dynamic[String]
 assertions:
   '1': '"hello\\.world"'
   '2': '"\\[a\\-z\\]"'

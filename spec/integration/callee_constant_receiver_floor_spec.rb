@@ -10,6 +10,10 @@ RSpec.describe "a Const.method call floors the local argument its singleton call
     analyze(source).diagnostics.reject { |d| d.severity == :info }.map(&:qualified_rule)
   end
 
+  def dumped(source)
+    analyze(source).diagnostics.select { |d| d.qualified_rule == "dump.type" }.map(&:message)
+  end
+
   let(:always) { ["flow.always-truthy-condition"] }
   let(:writer) { 'parser.on("--format=FORMAT") { |value| options[:format] = value }' }
   let(:reader) { "puts(options.to_s)" }
@@ -113,6 +117,8 @@ RSpec.describe "a Const.method call floors the local argument its singleton call
       expect(rules(module_program(defs, in_block("Opts.add_format(opts, {})")))).to eq(always)
     end
 
+    # `Opts.add_format` is a call nothing answers (Ruby raises), so the argument hand-off floor (ADR-135 S3) floors
+    # the hash to its keys with every value gradual. The census reads no callee: its floor would be the bare `Hash`.
     it "when only an instance def (no module_function) has the name" do
       source = <<~RUBY
         module Opts
@@ -120,9 +126,9 @@ RSpec.describe "a Const.method call floors the local argument its singleton call
         end
         options = { format: "text" }
         Opts.add_format(options)
-        options[:format] == "json" ? 1 : 2
+        dump_type(options)
       RUBY
-      expect(rules(source)).to eq(always)
+      expect(dumped(source)).to eq(["dump_type: { format: Dynamic[top] }"])
     end
 
     it "when the helper is pure in the callee's own module but writes in the caller's class" do

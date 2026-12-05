@@ -21,7 +21,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
 
   describe "a receiver call nothing models" do
     it "floors the local after a call its core class does not answer" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"])
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]]"])
         def run
           a = [1]
           a.zz_no_such_method
@@ -41,7 +41,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors where the call is an argument, a receiver, a condition or an element" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 4)
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]]"] * 4)
         #{grower}
         def argument
           a = [1]
@@ -70,7 +70,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors where the call is interpolated, parenthesised or nil-safe" do
-      floored = "Array[Dynamic[Integer]]"
+      floored = "Dynamic[Array[Dynamic[Integer]]]"
       expect(dumped_types(<<~RUBY)).to eq([floored, floored, "#{floored}?"])
         #{grower}
         def interpolated
@@ -138,7 +138,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors where the call sits in a branch inside an operand, an element or an interpolation" do
-      expect(dumped_types(branch_operands)).to eq(["Array[Dynamic[Integer]]"] * 6)
+      expect(dumped_types(branch_operands)).to eq(["Dynamic[Array[Dynamic[Integer]]]"] * 6)
     end
 
     # Review of #3653, M2 — the same call spelled through a literal send or as a write.
@@ -186,11 +186,11 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "reads a literal send as the call it makes" do
-      expect(dumped_types(literal_sends)).to eq((["Array[Dynamic[Integer]]"] * 5) + ["[1]"])
+      expect(dumped_types(literal_sends)).to eq((["Dynamic[Array[Dynamic[Integer]]]"] * 5) + ["[1]"])
     end
 
     it "reads a literal send where the post-call effects run, and where only the statement pass does" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 2)
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]]"] * 2)
         #{grower}
         def condition
           a = [1]
@@ -206,7 +206,8 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "reads the reader and the writer of an attribute write apart" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]", "Hash[Dynamic[top], Dynamic[top]]"])
+      floored = ["Dynamic[Array[Dynamic[Integer]]]", "Dynamic[Hash[Dynamic[top], Dynamic[top]]]"]
+      expect(dumped_types(<<~RUBY)).to eq(floored)
         class Hash
           def default = (clear; 0)
         end
@@ -226,7 +227,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "reads an attribute write on the local as the calls it makes" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 3)
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]]"] * 3)
         def operator
           a = [1]
           a.zz += 1
@@ -302,7 +303,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors where the project defines the selector on a core ancestor, by define_method or by alias" do
-      expect(dumped_types(core_ancestor_definers)).to eq((["Array[Dynamic[Integer]]"] * 5) + ["[1]"])
+      expect(dumped_types(core_ancestor_definers)).to eq((["Dynamic[Array[Dynamic[Integer]]]"] * 5) + ["[1]"])
     end
 
     it "floors where another file reopens a core ancestor" do
@@ -321,14 +322,14 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       types = analyze(files: files).diagnostics.filter_map do |diagnostic|
         diagnostic.message.delete_prefix("dump_type: ") if diagnostic.qualified_rule == "dump.type"
       end
-      expect(types).to eq(["Array[Dynamic[Integer]]"])
+      expect(types).to eq(["Dynamic[Array[Dynamic[Integer]]]"])
     end
 
     # The CI run of #3653 — the pass reads a closure's body on the type the frame holds, where a guard inside the
     # closure has not narrowed it.
     it "keeps a union one member of which answers the call, and floors it where the project defines the call" do
-      floored = "Array[Dynamic[Integer]]"
-      expect(dumped_types(<<~RUBY)).to eq(['"ab" | [1]', "#{floored} | String", "#{floored}?"])
+      floored = "Dynamic[Array[Dynamic[Integer]]]"
+      expect(dumped_types(<<~RUBY)).to eq(['"ab" | [1]', "#{floored} | Dynamic[String]", "#{floored}?"])
         class String
           def size = (replace(strip); 0)
         end
@@ -355,7 +356,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
 
     # Review of the CI round of #3653, M6 — a project `def` of a name the member's core class has no signature for.
     it "floors a union where the project defines a call one member's class does not answer" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]] | { k: Dynamic[top] }"])
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]] | { k: Dynamic[top] }"])
         class Array
           def key?(key) = (self << key; true)
         end
@@ -371,7 +372,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     # `try` is no sender to unwrap: no core class answers it, and where a library signature declares it that
     # signature says nothing of what the named method does, so the call floors as any unmodelled one.
     it "floors under try, which nothing models" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"])
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]]"])
         #{grower}
         def run
           a = [1]
@@ -382,7 +383,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors a Set literal as it floors the other carriers" do
-      expect(dumped_types(<<~RUBY)).to eq(["Set[Dynamic[Integer]]"])
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Set[Dynamic[Integer]]]"])
         def run
           s = Set[1]
           s.zz_no_such_method
@@ -394,7 +395,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     # A branch the evaluator runs itself is not read again after the statement: the floor it took joins with the
     # path that skipped it.
     it "joins the floor of a branch run as a statement with the path around it" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]] | [1]"])
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]] | [1]"])
         #{grower}
         def run(c)
           a = [1]
@@ -407,7 +408,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors a captured local after the statement that holds the block or lambda" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 2)
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]]"] * 2)
         #{grower}
         def in_block
           a = [1]
@@ -482,11 +483,11 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       types = analyze(files: files, sig: sig).diagnostics.filter_map do |diagnostic|
         diagnostic.message.delete_prefix("dump_type: ") if diagnostic.qualified_rule == "dump.type"
       end
-      expect(types).to eq(["{ a: Dynamic[top] }", "Array[Dynamic[Integer]]"])
+      expect(types).to eq(["{ a: Dynamic[top] }", "Dynamic[Array[Dynamic[Integer]]]"])
     end
 
     it "keeps a per-object definition on a block's own local, and the def's body, out of the frame" do
-      expect(dumped_types(<<~RUBY)).to eq(["[1]", "Array[Dynamic[Integer]]", "[2]"])
+      expect(dumped_types(<<~RUBY)).to eq(["[1]", "Dynamic[Array[Dynamic[Integer]]]", "[2]"])
         def shadowed
           a = [1]
           [[2]].each { |a| def a.zz = 1 }
@@ -504,7 +505,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors the object a method is defined on alone" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 3)
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]]"] * 3)
         def singleton_def
           a = [1]
           def a.first = (self << "s"; self[0])
@@ -541,7 +542,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RUBY
     end
 
-    it "floors an empty shape and a tuple to the gradual nominal and a String to String, and leaves a nominal alone" do
+    it "floors an empty shape, a tuple and a String to the gradual nominal, and leaves a nominal alone" do
       types = dumped_types(<<~RUBY)
         def run(n)
           e = {}
@@ -555,14 +556,14 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
           dump_type(c)
         end
       RUBY
-      expect(types).to eq(["Hash[Dynamic[top], Dynamic[top]]", "Array[Dynamic[Integer | String]]",
-                           "String", "Array[String]"])
+      expect(types).to eq(["Dynamic[Hash[Dynamic[top], Dynamic[top]]]", "Dynamic[Array[Dynamic[Integer | String]]]",
+                           "Dynamic[String]", "Array[String]"])
     end
   end
 
   describe "frame access" do
     it "floors every local of the frame at a string eval, however the call is reached" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 3)
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]]"] * 3)
         def kernel_eval
           a = [1]
           eval("a << 's'")
@@ -584,7 +585,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors at a string given to class_eval, and at an eval in a block" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 2)
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]]"] * 2)
         def class_eval_string
           a = [1]
           Object.class_eval("a << 's'")
@@ -600,7 +601,7 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors every local where a Binding is handed to other code" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]"] * 4)
+      expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Array[Dynamic[Integer]]]"] * 4)
         def receiver
           a = [1]
           binding.irb
@@ -629,7 +630,8 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
     end
 
     it "floors every local under a computed local_variable_set, and only the named one under a literal" do
-      expect(dumped_types(<<~RUBY)).to eq(["Array[Dynamic[Integer]]", "Array[Dynamic[Integer]]", "[2]"])
+      floored = "Dynamic[Array[Dynamic[Integer]]]"
+      expect(dumped_types(<<~RUBY)).to eq([floored, floored, "[2]"])
         def computed(name)
           a = [1]
           binding.local_variable_set(name, [1, "s"])

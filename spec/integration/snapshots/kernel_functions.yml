@@ -2,9 +2,11 @@
 locals:
   converter: Dynamic[top]
   formatter: Dynamic[top]
-  h: "{ a: 1 }"
+  h: "{ a: Dynamic[top] }"
+  h_pp: "{ a: Dynamic[top] }"
   name: literal-string & non-empty-string
-  scalar_h: "{ 1 => 2, 1.0 => 4 }"
+  scalar_h: "{ 1 => Dynamic[top], 1.0 => Dynamic[top] }"
+  scalar_h_pp: "{ 1 => Dynamic[top], 1.0 => Dynamic[top] }"
   xs: "[1, 2]"
 assertions:
   '1': "{ a: 1 }"

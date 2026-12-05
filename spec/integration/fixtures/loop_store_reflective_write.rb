@@ -20,7 +20,7 @@ def loop_store_by_binding
     out << s
     i += 1
   end
-  assert_type("Array[String?]", out)
+  assert_type("Array[Dynamic[String]?]", out)
   out
 end
 
@@ -33,7 +33,7 @@ def loop_store_by_eval
     out << s
     i += 1
   end
-  assert_type("Array[String?]", out)
+  assert_type("Array[Dynamic[String]?]", out)
   out
 end
 
@@ -46,7 +46,7 @@ def loop_store_by_helper
     out << s
     i += 1
   end
-  assert_type("Array[String?]", out)
+  assert_type("Array[Dynamic[String]?]", out)
   out
 end
 
@@ -59,7 +59,7 @@ def loop_store_by_proc_binding
     out << s
     i += 1
   end
-  assert_type("Array[String?]", out)
+  assert_type("Array[Dynamic[String]?]", out)
   out
 end
 
@@ -72,7 +72,7 @@ def loop_store_by_binding_eval
     out << s
     i += 1
   end
-  assert_type("Array[String?]", out)
+  assert_type("Array[Dynamic[String]?]", out)
   out
 end
 
@@ -87,7 +87,7 @@ def loop_store_by_earlier_binding
     out << s
     i += 1
   end
-  assert_type("Array[String?]", out)
+  assert_type("Array[Dynamic[String]?]", out)
   out
 end
 
@@ -100,7 +100,7 @@ def loop_store_by_instance_eval
     out << s
     i += 1
   end
-  assert_type("Array[String?]", out)
+  assert_type("Array[Dynamic[String]?]", out)
   out
 end
 
@@ -113,7 +113,7 @@ def loop_store_by_class_eval
     out << s
     i += 1
   end
-  assert_type("Array[String?]", out)
+  assert_type("Array[Dynamic[String]?]", out)
   out
 end
 
@@ -126,7 +126,7 @@ def loop_store_by_module_eval
     out << s
     i += 1
   end
-  assert_type("Array[String?]", out)
+  assert_type("Array[Dynamic[String]?]", out)
   out
 end
 

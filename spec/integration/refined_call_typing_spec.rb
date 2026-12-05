@@ -566,6 +566,49 @@ RSpec.describe "Typing calls through Ruby refinements (#1664)", type: :runner do
     )
   end
 
+  # Issue #3558 — only the carriers ADR-135's floor leaves are walked by their class: `self.class` reads
+  # `Dynamic[Class]`, and `Foo`'s own `tag` answers ahead of the refinement of `Class`, so Ruby 4.0.5 prints `FOO`.
+  it "leaves a Dynamic other than the floor's carrier to fall through" do
+    sig = { "rc.rbs" => "module Tagged\n  def describe: () -> untyped\nend\n" }
+    result = analyze(files: { "app.rb" => <<~RUBY }, sig: sig)
+      module ClassTag
+        refine(Class) { def tag = 1 }
+      end
+      using ClassTag
+      module Tagged
+        def describe
+          k = self.class
+          k.tag.upcase
+        end
+      end
+      class Foo
+        include Tagged
+        def self.tag = "foo"
+      end
+    RUBY
+    expect(result.diagnostics.reject { |d| d.severity == :info }).to eq([])
+  end
+
+  # Issue #3558 — a refined call floors its receiver to the gradual String (ADR-135 WD13), which is walked by its
+  # class: the next refined call on it answers from the refine body, not from `String#to_s`. Ruby 4.0.5 prints `1`
+  # and `:refined`.
+  it "types a refined call on a gradual receiver by the class it wraps" do
+    expect(dumps(<<~RUBY)).to eq(["Dynamic[String]", "1", ":refined"])
+      module Loud
+        refine(String) do
+          def whisper = 1
+          def to_s = :refined
+        end
+      end
+      using Loud
+      s = "a"
+      s.whisper
+      Rigor.dump_type(s)
+      Rigor.dump_type(s.whisper)
+      Rigor.dump_type(s.to_s)
+    RUBY
+  end
+
   # A constant write may have made `Point` (here `Struct.new`, whose superclass no table records and whose singleton
   # class defines `members`), so its lookup cannot be read and a refinement in effect for the name answers
   # `Dynamic[top]`, never the replaced `Module#name`'s `String`; a name nothing refines keeps its type. A refinement of

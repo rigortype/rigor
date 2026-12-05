@@ -580,11 +580,13 @@ RSpec.describe "plugins/rigor-rspec" do
           .to eq(["Integer?"])
       end
 
+      # `expect(k)` hands `k` to a call nothing models, so its literal member takes the argument hand-off floor
+      # (ADR-135 S3): the tuple reads gradual and the shape keeps its keys. Both members stand: `eq(9)` narrows nothing.
       it "keeps the whole local when a member is outside the core equality classes" do
         source = "k = rand(2).zero? ? [1] : 9\ndump_type(k)\nexpect(k).to eq(9)\ndump_type(k)\n"
-        expect(dumped_types(run_plugin(source: source))).to eq(["9 | [1]", "9 | [1]"])
+        expect(dumped_types(run_plugin(source: source))).to eq(["9 | [1]", "9 | Dynamic[Array[Dynamic[Integer]]]"])
         source = "k = rand(2).zero? ? { a: 1 } : 9\ndump_type(k)\nexpect(k).to eq(9)\ndump_type(k)\n"
-        expect(dumped_types(run_plugin(source: source))).to eq(["9 | { a: 1 }", "9 | { a: 1 }"])
+        expect(dumped_types(run_plugin(source: source))).to eq(["9 | { a: 1 }", "9 | { a: Dynamic[top] }"])
       end
 
       it "keeps Complex as a numeric member under eq, as it keeps Float and Rational" do

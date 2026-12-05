@@ -63,11 +63,13 @@ RSpec.describe "membership narrowing (#606 slice 2)" do
       expect(nil_receiver_diagnostics(source).size).to eq(1)
     end
 
-    # "We do not know the elements" must not read as "no nil among them".
+    # "We do not know the elements" must not read as "no nil among them". `t` holds a String nominal: handed to
+    # `include?` on the untyped `list`, a literal takes the argument hand-off floor (ADR-135 S3), and the gradual
+    # String it leaves witnesses no nil receiver (WD13).
     it "does not narrow against an opaque collection" do
       source = <<~RUBY
         def f(h, list)
-          t = h ? "Journal" : nil
+          t = h ? "\#{h}" : nil
           return unless list.include?(t)
 
           t.upcase

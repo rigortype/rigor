@@ -609,6 +609,17 @@ module Rigor
         found.empty? && opaque_sink_call?(call_node) ? OPAQUE_CALLEES : found
       end
 
+      # ADR-135 S3 (#3558) — whether the callee census owns the hand-off `call_node` makes: the call resolves to
+      # project definitions, or is a sink the census reads as writing every argument ({#argument_mutating_callees}),
+      # so the callee floor says what happens to the locals it passes and {UnmodelledUse} floors none of them.
+      # `typed_in` is the scope the call's receiver is read in, when it is not this evaluator's own.
+      def hand_off_census_owned?(call_node, typed_in)
+        return !argument_mutating_callees(call_node).empty? if typed_in.equal?(scope)
+
+        evaluator_at(typed_in).hand_off_census_owned?(call_node, typed_in)
+      end
+      public :hand_off_census_owned?
+
       # True for a call whose arguments go to code no def shows: `call` / `instance_exec` / `class_exec` /
       # `module_exec` on an explicit receiver (a Proc, a Method, a lambda), or a `send` whose target is no literal
       # ({CalleeWriteCensus}, which reads the same calls inside a callee).
@@ -1364,9 +1375,10 @@ module Rigor
         current = scope
         raising = typing_state[RETRY_FRAMES]
         node.body.each do |stmt|
+          entered = current
           result_type, current = sub_eval(stmt, current)
-          # ADR-135 S3 (#3541, #3578) — the unmodelled uses the statement holds where no post-call effect runs.
-          current = UnmodelledUse.after_statement(stmt, current)
+          # ADR-135 S3 (#3541, #3578, #3558) — the unmodelled uses the statement holds where no post-call effect runs.
+          current = UnmodelledUse.after_statement(stmt, current, self, entered)
           record_raise_points(raising, stmt, current) if raising
         end
         [result_type, current]
@@ -2078,8 +2090,9 @@ module Rigor
         # Issue #2499 — a stdlib call that fills a String argument (`io.read(n, buf)`, `StringIO.new(s)`).
         widened = OpaqueMutation.floor(node, OutBufferMutation.floor(call_node, widened))
         widened = floor_ivar_mutating_callee(node, widened)
-        # ADR-135 S3 (#3541, #3578) — a receiver call nothing models, and frame access.
-        UnmodelledUse.floor(node, widened)
+        # ADR-135 S3 (#3541, #3578, #3558) — a receiver call nothing models, an argument hand-off that is no borrow,
+        # and frame access.
+        UnmodelledUse.floor(node, widened, self, scope)
       end
 
       # Issue #2335 — a call on a local that may hold another local's object (`box = Box.new(a)`) to a project method
@@ -7605,6 +7618,9 @@ module Rigor
       # must not read an outer `y = [0]`. Every site also lists the locals it reads that the body writes
       # ({#shadow_rebound_reads}).
       def join_content_to_fixpoint(sites, seeds, entry, shadows = NO_SHADOWS)
+        carriers = gradual_seed_carriers(seeds)
+        return join_gradual_seeds(sites, seeds, carriers, entry, shadows) unless carriers.empty?
+
         kinds = seeds.filter_map { |name, seed| (kind = content_kind(seed)) && [name, kind] }.to_h
         return {} if kinds.empty?
 
@@ -7618,6 +7634,21 @@ module Rigor
           evidence = evidence.merge(converge_content_evidence(sites, seeds, kinds.slice(*moving), base, shadows))
         end
         kinds.to_h { |name, kind| [name, join_content_evidence(seeds[name], kind, name, evidence)] }
+      end
+
+      # ADR-135 WD13 (#3558) — the block and memo seams' {#join_gradual_content}: a seed that is or holds a gradual
+      # carrier (`carriers` maps its name to the carrier it wraps) joins as that carrier, and the carrier in its answer
+      # is gradual again. Declined as no collection, a store after the floor (`row = nil; [1, 2].each { row = [1];
+      # o.keep(row); row << 2 }`) left the `nil` from before the block on the local, where the same store on the
+      # nominal drops it.
+      def join_gradual_seeds(sites, seeds, carriers, entry, shadows)
+        joined = join_content_to_fixpoint(sites, seeds.merge(carriers), entry, shadows)
+        joined.to_h { |name, type| [name, carriers.key?(name) ? MutationWidening.regradual(type) : type] }
+      end
+
+      # Each seed's name that is or holds a gradual carrier, mapped to the carrier it wraps.
+      def gradual_seed_carriers(seeds)
+        seeds.filter_map { |name, seed| (carrier = MutationWidening.gradual_carrier(seed)) && [name, carrier] }.to_h
       end
 
       # The pre-state's collection kind, or nil when the join has no carrier to rederive — the dispatch
@@ -8273,6 +8304,9 @@ module Rigor
       # `shadows` is {#site_evidence_scope}'s per-site table; the loop seam passes its store-site scopes there.
       def join_content_for_param(calls, pre_state, block_entry, shadows = NO_SHADOWS)
         return nil if pre_state.nil?
+
+        carrier = MutationWidening.gradual_carrier(pre_state)
+        return join_gradual_content(calls, carrier, block_entry, shadows) if carrier
         return join_string_union(calls, pre_state, block_entry, shadows) if string_union?(pre_state)
 
         if stringish?(pre_state)
@@ -8286,6 +8320,16 @@ module Rigor
         else
           join_array_param(calls, pre_state, block_entry, shadows)
         end
+      end
+
+      # ADR-135 WD13 (#3558) — a gradual carrier (`Dynamic[Array[Dynamic[Integer]]]`, what the mutable-value floor
+      # leaves of a tuple) joins as the carrier it wraps, and the carrier in the answer is gradual again
+      # ({MutationWidening.regradual}). Declined as shapeless, a store after the floor (`row = [1]; o.keep(row);
+      # row << 2` in a loop body) left the continuation binding in place, the `nil` of the zero-iteration path with
+      # it, where the same store on the nominal replaces it.
+      def join_gradual_content(calls, carrier, block_entry, shadows)
+        joined = join_content_for_param(calls, carrier, block_entry, shadows)
+        joined && MutationWidening.regradual(joined)
       end
 
       # A union with a String member (`Array | String`, `String?`) joins member by member: the String members widen to

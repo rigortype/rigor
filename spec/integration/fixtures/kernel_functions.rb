@@ -9,9 +9,12 @@ include Rigor::Testing
 
 # --- p / pp identity -------------------------------------------------------
 
+# Each probe reads a local of its own: `p(h)` hands `h` to a method only a signature answers, so `h` reads
+# `{ a: Dynamic[top] }` for the statements after it (ADR-135 S3, #3558).
 h = { a: 1 }
 assert_type("{ a: 1 }", p(h))
-assert_type("{ a: 1 }", pp(h))
+h_pp = { a: 1 }
+assert_type("{ a: 1 }", pp(h_pp))
 
 # One constant argument passes through as the constant itself.
 assert_type("1", p(1))
@@ -36,7 +39,8 @@ assert_type("Dynamic[Array[Dynamic[top]] | Dynamic[top] | nil]", p(*xs))
 scalar_h = { 1 => 1, 1 => 2, 1.0 => 3, 1.00 => 4 }
 assert_type("{ 1 => 2, 1.0 => 4 }", scalar_h)
 assert_type("{ 1 => 2, 1.0 => 4 }", p(scalar_h))
-assert_type("{ 1 => 2, 1.0 => 4 }", pp(scalar_h))
+scalar_h_pp = { 1 => 1, 1 => 2, 1.0 => 3, 1.00 => 4 }
+assert_type("{ 1 => 2, 1.0 => 4 }", pp(scalar_h_pp))
 
 # --- format / sprintf constant folding -------------------------------------
 

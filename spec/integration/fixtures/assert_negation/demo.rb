@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require "rigor/testing"
 include Rigor::Testing
 

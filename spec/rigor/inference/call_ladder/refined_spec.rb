@@ -89,8 +89,10 @@ RSpec.describe Rigor::Inference::CallLadder::Refined do
   def answer(...) = described_class.try_call(site(...), typer)
 
   describe ".try_call" do
+    # `s.shout` ahead of `using` is a call String does not answer, which floors `s` to the gradual String (ADR-135
+    # WD13); a gradual receiver is walked by its static facet.
     it "types the call from the winning refine body, not from the method the refinement replaces" do
-      expect(string.describe).to eq("String")
+      expect(string.describe).to eq("Dynamic[String]")
       expect(answer(:shout, node("s.shout", nth: 1)).describe).to eq(":loud")
       expect(answer(:to_s, node("s.to_s")).describe).to eq(":refined")
     end

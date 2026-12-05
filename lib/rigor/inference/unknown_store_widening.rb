@@ -128,35 +128,97 @@ module Rigor
         dynamic_elements(value_pinned_collection?(widened) ? gradual_content(widened) : widened)
       end
 
-      # ADR-135 WD6 — the mutable-value floor: what `type` can still say once code the engine did not model has used
-      # the object. Member-wise on a `Union`, the identity on a type that carries no content fact, idempotent, and
-      # wider than its input.
+      # ADR-135 WD6 and WD13 — the mutable-value floor: what `type` can still say once code the engine did not model
+      # has used the object. Member-wise on a `Union`, the identity on a type that carries no content fact,
+      # idempotent, and wider than its input.
       #
-      # It is {.callee_block_floor} for every carrier but a closed hash shape with at least one key, which keeps its
-      # keys, stays closed, and keeps each key's presence (a required key stays required, an optional one optional)
-      # while every value goes gradual: `{ name: "x", age: 3 }` reads `{ name: Dynamic[top], age: Dynamic[top] }`.
-      # A literal String therefore reads the nominal `String`, as it does under the callee floor, and not ADR-135
-      # WD13's gradual String: a mutation cannot change a String's class, so the nominal withdraws only the value.
-      # The key set is kept on measurement, not on proof (ADR-135 WD6, "What the kept key set contradicts", #3646): a
-      # callee that adds or removes a key leaves it stale. An empty closed shape is an emptiness witness and an open
-      # shape already says keys may be missing, so both floor as {.callee_block_floor} floors them.
+      # A closed hash shape with at least one key keeps its keys, stays closed, and keeps each key's presence (a
+      # required key stays required, an optional one optional) while every value goes gradual:
+      # `{ name: "x", age: 3 }` reads `{ name: Dynamic[top], age: Dynamic[top] }`. The key set is kept on
+      # measurement, not on proof (ADR-135 WD6, "What the kept key set contradicts", #3646): a callee that adds or
+      # removes a key leaves it stale.
+      #
+      # Every other carrier floors to what {.callee_block_floor} leaves of it, **gradual at the top**: a tuple reads
+      # `Dynamic[Array[Dynamic[Integer]]]`, a literal String `Dynamic[String]`, a `non-empty-array[Integer]`
+      # `Dynamic[Array[Integer]]`. What the floor withdraws there is a value, a size or an emptiness witness, and a
+      # nominal in its place is a claim the declared side can refute on correct code: `d = "asc"; puts d; d`
+      # against a return declared `"asc" | "desc"` is a `String` that fits no member, and `xs = [1, 2]; log(xs); xs`
+      # against `non-empty-array[Integer]` an `Array` that may be empty (WD13: a nominal floor can put a finding on
+      # correct code against a literal-typed declaration; a gradual one can only lose one). An empty closed shape
+      # is an emptiness witness and an open shape already says keys may be missing, so both floor this way too.
       def mutable_value_floor(type)
         case type
-        when Type::Union then Type::Combinator.union(*type.members.map { |member| mutable_value_floor(member) })
+        when Type::Union then union_floor(type)
         when Type::HashShape
-          type.closed? && !type.pairs.empty? ? gradual_values(type) : callee_block_floor(type)
-        else callee_block_floor(type)
+          type.closed? && !type.pairs.empty? ? gradual_values(type) : gradual_floor(type)
+        else gradual_floor(type)
         end
+      end
+
+      # The floor of each member of `union`, joined. A member whose floor is the gradual form of a nominal the
+      # union already holds is absorbed by it: `String | "a"` reads `String`, since the union already said the
+      # value may be any String, and the floor adds no claim by leaving that member to say it.
+      def union_floor(union)
+        members = union.members
+        floored = members.map { |member| mutable_value_floor(member) }
+        floored.reject! do |floor|
+          floor.is_a?(Type::Dynamic) && !members.include?(floor) && members.include?(floor.static_facet)
+        end
+        Type::Combinator.union(*floored)
+      end
+
+      # {.callee_block_floor} of `type`, gradual at the top where it changed anything.
+      def gradual_floor(type)
+        floored = callee_block_floor(type)
+        return type if floored == type
+        return floored if floored.is_a?(Type::Dynamic)
+
+        DynamicOrigin.dynamic(floored, FLOOR)
       end
 
       # The closed shape `shape` with every value gradual and each key's presence, and read-only mark, as it was.
       def gradual_values(shape)
         return shape if shape.pairs.each_value.all? { |value| gradual_top?(value) }
 
+        same_keys(shape, shape.pairs.transform_values { DynamicOrigin.untyped(FLOOR) })
+      end
+
+      # ADR-135 WD6 and WD11 — the floor of a container proven frozen ({FrozenLocal}): its own shape cannot change, so
+      # a `Tuple` keeps its arity and a `HashShape` its keys and their presence, and each slot takes
+      # {.mutable_value_floor}, since frozen proves nothing below the container (`[[1], "a"].freeze` reads
+      # `[Array[Dynamic[Integer]], String]` once unread code has held it). Member-wise on a `Union`; any other type,
+      # a frozen String included, has no slot and is returned as it is.
+      def frozen_container_floor(type)
+        case type
+        when Type::Union then Type::Combinator.union(*type.members.map { |member| frozen_container_floor(member) })
+        when Type::Tuple
+          floored = type.elements.map { |element| mutable_value_floor(element) }
+          floored == type.elements ? type : Type::Tuple.new(floored)
+        when Type::HashShape
+          floored = type.pairs.transform_values { |value| mutable_value_floor(value) }
+          floored == type.pairs ? type : same_keys(type, floored)
+        else type
+        end
+      end
+
+      # ADR-135 S3 (#3558) — the floor of a local handed on as a splat (`*a`, `**h`). The call builds a new Array or
+      # Hash of what a tuple or a hash shape holds, so the callee reaches the elements and not the container: the
+      # tuple keeps its arity and the shape its keys, as a frozen container does ({.frozen_container_floor}). Any
+      # other carrier is handed on itself (`*s` of a String is `s`) and takes {.mutable_value_floor}. Member-wise on
+      # a `Union`.
+      def splat_floor(type)
+        case type
+        when Type::Union then Type::Combinator.union(*type.members.map { |member| splat_floor(member) })
+        when Type::Tuple, Type::HashShape then frozen_container_floor(type)
+        else mutable_value_floor(type)
+        end
+      end
+
+      # `shape` with `pairs` for its values and everything else as it was.
+      def same_keys(shape, pairs)
         Type::HashShape.new(
-          shape.pairs.transform_values { DynamicOrigin.untyped(FLOOR) },
-          required_keys: shape.required_keys, optional_keys: shape.optional_keys,
-          read_only_keys: shape.read_only_keys, extra_keys: shape.extra_keys
+          pairs, required_keys: shape.required_keys, optional_keys: shape.optional_keys,
+                 read_only_keys: shape.read_only_keys, extra_keys: shape.extra_keys
         )
       end
 

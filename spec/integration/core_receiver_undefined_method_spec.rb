@@ -334,6 +334,9 @@ RSpec.describe "call.undefined-method on core receivers the program extends (#17
       RUBY
     },
     "the other singleton spellings on a local" => {
+      # `v.vv` is a call String does not answer, which floors `v` to the gradual String (ADR-135 WD13), and a gradual
+      # receiver reports no undefined method: a known limit of #3660, so `v.vx` declines although Ruby raises.
+      declines: %w[ctl_dsm],
       "main.rb" => <<~RUBY
         #{helper}
         v = "a"

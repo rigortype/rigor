@@ -19,15 +19,11 @@ open_issues:
   2495: Value aliasing of mutable literals is not tracked (locals, containers, self-returning calls)
   2498: Data.define members keep a String Constant / non-empty Tuple across in-place mutation
   2499: "Tracking: mutable literals pinned as Constant survive in-place mutation"
-  2609: "Callee floor: hand-offs through method_missing, define_method, ivar, call-result and class-object receivers"
   2612: "Callee floor: post parameters and writes through core methods (bind_call, Proc#call) are not followed"
-  2633: "Callee floor: a receiver built by an overridden self.new is not followed"
   2639: Callee census misses a mutator passed as a symbol to reduce/inject
   2640: Callee census does not flow a call's arguments into its result
   2641: Callee census does not follow a part of the parameter handed to another method
   2642: Callee census misses Set adders through an alias
-  2667: "Callee floor: a block-level definer of an Object-declared name behind a self-call is not followed"
-  2673: "Callee floor: define_method with a computed name is not followed"
   2675: "Callee floor: a self-call captured in a callee's lambda is not followed"
   2695: "Alias floor: a part floor applies the trigger's own mutator to the container"
   2700: "Alias floor: an argument kept by a call the scan does not count as keeping"
@@ -42,9 +38,9 @@ open_issues:
   3134: String-form instance_eval/class_eval that mutates a cvar is invisible
   3136: A cvar or global that a block only rewrites (map!) keeps its pre-call contents
   3172: Non-local content mutation is missed through an alias, an element receiver, an argument pass, or a def
-  3331: "Callee floor: a hash shape handed to a call on an untyped receiver keeps its shape, lone or in a union"
   3351: "Known limitation: the non-empty-array fact can be stale after a mutation through an unlinked alias"
   3630: "Unique-borrow floor: two call results, a callee default alias and a constant holder keep the argument precise"
+  3646: "MUT floor (ADR-135 option 1b): key-set folds stay after a callee adds or removes a hash key"
 
 # Rules a `withheld(rule)` row may name: the floor that gave up the precise fact.
 withheld_rules:

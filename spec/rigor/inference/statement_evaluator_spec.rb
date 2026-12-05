@@ -334,8 +334,10 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
         expect(x).to eq("str")
         x
       RUBY
-      expect(post.local(:x).members.map { |m| m.respond_to?(:class_name) ? m.class_name : m.value })
-        .to contain_exactly("Array", "str")
+      # Both members stand: the matcher narrows nothing. The String member is no longer the literal, because
+      # `expect(x)` hands `x` to a call nothing answers and a String that is not proven frozen floors there, to
+      # the gradual String (ADR-135 S3 and WD13, #3558).
+      expect(post.local(:x).members.map(&:describe)).to contain_exactly("Array", "Dynamic[String]")
     end
 
     it "leaves the local's type unchanged when the `expect(...)` target is not a bare local" do

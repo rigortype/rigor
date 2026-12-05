@@ -280,18 +280,30 @@ RSpec.describe Rigor::Inference::UnknownStoreWidening do
       expect([floored.required_keys, floored.optional_keys, floored.closed?]).to eq([[:name], [:age], true])
     end
 
-    it "floors an empty closed shape and an open shape to the nominal, as the callee floor does" do
+    def gradual(type) = Rigor::Type::Combinator.dynamic(described_class.callee_block_floor(type))
+
+    it "floors an empty closed shape and an open shape to what the callee floor leaves, gradual at the top" do
       empty = Rigor::Type::Combinator.hash_shape_of({})
       open = Rigor::Type::HashShape.new({ a: c(1) }, extra_keys: :open)
-      expect(floor(empty)).to eq(described_class.callee_block_floor(empty))
-      expect(floor(open)).to eq(described_class.callee_block_floor(open))
-      expect(floor(open)).not_to be_a(Rigor::Type::HashShape)
+      expect(floor(empty)).to eq(gradual(empty))
+      expect(floor(open)).to eq(gradual(open))
+      expect(floor(empty).describe).to eq("Dynamic[Hash[Dynamic[top], Dynamic[top]]]")
     end
 
-    it "floors a tuple to its gradual nominal and a literal String to String, as the callee floor does" do
-      expect(floor(Rigor::Type::Combinator.tuple_of(c(1))).describe).to eq("Array[Dynamic[Integer]]")
-      expect(floor(c("lit")).describe).to eq("String")
-      expect(floor(c("lit"))).to eq(described_class.callee_block_floor(c("lit")))
+    # ADR-135 WD13 — a nominal in place of a value, a size or an emptiness witness is a claim a declared literal or
+    # refined type can refute on correct code; a gradual one can only lose a finding.
+    it "floors a tuple, a literal String and an emptiness witness gradual at the top" do
+      non_empty = Rigor::Type::Combinator.non_empty_array(Rigor::Type::Combinator.nominal_of("Integer"))
+      expect(floor(Rigor::Type::Combinator.tuple_of(c(1))).describe).to eq("Dynamic[Array[Dynamic[Integer]]]")
+      expect(floor(c("lit")).describe).to eq("Dynamic[String]")
+      expect(floor(non_empty)).to be_a(Rigor::Type::Dynamic)
+      expect(floor(Rigor::Type::Combinator.non_empty_string).describe).to eq("Dynamic[String]")
+    end
+
+    it "lets a nominal the union already holds absorb the floor of a literal of its class" do
+      string = Rigor::Type::Combinator.nominal_of("String")
+      expect(floor(Rigor::Type::Combinator.union(string, c("a")))).to eq(string)
+      expect(floor(Rigor::Type::Combinator.union(c("a"), c(nil))).describe).to eq("Dynamic[String]?")
     end
 
     it "is member-wise on a union, the identity on a type that is no carrier, and idempotent" do
@@ -302,6 +314,35 @@ RSpec.describe Rigor::Inference::UnknownStoreWidening do
       [record, union, Rigor::Type::Combinator.tuple_of(c(1)), c("lit")].each do |type|
         expect(floor(floor(type))).to eq(floor(type))
       end
+    end
+  end
+
+  # ADR-135 WD6 and WD11 — what a container proven frozen keeps once code the engine did not model has held it.
+  describe ".frozen_container_floor" do
+    def c(value) = Rigor::Type::Combinator.constant_of(value)
+    def floor(type) = described_class.frozen_container_floor(type)
+
+    it "keeps a tuple's arity and floors each slot that carries a content fact" do
+      tuple = Rigor::Type::Combinator.tuple_of(Rigor::Type::Combinator.tuple_of(c(1)), c("a"), c(2))
+      expect(floor(tuple).describe).to eq("[Dynamic[Array[Dynamic[Integer]]], Dynamic[String], 2]")
+    end
+
+    it "keeps a hash shape's keys and their presence and floors each value" do
+      shape = Rigor::Type::HashShape.new({ k: Rigor::Type::Combinator.tuple_of(c(1)), l: c(2) },
+                                         required_keys: [:k], optional_keys: [:l], extra_keys: :closed)
+      floored = floor(shape)
+      expect(floored.describe).to eq("{ k: Dynamic[Array[Dynamic[Integer]]], ?l: 2 }")
+      expect([floored.required_keys, floored.optional_keys, floored.closed?]).to eq([[:k], [:l], true])
+    end
+
+    it "is the identity where no slot can change, member-wise on a union, and idempotent" do
+      flat = Rigor::Type::Combinator.tuple_of(c(1), c(:a))
+      nested = Rigor::Type::Combinator.tuple_of(Rigor::Type::Combinator.tuple_of(c(1)))
+      expect(floor(flat)).to equal(flat)
+      expect(floor(c("lit"))).to eq(c("lit"))
+      union = Rigor::Type::Combinator.union(nested, c(nil))
+      expect(floor(union)).to eq(Rigor::Type::Combinator.union(floor(nested), c(nil)))
+      expect(floor(floor(nested))).to eq(floor(nested))
     end
   end
 end

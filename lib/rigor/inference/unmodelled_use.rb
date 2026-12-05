@@ -12,10 +12,30 @@ require_relative "unknown_store_widening"
 
 module Rigor
   module Inference
-    # ADR-135 S3, the receiver-call and frame-access part (issues #3541 and #3578) — a local that holds a content
-    # fact and is used by code the engine did not model takes the mutable-value floor
-    # ({UnknownStoreWidening.mutable_value_floor}, ADR-135 WD6):
+    # ADR-135 S3 (issues #3541, #3578 and #3558) — a local that holds a content fact and is used by code the engine
+    # did not model takes the mutable-value floor ({UnknownStoreWidening.mutable_value_floor}, ADR-135 WD6):
     #
+    # - **an argument hand-off that is not a proven borrow** ({.argument_floor}): the local is passed bare, as a
+    #   positional argument, a keyword's value (`k: a`, `a:`), a splat (`*a`, `**a`) or a block-pass (`&a`), to a
+    #   call, a `super` or a `yield`. Two hand-offs are borrows and floor nothing here:
+    #   - one the callee census owns: the call resolves to project definitions, or is one of the sinks the census
+    #     reads as writing every argument ({StatementEvaluator#hand_off_census_owned?}). The census floors what the
+    #     definitions write, and a callee that only keeps its argument is ADR-135 S5's;
+    #   - an argument of a method Ruby's own signatures declare on a value class ({VALUE_CLASSES}: the four
+    #     containers and the immutable scalars) that the project does not redefine and that does not keep its
+    #     argument ({KEEPERS}): `a.concat(b)`, `h.merge(o)`, `names.include?(a)`.
+    #
+    #   Everything else escapes: a call on an untyped receiver, `X.new(a)`, an implicit-self call nothing answers,
+    #   a call on a typed receiver the census does not follow, a method only a signature answers (`puts a`,
+    #   `JSON.generate(a)`: a signature says what a method returns, not what it does to its argument), and an
+    #   argument a core container keeps (`out << a`). A probe (`dump_type(a)`, `assert_type(t, a)`) is no use.
+    #   A local proven frozen ({FrozenLocal}, WD11) keeps what the proof covers: a frozen String everything, a
+    #   frozen container its arity and keys, with each slot floored ({UnknownStoreWidening.frozen_container_floor}).
+    #   A tuple or hash shape handed on as a splat (`*a`, `**h`) is copied by the call, so it floors the same way.
+    #   A refinement the statement itself puts on the local (an assertion signature's
+    #   `value is non-empty-string`, the literal `expect(x).to eq("a")` narrows `x` to) is what a call established on
+    #   return, and is kept, unless the statement writes the local, reads it ahead of the hand-off or hands it on in
+    #   a block;
     # - **a receiver call nothing models** ({.receiver_floor}): the receiver is a local, the call is written plainly,
     #   through a literal `send` / `public_send` / `__send__` (`a.send(:frob!)`), or as an attribute write
     #   (`a.zz += 1`, `a.zz ||= 1`, `a.zz, b = 1, 2`), and the selector is
@@ -53,16 +73,18 @@ module Rigor
     #
     # Two things it floors that it need not, both a loss of precision only. A local the statement itself rebinds
     # after the call (`a = [a.frob!.size, 2]`) floors, because the pass reads the frame after the statement. A
-    # frozen receiver floors too, a String under `# frozen_string_literal: true` included: the frozen proof is
-    # ADR-135 S3's (WD11).
+    # frozen receiver floors too, a String under `# frozen_string_literal: true` included: the frozen proof
+    # ({FrozenLocal}, WD11) is read at an argument hand-off only.
     #
     # Not covered: a later operand of the same statement, which still reads the fact from before the call
-    # (`puts(a.frob!, a.last.bytesize)`), since the evaluator types the operands of a call from one scope and the
-    # floor lands after the statement (#3558: it needs the scope threaded through operand typing); a method put on
-    # the core class by a string `class_eval` or by a `Module.new { def … }` given to
-    # `prepend` or `include` (#3654); a `Binding` kept in an instance variable or returned and used by another
-    # method, a frame write that rebinds a local to a value of another class, a use in a loop or block body read
-    # before it on a later iteration, and the argument hand-off (ADR-135 S3, #3558).
+    # (`puts(a.frob!, a.last.bytesize)`, `[o.keep(a), a.last.bytesize]`), since the evaluator types the operands of
+    # a call from one scope and the floor lands after the statement (#3683: it needs the scope threaded through
+    # operand typing); a method put on the core class by a string `class_eval` or by a `Module.new { def … }` given
+    # to `prepend` or `include` (#3654); a `Binding` kept in an instance variable or returned and used by another
+    # method, a frame write that rebinds a local to a value of another class, and a use in a loop or block body read
+    # before it on a later iteration. An argument that is not the bare local (`o.keep([a])`, `o.keep(a.first)`,
+    # `o.keep(k: { v: a })`) and a local stored or returned are the remaining positions of ADR-135 S4a, and so is a
+    # local a resolved callee keeps without writing (S5).
     module UnmodelledUse
       STRING_EVALS = %i[instance_eval class_eval module_eval].to_set.freeze
       FRAME_NAME_CALLS = %i[local_variable_get local_variable_set].to_set.freeze
@@ -91,24 +113,29 @@ module Rigor
       # `def a.m` and `class << a`, which also open a frame of their own.
       PER_OBJECT_DEFINITIONS = Set[Prism::DefNode, Prism::SingletonClassNode].freeze
       NO_ARGUMENTS = [].freeze
+      # The nodes that hand arguments to other code: a call, and a `super` or `yield` with an argument list.
+      HAND_OFFS = Set[Prism::CallNode, Prism::SuperNode, Prism::YieldNode].freeze
       private_constant :STRING_EVALS, :FRAME_NAME_CALLS, :ANSWERED, :UNANSWERED, :DEFINED, :BINDING_READERS,
-                       :PER_OBJECT_DEFINERS,
-                       :NAME_LITERALS, :CLOSURES, :FLOW_NODES, :ATTRIBUTE_WRITES, :PER_OBJECT_DEFINITIONS, :NO_ARGUMENTS
+                       :PER_OBJECT_DEFINERS, :NAME_LITERALS, :CLOSURES, :FLOW_NODES, :ATTRIBUTE_WRITES,
+                       :PER_OBJECT_DEFINITIONS, :NO_ARGUMENTS, :HAND_OFFS
 
       module_function
 
-      # `scope` after `call_node`, with the receiver local and every local of the frame floored where the call is an
-      # unmodelled use of them.
-      def floor(call_node, scope)
+      # `scope` after `call_node`, with the receiver local, the argument locals and every local of the frame floored
+      # where the call is an unmodelled use of them. `evaluator` is the one running the call: its callee census
+      # says which hand-offs it owns. `before` is the scope the call was entered with.
+      def floor(call_node, scope, evaluator, before)
+        scope = argument_floor(call_node, scope, 0, evaluator, before, call_node)
         frame_floor(call_node, receiver_floor(call_node.receiver, sent_selector(call_node), scope, 0))
       end
 
       # `scope` after the statement `node`, with each local floored that a call anywhere in it uses unmodelled.
+      # `evaluator` is the one that ran the statement and `before` the scope it ran from.
       #
       # Nothing floors in a frame no local of which holds a content fact, so such a statement is not walked: the
       # walk runs once per statement the evaluator runs.
-      def after_statement(node, scope)
-        content_local?(scope) ? sweep(node, scope, 0, true) : scope
+      def after_statement(node, scope, evaluator, before)
+        content_local?(scope) ? sweep(node, scope, 0, true, evaluator, before, node) : scope
       end
 
       # Whether a local of the frame holds a literal shape. No early exit: a `return` out of the block allocates.
@@ -125,11 +152,15 @@ module Rigor
       # interpolation, a write's value, a closure's body) the evaluator may type the node as a value and drop what
       # its branches did to the scope, so every statement list there is entered. A `def` body has a frame of its
       # own and is not entered. A class or module body in a closure is: a read there names its own locals, which
-      # the depth test in {.receiver_floor} keeps out of this frame.
-      def sweep(node, scope, nesting, flowing)
+      # the depth test in {.receiver_floor} keeps out of this frame. `statement` is the node the walk started from,
+      # which {.argument_floor} reads for a write of a handed-on local.
+      def sweep(node, scope, nesting, flowing, evaluator, before, statement)
         klass = node.class
-        if klass == Prism::CallNode
-          scope = frame_floor(node, receiver_floor(node.receiver, sent_selector(node), scope, nesting))
+        if HAND_OFFS.include?(klass)
+          scope = argument_floor(node, scope, nesting, evaluator, before, statement)
+          if klass == Prism::CallNode
+            scope = frame_floor(node, receiver_floor(node.receiver, sent_selector(node), scope, nesting))
+          end
         elsif ATTRIBUTE_WRITES.include?(klass)
           scope = attribute_write_floor(node, scope, nesting)
         elsif PER_OBJECT_DEFINITIONS.include?(klass)
@@ -139,7 +170,9 @@ module Rigor
         nesting += 1 if CLOSURES.include?(klass)
         flowing &&= FLOW_NODES.include?(klass)
         node.rigor_each_child do |child|
-          scope = sweep(child, scope, nesting, flowing) unless flowing && child.instance_of?(Prism::StatementsNode)
+          unless flowing && child.instance_of?(Prism::StatementsNode)
+            scope = sweep(child, scope, nesting, flowing, evaluator, before, statement)
+          end
         end
         scope
       end
@@ -338,7 +371,10 @@ module Rigor
       end
 
       def floor_local(scope, name, type)
-        floored = UnknownStoreWidening.mutable_value_floor(type)
+        rebind_floored(scope, name, type, UnknownStoreWidening.mutable_value_floor(type))
+      end
+
+      def rebind_floored(scope, name, type, floored)
         return scope if floored == type
 
         MutationRejoin.rebind(scope, :with_mutated_local, name, floored, pre_state: type, kind: :local)
@@ -346,3 +382,5 @@ module Rigor
     end
   end
 end
+
+require_relative "unmodelled_use/argument_hand_off"

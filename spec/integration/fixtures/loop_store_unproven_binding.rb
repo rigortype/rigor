@@ -20,7 +20,7 @@ while i < 3
   c = 5 if i.odd?
   i += 1
 end
-assert_type("Array[Integer | String | nil]", guarded)
+assert_type("Array[Dynamic[String] | Integer | String | nil]", guarded)
 
 unless_nil = []
 i = 0
@@ -30,7 +30,7 @@ while i < 3
   c = 5 if i.odd?
   i += 1
 end
-assert_type("Array[Integer | String | nil]", unless_nil)
+assert_type("Array[Dynamic[String] | Integer | String | nil]", unless_nil)
 
 matched = []
 i = 0
@@ -43,7 +43,7 @@ while i < 3
   c = 5 if i.odd?
   i += 1
 end
-assert_type("Array[Integer | String | nil]", matched)
+assert_type("Array[Dynamic[String] | Integer | String | nil]", matched)
 
 # a `begin … end while` body
 post_test = []
@@ -54,7 +54,7 @@ begin
   c = 5 if i.odd?
   i += 1
 end while i < 3
-assert_type("Array[Integer | String | nil]", post_test)
+assert_type("Array[Dynamic[String] | Integer | String | nil]", post_test)
 
 # `until`
 negated = []
@@ -65,7 +65,7 @@ until i >= 3
   c = 5 if i.odd?
   i += 1
 end
-assert_type("Array[Integer | String | nil]", negated)
+assert_type("Array[Dynamic[String] | Integer | String | nil]", negated)
 
 # `[5, "x", "x"]`
 front = []
@@ -76,7 +76,7 @@ while i < 3
   c = 5 if i.odd?
   i += 1
 end
-assert_type("Array[Integer | String | nil]", front)
+assert_type("Array[Dynamic[String] | Integer | String | nil]", front)
 
 # `["x", "x", "x", "x", 5, 5]`
 twice = []
@@ -87,7 +87,7 @@ while i < 3
   c = 5 if i.odd?
   i += 1
 end
-assert_type("Array[Integer | String | nil]", twice)
+assert_type("Array[Dynamic[String] | Integer | String | nil]", twice)
 
 slotted = []
 i = 0
@@ -97,7 +97,7 @@ while i < 3
   c = 5 if i.odd?
   i += 1
 end
-assert_type("Array[Integer | String | nil]", slotted)
+assert_type("Array[Dynamic[String] | Integer | String | nil]", slotted)
 
 # `{"x" => 1, 5 => 2}`
 keys = {}
@@ -108,7 +108,7 @@ while i < 3
   c = 5 if i.odd?
   i += 1
 end
-assert_type("Hash[Integer | String | nil, Integer]", keys)
+assert_type("Hash[Dynamic[String] | Integer | String | nil, Integer]", keys)
 
 # `{"x" => 0, 5 => 2}`
 defaults = {}
@@ -119,7 +119,7 @@ while i < 3
   c = 5 if i.odd?
   i += 1
 end
-assert_type("Hash[Integer | String | nil, Dynamic[top]]", defaults)
+assert_type("Hash[Dynamic[String] | Integer | String | nil, Dynamic[top]]", defaults)
 
 # the store in an inner loop
 inner = []
@@ -134,7 +134,7 @@ while i < 3
   c = 5 if i.odd?
   i += 1
 end
-assert_type("Array[Integer | String | nil]", inner)
+assert_type("Array[Dynamic[String] | Integer | String | nil]", inner)
 
 # a multiple assignment is not an assignment the store is known to follow
 multi = []
@@ -145,7 +145,7 @@ while i < 3
   c = 5 if i.odd?
   i += 1
 end
-assert_type("Array[Integer | String | nil]", multi)
+assert_type("Array[Dynamic[String] | Integer | String | nil]", multi)
 
 # `c ||= "x"` keeps what an earlier iteration left: `["x", 5, 5]`
 kept = []
@@ -156,7 +156,7 @@ while i < 3
   c = 5
   i += 1
 end
-assert_type("Array[Integer | String | nil]", kept)
+assert_type("Array[Dynamic[String] | Integer | String | nil]", kept)
 
 # === A store in a body that runs later. The proc is made on the first
 # iteration and called after `s = 9`: Ruby leaves `[9, 9]`.
@@ -213,7 +213,7 @@ while i < 2
   [1, 2].each { in_each << s; s = 5 }
   i += 1
 end
-assert_type("Array[Integer | String | nil]", in_each)
+assert_type("Array[Dynamic[String] | Integer | nil]", in_each)
 
 in_for = []
 i = 0
@@ -225,7 +225,7 @@ while i < 2
   end
   i += 1
 end
-assert_type("Array[Integer | String | nil]", in_for)
+assert_type("Array[Dynamic[String] | Integer | String | nil]", in_for)
 
 # === A store in a rescue or `ensure` clause, which runs from any point of
 # the body it guards: `["s", "s", :t]`. The spec beside this fixture
@@ -295,7 +295,7 @@ while i < 2
   via_arrow << s
   i += 1
 end
-assert_type("Array[Dynamic[top] | String]", via_arrow)
+assert_type("Array[Dynamic[String] | Dynamic[top] | String]", via_arrow)
 
 via_proc = []
 i = 0
@@ -307,7 +307,7 @@ while i < 2
   via_proc << s
   i += 1
 end
-assert_type("Array[Dynamic[top] | String]", via_proc)
+assert_type("Array[Dynamic[String] | Dynamic[top] | String]", via_proc)
 
 via_lambda = []
 i = 0
@@ -319,7 +319,7 @@ while i < 2
   via_lambda << s
   i += 1
 end
-assert_type("Array[Dynamic[top] | String]", via_lambda)
+assert_type("Array[Dynamic[String] | Dynamic[top] | String]", via_lambda)
 
 via_method = []
 i = 0
@@ -332,7 +332,7 @@ while i < 2
   via_method << s
   i += 1
 end
-assert_type("Array[Dynamic[top] | String]", via_method)
+assert_type("Array[Dynamic[String] | Dynamic[top] | String]", via_method)
 
 # made in the loop body ahead of the assignment, writing `nil`: `[nil, nil]`
 cleared_proc = []
@@ -345,7 +345,7 @@ while i < 2
   cleared_proc << s
   i += 1
 end
-assert_type("Array[String?]", cleared_proc)
+assert_type("Array[Dynamic[String] | String | nil]", cleared_proc)
 
 cleared_arrow = []
 i = 0
@@ -357,7 +357,7 @@ while i < 2
   cleared_arrow << s
   i += 1
 end
-assert_type("Array[String?]", cleared_arrow)
+assert_type("Array[Dynamic[String] | String | nil]", cleared_arrow)
 
 cleared_lambda = []
 i = 0
@@ -369,7 +369,7 @@ while i < 2
   cleared_lambda << s
   i += 1
 end
-assert_type("Array[String?]", cleared_lambda)
+assert_type("Array[Dynamic[String] | String | nil]", cleared_lambda)
 
 cleared_new = []
 i = 0
@@ -381,7 +381,7 @@ while i < 2
   cleared_new << s
   i += 1
 end
-assert_type("Array[String?]", cleared_new)
+assert_type("Array[Dynamic[String] | String | nil]", cleared_new)
 
 cleared_singleton = []
 i = 0
@@ -420,7 +420,7 @@ while i < 2
   renumbered << s
   i += 1
 end
-assert_type("Array[Integer | String]", renumbered)
+assert_type("Array[Dynamic[String] | Integer | String]", renumbered)
 
 # the other write forms; none changes what is stored here except the last
 # two, which store `nil`: `["a", "a"]`, `["ab", "ab"]`, `[nil, nil]` twice
@@ -434,7 +434,7 @@ while i < 2
   or_written << s1
   i += 1
 end
-assert_type("Array[String?]", or_written)
+assert_type("Array[Dynamic[String] | String | nil]", or_written)
 
 appended = []
 i = 0
@@ -446,7 +446,7 @@ while i < 2
   appended << s2
   i += 1
 end
-assert_type("Array[String?]", appended)
+assert_type("Array[Dynamic[String] | String | nil]", appended)
 
 and_written = []
 i = 0
@@ -458,7 +458,7 @@ while i < 2
   and_written << s3
   i += 1
 end
-assert_type("Array[String?]", and_written)
+assert_type("Array[Dynamic[String] | String | nil]", and_written)
 
 spread = []
 i = 0
@@ -470,7 +470,7 @@ while i < 2
   spread << s4
   i += 1
 end
-assert_type("Array[String?]", spread)
+assert_type("Array[Dynamic[String] | String | nil]", spread)
 
 # a closure in a parameter default writes the parameter: `[nil, nil]`, which
 # the untyped parameter's `Dynamic[top]` arm stands for
@@ -483,7 +483,7 @@ def loop_store_default_closure(held = nil, clear = proc { held = nil })
     cleared << held
     i += 1
   end
-  assert_type("Array[Dynamic[top] | String]", cleared)
+  assert_type("Array[Dynamic[String] | Dynamic[top] | String]", cleared)
   cleared
 end
 
@@ -502,7 +502,7 @@ while i < 2
   own << u
   i += 1
 end
-assert_type("Array[Dynamic[top] | String | nil]", own)
+assert_type("Array[Dynamic[String] | Dynamic[top] | nil]", own)
 
 mine = []
 i = 0
@@ -516,4 +516,4 @@ while i < 2
   mine << u
   i += 1
 end
-assert_type("Array[Dynamic[top] | String | nil]", mine)
+assert_type("Array[Dynamic[String] | Dynamic[top] | String | nil]", mine)

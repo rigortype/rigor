@@ -21,8 +21,8 @@
       # skill (flake.nix is Step 1).
       mkRuby = pkgs:
         (pkgs.mkRuby {
-          version = pkgs.mkRubyVersion "4" "0" "5" "";
-          hash = "sha256-fWFJB5pj+K4dMmyfplxgGbotwxVerns5FZgXkRyIlY4=";
+          version = pkgs.mkRubyVersion "4" "0" "10" "";
+          hash = "sha256-tT7vM3H6XT47dDQO3NAV8G1diFOWjU5TmlJk/OQe2fE=";
           cargoHash = "sha256-z7NwWc4TaR042hNx0xgRkh/BQEpEJtE53cfrN0qNiE0=";
         }).override {
           docSupport = false;

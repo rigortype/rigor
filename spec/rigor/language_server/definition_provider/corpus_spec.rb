@@ -45,13 +45,15 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Corpus do
       reopened = { "a.rb" => "class Tag\n  def render = 1\nend\n",
                    "b.rb" => "Tag.class_eval do\n  def render = 1\nend\n",
                    "c.rb" => "Fake = Class.new(Tag) do\n  def render = 1\nend\n",
-                   "d.rb" => "class Fake < Tag\n  define_method(NAME) { 1 }\nend\n" }
+                   "d.rb" => "class Fake < Tag\n  define_method(NAME) { 1 }\nend\n",
+                   "e.rb" => "register(Class.new(Tag) { def render = 1 })\n",
+                   "f.rb" => "Fake = Class.new(Tag)\nclass Deeper < Fake\n  def render = 1\nend\n" }
 
       expect(reopened.map do |name, source|
         FileUtils.rm_rf(Dir.glob(File.join(root, "*")))
         write("test/#{name}", source)
         corpus.open?(:render, ["Tag"])
-      end).to eq([true, true, true, true])
+      end).to eq([true] * 6)
     end
 
     it "joins a class that includes a holder module" do
@@ -80,6 +82,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Corpus do
       write("bin/notes.txt", subclass)
       write("bin/plain", subclass)
 
+      write(".hidden/tag.rb", subclass)
       expect(corpus(fold: [lib]).open?(:render, ["Tag"])).to be(false)
       %w[lib/tasks/tag.rake Rakefile bin/tool].each do |name|
         path = write(name, name == "bin/tool" ? "#!/usr/bin/env ruby\n#{subclass}" : subclass)

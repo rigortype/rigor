@@ -23,8 +23,10 @@ RSpec.describe Rigor::LanguageServer::CorpusCache do
   it "computes a file's facts once while it is unchanged, and again when its bytes change" do
     path = File.join(dir, "a.rb")
     File.write(path, "one")
+    allow(File).to receive(:read).and_call_original
 
     expect([facts(path), facts(path)]).to eq(%w[ONE ONE])
+    expect(File).to have_received(:read).with(path).once
     File.write(path, "two!")
     expect(facts(path)).to eq("TWO!")
     expect(reads).to eq(%w[one two!])

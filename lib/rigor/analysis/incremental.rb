@@ -266,7 +266,8 @@ module Rigor
                           Scope::DiscoveryIndex::ENVELOPE_COMPUTED_DEFINER_KIND,
                           Scope::DiscoveryIndex::ENVELOPE_HOOK_EXTEND_KIND,
                           Scope::DiscoveryIndex::ENVELOPE_SAME_CLASS_KIND,
-                          Scope::DiscoveryIndex::ENVELOPE_SINGLETON_PREPEND_KIND].freeze
+                          Scope::DiscoveryIndex::ENVELOPE_SINGLETON_PREPEND_KIND,
+                          Scope::DiscoveryIndex::ENVELOPE_CLASS_MIXED_VIA_KIND].freeze
       private_constant :ENTRY_MARK_KINDS
 
       # Issue #1661 — the names of the classes and modules whose unpositioned mixin edges

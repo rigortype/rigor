@@ -74,6 +74,7 @@ require_relative "scope_indexer/alias_def_nodes"
 require_relative "scope_indexer/declaration_artifacts"
 require_relative "scope_indexer/mixin_effects"
 require_relative "scope_indexer/object_extension_marks"
+require_relative "scope_indexer/class_mixin_marks"
 require_relative "scope_indexer/mixin_tables"
 require_relative "scope_indexer/census_scope"
 require_relative "scope_indexer/class_ivar_index"
@@ -1450,6 +1451,7 @@ module Rigor
              Prism::ConstantPathOrWriteNode
           record_meta_superclass(node, qualified_prefix, def_owner_prefix, methods_acc.at(node))
           record_struct_same_class(node, qualified_prefix, def_owner_prefix, methods_acc.at(node))
+          ClassMixinMarks.record_constant_alias(node, qualified_prefix, methods_acc.at(node))
           if (split = DeclarationWalk::Rules.meta_new_block_split(node, qualified_prefix, def_owner_prefix,
                                                                   singleton_cref))
             enclosing, body, body_self = split
@@ -1973,6 +1975,7 @@ module Rigor
           end
           next unless node.is_a?(Prism::CallNode)
 
+          ClassMixinMarks.record_def_body(def_node, side, node, qualified_prefix, tables)
           if node.name == :extend
             record_object_extension(node, qualified_prefix, tables)
           elsif SURFACE_EVAL_CALLS.include?(node.name) || SURFACE_NAMING_CALLS.include?(node.name)
@@ -5401,6 +5404,7 @@ module Rigor
       def record_surface_evidence(node, qualified_prefix, tables)
         receiver = node.receiver
         ObjectExtensionMarks.record(node, qualified_prefix, tables) if ObjectExtensionMarks.receiver?(receiver)
+        ClassMixinMarks.record(node, qualified_prefix, tables)
         if receiver.nil? || receiver.is_a?(Prism::SelfNode)
           record_self_surface_evidence(node, qualified_prefix, tables)
         elsif receiver.is_a?(Prism::ConstantReadNode) || receiver.is_a?(Prism::ConstantPathNode)

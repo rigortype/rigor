@@ -134,6 +134,7 @@ module ReflectiveSpellingRatchet
     "rigor/reflection/local_binding/reflective_spelling.rb#CODE_EVALUATORS" => [{ role: 2 }, nil],
     "rigor/scope.rb#record_cross_file_method" => [{ reader: 1 }, DEPENDENCY_KIND],
     "rigor/scope.rb#record_discovered_miss" => [{ reader: 1 }, DEPENDENCY_KIND],
+    "rigor/scope/resolution_chain/class_mixed.rb#records?" => [{ reader: 1 }, DEPENDENCY_KIND],
     "rigor/scope/resolution_chain/relevance.rb#project_clean?" => [{ reader: 1 }, DEPENDENCY_KIND],
     "rigor/scope/resolution_chain/relevance.rb#replay" => [{ reader: 2 }, DEPENDENCY_KIND],
     "rigor/sig_gen/generator.rb#SEND_NAMES" => [{ sender: 3 }, nil],

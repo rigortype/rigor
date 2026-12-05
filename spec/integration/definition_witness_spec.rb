@@ -298,7 +298,7 @@ RSpec.describe "definition witness (owner level)" do
     it "holds exactly the reviewed residuals" do
       residual = DefinitionWitnessFixtures::ALL.select { |candidate| candidate.expect == :residual }
       closed, listed = residual.partition { |candidate| definers(candidate).closed? }
-      expect(closed.map(&:id)).to eq(%w[r3b mp extend_by_send extend_with_a_variable singleton_class_include
+      expect(closed.map(&:id)).to eq(%w[r3b mp extend_by_send extend_with_a_variable
                                         prepend_in_an_iterator lexical_shadow removal_on_a_local
                                         removal_through_const_get removal_through_self_class attr_reader_on_a_local
                                         mixin_by_an_extended_macro
@@ -311,6 +311,7 @@ RSpec.describe "definition witness (owner level)" do
                                         attr_reader_splat computed_alias_method def_delegators_splat
                                         singleton_define_method_in_an_iterator singleton_attr_reader_splat
                                         string_class_eval extend_at_top_level extend_in_a_class_body
+                                        singleton_class_include
                                         singleton_def_at_top_level delegate_in_a_class_body
                                         hook_from_a_string_class_eval included_hook_from_a_string_class_eval
                                         extended_module_defines_in_an_iterator extended_module_string_class_eval

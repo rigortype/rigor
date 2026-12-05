@@ -1,0 +1,195 @@
+# frozen_string_literal: true
+
+module Rigor
+  class Scope
+    class ResolutionChain
+      # Issue #3581 — the `:class_mixed` mark every chain carries while some `include` or `prepend` outside a hook mixes
+      # a module into a class or module no table names (`Inference::ScopeIndexer::ClassMixinMarks`): a receiver that
+      # is no constant and no lexical `self` (`k = Page; k.prepend(Loud)`), or a constant a write may bind to another
+      # class (`K = Page; K.prepend(Loud)`). The call may have put the module ahead of any chain's own definers, so the
+      # mark lists each such module: one the project declares with `module`, or one RBS declares as a module
+      # (`Enumerable`). A marked name that is neither (a class, a library constant RBS does not know) is not listed: a
+      # class cannot be mixed in, and nothing names what an unknown library module defines.
+      #
+      # The mark is discharged for a name by {.compute} (which {Relevance.compute} hands it), not by the listed-mark
+      # rule: a name stands unless a listed module, or an entry of its own instance chain, defines it by a project
+      # record (a `def`, an existence row, a recorded visibility; a concern's `class_methods` block is recorded on the
+      # concern itself) or by RBS. An entry that may put names on the class it is mixed into beyond its own methods
+      # answers every name ({.every_name?}): one with any mixin hook, a module macro or a body call, or a rewritten or
+      # open surface (a computed definer or a string eval of its body leaves the `<dynamic>` mark). An
+      # external entry is read through the project module it names, if the project declares one, and otherwise
+      # through RBS; one RBS does not know either answers every name. A `method_missing` adds no name (it answers only
+      # names nothing defines). So `k = Page; k.prepend(Loud)` declines `greet`, which `Loud` defines, on every chain,
+      # and no other name while `Loud` has none of those spots.
+      #
+      # It is not an order mark ({HOOK_MARK_KINDS}): a reader that does not decline keeps the chain's order. The
+      # candidate-set read (the declining {ResolutionChain#settle}) and the class-side typing read ({.open?}) narrow
+      # it per name.
+      module ClassMixed
+        KIND = :class_mixed
+        # The dependency key a read files ({ResolutionChain#record_beyond}, {.open?}) and
+        # `IncrementalSession#mark_affected` fires when the project's set of marked modules may have moved.
+        KEY = "<class-mixed>"
+
+        OPEN_MARKS = [DiscoveryIndex::ENVELOPE_OPEN_NAMES_MARK, DiscoveryIndex::ENVELOPE_OPEN_INSTANCE_NAMES_MARK,
+                      DiscoveryIndex::ENVELOPE_OPEN_SINGLETON_NAMES_MARK].freeze
+        # The entry kinds that say a module may put names on a class that mixes it in beyond its own methods: a module
+        # macro, a class-body call or a hook-block body call.
+        EVERY_KINDS = [DiscoveryIndex::ENVELOPE_COMPUTED_DEFINER_KIND, DiscoveryIndex::ENVELOPE_BODY_CALL_KIND,
+                       DiscoveryIndex::ENVELOPE_HOOK_BODY_CALL_KIND].freeze
+        private_constant :OPEN_MARKS, :EVERY_KINDS
+
+        module_function
+
+        # A linearisation (`Builder#lin_for`'s `[entries, starts, classes, forks, marks, retro_ok]`) with the {.mark}
+        # among its marks.
+        def marked(lin, scope, bucket)
+          mixed = mark(scope, bucket)
+          return lin if mixed.nil?
+
+          lin.dup.tap { |copy| copy[4] = (copy[4] | [mixed]).freeze }
+        end
+
+        # The {Mark}, one per discovery index and flavor, or nil when nothing is listed.
+        def mark(scope, bucket) = bucket.fetch(:class_mixed) { bucket[:class_mixed] = build(scope) }
+
+        # Whether the `:class_mixed` mark on `chain` is not discharged for `name`: a reader that walks the chain itself
+        # rather than settling it (the class-side typing read, `CallLadder::ProjectSingleton`) asks this. It files the
+        # {KEY}, whichever way it answers.
+        def open?(scope, chain, name)
+          if Analysis::DependencyRecorder.active?
+            Analysis::DependencyRecorder.file_chain_once(chain, :class_mixed, scope.discovery) do
+              Analysis::DependencyRecorder.read_name(:mark, KEY)
+            end
+          end
+          mark = chain.class_mixed_mark
+          !mark.nil? && !Relevance.discharged?(scope, chain, mark, name)
+        end
+
+        # `[verdict, edges]` for {Relevance}: the verdict is true (discharged) when no listed module's closure defines
+        # `name`. The edges are those {Relevance.replay} files: `defines:<name>`, which fires when any module starts
+        # or stops defining it (a listed module's first `def` included), and per tested project entry its class edge
+        # and the negative method edge `Owner#name`, per tested external the negative class edge on its last segment.
+        def compute(scope, flavor, mark, name)
+          edges = [[:defines, name.to_s]]
+          seen = {}
+          answered = mark.listed.any? { |owner| module_answers?(scope, flavor, owner, name, edges, seen) }
+          [!answered, edges.uniq.freeze]
+        end
+
+        # A module the chain resolver admits is read through its instance chain; one it does not (a module with no
+        # method and no mixin of its own: `module Consts; X = 1; end`) through its own entries and RBS. `seen` stops a
+        # module read twice (listed twice, or reached again as an external entry the project declares).
+        def module_answers?(scope, flavor, owner, name, edges, seen)
+          return false if seen.key?(owner)
+
+          seen[owner] = true
+          unless resolver_admits?(scope, flavor, owner)
+            return entry_answers?(scope, flavor, owner, name, edges) ||
+                   rbs_answers?(scope, [owner], owner, name, edges)
+          end
+
+          ResolutionChain.for(scope, owner, :instance, flavor).entries.any? do |entry|
+            next entry_answers?(scope, flavor, entry.name, name, edges) unless entry.external?
+
+            declared = entry.candidates.select { |each| declared_module?(scope, each) }
+            next rbs_answers?(scope, entry.candidates, entry.raw.to_s, name, edges, unknown: true) if declared.empty?
+
+            declared.any? { |each| module_answers?(scope, flavor, each, name, edges, seen) }
+          end
+        end
+
+        def resolver_admits?(scope, flavor, owner) = ResolutionChain.resolver_for(scope, flavor).project_name?(owner)
+
+        # Whether the project entry `owner` defines `name` on a class that mixes it in: by its own records, or because
+        # it may put every name there ({.every_name?}).
+        def entry_answers?(scope, flavor, owner, name, edges)
+          records?(scope, owner, name, edges) || every_name?(scope, flavor, owner)
+        end
+
+        def declared_module?(scope, name)
+          scope.discovered_parameter_envelopes[name]&.key?(DiscoveryIndex::ENVELOPE_MODULE_MARK) || false
+        end
+
+        # Whether a project entry may put every name on a class that mixes it in: a module macro or a body call
+        # ({EVERY_KINDS}); a rewritten or open surface, which a computed definer or a string eval of its body leaves;
+        # or a mixin hook ({DiscoveryIndex::MIXIN_HOOK_NAMES}) on its singleton, however it is defined (`def
+        # self.included`, `def Loud.included`, `define_singleton_method(:included) { … }`, a `def` in a
+        # `singleton_class.class_eval` block, or the instance `included` of a module it extends), as the singleton
+        # tables answer it or, for a hook defined from outside the module's body, as its own bucket's `[:singleton,
+        # hook]` or object-singleton entry records it. Memoised per entry in the flavor's bucket.
+        def every_name?(scope, flavor, owner)
+          memo = (ResolutionChain.send(:flavor_bucket, scope.discovery, flavor)[:class_mixed_every] ||= {})
+          memo.fetch(owner) { memo[owner] = read_every(scope, owner, scope.discovered_parameter_envelopes[owner]) }
+        end
+
+        def read_every(scope, owner, bucket)
+          return true if bucket&.each_key&.any? { |key| key.is_a?(Array) && EVERY_KINDS.include?(key.first) }
+          return true if !bucket.nil? && open_surface?(bucket)
+
+          DiscoveryIndex::MIXIN_HOOK_NAMES.any? do |hook|
+            scope.discovered_method?(owner, hook, :singleton) ||
+              (!bucket.nil? && (bucket.key?([:singleton, hook]) ||
+                                bucket.key?([DiscoveryIndex::ENVELOPE_OBJECT_SINGLETON_KIND, hook])))
+          end
+        end
+
+        def open_surface?(bucket)
+          DiscoveryIndex.rewritten_surface?(bucket) || OPEN_MARKS.any? { |mark| bucket.key?(mark) }
+        end
+
+        def records?(scope, owner, name, edges)
+          edges << [:class, owner] << [:method, "#{owner}##{name}"]
+          !scope.user_def_for(owner, name).nil? || !scope.singleton_def_for(owner, name).nil? ||
+            scope.discovered_method?(owner, name, :instance) || scope.discovered_method?(owner, name, :singleton) ||
+            !scope.discovered_method_visibility(owner, name).nil?
+        end
+
+        # Whether RBS declares `name` on a module or class of `candidates` it knows. When it knows none of them (or the
+        # read raises), `unknown`: true for an entry of a listed module's chain, which may define any name.
+        def rbs_answers?(scope, candidates, raw, name, edges, unknown: false)
+          edges << [:external, raw.split("::").last]
+          known = candidates.select { |candidate| Rigor::Reflection.rbs_class_known?(candidate, scope: scope) }
+          return unknown if known.empty?
+
+          known.any? { |candidate| !Rigor::Reflection.instance_method_definition(candidate, name, scope: scope).nil? }
+        rescue StandardError
+          unknown
+        end
+
+        def build(scope)
+          envelopes = scope.discovered_parameter_envelopes
+          listed = []
+          envelopes.each do |owner, entries|
+            next unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK) || aliased_via?(envelopes, entries)
+            next unless entries.key?(DiscoveryIndex::ENVELOPE_MODULE_MARK) || rbs_module?(scope, owner)
+
+            listed << owner
+          end
+          listed.empty? ? nil : Mark.new(node: nil, kind: KIND, listed: listed.sort!.freeze, multi_file: false)
+        end
+
+        # Whether a constant receiver that mixed the module in is a constant a write may bind to another class
+        # (`K = Page`, {DiscoveryIndex::ENVELOPE_CONSTANT_ALIAS_MARK}).
+        def aliased_via?(envelopes, entries)
+          return false unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_VIA_MARK)
+
+          entries.each_key.any? do |key|
+            key.is_a?(Array) && key.first == DiscoveryIndex::ENVELOPE_CLASS_MIXED_VIA_KIND &&
+              envelopes[key[1]]&.key?(DiscoveryIndex::ENVELOPE_CONSTANT_ALIAS_MARK)
+          end
+        end
+
+        def rbs_module?(scope, owner)
+          scope.environment&.rbs_module?(owner) || false
+        rescue StandardError
+          false
+        end
+
+        private_class_method :build, :aliased_via?, :rbs_module?, :module_answers?, :resolver_admits?,
+                             :entry_answers?, :declared_module?, :every_name?, :read_every, :open_surface?, :records?,
+                             :rbs_answers?
+      end
+    end
+  end
+end

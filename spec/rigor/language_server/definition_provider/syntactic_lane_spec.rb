@@ -396,11 +396,12 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       own = "#{loud}#{base}class Base\n  def initialize = extend(L)\nend\n"
 
       expect([own, subclassed, rooted].map { |source| ask(source, "greet", nth: 2) }).to all(eq(:unknown_self))
-      expect(ask(subclassed, "greet", nth: 4)).to eq(["a.rb:10"])
+      # The unrelated class answers; the object-extension taint lists the extended module beside its def.
+      expect(ask(subclassed, "greet", nth: 4)).to eq(["a.rb:2", "a.rb:10"])
       # A module RBS knows, and a project module named under the nesting it is read in, are placed.
       placed = "#{subclassed}module Outer\n  module Helper\n  end\n  class Box\n    include Helper\n    " \
                "include Comparable\n    def greet = 4\n    def run = greet\n  end\nend\n"
-      expect(ask(placed, "greet", nth: -1)).to eq(["a.rb:22"])
+      expect(ask(placed, "greet", nth: -1)).to eq(["a.rb:2", "a.rb:22"])
     end
 
     it "refuses as unknown_self where a file the fold does not read spells the name and the class" do

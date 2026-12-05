@@ -96,7 +96,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Corpus do
 
       expect(corpus(open: { path => "class Fake < Tag\n  def render = 1\nend\n" }).open?(:render, ["Tag"])).to be(true)
       File.chmod(0o000, path)
-      expect(corpus.open?(:render, ["Tag"])).to be(true)
+      expect([corpus.open?(:render, ["Tag"]), corpus.wild?(Rigor::Scope.empty, ["Unrelated"])]).to eq([true, true])
     ensure
       File.chmod(0o644, path)
     end

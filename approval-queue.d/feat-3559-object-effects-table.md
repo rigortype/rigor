@@ -52,6 +52,16 @@ of each class the table rows, and a few facet values the legacy lists need and W
   file's header, and each but `removes`, `parts`, `yields` and `part_arity` is refuted by an oracle.
 - `TYPED_COUNTERPARTS` (a map from a rewriter to the call that types it) is no projection: it types results, it
   states no effect.
+- **The coverage ratchet's shaped tier: owner-ratified on 2026-12-05.** Moving the literal lists into the table takes
+  about 230 shaped expressions out of `lib/`: the Tuple and HashShape types of Rigor's own literal lists, which I3
+  removes by design. Inference over user code is unchanged, so user-facing precision does not move. On the head
+  before its rebase this put `shaped_share` 55 expressions past its slack, and the owner ruled, through the
+  coordinator, to lower the pin to the head's measured value and accept the loss. On the head rebased onto
+  `6af66a9a1` the figure reads 5.40% (24179 / 447757) against the pin's 5.39% ± 0.02, inside the band, so no pin
+  moves. The ruling stands for this loss if a later rebase pushes the figure out of the band again. Precision
+  (60.28%) and `dynamic_call_share` (48.98%) pass without a move: the reader reads each projection's spec into a
+  typed `Query` once, and `sig/rigor/effects/object_effects.rbs` types the parameters sig-gen needs to render each
+  return.
 
 ## To undo
 

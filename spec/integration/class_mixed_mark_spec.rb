@@ -143,6 +143,25 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     expect(check(source)).to be_empty
   end
 
+  it "reads an RBS module a listed project module includes as answering the names RBS declares on it" do
+    source = "module Tpl\n  include Enumerable\nend\nclass Base\n  def first = :base\nend\n" \
+             "class Sub < Base\n  def each = yield(:e)\n  def run = first\nend\n" \
+             "k = Sub\nk.include(Tpl)\nputs 'fold' if Sub.new.run == :e\n"
+
+    expect(check(source)).to be_empty
+  end
+
+  it "reads a concern's `ClassMethods` as answering the class side of a class it is included into through a local" do
+    source = "module ActiveSupport\n  module Concern\n    " \
+             "def class_methods(&) = const_set(:ClassMethods, Module.new(&))\n    " \
+             "def append_features(base) = (super; base.extend(const_get(:ClassMethods)))\n  end\nend\n" \
+             "module Conc\n  extend ActiveSupport::Concern\n  class_methods do\n    def cm = :loud\n  end\nend\n" \
+             "class Base\n  def self.cm = :base\nend\nclass Sub < Base\nend\n" \
+             "k = Sub\nk.include(Conc)\nputs 'fold' if Sub.cm == :loud\n"
+
+    expect(check(source)).to be_empty
+  end
+
   it "keeps folding a name the RBS module does not declare (f08's control)" do
     source = "class Base\n  def other2 = :base\nend\nclass Sub < Base\n  def run = other2\nend\n" \
              "k = Sub\nk.include(Enumerable)\nputs 'fold' if Sub.new.run == :e\n"
@@ -240,6 +259,34 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
       expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
 
       write("lib/loud.rb", "module Loud\n  def greet = :loud\nend\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
+    # #2930's shape: the listed module defines nothing and includes a module that defines nothing, so neither is a
+    # chain entry; the included module then gains the method.
+    it "re-checks a reader when a module a listed method-less module includes gains the method" do
+      write("lib/inner.rb", "module Inner\nend\n")
+      write("lib/loud.rb", "module Loud\n  include Inner\nend\n")
+      write("lib/page.rb", page.sub("module Loud\n  def greet = :loud\nend\n", ""))
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      write("lib/wire.rb", "k = Page\nk.prepend(Loud)\n")
+      paths = %w[lib/inner.rb lib/loud.rb lib/page.rb lib/use.rb lib/wire.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/inner.rb", "module Inner\n  def greet = :loud\nend\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
+    it "re-checks a reader when a module already mixed in through a constant gains an alias receiver" do
+      write("lib/page.rb", "#{page}class Other\nend\nOther.include(Loud)\nK = Page\n")
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      write("lib/wire.rb", "x = 1\n")
+      paths = %w[lib/page.rb lib/use.rb lib/wire.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/wire.rb", "K.prepend(Loud)\n")
       expect(incremental_rows(paths)).to eq([[], true])
       expect(cold_rows).to eq([])
     end

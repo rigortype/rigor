@@ -34,6 +34,9 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::CorpusFacts do
     expect(facts(other).wild).to eq(1)
     expect(facts("def self.included(base) = base.include(M)\n").wild).to eq(1)
     expect(facts("module H\n  def self.helper(base) = base.include(M)\nend\n").wild).to eq(1)
+    expect(facts("module H\n  def included(base) = base.include(M)\nend\n").wild).to eq(1)
+    after = "module H\n  def self.included(base) = base.include(M)\n  def self.helper(base) = base.include(N)\nend\n"
+    expect([facts(after).wild, facts(after).hooks.size]).to eq([1, 1])
   end
 
   it "counts a mixin into an object no constant names, and none of a call that passes only literals" do

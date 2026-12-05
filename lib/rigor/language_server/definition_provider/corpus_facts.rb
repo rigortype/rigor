@@ -228,7 +228,7 @@ module Rigor
           return nil unless node.is_a?(Prism::CallNode) && node.name == :new && CONSTANTS.include?(node.receiver.class)
 
           constant = spelled(node.receiver)
-          constant.is_a?(String) && !%w[Module Class].include?(constant) ? constant : nil
+          constant.is_a?(String) ? constant : nil
         end
 
         def hooked(arguments, nesting)

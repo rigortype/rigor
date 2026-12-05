@@ -353,7 +353,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
              "def run = [between?(1, 2), greet]\nend\n"
       modules = { "Comparable" => "", "Hm" => "module Hm\n  include SomeGem\nend\n",
                   "Dm" => "module Dm\n  %i[greet].each { |n| define_method(n) { 2 } }\nend\n",
-                  "Om" => "module Om\n  delegate :greet, to: :x\nend\n", "Missing" => "" }
+                  "Om" => "module Om\n  delegate :greet, to: :x\nend\n", "Missing" => "", "pick(base)" => "" }
       own = "module Hooked\n  def self.included(base) = base.prepend(self)\n  def greet = 3\nend\n#{call}"
 
       expect(ask("#{hook['Comparable']}#{call}", "between?", nth: 1)).to eq(:unknown_self)
@@ -361,6 +361,25 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(modules.drop(1).map { |mixin, source| ask("#{source}#{hook[mixin]}#{call}", "greet", nth: -1) })
         .to all(eq(:unknown_self))
       expect(ask(own, "greet", nth: -1)).to eq(:unknown_self)
+    end
+
+    it "reads a hook's module another file declares, and refuses only where it may define the name" do
+      lib = "module Hooked\n  def self.included(base) = base.prepend(Support)\nend\nclass C\n  include Hooked\n  " \
+            "def greet = 1\n  def run = greet\nend\n"
+      support = ->(body) { { "lib/a.rb" => lib, "test/support.rb" => "module Support\n#{body}end\n" } }
+
+      expect(ask(support.call("  def greet = 2\n"), "greet", nth: -1, paths: ["lib"])).to eq(:unknown_self)
+      expect(ask(support.call("  def other = 2\n"), "greet", nth: -1, paths: ["lib"])).to eq(["lib/a.rb:6"])
+    end
+
+    it "reads a prepend of a plain project class's instance on an unnamed object as no mixin" do
+      source = "class Item\nend\nclass Node\n  def put(x) = prepend(Item.new)\nend\nclass Tree\n  " \
+               "def add(node) = node.prepend(Item.new)\nend\nclass C\n  def greet = 1\n  def run = greet\nend\n"
+
+      expect(ask(source, "greet", nth: -1)).to eq(["a.rb:10"])
+      expect(ask(source.sub("class Item\n", "class Item < GemBase\n"), "greet", nth: -1)).to eq(:unknown_self)
+      expect(ask(source.sub("class Item\nend", "module Item\n  def self.new = Module.new\nend"), "greet", nth: -1))
+        .to eq(:unknown_self)
     end
 
     it "logs unknown_self for self in a block the typer cannot prove runs under its caller's self" do

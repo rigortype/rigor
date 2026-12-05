@@ -166,7 +166,7 @@ module Rigor
         # The names of the `def`s a string eval spells: literal, or the iterated parameter interpolated.
         def string_def_names(argument, node, root)
           case argument
-          when Prism::StringNode then argument.unescaped.scan(DEF_NAME).flatten.uniq
+          when Prism::StringNode then text(argument).scan(DEF_NAME).flatten.uniq
           when Prism::InterpolatedStringNode then interpolated_def_names(argument, node, root)
           end
         end
@@ -185,8 +185,22 @@ module Rigor
 
             names.concat(iterated)
           end
-          names.concat(parts.grep(String).join.scan(DEF_NAME).flatten)
+          strings = parts.grep(String)
+          strings = strings.map(&:b) unless joinable?(strings)
+          names.concat(strings.join.scan(DEF_NAME).flatten)
           names.empty? ? nil : names.uniq
+        end
+
+        # Whether the literal parts join as they are: each valid, and every non-ASCII part in one encoding.
+        def joinable?(strings)
+          strings.all?(&:valid_encoding?) && strings.reject(&:ascii_only?).map(&:encoding).uniq.size <= 1
+        end
+
+        # A string literal's text, read as bytes when it is not valid in its encoding (`"\xff def a; end"`), as the
+        # refine census reads it, so the scan never raises.
+        def text(node)
+          value = node.unescaped
+          value.valid_encoding? ? value : value.b
         end
 
         # An interpolated string's parts in source order, its nested string literals (a heredoc interpolated into it,
@@ -194,12 +208,12 @@ module Rigor
         def flat_parts(node)
           node.parts.flat_map do |part|
             case part
-            when Prism::StringNode then [part.unescaped]
+            when Prism::StringNode then [text(part)]
             when Prism::EmbeddedStatementsNode
               statements = part.statements&.body || []
               inner = statements.first if statements.size == 1
               if inner.is_a?(Prism::StringNode) || inner.is_a?(Prism::InterpolatedStringNode)
-                inner.is_a?(Prism::StringNode) ? [inner.unescaped] : flat_parts(inner)
+                inner.is_a?(Prism::StringNode) ? [text(inner)] : flat_parts(inner)
               else
                 [inner || part]
               end

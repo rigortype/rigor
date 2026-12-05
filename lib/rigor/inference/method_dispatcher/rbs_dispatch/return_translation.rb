@@ -3,6 +3,7 @@
 require_relative "../../../type"
 require_relative "../../../rbs_extended"
 require_relative "../../rbs_type_translator"
+require_relative "../../dynamic_origin"
 require_relative "../../void_origin"
 require_relative "../../optimistic_origin"
 require_relative "reach"
@@ -67,7 +68,7 @@ module Rigor
               distinct = returns.uniq
               return distinct.first if distinct.size == 1
 
-              Type::Combinator.dynamic(Type::Combinator.union(*distinct))
+              DynamicOrigin.dynamic(Type::Combinator.union(*distinct), DynamicOrigin::INFERRED_RETURN_UNTYPED)
             end
 
             # The return of the overloads the call selected as given: their join.

@@ -80,7 +80,7 @@ module Rigor
       end
 
       # Methods on the memoized value that do not change it, so a call of one is still a read.
-      READS = Rigor::Effects::ObjectEffects.projection(:memo_reads)
+      READS = Rigor::Effects::ObjectEffects.selector_set(:memo_reads)
       private_constant :READS
 
       # Whether the value of a memo write is only read: a statement, the method's return value (a final

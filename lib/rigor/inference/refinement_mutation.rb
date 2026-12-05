@@ -26,7 +26,7 @@ module Rigor
       # and every remover are deliberately absent, since each has an input that empties the receiver.
       # Keeping the witness is all this table decides: what a rewrite leaves in those slots is
       # {RewriteMutation}'s answer, so `map!` keeps `non-empty-array` but not its element.
-      EMPTY_PRESERVING = Rigor::Effects::ObjectEffects.projection(:empty_preserving)
+      EMPTY_PRESERVING = Rigor::Effects::ObjectEffects.sets_by_class(:empty_preserving)
 
       module_function
 

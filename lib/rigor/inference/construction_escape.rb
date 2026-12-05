@@ -40,10 +40,10 @@ module Rigor
       CLASSES = %w[Array Hash Set].freeze
 
       # The calls that answer a value other than the receiver, keep no reference to it, and change nothing in it.
-      READERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.projection(:construction_readers))
+      READERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.sets_by_class(:construction_readers))
 
       # The calls that answer the receiver itself and yield only its members: safe with their value discarded.
-      ITERATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.projection(:construction_iterators))
+      ITERATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.sets_by_class(:construction_iterators))
 
       # Calls that read or rebind the frame's locals by name: one anywhere in a body escapes every local in it.
       FRAME_CALLS = %i[binding eval local_variable_get local_variable_set instance_variable_set].to_set.freeze

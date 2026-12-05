@@ -235,14 +235,14 @@ module Rigor
         end
       end
 
-      OBJECT_NON_ESCAPING = Rigor::Effects::ObjectEffects.projection(:object_non_escaping)
+      OBJECT_NON_ESCAPING = Rigor::Effects::ObjectEffects.selector_list(:object_non_escaping)
 
-      ENUMERABLE_NON_ESCAPING = Rigor::Effects::ObjectEffects.projection(:enumerable_non_escaping)
+      ENUMERABLE_NON_ESCAPING = Rigor::Effects::ObjectEffects.selector_list(:enumerable_non_escaping)
 
-      ARRAY_EXTRA = Rigor::Effects::ObjectEffects.projection(:array_non_escaping)
-      HASH_EXTRA = Rigor::Effects::ObjectEffects.projection(:hash_non_escaping)
-      RANGE_EXTRA = Rigor::Effects::ObjectEffects.projection(:range_non_escaping)
-      INTEGER_EXTRA = Rigor::Effects::ObjectEffects.projection(:integer_non_escaping)
+      ARRAY_EXTRA = Rigor::Effects::ObjectEffects.selector_list(:array_non_escaping)
+      HASH_EXTRA = Rigor::Effects::ObjectEffects.selector_list(:hash_non_escaping)
+      RANGE_EXTRA = Rigor::Effects::ObjectEffects.selector_list(:range_non_escaping)
+      INTEGER_EXTRA = Rigor::Effects::ObjectEffects.selector_list(:integer_non_escaping)
 
       # IO / File / StringIO line- and byte-iteration methods invoke the block immediately, once per line /
       # byte / char, and never retain it — the same immediate-invocation contract as `Array#each`. Both the
@@ -259,14 +259,14 @@ module Rigor
       # the `singleton(File)` / `singleton(IO)` side those names only ever meet `IO.select`, which takes no
       # block and so never retains one. The key is the exact class name: a subclass (`Tempfile`, a user
       # `StringIO` subclass) stays `:unknown`.
-      IO_ITERATION = Rigor::Effects::ObjectEffects.projection(:io_iteration)
-      IO_SINGLETON_ITERATION = Rigor::Effects::ObjectEffects.projection(:io_singleton_iteration)
+      IO_ITERATION = Rigor::Effects::ObjectEffects.selector_list(:io_iteration)
+      IO_SINGLETON_ITERATION = Rigor::Effects::ObjectEffects.selector_list(:io_singleton_iteration)
 
       # Enumerable methods that return an Enumerator holding the block and run it only when that Enumerator is
       # consumed, so the block may run after locals it reads or writes have changed. They are NOT
       # non-escaping. `ENUMERABLE_NON_ESCAPING` still lists them for the collection entries — a defect tracked
       # as #1311; the stream entries below leave them out rather than inherit it.
-      DEFERRED_ENUMERATOR_METHODS = Rigor::Effects::ObjectEffects.projection(:deferred_enumerators)
+      DEFERRED_ENUMERATOR_METHODS = Rigor::Effects::ObjectEffects.selector_list(:deferred_enumerators)
       STREAM_ENUMERABLE_NON_ESCAPING = (ENUMERABLE_NON_ESCAPING - DEFERRED_ENUMERATOR_METHODS).freeze
 
       NON_ESCAPING = {
@@ -297,7 +297,7 @@ module Rigor
 
       # Methods that are documented to **retain** the block past the call. The block is stored or scheduled,
       # so outer narrowing facts on writeable captured locals cannot survive.
-      ESCAPING = Rigor::Effects::ObjectEffects.projection(:escaping)
+      ESCAPING = Rigor::Effects::ObjectEffects.lists_by_class(:escaping)
     end
   end
 end

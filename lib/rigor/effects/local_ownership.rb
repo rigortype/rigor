@@ -27,7 +27,7 @@ module Rigor
       # Assignment right-hand sides that witness a fresh allocation. `.dup` / `.clone` follow
       # [ADR-76](../../../docs/adr/76-effect-modeling-freeze-dup-shape-preservation.md)'s reading of `dup` as the
       # allocation witness; `.new` is {constructor?}'s, because only a class object's `new` is `Class#new`.
-      COPYING_SELECTORS = Rigor::Effects::ObjectEffects.projection(:copying_selectors)
+      COPYING_SELECTORS = Rigor::Effects::ObjectEffects.selector_set(:copying_selectors)
 
       module_function
 

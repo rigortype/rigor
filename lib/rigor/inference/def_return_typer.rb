@@ -145,7 +145,7 @@ module Rigor
       # `return h[k] if h[k]`, `h[k] ? h[k] : d`: the same lookup, read again under a predicate that just found it
       # truthy. Only a lookup whose receiver and arguments are plain reads or literals counts, so the second read
       # sees what the first did.
-      GUARDABLE_LOOKUPS = Rigor::Effects::ObjectEffects.projection(:guardable_lookups)
+      GUARDABLE_LOOKUPS = Rigor::Effects::ObjectEffects.selector_list(:guardable_lookups)
       private_constant :GUARDABLE_LOOKUPS
 
       def guarded_lookup?(node, context)

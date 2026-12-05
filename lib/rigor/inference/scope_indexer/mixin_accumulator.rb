@@ -231,9 +231,9 @@ module Rigor
           Prism::ConstantWriteNode, Prism::MultiWriteNode, Prism::ArgumentsNode, Prism::ArrayNode
         ].freeze
         # Core iterators whose block runs with the caller's `self`, entered on a literal receiver.
-        SELF_KEEPING_ITERATORS = Rigor::Effects::ObjectEffects.projection(:self_keeping_iterators)
+        SELF_KEEPING_ITERATORS = Rigor::Effects::ObjectEffects.selector_list(:self_keeping_iterators)
         # The iterators entered without a receiver: `Kernel#loop`, and `tap` / `then` on `main` itself.
-        RECEIVERLESS_ITERATORS = Rigor::Effects::ObjectEffects.projection(:receiverless_iterators)
+        RECEIVERLESS_ITERATORS = Rigor::Effects::ObjectEffects.selector_list(:receiverless_iterators)
         LITERAL_RECEIVERS = [Prism::ArrayNode, Prism::RangeNode, Prism::IntegerNode].freeze
         private_constant :CONTROL_FLOW, :SELF_KEEPING_ITERATORS, :RECEIVERLESS_ITERATORS, :LITERAL_RECEIVERS
 

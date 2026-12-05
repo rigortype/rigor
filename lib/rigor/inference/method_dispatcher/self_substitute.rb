@@ -24,13 +24,13 @@ module Rigor
       # still an `Array[Integer]`.
       module SelfSubstitute
         # In-place methods that cannot change the receiver's element, key, or value types.
-        TYPE_PRESERVING = Rigor::Effects::ObjectEffects.projection(:type_preserving_mutators)
+        TYPE_PRESERVING = Rigor::Effects::ObjectEffects.selector_set(:type_preserving_mutators)
 
         # Adders whose positional arguments are each a new element (`Array` / `Set`).
-        ELEMENT_ADDERS = Rigor::Effects::ObjectEffects.projection(:element_adders)
+        ELEMENT_ADDERS = Rigor::Effects::ObjectEffects.selector_set(:element_adders)
 
         # Adders whose positional arguments are each a collection of the receiver's own class.
-        COLLECTION_ADDERS = Rigor::Effects::ObjectEffects.projection(:collection_adders)
+        COLLECTION_ADDERS = Rigor::Effects::ObjectEffects.selector_set(:collection_adders)
 
         # Every other name MutationWidening knows as a receiver mutator (`map!`, `replace`, `fill`,
         # `flatten!`, `transform_values!`, ...) rewrites or may rewrite the element types.

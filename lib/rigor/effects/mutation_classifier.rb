@@ -41,7 +41,7 @@ module Rigor
       #
       # `rehash` is in neither table because it changes no read a shape can state: a shape's keys are literals, which
       # a rebuild never merges. It still rebuilds the receiver's table in place, and it is the one name spelt here.
-      HASH_MUTATORS = Rigor::Effects::ObjectEffects.projection(:hash_mutators)
+      HASH_MUTATORS = Rigor::Effects::ObjectEffects.selector_set(:hash_mutators)
 
       LABELS = {
         self_state: LabelSet.new(["mutate.self"]),

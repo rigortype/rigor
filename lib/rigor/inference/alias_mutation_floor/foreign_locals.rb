@@ -22,7 +22,7 @@ module Rigor
           Prism::RangeNode, Prism::RegularExpressionNode, Prism::InterpolatedRegularExpressionNode
         ].freeze
         # `+"x"`, `"x".dup`, `String.new`: a new String.
-        FRESH_STRING_CALLS = Rigor::Effects::ObjectEffects.projection(:fresh_string_calls)
+        FRESH_STRING_CALLS = Rigor::Effects::ObjectEffects.selector_set(:fresh_string_calls)
         LITERAL_PARTS = [Prism::ArrayNode, Prism::HashNode, Prism::KeywordHashNode, Prism::AssocNode,
                          *FRESH_VALUES].freeze
         private_constant :FRESH_VALUES, :FRESH_STRING_CALLS, :LITERAL_PARTS

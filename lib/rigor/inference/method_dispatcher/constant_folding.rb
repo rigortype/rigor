@@ -251,7 +251,7 @@ module Rigor
         # The self-returners, the `Type::Constant` counterpart of `ShapeDispatch`'s `:shape_self` handlers
         # (ADR-76 WD2 / ADR-78 WD3). Each returns the receiver at run time, so the value-pinned carrier
         # survives the call.
-        CONSTANT_SELF_RETURNERS = Rigor::Effects::ObjectEffects.projection(:constant_self_returners)
+        CONSTANT_SELF_RETURNERS = Rigor::Effects::ObjectEffects.selector_set(:constant_self_returners)
 
         def try_dispatch(context)
           receiver = context.receiver

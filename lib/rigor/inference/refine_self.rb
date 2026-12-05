@@ -41,7 +41,7 @@ module Rigor
       REFINEMENT = :refinement
 
       # Core iteration methods: the Enumerable protocol never rebinds `self` in their block.
-      CORE_ITERATORS = Rigor::Effects::ObjectEffects.projection(:refine_self_iterators)
+      CORE_ITERATORS = Rigor::Effects::ObjectEffects.selector_set(:refine_self_iterators)
       LITERALS = [Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::IntegerNode, Prism::FloatNode,
                   Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode].freeze
       NAMED_RECEIVERS = [Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::LocalVariableReadNode,

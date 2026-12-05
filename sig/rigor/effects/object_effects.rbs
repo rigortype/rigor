@@ -1,0 +1,38 @@
+module Rigor
+  module Effects
+    # ADR-135 WD3's object-effects table (`data/effects/object_effects.yml`): one row per core (class, selector), and
+    # the named projections every legacy selector list of the mutation seams is defined as.
+    module ObjectEffects
+      DATA_PATH: String
+      TABLE: Table
+
+      class Error < StandardError
+      end
+
+      class Table
+        def initialize: (Hash[String, untyped] raw) -> void
+      end
+
+      class Projection
+        def initialize: (Table table, Hash[String, untyped] spec) -> void
+      end
+
+      # The table in `path`, shareable across Ractors.
+      def self?.load_file: (String path) -> Table
+
+      # `"1"`, `"1..2"`, `"1.."` as a Range.
+      def self?.parse_arity: (String text) -> Range[untyped]
+
+      # The readers a legacy constant is defined with, one per shape of projection: the collection is known, its
+      # members come from the data file.
+      def self?.selector_set: (Symbol name) -> Set[untyped]
+      def self?.selector_list: (Symbol name) -> Array[untyped]
+      def self?.sets_by_class: (Symbol name) -> Hash[untyped, untyped]
+      def self?.lists_by_class: (Symbol name) -> Hash[untyped, untyped]
+      def self?.selector_groups: (Symbol name) -> Hash[untyped, untyped]
+      def self?.indices_by_selector: (Symbol name) -> Hash[untyped, untyped]
+      def self?.indices_by_class: (Symbol name) -> Hash[untyped, untyped]
+      def self?.arities_by_selector: (Symbol name) -> Hash[untyped, untyped]
+    end
+  end
+end

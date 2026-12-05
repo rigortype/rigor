@@ -202,7 +202,7 @@ module Rigor
 
       # Issue #2555 — the removers and filters of an Array, a Hash or a Set: each can take a stored member out again,
       # which nothing narrows the carrier back from.
-      SYNTHESISED_REMOVERS = Rigor::Effects::ObjectEffects.projection(:synthesised_removers)
+      SYNTHESISED_REMOVERS = Rigor::Effects::ObjectEffects.selector_set(:synthesised_removers)
 
       # The adders whose store marks a synthesised binding `:grown`.
       def content_adder?(method_name)

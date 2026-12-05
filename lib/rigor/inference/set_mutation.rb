@@ -49,11 +49,11 @@ module Rigor
       # `map!`, `select` vs `select!`) and the algebra (`|`, `+`, `-`, `&`, `^`) return a new Set and stay precise.
       # `compare_by_identity` changes what `include?` answers, so a membership fact read before it is stale; `reset`
       # only rehashes, but it is a write to the receiver all the same (issue #3539).
-      MUTATORS = Rigor::Effects::ObjectEffects.projection(:set_mutators)
+      MUTATORS = Rigor::Effects::ObjectEffects.selector_set(:set_mutators)
 
       # The {MUTATORS} that put elements in. `<<` / `add` / `add?` store their argument; `merge` stores every
       # argument's elements; `replace` its argument's elements, after {RewriteMutation} has dropped the old ones.
-      CONTENT_ADDERS = Rigor::Effects::ObjectEffects.projection(:set_content_adders)
+      CONTENT_ADDERS = Rigor::Effects::ObjectEffects.selector_set(:set_content_adders)
 
       module_function
 

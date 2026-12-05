@@ -246,8 +246,40 @@ module Rigor
 
       TABLE = load_file(DATA_PATH)
 
-      # The frozen value the projection `name` answers: what a legacy constant is defined as.
+      # The frozen value the projection `name` answers, whatever its shape.
       def projection(name) = TABLE.projection(name)
+
+      # The readers a legacy constant is defined with, one per shape, so the constant is typed as the collection its
+      # seam reads. Each answers the projection `name` itself, and raises when its shape is another.
+      def selector_set(name)
+        value = shaped(name, "set")
+        value.is_a?(Set) ? value : raise(Error, "the projection #{name} is no Set")
+      end
+
+      def selector_list(name)
+        value = shaped(name, "array")
+        value.is_a?(Array) ? value : raise(Error, "the projection #{name} is no Array")
+      end
+
+      def sets_by_class(name) = keyed(name, "by_class_set")
+      def lists_by_class(name) = keyed(name, "by_class")
+      def selector_groups(name) = keyed(name, "groups")
+      def indices_by_selector(name) = keyed(name, "indexed")
+      def indices_by_class(name) = keyed(name, "by_class_indexed")
+      def arities_by_selector(name) = keyed(name, "arities")
+
+      def keyed(name, shape)
+        value = shaped(name, shape)
+        value.is_a?(Hash) ? value : raise(Error, "the projection #{name} is no Hash")
+      end
+
+      def shaped(name, shape)
+        actual = TABLE.projections.fetch(name).fetch("shape", "set")
+        raise Error, "the projection #{name} is a #{actual}, not a #{shape}" unless actual == shape
+
+        TABLE.projection(name)
+      end
+      private_class_method :keyed, :shaped
 
       # The row `klass` answers `selector` with, through its core ancestry; `nil` when the table has none.
       def row(klass, selector, side: :instance) = TABLE.row(klass, selector, side:)

@@ -1,0 +1,23 @@
+# ADR-136 WD9 gate 1, the must-not-break corpus (R0, #3670). The schema is in
+# spec/rigor/references/must_not_break_corpus_spec.rb.
+source: references review g7
+shape: "A block parameter prepends a module a constant alias names; the alias spells no module the tables declare, so the includer set reads as open anywhere."
+name: label
+target: Item#label
+run: main.rb
+stdout: |
+  loud
+edit:
+  to: title
+  lines:
+    main.rb: [2, 11]
+tier1:
+  main.rb:
+    - [11, call, null, null]
+    - [2, def, null, null]
+    - [6, def, null, null]
+tier2:
+  rename: refuse
+  reasons: [surface.incomplete-hierarchy, definer.unowned]
+  rows:
+    main.rb:11: surface.incomplete-hierarchy

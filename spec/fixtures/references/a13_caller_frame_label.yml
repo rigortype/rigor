@@ -19,5 +19,7 @@ tier1:
 tier2:
   rename: known_limit
   reasons: []
+  rows:
+    main.rb:12: bound
   note: >-
     A stated limit: the rename is offered, and the printed frame label changes as the rename means it to.

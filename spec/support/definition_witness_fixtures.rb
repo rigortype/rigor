@@ -242,7 +242,7 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
               class Base; def greet = :base; end
               class C < Base; include Opening; end
             RUBY
-    fixture("h6", <<~RUBY, closed: false, tainted: [:hook_on_chain]),
+    fixture("h6", <<~RUBY, closed: false, tainted: %i[hook_on_chain object_extension]),
       module Over6; def greet = :over; end
       module Concern6; define_singleton_method(:included) { |base| base.prepend(Over6) }; end
       class C; def greet = :c; include Concern6; end
@@ -468,6 +468,9 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
   DYNAMIC = { expect: :residual, known: true, closed: false, tainted: [:dynamic_surface] }.freeze
   UNSEEN = { expect: :residual, known: true, closed: true }.freeze
   SEEN = { expect: :residual, known: true, closed: false }.freeze
+  # #3567 — a mixin call outside a method body on a receiver that is no constant and no lexical `self` marks its
+  # module object-extended, so the set lists the module beside its hits and is not closed.
+  MARKED = { expect: :contains, known: true, closed: false }.freeze
   OV = "module Ov; def greet = :ov; end\n"
 
   # Review round 1 on #3595: what the object-extended mark reaches.
@@ -539,11 +542,11 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
     fixture("extend_in_a_class_body", "#{L_AND_C}class Holder\n  X = C.new\n  X.extend(L)\nend\n",
             truth: "Holder::X.method(:greet).owner", **SEEN),
     fixture("extend_in_a_block", "#{L_AND_C}X = C.new\n[X].each { |x| x.extend(L) }\n",
-            truth: "X.method(:greet).owner", **UNSEEN),
+            truth: "X.method(:greet).owner", **MARKED),
     fixture("extend_in_a_lambda", "#{L_AND_C}EXT = ->(x) { x.extend(L) }\n",
-            truth: "EXT.call(C.new).method(:greet).owner", **UNSEEN),
+            truth: "EXT.call(C.new).method(:greet).owner", **MARKED),
     fixture("extend_in_define_method", "#{L_AND_C}class Holder\n  define_method(:run) { |x| x.extend(L) }\nend\n",
-            truth: RUN, **UNSEEN),
+            truth: RUN, **MARKED),
     fixture("extend_by_send", "#{L_AND_C}class Holder\n  def run(x) = x.send(:extend, L)\nend\n", truth: RUN, **UNSEEN),
     fixture("extend_with_a_variable", "#{L_AND_C}class Holder\n  def run(x, m = L) = x.extend(m)\nend\n",
             truth: RUN, **UNSEEN),
@@ -554,8 +557,8 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
             "class C; def greet = :c; end\nX = C.new\nclass << X\n  def greet = :own\nend\n",
             truth: "X.method(:greet).owner", **SEEN, tainted: [:object_extension]),
     fixture("prepend_in_an_iterator", "#{W_AND_C}[C].each { |k| k.class_eval { prepend W } }\n", **UNSEEN),
-    fixture("prepend_in_a_lambda", "#{W_AND_C}Boot = ->(k) { k.prepend(W) }\nBoot.call(C)\n", **UNSEEN),
-    fixture("prepend_through_const_get", "#{W_AND_C}Object.const_get(:C).prepend(W)\n", **UNSEEN),
+    fixture("prepend_in_a_lambda", "#{W_AND_C}Boot = ->(k) { k.prepend(W) }\nBoot.call(C)\n", **MARKED),
+    fixture("prepend_through_const_get", "#{W_AND_C}Object.const_get(:C).prepend(W)\n", **MARKED),
     fixture("delegate_in_a_class_body",
             "#{BASE}class C < Base\n  delegate :greet, to: :inner\n  def inner = Base.new\nend\n",
             prelude: DELEGATE, **SEEN),
@@ -638,13 +641,14 @@ module DefinitionWitnessFixtures # rubocop:disable Metrics/ModuleLength
                                              "k.prepend(Ov); end\"\nend\nclass C < Base; def greet = :c; end\n",
             **SEEN),
     fixture("hook_from_an_iterator", "#{OV}class Base\n  %i[inherited].each { |n| define_singleton_method(n) " \
-                                     "{ |k| k.prepend(Ov) } }\nend\nclass C < Base; def greet = :c; end\n", **SEEN),
+                                     "{ |k| k.prepend(Ov) } }\nend\nclass C < Base; def greet = :c; end\n", **MARKED),
     fixture("included_hook_from_a_string_class_eval",
             "#{OV}module H; class_eval \"def self.included(k) = k.prepend(Ov)\"; end\n" \
             "class C; def greet = :c; include H; end\n", **SEEN),
     fixture("hook_defined_on_the_constant",
             "#{OV}class Base; def base = 1; end\nBase.define_singleton_method(:inherited) { |k| k.prepend(Ov) }\n" \
-            "class C < Base; def greet = :c; end\n", closed: false, tainted: %i[hook_on_chain dynamic_surface]),
+            "class C < Base; def greet = :c; end\n",
+            closed: false, tainted: %i[hook_on_chain object_extension dynamic_surface]),
     fixture("extended_module_defines_in_an_iterator",
             "module L; %i[greet].each { |n| define_method(n) { :l } }; end\nclass C; def greet = :c; end\n#{RUNNER}",
             truth: THROUGH_RUNNER, **SEEN, tainted: [:object_extension]),

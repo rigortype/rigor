@@ -866,6 +866,37 @@ lib/rigor/plugin/node_context.rb:
   computes: the enclosing class or module a node rule sees (ADR-37)
   producers:
     Rigor::Plugin::NodeContext#enclosing_module: grandfathered
+lib/rigor/references/corpus_census.rb:
+  computes: the constants a corpus file may rebind and the ivars it may write on another object, for textDocument/references (#3567)
+  producers:
+    Rigor::References::CorpusCensus.visit: 'issue #3567 (ADR-136 WD3), lists the constant names a file''s writes and literal const_set calls may bind, each as written and under the class and module headers around it as written, for the references ledger''s alias census over every corpus file; a may-reading that binds more where unsure, it computes no Module.nesting and derives no declaration context the analysis reads'
+lib/rigor/references/file_sites.rb:
+  computes: the node behind each references ledger row a type decides, and the body a def is written in, for textDocument/references (#3567)
+  producers:
+    Rigor::References::FileSites: 'issue #3567, the references ledger''s per-file read keeps, for each call, the innermost def, class, module or class << self node, which holds the locals the call''s receiver may read (the local scope ValueSources follows writes in); it names no class, computes no Module.nesting and derives no declaration context'
+    Rigor::References::FileSites#body_frame: 'issue #3567, the references ledger''s per-file read tracks whether a class, module or class << self body holds a def directly and keeps the last segment of that body''s header as written, so a module def of a file the fold did not read can be matched against the mixin scan by that segment; the def''s owner is discovery''s (DefinitionSites#def_key), and it computes no Module.nesting and derives no declaration context'
+    Rigor::References::FileSites#enter: 'issue #3567, the references ledger''s per-file read tracks whether a class, module or class << self body holds a def directly and keeps the last segment of that body''s header as written, so a module def of a file the fold did not read can be matched against the mixin scan by that segment; the def''s owner is discovery''s (DefinitionSites#def_key), and it computes no Module.nesting and derives no declaration context'
+    Rigor::References::FileSites#walk: 'issue #3567, the references ledger''s per-file read keeps, for each call, the innermost def, class, module or class << self node, which holds the locals the call''s receiver may read (the local scope ValueSources follows writes in); it names no class, computes no Module.nesting and derives no declaration context'
+lib/rigor/references/local_sources.rb:
+  computes: the writes of each local of one local scope, for textDocument/references (#3567)
+  producers:
+    Rigor::References::LocalSources: 'issue #3567 (ADR-136 WD3), lists the writes of one local in one local scope (a def, a class or module body, or the program), a def, class, module or class << self node being the scope gate; it names no class, computes no Module.nesting and derives no declaration context'
+    Rigor::References::LocalSources#collect: 'issue #3567 (ADR-136 WD3), lists the writes of one local in one local scope (a def, a class or module body, or the program), a def, class, module or class << self node being the scope gate; it names no class, computes no Module.nesting and derives no declaration context'
+lib/rigor/references/mixin_scan.rb:
+  computes: the mixin calls that open a module's includer set, for textDocument/references (#3567)
+  producers:
+    Rigor::References::MixinScan: 'issue #3567 (ADR-136 WD3), finds the include, prepend and extend calls whose receiver is neither a constant nor lexical self, which open a module''s includer set; a class, module or class << self body (or a class_eval block on a constant) is only the frame that makes self lexical, and it files no mixin and derives no declaration context'
+    Rigor::References::MixinScan.frame_of: 'issue #3567 (ADR-136 WD3), finds the include, prepend and extend calls whose receiver is neither a constant nor lexical self, which open a module''s includer set; a class, module or class << self body (or a class_eval block on a constant) is only the frame that makes self lexical, and it files no mixin and derives no declaration context'
+    Rigor::References::MixinScan.mixin_call: 'issue #3567 (ADR-136 WD3), finds the include, prepend and extend calls whose receiver is neither a constant nor lexical self, which open a module''s includer set; a class, module or class << self body (or a class_eval block on a constant) is only the frame that makes self lexical, and it files no mixin and derives no declaration context'
+    Rigor::References::MixinScan.mixin_operands: 'issue #3567 (ADR-136 WD3), finds the include, prepend and extend calls whose receiver is neither a constant nor lexical self, which open a module''s includer set; a class, module or class << self body (or a class_eval block on a constant) is only the frame that makes self lexical, and it files no mixin and derives no declaration context'
+lib/rigor/references/receiver_reads.rb:
+  computes: whether a lookup a references call row makes reaches its method, given the method's visibility (#3567)
+  producers:
+    Rigor::References::ReceiverReads#reachable: 'issue #3567, reads the visibility discovery recorded for the name at the first entry of the receiver''s chain that records one, up to the method a lookup lands on (Scope#discovered_method_visibility, and whether that slot is contested) to read a private or protected landing behind another receiver as no landing; it derives no declaration context'
+lib/rigor/references/value_sources.rb:
+  computes: where a references call row's receiver may get its value, for site.lower-bound-receiver (#3567)
+  producers:
+    Rigor::References::ValueSources#expression_risky?: 'issue #3567 (ADR-136 WD3), walks one receiver expression for the calls and reads its value may come from, stopping at a def, class, module or class << self node; it names no class, computes no Module.nesting and derives no declaration context'
 lib/rigor/reflection/declaration_collectors.rb:
   computes: the classes a plugin's parsed file declares, and each call's lexical owner, for Reflection.class_declarations_in (#2708)
   producers:

@@ -15,6 +15,42 @@ RSpec.describe "ScopeIndexer parameter envelopes (#992)" do
     Rigor::Inference::ScopeIndexer.build_methods_and_def_nodes(Prism.parse(source).value).fetch(2)
   end
 
+  # Issue #3567 — a mixin call outside a method body on a receiver that is no constant and no lexical `self` mixes the
+  # module into an object or a class no table names: the module takes the object-extended mark, and an argument
+  # that names no constant marks `?`. A class's own mixins, and literals Ruby raises on, mark nothing.
+  it "marks a module an object or an unnamed class mixes in outside a method body as object-extended" do
+    mark = Rigor::Scope::DiscoveryIndex::ENVELOPE_OBJECT_EXTENDED_MARK
+    table = envelopes(<<~RUBY)
+      module Loud; end
+      class Item; include Loud; end
+      Item.prepend(Loud)
+      item = Item.new
+      item.extend(Loud)
+      [Item].each { |k| k.prepend(Prepended) }
+      item.singleton_class.include(Copy)
+      item.extend(pick)
+      list.include(:symbol)
+      Item.singleton_class.include(Own)
+    RUBY
+
+    expect(table.select { |_owner, bucket| bucket.key?(mark) }.keys)
+      .to contain_exactly("Loud", "Prepended", "Copy", "?")
+    expect(envelopes("list.include(:symbol, 'string', 1)\n").select { |_owner, bucket| bucket.key?(mark) }).to be_empty
+  end
+
+  it "marks the enclosing module for self as the argument, and nothing for a constant receiver's mixin" do
+    mark = Rigor::Scope::DiscoveryIndex::ENVELOPE_OBJECT_EXTENDED_MARK
+    table = envelopes(<<~RUBY)
+      class Item; end
+      Item.prepend(Kept)
+      module Mod
+        [Item.new].each { |item| item.extend(self) }
+      end
+    RUBY
+
+    expect(table.select { |_owner, bucket| bucket.key?(mark) }.keys).to eq(["Mod"])
+  end
+
   it "records a def's envelope under [kind, name], on both sides of the class" do
     table = envelopes(<<~RUBY)
       class A

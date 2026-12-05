@@ -216,7 +216,7 @@ RSpec.describe Rigor::LanguageServer::Loop do
       slow = slow_provider_class.new
       server = Rigor::LanguageServer::Server.new(
         buffer_table: buffer_table, hover_provider: hover, definition_provider: hover, rename_provider: hover,
-        folding_range_provider: slow,
+        references_provider: hover, folding_range_provider: slow,
         log: ->(_) {}
       )
       [server, hover, slow]
@@ -329,6 +329,38 @@ RSpec.describe Rigor::LanguageServer::Loop do
         frames = read_frames(StringIO.new(bytes))
 
         expect(frames[2]).to include(id: 3)
+        expect(frames[2][:error]).to include(code: -32_801)
+        expect(provider.calls).to be_empty
+      end
+    end
+
+    # Issue #3567 (ADR-136 WD7) — textDocument/references reads every file that spells the name, so a didChange of
+    # ANY document queued behind it makes its answer stale, where a position request minds its own document only.
+    describe "a project request" do
+      def references(id, doc_uri)
+        { jsonrpc: "2.0", id: id, method: "textDocument/references",
+          params: { textDocument: { uri: doc_uri }, position: { line: 0, character: 0 },
+                    context: { includeDeclaration: false } } }
+      end
+
+      it "answers ContentModified for a references request with a didChange of another document queued behind it" do
+        bytes, provider = run_scripted(
+          opening + [did_open(other_uri, "c = 3\n"), slow(2, uri), references(3, uri),
+                     did_change(other_uri, 2, "d = 4\n"), references(4, uri)] + closing
+        )
+        frames = read_frames(StringIO.new(bytes))
+
+        expect(frames.map { |f| f[:id] }).to eq([1, 2, 3, 4, 99])
+        expect(frames[2][:error]).to include(code: -32_801)
+        expect(frames[3][:result][:contents][:value]).to eq("a = 1\n")
+        expect(provider.calls.size).to eq(1)
+      end
+
+      it "answers ContentModified for a references request with a didChange of its own document queued behind it" do
+        bytes, provider = run_scripted(opening + [slow(2, uri), references(3, uri), did_change(uri, 2, "b = 2\n")] +
+                                         closing)
+        frames = read_frames(StringIO.new(bytes))
+
         expect(frames[2][:error]).to include(code: -32_801)
         expect(provider.calls).to be_empty
       end

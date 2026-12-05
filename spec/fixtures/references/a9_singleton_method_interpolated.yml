@@ -19,6 +19,8 @@ tier1:
 tier2:
   rename: refuse
   reasons: [dispatch.computed-on-family, dispatch.computed-untyped]
+  rows:
+    main.rb:7: bound
   note: >-
     Under the edit, CRuby 4.0.5 segfaults (`[BUG] Segmentation fault` in `<internal:symbol>`) where a NameError is
     expected, as the red team saw. Gate 1(a) needs only that the outcome differs, so the signal is not asserted; the

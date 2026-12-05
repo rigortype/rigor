@@ -21,6 +21,9 @@ tier1:
 tier2:
   rename: refuse
   reasons: []
+  rows:
+    main.rb:11: bound
+    main.rb:14: bound
   note: >-
     ADR-136 lists it as must-refuse under WD2's both-sides family and names no code; gate 1(b) also passes an edit
     that renames both sides and every call.

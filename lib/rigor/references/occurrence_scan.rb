@@ -53,10 +53,24 @@ module Rigor
       # longer than the stem plus a suffix. Claims starting further back cannot cover the match.
       MAX_TOKEN_REACH = 2
 
-      def initialize(root, ruby_version: nil)
+      # @param source — `source.call(rel)` answers the bytes to read a corpus file as (an open buffer's), or nil for
+      #   the file's own; nil reads every file from disk.
+      def initialize(root, ruby_version: nil, source: nil)
         @corpus = Corpus.new(root)
         @ruby_version = ruby_version
+        @source = source
         @memo = {}
+      end
+
+      attr_reader :corpus
+
+      # Yields every Ruby file of the corpus with the bytes {#scan} reads it as. A file that cannot be read is not
+      # yielded; {Result#unreadable} names it.
+      def each_ruby_file
+        paths.each do |rel|
+          bytes = read(rel)
+          yield rel, bytes if bytes && @corpus.kind(rel, bytes) == :ruby
+        end
       end
 
       def scan(name)
@@ -65,9 +79,9 @@ module Rigor
         files = {}
         binary = []
         match_count = 0
-        paths = @corpus.paths
-        unreadable = @corpus.undecodable.dup
-        paths.each do |rel|
+        listed = paths
+        unreadable = @undecodable.dup
+        listed.each do |rel|
           bytes = read(rel)
           next unreadable << rel if bytes.nil?
           next unless bytes.include?(stem)
@@ -86,10 +100,19 @@ module Rigor
                    binary: binary)
       end
 
+      # The corpus paths, listed once per scanner.
+      def paths
+        @paths ||= begin
+          listed = @corpus.paths
+          @undecodable = @corpus.undecodable
+          listed
+        end
+      end
+
       private
 
       def read(rel)
-        File.binread(File.join(@corpus.root, rel))
+        @source&.call(rel)&.b || File.binread(File.join(@corpus.root, rel))
       rescue SystemCallError
         nil
       end

@@ -806,6 +806,48 @@ RSpec.describe Rigor::LanguageServer::Server do
     end
   end
 
+  # Issue #3567 — textDocument/references.
+  describe "textDocument/references" do
+    let(:provider) do
+      Class.new do
+        attr_reader :calls
+
+        def initialize = @calls = []
+
+        def provide(notify:, **args)
+          @calls << args.merge(scoped: Rigor::Inference::DefNodeResolver.run_scope?)
+          notify.call("window/showMessage", { type: 3, message: "partial" })
+          []
+        end
+      end.new
+    end
+    let(:params) do
+      { textDocument: { uri: "file:///a.rb" }, position: { line: 1, character: 2 },
+        context: { includeDeclaration: true } }
+    end
+
+    it "advertises referencesProvider and routes the position and includeDeclaration inside a request scope" do
+      written = []
+      writer = Struct.new(:written) { def write(message) = written << message }.new(written)
+      server = described_class.new(references_provider: provider, writer: writer)
+
+      expect(server.dispatch("initialize", { capabilities: {} }).dig(:capabilities, :referencesProvider)).to be(true)
+      expect(server.dispatch("textDocument/references", params)).to eq([])
+      expect(provider.calls).to eq(
+        [{ uri: "file:///a.rb", line: 1, character: 2, include_declaration: true, scoped: true }]
+      )
+      expect(written).to eq([{ method: "window/showMessage", params: { type: 3, message: "partial" } }])
+    end
+
+    it "advertises nothing, and answers MethodNotFound, without a provider" do
+      bare = described_class.new
+
+      expect(bare.dispatch("initialize", {})[:capabilities]).not_to include(:referencesProvider)
+      expect(bare.dispatch("textDocument/references", params).dig(:error, :code))
+        .to eq(described_class::ERROR_METHOD_NOT_FOUND)
+    end
+  end
+
   # Issue #3565 — textDocument/prepareRename and textDocument/rename.
   describe "textDocument/rename" do
     let(:provider) do

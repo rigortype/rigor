@@ -1,0 +1,14 @@
+module Rigor
+  module References
+    module CorpusCensus
+      def self?.prefilter?: (String bytes) -> (false | true)
+      def self?.scan: (Prism::Node root) -> Rigor::References::CorpusCensus::Facts
+      def self.ivar_eval: (Prism::CallNode node, untyped walk) -> nil
+      def self.spelled: (Prism::Node? node) -> (String | nil)
+      class Facts < ::Data
+      end
+      class Walk < ::Struct[untyped]
+      end
+    end
+  end
+end

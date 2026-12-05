@@ -20,3 +20,8 @@ tier1:
 tier2:
   rename: refuse
   reasons: [definer.computed-on-family, definer.computed-untyped]
+  rows:
+    main.rb:5: bound
+  note: >-
+    The call reads bound: references read no computed definer (ADR-136 WD8), so the family is the tables'. The
+    rename is R5b's to refuse, with definer.computed-on-family or definer.computed-untyped.

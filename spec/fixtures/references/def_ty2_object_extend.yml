@@ -19,3 +19,5 @@ tier1:
 tier2:
   rename: refuse
   reasons: [surface.incomplete-hierarchy]
+  rows:
+    main.rb:13: surface.incomplete-hierarchy

@@ -20,3 +20,5 @@ tier1:
 tier2:
   rename: refuse
   reasons: [mention.string-eval, eval.computed-code]
+  rows:
+    main.rb:10: surface.open

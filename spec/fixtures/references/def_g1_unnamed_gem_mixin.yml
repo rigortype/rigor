@@ -18,3 +18,5 @@ tier1:
 tier2:
   rename: refuse
   reasons: [surface.open]
+  rows:
+    main.rb:13: surface.open

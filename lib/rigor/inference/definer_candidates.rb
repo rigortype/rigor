@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "object_extensions"
+
 module Rigor
   module Inference
     # ADR-119, amendment 2026-12-02 (A1, A3) — the candidate set of a method name on a chain, as a value. It is
@@ -238,19 +240,37 @@ module Rigor
       # cut, holds an entry outside the project that may answer the name, or holds an entry with a dynamic surface
       # or a mixin hook (`def self.extended(o) = wire(o)`), or a constant that is no class answers the name on its
       # singleton ({.foreign_singleton?}).
+      #
+      # Issue #3567 — a marked name the constant census binds, or one of its namespaces, may be any module (`L = Loud;
+      # obj.extend(L)`), and so may an argument that names no constant (`obj.extend(Loud.dup)`): the extension is
+      # opaque for every name ({ObjectExtensions.undeclared?}). A constant path the project neither declares nor writes
+      # is a library's module, which adds nothing the project defines; one RBS knows is read through its chain.
       def object_extended(scope, name, hits)
         Analysis::DependencyRecorder.read_name(:mark, "*") if Analysis::DependencyRecorder.active?
         reached = {}
         opaque = foreign_singleton?(scope, name)
-        scope.discovered_parameter_envelopes.each do |owner, bucket|
-          next unless bucket.key?(Scope::DiscoveryIndex::ENVELOPE_OBJECT_EXTENDED_MARK)
-
+        marked = object_extended_buckets(scope)
+        marked.each_key do |owner|
+          opaque ||= ObjectExtensions.undeclared?(scope, owner)
           chain = Scope::ResolutionChain.for(scope, owner, :instance, :methods)
           chain.entries.each { |entry| reached[entry.name] = true unless entry.external? }
           opaque ||= opaque_chain?(scope, chain, name)
         end
         owners = hits.filter_map { |hit| hit.owner if hit.side == :instance }
         [recording_modules(scope, name) { |owner| reached.key?(owner) && !owners.include?(owner) }, opaque]
+      end
+
+      # Issue #3567 — whether some object extension may be any module ({.object_extended}): the one test both the
+      # candidate set and the references ledger's open includer set (`References::ReverseAncestry`) read.
+      def extension_of_any_module?(scope)
+        marked = object_extended_buckets(scope)
+        marked.each_key.any? { |owner| ObjectExtensions.undeclared?(scope, owner) }
+      end
+
+      def object_extended_buckets(scope)
+        scope.discovered_parameter_envelopes.select do |_owner, bucket|
+          bucket.key?(Scope::DiscoveryIndex::ENVELOPE_OBJECT_EXTENDED_MARK)
+        end
       end
 
       # Whether an object-extended module's chain may answer the name from outside its modules' tables.
@@ -329,7 +349,8 @@ module Rigor
       private_class_method :walk, :removes?, :dynamic?, :surface_taints, :unrecorded_name?, :dynamic_chain?,
                            :foreign_dynamic?, :foreign_owner?, :foreign_singleton?, :opaque_chain?,
                            :hook_on_chain?, :defines_hook?, :off_chain_modules, :object_extended,
-                           :recording_modules, :externals, :external_standing, :rbs_known?, :incomplete
+                           :object_extended_buckets, :recording_modules,
+                           :externals, :external_standing, :rbs_known?, :incomplete
     end
   end
 end

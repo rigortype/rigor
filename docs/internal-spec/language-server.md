@@ -2,7 +2,7 @@
 
 Status: **Draft, binding on the implementation.** This page holds the contracts of `rigor lsp` that a
 client or a later change must keep: positions (#2795), request order and cancellation (#3493), the request scope (#3493), the position-index cache (#3493), effects in the editor (#3665), the editor settings
-(#2726), inlay hints (#2727), code actions (#2728), definition (#143) and rename (#2730). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
+(#2726), inlay hints (#2727), code actions (#2728), definition (#143), references (#3567) and rename (#2730). The rest of the server's behaviour is described in [`docs/design/20260517-language-server.md`](../design/20260517-language-server.md)
 and [ADR-19](../adr/19-language-server-packaging.md). The user-facing guide is
 [manual ch. 9](../manual/09-editor-integration.md). A change to the behaviour below updates this page in the
 same pull request.
@@ -50,6 +50,10 @@ knows the messages queued behind that request (#3493).
   `selectionRange`, `definition`, `prepareRename`, `rename` — with a `didChange` for its document read after it MUST NOT be answered against any text but
   the version the client asked about. The server answers it with `ContentModified` (-32801) without running it, and
   then applies the `didChange`.
+- A project request — `references` — reads every file that spells the name, so a `didChange` for *any* document
+  read after it answers it with `ContentModified` the same way ([ADR-136](../adr/136-references-and-rename.md)
+  WD7). `prepareRename` and `rename` keep the position request's rule while they rename locals only: their answer
+  reads one buffer.
 - Both answers apply once the server is initialized. Before `initialize` and after `shutdown`, a request gets the
   state error it got before.
 - A `$/cancelRequest` is consumed only as a notification whose `params` is an object with an Integer or String
@@ -58,7 +62,7 @@ knows the messages queued behind that request (#3493).
   answered as § "Malformed input" says.
 
 *Implementation:* `Rigor::LanguageServer::Loop`. *Pinned:* `spec/rigor/language_server/loop_spec.rb` § "queued
-requests".
+requests" (and its "a project request").
 
 ## Malformed input
 
@@ -107,8 +111,9 @@ passed to the provider, which answers it, or raises and is answered with `Intern
 
 ## The request scope
 
-A request that types its buffer — `hover`, `inlayHint`, `codeAction`, `signatureHelp`, `completion`, and
-`definition`, whose local lane types nothing but whose later lanes do — runs inside a request scope: the file-digest and def-node resolver run scopes `rigor check` types in (#3493).
+A request that types its buffer — `hover`, `inlayHint`, `codeAction`, `signatureHelp`, `completion`,
+`definition`, whose local lane types nothing but whose later lanes do, and `references`, which types every file that
+spells the name — runs inside a request scope: the file-digest and def-node resolver run scopes `rigor check` types in (#3493).
 
 - Inside the scope a file that a discovery handle names MUST be parsed at most once per request, as it is once per
   `rigor check` run.
@@ -772,6 +777,141 @@ typed constant ladder over every constant read of the integration fixtures),
 `spec/rigor/reflection/definition_answer_spec.rb`, `spec/rigor/reflection/definition_answer/constants_spec.rb`
 (when a constant's binding stands, each row against Ruby), `spec/rigor/reflection/local_binding_spec.rb`.
 `tool/definition_census.rb` reports the answer rate, the refusals and the taints over a project.
+
+## References
+
+`textDocument/references` (#3567, [ADR-136](../adr/136-references-and-rename.md) R3) answers the calls of the
+method under the cursor that the server can stand behind, and says what it leaves out. A client cannot tell a
+missing reference from one that does not exist, so the answer is partial and labelled: a wrong reference is worse
+than a missing one, and a missing one is counted.
+
+### The answer
+
+- The server declares `referencesProvider`. The answer MUST be `Location[]` or `null`.
+- A target is the name of a `def`, or the message of a call (a call, an attribute write, a compound write, a call
+  target of a multiple assignment). Any other position answers `null` with `no_target`. The definer under the cursor
+  is the `def`'s owner and sides as discovery files them (`Reflection::DefinitionSites#def_key`); a `def` of a file
+  the analysis does not read answers `null` with `definer.outside-analysis`. For a call it is the definer each
+  lookup from the receiver's own class sides lands on (`Reflection.method_definers`, closed and with one target). A
+  call whose receiver or lookup the ledger cannot stand on answers `null` with that row's reason; one whose definers
+  lie in two families answers `null` with `site.split-receiver`.
+- The answer MUST hold exactly the rows of the name ledger (below) whose verdict is `bound`, each as the name
+  token's range; a bound `super` row is a reference at its keyword. The family's `def` rows are in it only when the
+  request's `context.includeDeclaration` is true. A `foreign`, `inert`, `other_name` or `unresolved` row MUST NOT
+  be. Order is presentation: path, then offset.
+- Every `null` MUST be logged as one line on standard error, `references: null (<reason>) for <uri>`.
+- When the ledger holds an unresolved row, or a file the scan could not classify spells the name (an other text
+  file, an unreadable or binary one), the server MUST send, before the response:
+  - a `window/logMessage` (type 4) listing each unresolved row as `path:line:column shape reason` (1-based) and
+    each such file, on every request;
+  - a `window/showMessage` (type 3) counting them: how many references are shown, how many unresolved sites are
+    not (how many of those have an untyped receiver, and how many files the typing deadline left untyped), and how
+    many unclassified files mention the name. It is sent once per family and world token
+    (`ProjectContext#world_token`): a repeated request for a family in the same world sends no second one, whatever
+    other families were asked between and whatever its counts are (the typing deadline may cut it at another file;
+    a file outside `paths:` the token does not cover may have moved); the log and the answer stay labelled. Rows in
+    an unclassified file are counted with the file, not as sites.
+- A `null` answer also sends a `window/showMessage` (type 3), `Rigor: no references here (<reason>).`
+- `references` is a project request (§ "Request order and cancellation") and runs in the request scope
+  (§ "The request scope"). Every request reads the world token, so a sibling saved since the last request is read
+  as saved (#3634).
+
+### The world it reads
+
+- **The corpus** is every text file under the project root (the configuration file's directory) outside the vendor
+  directories and git-ignored paths, each with one kind (`References::Corpus`): wider than `paths:`, so an
+  executable without an extension and a `Rakefile` are read as Ruby.
+- **The fold** is the request's fold view (`ProjectContext#fold_view_for`): the configured files, with the
+  request's buffer in place of its file. A Ruby file of the corpus the fold did not read is typed against it.
+- **Buffers.** The request's own document is read as its buffer. Any other open document is read from disk; one
+  whose buffer is not its file's bytes is not an input of the request (ADR-124 WD2), and its open rows are
+  `world.unsaved`.
+- A location MUST be converted with a line index over the bytes its row came from.
+- **The typing deadline.** A request types no file but the cursor's once 2 s have passed since it started
+  (`ReferencesProvider::TYPING_DEADLINE`); the cursor's file is always typed, and the others in path order. A call
+  row of a file left untyped is `world.incomplete`. Every other row of such a file is decided as usual. The answer
+  then depends on the machine's speed, and the message says the deadline cut it short.
+
+### The ledger's tier 2
+
+Tiers 0 and 1 are the occurrence scan's (`References::OccurrenceScan`): a row for every identifier-boundary
+match of the name, with the verdict syntax decides. Tier 2 (`References::Ledger`) decides every row tier 1 left
+open, for the family of the definer under the cursor.
+
+**The family** (WD2) is `F`, the sides that define the name in `H`, and `H` the ancestors and project
+descendants of every side of `F` and the project ancestors of those descendants (a module a subclass includes
+overrides the definer for it), to a fixpoint; the descendants of an ancestor that does not define the name are never
+read. `Object`, `Kernel` and `BasicObject` join `H` where the project defines the name on one and `F` holds a
+class's instance side: every class's chain ends in them. A side is a class or module with `:instance` or `:singleton`;
+both sides of a module whose `def` `module_function` covers are in one family. Ancestors are the project entries
+of `Scope::ResolutionChain`; descendants are reverse ancestry (`References::ReverseAncestry`), every project
+chain inverted on both sides, so a module's includers and prependers reach it on the instance side and its
+extenders' class objects on the singleton side.
+
+**The open includer set.** A module's includer set is open when it carries the object-extended mark, or when an
+`include`, `prepend` or `extend` whose receiver is neither a constant nor lexical `self` names it or has an
+argument that could be any module (`References::MixinScan`, which reads every Ruby file of the corpus). A literal
+that cannot be a module opens nothing, and a receiverless `include(...)` that is another call's argument (an
+RSpec matcher) is no mixin call. A spelling that a constant write anywhere in the corpus binds, or whose namespace
+one binds, may be any module, and opens every module's includer set (`ReverseAncestry#alias_bound?` over
+`References::CorpusCensus`, which reads every Ruby file of the corpus, the ones outside `paths:` included: `L = Loud`,
+`SomeGem::Helpers = Loud`, `NS = Loud` read as `NS::Inner`, a literal `const_set`; a `const_set` whose name is no
+literal binds every spelling). So does an object extension the indexer marked under such a name, or for an argument
+that names no constant (`M.dup`; `Inference::ObjectExtensions`, which the candidate set reads over the fold's census).
+A constant path the project neither declares nor writes (`config.include FactoryBot::Syntax::Methods`,
+`logger.extend(SomeGem::TaggedLogging)`) is a library's module and opens nothing. This is the one reader of that fact for references; the definition reader's
+unnamed and object-extended modules agree with it on the definition fixtures `h5`, `h6`, `h7`, `h7b` and `ty2`.
+
+| Row | Verdict |
+| --- | --- |
+| `def` | `bound` when its owner's side is in `F`; `foreign` when proven outside `H` (a class not in `H` whose ancestry the tables place, other than `Object`, `Kernel` and `BasicObject`, or a module whose includer set is closed and none of whose descendants is in `H`); else `definer.unowned`. A class whose chain is cut, or ends in a superclass written as an expression or created by a constant write, is not placed. A `def` discovery files under no owner is `definer.unowned`; one in a file the fold did not read is `definer.outside-analysis`. |
+| A call | Typed below. |
+| `super` | The name looked up past its `def`'s owner (`Scope::ResolutionChain#ancestors_start`): on the owner's chain for a class, on every includer's for a module, `site.open-mixin-self` for a module whose includer set is open. In a block inside the `def`: `site.unknown-self`. In a `def` discovery files under no owner: `definer.unowned`; in a file the fold did not read: `definer.outside-analysis`. |
+| A signature word (a `.rbs` file's, an rbs-inline comment's) | `mention.unparsed`: R3 types no signature. |
+
+**A call.** Its receiver's type gives the receiver sides; RT is each side with its project descendants. For an
+instance of a module, RT is the module's descendants, and a module whose includer set is open answers
+`site.open-mixin-self` for an implicit `self` and `surface.incomplete-hierarchy` otherwise. Each side's lookup
+lands where `Reflection.method_definers` says, read only when `closed?` holds with one target: in `F`, outside it
+(another project `def`, or an RBS declaration on a library class), nowhere, or not at all. The first that holds
+decides:
+
+| Holds | Verdict |
+| --- | --- |
+| `self` is unknown and the receiver reads it: an implicit or explicit `self` or a chain from one, at the top level or in a block whose `self` the engine does not model | `site.unknown-self` |
+| The receiver's type has a `Dynamic` or `top` member | `site.untyped-receiver` |
+| The receiver is a lower bound: rooted at an inferred parameter; or a value it may hold (`References::ValueSources`: the whole receiver expression, parentheses, `begin`, the rescue modifier, `if`, the ternary, `&&` and `||` included, a local followed to every write of it in its `def` or body) comes from `self` (`self` itself, a receiverless or `self.` call, a `send`, `public_send`, `__send__` or `method(...)` on `self` included, or an instance variable read) while `self`'s class or module has any project descendant, includer or extender, whatever it defines, or is a module whose includer set is open, or some project class is unplaced (`Class.new(K)`, `class X < expr`) (`ReceiverReads#self_open?`); or reads an instance variable that code anywhere in the corpus may write on another object (`instance_variable_set`, an `instance_eval` or `instance_exec` block; a computed name, or an `instance_eval` of a string, makes every one so); or holds a call on another receiver that some entry of a project descendant's chain ahead of its class may answer (a library module answers unless RBS knows it and it lacks the name; an extender's copy of the module's own def is not an override), or, on an untyped receiver, a call of a name the project defines anywhere; or holds a class or global variable or `yield` | `site.lower-bound-receiver` |
+| A plugin's `dynamic_return` answered the call | `site.plugin-answered` |
+| The receiver is rooted at a local a loop, block or lambda of the same `def` writes | `site.fragile-flow` |
+| The type names no class (an intersection, a carrier with no arm), or an instance of `Object`, `BasicObject` or `Kernel` | `site.unresolved-class` |
+| Lookups land inside and outside `F` | `site.split-receiver` |
+| A lookup lands on a definer whose class the tables cannot place (above) and that is not in `F` | `surface.incomplete-hierarchy` |
+| A lookup's set is not closed | `surface.open` for a removal, a rewritten surface or an unnamed mixin; `definer.unowned` for a block or unattributed `def`; else `surface.incomplete-hierarchy` |
+| A lookup finds no definer | `site.forwarding-receiver` where a `method_missing` other than `BasicObject`'s may answer, else `site.unresolved-class` (for `super`: `site.forwarding-super`) |
+| Every lookup lands in `F` | `bound`, unless the row is a compound write (`site.paired-accessor`: its other half is another name) |
+| Every lookup lands outside `F` | `foreign` |
+
+A `bound` or `foreign` verdict is `surface.incomplete-hierarchy` while a module outside `F` whose includer set is
+open defines the name on its instance side (it may be mixed in ahead of any definer; for a module of a file the fold
+did not read, one whose header's last segment some mixin call may name), or while the computation of `F` was cut; a `foreign` one is, too, while a module of `F` has an open includer set. `x&.name` does not look
+`NilClass` up. A lookup's visibility is the first entry for the name along the receiver's chain that records one (a
+`private :name` in a subclass with no def of its own is Ruby's ZSUPER entry, ahead of the definer's). A lookup whose
+visibility is private, behind an explicit receiver other than `self`, or protected where `self` is not an instance of
+that entry's class or a descendant, lands nowhere (`NoMethodError`, or a `method_missing`); one whose visibility the
+tables hold as contested is not closed.
+
+*Known limits.* References read no reflective spelling ([ADR-132](../adr/132-reflective-call-view.md) is R5b's): a
+method a computed `define_method` overrides still reads as the family's, and a computed `send` is no row. A receiver
+whose type a descendant's override of a method outside the receiver chain changes (a value passed in from such a
+call into a parameter) is not read as a lower bound.
+
+*Implementation:* `Rigor::LanguageServer::ReferencesProvider`, `Rigor::References::Ledger` (`Family`,
+`ReverseAncestry`, `MixinScan`, `Lookups`, `VerdictRules`, `ReceiverReads`, `FileSites`, `ReceiverClasses`),
+`Rigor::Inference::ObjectExtensions`. *Pinned:*
+`spec/rigor/references/ledger_spec.rb` (one example per verdict and per `site.*` reason),
+`spec/rigor/references/reverse_ancestry_spec.rb` (with the agreement of the two open-mixin readers),
+`spec/rigor/references/mixin_scan_spec.rb`, `spec/rigor/references/must_not_break_corpus_spec.rb` (tier 2's rows
+and reasons on the corpus), `spec/rigor/language_server/references_provider_spec.rb`.
 
 ## Rename
 

@@ -29,3 +29,5 @@ tier1:
 tier2:
   rename: refuse
   reasons: [mention.unclassified-file]
+  rows:
+    main.rb:7: site.untyped-receiver

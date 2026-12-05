@@ -52,14 +52,14 @@ module Rigor
       # lane types nothing, and the later lanes of #143 do.
       TYPED_REQUESTS = %w[
         textDocument/hover textDocument/inlayHint textDocument/codeAction textDocument/signatureHelp
-        textDocument/completion textDocument/definition
+        textDocument/completion textDocument/definition textDocument/references
       ].freeze
 
       attr_reader :state, :exit_code, :buffer_table, :publisher,
                   :hover_provider, :document_symbol_provider, :completion_provider,
                   :signature_help_provider, :folding_range_provider,
                   :selection_range_provider, :inlay_hint_provider, :code_action_provider, :definition_provider,
-                  :rename_provider, :project_context,
+                  :references_provider, :rename_provider, :project_context,
                   :editor_settings
 
       # @param completion_provider —
@@ -74,6 +74,7 @@ module Rigor
       # @param code_action_provider — resolves `textDocument/codeAction` (#2728) and owns the commands
       #   `workspace/executeCommand` runs. Nil → `MethodNotFound` for both.
       # @param definition_provider — resolves `textDocument/definition` (#3561). Nil → `MethodNotFound`.
+      # @param references_provider — resolves `textDocument/references` (#3567). Nil → `MethodNotFound`.
       # @param rename_provider — resolves `textDocument/prepareRename` and `textDocument/rename` (#3565). Nil →
       #   `MethodNotFound` for both.
       # @param writer — where the server sends its own requests to the client (`window/showDocument`); the writer the
@@ -85,7 +86,7 @@ module Rigor
                      completion_provider: nil, signature_help_provider: nil,
                      folding_range_provider: nil, selection_range_provider: nil,
                      inlay_hint_provider: nil, code_action_provider: nil, definition_provider: nil,
-                     rename_provider: nil, project_context: nil, writer: nil,
+                     references_provider: nil, rename_provider: nil, project_context: nil, writer: nil,
                      log: ->(message) { warn "rigor-lsp: #{message}" })
         @state = :uninitialized
         @exit_code = nil
@@ -100,6 +101,7 @@ module Rigor
         @inlay_hint_provider = inlay_hint_provider
         @code_action_provider = code_action_provider
         @definition_provider = definition_provider
+        @references_provider = references_provider
         @rename_provider = rename_provider
         @project_context = project_context
         @writer = writer
@@ -160,6 +162,7 @@ module Rigor
         when "textDocument/inlayHint"           then handle_inlay_hint(params)
         when "textDocument/codeAction"          then handle_code_action(params)
         when "textDocument/definition"          then handle_definition(params)
+        when "textDocument/references"          then handle_references(params)
         when "textDocument/prepareRename"       then handle_prepare_rename(params)
         when "textDocument/rename"              then handle_rename(params)
         when "workspace/executeCommand"         then handle_execute_command(params)
@@ -430,9 +433,24 @@ module Rigor
         )
       end
 
+      # textDocument/references REQUEST (#3567): `Location[]` or null. What the answer leaves out is counted in a
+      # `window/showMessage` and listed in a `window/logMessage`, both sent before the response.
+      def handle_references(params)
+        return method_not_found("textDocument/references") unless @references_provider
+
+        pos = params.fetch(:position)
+        context = params[:context]
+        @references_provider.provide(
+          uri: params.fetch(:textDocument).fetch(:uri), line: pos.fetch(:line), character: pos.fetch(:character),
+          include_declaration: context.is_a?(Hash) && context[:includeDeclaration] == true,
+          notify: ->(method, payload) { @writer&.write(method: method, params: payload) }
+        )
+      end
+
       def navigation_capabilities
         caps = {}
         caps[:definitionProvider] = true if @definition_provider
+        caps[:referencesProvider] = true if @references_provider
         caps[:renameProvider] = rename_capability if @rename_provider
         caps
       end

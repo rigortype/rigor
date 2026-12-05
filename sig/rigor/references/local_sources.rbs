@@ -1,0 +1,9 @@
+module Rigor
+  module References
+    module LocalSources
+      def self?.collect: (Prism::Node root) -> Hash[untyped, untyped]
+      def self?.parameter_names: (Prism::BlockNode | Prism::LambdaNode block) -> (Array[untyped] | Array[Symbol] | [:it])
+      def self?.targets: (Prism::Node | Array[Prism::Node?] | nil node) -> Array[untyped]
+    end
+  end
+end

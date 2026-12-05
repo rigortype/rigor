@@ -21,3 +21,5 @@ tier1:
 tier2:
   rename: refuse
   reasons: [mention.symbol, dispatch.computed-on-family, dispatch.computed-untyped]
+  rows:
+    main.rb:11: bound

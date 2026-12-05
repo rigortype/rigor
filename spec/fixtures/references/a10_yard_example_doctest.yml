@@ -22,3 +22,5 @@ tier1:
 tier2:
   rename: refuse
   reasons: [mention.comment-code]
+  rows:
+    main.rb:5: bound

@@ -25,6 +25,8 @@ tier1:
 tier2:
   rename: refuse
   reasons: []
+  rows:
+    lib/thumb.rb:4: bound
   note: >-
     ADR-136 WD2: owners come from Reflection.method_definers after #143 S0's fold-copy fix; no code is named. Gate
     1(b) also passes an edit over both sides of the module.

@@ -6,6 +6,7 @@ require "yaml"
 
 require "rigor/references/boundary_scan"
 require_relative "ruby_run"
+require_relative "references_ledger_project"
 
 # ADR-136 WD9 gate 1: the must-not-break corpus under `spec/fixtures/references/`. Each fixture is a directory
 # holding a small Ruby program, the project root a references or rename run reads, and a sidecar `<id>.yml` beside
@@ -34,8 +35,36 @@ module MustNotBreakCorpus
                     concat_built_name method_table_enumeration registry_default_name].freeze
   # `ty2` is two fixtures, one per shape; `WD2` is the singleton-extender shape.
   DEFINITION_ROWS = %w[h1 h3 h5 h6 ty2 ty2 D8 es g1 WD2 r3b mp].freeze
+  # The shapes R3's review (#3697) found and folded in: a module a constant alias names, extended onto an object
+  # (`g3`) and prepended by a block parameter (`g7`).
+  REVIEW_ROWS = %w[g3 g7].freeze
+
+  # The WD4 codes the ledger's tier 2 (R3, #3567) computes: the `site.*` rows, the surface and ownership reasons of a
+  # lookup the tables do not close, the `def` rows' ownership, an unsaved buffer, and tier 1's mentions. The rest
+  # (computed names and code, the protocol table, `mention.reflective`, `pattern.constructs-name` over an
+  # interpolation's skeleton, the new-name and external codes) are R5a's and R5b's.
+  R3_CODES = /\A(?:site\.|surface\.|definer\.(?:unowned|outside-analysis)\z|world\.unsaved\z|mention\.(?!reflective\z))/
+
+  # Fixtures whose listed reason has an R3 code that R3 does not compute for that fixture's shape, with the slice
+  # that does.
+  R5B_SHAPES = {
+    "a3_constant_code_string" => "the code is a constant's value: WD5's code ladder reads a constant-string set (R5b)"
+  }.freeze
 
   module_function
+
+  # The ledger's rows of a fixture's name for its target, `"path:line" => [[shape, verdict, reason], ...]`, read as a
+  # project whose `paths:` are its `.rb` files.
+  def tier2_rows(fixture)
+    ReferencesLedgerProject.at(fixture.dir).rows(fixture.spec.fetch("name"), fixture.spec.fetch("target"))
+  end
+
+  # The reasons of a fixture's `tier2` that R3 computes for its shape; empty when R3 computes none of them.
+  def r3_reasons(fixture)
+    return [] if R5B_SHAPES.key?(fixture.id)
+
+    fixture.spec.fetch("tier2").fetch("reasons").grep(R3_CODES)
+  end
 
   # Every fixture. A fixture directory without its sidecar, or a sidecar without its directory, raises: either
   # would drop a fixture from the corpus without a failing example.

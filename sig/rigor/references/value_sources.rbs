@@ -1,0 +1,13 @@
+module Rigor
+  module References
+    class ValueSources
+      def initialize: (reads: Rigor::References::ReceiverReads, scope: Rigor::Scope, ancestry: Rigor::References::ReverseAncestry) -> void
+      def risky?: (Prism::Node node, Rigor::References::ValueSources::Frame frame) -> (false | true)
+      def expression_risky?: (Prism::Node root, Rigor::References::ValueSources::Frame frame, Set[untyped] seen, Array[Prism::Node] work) -> (false | true)
+      def typed_sides: (Prism::Node receiver, Rigor::References::ValueSources::Frame frame) -> (Array[untyped] | nil)
+      def local_risky?: (Symbol name, Rigor::References::ValueSources::Frame frame, Set[untyped] seen, Array[Prism::Node] work) -> (false | true)
+      class Frame < ::Data
+      end
+    end
+  end
+end

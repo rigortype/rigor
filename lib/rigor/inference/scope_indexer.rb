@@ -72,6 +72,7 @@ require_relative "scope_indexer/constant_tables"
 require_relative "scope_indexer/alias_def_nodes"
 require_relative "scope_indexer/declaration_artifacts"
 require_relative "scope_indexer/mixin_effects"
+require_relative "scope_indexer/object_extension_marks"
 require_relative "scope_indexer/mixin_tables"
 require_relative "scope_indexer/census_scope"
 require_relative "scope_indexer/class_ivar_index"
@@ -5398,6 +5399,7 @@ module Rigor
       #   `memoize :f`, `def_delegator :@x, :f`, `alias_method :g, :f` — unless it is {NAME_NEUTRAL_MACROS}.
       def record_surface_evidence(node, qualified_prefix, tables)
         receiver = node.receiver
+        ObjectExtensionMarks.record(node, qualified_prefix, tables) if ObjectExtensionMarks.receiver?(receiver)
         if receiver.nil? || receiver.is_a?(Prism::SelfNode)
           record_self_surface_evidence(node, qualified_prefix, tables)
         elsif receiver.is_a?(Prism::ConstantReadNode) || receiver.is_a?(Prism::ConstantPathNode)

@@ -1,0 +1,10 @@
+module Rigor
+  module References
+    class ReverseAncestry
+      def initialize: (Rigor::Scope scope, Array[Rigor::References::MixinScan::Found] mixins) -> void
+      def alias_bound?: (String path) -> (false | true)
+      def chain: (String name, Symbol side) -> Rigor::Scope::ResolutionChain
+      def ancestors: (String name, Symbol side) -> Array[[untyped, :instance | :singleton]]
+    end
+  end
+end

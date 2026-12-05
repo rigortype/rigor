@@ -1,0 +1,14 @@
+module Rigor
+  module References
+    module MixinScan
+      def self?.scan: (String bytes, ?ruby_version: String?) -> Rigor::References::MixinScan::Found
+      def self.frame_of: (Prism::Node node) -> (:body | :opaque | nil)
+      def self.mixin_operands: (Prism::CallNode call) -> ([untyped, untyped] | [Prism::CallNode, [Prism::CallNode]] | [Prism::Node | nil, Array[Prism::Node] | []] | nil)
+      def self.constant?: (Prism::Node? node) -> (false | true)
+      class Found < ::Data
+      end
+      class Walk < ::Struct[untyped]
+      end
+    end
+  end
+end

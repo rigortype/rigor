@@ -23,6 +23,7 @@ design + capability matrix lives in
 | `textDocument/hover` | Type-aware markdown. Per-node-class dispatch surfaces receiver type + RBS signature for method calls, FQN + singleton type + defined-in path for constants, narrowed type + bound-at for locals, canonical refinement names (`non-empty-string`, …) for `Refined` / `Difference` carriers. |
 | `textDocument/completion` | Method completion after `.` (driven by inferred receiver type), constant-path completion after `::`. Composite receivers (Union → intersection of methods, Tuple / HashShape → ancestor nominal, Refined → underlying nominal) handled. Parse-recovery sentinel makes mid-edit `obj.` / `Foo::` buffers work. |
 | `textDocument/definition` | [Go to definition](#go-to-definition) for a local variable, a parameter or a block parameter; for a class or module name; and for a method called without a receiver inside a `def`. A call with a receiver is not answered yet. |
+| `textDocument/references` | [Find references](#find-references) for a method, from its `def` or from a call: the calls Rigor can show reach that method, in every Ruby file of the project. Calls it cannot type are left out and counted in a message. |
 | `textDocument/rename` / `prepareRename` | [Rename](#rename) for a local variable, a parameter or a block parameter, within the open file. A rename that could change what the program does is refused with the reason. Methods and constants are not renamed yet. |
 | `textDocument/documentSymbol` | Outline tree from Prism AST: `class` / `module` / `def` with nesting. |
 | `textDocument/inlayHint` | [Inferred types and parameter names](#inlay-hints) inline: a local's type where it is first assigned, a block parameter's type, an unsigned `def`'s return type, and the parameter name before a positional argument. |
@@ -363,6 +364,58 @@ including class overrides is not listed. For a class or a method the
 server reads the project's files as they are on disk, and the open file
 as it is in the editor. The exact rules are in the
 [language-server specification](../internal-spec/language-server.md#definition).
+
+## Find references
+
+On the name of a `def`, or on a method name in a call, find references
+lists the calls of that method across the project: every Ruby file
+under the project root, test files, `Rakefile`s and executables
+included, not only the configured `paths:`. A method is taken together
+with the `def`s it overrides and that override it: those of the same
+name in its superclasses and the modules they include, and in its
+subclasses. A `super` that reaches the method is listed at its keyword. Ask for declarations too and the
+`def`s themselves are listed.
+
+The list is partial on purpose. A call is listed only when Rigor can
+show which `def` it reaches. These are left out:
+
+- a call on a value of unknown type (`x.name` where nothing types `x`),
+  or a call without a receiver inside a block whose `self` Rigor cannot
+  tell (an RSpec `it` block, a DSL block);
+- a call on a class with a `method_missing` that may answer it, or that
+  reaches the method on some subclasses and another `def` on others;
+- a call on a value that comes from `self` (`make.label`,
+  `x = make; x.label`, `send(:make).label`, `@item.label`) in a class
+  that has a subclass, an includer or an extender defining any method
+  or assigning any instance variable, since that subclass may hand back
+  something else; and `@item.label` where code anywhere in the project
+  sets `@item` from outside (`instance_variable_set`, `instance_eval`);
+- a call from outside the class to a private or protected method, which
+  Ruby refuses (or hands to `method_missing`), a subclass's
+  `private :name` included;
+- a call on a class whose ancestry Rigor cannot pin down: a module mixed
+  in by a call it cannot follow (`[A, B].each { |k| k.include(M) }`,
+  `obj.extend(M)`, or a module named through a constant alias such as
+  `L = M`, written in any file of the project), a superclass written as an expression (`class Sub < base`),
+  a `remove_method`, a `class_eval` that writes the method;
+- a symbol, a string or a comment that names the method, and a word in
+  a template or another text file.
+
+When anything is left out, the editor shows one message saying how many
+calls are listed, how many were left out (and how many of those are on
+a value of unknown type), and how many other files mention the name. It
+shows it once for a method until the project changes.
+The server's output log lists each one with its reason, as
+`lib/use.rb:2:17 call site.untyped-receiver`. A file you have edited
+but not saved, other than the one you asked from, is read as it is on
+disk, so its calls are left out with the reason `world.unsaved`. A
+request stops typing other files about two seconds after it starts (the
+file you asked from is always typed); a name spelled in very many files (`to_s`, `call`) leaves the
+calls in the files it did not reach out, with the reason
+`world.incomplete`, and the message says so. Where Rigor gives no
+answer at all, the message names the reason instead. The exact rules
+are in the
+[language-server specification](../internal-spec/language-server.md#references).
 
 ## Rename
 

@@ -19,3 +19,5 @@ tier1:
 tier2:
   rename: refuse
   reasons: [definer.computed-on-family, definer.computed-untyped]
+  rows:
+    main.rb:3: bound

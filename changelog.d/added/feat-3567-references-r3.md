@@ -1,0 +1,5 @@
+- **[lsp]** `rigor lsp` answers `textDocument/references` for a method, from its `def` or from a call, with the calls Rigor can show reach it in every Ruby file of the project. ([#3697](https://github.com/rigortype/rigor/pull/3697))
+  - The answer is partial on purpose: a call on a value of unknown type, a call without a receiver in a block whose `self` is unknown, a call whose class's ancestry Rigor cannot pin down, and a symbol, string or comment naming the method are left out.
+  - When anything is left out, the editor shows one message counting what was, and the server's output log lists each site with its reason.
+  - A method is taken together with the `def`s it overrides and that override it; a `super` that reaches it is listed, and the `def`s are listed when the editor asks for declarations.
+  - One request types at most a hundred files, so a name very many files spell (`to_s`) answers in seconds; the calls in the other files are left out and counted.

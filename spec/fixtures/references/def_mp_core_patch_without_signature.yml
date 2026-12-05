@@ -18,6 +18,8 @@ tier1:
 tier2:
   rename: residual
   reasons: [external.declares]
+  rows:
+    main.rb:11: bound
   note: >-
     A stated residual (WD3): with the plugin or RBS present, external.declares refuses it; without them it is
     invisible.

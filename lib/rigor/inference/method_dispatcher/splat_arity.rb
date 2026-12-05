@@ -27,7 +27,8 @@ module Rigor
         # Issue #1813 — `args` with each splat entry replaced by the elements of the tuple its operand types as
         # (`xs = [1, 2]; f(*xs)` reads as `f(1, 2)`), or nil to keep the splats open. Every splat of the call must
         # type as one `Tuple`, whose arity is known; an `Array[E]`, a union of tuples or anything else keeps the
-        # call's count unknown. As for the body binding's literal expansion (#3157), every element must be
+        # call's count unknown, and so does an operand other than a local read or an array literal
+        # ({.tuple_elements}). As for the body binding's literal expansion (#3157), every element must be
         # {ArgumentNodes.provably_not_hash?}: a splatted array's last element is passed as keywords when it is a
         # `ruby2_keywords` hash. Only a call whose argument nodes are exactly `args` answers, as for
         # {ArgumentNodes.keyword_hash_last?}; an anonymous `*` has no operand to type.
@@ -49,14 +50,27 @@ module Rigor
           expanded
         end
 
+        # A splat's operand must be a local read or an array literal, as written or parenthesised (`*xs`, `*[a, b]`,
+        # `*([a, b])`); a literal's elements are typed as #3157's body binding types them. Any other operand is not
+        # typed here: a call operand, which the splat entry's `Dynamic[top]` never typed, would be typed inside the
+        # dispatch and write its side tables there, and an instance variable or a constant may hold an array another
+        # method grew.
         def tuple_elements(splat, scope)
-          return nil if splat.expression.nil?
+          operand = tuple_operand(splat.expression)
+          return nil if operand.nil?
 
-          type = scope.type_of(splat.expression)
+          type = scope.type_of(operand)
           return nil unless type.is_a?(Type::Tuple)
 
           elements = type.elements
           elements if elements.all? { |element| ArgumentNodes.provably_not_hash?(element) }
+        end
+
+        def tuple_operand(node)
+          if node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1
+            node = node.body.body.first
+          end
+          node if node.is_a?(Prism::LocalVariableReadNode) || node.is_a?(Prism::ArrayNode)
         end
 
         # The argument lists `arg_types` stands for against `fun`, each splat entry (at `splats`, indices into

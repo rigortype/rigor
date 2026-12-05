@@ -24,9 +24,9 @@ untyped = Marshal.load("")
 assert_type("Dynamic[top]", untyped)
 assert_type("Dynamic[top]", Ractor.make_shareable(untyped))
 
-# A splatted `p` has no static arity, so every arm some count of the splat reaches joins (#1801), and the
-# identity signature passes that `Dynamic` through as it is.
-xs = [1, 2]
+# A `p` splatting an array of unknown length has no static arity, so every arm some count of the splat reaches
+# joins (#1801), and the identity signature passes that `Dynamic` through as it is.
+xs = ARGV.map(&:size)
 dyn = p(*xs)
 assert_type("Dynamic[Array[Dynamic[top]] | Dynamic[top] | nil]", dyn)
 assert_type("Dynamic[Array[Dynamic[top]] | Dynamic[top] | nil]", Ractor.make_shareable(dyn))

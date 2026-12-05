@@ -24,6 +24,7 @@ RSpec.describe "Overload selection behind a splat argument (#1801)", type: :runn
                      | (Integer, Integer) { (Integer) -> void } -> void
         def opts: () -> Hash[Symbol, untyped]
         def list: () -> Array[untyped]
+        def pair: () -> [Integer, Integer]
         def rest3: (Integer, Integer, Integer, *Integer) -> Integer
                  | (String) -> String
         def kw: (Integer, Integer, a: Integer) -> Integer
@@ -108,20 +109,22 @@ RSpec.describe "Overload selection behind a splat argument (#1801)", type: :runn
       ts = [1, 2]
       dump_type(s.two(*ts))
       dump_type(s.two(*["a"]))
-      dump_type(s.two(*[1, 2]))
+      dump_type(s.two(*([1, 2])))
       dump_type(s.two(1, *[2]))
       dump_type(s.mix(*["a"], 1))
     RUBY
   end
 
   # An `Array[E]` of unknown length, a union of tuples of different arities and an anonymous `*` keep the count
-  # open.
+  # open. So does an operand other than a local read or an array literal, whatever it types as: a call is not typed
+  # inside the dispatch.
   it "keeps the join for a splat whose length is unknown" do
-    expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Integer | String]"] * 3)
+    expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Integer | String]"] * 4)
       dump_type(s.two(*xs))
       us = s.list.empty? ? [1, 2] : ["a"]
       dump_type(s.two(*us))
       def fwd(*) = dump_type(S.new.two(*))
+      dump_type(s.two(*s.pair))
     RUBY
   end
 

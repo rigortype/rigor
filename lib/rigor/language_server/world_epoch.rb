@@ -113,7 +113,8 @@ module Rigor
       end
 
       # Ends this thread's build of `name` and installs `built` when no reset moved the epoch since `epoch`. Every
-      # waiter is woken either way: it reads the field, waits on a newer build, or builds it itself.
+      # waiter is woken either way: it reads the field, waits on a newer build, or builds it itself. Only this
+      # build's own marker goes: a build a reset overtook leaves the marker of the one running under the new epoch.
       def finish(name, epoch, write, built)
         @lock.synchronize do
           @builds.delete(name) if @builds[name] == Build.new(epoch, Thread.current)

@@ -55,6 +55,8 @@ RSpec.describe Rigor::LanguageServer::WorldEpoch do
     builder, release = held_build(:first)
     second = spawn { world.member(:field) { :second } }
     Thread.pass until second.stop?
+    # Still waiting with the build held well past a short timeout: the wait is not a bounded one that then builds.
+    expect(second.join(0.5)).to be_nil
     release << true
 
     expect(joined(builder)).to eq(:first)
@@ -71,6 +73,29 @@ RSpec.describe Rigor::LanguageServer::WorldEpoch do
     release << true
     expect(joined(stale)).to eq(:fresh)
     expect(field).to eq(:fresh)
+  end
+
+  # A build the epoch moved past ends while the new epoch's build of the field still runs: it must not take that build's
+  # marker with its own, or its reader starts a second build of the field.
+  it "leaves the marker of the build running under the new epoch when one the epoch moved past ends" do
+    entered = Queue.new
+    release = Queue.new
+    stale = spawn do
+      world.member(:field) do
+        entered << :stale
+        release.pop
+        :stale
+      end
+    end
+    entered.pop
+    world.advance { nil }
+    fresh, fresh_release = held_build(:fresh)
+    release << true
+    Thread.pass until release.empty? && stale.stop?
+
+    expect(entered.size).to eq(0)
+    fresh_release << true
+    expect([joined(stale), joined(fresh)]).to eq(%i[fresh fresh])
   end
 
   it "builds again under the new epoch when its own build was discarded and no one built since" do

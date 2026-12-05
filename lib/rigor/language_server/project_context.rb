@@ -64,14 +64,15 @@ module Rigor
     class ProjectContext
       # ADR-134 I8 — every field {#reset_world} clears, mapped to the {WorldToken} member that moves when the field is
       # rebuilt, or to nil for a field no position request reads (the save round's incremental session). The
-      # feature and signature-name scans feed the environment's build and are cleared with it; the real paths and
-      # the bundles are functions of the configured paths and of the bytes at them. A field added to `reset_world`
+      # feature and signature-name scans feed the environment's build and are cleared with it, as is the cache store
+      # when a save round's reload moved the configuration (#3731); the real paths and the bundles are functions of
+      # the configured paths and of the bytes at them. A field added to `reset_world`
       # is added here with the member that covers it, or the position-index cache serves across its change.
       WORLD_FIELDS = {
         environment: :environment, environment_features: :environment, disk_feature_files: :environment,
         disk_sig_names: :environment, signatures: :environment, project_scan: :project_scan,
         discovery_paths: :files, discovery_real_paths: :files, discovery_bundles: :files,
-        incremental_session: nil, world_key: nil
+        incremental_session: nil, world_key: nil, cache_store: :environment
       }.freeze
 
       # What {#fold_view_for} answers: the seeded `scope` and the `fold` (tables, bundles, renames) it was seeded from.
@@ -365,7 +366,11 @@ module Rigor
       # ADR-134 WD7 — the position-index cache and the world watch belong to the thread that dispatches requests, and
       # this method also runs on the save round's thread ({#rebaseline}). It only moves the epoch; the dispatch thread
       # drops the indexes at its next entry ({#settle_world_reset}).
-      def reset_world
+      #
+      # `drop_store:` — a changed configuration may also move `cache_path`, so a save round's rebaseline drops the
+      # store too, in the same advance: a build that read the old store between the epoch's move and the drop would
+      # otherwise put the new world on it.
+      def reset_world(drop_store: false)
         @world.advance do
           @environment = nil
           @environment_features = nil
@@ -380,9 +385,10 @@ module Rigor
           # outlive them. The next save round primes a fresh one.
           @incremental_session = nil
           @world_key = nil
+          # Otherwise the store stays — it's content-addressed; a stale env build won't be served because the file
+          # digest mixed into the cache key has changed.
+          @cache_store = nil if drop_store
         end
-        # Cache store stays — it's content-addressed; a stale env build won't be served because the file
-        # digest mixed into the cache key has changed. `advance` answers nil, and so does this.
       end
 
       # ADR-134 WD7 — applies a world reset to the position-index cache and the world watch: every index goes, with
@@ -400,12 +406,8 @@ module Rigor
         @world_watch.release
       end
 
-      # A changed configuration may also move `cache_path`, so the store goes too (unlike {#invalidate!}). It goes after
-      # the epoch moved: a store built from the old configuration installs nothing.
-      def rebaseline
-        reset_world
-        @cache_store = nil
-      end
+      # A changed configuration may also move `cache_path`, so the store goes too (unlike {#invalidate!}).
+      def rebaseline = reset_world(drop_store: true)
 
       # Issue #3634 (ADR-134, the F-4 falsifier of #3567) — drops the world when something it was built from, and
       # that {WorldToken} does not carry, moved on disk ({WorldWatch#inputs_fresh?}). The rebuilt environment and
@@ -507,10 +509,14 @@ module Rigor
       end
 
       def disk_feature_files
-        @world.member(:disk_feature_files) { Environment::RequiredFeatures.feature_files(@configuration) }
+        @world.member(:disk_feature_files) { keyed { Environment::RequiredFeatures.feature_files(@configuration) } }
       end
 
-      def disk_sig_names = @world.member(:disk_sig_names) { WorldWatch.sig_names(@configuration) }
+      def disk_sig_names = @world.member(:disk_sig_names) { keyed { WorldWatch.sig_names(@configuration) } }
+
+      # Issue #3731 — the block's value, built once the world key is held: a scan that `note_buffers` asks for in a
+      # world nothing else has built yet reads no input newer than the key, so an edit after it moves the key.
+      def keyed(&) = held_world_key.then(&)
 
       def build_project_scan
         held_world_key

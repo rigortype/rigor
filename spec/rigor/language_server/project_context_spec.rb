@@ -109,6 +109,20 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
       expect { context.note_buffers(path => "require 'ripper'\np 12\n") }.to change(context, :generation).by(1)
     end
 
+    # Issue #3731 — the environment and its features are read together: a reset inside the feature scan leaves the
+    # features the environment was built with to compare against, so it is no feature change.
+    it "reads the environment and its features together, so a reset inside the scan changes no feature" do
+      context.environment
+      reset = false
+      allow(Rigor::LanguageServer::WorldWatch).to receive(:required_features).and_wrap_original do |original, *args|
+        context.send(:reset_world) unless reset
+        reset = true
+        original.call(*args)
+      end
+
+      expect { context.note_buffers({}) }.not_to change(context, :generation)
+    end
+
     it "reads a buffer in place of its file on disk" do
       File.write("lib/a.rb", "require 'prime'\n")
       context.note_buffers(path => "p 12\n")
@@ -499,6 +513,17 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
       held
     end
 
+    # Runs `request` on its own thread right after the first reset's advance, while the reset's caller waits for it.
+    def after_advance(context, &request)
+      fired = false
+      allow(context.instance_variable_get(:@world)).to receive(:advance).and_wrap_original do |original, &block|
+        original.call(&block).tap do
+          joined(spawn { request.call }) unless fired
+          fired = true
+        end
+      end
+    end
+
     def loaded_context(yaml)
       File.write(".rigor.yml", yaml)
       loader = -> { Rigor::Configuration.load(".rigor.yml") }
@@ -546,6 +571,8 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
         build[:entered].pop
         second = spawn { context.public_send(field) }
         Thread.pass until second.stop?
+        # Still waiting with the build held well past a short timeout: the wait is not a bounded one that then builds.
+        expect(second.join(0.5)).to be_nil
         build[:release] << true
 
         expect(joined(second)).to equal(joined(first))
@@ -594,6 +621,68 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
       session = context.instance_variable_get(:@incremental_session)
       expect(session).not_to equal(build[:first])
       expect(session.instance_variable_get(:@environment)).to equal(context.environment)
+    end
+
+    # A request right after a save round's reset builds the new world from the configuration the round reloaded, and on
+    # the store that configuration names: the reload is published before the reset, and the reset drops the store.
+    it "builds the store a request reads right after a save round's reset from the reloaded .rigor.yml" do
+      context = loaded_context("paths: [lib]\ncache:\n  path: old-cache\n")
+      context.cache_store
+      File.write(".rigor.yml", "paths: [lib]\ncache:\n  path: new-cache\n")
+      after_advance(context) { context.cache_store }
+      context.project_diagnostics
+
+      expect(context.cache_store.root).to end_with("new-cache")
+    end
+
+    it "builds the environment a request reads right after a save round's reset on the reloaded store" do
+      context = loaded_context("paths: [lib]\ncache:\n  path: old-cache\n")
+      context.cache_store
+      File.write(".rigor.yml", "paths: [lib]\ncache:\n  path: new-cache\n")
+      after_advance(context) { context.environment }
+      context.project_diagnostics
+
+      expect(context.environment.rbs_loader.cache_store.root).to end_with("new-cache")
+    end
+
+    # A reset clears the world under the lock its epoch moves under: a build that installs just before the reset is
+    # cleared by it, not left behind for the world after it.
+    it "clears inside the reset's advance a field a build installed just before it" do
+      context = described_class.new(configuration: Rigor::Configuration.new("paths" => []))
+      build = hold_first(Rigor::ProjectEnvironment, :for_scan)
+      request = spawn { context.environment }
+      build[:entered].pop
+      stale = nil
+      allow(context.instance_variable_get(:@world)).to receive(:advance).and_wrap_original do |original, &block|
+        build[:release] << true
+        stale = joined(request)
+        original.call(&block)
+      end
+      context.invalidate!
+
+      expect(stale).to be_a(Rigor::Environment)
+      expect(context.environment).not_to equal(stale)
+    end
+
+    # A reset can land between `note_buffers`' read of the environment and its feature scan, and leave a world nothing
+    # else has built yet. The scan takes the world key first there too, so an edit after it moves the key the next
+    # round compares, and the round rebuilds the environment.
+    it "takes the world key before a feature scan note_buffers starts in a world nothing else built" do
+      File.write("lib/a.rb", "p 12\n")
+      context = described_class.new(configuration: Rigor::Configuration.new("paths" => %w[lib]))
+      context.environment
+      reset = false
+      allow(context.instance_variable_get(:@world)).to receive(:synchronize).and_wrap_original do |original, &block|
+        original.call(&block).tap do
+          context.send(:reset_world) unless reset
+          reset = true
+        end
+      end
+      context.note_buffers({})
+      File.write("lib/a.rb", "require 'prime'\np 12\n")
+      2.times { context.project_diagnostics }
+
+      expect(context.environment.singleton_for_name("Prime")).not_to be_nil
     end
 
     # The world key is taken before the environment reads anything, so a file that gains `require "prime"` while the

@@ -171,4 +171,12 @@ RSpec.describe Rigor::LanguageServer::InlayHintRefresh do
 
     expect(refreshes.size).to eq(1)
   end
+
+  # A server built without a writer (`Server.new`'s default) has nowhere to send the request.
+  it "sends nothing, and raises nothing, without a writer" do
+    refresh = described_class.new(writer: nil)
+    refresh.start(supported: true) { Set["variableTypes"] }
+
+    expect { refresh.note { Set["returnTypes"] } }.not_to raise_error
+  end
 end

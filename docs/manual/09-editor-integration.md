@@ -32,6 +32,7 @@ design + capability matrix lives in
 | `workspace/didChangeWatchedFiles` | Invalidates the per-session `Environment` + `Cache::Store` cache so saved files repropagate. |
 | `workspace/didChangeConfiguration` | Same — re-reads `.rigor.yml` / `Gemfile.lock` etc. — and replaces the [editor settings](#editor-settings), then re-publishes the open files with them. |
 | `window/showMessage` | One warning per [configuration warning](03-configuration.md) — the lines `rigor check` prints on STDERR, such as a key that has no effect or a `disable:` token that names no rule. Sent on `initialized`, and again after a save only when re-reading `.rigor.yml` changed the set of warnings. |
+| `workspace/inlayHint/refresh` | Sent, to a client that supports it, when the [inlay-hint](#inlay-hints) kinds in force change: after a `workspace/didChangeConfiguration`, or after a save re-reads `lsp.inlay_hints` in `.rigor.yml`. The editor then asks for the hints it shows again. |
 
 A hover, an inlay hint, a completion or a signature help reads the project
 as it is on disk. A file added under a configured path, an edited `sig/`

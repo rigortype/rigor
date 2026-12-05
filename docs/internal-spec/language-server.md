@@ -292,8 +292,8 @@ switch off what the project leaves on. The merge is `Rigor::LanguageServer::Edit
 takes the project's switches as input. The project's switches are `.rigor.yml`'s `lsp.inlay_hints` (one Boolean
 per kind, snake-cased: `variable_types`, `block_parameter_types`, `return_types`, `parameter_names`); `false`
 switches the kind off, `true` (the default) leaves it to the editor. The server reads them from the configuration
-as last loaded on every inlay-hint request, so a `.rigor.yml` change applies once the server re-reads it (on a
-save, or a `didChangeConfiguration`).
+as last loaded on every inlay-hint request, so a `.rigor.yml` change applies once a save round re-reads it, and the
+client is then asked to refresh its hints (§ "Inlay hints").
 
 The editor settings the server keeps, and that an ignored value falls back to, are the editor's input before
 this merge, never the merged result: when the project stops switching a kind off, the kind is back as the
@@ -347,6 +347,15 @@ Each kind defaults off: the server answers requests serially on its loop, cannot
 and types the whole file for each, so the requests an editor sends on its own (on open, after an edit, on scroll) would hold hover and
 completion behind them on a large file. An editor switches a kind with the `inlayHints` setting; a project switches one off with
 `lsp.inlay_hints` (§ "Precedence over the project").
+
+A client keeps the hints it was last given until it asks again. The server MUST therefore send
+`workspace/inlayHint/refresh` (#3493) to a client that advertised `workspace.inlayHint.refreshSupport` when the kinds
+in force change: the set of kinds the editor's settings, merged with the project's switches, turn on. It compares
+that set after each `workspace/didChangeConfiguration` and after each save round re-reads `.rigor.yml`, against
+the set it last recorded, and sends one request per change. It sends none at `initialize`, none for a push or a
+reload that leaves the set as it was (an editor switching on a kind the project holds off included), none after
+`shutdown`, and none to a client without the capability. The client's response is not read. *Implementation:*
+`Rigor::LanguageServer::InlayHintRefresh`. *Pinned:* `spec/rigor/language_server/inlay_hint_refresh_spec.rb`.
 
 *Implementation:* `Rigor::LanguageServer::InlayHintProvider`; the return type is `Rigor::SigGen::InferredReturn`,
 which `rigor sig-gen` also calls. The hint spells it with the bare RBS erasure, without sig-gen's alias folding

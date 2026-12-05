@@ -117,6 +117,13 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     expect(check(source)).to eq([14])
   end
 
+  it "reads a hook's call on a receiver that is no bare parameter as a mixin it cannot place" do
+    source = "module Hooked\n  def self.included(base) = (base).prepend(Loud)\nend\n" \
+             "puts 'fold' if Page.new.run == :loud\n"
+
+    expect(check(source)).to be_empty
+  end
+
   context "with --incremental" do
     def incremental_rows(paths)
       root = File.join(Dir.pwd, ".rigor", "cache")

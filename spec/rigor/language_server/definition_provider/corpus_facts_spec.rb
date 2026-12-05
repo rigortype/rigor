@@ -44,6 +44,12 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::CorpusFacts do
   it "counts a mixin into an object no constant names, and none of a call that passes only literals" do
     expect(facts("x.extend(M)\nbase.include(M, N)\nk.send(:prepend, M)\nM.extend_object(o)\n").wild).to eq(4)
     expect(facts("list.include('a')\nfiles.prepend(:b)\nM.extend_object(self)\nextend_object(a, b)\n").wild).to eq(0)
+    reflective = "x.method(:extend).call(M)\nModule.instance_method(:include).bind_call(k, M)\n" \
+                 "k.send(:public_send, :prepend, M)\nM.method(:extend_object).call(o)\n" \
+                 "Module.instance_method(:include).bind_call(*a)\n"
+    expect(facts(reflective).wild).to eq(5)
+    expect(facts("A.method(:include).call(R)\nx.method(:inspect).call(M)\n").then { [it.wild, it.decls.map(&:name)] })
+      .to eq([0, ["A"]])
     expect(facts("node.prepend(Item.new(1))\n").then { [it.wild, it.instances.map(&:constant)] }).to eq([0, ["Item"]])
     expect([facts("class C <").wild, facts("class C <").parsed]).to eq([0, false])
   end

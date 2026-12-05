@@ -817,11 +817,12 @@ read as the syntactic lane reads them. A buffer the fold did not read answers `n
     `instance_variable_set` names, that a class whose instances may run the `def` (it, a subclass, an includer)
     writes itself or may write through `instance_variable_set` on `self`, that is read outside an instance `def`,
     or that a project file names as the receiver or argument of `extend`, `include`, `prepend`,
-    `define_singleton_method`, `singleton_class`, `instance_eval`, `instance_exec`, a `send` naming one of them or
-    a name no literal spells, or `extend_object` (a text test, then a parse of each file that spells it);
+    `define_singleton_method`, `singleton_class`, `instance_eval`, `instance_exec`, a reflective call
+    (`Source::ReflectiveCall`: a `send`, a `method(:m)` handle, `bind_call`) naming one of them or a name no literal
+    spells, or `extend_object` (a text test, then a parse of each file that spells it);
   - a local its scope reads or writes reflectively, or widens: an occurrence of it is the receiver of one of those
-    calls or of such a `send`, an argument of such a `send` or of `extend_object`, the object of `class << x`, or
-    the receiver of `def x.name`.
+    calls, `self` or an argument of such a reflective call, an argument of `extend_object`, the object of
+    `class << x`, or the receiver of `def x.name`.
 
   It reads through the syntax that passes a value on: parentheses, `begin` with its `rescue` and `else` bodies, a
   rescue modifier, `if`, `unless` and the ternary, `&&` and `||`, and a local write's value, and from a local to
@@ -890,7 +891,8 @@ with a Ruby shebang, less `vendor/bundle`, `.bundle`, `node_modules` and dot-dir
   such file declares, or where such a file cannot be read, a widened answer is open.
 - **A mixin the tables cannot place** (`Corpus#wild?`). Where any of the project's Ruby files mixes a module into an
   object no constant names (an `include`, `prepend` or `extend` on a local, a parameter or a call: `x.extend(M)`,
-  `base.include(M)` in an `included` hook, `send(:extend, M)` on one, `x.singleton_class.include(M)`, and an
+  `base.include(M)` in an `included` hook, `send(:extend, M)` or `method(:extend).call(M)` on one (any reflective
+  call `Source::ReflectiveCall` reads as naming a mixin with a literal), `x.singleton_class.include(M)`, and an
   `extend_object` of one), or at the top level mixes in a module that is neither declared in one of those files nor
   known to RBS, every typed answer and every widened answer refuses: `unknown_self` for `self`, `opaque_receiver`
   for another receiver. Where a file mixes such a module into a project class or module (`L = Loud; extend(L)`, a

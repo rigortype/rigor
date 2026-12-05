@@ -2,6 +2,8 @@
 
 require "prism"
 
+require_relative "../../source/reflective_call"
+
 module Rigor
   module LanguageServer
     class DefinitionProvider
@@ -12,8 +14,9 @@ module Rigor
       #   receives through `class_eval` and its siblings, with the name as the file spells it under its lexical
       #   nesting, the superclass as spelled, the mixins its body (`self` there) takes, and its source text.
       # - A *mixin* is an `include`, `prepend` or `extend` on `self` (implicit or written), on a constant, or through
-      #   a `send` that names one with a literal: its argument as spelled (`:self`, or `:dynamic` for anything that is
-      #   no constant), the lexical nesting it is read under, and the declaration it lands on (nil at the top level).
+      #   a reflective call ({Source::ReflectiveCall}: `send`, a `method(:include)` handle, `bind_call`) that names
+      #   one with a literal: its argument as spelled (`:self`, or `:dynamic` for anything that is no constant), the
+      #   lexical nesting it is read under, and the declaration it lands on (nil at the top level).
       # - A *wild* mixin is one whose target is no constant and no `self`: a local, a parameter, a call
       #   (`x.extend(M)`, `base.include(M)`, `x.singleton_class.include(M)`, `send(:extend, M)` on such a receiver), an
       #   `extend_object` of anything but `self` or a constant, and a mixin in `class << x` for such an `x`. Its
@@ -35,7 +38,6 @@ module Rigor
         Facts = Data.define(:decls, :mixins, :wild, :hooks, :instances, :parsed)
 
         MIXINS = %i[include prepend extend].to_set.freeze
-        SENDS = %i[send public_send __send__].to_set.freeze
         EVALS = %i[class_eval class_exec module_eval module_exec].to_set.freeze
         BUILDERS = %i[new].to_set.freeze
         HOOKS = %i[included extended prepended inherited].to_set.freeze
@@ -47,7 +49,7 @@ module Rigor
                     Prism::ImaginaryNode, Prism::ArrayNode, Prism::HashNode, Prism::KeywordHashNode, Prism::NilNode,
                     Prism::TrueNode, Prism::FalseNode, Prism::RegularExpressionNode,
                     Prism::InterpolatedRegularExpressionNode, Prism::RangeNode].freeze
-        private_constant :MIXINS, :SENDS, :EVALS, :BUILDERS, :HOOKS, :CONSTANTS, :LITERALS
+        private_constant :MIXINS, :EVALS, :BUILDERS, :HOOKS, :CONSTANTS, :LITERALS
 
         # The facts of `bytes`, parsed for the Ruby `version` the project targets; a file that does not parse has none
         # (`parsed` false).
@@ -167,9 +169,9 @@ module Rigor
         def read_call(node, nesting, decl)
           arguments = node.arguments&.arguments || []
           if MIXINS.include?(node.name) then mixin(node.receiver, arguments, nesting, decl)
-          elsif SENDS.include?(node.name) then sent(node.receiver, arguments, nesting, decl)
           elsif node.name == :extend_object then extend_object(arguments)
           elsif evaluated?(node) then evaluated(node, nesting, decl)
+          elsif (invocation = Source::ReflectiveCall.invocation(node)) then sent(invocation, nesting, decl)
           end
         end
 
@@ -186,15 +188,19 @@ module Rigor
           visit(node.block, nesting, inner)
         end
 
-        # A `send` that names a mixin, or `extend_object`, with a literal.
-        def sent(receiver, arguments, nesting, decl)
-          sent = arguments.first
-          return unless sent.is_a?(Prism::SymbolNode) || sent.is_a?(Prism::StringNode)
+        # A reflective call that names a mixin, or `extend_object`, with a literal. Where a splat hides the object
+        # that becomes `self` or where the arguments start (`instance_method(:extend).bind_call(*a)`), its target may
+        # be any object.
+        def sent(invocation, nesting, decl)
+          name = invocation.method_name
+          return unless MIXINS.include?(name) || name == :extend_object
 
-          name = sent.unescaped.to_sym
-          if MIXINS.include?(name) then mixin(receiver, arguments.drop(1), nesting, decl)
-          elsif name == :extend_object then extend_object(arguments.drop(1))
-          end
+          receiver = invocation.self_node
+          arguments = Source::ReflectiveCall.argument_nodes(invocation)
+          return @wild += 1 if receiver.nil? || arguments.nil?
+          return extend_object(arguments) if name == :extend_object
+
+          mixin(receiver == :implicit ? nil : receiver, arguments, nesting, decl)
         end
 
         def mixin(receiver, arguments, nesting, decl)

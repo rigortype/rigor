@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../../type"
 require_relative "../../source/node_walker"
+require_relative "../../source/reflective_call"
 require_relative "../../reflection/definition_answer"
 require_relative "../../reflection/local_binding"
 
@@ -47,10 +48,10 @@ module Rigor
         # (or, for a class object, into the class), a singleton method, a body run with the local as `self`.
         WIDENING_CALLS = %i[extend include prepend define_singleton_method singleton_class instance_eval
                             instance_exec].to_set.freeze
-        SEND_CALLS = %i[send public_send __send__].to_set.freeze
         # The calls that widen the object passed to them: `Loud.extend_object(c)`.
         ARGUMENT_WIDENING = %i[extend_object].to_set.freeze
-        private_constant :CLEAR, :CONSTANTS, :UNANSWERED, :WIDENING_CALLS, :SEND_CALLS, :ARGUMENT_WIDENING
+        NO_ARGUMENTS = [].freeze
+        private_constant :CLEAR, :CONSTANTS, :UNANSWERED, :WIDENING_CALLS, :ARGUMENT_WIDENING, :NO_ARGUMENTS
 
         # @param index — the scope index over `root` (a {PositionIndex}'s), which types a node in its scope.
         # @param fold_paths — the paths of the project files the fold reads, which {#ivar_widened?} reads as text.
@@ -80,9 +81,10 @@ module Rigor
           UNANSWERED.include?(answer.reason)
         end
 
-        # Whether a project file widens the instance variable `name`: it is the receiver or an argument of one of
-        # {WIDENING_CALLS}, a `send`, or {ARGUMENT_WIDENING}, the object of `class << @x`, or the receiver of
-        # `def @x.name`. A file whose text spells the variable is parsed; one that cannot be read widens it.
+        # Whether a project file widens the instance variable `name`: it is the receiver of one of {WIDENING_CALLS},
+        # `self` or an argument of a reflective call ({Source::ReflectiveCall}) naming one or a name no literal
+        # spells, an argument of {ARGUMENT_WIDENING}, the object of `class << @x`, or the receiver of `def @x.name`.
+        # A file whose text spells the variable is parsed; one that cannot be read widens it.
         def ivar_widened?(name)
           spelled = ->(node) { node.is_a?(Prism::InstanceVariableReadNode) && node.name == name }
           @fold_paths.any? do |path|
@@ -165,8 +167,9 @@ module Rigor
         end
 
         # Whether the scope declaring the local widens it: an occurrence of it is the receiver of one of
-        # {WIDENING_CALLS}, or of a `send` naming one of them (or a name no literal spells), an argument of `send`
-        # or of {ARGUMENT_WIDENING}, the object of `class << x`, or the receiver of `def x.name`.
+        # {WIDENING_CALLS}, `self` or an argument of a reflective call ({Source::ReflectiveCall}: `send`, a
+        # `method(:m)` handle, `bind_call`) naming one of them or a name no literal spells, an argument of
+        # {ARGUMENT_WIDENING}, the object of `class << x`, or the receiver of `def x.name`.
         def widened?(binding)
           spellings = binding.occurrences.to_set(&:start_offset)
           spelled = ->(node) { node.is_a?(Prism::LocalVariableReadNode) && spellings.include?(node.location.start_offset) }
@@ -184,20 +187,21 @@ module Rigor
         end
 
         def call_widens?(call, spelled)
-          arguments = call.arguments&.arguments || []
-          return sent_widens?(call, arguments, spelled) if SEND_CALLS.include?(call.name)
+          arguments = call.arguments&.arguments || NO_ARGUMENTS
+          invocation = Source::ReflectiveCall.invocation(call)
+          return sent_widens?(invocation, arguments, spelled) if invocation
           return arguments.any?(&spelled) if ARGUMENT_WIDENING.include?(call.name)
 
           WIDENING_CALLS.include?(call.name) && spelled.call(call.receiver)
         end
 
-        # A `send` widens what it is sent to, or passes, where it names a widening call or a name no literal spells.
-        def sent_widens?(call, arguments, spelled)
-          sent = arguments.first
-          named = sent.unescaped.to_sym if sent.is_a?(Prism::SymbolNode) || sent.is_a?(Prism::StringNode)
+        # A reflective call ({Source::ReflectiveCall}: `send`, a `method(:m)` handle, `bind_call`) widens the object
+        # that becomes `self`, or one it passes, where it names a widening call or a name no literal spells.
+        def sent_widens?(invocation, arguments, spelled)
+          named = invocation.method_name
           return false unless named.nil? || WIDENING_CALLS.include?(named) || ARGUMENT_WIDENING.include?(named)
 
-          spelled.call(call.receiver) || arguments.any?(&spelled)
+          spelled.call(invocation.self_node) || arguments.any?(&spelled)
         end
 
         # Whether the instance variable read `node` may hold a value of a class its type does not name.

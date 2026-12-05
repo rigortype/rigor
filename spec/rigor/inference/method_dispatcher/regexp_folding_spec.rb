@@ -210,12 +210,14 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RegexpFolding do
       expect(fold_in(proven_scope, :last_match, c(0))).to be_nil
     end
 
-    it "reads a group name String only when the match edge bound its slot (#3735)" do
-      slot = Rigor::Inference::Narrowing::RegexMatch.named_group_global("k")
-      read = { Rigor::Inference::Narrowing::RegexMatch::PATTERN_READ_GLOBAL => c(true) }
-      expect(fold_in(proven_scope(read.merge(slot => string_t)), :last_match, c(:k))).to eq(string_t)
-      expect(fold_in(proven_scope(read.merge(slot => string_t)), :last_match, c("k"))).to eq(string_t)
-      expect(fold_in(proven_scope(read), :last_match, c(:k))).to eq(Rigor::Type::Combinator.union(string_t, nil_t))
+    it "reads a group name by the status its slot records, where the match edge counted the groups (#3735)" do
+      regex_match = Rigor::Inference::Narrowing::RegexMatch
+      read = { regex_match::PATTERN_READ_GLOBAL => c(2), regex_match.group_slot("k") => string_t,
+               regex_match.group_slot("o") => Rigor::Type::Combinator.union(string_t, nil_t) }
+      expect(fold_in(proven_scope(read), :last_match, c(:k))).to eq(string_t)
+      expect(fold_in(proven_scope(read), :last_match, c("k"))).to eq(string_t)
+      expect(fold_in(proven_scope(read), :last_match, c(:o))).to eq(Rigor::Type::Combinator.union(string_t, nil_t))
+      expect(fold_in(proven_scope(read), :last_match, c(:z))).to be_nil
     end
 
     it "defers a group name to RBS when the match's pattern was not read (#3735)" do

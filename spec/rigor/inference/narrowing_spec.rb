@@ -1813,9 +1813,9 @@ RSpec.describe Rigor::Inference::Narrowing do
       expect([truthy.global(:$1)&.describe, truthy.global(:$2)]).to eq(["String", nil])
     end
 
-    it "bails on a pattern with an inline extended toggle, whose comments the walk does not follow" do
+    it "binds no group of a pattern with an inline extended toggle, whose comments the walk does not follow" do
       truthy, = edges_with("x =~ RE", { "RE" => const_regexp(/a(b)c(?x) # comment with ( paren/) })
-      expect(truthy.global(:$~)).to be_nil
+      expect([truthy.global(:$~)&.describe, truthy.global(:$1)]).to eq(["MatchData", nil])
     end
   end
 

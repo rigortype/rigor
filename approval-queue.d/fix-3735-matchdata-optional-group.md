@@ -25,10 +25,12 @@ the engine cannot read the match's pattern.
 ## Decision
 
 The second option, on the coordinator's ruling on PR #3741 that false positives outrank. A read answers from the
-pattern's groups only where the match edge read the pattern. The edge binds a `$~()` slot to say so. Anywhere else,
-`$~[...]`, `Regexp.last_match(:name)` and a local's `m[...]` keep the RBS answer.
+pattern's groups only where the match edge read and counted the pattern; the edge binds a `$~()` slot to the group
+count to say so. Fix round 1 tightened the same rule inside a read pattern: a group reads `String?` only where the walk
+proves a match may skip it, and a group it is unsure of keeps `String`. Anywhere else, `$~[...]`,
+`Regexp.last_match(:name)` and a local's `m[...]` keep the RBS answer.
 
 ## To undo
 
-To read unknown-pattern reads as `String?`, drop the `RegexpFolding.pattern_read?` gate in
-`MatchDataFolding#group_set_reader` and `RegexpFolding.fold_last_match_group`. The Redmine row above comes back.
+To read unknown-pattern reads as `String?`, make `RegexpFolding.group_read_type` answer `String | nil` where it now
+declines, and `RegexpFolding.frame_group_view` answer a view without the `$~()` count. The Redmine row above comes back.

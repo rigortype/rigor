@@ -3,9 +3,9 @@ require "rigor/testing"
 include Rigor::Testing
 
 # Issue #3735 — `MatchData#[]` with a constant Integer index or a constant name reads `String` only for a group every
-# successful match sets, and `String?` for any other group, where the engine knows the match: the frame's proven `$~`
-# (and `Regexp.last_match`), or a local bound to `str.match(re)`. Each answer is CRuby's for the subject in the
-# comment beside it.
+# successful match sets, and `String?` for a group the pattern proves a match may leave unset, where the engine knows
+# the match: the frame's proven `$~` (and `Regexp.last_match`), or a local bound to `str.match(re)`. Anything the walk
+# is unsure of keeps RBS's `String`. Each answer is CRuby's for the subject in the comment beside it, or RBS's.
 
 # The issue's repro: in a block `gsub` yields to after matching, `$~[1]` is the optional group, which is nil.
 def repro(text)
@@ -14,7 +14,7 @@ def repro(text)
     assert_type("String?", $~[1]) # "y": nil
     assert_type("String", $~[2])
     assert_type("String", $~[0])
-    assert_type("String?", $~[:zz]) # IndexError, not modelled
+    assert_type("String", $~[:zz]) # IndexError, not modelled: RBS
     "z"
   end
 end
@@ -25,7 +25,10 @@ def numbered_groups(line)
   assert_type("String?", $~[1])
   assert_type("String", $~[2])
   assert_type("String?", $~[3]) # past the last group: nil
-  assert_type("String?", $~[-1]) # negative: counted from the end
+  assert_type("String", $~[-1]) # "y": counted from the last group
+  assert_type("String?", $~[-2]) # nil
+  assert_type("String", $~[-3]) # the whole match
+  assert_type("String?", $~[-4]) # past the first: nil
   assert_type("String?", Regexp.last_match[1])
   assert_type("String", Regexp.last_match[2])
 end
@@ -36,7 +39,7 @@ def named_groups(line)
   assert_type("String?", $~[:a]) # "y": nil
   assert_type("String", $~[:b])
   assert_type("String", $~["b"])
-  assert_type("String?", $~[:zz])
+  assert_type("String", $~[:zz])
   assert_type("String?", Regexp.last_match(:a))
   assert_type("String", Regexp.last_match("b"))
   assert_type("String", $~[2]) # numbered through the named groups
@@ -71,7 +74,7 @@ def local_match_names
   if (m = /(?<a>x)?(?<b>y)/.match("y"))
     assert_type("String?", m[:a]) # nil
     assert_type("String", m["b"])
-    assert_type("String?", m[:zz])
+    assert_type("String", m[:zz])
   end
 end
 
@@ -138,14 +141,66 @@ def unread(text)
   end
 end
 
-# Two writes that reach the read: a group counts only when both patterns set it.
+# Two writes that reach the read: a status counts only when both patterns give it.
 def joined(flag)
   m = "xy".match(/(x)(y)/)
   m = "x".match(/(x)(y)?/) if flag
   return unless m
 
   assert_type("String", m[1])
-  assert_type("String?", m[2])
+  assert_type("String", m[2]) # required on one way in, optional on the other: unsure
+end
+
+# Shapes the walk cannot call optional for certain read RBS's String, and the code that calls a method on them is
+# silent.
+def duplicate_names_across_alternation
+  quoted = %q('x').match(/(?:"(?<string>.*?)")|(?:'(?<string>.*?)')/)
+  size = "3em".match(/(?<n>\d+)px|(?<n>\d+)em/)
+  [quoted[:string].size, size[:n].to_i] if quoted && size # every branch sets the name
+end
+
+def nullable_optional_groups
+  ident = "x".match(/([_a-z0-9]*)?x/)
+  any = "".match(/(.*)?/)
+  space = "a".match(/(\s*)?a/)
+  star = "b".match(/(a*)*b/)
+  [ident[1].size, any[1].size, space[1].size, star[1].size] if ident && any && space && star # "" each
+end
+
+def negative_index(line)
+  return unless line =~ /(x)?(y)/
+
+  last = $~[-1]
+  last.size # "y"
+end
+
+def inline_options
+  m = "xz".match(/(x)(?i)y|z/) # `(x)(?i:y|z)`: "xz" sets group 1
+  m[1].size if m
+end
+
+# CRuby-pinned extended and stacked shapes the walk reads, or reads nothing from.
+def pinned_shapes
+  m = "1".match(/([[:alpha:]#]+)|(\d+)/x)
+  assert_type("String?", m[1]) if m # "1": nil
+  m = "foo ".match(/(foo)[[:space:]()]+(bar)?/)
+  assert_type("String", m[1]) if m # "foo "
+  assert_type("String?", m[2]) if m # "foo ": nil
+  m = "bc".match(/(?#a\)(b)(c)/x)
+  m[1].size if m # "bc": "c", one group
+  m = "#".match(/(z)|(?u-x:#)/x)
+  assert_type("String", m[1]) if m # "#": nil, but unread: RBS
+  m = "b".match(/(a)(?#c)?b/)
+  assert_type("String", m[1]) if m # "b": nil, but unread: RBS
+  m = "(".match(/(a)|[[b](]/)
+  assert_type("String", m[1]) if m # "(": nil, but unread: RBS
+end
+
+def stacked_quantifier(line)
+  return unless line =~ /(a){2}?b/
+
+  assert_type("String?", $1) # "b": nil
+  assert_type("String", $~[1]) # unread: RBS
 end
 
 # Where the engine does not know the match, the read keeps RBS's answer.

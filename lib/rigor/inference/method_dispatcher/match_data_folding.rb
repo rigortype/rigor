@@ -74,34 +74,29 @@ module Rigor
           key if key.is_a?(Integer) || key.is_a?(String) || key.is_a?(Symbol)
         end
 
-        # Issue #3735 — `match[key]` for one group, where the engine knows which groups the match sets: on the frame's
-        # proven match of a pattern the match edge read (`$~[key]`, `Regexp.last_match[key]`), through the `$N` and
-        # named-group slots the match edge binds ({RegexpFolding.frame_group_set?}); on a local bound to
-        # `str.match(re)`, through the construction facts the write recorded (`RegexMatch.match_call_facts`). Index 0,
-        # the whole match, is a `String`; a group the match sets on every match is a `String`; any other index or name
-        # is `String?`, as Ruby gives nil for a group that did not take part, an index past the last group and a
-        # negative index past the first (no `$N` slot or group fact has a negative number, so a negative index is never
-        # vouched for). Anywhere else the call defers to RBS.
+        # Issue #3735 — `match[key]` for one group, where the engine read the pattern of the match: on the frame's
+        # proven match (`$~[key]`, `Regexp.last_match[key]`), through the count and group slots the match edge binds
+        # ({RegexpFolding.frame_group_view}); on a local bound to `str.match(re)`, through the construction facts the
+        # write recorded (`RegexMatch.match_call_facts`). {RegexpFolding.group_read_type} answers from them; anywhere
+        # else, and for a group whose status the walk does not know, the call keeps the RBS answer.
         def group_read(call_node, key, scope)
-          set = group_set_reader(call_node, scope)
-          return nil if set.nil?
-          return Type::Combinator.nominal_of("String") if key.is_a?(Integer) && key.zero?
-
-          RegexpFolding.group_type(set.call(key))
+          view = group_view(call_node, scope)
+          view && RegexpFolding.group_read_type(*view, key)
         end
 
-        # A reader of whether the match `call_node`'s receiver holds sets a group on every match, or nil when the
-        # engine does not know the groups of that match.
-        def group_set_reader(call_node, scope)
+        # `[count, status]` for the match `call_node`'s receiver holds, or nil when the engine does not know its
+        # pattern's groups.
+        def group_view(call_node, scope)
           if last_match_read?(call_node, scope)
-            return nil unless RegexpFolding.proven_match?(scope.global(:$~)) && RegexpFolding.pattern_read?(scope)
+            return nil unless RegexpFolding.proven_match?(scope.global(:$~))
 
-            return ->(group) { RegexpFolding.frame_group_set?(group, scope) }
+            return RegexpFolding.frame_group_view(scope)
           end
           local = local_match_receiver(call_node, scope)
           return nil if local.nil?
 
-          ->(group) { scope.construction_fact?(local, Narrowing::RegexMatch.capture_group_fact(group)) }
+          facts = Narrowing::RegexMatch
+          [facts.local_group_count(scope, local), ->(key) { facts.local_group_status(scope, local, key) }]
         end
 
         # The local a `[]` call reads, when its binding records the groups of the pattern it matched.

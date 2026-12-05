@@ -61,51 +61,77 @@ RSpec.describe Rigor::Inference::MethodDispatcher::MatchDataFolding do
 
   describe "a single group read (#3735)" do
     def read_slot = Rigor::Inference::Narrowing::RegexMatch::PATTERN_READ_GLOBAL
+    def slot(key) = Rigor::Inference::Narrowing::RegexMatch.group_slot(key)
 
-    # The match edge of a pattern the walk read binds the pattern-read slot as well.
-    def read_scope(globals = { :$1 => string_t, :$3 => string_t })
-      proven_scope(globals.merge(read_slot => c(true)))
+    # The match edge of `/(a)(b)?(c*)?(?<n>d)/`-like reads: a count of three, group 1 required, group 2 optional,
+    # group 3 unknown (no slot).
+    def read_scope(count = 3, slots = { slot(1) => string_t, slot(2) => optional_string })
+      proven_scope(slots.merge(read_slot => c(count)))
     end
 
-    it "reads an unconditional group String and any other index String?" do
+    it "reads a required group String, an optional one String?, and keeps RBS for one of unknown status" do
       expect(fold("$~[1]", :[], c(1), scope: read_scope)).to eq(string_t)
       expect(fold("$~[2]", :[], c(2), scope: read_scope)).to eq(optional_string)
+      expect(fold("$~[3]", :[], c(3), scope: read_scope)).to be_nil
+      expect(fold("Regexp.last_match[1]", :[], c(1), scope: read_scope)).to eq(string_t)
+    end
+
+    it "reads an index past the last group String?, since Ruby answers nil there" do
       expect(fold("$~[4]", :[], c(4), scope: read_scope)).to eq(optional_string)
-      expect(fold("$~[-1]", :[], c(-1), scope: read_scope)).to eq(optional_string)
-      expect(fold("Regexp.last_match[3]", :[], c(3), scope: read_scope)).to eq(string_t)
+      expect(fold("$~[-5]", :[], c(-5), scope: read_scope)).to eq(optional_string)
+    end
+
+    it "counts a negative index back from the last group" do
+      expect(fold("$~[-3]", :[], c(-3), scope: read_scope)).to eq(string_t)
+      expect(fold("$~[-2]", :[], c(-2), scope: read_scope)).to eq(optional_string)
+      expect(fold("$~[-1]", :[], c(-1), scope: read_scope)).to be_nil
+      expect(fold("$~[-4]", :[], c(-4), scope: read_scope)).to eq(string_t)
     end
 
     it "reads index 0, the whole match, as String" do
-      expect(fold("$~[0]", :[], c(0), scope: read_scope({}))).to eq(string_t)
+      expect(fold("$~[0]", :[], c(0), scope: read_scope(0, {}))).to eq(string_t)
     end
 
-    it "reads a name String only when the match edge bound its slot" do
-      slot = Rigor::Inference::Narrowing::RegexMatch.named_group_global("b")
-      scope = read_scope({ slot => string_t })
+    it "reads a name by the status its slot records, and keeps RBS for any other name" do
+      scope = read_scope(2, { slot("b") => string_t, slot("a") => optional_string })
       expect(fold("$~[:b]", :[], c(:b), scope: scope)).to eq(string_t)
       expect(fold("$~['b']", :[], c("b"), scope: scope)).to eq(string_t)
       expect(fold("$~[:a]", :[], c(:a), scope: scope)).to eq(optional_string)
+      expect(fold("$~[:z]", :[], c(:z), scope: scope)).to be_nil
     end
 
-    it "reads a local through the groups its `match` write recorded" do
+    it "reads a local through the count and the groups its `match` write recorded" do
       facts = Rigor::Inference::Narrowing::RegexMatch
       scope = Rigor::Scope.empty.with_local(:m, match_data_t)
-      scope = [facts::MATCH_GROUPS_KNOWN, facts.capture_group_fact(2), facts.capture_group_fact("b")]
+      scope = [facts::MATCH_GROUPS_KNOWN, facts.group_count_fact(2), facts.capture_group_fact(2),
+               facts.capture_group_fact(1, :optional), facts.capture_group_fact("b")]
               .reduce(scope) { |acc, fact| acc.with_construction_fact(:m, fact) }
       expect(fold("m[2]", :[], c(2), scope: scope)).to eq(string_t)
       expect(fold("m[1]", :[], c(1), scope: scope)).to eq(optional_string)
+      expect(fold("m[-1]", :[], c(-1), scope: scope)).to eq(string_t)
+      expect(fold("m[3]", :[], c(3), scope: scope)).to eq(optional_string)
       expect(fold("m[:b]", :[], c(:b), scope: scope)).to eq(string_t)
-      expect(fold("m[:a]", :[], c(:a), scope: scope)).to eq(optional_string)
+      expect(fold("m[:a]", :[], c(:a), scope: scope)).to be_nil
     end
 
-    it "declines a frame match whose pattern was not read, keeping RBS's String" do
+    it "keeps RBS for a negative index of a local whose count is not recorded" do
+      facts = Rigor::Inference::Narrowing::RegexMatch
+      scope = Rigor::Scope.empty.with_local(:m, match_data_t)
+      scope = [facts::MATCH_GROUPS_KNOWN, facts.capture_group_fact(1)]
+              .reduce(scope) { |acc, fact| acc.with_construction_fact(:m, fact) }
+      expect(fold("m[-1]", :[], c(-1), scope: scope)).to be_nil
+      expect(fold("m[1]", :[], c(1), scope: scope)).to eq(string_t)
+    end
+
+    it "declines a frame match whose pattern was not read or not counted, keeping RBS's String" do
       expect(fold("$~[2]", :[], c(2))).to be_nil
       expect(fold("$~[:b]", :[], c(:b))).to be_nil
+      expect(fold("$~[1]", :[], c(1), scope: proven_scope(read_slot => c(true), slot(1) => string_t))).to be_nil
     end
 
     it "declines a local with no recorded groups, an unproven match and a non-constant index" do
       expect(fold("md[1]", :[], c(1))).to be_nil
-      expect(fold("$~[1]", :[], c(1), scope: Rigor::Scope.empty.with_global(read_slot, c(true)))).to be_nil
+      expect(fold("$~[1]", :[], c(1), scope: Rigor::Scope.empty.with_global(read_slot, c(1)))).to be_nil
       expect(fold("$~[i]", :[], Rigor::Type::Combinator.nominal_of("Integer"))).to be_nil
     end
   end

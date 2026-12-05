@@ -348,6 +348,29 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
+  # A string whose bytes are not valid in its encoding, or whose parts join no encoding, is read as bytes, not raised on.
+  it "reads a string `class_eval`'s def name beside bytes not valid in its encoding" do
+    expect(check(<<~'RUBY')).to be_empty
+      module Tpl
+        class_eval("def greet = :loud # \xff\n")
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "reads an interpolated `class_eval`'s def name beside parts in two encodings" do
+    expect(check(<<~'RUBY')).to be_empty
+      module Tpl
+        [:greet].each { |n| class_eval("def #{n} = :loud # #{"é"}#{"\xff"}\n") }
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
   it "keeps folding a name an interpolated-heredoc `class_eval` does not spell" do
     expect(check(<<~'RUBY')).to eq([21])
       module Tpl

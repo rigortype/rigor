@@ -290,6 +290,11 @@ RSpec.describe Rigor::References::Ledger do
             def x7 = (ready && make || make).label
             def plain = (x = Item.new; x.label)
             def each_one = [Item.new].each { |i| i.label }
+            def typed = (f = Factory.new; f.make.label)
+            def multi; _, x = 1, make; x.label; end
+            def chained = (x = (y = make); x.label)
+            def matched; case make; in x then x.label; end; end
+            def yielded = [make].each { |i| i.label }
           end
         RUBY
       end
@@ -297,7 +302,7 @@ RSpec.describe Rigor::References::Ledger do
       it "names site.lower-bound-receiver through a local, parentheses, begin, an ivar, a rescue, a branch and ||" do
         project("main.rb" => "#{factory}class SubFactory < Factory\n  def make = 1\n  def build = 1\nend\n")
 
-        expect((6..12).map { |line| call_at("main.rb", line) })
+        expect([*6..12, *16..19].map { |line| call_at("main.rb", line) })
           .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
         expect([13, 14].map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
       end
@@ -305,7 +310,7 @@ RSpec.describe Rigor::References::Ledger do
       it "keeps each bound where no descendant overrides the call" do
         project("main.rb" => factory)
 
-        expect((6..14).map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
+        expect((6..19).map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
       end
     end
 
@@ -430,6 +435,18 @@ RSpec.describe Rigor::References::Ledger do
 
       expect([call_at("main.rb", 6), call_at("main.rb", 11)])
         .to eq([[:call, :unresolved, "site.forwarding-receiver"], [:call, :bound, nil]])
+    end
+
+    it "reads a protected the receiver's class sets on an inherited method against that class, not the definer's" do
+      project("item.rb" => "#{item}class Item\n  def peek = Sub.new.label\nend\n", "main.rb" => <<~RUBY)
+        class Sub < Item
+          protected :label
+          def look = Sub.new.label
+        end
+      RUBY
+
+      expect([call_at("item.rb", 6), call_at("main.rb", 3)])
+        .to eq([[:call, :unresolved, "site.unresolved-class"], [:call, :bound, nil]])
     end
 
     it "names site.forwarding-receiver for a class whose method_missing may answer it" do

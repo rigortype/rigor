@@ -1973,6 +1973,7 @@ module Rigor
           end
           next unless node.is_a?(Prism::CallNode)
 
+          ObjectExtensionMarks.record_def_body(def_node, node, qualified_prefix, tables)
           if node.name == :extend
             record_object_extension(node, qualified_prefix, tables)
           elsif SURFACE_EVAL_CALLS.include?(node.name) || SURFACE_NAMING_CALLS.include?(node.name)

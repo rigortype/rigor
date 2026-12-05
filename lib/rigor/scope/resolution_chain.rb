@@ -148,11 +148,13 @@ module Rigor
       # own, which master's order does not place, and kind `:prepend_order` (#2998, listing nothing) one whose
       # singleton-side prepends have no known order among themselves; neither is an order mark. Kind `:unnamed_prepend`
       # (#3020, listing nothing) marks a class object with a singleton-side prepend of a module no table names, which
-      # is not an order mark either.
+      # is not an order mark either. Kind `:class_mixed` (#3581, {ClassMixed}) lists the modules a mixin on a receiver
+      # no table names may have put on any chain; nor is it.
       Mark = Data.define(:node, :kind, :listed, :multi_file)
 
       # The mark kinds that are not order marks.
-      HOOK_MARK_KINDS = %i[extend_hook include_hook hook_order singleton_prepend prepend_order unnamed_prepend].freeze
+      HOOK_MARK_KINDS = %i[extend_hook include_hook hook_order singleton_prepend prepend_order unnamed_prepend
+                           class_mixed].freeze
 
       NO_MARKS = [].freeze
 
@@ -215,6 +217,9 @@ module Rigor
       # of modules is unknown, not only its order. Every such mark is also a {#wildcard_mixin?} one; `include M;
       # prepend M` taints the order alone.
       def unnamed_mixin? = @marks.any? { |mark| mark.listed.include?(Relevance::UNNAMED) }
+
+      # Issue #3581 — the chain's `:class_mixed` mark ({ClassMixed}), or nil.
+      def class_mixed_mark = @marks.find { |mark| mark.kind == ClassMixed::KIND }
 
       # Whether the chain carries a mark of any kind: a candidate-set read that does not settle on a marked chain
       # declines for its marks, on an unmarked one for its forks.
@@ -432,7 +437,8 @@ module Rigor
       # - otherwise every entry after the answer (the whole chain when `owner` names none) files its class edge
       #   and, for a project entry, the negative class edge on its unqualified name, so a NEW file declaring or
       #   reopening it re-checks the reader. An external entry files only the sites of the names it can denote,
-      #   and every external on the chain files its hook edges ({#record_hooks}, #1641).
+      #   and every external on the chain files its hook edges ({#record_hooks}, #1641). Issue #3581 — such a read
+      #   also files `mark:<class-mixed>` ({ClassMixed::KEY}), which fires when the project's `:class_mixed` list moves.
       #
       # What is filed is a function of this chain, the entry the filing starts from and the discovery index the
       # sites are read from, so a consumer that settles the same chain from the same entry again (the common case:
@@ -443,7 +449,10 @@ module Rigor
         return if master_only && !owner.nil? && owner == @root && @entries.first&.name == @root
 
         start = owner.nil? ? nil : @entries.index { |entry| entry.name == owner }
-        Analysis::DependencyRecorder.file_chain_once(self, start, scope.discovery) { file_beyond(scope, start) }
+        Analysis::DependencyRecorder.file_chain_once(self, start, scope.discovery) do
+          file_beyond(scope, start)
+          Analysis::DependencyRecorder.read_name(:mark, ClassMixed::KEY)
+        end
         record_hooks(scope)
         record_extend_hooks(scope)
         record_include_hooks(scope)
@@ -1242,7 +1251,7 @@ module Rigor
 
         # The chain for `root`, carrying its retro world when the skip rule skipped anything on the way.
         def chain(root, side)
-          entries, starts, classes, forks, marks, retro_ok = lin_for(root, side)
+          entries, starts, classes, forks, marks, retro_ok = chain_lin(root, side)
           order_marked = marks.any? { |mark| !HOOK_MARK_KINDS.include?(mark.kind) }
           retro = build_retro(root, side) if forks == 1 && retro_ok && !order_marked && !@retro
           cut_at = cut_position(entries)
@@ -1267,6 +1276,10 @@ module Rigor
         end
 
         def lin_for(root, side) = side == :singleton ? singleton_lin(root, 0) : instance_lin(root, 0)
+
+        # Issue #3581 — a chain's linearisation carries the project-wide `:class_mixed` mark ({ClassMixed}) beside the
+        # marks of its nodes; a memoised linearisation does not, so a module's sub-chain is the same either way.
+        def chain_lin(root, side) = ClassMixed.marked(lin_for(root, side), @discovery, @bucket)
 
         # The retro world, built only for a chain with exactly one skip (two or more settle to master without
         # it) and abandoned — nil, which settles to master — once it holds more than {LIMIT} project entries.
@@ -1943,3 +1956,4 @@ module Rigor
 end
 
 require_relative "resolution_chain/relevance"
+require_relative "resolution_chain/class_mixed"

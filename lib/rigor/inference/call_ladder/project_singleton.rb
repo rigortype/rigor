@@ -181,10 +181,19 @@ module Rigor
         end
 
         # Issues #2998 and #3020 — whether a singleton-side mixin of a class object on the chain may answer ahead of
-        # `found`: a named prepend master's order does not place, or a module no table names.
+        # `found`: a named prepend master's order does not place, or a module no table names; issue #3581, or a module a
+        # mixin on a receiver no table names may have put there.
         def singleton_mixin_split?(class_name, method_name, found, scope)
           singleton_prepend_split?(class_name, method_name, found, scope) ||
-            unnamed_singleton_mixin_split?(class_name, method_name, scope)
+            unnamed_singleton_mixin_split?(class_name, method_name, scope) ||
+            class_mixed_split?(class_name, method_name, scope)
+        end
+
+        # Issue #3581 — whether a module a mixin on a receiver no table names may have put on any class object
+        # (`k = C.singleton_class; k.prepend(M)`) may answer the name.
+        def class_mixed_split?(class_name, method_name, scope)
+          chain = Scope::ResolutionChain.for(scope, class_name.to_s, :singleton, :methods)
+          Scope::ResolutionChain::ClassMixed.open?(scope, chain, method_name)
         end
 
         # Issue #2998 — whether to withhold the class-side answer `found` on a chain whose class objects have
@@ -345,6 +354,7 @@ module Rigor
                              :compute_singleton_def_with_owner, :unseen_definer_split?, :foreign_definer_behind_copy?,
                              :hidden_hook_split?, :hook_block_rival?, :hidden_hook_definer?,
                              :singleton_hook_order_split?, :singleton_mixin_split?, :singleton_prepend_split?,
+                             :class_mixed_split?,
                              :unordered_prepend_definer?, :unnamed_singleton_mixin_split?, :answered_ahead?,
                              :level_start_of, :own_singleton_index, :positioned_singleton_definer,
                              :singleton_copy_head, :dynamic_singleton_definer_ahead?,

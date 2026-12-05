@@ -1,0 +1,26 @@
+# Every typed and widened definition answer refuses where a project file mixes a module into an object no constant names, or through an alias
+
+- **PR:** [#3701](https://github.com/rigortype/rigor/pull/3701)
+- **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
+- **Class:** open-choice
+- **Precedent:** [#3662](https://github.com/rigortype/rigor/pull/3662)
+- **Decided:** 2026-12-05
+
+## Background
+
+The discovery tables place a mixin whose target is a literal constant or `self`, and whose argument names a module they hold or RBS knows. #3701's second review found wrong single locations where neither holds: a class prepended through a parameter (`def setup(k) = k.prepend(Loud)`, then `A.new.greet`), an instance extended through `send(:extend, Loud)` or `singleton_class.include(Loud)` elsewhere, and a module named through a constant alias (`L = Loud; extend(L)`, #3702's a7 and a7c). Any of these may put a method ahead of any class's.
+
+This is the coordinator's decision on #3701's second fix round (2026-12-05), applying the R3 lane's rule to go to definition. This entry records it for the maintainer's ratification.
+
+## Options and trade-offs
+
+- **Trace each target.** The target of `base.include(M)` is whatever calls the hook; of `k.prepend(M)`, whatever the caller passes. No table holds either.
+- **Refuse project-wide.** Where any of the project's Ruby files (the fold's and every other one under the configuration file's directory, `DefinitionProvider::Corpus#wild?`) mixes a module into a local, a parameter or a call's value (`send` naming a mixin with a literal included, `singleton_class.include`, an `extend_object` of one, a mixin in `class << x`), or mixes into a project class or at the top level a module no project file declares and RBS does not know, every answer of the typed lane and every widened answer of the syntactic lane refuses. A call that passes only literals is no mixin (`rdoc_files.include("README")`).
+
+## Decision
+
+Refuse project-wide. On Redmine 33 such mixins stand, 28 of them `base.extend(ClassMethods)` / `base.send(:include, …)` in a module's `self.included(base)` hook, so every typed and widened answer there refuses; the F-11 table in #3701's body gives the counts. Liquid has none.
+
+## To undo
+
+`DefinitionProvider::Corpus#wild?` and `CorpusFacts` (the `wild` count and the mixin arguments); the lanes ask `wild?` in `SyntacticLane#self_call` and `TypedLane::Reading#answer`. Pinned by `corpus_spec.rb` § "#wild?", `corpus_facts_spec.rb`, the position witness's `wild_corpus` list, and the `prepend_through_a_parameter`, `extend_by_send_elsewhere`, `singleton_class_include_elsewhere`, `constant_alias_extend_self` and `constant_alias_extend_local` witness fixtures.

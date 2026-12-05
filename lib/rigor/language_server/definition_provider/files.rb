@@ -14,6 +14,7 @@ module Rigor
         def initialize(path:, entry:, buffer_table:)
           @buffer_table = buffer_table
           @bytes = { path => entry.bytes }
+          @buffer_paths = [path].freeze
           @from_disk = []
         end
 
@@ -37,6 +38,15 @@ module Rigor
 
           uri = open_documents[File.expand_path(path)]
           @bytes[path] = uri ? open_bytes(uri) : disk_bytes(path)
+        end
+
+        # The bytes of the request's buffer or of another open document, without reading the disk; nil for any other
+        # file.
+        def buffer_bytes(path)
+          return @bytes[path] if @buffer_paths.include?(path)
+
+          uri = open_documents[File.expand_path(path)]
+          uri ? open_bytes(uri) : nil
         end
 
         private

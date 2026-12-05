@@ -399,8 +399,15 @@ answers nothing inside a module's instance methods (unless the module
 uses `extend self` or `module_function`), such as a Rails helper or a
 concern, since a class Rigor does not see may include it; and nothing
 where another Ruby file under the project's directory that Rigor does
-not analyze, such as a test, names both the method and one of those
-classes, since it may subclass one. For a class or a method the
+not analyze, such as a test or a rake task, declares a subclass of one
+of those classes (directly or through another such file), or a module
+one includes, that may define the method. Where any Ruby file of the
+project mixes a module into an object whose class no name spells
+(`x.extend(M)`, `base.include(M)` in an `included` hook,
+`send(:extend, M)`), or mixes in a module through an alias
+(`L = Loud; extend(L)`), a call with a receiver and a call on `self`
+answer nothing anywhere in the project, since that module may stand in
+front of any class's method. For a class or a method the
 server reads the project's files as they are on disk, and the open file
 as it is in the editor. The exact rules are in the
 [language-server specification](../internal-spec/language-server.md#definition).

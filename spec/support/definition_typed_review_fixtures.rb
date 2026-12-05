@@ -173,4 +173,46 @@ module DefinitionTypedReviewFixtures
       class R; def run = Ghost.new.greet; end
     RUBY
   ].freeze
+
+  def self.project(...) = DefinitionTypedWitness.project(...)
+
+  TAG = "class Tag\n  def render_all = render\n  def render = \"tag\"\nend\n"
+  LOUD = "module Loud\n  def greet = 2\nend\n"
+  SELF_CALL = "class C\n  def greet = 1\n  def run = greet\nend\n"
+
+  # Fix round 2 of #3701: a file the fold does not read that subclasses a project class through another such file
+  # (o1), a support module a test subclass includes (o2), a rake task (o3); and a module mixed into an object no
+  # constant names, or one no source declares (p1–p3, a7, a7c).
+  ROUND2 = [
+    project("outside_two_levels", "render", "DeepTag.new.render_all", :unknown_self,
+            { "lib/tag.rb" => TAG, "test/support/base_tag.rb" => "class TestTag < Tag\nend\n",
+              "test/deep_test.rb" => "class DeepTag < TestTag\n  def render = 'deep'\nend\n" },
+            nth: 1, paths: ["lib"]),
+    project("outside_support_module", "render", "ModTag.new.render_all", :unknown_self,
+            { "lib/tag.rb" => TAG,
+              "test/support/render_override.rb" => "module RenderOverride\n  def render = 'mod'\nend\n",
+              "test/mod_test.rb" => "class ModTag < Tag\n  include RenderOverride\nend\n" },
+            nth: 1, paths: ["lib"]),
+    project("outside_rake_task", "render", "RakeTag.new.render_all", :unknown_self,
+            { "lib/tag.rb" => TAG, "lib/tasks/tags.rake" => "class RakeTag < Tag\n  def render = 'rake'\nend\n" },
+            nth: 1, paths: ["lib"]),
+    fixture("prepend_through_a_parameter", "greet", "r = R.new; r.setup(A); r.run", :opaque_receiver, <<~RUBY),
+      class A; def greet = 1; end
+      module Loud; def greet = 2; end
+      class R
+        def setup(k) = k.prepend(Loud)
+        def run = A.new.greet
+      end
+    RUBY
+    fixture("extend_by_send_elsewhere", "greet", "c = C.new; Wire.call(c); c.run", :unknown_self,
+            "#{LOUD}#{SELF_CALL}class Wire\n  def self.call(c) = c.send(:extend, Loud)\nend\n", nth: 2),
+    fixture("singleton_class_include_elsewhere", "greet", "c = C.new; Wire.call(c); c.run", :unknown_self,
+            "#{LOUD}#{SELF_CALL}class Wire\n  def self.call(c) = c.singleton_class.include(Loud)\nend\n", nth: 2),
+    fixture("constant_alias_extend_self", "greet", "C.new.run", :unknown_self,
+            "#{LOUD}L = Loud\nclass C\n  def initialize = extend(L)\n  def greet = 1\n  def run = greet\nend\n",
+            nth: 2),
+    fixture("constant_alias_extend_local", "greet", "i = C.new; Wire.call(i); i.run", :unknown_self,
+            "#{LOUD}L = Loud\nclass C\n  def greet = 1\n  def run = self.greet\nend\n" \
+            "class Wire\n  def self.call(i) = i.extend(L)\nend\n", nth: 2)
+  ].freeze
 end

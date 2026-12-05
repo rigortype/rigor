@@ -219,5 +219,6 @@ module DefinitionTypedWitnessFixtures
     RUBY
   ].freeze
 
-  ALL = (CORE + DefinitionTypedReviewFixtures::F2 + DefinitionTypedReviewFixtures::REVIEW).freeze
+  ALL = (CORE + DefinitionTypedReviewFixtures::F2 + DefinitionTypedReviewFixtures::REVIEW +
+         DefinitionTypedReviewFixtures::ROUND2).freeze
 end

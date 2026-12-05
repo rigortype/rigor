@@ -875,21 +875,35 @@ The set is *open* where the objects that may run a module's instance side are be
 helper the framework mixes into its views, a concern a test class includes, a module mixed into a gem's class or
 into `Object`. An open set refuses: `unknown_self` for a self call, `opaque_receiver` for another receiver.
 
-*Known limits* of the typed lane and the overrides, each a shape the tables and the text tests do not see: a local
-copied to another local or passed to a method that widens it through a `send` (`d = c; d.send(:extend, M)`; the
-plain `extend` of a constant module is the object-extension taint's); a module named through a constant alias in
-an `extend` (issue #3702); a subclass in a gem outside the project directory, or in a file that builds the
-method's name at run time.
+The tables do not read every Ruby file of the project, so the lanes read the others' trees too
+(`DefinitionProvider::Corpus`, over each file's `CorpusFacts`, kept between requests by the file's digest in the
+project context's `CorpusCache`). The project's Ruby files are every `.rb`, `.rake`, `.ru`, `.gemspec` and `.thor`
+file under the configuration file's directory, `Rakefile`, `Gemfile`, and the files under `bin/` and `exe/` that start
+with a Ruby shebang, less `vendor/bundle`, `.bundle`, `node_modules` and dot-directories.
 
-A class's subclasses outside the fold are not read, so the text of the project's other Ruby files stands in
-(`DefinitionProvider::OutsideTexts`): every `.rb` file under the configuration file's directory that the fold does
-not read, less `vendor/bundle`, `.bundle` and `node_modules`. Where one of them spells the method's name (a setter
-as its attribute) and the last segment of the static class's name or of a project class or module that holds it
-(`DefinitionAnswer.holder_names`), or cannot be read, a widened answer is open as well. A test's subclass, a
-migration's model and a vendored library's class are read so; a gem outside the project directory is not.
+- **A file the fold does not read** (a test, a rake task, a migration, a vendored library). The declarations there
+  that subclass, include, prepend or extend the static class or a project class or module that holds it
+  (`DefinitionAnswer.holder_names`), compared by the last segment of the name, join, and so do the declarations
+  that subclass or mix in a joined one and the modules a joined one mixes in, to a fixpoint. Where a joined
+  declaration's text spells the method's name (a setter as its attribute), defines under no literal name
+  (`define_method`, `alias_method`, `method_missing`, a `class_eval`, a `send`, `delegate`), or mixes in a module no
+  such file declares, or where such a file cannot be read, a widened answer is open.
+- **A mixin the tables cannot place.** Where any of the project's Ruby files mixes a module into an object no
+  constant names (an `include`, `prepend` or `extend` on a local, a parameter or a call: `x.extend(M)`,
+  `base.include(M)` in an `included` hook, `send(:extend, M)` on one, `x.singleton_class.include(M)`, and an
+  `extend_object` of one), or mixes into a project class, or at the top level, a module that is neither declared in
+  one of those files nor known to RBS (`L = Loud; extend(L)`, a `const_set` alias), every typed answer and every
+  widened answer refuses: `unknown_self` for `self`, `opaque_receiver` for another receiver. A call that passes only
+  literals (`rdoc_files.include("README")`) is no mixin: `Module#include` raises on it.
+
+*Known limits* of the typed lane and the overrides, each a shape the tables and the corpus do not see: a subclass in
+a gem (an installed gem, or one bundled under `vendor/bundle`), such as a Devise or InheritedResources controller
+built on the host's `parent_controller`, which subclasses `ApplicationController` and overrides its methods; a file
+that builds the method's name at run time; a `send` whose method name is no literal; and a `const_get` or `eval`
+that names a module.
 
 *Implementation:* `Rigor::LanguageServer::DefinitionProvider` (`SyntacticLane`, `TypedLane`, `ReceiverSource`,
-`OutsideTexts`, `Target`, `Files`),
+`Corpus`, `CorpusFacts`, `Target`, `Files`), `Rigor::LanguageServer::CorpusCache`,
 `Rigor::Reflection::DefinitionAnswer` (with `Absence` and `Overrides`), `Rigor::Reflection::DefinitionSites`, `Rigor::Reflection::LocalBinding`,
 `Rigor::Reflection.method_definers`, `Rigor::Reflection::ConstantBinding.resolve`. *Pinned:*
 `spec/integration/definition_witness_spec.rb` (owner level: each fixture in a child Ruby, the candidate owners
@@ -906,8 +920,10 @@ typed refusal, one
 `with_scope_index` call per request inside the request scope, and the two lanes' agreement on every implicit-self
 call in a `def` and outside every block of the integration fixtures), `spec/integration/definition_typed_witness_spec.rb`
 (each typed fixture against the methods a child Ruby enters from the call; the review's shapes are
-`spec/support/definition_typed_review_fixtures.rb`), `spec/rigor/language_server/definition_provider/receiver_source_spec.rb`
-and `spec/rigor/language_server/definition_provider/outside_texts_spec.rb` (the two text tests),
+`spec/support/definition_typed_review_fixtures.rb`),
+`spec/rigor/language_server/definition_provider/receiver_source_spec.rb` (the ivar text test),
+`spec/rigor/language_server/definition_provider/corpus_spec.rb`, `corpus_facts_spec.rb` and
+`spec/rigor/language_server/corpus_cache_spec.rb` (the corpus tests),
 `tool/definition_oracle.rb` (falsifier
 F-11: a project's tests under `TracePoint`, every call site asked, each answer read against the method Ruby
 entered),

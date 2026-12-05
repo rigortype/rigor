@@ -14,6 +14,7 @@ require_relative "../protection/discovery_seed"
 require_relative "../config_audit"
 require_relative "../cache/file_digest"
 require_relative "position_index_cache"
+require_relative "corpus_cache"
 
 module Rigor
   module LanguageServer
@@ -103,7 +104,11 @@ module Rigor
         @world_epoch = 0
         @settled_epoch = 0
         @positions = PositionIndexCache.new(fold_view: method(:fold_view_for))
+        @corpus_cache = CorpusCache.new
       end
+
+      # #143 S4 — what go to definition reads of each project Ruby file, kept by digest ({CorpusCache}).
+      attr_reader :corpus_cache
 
       # Issue #2231 — the {ConfigAudit} warnings for the configuration as last loaded that the editor has not been
       # shown yet, or an empty array. `rigor check` prints these on every run; the server is one long run, so it

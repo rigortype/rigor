@@ -1,0 +1,9 @@
+module Rigor
+  module LanguageServer
+    class DefinitionProvider
+      class Corpus
+        def initialize: (project_context: ProjectContext, files: Files, fold_paths: Array[String]) -> void
+      end
+    end
+  end
+end

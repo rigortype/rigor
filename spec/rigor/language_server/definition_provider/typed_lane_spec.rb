@@ -252,9 +252,10 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(sources.map { |source| ask(source, "x.greet", offset: 2) }).to all(eq(:opaque_receiver))
       expect(ask(sources.fetch(0).sub("x.greet", "x.itself.greet"), "greet", nth: -1)).to eq(:opaque_receiver)
       expect(ask(sources.fetch(0).sub("x.extend(Loud)", "y = 1"), "x.greet", offset: 2)).to eq(["a.rb:5"])
-      # Another local extended beside it: `x` keeps its class, and the object extension lists `Loud` beside it.
+      # Another local extended beside it: a mixin into an object no constant names may reach any object, so every
+      # typed answer of the project refuses (fix round 2 of #3701).
       expect(ask(sources.fetch(0).sub("x.extend(Loud)", "y = C.new\n    y.extend(Loud)"), "x.greet", offset: 2))
-        .to eq(["a.rb:2", "a.rb:5"])
+        .to eq(:opaque_receiver)
     end
 
     # `f2` of #3697's review, and fix round 1 of #3701: the typer reads a call's value from the static class's
@@ -439,7 +440,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
     let(:empty) { File.realpath(Dir.mktmpdir("rigor-definition-agreement-")) }
     let(:context) do
       configuration = Rigor::Configuration.new("paths" => [], "test_paths" => []).with_exclude_base(empty)
-      Struct.new(:configuration).new(configuration)
+      Struct.new(:configuration, :corpus_cache).new(configuration, Rigor::LanguageServer::CorpusCache.new)
     end
 
     after { FileUtils.rm_rf(empty) }

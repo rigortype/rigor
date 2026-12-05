@@ -4,7 +4,7 @@ require "digest"
 
 require_relative "files"
 require_relative "target"
-require_relative "outside_texts"
+require_relative "corpus"
 require_relative "../../reflection/definition_answer"
 require_relative "../../analysis/check_rules/lexical_method_sites"
 require_relative "../../analysis/check_rules/receiver_predicates"
@@ -123,12 +123,11 @@ module Rigor
           return found if found.refused?
 
           holders = Answer.holder_names(key.owner, sides, scope: scope)
-          outside.mentions?(name, holders) ? Answer.refusal(:unknown_self) : found
+          corpus.wild?(scope) || corpus.open?(name, holders) ? Answer.refusal(:unknown_self) : found
         end
 
-        def outside
-          @outside ||= OutsideTexts.new(configuration: @project_context.configuration, files: @files,
-                                        fold_paths: view.fold.bundles.keys)
+        def corpus
+          @corpus ||= Corpus.new(project_context: @project_context, files: @files, fold_paths: view.fold.bundles.keys)
         end
 
         def view = (@view ||= @project_context.fold_view_for(path: @path, bytes: @entry.bytes))

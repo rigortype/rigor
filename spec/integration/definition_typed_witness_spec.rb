@@ -36,6 +36,10 @@ RSpec.describe "definition witness (typed lane)" do
                "extend_object_local" => "a.rb:1", "global_receiver" => "a.rb:1", "send_extend_ivar" => "a.rb:1",
                "private_explicit" => "a.rb:4" }
     static.merge!(DefinitionTypedReviewFixtures::F2_SHOW.keys.to_h { [it, "nothing"] })
+    static.merge!("outside_two_levels" => "lib/tag.rb:3", "outside_support_module" => "lib/tag.rb:3",
+                  "outside_rake_task" => "lib/tag.rb:3", "prepend_through_a_parameter" => "a.rb:1",
+                  "extend_by_send_elsewhere" => "a.rb:5", "singleton_class_include_elsewhere" => "a.rb:5",
+                  "constant_alias_extend_self" => "a.rb:7", "constant_alias_extend_local" => "a.rb:6")
 
     callees = DefinitionTypedWitnessFixtures::ALL.select { |each| static.key?(each.id) }.to_h do |each|
       [each.id, DefinitionTypedWitness.ruby_callees(each)]

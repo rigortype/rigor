@@ -6,7 +6,7 @@ require_relative "files"
 require_relative "target"
 require_relative "syntactic_lane"
 require_relative "receiver_source"
-require_relative "outside_texts"
+require_relative "corpus"
 require_relative "../../type"
 require_relative "../../inference/method_dispatcher"
 require_relative "../../reflection/definition_answer"
@@ -87,12 +87,11 @@ module Rigor
           return result(Answer.refusal(:no_target)) unless sites.reads?(@path)
 
           fold_paths = position.fold.bundles.keys
-          outside = OutsideTexts.new(configuration: @project_context.configuration, files: @files,
-                                     fold_paths: fold_paths)
+          corpus = Corpus.new(project_context: @project_context, files: @files, fold_paths: fold_paths)
           source = ReceiverSource.new(root: root, index: position.index, scope: position.scope, sites: sites,
                                       files: @files, fold_paths: fold_paths)
           result(Reading.new(path: @path, position: position, sites: sites, nodes: path, call: target.node,
-                             source: source, outside: outside).answer)
+                             source: source, corpus: corpus).answer)
         end
 
         private
@@ -104,8 +103,8 @@ module Rigor
         # A member is one class the receiver may be, as `[class_name, sides, type]`: its name, the sides the call
         # reads it on, and the type it was read from.
         class Reading
-          # @param source — the request's {ReceiverSource}; `outside` its {OutsideTexts}.
-          def initialize(path:, position:, sites:, nodes:, call:, source:, outside:)
+          # @param source — the request's {ReceiverSource}; `corpus` its {Corpus}.
+          def initialize(path:, position:, sites:, nodes:, call:, source:, corpus:)
             @path = path
             @root = position.parse_result.value
             @scope = position.scope
@@ -114,15 +113,21 @@ module Rigor
             @nodes = nodes
             @call = call
             @source = source
-            @outside = outside
+            @corpus = corpus
           end
 
+          # The answer, refused where a project file may mix a module into any object ({Corpus#wild?}).
           def answer
-            members = @call.receiver.nil? || @call.receiver.is_a?(Prism::SelfNode) ? self_members : receiver_members
+            self_call = @call.receiver.nil? || @call.receiver.is_a?(Prism::SelfNode)
+            members = self_call ? self_members : receiver_members
             return members if members.is_a?(Answer::Answer)
 
             refined = SyntacticLane.refinement_test(@root, @call, @scope)
-            Answer.union(members.map { |class_name, sides, type| member_answer(class_name, sides, type, refined) })
+            answers = members.map { |class_name, sides, type| member_answer(class_name, sides, type, refined) }
+            found = Answer.union(answers)
+            return found if found.refused? || !@corpus.wild?(@scope)
+
+            Answer.refusal(self_call ? :unknown_self : :opaque_receiver)
           end
 
           private
@@ -200,7 +205,7 @@ module Rigor
           # where the receiver may be one: `self` (implicit or written), and a receiver whose value is not of exactly
           # its class. A constant is the class object it names, and a literal and an exact `Foo.new` an instance of
           # exactly `Foo`. Where the module's includers are beyond the tables, or a file the fold does not read may
-          # define the name on one of the classes ({OutsideTexts}), `self` is `unknown_self` and a receiver
+          # define the name on one of the classes ({Corpus#open?}), `self` is `unknown_self` and a receiver
           # `opaque_receiver`.
           def descendants(answer, class_name, name, sides, type)
             receiver = @call.receiver
@@ -211,7 +216,7 @@ module Rigor
             return found if found.refused?
 
             holders = Answer.holder_names(class_name, sides, scope: @scope)
-            @outside.mentions?(name, holders) ? Answer.refusal(open) : found
+            @corpus.open?(name, holders) ? Answer.refusal(open) : found
           end
 
           def exact?(receiver, type)

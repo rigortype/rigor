@@ -25,6 +25,24 @@ RSpec.describe "definition witness (position level)" do
        string_class_eval]
   end
 
+  # #143 S4 fix round 2 — the fixtures whose project mixes a module into an object no constant names (a hook's
+  # `base.include`, `x.extend(M)`, `send(:extend, …)`, `singleton_class.include`) or mixes in a module no source
+  # declares (`include(*MODS)` through a local): any class's chain may hold it, so a self call refuses
+  # (`DefinitionProvider::Corpus#wild?`).
+  let(:wild_corpus) do
+    %w[h4 h4_named h5 hook_with_chain_module hook_on_declared_external h6 h7 h7b h7b_class_eval
+       singleton_prepend_splat ty2_extend A_hook_prepend B_hook_class_eval_prepend E_nonconst_include
+       F_hook_include G_hook_include_behind extended_module_includes extended_module_prepends
+       extended_module_chain_cut extended_module_includes_external extend_in_a_block extend_in_a_lambda
+       extend_in_define_method extend_by_send extend_with_a_variable singleton_class_include
+       prepend_in_an_iterator prepend_in_a_lambda prepend_through_const_get hook_by_singleton_alias
+       extended_module_singleton hook_and_object_extension hook_from_an_iterator hook_defined_on_the_constant
+       extended_module_defines_in_an_iterator extended_module_string_class_eval extended_module_hook
+       hook_defined_on_the_module_by_name external_hook_behind_the_hit concern_block_included_in_an_iterator
+       concern_block_included_through_const_get concern_block_included_on_a_local
+       concern_block_included_by_a_helper]
+  end
+
   let(:witness) { DefinitionPositionWitness }
 
   # The fixtures whose answer is `null`, with the reason. A fixture leaving this table answers, and one entering
@@ -42,7 +60,8 @@ RSpec.describe "definition witness (position level)" do
       external_unknown: %w[external_unknown open_order_external r3a r3c r3e r3f r3g r3i],
       stray_copy: %w[stray_copy stray_copy_behind_the_read],
       singleton_hook: %w[singleton_hook_behind_the_read sf_hook_extend possible_singleton_def_under_a_hook],
-      chain_truncated: %w[truncated_chain]
+      chain_truncated: %w[truncated_chain],
+      unknown_self: wild_corpus
     }.flat_map { |reason, ids| ids.map { |id| [id, reason] } }.to_h
   end
 
@@ -52,7 +71,7 @@ RSpec.describe "definition witness (position level)" do
   # an entry up to the first hit that carries the dynamic mark (`Overrides.dynamic_through?`).
   let(:refused_residuals) do
     %w[mp attr_reader_on_a_local singleton_class_attr_reader define_method_in_a_class_macro delegate_in_a_class_body
-       macro_on_a_superclass macro_in_an_extended_module g1] + dynamic_through_the_hit
+       macro_on_a_superclass macro_in_an_extended_module g1] + dynamic_through_the_hit + wild_corpus
   end
 
   # The owner-level residuals whose set carries a taint and whose answer is therefore a list that holds Ruby's
@@ -61,7 +80,7 @@ RSpec.describe "definition witness (position level)" do
   let(:listed_residuals) do
     %w[extended_module_chain_cut extend_at_top_level extend_in_a_class_body hook_from_a_string_class_eval
        hook_from_an_iterator included_hook_from_a_string_class_eval extended_module_hook removal_by_an_extended_macro
-       removal_on_an_alias_constant extend_on_a_self_scoped_constant singleton_def_at_top_level]
+       removal_on_an_alias_constant extend_on_a_self_scoped_constant singleton_def_at_top_level] - wild_corpus
   end
 
   DefinitionWitnessFixtures::ALL.each do |fixture|
@@ -113,7 +132,8 @@ RSpec.describe "definition witness (position level)" do
   # concern block's `def` joins whichever module holds it.
   it "lists a concern block's def beside the class's own, whether or not a chain holds the concern" do
     expect(witness.answer(fixture("h3"))).to eq([["a.rb", 4], ["a.rb", 7]])
-    expect(witness.answer(fixture("concern_block_included_on_a_local"))).to eq([["a.rb", 4], ["a.rb", 7]])
+    # #143 S4 fix round 2: `k.include(Blk)` on a local makes the project's mixins unknown, so it refuses.
+    expect(witness.answer(fixture("concern_block_included_on_a_local"))).to eq(:unknown_self)
   end
 
   it "lists the next definer behind a removal, and both files of a key two files define" do

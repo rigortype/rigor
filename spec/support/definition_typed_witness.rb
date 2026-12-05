@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "tmpdir"
 require_relative "ruby_run"
 require_relative "definition_position_witness"
@@ -11,20 +12,28 @@ module DefinitionTypedWitness
   # `files` is the project, `{name => source}`; the call is the `nth` occurrence of `needle` in the first file (the
   # last by default), the cursor `offset` bytes into it. `drive` is the Ruby expression that runs the call. `expect`
   # is `:holds` (the answer holds every location Ruby enters from the call) or the refusal reason. `prelude` is Ruby
-  # the child loads first and Rigor never sees.
-  Fixture = Data.define(:id, :files, :needle, :nth, :offset, :drive, :expect, :prelude)
+  # the child loads first and Rigor never sees. `paths` are the configuration's `paths:` (all of the project by
+  # default); the child loads every file, in order.
+  Fixture = Data.define(:id, :files, :needle, :nth, :offset, :drive, :expect, :prelude, :paths)
 
   module_function
 
   # A fixture of one file, `a.rb`; `options` are `nth`, `offset` and `prelude`.
   def fixture(id, needle, drive, expect, source, **)
     Fixture.new(id: id, files: { "a.rb" => source }, needle: needle, drive: drive, expect: expect, nth: -1,
-                offset: 0, prelude: nil, **)
+                offset: 0, prelude: nil, paths: ["."], **)
+  end
+
+  # A fixture of several files; the call is in the first.
+  def project(id, needle, drive, expect, files, **)
+    Fixture.new(id: id, files: files, needle: needle, drive: drive, expect: expect, nth: -1, offset: 0, prelude: nil,
+                paths: ["."], **)
   end
 
   # What the provider answers: `["a.rb:line", ...]` or the refusal reason.
   def answer(fixture)
-    DefinitionPositionWitness.ask(fixture.files, fixture.needle, nth: fixture.nth, offset: fixture.offset)
+    DefinitionPositionWitness.ask(fixture.files, fixture.needle, nth: fixture.nth, offset: fixture.offset,
+                                                                 paths: fixture.paths)
   end
 
   # Where Ruby goes from the call, per world (`ENV["Q"]` unset and set where a file reads it): `"a.rb:line"` for a
@@ -34,7 +43,10 @@ module DefinitionTypedWitness
     worlds(fixture).flat_map do |world|
       Dir.mktmpdir("rigor-definition-typed-truth-") do |dir|
         dir = File.realpath(dir)
-        fixture.files.each { |name, source| File.write(File.join(dir, name), source) }
+        fixture.files.each do |name, source|
+          FileUtils.mkdir_p(File.dirname(File.join(dir, name)))
+          File.write(File.join(dir, name), source)
+        end
         RubyRun.stdout(program(fixture, dir, world), prelude: fixture.prelude).lines.map(&:chomp).map do |callee|
           next callee.to_sym if %w[c outside].include?(callee)
 
@@ -49,7 +61,8 @@ module DefinitionTypedWitness
     before = source[0, source.enum_for(:scan, fixture.needle).map { Regexp.last_match.begin(0) }.fetch(fixture.nth)]
     line = before.count("\n") + 1
     called = source[(before.size + fixture.offset)..][/\A\w+[?!=]?/]
-    loads = fixture.files.keys.grep(/\.rb\z/).map { |file| "load #{File.join(dir, file).dump}" }.join("\n")
+    loads = fixture.files.keys.grep(/\.(rb|rake)\z/).map { |file| "load #{File.join(dir, file).dump}" }.join("\n")
+    prefix = "#{dir}/".dump
     <<~RUBY
       #{'ENV["Q"] = "1"' if world}
       #{loads}
@@ -61,7 +74,7 @@ module DefinitionTypedWitness
         next unless names.include?(tp.callee_id)
 
         seen << if tp.event == :c_call then "c"
-                elsif File.dirname(tp.path) == #{dir.dump} then "\#{File.basename(tp.path)}:\#{tp.lineno}"
+                elsif tp.path.start_with?(#{prefix}) then "\#{tp.path.delete_prefix(#{prefix})}:\#{tp.lineno}"
                 else "outside"
                 end
       end

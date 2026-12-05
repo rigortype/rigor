@@ -6,7 +6,7 @@ module Rigor
         def answer_in: (PositionIndex position, Integer offset) -> Rigor::LanguageServer::DefinitionProvider::SyntacticLane::Result
 
         class Reading
-          def initialize: (path: String, position: PositionIndex, sites: Reflection::DefinitionSites, nodes: Array[Prism::Node], call: Prism::CallNode, source: ReceiverSource, outside: OutsideTexts) -> void
+          def initialize: (path: String, position: PositionIndex, sites: Reflection::DefinitionSites, nodes: Array[Prism::Node], call: Prism::CallNode, source: ReceiverSource, corpus: Corpus) -> void
         end
       end
     end

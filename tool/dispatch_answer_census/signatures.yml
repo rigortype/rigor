@@ -1,6 +1,6 @@
 # Pinned by `tool/dispatch_answer_census.rb --record-signatures` on the base engine (#3570).
 # A slice never edits this file; see tool/dispatch_answer_census/mutants.rb.
-recorded_on: 6f7a3cc1b62ff35691ef89694032566451e3ec27
+recorded_on: 5350eb2b18e036df1a919b5dbaa1cd58f7afd4c5
 signatures:
   control:
     rows: {}
@@ -12,6 +12,9 @@ signatures:
       - ":r0 | :r1"
       - Dynamic[top]
       bleeding_edge:pos_union:dump.type:0:
+      - ":r0 | :r1"
+      - Dynamic[top]
+      bleeding_edge:pos_union_agree:dump.type:0:
       - ":r0 | :r1"
       - Dynamic[top]
       bleeding_edge:provenance_vs:static.value-use.void:0:
@@ -26,10 +29,13 @@ signatures:
       default:pos_union:dump.type:0:
       - ":r0 | :r1"
       - Dynamic[top]
+      default:pos_union_agree:dump.type:0:
+      - ":r0 | :r1"
+      - Dynamic[top]
       default:provenance_vsb:dump.type:0:
       - top
       - Dynamic[top]
-    census_rows: 8
+    census_rows: 10
     name_errors: 0
   B:
     rows:
@@ -58,43 +64,19 @@ signatures:
     name_errors: 0
   C:
     rows:
-      bleeding_edge:kw_any:dump.type:1:
-      - Dynamic[top]
+      bleeding_edge:kw_int:dump.type:1:
       - P0
-      bleeding_edge:kw_dynamic_union:dump.type:1:
       - Dynamic[top]
+      bleeding_edge:kw_nominal_hash:dump.type:1:
       - P0
-      bleeding_edge:kw_facet:dump.type:1:
       - Dynamic[top]
+      default:kw_int:dump.type:1:
       - P0
-      bleeding_edge:kw_over_limit:dump.type:1:
       - Dynamic[top]
+      default:kw_nominal_hash:dump.type:1:
       - P0
-      bleeding_edge:kw_union:dump.type:1:
       - Dynamic[top]
-      - P0
-      bleeding_edge:kwp_union:dump.type:1:
-      - Dynamic[top]
-      - P0
-      default:kw_any:dump.type:1:
-      - Dynamic[top]
-      - P0
-      default:kw_dynamic_union:dump.type:1:
-      - Dynamic[top]
-      - P0
-      default:kw_facet:dump.type:1:
-      - Dynamic[top]
-      - P0
-      default:kw_over_limit:dump.type:1:
-      - Dynamic[top]
-      - P0
-      default:kw_union:dump.type:1:
-      - Dynamic[top]
-      - P0
-      default:kwp_union:dump.type:1:
-      - Dynamic[top]
-      - P0
-    census_rows: 12
+    census_rows: 6
     name_errors: 0
   D:
     rows:
@@ -114,43 +96,19 @@ signatures:
     name_errors: 0
   E:
     rows:
-      bleeding_edge:optional_block_union:dump.type:1:
-      - P0
-      - Dynamic[top]
       bleeding_edge:pos_sym:dump.type:1:
+      - Dynamic[top]
       - P0
+      bleeding_edge:pos_union_untaken:dump.type:1:
       - Dynamic[top]
-      bleeding_edge:pos_union:dump.type:1:
       - P0
-      - Dynamic[top]
-      bleeding_edge:probe_no_match:dump.type:1:
-      - Dynamic[top]
-      - P1
-      bleeding_edge:probe_no_match_symbol:dump.type:1:
-      - Dynamic[top]
-      - P1
-      bleeding_edge:sup_numeric:dump.type:1:
-      - P0
-      - Dynamic[top]
-      default:optional_block_union:dump.type:1:
-      - P0
-      - Dynamic[top]
       default:pos_sym:dump.type:1:
+      - Dynamic[top]
       - P0
+      default:pos_union_untaken:dump.type:1:
       - Dynamic[top]
-      default:pos_union:dump.type:1:
       - P0
-      - Dynamic[top]
-      default:probe_no_match:dump.type:1:
-      - Dynamic[top]
-      - P1
-      default:probe_no_match_symbol:dump.type:1:
-      - Dynamic[top]
-      - P1
-      default:sup_numeric:dump.type:1:
-      - P0
-      - Dynamic[top]
-    census_rows: 12
+    census_rows: 4
     name_errors: 0
   F:
     rows:
@@ -302,6 +260,9 @@ signatures:
       bleeding_edge:pos_sym:dump.type:0:
       - Dynamic[top]
       - ":r0"
+      bleeding_edge:pos_union_untaken:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
       bleeding_edge:probe_no_match:dump.type:0:
       - ":r1"
       - ":r0"
@@ -362,6 +323,9 @@ signatures:
       default:pos_sym:dump.type:0:
       - Dynamic[top]
       - ":r0"
+      default:pos_union_untaken:dump.type:0:
+      - Dynamic[top]
+      - ":r0"
       default:probe_no_match:dump.type:0:
       - ":r1"
       - ":r0"
@@ -386,7 +350,7 @@ signatures:
       default:sup_numeric:dump.type:0:
       - Dynamic[top]
       - ":r0 | :r1"
-    census_rows: 40
+    census_rows: 42
     name_errors: 0
   K:
     rows:
@@ -942,6 +906,12 @@ signatures:
       bleeding_edge:mixin_returns_ancestry:dump.type:0:
       - Dynamic[top]
       -
+      bleeding_edge:num_over_limit:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:num_over_limit:dump.type:1:
+      - Dynamic[top]
+      -
       bleeding_edge:numbered:dump.type:0:
       - ":r0"
       -
@@ -961,7 +931,7 @@ signatures:
       - ":r0 | :r1"
       -
       bleeding_edge:optional_block_union:dump.type:1:
-      - P0
+      - Dynamic[top]
       -
       bleeding_edge:patched_ancestor:dump.type:0:
       - Dynamic[top]
@@ -993,6 +963,12 @@ signatures:
       bleeding_edge:pos_int:dump.type:1:
       - P0
       -
+      bleeding_edge:pos_over_limit:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:pos_over_limit:dump.type:1:
+      - Dynamic[top]
+      -
       bleeding_edge:pos_splat:dump.type:0:
       - Dynamic[:r0 | :r1]
       -
@@ -1012,13 +988,25 @@ signatures:
       - Dynamic[top]
       -
       bleeding_edge:pos_sym:dump.type:1:
-      - P0
+      - Dynamic[top]
       -
       bleeding_edge:pos_union:dump.type:0:
       - ":r0 | :r1"
       -
       bleeding_edge:pos_union:dump.type:1:
-      - P0
+      - Dynamic[top]
+      -
+      bleeding_edge:pos_union_agree:dump.type:0:
+      - ":r0 | :r1"
+      -
+      bleeding_edge:pos_union_agree:dump.type:1:
+      - Integer
+      -
+      bleeding_edge:pos_union_untaken:dump.type:0:
+      - Dynamic[top]
+      -
+      bleeding_edge:pos_union_untaken:dump.type:1:
+      - Dynamic[top]
       -
       bleeding_edge:probe_no_match:call.argument-type-mismatch:0:
       - present
@@ -1276,7 +1264,7 @@ signatures:
       - Dynamic[top]
       -
       bleeding_edge:sup_numeric:dump.type:1:
-      - P0
+      - Dynamic[top]
       -
       bleeding_edge:type_var_arity:call.wrong-arity:0:
       - present
@@ -1656,6 +1644,12 @@ signatures:
       default:mixin_returns_ancestry:dump.type:0:
       - Dynamic[top]
       -
+      default:num_over_limit:dump.type:0:
+      - Dynamic[top]
+      -
+      default:num_over_limit:dump.type:1:
+      - Dynamic[top]
+      -
       default:numbered:dump.type:0:
       - ":r0"
       -
@@ -1675,7 +1669,7 @@ signatures:
       - ":r0 | :r1"
       -
       default:optional_block_union:dump.type:1:
-      - P0
+      - Dynamic[top]
       -
       default:patched_ancestor:dump.type:0:
       - Dynamic[top]
@@ -1707,6 +1701,12 @@ signatures:
       default:pos_int:dump.type:1:
       - P0
       -
+      default:pos_over_limit:dump.type:0:
+      - Dynamic[top]
+      -
+      default:pos_over_limit:dump.type:1:
+      - Dynamic[top]
+      -
       default:pos_splat:dump.type:0:
       - Dynamic[:r0 | :r1]
       -
@@ -1726,13 +1726,25 @@ signatures:
       - Dynamic[top]
       -
       default:pos_sym:dump.type:1:
-      - P0
+      - Dynamic[top]
       -
       default:pos_union:dump.type:0:
       - ":r0 | :r1"
       -
       default:pos_union:dump.type:1:
-      - P0
+      - Dynamic[top]
+      -
+      default:pos_union_agree:dump.type:0:
+      - ":r0 | :r1"
+      -
+      default:pos_union_agree:dump.type:1:
+      - Integer
+      -
+      default:pos_union_untaken:dump.type:0:
+      - Dynamic[top]
+      -
+      default:pos_union_untaken:dump.type:1:
+      - Dynamic[top]
       -
       default:probe_no_match:call.argument-type-mismatch:0:
       - present
@@ -1987,7 +1999,7 @@ signatures:
       - Dynamic[top]
       -
       default:sup_numeric:dump.type:1:
-      - P0
+      - Dynamic[top]
       -
       default:type_var_arity:call.wrong-arity:0:
       - present
@@ -2058,7 +2070,7 @@ signatures:
       default:union_receiver_varying:dump.type:1:
       - P0
       -
-    census_rows: 1034
+    census_rows: 1070
     name_errors: 2
   rescue-probe-swallow:
     rows:

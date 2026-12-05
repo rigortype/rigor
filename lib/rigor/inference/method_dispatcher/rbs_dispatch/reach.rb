@@ -84,12 +84,15 @@ module Rigor
               probe: "positional: the first gradual match; keyword: what the matches agree on"
             },
             union_or_supertype_argument: {
-              kind: :drift, issue: 3531, probe: "selects once",
-              return: "distributes per value (#2379); not under a keyword hash (#1869 item 3)"
+              kind: :design,
+              reason: "#3531: the probe binds only what the overloads every list genuinely reaches agree on",
+              return: "distributes per value (#2379), a member no overload takes on the first-overload fallback; " \
+                      "not under a keyword hash (#1869 item 3)",
+              probe: "distributes per value; a member no overload takes binds nothing"
             },
             no_overload_takes_call: {
-              kind: :drift, issue: 3531, return: "#2429's block fallback, or decline",
-              probe: "`overloads.first` when every overload requires a block"
+              kind: :design, reason: "#3531: no fallback names the overload a block is yielded from",
+              return: "#2429's block fallback, or decline", probe: "binds nothing"
             },
             keyword_trigger: {
               kind: :unclassified, question: "Q4", return: "distributes a `HashShape` keyword hash only",
@@ -199,19 +202,14 @@ module Rigor
               # A splat (#1801) leaves the positional count open, so every overload some count reaches must agree.
               return facet_matches(resolved, args, true) if resolved.splats || FacetDistribution.faceted?(args)
 
-              method_type = OverloadSelector.select(
-                resolved.definition,
-                arg_types: args,
-                # Overload selection reads a `Dynamic` self's static facet, mirroring the return path;
-                # the substitution verdict here is built from the receiver's type arguments alone.
-                self_type: resolved.selector_self,
-                instance_type: resolved.instance_type,
-                type_vars: resolved.type_vars,
-                block_required: true,
-                environment: resolved.environment,
-                # A call no overload matches binds no block parameter from the return path's block fallback (#2429).
-                block_fallback: false
-              )
+              method_type = genuine_block_match(resolved, args)
+              # Issue #3531 — a union or supertype argument selects per value, as on the return path (#2379), and the
+              # caller binds what the overloads it reaches agree on.
+              distributed = block_argument_reach(resolved, method_type, args)
+              return distributed unless distributed.equal?(NOT_DISTRIBUTED)
+              # A call no overload takes as given binds no block parameter: neither the first overload nor the return
+              # path's block fallback (#2429), which picks by arity and return, is the overload the block is yielded
+              # from.
               return UNMATCHED unless method_type
 
               method_type
@@ -373,6 +371,48 @@ module Rigor
             def distributable_arguments?(resolved, args)
               resolved.definition.method_types.size > 1 && !args.empty? &&
                 !ImpreciseArgument.any_in?(args, false) && !resolved.splats
+            end
+
+            # The overload the call selects as given among genuine matches only, or nil: the first-overload fallback
+            # must not bind a block parameter (#3531). Overload selection reads a `Dynamic` self's static facet,
+            # mirroring the return path; the substitution verdict here is built from the receiver's type arguments
+            # alone.
+            def genuine_block_match(resolved, args)
+              OverloadSelector.select_declared(
+                resolved.definition, args, resolved.selector_self, resolved.instance_type, resolved.type_vars, true,
+                resolved.environment, true, false, nil, false
+              ).first
+            end
+
+            # The probe's {#argument_reach}: the overloads every argument list reaches, for the caller to bind what
+            # they agree on, or {Reach::OVER_LIMIT} past the list limit or where a list no overload genuinely takes.
+            # {NOT_DISTRIBUTED} when the arguments do not distribute, or every list selects `chosen` alone.
+            def block_argument_reach(resolved, chosen, args)
+              return NOT_DISTRIBUTED unless distributable_arguments?(resolved, args)
+
+              lists = ArgumentDistribution.lists(args)
+              return Reach::OVER_LIMIT if lists.equal?(ArgumentDistribution::OVER_LIMIT)
+              return NOT_DISTRIBUTED if lists.nil? && (chosen.nil? || args.none?(Type::Nominal))
+
+              reached = block_distribution_matches(resolved, chosen, args, lists || [args])
+              return reached unless reached.is_a?(Array)
+
+              reached.size == 1 && reached.first.equal?(chosen) ? NOT_DISTRIBUTED : reached
+            end
+
+            # The distinct overloads `lists` reach with genuine matches, each list's contested overloads included, or
+            # {Reach::OVER_LIMIT} at the first list no overload takes.
+            def block_distribution_matches(resolved, chosen, args, lists)
+              lists.flat_map do |arg_types|
+                picked = arg_types.equal?(args) ? chosen : genuine_block_match(resolved, arg_types)
+                return Reach::OVER_LIMIT unless picked
+
+                OverloadSelector.contested_matches(
+                  resolved.definition, picked, arg_types:, self_type: resolved.selector_self,
+                                               instance_type: resolved.instance_type, type_vars: resolved.type_vars,
+                                               block_required: true, environment: resolved.environment
+                ) || [picked]
+              end.uniq
             end
 
             # The probe's keyword reach: every distribution list's genuine matches, for the caller to bind what they

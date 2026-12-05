@@ -25,8 +25,8 @@ module DispatchAnswerCensus
       rule: "Neutral: the argument lists built on the other side of `distributed_argument_return`'s early return " \
             "(R0 moved the `selector` Hash across it; F1 removed the Hash)",
       find: [
-        [/(#{DISTRIBUTION_LISTS})(#{DISTRIBUTABLE_EXIT})/o, "\\2\\1"],
-        [/(#{DISTRIBUTABLE_EXIT})(#{DISTRIBUTION_LISTS})/o, "\\2\\1"]
+        [/(#{DISTRIBUTION_LISTS})(#{DISTRIBUTABLE_EXIT})/o, "\\2\\1", 2],
+        [/(#{DISTRIBUTABLE_EXIT})(#{DISTRIBUTION_LISTS})/o, "\\2\\1", 2]
       ]
     },
     {
@@ -54,8 +54,8 @@ module DispatchAnswerCensus
     },
     {
       id: "E",
-      rule: "no_overload_takes_call: the probe takes #2429's block fallback",
-      find: [[/block_fallback: false/, "block_fallback: true"]]
+      rule: "no_overload_takes_call: the probe's selection keeps the first-overload fallback",
+      find: [[/(resolved\.environment), true, false, nil, false\n/, "\\1, false, false, nil, false\n"]]
     },
     {
       id: "F",
@@ -122,8 +122,8 @@ module DispatchAnswerCensus
     {
       id: "F1-selector-self",
       rule: "Slip: the probe's `selector_self` from the class rather than the receiver",
-      find: [[/self_type: resolved\.selector_self,(\n +instance_type: resolved\.instance_type,\n +type_vars: resolved\.type_vars,\n +block_required: true,)/,
-              "self_type: resolved.instance_type,\\1"]]
+      find: [[/(resolved\.definition, args), resolved\.selector_self, (resolved\.instance_type, resolved\.type_vars, true,)/,
+              "\\1, resolved.instance_type, \\2"]]
     },
     {
       id: "S1-provenance",

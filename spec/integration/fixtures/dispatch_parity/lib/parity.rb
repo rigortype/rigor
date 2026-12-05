@@ -345,6 +345,11 @@ class Reach
     Rigor.dump_type(src.iface.two(&gen.maybe_pr)) # row: interface_nilable_disagree
     MyRuleAttr.node_rule(P0) { |node| Rigor.dump_type(node) } # row: plugin_ancestor_attr_ahead
     Rigor.dump_type(k.kw4(a: u, b: u, c: u, d: u) { |v| Rigor.dump_type(v) }) # row: kw_over_limit
+    Rigor.dump_type(k.pos4(u, u, u, u) { |v| Rigor.dump_type(v) }) # row: pos_over_limit
+    Rigor.dump_type(k.pos(src.int_or_sym) { |v| Rigor.dump_type(v) }) # row: pos_union_untaken
+    Rigor.dump_type(k.agr(u) { |v| Rigor.dump_type(v) }) # row: pos_union_agree
+    f = src.int_or_float
+    Rigor.dump_type(k.num4(f, f, f, f) { |v| Rigor.dump_type(v) }) # row: num_over_limit
     Rigor.dump_type(xs.sum) # row: sum_no_seed
     Rigor.dump_type(xs.sum(1.0)) # row: sum_float_over_ints
     Rigor.dump_type(src.floats.sum(1r)) # row: sum_rational_over_floats

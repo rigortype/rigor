@@ -33,6 +33,8 @@ end
 
 class Src
   def int_or_str: () -> (Integer | String)
+  def int_or_sym: () -> (Integer | :sym)
+  def int_or_float: () -> (Integer | Float)
   def numeric: () -> Numeric
   def ints: () -> Array[Integer]
   def sym_ints: () -> Hash[Symbol, Integer]
@@ -214,6 +216,12 @@ end
 class K
   def kw4: (a: Integer, b: Integer, c: Integer, d: Integer) { (P0) -> void } -> :r0
          | (a: String, b: String, c: String, d: String) { (P1) -> void } -> :r1
+  def pos4: (Integer, Integer, Integer, Integer) { (P0) -> void } -> :r0
+          | (String, String, String, String) { (P1) -> void } -> :r1
+  def num4: (Numeric, Numeric, Numeric, Numeric) { (P0) -> void } -> :r0
+          | (Integer, Integer, Integer, Integer) { (P1) -> void } -> :r1
+  def agr: (Integer) { (Integer) -> void } -> :r0
+         | (String) { (Integer) -> void } -> :r1
 end
 
 class GenT

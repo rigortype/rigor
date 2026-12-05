@@ -1532,6 +1532,7 @@ module Rigor
         when Prism::CallNode
           census_literal_arguments(node, qualified_prefix, methods_acc) if methods_acc.mentions_refine?
           if DeclarationWalk::Rules.receiver_eval_call?(node)
+            MixinInstalls.record_computed(node, qualified_prefix, methods_acc.at(node), methods_acc.root)
             record_singleton_eval_definers(node, owner_prefix, in_singleton_class, methods_acc.at(node))
             record_constant_singleton_eval_defs(node, qualified_prefix, methods_acc.at(node))
             return walk_eval_methods_and_defs(node, qualified_prefix, in_singleton_class, methods_acc,

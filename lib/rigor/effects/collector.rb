@@ -256,6 +256,13 @@ module Rigor
         )
       rescue StandardError
         FileCollection.new(path: accumulator.path, failed: true)
+      rescue SystemStackError => e
+        # #409 — a unit body nested deeper than the recursive per-unit scans can walk is that file's failed
+        # collection, as an analysis crash on the same file is that file's row. One raised from C carries no
+        # backtrace and leaves no stack to recover on, so it is re-raised (`Analysis::CrashSignature`'s rule).
+        raise if e.backtrace.nil?
+
+        FileCollection.new(path: accumulator.path, failed: true)
       end
 
       private_class_method :build, :descriptor_for

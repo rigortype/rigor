@@ -116,7 +116,8 @@ module Rigor
             @corpus = corpus
           end
 
-          # The answer, refused where a project file may mix a module into any object ({Corpus#wild?}).
+          # The answer, refused where a project file may mix a module the tables cannot place into an object a member
+          # is ({Corpus#wild?}).
           def answer
             self_call = @call.receiver.nil? || @call.receiver.is_a?(Prism::SelfNode)
             members = self_call ? self_members : receiver_members
@@ -125,7 +126,7 @@ module Rigor
             refined = SyntacticLane.refinement_test(@root, @call, @scope)
             answers = members.map { |class_name, sides, type| member_answer(class_name, sides, type, refined) }
             found = Answer.union(answers)
-            return found if found.refused? || !@corpus.wild?(@scope)
+            return found if found.refused? || !wild?(members)
 
             Answer.refusal(self_call ? :unknown_self : :opaque_receiver)
           end
@@ -222,6 +223,13 @@ module Rigor
           def exact?(receiver, type)
             EXACT_TYPES.any? { |kind| type.is_a?(kind) } || CONSTANTS.include?(receiver.class) ||
               @source.exact_new?(receiver)
+          end
+
+          def wild?(members)
+            names = members.flat_map do |class_name, sides, _type|
+              Answer.reached_names(class_name, sides, scope: @scope)
+            end
+            @corpus.wild?(@scope, names)
           end
 
           # Whether the call has a receiver other than `self` and the method may be private or protected there:

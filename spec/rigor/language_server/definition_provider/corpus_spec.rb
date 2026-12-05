@@ -109,7 +109,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Corpus do
       expect(mixins.map do |text|
         FileUtils.rm_rf(Dir.glob(File.join(root, "*")))
         write("lib/a.rb", "module Loud\nend\n#{text}\n")
-        corpus.wild?(scope)
+        corpus.wild?(scope, ["Unrelated"])
       end).to all(be(true))
     end
 
@@ -117,25 +117,26 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Corpus do
       write("test/loud.rb", "module Outer\n  module Loud\n  end\nend\n")
       fold = write("lib/a.rb", "class C\n  include Outer::Loud\n  extend self\nend\n")
 
-      expect(corpus(fold: [fold]).wild?(scope)).to be(false)
+      expect(corpus(fold: [fold]).wild?(scope, ["C"])).to be(false)
       File.write(fold, "L = Outer::Loud\nclass C\n  include L\nend\n")
-      expect(corpus(fold: [fold]).wild?(scope)).to be(true)
+      # The module reaches `C` and whatever holds it, not a class whose chain and holders do not name `C`.
+      expect([corpus(fold: [fold]).wild?(scope, ["C"]), corpus(fold: [fold]).wild?(scope, ["D"])]).to eq([true, false])
     end
 
     it "reads a module another file declares under any nesting, and an unknown one at another file's top level" do
       write("test/loud.rb", "module Outer\n  module Loud\n  end\nend\n")
       fold = write("lib/a.rb", "class C\n  include Loud\nend\n")
 
-      expect(corpus(fold: [fold]).wild?(scope)).to be(false)
+      expect(corpus(fold: [fold]).wild?(scope, ["C"])).to be(false)
       write("test/test_helper.rb", "include SomeGem::Helpers\n")
-      expect(corpus(fold: [fold]).wild?(scope)).to be(true)
+      expect(corpus(fold: [fold]).wild?(scope, ["D"])).to be(true)
     end
 
     it "reads no call that passes only literals as a mixin, and no mixin into a class only another file declares" do
       write("Rakefile", "rdoc.rdoc_files.include('README')\n")
       write("test/a_test.rb", "class ATest\n  include SomeGem::Helpers\nend\n")
 
-      expect(corpus.wild?(scope)).to be(false)
+      expect(corpus.wild?(scope, ["ATest"])).to be(false)
     end
   end
 end

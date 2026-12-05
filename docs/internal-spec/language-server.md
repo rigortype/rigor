@@ -888,13 +888,15 @@ with a Ruby shebang, less `vendor/bundle`, `.bundle`, `node_modules` and dot-dir
   declaration's text spells the method's name (a setter as its attribute), defines under no literal name
   (`define_method`, `alias_method`, `method_missing`, a `class_eval`, a `send`, `delegate`), or mixes in a module no
   such file declares, or where such a file cannot be read, a widened answer is open.
-- **A mixin the tables cannot place.** Where any of the project's Ruby files mixes a module into an object no
-  constant names (an `include`, `prepend` or `extend` on a local, a parameter or a call: `x.extend(M)`,
+- **A mixin the tables cannot place** (`Corpus#wild?`). Where any of the project's Ruby files mixes a module into an
+  object no constant names (an `include`, `prepend` or `extend` on a local, a parameter or a call: `x.extend(M)`,
   `base.include(M)` in an `included` hook, `send(:extend, M)` on one, `x.singleton_class.include(M)`, and an
-  `extend_object` of one), or mixes into a project class, or at the top level, a module that is neither declared in
-  one of those files nor known to RBS (`L = Loud; extend(L)`, a `const_set` alias), every typed answer and every
-  widened answer refuses: `unknown_self` for `self`, `opaque_receiver` for another receiver. A call that passes only
-  literals (`rdoc_files.include("README")`) is no mixin: `Module#include` raises on it.
+  `extend_object` of one), or at the top level mixes in a module that is neither declared in one of those files nor
+  known to RBS, every typed answer and every widened answer refuses: `unknown_self` for `self`, `opaque_receiver`
+  for another receiver. Where a file mixes such a module into a project class or module (`L = Loud; extend(L)`, a
+  `const_set` alias, `include(filter)`), the answers that refuse are those whose class's chain, or a class or module
+  that holds it, names that target (`DefinitionAnswer.reached_names`), compared by the last segment. A call that
+  passes only literals (`rdoc_files.include("README")`) is no mixin: `Module#include` raises on it.
 
 *Known limits* of the typed lane and the overrides, each a shape the tables and the corpus do not see: a subclass in
 a gem (an installed gem, or one bundled under `vendor/bundle`), such as a Devise or InheritedResources controller

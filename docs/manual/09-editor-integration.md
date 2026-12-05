@@ -404,10 +404,12 @@ of those classes (directly or through another such file), or a module
 one includes, that may define the method. Where any Ruby file of the
 project mixes a module into an object whose class no name spells
 (`x.extend(M)`, `base.include(M)` in an `included` hook,
-`send(:extend, M)`), or mixes in a module through an alias
-(`L = Loud; extend(L)`), a call with a receiver and a call on `self`
+`send(:extend, M)`), a call with a receiver and a call on `self`
 answer nothing anywhere in the project, since that module may stand in
-front of any class's method. For a class or a method the
+front of any class's method; where a class mixes in a module Rigor
+cannot name (`L = Loud; extend(L)`, `include(filter)`), they answer
+nothing on that class, its ancestors and the classes that hold it. For
+a class or a method the
 server reads the project's files as they are on disk, and the open file
 as it is in the editor. The exact rules are in the
 [language-server specification](../internal-spec/language-server.md#definition).

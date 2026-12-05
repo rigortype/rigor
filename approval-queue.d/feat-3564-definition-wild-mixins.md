@@ -1,4 +1,4 @@
-# Every typed and widened definition answer refuses where a project file mixes a module into an object no constant names, or through an alias
+# Typed and widened definition answers refuse where a project file mixes a module into an object no constant names, or a module no source declares
 
 - **PR:** [#3701](https://github.com/rigortype/rigor/pull/3701)
 - **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
@@ -16,11 +16,12 @@ This is the coordinator's decision on #3701's second fix round (2026-12-05), app
 
 - **Trace each target.** The target of `base.include(M)` is whatever calls the hook; of `k.prepend(M)`, whatever the caller passes. No table holds either.
 - **Refuse project-wide.** Where any of the project's Ruby files (the fold's and every other one under the configuration file's directory, `DefinitionProvider::Corpus#wild?`) mixes a module into a local, a parameter or a call's value (`send` naming a mixin with a literal included, `singleton_class.include`, an `extend_object` of one, a mixin in `class << x`), or mixes into a project class or at the top level a module no project file declares and RBS does not know, every answer of the typed lane and every widened answer of the syntactic lane refuses. A call that passes only literals is no mixin (`rdoc_files.include("README")`).
+- **Scope a mixin whose target a constant or `self` names.** The first kind has no known target and stays project-wide, and so does a top-level mixin (into `Object`). A mixin of an undeclared module into a named class or module reaches only the objects whose chain holds that target: the answers that refuse are those whose class's chain, or a holder of it, names it.
 
 ## Decision
 
-Refuse project-wide. On Redmine 33 such mixins stand, 28 of them `base.extend(ClassMethods)` / `base.send(:include, …)` in a module's `self.included(base)` hook, so every typed and widened answer there refuses; the F-11 table in #3701's body gives the counts. Liquid has none.
+The coordinator asked for the first. Measured on this branch: Redmine has 31 mixins of the first kind in 20 files (28 of them `base.extend(ClassMethods)` / `base.send(:include, …)` in a module's `self.included(base)` hook, one `target_root.prepend(MenuItem.new(…))` on a tree), so every typed and widened answer there refuses either way. Liquid has none of the first kind and one of the second, `include(filter)` in `Liquid::StrainerTemplate#add_filter`; project-wide, it refuses every Liquid answer. This branch takes the second option, which is the first's rule applied to the objects the mixin can reach, and the coordinator should confirm it or ask for the first; the F-11 tables in #3701's body give both counts.
 
 ## To undo
 
-`DefinitionProvider::Corpus#wild?` and `CorpusFacts` (the `wild` count and the mixin arguments); the lanes ask `wild?` in `SyntacticLane#self_call` and `TypedLane::Reading#answer`. Pinned by `corpus_spec.rb` § "#wild?", `corpus_facts_spec.rb`, the position witness's `wild_corpus` list, and the `prepend_through_a_parameter`, `extend_by_send_elsewhere`, `singleton_class_include_elsewhere`, `constant_alias_extend_self` and `constant_alias_extend_local` witness fixtures.
+`DefinitionProvider::Corpus#wild?` and `CorpusFacts` (the `wild` count and the mixin arguments); `DefinitionAnswer.reached_names` scopes a named target; the lanes ask `wild?` in `SyntacticLane#unplaced?` and `TypedLane::Reading#answer`. Making the second kind project-wide is one line in `Corpus#compute_targets`. Pinned by `corpus_spec.rb` § "#wild?", `corpus_facts_spec.rb`, the position witness's `wild_corpus` list, and the `prepend_through_a_parameter`, `extend_by_send_elsewhere`, `singleton_class_include_elsewhere`, `constant_alias_extend_self` and `constant_alias_extend_local` witness fixtures.

@@ -120,10 +120,14 @@ module Rigor
           own = Answer.for_method(key.owner, name, sides, scope: scope, sites: sites, refined: refined)
           # `self` may be an instance of a subclass or includer of the `def`'s owner, a test file's among them.
           found = Answer.with_descendants(own, key.owner, name, sides, scope: scope, sites: sites, open: :unknown_self)
-          return found if found.refused?
+          found.refused? || !unplaced?(key.owner, name, sides, scope) ? found : Answer.refusal(:unknown_self)
+        end
 
-          holders = Answer.holder_names(key.owner, sides, scope: scope)
-          corpus.wild?(scope) || corpus.open?(name, holders) ? Answer.refusal(:unknown_self) : found
+        # Whether code the tables do not place may define the name ahead of the owner's for `self`: a mixin
+        # ({Corpus#wild?}) or a file the fold does not read ({Corpus#open?}).
+        def unplaced?(owner, name, sides, scope)
+          corpus.wild?(scope, Answer.reached_names(owner, sides, scope: scope)) ||
+            corpus.open?(name, Answer.holder_names(owner, sides, scope: scope))
         end
 
         def corpus

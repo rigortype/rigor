@@ -295,6 +295,14 @@ module Rigor
         [class_name.to_s, *sides.flat_map { |side| Overrides.holders(class_name.to_s, side, scope).map(&:first) }].uniq
       end
 
+      # The names a dispatch on `class_name` on one of `sides` may read: every entry of its chains (an external
+      # entry under each name it may resolve to) and its holders ({.holder_names}).
+      def reached_names(class_name, sides, scope:)
+        entries = sides.flat_map { |side| Scope::ResolutionChain.for(scope, class_name.to_s, side, :methods).entries }
+        names = entries.flat_map { |entry| entry.external? ? entry.candidates : [entry.name] }
+        (names + holder_names(class_name, sides, scope: scope)).uniq
+      end
+
       # A key's whole site set, or the reason it is not one. The singleton key of a module that extends itself is
       # in no file's rows: its `def` is the instance key's.
       def key_sites(key, scope, sites)

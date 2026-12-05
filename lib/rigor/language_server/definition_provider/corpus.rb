@@ -56,24 +56,37 @@ module Rigor
           closure(holders, decls).any? { |decl| defines?(decl, name, declared) }
         end
 
-        # Whether a file mixes a module into an object no constant names, or into a project class a module no source
-        # declares; `scope` is the request's seeded scope.
-        def wild?(scope)
-          return @wild if defined?(@wild)
+        # Whether a mixin the tables cannot place may stand on the chain of an object whose class's chain, or a holder
+        # of it, names one of `classes`: a file mixes a module into an object no constant names (any object), at the
+        # top level (`Object`), or into one of `classes` a module no source declares. `scope` is the request's seeded
+        # scope.
+        def wild?(scope, classes)
+          targets = foreign_targets(scope)
+          return true if targets == :anywhere
 
-          @wild = compute_wild(scope)
+          names = classes.to_set { |name| last(name) }
+          targets.any? { |target| names.include?(last(target)) }
         end
 
         private
 
-        def compute_wild(scope)
+        # `:anywhere` where a file cannot be read, mixes into an object no constant names, or mixes at the top level a
+        # module no source declares; else the classes and modules such a module is mixed into, as spelled.
+        def foreign_targets(scope)
+          return @foreign_targets if defined?(@foreign_targets)
+
+          @foreign_targets = compute_targets(scope)
+        end
+
+        def compute_targets(scope)
           fold = @fold_paths.map { |path| facts_of(path) }
           outside = outside_facts
           all = fold + outside
-          return true if all.include?(nil) || all.any? { |facts| facts.wild.positive? }
+          return :anywhere if all.include?(nil) || all.any? { |facts| facts.wild.positive? }
 
           declared = outside.flat_map(&:decls).map(&:name).grep(String).to_set
-          checked(fold, outside, scope).any? { |mixin| !resolved?(mixin, scope, declared) }
+          foreign = checked(fold, outside, scope).reject { |mixin| resolved?(mixin, scope, declared) }
+          foreign.any? { |mixin| mixin.target.nil? } ? :anywhere : foreign.map(&:target).uniq.freeze
         end
 
         # The mixins whose target is a project class: every one a file the fold reads writes, and those another

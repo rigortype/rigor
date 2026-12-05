@@ -3,6 +3,7 @@
 require_relative "../../../type"
 require_relative "../../rbs_type_translator"
 require_relative "../argument_distribution"
+require_relative "../argument_nodes"
 require_relative "../overload_selector"
 
 module Rigor
@@ -26,6 +27,8 @@ module Rigor
         # - an `RBS::MethodType` (probe only): the one overload the call selected;
         # - a {Distributed}: the argument lists a union or supertype argument, or a keyword hash's union value,
         #   distributes into, each with the overloads it reaches (return path only);
+        # - a {Readings} (return path only): the argument lists a `**` hash stands for (#3651), each with the answer it
+        #   reaches;
         # - {Reach::OVER_LIMIT}: no overload set is a sound narrower reading (a distribution past its limit, or a
         #   distributed list no overload takes), on both paths alike; the return path answers `Dynamic[top]` and the
         #   probe binds nothing;
@@ -67,6 +70,10 @@ module Rigor
 
             def keyword? = @keyword
           end
+
+          # Issue #3651 — the argument lists a trailing `**` hash stands for on a method that declares no keywords
+          # (`[[arg_types, answer], …]`): the call without it, with it as a positional `Hash`, or both.
+          Readings = Data.define(:lists)
 
           # Every difference between the two paths. `return` and `probe` say what each path does; `kind` and its field
           # say why the difference stands: `:drift` with its `issue`, `:design` with its `reason`, `:unclassified` with
@@ -150,30 +157,45 @@ module Rigor
           class << self
             # The return path's reach for `args`, with `block_required` true when the call passes a block.
             def return_reach(resolved, args, block_required)
+              readings = double_splat_readings(resolved, args, block_required)
+              return readings if readings
+
               if resolved.keywords_last && args.last.is_a?(Type::HashShape)
                 distributed = keyword_reach(resolved, args, block_required)
                 return distributed unless distributed.equal?(NOT_DISTRIBUTED)
               end
 
-              candidates = OverloadSelector.select_candidates(
-                resolved.definition,
-                arg_types: args,
-                keywords_last: resolved.keywords_last, splats: resolved.splats,
-                self_type: resolved.selector_self,
-                instance_type: resolved.instance_type, type_vars: resolved.type_vars,
-                block_required:,
-                environment: resolved.environment
-              )
-              return unselected_reach(resolved, args, block_required) if candidates.empty?
-
-              selected_reach(candidates, resolved, args, block_required)
+              positional_reach(resolved, args, block_required, resolved.keywords_last)
             end
 
             # The block-parameter probe's reach for `args`. The probe runs only for a block, so every selection
             # requires one.
             def block_reach(resolved, args)
+              lists = double_splat_lists(resolved, args, true)
+              return double_splat_block_reach(resolved, lists) if lists
               return keyword_block_reach(resolved, args) if resolved.keywords_last
 
+              positional_block_reach(resolved, args)
+            end
+
+            private
+
+            # {#double_splat_lists} each with its return-path answer, or nil to read the call as given: where both
+            # lists select the same overloads, selection has nothing to choose, and the argument binder keeps its own
+            # rule for a count the call does not state (issue #303).
+            def double_splat_readings(resolved, args, block_required)
+              lists = double_splat_lists(resolved, args, block_required)
+              return nil unless lists
+
+              readings = lists.map { |list| [list, positional_reach(resolved, list, block_required, false)] }
+              answers = readings.map(&:last)
+              return nil if answers.size > 1 && answers.first.is_a?(Array) && answers.uniq.size == 1
+
+              Readings.new(readings)
+            end
+
+            # The probe's reading of a list with no keyword hash taken as keywords.
+            def positional_block_reach(resolved, args)
               # A splat (#1801) leaves the positional count open, so every overload some count reaches must agree.
               return facet_matches(resolved, args, true) if resolved.splats || FacetDistribution.faceted?(args)
 
@@ -195,13 +217,62 @@ module Rigor
               method_type
             end
 
-            private
+            # Issue #3651 — the argument lists a trailing `**` hash stands for
+            # ({ArgumentNodes.double_splat_count}), less those no overload takes: `sum(0.0, **opts)` with a non-empty
+            # `opts` raises, so only `sum(0.0)` answers. Nil, leaving the call as given, when the method declares
+            # keywords (#1727 reads the hash then), a positional splat hides the count, or no list is taken.
+            def double_splat_lists(resolved, args, block_required)
+              return nil unless resolved.keywords_last && !resolved.splats
+
+              count = ArgumentNodes.double_splat_count(resolved.call_node, args)
+              return nil if count.nil? || KeywordArguments.any_declares?(resolved.definition.method_types)
+
+              lists = count == :none ? [args[0...-1]] : [args[0...-1], args]
+              lists = lists.select { |list| list_taken?(resolved, list, block_required) }
+              lists unless lists.empty?
+            end
+
+            # Whether some overload genuinely takes `list`, or one of the lists its union arguments spell out (#2379).
+            # Past the distribution limit the list stays, for its own selection to answer {Reach::OVER_LIMIT}.
+            def list_taken?(resolved, list, block_required)
+              spelled = ArgumentDistribution.lists(list)
+              return true if spelled.equal?(ArgumentDistribution::OVER_LIMIT)
+
+              (spelled || [list]).any? { |members| !keyword_matches(resolved, members, block_required).empty? }
+            end
+
+            # The probe's reach over {#double_splat_lists}: where the lists reach one answer, that answer, else every
+            # overload any of them reaches, for the caller to bind what they agree on.
+            def double_splat_block_reach(resolved, lists)
+              reached = lists.map { |list| positional_block_reach(resolved, list) }
+              return reached.first if reached.uniq.size == 1
+              return Reach::OVER_LIMIT if reached.include?(Reach::OVER_LIMIT)
+
+              reached.flat_map { |answer| Array(answer) }.reject { |answer| answer.equal?(Reach::UNMATCHED) }
+            end
+
+            # The return path's selection for one argument list. `keywords_last` says its last entry is the call's
+            # keyword hash.
+            def positional_reach(resolved, args, block_required, keywords_last)
+              candidates = OverloadSelector.select_candidates(
+                resolved.definition,
+                arg_types: args,
+                keywords_last:, splats: resolved.splats,
+                self_type: resolved.selector_self,
+                instance_type: resolved.instance_type, type_vars: resolved.type_vars,
+                block_required:,
+                environment: resolved.environment
+              )
+              return unselected_reach(resolved, args, block_required, keywords_last) if candidates.empty?
+
+              selected_reach(candidates, resolved, args, block_required, keywords_last)
+            end
 
             # Issue #2429 — a block call no overload matches, whose block overloads the arity fallback cannot decide
             # between, selects nothing. An argument union may still select per value (#2379): `S.h(flag ? "s" : 1) { }`
             # takes the `String` arm for `"s"` and the `Integer` arm for `1`.
-            def unselected_reach(resolved, args, block_required)
-              return UNMATCHED if resolved.keywords_last
+            def unselected_reach(resolved, args, block_required, keywords_last)
+              return UNMATCHED if keywords_last
 
               distributed = argument_reach(resolved, nil, args, block_required)
               distributed.equal?(NOT_DISTRIBUTED) ? UNMATCHED : distributed
@@ -209,8 +280,8 @@ module Rigor
 
             # The overloads the call selected, or the lists a union or supertype argument distributes into where they
             # select more than `candidates` ({#argument_reach}).
-            def selected_reach(candidates, resolved, args, block_required)
-              return candidates unless candidates.size == 1 && !resolved.keywords_last
+            def selected_reach(candidates, resolved, args, block_required, keywords_last)
+              return candidates unless candidates.size == 1 && !keywords_last
 
               distributed = argument_reach(resolved, candidates.first, args, block_required)
               distributed.equal?(NOT_DISTRIBUTED) ? candidates : distributed

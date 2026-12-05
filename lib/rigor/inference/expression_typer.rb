@@ -1632,14 +1632,9 @@ module Rigor
       UNKNOWN_KEYWORDS = Type::Combinator.hash_shape_of({}, extra_keys: :open)
       private_constant :UNKNOWN_KEYWORDS
 
-      # Issue #3099 — whether `argument` is a keyword hash built only of literal empty double splats (`**{}`),
-      # which Ruby passes as no argument at all.
+      # Issue #3099 — {MethodDispatcher::ArgumentNodes.literal_empty_double_splat?}, as overload selection asks it.
       def literal_empty_double_splat?(argument)
-        argument.is_a?(Prism::KeywordHashNode) &&
-          argument.elements.all? do |element|
-            element.is_a?(Prism::AssocSplatNode) && element.value.is_a?(Prism::HashNode) &&
-              element.value.elements.empty?
-          end
+        MethodDispatcher::ArgumentNodes.literal_empty_double_splat?(argument)
       end
 
       # Issues #3099 / #3191 — whether `argument` is a keyword hash holding a double splat whose type (`type`) is

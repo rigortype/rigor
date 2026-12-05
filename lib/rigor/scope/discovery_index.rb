@@ -393,7 +393,7 @@ module Rigor
       def self.declaring_key?(key)
         return DECLARING_MARKS.include?(key) if key.is_a?(Symbol)
 
-        !(key.is_a?(Array) && MACRO_KINDS.include?(key.first))
+        !(key.is_a?(Array) && (MACRO_KINDS.include?(key.first) || key.first == ENVELOPE_CLASS_MIXED_VIA_KIND))
       end
 
       # Issue #2968 — the open-names marks of one side: {ENVELOPE_OPEN_NAMES_MARK} and the side's own twin.

@@ -26,6 +26,10 @@ from outside its body (`def Tpl.included`, `def Tpl.prepended`, `Tpl.singleton_c
 each had a `def self.included` beside it. The reviewer's fix reads the bucket's `[:singleton, hook]` and
 object-singleton entries, and four cold rows and three `--incremental` rows now pin those shapes alone.
 
+The second delta check found that a constant-receiver entry counted as a declaring key, so `Other.include(Comparable)`
+made `Comparable` a project module that defines nothing (`call.wrong-arity` on `Page.new(1).clamp(a, b)`). The entry
+kind no longer declares.
+
 ## Options and trade-offs
 
 - **Place the module on the class the local holds.** Precise where it applies, but the indexer has no flow typing,
@@ -49,7 +53,8 @@ The mark is written for an `include` or `prepend` (or its `send` spelling), in a
 - on a receiver that is neither a constant nor lexical `self`;
 - on the singleton class of a local whose every write is `C.new(...)` (`x = Object.new;
   x.singleton_class.prepend(Comparable)`), for `C`'s instance chain only: it reaches one `C` object (#1740's arity
-  fixture keeps reporting on `Baz` and `Repo`);
+  fixture keeps reporting on `Baz` and `Repo`). When `C` carries the constant-alias mark (`K = Page; x = K.new`), the
+  spelling names no chain, so the module is listed on every chain.
 - on a constant receiver whose write may bind another class: a constant reference, a `const_get`-family call or a
   branch holding one (`K = Page; K.prepend(Loud)`). No resolution places the module on the aliased class.
 

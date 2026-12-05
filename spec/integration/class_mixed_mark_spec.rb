@@ -108,10 +108,37 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
   end
 
   it "reads the name as open on the class a local's `singleton_class` holds an object of" do
-    expect(check("x = Page.new
-x.singleton_class.prepend(Loud)
-puts 'fold' if x.greet == :loud
-")).to be_empty
+    expect(check("x = Page.new\nx.singleton_class.prepend(Loud)\nputs 'fold' if x.greet == :loud\n")).to be_empty
+  end
+
+  # #3732 delta check 2 — an object built through a constant a write may bind to another class: its spelling names no
+  # chain, so the module is listed on every chain. Ruby 4.0.5 prints `fold` for each.
+  {
+    "a constant alias (s04)" => "K = Page\nx = K.new\n",
+    "a namespaced constant alias (s23)" => "module App\n  Model = ::Page\nend\nx = App::Model.new\n"
+  }.each do |shape, build|
+    it "reads the name as open on an object built through #{shape} whose `singleton_class` takes the prepend" do
+      expect(check("#{build}x.singleton_class.prepend(Loud)\nputs 'fold' if x.greet == :loud\n")).to be_empty
+    end
+  end
+
+  # #3732 delta check 2 — a constant-receiver mixin of an RBS module into an unrelated class does not make the RBS
+  # module a project module that defines nothing. Ruby 4.0.5 prints `1` for each.
+  {
+    "`Comparable#clamp` (v01c)" =>
+      "class Base\n  def clamp(x) = x\nend\nclass Page < Base\n  include Comparable\n  attr_reader :v\n  " \
+      "def initialize(v) = @v = v\n  def <=>(other) = v <=> other.v\nend\nclass Other; end\n" \
+      "Other.include(Comparable)\np Page.new(1).clamp(Page.new(0), Page.new(2)).v\n",
+    "`Enumerable#min` (v02)" =>
+      "class Base\n  def min(x) = x\nend\nclass Coll < Base\n  include Enumerable\n  " \
+      "def each = [3, 1, 2].each { |e| yield e }\nend\nclass Other; end\nOther.include(Enumerable)\np Coll.new.min\n"
+  }.each do |shape, source|
+    it "keeps reading #{shape} through RBS after an unrelated class includes the module" do
+      write("lib/a.rb", source)
+      diagnostics = guarded_run(Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil), %w[lib])
+                    .diagnostics
+      expect(diagnostics.map(&:qualified_rule)).not_to include("call.wrong-arity")
+    end
   end
 
   it "keeps folding a name the mixed-in module does not define" do
@@ -1128,6 +1155,19 @@ puts 'fold' if x.greet == :loud
       write("lib/k.rb", "K = Page\n")
       expect(incremental_rows(paths)).to eq([[], true])
       expect(cold_rows).to eq([])
+    end
+
+    it "re-checks the readers of both classes when the object whose singleton class takes the prepend changes class" do
+      write("lib/page.rb", page)
+      write("lib/other.rb", "class Other\n  def greet = :other\n  def run = greet\nend\n")
+      write("lib/use.rb", "puts 'fold' if Other.new.run == :loud\nputs 'fold' if Page.new.run == :loud\n")
+      write("lib/wire.rb", "x = Page.new\nx.singleton_class.prepend(Loud)\n")
+      paths = %w[lib/other.rb lib/page.rb lib/use.rb lib/wire.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/wire.rb", "x = Other.new\nx.singleton_class.prepend(Loud)\n")
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 2]], true])
+      expect(cold_rows).to eq([["lib/use.rb", 2]])
     end
 
     it "re-checks a reader when another file adds a hook as def Tpl.included (delta check 0)" do

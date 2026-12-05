@@ -190,7 +190,8 @@ module Rigor
           envelopes = scope.discovered_parameter_envelopes
           listed = []
           envelopes.each do |owner, entries|
-            next unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK) || aliased_via?(envelopes, entries)
+            next unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK) || aliased_via?(envelopes, entries) ||
+                        aliased_on?(envelopes, entries)
             next unless entries.key?(DiscoveryIndex::ENVELOPE_MODULE_MARK) || rbs_module?(scope, owner)
 
             listed << owner
@@ -209,15 +210,28 @@ module Rigor
           end
         end
 
+        # Whether a module mixed into the singleton class of a `C` object names a `C` a constant write may bind to
+        # another class (`K = Page; x = K.new`): its spelling then names no chain, so the module is listed on all.
+        def aliased_on?(envelopes, entries)
+          return false unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_ON_MARK)
+
+          prefix = DiscoveryIndex::ENVELOPE_CLASS_MIXED_ON_PREFIX
+          entries.each_key.any? do |key|
+            next false unless key.is_a?(Symbol) && key.start_with?(prefix)
+
+            envelopes[key.to_s.delete_prefix(prefix).delete_suffix(">")]&.key?(DiscoveryIndex::ENVELOPE_CONSTANT_ALIAS_MARK)
+          end
+        end
+
         def rbs_module?(scope, owner)
           scope.environment&.rbs_module?(owner) || false
         rescue StandardError
           false
         end
 
-        private_class_method :build, :build_on, :rooted_mark, :aliased_via?, :rbs_module?, :module_answers?,
-                             :resolver_admits?, :entry_answers?, :declared_module?, :every_name?, :read_every,
-                             :open_surface?, :records?, :rbs_answers?
+        private_class_method :build, :build_on, :rooted_mark, :aliased_via?, :aliased_on?, :rbs_module?,
+                             :module_answers?, :resolver_admits?, :entry_answers?, :declared_module?, :every_name?,
+                             :read_every, :open_surface?, :records?, :rbs_answers?
       end
     end
   end

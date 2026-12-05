@@ -99,7 +99,7 @@ module Rigor
           Prism::GlobalVariableWriteNode, Prism::ConstantWriteNode, Prism::ConstantPathWriteNode
         ].freeze
 
-        # Argument-less calls that answer a copy of their receiver: `+''`, `-''`, `[].dup`.
+        # Calls that answer a copy of their receiver: `+''`, `-''`, `[].dup`.
         COPYING_CALLS = %i[+@ -@ dup].freeze
 
         # Calls whose positional arguments are another method's, so the callee's own parameter names mislead.
@@ -264,14 +264,10 @@ module Rigor
           value = value.value while WRITE_NODES.any? { |klass| value.is_a?(klass) }
           return true if LITERAL_NODES.any? { |klass| value.is_a?(klass) }
           return false unless value.is_a?(Prism::CallNode)
-          return obvious?(value.receiver) if copy?(value)
+          return obvious?(value.receiver) if COPYING_CALLS.include?(value.name)
 
           value.name == :new &&
             (value.receiver.is_a?(Prism::ConstantReadNode) || value.receiver.is_a?(Prism::ConstantPathNode))
-        end
-
-        def copy?(call)
-          COPYING_CALLS.include?(call.name) && !call.receiver.nil? && call.arguments.nil? && call.block.nil?
         end
 
         # `x = value` → `x: T`, where `T` is what hover shows on `x`.

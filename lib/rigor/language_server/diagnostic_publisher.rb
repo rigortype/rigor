@@ -41,6 +41,11 @@ module Rigor
       # one; the analysis never sees them.
       attr_writer :editor_settings
 
+      # Issue #3493 — called with no arguments after each save round re-reads the configuration, on the round's thread
+      # (`Server` asks the client to refresh its inlay hints when `.rigor.yml`'s `lsp.inlay_hints` moved). Nil calls
+      # nothing.
+      attr_writer :after_reload
+
       # @param debouncer —
       #   when present, `publish_for` schedules its work through
       #   the debouncer (cancels prior pending task for the same
@@ -59,6 +64,7 @@ module Rigor
         @debouncer = debouncer
         @debounce_seconds = debounce_seconds
         @editor_settings = EditorSettings::DEFAULT
+        @after_reload = nil
         @config_warning_announcer = ConfigWarningAnnouncer.new(writer: writer, project_context: project_context)
         @round_lock = Mutex.new
         # Issue #2728 — the buffer version each URI's diagnostics on screen were computed from, for the code actions.
@@ -205,7 +211,9 @@ module Rigor
       def execute_project_round(saved_uri)
         generation = @project_context.generation
         diagnostics = @project_context.project_diagnostics
-        announce_config_warnings # the round re-read the configuration; the reload stands even if the result does not
+        # The round re-read the configuration; the reload stands even if the result does not.
+        announce_config_warnings
+        @after_reload&.call
         return if generation != @project_context.generation
 
         by_path = diagnostics.group_by(&:path)

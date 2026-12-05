@@ -5,6 +5,8 @@ require_relative "buffer_table"
 require_relative "code_action_provider"
 require_relative "request_scope"
 require_relative "editor_settings"
+require_relative "inlay_hint_provider"
+require_relative "inlay_hint_refresh"
 require_relative "uri"
 require_relative "../analysis/rule_catalog"
 
@@ -111,6 +113,9 @@ module Rigor
         # The editor side before the merge with the project (#2726): what an ignored value falls back to.
         @editor_input = EditorSettings::DEFAULT
         @editor_settings = EditorSettings::DEFAULT
+        @inlay_refresh = InlayHintRefresh.new(writer: writer)
+        # A save round re-reads `.rigor.yml`, whose `lsp.inlay_hints` can move the kinds in force.
+        @publisher.after_reload = method(:refresh_inlay_hints) if @publisher.respond_to?(:after_reload=)
       end
 
       # @return true once the client has called `exit` and
@@ -214,6 +219,9 @@ module Rigor
         capabilities = params.is_a?(Hash) ? params[:capabilities] : nil
         @client_capabilities = capabilities.is_a?(Hash) ? capabilities : {}
         apply_editor_settings(params.is_a?(Hash) ? params[:initializationOptions] : nil)
+        refresh_support = !@inlay_hint_provider.nil? &&
+                          client_capability(:workspace, :inlayHint, :refreshSupport) == true
+        @inlay_refresh.start(supported: refresh_support) { inlay_kinds }
         {
           capabilities: advertised_capabilities,
           serverInfo: {
@@ -380,10 +388,12 @@ module Rigor
       # (#2726; a key the client leaves out returns to its default; `settings: null`, or a payload or value that is
       # ignored, leaves the current settings standing) and invalidates the context so the next read picks up any
       # external config changes (.rigor.yml / Gemfile.lock / etc). The re-publish applies the new settings to every
-      # open buffer without a restart.
+      # open buffer without a restart, and the client is asked to refresh its inlay hints when the kinds in force moved
+      # (#3493).
       def handle_did_change_configuration(params)
         settings = params.is_a?(Hash) ? params[:settings] : params
         apply_editor_settings(settings)
+        refresh_inlay_hints
         @project_context&.invalidate!
         @publisher&.republish_open
         nil
@@ -616,6 +626,17 @@ module Rigor
       def effective_editor_settings
         EditorSettings.effective(@editor_input, project: project_switches)
       end
+
+      # Issue #3493 — sends `workspace/inlayHint/refresh` when the inlay-hint kinds in force are not the ones last
+      # recorded ({InlayHintRefresh}). Called after a `didChangeConfiguration` on the dispatch thread, and after a
+      # save round's configuration reload on the round's thread; nothing is sent once the server is shut down.
+      def refresh_inlay_hints
+        return unless @state == :initialized
+
+        @inlay_refresh.note { inlay_kinds }
+      end
+
+      def inlay_kinds = InlayHintProvider.enabled_kinds(effective_editor_settings)
 
       # Issue #2727 — the project's `lsp.inlay_hints` switches, from the configuration as last loaded.
       def project_switches

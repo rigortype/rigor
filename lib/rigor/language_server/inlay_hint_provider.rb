@@ -41,6 +41,15 @@ module Rigor
       # A union of more members than this is shortened with a trailing `| …`.
       UNION_BUDGET = 3
 
+      # The kinds `settings` switches on: each kind's value in its `inlayHints` map, or the kind's default.
+      #
+      # @param settings — the effective {EditorSettings}.
+      # @return a Set of kind names.
+      def self.enabled_kinds(settings)
+        switches = settings.inlay_hints
+        DEFAULT_KINDS.filter_map { |kind, default| kind if switches.fetch(kind, default) }.to_set
+      end
+
       def initialize(buffer_table:, project_context:)
         @buffer_table = buffer_table
         @project_context = project_context
@@ -54,7 +63,7 @@ module Rigor
         path, entry = buffer_for(uri)
         return [] if entry.nil?
 
-        kinds = enabled_kinds(settings)
+        kinds = InlayHintProvider.enabled_kinds(settings)
         return [] if kinds.empty?
 
         return [] unless @project_context.parse_for(path, entry).errors.empty?
@@ -66,13 +75,6 @@ module Rigor
                         comments: parse_result.comments, line_index: LineIndex.new(entry.bytes))
                    .collect(parse_result.value)
         end
-      end
-
-      private
-
-      def enabled_kinds(settings)
-        switches = settings.inlay_hints
-        DEFAULT_KINDS.filter_map { |kind, default| kind if switches.fetch(kind, default) }.to_set
       end
 
       # One walk over a parsed buffer. It visits every node, so the locals bound before the requested range are known,

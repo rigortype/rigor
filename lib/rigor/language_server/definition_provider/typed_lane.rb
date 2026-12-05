@@ -87,7 +87,7 @@ module Rigor
           return result(Answer.refusal(:no_target)) unless sites.reads?(@path)
 
           fold_paths = position.fold.bundles.keys
-          corpus = Corpus.new(project_context: @project_context, files: @files, fold_paths: fold_paths)
+          corpus = Corpus.new(project_context: @project_context, files: @files, fold_paths: fold_paths, sites: sites)
           source = ReceiverSource.new(root: root, index: position.index, scope: position.scope, sites: sites,
                                       files: @files, fold_paths: fold_paths)
           result(Reading.new(path: @path, position: position, sites: sites, nodes: path, call: target.node,

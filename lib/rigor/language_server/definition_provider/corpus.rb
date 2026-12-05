@@ -38,14 +38,19 @@ module Rigor
                      instance_eval|instance_exec|define_singleton_method|send|public_send|__send__|delegate|
                      def_delegators?|def_instance_delegators?)\b|\battr_(?:reader|writer|accessor)\s*\(?\s*\*/x
         OPAQUE = Source::ParameterEnvelope::OPAQUE
+        UNANSWERED = %i[no_definer rbs_site_unavailable].freeze
         MODULE_MARK = Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK
-        private_constant :EXTENSIONS, :NAMES, :SCRIPT_DIRECTORIES, :PRUNED, :DYNAMIC, :OPAQUE, :MODULE_MARK
+        private_constant :EXTENSIONS, :NAMES, :SCRIPT_DIRECTORIES, :PRUNED, :DYNAMIC, :OPAQUE, :UNANSWERED,
+                         :MODULE_MARK
 
         # @param fold_paths — the paths the fold reads.
-        def initialize(project_context:, files:, fold_paths:)
+        # @param sites — the request's {Reflection::DefinitionSites}, which reads a project `self.new`
+        #   ({#plain_class?}); nil reads every `Const.new` as one that may build a module.
+        def initialize(project_context:, files:, fold_paths:, sites: nil)
           @project_context = project_context
           @files = files
           @fold_paths = fold_paths
+          @sites = sites
           @resolved = {}
         end
 
@@ -106,12 +111,16 @@ module Rigor
             !all.flat_map(&:instances).all? { |instance| plain_class?(instance, scope) }
         end
 
-        # Whether `Const.new(…)` builds no module: `Const` is a project class, and no superclass on its chain is one
-        # the project does not declare (which may be `Module`).
+        # Whether `Const.new(…)` builds no module: `Const` is a project class with no project definer of a singleton
+        # `new`, and no superclass on its chain is one the project does not declare (which may be `Module`).
         def plain_class?(instance, scope)
           candidates = instance.nesting.reverse.map { |outer| "#{outer}::#{instance.constant}" } << instance.constant
           owner = candidates.find { |candidate| Reflection.discovered_class?(candidate, scope: scope) }
-          return false if owner.nil? || scope.parameter_envelopes_of(owner).key?(MODULE_MARK)
+          return false if owner.nil? || @sites.nil? || scope.parameter_envelopes_of(owner).key?(MODULE_MARK)
+
+          # A project `self.new` may return anything, a module included (`ReceiverSource#exact_new?`'s test).
+          new_answer = Reflection::DefinitionAnswer.for_method(owner, :new, [:singleton], scope: scope, sites: @sites)
+          return false unless UNANSWERED.include?(new_answer.reason)
 
           chain = Scope::ResolutionChain.for(scope, owner, :instance, :methods)
           !chain.truncated? && chain.entries.none? do |entry|
@@ -119,14 +128,17 @@ module Rigor
           end
         end
 
-        # Each hook mixin with each class or module it may land on: the project classes and modules that include,
-        # extend, prepend or subclass the hook's owner (its holders). A file the fold does not read that includes the
+        # Each hook mixin with each class or module it may land on: the hook's owner, which stands for a holder no
+        # table names (a test file's subclass), and the project classes and modules that include, extend, prepend or
+        # subclass it (its holders). A file the fold does not read that includes the
         # owner is read by {#open?}, whose closure joins it; a mixin no source declares, which may be the owner under
         # another name, already refuses every answer its target reaches. So the set is known wherever no mixin's
         # target is unknown, which {#compute_state} has already refused.
         def hook_members(hooks, scope)
           hooks.flat_map do |hook|
-            Reflection::DefinitionAnswer::Overrides.holders(hook.owner, :instance, scope).map { |owner, _| [owner, hook] }
+            holders = Reflection::DefinitionAnswer::Overrides.holders(hook.owner, :instance, scope)
+            # The owner too: an answer that reaches it may be for a holder no table names (a test's subclass).
+            [[hook.owner, hook], *holders.map { |owner, _| [owner, hook] }]
           end
         end
 
@@ -245,7 +257,8 @@ module Rigor
         # edit is unknown. A file on disk that does not parse has none: Ruby cannot load it.
         def facts_of(path)
           bytes = @files.buffer_bytes(path)
-          facts = @project_context.corpus_cache.facts(path, bytes) { |read| CorpusFacts.read(read) }
+          version = @project_context.configuration.target_ruby
+          facts = @project_context.corpus_cache.facts(path, bytes, version) { |read| CorpusFacts.read(read, version) }
           bytes && facts && !facts.parsed ? nil : facts
         end
 

@@ -43,6 +43,13 @@ RSpec.describe Rigor::LanguageServer::CorpusCache do
     expect(reads).to eq(%w[one buffer edited])
   end
 
+  it "keys the facts by the Ruby version they were read for" do
+    path = File.join(dir, "a.rb")
+    File.write(path, "one")
+
+    expect([cache.facts(path, nil, "3.3") { "old" }, cache.facts(path, nil, "3.4") { "new" }]).to eq(%w[old new])
+  end
+
   it "answers nil for a file it cannot read" do
     expect(facts(File.join(dir, "missing.rb"))).to be_nil
   end

@@ -2,7 +2,7 @@ module Rigor
   module LanguageServer
     class DefinitionProvider
       class Corpus
-        def initialize: (project_context: ProjectContext, files: Files, fold_paths: Array[String]) -> void
+        def initialize: (project_context: ProjectContext, files: Files, fold_paths: Array[String], ?sites: Reflection::DefinitionSites?) -> void
       end
     end
   end

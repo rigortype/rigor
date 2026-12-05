@@ -131,7 +131,8 @@ module Rigor
         end
 
         def corpus
-          @corpus ||= Corpus.new(project_context: @project_context, files: @files, fold_paths: view.fold.bundles.keys)
+          @corpus ||= Corpus.new(project_context: @project_context, files: @files, fold_paths: view.fold.bundles.keys,
+                                 sites: sites)
         end
 
         def view = (@view ||= @project_context.fold_view_for(path: @path, bytes: @entry.bytes))

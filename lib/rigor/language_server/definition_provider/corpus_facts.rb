@@ -49,9 +49,10 @@ module Rigor
                     Prism::InterpolatedRegularExpressionNode, Prism::RangeNode].freeze
         private_constant :MIXINS, :SENDS, :EVALS, :BUILDERS, :HOOKS, :CONSTANTS, :LITERALS
 
-        # The facts of `bytes`; a file that does not parse has none (`parsed` false).
-        def self.read(bytes)
-          result = Prism.parse(bytes)
+        # The facts of `bytes`, parsed for the Ruby `version` the project targets; a file that does not parse has none
+        # (`parsed` false).
+        def self.read(bytes, version = "latest")
+          result = Prism.parse(bytes, version: version)
           return new.read(result.value) if result.errors.empty?
 
           Facts.new(decls: [], mixins: [], wild: 0, hooks: [], instances: [], parsed: false)

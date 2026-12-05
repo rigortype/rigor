@@ -40,7 +40,8 @@ RSpec.describe "definition witness (typed lane)" do
                   "outside_rake_task" => "lib/tag.rb:3", "prepend_through_a_parameter" => "a.rb:1",
                   "extend_by_send_elsewhere" => "a.rb:5", "singleton_class_include_elsewhere" => "a.rb:5",
                   "constant_alias_extend_self" => "a.rb:7", "constant_alias_extend_local" => "a.rb:6",
-                  "hook_outside_includer" => "lib/a.rb:8", "hook_send_include" => "a.rb:5")
+                  "hook_outside_includer" => "lib/a.rb:8", "hook_send_include" => "a.rb:5",
+                  "hook_outside_subclass" => "lib/base.rb:6", "new_returning_a_module" => "a.rb:3")
 
     callees = DefinitionTypedWitnessFixtures::ALL.select { |each| static.key?(each.id) }.to_h do |each|
       [each.id, DefinitionTypedWitness.ruby_callees(each)]

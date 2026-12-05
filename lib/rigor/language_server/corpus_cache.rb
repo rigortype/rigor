@@ -19,34 +19,36 @@ module Rigor
       end
 
       # The facts the block computes from the file's bytes, or nil for a file that cannot be read. `bytes` are an
-      # open document's; nil reads the file.
-      def facts(path, bytes = nil, &)
-        bytes ? from_buffer(path, bytes, &) : from_disk(path, &)
+      # open document's; nil reads the file. `version` is the Ruby the facts were parsed for, part of the key.
+      def facts(path, bytes = nil, version = nil, &)
+        key = [path, version].freeze
+        bytes ? from_buffer(key, bytes, &) : from_disk(key, &)
       end
 
       private
 
-      def from_buffer(path, bytes)
+      def from_buffer(key, bytes)
         digest = Digest::SHA256.hexdigest(bytes)
-        entry = @buffers[path]
+        entry = @buffers[key]
         return entry.facts if entry&.digest == digest
 
         facts = yield(bytes)
-        @buffers[path] = Entry.new(stat: nil, digest: digest, facts: facts)
+        @buffers[key] = Entry.new(stat: nil, digest: digest, facts: facts)
         facts
       end
 
-      def from_disk(path)
+      def from_disk(key)
+        path = key.first
         stat = stat_of(path)
         return nil if stat.nil?
 
-        entry = @disk[path]
+        entry = @disk[key]
         return entry.facts if entry&.stat == stat
 
         bytes = File.read(path)
         digest = Digest::SHA256.hexdigest(bytes)
         facts = entry&.digest == digest ? entry.facts : yield(bytes)
-        @disk[path] = Entry.new(stat: stat, digest: digest, facts: facts)
+        @disk[key] = Entry.new(stat: stat, digest: digest, facts: facts)
         facts
       rescue SystemCallError
         nil

@@ -404,6 +404,15 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       expect(ask(placed, "greet", nth: -1)).to eq(["a.rb:2", "a.rb:22"])
     end
 
+    # (h11) The other files are read for the Ruby the project targets: `h[0, k: 1] = 2` parses for 3.3 only.
+    it "reads a file the fold does not read for the configured target_ruby" do
+      files = { "lib/tag.rb" => "class Tag\n  def render_all = render\n  def render = 'tag'\nend\n",
+                "test/legacy_test.rb" => "class Legacy < Tag\n  def render = 'legacy'\nend\n" \
+                                         "h = {}\nh[0, k: 1] = 2 if false\n" }
+
+      expect(ask(files, "render", nth: 1, paths: ["lib"], config: "target_ruby: \"3.3\"\n")).to eq(:unknown_self)
+    end
+
     it "refuses as unknown_self where a file the fold does not read spells the name and the class" do
       source = "class Base\n  def greet = 1\n  def run = greet\nend\n"
       test = "class FakeBase < Base\n  def greet = 2\nend\n"

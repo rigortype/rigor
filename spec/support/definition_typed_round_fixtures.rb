@@ -77,6 +77,26 @@ module DefinitionTypedRoundFixtures
                             "def run = greet\nend\n",
               "test/fake.rb" => "class FakeBase < Base\n  include Hooked\nend\n" },
             nth: 2, paths: ["lib"]),
+    # (h10c) An `inherited` hook prepends a module a test file declares into a subclass a test file declares: the
+    # answer that reaches the hook's owner refuses.
+    project("hook_outside_subclass", "greet", "TSub.new.run", :unknown_self,
+            { "lib/base.rb" => "class Base\n  def self.inherited(sub)\n    super\n    " \
+                               "sub.prepend(OutsideLoud)\n  end\n  def greet = 1\n  def run = greet\nend\n",
+              "test/support/outside_loud.rb" => "module OutsideLoud\n  def greet = 2\nend\n",
+              "test/t_test.rb" => "class TSub < Base\nend\n" },
+            nth: 1, paths: ["lib"]),
+    # (h8c) `Const.new` where the class's project `self.new` returns a module: a mixin into an unknown object.
+    fixture("new_returning_a_module", "greet", "install(Host); Host.new.run", :unknown_self, <<~RUBY, nth: 2),
+      module Loud; def greet = 2; end
+      class Host
+        def greet = 1
+        def run = greet
+      end
+      class Patch
+        def self.new(*) = Loud
+      end
+      def install(k) = k.prepend(Patch.new)
+    RUBY
     # `base.send(:include, X)` in a hook puts `X` ahead of the includer's superclass.
     fixture("hook_send_include", "greet", "C.new.run", :unknown_self, <<~RUBY, nth: 2)
       module Loud; def greet = 2; end

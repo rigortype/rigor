@@ -2,7 +2,7 @@ module Rigor
   module LanguageServer
     class DefinitionProvider
       class CorpusFacts
-        def self.read: (String bytes) -> Rigor::LanguageServer::DefinitionProvider::CorpusFacts::Facts
+        def self.read: (String bytes, ?String version) -> Rigor::LanguageServer::DefinitionProvider::CorpusFacts::Facts
         def read: (Prism::Node root) -> Rigor::LanguageServer::DefinitionProvider::CorpusFacts::Facts
         class Facts < ::Data
         end

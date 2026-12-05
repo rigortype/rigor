@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../cache/descriptor"
 require_relative "../cache/file_digest"
+require_relative "../cache/incremental_snapshot"
 require_relative "../effects/identity"
 require_relative "../inference/scope_indexer"
 require_relative "../plugin/io_boundary"
@@ -205,6 +206,35 @@ module Rigor
         File.expand_path(path)
       end
 
+      # The configuration's content and its `effects:` identity, which `Configuration#to_h` leaves out: what the token
+      # compares of a configuration, and what a save round's reload compares before it drops the world (#3731).
+      def self.configuration_content(configuration)
+        [configuration.to_h, Effects::Identity.digest(configuration: configuration), configuration.effects_mode].freeze
+      end
+
+      # Issue #3731 — the required-feature set of the configured paths' files on disk (`disk`, as
+      # {Environment::RequiredFeatures.feature_files} answers it), each open buffer (`sources`, path => source) read in
+      # place of its file, with the names the project's signatures declare (`sig_names`, {.sig_names}).
+      def self.required_features(disk, sources, sig_names)
+        scanned = disk.reject { |path, _| sources.key?(path) }.values
+        scanned += sources.values.map { |source| Environment::RequiredFeatures.scan_source(source) }
+        names = scanned.flat_map(&:last).to_set.merge(sig_names)
+        Environment::RequiredFeatures.relevant(scanned.flat_map(&:first).uniq, names).sort.freeze
+      end
+
+      # The constant names the project's own signature files declare a class or module under.
+      def self.sig_names(configuration)
+        Environment::RequiredFeatures.sig_names(Environment::RequiredFeatures.configured_sig_paths(configuration))
+      end
+
+      # Issue #3658 — what {ProjectContext#project_diagnostics} compares between rounds: the incremental fingerprint
+      # and the `effects:` identity. Issue #3731 — a world takes it before it reads anything else (the environment's
+      # build and the project scan's both take it first), so it names no input newer than one the world read.
+      def self.world_key(configuration)
+        [Cache::IncrementalSnapshot.fingerprint(configuration: configuration, roots: configuration.paths),
+         Effects::Identity.digest(configuration: configuration), configuration.effects_mode]
+      end
+
       # Issue #3634 — whether the inputs of a built world that no token member carries are the ones on disk now
       # ({Inputs#fresh?}). Called from the dispatch thread.
       def inputs_fresh?(configuration, paths, environment, signatures, project_scan)
@@ -219,13 +249,11 @@ module Rigor
 
       private
 
-      # The configuration's content and its `effects:` identity, which `Configuration#to_h` leaves out. Computed once
-      # per configuration object; a reload that changes nothing keeps the previous value's object.
+      # Computed once per configuration object; a reload that changes nothing keeps the previous value's object.
       def configuration_content(configuration)
         return @configuration_content if @configuration.equal?(configuration)
 
-        content = [configuration.to_h, Effects::Identity.digest(configuration: configuration),
-                   configuration.effects_mode].freeze
+        content = self.class.configuration_content(configuration)
         @configuration = configuration
         @configuration_content = content == @configuration_content ? @configuration_content : content
       end

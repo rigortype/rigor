@@ -118,8 +118,8 @@ module Rigor
         #   from one, is seen.
         # - `environment` and `signatures`: the environment, and the pair of an environment and the records of
         #   the project's signature files taken before it was built ({WorldWatch.signature_records}): edited, added
-        #   or removed. Two threads can each build an environment, so the pair is published as one object and is
-        #   only believed for the environment it names; a pair that names another one is an input that moved.
+        #   or removed. The pair is installed with its environment ({WorldEpoch}) and is only believed for the
+        #   environment it names; a pair that names another one is an input that moved.
         # - `project_scan`, for every file a loaded plugin read, probed or listed through its
         #   {Plugin::IoBoundary}: the boundaries' own rows, validated as `rigor check` validates them
         #   ({Cache::Descriptor#fresh?}).

@@ -296,6 +296,17 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
       expect(messages).to eq(cold)
     end
 
+    # The round's key is the world key of the world it rebuilds, so the environment the round builds does not take
+    # another.
+    it "takes the key once in a round that re-baselines" do
+      messages
+      File.write(File.join(project_dir, "sig", "foo.rbs"), "class Foo\n  def bar: (String) -> String\nend\n")
+      allow(Rigor::Cache::IncrementalSnapshot).to receive(:fingerprint).and_call_original
+
+      expect(rebaselines? { nil }).to be(true)
+      expect(Rigor::Cache::IncrementalSnapshot).to have_received(:fingerprint).once
+    end
+
     it "keeps the environment a position request built when the first round finds its inputs unchanged" do
       environment = context.environment
 
@@ -438,6 +449,165 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
 
       expect(context.cache_store).not_to equal(store)
       expect(context.cache_store.root).to eq(File.join(project_dir, "other-cache"))
+    end
+  end
+
+  # Issue #3731 (#3730) — a request thread, a publish and the save round each read the world, so a reset can land while
+  # a build runs, and two readers can ask for a field nobody built yet. Each interleaving is driven by queues: the held
+  # call pushes to `entered` and blocks on `release` until the example lets it go. Every thread is joined with a bound,
+  # so an interleaving that deadlocks fails instead of hanging the suite.
+  describe "world builds racing a reset" do
+    around do |example|
+      Dir.mktmpdir("rigor-lsp-race-") do |dir|
+        Dir.chdir(dir) do
+          FileUtils.mkdir_p("lib")
+          example.run
+        end
+      end
+    end
+
+    let(:threads) { [] }
+
+    after { threads.each(&:kill) }
+
+    def spawn(&)
+      Thread.new(&).tap do |thread|
+        thread.report_on_exception = false
+        threads << thread
+      end
+    end
+
+    def joined(thread)
+      raise "the thread did not finish: it waits on a build that never ends" unless thread.join(120)
+
+      thread.value
+    end
+
+    # Holds the first call of `receiver.name` until released, and keeps what each call answered, the first call's
+    # under `:first`.
+    def hold_first(receiver, name)
+      held = { entered: Queue.new, release: Queue.new, calls: 0 }
+      lock = Mutex.new
+      allow(receiver).to receive(name).and_wrap_original do |original, *args, **kwargs, &block|
+        first = lock.synchronize { (held[:calls] += 1) == 1 }
+        if first
+          held[:entered] << true
+          held[:release].pop
+        end
+        original.call(*args, **kwargs, &block).tap { |answer| held[:first] = answer if first }
+      end
+      held
+    end
+
+    def loaded_context(yaml)
+      File.write(".rigor.yml", yaml)
+      loader = -> { Rigor::Configuration.load(".rigor.yml") }
+      described_class.new(configuration: loader.call, configuration_loader: loader)
+    end
+
+    def hover_type(context)
+      table = Rigor::LanguageServer::BufferTable.new
+      uri = "file://#{File.expand_path('lib/a.rb')}"
+      table.open(uri: uri, bytes: File.read("lib/a.rb"), version: 1)
+      hover = Rigor::LanguageServer::HoverProvider.new(buffer_table: table, project_context: context)
+      hover.provide(uri: uri, line: 1, character: 0).dig(:contents, :value)[/^# Type\n(.*)$/, 1]
+    end
+
+    # The #3728 review's repro: a position request's cold build blocks while `.rigor.yml` changes and a save round runs.
+    {
+      "added" => ["paths: [lib]\n", "paths: [lib]\nlibraries: [prime]\n", "Array[Integer]"],
+      "removed" => ["paths: [lib]\nlibraries: [prime]\n", "paths: [lib]\n", "Dynamic[top]"]
+    }.each do |what, (before, after, type)|
+      it "answers a hover from the new .rigor.yml when libraries: [prime] is #{what} under a cold build" do
+        File.write("lib/a.rb", "x = Prime.first(3)\nx\n")
+        context = loaded_context(before)
+        build = hold_first(Rigor::ProjectEnvironment, :for_scan)
+        request = spawn { context.environment }
+        build[:entered].pop
+        File.write(".rigor.yml", after)
+        joined(spawn { context.project_diagnostics })
+        build[:release] << true
+
+        expect(joined(request)).to equal(context.environment)
+        expect(hover_type(context)).to eq(type)
+        context.project_diagnostics
+        expect(hover_type(context)).to eq(type)
+      end
+    end
+
+    {
+      environment: [Rigor::ProjectEnvironment, :for_scan],
+      project_scan: [Rigor::Analysis::ProjectScan, :new]
+    }.each do |field, (receiver, name)|
+      it "builds the #{field} once for two readers of a cold context, the second waiting on the first" do
+        context = described_class.new(configuration: Rigor::Configuration.new("paths" => []))
+        build = hold_first(receiver, name)
+        first = spawn { context.public_send(field) }
+        build[:entered].pop
+        second = spawn { context.public_send(field) }
+        Thread.pass until second.stop?
+        build[:release] << true
+
+        expect(joined(second)).to equal(joined(first))
+        expect(build[:calls]).to eq(1)
+      end
+    end
+
+    it "discards a project scan a reset overtook, and answers the one built after it" do
+      context = described_class.new(configuration: Rigor::Configuration.new("paths" => %w[lib]))
+      build = hold_first(Rigor::Analysis::ProjectScan, :new)
+      request = spawn { context.project_scan }
+      build[:entered].pop
+      context.invalidate!
+      build[:release] << true
+      scan = joined(request)
+
+      expect(scan).not_to equal(build[:first])
+      expect(context.project_scan).to equal(scan)
+    end
+
+    it "discards a cache store built from the old .rigor.yml after a save round moved the cache path" do
+      context = loaded_context("paths: [lib]\ncache:\n  path: old-cache\n")
+      build = hold_first(Rigor::Cache::Store, :new)
+      request = spawn { context.cache_store }
+      build[:entered].pop
+      File.write(".rigor.yml", "paths: [lib]\ncache:\n  path: new-cache\n")
+      joined(spawn { context.project_diagnostics })
+      build[:release] << true
+      store = joined(request)
+
+      expect(build[:first].root).to end_with("old-cache")
+      expect(store.root).to end_with("new-cache")
+      expect(context.cache_store).to equal(store)
+    end
+
+    it "discards an incremental session a reset overtook, and primes the one built after it" do
+      File.write("lib/a.rb", "p 12\n")
+      context = described_class.new(configuration: Rigor::Configuration.new("paths" => %w[lib]))
+      build = hold_first(Rigor::Analysis::IncrementalSession, :new)
+      round = spawn { context.project_diagnostics }
+      build[:entered].pop
+      context.invalidate!
+      build[:release] << true
+      joined(round)
+
+      session = context.instance_variable_get(:@incremental_session)
+      expect(session).not_to equal(build[:first])
+      expect(session.instance_variable_get(:@environment)).to equal(context.environment)
+    end
+
+    # The world key is taken before the environment reads anything, so a file that gains `require "prime"` while the
+    # environment is built moves the key the next round compares, and the round rebuilds the environment.
+    it "rebuilds at the next round an environment whose required-feature scan an edit overtook" do
+      File.write("lib/a.rb", "p 12\n")
+      context = described_class.new(configuration: Rigor::Configuration.new("paths" => %w[lib]))
+      allow(Rigor::Environment::RequiredFeatures).to receive(:feature_files).and_wrap_original do |original, *args|
+        original.call(*args).tap { File.write("lib/a.rb", "require 'prime'\np 12\n") }
+      end
+      expect(context.environment.singleton_for_name("Prime")).to be_nil
+
+      context.project_diagnostics
+      expect(context.environment.singleton_for_name("Prime")).not_to be_nil
     end
   end
 
@@ -588,6 +758,27 @@ RSpec.describe Rigor::LanguageServer::ProjectContext do
         context.prepare_discovery_seed
         2.times { context.discovery_seed_for(binding) }
         expect(Rigor::Protection::DiscoverySeed).to have_received(:bundles).once
+      end
+    end
+
+    # Issue #3731 — a fold that a reset overtook keeps its refreshed bundles to itself: they are keyed by the files the
+    # old world listed, and the world that replaced it lists one more.
+    it "keeps no bundles from a fold a reset overtook" do
+      Dir.mktmpdir("rigor-lsp-seed-") do |dir|
+        lib = File.join(dir, "lib")
+        FileUtils.mkdir_p(lib)
+        File.write(File.join(lib, "a.rb"), "class A\nend\n")
+        context = described_class.new(configuration: Rigor::Configuration.new("paths" => [lib]))
+        added = File.join(lib, "c.rb")
+        seed = Rigor::Protection::DiscoverySeed
+        allow(seed).to receive(:respell_for_buffer).and_wrap_original do |original, *args, **kwargs|
+          File.write(added, "class Added\nend\n")
+          context.invalidate!
+          original.call(*args, **kwargs)
+        end
+
+        context.discovery_seed_for(buffer_for(File.join(lib, "a.rb"), "class A\nend\n", dir))
+        expect(context.send(:discovery_bundles).keys).to include(added)
       end
     end
 

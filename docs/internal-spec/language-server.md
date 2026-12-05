@@ -200,6 +200,22 @@ The server keeps, per open document, the parse of the document's current buffer 
   it MUST NOT touch them: it moves an epoch, and the dispatch thread applies it at its next entry into the cache
   (a buffer open, change, save or close, or a request that reads a parse or an index). An idle server therefore
   keeps the old world's indexes alive until that entry.
+- **The world is built once per epoch, and a build a reset overtook installs nothing**
+  ([#3731](https://github.com/rigortype/rigor/issues/3731), [#3730](https://github.com/rigortype/rigor/issues/3730)).
+  The world is what the project context builds lazily and a reset drops: the environment with its required
+  features and signature records, the project scan, the world key, the configured files' listing, real paths and
+  discovery bundles, the required-feature scans and the save round's incremental session; and the cache store,
+  which only a save round's reset drops. The dispatch thread, a per-buffer publish and the save round each read it.
+  The epoch moves with every reset (`ProjectContext#invalidate!`, the save round's rebaseline, the revalidation
+  above) and with every save round that reloads a configuration whose content moved (`Configuration#to_h`, its
+  `effects:` identity and its effects mode), whether or not a world was built from the old one. A field is built
+  by its first reader; a reader that finds it being built under the current epoch MUST wait for that build rather
+  than start another. A build that started under an earlier epoch MUST NOT install what it built, and its reader
+  reads the field from the world that replaced it, so a build that read the old `.rigor.yml` cannot outlive the
+  save round that dropped its world. A build under an earlier epoch, or one whose thread is gone (a forked child
+  inherits no other thread), is not waited for. Fields one build produces together (the environment, its features
+  and its records) are installed together or not at all. The world key is taken before anything else a world
+  reads, so it names no input newer than one the world read.
 - The discovery fold's refreshed bundles replace the ones the context holds, so a file whose bytes moved on disk
   is re-walked by one fold. The buffer's own file keeps the bundle held for its bytes on disk.
 - `hover`, `inlayHint`, `completion` and `signatureHelp` read the index. `completion` and `signatureHelp` read it
@@ -212,9 +228,10 @@ The server keeps, per open document, the parse of the document's current buffer 
   does not fold again.
 
 *Implementation:* `Rigor::LanguageServer::PositionIndexCache`, `WorldWatch` and `WorldToken`, reached through
-`ProjectContext`; the revalidation is `WorldWatch::Inputs` and `WorldWatch::TreeSurvey`. *Pinned:*
-`spec/rigor/language_server/position_index_cache_spec.rb`; the revalidation in
-`spec/rigor/language_server/world_revalidation_spec.rb`.
+`ProjectContext`; the revalidation is `WorldWatch::Inputs` and `WorldWatch::TreeSurvey`; the epoch is
+`WorldEpoch`. *Pinned:* `spec/rigor/language_server/position_index_cache_spec.rb`; the revalidation in
+`spec/rigor/language_server/world_revalidation_spec.rb`; the epoch in `spec/rigor/language_server/world_epoch_spec.rb`
+and `spec/rigor/language_server/project_context_spec.rb` § "world builds racing a reset".
 
 ## Effects in the editor
 

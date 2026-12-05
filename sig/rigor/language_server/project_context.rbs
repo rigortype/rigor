@@ -6,6 +6,17 @@ module Rigor
       def project_scan: () -> Rigor::Analysis::ProjectScan
       def seeded_scope_for: (path: untyped, bytes: untyped) -> Rigor::Scope
       def parse_for: (String path, untyped entry) -> Prism::ParseResult
+
+      private
+
+      # authored: #3731 — `environment` is the value `ProjectEnvironment.for_scan` built: `rigor type-of` reads
+      # `Rigor::Environment` at its `Environment.for_project` call, and `rigor sig-gen` proposes that return for `for_scan`.
+      # The install runs under the world epoch's lock, so `#environment` renders only through this declared parameter:
+      # the class ivar census credits no write made inside a block or from a local (#3740).
+      def install_environment: (Rigor::Environment environment, untyped features, untyped signatures) -> void
+      # authored: #3731 — `scan` is the `Runner#prepare_project_scan` value, which `rigor type-of` reads as
+      # `Rigor::Analysis::ProjectScan` at the call site; declared for the reason `install_environment` is (#3740).
+      def install_project_scan: (Rigor::Analysis::ProjectScan scan) -> void
     end
 
     # The position providers and the buffer table have no signature file of their own yet. The rows below are what

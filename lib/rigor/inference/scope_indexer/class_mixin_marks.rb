@@ -52,6 +52,7 @@ module Rigor
 
         # The marks of a mixin call outside a method body; `tables.root` is the walked file.
         def record(node, qualified_prefix, tables)
+          MixinInstalls.record_computed(node, qualified_prefix, tables, tables.root)
           kind, arguments, = ScopeIndexer.mixin_call_view(node)
           return unless arguments && KINDS.include?(kind)
 

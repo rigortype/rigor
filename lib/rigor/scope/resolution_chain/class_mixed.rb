@@ -14,10 +14,11 @@ module Rigor
       # The mark is discharged for a name by {.compute} (which {Relevance.compute} hands it), not by the listed-mark
       # rule: a name stands unless a listed module, or an entry of its own instance chain, defines it by a project
       # record (a `def`, an existence row, a recorded visibility; a concern's `class_methods` block is recorded on the
-      # concern itself) or by RBS. A hook, a `method_missing` or a dynamic surface in that closure acts on the class
-      # the module is mixed into, which a reader of another chain does not see either way, so it widens nothing; an
-      # external entry RBS does not know adds no name. So `k = Page; k.prepend(Loud)` declines `greet`, which `Loud`
-      # defines, on every chain, and no other name.
+      # concern itself) or by RBS, or puts it on the class it is mixed into ({.installs}): a name a mixin hook
+      # defines on its parameter, a module the hook mixes into it, a name a computed definer spells through a literal
+      # array iterator, and every name for a hook or computed definer the walk cannot read. A `method_missing` adds no
+      # name (it answers only names nothing defines), and an external entry RBS does not know adds none. So
+      # `k = Page; k.prepend(Loud)` declines `greet`, which `Loud` defines, on every chain, and no other name.
       #
       # It is not an order mark ({HOOK_MARK_KINDS}): a reader that does not decline keeps the chain's order. The
       # candidate-set read (the declining {ResolutionChain#settle}) and the class-side typing read ({.open?}) narrow
@@ -27,6 +28,15 @@ module Rigor
         # The dependency key a read files ({ResolutionChain#record_beyond}, {.open?}) and
         # `IncrementalSession#mark_affected` fires when the project's set of marked modules may have moved.
         KEY = "<class-mixed>"
+
+        # What {.installs} answers for one entry.
+        Installs = Data.define(:names, :every, :mixins)
+        NO_INSTALLS = Installs.new(names: Set.new.freeze, every: false, mixins: [].freeze)
+        Reading = Struct.new(:names, :mixins, :every, :literal, :computed)
+        WILDCARD = "*"
+        OPEN_MARKS = [DiscoveryIndex::ENVELOPE_OPEN_NAMES_MARK, DiscoveryIndex::ENVELOPE_OPEN_INSTANCE_NAMES_MARK,
+                      DiscoveryIndex::ENVELOPE_OPEN_SINGLETON_NAMES_MARK].freeze
+        private_constant :NO_INSTALLS, :Reading, :WILDCARD, :OPEN_MARKS
 
         module_function
 
@@ -67,25 +77,81 @@ module Rigor
         end
 
         # A module the chain resolver admits is read through its instance chain; one it does not (a module with no
-        # method and no mixin of its own: `module Consts; X = 1; end`) through its own records and RBS. `seen` stops a
-        # module listed twice from being read twice.
+        # method and no mixin of its own: `module Consts; X = 1; end`) through its own entries and RBS. `seen` stops a
+        # module read twice (listed twice, or mixed in by a hook of a module the read already holds).
         def module_answers?(scope, flavor, owner, name, edges, seen)
           return false if seen.key?(owner)
 
           seen[owner] = true
-          return closure_answers?(scope, flavor, owner, name, edges) if resolver_admits?(scope, flavor, owner)
+          unless resolver_admits?(scope, flavor, owner)
+            return entry_answers?(scope, flavor, owner, name, edges, seen) ||
+                   rbs_answers?(scope, [owner], owner, name, edges)
+          end
 
-          records?(scope, owner, name, edges) || rbs_answers?(scope, [owner], owner, name, edges)
+          ResolutionChain.for(scope, owner, :instance, flavor).entries.any? do |entry|
+            next rbs_answers?(scope, entry.candidates, entry.raw.to_s, name, edges) if entry.external?
+
+            entry_answers?(scope, flavor, entry.name, name, edges, seen)
+          end
         end
 
         def resolver_admits?(scope, flavor, owner) = ResolutionChain.resolver_for(scope, flavor).project_name?(owner)
 
-        def closure_answers?(scope, flavor, owner, name, edges)
-          ResolutionChain.for(scope, owner, :instance, flavor).entries.any? do |entry|
-            next rbs_answers?(scope, entry.candidates, entry.raw.to_s, name, edges) if entry.external?
+        # Whether the project entry `owner` defines `name` on a class that mixes it in: by its own records, by a name
+        # its mixin hooks or its computed definers put there ({.installs}), or through a module its hooks mix in.
+        def entry_answers?(scope, flavor, owner, name, edges, seen)
+          return true if records?(scope, owner, name, edges)
 
-            records?(scope, entry.name, name, edges)
+          installs = installs(scope, flavor, owner)
+          return true if installs.every || installs.names.include?(name.to_s)
+
+          installs.mixins.any? { |mixin| mixin_answers?(scope, flavor, mixin, name, edges, seen) }
+        end
+
+        def mixin_answers?(scope, flavor, mixin, name, edges, seen)
+          declared = scope.discovered_parameter_envelopes[mixin]&.key?(DiscoveryIndex::ENVELOPE_MODULE_MARK)
+          return module_answers?(scope, flavor, mixin, name, edges, seen) if declared
+
+          rbs_answers?(scope, [mixin], mixin, name, edges)
+        end
+
+        # What a project entry puts on a class that mixes it in beyond its own methods
+        # (`Inference::ScopeIndexer::MixinInstalls`): the names its mixin hooks and its read computed definers spell,
+        # whether it may define every name (a hook or a computed definer the walk could not read, or a rewritten or
+        # open surface with nothing read from its hooks or computed definers), and the modules its hooks mix in. Memoised per entry in the
+        # flavor's bucket.
+        def installs(scope, flavor, owner)
+          memo = (ResolutionChain.send(:flavor_bucket, scope.discovery, flavor)[:class_mixed_installs] ||= {})
+          memo.fetch(owner) { memo[owner] = read_installs(scope.discovered_parameter_envelopes[owner]) }
+        end
+
+        def read_installs(bucket)
+          return NO_INSTALLS if bucket.nil?
+
+          read = Reading.new(Set.new, [], false, false, false)
+          bucket.each_key { |key| read_install(read, key) if key.is_a?(Array) }
+          every = read.every || (!read.literal && (read.computed || open_surface?(bucket)))
+          Installs.new(names: read.names.freeze, every: every, mixins: read.mixins.freeze)
+        end
+
+        def read_install(read, key)
+          case key.first
+          when DiscoveryIndex::ENVELOPE_HOOK_INSTALLS_KIND, DiscoveryIndex::ENVELOPE_LITERAL_DEFINES_KIND
+            read.literal = true
+            add_name(read, key[1])
+          when DiscoveryIndex::ENVELOPE_HOOK_MIXIN_KIND
+            read.literal = true
+            read.mixins << key[1]
+          when DiscoveryIndex::ENVELOPE_COMPUTED_DEFINER_KIND then read.computed = true
           end
+        end
+
+        def add_name(read, name)
+          name == WILDCARD ? read.every = true : read.names << name
+        end
+
+        def open_surface?(bucket)
+          DiscoveryIndex.rewritten_surface?(bucket) || OPEN_MARKS.any? { |mark| bucket.key?(mark) }
         end
 
         def records?(scope, owner, name, edges)
@@ -135,8 +201,10 @@ module Rigor
           false
         end
 
-        private_class_method :build, :aliased_via?, :rbs_module?, :module_answers?, :closure_answers?,
-                             :resolver_admits?, :records?, :rbs_answers?
+        private_class_method :build, :aliased_via?, :rbs_module?, :module_answers?, :resolver_admits?,
+                             :entry_answers?, :mixin_answers?, :installs, :read_installs, :read_install,
+                             :add_name, :open_surface?, :records?,
+                             :rbs_answers?
       end
     end
   end

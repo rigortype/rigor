@@ -881,15 +881,8 @@ projections:
     why: The Enumerable calls that run their block from inside the call and do not keep it.
     shape: array
     of: [Array, Hash, Set]
-    names: [each, reverse_each, map, collect, flat_map, collect_concat, select, filter, reject, filter_map, find, detect, find_index, find_all, any?, all?, none?, one?, count, tally, sum, inject, reduce, each_with_index, each_with_object, min_by, max_by, sort_by, minmax_by, partition, group_by, chunk, chunk_while, slice_when, slice_before, slice_after, take_while, drop_while, zip]
+    names: [each, reverse_each, map, collect, flat_map, collect_concat, select, filter, reject, filter_map, find, detect, find_index, find_all, any?, all?, none?, one?, count, sum, inject, reduce, each_with_index, each_with_object, min_by, max_by, sort_by, minmax_by, partition, group_by, take_while, drop_while, zip]
     where: { block: [immediate] }
-    violations:
-      tally: Takes no block, so it keeps none; listed beside the counting calls.
-      chunk: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
-      chunk_while: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
-      slice_when: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
-      slice_before: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
-      slice_after: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
   array_non_escaping:
     constant: Rigor::Inference::ClosureEscapeAnalyzer::ARRAY_EXTRA
     shape: array

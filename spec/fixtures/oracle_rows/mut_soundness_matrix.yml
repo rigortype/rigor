@@ -2795,8 +2795,10 @@ rows:
     group: open-issue
     route: a chunk block run only when the enumerator is consumed
     observes: "hit ? :yes : :no"
-    state: stale(#1311)
-    fires: [flow.always-truthy-condition@7]
+    note: "135-S2 (#3719) takes the chunk family out of the non-escaping catalogue, so the block's write reaches hit"
+    dumps: ["Dynamic[top]"]
+    mutation: ["%w[a b c].chunk { |_l| hit = armed }"]
+    state: withheld(escaping-closure-floor)
     program: |
       def array_chunk_hit?
         armed = false
@@ -2804,7 +2806,9 @@ rows:
         chunks = %w[a b c].chunk { |_l| hit = armed }
         armed = true
         chunks.to_a
-        hit ? :yes : :no
+        answer = hit ? :yes : :no
+        dump_type(hit)
+        answer
       end
       p array_chunk_hit?
   - id: open-2434-tuple-return

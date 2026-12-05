@@ -63,3 +63,10 @@ Rigor::Inference::ConstructionEscape::BLOCK_READERS:
         '"Hash"': { set: [":filter", ":map", ":reject", ":select"] }
         '"Set"': { set: [":filter", ":map", ":reject", ":select"] }
     why: The readers a call is only in its block form, split from READERS.
+Rigor::Inference::ClosureEscapeAnalyzer::ENUMERABLE_NON_ESCAPING:
+  - issue: 3719
+    removed: [":tally"]
+    why: Takes no block, so the table rows no block for it; a block given to it reads as unknown.
+  - issue: 1311
+    removed: [":chunk", ":chunk_while", ":slice_when", ":slice_before", ":slice_after"]
+    why: Each answers an Enumerator that holds its block and runs it only when consumed, after the call returns.

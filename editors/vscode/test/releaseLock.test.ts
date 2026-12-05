@@ -25,9 +25,16 @@ import {
   releaseAssetNames,
   sumsProblems,
 } from "../src/releaseLock";
-import { bundleEnv, classifyBuildFailure, initRuntime, stageInstall } from "../src/runtime";
+import {
+  bundleEnv,
+  classifyBuildFailure,
+  initRuntime,
+  installManagedResult,
+  setReleaseLockFetch,
+  stageInstall,
+} from "../src/runtime";
 import { ExtensionMode, stub } from "./vscode-stub";
-import { Sandbox, fakeContext, fakeOutput, sandbox } from "./helpers";
+import { Sandbox, fakeContext, fakeOutput, sandbox, script, write } from "./helpers";
 
 const VERSION = "0.4.9";
 const FIXTURES = path.resolve(__dirname, "..", "..", "test", "fixtures", "release-lock");
@@ -209,6 +216,15 @@ describe("lockfileProblems", () => {
       lockfileProblems(edit("  remote: https://rubygems.org/\n", "  remote: https://gems.example/\n"), VERSION).join(),
       /the remotes are/,
     );
+    // A second remote beside rubygems.org, as a source with two remotes is written.
+    assert.match(
+      lockfileProblems(edit("  remote: https://rubygems.org/\n", "  remote: https://rubygems.org/\n  remote: https://gems.example/\n"), VERSION).join(),
+      /the remotes are \["https:\/\/rubygems\.org\/","https:\/\/gems\.example\/"\]/,
+    );
+    for (const section of ["PATH", "PLUGIN SOURCE"]) {
+      const text = `${section}\n  remote: ../x\n  specs:\n    x (1)\n\n${lockText()}`;
+      assert.match(lockfileProblems(text, VERSION).join(), new RegExp(`a ${section} source`), section);
+    }
   });
 
   it("refuses a gem without a SHA256 checksum, or no CHECKSUMS at all", () => {
@@ -295,8 +311,98 @@ describe("stageInstall", () => {
   });
 });
 
+describe("installing from a release lockfile", () => {
+  let sb: Sandbox;
+  const storage = (): string => path.join(sb.dir, "storage");
+  const bundleLog = (): string => path.join(sb.dir, "bundle.log");
+  const mismatchMarker = (): string => path.join(sb.dir, "checksums-mismatch");
+
+  /**
+   * A Ruby that answers the probe and acts as its own Bundler: `install`
+   * logs its environment and fails frozen on a lockfile that pins
+   * `tsort (0.2.99)`, which rubygems.org does not serve, or fails every
+   * install with Bundler's checksum refusal while the marker file exists;
+   * `exec` prints `rigor 0.4.9`.
+   */
+  function fakeRuby(): void {
+    const ruby = path.join(sb.bin, "ruby");
+    write(`${ruby}.bundle`);
+    script(
+      ruby,
+      [
+        `case "$1" in -e) printf '4.0.5\\ntrue\\n${ruby}\\n${ruby}.bundle\\nfalse\\ntrue'; exit 0;; esac`,
+        'case "$2" in',
+        "  install)",
+        `    echo "frozen=\${BUNDLE_FROZEN:-} gemfile=$(cat "$BUNDLE_GEMFILE")" >> "${bundleLog()}"`,
+        `    if [ -f "${mismatchMarker()}" ]; then echo "Bundler found mismatched checksums. This is a potential security risk."; exit 37; fi`,
+        '    case "$(cat "$BUNDLE_GEMFILE.lock" 2>/dev/null)" in',
+        '      *"tsort (0.2.99)"*) if [ "$BUNDLE_FROZEN" = true ]; then echo "Could not find tsort-0.2.99 in rubygems repository https://rubygems.org/"; exit 7; fi;;',
+        "    esac",
+        "    exit 0;;",
+        '  exec) echo "rigor 0.4.9"; exit 0;;',
+        "esac",
+        "exit 1",
+      ].join("\n"),
+    );
+  }
+
+  /** An output channel that also takes `append`, which `bundle install`'s streamed output uses. */
+  const channel = () => Object.assign(fakeOutput(), { append() {}, show() {} });
+
+  const attempts = (): string[] =>
+    fs.existsSync(bundleLog())
+      ? fs.readFileSync(bundleLog(), "utf8").split("\n").filter((l) => l.startsWith("frozen="))
+      : [];
+
+  beforeEach(() => {
+    stub.reset();
+    sb = sandbox();
+    initRuntime(fakeContext(storage(), ExtensionMode.Production));
+    fakeRuby();
+  });
+
+  afterEach(() => {
+    setReleaseLockFetch(undefined);
+    sb.dispose();
+  });
+
+  it("a locked gem rubygems.org does not serve: the frozen install fails, and it installs unlocked instead", async () => {
+    // The review's case: tsort moved to a version that does not exist, checksums recomputed, so every check passes.
+    const lockfile = lockText().replace(/tsort \(0\.2\.0\)/g, "tsort (0.2.99)");
+    setReleaseLockFetch(serve(release({ lockfile })));
+    const output = channel();
+    assert.equal(await installManagedResult(output as never, { version: VERSION }), "installed");
+    const tried = attempts();
+    assert.equal(tried.length, 2, tried.join("\n"));
+    assert.match(tried[0], /^frozen=true gemfile=# rigortype 0\.4\.9/);
+    assert.match(tried[1], /^frozen= gemfile=source 'https:\/\/rubygems\.org'/);
+    const dir = path.join(storage(), "runtime", VERSION);
+    assert.equal(fs.readFileSync(path.join(dir, "Gemfile"), "utf8"), `source 'https://rubygems.org'\ngem 'rigortype', '= ${VERSION}'\n`);
+    assert.equal(fs.existsSync(path.join(dir, "Gemfile.lock")), false);
+    assert.match(stub.warnings().join(), /did not install from the lockfile its release published/);
+    assert.match(output.lines.join("\n"), /the frozen install from the release lockfile failed: .*not reproducible/);
+  });
+
+  it("a checksum mismatch fails closed: no unlocked retry, and the hint names it", async () => {
+    write(mismatchMarker());
+    setReleaseLockFetch(serve(release()));
+    assert.equal(await installManagedResult(channel() as never, { version: VERSION }), "failed");
+    assert.deepEqual(attempts().map((l) => l.split(" ")[0]), ["frozen=true"]);
+    assert.equal(fs.existsSync(path.join(storage(), "runtime", VERSION)), false);
+    assert.match(stub.messages.map((m) => m.text).join(), /checksum differs from the one the release lockfile records/);
+  });
+
+  it("a release lockfile that installs is installed frozen, once", async () => {
+    setReleaseLockFetch(serve(release()));
+    assert.equal(await installManagedResult(channel() as never, { version: VERSION }), "installed");
+    assert.deepEqual(attempts().map((l) => l.split(" ")[0]), ["frozen=true"]);
+    assert.equal(fs.readFileSync(path.join(storage(), "runtime", VERSION, "Gemfile.lock"), "utf8"), lockText());
+    assert.deepEqual(stub.warnings(), []);
+  });
+});
+
 describe("bundleEnv", () => {
-  it("installs a release lockfile frozen, and every mode keeps the Ruby's own Bundler", () => {
+  it("installs a release lockfile frozen, and every mode keeps the Bundler it runs", () => {
     const dir = "/storage/runtime/0.4.9";
     assert.equal(bundleEnv(dir, "install-frozen").BUNDLE_FROZEN, "true");
     assert.equal(bundleEnv(dir, "install").BUNDLE_FROZEN, undefined);

@@ -47,8 +47,8 @@ module ReleaseLockfile
     ruby_line = ruby_requirement.empty? ? "" : "ruby #{ruby_requirement.map { |r| %("#{r}") }.join(', ')}\n"
     <<~GEMFILE
       # rigortype #{version}, as its release lockfile was resolved (#2754). Install it with
-      # BUNDLE_FROZEN=true: Bundler then installs exactly the locked gems and checks each
-      # one against the lockfile's CHECKSUMS.
+      # BUNDLE_FROZEN=true: Bundler then installs exactly the locked gems and checks
+      # each gem it downloads against the lockfile's CHECKSUMS.
       source "#{SOURCE}"
       #{ruby_line}gem "rigortype", "= #{version}"
     GEMFILE
@@ -147,7 +147,8 @@ module ReleaseLockfile
   end
 
   # The environment for Bundler: nothing inherited that redirects Ruby, RubyGems or Bundler (as the extension
-  # drops it), the system Bundler rather than the lockfile's (no Bundler download), and `extra`.
+  # drops it), the Bundler `bundle` runs (`BUNDLE_VERSION=system`) rather than the one the lockfile's `BUNDLED WITH`
+  # names, which Bundler would otherwise download and restart with, and `extra`.
   def bundle_env(gemfile, extra = {})
     cleared = ENV.keys.select do |k|
       k.start_with?("BUNDLE_", "BUNDLER_") || %w[GEM_HOME GEM_PATH RUBYOPT RUBYLIB].include?(k)
@@ -240,7 +241,9 @@ module ReleaseLockfile
       return report(["`bundle install` with BUNDLE_FROZEN=true failed"]) unless installed
 
       printed, ran = bundle(env, "exec", "rigor", "version")
-      return report(["`rigor version` printed #{printed.strip.inspect}"]) unless ran && printed.include?(version)
+      unless ran && printed.match?(/^rigor #{Regexp.escape(version)}$/)
+        return report(["`rigor version` printed #{printed.strip.inspect}"])
+      end
       unless File.binread("#{gemfile}.lock") == texts[:lockfile]
         return report(["the frozen install rewrote the lockfile"])
       end

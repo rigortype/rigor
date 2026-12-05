@@ -196,7 +196,7 @@ export const window = {
     _options: unknown,
     task: (progress: unknown, token: unknown) => Promise<T>,
   ): Promise<T> {
-    return task({ report() {} }, { isCancellationRequested: false, onCancellationRequested: () => undefined });
+    return task({ report() {} }, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) });
   },
 };
 

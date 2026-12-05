@@ -104,6 +104,16 @@ const DRIFT_SLACK_MS = 5 * 1000;
  */
 const DEV_GEM_PATH_ENV = "RIGOR_VSCODE_RUNTIME_GEM_PATH";
 const DEV_VERSION = "dev";
+/**
+ * Where the managed install fetches a release lockfile from; a test swaps
+ * it for a fake (`setReleaseLockFetch`).
+ */
+let releaseLockFetch: Fetch = download;
+
+/** Replaces the release-lockfile download; for tests. Undefined restores it. */
+export function setReleaseLockFetch(fetch: Fetch | undefined): void {
+  releaseLockFetch = fetch ?? download;
+}
 
 interface Manifest {
   /** Directory name: the rigortype version, or `dev`. */
@@ -1270,7 +1280,7 @@ export async function stageInstall(
   staging: string,
   version: string,
   output: OutputChannel,
-  fetch: Fetch = download,
+  fetch: Fetch = releaseLockFetch,
 ): Promise<boolean> {
   fs.mkdirSync(staging, { recursive: true });
   const gemfile = path.join(staging, "Gemfile");
@@ -1297,15 +1307,51 @@ export async function stageInstall(
         "dependencies itself. Please report it at https://github.com/rigortype/rigor/issues.",
     );
   }
-  output.appendLine(
-    `[rigor] ${release.kind === "missing" ? "no release lockfile" : "the release lockfile did not verify"}` +
-      ` (${release.reason}): resolving rigortype ${version}'s dependencies now, so this install is not reproducible`,
-  );
-  fs.writeFileSync(
-    gemfile,
-    `source 'https://rubygems.org'\ngem 'rigortype', ${rubyString(`= ${version}`)}\n`,
+  writeUnlockedGemfile(
+    staging,
+    version,
+    output,
+    `${release.kind === "missing" ? "no release lockfile" : "the release lockfile did not verify"} (${release.reason})`,
   );
   return false;
+}
+
+/**
+ * Today's install, without a release lockfile: a one-line Gemfile whose
+ * dependencies resolve now. The log says why, and that the install is not
+ * reproducible.
+ */
+function writeUnlockedGemfile(
+  staging: string,
+  version: string,
+  output: OutputChannel,
+  why: string,
+): void {
+  output.appendLine(
+    `[rigor] ${why}: resolving rigortype ${version}'s dependencies now, so this install is not reproducible`,
+  );
+  fs.writeFileSync(
+    path.join(staging, "Gemfile"),
+    `source 'https://rubygems.org'\ngem 'rigortype', ${rubyString(`= ${version}`)}\n`,
+  );
+}
+
+/**
+ * After a frozen install from a release lockfile failed for any reason but
+ * a checksum mismatch: start again from the one-line Gemfile, without the
+ * lockfile and the gems the attempt left, and tell the user. A gem the
+ * lockfile pins that rubygems.org no longer serves, or a Bundler or Ruby
+ * that refuses the lockfile, then still leaves the version installable.
+ */
+function unfreeze(staging: string, version: string, output: OutputChannel): void {
+  void window.showWarningMessage(
+    `Rigor: rigortype ${version} did not install from the lockfile its release published ` +
+      "(the Bundler output is in the Rigor output channel), so this install resolves the " +
+      "dependencies itself.",
+  );
+  fs.rmSync(path.join(staging, "Gemfile.lock"), { force: true });
+  fs.rmSync(path.join(staging, "bundle"), { recursive: true, force: true });
+  writeUnlockedGemfile(staging, version, output, "the frozen install from the release lockfile failed");
 }
 
 /** `bundle install`, checked with `rigor version`, manifest written last. */
@@ -1323,20 +1369,37 @@ async function buildInto(
   if (token.isCancellationRequested) {
     return "failed";
   }
-  progress.report({ message: "bundle install" });
   let captured = "";
-  const installed = await stream(
-    output,
-    ruby.ruby,
-    [ruby.bundler, "install"],
-    staging,
-    bundleEnv(staging, frozen ? "install-frozen" : "install"),
-    token,
-    undefined,
-    (text) => {
-      captured += text;
-    },
-  );
+  const install = (mode: BundleMode): Promise<boolean> => {
+    captured = "";
+    progress.report({ message: mode === "install-frozen" ? "bundle install, frozen" : "bundle install" });
+    return stream(
+      output,
+      ruby.ruby,
+      [ruby.bundler, "install"],
+      staging,
+      bundleEnv(staging, mode),
+      token,
+      undefined,
+      (text) => {
+        captured += text;
+      },
+    );
+  };
+  let installed = await install(frozen ? "install-frozen" : "install");
+  // A checksum mismatch is the one frozen failure that is a security
+  // signal, so it fails closed. Any other (a locked gem rubygems.org no
+  // longer serves, a platform, Ruby or Bundler that refuses the lockfile)
+  // must not strand the version: the install starts again unlocked.
+  if (
+    !installed &&
+    frozen &&
+    !token.isCancellationRequested &&
+    classifyBuildFailure(captured) !== "checksum"
+  ) {
+    unfreeze(staging, version, output);
+    installed = await install("install");
+  }
   if (!installed) {
     if (token.isCancellationRequested) {
       return "failed";

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "stringio"
 require "tmpdir"
 require_relative "../../tool/release_lockfile"
 
@@ -69,6 +70,12 @@ RSpec.describe "tool/release_lockfile.rb" do
       git = "GIT\n  remote: https://example.com/x.git\n  specs:\n    x (1)\n\n#{lockfile}"
       expect(lockfile_problems(git)).to include("a GIT source")
       expect(lockfile_problems(edit(lockfile, "rubygems.org/", "gems.example/")).join).to include("the remotes are")
+      two = edit(lockfile, "  remote: https://rubygems.org/\n", "  remote: https://rubygems.org/\n  remote: https://x.example/\n")
+      expect(lockfile_problems(two).join).to include('the remotes are ["https://rubygems.org/", "https://x.example/"]')
+      ["PATH", "PLUGIN SOURCE"].each do |section|
+        text = "#{section}\n  remote: ../x\n  specs:\n    x (1)\n\n#{lockfile}"
+        expect(lockfile_problems(text)).to include("a #{section} source")
+      end
     end
 
     it "refuses a gem without a SHA256 checksum, and a lockfile without CHECKSUMS" do
@@ -94,6 +101,29 @@ RSpec.describe "tool/release_lockfile.rb" do
       changed = files.merge(names[:gemfile] => "#{gemfile}\n")
       expect(ReleaseLockfile.sums_problems(sums, changed)).to eq(["#{names[:gemfile]} does not match its SHA256"])
     end
+
+    it "reads sha256sum's binary marker" do
+      files = { names[:gemfile] => gemfile, names[:lockfile] => lockfile }
+      expect(ReleaseLockfile.sums_problems(sums.gsub("  rigortype-", " *rigortype-"), files)).to be_empty
+    end
+  end
+
+  describe ".bundle_env" do
+    around do |example|
+      saved = ENV.to_h.slice("BUNDLE_PATH", "BUNDLER_VERSION", "GEM_HOME", "RUBYOPT")
+      ENV.update("BUNDLE_PATH" => "vendor", "BUNDLER_VERSION" => "2.0", "GEM_HOME" => "/g", "RUBYOPT" => "-rx")
+      example.run
+    ensure
+      %w[BUNDLE_PATH BUNDLER_VERSION GEM_HOME RUBYOPT].each { |k| saved.key?(k) ? ENV[k] = saved[k] : ENV.delete(k) }
+    end
+
+    it "clears every inherited Bundler and RubyGems variable, keeps the running Bundler, and takes extras" do
+      env = ReleaseLockfile.bundle_env("/w/Gemfile", "BUNDLE_FROZEN" => "true")
+      expect(env.values_at("BUNDLE_PATH", "BUNDLER_VERSION", "GEM_HOME", "RUBYOPT")).to eq([nil] * 4)
+      expect(env.keys).to include("BUNDLE_PATH", "BUNDLER_VERSION", "GEM_HOME", "RUBYOPT")
+      expect(env).to include("BUNDLE_GEMFILE" => "/w/Gemfile", "BUNDLE_VERSION" => "system", "BUNDLE_FROZEN" => "true",
+                             "BUNDLE_IGNORE_CONFIG" => "1")
+    end
   end
 
   describe "rubygems.org's answer" do
@@ -118,7 +148,84 @@ RSpec.describe "tool/release_lockfile.rb" do
     end
   end
 
+  def write_release(dir, lock_text = lockfile)
+    files = { names[:gemfile] => gemfile, names[:lockfile] => lock_text }
+    files.merge(names[:sums] => ReleaseLockfile.sums(files)).each { |n, t| File.write(File.join(dir, n), t) }
+  end
+
+  # Stands in for Bundler: `lock` writes `lock_text` beside the Gemfile, `install` runs `on_install` with the
+  # Gemfile, and `exec` prints `printed`; each answers `success`.
+  def stub_bundle(lock_text: lockfile, success: true, printed: "rigor #{version}\n", on_install: nil)
+    allow(ReleaseLockfile).to receive(:bundle) do |env, *args|
+      gemfile_path = env.fetch("BUNDLE_GEMFILE")
+      File.write("#{gemfile_path}.lock", lock_text) if args.first == "lock"
+      on_install&.call(gemfile_path) if args.first == "install"
+      [args.first == "exec" ? printed : "", success]
+    end
+  end
+
+  # Runs the block with $stdout and $stderr captured, and answers what it returns.
+  def quietly
+    saved = [$stdout, $stderr]
+    $stdout = $stderr = StringIO.new
+    yield
+  ensure
+    $stdout, $stderr = saved
+  end
+
   describe ".lock" do
+    let(:rigortype_sha) { lockfile[/^  rigortype \(0\.4\.9\) sha256=(\h{64})/, 1] }
+
+    def lock_into(dir, version: "0.4.9", **) = quietly { ReleaseLockfile.lock(out: dir, version: version, **) }
+
+    it "locks every platform, writes the fixture's three files, and ties rigortype to its published SHA256" do
+      allow(ReleaseLockfile).to receive(:published).and_return([[">= 4.0.0", "< 4.1"], rigortype_sha])
+      stub_bundle
+      Dir.mktmpdir do |dir|
+        expect(lock_into(dir)).to eq(0)
+        expect(names.values.to_h { |n| [n, File.read(File.join(dir, n))] })
+          .to eq(names[:gemfile] => gemfile, names[:lockfile] => lockfile, names[:sums] => sums)
+      end
+      expect(ReleaseLockfile).to have_received(:bundle)
+        .with(hash_including("BUNDLE_VERSION" => "system"), "lock", "--add-platform", *ReleaseLockfile::PLATFORMS)
+    end
+
+    it "refuses a lockfile whose rigortype checksum is not the one rubygems.org publishes" do
+      allow(ReleaseLockfile).to receive(:published).and_return([[">= 4.0.0", "< 4.1"], "0" * 64])
+      stub_bundle
+      Dir.mktmpdir do |dir|
+        status = nil
+        expect { status = ReleaseLockfile.lock(out: dir, version: version) }
+          .to output(/rigortype's locked checksum is not the published 0{64}/).to_stderr
+        expect(status).to eq(1)
+        expect(Dir.children(dir)).to be_empty
+      end
+    end
+
+    it "skips that tie when rubygems.org names no SHA256" do
+      allow(ReleaseLockfile).to receive(:published).and_return([[">= 4.0.0", "< 4.1"], nil])
+      stub_bundle
+      Dir.mktmpdir { |dir| expect(lock_into(dir)).to eq(0) }
+    end
+
+    it "exits 75 while Bundler cannot find the version yet, and 1 on any other Bundler failure" do
+      allow(ReleaseLockfile).to receive(:published).and_return([[], nil])
+      allow(ReleaseLockfile).to receive(:bundle).and_return(["Could not find gem 'rigortype (= 0.4.9)' in", false])
+      Dir.mktmpdir { |dir| expect(ReleaseLockfile.lock(out: dir, version: version)).to eq(75) }
+      allow(ReleaseLockfile).to receive(:bundle).and_return(["Could not find gem 'tsort (= 9)' in", false])
+      Dir.mktmpdir { |dir| expect(ReleaseLockfile.lock(out: dir, version: version)).to eq(1) }
+    end
+
+    it "takes the newest release when asked to and the version is unpublished" do
+      allow(ReleaseLockfile).to receive(:fetch_versions)
+        .and_return([{ "number" => "0.4.9", "platform" => "ruby", "ruby_version" => ">= 4.0.0, < 4.1" }])
+      stub_bundle
+      Dir.mktmpdir do |dir|
+        expect(lock_into(dir, version: "9.9.9", latest_if_unpublished: true)).to eq(0)
+        expect(Dir.children(dir).sort).to eq(names.values.sort)
+      end
+    end
+
     it "exits 75, writing nothing, while rubygems.org does not list the version" do
       allow(ReleaseLockfile).to receive(:fetch_versions).and_return([])
       Dir.mktmpdir do |dir|
@@ -127,6 +234,36 @@ RSpec.describe "tool/release_lockfile.rb" do
         expect(status).to eq(75)
         expect(Dir.children(dir)).to be_empty
       end
+    end
+  end
+
+  describe ".verify" do
+    def verify(**stubs)
+      stub_bundle(**stubs)
+      Dir.mktmpdir do |dir|
+        write_release(dir)
+        quietly { ReleaseLockfile.verify(dir: dir, version: version) }
+      end
+    end
+
+    it "installs the files frozen into a scratch bundle, then runs `rigor version`" do
+      expect(verify).to eq(0)
+      frozen = hash_including("BUNDLE_FROZEN" => "true", "BUNDLE_VERSION" => "system", "BUNDLE_PATH" => /bundle\z/)
+      expect(ReleaseLockfile).to have_received(:bundle).with(frozen, "install").ordered
+      expect(ReleaseLockfile).to have_received(:bundle).with(frozen, "exec", "rigor", "version").ordered
+    end
+
+    it "fails when the frozen install fails" do
+      expect(verify(success: false)).to eq(1)
+    end
+
+    it "fails when `rigor version` names another version" do
+      expect(verify(printed: "rigor 0.4.90\n")).to eq(1)
+      expect(verify(printed: "rigor 0.4.8\n")).to eq(1)
+    end
+
+    it "fails when the frozen install rewrote the lockfile" do
+      expect(verify(on_install: ->(gemfile_path) { File.write("#{gemfile_path}.lock", "rewritten") })).to eq(1)
     end
   end
 

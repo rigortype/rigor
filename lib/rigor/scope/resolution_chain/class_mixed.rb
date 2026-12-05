@@ -126,9 +126,7 @@ module Rigor
           return true if bucket&.each_key&.any? { |key| key.is_a?(Array) && EVERY_KINDS.include?(key.first) }
           return true if !bucket.nil? && open_surface?(bucket)
 
-          DiscoveryIndex::MIXIN_HOOK_NAMES.any? do |hook|
-            !scope.singleton_def_for(owner, hook).nil? || scope.discovered_method?(owner, hook, :singleton)
-          end
+          DiscoveryIndex::MIXIN_HOOK_NAMES.any? { |hook| scope.discovered_method?(owner, hook, :singleton) }
         end
 
         def open_surface?(bucket)

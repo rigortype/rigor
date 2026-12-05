@@ -115,6 +115,17 @@ RSpec.describe "a `for` index over a block that receives a varying number of val
       end
     end
 
+    # Issue #3485 — `yield k: "x"` binds a single target to `{k: "x"}` when the one positional is optional.
+    it "binds a single target that may receive the keyword Hash to Dynamic[top]" do
+      source = "class K; def each = yield(k: 'x'); end\nk = K.new\nfor a in k; end"
+      expect(bound(source, :a, rbs: rbs_for("(?Integer, k: String)"))).to eq([t.untyped])
+    end
+
+    it "keeps a single target over a required positional" do
+      source = "class K; def each = yield(1, k: 'x'); end\nk = K.new\nfor a in k; end"
+      expect(bound(source, :a, rbs: rbs_for("(Integer, ?Integer, k: String)"))).to eq([t.nominal_of("Integer")])
+    end
+
     it "binds every slot of a fixed-arity `for a, b` to Dynamic[top]" do
       source = "#{prefix}for a, b in k; end"
       rbs = rbs_for("(Symbol, k: String)")

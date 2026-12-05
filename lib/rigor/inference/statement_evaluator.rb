@@ -4312,6 +4312,8 @@ module Rigor
           scope: scope
         )
         return structural if block_params.nil? || block_params.empty?
+        # Issue #3485 — the first value may be the keyword Hash of a block type that yields no positional.
+        return Type::Combinator.untyped if block_params.is_a?(VaryingBlockSupply) && block_params.keyword_may_land?(0)
 
         block_params.size == 1 ? enumerator_floor(coll_type, block_params.first) : block_params.first
       rescue StandardError

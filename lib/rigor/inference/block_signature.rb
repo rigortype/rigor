@@ -20,16 +20,25 @@ module Rigor
     # the same value there. A list that is not one of these states its own count.
     #
     # The list still names no rest or trailing type, so an index past the required ones may hold another
-    # parameter's type than the value there has; handing the binder the whole {BlockSignature} is #3485.
+    # parameter's type than the value there has.
+    #
+    # Issue #3485 — `keywords` says the block type declares a keyword. A block literal or `for` index that takes
+    # no keyword receives it as one more positional, a Hash after the positionals: `{ (?Integer, k: String) ->
+    # void }` yielded `k: "x"` alone binds `|a|` to `{k: "x"}`. So every index from `fewest` on may hold that
+    # Hash instead of the type the list names there ({#keyword_may_land?}).
     class VaryingBlockSupply < Array
       # Not `min` and `max`, which are `Array`'s own.
-      attr_reader :fewest, :most
+      attr_reader :fewest, :most, :keywords
 
-      def initialize(types, fewest:, most:)
+      def initialize(types, fewest:, most:, keywords: false)
         super(types)
         @fewest = fewest
         @most = most
+        @keywords = keywords
       end
+
+      # Whether the keyword Hash may be the value at `index`: some count in the interval stops short of it.
+      def keyword_may_land?(index) = keywords && index >= fewest
 
       # `types`, the `required + optional` list of the RBS `function`, as the supply it is: the list itself when
       # the function has no optional, rest or trailing positional, so the block is yielded exactly that many
@@ -41,17 +50,19 @@ module Rigor
         # RBS has no trailing positional without an optional or a rest before it, so the test above covers it.
         mandatory = function.required_positionals.size + function.trailing_positionals.size
         most = function.rest_positionals ? nil : mandatory + optional
-        new(types, fewest: mandatory, most: most)
+        keywords = !(function.required_keywords.empty? && function.optional_keywords.empty? &&
+                     function.rest_keywords.nil?)
+        new(types, fewest: mandatory, most: most, keywords: keywords)
       end
 
-      # Whether two probe answers are one answer: equal, and yielded over the same interval. `Array#==` alone
-      # reads a varying list as equal to the fixed list of the same types.
+      # Whether two probe answers are one answer: equal, and yielded over the same interval, keywords or not.
+      # `Array#==` alone reads a varying list as equal to the fixed list of the same types.
       def self.agree?(left, right)
         left == right && interval_of(left) == interval_of(right)
       end
 
       def self.interval_of(answer)
-        answer.is_a?(self) ? [answer.fewest, answer.most] : nil
+        answer.is_a?(self) ? [answer.fewest, answer.most, answer.keywords] : nil
       end
     end
   end

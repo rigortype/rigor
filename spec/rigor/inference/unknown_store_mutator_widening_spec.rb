@@ -635,11 +635,22 @@ RSpec.describe "unknown-store mutator widening", type: :runner do
       "a method the project defines on Array" => "class Array\n  def add_label = push(\"s\")\nend\na.add_label",
       "a listed reader the project redefines" =>
         "class Array\n  def first\n    push(\"s\")\n    self[0]\n  end\nend\na.first",
-      "a storing argument" => "list = []\nlist << a\nlist.last << \"s\""
+      "a storing argument" => "list = []\nlist << a\nlist.last << \"s\"",
+      # 135-S2 (#3719): a blockless reader answers an Enumerator that holds the receiver.
+      "a blockless map's Enumerator" => "e = a.map\ne.with_index { |v, _i| v }",
+      "a blockless select whose block argument may be nil" => "blk = nil\na.select(&blk)"
     }.each do |escape, body|
       it "gives no fact to a local that escapes through #{escape}" do
         dumped = dumped_types("n = gets.to_i\na = Array.new(n, 0)\na << :x\n#{body}\ndump_type(a.dup)\n")
         expect(dumped.last).not_to eq(precise_regrowth)
+      end
+    end
+
+    # 135-S2 (#3719): the block form of a reader whose blockless form holds the receiver answers no Enumerator.
+    { "a literal block" => "a.map { |v| v }", "a Symbol block argument" => "a.select(&:itself)" }.each do |form, body|
+      it "keeps the fact across a block reader given #{form}" do
+        dumped = dumped_types("n = gets.to_i\na = Array.new(n, 0)\na << :x\n#{body}\ndump_type(a.dup)\n")
+        expect(dumped.last).to eq(precise_regrowth)
       end
     end
 

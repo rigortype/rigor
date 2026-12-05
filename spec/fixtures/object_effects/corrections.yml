@@ -42,3 +42,24 @@ Rigor::Inference::CalleeWriteCensus::RECEIVER_RESULTS:
       A String mutator, so StringMutation widens its receiver to String at the call and an alias through its result
       has no fact left to stale; #3540's samples, which held no invalid byte, read it as a reader. extend stays, now
       read off Kernel's own rows: Kernel has no mutator table to widen its receiver.
+Rigor::Inference::ConstructionEscape::READERS:
+  - issue: 3719
+    at: ['"Array"']
+    removed: [":filter", ":find_index", ":index", ":map", ":reject", ":select", ":sort_by"]
+    why: Without a block each answers an Enumerator that holds the receiver; ConstructionEscape::BLOCK_READERS has them.
+  - issue: 3719
+    at: ['"Hash"']
+    removed: [":filter", ":map", ":reject", ":select"]
+    why: Without a block each answers an Enumerator that holds the receiver; ConstructionEscape::BLOCK_READERS has them.
+  - issue: 3719
+    at: ['"Set"']
+    removed: [":filter", ":map", ":reject", ":select"]
+    why: Without a block each answers an Enumerator that holds the receiver; ConstructionEscape::BLOCK_READERS has them.
+Rigor::Inference::ConstructionEscape::BLOCK_READERS:
+  - issue: 3719
+    new:
+      hash:
+        '"Array"': { set: [":filter", ":find_index", ":index", ":map", ":reject", ":select", ":sort_by"] }
+        '"Hash"': { set: [":filter", ":map", ":reject", ":select"] }
+        '"Set"': { set: [":filter", ":map", ":reject", ":select"] }
+    why: The readers a call is only in its block form, split from READERS.

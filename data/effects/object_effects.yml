@@ -634,19 +634,24 @@ projections:
     shape: by_class_set
     of: [Array, Hash, Set]
     names:
-      Array: [size, length, count, empty?, any?, none?, all?, include?, first, last, "[]", dig, fetch, index, find_index, sum, min, max, join, dup, map, select, filter, reject, sort, sort_by, uniq, compact, flatten, reverse, take, drop, to_h, to_set, "=="]
-      Hash: [size, length, count, empty?, any?, include?, key?, has_key?, member?, value?, has_value?, "[]", dig, fetch, keys, values, dup, map, select, filter, reject, to_a, "=="]
-      Set: [size, length, count, empty?, any?, include?, member?, first, dup, map, select, filter, reject, to_a, "=="]
+      Array: [size, length, count, empty?, any?, none?, all?, include?, first, last, "[]", dig, fetch, sum, min, max, join, dup, sort, uniq, compact, flatten, reverse, take, drop, to_h, to_set, "=="]
+      Hash: [size, length, count, empty?, any?, include?, key?, has_key?, member?, value?, has_value?, "[]", dig, fetch, keys, values, dup, to_a, "=="]
+      Set: [size, length, count, empty?, any?, include?, member?, first, dup, to_a, "=="]
     where: { receiver: [reads] }
     not: { result: [self, self_block, holds_self] }
-    violations:
-      index: The blockless form answers an Enumerator that holds the receiver (135-S2).
-      find_index: The blockless form answers an Enumerator that holds the receiver (135-S2).
-      map: The blockless form answers an Enumerator that holds the receiver (135-S2).
-      select: The blockless form answers an Enumerator that holds the receiver (135-S2).
-      filter: The blockless form answers an Enumerator that holds the receiver (135-S2).
-      reject: The blockless form answers an Enumerator that holds the receiver (135-S2).
-      sort_by: The blockless form answers an Enumerator that holds the receiver (135-S2).
+  construction_block_readers:
+    constant: Rigor::Inference::ConstructionEscape::BLOCK_READERS
+    why: >-
+      The construction readers only in their block form: without a block each answers an Enumerator that holds the
+      receiver.
+    shape: by_class_set
+    of: [Array, Hash, Set]
+    names:
+      Array: [index, find_index, map, select, filter, reject, sort_by]
+      Hash: [map, select, filter, reject]
+      Set: [map, select, filter, reject]
+    where: { receiver: [reads], result: [holds_self], block: [immediate] }
+    not: { result: [self, self_block] }
   construction_iterators:
     constant: Rigor::Inference::ConstructionEscape::ITERATORS
     why: The calls that answer the receiver itself and yield only its members.

@@ -192,9 +192,9 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     end
   end
 
-  # #3732 review cut — Ruby prints nothing for each too, but the module may put names on the class it is mixed into
-  # beyond its own methods (a mixin hook, a computed definer) or has an ancestor RBS does not know, so the read
-  # declines every name: a precision loss the cut accepts, not a finding.
+  # #3732 review cut — Ruby prints `fold` for each, as `other` is Page's own, but the module may put names on the class
+  # it is mixed into beyond its own methods (a mixin hook, a computed definer) or has an ancestor RBS does not know,
+  # so the read declines every name: a precision loss the cut accepts, not a finding.
   {
     "a mixin hook (h01)" => "module Tpl\n  def self.included(base) = nil\n  def tpl = 1\nend\n",
     "a computed `define_method` (h03)" => "module Tpl\n  %i[a b].each { |n| define_method(n) { n } }\nend\n",
@@ -202,7 +202,7 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     "an ancestor RBS does not know (h04)" => "module Tpl\n  include GemThing\nend\n"
   }.each do |shape, mod|
     it "declines an unrelated name when the module mixed in through a local has #{shape} (review cut)" do
-      expect(check("#{mod}k = Page\nk.include(Tpl)\nputs 'fold' if Page.new.run == :loud\n")).to be_empty
+      expect(check("#{mod}k = Page\nk.include(Tpl)\nputs 'fold' if Page.new.run2 == :page\n")).to be_empty
     end
   end
 

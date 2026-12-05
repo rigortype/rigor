@@ -25,6 +25,9 @@ RSpec.describe "Overload selection behind a splat argument (#1801)", type: :runn
         def opts: () -> Hash[Symbol, untyped]
         def list: () -> Array[untyped]
         def pair: () -> [Integer, Integer]
+        def stale: (Integer, Integer) -> Integer
+                 | (Integer) -> String
+                 | (Integer, Integer, Integer) -> Symbol
         def rest3: (Integer, Integer, Integer, *Integer) -> Integer
                  | (String) -> String
         def kw: (Integer, Integer, a: Integer) -> Integer
@@ -102,12 +105,11 @@ RSpec.describe "Overload selection behind a splat argument (#1801)", type: :runn
     RUBY
   end
 
-  # Issue #1813 — a splat of a tuple, whose arity is known, is the positional call it spells out, so it selects as
-  # that call does. CRuby: `def two(*a) = a; xs = [1, 2]; two(*xs)` is `[1, 2]`.
-  it "selects the overload a splat of a known tuple spells out" do
+  # Issue #1813 — a splat of an array literal, whose arity is syntactic, is the positional call it spells out, so it
+  # selects as that call does. CRuby: `def two(*a) = a; two(*[1, 2])` is `[1, 2]`.
+  it "selects the overload a splat of an array literal spells out" do
     expect(dumped_types(<<~RUBY)).to eq(%w[Integer String Integer Integer Integer])
-      ts = [1, 2]
-      dump_type(s.two(*ts))
+      dump_type(s.two(*[1, 2]))
       dump_type(s.two(*["a"]))
       dump_type(s.two(*([1, 2])))
       dump_type(s.two(1, *[2]))
@@ -115,17 +117,38 @@ RSpec.describe "Overload selection behind a splat argument (#1801)", type: :runn
     RUBY
   end
 
-  # An `Array[E]` of unknown length, a union of tuples of different arities and an anonymous `*` keep the count
-  # open. So does an operand other than a local read or an array literal, whatever it types as: a call is not typed
-  # inside the dispatch.
+  # An `Array[E]` of unknown length and an anonymous `*` keep the count open. So does any operand but an array
+  # literal, whatever it types as: a local's tuple (`ts`), a union of tuples, and a call, which is not typed inside the
+  # dispatch.
   it "keeps the join for a splat whose length is unknown" do
-    expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Integer | String]"] * 4)
+    expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Integer | String]"] * 5)
       dump_type(s.two(*xs))
+      ts = [1, 2]
+      dump_type(s.two(*ts))
       us = s.list.empty? ? [1, 2] : ["a"]
       dump_type(s.two(*us))
       def fwd(*) = dump_type(S.new.two(*))
       dump_type(s.two(*s.pair))
     RUBY
+  end
+
+  # A local's tuple may be a stale fold the engine cannot see: a lambda made before the assignment mutates or rebinds
+  # it (#1282), or an alias held in a collection element shrinks it (#601). Each call below passes one argument, so
+  # CRuby takes the `(Integer) -> String` overload and every line runs; read through the stale `[1, 2]`, the call
+  # took `(Integer, Integer) -> Integer` and reported `upcase` undefined on Integer. The literal control still selects.
+  it "reports nothing where a local's tuple is stale" do
+    result = analyze(<<~RUBY, sig: sig)
+      s = S.new
+      xs = nil; pr = -> { xs.pop }; xs = [1, 2]; pr.call; s.stale(*xs).upcase
+      xs = nil; pr = -> { xs = [1] }; xs = [1, 2]; pr.call; s.stale(*xs).upcase
+      q = [[1, 2]]; xs = q.first; q.each(&:pop); s.stale(*xs).upcase
+      q = { a: [1, 2] }; xs = q.fetch(:a); q.values.each(&:pop); s.stale(*xs).upcase
+      s.stale(*[1]).upcase
+    RUBY
+    # The lambda's `xs.pop` is read on the `nil` it was made over, a separate finding (#1282), so only the calls this
+    # selection answers are asserted.
+    expect(result.diagnostics.select(&:error?).map(&:message).grep(/upcase/)).to eq([])
+    expect(dumped_types("dump_type(s.stale(*[1, 2]))")).to eq(%w[Integer])
   end
 
   # The keyword hash after a spelled-out splat is still the call's keywords. CRuby: `def kw(x, y, h = nil, a: nil) =
@@ -141,8 +164,7 @@ RSpec.describe "Overload selection behind a splat argument (#1801)", type: :runn
   # value that may be a Hash is not spelled out (#3157's rule).
   it "keeps a tuple holding a possible Hash open" do
     expect(dumped_types(<<~RUBY)).to eq(["Dynamic[Integer | String]"])
-      hs = [{ a: 1 }]
-      dump_type(s.two(*hs))
+      dump_type(s.two(*[{ a: 1 }]))
     RUBY
   end
 

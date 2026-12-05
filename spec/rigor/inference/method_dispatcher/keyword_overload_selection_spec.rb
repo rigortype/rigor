@@ -64,6 +64,7 @@ RSpec.describe "Keyword arguments in overload selection (#1727)", type: :runner 
         def mixed: (headers: true, a: Symbol, b: Symbol) -> Symbol
                  | (?headers: false, a: Symbol, b: Symbol) -> Integer
         def int_or_str: () -> (Integer | String)
+        def list: () -> Array[untyped]
         def ph: (a: Integer) -> Integer
               | (Hash[Symbol, String]) -> String
         def phu: (a: Integer) -> Integer
@@ -287,7 +288,7 @@ RSpec.describe "Keyword arguments in overload selection (#1727)", type: :runner 
   # and the returns join as `ph(a: int_or_str)`'s do; before, that list matched nothing and the call was `Dynamic[top]`.
   it "splits the values behind a splat whose count may reach a positional Hash" do
     expect(dumped_types(<<~RUBY)).to eq(["Integer | String", "Dynamic[top]", "Integer | String"])
-      xs = [] #: Array[untyped]
+      xs = p.list
       dump_type(p.ph(*xs, a: p.int_or_str))
       p.blk(*xs, a: p.int_or_str) { |x| dump_type(x) }
       dump_type(p.opt_hash(*xs, a: p.int_or_str))
@@ -297,9 +298,7 @@ RSpec.describe "Keyword arguments in overload selection (#1727)", type: :runner 
   it "reports nothing on a splat call the positional Hash overload may take" do
     result = analyze(<<~RUBY, sig: sig)
       p = Picker.new
-      xs = [] #: Array[untyped]
-      p.ph(*xs, a: p.int_or_str).upcase
-      p.ph(*[], a: p.int_or_str).upcase
+      p.ph(*p.list, a: p.int_or_str).upcase
     RUBY
     expect(result.diagnostics.select(&:error?).map(&:message)).to eq([])
   end

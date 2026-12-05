@@ -12,12 +12,12 @@ module Rigor
       # mixed in, and nothing names what an unknown library module defines.
       #
       # The mark is discharged for a name by {.compute} (which {Relevance.compute} hands it), not by the listed-mark
-      # rule: a name stands unless a listed module, or an entry of its own instance chain (a concern's `ClassMethods`
-      # too), defines it, by a project record (a `def`, an existence row, a recorded visibility) or by RBS. A hook, a
-      # `method_missing` or a dynamic surface in that closure acts on the class the module is mixed into, which a
-      # reader of another chain does not see either way, so it widens nothing; an external entry RBS does not know adds
-      # no name. So `k = Page; k.prepend(Loud)` declines `greet`, which `Loud` defines, on every chain, and no other
-      # name.
+      # rule: a name stands unless a listed module, or an entry of its own instance chain, defines it by a project
+      # record (a `def`, an existence row, a recorded visibility; a concern's `class_methods` block is recorded on the
+      # concern itself) or by RBS. A hook, a `method_missing` or a dynamic surface in that closure acts on the class
+      # the module is mixed into, which a reader of another chain does not see either way, so it widens nothing; an
+      # external entry RBS does not know adds no name. So `k = Page; k.prepend(Loud)` declines `greet`, which `Loud`
+      # defines, on every chain, and no other name.
       #
       # It is not an order mark ({HOOK_MARK_KINDS}): a reader that does not decline keeps the chain's order. The
       # candidate-set read (the declining {ResolutionChain#settle}) and the class-side typing read ({.open?}) narrow
@@ -74,44 +74,24 @@ module Rigor
         end
 
         # A module the chain resolver admits is read through its instance chain; one it does not (a module with no
-        # method of its own, #2930's shape) through its own records, RBS, and its recorded mixins, each read the same
-        # way, so a method one of them gains is seen. `seen` stops a cycle.
+        # method and no mixin of its own: `module Consts; X = 1; end`) through its own records and RBS. `seen` stops a
+        # module listed twice from being read twice.
         def module_answers?(scope, flavor, owner, name, edges, seen)
-          return false if seen.key?(owner) || seen.size > LIMIT
+          return false if seen.key?(owner)
 
           seen[owner] = true
-          owners = [owner]
-          owners << "#{owner}::ClassMethods" if scope.discovered_parameter_envelopes[owner]&.key?(CONCERN_KEY)
-          resolver = ResolutionChain.resolver_for(scope, flavor)
-          owners.any? do |each|
-            next closure_answers?(scope, flavor, each, name, edges, seen) if resolver.project_name?(each)
+          return closure_answers?(scope, flavor, owner, name, edges) if resolver_admits?(scope, flavor, owner)
 
-            records?(scope, each, name, edges) || rbs_answers?(scope, [each], each, name, edges) ||
-              mixins_answer?(scope, flavor, each, name, edges, seen)
-          end
+          records?(scope, owner, name, edges) || rbs_answers?(scope, [owner], owner, name, edges)
         end
 
-        def closure_answers?(scope, flavor, owner, name, edges, seen)
+        def resolver_admits?(scope, flavor, owner) = ResolutionChain.resolver_for(scope, flavor).project_name?(owner)
+
+        def closure_answers?(scope, flavor, owner, name, edges)
           ResolutionChain.for(scope, owner, :instance, flavor).entries.any? do |entry|
-            next records?(scope, entry.name, name, edges) unless entry.external?
+            next rbs_answers?(scope, entry.candidates, entry.raw.to_s, name, edges) if entry.external?
 
-            declared = entry.declared_name(scope)
-            next module_answers?(scope, flavor, declared, name, edges, seen) if declared
-
-            rbs_answers?(scope, entry.candidates, entry.raw.to_s, name, edges)
-          end
-        end
-
-        def mixins_answer?(scope, flavor, owner, name, edges, seen)
-          discovery = scope.discovery
-          resolver = ResolutionChain.resolver_for(scope, flavor)
-          raws = (discovery.discovered_includes[owner] || EMPTY_NAMES) +
-                 (discovery.discovered_prepends[owner] || EMPTY_NAMES)
-          raws.any? do |raw|
-            resolved = resolver.resolve_declared(owner, raw)
-            next module_answers?(scope, flavor, resolved, name, edges, seen) if resolved
-
-            rbs_answers?(scope, resolver.candidates(owner, raw), raw.to_s, name, edges)
+            records?(scope, entry.name, name, edges)
           end
         end
 
@@ -175,7 +155,7 @@ module Rigor
         end
 
         private_class_method :build, :aliased_via?, :bound?, :rbs_module?, :module_answers?, :closure_answers?,
-                             :mixins_answer?, :records?, :rbs_answers?
+                             :resolver_admits?, :records?, :rbs_answers?
       end
     end
   end

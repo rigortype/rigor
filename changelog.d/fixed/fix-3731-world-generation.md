@@ -1,0 +1,3 @@
+- **[lsp]** Hover, inlay hints, go to definition and find references no longer keep answering from the previous `.rigor.yml` after a configuration change that lands while the server is still building its view of the project. ([#3743](https://github.com/rigortype/rigor/pull/3743))
+  - A build that started before a save round dropped the server's project state is now discarded, and the request reads the state rebuilt from the current configuration. Diagnostics already used the new configuration.
+  - A request and a diagnostics publish that need the project state at the same time now share one build instead of each building their own.

@@ -68,26 +68,50 @@ module Rigor
         # and the negative method edge `Owner#name`, per tested external the negative class edge on its last segment.
         def compute(scope, flavor, mark, name)
           edges = [[:defines, name.to_s]]
-          answered = mark.listed.any? { |owner| module_answers?(scope, flavor, owner, name, edges) }
+          seen = {}
+          answered = mark.listed.any? { |owner| module_answers?(scope, flavor, owner, name, edges, seen) }
           [!answered, edges.uniq.freeze]
         end
 
-        def module_answers?(scope, flavor, owner, name, edges)
+        # A module the chain resolver admits is read through its instance chain; one it does not (a module with no
+        # method of its own, #2930's shape) through its own records, RBS, and its recorded mixins, each read the same
+        # way, so a method one of them gains is seen. `seen` stops a cycle.
+        def module_answers?(scope, flavor, owner, name, edges, seen)
+          return false if seen.key?(owner) || seen.size > LIMIT
+
+          seen[owner] = true
           owners = [owner]
           owners << "#{owner}::ClassMethods" if scope.discovered_parameter_envelopes[owner]&.key?(CONCERN_KEY)
           resolver = ResolutionChain.resolver_for(scope, flavor)
           owners.any? do |each|
-            next closure_answers?(scope, flavor, each, name, edges) if resolver.project_name?(each)
+            next closure_answers?(scope, flavor, each, name, edges, seen) if resolver.project_name?(each)
 
-            records?(scope, each, name, edges) || rbs_answers?(scope, [each], each, name, edges)
+            records?(scope, each, name, edges) || rbs_answers?(scope, [each], each, name, edges) ||
+              mixins_answer?(scope, flavor, each, name, edges, seen)
           end
         end
 
-        def closure_answers?(scope, flavor, owner, name, edges)
+        def closure_answers?(scope, flavor, owner, name, edges, seen)
           ResolutionChain.for(scope, owner, :instance, flavor).entries.any? do |entry|
-            next rbs_answers?(scope, entry.candidates, entry.raw.to_s, name, edges) if entry.external?
+            next records?(scope, entry.name, name, edges) unless entry.external?
 
-            records?(scope, entry.name, name, edges)
+            declared = entry.declared_name(scope)
+            next module_answers?(scope, flavor, declared, name, edges, seen) if declared
+
+            rbs_answers?(scope, entry.candidates, entry.raw.to_s, name, edges)
+          end
+        end
+
+        def mixins_answer?(scope, flavor, owner, name, edges, seen)
+          discovery = scope.discovery
+          resolver = ResolutionChain.resolver_for(scope, flavor)
+          raws = (discovery.discovered_includes[owner] || EMPTY_NAMES) +
+                 (discovery.discovered_prepends[owner] || EMPTY_NAMES)
+          raws.any? do |raw|
+            resolved = resolver.resolve_declared(owner, raw)
+            next module_answers?(scope, flavor, resolved, name, edges, seen) if resolved
+
+            rbs_answers?(scope, resolver.candidates(owner, raw), raw.to_s, name, edges)
           end
         end
 
@@ -151,7 +175,7 @@ module Rigor
         end
 
         private_class_method :build, :aliased_via?, :bound?, :rbs_module?, :module_answers?, :closure_answers?,
-                             :records?, :rbs_answers?
+                             :mixins_answer?, :records?, :rbs_answers?
       end
     end
   end

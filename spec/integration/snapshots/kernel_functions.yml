@@ -7,7 +7,6 @@ locals:
   name: literal-string & non-empty-string
   scalar_h: "{ 1 => Dynamic[top], 1.0 => Dynamic[top] }"
   scalar_h_pp: "{ 1 => Dynamic[top], 1.0 => Dynamic[top] }"
-  ts: "[1, 2]"
   xs: Array[non-negative-int]
 assertions:
   '1': "{ a: 1 }"

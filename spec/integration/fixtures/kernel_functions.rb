@@ -33,9 +33,8 @@ assert_type("nil", pp)
 xs = ARGV.map(&:size)
 assert_type("Dynamic[Array[Dynamic[top]] | Dynamic[top] | nil]", p(*xs))
 
-# A splat of a known tuple is the positional call it spells out (#1813): `p(1, 2)` takes `(*untyped)`.
-ts = [1, 2]
-assert_type("Array[Dynamic[top]]", p(*ts))
+# A splat of an array literal is the positional call it spells out (#1813): `p(1, 2)` takes `(*untyped)`.
+assert_type("Array[Dynamic[top]]", p(*[1, 2]))
 
 # --- composed with scalar-key Hash-literal shapes (branch-interaction probe) --
 # The p/pp identity must pass a scalar-key HashShape through verbatim, including the

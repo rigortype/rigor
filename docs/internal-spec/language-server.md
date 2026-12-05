@@ -896,7 +896,21 @@ with a Ruby shebang, less `vendor/bundle`, `.bundle`, `node_modules` and dot-dir
   for another receiver. Where a file mixes such a module into a project class or module (`L = Loud; extend(L)`, a
   `const_set` alias, `include(filter)`), the answers that refuse are those whose class's chain, or a class or module
   that holds it, names that target (`DefinitionAnswer.reached_names`), compared by the last segment. A call that
-  passes only literals (`rdoc_files.include("README")`) is no mixin: `Module#include` raises on it.
+  passes only literals (`rdoc_files.include("README")`) is no mixin: `Module#include` raises on it. Nor is
+  `extend_object` with other than one argument, nor a call on an unnamed object whose every argument is `Const.new`
+  of a project class no undeclared superclass may make a `Module` (`target_root.prepend(MenuItem.new(…))`). A file
+  on disk that does not parse (an ERB template kept under a `.rb` name) is read as empty, since Ruby cannot load it;
+  an open document that does not parse refuses everything, since its next edit is unknown.
+- **A hook's mixin.** A mixin on the parameter of a class's or module's `self.included(base)`, `extended(base)`,
+  `prepended(base)` or `inherited(sub)` hook (`base.extend(ClassMethods)`, `base.send(:include, M)`, an `include` in
+  `base.class_eval { }` or `class << base`) lands on the owner's includers, extenders or subclasses: its holders.
+  The files the fold does not read add theirs to the outside closure above, and a mixin no source declares, which
+  may be the owner under another name, already refuses every answer its target reaches; so the set is known
+  wherever no mixin's target is unknown (the case above refuses everything). An answer whose chain or holders name
+  one of them refuses where the mixed-in
+  module may define the name: one RBS knows that declares it, a project module whose instance chain records it,
+  carries the dynamic mark or an opaque envelope for it, or holds an external entry that may, an outside module that
+  may, and a module no source declares.
 
 *Known limits* of the typed lane and the overrides, each a shape the tables and the corpus do not see: a subclass in
 a gem (an installed gem, or one bundled under `vendor/bundle`), such as a Devise or InheritedResources controller

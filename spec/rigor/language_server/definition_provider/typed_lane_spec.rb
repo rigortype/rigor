@@ -345,6 +345,24 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(outside.call("class Other\n  def greet = 2\nend\n", "greet", 2)).to eq(["lib/v.rb:3"])
     end
 
+    # Fix round 3 of #3701: a hook's mixin lands on the classes that include the hook's owner, and refuses the
+    # answers there where the mixed-in module may define the name.
+    it "refuses where a hook mixes in a module that may define the name, on the classes that include the owner" do
+      hook = ->(mixin) { "module Hooked\n  def self.included(base) = base.prepend(#{mixin})\nend\n" }
+      call = "class C\n  include Hooked\n  def between?(a, b) = 1\n  def greet = 1\n  " \
+             "def run = [between?(1, 2), greet]\nend\n"
+      modules = { "Comparable" => "", "Hm" => "module Hm\n  include SomeGem\nend\n",
+                  "Dm" => "module Dm\n  %i[greet].each { |n| define_method(n) { 2 } }\nend\n",
+                  "Om" => "module Om\n  delegate :greet, to: :x\nend\n", "Missing" => "" }
+      own = "module Hooked\n  def self.included(base) = base.prepend(self)\n  def greet = 3\nend\n#{call}"
+
+      expect(ask("#{hook['Comparable']}#{call}", "between?", nth: 1)).to eq(:unknown_self)
+      expect(ask("#{hook['Comparable']}#{call}", "greet", nth: 1)).to eq(["a.rb:7"])
+      expect(modules.drop(1).map { |mixin, source| ask("#{source}#{hook[mixin]}#{call}", "greet", nth: -1) })
+        .to all(eq(:unknown_self))
+      expect(ask(own, "greet", nth: -1)).to eq(:unknown_self)
+    end
+
     it "logs unknown_self for self in a block the typer cannot prove runs under its caller's self" do
       source = "class C\n  def greet = 1\n  def run = foo { greet }\n  def run2 = foo { self.greet }\n  " \
                "def run3 = foo { @c.greet }\n  def run4 = foo { helper.greet }\n  " \

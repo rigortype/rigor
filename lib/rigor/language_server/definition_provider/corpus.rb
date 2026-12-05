@@ -38,7 +38,8 @@ module Rigor
                      instance_eval|instance_exec|define_singleton_method|send|public_send|__send__|delegate|
                      def_delegators?|def_instance_delegators?)\b|\battr_(?:reader|writer|accessor)\s*\(?\s*\*/x
         OPAQUE = Source::ParameterEnvelope::OPAQUE
-        private_constant :EXTENSIONS, :NAMES, :SCRIPT_DIRECTORIES, :PRUNED, :DYNAMIC, :OPAQUE
+        MODULE_MARK = Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK
+        private_constant :EXTENSIONS, :NAMES, :SCRIPT_DIRECTORIES, :PRUNED, :DYNAMIC, :OPAQUE, :MODULE_MARK
 
         # @param fold_paths — the paths the fold reads.
         def initialize(project_context:, files:, fold_paths:)
@@ -88,26 +89,44 @@ module Rigor
           fold = @fold_paths.map { |path| facts_of(path) }
           outside = outside_facts
           all = fold + outside
-          return :anywhere if all.include?(nil) || all.any? { |facts| facts.wild.positive? }
+          return :anywhere if unplaceable?(all, scope)
 
           declared = outside.flat_map(&:decls).map(&:name).grep(String).to_set
           foreign = checked(fold, outside, scope).reject { |mixin| resolved?(mixin, scope, declared) }
           return :anywhere if foreign.any? { |mixin| mixin.target.nil? }
 
           targets = foreign.map(&:target).uniq.freeze
-          { foreign: targets, hooks: hook_members(all.flat_map(&:hooks), scope, outside, targets) }
+          { foreign: targets, hooks: hook_members(all.flat_map(&:hooks), scope) }
         end
 
-        # Each hook mixin with each class or module it may land on: the project's and the other files' classes and
-        # modules that include, extend, prepend or subclass the hook's owner (its holders, and the outside closure),
-        # and the targets of a mixin no source declares, which may be the owner under another name. The set is known
-        # wherever no mixin's target is unknown, which {#compute_state} has already refused.
-        def hook_members(hooks, scope, outside, foreign)
-          decls = outside.flat_map(&:decls)
+        # A file that cannot be read, a mixin into an object no constant names, or a call of a mixin's name on such an
+        # object that passes a module.
+        def unplaceable?(all, scope)
+          all.include?(nil) || all.any? { |facts| facts.wild.positive? } ||
+            !all.flat_map(&:instances).all? { |instance| plain_class?(instance, scope) }
+        end
+
+        # Whether `Const.new(…)` builds no module: `Const` is a project class, and no superclass on its chain is one
+        # the project does not declare (which may be `Module`).
+        def plain_class?(instance, scope)
+          candidates = instance.nesting.reverse.map { |outer| "#{outer}::#{instance.constant}" } << instance.constant
+          owner = candidates.find { |candidate| Reflection.discovered_class?(candidate, scope: scope) }
+          return false if owner.nil? || scope.parameter_envelopes_of(owner).key?(MODULE_MARK)
+
+          chain = Scope::ResolutionChain.for(scope, owner, :instance, :methods)
+          !chain.truncated? && chain.entries.none? do |entry|
+            entry.external? && entry.superclass_edge && !(entry.candidates - %w[Object BasicObject]).empty?
+          end
+        end
+
+        # Each hook mixin with each class or module it may land on: the project classes and modules that include,
+        # extend, prepend or subclass the hook's owner (its holders). A file the fold does not read that includes the
+        # owner is read by {#open?}, whose closure joins it; a mixin no source declares, which may be the owner under
+        # another name, already refuses every answer its target reaches. So the set is known wherever no mixin's
+        # target is unknown, which {#compute_state} has already refused.
+        def hook_members(hooks, scope)
           hooks.flat_map do |hook|
-            project = Reflection::DefinitionAnswer::Overrides.holders(hook.owner, :instance, scope).map(&:first)
-            members = project + closure([hook.owner], decls).map(&:name).grep(String) + foreign
-            members.uniq.map { |member| [member, hook] }
+            Reflection::DefinitionAnswer::Overrides.holders(hook.owner, :instance, scope).map { |owner, _| [owner, hook] }
           end
         end
 
@@ -222,8 +241,12 @@ module Rigor
 
         def outside_facts = (@outside_facts ||= outside_paths.map { |path| facts_of(path) })
 
+        # A file's facts; nil for one that cannot be read, and for an open document that does not parse, whose next
+        # edit is unknown. A file on disk that does not parse has none: Ruby cannot load it.
         def facts_of(path)
-          @project_context.corpus_cache.facts(path, @files.buffer_bytes(path)) { |bytes| CorpusFacts.read(bytes) }
+          bytes = @files.buffer_bytes(path)
+          facts = @project_context.corpus_cache.facts(path, bytes) { |read| CorpusFacts.read(read) }
+          bytes && facts && !facts.parsed ? nil : facts
         end
 
         def outside_paths

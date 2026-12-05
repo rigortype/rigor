@@ -95,7 +95,15 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Corpus do
       path = write("test/a_test.rb", "class Fake < Tag\nend\n")
 
       expect(corpus(open: { path => "class Fake < Tag\n  def render = 1\nend\n" }).open?(:render, ["Tag"])).to be(true)
+      unparsed = corpus(open: { path => "class Fake <" })
+      expect([unparsed.wild?(Rigor::Scope.empty, ["Unrelated"], :greet),
+              corpus.wild?(Rigor::Scope.empty, ["Unrelated"], :greet)])
+        .to eq([true, false])
+      File.write(path, "class Fake <")
+      expect(corpus.wild?(Rigor::Scope.empty, ["Unrelated"], :greet)).to be(false)
       File.chmod(0o000, path)
+      # A cache that read the file before keeps its facts; a fresh one cannot read it.
+      context.corpus_cache = Rigor::LanguageServer::CorpusCache.new
       expect([corpus.open?(:render, ["Tag"]),
               corpus.wild?(Rigor::Scope.empty, ["Unrelated"], :greet)]).to eq([true, true])
     ensure

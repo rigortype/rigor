@@ -18,9 +18,28 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::CorpusFacts do
     expect(read.wild).to eq(0)
   end
 
+  it "reads a mixin on a hook's parameter as the hook's, under each spelling of the hook" do
+    read = facts("module H\n  def self.included(base) = base.extend(CM)\n  def self.extended(base)\n    " \
+                 "base.send(:include, I)\n    base.class_eval { prepend P }\n  end\n  class << self\n    " \
+                 "def inherited(sub)\n      class << sub\n        include S\n      end\n    end\n  end\nend\n")
+
+    expect(read.hooks.map { |hook| [hook.argument, hook.owner, hook.kind.to_s] })
+      .to eq([%w[CM H included], %w[I H extended], %w[P H extended], %w[S H inherited]])
+    expect(read.wild).to eq(0)
+  end
+
+  it "reads a mixin on another receiver in a hook, a top-level hook and a non-hook parameter as wild" do
+    other = "module H\n  def self.included(*) = nil\n  def self.extended(base) = other.include(M)\nend\n"
+
+    expect(facts(other).wild).to eq(1)
+    expect(facts("def self.included(base) = base.include(M)\n").wild).to eq(1)
+    expect(facts("module H\n  def self.helper(base) = base.include(M)\nend\n").wild).to eq(1)
+  end
+
   it "counts a mixin into an object no constant names, and none of a call that passes only literals" do
     expect(facts("x.extend(M)\nbase.include(M, N)\nk.send(:prepend, M)\nM.extend_object(o)\n").wild).to eq(4)
-    expect(facts("list.include('a')\nfiles.prepend(:b)\nM.extend_object(self)\n").wild).to eq(0)
-    expect(facts("class C <").wild).to eq(1)
+    expect(facts("list.include('a')\nfiles.prepend(:b)\nM.extend_object(self)\nextend_object(a, b)\n").wild).to eq(0)
+    expect(facts("node.prepend(Item.new(1))\n").then { [it.wild, it.instances.map(&:constant)] }).to eq([0, ["Item"]])
+    expect([facts("class C <").wild, facts("class C <").parsed]).to eq([0, false])
   end
 end

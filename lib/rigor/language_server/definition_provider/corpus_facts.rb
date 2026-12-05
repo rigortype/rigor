@@ -22,11 +22,17 @@ module Rigor
       #   `prepended(base)` or `inherited(sub)` hook (`base.extend(ClassMethods)`, `base.send(:include, M)`, an
       #   `include` in `base.class_eval { }`): its target is whatever includes, extends, prepends or subclasses the
       #   hook's owner, not any object.
+      # - A wild call whose every argument is `Const.new(…)` is kept apart as the constants it names
+      #   (`target_root.prepend(MenuItem.new(…))`, a tree's own `prepend`): it is a mixin only where one of them is a
+      #   `Module` (a class that subclasses `Module` builds one), which {Corpus} decides.
       class CorpusFacts
         Decl = Data.define(:name, :superclass, :mixins, :text)
         Mixin = Data.define(:argument, :nesting, :target)
         Hook = Data.define(:argument, :nesting, :owner, :kind)
-        Facts = Data.define(:decls, :mixins, :wild, :hooks)
+        Instance = Data.define(:constant, :nesting)
+        # `parsed` is false for a file that does not parse, whose facts are empty: Ruby cannot load it as it stands (an
+        # ERB template kept under a `.rb` name).
+        Facts = Data.define(:decls, :mixins, :wild, :hooks, :instances, :parsed)
 
         MIXINS = %i[include prepend extend].to_set.freeze
         SENDS = %i[send public_send __send__].to_set.freeze
@@ -43,12 +49,12 @@ module Rigor
                     Prism::InterpolatedRegularExpressionNode, Prism::RangeNode].freeze
         private_constant :MIXINS, :SENDS, :EVALS, :BUILDERS, :HOOKS, :CONSTANTS, :LITERALS
 
-        # The facts of `bytes`; a file that does not parse is all wild.
+        # The facts of `bytes`; a file that does not parse has none (`parsed` false).
         def self.read(bytes)
           result = Prism.parse(bytes)
-          return Facts.new(decls: [].freeze, mixins: [].freeze, wild: 1, hooks: [].freeze) unless result.errors.empty?
+          return new.read(result.value) if result.errors.empty?
 
-          new.read(result.value)
+          Facts.new(decls: [], mixins: [], wild: 0, hooks: [], instances: [], parsed: false)
         end
 
         def initialize
@@ -56,6 +62,7 @@ module Rigor
           @mixins = []
           @hooks = []
           @wild = 0
+          @instances = []
           @hook = nil
           @singleton = false
         end
@@ -63,7 +70,7 @@ module Rigor
         def read(root)
           visit(root, [], nil)
           Facts.new(decls: @decls.map { |decl| finish(decl) }.freeze, mixins: @mixins.freeze, wild: @wild,
-                    hooks: @hooks.freeze)
+                    hooks: @hooks.freeze, instances: @instances.freeze, parsed: true)
         end
 
         private
@@ -197,7 +204,7 @@ module Rigor
                    elsif hook_parameter?(receiver) then :hook
                    else :object
                    end
-          return @wild += 1 if target == :object
+          return wild(arguments, nesting) if target == :object
           return hooked(arguments, nesting) if target == :hook
 
           arguments.each do |argument|
@@ -208,6 +215,22 @@ module Rigor
           end
         end
 
+        # A mixin into an object no constant names, or a call of that name on any object, kept apart where every
+        # argument is `Const.new(…)`.
+        def wild(arguments, nesting)
+          built = arguments.map { |argument| instance_of(argument) }
+          return @wild += 1 if built.empty? || built.include?(nil)
+
+          built.each { |constant| @instances << Instance.new(constant: constant, nesting: nesting.dup.freeze) }
+        end
+
+        def instance_of(node)
+          return nil unless node.is_a?(Prism::CallNode) && node.name == :new && CONSTANTS.include?(node.receiver.class)
+
+          constant = spelled(node.receiver)
+          constant.is_a?(String) && !%w[Module Class].include?(constant) ? constant : nil
+        end
+
         def hooked(arguments, nesting)
           arguments.each do |argument|
             @hooks << Hook.new(argument: argument_of(argument), nesting: nesting.dup.freeze, owner: @hook[:owner],
@@ -215,8 +238,9 @@ module Rigor
           end
         end
 
+        # `Module#extend_object` takes one object; a call with any other count is another method of the name.
         def extend_object(arguments)
-          return if literals?(arguments)
+          return if arguments.size != 1 || literals?(arguments)
           return if arguments.all? { |argument| argument.is_a?(Prism::SelfNode) || CONSTANTS.include?(argument.class) }
 
           @wild += 1

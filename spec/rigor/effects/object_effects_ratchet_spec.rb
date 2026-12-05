@@ -40,11 +40,12 @@ RSpec.describe "selector lists outside the object-effects table (ADR-135 I3)" do
     expect(reasons.compact).to all(be_a(String).and(satisfy { !it.empty? }))
   end
 
-  # The figure 135-S1 left: the selector lists still outside the table. It only goes down.
+  # The figure 135-S1 left (22 lists in 20 files), lowered as each slice moves a list into the table: the selector
+  # lists still outside it. It only goes down.
   it "pins the lists still outside the table" do
     outside = ObjectEffectsRatchet::ROWS.select { |_, (_, reason)| reason.nil? }
-    expect(outside.values.sum(&:first)).to eq(22)
-    expect(outside.keys.map { it.split("#").first }.uniq.size).to eq(20)
+    expect(outside.values.sum(&:first)).to eq(21)
+    expect(outside.keys.map { it.split("#").first }.uniq.size).to eq(19)
   end
 
   # A scan that read nothing, or a visitor that missed a form, would pass the exact comparison above against an empty

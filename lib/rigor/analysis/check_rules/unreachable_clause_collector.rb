@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../../source/node_children"
 require_relative "../../inference/narrowing"
+require_relative "../../inference/optimistic_origin"
 require_relative "inferred_param_guard"
 require_relative "clause_coverage"
 require_relative "../diagnostic"
@@ -177,16 +178,9 @@ module Rigor
           subject = node.predicate
           return unless subject.is_a?(Prism::LocalVariableReadNode)
 
-          # ADR-67 WD6b — a `case` subject that is an inferred parameter narrows to `Bot` in the non-matching
-          # clauses only because its seeded type is a lower bound; a wider real caller could match them. Decline
-          # the whole case so no clause fires unreachable.
           scope = @scope_index[node]
-          return if scope && InferredParamGuard.rooted?(subject, scope)
-
-          entry_type = entry_subject_type(node, subject.name)
-          # Only meaningful for a concrete subject type: a `Dynamic` subject can never be proven disjoint
-          # (the gradual guarantee), and an already-`Bot` subject is dead code, not a clause-ordering error.
-          return if entry_type.nil? || entry_type.is_a?(Type::Bot) || entry_type.is_a?(Type::Dynamic)
+          entry_type = judged_entry_type(node, subject, scope)
+          return if entry_type.nil?
 
           keyword = node.is_a?(Prism::CaseMatchNode) ? "in" : "when"
           coverage = ClauseCoverage.new(scope, entry_type)
@@ -200,6 +194,25 @@ module Rigor
           return if stand_in_reaches_else?(node, entry_type)
 
           collect_else(node.else_clause, subject.name, keyword)
+        end
+
+        # The subject's type entering the `case`, or nil when no clause of it may be judged.
+        def judged_entry_type(node, subject, scope)
+          # ADR-67 WD6b — a `case` subject that is an inferred parameter narrows to `Bot` in the non-matching
+          # clauses only because its seeded type is a lower bound; a wider real caller could match them. Decline
+          # the whole case so no clause fires unreachable.
+          return if scope && InferredParamGuard.rooted?(subject, scope)
+
+          entry_type = entry_subject_type(node, subject.name)
+          # Only meaningful for a concrete subject type: a `Dynamic` subject can never be proven disjoint
+          # (the gradual guarantee), and an already-`Bot` subject is dead code, not a clause-ordering error.
+          return if entry_type.nil? || entry_type.is_a?(Type::Bot) || entry_type.is_a?(Type::Dynamic)
+          # Issue #3753 — a subject whose nil-freeness is a bet ({Inference::OptimisticOrigin}) may be the `nil` its
+          # type omits, which any clause or the `else` may take: read no clause of it as dead, as
+          # `flow.always-truthy-condition` folds no predicate over it.
+          return unless Inference::OptimisticOrigin.resolve(subject, scope).nil?
+
+          entry_type
         end
 
         # Issue #2071 — whether the subject, as the `case` binds it, has a `Nominal` member of a {DUCK_STAND_INS}

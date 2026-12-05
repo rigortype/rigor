@@ -27,6 +27,23 @@ RSpec.describe Rigor::Inference::MutationWidening do
     end
   end
 
+  # Issue #2555 — which removers may take a stored `nil` out. 135-S2 (#3719): `delete_at` is one, and the argument
+  # removers come from the object-effects table.
+  describe ".removes_nil?" do
+    def call(source) = Prism.parse(source).value.statements.body.first
+
+    def removes_nil(*sources) = sources.map { described_class.removes_nil?(call(it)) }
+
+    it "reads every positional remover as one, delete_at included" do
+      expect(removes_nil("a.pop", "a.shift", "a.slice!(0)", "a.delete_at(0)")).to all(be(true))
+    end
+
+    it "reads an argument remover as one unless its argument is a non-nil literal, and an adder as none" do
+      expect(removes_nil("a.delete(x)", "a.delete?(nil)", "a.delete(1)", "s.delete?(:k)", "a.push(nil)"))
+        .to eq([true, true, false, false, false])
+    end
+  end
+
   describe ".widen_for_mutator" do
     it "widens a single-element Tuple under `<<` to Array[T]" do
       tuple = Rigor::Type::Combinator.tuple_of(Rigor::Type::Combinator.nominal_of("String"))

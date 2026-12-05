@@ -5,132 +5,85 @@ require "prism"
 require_relative "../../scope/discovery_index"
 require_relative "../../source/node_walker"
 require_relative "../../source/reflective_call"
-require_relative "mixin_installs/scan"
-require_relative "mixin_installs/computed"
 
 module Rigor
   module Inference
     module ScopeIndexer
-      # Issue #3581 (#3732 fix rounds 2 and 3) — the names a module puts on a class no table names when the class mixes
-      # it in, beyond its own methods, which `Scope::ResolutionChain::ClassMixed` reads for a listed module and each
-      # entry of its closure. The walk is an allowlist: a hook, an eval or a rewriting body call is read only when each
-      # part of it is a form below, and anything else files `"*"` (every name) at that spot, so nothing it skipped
-      # survives as a name it answers. Each is a `discovered_parameter_envelopes` entry on the module:
+      # Issue #3581 (#3732) — the spots where a module may put names on a class that mixes it in beyond its own
+      # methods. `Scope::ResolutionChain::ClassMixed` reads each as every name for a listed module and each entry of
+      # its closure, so nothing here reads which names: each spot files `"*"` on the module as a
+      # `discovered_parameter_envelopes` entry.
       #
-      # - `[ENVELOPE_HOOK_INSTALLS_KIND, name]` — a mixin hook ({Scope::DiscoveryIndex::MIXIN_HOOK_NAMES} in its
-      #   singleton context) defines `name` on its parameter: a literal `define_method`, `attr_*` or `alias_method`
-      #   (or its `send` spelling) on it, a `def`, `alias` or such a definer in a `class_eval`-family block on it, or a
-      #   `def param.name` (`append_features` and `prepend_features` are read the same way: without `super` they mix
-      #   nothing in, so reading them adds names at most). The hook may also only query its parameter or change
-      #   visibility ({Scan::NEUTRAL}), and call what never touches it. Any other use of the parameter (a read outside a
-      #   call on it, an unknown call on it, a string or block-argument eval, `self` escaping an eval block, a
-      #   `class <<` on it, a rewrite of the module's own `self`) files `"*"`, and so does a hook with a parameter list
-      #   other than plain positional names or on a constant receiver (`def Loud.included`).
-      # - `[ENVELOPE_HOOK_MIXIN_KIND, name]` — such a hook (or a string eval of the body) includes, prepends or extends
-      #   with the constant `name` (each name the constant may denote), whose own names the reader adds.
-      # - `[ENVELOPE_HOOK_READ_KIND, hook]` — the walk read the singleton method `hook`. The reader takes a hook the
-      #   module defines with no such entry as defining every name.
-      # - `[ENVELOPE_LITERAL_DEFINES_KIND, name]` — a class or module body defines `name` under a computed spelling the
-      #   walk reads: a `define_method`, `attr_*` or `alias_method` whose name is the block parameter of an iterator
-      #   over a literal Symbol or String array the block never reassigns, or a string `class_eval` whose source, with
-      #   that parameter put in each hole, parses to statements the walk reads. `"*"` stands for one it does not read,
-      #   and for every `<dynamic>` or open-names mark a body call leaves that it did not read completely
-      #   ({.unexplained_surface}).
+      # - `[ENVELOPE_HOOK_INSTALLS_KIND, "*"]` — the module defines a mixin hook
+      #   ({Scope::DiscoveryIndex::MIXIN_HOOK_NAMES}) in its singleton context or on a constant receiver
+      #   (`def Loud.included`), or a block or definer on `X.singleton_class` may define one
+      #   (`Tpl.singleton_class.class_eval { def included(base) … }`).
+      # - `[ENVELOPE_LITERAL_DEFINES_KIND, "*"]` — the class or module body calls a definer (`define_method`,
+      #   `attr_*`, `alias_method`, or its `send` spelling) on `self` with a name no literal spells (`define_method(n)`,
+      #   `define_method(_1)`), or a string `class_eval` / `module_eval`.
       #
-      # `ScopeIndexer.record_def_body_evidence` calls {.record_hook} once per `def`, {ClassMixinMarks.record} calls
-      # {.record_computed} for each call outside a method body, and `ScopeIndexer.record_surface_mark` calls
-      # {.unexplained_surface}.
+      # The reader adds the rest itself: a hook defined some other way, a body call, a module macro, and a rewritten
+      # or open surface. `ScopeIndexer.record_def_body_evidence` calls {.record_hook} once per `def`;
+      # {ClassMixinMarks.record} and the eval-call branch of the body walk call {.record_computed}.
       module MixinInstalls
         module_function
 
         WILDCARD = "*"
+        DEFINERS = %i[define_method attr_reader attr_writer attr_accessor attr alias_method].freeze
+        STRING_EVALS = %i[class_eval module_eval].freeze
+        private_constant :DEFINERS, :STRING_EVALS
 
-        # What a walk read: the names, the constants mixed in, and whether some part was unread (every name).
-        Reading = Struct.new(:names, :mixins, :every)
-        # A walk's view of a spot ({Scan}): the hook's parameter names, whether `self` is the class mixing the module
-        # in (an eval block on the parameter, a string eval's source), and the lexical prefix constants resolve
-        # against.
-        Context = Data.define(:params, :self_base, :prefix)
-
-        # The entries a `def_node` that is a mixin hook ({Scope::DiscoveryIndex::MIXIN_HOOK_NAMES}) files on the
-        # module `qualified_prefix` names, in its singleton context (`side` `:singleton`).
+        # Files every name on the module a mixin hook `def_node` is defined on: the module `qualified_prefix` names in
+        # its singleton context (`side` `:singleton`), or each module its constant receiver may denote.
         def record_hook(def_node, side, qualified_prefix, tables)
           return unless Scope::DiscoveryIndex::MIXIN_HOOK_NAMES.include?(def_node.name)
 
           receiver = def_node.receiver
-          if constant?(receiver)
-            owners = ScopeIndexer.constant_receiver_candidates(receiver, qualified_prefix)
-            return owners.each { |owner| install(tables, owner, WILDCARD) }
-          end
-          return if side != :singleton || qualified_prefix.empty?
-
-          owner = qualified_prefix.join("::")
-          file(tables, owner, read_hook(def_node, qualified_prefix), Scope::DiscoveryIndex::ENVELOPE_HOOK_INSTALLS_KIND)
-          entry(tables, owner, Scope::DiscoveryIndex::ENVELOPE_HOOK_READ_KIND, def_node.name.to_s)
+          owners = if constant?(receiver) then ScopeIndexer.constant_receiver_candidates(receiver, qualified_prefix)
+                   elsif side == :singleton && !qualified_prefix.empty? then [qualified_prefix.join("::")]
+                   else []
+                   end
+          owners.each { |owner| entry(tables, owner, Scope::DiscoveryIndex::ENVELOPE_HOOK_INSTALLS_KIND) }
         end
 
-        # The entries a call outside a method body files on the class `self` is there (`qualified_prefix`): the names
-        # of a computed definer or a string eval ({Computed}).
-        def record_computed(node, qualified_prefix, tables, root)
+        # Files every name on the class `self` is in a body (`qualified_prefix`) when the call `node` on it is a
+        # definer whose name no literal spells or a string eval, and on `X` when it may define a hook on
+        # `X.singleton_class`.
+        def record_computed(node, qualified_prefix, tables)
           name, arguments, target = spelled(node)
           singleton_hook(node, name, arguments, target, qualified_prefix, tables)
-          return if qualified_prefix.empty? || !self_target?(target)
+          return if qualified_prefix.empty? || !self_target?(target) || !computed?(node, name, arguments)
 
-          reading = Computed.reading(node, name, arguments, qualified_prefix, root)
-          return unless reading
-
-          file(tables, qualified_prefix.join("::"), reading,
-               Scope::DiscoveryIndex::ENVELOPE_LITERAL_DEFINES_KIND)
+          entry(tables, qualified_prefix.join("::"), Scope::DiscoveryIndex::ENVELOPE_LITERAL_DEFINES_KIND)
         end
 
-        # A `<dynamic>` or open-names mark recorded on `owner`: every name, unless the spot the walk is at
-        # (`tables.surface_call`) is one this walk reads completely on `owner` itself: a body call {.record_computed}
-        # reads (`[:call, node, qualified_prefix]`), or a mixin hook {.record_hook} reads (`[:def, def_node,
-        # qualified_prefix, side]`).
-        def unexplained_surface(tables, owner)
-          call = tables.respond_to?(:surface_call) ? tables.surface_call : nil
-          return if call && complete?(call, owner, tables)
+        def computed?(node, name, arguments)
+          return definer_names(name, arguments).nil? if DEFINERS.include?(name)
 
-          literal_defines(tables, owner, [WILDCARD])
-        end
-
-        def complete?(call, owner, tables)
-          kind, node, qualified_prefix, side = call
-          return false if qualified_prefix.empty? || owner != qualified_prefix.join("::")
-          return hook_complete?(node, side, qualified_prefix) if kind == :def
-
-          name, arguments, target = spelled(node)
-          return false unless self_target?(target)
-
-          reading = Computed.reading(node, name, arguments, qualified_prefix, tables.root)
-          !reading.nil? && !reading.every
-        end
-
-        def hook_complete?(def_node, side, qualified_prefix)
-          side == :singleton && Scope::DiscoveryIndex::MIXIN_HOOK_NAMES.include?(def_node.name) &&
-            !constant?(def_node.receiver) &&
-            !read_hook(def_node, qualified_prefix).every
+          STRING_EVALS.include?(name) && node.block.nil? && !arguments.empty?
         end
 
         def constant?(node) = node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
 
         # A hook defined on `X.singleton_class` (`Tpl.singleton_class.class_eval { def included(base) … }`, or a
-        # definer there naming a hook or a computed name) is one this walk does not read: every name on each module
-        # `X` (a constant, or `self`) may be.
+        # definer there naming a hook or a computed name): every name on each module `X` (a constant, or `self`) may
+        # be.
         def singleton_hook(node, name, arguments, target, qualified_prefix, tables)
           return unless target.is_a?(Prism::CallNode) && target.name == :singleton_class && target.arguments.nil?
-          return unless Scan.definer?(name) ? defines_hook?(name, arguments) : defines_hook_in?(node.block)
+          return unless DEFINERS.include?(name) ? defines_hook?(name, arguments) : defines_hook_in?(node.block)
 
           owner = target.receiver
           owners = if self_target?(owner) then [qualified_prefix.join("::")]
                    elsif constant?(owner) then ScopeIndexer.constant_receiver_candidates(owner, qualified_prefix)
                    else []
                    end
-          owners.each { |each| install(tables, each, WILDCARD) unless each.empty? }
+          owners.each do |each|
+            entry(tables, each, Scope::DiscoveryIndex::ENVELOPE_HOOK_INSTALLS_KIND) unless each.empty?
+          end
         end
 
         def defines_hook?(name, arguments)
-          names = Scan.definer_names(name, arguments)
+          names = definer_names(name, arguments)
           names.nil? || names.any? { |each| Scope::DiscoveryIndex::MIXIN_HOOK_NAMES.include?(each.to_sym) }
         end
 
@@ -143,33 +96,16 @@ module Rigor
             next unless inner.is_a?(Prism::CallNode)
 
             name, arguments, = spelled(inner)
-            return true if name.nil? || (Scan.definer?(name) && defines_hook?(name, arguments))
+            return true if name.nil? || (DEFINERS.include?(name) && defines_hook?(name, arguments))
           end
           false
         end
 
-        def read_hook(def_node, qualified_prefix)
-          reading = new_reading
-          params = hook_params(def_node)
-          if params.nil?
-            reading.every = true
-          else
-            Scan.scan(def_node.body, Context.new(params: params, self_base: false, prefix: qualified_prefix), reading)
-          end
-          reading
-        end
-
-        # The hook's parameter names, or nil unless each is a plain required or optional positional.
-        def hook_params(def_node)
-          parameters = def_node.parameters
-          return [].freeze if parameters.nil?
-          return nil if parameters.rest || !parameters.posts.empty? || !parameters.keywords.empty? ||
-                        parameters.keyword_rest || parameters.block
-
-          positional = parameters.requireds + parameters.optionals
-          return nil unless positional.all? { |each| each.respond_to?(:name) && each.name }
-
-          positional.map(&:name).freeze
+        # The literal names a definer call spells, or nil when one is computed.
+        def definer_names(name, arguments)
+          spelled = %i[alias_method define_method].include?(name) ? arguments.first(1) : arguments
+          names = spelled.map { |argument| literal(argument) }
+          names.empty? || names.any?(&:nil?) ? nil : names
         end
 
         # `[name, arguments, self]` of a call, through its reflective spelling ({Source::ReflectiveCall}): the name is
@@ -188,45 +124,12 @@ module Rigor
           node.unescaped if node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
         end
 
-        def new_reading = Reading.new(Set.new, [], false)
-
-        # A {Reading} of `names`, or of every name when they are nil.
-        def reading_of(names)
-          reading = new_reading
-          names ? names.each { |each| add(reading, each) } : reading.every = true
-          reading
+        def entry(tables, owner, kind)
+          ScopeIndexer.record_envelope(tables.envelopes, owner, [kind, WILDCARD], Source::ParameterEnvelope::OPAQUE)
         end
 
-        def add(reading, name) = reading.names << name.to_s
-
-        def merge(reading, other)
-          reading.names.merge(other.names)
-          reading.mixins.concat(other.mixins)
-          reading.every ||= other.every
-        end
-
-        # Files a {Reading} on `owner`: its names under `kind`, its mixins, and `"*"` under `kind` when some part was
-        # unread.
-        def file(tables, owner, reading, kind)
-          reading.names.each { |name| entry(tables, owner, kind, name) }
-          reading.mixins.uniq.each { |name| entry(tables, owner, Scope::DiscoveryIndex::ENVELOPE_HOOK_MIXIN_KIND, name) }
-          entry(tables, owner, kind, WILDCARD) if reading.every
-        end
-
-        def install(tables, owner, name)
-          entry(tables, owner, Scope::DiscoveryIndex::ENVELOPE_HOOK_INSTALLS_KIND, name.to_s)
-        end
-
-        def literal_defines(tables, owner, names)
-          names.each { |name| entry(tables, owner, Scope::DiscoveryIndex::ENVELOPE_LITERAL_DEFINES_KIND, name.to_s) }
-        end
-
-        def entry(tables, owner, kind, name)
-          ScopeIndexer.record_envelope(tables.envelopes, owner, [kind, name], Source::ParameterEnvelope::OPAQUE)
-        end
-
-        private_class_method :complete?, :hook_complete?, :constant?, :singleton_hook, :defines_hook?,
-                             :defines_hook_in?, :read_hook, :hook_params, :file, :install, :literal_defines, :entry
+        private_class_method :computed?, :constant?, :singleton_hook, :defines_hook?, :defines_hook_in?,
+                             :definer_names, :spelled, :self_target?, :literal, :entry
       end
     end
   end

@@ -745,7 +745,7 @@ module Rigor
       MethodTables = Struct.new(:existence, :envelopes, :refinements, :certainty, :certain, :possible,
                                 :contested_envelopes, :contested_def_nodes, :root, :in_effect, :census,
                                 :refine_text, :literal_seen, :source_bytes, :loose_constants, :block_spans,
-                                :definer_history, :forwardable_extends, :hook_block_spans, :surface_call) do
+                                :definer_history, :forwardable_extends, :hook_block_spans) do
         include HookBlockSpans
 
         # Issue #2006 — records, in walk order, that a definer other than an alias wrote the instance method `name`
@@ -1327,16 +1327,8 @@ module Rigor
         table[key] = Source::ParameterEnvelope.merge(table[key], envelope)
       end
 
-      # Issue #3581 — the marks that say a body call rewrote a method table under names it does not spell; each one
-      # files every name for `ScopeIndexer::MixinInstalls` unless it read the call completely.
-      UNEXPLAINED_SURFACE_MARKS = [
-        Scope::DiscoveryIndex::ENVELOPE_DYNAMIC_MARK, Scope::DiscoveryIndex::ENVELOPE_OPEN_NAMES_MARK,
-        Scope::DiscoveryIndex::ENVELOPE_OPEN_INSTANCE_NAMES_MARK, Scope::DiscoveryIndex::ENVELOPE_OPEN_SINGLETON_NAMES_MARK
-      ].freeze
-
       def record_surface_mark(tables, class_name, mark)
         record_envelope(tables.envelopes, class_name, mark, Source::ParameterEnvelope::OPAQUE)
-        MixinInstalls.unexplained_surface(tables, class_name) if UNEXPLAINED_SURFACE_MARKS.include?(mark)
       end
 
       # Merges two `class_name => { method => kind }` tables, unioning the per-class method maps (so a seeded cross-file
@@ -1532,7 +1524,7 @@ module Rigor
         when Prism::CallNode
           census_literal_arguments(node, qualified_prefix, methods_acc) if methods_acc.mentions_refine?
           if DeclarationWalk::Rules.receiver_eval_call?(node)
-            MixinInstalls.record_computed(node, qualified_prefix, methods_acc.at(node), methods_acc.root)
+            MixinInstalls.record_computed(node, qualified_prefix, methods_acc.at(node))
             record_singleton_eval_definers(node, owner_prefix, in_singleton_class, methods_acc.at(node))
             record_constant_singleton_eval_defs(node, qualified_prefix, methods_acc.at(node))
             return walk_eval_methods_and_defs(node, qualified_prefix, in_singleton_class, methods_acc,
@@ -1710,8 +1702,6 @@ module Rigor
       # every other call), which the caller uses to decide whether the block body needs the anonymous-class-body
       # descent.
       def record_call_node_methods(node, qualified_prefix, in_singleton_class, methods_acc, source_path)
-        outer = methods_acc.surface_call
-        methods_acc.surface_call = [:call, node, qualified_prefix]
         record_define_method(node, qualified_prefix, in_singleton_class, methods_acc) if node.name == :define_method
         record_sent_constant_define_method(node, qualified_prefix, methods_acc)
         record_attr_methods(node, qualified_prefix, in_singleton_class, methods_acc) if attr_macro(node)
@@ -1721,8 +1711,6 @@ module Rigor
         record_surface_evidence(node, qualified_prefix, methods_acc)
         record_self_definer_call(node, qualified_prefix, in_singleton_class, methods_acc)
         AnonymousMetaClass.name_for(node, source_path)
-      ensure
-        methods_acc.surface_call = outer
       end
 
       # Issue #2901 — the class-body calls on `self` that open the class to `call.undefined-method` without a name
@@ -1979,8 +1967,6 @@ module Rigor
         return if def_node.body.nil?
 
         side = evidence_side(def_node, side, receiver_side)
-        outer = tables.surface_call
-        tables.surface_call = [:def, def_node, qualified_prefix, side]
 
         definer = false
         Source::NodeWalker.each(def_node.body) do |node|
@@ -2004,8 +1990,6 @@ module Rigor
         record_computed_definer(def_node, qualified_prefix, tables, side) if definer
         MixinInstalls.record_hook(def_node, side, qualified_prefix, tables)
         record_hook_extends(def_node, qualified_prefix, tables, side)
-      ensure
-        tables.surface_call = outer if tables.respond_to?(:surface_call=)
       end
 
       # Issue #2975 — an ActiveSupport::Concern-style hook, `def self.included(base) = base.extend(ClassMethods)`, puts

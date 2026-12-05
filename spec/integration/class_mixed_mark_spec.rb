@@ -180,12 +180,8 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
   # Ruby prints nothing for each: the mixed-in module defines no `greet`, so `Page#greet` answers. The module's
   # closure holds what the old reading took to open every name; it opens none it does not define.
   {
-    "a mixin hook (h01)" => "module Tpl\n  def self.included(base) = nil\n  def tpl = 1\nend\n",
     "a `method_missing` (h02)" =>
       "module Tpl\n  def method_missing(name, *) = :mm\n  def respond_to_missing?(*) = true\nend\n",
-    "a computed `define_method` (h03)" => "module Tpl\n  %i[a b].each { |n| define_method(n) { n } }\nend\n",
-    # Ruby needs a gem to declare `GemThing` (here, with no `greet`); RBS does not know it.
-    "an ancestor RBS does not know (h04)" => "module Tpl\n  include GemThing\nend\n",
     "no method, only a constant (i01)" => "module Tpl\n  X = 1\nend\n",
     "no method, only a nested class (i03)" => "module Tpl\n  class Inner; end\nend\n"
   }.each do |shape, mod|
@@ -196,8 +192,24 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     end
   end
 
-  # #3732 fix round 2 — a listed module that defines no `greet` of its own but puts one on the class it is mixed into.
-  # Ruby prints `fold` for each.
+  # #3732 review cut — Ruby prints nothing for each too, but the module may put names on the class it is mixed into
+  # beyond its own methods (a mixin hook, a computed definer) or has an ancestor RBS does not know, so the read
+  # declines every name: a precision loss the cut accepts, not a finding.
+  {
+    "a mixin hook (h01)" => "module Tpl\n  def self.included(base) = nil\n  def tpl = 1\nend\n",
+    "a computed `define_method` (h03)" => "module Tpl\n  %i[a b].each { |n| define_method(n) { n } }\nend\n",
+    # Ruby needs a gem to declare `GemThing` (here, with no `greet`); RBS does not know it.
+    "an ancestor RBS does not know (h04)" => "module Tpl\n  include GemThing\nend\n"
+  }.each do |shape, mod|
+    it "declines an unrelated name when the module mixed in through a local has #{shape} (review cut)" do
+      expect(check("#{mod}k = Page\nk.include(Tpl)\nputs 'fold' if Page.new.run == :loud\n")).to be_empty
+    end
+  end
+
+  # #3732 fix round 2 — a listed module whose closure puts a `greet` on a class it is mixed into. Ruby prints `fold`
+  # for each hook shape, which defines `greet` on the class itself. b01 and the pycall shape define `greet` on the
+  # module, so under `include` Page's own `greet` wins and Ruby prints nothing: they witness that the read declines
+  # a name a listed module defines, as it must for a class with no `greet` of its own or one that prepends it.
   {
     "a literal array iterator's `define_method` in its body (b01)" =>
       "module Tpl\n  %i[greet].each { |n| define_method(n) { :loud } }\nend\n",
@@ -225,10 +237,8 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     "a string `class_eval` over a literal array" =>
       "module Tpl\n  [:greet].each { |op| class_eval(\"def \#{op} = :loud\") }\nend\n"
   }.each do |shape, mod|
-    it "keeps folding a name #{shape} does not put on the class" do
-      source = "#{mod}k = Page\nk.include(Tpl)\nputs 'fold' if Page.new.run2 == :loud\n"
-
-      expect(check(source)).to eq([10 + mod.count("\n") + 3])
+    it "declines a name #{shape} does not put on the class (review cut)" do
+      expect(check("#{mod}k = Page\nk.include(Tpl)\nputs 'fold' if Page.new.run2 == :loud\n")).to be_empty
     end
   end
 
@@ -286,8 +296,8 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
-  it "keeps folding a name a hook's `class_eval` block does not put on the class" do
-    expect(check(<<~RUBY)).to eq([20])
+  it "declines a name a hook's `class_eval` block does not put on the class (review cut)" do
+    expect(check(<<~RUBY)).to be_empty
       module Tpl
         def self.included(base)
           base.class_eval do
@@ -301,8 +311,8 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
-  it "keeps folding a name a module a hook's `class_eval` block includes does not put on the class" do
-    expect(check(<<~RUBY)).to eq([23])
+  it "declines a name a module a hook's `class_eval` block includes does not put on the class (review cut)" do
+    expect(check(<<~RUBY)).to be_empty
       module Other
         def greet = :loud
       end
@@ -371,8 +381,8 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
-  it "keeps folding a name an interpolated-heredoc `class_eval` does not spell" do
-    expect(check(<<~'RUBY')).to eq([21])
+  it "declines a name an interpolated-heredoc `class_eval` does not spell (review cut)" do
+    expect(check(<<~'RUBY')).to be_empty
       module Tpl
         [:greet].each do |op|
           class_eval("#{<<-"begin;"}\n#{<<-"end;"}", __FILE__, __LINE__+1)
@@ -907,8 +917,8 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
-  it "keeps folding a name a string `class_eval` spells with text after the hole" do
-    expect(check(<<~'RUBY')).to eq([16])
+  it "declines a name a string `class_eval` spells with text after the hole (review cut)" do
+    expect(check(<<~'RUBY')).to be_empty
       module Tpl
         [:greet].each { |n| class_eval("def #{n}? = :loud") }
       end
@@ -918,8 +928,8 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
-  it "keeps folding a name a hook that only queries its parameter does not put on the class" do
-    expect(check(<<~RUBY)).to eq([20])
+  it "declines a name a hook that only queries its parameter does not put on the class (review cut)" do
+    expect(check(<<~RUBY)).to be_empty
       module Tpl
         def self.included(base)
           return unless base.respond_to?(:new)
@@ -941,13 +951,35 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     expect(check(source)).to be_empty
   end
 
-  it "keeps an instance read's fold for a concern whose methods are all class methods (the FromUnion shape)" do
+  it "declines an instance read for a concern whose methods are all class methods (the FromUnion shape, review cut)" do
     source = "module ActiveSupport\n  module Concern\n    def class_methods(&) = nil\n  end\nend\n" \
              "module FromUnion\n  extend ActiveSupport::Concern\n  class_methods do\n    " \
              "def from_union(*) = :union\n  end\nend\n" \
              "k = Page\nk.include(FromUnion)\nputs 'fold' if Page.new.run == :loud\n"
 
-    expect(check(source)).to eq([24])
+    expect(check(source)).to be_empty
+  end
+
+  # #3732 review — a definer or string eval naming a numbered or `it` parameter crashed the round-3 walk, in a project
+  # with no mixin at all too. Each runs on Ruby 4.0.5; with no class mixin the fold base reports stays.
+  {
+    "a `define_method(_1)` (x01)" => "class Gen\n  %i[a b].each { define_method(_1) { 1 } }\nend\n",
+    "a `define_method(it)` (z01)" => "class Gen\n  %i[a b].each { define_method(it) { 1 } }\nend\n"
+  }.each do |shape, gen|
+    it "keeps the fold in a project with no class mixin beside #{shape}" do
+      expect(check("#{gen}puts 'fold' if Page.new.run == :page\n")).to eq([10 + gen.count("\n") + 1])
+    end
+  end
+
+  it "declines the name through a string `class_eval` whose hole is a numbered parameter, without crashing (z03b)" do
+    expect(check(<<~'RUBY')).to be_empty
+      module Tpl
+        %i[a].each { class_eval("def #{_1} = 1") }
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run2 == :page
+    RUBY
   end
 
   {
@@ -1059,7 +1091,7 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
 
     it "re-checks a reader when another file redefines a listed module's read hook" do
       write("lib/page.rb", page)
-      write("lib/tpl.rb", "module Tpl\n  def self.included(base) = base.define_method(:zzz) { :z }\nend\n" \
+      write("lib/tpl.rb", "module Tpl\n  def zzz = :z\nend\n" \
                           "k = Page\nk.include(Tpl)\n")
       write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
       write("lib/hook.rb", "x = 1\n")
@@ -1067,6 +1099,58 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
       expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
 
       write("lib/hook.rb", "Tpl.define_singleton_method(:included) { |base| base.define_method(:greet) { :loud } }\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
+    it "re-checks a reader when a listed module's own file gains a hook (review cut)" do
+      write("lib/page.rb", page)
+      write("lib/tpl.rb", "module Tpl\n  def zzz = :z\nend\n")
+      write("lib/wire.rb", "k = Page\nk.include(Tpl)\n")
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      paths = %w[lib/page.rb lib/tpl.rb lib/use.rb lib/wire.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/tpl.rb", "module Tpl\n  def zzz = :z\n  def self.included(base) = nil\nend\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
+    it "re-checks a reader when a listed module's file gains a string class_eval (review cut)" do
+      write("lib/page.rb", page)
+      write("lib/tpl.rb", "module Tpl\n  def zzz = :z\nend\n")
+      write("lib/wire.rb", "k = Page\nk.include(Tpl)\n")
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      paths = %w[lib/page.rb lib/tpl.rb lib/use.rb lib/wire.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/tpl.rb", "module Tpl\n  def zzz = :z\n  [:a].each { |n| class_eval(\"def \#{n} = 1\") }\nend\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
+    it "re-checks a reader when a listed module's own file gains a body call (review cut 3)" do
+      write("lib/page.rb", page)
+      write("lib/tpl.rb", "module Tpl\n  def self.noop(*) = nil\n  def zzz = :z\nend\n")
+      write("lib/wire.rb", "k = Page\nk.include(Tpl)\n")
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      paths = %w[lib/page.rb lib/tpl.rb lib/use.rb lib/wire.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/tpl.rb", "module Tpl\n  def self.noop(*) = nil\n  def zzz = :z\n  noop :x\nend\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
+    it "re-checks a reader when another file reopens a listed module with a body call (review cut 3)" do
+      write("lib/page.rb", page)
+      write("lib/tpl.rb", "module Tpl\n  def self.noop(*) = nil\n  def zzz = :z\nend\nk = Page\nk.include(Tpl)\n")
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      write("lib/more.rb", "x = 1\n")
+      paths = %w[lib/more.rb lib/page.rb lib/tpl.rb lib/use.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/more.rb", "module Tpl\n  noop :x\nend\n")
       expect(incremental_rows(paths)).to eq([[], true])
       expect(cold_rows).to eq([])
     end

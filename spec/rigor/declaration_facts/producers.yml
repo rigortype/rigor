@@ -840,7 +840,7 @@ lib/rigor/language_server/definition_provider/typed_lane.rb:
   computes: whether go to definition's typed lane may read a call's self or a receiver's class from its type (#3564)
   producers:
     Rigor::LanguageServer::DefinitionProvider::TypedLane: 'issue #3564, the typed lane of go to definition names the frames that set self for the code in them (def, class, module, class << body) and the visibilities a call on another receiver does not reach; it files no fact and computes no Module.nesting'
-    Rigor::LanguageServer::DefinitionProvider::TypedLane::Reading#hidden?: 'issue #3564, the typed lane of go to definition reads whether a method is private or protected on the receiver''s chain, which a call on another receiver does not reach; it files no fact and computes no declaration context'
+    Rigor::LanguageServer::DefinitionProvider::TypedLane::Reading#hidden_on?: 'issue #3564, the typed lane of go to definition reads whether a method is private or protected on the receiver''s chain, which a call on another receiver does not reach; it files no fact and computes no declaration context'
     Rigor::LanguageServer::DefinitionProvider::TypedLane::Reading#self_known?: 'issue #3564, the typed lane of go to definition reads whether a class << body is the innermost frame around a call, whose self is the singleton class; it files no fact and computes no Module.nesting'
 lib/rigor/language_server/document_symbol_provider.rb:
   computes: the editor outline of classes, modules and defs

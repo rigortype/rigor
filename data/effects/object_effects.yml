@@ -985,8 +985,6 @@ projections:
     own: true
     where: { result: [self, self_block] }
     only: { receiver: [removes, reorders, reconfigures] }
-    except:
-      delete?: Answers the receiver when it removed, and changes no element type, but the list never had it (135-S2).
   element_adders:
     constant: Rigor::Inference::MethodDispatcher::SelfSubstitute::ELEMENT_ADDERS
     why: Adders whose positional arguments are each a new element.

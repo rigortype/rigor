@@ -28,3 +28,9 @@ Rigor::Inference::UnmodelledUse::KEEPERS:
     why: >-
       Keeps its Proc argument as default= keeps its value. Neutral today: default_proc= refuses every argument but a
       Proc or nil, and neither carries a content fact the argument floor reads.
+Rigor::Inference::MethodDispatcher::SelfSubstitute::TYPE_PRESERVING:
+  - issue: 3719
+    added: [":delete?"]
+    why: >-
+      Answers the receiver when it removed, and changes no element type. Neutral today: SelfSubstitute already kept
+      the type arguments of a name outside the Array and Hash mutator lists that does not end in "!".

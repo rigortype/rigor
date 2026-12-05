@@ -15,6 +15,16 @@ require_relative "../support/definition_position_witness"
 # delegator and a `Struct` member are member sites, which no slice reads yet: each answers `null`, and the table of
 # refusals below pins the reason.
 RSpec.describe "definition witness (position level)" do
+  # #143 S4 fix round 1 — the fixtures whose class, or an entry ahead of the first hit, removes or defines under no
+  # literal name (the dynamic mark): the set's list may miss what that code defines (`define_method_in_an_iterator`
+  # answered `Base#greet` alone where Ruby runs the block), so the answer refuses.
+  let(:dynamic_through_the_hit) do
+    %w[removal_by_send removal_on_the_constant removal_by_send_on_the_constant removal_of_a_constant_name
+       removal_in_an_iterator removal_in_another_class define_method_in_an_iterator attr_reader_splat
+       computed_alias_method def_delegators_splat singleton_define_method_in_an_iterator singleton_attr_reader_splat
+       string_class_eval]
+  end
+
   let(:witness) { DefinitionPositionWitness }
 
   # The fixtures whose answer is `null`, with the reason. A fixture leaving this table answers, and one entering
@@ -27,8 +37,7 @@ RSpec.describe "definition witness (position level)" do
                              singleton_attr_reader settled_fork_behind_a_possible_def off_chain_attr_reader
                              attr_reader_on_a_local singleton_class_attr_reader define_method_in_a_class_macro
                              delegate_in_a_class_body macro_on_a_superclass macro_in_an_extended_module
-                             concern_block_included_in_an_iterator concern_block_included_through_const_get
-                             concern_block_included_on_a_local],
+                             g1_project g1 C_splat_prepend] + dynamic_through_the_hit,
       rbs_site_unavailable: %w[external_declares open_order_external_declares mp],
       external_unknown: %w[external_unknown open_order_external r3a r3c r3e r3f r3g r3i],
       stray_copy: %w[stray_copy stray_copy_behind_the_read],
@@ -39,20 +48,19 @@ RSpec.describe "definition witness (position level)" do
 
   # The owner-level residuals that refuse at position level: Ruby's definer is one the member reader or the RBS
   # reader will name, so until then there is no answer to be wrong. #143 S4: a class macro that names the method on
-  # an entry ahead of the first hit refuses too (`Reflection::DefinitionAnswer::Overrides.macro_ahead?`).
+  # an entry ahead of the first hit refuses too (`Reflection::DefinitionAnswer::Overrides.macro_ahead?`), and so does
+  # an entry up to the first hit that carries the dynamic mark (`Overrides.dynamic_through?`).
   let(:refused_residuals) do
     %w[mp attr_reader_on_a_local singleton_class_attr_reader define_method_in_a_class_macro delegate_in_a_class_body
-       macro_on_a_superclass macro_in_an_extended_module]
+       macro_on_a_superclass macro_in_an_extended_module g1] + dynamic_through_the_hit
   end
 
   # The owner-level residuals whose set carries a taint and whose answer is therefore a list that holds Ruby's
   # location: under a taint every project entry of the chain that records the name joins, and every project module
   # off the chain that does (the maintainer's ruling of 2026-12-04 on #3662).
   let(:listed_residuals) do
-    %w[extended_module_chain_cut removal_by_send removal_on_the_constant removal_by_send_on_the_constant
-       removal_of_a_constant_name removal_in_an_iterator removal_in_another_class extend_at_top_level
-       extend_in_a_class_body hook_from_a_string_class_eval included_hook_from_a_string_class_eval
-       extended_module_hook removal_by_an_extended_macro
+    %w[extended_module_chain_cut extend_at_top_level extend_in_a_class_body hook_from_a_string_class_eval
+       hook_from_an_iterator included_hook_from_a_string_class_eval extended_module_hook removal_by_an_extended_macro
        removal_on_an_alias_constant extend_on_a_self_scoped_constant singleton_def_at_top_level]
   end
 
@@ -102,11 +110,10 @@ RSpec.describe "definition witness (position level)" do
   end
 
   # #3606 — an `include` the mixin walk does not record leaves the includer's chain without the concern, so a
-  # concern block's `def` joins whichever module holds it. #3567 — an `include` on a local marks the concern
-  # object-extended, and the tainted answer's module site is unrecoverable: the answer is `null`, not a list.
-  it "lists a concern block's def beside the class's own, and refuses where a local includes the concern" do
+  # concern block's `def` joins whichever module holds it.
+  it "lists a concern block's def beside the class's own, whether or not a chain holds the concern" do
     expect(witness.answer(fixture("h3"))).to eq([["a.rb", 4], ["a.rb", 7]])
-    expect(witness.answer(fixture("concern_block_included_on_a_local"))).to eq(:site_unrecoverable)
+    expect(witness.answer(fixture("concern_block_included_on_a_local"))).to eq([["a.rb", 4], ["a.rb", 7]])
   end
 
   it "lists the next definer behind a removal, and both files of a key two files define" do

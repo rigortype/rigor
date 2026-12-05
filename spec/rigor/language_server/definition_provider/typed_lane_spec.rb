@@ -16,7 +16,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
   def ask(...) = DefinitionPositionWitness.ask(...)
 
   describe "a call with a receiver" do
-    it "answers the def of the class a local's type names, and of a call's result" do
+    it "answers the def of the class a local's type names, and of an exact Foo.new" do
       source = "class C\n  def greet = 1\nend\nclass R\n  def run\n    c = C.new\n    c.greet\n  end\n  " \
                "def chained = C.new.greet\nend\n"
 
@@ -38,14 +38,24 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(ask(source, "greet")).to eq(["a.rb:2", "a.rb:5"])
     end
 
-    # `ty` — a member on which the name is a closed absence answers what Ruby calls there, its `method_missing`.
-    it "answers the method_missing of a union member that has no definer of the name" do
+    # `ty` — Ruby calls a union member's `method_missing` where it has no definer of the name; fix round 1 of #3701:
+    # the answer is no `method_missing`, and the union drops no member.
+    it "refuses a union whose member has no definer of the name, whatever method_missing it defines" do
       source = "class C\n  def greet = 1\nend\nclass Ghost\n  def method_missing(name, *) = 2\n  " \
                "def respond_to_missing?(*) = true\nend\nclass R\n  " \
                "def run = (ENV['Q'] ? C.new : Ghost.new).greet\nend\n"
 
-      expect(ask(source, "greet")).to eq(["a.rb:2", "a.rb:5"])
+      expect(ask(source, "greet")).to eq(:no_definer)
       expect(RubyRun.stdout("#{source}p R.new.run\n")).to eq("2\n")
+    end
+
+    it "refuses an explicit receiver's call to a private or protected method, which reaches method_missing" do
+      source = "class C\n  def method_missing(name, *) = 1\n  private def greet = 2\n  protected def hello = 3\n  " \
+               "def run = [greet, self.greet]\nend\nclass R\n  def run = [C.new.greet, C.new.hello]\nend\n"
+
+      expect([ask(source, "greet", nth: 3), ask(source, "hello", nth: 1)]).to all(eq(:no_definer))
+      expect(ask(source, "greet", nth: 2)).to eq(["a.rb:3"])
+      expect(RubyRun.stdout("#{source}p R.new.run\n")).to eq("[1, 1]\n")
     end
 
     it "leaves nil out of a safe navigation, where a project method on nil would otherwise join" do
@@ -57,21 +67,12 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(ask(source, "greet", nth: 4)).to eq(:no_definer)
     end
 
-    it "contributes nothing for nil, by safe navigation and as a union member whose set is a closed absence" do
+    it "refuses for nil without safe navigation, as for any member with no definer" do
       source = "class C\n  def greet = 1\nend\nclass R\n  def run\n    c = C.new if ENV['Q']\n    " \
                "[c&.greet, c.greet]\n  end\nend\n"
 
       expect(ask(source, "greet", nth: 1)).to eq(["a.rb:2"])
-      expect(ask(source, "greet", nth: 2)).to eq(["a.rb:2"])
-    end
-
-    it "refuses a union whose other member's set is no closed absence" do
-      source = "class C\n  def greet = 1\nend\nclass D; end\n" \
-               "def install(klass) = klass.class_eval { def greet = 2 }\n" \
-               "class R\n  def run = (ENV['Q'] ? C.new : D.new).greet\nend\n"
-
-      expect(ask(source, "greet")).to eq(:no_definer)
-      expect(ask(source.sub("D.new", "C.new"), "greet")).to eq(["a.rb:2", "a.rb:5"])
+      expect(ask(source, "greet", nth: 2)).to eq(:no_definer)
     end
 
     it "answers Foo.new with a project self.new, else initialize, else the class's own sites" do
@@ -81,14 +82,29 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(ask("class C\nend\nclass C\nend\nC.new\n", "new")).to eq(["a.rb:1", "a.rb:3"])
     end
 
+    # Fix round 1 of #3701 (a10, a10g, a10h): a project `new` may build another class's instance.
+    it "reads Foo.new as an instance of exactly Foo only where no project definer of a singleton new stands" do
+      classes = "class Other\n  def greet = 2\nend\n"
+      own = "#{classes}class Foo\n  def self.new(*) = Other.allocate\n  def greet = 1\nend\nFoo.new.greet\n"
+      inherited = "#{classes}class Base\n  def self.new(*) = Other.allocate\nend\nclass Foo < Base\n  " \
+                  "def greet = 1\nend\nFoo.new.greet\n"
+      extended = "#{classes}module Factory\n  def new(*) = Other.allocate\nend\nclass Foo\n  extend Factory\n  " \
+                 "def greet = 1\nend\nFoo.new.greet\n"
+      plain = "#{classes}class Foo\n  def greet = 1\nend\nclass Sub < Foo\n  def greet = 3\nend\nFoo.new.greet\n"
+
+      expect([own, inherited, extended].map { |source| ask(source, "greet") }).to all(eq(:opaque_receiver))
+      expect(ask(plain, "greet")).to eq(["a.rb:5"])
+    end
+
     # F-11 on Redmine: `IssueQuery#build_from_params` over `Query#build_from_params` for a receiver typed `Query`.
     it "lists what a project subclass defines ahead of the receiver's class, where the receiver may be one" do
       source = "class Base\n  def greet = 1\n  def run = self.greet\n  def lone = self.only_sub\nend\n" \
                "class Sub < Base\n  def greet = 2\n  def only_sub = 3\nend\nclass R\n  " \
-               "def initialize = @b = Base.new\n  def run = [@b.greet, Base.new.greet]\nend\n"
+               "def run = (b = Base.new; [b.greet, Base.new.greet])\nend\n"
 
       expect(ask(source, "greet", nth: 1)).to eq(["a.rb:2", "a.rb:7"])
-      expect(ask(source, "only_sub", nth: 0)).to eq(["a.rb:8"])
+      # The static class has no definer: a subclass's does not answer for it.
+      expect(ask(source, "only_sub", nth: 0)).to eq(:no_definer)
       expect(ask(source, "greet", nth: 3)).to eq(["a.rb:2", "a.rb:7"])
       expect(ask(source, "greet", nth: 4)).to eq(["a.rb:2"])
     end
@@ -106,13 +122,8 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       constant = "class Base\n  def self.build = 1\nend\nclass Sub < Base\n  def self.build = 2\nend\nBase.build\n"
       literal = "class String\n  def shout = 1\nend\nclass Loud < String\n  def shout = 2\nend\n'x'.shout\n"
 
-      built = "class Item\n  def label = 1\nend\nclass Factory\n  def self.make = Item.new\nend\n" \
-              "class SubFactory < Factory\n  def self.make = 2\nend\nFactory.make.label\n"
-
       expect(ask(constant, "build")).to eq(["a.rb:2"])
       expect(ask(literal, "shout")).to eq(["a.rb:2"])
-      # `Factory.make` runs `Factory`'s own `make`, whatever a subclass defines.
-      expect(ask(built, "label")).to eq(["a.rb:2"])
     end
 
     it "reads a class object's descendants on the singleton side only" do
@@ -133,7 +144,7 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
 
     it "reads a core class's own methods from its signature" do
       expect(ask("class R\n  def run = [1].each { 2 }\nend\n", "each")).to eq(:rbs_site_unavailable)
-      expect(ask("class C\n  def greet = 1\nend\nclass R\n  def run = [C.new, 'x'].sample.upcase\nend\n",
+      expect(ask("class C\n  def greet = 1\nend\nclass R\n  def run = (ENV['Q'] ? C.new : 'x').upcase\nend\n",
                  "upcase")).to eq(:rbs_site_unavailable)
     end
   end
@@ -147,13 +158,13 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(ask(source, "greet", nth: 2)).to eq(["a.rb:2"])
     end
 
-    it "answers both sides in a block of a def module_function covers" do
+    it "answers both sides in a block of a def module_function covers, and refuses in another module's" do
       source = "module U\n  module_function\n  def helper = 1\n  def run = [1].each { helper }\nend\n"
 
       included = "#{source.sub("module_function\n", '')}class C\n  include U\nend\n"
 
       expect(ask(source, "helper", nth: 1)).to eq(["a.rb:3"])
-      expect(ask(included, "helper", nth: 1)).to eq(["a.rb:2"])
+      expect(ask(included, "helper", nth: 1)).to eq(:unknown_self)
     end
 
     it "answers both sides for self in a module that extends itself, explicit or in a block" do
@@ -172,11 +183,21 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect([ask(source, "helper", nth: 1), ask(source, "helper", nth: 2)]).to eq(%i[site_unrecoverable] * 2)
     end
 
-    it "refuses a self call in a block of a module no project class includes, and answers one a class includes" do
+    # The coordinator's ruling in fix round 1 of #3701: a module's instance side is open.
+    it "refuses a self call in a block of a module's instance method, whichever classes include it" do
       source = "module Helper\n  def greet = 1\n  def run = [1].each { greet }\nend\n"
 
       expect(ask(source, "greet", nth: 1)).to eq(:unknown_self)
-      expect(ask("#{source}class View\n  include Helper\nend\n", "greet", nth: 1)).to eq(["a.rb:2"])
+      expect(ask("#{source}class View\n  include Helper\nend\n", "greet", nth: 1)).to eq(:unknown_self)
+    end
+
+    # Fix round 1 of #3701 (a8, a8e): `self` there is the singleton class, and a `Module` method answers.
+    it "refuses a call in a class << self body" do
+      source = "class Module\n  def greet = 1\nend\nclass C\n  def self.greet = 2\n  class << self\n    greet\n    " \
+               "self.greet\n    def run = greet\n  end\nend\n"
+
+      expect([ask(source, "greet", nth: 2), ask(source, "greet", nth: 3)]).to all(eq(:unknown_self))
+      expect(ask(source, "greet", nth: 4)).to eq(["a.rb:5"])
     end
 
     it "lists a subclass's override for a self call in a block and in a class body" do
@@ -219,23 +240,48 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
         .to eq(["a.rb:2", "a.rb:5"])
     end
 
-    # `f2` of #3697's review: the typer reads the receiver from the static class's `def` or write.
-    it "logs opaque_receiver for a receiver read from a call or an ivar a subclass may override" do
+    # `f2` of #3697's review, and fix round 1 of #3701: the typer reads a call's value from the static class's
+    # `def`, and an instance variable's from the writes it sees.
+    it "logs opaque_receiver for a receiver whose value comes from a call, or from an ivar written from one" do
       classes = "class Item\n  def label = 1\nend\nclass Other\n  def label = 2\nend\n"
       call = "#{classes}class Factory\n  def make = Item.new\n  def show = make.label\n  " \
              "def local = (made = make; made.label)\nend\nclass SubFactory < Factory\n  def make = Other.new\nend\n"
-      ivar = "#{classes}class Box\n  def initialize = @item = Item.new\n  def show = @item.label\nend\n" \
-             "class SubBox < Box\n  def initialize = @item = Other.new\nend\n"
+      ivar = "#{classes}class Box\n  def initialize = @item = Item.new\n  def show = @item.label\nend\n"
 
-      helper = "#{classes}module Helper\n  def make = Item.new\n  def show = make.label\nend\n"
+      expect([ask(call, "label", nth: 2), ask(call, "label", nth: 3), ask(ivar, "label", nth: 2)])
+        .to all(eq(:opaque_receiver))
+      # No subclass overrides `make`, and still the value is a call's.
+      expect(ask(call.sub("def make = Other.new", "def other = 3"), "label", nth: 2)).to eq(:opaque_receiver)
+    end
 
-      expect([ask(call, "label", nth: 2), ask(call, "label", nth: 3), ask(ivar, "label", nth: 2),
-              ask(helper, "label", nth: 2)]).to all(eq(:opaque_receiver))
-      expect(ask(call.sub("def make = Other.new", "def other = 3"), "label", nth: 2)).to eq(["a.rb:2"])
-      # Another class writing an ivar of the name is no subclass of `Box`.
-      unrelated = ivar.sub("class SubBox < Box\n  def initialize = @item = Other.new\nend\n",
-                           "class SubBox < Box\nend\nclass Unrelated\n  def initialize = @item = 3\nend\n")
-      expect(ask(unrelated, "label", nth: 2)).to eq(["a.rb:2"])
+    it "answers an ivar every project write of which is a literal, unless a project file widens it" do
+      source = "class Integer\n  def double = self * 2\nend\nclass Box\n  def initialize = @n = 1\n  " \
+               "def show = @n.double\nend\n"
+
+      expect(ask(source, "double", nth: 1)).to eq(["a.rb:2"])
+      expect(ask(source.sub("@n = 1", "@n = rand(2)"), "double", nth: 1)).to eq(:opaque_receiver)
+      expect(ask("#{source}class Other\n  def initialize = @n = rand(2)\nend\n", "double", nth: 1))
+        .to eq(:opaque_receiver)
+      expect(ask(source.sub("def show", "def wire = @n.send(:extend, Comparable)\n  def show"), "double", nth: 1))
+        .to eq(:opaque_receiver)
+      expect(ask({ "a.rb" => source, "b.rb" => "class Box\n  def wire = Comparable.send(:extend_object, @n)\nend\n" },
+                 "double", nth: 1)).to eq(:opaque_receiver)
+    end
+
+    it "logs opaque_receiver for a global variable, a block parameter and a constant holding an instance" do
+      source = "class C\n  def greet = 1\nend\nOBJ = C.new\n$c = C.new\nclass R\n  " \
+               "def run = [$c.greet, [C.new].each { |c| c.greet }, OBJ.greet]\nend\n"
+
+      expect((1..3).map { |nth| ask(source, "greet", nth: nth) }).to all(eq(:opaque_receiver))
+    end
+
+    it "reads through the syntax that passes a value on to an exact Foo.new" do
+      source = "class C\n  def greet = 1\nend\nclass R\n  def run(q)\n    " \
+               "x = (q ? C.new : C.new) || (C.new rescue C.new)\n    " \
+               "y = begin\n      C.new\n    rescue StandardError\n      C.new\n    end\n    " \
+               "[x.greet, y.greet, (C.new).greet]\n  end\nend\n"
+
+      expect((1..3).map { |nth| ask(source, "greet", nth: nth) }).to all(eq(["a.rb:2"]))
     end
 
     it "logs unknown_self for self in a block the typer cannot prove runs under its caller's self" do
@@ -328,6 +374,14 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
   describe "agreement with the syntactic lane over the integration fixtures" do
     let(:fixtures) { Dir[File.expand_path("../../../integration/fixtures/**/*.rb", __dir__)] }
     let(:dp) { Rigor::LanguageServer::DefinitionProvider }
+    # A project whose root holds no other file: the single-file fold is the whole project.
+    let(:empty) { File.realpath(Dir.mktmpdir("rigor-definition-agreement-")) }
+    let(:context) do
+      configuration = Rigor::Configuration.new("paths" => [], "test_paths" => []).with_exclude_base(empty)
+      Struct.new(:configuration).new(configuration)
+    end
+
+    after { FileUtils.rm_rf(empty) }
 
     def answers_of(path)
       bytes = File.read(path)
@@ -351,9 +405,9 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       entry = Rigor::LanguageServer::BufferTable::Entry.new(uri: "file://#{path}", bytes: bytes, version: 1)
       files = dp::Files.new(path: path, entry: entry, buffer_table: Rigor::LanguageServer::BufferTable.new)
       view = Rigor::LanguageServer::ProjectContext::FoldView.new(scope: scope, fold: fold)
-      [dp::SyntacticLane.new(path: path, entry: entry, root: parsed.value, files: files, project_context: nil,
+      [dp::SyntacticLane.new(path: path, entry: entry, root: parsed.value, files: files, project_context: context,
                              view: view),
-       described_class.new(path: path, entry: entry, files: files, project_context: nil),
+       described_class.new(path: path, entry: entry, files: files, project_context: context),
        Rigor::LanguageServer::PositionIndex.new(parse_result: parsed, scope: scope, fold: fold, index: index)]
     end
 

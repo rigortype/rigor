@@ -18,9 +18,7 @@ module Rigor
       # `sites` are {DefinitionSites::Site}s in presentation order when `reason` is nil, and empty otherwise.
       # `reason` is one of the internal spec's refusal reasons. `tainted` lists the taints of the candidate sets the
       # answer was read from (`Inference::DefinerCandidates::TAINTS`); `closed` is true when every one of them is
-      # `closed?`. Both are for a census: the answer does not depend on either. One refusal reads `closed` too: a
-      # `no_definer` whose sets are closed is a closed absence ({.closed_absence?}), which a union of receivers
-      # drops ({.union}) where it refuses on any other.
+      # `closed?`. Both are for a census: the answer does not depend on either.
       Answer = Data.define(:sites, :reason, :tainted, :closed) do
         def refused? = !reason.nil?
       end
@@ -44,23 +42,16 @@ module Rigor
       #
       # Several sides are a union: the receiver may be either (a `def` of a module that extends itself, or that
       # `module_function` covers). A side with no definer contributes nothing; a side that refuses for any other
-      # reason refuses the answer; `no_definer` when no side has one.
-      #
-      # A side on which the name is a closed absence ({.closed_absence?}) answers its `method_missing` instead,
-      # which is what Ruby calls there: the project's, or nothing where only Ruby's default stands.
+      # reason refuses the answer; `no_definer` when no side has one. A name with no definer is never answered with
+      # the `method_missing` Ruby may call instead: a subclass's, an includer's or a gem's may stand there.
       #
       # @param refined — called with a class or module name and the side it is read on, answers whether a
       #   refinement of the method into it is in effect at the call (or one that cannot be read is). It is asked
       #   for every entry of the receiver's chain and for the implicit tail.
       def for_method(class_name, name, sides, scope:, sites:, refined: nil)
-        class_name = class_name.to_s
-        name = name.to_sym
-        answers = sides.map do |side|
-          answer = side_answer(class_name, name, side, scope, sites, refined)
-          closed_absence?(answer) && name != :method_missing ? missing(class_name, side, scope, sites, refined) : answer
-        end
+        answers = sides.map { |side| side_answer(class_name.to_s, name.to_sym, side, scope, sites, refined) }
         standing = answers.reject { |answer| answer.reason == :no_definer }
-        return Absence.of(answers) if standing.empty?
+        return refusal(:no_definer) if standing.empty?
 
         refusal = standing.find(&:refused?)
         return refusal if refusal
@@ -70,24 +61,15 @@ module Rigor
       end
 
       # #143 S4 — the answer for a receiver that may be any of several classes (a union type), from each member's
-      # answer: every site of every member. A member on which the name is a closed absence contributes nothing (its
-      # `method_missing` is already its answer, {.for_method}); a member that refuses for any other reason refuses
-      # the union, a `no_definer` that is not closed included, since a definer the tables do not hold may stand
-      # there. `no_definer` when no member has a definer.
+      # answer: every site of every member. A member that refuses refuses the union, a `no_definer` included: Ruby
+      # calls that member's `method_missing`, or a definer the tables do not hold. `no_definer` for no member.
       def union(answers)
-        standing = answers.reject { |answer| closed_absence?(answer) }
-        return Absence.of(answers) if standing.empty?
-
-        refusal = standing.find(&:refused?)
+        refusal = answers.empty? ? refusal(:no_definer) : answers.find(&:refused?)
         return refusal if refusal
 
-        Answer.new(sites: ordered(standing.flat_map(&:sites)), reason: nil,
-                   tainted: standing.flat_map(&:tainted).uniq.freeze, closed: standing.all?(&:closed))
+        Answer.new(sites: ordered(answers.flat_map(&:sites)), reason: nil,
+                   tainted: answers.flat_map(&:tainted).uniq.freeze, closed: answers.all?(&:closed))
       end
-
-      # Whether `answer` is a closed absence: `no_definer` read from sets that are closed, so no definer the tables
-      # do not hold may stand on the receiver's chain.
-      def closed_absence?(answer) = answer.reason == :no_definer && answer.closed
 
       # The sides the body of a `def` runs on, given the `sides` discovery filed it under for `owner`: those, and
       # the singleton side as well for an instance `def` of a module that extends itself (a bare `module_function`
@@ -153,7 +135,11 @@ module Rigor
         blocked = tail.is_a?(Symbol) ? tail : external_refusal(set, scope, sites)
         return refusal(blocked, set) if blocked
         return Absence.no_hit(definers, chain, name, scope) if set.hits.empty? && tail.empty?
-        return refusal(:site_unrecoverable, set) if Overrides.macro_ahead?(chain, first_hit(set, chain), name, scope)
+
+        stop = first_hit(set, chain)
+        if Overrides.macro_ahead?(chain, stop, name, scope) || Overrides.dynamic_through?(chain, stop, scope)
+          return refusal(:site_unrecoverable, set)
+        end
 
         keys = definers.targets | tail
         keys |= tainted_candidates(chain, name, scope, sites) unless set.tainted.empty?
@@ -235,16 +221,6 @@ module Rigor
         chain.entries.any? { |entry| entry.external? && entry.superclass_edge && entry.candidates == ["BasicObject"] }
       end
 
-      # A side's answer where the name is a closed absence there: its `method_missing`. Where no `method_missing`
-      # but Ruby's own answers (`BasicObject`'s, which RBS declares, and no project one), the side keeps its closed
-      # absence. Any other answer for `method_missing`, a refusal included, stands.
-      def missing(class_name, side, scope, sites, refined)
-        answer = side_answer(class_name, :method_missing, side, scope, sites, refined)
-        return answer unless answer.reason == :rbs_site_unavailable
-
-        Absence.default_missing?(class_name, side, scope, sites) ? Absence.closed : answer
-      end
-
       # Every site of every candidate, or the reason one of them yields none: the keys' own sites, and the `def`s
       # of the name discovery files under no owner, in any file ({.ownerless_sites}).
       def candidate_sites(keys, chain, name, scope, sites)
@@ -289,12 +265,11 @@ module Rigor
 
       # #143 S4 — `answer` for a receiver or a `self` whose class may be a project subclass, includer or extender
       # of `class_name`: its sites and the sites of every definer such a class puts ahead of `class_name` on one of
-      # `sides` ({Overrides.descendants}), or the reason one of them yields none. A refusal stands, but a closed
-      # absence: the static class lacks the name, and an instance of a subclass that defines it is the one that
-      # runs. Where the classes a module's instance may belong to are beyond the tables
-      # ({Overrides.open_includers?}), the answer is `open`, the caller's refusal reason.
+      # `sides` ({Overrides.descendants}), or the reason one of them yields none. A refusal stands. Where the classes
+      # a module's instance may belong to are beyond the tables ({Overrides.open_includers?}), the answer is `open`,
+      # the caller's refusal reason.
       def with_descendants(answer, class_name, name, sides, scope:, sites:, open:)
-        return answer if answer.refused? && !closed_absence?(answer)
+        return answer if answer.refused?
         return refusal(open) if sides.any? { |side| Overrides.open_includers?(class_name.to_s, side, scope) }
 
         keys = sides.flat_map do |side|
@@ -312,6 +287,12 @@ module Rigor
           read
         end
         Answer.new(sites: ordered(answer.sites + extra), reason: nil, tainted: answer.tainted, closed: false)
+      end
+
+      # The names of `class_name` and of every project class or module whose chain holds it on one of `sides`
+      # ({Overrides.holders}): the classes a test file names when it subclasses or reopens one of them.
+      def holder_names(class_name, sides, scope:)
+        [class_name.to_s, *sides.flat_map { |side| Overrides.holders(class_name.to_s, side, scope).map(&:first) }].uniq
       end
 
       # A key's whole site set, or the reason it is not one. The singleton key of a module that extends itself is
@@ -334,7 +315,7 @@ module Rigor
       end
 
       private_class_method :side_answer, :chain_answer, :tainted_candidates, :constant_objects, :refined_on_chain?,
-                           :external_refusal, :tail_definers, :rootless?, :missing, :first_hit,
+                           :external_refusal, :tail_definers, :rootless?, :first_hit,
                            :candidate_sites, :ownerless_sites, :on_chain?, :key_sites, :ordered, :binding_absence
     end
   end

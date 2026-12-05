@@ -5,11 +5,11 @@ require "prism"
 require_relative "files"
 require_relative "target"
 require_relative "syntactic_lane"
+require_relative "receiver_source"
+require_relative "outside_texts"
 require_relative "../../type"
-require_relative "../../source/node_walker"
 require_relative "../../inference/method_dispatcher"
 require_relative "../../reflection/definition_answer"
-require_relative "../../reflection/local_binding"
 require_relative "../../analysis/check_rules/receiver_predicates"
 
 module Rigor
@@ -28,11 +28,13 @@ module Rigor
       # Ruby dispatches on:
       #
       # - `opaque_receiver` for a receiver typed `Dynamic`, `top`, `bot`, an intersection or any other carrier with
-      #   no class, or a union holding one; and for a local that the scope declaring it extends, opens a singleton
-      #   class on, or defines a singleton method on, whose type the typer does not widen.
+      #   no class, or a union holding one; and for one whose value may come from where the typer reads only the
+      #   static class ({ReceiverSource}: a method call but an exact `Foo.new`, a block parameter, an instance
+      #   variable a project method writes from a call, a local a widening call reaches, a global variable).
       # - `unknown_self` for a call whose `self` the typer does not model: in a block it cannot prove runs under
       #   its caller's `self` (issue #316: `instance_exec` is indistinguishable from `each` without the callee), in a
-      #   `def` written in such a block, at the top level, in a singleton `def` of an object. A receiver read from
+      #   `def` written in such a block, in a `class << self` body (whose `self` is the singleton class, and a
+      #   `Module` method answers there), at the top level, in a singleton `def` of an object. A receiver read from
       #   `self` there (`self`, an instance variable, an implicit-self call) is `self`'s too.
       # - `generated` for a member a plugin supplies (a model's column reader, an association): the tables do not
       #   hold it, so a project `def` of the name further up the chain is not what Ruby calls.
@@ -44,9 +46,6 @@ module Rigor
         ReceiverPredicates = Analysis::CheckRules::ReceiverPredicates
         private_constant :Sites, :Answer, :ReceiverPredicates
 
-        # The calls on a local that give it methods its type does not show: a module mixed into its singleton
-        # class, a singleton method, a body run with the local as `self`.
-        WIDENING_CALLS = %i[extend define_singleton_method singleton_class instance_eval instance_exec].freeze
         # A receiver whose value is read from `self`: an implicit-self call, `self`, an instance variable, `super`.
         SELF_READS = [Prism::SelfNode, Prism::InstanceVariableReadNode, Prism::SuperNode,
                       Prism::ForwardingSuperNode].freeze
@@ -56,7 +55,11 @@ module Rigor
         # The types whose value is of exactly the class they name, and the receivers that name a class object.
         EXACT_TYPES = [Type::Constant, Type::Tuple, Type::HashShape].freeze
         CONSTANTS = [Prism::ConstantReadNode, Prism::ConstantPathNode].freeze
-        private_constant :WIDENING_CALLS, :SELF_READS, :UNANSWERED, :EXACT_TYPES, :CONSTANTS
+        # The frames that set `self` for the code in them.
+        FRAMES = [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
+        # The visibilities a call on a receiver other than `self` does not reach: Ruby calls `method_missing`.
+        HIDDEN = %i[private protected].freeze
+        private_constant :SELF_READS, :UNANSWERED, :EXACT_TYPES, :CONSTANTS, :FRAMES, :HIDDEN
 
         # @param files — the request's {Files}.
         def initialize(path:, entry:, files:, project_context:)
@@ -83,7 +86,13 @@ module Rigor
           sites = Sites.for_fold(position.fold, source: @files.method(:bytes_of))
           return result(Answer.refusal(:no_target)) unless sites.reads?(@path)
 
-          result(Reading.new(path: @path, position: position, sites: sites, nodes: path, call: target.node).answer)
+          fold_paths = position.fold.bundles.keys
+          outside = OutsideTexts.new(configuration: @project_context.configuration, files: @files,
+                                     fold_paths: fold_paths)
+          source = ReceiverSource.new(root: root, index: position.index, scope: position.scope, sites: sites,
+                                      files: @files, fold_paths: fold_paths)
+          result(Reading.new(path: @path, position: position, sites: sites, nodes: path, call: target.node,
+                             source: source, outside: outside).answer)
         end
 
         private
@@ -95,7 +104,8 @@ module Rigor
         # A member is one class the receiver may be, as `[class_name, sides, type]`: its name, the sides the call
         # reads it on, and the type it was read from.
         class Reading
-          def initialize(path:, position:, sites:, nodes:, call:)
+          # @param source — the request's {ReceiverSource}; `outside` its {OutsideTexts}.
+          def initialize(path:, position:, sites:, nodes:, call:, source:, outside:)
             @path = path
             @root = position.parse_result.value
             @scope = position.scope
@@ -103,6 +113,8 @@ module Rigor
             @sites = sites
             @nodes = nodes
             @call = call
+            @source = source
+            @outside = outside
           end
 
           def answer
@@ -139,9 +151,8 @@ module Rigor
 
           def receiver_members
             receiver = @call.receiver
-            base = receiver_root(receiver)
-            return Answer.refusal(:unknown_self) if self_read?(base) && !self_known?
-            return Answer.refusal(:opaque_receiver) if widened_local?(base) || overridden_source?(receiver, base)
+            return Answer.refusal(:unknown_self) if self_read?(receiver_root(receiver)) && !self_known?
+            return Answer.refusal(:opaque_receiver) if @source.opaque?(receiver)
 
             # A receiver that is always `nil` under `&.` leaves no member, and the union of none is `no_definer`.
             members_of(@index[receiver].type_of(receiver)) || Answer.refusal(:opaque_receiver)
@@ -178,6 +189,7 @@ module Rigor
 
           def member_answer(class_name, sides, type, refined)
             return Answer.refusal(:generated) if generated?(type)
+            return Answer.refusal(:no_definer) if hidden?(class_name, sides)
             return new_answer(class_name, type, refined) if constructor?(sides)
 
             own = Answer.for_method(class_name, @call.name, sides, scope: @scope, sites: @sites, refined: refined)
@@ -186,21 +198,42 @@ module Rigor
 
           # An answer widened by what a project subclass, includer or extender of `class_name` defines ahead of it,
           # where the receiver may be one: `self` (implicit or written), and a receiver whose value is not of exactly
-          # its class. A constant is the class object it names, and a literal and `Foo.new` an instance of exactly
-          # `Foo`. Where the module's includers are beyond the tables, `self` is `unknown_self` and a receiver
+          # its class. A constant is the class object it names, and a literal and an exact `Foo.new` an instance of
+          # exactly `Foo`. Where the module's includers are beyond the tables, or a file the fold does not read may
+          # define the name on one of the classes ({OutsideTexts}), `self` is `unknown_self` and a receiver
           # `opaque_receiver`.
           def descendants(answer, class_name, name, sides, type)
             receiver = @call.receiver
             return answer if !receiver.nil? && exact?(receiver, type)
 
             open = receiver.nil? || receiver.is_a?(Prism::SelfNode) ? :unknown_self : :opaque_receiver
-            Answer.with_descendants(answer, class_name, name, sides, scope: @scope, sites: @sites, open: open)
+            found = Answer.with_descendants(answer, class_name, name, sides, scope: @scope, sites: @sites, open: open)
+            return found if found.refused?
+
+            holders = Answer.holder_names(class_name, sides, scope: @scope)
+            @outside.mentions?(name, holders) ? Answer.refusal(open) : found
           end
 
           def exact?(receiver, type)
-            return true if EXACT_TYPES.any? { |kind| type.is_a?(kind) } || CONSTANTS.include?(receiver.class)
+            EXACT_TYPES.any? { |kind| type.is_a?(kind) } || CONSTANTS.include?(receiver.class) ||
+              @source.exact_new?(receiver)
+          end
 
-            receiver.is_a?(Prism::CallNode) && receiver.name == :new && CONSTANTS.include?(receiver.receiver.class)
+          # Whether the call has a receiver other than `self` and the name is private or protected on a project
+          # entry of the receiver's chain, on a project class or module that holds it, or at the top level (a
+          # top-level `def` is a private method of `Object`): Ruby calls `method_missing` there, not the method.
+          def hidden?(class_name, sides)
+            receiver = @call.receiver
+            return false if receiver.nil? || receiver.is_a?(Prism::SelfNode)
+
+            owners = sides.flat_map do |side|
+              chain = Scope::ResolutionChain.for(@scope, class_name, side, :methods)
+              chain.entries.reject(&:external?).map { |entry| [entry.name, entry.side] } +
+                Answer::Overrides.holders(class_name, side, @scope).map { |owner, _ahead| [owner, side] }
+            end
+            (owners + [["Object", :instance]]).uniq.any? do |owner, side|
+              HIDDEN.include?(@scope.discovered_method_visibility(owner, @call.name, singleton: side == :singleton))
+            end
           end
 
           # Whether a plugin supplies the member of `type`: the typer's own plugin tiers answer the name on it.
@@ -229,8 +262,11 @@ module Rigor
           end
 
           # Whether the typer models the `self` of the call: at the call, and at every `def` around it, which a
-          # block may have run on another object (a `def` in an `included do` block lands on the includer).
+          # block may have run on another object (a `def` in an `included do` block lands on the includer); and the
+          # call is not in a `class << self` body.
           def self_known?
+            return false if @nodes[0...-1].rfind { |node| FRAMES.include?(node.class) }.is_a?(Prism::SingletonClassNode)
+
             [@call, *@nodes.grep(Prism::DefNode)].all? { |node| modelled_self?(@index[node]) }
           end
 
@@ -238,64 +274,6 @@ module Rigor
           # caller's `self` (`Scope::PRESERVED_BLOCK_SELF`), which is neither the opaque mark nor a walked one.
           def modelled_self?(scope)
             !scope.block_self_unknown? || (!scope.opaque_block_self? && !scope.walked_block_self_unknown?)
-          end
-
-          # Whether the receiver's value may come from a method or an instance variable write the static class does
-          # not name ({Reflection::DefinitionAnswer::Overrides.overridable?}): a call in its chain, or in a write of
-          # the local it starts at, on a receiver that may be a project subclass's or includer's instance, or an
-          # instance variable such a class writes. The typer types each from the static class alone.
-          def overridden_source?(receiver, base)
-            values = [receiver]
-            values.concat(local_writes(base)) if base.is_a?(Prism::LocalVariableReadNode)
-            values.any? { |value| chain_overridden?(value) }
-          end
-
-          def chain_overridden?(node)
-            while node.is_a?(Prism::CallNode)
-              return true if link_overridden?(node)
-
-              node = node.receiver
-            end
-            node.is_a?(Prism::InstanceVariableReadNode) && ivar_overridden?(node)
-          end
-
-          # Whether the method `call` runs may be an override: on `self`, or on a receiver whose value is not of
-          # exactly its class.
-          def link_overridden?(call)
-            receiver = call.receiver
-            if receiver.nil? || receiver.is_a?(Prism::SelfNode)
-              type = @index[call].self_type
-            else
-              type = @index[receiver].type_of(receiver)
-              return false if exact?(receiver, type)
-            end
-            classes_of(type).any? do |class_name, side|
-              Answer::Overrides.overridable?(class_name, call.name, side, @scope)
-            end
-          end
-
-          def ivar_overridden?(node)
-            type = @index[node].self_type
-            classes_of(type).any? do |class_name, side|
-              side == :instance && Answer::Overrides.ivar_written_below?(class_name, node.name, @scope)
-            end
-          end
-
-          # The classes a type names, none for one that names none (which the receiver's own type refuses).
-          def classes_of(type)
-            return [] if type.nil?
-
-            (type.is_a?(Type::Union) ? type.members : [type]).filter_map { |member| class_of(member) }
-          end
-
-          # The values the local `node` reads was written with in the scope that declares it.
-          def local_writes(node)
-            binding = Reflection::LocalBinding.at(@root, node.location.start_offset)
-            return [] unless binding.is_a?(Reflection::LocalBinding)
-
-            binding.occurrences.filter_map do |occurrence|
-              occurrence.node.value if occurrence.role == :write && occurrence.node.respond_to?(:value)
-            end
           end
 
           # The node a receiver's value is read from: past every call with a receiver, to the local, constant,
@@ -306,32 +284,6 @@ module Rigor
           end
 
           def self_read?(node) = SELF_READS.include?(node.class) || (node.is_a?(Prism::CallNode) && node.receiver.nil?)
-
-          # Whether the receiver is a local that the scope declaring it widens: an occurrence of the local is the
-          # receiver of one of {WIDENING_CALLS}, the object of `class << x`, or the receiver of `def x.name`.
-          def widened_local?(node)
-            return false unless node.is_a?(Prism::LocalVariableReadNode)
-
-            binding = Reflection::LocalBinding.at(@root, node.location.start_offset)
-            return false unless binding.is_a?(Reflection::LocalBinding)
-
-            spellings = binding.occurrences.to_set(&:start_offset)
-            Source::NodeWalker.each(binding.scope_node) { |each| return true if widening?(each, spellings) }
-            false
-          end
-
-          def widening?(node, spellings)
-            case node
-            when Prism::CallNode then WIDENING_CALLS.include?(node.name) && spelled?(node.receiver, spellings)
-            when Prism::SingletonClassNode then spelled?(node.expression, spellings)
-            when Prism::DefNode then spelled?(node.receiver, spellings)
-            else false
-            end
-          end
-
-          def spelled?(node, spellings)
-            node.is_a?(Prism::LocalVariableReadNode) && spellings.include?(node.location.start_offset)
-          end
         end
         private_constant :Reading
       end

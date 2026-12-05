@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "definition_typed_witness"
+require_relative "definition_typed_review_fixtures"
 require_relative "definition_witness_fixtures"
 
 # The fixtures of `spec/integration/definition_typed_witness_spec.rb` (#143 S4, issue #3564): one call each, with the
@@ -12,7 +13,7 @@ module DefinitionTypedWitnessFixtures
   def self.fixture(...) = DefinitionTypedWitness.fixture(...)
 
   # The fixtures, each with the methods Ruby enters from its call as the truth.
-  ALL = [
+  CORE = [
     fixture("typed_local", "greet", "R.new.run", :holds, <<~RUBY),
       class C; def greet = :c; end
       class R
@@ -36,8 +37,10 @@ module DefinitionTypedWitnessFixtures
         def run = (ENV["Q"] ? C.new : D.new).greet
       end
     RUBY
-    # `ty` — the union's other member has no definer of the name, so Ruby calls its `method_missing`.
-    fixture("ty", "greet", "R.new.run", :holds, <<~RUBY),
+    # `ty` — the union's other member has no definer of the name, so Ruby calls its `method_missing`. Fix round 1 of
+    # #3701: the answer is no `method_missing` (a subclass's or a gem's may stand ahead), and the union drops no
+    # member, so it refuses.
+    fixture("ty", "greet", "R.new.run", :no_definer, <<~RUBY),
       class Real; def greet = :real; end
       class Ghost
         def method_missing(name, *) = name == :greet ? :ghost : super
@@ -181,9 +184,9 @@ module DefinitionTypedWitnessFixtures
         end
       end
     RUBY
-    # `ty2` — the extension happens in another method, which returns the object: the typer reads it as a `C`, and
-    # the object-extension taint lists the extending module beside `C#greet`.
-    fixture("ty2_extend", "greet", "R.new.go", :holds, <<~RUBY),
+    # `ty2` — the extension happens in another method, which returns the object: the receiver is that method's
+    # value, which the typer reads from its `def` alone.
+    fixture("ty2_extend", "greet", "R.new.go", :opaque_receiver, <<~RUBY),
       module Loud; def greet = :loud; end
       class C; def greet = :c; end
       class Runner; def run(x) = x.extend(Loud); end
@@ -215,4 +218,6 @@ module DefinitionTypedWitnessFixtures
       end
     RUBY
   ].freeze
+
+  ALL = (CORE + DefinitionTypedReviewFixtures::F2 + DefinitionTypedReviewFixtures::REVIEW).freeze
 end

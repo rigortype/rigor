@@ -346,7 +346,7 @@ module Rigor
         SingletonHookDecline.decline?(scope, chain, name, 0, [last]) ? :singleton_hook : nil
       end
 
-      private_class_method :walk, :removes?, :dynamic?, :surface_taints, :unrecorded_name?, :dynamic_chain?,
+      private_class_method :walk, :removes?, :surface_taints, :unrecorded_name?, :dynamic_chain?,
                            :foreign_dynamic?, :foreign_owner?, :foreign_singleton?, :opaque_chain?,
                            :hook_on_chain?, :defines_hook?, :off_chain_modules, :object_extended,
                            :object_extended_buckets, :recording_modules,

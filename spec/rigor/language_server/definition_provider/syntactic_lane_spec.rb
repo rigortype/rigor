@@ -315,12 +315,13 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
                             "puts((B.new.run rescue $!.class))\n")).to eq("NameError\n")
     end
 
-    # #143 S4 — the name is a closed absence on the proxy's chain, so Ruby calls its `method_missing`.
-    it "answers no Object def for a call a BasicObject proxy forwards through method_missing, but the proxy's own" do
+    # #143 S4 fix round 1 — a name with no definer is never answered with the `method_missing` Ruby calls instead:
+    # a subclass's, or a gem's, may stand there.
+    it "answers no Object def for a call a BasicObject proxy forwards through method_missing, and refuses" do
       files = { "a.rb" => "class Proxy < BasicObject\n  def method_missing(n, *a) = 1\n  def run = greet\nend\n",
                 "b.rb" => "class Object\n  def greet = :object\nend\n" }
 
-      expect(ask(files, "greet")).to eq(["a.rb:2"])
+      expect(ask(files, "greet")).to eq(:no_definer)
     end
 
     it "still answers the class's own def, and the tail for its class object and for a module" do
@@ -330,9 +331,9 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
         .to eq(["a.rb:2"])
       expect(ask({ "a.rb" => "class B < BasicObject\n  def self.run = greet\nend\n" }.merge(top), "greet"))
         .to eq(["b.rb:1"])
-      # A module the tables mix into no class answers for whichever class includes it (#3564): `unknown_self`.
+      # A module's instance side answers for whatever includes it, which the tables need not hold (#3564).
       expect(ask({ "a.rb" => "module M\n  def run = greet\nend\nclass C\n  include M\nend\n" }.merge(top), "greet"))
-        .to eq(["b.rb:1"])
+        .to eq(:unknown_self)
     end
   end
 
@@ -350,30 +351,49 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       expect(ask(source, "make", nth: 0)).to eq(["a.rb:5", "a.rb:9"])
     end
 
-    it "lists what an includer or an extender defines ahead of a module" do
+    it "lists what an includer defines ahead of a module that extends itself, and refuses for any other module" do
       included = "module Helper\n  def greet = 1\n  def run = greet\nend\nclass View\n  include Helper\n  " \
                  "def greet = 2\nend\n"
-      extended = "module Macros\n  def greet = 1\n  def run = greet\nend\nclass Model\n  extend Macros\n  " \
-                 "def self.greet = 2\nend\n"
+      own = "module Helper\n  extend self\n  def greet = 1\n  def run = greet\nend\nclass View\n  include Helper\n  " \
+            "def greet = 2\nend\n"
+      function = "module Helper\n  module_function\n  def greet = 1\n  def run = greet\nend\n"
 
-      expect(ask(included, "greet", nth: 1)).to eq(["a.rb:2", "a.rb:7"])
-      expect(ask("#{extended}class Plain\n  include Macros\nend\n", "greet", nth: 1)).to eq(["a.rb:2", "a.rb:7"])
-      # An extender alone does not close the set: the tables read an `include` in a class macro's body as the
-      # macro module's own, which puts the included module on its extenders' class objects (F-11 on Redmine).
-      expect(ask(extended, "greet", nth: 1)).to eq(:unknown_self)
+      expect(ask(included, "greet", nth: 1)).to eq(:unknown_self)
+      expect(ask(own, "greet", nth: 1)).to eq(["a.rb:3", "a.rb:8"])
+      expect(ask(function, "greet", nth: 1)).to eq(["a.rb:3"])
     end
 
-    it "refuses as unknown_self where the module, or a module holding it, is mixed into nothing the tables name" do
+    # The coordinator's ruling in fix round 1 of #3701: a module's instance side runs on whatever includes it, and
+    # the tables need not hold that class (a Rails helper, a concern a test class includes, a module mixed into a
+    # gem's class or into `Object`).
+    it "refuses as unknown_self in a module's instance method, whichever classes the tables say include it" do
       lone = "module Helper\n  def greet = 1\n  def run = greet\nend\n"
-      through_a_module = "#{lone}module Outer\n  include Helper\nend\n"
-      unrecorded = "#{lone}class View\nend\n[View].each { |k| k.include(Helper) }\n"
+      included = "#{lone}class C\n  include Helper\nend\n"
+      extended = "#{lone}class C\n  extend Helper\nend\n"
+      gem_class = "#{lone}class Object\n  include Helper\nend\n"
 
-      # A class includes it, but so does a module nothing the tables name includes in turn.
-      beside = "#{through_a_module}class C\n  include Helper\nend\n"
-
-      expect([lone, through_a_module, unrecorded, beside].map { |source| ask(source, "greet", nth: 1) })
+      expect([lone, included, extended, gem_class].map { |source| ask(source, "greet", nth: 1) })
         .to all(eq(:unknown_self))
-      expect(ask("#{through_a_module}class C\n  include Outer\nend\n", "greet", nth: 1)).to eq(["a.rb:2"])
+    end
+
+    it "refuses as site_unrecoverable where a subclass defines names no table reads" do
+      source = "class Base\n  def greet = 1\n  def run = greet\nend\nclass Sub < Base\n  " \
+               "%i[greet].each { |n| define_method(n) { 2 } }\nend\n"
+
+      expect(ask(source, "greet", nth: 1)).to eq(:site_unrecoverable)
+      expect(ask(source.sub("%i[greet].each { |n| define_method(n) { 2 } }", "def other = 2"), "greet", nth: 1))
+        .to eq(["a.rb:2"])
+    end
+
+    it "refuses as unknown_self where a file the fold does not read spells the name and the class" do
+      source = "class Base\n  def greet = 1\n  def run = greet\nend\n"
+      test = "class FakeBase < Base\n  def greet = 2\nend\n"
+      unrelated = "class Other\n  def greet = 2\nend\n"
+
+      in_lib = ->(other) { ask({ "lib/a.rb" => source, "test/a_test.rb" => other }, "greet", nth: 1, paths: ["lib"]) }
+
+      expect(in_lib.call(test)).to eq(:unknown_self)
+      expect(in_lib.call(unrelated)).to eq(["lib/a.rb:2"])
     end
   end
 

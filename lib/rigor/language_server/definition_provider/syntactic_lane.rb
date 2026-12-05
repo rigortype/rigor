@@ -4,6 +4,7 @@ require "digest"
 
 require_relative "files"
 require_relative "target"
+require_relative "outside_texts"
 require_relative "../../reflection/definition_answer"
 require_relative "../../analysis/check_rules/lexical_method_sites"
 require_relative "../../analysis/check_rules/receiver_predicates"
@@ -117,8 +118,17 @@ module Rigor
           sides = Answer.self_sides(key.owner, key.sides, scope: scope)
           refined = self.class.refinement_test(@root, target.node, scope)
           own = Answer.for_method(key.owner, name, sides, scope: scope, sites: sites, refined: refined)
-          # `self` may be an instance of a subclass or includer of the `def`'s owner.
-          Answer.with_descendants(own, key.owner, name, sides, scope: scope, sites: sites, open: :unknown_self)
+          # `self` may be an instance of a subclass or includer of the `def`'s owner, a test file's among them.
+          found = Answer.with_descendants(own, key.owner, name, sides, scope: scope, sites: sites, open: :unknown_self)
+          return found if found.refused?
+
+          holders = Answer.holder_names(key.owner, sides, scope: scope)
+          outside.mentions?(name, holders) ? Answer.refusal(:unknown_self) : found
+        end
+
+        def outside
+          @outside ||= OutsideTexts.new(configuration: @project_context.configuration, files: @files,
+                                        fold_paths: view.fold.bundles.keys)
         end
 
         def view = (@view ||= @project_context.fold_view_for(path: @path, bytes: @entry.bytes))

@@ -106,6 +106,12 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
       expect(groups("(?'n'a)(b)(c)")).to eq([1])
     end
 
+    it "drops a group inside a negative lookahead or an absence group, which a match never sets (#3735)" do
+      expect(groups("(?!(a))b")).to eq([])
+      expect(groups("(?!x)(b)")).to eq([1])
+      expect(groups("(?~(a))b")).to eq([])
+    end
+
     it "does not take a plain group for a named one because of a `'` or `<` after its first character" do
       expect(groups("(a')(b)")).to eq([1, 2])
       expect(groups("(a<b)(c)")).to eq([1, 2])
@@ -124,6 +130,42 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
       expect(groups("(a)\\")).to eq([1])
       expect(groups("[")).to eq([])
       expect(groups("[^")).to eq([])
+    end
+  end
+
+  describe ".unconditional_capture_names (#3735)" do
+    def names(source) = described_class.unconditional_capture_names(source).to_a.sort
+
+    it "names the named groups every match sets, with either spelling" do
+      expect(names("(?<a>x)?(?<b>y)")).to eq(["b"])
+      expect(names("(?'a'x)(?'b'y)?")).to eq(["a"])
+      expect(names("(?<a>x)|(?<b>y)")).to eq([])
+    end
+
+    it "vouches for a name written twice when one of its groups is unconditional" do
+      expect(names("(?<a>x)(?<a>y)?")).to eq(["a"])
+      expect(names("(?<a>x)?(?<a>y)?")).to eq([])
+    end
+
+    it "names nothing for a pattern without a named group" do
+      expect(names("(a)(b)")).to eq([])
+    end
+  end
+
+  describe ".match_call_facts (#3735)" do
+    def facts(source) = described_class.match_call_facts(Prism.parse(source).value.statements.body.first, at("nil").last)
+
+    it "records the groups a `match` with a literal pattern sets on every match" do
+      expect(facts('"y".match(/(x)?(y)/)')).to eq(%i[match_groups_known match_group:2])
+      expect(facts('/(?<a>x)(?<b>y)?/.match("y")')).to eq(%i[match_groups_known match_group:1 match_group:<a>])
+    end
+
+    it "records nothing for a pattern it cannot read, a block, a receiver that is not a String, or another call" do
+      expect(facts('"y".match(/(x)/x)')).to be_nil
+      expect(facts('"y".match(/(x)/) { 1 }')).to be_nil
+      expect(facts("1.match(/(x)/)")).to be_nil
+      expect(facts('"y".match?(/(x)/)')).to be_nil
+      expect(facts('"y".match("(x)")')).to be_nil
     end
   end
 
@@ -149,6 +191,15 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
       pair = described_class.regex_match_predicate_scopes(scope, Set.new)
 
       expect(globals(pair, %i[$~ $1 $+])).to eq([["MatchData", :unbound, :unbound], ["nil", :unbound, :unbound]])
+    end
+
+    it "binds the slot of each vouched-for group name on both edges (#3735)" do
+      slot = described_class.named_group_global("b")
+      pair = described_class.regex_match_predicate_scopes(scope, Set[2], Set["b"])
+
+      expect(globals(pair, [slot, described_class.named_group_global("a")]))
+        .to eq([["String", :unbound], ["nil", :unbound]])
+      expect(pair.first.forget_match_globals.global(slot)).to be_nil
     end
 
     it "forgets the globals an earlier match bound, on both edges" do

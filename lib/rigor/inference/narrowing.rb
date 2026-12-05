@@ -624,13 +624,15 @@ module Rigor
         regexes = conditions.grep(Prism::RegularExpressionNode)
         return scope if regexes.empty?
 
-        unconditional =
+        unconditional, names =
           if regexes.size == 1
-            RegexMatch.unconditional_capture_groups(regexes.first.unescaped)
+            source = regexes.first.unescaped
+            groups = RegexMatch.unconditional_capture_groups(source)
+            [groups, RegexMatch.unconditional_capture_names(source, groups)]
           else
-            Set.new
+            [Set.new, Set.new]
           end
-        truthy, falsey = RegexMatch.regex_match_predicate_scopes(scope, unconditional)
+        truthy, falsey = RegexMatch.regex_match_predicate_scopes(scope, unconditional, names)
         return truthy if regexes.size == conditions.size
 
         empty_truthy, empty_falsey = RegexMatch.regex_match_predicate_scopes(scope, Set.new)
@@ -831,13 +833,16 @@ module Rigor
         # join after `if v; …; end` with no `else` lost the mark on both arms and read `v` as nil-free, although
         # a miss reaches that join through the implicit else. The truthy edge proves the value non-nil, so it
         # keeps dropping the mark.
+        #
+        # Issue #3735 — the truthy edge keeps the groups a `m = str.match(re)` binding records
+        # ({RegexMatch.carry_match_facts}): `m[1] if m` reads the match the write made.
         def local_truthiness_edges(name, scope)
           current = scope.local(name)
           return nil if current.nil?
 
           falsey = scope.with_local(name, narrow_falsey(current))
           [
-            scope.with_local(name, narrow_truthy(current)),
+            RegexMatch.carry_match_facts(scope, scope.with_local(name, narrow_truthy(current)), name),
             OptimisticOrigin.carry_local_mark(scope, falsey, name, nil)
           ]
         end

@@ -1602,6 +1602,20 @@ RSpec.describe "Rigor type construction (integration)" do
     end
   end
 
+  describe "fixtures/match_data_group_reads.rb — `MatchData#[]` reads one group as its pattern sets it (#3735)" do
+    let(:harness) { harness_for("match_data_group_reads") }
+
+    it "types an unconditional group String and any other group String?, and keeps RBS's answer elsewhere" do
+      mismatches = harness.errors.select { |d| d.message.start_with?("assert_type ") }
+      expect(mismatches).to be_empty
+    end
+
+    it "reports a nil receiver only on the unguarded optional group" do
+      nil_receivers = harness.diagnostics.select { |d| d.rule == "call.possible-nil-receiver" }
+      expect(nil_receivers.map(&:line)).to eq(marked_lines(harness, "# GENUINE-NIL"))
+    end
+  end
+
   describe "fixtures/regex_global_file_frame.rb — the file's top level is a frame of its own (#1358)" do
     let(:harness) { harness_for("regex_global_file_frame") }
 

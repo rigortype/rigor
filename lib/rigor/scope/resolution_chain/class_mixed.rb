@@ -116,7 +116,8 @@ module Rigor
         # or a mixin hook ({DiscoveryIndex::MIXIN_HOOK_NAMES}) on its singleton, however it is defined (`def
         # self.included`, `def Loud.included`, `define_singleton_method(:included) { … }`, a `def` in a
         # `singleton_class.class_eval` block, or the instance `included` of a module it extends), as the singleton
-        # tables answer it. Memoised per entry in the flavor's bucket.
+        # tables answer it or, for a hook defined from outside the module's body, as its own bucket's `[:singleton,
+        # hook]` or object-singleton entry records it. Memoised per entry in the flavor's bucket.
         def every_name?(scope, flavor, owner)
           memo = (ResolutionChain.send(:flavor_bucket, scope.discovery, flavor)[:class_mixed_every] ||= {})
           memo.fetch(owner) { memo[owner] = read_every(scope, owner, scope.discovered_parameter_envelopes[owner]) }
@@ -126,7 +127,11 @@ module Rigor
           return true if bucket&.each_key&.any? { |key| key.is_a?(Array) && EVERY_KINDS.include?(key.first) }
           return true if !bucket.nil? && open_surface?(bucket)
 
-          DiscoveryIndex::MIXIN_HOOK_NAMES.any? { |hook| scope.discovered_method?(owner, hook, :singleton) }
+          DiscoveryIndex::MIXIN_HOOK_NAMES.any? do |hook|
+            scope.discovered_method?(owner, hook, :singleton) ||
+              (!bucket.nil? && (bucket.key?([:singleton, hook]) ||
+                                bucket.key?([DiscoveryIndex::ENVELOPE_OBJECT_SINGLETON_KIND, hook])))
+          end
         end
 
         def open_surface?(bucket)

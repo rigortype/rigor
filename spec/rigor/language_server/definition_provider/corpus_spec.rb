@@ -54,6 +54,12 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Corpus do
       end).to eq([true, true, true, true])
     end
 
+    it "joins a class that includes a holder module" do
+      write("test/a_test.rb", "class FakeView\n  include Helper\n  def page_title = 2\nend\n")
+
+      expect([corpus.open?(:page_title, ["Helper"]), corpus.open?(:page_title, ["Other"])]).to eq([true, false])
+    end
+
     it "opens on a module a joined class mixes in that no outside file declares" do
       write("test/a_test.rb", "class Fake < Tag\n  include ProjectHelpers\nend\n")
 
@@ -113,6 +119,15 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::Corpus do
 
       expect(corpus(fold: [fold]).wild?(scope)).to be(false)
       File.write(fold, "L = Outer::Loud\nclass C\n  include L\nend\n")
+      expect(corpus(fold: [fold]).wild?(scope)).to be(true)
+    end
+
+    it "reads a module another file declares under any nesting, and an unknown one at another file's top level" do
+      write("test/loud.rb", "module Outer\n  module Loud\n  end\nend\n")
+      fold = write("lib/a.rb", "class C\n  include Loud\nend\n")
+
+      expect(corpus(fold: [fold]).wild?(scope)).to be(false)
+      write("test/test_helper.rb", "include SomeGem::Helpers\n")
       expect(corpus(fold: [fold]).wild?(scope)).to be(true)
     end
 

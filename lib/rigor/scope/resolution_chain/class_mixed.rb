@@ -41,17 +41,21 @@ module Rigor
 
         module_function
 
-        # A linearisation (`Builder#lin_for`'s `[entries, starts, classes, forks, marks, retro_ok]`) with the {.mark}
-        # among its marks.
-        def marked(lin, scope, bucket)
-          mixed = mark(scope, bucket)
+        # A linearisation (`Builder#lin_for`'s `[entries, starts, classes, forks, marks, retro_ok]`) on `side` with the
+        # {.mark} among its marks.
+        def marked(lin, scope, bucket, side)
+          mixed = mark(scope, bucket, side)
           return lin if mixed.nil?
 
           lin.dup.tap { |copy| copy[4] = (copy[4] | [mixed]).freeze }
         end
 
-        # The {Mark}, one per discovery index and flavor, or nil when nothing is listed.
-        def mark(scope, bucket) = bucket.fetch(:class_mixed) { bucket[:class_mixed] = build(scope) }
+        # The {Mark}, one per discovery index, flavor and side, or nil when nothing is listed.
+        def mark(scope, bucket, side)
+          singleton = side == :singleton
+          key = singleton ? :class_mixed_singleton : :class_mixed
+          bucket.fetch(key) { bucket[key] = build(scope, singleton) }
+        end
 
         # Whether the `:class_mixed` mark on `chain` is not discharged for `name`: a reader that walks the chain itself
         # rather than settling it (the class-side typing read, `CallLadder::ProjectSingleton`) asks this. It files the
@@ -157,11 +161,14 @@ module Rigor
           unknown
         end
 
-        def build(scope)
+        # A singleton-side chain also lists a module mixed into a singleton class
+        # ({DiscoveryIndex::ENVELOPE_CLASS_MIXED_SINGLETON_MARK}); an instance-side chain does not.
+        def build(scope, singleton)
           envelopes = scope.discovered_parameter_envelopes
           listed = []
           envelopes.each do |owner, entries|
-            next unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK) || aliased_via?(envelopes, entries)
+            next unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK) || aliased_via?(envelopes, entries) ||
+                        (singleton && entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_SINGLETON_MARK))
             next unless entries.key?(DiscoveryIndex::ENVELOPE_MODULE_MARK) || rbs_module?(scope, owner)
 
             listed << owner

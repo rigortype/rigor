@@ -256,6 +256,10 @@ module Rigor
       # lists the marked names the project declares as modules (`ResolutionChain::ClassMixed`), so a read of a name one
       # of them may answer declines.
       ENVELOPE_CLASS_MIXED_MARK = :"<class-mixed>"
+      # Issue #3581 — the same on a receiver that is a singleton class (`x.singleton_class.prepend(Loud)`): it reaches
+      # the object's singleton, a class's class side at most, so only singleton-side chains list the module. The
+      # object's own reads are the object-extended mark's.
+      ENVELOPE_CLASS_MIXED_SINGLETON_MARK = :"<class-mixed-singleton>"
       # Issue #3581 — `[ENVELOPE_CLASS_MIXED_VIA_KIND, "K"]` on a module: an `include` or `prepend` on the constant
       # receiver `K` mixes it in. `ResolutionChain::ClassMixed` lists the module when `K` carries
       # {ENVELOPE_CONSTANT_ALIAS_MARK} (`K = Page; K.prepend(Loud)`).

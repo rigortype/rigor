@@ -47,6 +47,8 @@ object-singleton entries, and four cold rows and three `--incremental` rows now 
 The mark is written for an `include` or `prepend` (or its `send` spelling), in a method body or outside one:
 
 - on a receiver that is neither a constant nor lexical `self`;
+- on a receiver that is a singleton class (`x.singleton_class.prepend(Loud)`), for singleton-side chains only: such
+  a mixin never reaches an instance chain (#1740's arity fixture keeps reporting);
 - on a constant receiver whose write may bind another class: a constant reference, a `const_get`-family call or a
   branch holding one (`K = Page; K.prepend(Loud)`). No resolution places the module on the aliased class.
 
@@ -69,6 +71,9 @@ The cost evidence is `tool/typing_census.rb` on the corpora that have the shape;
 - yard keeps every typed call (0 lost);
 - pycall loses 102 typed calls over 20 pairs, every typed user-method call: `extend_object`'s
   `cls.include PyObjectWrapper` lists `PyObjectWrapper`, whose closure holds mixin hooks and string `class_eval`s;
+- `extended_hook_instance_taint_spec`'s `def self.setup(base) = base.include(Y)` row now declines `K.new.greet("bob")`:
+  a mixin on a method parameter outside a hook is the `def wire(k)` shape, and Ruby answers `Y#greet` once
+  `ClassMethods.setup(K)` runs;
 - tdiary-core loses 52 typed calls over 13 pairs, those its `klass.send(:include, BaseDiary)` loop over every style
   class reaches.
 

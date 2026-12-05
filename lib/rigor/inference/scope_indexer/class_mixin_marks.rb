@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "mixin_effects"
 require_relative "../../scope/discovery_index"
+require_relative "../../source/constant_path"
 
 module Rigor
   module Inference
@@ -59,7 +60,7 @@ module Rigor
           if constant?(receiver)
             record_via(receiver, arguments, qualified_prefix, tables)
           elsif ObjectExtensionMarks.receiver?(receiver) && !fresh_local?(receiver, enclosing_scope(tables.root, node))
-            record_mixed(arguments, qualified_prefix, tables)
+            record_mixed(arguments, qualified_prefix, tables, receiver)
           end
         end
 
@@ -74,7 +75,7 @@ module Rigor
           return unless ObjectExtensionMarks.receiver?(receiver)
           return if hook_parameter?(def_node, side, receiver) || fresh_local?(receiver, def_node)
 
-          record_mixed(arguments, qualified_prefix, tables)
+          record_mixed(arguments, qualified_prefix, tables, receiver)
         end
 
         # A constant write whose value may be another class or module ({.alias_value?}) marks each name it can denote
@@ -106,10 +107,14 @@ module Rigor
           end
         end
 
-        def record_mixed(arguments, qualified_prefix, tables)
-          each_module_name(arguments, qualified_prefix) do |name|
-            ScopeIndexer.record_surface_mark(tables, name, Scope::DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK)
-          end
+        # A receiver that is a singleton class reaches singleton-side chains only, so it takes the singleton mark.
+        def record_mixed(arguments, qualified_prefix, tables, receiver)
+          mark = if ScopeIndexer.singleton_class_of_receiver?(receiver)
+                   Scope::DiscoveryIndex::ENVELOPE_CLASS_MIXED_SINGLETON_MARK
+                 else
+                   Scope::DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK
+                 end
+          each_module_name(arguments, qualified_prefix) { |name| ScopeIndexer.record_surface_mark(tables, name, mark) }
         end
 
         def record_via(receiver, arguments, qualified_prefix, tables)

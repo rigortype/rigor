@@ -1,1 +1,1 @@
-- **[cli]** `rigor docs` now prints a bundled page asked for by its file name, such as `rigor docs UPGRADE.md`, instead of saying it is not packaged. ([#3709](https://github.com/rigortype/rigor/issues/3709))
+- **[cli]** `rigor docs` now prints a bundled page asked for by its file name, such as `rigor docs UPGRADE.md`, instead of saying it is not packaged. ([#3713](https://github.com/rigortype/rigor/pull/3713))

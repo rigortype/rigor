@@ -69,6 +69,10 @@ RSpec.describe Rigor::Inference::ScopeIndexer::MixinConstantArguments do
       expect(includes("class C\n  H = Polite\n  include H\nend\nC.const_set(:H, Loud)\n")).to eq("C" => ["H"])
     end
 
+    it "still rewrites beside a reflective call that names another method" do
+      expect(includes("class C\n  H = Polite\n  include H\nend\nC.send(:puts, :H)\n")).to eq("C" => ["Polite"])
+    end
+
     it "keeps every name when a `remove_const` names its constant by a value" do
       expect(includes("class C\n  H = Polite\n  include H\nend\nC.send(:remove_const, name)\n")).to eq("C" => ["H"])
     end

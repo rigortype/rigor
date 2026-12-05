@@ -2,6 +2,7 @@
 
 require_relative "../../type"
 require_relative "../refined_dispatch"
+require_relative "../unknown_store_widening"
 
 module Rigor
   module Inference
@@ -27,7 +28,7 @@ module Rigor
         # replaces (a refined `String#upcase` must not fold, a refined `map` must not fold per element, a top-level
         # `def` must not bind ahead of a refinement of `Object`, a plugin models the class's own method). An unreadable
         # body, or a list that may hold any refinement, answers `Dynamic[top]`, never the replaced method's signature.
-        # A union receiver is decided per member; `Dynamic[top]` and a call no refinement wins fall through. A
+        # A union receiver is decided per member; a `Dynamic` and a call no refinement wins fall through. A
         # class object walks its own lookup (issue #1752): under `refine(Object) { def oo = :o }` a refinement that wins
         # `Integer.oo` answers `Dynamic[top]` ({.refined_class_object_result}). A call site no refinement is in effect
         # at answers nil at once and records nothing: its answer cannot change without an edit to its own file.
@@ -115,7 +116,7 @@ module Rigor
         end
 
         # Does `receiver` (or a member of a union) have a lookup the refined arm answers for: an instance of a class,
-        # or a class object (issue #1752), not `Dynamic[top]`?
+        # or a class object (issue #1752), not a `Dynamic` but the floor's gradual carrier?
         def refined_receiver?(receiver)
           members = receiver.is_a?(Type::Union) ? receiver.members : [receiver]
           members.any? { |member| member.is_a?(Type::Singleton) || !refined_receiver_class_name(member).nil? }
@@ -188,13 +189,14 @@ module Rigor
         end
 
         # The class an instance-side receiver is an instance of, or nil for one this instance walk does not answer: a
-        # class object (it walks its own lookup, {.refined_class_object_result}), `Dynamic[top]`, `top`, or a shape
-        # with no class. A gradual receiver is read by its static facet, as the core signatures read it: ADR-135's
-        # mutable-value floor leaves a literal String `Dynamic[String]`, and falling through there typed a refined
-        # `to_s` by `String#to_s`.
+        # class object (it walks its own lookup, {.refined_class_object_result}), `top`, a shape with no class, or a
+        # `Dynamic` other than the carrier ADR-135's mutable-value floor leaves. That floor makes a literal String
+        # `Dynamic[String]`, and falling through there typed a refined `to_s` by `String#to_s`; so a gradual Array,
+        # Hash or String is read by its class ({UnknownStoreWidening.carrier_class}). Any other `Dynamic` falls
+        # through, as before: `self.class` reads `Dynamic[Class]`, whose class object may answer the name itself.
         def refined_receiver_class_name(receiver)
           case receiver
-          when Type::Dynamic then refined_receiver_class_name(receiver.static_facet)
+          when Type::Dynamic then UnknownStoreWidening.carrier_class(receiver.static_facet)
           when Type::Nominal, Type::StructInstance, Type::DataInstance then receiver.class_name
           when Type::Constant then receiver.value.class.name
           when Type::Tuple then "Array"

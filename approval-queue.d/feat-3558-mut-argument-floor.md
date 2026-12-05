@@ -66,8 +66,10 @@ event-kinds table in the internal spec; the slice's brief asked for the argument
 - **A gradual receiver of a refined call (CI round).** `CallLadder::Refined` let any `Dynamic` receiver fall
   through, and the floor now leaves a literal String `Dynamic[String]`: a refined call floors its receiver
   (#3653), so the next refined call on it read the replaced core method (`to_s` typed `String` where the refine
-  body answers a Symbol). Taken: a gradual receiver is walked by its static facet, as the core signatures read
-  it; `Dynamic[top]` still answers nothing. `inference-engine.md` says so.
+  body answers a Symbol). Taken: the gradual Array, Hash or String the floor leaves is walked by its class, as the
+  core signatures read it; any other `Dynamic` falls through as before. The first form walked every `Dynamic` by
+  its facet, and `self.class` (`Dynamic[Class]`) then took a refinement of `Class` ahead of the class object's own
+  method. `inference-engine.md` says so.
 - **Probes.** `dump_type(a)` and `assert_type(t, a)` are no use of `a`, as in M1's prototype. Without it every
   probe in a spec floors what it probes.
 - **The frozen proof.** ADR-135 WD5 holds *frozen* as a grant in the `Scope`. Taken: read it off the frame at the
@@ -86,11 +88,15 @@ event-kinds table in the internal spec; the slice's brief asked for the argument
 - **A refinement the call establishes.** An assertion signature (`%a{rigor:v1:assert value is
   non-empty-string}`) narrows its argument when the call returns. The statement pass would floor that
   refinement at the call that made it. Taken: a refinement that was not on the local when the statement was
-  entered is kept; it floors at the next hand-off. A literal is kept on the same terms unless the statement
-  writes the local (`a = [o.keep(a).size, 2]` floors): the CI round found the first form, which floored every
-  literal, undoing the rigor-rspec plugin's `expect(x).to eq("a")` narrowing, since `expect(x)` hands `x` on. The
-  cost: a modelled mutation and an unmodelled hand-off of one local in one statement that leave a refinement or a
-  literal behind keep it.
+  entered is kept; it floors at the next hand-off. A literal is kept only where it was narrowed after the hand-off
+  returned: it floors where the statement writes the local (`a = [o.keep(a).size, 2]`), where the hand-off is in
+  a block, and where the statement reads the local before the hand-off returns other than as its own argument
+  (`return unless x == "a" && [o.keep(x)]`). The CI round found the first form, which floored every literal,
+  undoing the rigor-rspec plugin's `expect(x).to eq("a")` narrowing, since `expect(x)` hands `x` on; the review of
+  that round found its first fix keeping a literal read ahead of a nested hand-off. The reviewer's cut (the
+  statement a call, the hand-off in its receiver chain or arguments) floored `return unless [o.keep(x)] &&
+  x == "a"` too, where `"a"` holds, so the cut is read by order instead. The cost: a modelled mutation and an
+  unmodelled hand-off of one local in one statement that leave a refinement or a literal behind keep it.
 - **Where the proof is read.** At the argument hand-off only. The receiver call, `yield`, frame access and the
   callee census floor a frozen local as before, so no floor a seam applies today is removed (WD11's condition).
 - **Scope.** Taken: the bare local as a positional argument, a keyword value, a splat or a block-pass of a call,

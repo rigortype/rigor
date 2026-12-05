@@ -34,7 +34,8 @@ module Rigor
     #   A tuple or hash shape handed on as a splat (`*a`, `**h`) is copied by the call, so it floors the same way.
     #   A refinement the statement itself puts on the local (an assertion signature's
     #   `value is non-empty-string`, the literal `expect(x).to eq("a")` narrows `x` to) is what a call established on
-    #   return, and is kept, unless the statement writes the local;
+    #   return, and is kept, unless the statement writes the local, reads it ahead of the hand-off or hands it on in
+    #   a block;
     # - **a receiver call nothing models** ({.receiver_floor}): the receiver is a local, the call is written plainly,
     #   through a literal `send` / `public_send` / `__send__` (`a.send(:frob!)`), or as an attribute write
     #   (`a.zz += 1`, `a.zz ||= 1`, `a.zz, b = 1, 2`), and the selector is

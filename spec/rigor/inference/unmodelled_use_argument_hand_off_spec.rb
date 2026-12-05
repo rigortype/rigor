@@ -862,6 +862,49 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
       RBS
     end
 
+    # `keep` appends to its argument. Each statement narrows `x` to `"a"`; the first three read it before the hand-off
+    # returns, the control only after. The last hands it on in a block, which may run after the narrowing: `each` has
+    # run by then, so its floor is the precision a block hand-off gives up.
+    let(:nested_hand_offs) do
+      <<~RUBY
+        class O
+          def keep(x) = (x << "b"; true)
+        end
+
+        class K
+          def and_operand(o, flag)
+            x = flag ? +"a" : +"c"
+            return unless x == "a" && [o.keep(x)]
+            puts "same" if x == "a"
+          end
+
+          def receiver_chain(o, flag)
+            x = flag ? +"a" : +"c"
+            return unless x == "a" && puts(o.keep(x)).nil?
+            puts "same" if x == "a"
+          end
+
+          def or_operand(o, flag)
+            x = flag ? +"a" : +"c"
+            return if x != "a" || [o.keep(x)].empty?
+            puts "same" if x == "a"
+          end
+
+          def control(o, flag)
+            x = flag ? +"a" : +"c"
+            return unless [o.keep(x)] && x == "a"
+            puts "same" if x == "a"
+          end
+
+          def in_block(o, flag)
+            x = flag ? +"a" : +"c"
+            return unless [1].each { o.keep(x) } && x == "a"
+            puts "same" if x == "a"
+          end
+        end
+      RUBY
+    end
+
     it "keeps what an assertion signature says of the argument on return" do
       expect(dumped_types(<<~RUBY, sig: sig)).to eq(%w[non-empty-string non-empty-string])
         def from_nominal
@@ -887,6 +930,13 @@ RSpec.describe Rigor::Inference::UnmodelledUse, type: :runner do
           dump_type(a)
         end
       RUBY
+    end
+
+    # A literal the statement narrowed the local to before the hand-off returned may be stale after it: `keep` made
+    # `x` `"ab"`. One read only after the hand-off holds, which the control's always-true condition shows.
+    it "floors a literal read ahead of the hand-off or handed on in a block, and keeps one narrowed after it" do
+      rules = analyze(files: { "code.rb" => nested_hand_offs }).diagnostics.reject { |d| d.severity == :info }
+      expect(rules.map { |d| [d.line, d.qualified_rule] }).to eq([[27, "flow.always-truthy-condition"]])
     end
 
     it "floors that refinement at the next hand-off, and a literal the statement leaves in place" do

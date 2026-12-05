@@ -54,7 +54,9 @@ module Rigor
 
         each_handed_local(arguments, block, nesting) do |name, copied|
           type = scope.local(name)
-          floored = hand_off_floor(type, before.local(name), copied) { writes_local?(statement, name) }
+          floored = hand_off_floor(type, before.local(name), copied) do
+            nesting.positive? || writes_local?(statement, name) || read_ahead?(statement, name, node, arguments, block)
+          end
           scope = floor_handed_local(scope, name, type, floored) unless floored.nil?
         end
         scope
@@ -113,12 +115,15 @@ module Rigor
 
       # The floor a hand-off would give a local of `type`, or nil when it would change nothing: the local holds no
       # content fact, is already at its floor, or holds a refinement the statement itself put there. `held` is what
-      # the local held when the statement was entered; the block answers whether the statement writes the local.
+      # the local held when the statement was entered; the block answers whether a literal there must floor.
       #
       # A refinement that was not there before the statement is what a call of the statement established on return:
       # an assertion signature's `value is non-empty-string`, or the literal `expect(x).to eq("a")` narrows `x` to, a
-      # contract checked after the hand-off and not a fact the callee can have made stale. A literal the statement
-      # wrote is no such narrowing (`a = [o.keep(a).size, 2]`), and floors.
+      # contract checked after the hand-off and not a fact the callee can have made stale. A literal is kept only
+      # where it can have been narrowed after the hand-off returned: not where the statement writes the local
+      # (`a = [o.keep(a).size, 2]`), not where the hand-off is in a block, which may run again, and not where the
+      # statement reads the local before the hand-off returns other than as the hand-off's own argument
+      # (`x == "a" && [o.keep(x)]`, whose `"a"` the callee can have made stale).
       def hand_off_floor(type, held, copied)
         return nil if type.nil? || !AliasMutationFloor.literal_shape?(type)
         return nil if !type.equal?(held) && type != held && (!literal_member?(type) || !yield)
@@ -181,6 +186,43 @@ module Rigor
 
         loader = scope.environment.rbs_loader
         loader.nil? || !core_reader?(scope.type_of(receiver), sent_selector(node), scope, loader)
+      end
+
+      # Whether `statement` reads the local `name` before `hand_off` returns, other than as an argument `hand_off`
+      # itself is handed ({.argument_floor}'s `arguments` and `block`).
+      def read_ahead?(statement, name, hand_off, arguments, block)
+        own = []
+        each_handed_local_read(arguments, block) { |read| own << read if read.name == name }
+        read_before?(statement, name, hand_off.location.end_offset, own)
+      end
+
+      def read_before?(node, name, limit, own)
+        return false if node.location.start_offset >= limit
+        if node.instance_of?(Prism::LocalVariableReadNode) && node.name == name
+          return own.none? { |read| read.equal?(node) }
+        end
+
+        found = false
+        node.rigor_each_child { |child| found ||= read_before?(child, name, limit, own) }
+        found
+      end
+
+      # Yields each local read `arguments` and `block` hand on bare, as {.each_handed_local} reads them.
+      def each_handed_local_read(arguments, block)
+        nodes = []
+        arguments&.each do |argument|
+          case argument
+          when Prism::SplatNode then nodes << argument.expression
+          when Prism::KeywordHashNode
+            argument.elements.each do |element|
+              value = element.value
+              nodes << (value.instance_of?(Prism::ImplicitNode) ? value.value : value)
+            end
+          else nodes << argument
+          end
+        end
+        nodes << block.expression if block
+        nodes.each { |node| yield node if node.instance_of?(Prism::LocalVariableReadNode) }
       end
 
       # Whether `statement` writes the local `name` anywhere in it, a closure's body included.

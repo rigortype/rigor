@@ -71,6 +71,13 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     end
   end
 
+  it "reads the enclosing module as open when its own method prepends `self` to a parameter" do
+    source = "module Loud\n  def self.wire(k) = k.prepend(self)\nend\nLoud.wire(Page)\n" \
+             "puts 'fold' if Page.new.run == :loud\n"
+
+    expect(check(source)).to be_empty
+  end
+
   it "reads an included module's name as open where it shadows the superclass's" do
     source = "class Base\n  def greet = :base\nend\nclass Sub < Base\n  def run = greet\nend\n" \
              "k = Sub\nk.include(Loud)\nputs 'fold' if Sub.new.run == :loud\n"
@@ -99,6 +106,10 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     expect(check("items = []\nitems.prepend(Page)\nputs 'fold' if Page.new.run == :loud\n")).to eq([13])
   end
 
+  it "reads no class mixin from an `extend` of a local object" do
+    expect(check("o = Page.new\no.extend(Loud)\nputs 'fold' if Page.new.run == :loud\n")).to eq([13])
+  end
+
   it "leaves a mixin hook's call on its own parameter to the hook reading" do
     source = "module Hooked\n  def self.included(base) = base.prepend(Loud)\nend\n" \
              "puts 'fold' if Page.new.run == :loud\n"
@@ -117,6 +128,31 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
       [rows(diagnostics), warm]
     end
 
+    it "re-checks a reader in another file when the prepended name becomes a module" do
+      write("lib/page.rb", page.sub("module Loud\n  def greet = :loud\nend\n", ""))
+      write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
+      write("lib/wire.rb", "k = Page\nk.prepend(Loud)\n")
+      write("lib/loud.rb", "x = 1\n")
+      paths = %w[lib/loud.rb lib/page.rb lib/use.rb lib/wire.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/loud.rb", "module Loud\n  def greet = :loud\nend\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
+    it "re-checks a class-side reader in another file when a file gains the prepend" do
+      write("lib/page.rb", "#{page}class Page\n  def self.cm = :page\nend\nmodule Loud\n  def cm = :loud\nend\n")
+      write("lib/use.rb", "puts 'fold' if Page.cm == :loud\n")
+      write("lib/wire.rb", "x = 1\n")
+      paths = %w[lib/page.rb lib/use.rb lib/wire.rb]
+      expect(incremental_rows(paths)).to eq([[["lib/use.rb", 1]], false])
+
+      write("lib/wire.rb", "k = Page.singleton_class\nk.prepend(Loud)\n")
+      expect(incremental_rows(paths)).to eq([[], true])
+      expect(cold_rows).to eq([])
+    end
+
     it "re-checks a reader in another file when a file gains the prepend" do
       write("lib/page.rb", page)
       write("lib/use.rb", "puts 'fold' if Page.new.run == :loud\n")
@@ -127,6 +163,20 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
       write("lib/wire.rb", "k = Page\nk.prepend(Loud)\n")
       expect(incremental_rows(paths)).to eq([[], true])
       expect(cold_rows).to eq([])
+    end
+  end
+
+  describe "the chain's mark" do
+    def scope_for(source)
+      root = Prism.parse(source).value
+      Rigor::Inference::ScopeIndexer.index(root, default_scope: Rigor::Scope.empty)[root]
+    end
+
+    it "is no order mark, so a reader that does not decline keeps the chain's order" do
+      chain = Rigor::Scope::ResolutionChain.for(scope_for("#{page}k = Page\nk.prepend(Loud)\n"), "Page", :instance,
+                                                :methods)
+
+      expect([chain.class_mixed_mark&.listed, chain.unsettled?]).to eq([["::Loud"], false])
     end
   end
 end

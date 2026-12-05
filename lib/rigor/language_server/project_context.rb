@@ -15,6 +15,7 @@ require_relative "../config_audit"
 require_relative "../cache/file_digest"
 require_relative "position_index_cache"
 require_relative "corpus_cache"
+require_relative "world_epoch"
 
 module Rigor
   module LanguageServer
@@ -46,6 +47,10 @@ module Rigor
     #   reader rebuilds. Watched-file changes (`workspace/didChangeWatchedFiles`) and configuration refreshes
     #   (`workspace/didChangeConfiguration`) both trigger this — the next publish observes the new project
     #   state.
+    # - Every drop moves the world epoch ({WorldEpoch}), and so does a save round's reload of a configuration whose
+    #   content moved (#3731). A world field is built once per epoch, by its first reader, while later readers wait
+    #   (#3730); a build that started under an older epoch installs nothing, so a build that read the old
+    #   `.rigor.yml` cannot outlive the save round that dropped its world.
     # - The cache store is NOT invalidated on file change — it's content-addressed (digests over file
     #   contents), so stale entries naturally lose their key match. We DO keep a single Store instance across
     #   the session so the in-process memo serves repeat reads cheaply.
@@ -59,14 +64,15 @@ module Rigor
     class ProjectContext
       # ADR-134 I8 — every field {#reset_world} clears, mapped to the {WorldToken} member that moves when the field is
       # rebuilt, or to nil for a field no position request reads (the save round's incremental session). The
-      # feature and signature-name scans feed the environment's build and are cleared with it; the real paths and
-      # the bundles are functions of the configured paths and of the bytes at them. A field added to `reset_world`
+      # feature and signature-name scans feed the environment's build and are cleared with it, as is the cache store
+      # when a save round's reload moved the configuration (#3731); the real paths and the bundles are functions of
+      # the configured paths and of the bytes at them. A field added to `reset_world`
       # is added here with the member that covers it, or the position-index cache serves across its change.
       WORLD_FIELDS = {
         environment: :environment, environment_features: :environment, disk_feature_files: :environment,
         disk_sig_names: :environment, signatures: :environment, project_scan: :project_scan,
         discovery_paths: :files, discovery_real_paths: :files, discovery_bundles: :files,
-        incremental_session: nil, session_primed: nil, world_key: nil
+        incremental_session: nil, world_key: nil, cache_store: :environment
       }.freeze
 
       # What {#fold_view_for} answers: the seeded `scope` and the `fold` (tables, bundles, renames) it was seeded from.
@@ -86,23 +92,13 @@ module Rigor
       def initialize(configuration:, configuration_loader: nil)
         @configuration = configuration.for_editor
         @configuration_loader = configuration_loader
-        @world_key = nil
-        @signatures = nil
         @buffer_sources = {}
-        @disk_feature_files = nil
-        @disk_sig_names = nil
-        @environment_features = nil
         @generation = 0
-        @environment = nil
-        @cache_store = nil
-        @project_scan = nil
-        @incremental_session = nil
-        @session_primed = false
         @announced_config_warnings = Set.new
         @announce_lock = Mutex.new
         @world_watch = WorldWatch.new
-        @world_epoch = 0
-        @settled_epoch = 0
+        # Issue #3731 — the epoch every world field is built under. The fields start unbuilt (nil).
+        @world = WorldEpoch.new(world_fields)
         @positions = PositionIndexCache.new(fold_view: method(:fold_view_for))
         @corpus_cache = CorpusCache.new
       end
@@ -140,18 +136,28 @@ module Rigor
       # The runner attaches its own per-call reporter pair onto the shared env's `Reporters` slot at the start
       # of each `#analyze_files` — so diagnostic events stay scoped to a single publish and do NOT accumulate
       # across publishes.
-      def environment = (@environment ||= build_environment)
+      #
+      # Issue #3731 — built through the world epoch ({WorldEpoch#member}), and read back from the field it installed.
+      def environment
+        @world.member(:environment) { build_environment } until (held = @environment)
+        held
+      end
 
       # Returns the per-session read-only `Cache::Store`. Read-only so multiple LSP sessions against the same
       # project don't race on cache writes — same contract editor mode v1 already uses for the CLI
       # `--tmp-file` path.
-      def cache_store = (@cache_store ||= Cache::Store.new(root: @configuration.cache_path, read_only: true))
+      def cache_store
+        @world.member(:cache_store) { Cache::Store.new(root: @configuration.cache_path, read_only: true) }
+      end
 
       # Returns the cached {Rigor::Analysis::ProjectScan} for this session, building it lazily by spinning up a
       # project-only `Runner` (no buffer binding, no `paths` override) and calling `#prepare_project_scan`. The
       # cold build pays the full pre-pass cost once per generation; every subsequent
       # `Runner.new(prebuilt: project_scan)` skips it.
-      def project_scan = (@project_scan ||= build_project_scan)
+      def project_scan
+        @world.member(:project_scan) { build_project_scan } until (held = @project_scan)
+        held
+      end
 
       # Issue #2147 — the cross-file discovery tables a per-buffer publish seeds its `Runner` with
       # (`discovery_seed:`, #260). A `prebuilt:` runner runs no discovery pass of its own, so without them every
@@ -175,6 +181,7 @@ module Rigor
       # bundle of the buffer's bytes), and the compact-header renames. A site reader takes the bundles from here
       # (`Reflection::DefinitionSites.for_fold`); nothing folds a second time for them.
       def discovery_fold_for(buffer)
+        epoch = @world.current
         configured = discovery_paths
         # Every entry that reaches the buffer's file is respelled, so a file configured under two roots (`lib` and a
         # symlink to it) is not folded from disk through the second.
@@ -182,8 +189,8 @@ module Rigor
         held = discovery_bundles
         fold = Protection::DiscoverySeed.fold_for_buffer(paths: spelled, bundles: held, buffer: buffer,
                                                          constant_sources: true)
-        # Skipped when the world was reset meanwhile.
-        @discovery_bundles = fold.adopted(configured, spelled, held) if @discovery_bundles.equal?(held)
+        # Skipped when the world was reset meanwhile, or another fold adopted first.
+        @world.replace(:discovery_bundles, epoch, held) { fold.adopted(configured, spelled, held) }
         fold
       end
 
@@ -304,24 +311,24 @@ module Rigor
       # {#generation} is deliberately NOT bumped: the round that notices the change is itself computed from the
       # new inputs, and the publisher discards a round whose generation moved.
       #
-      # Issue #3658 — the key compared is the one the world was built under ({#world_key}), not the one the session
-      # was primed with: a position request can build the environment before the first round, and an input edited
-      # between the two would otherwise be recorded as the inputs of an environment that never read it.
+      # Issue #3658 — the key compared is the one the world was built under ({WorldWatch.world_key}), not the one the
+      # session was primed with: a position request can build the environment before the first round, and an input
+      # edited between the two would otherwise be recorded as the inputs of an environment that never read it.
+      #
+      # Issue #3731 — the round primes the session it built itself and rechecks one an earlier round built: a session
+      # built under an epoch a reset then moved is discarded ({WorldEpoch}), and the round builds and primes another.
       def project_diagnostics
         reload_configuration
-        key = world_key
-        rebaseline if @world_key && key != @world_key
+        key = WorldWatch.world_key(@configuration)
+        rebaseline unless held_world_key(key) == key
         # What the round builds from here on, it builds from the inputs `key` names.
-        @world_key ||= key
-        session = (@incremental_session ||= build_incremental_session)
-        return session.recheck.diagnostics if @session_primed
+        held_world_key(key)
+        built = nil
+        session = @world.member(:incremental_session) { built = build_incremental_session }
+        return session.recheck.diagnostics unless session.equal?(built)
 
-        @session_primed = true
-        diagnostics, = session.run_incremental(
-          snapshot: Cache::IncrementalSnapshot.new(root: @configuration.cache_path),
-          fingerprint: key.first,
-          persist: false
-        )
+        snapshot = Cache::IncrementalSnapshot.new(root: @configuration.cache_path)
+        diagnostics, = session.run_incremental(snapshot: snapshot, fingerprint: key.first, persist: false)
         diagnostics
       end
 
@@ -331,27 +338,16 @@ module Rigor
       # it on every open, change, save and close; neither `didSave` nor a `.rb` edit reaches
       # `workspace/didChangeWatchedFiles`, which most clients send only for the files they were asked to watch.
       # The configured paths are read once per environment and only the buffers are re-scanned, so a keystroke
-      # costs a substring test per open buffer.
+      # costs a substring test per open buffer. The environment and its features are read together (#3731).
       def note_buffers(sources)
         @buffer_sources = sources
-        return if @environment.nil? || required_features == @environment_features
-
-        invalidate!
+        environment, features = @world.synchronize { [@environment, @environment_features] }
+        invalidate! unless environment.nil? || required_features == features
       end
 
       # The required-feature set for the configured paths' files on disk, each open buffer read in place of its
-      # file.
-      def required_features
-        disk = (@disk_feature_files ||= Environment::RequiredFeatures.feature_files(@configuration))
-        scanned = disk.reject { |path, _| @buffer_sources.key?(path) }.values
-        scanned += @buffer_sources.values.map { |source| Environment::RequiredFeatures.scan_source(source) }
-        features = scanned.flat_map(&:first).uniq
-        names = scanned.flat_map(&:last).to_set
-        names.merge(@disk_sig_names ||= Environment::RequiredFeatures.sig_names(
-          Environment::RequiredFeatures.configured_sig_paths(@configuration)
-        ))
-        Environment::RequiredFeatures.relevant(features, names).sort.freeze
-      end
+      # file ({WorldWatch.required_features}).
+      def required_features = WorldWatch.required_features(disk_feature_files, @buffer_sources, disk_sig_names)
 
       # Drops every cached collaborator and bumps the generation. The next reader rebuilds from scratch.
       # Triggered by `workspace/didChangeWatchedFiles` for project source files and by
@@ -363,32 +359,38 @@ module Rigor
 
       private
 
-      # Drops what was built from the previous inputs, without touching {#generation}.
-      def reset_world
-        @environment = nil
-        @environment_features = nil
-        @disk_feature_files = nil
-        @disk_sig_names = nil
-        @signatures = nil
-        @project_scan = nil
-        @discovery_paths = nil
-        @discovery_real_paths = nil
-        @discovery_bundles = nil
-        # The session's per-file cache was computed against the old environment / project scan, so it cannot
-        # outlive them. The next save round primes a fresh one.
-        @incremental_session = nil
-        @session_primed = false
-        @world_key = nil
-        # ADR-134 WD7 — the position-index cache and the world watch belong to the thread that dispatches requests,
-        # and this method also runs on the save round's thread ({#rebaseline}). It only moves the epoch; the dispatch
-        # thread drops the indexes at its next entry ({#settle_world_reset}).
-        @world_epoch += 1
-        # Cache store stays — it's content-addressed; a stale env build won't be served because the file
-        # digest mixed into the cache key has changed.
-        nil
+      # Drops what was built from the previous inputs, without touching {#generation}. Issue #3731 — the epoch moves
+      # with the drop, under the lock builds install under, so a build still running from before it installs nothing
+      # ({WorldEpoch}).
+      #
+      # ADR-134 WD7 — the position-index cache and the world watch belong to the thread that dispatches requests, and
+      # this method also runs on the save round's thread ({#rebaseline}). It only moves the epoch; the dispatch thread
+      # drops the indexes at its next entry ({#settle_world_reset}).
+      #
+      # `drop_store:` — a changed configuration may also move `cache_path`, so a save round's rebaseline drops the
+      # store too, in the same advance: a build that read the old store between the epoch's move and the drop would
+      # otherwise put the new world on it.
+      def reset_world(drop_store: false)
+        @world.advance do
+          @environment = nil
+          @environment_features = nil
+          @disk_feature_files = nil
+          @disk_sig_names = nil
+          @signatures = nil
+          @project_scan = nil
+          @discovery_paths = nil
+          @discovery_real_paths = nil
+          @discovery_bundles = nil
+          # The session's per-file cache was computed against the old environment / project scan, so it cannot
+          # outlive them. The next save round primes a fresh one.
+          @incremental_session = nil
+          @world_key = nil
+          # Otherwise the store stays — it's content-addressed; a stale env build won't be served because the file
+          # digest mixed into the cache key has changed.
+          @cache_store = nil if drop_store
+        end
       end
 
-      # A changed configuration may also move `cache_path`, so the store goes too (unlike {#invalidate!}).
       # ADR-134 WD7 — applies a world reset to the position-index cache and the world watch: every index goes, with
       # the tokens that hold the old environment and project scan. Called on the dispatch thread only, from its
       # entries into the cache that a moved token does not already cover ({#parse_for}, {#retain_positions}); a
@@ -398,18 +400,14 @@ module Rigor
       # The cost is accepted: an idle server keeps the old world's indexes alive until its next buffer event or
       # position request.
       def settle_world_reset
-        epoch = @world_epoch
-        return if @settled_epoch == epoch
+        return unless @world.newly_moved?
 
-        @settled_epoch = epoch
         @positions.forget_indexes
         @world_watch.release
       end
 
-      def rebaseline
-        reset_world
-        @cache_store = nil
-      end
+      # A changed configuration may also move `cache_path`, so the store goes too (unlike {#invalidate!}).
+      def rebaseline = reset_world(drop_store: true)
 
       # Issue #3634 (ADR-134, the F-4 falsifier of #3567) — drops the world when something it was built from, and
       # that {WorldToken} does not carry, moved on disk ({WorldWatch#inputs_fresh?}). The rebuilt environment and
@@ -419,7 +417,8 @@ module Rigor
       # Called on the dispatch thread, so the reset is settled here: left to the next entry into the cache
       # ({#settle_world_reset}), it would drop the index this request is about to build under the new world.
       def revalidate_world(configuration)
-        return if @world_watch.inputs_fresh?(configuration, @discovery_paths, @environment, @signatures, @project_scan)
+        held = @world.synchronize { [@discovery_paths, @environment, @signatures, @project_scan] }
+        return if @world_watch.inputs_fresh?(configuration, *held)
 
         reset_world
         settle_world_reset
@@ -427,67 +426,104 @@ module Rigor
 
       # The stat records of the signature files are taken before the environment reads them, so a file written
       # while the environment was built reads as moved. They are published as one object with the environment they
-      # belong to: two threads can each build one, and the revalidation believes the records only for the
-      # environment that won.
+      # belong to, and the revalidation believes the records only for that environment.
+      #
+      # Issue #3731 — the build answers the environment, its required features and its records, which are installed
+      # together ({#install_environment}). The world key is taken first, so it names no input newer than one the
+      # environment read.
       def build_environment
+        held_world_key
         records = WorldWatch.signature_records(@configuration)
         # Issue #1700 — the features are the configured paths' files overlaid with the open buffers; {#note_buffers}
         # rebuilds the environment when an edit or a save changes the set.
-        features = (@environment_features = required_features)
+        features = required_features
         environment = ProjectEnvironment.for_scan(@configuration, project_scan, cache_store, features)
-        @signatures = [environment, records].freeze
-        environment
+        [environment, features, [environment, records].freeze]
       end
 
-      # Issue #3658 — what {#project_diagnostics} compares between rounds: the incremental fingerprint and the
-      # `effects:` identity. It is taken before the project scan is built, which is the first part of a world any
-      # reader builds (the environment is built from the scan), so it names the inputs the whole world read.
-      def world_key
-        [Cache::IncrementalSnapshot.fingerprint(configuration: @configuration, roots: @configuration.paths),
-         Effects::Identity.digest(configuration: @configuration), @configuration.effects_mode]
+      # Issue #3731 — installs what {#build_environment} built, under the world's lock ({WorldEpoch#member}). The
+      # assignments are plain and `environment` is declared in `sig/`, so the field is typed and {#environment}'s
+      # return renders.
+      def install_environment(environment, features, signatures)
+        @environment = environment
+        @environment_features = features
+        @signatures = signatures
       end
+
+      # As {#install_environment}, for {#project_scan}.
+      def install_project_scan(scan) = (@project_scan = scan)
+
+      # Issue #3731 — each world field's reader and writer, for {WorldEpoch}: plain reads and assignments of this
+      # context's instance variables, so a reset ({#reset_world}) clears the same fields a build installs.
+      def world_fields
+        { environment: [-> { @environment }, ->(built) { install_environment(*built) }],
+          project_scan: [-> { @project_scan }, ->(scan) { install_project_scan(scan) }],
+          world_key: [-> { @world_key }, ->(key) { @world_key = key }],
+          cache_store: [-> { @cache_store }, ->(store) { @cache_store = store }],
+          discovery_paths: [-> { @discovery_paths }, ->(paths) { @discovery_paths = paths }],
+          discovery_real_paths: [-> { @discovery_real_paths }, ->(paths) { @discovery_real_paths = paths }],
+          discovery_bundles: [-> { @discovery_bundles }, ->(bundles) { @discovery_bundles = bundles }],
+          disk_feature_files: [-> { @disk_feature_files }, ->(files) { @disk_feature_files = files }],
+          disk_sig_names: [-> { @disk_sig_names }, ->(names) { @disk_sig_names = names }],
+          incremental_session: [-> { @incremental_session }, ->(session) { @incremental_session = session }] }
+      end
+
+      # The key the current world was built under, taken now ({WorldWatch.world_key}) when it holds none yet.
+      def held_world_key(key = nil) = @world.member(:world_key) { key || WorldWatch.world_key(@configuration) }
 
       # A load that raises (a half-typed `.rigor.yml`) keeps the previous configuration: the editor must not
       # lose its diagnostics to a transient parse error, and the next round retries.
+      #
+      # Issue #3731 — a configuration whose content moved ({WorldWatch.configuration_content}) drops the world and
+      # moves its epoch here, whether or not a world key is held yet: a field built from the old configuration, or a
+      # build still reading it, must not survive into the new one.
       def reload_configuration
-        return unless @configuration_loader
+        return unless (loaded = @configuration_loader&.call&.for_editor)
 
-        loaded = @configuration_loader.call.for_editor
-        @announce_lock.synchronize { @configuration = loaded }
+        previous = @announce_lock.synchronize { @configuration.tap { @configuration = loaded } }
       rescue StandardError
         nil
+      else
+        rebaseline unless WorldWatch.configuration_content(loaded) == WorldWatch.configuration_content(previous)
       end
 
       # The session shares this context's warm Environment, so a round does not rebuild the RBS universe. It
       # deliberately does NOT share the prebuilt ProjectScan: a round runs after a save, i.e. after the file
       # on disk moved, and the scan is what a changed file invalidates.
       def build_incremental_session
-        Analysis::IncrementalSession.new(
-          configuration: @configuration,
-          environment: environment,
-          cache_store: cache_store
-        )
+        Analysis::IncrementalSession.new(configuration: @configuration, environment: environment,
+                                         cache_store: cache_store)
       end
 
       # The configured project files, expanded as `rigor check` expands its configured paths.
-      def discovery_paths = (@discovery_paths ||= Analysis::PathExpansion.configured_files(@configuration).freeze)
-
-      def discovery_real_paths
-        @discovery_real_paths ||= discovery_paths.map { |path| Rigor::Analysis::BufferBinding.real_path(path) }.freeze
+      def discovery_paths
+        @world.member(:discovery_paths) { Analysis::PathExpansion.configured_files(@configuration).freeze }
       end
 
-      def discovery_bundles = (@discovery_bundles ||= Protection::DiscoverySeed.bundles(paths: discovery_paths))
+      def discovery_real_paths
+        @world.member(:discovery_real_paths) { discovery_paths.map { Analysis::BufferBinding.real_path(it) }.freeze }
+      end
+
+      def discovery_bundles
+        @world.member(:discovery_bundles) { Protection::DiscoverySeed.bundles(paths: discovery_paths) }
+      end
+
+      def disk_feature_files
+        @world.member(:disk_feature_files) { keyed { Environment::RequiredFeatures.feature_files(@configuration) } }
+      end
+
+      def disk_sig_names = @world.member(:disk_sig_names) { keyed { WorldWatch.sig_names(@configuration) } }
+
+      # Issue #3731 — the block's value, built once the world key is held: a scan that `note_buffers` asks for in a
+      # world nothing else has built yet reads no input newer than the key, so an edit after it moves the key.
+      def keyed(&) = held_world_key.then(&)
 
       def build_project_scan
-        @world_key ||= world_key
+        held_world_key
         # Listed before the scan reads the files, so one added meanwhile is seen as a move of the listing.
         discovery_paths
-        runner = Analysis::Runner.new(
-          configuration: @configuration,
-          cache_store: cache_store,
-          collect_stats: false
-        )
-        runner.prepare_project_scan
+        Analysis::Runner.new(configuration: @configuration, cache_store: cache_store, collect_stats: false)
+                        .prepare_project_scan
       end
     end
   end

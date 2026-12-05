@@ -21,6 +21,10 @@ RSpec.describe Rigor::LanguageServer::ReferencesProvider do
   end
   let(:item) { "class Item\n  def label = \"item\"\nend\n" }
 
+  # The deadline examples set their own. Elsewhere a request's first typing builds the environment, which on a loaded
+  # machine takes longer than the 2.0 s deadline and leaves every other file's rows `world.incomplete`.
+  before { stub_const("#{described_class}::TYPING_DEADLINE", 600.0) }
+
   after { FileUtils.rm_rf(dir) }
 
   def write(files)

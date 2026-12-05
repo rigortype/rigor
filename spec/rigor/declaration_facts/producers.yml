@@ -877,10 +877,6 @@ lib/rigor/references/file_sites.rb:
     Rigor::References::FileSites#body_frame: 'issue #3567, the references ledger''s per-file read tracks whether a class, module or class << self body holds a def directly and keeps the last segment of that body''s header as written, so a module def of a file the fold did not read can be matched against the mixin scan by that segment; the def''s owner is discovery''s (DefinitionSites#def_key), and it computes no Module.nesting and derives no declaration context'
     Rigor::References::FileSites#enter: 'issue #3567, the references ledger''s per-file read tracks whether a class, module or class << self body holds a def directly and keeps the last segment of that body''s header as written, so a module def of a file the fold did not read can be matched against the mixin scan by that segment; the def''s owner is discovery''s (DefinitionSites#def_key), and it computes no Module.nesting and derives no declaration context'
     Rigor::References::FileSites#walk: 'issue #3567, the references ledger''s per-file read keeps, for each call, the innermost def, class, module or class << self node, which holds the locals the call''s receiver may read (the local scope ValueSources follows writes in); it names no class, computes no Module.nesting and derives no declaration context'
-lib/rigor/references/ivar_writes.rb:
-  computes: whether a class's declaring bodies write any instance variable, for textDocument/references (#3567)
-  producers:
-    Rigor::References::IvarWrites#writes?: 'issue #3567 (ADR-136 WD3), says whether the bodies DefinitionSites#header_sites gives for a class write any instance variable, skipping a nested class or module body; it names no class, computes no Module.nesting and derives no declaration context'
 lib/rigor/references/local_sources.rb:
   computes: the writes of each local of one local scope, for textDocument/references (#3567)
   producers:

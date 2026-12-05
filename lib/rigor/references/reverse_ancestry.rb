@@ -94,6 +94,13 @@ module Rigor
         chain.truncated? || chain.opaque_tail?(@scope)
       end
 
+      # Whether some project class's chain cannot be placed ({#unplaced?}): it may descend from any class.
+      def any_unplaced?
+        return @any_unplaced unless @any_unplaced.nil?
+
+        @any_unplaced = project_names.any? { |name| SIDES.any? { |side| unplaced?(name, side) } }
+      end
+
       # The project entries of `[name, side]`'s chain, the side itself first, as sides.
       def ancestors(name, side)
         chain(name, side).entries.reject(&:external?).map { |entry| [entry.name, entry.side] }

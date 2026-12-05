@@ -207,10 +207,50 @@ RSpec.describe Rigor::References::Ledger do
           .to all(eq([:call, :unresolved, "site.untyped-receiver"]))
       end
 
-      it "keeps each bound where no descendant, includer or extender defines a method or writes an ivar" do
+      # The post-review cut: a descendant that exists is open, whatever it defines.
+      it "names site.lower-bound-receiver for each where an empty subclass exists" do
         project("main.rb" => "#{factory}class SubFactory < Factory\nend\n")
 
-        expect([*9..13, *16..19].map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
+        expect([*9..13, *16..19].map { |line| call_at("main.rb", line) })
+          .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
+      end
+
+      it "names site.lower-bound-receiver for self through a local or a block (x16, x17)" do
+        project("main.rb" => <<~RUBY)
+          class Factory
+            def item = Item.new
+            def x16 = (me = self; me.item.label)
+            def x17 = [self].map { |s| s.item }.first.label
+          end
+          class SubFactory < Factory
+            def item = 1
+          end
+        RUBY
+
+        expect([3, 4].map { |line| call_at("main.rb", line) })
+          .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
+      end
+
+      it "keeps self through a local bound for a class with no subclass (ok1)" do
+        project("main.rb" => "class Factory\n  def make = Item.new\n  def show = (me = self; me.make.label)\nend\n")
+
+        expect(call_at("main.rb", 3)).to eq([:call, :bound, nil])
+      end
+
+      {
+        "an included hook that class_evals a def into the base (x19)" =>
+          "module Hook\n  def self.included(base) = base.class_eval { def make = 1 }\nend\n" \
+          "class SubFactory < Factory\n  include Hook\nend\n",
+        "a computed define_method in the subclass (x22)" =>
+          "class SubFactory < Factory\n  NAME = :make\n  define_method(NAME) { 1 }\nend\n",
+        "a class a constant write creates from Factory (x23)" =>
+          "SubFactory = Class.new(Factory) do\n  def make = 1\nend\n"
+      }.each do |shape, sub|
+        it "names site.lower-bound-receiver for make.label past #{shape}" do
+          project("main.rb" => "class Factory\n  def make = Item.new\n  def show = make.label\nend\n#{sub}")
+
+          expect(call_at("main.rb", 3)).to eq([:call, :unresolved, "site.lower-bound-receiver"])
+        end
       end
 
       it "names site.lower-bound-receiver where a subclass only writes an ivar, or sets one by name" do
@@ -288,7 +328,7 @@ RSpec.describe Rigor::References::Ledger do
       expect(call_at("main.rb", 3)).to eq([:call, :unresolved, "site.lower-bound-receiver"])
     end
 
-    it "keeps a receiver bound past a library module that lacks the name, and past an extender's copy of the def" do
+    it "names site.lower-bound-receiver past a subclass that only includes a library module, and past an extender" do
       project("main.rb" => <<~RUBY)
         class Factory
           def make = Item.new
@@ -306,7 +346,8 @@ RSpec.describe Rigor::References::Ledger do
         end
       RUBY
 
-      expect([3, 10].map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
+      expect([3, 10].map { |line| call_at("main.rb", line) })
+        .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
     end
 
     it "names site.lower-bound-receiver for a self call's receiver in a module an extender overrides" do
@@ -420,7 +461,7 @@ RSpec.describe Rigor::References::Ledger do
       expect(call_at("main.rb", 7)).to eq([:call, :unresolved, "surface.incomplete-hierarchy"])
     end
 
-    it "keeps an ivar receiver bound past a library module RBS knows, which writes no ivar of the project's (p1)" do
+    it "names site.lower-bound-receiver for an ivar wherever a subclass exists, one including Comparable too (p1)" do
       project("main.rb" => <<~RUBY)
         class Factory
           def initialize = @item = Item.new
@@ -431,7 +472,7 @@ RSpec.describe Rigor::References::Ledger do
         end
       RUBY
 
-      expect(call_at("main.rb", 3)).to eq([:call, :bound, nil])
+      expect(call_at("main.rb", 3)).to eq([:call, :unresolved, "site.lower-bound-receiver"])
     end
 
     it "names site.lower-bound-receiver for a receiver a parameter's call-site union types" do

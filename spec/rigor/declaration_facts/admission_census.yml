@@ -86,7 +86,6 @@ members:
     - lib/rigor/inference/block_call_timing.rb
     - lib/rigor/inference/refined_dispatch/constructed_class.rb
     - lib/rigor/lens/run.rb
-    - lib/rigor/references/receiver_reads.rb
     - lib/rigor/references/reverse_ancestry.rb
     - lib/rigor/reflection/definition_sites.rb
     - lib/rigor/sig_gen/bot_proposal_guard.rb
@@ -106,7 +105,6 @@ members:
     - lib/rigor/inference/refined_dispatch/constructed_class.rb
     - lib/rigor/inference/self_call_ivar_writes.rb
     - lib/rigor/inference/void_tail_summary.rb
-    - lib/rigor/references/receiver_reads.rb
     - lib/rigor/reflection/definition_sites.rb
     - lib/rigor/scope/resolution_chain.rb
     - lib/rigor/sig_gen/bot_proposal_guard.rb
@@ -114,8 +112,6 @@ members:
     - lib/rigor/inference/definer_resolution.rb
     - lib/rigor/inference/project_seed_tables.rb
     justified:
-      lib/rigor/references/receiver_reads.rb:
-      - existence
       lib/rigor/inference/project_seed_tables.rb:
       - paired_copy
       lib/rigor/analysis/check_rules/rebinding_block_callees.rb:
@@ -176,7 +172,6 @@ members:
     - lib/rigor/inference/global_writer_reach.rb
     - lib/rigor/inference/method_dispatcher/process_folding.rb
     - lib/rigor/inference/parameter_inference_collector.rb
-    - lib/rigor/references/receiver_reads.rb
     - lib/rigor/reflection/definition_sites.rb
     - lib/rigor/scope/resolution_chain.rb
     - lib/rigor/sig_gen/bot_proposal_guard.rb
@@ -184,8 +179,6 @@ members:
     - lib/rigor/inference/definer_resolution.rb
     - lib/rigor/inference/project_seed_tables.rb
     justified:
-      lib/rigor/references/receiver_reads.rb:
-      - existence
       lib/rigor/inference/project_seed_tables.rb:
       - paired_copy
       lib/rigor/analysis/check_rules/rebinding_block_callees.rb:

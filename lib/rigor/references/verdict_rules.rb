@@ -35,7 +35,7 @@ module Rigor
         @lookups = lookups
         @interceptors = interceptors
         @name = family.name
-        @reads = ReceiverReads.new(name: @name, scope: ledger.scope, ancestry: ancestry, sites: ledger.sites)
+        @reads = ReceiverReads.new(name: @name, scope: ledger.scope, ancestry: ancestry)
       end
 
       def call_verdict(row)

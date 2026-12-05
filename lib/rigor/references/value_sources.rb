@@ -76,6 +76,7 @@ module Rigor
           local_risky?(node.is_a?(Prism::LocalVariableReadNode) ? node.name : :it, frame, seen, work)
         when Prism::InstanceVariableReadNode
           @ancestry.ivar_unknown?(node.name) || @reads.self_open?(frame.sides)
+        when Prism::SelfNode then @reads.self_open?(frame.sides)
         when *UNKNOWN_READS then true
         else false
         end

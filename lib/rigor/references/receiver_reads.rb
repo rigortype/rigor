@@ -5,18 +5,15 @@ require "prism"
 require_relative "receiver_classes"
 require_relative "lookups"
 require_relative "value_sources"
-require_relative "ivar_writes"
 
 module Rigor
   module References
     # ADR-136 WD3 — two readings of a call's receiver that the types alone do not give.
     #
-    # - **An overridable receiver** ({#overridable?}). A receiver whose value may come from a call that a lookup from
-    #   some project descendant of that call's receiver class may answer first (`make.label`, `x = make; x.label`,
-    #   `@item = build` read as `@item.label`, where a subclass's `make` or `build`, or a module a subclass mixes in,
-    #   returns another class), or from an instance variable that code only a descendant runs may write, is typed from
-    #   the ancestor's definition: a lower bound of what runs. {ValueSources} follows the value; the verdict reads it
-    #   as `site.lower-bound-receiver`.
+    # - **An overridable receiver** ({#overridable?}). A receiver whose value may come from `self` while `self`'s
+    #   class may have a project descendant ({#self_open?}), or from a call that a lookup from some project descendant
+    #   of that call's receiver class may answer first, is typed from the ancestor's definition: a lower bound of what
+    #   runs. {ValueSources} follows the value; the verdict reads it as `site.lower-bound-receiver`.
     # - **Visibility** ({#reachable}). A lookup whose first visibility entry for the name along the receiver's chain
     #   is private, behind an explicit receiver other than `self`, or protected where `self` is not an instance of
     #   that entry's class or a descendant, raises `NoMethodError` (or reaches `method_missing`): it lands nowhere. A
@@ -24,18 +21,14 @@ module Rigor
     #
     # The descendants are {ReverseAncestry}'s, the same inversion the family reads. What runs only on a descendant is
     # each entry of its chain ahead of the ancestor: its own body, a module it or a class between mixes in, a library
-    # module. A library module answers the name unless RBS knows it and it does not declare the name, and it may write
-    # any instance variable unless RBS knows it. Whether a project entry writes one is read from the bodies that
-    # declare it ({ValueSources#ivar_writes}).
+    # module. A library module answers the name unless RBS knows it and it does not declare the name.
     class ReceiverReads
-      def initialize(name:, scope:, ancestry:, sites:)
+      def initialize(name:, scope:, ancestry:)
         @name = name.to_sym
         @scope = scope
         @ancestry = ancestry
         @below = {}
-        @active = {}
         @open = {}
-        @ivar_bodies = IvarWrites.new(sites)
         @sources = ValueSources.new(reads: self, scope: scope, ancestry: ancestry)
       end
 
@@ -47,11 +40,12 @@ module Rigor
         below_any?([owner, side], [:call, name]) { |entry, modules| entry_defines?(entry, name, modules) }
       end
 
-      # Whether `self`'s class or module, any of `sides` (nil when unknown), has a project descendant, includer or
-      # extender that may change what a self call or an instance variable gives: one whose chain, ahead of it, holds
-      # a project entry that defines any method or writes any instance variable, or a library module RBS does not
-      # know; or a module whose includer set is open. An unknown `self` is a guard: the verdict reads a receiver rooted
-      # at it as `site.unknown-self`, and a value hop to a self call there falls to the by-name test beside it.
+      # Whether `self`'s class or module, any of `sides` (nil when unknown), may have a project descendant, includer or
+      # extender that changes what a self call or an instance variable gives: it has any, whatever it defines (an
+      # `included` hook's `class_eval`, a computed `define_method`); it is a module whose includer set is open; or some
+      # project class is unplaced (`Class.new(K)`, `class X < expr`), which may descend from it. An unknown `self` is a
+      # guard: the verdict reads a receiver rooted at it as `site.unknown-self`, and a value hop to a self call there
+      # falls to the by-name test beside it.
       def self_open?(sides)
         return true unless sides.is_a?(Array)
 
@@ -94,11 +88,9 @@ module Rigor
         nil
       end
 
-      INSTANCE_KINDS = [:instance, Scope::DiscoveryIndex::METHOD_KIND_BOTH].freeze
-      SINGLETON_KINDS = [:singleton, Scope::DiscoveryIndex::METHOD_KIND_BOTH].freeze
       ABSENT = Lookups::Landing.new(kind: :absent, target: nil, reason: nil)
       UNSURE = Lookups::Landing.new(kind: :unsure, target: nil, reason: "surface.incomplete-hierarchy")
-      private_constant :ABSENT, :UNSURE, :INSTANCE_KINDS, :SINGLETON_KINDS
+      private_constant :ABSENT, :UNSURE
 
       private
 
@@ -115,37 +107,9 @@ module Rigor
 
       def side_open?(owner, side)
         return true if side == :instance && @ancestry.module?(owner) && @ancestry.open?(owner)
+        return true if @ancestry.any_unplaced?
 
-        below_any?([owner, side], [:active]) do |entry, modules|
-          entry.external? ? !library_known?(entry) : active?(entry, modules)
-        end
-      end
-
-      # Whether a project chain entry defines a method of its own or writes an instance variable.
-      def active?(entry, modules)
-        @active.fetch([entry.name, entry.side, modules]) do
-          @active[[entry.name, entry.side, modules]] = defines_any?(entry, modules) || @ivar_bodies.any?(entry.name)
-        end
-      end
-
-      # The extend fold copies an extended module's instance methods onto the extender's singleton side: a singleton
-      # method that a module of the chain defines, with no def of the extender's own, is that module's.
-      def defines_any?(entry, modules)
-        singleton = entry.side == :singleton
-        kinds = singleton ? SINGLETON_KINDS : INSTANCE_KINDS
-        names = (@scope.discovered_methods[entry.name] || {}).filter_map { |name, kind| name if kinds.include?(kind) }
-        nodes = singleton ? @scope.discovered_singleton_def_nodes : @scope.discovered_def_nodes
-        names |= (nodes[entry.name] || {}).keys
-        return !names.empty? unless singleton
-
-        names.any? { |name| own_singleton?(entry.name, name, modules) }
-      end
-
-      def own_singleton?(owner, name, modules)
-        found = @scope.singleton_def_for(owner, name)
-        return modules.none? { |module_name| @scope.user_def_for(module_name, name).equal?(found) } if found
-
-        modules.none? { |module_name| @scope.discovered_method?(module_name, name, :instance) }
+        !@ancestry.descendants(owner, side).empty?
       end
 
       def ahead_of?(below, upto)

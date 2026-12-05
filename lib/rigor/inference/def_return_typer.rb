@@ -6,6 +6,7 @@ require_relative "../type"
 require_relative "../source/node_children"
 require_relative "return_barrier"
 require_relative "optimistic_origin"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -144,7 +145,7 @@ module Rigor
       # `return h[k] if h[k]`, `h[k] ? h[k] : d`: the same lookup, read again under a predicate that just found it
       # truthy. Only a lookup whose receiver and arguments are plain reads or literals counts, so the second read
       # sees what the first did.
-      GUARDABLE_LOOKUPS = %i[[] first last dig].freeze
+      GUARDABLE_LOOKUPS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:guardable_lookups))
       private_constant :GUARDABLE_LOOKUPS
 
       def guarded_lookup?(node, context)

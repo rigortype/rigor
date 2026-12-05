@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../source/constant_path"
 require_relative "refine_census"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -40,10 +41,7 @@ module Rigor
       REFINEMENT = :refinement
 
       # Core iteration methods: the Enumerable protocol never rebinds `self` in their block.
-      CORE_ITERATORS = Set[
-        :each, :each_with_index, :each_with_object, :each_pair, :each_key, :each_value, :map, :flat_map, :times,
-        :select, :reject
-      ].freeze
+      CORE_ITERATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:refine_self_iterators))
       LITERALS = [Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::IntegerNode, Prism::FloatNode,
                   Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode].freeze
       NAMED_RECEIVERS = [Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::LocalVariableReadNode,

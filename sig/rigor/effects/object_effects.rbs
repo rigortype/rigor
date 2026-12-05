@@ -1,0 +1,69 @@
+module Rigor
+  module Effects
+    # ADR-135 WD3's object-effects table (`data/effects/object_effects.yml`): one row per core (class, selector), and
+    # the named projections every legacy selector list of the mutation seams is defined as.
+    module ObjectEffects
+      DATA_PATH: String
+      TABLE: Table
+
+      class Error < StandardError
+      end
+
+      class Row
+        def initialize: (owner: String, selector: Symbol, side: Symbol, facets: Hash[untyped, untyped]) -> void
+
+        # The row's values for `facet`, `[]` when the row is silent on it.
+        def values: (String facet) -> (Array[untyped] | [untyped])
+      end
+
+      class Table
+        def initialize: (Hash[String, untyped] raw) -> void
+
+        def row: (String klass, Symbol | String selector, ?side: Symbol) -> Row?
+
+        def selectors: (String klass, ?side: Symbol) -> Array[untyped]
+
+        private
+
+        def build_rows: (Hash[untyped, untyped] raw, Symbol side) -> Hash[untyped, untyped]
+      end
+
+      class Query
+        def initialize: (Hash[String, untyped] spec) -> void
+
+        def holds?: (Row row) -> bool
+
+        def selectors: (Table table) -> Array[untyped]
+
+        def matches?: (Table table, String klass, Symbol selector) -> bool
+      end
+
+      class Projection
+        def initialize: (Table table, Hash[String, untyped] spec) -> void
+
+        private
+
+        def argument_indices: (String klass, Symbol selector, Symbol side) -> Array[untyped]
+      end
+
+      # The table in `path`, shareable across Ractors.
+      def self?.load_file: (String path) -> Table
+
+      def self?.satisfies?: (Row row, Hash[String, untyped] spec) -> bool
+
+      # `"1"`, `"1..2"`, `"1.."` as a Range.
+      def self?.parse_arity: (String text) -> Range[Integer]
+
+      # The readers a legacy constant is defined with, one per shape of projection: the collection is known, its
+      # members come from the data file.
+      def self?.selector_set: (Symbol name) -> Set[untyped]
+      def self?.selector_list: (Symbol name) -> Array[untyped]
+      def self?.sets_by_class: (Symbol name) -> Hash[untyped, untyped]
+      def self?.lists_by_class: (Symbol name) -> Hash[untyped, untyped]
+      def self?.selector_groups: (Symbol name) -> Hash[untyped, untyped]
+      def self?.indices_by_selector: (Symbol name) -> Hash[untyped, untyped]
+      def self?.indices_by_class: (Symbol name) -> Hash[untyped, untyped]
+      def self?.arities_by_selector: (Symbol name) -> Hash[untyped, untyped]
+    end
+  end
+end

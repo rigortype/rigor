@@ -13,6 +13,7 @@ require_relative "../source/node_children"
 require_relative "../source/node_walker"
 require_relative "../source/parameter_envelope"
 require_relative "../cache/file_digest"
+require_relative "../effects/object_effects"
 require_relative "../typing_state"
 require_relative "../memo_audit"
 require_relative "../analysis/check_rules/published_constant_guard"
@@ -4005,8 +4006,8 @@ module Rigor
         constant_receiver_candidates(object, qualified_prefix)
       end
 
-      ARRAY_ITERATORS = %i[each each_with_index map].freeze
-      HASH_ITERATORS = %i[each each_pair each_key each_value map].freeze
+      ARRAY_ITERATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:array_iterators))
+      HASH_ITERATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:hash_iterators))
       private_constant :ARRAY_ITERATORS, :HASH_ITERATORS
 
       # A block that provably runs at least once with the class body's `self`: the call is a statement of the

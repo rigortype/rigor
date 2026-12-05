@@ -6,6 +6,7 @@ require_relative "memo_shape"
 require_relative "../inference/mutation_widening"
 require_relative "label_set"
 require_relative "local_ownership"
+require_relative "object_effects"
 
 module Rigor
   module Effects
@@ -40,9 +41,7 @@ module Rigor
       #
       # `rehash` is in neither table because it changes no read a shape can state: a shape's keys are literals, which
       # a rebuild never merges. It still rebuilds the receiver's table in place, and it is the one name spelt here.
-      HASH_MUTATORS = (
-        Inference::MutationWidening::HASH_MUTATORS | Inference::HashLookupMutation::MUTATORS | Set[:rehash]
-      ).freeze
+      HASH_MUTATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:hash_mutators))
 
       LABELS = {
         self_state: LabelSet.new(["mutate.self"]),

@@ -7,6 +7,7 @@ require_relative "../source/node_children"
 require_relative "closure_escape_analyzer"
 require_relative "construction_escape"
 require_relative "../memo_audit"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -40,9 +41,9 @@ module Rigor
       ].to_set.freeze
       # A conversion one class lists as a reader returns the receiver itself on another (`Array#to_a`, `Hash#to_h`,
       # `Set#to_set`), so the union of the per-class lists leaves them out.
-      SELF_CONVERSIONS = %i[to_a to_h to_set].freeze
+      SELF_CONVERSIONS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:self_conversions))
       PURE_READERS = (ConstructionEscape::READERS.values.reduce(:|) - SELF_CONVERSIONS).freeze
-      IMMEDIATE_BLOCK_CALLS = %i[tap then yield_self].to_set.freeze
+      IMMEDIATE_BLOCK_CALLS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:immediate_block_calls))
       FRAME_CALLS = %i[binding eval local_variable_get local_variable_set instance_variable_set].to_set.freeze
       # Frame calls that reach the locals whatever their receiver (`pr.binding`, `Kernel.eval`).
       ANY_RECEIVER_FRAME_CALLS = %i[binding eval local_variable_get local_variable_set].to_set.freeze

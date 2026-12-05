@@ -4,6 +4,7 @@ require_relative "../type"
 require_relative "content_join"
 require_relative "mutation_rejoin"
 require_relative "rewrite_mutation"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -48,16 +49,11 @@ module Rigor
       # `map!`, `select` vs `select!`) and the algebra (`|`, `+`, `-`, `&`, `^`) return a new Set and stay precise.
       # `compare_by_identity` changes what `include?` answers, so a membership fact read before it is stale; `reset`
       # only rehashes, but it is a write to the receiver all the same (issue #3539).
-      MUTATORS = %i[
-        << add add? merge replace
-        map! collect! flatten!
-        clear delete delete? delete_if keep_if select! filter! reject! subtract
-        compare_by_identity reset
-      ].to_set.freeze
+      MUTATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:set_mutators))
 
       # The {MUTATORS} that put elements in. `<<` / `add` / `add?` store their argument; `merge` stores every
       # argument's elements; `replace` its argument's elements, after {RewriteMutation} has dropped the old ones.
-      CONTENT_ADDERS = %i[<< add add? merge replace].to_set.freeze
+      CONTENT_ADDERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:set_content_adders))
 
       module_function
 

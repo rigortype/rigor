@@ -2,6 +2,7 @@
 
 require_relative "../type"
 require_relative "string_mutation"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -25,13 +26,7 @@ module Rigor
       # and every remover are deliberately absent, since each has an input that empties the receiver.
       # Keeping the witness is all this table decides: what a rewrite leaves in those slots is
       # {RewriteMutation}'s answer, so `map!` keeps `non-empty-array` but not its element.
-      EMPTY_PRESERVING = {
-        "Array" => %i[
-          << push append prepend unshift concat insert
-          map! collect! sort! sort_by! reverse! rotate! shuffle!
-        ].to_set.freeze,
-        "Hash" => %i[[]= store merge! update transform_keys! transform_values!].to_set.freeze
-      }.freeze
+      EMPTY_PRESERVING = Ractor.make_shareable(Rigor::Effects::ObjectEffects.sets_by_class(:empty_preserving))
 
       module_function
 

@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../source/node_children"
 require_relative "../source/node_walker"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -79,47 +80,33 @@ module Rigor
       # an unfrozen String, `capitalize` only on an empty one, `clamp` only within its bounds, and a project class may
       # define `each` to answer anything. So every name but the {IDENTITY_RESULTS} makes a may-alias, which
       # {AliasMutationFloor} floors only gradually.
-      RECEIVER_RESULTS = {
-        always: %i[
-          tap itself freeze extend to_a to_h to_s to_ary to_hash to_str to_set deconstruct deconstruct_keys +@
-          capitalize scrub! clamp unicode_normalize
-        ],
-        with_block: %i[
-          each each_index each_key each_pair each_value each_entry each_with_index each_slice each_cons reverse_each
-          combination permutation product repeated_combination repeated_permutation
-          each_byte each_char each_codepoint each_grapheme_cluster each_line bytes chars codepoints grapheme_clusters
-          lines split scan upto
-        ]
-      }.transform_values { |names| names.to_set.freeze }.freeze
+      RECEIVER_RESULTS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_groups(:receiver_results))
       # Issue #3540 — the calls whose result may be one of their arguments, by those arguments' indices: `fetch`'s
       # default, `sum`'s initial value on an empty receiver, `tally`'s target hash, a memo iterator's memo on an empty
       # receiver, `clamp`'s bound, and `Kernel#Array` / `Hash` / `String` and `try_convert` on an argument already of
       # the class. The same oracle finds the instance methods; the rest are witnessed by hand. Read on any receiver,
       # as {RECEIVER_RESULTS} is, so every one is a may-alias.
-      ARGUMENT_RESULTS = {
-        fetch: [1], sum: [0], tally: [0], each_with_object: [0], inject: [0], reduce: [0], clamp: [0, 1],
-        Array: [0], Hash: [0], String: [0], try_convert: [0]
-      }.transform_values(&:freeze).freeze
+      ARGUMENT_RESULTS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.indices_by_selector(:argument_results))
       # The {RECEIVER_RESULTS} that answer their receiver on every receiver: `Kernel#tap` / `#itself` and `freeze`. A
       # link through any other name is a may-alias ({.may_result?}), which {AliasMutationFloor} floors only gradually.
-      IDENTITY_RESULTS = %i[tap itself freeze].to_set.freeze
+      IDENTITY_RESULTS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:identity_results))
       # The receiver results this census reads as the receiver itself, as it did before #3540. A parameter the census
       # reads as written takes its caller's precise floor, with no gradual channel for a may-alias, so it reads no
       # other name: a hand-off of `x.capitalize` to a writing helper would floor the caller's literal String to
       # `String`, and a later `name[0].upcase` would report. `to_a` / `to_h` / `to_s` stay as they were.
-      CENSUS_RECEIVER_RESULTS = (IDENTITY_RESULTS | %i[to_a to_h to_s]).freeze
+      CENSUS_RECEIVER_RESULTS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:census_receiver_results))
       # Calls whose block parameter is the receiver, and calls whose result is the block's value.
-      SELF_YIELDERS = %i[tap then yield_self].to_set.freeze
-      BLOCK_RETURNERS = %i[then yield_self].to_set.freeze
+      SELF_YIELDERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:self_yielders))
+      BLOCK_RETURNERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:block_returners))
       # Memo iterators whose memo parameter comes first (`inject(m) { |memo, e| }`); `each_with_object` puts it last.
-      MEMO_FIRST = %i[inject reduce].to_set.freeze
+      MEMO_FIRST = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:memo_first))
       # Calls whose result is their memo argument's (`h.each_with_object({}) { ... }` is that `{}`).
-      MEMO_RETURNERS = %i[each_with_object inject reduce].to_set.freeze
+      MEMO_RETURNERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:memo_returners))
       # Iterators whose block parameter is a new array of the receiver's elements, and which return the receiver when
       # given a block and a new enumerator otherwise.
-      SLICERS = %i[each_slice each_cons].to_set.freeze
+      SLICERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:slicers))
       # Calls that copy (a new container of the receiver's elements) only when given an argument (`first(2)`).
-      ARGUMENT_COPIERS = %i[first last min max].to_set.freeze
+      ARGUMENT_COPIERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:argument_copiers))
       # Every step {ID}, {WRAP} and {UNWRAP} compose to, as `{ outer => { inner => outer after inner } }`, closed once
       # at load: the steps are a handful of frozen tables, so the walk composes them without allocating.
       COMPOSED = begin
@@ -146,7 +133,7 @@ module Rigor
       ANONYMOUS_KEYWORD_REST = :**
       ANONYMOUS_FORWARDED = [ANONYMOUS_REST, ANONYMOUS_KEYWORD_REST].freeze
       # Calls whose arguments the walk cannot follow, on an explicit receiver for `call` and on any for the rest.
-      OPAQUE_ARGUMENTS = %i[call instance_exec class_exec module_exec].to_set.freeze
+      OPAQUE_ARGUMENTS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:opaque_arguments))
       # Dispatches whose target is their first argument: opaque to the walk when it is no literal name.
       SENDS = %i[send public_send __send__].to_set.freeze
       IVAR_ANY_KEY = %i[* ivar].freeze

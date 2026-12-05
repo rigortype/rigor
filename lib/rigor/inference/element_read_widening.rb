@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../type"
 require_relative "mutation_widening"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -14,7 +15,7 @@ module Rigor
       # Element reads that name ONE element of a container: the only receiver shapes whose mutation
       # is attributable to a single position inside a local's literal-shape carrier. `first` / `last`
       # with an argument return a sub-ARRAY, not an element, so they are excluded by arity below.
-      ELEMENT_READERS = %i[[] first last dig].to_set.freeze
+      ELEMENT_READERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:element_readers))
 
       # A literal Symbol or String key an `[]` / `dig` step selects, which names one value of a `HashShape`
       # (issue #2363). Against a `Tuple` it selects no statically known position, so it widens every one, as a

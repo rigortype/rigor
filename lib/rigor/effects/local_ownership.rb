@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../source/node_children"
+require_relative "object_effects"
 
 module Rigor
   module Effects
@@ -26,7 +27,7 @@ module Rigor
       # Assignment right-hand sides that witness a fresh allocation. `.dup` / `.clone` follow
       # [ADR-76](../../../docs/adr/76-effect-modeling-freeze-dup-shape-preservation.md)'s reading of `dup` as the
       # allocation witness; `.new` is {constructor?}'s, because only a class object's `new` is `Class#new`.
-      COPYING_SELECTORS = %i[dup clone].to_set.freeze
+      COPYING_SELECTORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:copying_selectors))
 
       module_function
 

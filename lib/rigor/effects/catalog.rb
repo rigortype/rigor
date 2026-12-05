@@ -3,6 +3,9 @@
 require "digest"
 require "yaml"
 
+# ADR-135 I11: the object-effects table loads before the catalogue, which cites its projections and opens no file but
+# its own.
+require_relative "object_effects"
 require_relative "../inference/mutation_widening"
 require_relative "label_set"
 require_relative "mutation_classifier"
@@ -26,7 +29,9 @@ module Rigor
     #    the call's own argument literals.
     # 3. **Mutator sets by reference.** A value class names `mutators: array | hash | string | set` and the
     #    loader resolves it to the set the widening rules and the mutation classifier already maintain,
-    #    so the two can never drift. The YAML never re-spells a mutator list.
+    #    so the two can never drift. The YAML never re-spells a mutator list. Each set is a projection of the
+    #    object-effects table (ADR-135 WD3, {ObjectEffects}), which is loaded before this file and is the only
+    #    other data file the catalogue's answers rest on.
     #
     # What this is **not** is a re-reading of `data/builtins/ruby_core/*.yml`'s `purity:` facet. That
     # facet answers fold-safety in the C-dispatch sense — `Random#rand` is `leaf`, `Array#push` is

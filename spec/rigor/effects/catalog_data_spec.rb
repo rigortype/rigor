@@ -183,6 +183,20 @@ RSpec.describe "the shipped core effect catalogue" do
       expect(opened.grep(/builtins/)).to be_empty
     end
 
+    # ADR-135 I11: the catalogue opens only its own file. Its mutator sets are the object-effects table's projections
+    # themselves, so the table is loaded first and the catalogue never re-reads or re-spells it.
+    it "cites the object-effects table's mutator projections by reference, loaded before the catalogue" do
+      projections = { "array" => :array_mutators, "hash" => :hash_mutators, "string" => :string_mutators,
+                      "set" => :set_mutators }
+      expect(Rigor::Effects::Catalog::MUTATOR_SETS.keys).to eq(projections.keys)
+      projections.each do |set, name|
+        expect(Rigor::Effects::Catalog::MUTATOR_SETS.fetch(set)).to equal(Rigor::Effects::ObjectEffects.projection(name))
+      end
+      catalog_source = File.read(File.expand_path("../../../lib/rigor/effects/catalog.rb", __dir__))
+      expect(catalog_source.index('require_relative "object_effects"'))
+        .to be < catalog_source.index('require_relative "../inference/mutation_widening"')
+    end
+
     it "never mentions the fold-safety facet in the loader or the data" do
       source = File.read(File.expand_path("../../../lib/rigor/effects/catalog.rb", __dir__))
       data = File.read(Rigor::Effects::Catalog::DATA_PATH)

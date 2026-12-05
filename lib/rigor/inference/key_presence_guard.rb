@@ -7,6 +7,7 @@ require_relative "mutation_widening"
 require_relative "key_presence_guard/scan"
 require_relative "../typing_state"
 require_relative "../memo_audit"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -43,7 +44,7 @@ module Rigor
       # recomputes its type from the receiver, so the value carries nothing.
       PRESENT = Type::Combinator.constant_of(true)
 
-      PREDICATES = %i[key? has_key? include? member?].to_set.freeze
+      PREDICATES = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:key_presence_predicates))
 
       # A plain reader's name: lower-case, no operator, writer or bang.
       READER_NAME = /\A[a-z_][a-z0-9_]*\??\z/

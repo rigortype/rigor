@@ -70,6 +70,7 @@ require_relative "untyped_rejoin"
 require_relative "version_guard"
 require_relative "../run_scoped_slots"
 require_relative "../typing_state"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -633,7 +634,7 @@ module Rigor
         name != :call || !self_dispatch_call?(call_node)
       end
 
-      OPAQUE_SINKS = %i[call instance_exec class_exec module_exec].to_set.freeze
+      OPAQUE_SINKS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:opaque_sinks))
       private_constant :OPAQUE_SINKS
 
       # Issue #2510, #2515 — the `[def, 0, owner]` triple an explicit-receiver `recv.name(local)` call resolves to when
@@ -6700,20 +6701,17 @@ module Rigor
       end
 
       # The calls whose result {#callee_write_census} reads as a new object rather than an alias of the receiver.
-      FRESH_DUPLICATORS = %i[dup clone].to_set.freeze
+      FRESH_DUPLICATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:fresh_duplicators))
       FRESH_CONSTRUCTED = %i[Array Hash String Set].to_set.freeze
-      FRESH_COPIERS = %i[map collect select reject merge + -].to_set.freeze
-      FRESH_OPERATORS = %i[+ -].to_set.freeze
+      FRESH_COPIERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:fresh_copiers))
+      FRESH_OPERATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:fresh_operators))
       # The calls {#callee_write_census} reads as a new container of the receiver's elements, on an Array, a Hash and a
       # String alike: a write to the result misses the receiver, an element of it may be a part. `to_a`, `to_h`
       # (without a block; `to_h { }` is read as one in {CalleeWriteCensus}), `to_s`, `each_slice`, `each_cons` and
       # `each_with_index` stay out: each returns its receiver on one of them.
-      CENSUS_COPIERS = %i[
-        slice except compact transform_values transform_keys filter_map group_by partition sort sort_by uniq flatten
-        reverse keys values inspect zip filter flat_map collect_concat take drop
-      ].to_set.freeze
+      CENSUS_COPIERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:census_copiers))
       # The calls whose result {#callee_write_census} reads as a new object holding nothing of the receiver's.
-      FRESH_RESULTS = (FRESH_DUPLICATORS | FRESH_COPIERS | %i[join]).freeze
+      FRESH_RESULTS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:fresh_results))
       private_constant :FRESH_DUPLICATORS, :FRESH_CONSTRUCTED, :FRESH_COPIERS, :FRESH_OPERATORS, :CENSUS_COPIERS,
                        :FRESH_RESULTS
 
@@ -8142,19 +8140,11 @@ module Rigor
       end
 
       # Methods of Hash and Array whose value is never the receiver itself, so using it hands nothing on.
-      MEMO_VALUE_READERS = Set[
-        :[], :[]=, :store, :fetch, :dig, :key?, :has_key?, :include?, :member?, :key, :value?, :has_value?,
-        :size, :length, :count, :empty?, :any?, :none?, :keys, :values, :values_at, :fetch_values, :first, :last,
-        :delete, :pop, :shift, :to_s, :inspect, :hash, :==, :!=, :eql?, :equal?, :frozen?, :nil?, :is_a?,
-        :kind_of?, :instance_of?, :respond_to?, :class, :join, :sum, :min, :max, :dup, :clone
-      ].freeze
+      MEMO_VALUE_READERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:memo_value_readers))
       private_constant :MEMO_VALUE_READERS
 
       # Iterators whose block's value the call never reads.
-      MEMO_BLOCK_VALUE_DROPPING = Set[
-        :each, :each_with_index, :each_pair, :each_key, :each_value, :each_index, :reverse_each, :each_slice,
-        :each_cons, :each_entry, :each_char, :each_line, :each_byte, :times, :upto, :downto, :step, :loop
-      ].freeze
+      MEMO_BLOCK_VALUE_DROPPING = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:memo_block_value_dropping))
       private_constant :MEMO_BLOCK_VALUE_DROPPING
 
       # Whether `node`'s value is dropped: a statement that is not its sequence's last, or the last one of a sequence

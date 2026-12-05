@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "anonymous_meta_class"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -52,7 +53,7 @@ module Rigor
       CANDIDATE_SEPARATOR = "|"
       # Marks a candidate key whose code runs on the constant's own value's module ({.root_constant}).
       OBJECT_MARK = "@"
-      COPIES = %i[dup clone itself].to_set.freeze
+      COPIES = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:copies))
       BARRIERS = [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
       NONE = [].freeze
       # Every name {.foreign?} can answer true for, so any other call returns at one Set probe.

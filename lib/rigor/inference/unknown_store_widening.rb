@@ -5,6 +5,7 @@ require "prism"
 require_relative "../type"
 require_relative "element_read_widening"
 require_relative "mutation_widening"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -66,10 +67,7 @@ module Rigor
       FLOOR = :withheld_mutation_floor
 
       # Mutators that only remove or reorder what the receiver already holds.
-      VALUE_PRESERVING = %i[
-        pop shift delete delete_at delete_if reject! select! filter! keep_if clear compact! uniq! slice!
-        sort! sort_by! reverse! rotate! shuffle!
-      ].to_set.freeze
+      VALUE_PRESERVING = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:value_preserving))
 
       # A site that mutates a binding through a callee: `call` passes the variable, read by one of `arguments`, to
       # a parameter the callee content-mutates.

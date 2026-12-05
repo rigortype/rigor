@@ -6,6 +6,7 @@ require_relative "../../type"
 require_relative "../alias_mutation_floor"
 require_relative "../frozen_local"
 require_relative "../unknown_store_widening"
+require_relative "../../effects/object_effects"
 
 module Rigor
   module Inference
@@ -21,13 +22,9 @@ module Rigor
       ].to_set.freeze
       # The core methods that keep an argument in the receiver, so the receiver is a second holder of the object.
       # A hand list until ADR-135 S1's object-effects table (#3559) holds the argument rows.
-      KEEPERS = {
-        "Array" => %i[<< push append prepend unshift insert []= fill].to_set.freeze,
-        "Hash" => %i[[]= store default=].to_set.freeze,
-        "Set" => %i[<< add add?].to_set.freeze
-      }.freeze
+      KEEPERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.sets_by_class(:keepers))
       # The same on any receiver: the object keeps the argument in an instance variable or in an Enumerator.
-      OBJECT_KEEPERS = %i[instance_variable_set to_enum enum_for].to_set.freeze
+      OBJECT_KEEPERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:object_keepers))
       LOCAL_READS = Set[Prism::LocalVariableReadNode, Prism::ItLocalVariableReadNode].freeze
       # The writes of a local, which rebind it (`CapturedLocals::LOCAL_WRITE_NODES`, not loaded here).
       LOCAL_WRITES = Set[

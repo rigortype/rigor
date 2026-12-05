@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -88,7 +89,7 @@ module Rigor
       # Calls whose result hands its caller the receiver's own element objects (issue #2287): `h.values` the hash's
       # values, `a.dup` / `a.clone` a shallow copy sharing them, and the blockless enumerator spellings (`a.each`,
       # `a.map`, `a.each_with_index`, `e.with_index`) the elements themselves.
-      ELEMENT_EXPOSING_CALLS = %i[values dup clone each map each_with_index with_index].to_set.freeze
+      ELEMENT_EXPOSING_CALLS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:element_exposing_calls))
       private_constant :ELEMENT_EXPOSING_CALLS
 
       # The variables whose elements a loop over `receiver` is handed: {.candidates} of `receiver` once every

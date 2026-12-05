@@ -26,6 +26,8 @@ The second, which the coordinator accepted in #3701's third round (2026-12-05) a
 
 **What is no mixin** (this branch's reading, by the precedent that a call Ruby would reject is not the call it names). A call that passes only literals (`rdoc_files.include("README")`), an `extend_object` with other than one argument (Redmine's `Import#extend_object(row, item, object)`), and a call on an unnamed object whose every argument is `Const.new` of a project class with no project definer of a singleton `new` (h8c: a `self.new` may return a module) and no undeclared superclass (Redmine's `target_root.prepend(MenuItem.new(…))`, a tree's own `prepend`) put no module on any chain. The corpus parses each file for the configured `target_ruby` (h11), and its cache keys by that version. A file on disk that does not parse (Redmine's ERB generator templates under `.rb` names) is read as empty, since Ruby cannot load it; an open document that does not parse refuses everything.
 
+**Reflective spellings** (ADR-132 WD5, #3701's CI round). `CorpusFacts` and `ReceiverSource` read a `send` through `Source::ReflectiveCall`, so a `method(:extend).call(M)` handle, a nested `send(:public_send, :include, M)` and `instance_method(:include).bind_call(k, M)` read as the `send` does, and a splat that hides the object or the arguments (`bind_call(*a)`) makes the mixin wild. Neither Redmine nor Liquid spells one, so their answers do not move.
+
 With hooks placed and those three readings, Redmine's corpus has no mixin of unknown target left; its answers come back with 0 wrong and 0 omitting (the F-11 table in #3701's body).
 
 ## To undo

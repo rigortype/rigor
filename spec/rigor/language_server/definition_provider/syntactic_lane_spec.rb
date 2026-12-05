@@ -385,6 +385,20 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
         .to eq(["a.rb:2"])
     end
 
+    # Fix round 2 of #3701: a module the tables cannot name, mixed into a class, may stand ahead of any method of the
+    # objects whose chain holds that class.
+    it "refuses where an ancestor, the class or a subclass mixes in a module no source declares, and nowhere else" do
+      loud = "module Loud\n  def greet = 2\nend\nL = Loud\n"
+      base = "class Base\n  def greet = 1\n  def run = greet\nend\n" \
+             "class Other\n  def greet = 3\n  def run = greet\nend\n"
+      rooted = "#{loud}class Root\n  def initialize = extend(L)\nend\n#{base.sub('class Base', 'class Base < Root')}"
+      subclassed = "#{loud}#{base}class Sub < Base\n  def initialize = extend(L)\nend\n"
+      own = "#{loud}#{base}class Base\n  def initialize = extend(L)\nend\n"
+
+      expect([own, subclassed, rooted].map { |source| ask(source, "greet", nth: 2) }).to all(eq(:unknown_self))
+      expect(ask(subclassed, "greet", nth: 4)).to eq(["a.rb:10"])
+    end
+
     it "refuses as unknown_self where a file the fold does not read spells the name and the class" do
       source = "class Base\n  def greet = 1\n  def run = greet\nend\n"
       test = "class FakeBase < Base\n  def greet = 2\nend\n"

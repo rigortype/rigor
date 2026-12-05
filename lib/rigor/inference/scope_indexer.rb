@@ -1451,6 +1451,7 @@ module Rigor
              Prism::ConstantPathOrWriteNode
           record_meta_superclass(node, qualified_prefix, def_owner_prefix, methods_acc.at(node))
           record_struct_same_class(node, qualified_prefix, def_owner_prefix, methods_acc.at(node))
+          ClassMixinMarks.record_constant_alias(node, qualified_prefix, methods_acc.at(node))
           if (split = DeclarationWalk::Rules.meta_new_block_split(node, qualified_prefix, def_owner_prefix,
                                                                   singleton_cref))
             enclosing, body, body_self = split

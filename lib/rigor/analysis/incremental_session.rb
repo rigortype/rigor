@@ -1600,12 +1600,13 @@ module Rigor
       end
 
       # Issue #3581 — whether a class mark is one the `:class_mixed` listing reads: the class-mixed mark, a
-      # constant-receiver entry, or the mark that says a module carries one.
+      # constant-receiver entry, the mark that says a module carries one, or a constant-alias mark.
       def class_mixed_key?(mark)
         index = Scope::DiscoveryIndex
         return mark.first == index::ENVELOPE_CLASS_MIXED_VIA_KIND if mark.is_a?(Array)
 
-        [index::ENVELOPE_CLASS_MIXED_MARK, index::ENVELOPE_CLASS_MIXED_VIA_MARK].include?(mark)
+        [index::ENVELOPE_CLASS_MIXED_MARK, index::ENVELOPE_CLASS_MIXED_VIA_MARK,
+         index::ENVELOPE_CONSTANT_ALIAS_MARK].include?(mark)
       end
 
       # Whether the `:class_mixed` list may have moved: such a mark moved, or a module mark moved on a name some file,

@@ -154,13 +154,13 @@ RSpec.describe "tool/release_lockfile.rb" do
   end
 
   # Stands in for Bundler: `lock` writes `lock_text` beside the Gemfile, `install` runs `on_install` with the
-  # Gemfile, and `exec` prints `printed`; each answers `success`.
-  def stub_bundle(lock_text: lockfile, success: true, printed: "rigor #{version}\n", on_install: nil)
+  # Gemfile, and `exec` prints `printed`; the command named `failing` fails.
+  def stub_bundle(lock_text: lockfile, failing: nil, printed: "rigor #{version}\n", on_install: nil)
     allow(ReleaseLockfile).to receive(:bundle) do |env, *args|
       gemfile_path = env.fetch("BUNDLE_GEMFILE")
       File.write("#{gemfile_path}.lock", lock_text) if args.first == "lock"
       on_install&.call(gemfile_path) if args.first == "install"
-      [args.first == "exec" ? printed : "", success]
+      [args.first == "exec" ? printed : "", args.first != failing]
     end
   end
 
@@ -253,8 +253,9 @@ RSpec.describe "tool/release_lockfile.rb" do
       expect(ReleaseLockfile).to have_received(:bundle).with(frozen, "exec", "rigor", "version").ordered
     end
 
-    it "fails when the frozen install fails" do
-      expect(verify(success: false)).to eq(1)
+    it "fails when the frozen install fails, without running it" do
+      expect(verify(failing: "install")).to eq(1)
+      expect(ReleaseLockfile).not_to have_received(:bundle).with(anything, "exec", "rigor", "version")
     end
 
     it "fails when `rigor version` names another version" do

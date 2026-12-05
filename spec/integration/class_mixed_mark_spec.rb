@@ -232,6 +232,93 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     end
   end
 
+  it "reads the name as open when the module mixed in through a local has a hook's `def param.x` (a class method)" do
+    expect(check(<<~RUBY)).to be_empty
+      class Page
+        def self.cm = :page
+      end
+      module Tpl
+        def self.included(base)
+          def base.cm = :loud
+        end
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.cm == :loud
+    RUBY
+  end
+
+  it "reads the name as open when the module mixed in through a local has a hook's `send` whose name a constant holds" do
+    expect(check(<<~RUBY)).to be_empty
+      NAME = :define_method
+      module Tpl
+        def self.included(base) = base.send(NAME, :greet) { :loud }
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "opens a hook's computed names beside a literal one it defines" do
+    expect(check(<<~RUBY)).to be_empty
+      NAMES = %i[greet].freeze
+      module Tpl
+        def self.included(base)
+          base.define_method(:other2) { :x }
+          NAMES.each { |n| base.define_method(n) { :loud } }
+        end
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "opens every name of a module whose body mixes in a module no constant names" do
+    expect(check(<<~RUBY)).to be_empty
+      module Tpl
+        include Object.const_get(:Loud)
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "keeps folding a name a hook's `class_eval` block does not put on the class" do
+    expect(check(<<~RUBY)).to eq([20])
+      module Tpl
+        def self.included(base)
+          base.class_eval do
+            def greet = :loud
+          end
+        end
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run2 == :loud
+    RUBY
+  end
+
+  it "keeps folding a name a module a hook's `class_eval` block includes does not put on the class" do
+    expect(check(<<~RUBY)).to eq([23])
+      module Other
+        def greet = :loud
+      end
+      module Tpl
+        def self.included(base)
+          base.class_eval do
+            include Other
+          end
+        end
+      end
+      k = Page
+      k.include(Tpl)
+      puts "fold" if Page.new.run2 == :loud
+    RUBY
+  end
+
   it "reads a module a hook extends its parameter with as answering on the class side" do
     source = "class Page\n  def self.cm = :page\nend\nmodule CM\n  def cm = :loud\nend\n" \
              "module Tpl\n  def self.included(base) = base.extend(CM)\nend\nclass Sub < Page\nend\n" \

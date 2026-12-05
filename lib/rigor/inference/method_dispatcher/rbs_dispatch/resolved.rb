@@ -75,14 +75,19 @@ module Rigor
 
             private
 
+            # The call node's facts are read against the call's own argument list, `context.args`. A different
+            # `args` is {SplatArity.tuple_expansion}'s (#1813): its splats are spelled out, so it has none, and its
+            # last entry is still the call's keyword hash when the call ends in one.
             def assemble(definition, descriptor, self_type, instance_type, type_vars, context, args)
               class_name, kind, = descriptor
               call_node = context.call_node
+              node_args = context.args || args
+              splats = args.equal?(node_args) ? splat_indices(call_node, args) : nil
               # Positional, in `initialize`'s order: a keyword call to the private `new` allocates a Hash per value.
               new(
                 definition, class_name, kind, context.method_name, self_type, instance_type, type_vars,
-                context.environment, context.scope, call_node, ArgumentNodes.keyword_hash_last?(call_node, args),
-                splat_indices(call_node, args)
+                context.environment, context.scope, call_node, ArgumentNodes.keyword_hash_last?(call_node, node_args),
+                splats
               )
             end
 

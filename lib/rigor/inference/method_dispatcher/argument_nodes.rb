@@ -43,6 +43,25 @@ module Rigor
                 element.value.elements.empty?
             end
         end
+
+        # Classes no instance of which is a `Hash`. A `Nominal` of any other class may be a `Hash` subclass.
+        NON_HASH_CLASSES = %w[
+          Integer Float Rational Complex String Symbol Array Range Regexp NilClass TrueClass FalseClass Proc
+        ].to_set.freeze
+        private_constant :NON_HASH_CLASSES
+
+        # Issues #3157 / #1813 — whether no value of `type` is a `Hash`, so a splatted array whose last element it
+        # types cannot pass that element as keywords (a `ruby2_keywords` hash). Anything this does not recognise
+        # answers false. A `Constant` never carries a `Hash` (it holds scalars only).
+        def provably_not_hash?(type)
+          case type
+          when Type::Constant, Type::Tuple, Type::IntegerRange then true
+          when Type::Nominal then NON_HASH_CLASSES.include?(type.class_name)
+          when Type::Union then type.members.all? { |member| provably_not_hash?(member) }
+          when Type::Refined, Type::Difference then provably_not_hash?(type.base)
+          else false
+          end
+        end
       end
     end
   end

@@ -112,9 +112,9 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::Resolved do
   let(:hash_descriptor) { ["Hash", :instance, hash_receiver.type_args] }
   let(:other_hash) { [hash_receiver] }
 
-  def context(receiver, method_name, block_type: nil, call_node: nil)
+  def context(receiver, method_name, block_type: nil, call_node: nil, args: [])
     Rigor::Inference::MethodDispatcher::CallContext.build(
-      receiver: receiver, method_name: method_name, args: [], environment: environment, block_type: block_type,
+      receiver: receiver, method_name: method_name, args: args, environment: environment, block_type: block_type,
       call_node: call_node
     )
   end
@@ -183,8 +183,21 @@ RSpec.describe Rigor::Inference::MethodDispatcher::RbsDispatch::Resolved do
       call = Prism.parse("f(*xs, k: 1)").value.statements.body.first
       args = [comb.untyped, comb.nominal_of("Hash")]
       resolved = described_class.for_block(definition, ["R", :singleton, []], comb.singleton_of("R"), {},
-                                           context(comb.singleton_of("R"), :make, call_node: call), args)
+                                           context(comb.singleton_of("R"), :make, call_node: call, args: args), args)
       expect([resolved.keywords_last, resolved.splats]).to eq([true, [0]])
+    end
+
+    # Issue #1813 — an argument list other than the call's own is its tuple expansion (`SplatArity.tuple_expansion`):
+    # it has no splat left, and the call node's keyword hash is still its last entry. Here it is as long as the
+    # node's argument list, so read against it the splat would stay open.
+    it "reads a spelled-out argument list as having no splats and the call's keyword hash" do
+      call = Prism.parse("f(*xs, k: 1)").value.statements.body.first
+      given = [comb.untyped, comb.nominal_of("Hash")]
+      spelled = [comb.constant_of(1), comb.nominal_of("Hash")]
+      resolved = described_class.for_block(definition, ["R", :singleton, []], comb.singleton_of("R"), {},
+                                           context(comb.singleton_of("R"), :make, call_node: call, args: given),
+                                           spelled)
+      expect([resolved.keywords_last, resolved.splats]).to eq([true, nil])
     end
   end
 

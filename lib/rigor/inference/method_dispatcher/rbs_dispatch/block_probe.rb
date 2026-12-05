@@ -5,6 +5,7 @@ require_relative "../../rbs_type_translator"
 require_relative "../../block_signature"
 require_relative "../class_keyed_block_params"
 require_relative "../interface_shape"
+require_relative "../splat_arity"
 require_relative "method_lookup"
 require_relative "receiver_projection"
 require_relative "resolved"
@@ -27,7 +28,9 @@ module Rigor
             # no information answers `[]` either way. As on the return path, `context` supplies the method name,
             # environment, scope and call node, and the receiver and argument list are passed on their own.
             def probe_block_param_types(context, signature)
-              args = context.args || []
+              # Issue #1813 — a splat of a known tuple is spelled out, as on the return path.
+              given = context.args || []
+              args = SplatArity.tuple_expansion(context.call_node, given, context.scope) || given
               receiver = context.receiver
               case receiver
               when Type::Union
@@ -62,6 +65,7 @@ module Rigor
               return [] unless descriptor
 
               class_name, kind, receiver_args = descriptor
+              args = context.args || [] if kind == :interface
               method_definition = probe_definition(environment, class_name, kind, method_name, args, context)
               return [] unless method_definition
 

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "argument_nodes"
+
 module Rigor
   module Inference
     module MethodDispatcher
@@ -11,6 +13,9 @@ module Rigor
       # which takes `{ a: "s" }` when `xs` is empty (`def ph(h) = h; ph(*[], a: "s")` is `{ a: "s" }`). Instead, an
       # overload matches when some count of the splats' elements fits its arity and every argument, the splats'
       # untyped elements included, is accepted at the parameter that count binds it to.
+      #
+      # A splat of a known tuple (#1813) is not open: {.tuple_expansion} spells the call out as its positional
+      # equivalent before any of this runs.
       module SplatArity
         # The most argument lists {.expansions} spells out; past it, the selector only asks that every other argument
         # fit some positional parameter of the overload.
@@ -18,6 +23,54 @@ module Rigor
         private_constant :LIMIT
 
         module_function
+
+        # Issue #1813 — `args` with each splat entry replaced by the elements of the tuple its operand types as
+        # (`f(*[1, 2])` reads as `f(1, 2)`), or nil to keep the splats open. Every splat of the call must be an array
+        # literal ({.tuple_elements}) typed as one `Tuple`, whose arity is then syntactic; any other operand, a local
+        # included, keeps the call's count unknown. As for the body binding's literal expansion (#3157), every
+        # element must be {ArgumentNodes.provably_not_hash?}: a splatted array's last element is passed as keywords
+        # when it is a `ruby2_keywords` hash. Only a call whose argument nodes are exactly `args` answers, as for
+        # {ArgumentNodes.keyword_hash_last?}; an anonymous `*` has no operand to type.
+        def tuple_expansion(call_node, args, scope)
+          return nil if scope.nil? || args.empty? || !call_node.respond_to?(:arguments)
+
+          arguments = call_node.arguments&.arguments
+          return nil if arguments.nil? || arguments.size != args.size || arguments.none?(Prism::SplatNode)
+
+          expanded = []
+          arguments.each_with_index do |argument, index|
+            next expanded << args[index] unless argument.is_a?(Prism::SplatNode)
+
+            elements = tuple_elements(argument, scope)
+            return nil if elements.nil?
+
+            expanded.concat(elements)
+          end
+          expanded
+        end
+
+        # A splat's operand must be an array literal, as written or parenthesised (`*[a, b]`, `*([a, b])`), its elements
+        # typed as #3157's body binding types them. A local's `Tuple` may be a stale fold of an array that has since
+        # grown or shrunk: a lambda made before the assignment rebinds or mutates it (#1282), or an alias held in a
+        # collection element does (#601), and the engine does not see either. A call operand, which the splat entry's
+        # `Dynamic[top]` never typed, would be typed inside the dispatch and write its side tables there.
+        def tuple_elements(splat, scope)
+          operand = tuple_operand(splat.expression)
+          return nil if operand.nil?
+
+          type = scope.type_of(operand)
+          return nil unless type.is_a?(Type::Tuple)
+
+          elements = type.elements
+          elements if elements.all? { |element| ArgumentNodes.provably_not_hash?(element) }
+        end
+
+        def tuple_operand(node)
+          if node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1
+            node = node.body.body.first
+          end
+          node if node.is_a?(Prism::ArrayNode)
+        end
 
         # The argument lists `arg_types` stands for against `fun`, each splat entry (at `splats`, indices into
         # `arg_types`) repeated as often as `fun`'s positional parameters can take, from none upward; nil past

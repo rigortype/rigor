@@ -2,7 +2,7 @@
 locals:
   dyn: Dynamic[Array[Dynamic[top]] | Dynamic[top] | nil]
   untyped: Dynamic[top]
-  xs: "[1, 2]"
+  xs: Array[non-negative-int]
 assertions:
   '1': '"x"'
   '2': '1'

@@ -319,6 +319,39 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     RUBY
   end
 
+  # pycall's `PyObjectWrapper`: a heredoc interpolated into the evaluated string carries the `def`.
+  it "reads the names a string `class_eval` over a literal array spells through an interpolated heredoc" do
+    expect(check(<<~'RUBY')).to be_empty
+      module Tpl
+        [:greet].each do |op|
+          class_eval("#{<<-"begin;"}\n#{<<-"end;"}", __FILE__, __LINE__+1)
+          begin;
+            def #{op} = :loud
+          end;
+        end
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run == :loud
+    RUBY
+  end
+
+  it "keeps folding a name an interpolated-heredoc `class_eval` does not spell" do
+    expect(check(<<~'RUBY')).to eq([21])
+      module Tpl
+        [:greet].each do |op|
+          class_eval("#{<<-"begin;"}\n#{<<-"end;"}", __FILE__, __LINE__+1)
+          begin;
+            def #{op} = :loud
+          end;
+        end
+      end
+      k = Page
+      k.prepend(Tpl)
+      puts "fold" if Page.new.run2 == :loud
+    RUBY
+  end
+
   it "reads a module a hook extends its parameter with as answering on the class side" do
     source = "class Page\n  def self.cm = :page\nend\nmodule CM\n  def cm = :loud\nend\n" \
              "module Tpl\n  def self.included(base) = base.extend(CM)\nend\nclass Sub < Page\nend\n" \

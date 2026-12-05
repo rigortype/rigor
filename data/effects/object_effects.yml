@@ -621,8 +621,6 @@ projections:
     of: [Array, Hash, Set]
     own: true
     where: { arguments: [kept] }
-    except:
-      default_proc=: Keeps its Proc argument as default= keeps its value, but the hand list never had it (135-S2).
   object_keepers:
     constant: Rigor::Inference::UnmodelledUse::OBJECT_KEEPERS
     of: [Kernel]

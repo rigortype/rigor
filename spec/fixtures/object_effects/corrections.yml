@@ -21,3 +21,10 @@ Rigor::Inference::MutationWidening::VALUE_REWRITING_MUTATORS:
     why: >-
       Splices a nested Array's elements into its slot, a new value in an existing slot. Neutral today: the rewrite
       seam already answers flatten!'s values (RewriteMutation.values_mode).
+Rigor::Inference::UnmodelledUse::KEEPERS:
+  - issue: 3719
+    at: ['"Hash"']
+    added: [":default_proc="]
+    why: >-
+      Keeps its Proc argument as default= keeps its value. Neutral today: default_proc= refuses every argument but a
+      Proc or nil, and neither carries a content fact the argument floor reads.

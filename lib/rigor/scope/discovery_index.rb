@@ -270,10 +270,14 @@ module Rigor
       # (`ScopeIndexer::MixinInstalls`): `[ENVELOPE_HOOK_INSTALLS_KIND, name]` for a name a mixin hook defines on its
       # parameter, `[ENVELOPE_HOOK_MIXIN_KIND, name]` for a module the hook mixes into it, and
       # `[ENVELOPE_LITERAL_DEFINES_KIND, name]` for a name a computed definer of the body spells through a literal
-      # array iterator; `"*"` for a name the body does not spell.
+      # array iterator or a string eval; `"*"` for a name a hook, an eval or a rewriting call of the body the walk
+      # could not read completely puts there. `[ENVELOPE_HOOK_READ_KIND, hook]` says the walk read the singleton
+      # method `hook` (one of {MIXIN_HOOK_NAMES}) the module defines, so one it defines unread reads as every name.
       ENVELOPE_HOOK_INSTALLS_KIND = :hook_installs
       ENVELOPE_HOOK_MIXIN_KIND = :hook_mixin
       ENVELOPE_LITERAL_DEFINES_KIND = :literal_defines
+      ENVELOPE_HOOK_READ_KIND = :hook_read
+      MIXIN_HOOK_NAMES = %i[included extended prepended inherited append_features prepend_features extend_object].freeze
       ENVELOPE_REFINED_MARK = :"<refined>"
       # Issue #2793 — a class-body macro defines methods under names its syntax does not spell
       # (`def_delegators :@x, *NAMES`), so no table can enumerate the class's members: `call.undefined-method`

@@ -2,77 +2,154 @@
 
 require "prism"
 
-require_relative "mixin_effects"
 require_relative "../../scope/discovery_index"
 require_relative "../../source/reflective_call"
+require_relative "mixin_installs/scan"
+require_relative "mixin_installs/computed"
 
 module Rigor
   module Inference
     module ScopeIndexer
-      # Issue #3581 (#3732 fix round 2) — the names a module puts on a class no table names when the class mixes it
-      # in, beyond its own methods, which `Scope::ResolutionChain::ClassMixed` reads for a listed module and each
-      # entry of its closure. Each is a `discovered_parameter_envelopes` entry on the module:
+      # Issue #3581 (#3732 fix rounds 2 and 3) — the names a module puts on a class no table names when the class mixes
+      # it in, beyond its own methods, which `Scope::ResolutionChain::ClassMixed` reads for a listed module and each
+      # entry of its closure. The walk is an allowlist: a hook, an eval or a rewriting body call is read only when each
+      # part of it is a form below, and anything else files `"*"` (every name) at that spot, so nothing it skipped
+      # survives as a name it answers. Each is a `discovered_parameter_envelopes` entry on the module:
       #
-      # - `[ENVELOPE_HOOK_INSTALLS_KIND, name]` — a mixin hook (`self.included` / `extended` / `prepended` /
-      #   `inherited`, {MixinEffects.hook_def_params}) defines `name` on its parameter: a literal `define_method`,
-      #   `attr_*` or `alias_method` (or its `send` spelling) on it, a `def` in a `class_eval`-family block on it, or a
-      #   `def param.name`. `"*"` stands for a name the hook body does not spell (a computed name, a non-constant
-      #   argument, a string eval).
-      # - `[ENVELOPE_HOOK_MIXIN_KIND, name]` — such a hook includes, prepends or extends its parameter with the
-      #   constant `name` (each name the constant may denote), whose own names the reader adds.
-      # - `[ENVELOPE_LITERAL_DEFINES_KIND, name]` — a class or module body defines `name` under a computed spelling
-      #   the walk reads: a `define_method`, `attr_*` or `alias_method` whose name is the block parameter of an
-      #   iterator over a literal Symbol or String array (`%i[a b].each { |n| define_method(n) { } }`), or a string
-      #   `class_eval` whose `def` names are literal or that parameter (`[:==].each { |op| class_eval("def #{op}…") }`).
-      #   `"*"` stands for a computed definer the walk does not read; the reader takes a rewritten surface with no
-      #   entry, or with `"*"`, as defining every name.
+      # - `[ENVELOPE_HOOK_INSTALLS_KIND, name]` — a mixin hook ({Scope::DiscoveryIndex::MIXIN_HOOK_NAMES} in its
+      #   singleton context) defines `name` on its parameter: a literal `define_method`, `attr_*` or `alias_method`
+      #   (or its `send` spelling) on it, a `def`, `alias` or such a definer in a `class_eval`-family block on it, or a
+      #   `def param.name`. The hook may also only query its parameter or change visibility ({NEUTRAL}), and call what
+      #   never touches it. Any other use of the parameter (an assignment, an argument, an unknown call on it, a string
+      #   or block-argument eval, a rewrite of its own `self`) files `"*"`, and so does a hook the walk does not read:
+      #   `append_features`, `prepend_features`, `extend_object`, a parameter list other than plain positional names,
+      #   or a hook on a constant receiver (`def Loud.included`).
+      # - `[ENVELOPE_HOOK_MIXIN_KIND, name]` — such a hook (or a string eval of the body) includes, prepends or extends
+      #   with the constant `name` (each name the constant may denote), whose own names the reader adds.
+      # - `[ENVELOPE_HOOK_READ_KIND, hook]` — the walk read the singleton method `hook`. The reader takes a hook the
+      #   module defines with no such entry as defining every name.
+      # - `[ENVELOPE_LITERAL_DEFINES_KIND, name]` — a class or module body defines `name` under a computed spelling the
+      #   walk reads: a `define_method`, `attr_*` or `alias_method` whose name is the block parameter of an iterator
+      #   over a literal Symbol or String array the block never reassigns, or a string `class_eval` whose source, with
+      #   that parameter put in each hole, parses to statements the walk reads. `"*"` stands for one it does not read,
+      #   and for every `<dynamic>` or open-names mark a body call leaves that it did not read completely
+      #   ({.unexplained_surface}).
       #
-      # `ScopeIndexer.record_def_body_evidence` calls {.record_hook} once per `def`, and {ClassMixinMarks.record}
-      # calls {.record_computed} for each call outside a method body.
+      # `ScopeIndexer.record_def_body_evidence` calls {.record_hook} once per `def`, {ClassMixinMarks.record} calls
+      # {.record_computed} for each call outside a method body, and `ScopeIndexer.record_surface_mark` calls
+      # {.unexplained_surface}.
       module MixinInstalls
         module_function
 
-        DEFINERS = %i[define_method attr_reader attr_writer attr_accessor attr alias_method].freeze
-        MIXINS = %i[include prepend extend].freeze
-        EVALS = %i[class_eval module_eval class_exec module_exec instance_eval instance_exec].freeze
-        STRING_EVALS = %i[class_eval module_eval].freeze
-        ITERATORS = %i[each each_with_index each_with_object map flat_map].freeze
+        READ_HOOKS = %i[included extended prepended inherited].freeze
         WILDCARD = "*"
-        DEF_NAME = /\bdef\s+(?:self\.)?([A-Za-z_][A-Za-z0-9_]*[?!=]?|[^\s(;]+)/
-        private_constant :DEFINERS, :MIXINS, :EVALS, :STRING_EVALS, :ITERATORS, :DEF_NAME
+        private_constant :READ_HOOKS
 
-        # The entries a mixin hook `def_node` (on `side`, `:singleton` for its singleton context) files on the module
-        # `qualified_prefix` names.
+        # What a walk read: the names, the constants mixed in, and whether some part was unread (every name).
+        Reading = Struct.new(:names, :mixins, :every)
+        # A walk's view of a spot ({Scan}): the hook's parameter names, whether `self` is the class mixing the module
+        # in (an eval block on the parameter, a string eval's source), and the lexical prefix constants resolve
+        # against.
+        Context = Data.define(:params, :self_base, :prefix)
+
+        # The entries a `def_node` that is a mixin hook ({Scope::DiscoveryIndex::MIXIN_HOOK_NAMES}) files on the
+        # module `qualified_prefix` names, in its singleton context (`side` `:singleton`).
         def record_hook(def_node, side, qualified_prefix, tables)
-          return if side != :singleton || qualified_prefix.empty? || def_node.body.nil?
+          return unless Scope::DiscoveryIndex::MIXIN_HOOK_NAMES.include?(def_node.name)
 
-          params = MixinEffects.hook_def_params(def_node)
-          return if params.nil? || params.empty?
+          receiver = def_node.receiver
+          if constant?(receiver)
+            owners = ScopeIndexer.constant_receiver_candidates(receiver, qualified_prefix)
+            return owners.each { |owner| install(tables, owner, WILDCARD) }
+          end
+          return if side != :singleton || qualified_prefix.empty?
 
           owner = qualified_prefix.join("::")
-          Source::NodeWalker.each(def_node.body) do |node|
-            if node.is_a?(Prism::DefNode)
-              install(tables, owner, node.name) if parameter?(node.receiver, params)
-            elsif node.is_a?(Prism::CallNode)
-              name, arguments, target = spelled(node)
-              hook_call(tables, owner, node, name, arguments, qualified_prefix) if parameter?(target, params)
-            end
-          end
+          file(tables, owner, read_hook(def_node, qualified_prefix), Scope::DiscoveryIndex::ENVELOPE_HOOK_INSTALLS_KIND)
+          entry(tables, owner, Scope::DiscoveryIndex::ENVELOPE_HOOK_READ_KIND, def_node.name.to_s)
         end
 
-        # The `[ENVELOPE_LITERAL_DEFINES_KIND, …]` entries of a call outside a method body, on the class `self` is
-        # there (`qualified_prefix`).
+        # The entries a call outside a method body files on the class `self` is there (`qualified_prefix`): the names
+        # of a computed definer or a string eval ({Computed}), and every name for a hook it defines reflectively.
         def record_computed(node, qualified_prefix, tables, root)
           return if qualified_prefix.empty?
 
           name, arguments, target = spelled(node)
-          return unless target.nil? || target.is_a?(Prism::SelfNode) || target == :implicit
+          reflective_hook(name, arguments, target, qualified_prefix, tables)
+          return unless self_target?(target)
 
-          owner = qualified_prefix.join("::")
-          return literal_defines(tables, owner, [WILDCARD]) if name.nil?
+          reading = Computed.reading(node, name, arguments, qualified_prefix, root)
+          return unless reading
 
-          names = computed_names(node, name, arguments, root)
-          literal_defines(tables, owner, names) if names
+          file(tables, qualified_prefix.join("::"), reading,
+               Scope::DiscoveryIndex::ENVELOPE_LITERAL_DEFINES_KIND)
+        end
+
+        # A `<dynamic>` or open-names mark recorded on `owner`: every name, unless the spot the walk is at
+        # (`tables.surface_call`) is one this walk reads completely on `owner` itself: a body call {.record_computed}
+        # reads (`[:call, node, qualified_prefix]`), or a mixin hook {.record_hook} reads (`[:def, def_node,
+        # qualified_prefix, side]`).
+        def unexplained_surface(tables, owner)
+          call = tables.respond_to?(:surface_call) ? tables.surface_call : nil
+          return if call && complete?(call, owner, tables)
+
+          literal_defines(tables, owner, [WILDCARD])
+        end
+
+        def complete?(call, owner, tables)
+          kind, node, qualified_prefix, side = call
+          return false if qualified_prefix.empty? || owner != qualified_prefix.join("::")
+          return hook_complete?(node, side, qualified_prefix) if kind == :def
+
+          name, arguments, target = spelled(node)
+          return false unless self_target?(target)
+
+          reading = Computed.reading(node, name, arguments, qualified_prefix, tables.root)
+          !reading.nil? && !reading.every
+        end
+
+        def hook_complete?(def_node, side, qualified_prefix)
+          side == :singleton && READ_HOOKS.include?(def_node.name) && !constant?(def_node.receiver) &&
+            !read_hook(def_node, qualified_prefix).every
+        end
+
+        def constant?(node) = node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+
+        # A `define_singleton_method(:included)` (or its `send` spelling) on `self` or a constant defines a hook this
+        # walk does not read.
+        def reflective_hook(name, arguments, target, qualified_prefix, tables)
+          return unless name == :define_singleton_method
+          return unless Scope::DiscoveryIndex::MIXIN_HOOK_NAMES.include?(literal(arguments.first)&.to_sym)
+
+          owners = if self_target?(target) then [qualified_prefix.join("::")]
+                   elsif constant?(target) then ScopeIndexer.constant_receiver_candidates(target, qualified_prefix)
+                   else []
+                   end
+          owners.each { |owner| install(tables, owner, WILDCARD) unless owner.empty? }
+        end
+
+        def read_hook(def_node, qualified_prefix)
+          reading = new_reading
+          params = hook_params(def_node)
+          if params.nil? || !READ_HOOKS.include?(def_node.name)
+            reading.every = true
+          else
+            Scan.scan(def_node.body, Context.new(params: params, self_base: false, prefix: qualified_prefix), reading)
+          end
+          reading
+        end
+
+        # The hook's parameter names, or nil unless each is a plain required or optional positional.
+        def hook_params(def_node)
+          parameters = def_node.parameters
+          return [].freeze if parameters.nil?
+          return nil if parameters.rest || !parameters.posts.empty? || !parameters.keywords.empty? ||
+                        parameters.keyword_rest || parameters.block
+
+          positional = parameters.requireds + parameters.optionals
+          return nil unless positional.all? { |each| each.respond_to?(:name) && each.name }
+
+          positional.map(&:name).freeze
         end
 
         # `[name, arguments, self]` of a call, through its reflective spelling ({Source::ReflectiveCall}): the name is
@@ -85,190 +162,35 @@ module Rigor
           [arguments && invocation.method_name, arguments || [], invocation.self_node]
         end
 
-        def hook_call(tables, owner, node, name, arguments, qualified_prefix)
-          return install(tables, owner, WILDCARD) if name.nil?
-
-          if DEFINERS.include?(name)
-            (definer_names(name, arguments) || [WILDCARD]).each { |each| install(tables, owner, each) }
-          elsif MIXINS.include?(name)
-            hook_mixins(tables, owner, arguments, qualified_prefix)
-          elsif EVALS.include?(name)
-            eval_body(tables, owner, node, qualified_prefix)
-          end
-        end
-
-        def hook_mixins(tables, owner, arguments, qualified_prefix)
-          arguments.each do |argument|
-            names = ScopeIndexer.constant_receiver_candidates(argument, qualified_prefix)
-            next install(tables, owner, WILDCARD) if names.empty?
-
-            names.each { |each| entry(tables, owner, Scope::DiscoveryIndex::ENVELOPE_HOOK_MIXIN_KIND, each) }
-          end
-        end
-
-        # A `class_eval`-family call on the hook's parameter: the `def`s and receiverless definers of its block, or
-        # every name for a string (or any other unread) eval.
-        def eval_body(tables, owner, node, qualified_prefix)
-          block = node.block
-          return install(tables, owner, WILDCARD) unless block.is_a?(Prism::BlockNode)
-
-          Source::NodeWalker.each(block) do |inner|
-            if inner.is_a?(Prism::DefNode)
-              install(tables, owner, inner.name)
-            elsif inner.is_a?(Prism::CallNode)
-              name, arguments, target = spelled(inner)
-              next unless target.nil? || target.is_a?(Prism::SelfNode) || target == :implicit
-
-              hook_call(tables, owner, inner, name, arguments, qualified_prefix) unless EVALS.include?(name)
-            end
-          end
-        end
-
-        # The literal names a definer call spells, or nil when one is computed.
-        def definer_names(name, arguments)
-          spelled = name == :alias_method ? arguments.first(1) : arguments
-          spelled = spelled.first(1) if name == :define_method
-          names = spelled.map { |argument| literal(argument) }
-          return nil if names.empty? || names.any?(&:nil?)
-
-          names.flat_map { |each| writer_names(name, each) }
-        end
-
-        def writer_names(name, each)
-          case name
-          when :attr_writer then ["#{each}="]
-          when :attr_accessor then [each, "#{each}="]
-          else [each]
-          end
-        end
-
-        # The names a computed definer outside a method body spells, `[WILDCARD]` when the walk cannot read it, or nil
-        # when it is no computed definer.
-        def computed_names(node, name, arguments, root)
-          if DEFINERS.include?(name)
-            return nil if definer_names(name, arguments)
-
-            iterated_names(arguments.first, node, root) || [WILDCARD]
-          elsif STRING_EVALS.include?(name) && node.block.nil? && !arguments.empty?
-            string_def_names(arguments.first, node, root) || [WILDCARD]
-          end
-        end
-
-        # The literal elements of the array an enclosing iterator walks, when `argument` is that iterator's block
-        # parameter.
-        def iterated_names(argument, node, root)
-          return nil unless argument.is_a?(Prism::LocalVariableReadNode)
-
-          call = iterator_of(argument.name, node, root)
-          call && literal_elements(call.receiver)
-        end
-
-        # The names of the `def`s a string eval spells: literal, or the iterated parameter interpolated.
-        def string_def_names(argument, node, root)
-          case argument
-          when Prism::StringNode then text(argument).scan(DEF_NAME).flatten.uniq
-          when Prism::InterpolatedStringNode then interpolated_def_names(argument, node, root)
-          end
-        end
-
-        def interpolated_def_names(argument, node, root)
-          parts = flat_parts(argument)
-          names = []
-          parts.each_with_index do |part, index|
-            next if part.is_a?(String)
-
-            previous = parts[index - 1] if index.positive?
-            next unless previous.is_a?(String) && previous.match?(/\bdef\s+(?:self\.)?\z/)
-
-            iterated = iterated_names(part, node, root)
-            return nil if iterated.nil?
-
-            names.concat(iterated)
-          end
-          strings = parts.grep(String)
-          strings = strings.map(&:b) unless joinable?(strings)
-          names.concat(strings.join.scan(DEF_NAME).flatten)
-          names.empty? ? nil : names.uniq
-        end
-
-        # Whether the literal parts join as they are: each valid, and every non-ASCII part in one encoding.
-        def joinable?(strings)
-          strings.all?(&:valid_encoding?) && strings.reject(&:ascii_only?).map(&:encoding).uniq.size <= 1
-        end
-
-        # A string literal's text, read as bytes when it is not valid in its encoding (`"\xff def a; end"`), as the
-        # refine census reads it, so the scan never raises.
-        def text(node)
-          value = node.unescaped
-          value.valid_encoding? ? value : value.b
-        end
-
-        # An interpolated string's parts in source order, its nested string literals (a heredoc interpolated into it,
-        # as `"\#{<<-"begin;"}"` spells) spliced in: Strings for the literal text, nodes for each other interpolation.
-        def flat_parts(node)
-          node.parts.flat_map do |part|
-            case part
-            when Prism::StringNode then [text(part)]
-            when Prism::EmbeddedStatementsNode
-              statements = part.statements&.body || []
-              inner = statements.first if statements.size == 1
-              if inner.is_a?(Prism::StringNode) || inner.is_a?(Prism::InterpolatedStringNode)
-                inner.is_a?(Prism::StringNode) ? [text(inner)] : flat_parts(inner)
-              else
-                [inner || part]
-              end
-            else [part]
-            end
-          end
-        end
-
-        # The iterator call whose block binds `name` as a parameter, enclosing `node`.
-        def iterator_of(name, node, root)
-          path = path_to(root, node)
-          path&.reverse_each do |ancestor|
-            next unless ancestor.is_a?(Prism::CallNode) && ancestor.block.is_a?(Prism::BlockNode)
-
-            parameters = ancestor.block.parameters&.parameters
-            next unless parameters
-
-            names = parameters.requireds.filter_map { |parameter| parameter.name if parameter.respond_to?(:name) }
-            next unless names.include?(name)
-
-            return ITERATORS.include?(ancestor.name) ? ancestor : nil
-          end
-          nil
-        end
-
-        def literal_elements(node)
-          return nil unless node.is_a?(Prism::ArrayNode)
-
-          names = node.elements.map { |element| literal(element) }
-          names.any?(&:nil?) || names.empty? ? nil : names
-        end
+        def self_target?(target) = target.nil? || target.is_a?(Prism::SelfNode) || target == :implicit
 
         def literal(node)
           node.unescaped if node.is_a?(Prism::SymbolNode) || node.is_a?(Prism::StringNode)
         end
 
-        # The nodes from `root` down to `node`'s parent.
-        def path_to(root, node)
-          offset = node.location.start_offset
-          path = []
-          current = root
-          loop do
-            child = current.compact_child_nodes.find do |each|
-              location = each.location
-              location.start_offset <= offset && offset < location.end_offset && !each.equal?(node)
-            end
-            return path if child.nil?
+        def new_reading = Reading.new(Set.new, [], false)
 
-            path << child
-            current = child
-          end
+        # A {Reading} of `names`, or of every name when they are nil.
+        def reading_of(names)
+          reading = new_reading
+          names ? names.each { |each| add(reading, each) } : reading.every = true
+          reading
         end
 
-        def parameter?(target, params)
-          target.is_a?(Prism::LocalVariableReadNode) && params.include?(target.name)
+        def add(reading, name) = reading.names << name.to_s
+
+        def merge(reading, other)
+          reading.names.merge(other.names)
+          reading.mixins.concat(other.mixins)
+          reading.every ||= other.every
+        end
+
+        # Files a {Reading} on `owner`: its names under `kind`, its mixins, and `"*"` under `kind` when some part was
+        # unread.
+        def file(tables, owner, reading, kind)
+          reading.names.each { |name| entry(tables, owner, kind, name) }
+          reading.mixins.uniq.each { |name| entry(tables, owner, Scope::DiscoveryIndex::ENVELOPE_HOOK_MIXIN_KIND, name) }
+          entry(tables, owner, kind, WILDCARD) if reading.every
         end
 
         def install(tables, owner, name)
@@ -283,10 +205,8 @@ module Rigor
           ScopeIndexer.record_envelope(tables.envelopes, owner, [kind, name], Source::ParameterEnvelope::OPAQUE)
         end
 
-        private_class_method :spelled, :hook_call, :hook_mixins, :eval_body, :definer_names, :writer_names,
-                             :computed_names, :iterated_names, :string_def_names, :interpolated_def_names, :flat_parts,
-                             :iterator_of, :literal_elements, :literal, :path_to, :parameter?, :install,
-                             :literal_defines, :entry
+        private_class_method :complete?, :hook_complete?, :constant?, :reflective_hook, :read_hook, :hook_params,
+                             :file, :install, :literal_defines, :entry
       end
     end
   end

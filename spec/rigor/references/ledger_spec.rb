@@ -273,6 +273,56 @@ RSpec.describe Rigor::References::Ledger do
       expect(call_at("main.rb", 3)).to eq([:call, :unresolved, "site.lower-bound-receiver"])
     end
 
+    describe "a receiver whose value an overridden call may produce (x1–x6)" do
+      let(:factory) do
+        <<~RUBY
+          class Factory
+            def make = Item.new
+            def ready = true
+            def initialize = @item = build
+            def build = Item.new
+            def x1 = (x = make; x.label)
+            def x2 = (make).label
+            def x3 = begin; make; end.label
+            def x4 = @item.label
+            def x5 = (make rescue make).label
+            def x6 = (ready ? make : make).label
+            def x7 = (ready && make || make).label
+            def plain = (x = Item.new; x.label)
+            def each_one = [Item.new].each { |i| i.label }
+          end
+        RUBY
+      end
+
+      it "names site.lower-bound-receiver through a local, parentheses, begin, an ivar, a rescue, a branch and ||" do
+        project("main.rb" => "#{factory}class SubFactory < Factory\n  def make = 1\n  def build = 1\nend\n")
+
+        expect((6..12).map { |line| call_at("main.rb", line) })
+          .to all(eq([:call, :unresolved, "site.lower-bound-receiver"]))
+        expect([13, 14].map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
+      end
+
+      it "keeps each bound where no descendant overrides the call" do
+        project("main.rb" => factory)
+
+        expect((6..14).map { |line| call_at("main.rb", line) }).to all(eq([:call, :bound, nil]))
+      end
+    end
+
+    it "keeps an ivar receiver bound past a library module RBS knows, which writes no ivar of the project's (p1)" do
+      project("main.rb" => <<~RUBY)
+        class Factory
+          def initialize = @item = Item.new
+          def held = @item.label
+        end
+        class SubFactory < Factory
+          include Comparable
+        end
+      RUBY
+
+      expect(call_at("main.rb", 3)).to eq([:call, :bound, nil])
+    end
+
     it "names site.lower-bound-receiver for a receiver a parameter's call-site union types" do
       seed = { ["Shop", :show, :instance] => { x: Rigor::Type::Combinator.nominal_of("Item") } }
       project({ "main.rb" => "class Shop\n  def show(x) = x.label\nend\n" },
@@ -361,6 +411,25 @@ RSpec.describe Rigor::References::Ledger do
       expect(targets.map { |line, target| call_at("main.rb", line, target: target) })
         .to eq([[:call, :unresolved, "site.forwarding-receiver"], [:call, :unresolved, "site.forwarding-receiver"],
                 [:call, :bound, nil]])
+    end
+
+    it "reads a private the receiver's class sets on an inherited method, with no def of its own, as absent (v1)" do
+      project("main.rb" => <<~RUBY)
+        class Sub < Item
+          private :label
+          def method_missing(name, *) = "mm"
+          def respond_to_missing?(*) = true
+        end
+        Sub.new.label
+        class Pub < Item
+          private :label
+          public :label
+        end
+        Pub.new.label
+      RUBY
+
+      expect([call_at("main.rb", 6), call_at("main.rb", 11)])
+        .to eq([[:call, :unresolved, "site.forwarding-receiver"], [:call, :bound, nil]])
     end
 
     it "names site.forwarding-receiver for a class whose method_missing may answer it" do
@@ -503,6 +572,22 @@ RSpec.describe Rigor::References::Ledger do
         .to eq([[[:def, :unresolved, "definer.unowned"]], [:call, :unresolved, "surface.incomplete-hierarchy"]])
     end
 
+    it "opens no includer set for a library constant path the project neither declares nor writes (rd, rs)" do
+      project("main.rb" => <<~RUBY, "spec/spec_helper.rb" => <<~SPEC)
+        module Loud
+          def label = "loud"
+        end
+        class Log
+          def setup(logger) = logger.extend(SomeGem::TaggedLogging)
+        end
+        Item.new.label
+      RUBY
+        RSpec.configure { |config| config.include FactoryBot::Syntax::Methods }
+      SPEC
+
+      expect(call_at("main.rb", 7)).to eq([:call, :bound, nil])
+    end
+
     it "proves no def on Object, Kernel or BasicObject outside the family, every class's ancestors" do
       project("main.rb" => "module Labeled\n  def label = 1\nend\nclass Object\n  def label = 2\nend\n")
 
@@ -587,11 +672,18 @@ RSpec.describe Rigor::References::Ledger do
       expect(rows_at("sig/item.rbs", 2)).to eq([[:rbs_word, :unresolved, "mention.unparsed"]])
     end
 
-    it "reads a call row of a file the typing deadline left untyped as world.incomplete" do
-      project({ "a.rb" => "Item.new.label\n", "b.rb" => "Item.new.label\n" }, typing_deadline: 0)
+    it "reads a call row of a file the typing deadline left untyped as world.incomplete, the cursor's file typed" do
+      project({ "a.rb" => "Item.new.label\n", "b.rb" => "Item.new.label\n" }, typing_deadline: 0, cursor_rel: "b.rb")
 
       expect([call_at("a.rb", 1), call_at("b.rb", 1)])
-        .to eq([[:call, :bound, nil], [:call, :unresolved, "world.incomplete"]])
+        .to eq([[:call, :unresolved, "world.incomplete"], [:call, :bound, nil]])
+    end
+
+    it "counts the typing deadline from the request's start" do
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      project({ "a.rb" => "Item.new.label\n" }, typing_deadline: 60, typing_started_at: started - 61)
+
+      expect(call_at("a.rb", 1)).to eq([:call, :unresolved, "world.incomplete"])
     end
 
     it "reads an unsaved buffer's open rows as world.unsaved" do

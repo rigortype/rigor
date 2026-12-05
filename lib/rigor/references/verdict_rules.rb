@@ -60,7 +60,7 @@ module Rigor
         reason, sides = receiver(row, call, index, scope)
         return [reason] if reason
 
-        [nil, sides.map { |side| [side, @reads.reachable(@lookups.landing(*side), call.node, scope)] }]
+        [nil, sides.map { |side| [side, @reads.reachable(@lookups.landing(*side), side, call.node, scope)] }]
       end
 
       # Why a lookup that is not one definer has none to stand on, for a reader that needs one.
@@ -99,10 +99,16 @@ module Rigor
         classes = ReceiverClasses.of(type)
         reason = downgrade(classes, call, scope)
         return [reason] if reason
-        return ["site.lower-bound-receiver"] if !implicit && @reads.overridable?(receiver, index, scope)
+        return ["site.lower-bound-receiver"] if !implicit && @reads.overridable?(receiver, frame(call, index, scope))
 
         classes = classes.reject { |owner, side| owner == "NilClass" && side == :instance } if safe_nil?(call.node)
         receiver_sides(classes, implicit, row, call)
+      end
+
+      # Where the call's receiver is read: its locals' holder, `self`'s sides and the file's index.
+      def frame(call, index, scope)
+        sides = scope.self_type && ReceiverClasses.of(scope.self_type)
+        ValueSources::Frame.new(root: call.frame, sides: sides.is_a?(Array) ? sides : nil, index: index, scope: scope)
       end
 
       # The receiver's type, or nil where `self` is unknown and the receiver reads it: an implicit or explicit `self`,

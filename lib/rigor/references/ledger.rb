@@ -45,12 +45,13 @@ module Rigor
       # - `mixins` — the {MixinScan::Found} of every Ruby file of the corpus;
       # - `unsaved` — the corpus files open in the editor with bytes the world does not read (ADR-124 WD2): their
       #   open rows are `world.unsaved`;
-      # - `typing_deadline` — seconds of typing the ledger spends after its first typed file (the cursor's, for a call
-      #   under the cursor), or nil for no limit. A call row of a file left untyped when it runs out is
-      #   `world.incomplete` (WD4: a budget stopped). Files are typed in the order rows are decided, by path.
+      # - `typing_deadline` — seconds after `typing_started_at` (the request's start; the ledger's creation when nil)
+      #   past which the ledger types no file but `cursor_rel` (the cursor's file, always typed), or nil for no limit.
+      #   A call row of a file left untyped is `world.incomplete` (WD4: a budget stopped). Files are typed in the
+      #   order rows are decided, by path.
       Context = Data.define(:scope, :sites, :fold_path, :bytes_of, :ruby_version, :mixins, :unsaved,
-                            :typing_deadline) do
-        def initialize(typing_deadline: nil, **) = super
+                            :typing_deadline, :typing_started_at, :cursor_rel) do
+        def initialize(typing_deadline: nil, typing_started_at: nil, cursor_rel: nil, **) = super
       end
 
       # The ledger of one name: every row with its verdict, the family, and the facts the surface reports.
@@ -79,6 +80,7 @@ module Rigor
         @context = context
         @name = scan.name
         @files = {}
+        @typing_started = context.typing_started_at || clock
       end
 
       # The rows of the family of `seeds`, the sides of the definer under the cursor (`[[owner, side], ...]`).
@@ -116,11 +118,9 @@ module Rigor
         return entry[2] if entry[2]
 
         deadline = @context.typing_deadline
-        return nil if deadline && @typing_from && clock - @typing_from >= deadline
+        return nil if deadline && rel != @context.cursor_rel && clock - @typing_started >= deadline
 
         entry[2] = Inference::ScopeIndexer.index(entry[0], default_scope: @context.scope)
-        @typing_from ||= clock
-        entry[2]
       end
 
       def scope = @context.scope

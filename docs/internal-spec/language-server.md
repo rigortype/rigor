@@ -806,11 +806,11 @@ than a missing one, and a missing one is counted.
     each such file, on every request;
   - a `window/showMessage` (type 3) counting them: how many references are shown, how many unresolved sites are
     not (how many of those have an untyped receiver, and how many files the typing deadline left untyped), and how
-    many unclassified files mention the name. It is sent once per family, world token (`ProjectContext#world_token`)
-    and set of counts: a repeated request for a family in the same world that leaves out what an earlier one did
-    sends no second one, whatever other families were asked between, and one whose counts moved (a file outside
-    `paths:` saved, which the token does not cover) sends it again. Rows in an unclassified file are counted with
-    the file, not as sites.
+    many unclassified files mention the name. It is sent once per family and world token
+    (`ProjectContext#world_token`): a repeated request for a family in the same world sends no second one, whatever
+    other families were asked between and whatever its counts are (the typing deadline may cut it at another file;
+    a file outside `paths:` the token does not cover may have moved); the log and the answer stay labelled. Rows in
+    an unclassified file are counted with the file, not as sites.
 - A `null` answer also sends a `window/showMessage` (type 3), `Rigor: no references here (<reason>).`
 - `references` is a project request (§ "Request order and cancellation") and runs in the request scope
   (§ "The request scope"). Every request reads the world token, so a sibling saved since the last request is read
@@ -827,10 +827,10 @@ than a missing one, and a missing one is counted.
   whose buffer is not its file's bytes is not an input of the request (ADR-124 WD2), and its open rows are
   `world.unsaved`.
 - A location MUST be converted with a line index over the bytes its row came from.
-- **The typing deadline.** A request types files for at most 2 s after the first one it types
-  (`ReferencesProvider::TYPING_DEADLINE`; the cursor's, for a call under the cursor), in path order; a call row of
-  a file left untyped is `world.incomplete`. Every other row of such a file is decided as usual. The answer then
-  depends on the machine's speed, and the message says the deadline cut it short.
+- **The typing deadline.** A request types no file but the cursor's once 2 s have passed since it started
+  (`ReferencesProvider::TYPING_DEADLINE`); the cursor's file is always typed, and the others in path order. A call
+  row of a file left untyped is `world.incomplete`. Every other row of such a file is decided as usual. The answer
+  then depends on the machine's speed, and the message says the deadline cut it short.
 
 ### The ledger's tier 2
 
@@ -852,10 +852,12 @@ extenders' class objects on the singleton side.
 `include`, `prepend` or `extend` whose receiver is neither a constant nor lexical `self` names it or has an
 argument that could be any module (`References::MixinScan`, which reads every Ruby file of the corpus). A literal
 that cannot be a module opens nothing, and a receiverless `include(...)` that is another call's argument (an
-RSpec matcher) is no mixin call. A spelling that names no module the project declares (a constant alias, `M.dup`,
-a constant written under another namespace, a gem module RBS does not know), or a constant the census binds, may be
-any module, and opens every module's includer set; so does an object extension the indexer marked under such a name
-(`Inference::ObjectExtensions`, which the candidate set reads too). This is the one reader of that fact for references; the definition reader's
+RSpec matcher) is no mixin call. A spelling the constant census binds, or whose namespace it binds (a constant
+alias, `L = Loud`, `NS = Loud` read as `NS::Inner`), may be any module, and opens every module's includer set; so does
+an object extension the indexer marked under such a name or for an argument that names no constant (`M.dup`)
+(`Inference::ObjectExtensions`, which the candidate set reads too). A constant path the project neither declares nor
+writes (`config.include FactoryBot::Syntax::Methods`, `logger.extend(SomeGem::TaggedLogging)`) is a library's module
+and opens nothing. This is the one reader of that fact for references; the definition reader's
 unnamed and object-extended modules agree with it on the definition fixtures `h5`, `h6`, `h7`, `h7b` and `ty2`.
 
 | Row | Verdict |
@@ -876,7 +878,7 @@ decides:
 | --- | --- |
 | `self` is unknown and the receiver reads it: an implicit or explicit `self` or a chain from one, at the top level or in a block whose `self` the engine does not model | `site.unknown-self` |
 | The receiver's type has a `Dynamic` or `top` member | `site.untyped-receiver` |
-| The receiver is a lower bound: rooted at an inferred parameter; or a link of its chain is a call that some entry of a project descendant's chain ahead of that link's receiver class may answer (`make.label` where a subclass's `make`, or a module a subclass mixes in, returns another class; a library module answers unless RBS knows it and it lacks the name; an extender's copy of the module's own def is not an override), or an instance variable such an entry of a descendant of `self`'s class may write (a project entry's declaring bodies are read; a library module may write any) | `site.lower-bound-receiver` |
+| The receiver is a lower bound: rooted at an inferred parameter; or a value it may hold (`References::ValueSources`: the whole receiver expression, parentheses, `begin`, the rescue modifier, `if`, the ternary, `&&` and `||` included; a local followed to every write of it in its `def` or body, a parameter default and a block parameter's call included; an instance variable to every write of it in the bodies of `self`'s class and its project ancestors) holds a call that some entry of a project descendant's chain ahead of that call's receiver class may answer (`make.label`, `x = make; x.label`, `@item = build` read as `@item.label`, where a subclass's `make` or `build`, or a module a subclass mixes in, returns another class; a library module answers unless RBS knows it and it lacks the name; an extender's copy of the module's own def is not an override), or, where that class cannot be typed, a call of a name the project defines anywhere; or an instance variable such an entry of a descendant of `self`'s class may write (a project entry's declaring bodies are read; a library module may write any unless RBS knows it); or a read no write can be followed to (a class or global variable, `yield`, a local no write binds, an instance variable an `attr_writer`, `attr_accessor` or `instance_variable_set` may write, a body that cannot be read as the fold read it) | `site.lower-bound-receiver` |
 | A plugin's `dynamic_return` answered the call | `site.plugin-answered` |
 | The receiver is rooted at a local a loop, block or lambda of the same `def` writes | `site.fragile-flow` |
 | The type names no class (an intersection, a carrier with no arm), or an instance of `Object`, `BasicObject` or `Kernel` | `site.unresolved-class` |
@@ -890,14 +892,17 @@ decides:
 A `bound` or `foreign` verdict is `surface.incomplete-hierarchy` while a module outside `F` whose includer set is
 open defines the name on its instance side (it may be mixed in ahead of any definer; for a module of a file the fold
 did not read, one whose header's last segment some mixin call may name), or while the computation of `F` was cut; a `foreign` one is, too, while a module of `F` has an open includer set. `x&.name` does not look
-`NilClass` up. A lookup that lands on a private method behind an explicit receiver other than `self`, or on a protected
-one where `self` is not an instance of its owner or a descendant, lands nowhere (`NoMethodError`, or a
-`method_missing`); one whose visibility the tables hold as contested is not closed.
+`NilClass` up. A lookup's visibility is the first entry for the name along the receiver's chain that records one (a
+`private :name` in a subclass with no def of its own is Ruby's ZSUPER entry, ahead of the definer's). A lookup whose
+visibility is private, behind an explicit receiver other than `self`, or protected where `self` is not an instance of
+that entry's class or a descendant, lands nowhere (`NoMethodError`, or a `method_missing`); one whose visibility the
+tables hold as contested is not closed.
 
 *Known limits.* References read no reflective spelling ([ADR-132](../adr/132-reflective-call-view.md) is R5b's): a
 method a computed `define_method` overrides still reads as the family's, and a computed `send` is no row. A receiver
 whose type a descendant's override of a method outside the receiver chain changes (a value passed in from such a
-call) is not read as a lower bound.
+call into a parameter, or an instance variable another object writes through `instance_variable_set`) is not read as
+a lower bound.
 
 *Implementation:* `Rigor::LanguageServer::ReferencesProvider`, `Rigor::References::Ledger` (`Family`,
 `ReverseAncestry`, `MixinScan`, `Lookups`, `VerdictRules`, `ReceiverReads`, `FileSites`, `ReceiverClasses`),

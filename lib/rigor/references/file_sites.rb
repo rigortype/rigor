@@ -23,8 +23,11 @@ module Rigor
       Def = Data.define(:node, :segment, :side, :module)
       # One `super`: the node, its enclosing `def` ({Def}), and whether a block or lambda stands between them.
       Super = Data.define(:node, :def, :in_block)
-      # One call-shaped node, the `def` it is written in ({Def}, or nil), and the two lexical facts its verdict reads.
-      Call = Data.define(:node, :def, :top_level, :fragile)
+      # One call-shaped node, the `def` it is written in ({Def}, or nil), the two lexical facts its verdict reads, and
+      # the node holding its locals (`frame`: the innermost `def`, class, module or `class << …` body, or the program).
+      Call = Data.define(:node, :def, :top_level, :fragile, :frame)
+      # The nodes that open a local scope.
+      SCOPE_GATES = [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
 
       COMPOUND_WRITES = [Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode].freeze
       LOCAL_WRITES = [
@@ -42,7 +45,7 @@ module Rigor
         @supers = {}
         @pending = []
         @flow_writes = {}.compare_by_identity
-        walk(root, [], nil, 0)
+        walk(root, [], nil, 0, root)
         @pending.each { |pending| record_call(*pending) }
       end
 
@@ -50,21 +53,22 @@ module Rigor
 
       # `frames` is the lexical context, innermost last: `[:body, name, module?]`, `[:def, Def]`, `[:block]` or
       # `[:opaque]` (a `class << expr` body). `def_node` is the enclosing `def` (or nil at the program level) and
-      # `flow` how many loops, blocks and lambdas stand between it and the node.
-      def walk(node, frames, def_node, flow)
-        frame = enter(node, frames, def_node, flow)
+      # `flow` how many loops, blocks and lambdas stand between it and the node; `holder` the node holding its locals.
+      def walk(node, frames, def_node, flow, holder)
+        frame = enter(node, frames, def_node, flow, holder)
         frames.push(frame) if frame
         inner_def = frame&.first == :def ? node : def_node
         inner_flow = if frame&.first == :def then 0
                      elsif FLOW_SCOPES.any? { |kind| node.is_a?(kind) } then flow + 1
                      else flow
                      end
-        node.compact_child_nodes.each { |child| walk(child, frames, inner_def, inner_flow) }
+        inner_holder = SCOPE_GATES.any? { |gate| node.is_a?(gate) } ? node : holder
+        node.compact_child_nodes.each { |child| walk(child, frames, inner_def, inner_flow, inner_holder) }
       ensure
         frames.pop if frame
       end
 
-      def enter(node, frames, def_node, flow)
+      def enter(node, frames, def_node, flow, holder)
         note_local_write(node, def_node, flow)
         case node
         when Prism::ClassNode, Prism::ModuleNode then body_frame(node)
@@ -72,7 +76,7 @@ module Rigor
         when Prism::DefNode then [:def, record_def(node, frames)]
         when Prism::BlockNode, Prism::LambdaNode then [:block]
         when Prism::SuperNode, Prism::ForwardingSuperNode then record_super(node, frames)
-        when Prism::CallNode, Prism::CallTargetNode, *COMPOUND_WRITES then note_call(node, frames, def_node)
+        when Prism::CallNode, Prism::CallTargetNode, *COMPOUND_WRITES then note_call(node, frames, def_node, holder)
         end
       end
 
@@ -111,19 +115,19 @@ module Rigor
       end
 
       # Calls are recorded after the walk, when every local write of their `def` is known.
-      def note_call(node, frames, def_node)
+      def note_call(node, frames, def_node, holder)
         enclosing = frames.rfind { |frame| frame.first == :def }&.last
         top_level = frames.none? { |frame| frame.first == :body } && def_node.nil?
-        @pending << [node, enclosing, top_level, def_node]
+        @pending << [node, enclosing, top_level, def_node, holder]
         nil
       end
 
-      def record_call(node, enclosing, top_level, def_node)
+      def record_call(node, enclosing, top_level, def_node, holder)
         location = node.message_loc
         return if location.nil?
 
         @calls[location.start_offset] = Call.new(node: node, def: enclosing, top_level: top_level,
-                                                 fragile: fragile?(node.receiver, def_node))
+                                                 fragile: fragile?(node.receiver, def_node), frame: holder)
       end
 
       def note_local_write(node, def_node, flow)

@@ -146,14 +146,14 @@ RSpec.describe Rigor::LanguageServer::ReferencesProvider do
     expect(shown.size).to eq(2)
   end
 
-  it "shows the message again when what it counts moves in a file no world token covers" do
+  it "shows the message once per family and world, though what it counts moves in a file no world token covers" do
     write("lib/item.rb" => item, "lib/use.rb" => "Item.new.label\ndef show(x) = x.label\n")
     references("lib/use.rb", "label")
 
     FileUtils.mkdir_p(File.join(dir, "exe"))
     File.write(File.join(dir, "exe/tool"), "#!/usr/bin/env ruby\ndef run(y) = y.label\n")
     references("lib/use.rb", "label")
-    expect(shown.size).to eq(2)
+    expect([shown.size, logged.size]).to eq([1, 2])
   end
 
   it "says when the typing deadline left files untyped" do

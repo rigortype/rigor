@@ -32,8 +32,9 @@ module Rigor
       # How many Ruby files' mixin scans the provider keeps across requests, keyed by content digest.
       MIXIN_MEMO_LIMIT = 50_000
 
-      # Seconds of typing one request spends after the cursor's file: the files left untyped keep their call rows out as
-      # `world.incomplete`, so a name every file spells (`to_s`) answers in seconds rather than minutes.
+      # Seconds from the request's start past which it types no file but the cursor's: the files left untyped keep their
+      # call rows out as `world.incomplete`, so a name every file spells (`to_s`) answers in seconds rather than
+      # minutes.
       TYPING_DEADLINE = 2.0
 
       # @param log — receives one line per `null` answer, as the definition provider's does.
@@ -85,9 +86,8 @@ module Rigor
       end
 
       # The rows left out, and the files the scan could not classify, as one `logMessage` per request and one
-      # `showMessage` per family, world token and set of counts: a request that leaves out what an earlier one for the
-      # same family in the same world did says nothing new, and one whose counts moved (a file outside `paths:` saved,
-      # which no token covers) does.
+      # `showMessage` per family and world token: a repeated request in the same world says nothing new, even where the
+      # typing deadline cut it short at another file. The log and the answer stay labelled each time.
       def report(request, ledger, seeds, notify)
         files = ledger.unclassified_files
         left = ledger.rows.select { |row| row.verdict == :unresolved && !files.include?(row.path) }
@@ -96,7 +96,7 @@ module Rigor
         symbol = seeds.map { |owner, side| Reflection::SymbolId.new(owner: owner, name: ledger.name, side: side).to_s }
                       .sort.join(", ")
         notify.call("window/logMessage", { type: MESSAGE_LOG, message: log_lines(request, symbol, left, files) })
-        return unless first_showing?([symbol, left.size, ledger.untyped_receivers, files.size])
+        return unless first_showing?(symbol)
 
         notify.call("window/showMessage", { type: MESSAGE_INFO, message: summary(ledger, symbol, left, files) })
       end
@@ -156,6 +156,7 @@ module Rigor
           @uri = uri
           @root = real(provider.project_context.configuration.exclude_base)
           @rel = relative(@path)
+          @started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         end
 
         def scanner
@@ -176,7 +177,8 @@ module Rigor
         def context
           @context ||= References::Ledger::Context.new(
             scope: view.scope, sites: sites, fold_path: ->(rel) { fold_paths[rel] }, bytes_of: method(:bytes_of),
-            ruby_version: ruby_version, mixins: mixins, unsaved: unsaved, typing_deadline: TYPING_DEADLINE
+            ruby_version: ruby_version, mixins: mixins, unsaved: unsaved, typing_deadline: TYPING_DEADLINE,
+            typing_started_at: @started, cursor_rel: @rel
           )
         end
 

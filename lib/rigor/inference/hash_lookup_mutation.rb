@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../type"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -19,7 +20,7 @@ module Rigor
     # keep their values. The effect classifier asks only whether the receiver was written, which each of these three
     # does, so it reads the two tables as one ({Effects::MutationClassifier::HASH_MUTATORS}).
     module HashLookupMutation
-      MUTATORS = %i[default= default_proc= compare_by_identity].to_set.freeze
+      MUTATORS = Rigor::Effects::ObjectEffects.projection(:hash_lookup_mutators)
 
       module_function
 

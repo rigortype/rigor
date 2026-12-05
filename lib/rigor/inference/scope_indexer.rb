@@ -4005,8 +4005,8 @@ module Rigor
         constant_receiver_candidates(object, qualified_prefix)
       end
 
-      ARRAY_ITERATORS = %i[each each_with_index map].freeze
-      HASH_ITERATORS = %i[each each_pair each_key each_value map].freeze
+      ARRAY_ITERATORS = Rigor::Effects::ObjectEffects.projection(:array_iterators)
+      HASH_ITERATORS = Rigor::Effects::ObjectEffects.projection(:hash_iterators)
       private_constant :ARRAY_ITERATORS, :HASH_ITERATORS
 
       # A block that provably runs at least once with the class body's `self`: the call is a statement of the
@@ -7272,3 +7272,4 @@ end
 
 # Last, so that the typing-state slot it declares keeps its place after the ones the module body above declares.
 require_relative "scope_indexer/node_propagation"
+require_relative "../effects/object_effects"

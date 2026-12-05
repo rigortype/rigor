@@ -5,6 +5,7 @@ require_relative "../reflection"
 require_relative "external_ancestor_resolution"
 require_relative "../memo_audit"
 require_relative "project_method_ownership"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -234,30 +235,14 @@ module Rigor
         end
       end
 
-      OBJECT_NON_ESCAPING = %i[tap then yield_self].freeze
+      OBJECT_NON_ESCAPING = Rigor::Effects::ObjectEffects.projection(:object_non_escaping)
 
-      ENUMERABLE_NON_ESCAPING = %i[
-        each reverse_each map collect flat_map collect_concat
-        select filter reject filter_map
-        find detect find_index find_all
-        any? all? none? one? count tally sum
-        inject reduce
-        each_with_index each_with_object
-        min_by max_by sort_by minmax_by
-        partition group_by chunk chunk_while slice_when slice_before slice_after
-        take_while drop_while
-        zip
-      ].freeze
+      ENUMERABLE_NON_ESCAPING = Rigor::Effects::ObjectEffects.projection(:enumerable_non_escaping)
 
-      ARRAY_EXTRA = %i[each_index rfind index rindex].freeze
-      HASH_EXTRA = %i[
-        each_pair each_key each_value
-        transform_keys transform_values
-        delete_if keep_if
-        any? all? none? one?
-      ].freeze
-      RANGE_EXTRA = %i[step].freeze
-      INTEGER_EXTRA = %i[times upto downto].freeze
+      ARRAY_EXTRA = Rigor::Effects::ObjectEffects.projection(:array_non_escaping)
+      HASH_EXTRA = Rigor::Effects::ObjectEffects.projection(:hash_non_escaping)
+      RANGE_EXTRA = Rigor::Effects::ObjectEffects.projection(:range_non_escaping)
+      INTEGER_EXTRA = Rigor::Effects::ObjectEffects.projection(:integer_non_escaping)
 
       # IO / File / StringIO line- and byte-iteration methods invoke the block immediately, once per line /
       # byte / char, and never retain it — the same immediate-invocation contract as `Array#each`. Both the
@@ -274,14 +259,14 @@ module Rigor
       # the `singleton(File)` / `singleton(IO)` side those names only ever meet `IO.select`, which takes no
       # block and so never retains one. The key is the exact class name: a subclass (`Tempfile`, a user
       # `StringIO` subclass) stays `:unknown`.
-      IO_ITERATION = %i[each_line each each_byte each_char each_codepoint].freeze
-      IO_SINGLETON_ITERATION = %i[foreach].freeze
+      IO_ITERATION = Rigor::Effects::ObjectEffects.projection(:io_iteration)
+      IO_SINGLETON_ITERATION = Rigor::Effects::ObjectEffects.projection(:io_singleton_iteration)
 
       # Enumerable methods that return an Enumerator holding the block and run it only when that Enumerator is
       # consumed, so the block may run after locals it reads or writes have changed. They are NOT
       # non-escaping. `ENUMERABLE_NON_ESCAPING` still lists them for the collection entries — a defect tracked
       # as #1311; the stream entries below leave them out rather than inherit it.
-      DEFERRED_ENUMERATOR_METHODS = %i[chunk chunk_while slice_when slice_before slice_after].freeze
+      DEFERRED_ENUMERATOR_METHODS = Rigor::Effects::ObjectEffects.projection(:deferred_enumerators)
       STREAM_ENUMERABLE_NON_ESCAPING = (ENUMERABLE_NON_ESCAPING - DEFERRED_ENUMERATOR_METHODS).freeze
 
       NON_ESCAPING = {
@@ -312,13 +297,7 @@ module Rigor
 
       # Methods that are documented to **retain** the block past the call. The block is stored or scheduled,
       # so outer narrowing facts on writeable captured locals cannot survive.
-      ESCAPING = {
-        "Module" => %i[define_method].freeze,
-        "Class" => %i[define_method].freeze,
-        "Thread" => %i[new start fork].freeze,
-        "Fiber" => %i[new].freeze,
-        "Proc" => %i[new].freeze
-      }.freeze
+      ESCAPING = Rigor::Effects::ObjectEffects.projection(:escaping)
     end
   end
 end

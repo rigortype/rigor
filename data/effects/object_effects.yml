@@ -1,0 +1,1015 @@
+# The object-effects table (ADR-135 WD3): what a core method does to its receiver, what its result is, what it does
+# with its arguments and when its block runs. The loader is `Rigor::Effects::ObjectEffects`; the contract is
+# `docs/internal-spec/effect-summaries.md` § "The object-effects table".
+#
+# HAND-AUDITED, NOT GENERATED, and never read from or written to `data/builtins` (ADR-103 WD3): the builtin
+# catalogue's `purity:` facet answers fold-safety, not effects. `spec/rigor/effects/object_effects_oracle_spec.rb`
+# runs WD4's five oracles over every row against the interpreter. An oracle refutes a row; none proves one.
+#
+# ## Rows
+#
+# `rows:` holds the instance side and `singleton_rows:` the singleton side, keyed by the module that owns the method
+# in CRuby (`Array`, `Enumerable`, `Kernel`, …). A class's rows are looked up through its `ancestry:`, nearest first,
+# so `Array#tap` is `Kernel`'s row and `Array#to_a` is `Array`'s own. One row per (owner, selector): its answer is the
+# join over every form of the selector, with and without a block and at every arity. A selector with no row is not
+# catalogued, and its caller escapes. A facet a row does not state is unknown, and is read as escape too.
+#
+# | Facet | Values |
+# | --- | --- |
+# | `receiver` | `reads`; or what the call writes: `adds`, `removes`, `reorders`, `rewrites`, `replaces` (all of it), `reconfigures` (how it looks up or compares, not what it holds) |
+# | `removes` | what a remover takes out: `nil`, `argument` (what equals an argument), `argument_elements`, `block_truthy`, `block_falsey`, `position`, `splice` (a range written with fewer), `all`, `duplicates`, `nested` |
+# | `parts` | which parts a write touches: `elements`, `keys`, `values` |
+# | `empties` | whether the write can leave a non-empty receiver empty |
+# | `result` | the may-set of what the result is: `value` (an object of no other kind), `fresh`, `fresh_parts` (new, holding the receiver's parts), `part`, `self`, `self_block` (the receiver, from a block form), `argN` (the argument at N), `block` (the block's value), `holds_self` (an Enumerator, a `Method`, …) |
+# | `arguments` | `kept` (reachable from the receiver afterwards), `kept_by_result` (from the result only: an Enumerator that holds it), `parts_kept`, `borrowed`; a list for every slot, or a map by slot (`first`, `last`, `rest`, an index) |
+# | `block` | `immediate` (if it runs, it runs before the call returns) or `deferred` |
+# | `yields` | what the block is given: `parts`, `fresh_parts`, `self`, `memo_first`, `memo_last`, `arguments` (the call's own) |
+# | `block_value` | `discarded`: the call never reads what its block answers |
+# | `rebinds_self` | the block runs with the receiver as `self` |
+# | `part_arity` | the argument counts under which the result is one part: `"1"`, `"0"`, `"1.."`, `"1..2"` |
+#
+# A `reads`, `fresh`, `borrowed` or `immediate` claim is a hand row: no oracle can prove it, so the row names the
+# `samples:` that failed to refute it (`oracle` is the oracle's own samples for the row's class; `hand` is a witness
+# the row's `why:` states, for a method the oracle cannot call). `why:` says what a row's facets alone do not.
+#
+# ## Projections
+#
+# Every legacy selector list of the mutation seams is a projection (`projections:`), named by the constant it
+# defines. An exact projection answers the selectors of its classes (`of:`) whose row matches its query: `where:`
+# (each facet shares a value with the row's; `writes` stands for every receiver kind but `reads`), `not:` (none
+# does), `only:` (every value of the row's facet is listed), `own:` (the row is the class's own, not its
+# ancestry's). Its `except:` and `plus:` rows are where the legacy list and the rows disagree, each with its reason;
+# 135-S2 settles them. A curated projection lists `names:`: a list whose miss costs only precision, each name a row
+# its query must hold for. `shape:` says what the constant is: a `set` (the default), an ordered `array`,
+# `by_class` / `by_class_set` (one per class of `of:`), `groups`, `indexed` (selector to argument indices), and
+# `by_class_indexed` / `arities` for the type-argument positions and argument counts.
+#
+# The `<<` selector is spelt `!!str "<<"`: a bare (even quoted) `<<` key is YAML's merge key.
+schema: 1
+
+samples:
+  oracle: >-
+    The receiver samples spec/support/object_effects_oracle.rb builds for the row's class (for a module, every core
+    class that includes it): populated and empty receivers, an ordered Array, a nested Set, US-ASCII and invalid
+    Strings; each called with every argument shape of the oracle, with and without a block.
+  hand: >-
+    A witness stated in the row's why:, for a method the oracle cannot call (a private Kernel function, a singleton
+    method, a method the running Ruby does not define).
+
+# The core ancestry each class's rows are looked up through, nearest first.
+ancestry:
+  Array: [Array, Enumerable, Object, Kernel, BasicObject]
+  Hash: [Hash, Enumerable, Object, Kernel, BasicObject]
+  Set: [Set, Enumerable, Object, Kernel, BasicObject]
+  String: [String, Comparable, Object, Kernel, BasicObject]
+  Enumerator: [Enumerator, Enumerable, Object, Kernel, BasicObject]
+  Integer: [Integer, Numeric, Comparable, Object, Kernel, BasicObject]
+  Range: [Range, Enumerable, Object, Kernel, BasicObject]
+  IO: [IO, Enumerable, Object, Kernel, BasicObject]
+  Module: [Module, Object, Kernel, BasicObject]
+  Class: [Class, Module, Object, Kernel, BasicObject]
+  Proc: [Proc, Object, Kernel, BasicObject]
+
+# The type-argument position each part of a carrier sits at, for the projections that answer positions.
+positions:
+  Array: { elements: 0 }
+  Set: { elements: 0 }
+  Hash: { keys: 0, values: 1 }
+
+# ADR-135 WD3's rules for generated methods: a method the project generates has no body to read, so it takes a rule
+# rather than an empty row. A delegator takes its target's row, or none when the target is not known.
+generated:
+  attr_reader: { receiver: [reads], result: [part], samples: [hand], why: "Answers the object its instance variable holds." }
+  attr_writer: { receiver: [rewrites], result: [arg0], arguments: [kept], why: "Stores its argument." }
+  struct_member_reader: { receiver: [reads], result: [part], samples: [hand], why: "A Struct or Data member reader answers the member object." }
+  struct_member_writer: { receiver: [rewrites], result: [arg0], arguments: [kept], why: "A Struct member writer stores its argument." }
+  delegator: { target: row, why: "Forwardable and SimpleDelegator forward to their target: the target's row, or none." }
+
+rows:
+  Array:
+    "+": { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    "-": { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    !!str "<<": { receiver: [adds], parts: [elements], empties: false, result: [self], arguments: [kept] }
+    "==": { receiver: [reads], result: [value], samples: [oracle] }
+    "[]": { receiver: [reads], result: [value, fresh, fresh_parts, part], part_arity: "1", samples: [oracle] }
+    "[]=": { receiver: [adds, rewrites, removes], removes: [splice], parts: [elements], empties: true, result: [value, arg1, arg2], arguments: { last: kept } }
+    all?: { receiver: [reads], result: [value], block: immediate, samples: [oracle] }
+    any?: { receiver: [reads], result: [value], block: immediate, samples: [oracle] }
+    append: { receiver: [adds], parts: [elements], empties: false, result: [self], arguments: [kept] }
+    at: { receiver: [reads], result: [value, part], part_arity: "1", samples: [oracle] }
+    clear: { receiver: [removes], removes: [all], empties: true, result: [self] }
+    collect: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
+    collect!: { receiver: [rewrites], parts: [elements], empties: false, result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    combination: { receiver: [reads], result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    compact: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    compact!: { receiver: [removes], removes: ["nil"], empties: true, result: [value, self] }
+    concat: { receiver: [adds], parts: [elements], empties: false, result: [self], arguments: [parts_kept] }
+    count: { receiver: [reads], result: [value], block: immediate, samples: [oracle] }
+    deconstruct: { receiver: [reads], result: [self], samples: [oracle] }
+    delete: { receiver: [removes], removes: [argument], empties: true, result: [value, part, block], block: immediate, samples: [oracle] }
+    delete_at: { receiver: [removes], removes: [position], empties: true, result: [value, part] }
+    delete_if: { receiver: [removes], removes: [block_truthy], empties: true, result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    detect: { receiver: [reads], result: [value, part, holds_self], arguments: [kept_by_result], block: immediate, samples: [oracle] }
+    dig: { receiver: [reads], result: [value, part], part_arity: "1..", samples: [oracle] }
+    drop: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    drop_while: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    each: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    each_index: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    empty?: { receiver: [reads], result: [value], samples: [oracle] }
+    eql?: { receiver: [reads], result: [value], samples: [oracle] }
+    fetch: { receiver: [reads], result: [value, part, block, arg1], block: immediate, part_arity: "1..2", samples: [oracle] }
+    fetch_values: { receiver: [reads], result: [fresh, fresh_parts], block: immediate, samples: [oracle] }
+    fill: { receiver: [adds, rewrites], parts: [elements], empties: false, result: [self], arguments: { first: kept }, block: immediate, samples: [oracle] }
+    filter: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    filter!: { receiver: [removes], removes: [block_falsey], empties: true, result: [value, self_block, holds_self], block: immediate, samples: [oracle] }
+    find: { receiver: [reads], result: [value, part, holds_self], arguments: [kept_by_result], block: immediate, samples: [oracle] }
+    find_index: { receiver: [reads], result: [value, holds_self], block: immediate, samples: [oracle] }
+    first: { receiver: [reads], result: [value, fresh, fresh_parts, part], part_arity: "0", samples: [oracle] }
+    flatten: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    flatten!: { receiver: [rewrites, adds, removes], removes: [nested], parts: [elements], empties: true, result: [value, self] }
+    freeze: { receiver: [reads], result: [self], samples: [oracle] }
+    hash: { receiver: [reads], result: [value], samples: [oracle] }
+    include?: { receiver: [reads], result: [value], samples: [oracle] }
+    index: { receiver: [reads], result: [value, holds_self], block: immediate, samples: [oracle] }
+    insert: { receiver: [adds], parts: [elements], empties: false, result: [self], arguments: { rest: kept } }
+    inspect: { receiver: [reads], result: [fresh], samples: [oracle] }
+    join: { receiver: [reads], result: [fresh], samples: [oracle] }
+    keep_if: { receiver: [removes], removes: [block_falsey], empties: true, result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    last: { receiver: [reads], result: [value, fresh, fresh_parts, part], part_arity: "0", samples: [oracle] }
+    length: { receiver: [reads], result: [value], samples: [oracle] }
+    map: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
+    map!: { receiver: [rewrites], parts: [elements], empties: false, result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    max: { receiver: [reads], result: [value, fresh, fresh_parts, part], samples: [oracle] }
+    min: { receiver: [reads], result: [value, fresh, fresh_parts, part], samples: [oracle] }
+    none?: { receiver: [reads], result: [value], block: immediate, samples: [oracle] }
+    one?: { receiver: [reads], result: [value], block: immediate, samples: [oracle] }
+    permutation: { receiver: [reads], result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    pop: { receiver: [removes], removes: [position], empties: true, result: [value, fresh, fresh_parts, part], samples: [oracle] }
+    prepend: { receiver: [adds], parts: [elements], empties: false, result: [self], arguments: [kept] }
+    product: { receiver: [reads], result: [fresh, fresh_parts, self_block], block: immediate, samples: [oracle] }
+    push: { receiver: [adds], parts: [elements], empties: false, result: [self], arguments: [kept] }
+    reject: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    reject!: { receiver: [removes], removes: [block_truthy], empties: true, result: [value, self_block, holds_self], block: immediate, samples: [oracle] }
+    repeated_combination: { receiver: [reads], result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    repeated_permutation: { receiver: [reads], result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    replace: { receiver: [replaces], parts: [elements], empties: true, result: [self], arguments: [parts_kept] }
+    reverse: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    reverse!: { receiver: [reorders], parts: [elements], empties: false, result: [self] }
+    reverse_each: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    rfind: { receiver: [reads], result: [value, part, holds_self], arguments: [kept_by_result], block: immediate, samples: [oracle] }
+    rindex: { receiver: [reads], result: [value, holds_self], block: immediate, samples: [oracle] }
+    rotate!: { receiver: [reorders], parts: [elements], empties: false, result: [self] }
+    select: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    select!: { receiver: [removes], removes: [block_falsey], empties: true, result: [value, self_block, holds_self], block: immediate, samples: [oracle] }
+    shift: { receiver: [removes], removes: [position], empties: true, result: [value, fresh, fresh_parts, part], samples: [oracle] }
+    shuffle!: { receiver: [reorders], parts: [elements], empties: false, result: [self] }
+    size: { receiver: [reads], result: [value], samples: [oracle] }
+    slice: { receiver: [reads], result: [value, fresh, fresh_parts, part], samples: [oracle] }
+    slice!: { receiver: [removes], removes: [position], empties: true, result: [value, fresh, fresh_parts, part], samples: [oracle] }
+    sort: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    sort!: { receiver: [reorders], parts: [elements], empties: false, result: [self] }
+    sort_by!: { receiver: [reorders], parts: [elements], empties: false, result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    sum: { receiver: [reads], result: [value, fresh, arg0], block: immediate, samples: [oracle] }
+    take: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    take_while: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    to_a: { receiver: [reads], result: [self], samples: [oracle] }
+    to_ary: { receiver: [reads], result: [self], samples: [oracle] }
+    to_h: { receiver: [reads], result: [fresh], samples: [oracle] }
+    to_s: { receiver: [reads], result: [fresh], samples: [oracle] }
+    uniq: { receiver: [reads], result: [fresh, fresh_parts], block: immediate, samples: [oracle] }
+    uniq!: { receiver: [removes], removes: [duplicates], empties: false, result: [value, self_block], block: immediate, samples: [oracle] }
+    unshift: { receiver: [adds], parts: [elements], empties: false, result: [self], arguments: [kept] }
+    values_at: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    zip: { receiver: [reads], result: [value, fresh, fresh_parts], block: immediate, samples: [oracle] }
+  Hash:
+    "==": { receiver: [reads], result: [value], samples: [oracle] }
+    "[]": { receiver: [reads], result: [value, part], samples: [oracle] }
+    "[]=": { receiver: [adds, rewrites], parts: [keys, values], empties: false, result: [value, arg1], arguments: [kept] }
+    any?: { receiver: [reads], result: [value], block: immediate, samples: [oracle] }
+    clear: { receiver: [removes], removes: [all], empties: true, result: [self] }
+    compact: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    compact!: { receiver: [removes], removes: ["nil"], empties: true, result: [value, self] }
+    compare_by_identity: { receiver: [reconfigures], empties: false, result: [self] }
+    deconstruct_keys: { receiver: [reads], result: [self], samples: [oracle] }
+    "default=": { receiver: [reconfigures], empties: false, result: [value, arg0], arguments: [kept] }
+    "default_proc=": { receiver: [reconfigures], empties: false, result: [value], arguments: [kept] }
+    delete: { receiver: [removes], removes: [argument], empties: true, result: [value, part, block], block: immediate, samples: [oracle] }
+    delete_if: { receiver: [removes], removes: [block_truthy], empties: true, result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    dig: { receiver: [reads], result: [value, part], samples: [oracle] }
+    each: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    each_key: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    each_pair: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    each_value: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    empty?: { receiver: [reads], result: [value], samples: [oracle] }
+    eql?: { receiver: [reads], result: [value], samples: [oracle] }
+    except: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    fetch: { receiver: [reads], result: [value, part, block, arg1], block: immediate, samples: [oracle] }
+    fetch_values: { receiver: [reads], result: [fresh, fresh_parts], block: immediate, samples: [oracle] }
+    filter: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    filter!: { receiver: [removes], removes: [block_falsey], empties: true, result: [value, self_block, holds_self], block: immediate, samples: [oracle] }
+    flatten: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    freeze: { receiver: [reads], result: [self], samples: [oracle] }
+    has_key?: { receiver: [reads], result: [value], samples: [oracle] }
+    has_value?: { receiver: [reads], result: [value], samples: [oracle] }
+    hash: { receiver: [reads], result: [value], samples: [oracle] }
+    include?: { receiver: [reads], result: [value], samples: [oracle] }
+    inspect: { receiver: [reads], result: [fresh], samples: [oracle] }
+    keep_if: { receiver: [removes], removes: [block_falsey], empties: true, result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    key: { receiver: [reads], result: [value], samples: [oracle] }
+    key?: { receiver: [reads], result: [value], samples: [oracle] }
+    keys: { receiver: [reads], result: [fresh], samples: [oracle] }
+    length: { receiver: [reads], result: [value], samples: [oracle] }
+    member?: { receiver: [reads], result: [value], samples: [oracle] }
+    merge: { receiver: [reads], result: [fresh, fresh_parts], block: immediate, samples: [oracle] }
+    merge!: { receiver: [adds, rewrites], parts: [keys, values], empties: false, result: [self], arguments: [parts_kept], block: immediate, samples: [oracle] }
+    rehash: { receiver: [reconfigures, removes], removes: [duplicates], empties: false, result: [self] }
+    reject: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    reject!: { receiver: [removes], removes: [block_truthy], empties: true, result: [value, self_block, holds_self], block: immediate, samples: [oracle] }
+    replace: { receiver: [replaces], parts: [keys, values], empties: true, result: [self], arguments: [parts_kept] }
+    select: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    select!: { receiver: [removes], removes: [block_falsey], empties: true, result: [value, self_block, holds_self], block: immediate, samples: [oracle] }
+    shift: { receiver: [removes], removes: [position], empties: true, result: [value, fresh_parts] }
+    size: { receiver: [reads], result: [value], samples: [oracle] }
+    slice: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    store: { receiver: [adds, rewrites], parts: [keys, values], empties: false, result: [value, arg1], arguments: [kept] }
+    to_a: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    to_h: { receiver: [reads], result: [fresh, self], samples: [oracle] }
+    to_hash: { receiver: [reads], result: [self], samples: [oracle] }
+    to_s: { receiver: [reads], result: [fresh], samples: [oracle] }
+    transform_keys: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    transform_keys!: { receiver: [rewrites, removes], removes: [duplicates], parts: [keys], empties: false, result: [self, holds_self], block: immediate, samples: [oracle] }
+    transform_values: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
+    transform_values!: { receiver: [rewrites], parts: [values], empties: false, result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    update: { receiver: [adds, rewrites], parts: [keys, values], empties: false, result: [self], arguments: [parts_kept], block: immediate, samples: [oracle] }
+    value?: { receiver: [reads], result: [value], samples: [oracle] }
+    values: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    values_at: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+  Set:
+    "+": { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    "-": { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    !!str "<<": { receiver: [adds], parts: [elements], empties: false, result: [self], arguments: [kept] }
+    "==": { receiver: [reads], result: [value], samples: [oracle] }
+    add: { receiver: [adds], parts: [elements], empties: false, result: [self], arguments: [kept] }
+    add?: { receiver: [adds], parts: [elements], empties: false, result: [value, self], arguments: [kept] }
+    clear: { receiver: [removes], removes: [all], empties: true, result: [self] }
+    collect!: { receiver: [rewrites, removes], removes: [duplicates], parts: [elements], empties: false, result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    compare_by_identity: { receiver: [reconfigures], empties: false, result: [self] }
+    delete: { receiver: [removes], removes: [argument], empties: true, result: [self] }
+    delete?: { receiver: [removes], removes: [argument], empties: true, result: [value, self] }
+    delete_if: { receiver: [removes], removes: [block_truthy], empties: true, result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    each: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    empty?: { receiver: [reads], result: [value], samples: [oracle] }
+    filter!: { receiver: [removes], removes: [block_falsey], empties: true, result: [value, self_block, holds_self], block: immediate, samples: [oracle] }
+    flatten: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    flatten!: { receiver: [rewrites, adds, removes], removes: [nested], parts: [elements], empties: true, result: [value, self] }
+    hash: { receiver: [reads], result: [value], samples: [oracle] }
+    include?: { receiver: [reads], result: [value], samples: [oracle] }
+    inspect: { receiver: [reads], result: [fresh], samples: [oracle] }
+    join: { receiver: [reads], result: [fresh], samples: [oracle] }
+    keep_if: { receiver: [removes], removes: [block_falsey], empties: true, result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    length: { receiver: [reads], result: [value], samples: [oracle] }
+    map!: { receiver: [rewrites, removes], removes: [duplicates], parts: [elements], empties: false, result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    member?: { receiver: [reads], result: [value], samples: [oracle] }
+    merge: { receiver: [adds], parts: [elements], empties: false, result: [self], arguments: [parts_kept] }
+    reject!: { receiver: [removes], removes: [block_truthy], empties: true, result: [value, self_block, holds_self], block: immediate, samples: [oracle] }
+    replace: { receiver: [replaces], parts: [elements], empties: true, result: [self], arguments: [parts_kept] }
+    reset: { receiver: [reconfigures], empties: false, result: [self] }
+    select!: { receiver: [removes], removes: [block_falsey], empties: true, result: [value, self_block, holds_self], block: immediate, samples: [oracle] }
+    size: { receiver: [reads], result: [value], samples: [oracle] }
+    subtract: { receiver: [removes], removes: [argument_elements], empties: true, result: [self] }
+    to_a: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    to_s: { receiver: [reads], result: [fresh], samples: [oracle] }
+    to_set: { receiver: [reads], result: [fresh, self], block: immediate, samples: [oracle] }
+  String:
+    "+": { receiver: [reads], result: [fresh], samples: [oracle] }
+    "+@": { receiver: [reads], result: [self, fresh], samples: [oracle], why: "The receiver unless it is frozen, a new String when it is." }
+    !!str "<<": { receiver: [adds], empties: false, result: [self] }
+    "[]=": { receiver: [adds, rewrites, removes], removes: [splice], empties: true, result: [arg1, arg2] }
+    append_as_bytes: { receiver: [adds], empties: false, result: [self] }
+    bit_clear: { receiver: [rewrites], empties: false, why: "Ruby 4.1, as bit_set." }
+    bit_flip: { receiver: [rewrites], empties: false, why: "Ruby 4.1, as bit_set." }
+    bit_set: { receiver: [rewrites], empties: false, why: "Ruby 4.1's bit operations, declared by data/core_overlay/string.rbs; absent from the Flake's Ruby." }
+    bitwise_and!: { receiver: [rewrites], empties: false, why: "Ruby 4.1, as bit_set." }
+    bitwise_not!: { receiver: [rewrites], empties: false, why: "Ruby 4.1, as bit_set." }
+    bitwise_or!: { receiver: [rewrites], empties: false, why: "Ruby 4.1, as bit_set." }
+    bitwise_xor!: { receiver: [rewrites], empties: false, why: "Ruby 4.1, as bit_set." }
+    bytes: { receiver: [reads], result: [fresh, self_block], block: immediate, samples: [oracle] }
+    bytesplice: { receiver: [adds, rewrites, removes], removes: [splice], empties: true, result: [self] }
+    capitalize: { receiver: [reads], result: [fresh, self], samples: [oracle] }
+    capitalize!: { receiver: [rewrites], empties: false, result: [value, self] }
+    chars: { receiver: [reads], result: [fresh, self_block], block: immediate, samples: [oracle] }
+    chomp!: { receiver: [removes], removes: [position], empties: true, result: [value] }
+    chop!: { receiver: [removes], removes: [position], empties: true, result: [value, self] }
+    clear: { receiver: [removes], removes: [all], empties: true, result: [self] }
+    codepoints: { receiver: [reads], result: [fresh, self_block], block: immediate, samples: [oracle] }
+    concat: { receiver: [adds], empties: false, result: [self] }
+    delete!: { receiver: [removes], removes: [argument], empties: true, result: [value, self] }
+    delete_prefix!: { receiver: [removes], removes: [argument], empties: true, result: [value, self] }
+    delete_suffix!: { receiver: [removes], removes: [argument], empties: true, result: [value] }
+    downcase!: { receiver: [rewrites], empties: false, result: [value] }
+    dup: { receiver: [reads], result: [fresh], samples: [oracle] }
+    each_byte: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    each_char: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    each_codepoint: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    each_grapheme_cluster: { receiver: [reads], result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    each_line: { receiver: [reads], result: [self_block, holds_self], arguments: [kept_by_result], block: immediate, block_value: discarded, samples: [oracle] }
+    encode!: { receiver: [rewrites, removes], removes: [argument], empties: true, result: [self] }
+    force_encoding: { receiver: [reconfigures], empties: false }
+    freeze: { receiver: [reads], result: [self], samples: [oracle] }
+    grapheme_clusters: { receiver: [reads], result: [fresh, self_block], block: immediate, samples: [oracle] }
+    gsub!: { receiver: [rewrites, adds, removes], removes: [argument], empties: true, result: [value, self, holds_self], arguments: [kept_by_result], block: immediate, samples: [oracle] }
+    hash: { receiver: [reads], result: [value], samples: [oracle] }
+    insert: { receiver: [adds], empties: false, result: [self] }
+    inspect: { receiver: [reads], result: [fresh], samples: [oracle] }
+    lines: { receiver: [reads], result: [fresh, self_block], block: immediate, samples: [oracle] }
+    lstrip!: { receiver: [removes], removes: [position], empties: true, result: [value, self] }
+    next!: { receiver: [rewrites, adds], empties: false, result: [self] }
+    partition: { receiver: [reads], result: [fresh], arguments: [kept_by_result], samples: [oracle] }
+    prepend: { receiver: [adds], empties: false, result: [self] }
+    replace: { receiver: [replaces], empties: true, result: [self] }
+    reverse: { receiver: [reads], result: [fresh], samples: [oracle] }
+    reverse!: { receiver: [reorders], empties: false, result: [self] }
+    rstrip!: { receiver: [removes], removes: [position], empties: true, result: [value] }
+    scan: { receiver: [reads], result: [fresh, self_block], block: immediate, samples: [oracle] }
+    scrub!: { receiver: [rewrites, removes], removes: [argument], empties: true, result: [self], block: immediate, samples: [oracle] }
+    setbyte: { receiver: [rewrites], empties: false, result: [value] }
+    slice: { receiver: [reads], result: [value, fresh], samples: [oracle] }
+    slice!: { receiver: [removes], removes: [position], empties: true, result: [value, fresh], samples: [oracle] }
+    split: { receiver: [reads], result: [fresh, self_block], block: immediate, samples: [oracle] }
+    squeeze!: { receiver: [removes], removes: [duplicates], empties: false, result: [value] }
+    strip!: { receiver: [removes], removes: [position], empties: true, result: [value, self] }
+    sub!: { receiver: [rewrites, adds, removes], removes: [argument], empties: true, result: [value, self], block: immediate, samples: [oracle] }
+    succ!: { receiver: [rewrites, adds], empties: false, result: [self] }
+    sum: { receiver: [reads], result: [value], samples: [oracle] }
+    swapcase!: { receiver: [rewrites], empties: false, result: [value, self] }
+    to_s: { receiver: [reads], result: [self], samples: [oracle] }
+    to_str: { receiver: [reads], result: [self], samples: [oracle] }
+    to_sym: { receiver: [reads], result: [value], samples: [oracle] }
+    tr!: { receiver: [rewrites, removes], removes: [argument], empties: true, result: [value, self] }
+    tr_s!: { receiver: [rewrites, removes], removes: [argument], empties: true, result: [value, self] }
+    unicode_normalize: { receiver: [reads], result: [fresh, self], samples: [oracle] }
+    unicode_normalize!: { receiver: [rewrites], empties: false, result: [self] }
+    upcase!: { receiver: [rewrites], empties: false, result: [value, self] }
+    upto: { receiver: [reads], result: [self_block, holds_self], arguments: [kept_by_result], block: immediate, block_value: discarded, samples: [oracle] }
+  Enumerable:
+    all?: { receiver: [reads], result: [value], block: immediate, samples: [oracle] }
+    any?: { receiver: [reads], result: [value], block: immediate, samples: [oracle] }
+    chunk: { receiver: [reads], result: [holds_self], block: deferred, samples: [oracle] }
+    chunk_while: { receiver: [reads], result: [holds_self], block: deferred, samples: [oracle] }
+    collect: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
+    collect_concat: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
+    compact: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    count: { receiver: [reads], result: [value], block: immediate, samples: [oracle] }
+    detect: { receiver: [reads], result: [value, fresh_parts, part, holds_self], arguments: [kept_by_result], block: immediate, samples: [oracle] }
+    drop: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    drop_while: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    each_cons: { receiver: [reads], result: [self_block, holds_self], block: immediate, yields: [fresh_parts], block_value: discarded, samples: [oracle] }
+    each_entry: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    each_slice: { receiver: [reads], result: [self_block, holds_self], block: immediate, yields: [fresh_parts], block_value: discarded, samples: [oracle] }
+    each_with_index: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    each_with_object: { receiver: [reads], result: [value, arg0, holds_self], arguments: [kept_by_result], block: immediate, yields: [parts, memo_last], block_value: discarded, samples: [oracle] }
+    filter: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    filter_map: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
+    find: { receiver: [reads], result: [value, fresh_parts, part, holds_self], arguments: [kept_by_result], block: immediate, samples: [oracle] }
+    find_all: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    find_index: { receiver: [reads], result: [value, holds_self], block: immediate, samples: [oracle] }
+    first: { receiver: [reads], result: [value, fresh, fresh_parts, part], samples: [oracle] }
+    flat_map: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
+    group_by: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    inject: { receiver: [reads], result: [value, block, arg0], block: immediate, yields: [memo_first, parts], samples: [oracle] }
+    map: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
+    max: { receiver: [reads], result: [value, fresh], samples: [oracle] }
+    max_by: { receiver: [reads], result: [value, fresh, fresh_parts, part, holds_self], block: immediate, samples: [oracle] }
+    member?: { receiver: [reads], result: [value], samples: [oracle] }
+    min: { receiver: [reads], result: [value, fresh, fresh_parts], samples: [oracle] }
+    min_by: { receiver: [reads], result: [value, fresh, fresh_parts, part, holds_self], block: immediate, samples: [oracle] }
+    minmax_by: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    none?: { receiver: [reads], result: [value], block: immediate, samples: [oracle] }
+    one?: { receiver: [reads], result: [value], block: immediate, samples: [oracle] }
+    partition: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    reduce: { receiver: [reads], result: [value, block, arg0], block: immediate, yields: [memo_first, parts], samples: [oracle] }
+    reject: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    reverse_each: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    select: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    slice_after: { receiver: [reads], result: [holds_self], block: deferred, samples: [oracle] }
+    slice_before: { receiver: [reads], result: [holds_self], block: deferred, samples: [oracle] }
+    slice_when: { receiver: [reads], result: [holds_self], block: deferred, samples: [oracle] }
+    sort: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    sort_by: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    sum: { receiver: [reads], result: [value, fresh, fresh_parts, arg0], block: immediate, samples: [oracle] }
+    take: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    take_while: { receiver: [reads], result: [fresh, fresh_parts, holds_self], block: immediate, samples: [oracle] }
+    tally: { receiver: [reads], result: [fresh, fresh_parts, arg0], samples: [oracle] }
+    to_h: { receiver: [reads], result: [fresh], samples: [oracle] }
+    to_set: { receiver: [reads], result: [fresh, fresh_parts], block: immediate, samples: [oracle] }
+    uniq: { receiver: [reads], result: [fresh, fresh_parts], block: immediate, samples: [oracle] }
+    zip: { receiver: [reads], result: [value, fresh, fresh_parts], block: immediate, samples: [oracle] }
+  Comparable:
+    clamp: { receiver: [reads], result: [self, arg0, arg1], samples: [oracle] }
+  Enumerator:
+    each: { receiver: [reads], result: [value, fresh, self], block: immediate, samples: [oracle] }
+    each_with_index: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
+    with_index: { receiver: [reads], result: [fresh, holds_self], block: immediate, samples: [oracle] }
+  Kernel:
+    Array: { receiver: [reads], result: [arg0, fresh, fresh_parts], samples: [hand], why: "Kernel#Array: the argument when it is an Array already (Array(a).equal?(a)), else a new one." }
+    Hash: { receiver: [reads], result: [arg0, fresh, fresh_parts], samples: [hand], why: "Kernel#Hash: the argument when it is a Hash already, else a new one." }
+    String: { receiver: [reads], result: [arg0, fresh], samples: [hand], why: "Kernel#String: the argument when it is a String already, else a new one." }
+    class: { receiver: [reads], result: [value], samples: [oracle] }
+    clone: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    dup: { receiver: [reads], result: [fresh, fresh_parts], samples: [oracle] }
+    enum_for: { receiver: [reads], result: [holds_self], arguments: [kept_by_result], samples: [oracle], why: "As to_enum." }
+    extend: { receiver: [reconfigures], result: [self], why: "Adds a module to the receiver's singleton ancestry." }
+    freeze: { receiver: [reads], result: [self], samples: [oracle], why: "Sets the frozen flag and changes no content (ADR-135 WD11's proof)." }
+    frozen?: { receiver: [reads], result: [value], samples: [oracle] }
+    instance_of?: { receiver: [reads], result: [value], samples: [oracle] }
+    instance_variable_set: { receiver: [reconfigures], result: [arg1], arguments: { last: kept } }
+    is_a?: { receiver: [reads], result: [value], samples: [oracle] }
+    itself: { receiver: [reads], result: [self], samples: [oracle] }
+    kind_of?: { receiver: [reads], result: [value], samples: [oracle] }
+    loop: { block: immediate, block_value: discarded, samples: [hand], why: "Kernel#loop runs its block until it breaks or raises StopIteration, and answers the StopIteration's result." }
+    nil?: { receiver: [reads], result: [value], samples: [oracle] }
+    respond_to?: { receiver: [reads], result: [value], samples: [oracle] }
+    tap: { receiver: [reads], result: [self], block: immediate, yields: [self], samples: [oracle], why: "Answers its receiver from every form that returns; the blockless form raises." }
+    then: { receiver: [reads], result: [value, block, holds_self], block: immediate, yields: [self], samples: [oracle] }
+    to_enum: { receiver: [reads], result: [holds_self], arguments: [kept_by_result], samples: [oracle], why: "Keeps its arguments in the Enumerator it answers." }
+    yield_self: { receiver: [reads], result: [value, block, holds_self], block: immediate, yields: [self], samples: [oracle] }
+  BasicObject:
+    "!=": { receiver: [reads], result: [value], samples: [oracle] }
+    equal?: { receiver: [reads], result: [value], samples: [oracle] }
+    instance_exec: { receiver: [reads], result: [value, block], block: immediate, yields: [arguments], rebinds_self: true, samples: [oracle] }
+  Range:
+    each: { receiver: [reads], result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    reverse_each: { receiver: [reads], result: [self_block, holds_self], block: immediate, samples: [oracle] }
+    step: { receiver: [reads], result: [self_block, holds_self], arguments: [kept_by_result], block: immediate, block_value: discarded, samples: [oracle] }
+  Integer:
+    downto: { receiver: [reads], result: [value, self_block], block: immediate, block_value: discarded, samples: [oracle] }
+    times: { receiver: [reads], result: [value, self_block], block: immediate, block_value: discarded, samples: [oracle] }
+    upto: { receiver: [reads], result: [value, self_block], block: immediate, block_value: discarded, samples: [oracle] }
+  IO:
+    each: { receiver: [reads], result: [self_block, holds_self], arguments: [kept_by_result], block: immediate, samples: [oracle] }
+    each_byte: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    each_char: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    each_codepoint: { receiver: [reads], result: [self_block, holds_self], block: immediate, block_value: discarded, samples: [oracle] }
+    each_line: { receiver: [reads], result: [self_block, holds_self], arguments: [kept_by_result], block: immediate, block_value: discarded, samples: [oracle] }
+  Module:
+    class_exec: { block: immediate, yields: [arguments], rebinds_self: true, samples: [hand], why: "Runs its block once, with the module as self and its arguments as the block's parameters: String.class_exec(1) { |x| x } is 1." }
+    define_method: { block: deferred, why: "Stores its block as the body of a method, which runs whenever the method is called." }
+    module_exec: { block: immediate, yields: [arguments], rebinds_self: true, samples: [hand], why: "As class_exec." }
+  Numeric:
+    step: { receiver: [reads], result: [value, self_block], block: immediate, block_value: discarded, samples: [oracle] }
+  Proc:
+    call: { yields: [arguments], why: "Runs the proc's body with its arguments as the body's parameters: proc { |x| x }.call(1) is 1." }
+singleton_rows:
+  Array:
+    try_convert: { receiver: [reads], result: [arg0, value], samples: [hand], why: "Array.try_convert(a).equal?(a) for an Array a; nil for what does not convert." }
+  Hash:
+    try_convert: { receiver: [reads], result: [arg0, value], samples: [hand], why: "Hash.try_convert(h).equal?(h) for a Hash h." }
+  String:
+    try_convert: { receiver: [reads], result: [arg0, value], samples: [hand], why: "String.try_convert(s).equal?(s) for a String s." }
+  IO:
+    foreach: { block: immediate, block_value: discarded, samples: [hand], why: "IO.foreach(path) { |line| } reads the file line by line inside the call, as IO#each_line does." }
+  Thread:
+    fork: { block: deferred, why: "As Thread.new." }
+    new: { block: deferred, why: "Runs its block in a new thread, after or alongside the call." }
+    start: { block: deferred, why: "As Thread.new." }
+  Fiber:
+    new: { block: deferred, why: "Runs its block when the fiber is resumed." }
+  Proc:
+    new: { block: deferred, why: "Keeps its block as the proc, which runs when it is called." }
+
+projections:
+  # --- Receiver mutators --------------------------------------------------------------------------------------
+  array_mutators:
+    own: true
+    constant: Rigor::Inference::MutationWidening::ARRAY_MUTATORS
+    of: [Array]
+    where: { receiver: [writes] }
+  hash_shape_mutators:
+    own: true
+    constant: Rigor::Inference::MutationWidening::HASH_MUTATORS
+    why: A HashShape's pair set; a call that only reconfigures lookup is HashLookupMutation's.
+    of: [Hash]
+    where: { receiver: [writes] }
+    not: { receiver: [reconfigures] }
+  hash_lookup_mutators:
+    own: true
+    constant: Rigor::Inference::HashLookupMutation::MUTATORS
+    of: [Hash]
+    where: { receiver: [reconfigures] }
+    not: { receiver: [removes] }
+  hash_mutators:
+    own: true
+    constant: Rigor::Effects::MutationClassifier::HASH_MUTATORS
+    of: [Hash]
+    where: { receiver: [writes] }
+  set_mutators:
+    own: true
+    constant: Rigor::Inference::SetMutation::MUTATORS
+    of: [Set]
+    where: { receiver: [writes] }
+  string_mutators:
+    own: true
+    constant: Rigor::Inference::StringMutation::MUTATORS
+    of: [String]
+    where: { receiver: [writes] }
+  string_empty_preserving:
+    own: true
+    constant: Rigor::Inference::StringMutation::EMPTY_PRESERVING
+    of: [String]
+    where: { receiver: [writes], empties: [false] }
+  string_translators:
+    constant: Rigor::Inference::StringMutation::TRANSLATORS
+    why: The mutators that map each character they match to one character of their second argument.
+    of: [String]
+    names: [tr!, tr_s!]
+    where: { receiver: [rewrites], removes: [argument] }
+  empty_preserving:
+    constant: Rigor::Inference::RefinementMutation::EMPTY_PRESERVING
+    shape: by_class_set
+    of: [Array, Hash]
+    where: { receiver: [adds, reorders, rewrites], empties: [false] }
+    except:
+      fill: Cannot leave a non-empty Array empty, but the witness list never had it (135-S2).
+  value_rewriting_mutators:
+    constant: Rigor::Inference::MutationWidening::VALUE_REWRITING_MUTATORS
+    of: [Array, Hash]
+    where: { receiver: [rewrites, replaces], parts: [elements, values] }
+    except:
+      flatten!: Splices a nested Array's elements into its slot, a new value in an existing slot, which the list never had (135-S2).
+  value_preserving:
+    constant: Rigor::Inference::UnknownStoreWidening::VALUE_PRESERVING
+    of: [Array, Hash]
+    only: { receiver: [removes, reorders] }
+  nil_removers:
+    constant: Rigor::Inference::MutationWidening::NIL_REMOVERS
+    of: [Array, Hash, Set]
+    where: { removes: [nil, argument_elements, block_truthy, block_falsey, position, all] }
+    except:
+      delete_at: A positional remover takes a nil out as pop and slice! do, but the list never had it (135-S2).
+  synthesised_removers:
+    constant: Rigor::Inference::MutationRejoin::SYNTHESISED_REMOVERS
+    of: [Array, Hash, Set]
+    where: { removes: [nil, argument, argument_elements, block_truthy, block_falsey, position, all] }
+  nil_rejectors:
+    constant: Rigor::Inference::RemoverNarrowing::NIL_REJECTORS
+    of: [Array, Hash, Set]
+    where: { removes: [nil] }
+  nil_literal_deleters:
+    constant: Rigor::Inference::RemoverNarrowing::NIL_LITERAL_DELETERS
+    of: [Array, Hash, Set]
+    where: { removes: [argument] }
+  falsey_keepers:
+    constant: Rigor::Inference::RemoverNarrowing::FALSEY_KEEPERS
+    of: [Array, Hash, Set]
+    where: { removes: [block_truthy] }
+  truthy_keepers:
+    constant: Rigor::Inference::RemoverNarrowing::TRUTHY_KEEPERS
+    of: [Array, Hash, Set]
+    where: { removes: [block_falsey] }
+  array_content_adders:
+    constant: Rigor::Inference::ContentJoin::ARRAY_CONTENT_ADDERS
+    of: [Array]
+    own: true
+    where: { receiver: [adds, replaces], arguments: [kept, parts_kept] }
+  hash_content_adders:
+    constant: Rigor::Inference::ContentJoin::HASH_CONTENT_ADDERS
+    of: [Hash]
+    own: true
+    where: { receiver: [adds], arguments: [kept] }
+  set_content_adders:
+    constant: Rigor::Inference::SetMutation::CONTENT_ADDERS
+    of: [Set]
+    own: true
+    where: { receiver: [adds, replaces], arguments: [kept, parts_kept] }
+  rewrite_replaced:
+    constant: Rigor::Inference::RewriteMutation::REPLACED
+    why: The rewriters after which nothing the seed held at the written positions survives.
+    shape: by_class_indexed
+    of: [Array, Hash, Set]
+    names:
+      Array: [map!, collect!, flatten!, replace]
+      Hash: [transform_keys!, transform_values!, replace]
+      Set: [map!, collect!, flatten!, replace]
+    where: { receiver: [rewrites, replaces] }
+  rewrite_joined:
+    constant: Rigor::Inference::RewriteMutation::JOINED
+    why: The rewriters that store values nothing describes beside values they may keep.
+    shape: by_class_indexed
+    of: [Array, Hash]
+    names:
+      Array: [fill]
+      Hash: [merge!, update]
+    where: { receiver: [rewrites] }
+  typed_carriers:
+    constant: Rigor::Inference::RewriteMutation::TYPED_CARRIERS
+    why: The element rewriters whose non-bang counterpart types the rewritten receiver.
+    shape: by_class
+    of: [Array, Set]
+    names:
+      Array: [map!, collect!, flatten!]
+      Set: [map!, collect!]
+    where: { receiver: [rewrites] }
+
+  # --- Argument keepers ---------------------------------------------------------------------------------------
+  keepers:
+    constant: Rigor::Inference::UnmodelledUse::KEEPERS
+    shape: by_class_set
+    of: [Array, Hash, Set]
+    own: true
+    where: { arguments: [kept] }
+    except:
+      default_proc=: Keeps its Proc argument as default= keeps its value, but the hand list never had it (135-S2).
+  object_keepers:
+    constant: Rigor::Inference::UnmodelledUse::OBJECT_KEEPERS
+    of: [Kernel]
+    own: true
+    where: { arguments: [kept, kept_by_result] }
+
+  # --- Readers and element readers ----------------------------------------------------------------------------
+  construction_readers:
+    constant: Rigor::Inference::ConstructionEscape::READERS
+    why: The calls that answer a value other than the receiver, keep no reference to it, and change nothing in it.
+    shape: by_class_set
+    of: [Array, Hash, Set]
+    names:
+      Array: [size, length, count, empty?, any?, none?, all?, include?, first, last, "[]", dig, fetch, index, find_index, sum, min, max, join, dup, map, select, filter, reject, sort, sort_by, uniq, compact, flatten, reverse, take, drop, to_h, to_set, "=="]
+      Hash: [size, length, count, empty?, any?, include?, key?, has_key?, member?, value?, has_value?, "[]", dig, fetch, keys, values, dup, map, select, filter, reject, to_a, "=="]
+      Set: [size, length, count, empty?, any?, include?, member?, first, dup, map, select, filter, reject, to_a, "=="]
+    where: { receiver: [reads] }
+    not: { result: [self, self_block, holds_self] }
+    violations:
+      index: The blockless form answers an Enumerator that holds the receiver (135-S2).
+      find_index: The blockless form answers an Enumerator that holds the receiver (135-S2).
+      map: The blockless form answers an Enumerator that holds the receiver (135-S2).
+      select: The blockless form answers an Enumerator that holds the receiver (135-S2).
+      filter: The blockless form answers an Enumerator that holds the receiver (135-S2).
+      reject: The blockless form answers an Enumerator that holds the receiver (135-S2).
+      sort_by: The blockless form answers an Enumerator that holds the receiver (135-S2).
+  construction_iterators:
+    constant: Rigor::Inference::ConstructionEscape::ITERATORS
+    why: The calls that answer the receiver itself and yield only its members.
+    shape: by_class_set
+    of: [Array, Hash, Set]
+    names:
+      Array: [each, each_with_index, each_index, reverse_each]
+      Hash: [each, each_pair, each_key, each_value, each_with_index]
+      Set: [each]
+    where: { receiver: [reads], result: [self_block], block: [immediate] }
+  self_conversions:
+    constant: Rigor::Inference::RemoverHolderScan::SELF_CONVERSIONS
+    why: A conversion one class lists as a reader and that answers the receiver itself on another.
+    shape: array
+    of: [Array, Hash, Set]
+    names: [to_a, to_h, to_set]
+    where: { receiver: [reads], result: [self] }
+  key_presence_predicates:
+    constant: Rigor::Inference::KeyPresenceGuard::PREDICATES
+    of: [Hash]
+    names: [key?, has_key?, include?, member?]
+    where: { receiver: [reads] }
+  read_only_receiver_calls:
+    constant: Rigor::Inference::KeyPresenceGuard::Scan::READ_ONLY_RECEIVER_CALLS
+    why: Blockless calls on a guarded Hash that cannot remove a key and do not answer the receiver.
+    of: [Hash]
+    names: ["[]", key?, has_key?, include?, member?, fetch, dig, values_at, fetch_values, size, length, count, empty?, any?, none?, keys, values, to_a, dup, clone, frozen?, hash, "==", "!=", eql?, equal?, inspect, to_s, is_a?, kind_of?, instance_of?, nil?, respond_to?]
+    where: { receiver: [reads] }
+    not: { result: [self] }
+  element_readers:
+    constant: Rigor::Inference::ElementReadWidening::ELEMENT_READERS
+    why: Element reads that name one element of a container.
+    of: [Array, Hash]
+    names: ["[]", first, last, dig]
+    where: { receiver: [reads], result: [part] }
+  element_reads:
+    constant: Rigor::Inference::AliasMutationFloor::ELEMENT_READS
+    of: [Array, Hash]
+    names: ["[]", first, last, fetch, dig]
+    where: { receiver: [reads], result: [part] }
+  guardable_lookups:
+    constant: Rigor::Inference::DefReturnTyper::GUARDABLE_LOOKUPS
+    shape: array
+    of: [Array, Hash]
+    names: ["[]", first, last, dig]
+    where: { receiver: [reads], result: [part] }
+  element_census_readers:
+    constant: Rigor::Inference::ScopeIndexer::MutatedElementCensus::READERS
+    why: The calls that read one element of a container, with the argument counts that make them one.
+    shape: arities
+    of: [Array, Hash]
+    names: ["[]", first, last, dig, at, fetch]
+    where: { receiver: [reads], result: [part] }
+  memo_reads:
+    constant: Rigor::Effects::MemoShape::READS
+    why: Methods on a memoized value that do not change it.
+    of: [Array, Hash, Set, String]
+    names: [freeze, frozen?, dup, clone, itself, to_s, to_str, to_sym, inspect, hash]
+    where: { receiver: [reads] }
+  memo_value_readers:
+    constant: Rigor::Inference::StatementEvaluator::MEMO_VALUE_READERS
+    why: Methods of Hash and Array whose value is never the receiver itself.
+    of: [Array, Hash]
+    names: ["[]", "[]=", store, fetch, dig, key?, has_key?, include?, member?, key, value?, has_value?, size, length, count, empty?, any?, none?, keys, values, values_at, fetch_values, first, last, delete, pop, shift, to_s, inspect, hash, "==", "!=", eql?, equal?, frozen?, nil?, is_a?, kind_of?, instance_of?, respond_to?, class, join, sum, min, max, dup, clone]
+    not: { result: [self, self_block] }
+
+  # --- Result identity: self, copies, parts and arguments -----------------------------------------------------
+  pure_self_returners:
+    constant: Rigor::Inference::MutationWidening::PURE_SELF_RETURNERS
+    why: Calls that answer the receiver or a shallow copy and change nothing in it.
+    shape: array
+    of: [Array, Hash, Set, String]
+    names: [freeze, dup, clone, itself]
+    where: { receiver: [reads] }
+    only: { result: [self, self_block, fresh, fresh_parts] }
+  constant_self_returners:
+    constant: Rigor::Inference::MethodDispatcher::ConstantFolding::CONSTANT_SELF_RETURNERS
+    of: [Array, Hash, Set, String]
+    names: [freeze, itself, dup, clone]
+    where: { receiver: [reads] }
+    only: { result: [self, self_block, fresh, fresh_parts] }
+  receiver_results:
+    constant: Rigor::Inference::CalleeWriteCensus::RECEIVER_RESULTS
+    why: The calls whose result may be their receiver, from #3540's identity oracle; a mutator's own widening reads it.
+    shape: groups
+    of: [Array, Hash, Set, String]
+    groups:
+      always:
+        where: { receiver: [reads], result: [self] }
+        plus:
+          extend: Refuses a frozen receiver, so the identity oracle left it to the mutator tables; it has no widening of its own.
+          scrub!: Writes only an invalid byte, which #3540's samples never held; read as a reader there (135-S2).
+      with_block:
+        where: { receiver: [reads], result: [self_block] }
+        not: { result: [self] }
+  argument_results:
+    constant: Rigor::Inference::CalleeWriteCensus::ARGUMENT_RESULTS
+    why: The calls whose result may be one of their arguments, by those arguments' indices.
+    shape: indexed
+    where: { receiver: [reads], result: [arg0, arg1] }
+    sources:
+      - { of: [Array, Hash, Set, String] }
+      - { of: [Kernel], own: true, side: instance }
+      - { of: [Array, Hash, String], side: singleton }
+  identity_results:
+    constant: Rigor::Inference::CalleeWriteCensus::IDENTITY_RESULTS
+    why: The receiver results that answer their receiver on every receiver.
+    of: [Kernel]
+    own: true
+    where: { receiver: [reads] }
+    only: { result: [self, self_block] }
+  census_receiver_results:
+    constant: Rigor::Inference::CalleeWriteCensus::CENSUS_RECEIVER_RESULTS
+    why: The receiver results the callee census reads as the receiver itself, as before #3540.
+    of: [Array, Hash, Set, String]
+    names: [tap, itself, freeze, to_a, to_h, to_s]
+    where: { receiver: [reads], result: [self] }
+  self_yielders:
+    constant: Rigor::Inference::CalleeWriteCensus::SELF_YIELDERS
+    of: [Kernel]
+    own: true
+    where: { yields: [self] }
+  immediate_block_calls:
+    constant: Rigor::Inference::RemoverHolderScan::IMMEDIATE_BLOCK_CALLS
+    of: [Kernel]
+    own: true
+    where: { yields: [self], block: [immediate] }
+  block_returners:
+    constant: Rigor::Inference::CalleeWriteCensus::BLOCK_RETURNERS
+    of: [Kernel]
+    own: true
+    where: { result: [block] }
+  memo_first:
+    constant: Rigor::Inference::CalleeWriteCensus::MEMO_FIRST
+    of: [Array, Hash, Set]
+    where: { yields: [memo_first] }
+  memo_returners:
+    constant: Rigor::Inference::CalleeWriteCensus::MEMO_RETURNERS
+    of: [Array, Hash, Set]
+    where: { yields: [memo_first, memo_last], result: [arg0] }
+  slicers:
+    constant: Rigor::Inference::CalleeWriteCensus::SLICERS
+    why: Iterators whose block parameter is a new array of the receiver's elements, and which return the receiver when given a block.
+    of: [Array, Hash, Set]
+    names: [each_slice, each_cons]
+    where: { yields: [fresh_parts], result: [self_block] }
+  argument_copiers:
+    constant: Rigor::Inference::CalleeWriteCensus::ARGUMENT_COPIERS
+    why: Calls that copy (a new container of the receiver's elements) only when given an argument.
+    of: [Array, Hash, Set]
+    names: [first, last, min, max]
+    where: { result: [part] }
+  fresh_string_calls:
+    constant: Rigor::Inference::AliasMutationFloor::ForeignLocals::FRESH_STRING_CALLS
+    why: A new String, as `+"x"` on a frozen literal and `dup` are.
+    of: [String]
+    names: [+@, dup, clone]
+    where: { result: [fresh] }
+  copies:
+    constant: Rigor::Inference::CensusForeignBlock::COPIES
+    of: [Array, Hash, Set, String]
+    names: [dup, clone, itself]
+    only: { result: [self, self_block, fresh, fresh_parts] }
+  copying_selectors:
+    constant: Rigor::Effects::LocalOwnership::COPYING_SELECTORS
+    of: [Array, Hash, Set, String]
+    names: [dup, clone]
+    where: { result: [fresh, fresh_parts] }
+  fresh_duplicators:
+    constant: Rigor::Inference::StatementEvaluator::FRESH_DUPLICATORS
+    of: [Array, Hash, Set, String]
+    names: [dup, clone]
+    where: { result: [fresh, fresh_parts] }
+  fresh_copiers:
+    constant: Rigor::Inference::StatementEvaluator::FRESH_COPIERS
+    of: [Array, Hash, Set, String]
+    names: [map, collect, select, reject, merge, +, "-"]
+    where: { result: [fresh, fresh_parts] }
+  fresh_operators:
+    constant: Rigor::Inference::StatementEvaluator::FRESH_OPERATORS
+    of: [Array, Hash, Set, String]
+    names: [+, "-"]
+    where: { result: [fresh, fresh_parts] }
+  census_copiers:
+    constant: Rigor::Inference::StatementEvaluator::CENSUS_COPIERS
+    why: A new container of the receiver's elements on an Array, a Hash and a String alike.
+    of: [Array, Hash, Set, String]
+    names: [slice, except, compact, transform_values, transform_keys, filter_map, group_by, partition, sort, sort_by, uniq, flatten, reverse, keys, values, inspect, zip, filter, flat_map, collect_concat, take, drop]
+    where: { result: [fresh, fresh_parts] }
+  fresh_results:
+    constant: Rigor::Inference::StatementEvaluator::FRESH_RESULTS
+    why: The calls whose result the callee census reads as a new object holding nothing of the receiver's.
+    of: [Array, Hash, Set, String]
+    names: [dup, clone, map, collect, select, reject, merge, +, "-", join]
+    where: { result: [fresh, fresh_parts] }
+  element_exposing_calls:
+    constant: Rigor::Inference::ReceiverAlias::ELEMENT_EXPOSING_CALLS
+    why: Calls whose result hands its caller the receiver's own element objects.
+    of: [Array, Hash, Set, Enumerator]
+    names: [values, dup, clone, each, map, each_with_index, with_index]
+    where: { result: [fresh_parts, holds_self] }
+
+  # --- Blocks: when they run, what they are given, what becomes of their value ---------------------------------
+  object_non_escaping:
+    constant: Rigor::Inference::ClosureEscapeAnalyzer::OBJECT_NON_ESCAPING
+    shape: array
+    of: [Kernel]
+    names: [tap, then, yield_self]
+    where: { block: [immediate], yields: [self] }
+  enumerable_non_escaping:
+    constant: Rigor::Inference::ClosureEscapeAnalyzer::ENUMERABLE_NON_ESCAPING
+    why: The Enumerable calls that run their block from inside the call and do not keep it.
+    shape: array
+    of: [Array, Hash, Set]
+    names: [each, reverse_each, map, collect, flat_map, collect_concat, select, filter, reject, filter_map, find, detect, find_index, find_all, any?, all?, none?, one?, count, tally, sum, inject, reduce, each_with_index, each_with_object, min_by, max_by, sort_by, minmax_by, partition, group_by, chunk, chunk_while, slice_when, slice_before, slice_after, take_while, drop_while, zip]
+    where: { block: [immediate] }
+    violations:
+      tally: Takes no block, so it keeps none; listed beside the counting calls.
+      chunk: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
+      chunk_while: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
+      slice_when: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
+      slice_before: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
+      slice_after: "Answers an Enumerator that holds its block and runs it when consumed (#1311)."
+  array_non_escaping:
+    constant: Rigor::Inference::ClosureEscapeAnalyzer::ARRAY_EXTRA
+    shape: array
+    of: [Array]
+    names: [each_index, rfind, index, rindex]
+    where: { block: [immediate] }
+  hash_non_escaping:
+    constant: Rigor::Inference::ClosureEscapeAnalyzer::HASH_EXTRA
+    shape: array
+    of: [Hash]
+    names: [each_pair, each_key, each_value, transform_keys, transform_values, delete_if, keep_if, any?, all?, none?, one?]
+    where: { block: [immediate] }
+  range_non_escaping:
+    constant: Rigor::Inference::ClosureEscapeAnalyzer::RANGE_EXTRA
+    shape: array
+    of: [Range]
+    names: [step]
+    where: { block: [immediate] }
+  integer_non_escaping:
+    constant: Rigor::Inference::ClosureEscapeAnalyzer::INTEGER_EXTRA
+    shape: array
+    of: [Integer]
+    names: [times, upto, downto]
+    where: { block: [immediate] }
+  io_iteration:
+    constant: Rigor::Inference::ClosureEscapeAnalyzer::IO_ITERATION
+    shape: array
+    of: [IO]
+    names: [each_line, each, each_byte, each_char, each_codepoint]
+    where: { block: [immediate] }
+  io_singleton_iteration:
+    constant: Rigor::Inference::ClosureEscapeAnalyzer::IO_SINGLETON_ITERATION
+    shape: array
+    of: [IO]
+    side: singleton
+    names: [foreach]
+    where: { block: [immediate] }
+  deferred_enumerators:
+    constant: Rigor::Inference::ClosureEscapeAnalyzer::DEFERRED_ENUMERATOR_METHODS
+    why: Enumerable calls that answer an Enumerator holding the block and run it only when it is consumed.
+    shape: array
+    of: [Array, Hash, Set]
+    names: [chunk, chunk_while, slice_when, slice_before, slice_after]
+    where: { block: [deferred] }
+  escaping:
+    constant: Rigor::Inference::ClosureEscapeAnalyzer::ESCAPING
+    why: Calls documented to keep their block past the call.
+    shape: by_class
+    of: [Module, Class, Thread, Fiber, Proc]
+    side: { Module: instance, Class: instance, Thread: singleton, Fiber: singleton, Proc: singleton }
+    names:
+      Module: [define_method]
+      Class: [define_method]
+      Thread: [new, start, fork]
+      Fiber: [new]
+      Proc: [new]
+    where: { block: [deferred] }
+  exactly_once_immediate:
+    constant: Rigor::Inference::BlockCallTiming::EXACTLY_ONCE_IMMEDIATE
+    why: Kernel's calls that yield exactly once, before they return.
+    shape: by_class
+    of: [Kernel]
+    names:
+      Kernel: [tap, then, yield_self]
+    where: { block: [immediate], yields: [self] }
+  refine_self_iterators:
+    constant: Rigor::Inference::RefineSelf::CORE_ITERATORS
+    why: Core iteration calls whose block runs with the caller's self.
+    of: [Array, Hash, Set, Integer]
+    names: [each, each_with_index, each_with_object, each_pair, each_key, each_value, map, flat_map, times, select, reject]
+    where: { block: [immediate] }
+    not: { rebinds_self: [true] }
+  block_value_discarding:
+    constant: Rigor::Inference::ExpressionTyper::BLOCK_VALUE_DISCARDING
+    of: [Array, Hash, Set, String, Integer, Range, IO]
+    names: [each, each_with_index, each_with_object, each_pair, each_key, each_value, each_index, reverse_each, each_entry, each_slice, each_cons, each_char, each_byte, each_line, each_codepoint, times, upto, downto, step]
+    where: { block_value: [discarded] }
+  memo_block_value_dropping:
+    constant: Rigor::Inference::StatementEvaluator::MEMO_BLOCK_VALUE_DROPPING
+    of: [Array, Hash, Set, String, Integer, Range, IO, Kernel]
+    names: [each, each_with_index, each_pair, each_key, each_value, each_index, reverse_each, each_slice, each_cons, each_entry, each_char, each_line, each_byte, times, upto, downto, step, loop]
+    where: { block_value: [discarded] }
+
+  # --- Opaque sinks: calls that hand their arguments to code the engine does not read --------------------------
+  opaque_sinks:
+    constant: Rigor::Inference::StatementEvaluator::OPAQUE_SINKS
+    of: [Proc, BasicObject, Module]
+    names: [call, instance_exec, class_exec, module_exec]
+    where: { yields: [arguments] }
+  opaque_arguments:
+    constant: Rigor::Inference::CalleeWriteCensus::OPAQUE_ARGUMENTS
+    of: [Proc, BasicObject, Module]
+    names: [call, instance_exec, class_exec, module_exec]
+    where: { yields: [arguments] }
+
+  # --- The self-substitution of a `-> self` mutator's result ---------------------------------------------------
+  type_preserving_mutators:
+    constant: Rigor::Inference::MethodDispatcher::SelfSubstitute::TYPE_PRESERVING
+    why: The in-place calls answering the receiver that cannot change its element, key or value types.
+    of: [Array, Hash, Set]
+    own: true
+    where: { result: [self, self_block] }
+    only: { receiver: [removes, reorders, reconfigures] }
+    except:
+      delete?: Answers the receiver when it removed, and changes no element type, but the list never had it (135-S2).
+  element_adders:
+    constant: Rigor::Inference::MethodDispatcher::SelfSubstitute::ELEMENT_ADDERS
+    why: Adders whose positional arguments are each a new element.
+    of: [Array, Set]
+    names: [<<, push, append, unshift, prepend, add, add?]
+    where: { receiver: [adds], arguments: [kept] }
+  collection_adders:
+    constant: Rigor::Inference::MethodDispatcher::SelfSubstitute::COLLECTION_ADDERS
+    of: [Array, Hash, Set]
+    own: true
+    where: { receiver: [adds], arguments: [parts_kept] }
+
+  # --- Iterators the declaration walk enters ------------------------------------------------------------------
+  array_iterators:
+    constant: Rigor::Inference::ScopeIndexer::ARRAY_ITERATORS
+    why: The Array iterators whose block parameter the indexer types as an element.
+    shape: array
+    of: [Array]
+    names: [each, each_with_index, map]
+    where: { block: [immediate] }
+  hash_iterators:
+    constant: Rigor::Inference::ScopeIndexer::HASH_ITERATORS
+    shape: array
+    of: [Hash]
+    names: [each, each_pair, each_key, each_value, map]
+    where: { block: [immediate] }
+  self_keeping_iterators:
+    constant: Rigor::Inference::ScopeIndexer::MainSelfCalls::SELF_KEEPING_ITERATORS
+    why: Core iterators whose block runs with the caller's self, entered on a literal receiver.
+    shape: array
+    of: [Array, Range, Integer, Kernel]
+    names: [each, each_with_index, each_with_object, map, times, upto, downto, tap, then, loop]
+    where: { block: [immediate] }
+    not: { rebinds_self: [true] }
+  receiverless_iterators:
+    constant: Rigor::Inference::ScopeIndexer::MainSelfCalls::RECEIVERLESS_ITERATORS
+    shape: array
+    of: [Kernel]
+    names: [tap, then, loop]
+    where: { block: [immediate] }

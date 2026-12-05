@@ -5,6 +5,7 @@ require "prism"
 require_relative "../../source/node_children"
 require_relative "../closure_escape_analyzer"
 require_relative "../remover_holder_scan"
+require_relative "../../effects/object_effects"
 
 module Rigor
   module Inference
@@ -21,7 +22,7 @@ module Rigor
           Prism::RangeNode, Prism::RegularExpressionNode, Prism::InterpolatedRegularExpressionNode
         ].freeze
         # `+"x"`, `"x".dup`, `String.new`: a new String.
-        FRESH_STRING_CALLS = %i[+@ dup clone].to_set.freeze
+        FRESH_STRING_CALLS = Rigor::Effects::ObjectEffects.projection(:fresh_string_calls)
         LITERAL_PARTS = [Prism::ArrayNode, Prism::HashNode, Prism::KeywordHashNode, Prism::AssocNode,
                          *FRESH_VALUES].freeze
         private_constant :FRESH_VALUES, :FRESH_STRING_CALLS, :LITERAL_PARTS

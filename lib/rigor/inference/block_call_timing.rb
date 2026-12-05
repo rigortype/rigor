@@ -2,6 +2,7 @@
 
 require_relative "../type"
 require_relative "../reflection"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -33,9 +34,7 @@ module Rigor
     # The summary is a pure query. It never raises on unrecognised input and answers `false` — keep the
     # `break | normal-return` union — whenever it cannot prove the call reaches the catalogued declaration.
     module BlockCallTiming
-      EXACTLY_ONCE_IMMEDIATE = {
-        "Kernel" => %i[tap then yield_self].freeze
-      }.freeze
+      EXACTLY_ONCE_IMMEDIATE = Rigor::Effects::ObjectEffects.projection(:exactly_once_immediate)
 
       CANDIDATE_NAMES = EXACTLY_ONCE_IMMEDIATE.values.flatten.uniq.freeze
       private_constant :CANDIDATE_NAMES

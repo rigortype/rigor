@@ -19,6 +19,7 @@ require_relative "alias_mutation_floor/site_collector"
 require_relative "alias_mutation_floor/reach"
 require_relative "alias_mutation_floor/shared_slots"
 require_relative "alias_mutation_floor/borrowed_arguments"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -74,7 +75,7 @@ module Rigor
       ALL = :all
       NUMBERED_PARAMETER = /\A_[1-9]\z/
       SEND_NAMES = %i[send public_send __send__].to_set.freeze
-      ELEMENT_READS = %i[[] first last fetch dig].to_set.freeze
+      ELEMENT_READS = Rigor::Effects::ObjectEffects.projection(:element_reads)
       private_constant :FULL, :PART, :NO_KEYS, :NO_LINKS, :NO_NAMES, :ALL, :NUMBERED_PARAMETER,
                        :SEND_NAMES, :ELEMENT_READS
       private_constant :Memos

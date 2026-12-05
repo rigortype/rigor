@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../type"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -25,15 +26,7 @@ module Rigor
       #
       # The last row is Ruby 4.1's bit operations (#1691), which `data/core_overlay/string.rbs` declares whatever Ruby
       # runs the analysis; they rewrite bytes in place and keep the byte length.
-      MUTATORS = %i[
-        << concat insert prepend replace clear []= slice!
-        setbyte bytesplice append_as_bytes force_encoding
-        sub! gsub! tr! tr_s! delete! squeeze! succ! next!
-        upcase! downcase! capitalize! swapcase! reverse!
-        strip! lstrip! rstrip! chomp! chop!
-        delete_prefix! delete_suffix! encode! scrub! unicode_normalize!
-        bit_set bit_clear bit_flip bitwise_not! bitwise_and! bitwise_or! bitwise_xor!
-      ].to_set.freeze
+      MUTATORS = Rigor::Effects::ObjectEffects.projection(:string_mutators)
 
       # The {MUTATORS} that CANNOT leave a non-empty receiver empty, and so keep a `non-empty-string` refinement:
       # appenders (`<<`, `concat`, `insert`, `prepend`, `append_as_bytes`), and rewrites that keep at least one
@@ -42,17 +35,12 @@ module Rigor
       # `RefinementMutation::EMPTY_PRESERVING` is for Array and Hash: a mutator missing here retracts the witness, which
       # costs precision, where a mutator missing from a list of emptiers kept the witness of a string it had just
       # emptied — `tr!` and `tr_s!` did, since `"a".tr!("a", "")` is `""`.
-      EMPTY_PRESERVING = %i[
-        << concat insert prepend append_as_bytes
-        setbyte force_encoding
-        upcase! downcase! capitalize! swapcase! reverse! succ! next! squeeze! unicode_normalize!
-        bit_set bit_clear bit_flip bitwise_not! bitwise_and! bitwise_or! bitwise_xor!
-      ].to_set.freeze
+      EMPTY_PRESERVING = Rigor::Effects::ObjectEffects.projection(:string_empty_preserving)
 
       # `tr!` / `tr_s!` map every character they match to one character of the replacement (padded with its last), so
       # they empty the buffer only through an EMPTY replacement: `"a".tr!("a", "")` is `""`, `"a".tr!("a", "_")` is
       # `"_"`. They keep the witness when their second argument is provably a non-empty String.
-      TRANSLATORS = %i[tr! tr_s!].to_set.freeze
+      TRANSLATORS = Rigor::Effects::ObjectEffects.projection(:string_translators)
 
       NO_ARG_TYPES = [].freeze
 

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../type"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -38,13 +39,11 @@ module Rigor
       # argument type(s); `[]=`'s value is its LAST argument (the keys precede it). Subset of
       # {MutationWidening::ARRAY_MUTATORS}: only the element-INTRODUCING methods (removers /
       # reorderers add no new element evidence and are already covered by the arity-forget).
-      ARRAY_CONTENT_ADDERS = %i[
-        << push append prepend unshift concat insert []= fill replace
-      ].to_set.freeze
+      ARRAY_CONTENT_ADDERS = Rigor::Effects::ObjectEffects.projection(:array_content_adders)
 
       # Hash content-mutators that store a key→value pair. For `[]=` / `store` the key is the first
       # argument and the value the last.
-      HASH_CONTENT_ADDERS = %i[[]= store].to_set.freeze
+      HASH_CONTENT_ADDERS = Rigor::Effects::ObjectEffects.projection(:hash_content_adders)
 
       # Every method name that adds to a collection's CONTENT — the evidence the joins read, and the
       # gate the straight-line path types its arguments behind. A String carries no element

@@ -6,6 +6,7 @@ require_relative "../source/node_children"
 require_relative "../source/literals"
 require_relative "../typing_state"
 require_relative "../memo_audit"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -39,28 +40,10 @@ module Rigor
       CLASSES = %w[Array Hash Set].freeze
 
       # The calls that answer a value other than the receiver, keep no reference to it, and change nothing in it.
-      READERS = Ractor.make_shareable(
-        {
-          "Array" => %i[
-            size length count empty? any? none? all? include? first last [] dig fetch index find_index sum min max
-            join dup map select filter reject sort sort_by uniq compact flatten reverse take drop to_h to_set ==
-          ].to_set,
-          "Hash" => %i[
-            size length count empty? any? include? key? has_key? member? value? has_value? [] dig fetch keys values
-            dup map select filter reject to_a ==
-          ].to_set,
-          "Set" => %i[size length count empty? any? include? member? first dup map select filter reject to_a ==].to_set
-        }
-      )
+      READERS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.projection(:construction_readers))
 
       # The calls that answer the receiver itself and yield only its members: safe with their value discarded.
-      ITERATORS = Ractor.make_shareable(
-        {
-          "Array" => %i[each each_with_index each_index reverse_each].to_set,
-          "Hash" => %i[each each_pair each_key each_value each_with_index].to_set,
-          "Set" => %i[each].to_set
-        }
-      )
+      ITERATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.projection(:construction_iterators))
 
       # Calls that read or rebind the frame's locals by name: one anywhere in a body escapes every local in it.
       FRAME_CALLS = %i[binding eval local_variable_get local_variable_set instance_variable_set].to_set.freeze

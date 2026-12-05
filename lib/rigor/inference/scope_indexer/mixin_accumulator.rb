@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "mixin_constant_arguments"
+require_relative "../../effects/object_effects"
 
 module Rigor
   module Inference
@@ -230,9 +231,9 @@ module Rigor
           Prism::ConstantWriteNode, Prism::MultiWriteNode, Prism::ArgumentsNode, Prism::ArrayNode
         ].freeze
         # Core iterators whose block runs with the caller's `self`, entered on a literal receiver.
-        SELF_KEEPING_ITERATORS = %i[each each_with_index each_with_object map times upto downto tap then loop].freeze
+        SELF_KEEPING_ITERATORS = Rigor::Effects::ObjectEffects.projection(:self_keeping_iterators)
         # The iterators entered without a receiver: `Kernel#loop`, and `tap` / `then` on `main` itself.
-        RECEIVERLESS_ITERATORS = %i[tap then loop].freeze
+        RECEIVERLESS_ITERATORS = Rigor::Effects::ObjectEffects.projection(:receiverless_iterators)
         LITERAL_RECEIVERS = [Prism::ArrayNode, Prism::RangeNode, Prism::IntegerNode].freeze
         private_constant :CONTROL_FLOW, :SELF_KEEPING_ITERATORS, :RECEIVERLESS_ITERATORS, :LITERAL_RECEIVERS
 

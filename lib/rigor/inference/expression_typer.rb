@@ -64,6 +64,7 @@ require_relative "call_ladder/literal_send"
 require_relative "call_ladder/top_level_def"
 require_relative "call_ladder/overriding_def"
 require_relative "call_ladder/refined"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -4144,11 +4145,7 @@ module Rigor
       # nothing more — so the value pass lays no captured binding under their block: the fixpoint would buy a
       # type nothing reads, and `sum = 0; xs.each { |x| sum += x }` would pay it on top of the ADR-56
       # write-back's own. The #853 break-arm scan still lays it, since a `break` value is the call's.
-      BLOCK_VALUE_DISCARDING = Set[
-        :each, :each_with_index, :each_with_object, :each_pair, :each_key, :each_value, :each_index,
-        :reverse_each, :each_entry, :each_slice, :each_cons, :each_char, :each_byte, :each_line,
-        :each_codepoint, :times, :upto, :downto, :step
-      ].freeze
+      BLOCK_VALUE_DISCARDING = Rigor::Effects::ObjectEffects.projection(:block_value_discarding)
       private_constant :BLOCK_VALUE_DISCARDING
 
       # Whether the call may run its block more than once, so a later run reads a captured binding an earlier

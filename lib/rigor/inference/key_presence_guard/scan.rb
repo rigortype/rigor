@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "../../effects/object_effects"
 
 module Rigor
   module Inference
@@ -12,11 +13,7 @@ module Rigor
         # Blockless calls on a guarded receiver that cannot remove a key or rebind a slot, and do not answer the
         # receiver itself (so `x = h.itself` or `x = h.to_h` is a hand-on, not a read). Any other call on it, and any
         # call with a block, may break the guard (`h.delete(k)`, `h.send(:delete, k)`, `h.each { … h.clear }`).
-        READ_ONLY_RECEIVER_CALLS = %i[
-          [] key? has_key? include? member? fetch dig values_at fetch_values size length count empty? any? none?
-          keys values to_a dup clone frozen? hash == != eql? equal? inspect to_s is_a? kind_of? instance_of? nil?
-          respond_to?
-        ].to_set.freeze
+        READ_ONLY_RECEIVER_CALLS = Rigor::Effects::ObjectEffects.projection(:read_only_receiver_calls)
 
         # The nodes whose `value` a write stores: storing the receiver or the key's root somewhere else aliases it.
         WRITE_NODES = [

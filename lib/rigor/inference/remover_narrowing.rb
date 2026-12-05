@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../type"
 require_relative "remover_holder_scan"
+require_relative "../effects/object_effects"
 # `Narrowing` is resolved at call time: requiring it here closes a load cycle through `KeyPresenceGuard`.
 
 module Rigor
@@ -28,10 +29,10 @@ module Rigor
     # (`(f ? a : b).compact!`) mutates one of them, and narrowing every candidate would drop a member from the one the
     # call never touched. An instance variable never narrows: any method, or any object that holds it, can write it.
     module RemoverNarrowing
-      NIL_REJECTORS = %i[compact!].to_set.freeze
-      NIL_LITERAL_DELETERS = %i[delete delete?].to_set.freeze
-      FALSEY_KEEPERS = %i[reject! delete_if].to_set.freeze
-      TRUTHY_KEEPERS = %i[select! filter! keep_if].to_set.freeze
+      NIL_REJECTORS = Rigor::Effects::ObjectEffects.projection(:nil_rejectors)
+      NIL_LITERAL_DELETERS = Rigor::Effects::ObjectEffects.projection(:nil_literal_deleters)
+      FALSEY_KEEPERS = Rigor::Effects::ObjectEffects.projection(:falsey_keepers)
+      TRUTHY_KEEPERS = Rigor::Effects::ObjectEffects.projection(:truthy_keepers)
       CANDIDATES = (NIL_REJECTORS | NIL_LITERAL_DELETERS | FALSEY_KEEPERS | TRUTHY_KEEPERS).freeze
       NARROWING_RECEIVERS = [Prism::LocalVariableReadNode].freeze
       CARRIERS = %w[Array Hash Set].freeze

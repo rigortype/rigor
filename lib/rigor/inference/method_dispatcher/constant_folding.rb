@@ -20,6 +20,7 @@ require_relative "../builtins/encoding_catalog"
 require_relative "../builtins/re_catalog"
 require_relative "../builtins/proc_catalog"
 require_relative "../builtins/exception_catalog"
+require_relative "../../effects/object_effects"
 
 module Rigor
   module Inference
@@ -250,7 +251,7 @@ module Rigor
         # The self-returners, the `Type::Constant` counterpart of `ShapeDispatch`'s `:shape_self` handlers
         # (ADR-76 WD2 / ADR-78 WD3). Each returns the receiver at run time, so the value-pinned carrier
         # survives the call.
-        CONSTANT_SELF_RETURNERS = %i[freeze itself dup clone].to_set.freeze
+        CONSTANT_SELF_RETURNERS = Rigor::Effects::ObjectEffects.projection(:constant_self_returners)
 
         def try_dispatch(context)
           receiver = context.receiver

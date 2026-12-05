@@ -3,6 +3,7 @@
 require_relative "../type"
 require_relative "content_join"
 require_relative "rewrite_mutation"
+require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
@@ -201,9 +202,7 @@ module Rigor
 
       # Issue #2555 — the removers and filters of an Array, a Hash or a Set: each can take a stored member out again,
       # which nothing narrows the carrier back from.
-      SYNTHESISED_REMOVERS = %i[
-        pop shift slice! delete delete? delete_at delete_if reject! select! filter! keep_if compact! clear subtract
-      ].to_set.freeze
+      SYNTHESISED_REMOVERS = Rigor::Effects::ObjectEffects.projection(:synthesised_removers)
 
       # The adders whose store marks a synthesised binding `:grown`.
       def content_adder?(method_name)

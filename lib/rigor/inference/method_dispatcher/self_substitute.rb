@@ -2,6 +2,7 @@
 
 require_relative "../../type"
 require_relative "../mutation_widening"
+require_relative "../../effects/object_effects"
 
 module Rigor
   module Inference
@@ -23,17 +24,13 @@ module Rigor
       # still an `Array[Integer]`.
       module SelfSubstitute
         # In-place methods that cannot change the receiver's element, key, or value types.
-        TYPE_PRESERVING = %i[
-          sort! sort_by! reverse! uniq! compact! shuffle! rotate!
-          select! filter! reject! keep_if delete_if delete subtract
-          clear compare_by_identity rehash reset
-        ].to_set.freeze
+        TYPE_PRESERVING = Rigor::Effects::ObjectEffects.projection(:type_preserving_mutators)
 
         # Adders whose positional arguments are each a new element (`Array` / `Set`).
-        ELEMENT_ADDERS = %i[<< push append unshift prepend add add?].to_set.freeze
+        ELEMENT_ADDERS = Rigor::Effects::ObjectEffects.projection(:element_adders)
 
         # Adders whose positional arguments are each a collection of the receiver's own class.
-        COLLECTION_ADDERS = %i[concat merge merge! update].to_set.freeze
+        COLLECTION_ADDERS = Rigor::Effects::ObjectEffects.projection(:collection_adders)
 
         # Every other name MutationWidening knows as a receiver mutator (`map!`, `replace`, `fill`,
         # `flatten!`, `transform_values!`, ...) rewrites or may rewrite the element types.

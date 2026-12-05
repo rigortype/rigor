@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "label_set"
+require_relative "object_effects"
 
 module Rigor
   module Effects
@@ -79,7 +80,7 @@ module Rigor
       end
 
       # Methods on the memoized value that do not change it, so a call of one is still a read.
-      READS = %i[freeze frozen? dup clone itself to_s to_str to_sym inspect hash].to_set.freeze
+      READS = Rigor::Effects::ObjectEffects.projection(:memo_reads)
       private_constant :READS
 
       # Whether the value of a memo write is only read: a statement, the method's return value (a final

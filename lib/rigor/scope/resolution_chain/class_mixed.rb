@@ -118,8 +118,8 @@ module Rigor
         # What a project entry puts on a class that mixes it in beyond its own methods
         # (`Inference::ScopeIndexer::MixinInstalls`): the names its mixin hooks and its read computed definers spell,
         # whether it may define every name (a hook or a computed definer the walk could not read, or a rewritten or
-        # open surface with nothing read from its hooks or computed definers), and the modules its hooks mix in. Memoised per entry in the
-        # flavor's bucket.
+        # open surface with nothing read from its hooks or computed definers), and the modules its hooks mix in.
+        # Memoised per entry in the flavor's bucket.
         def installs(scope, flavor, owner)
           memo = (ResolutionChain.send(:flavor_bucket, scope.discovery, flavor)[:class_mixed_installs] ||= {})
           memo.fetch(owner) { memo[owner] = read_installs(scope.discovered_parameter_envelopes[owner]) }

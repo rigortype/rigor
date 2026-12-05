@@ -1,0 +1,202 @@
+name: Release lockfile
+
+# Attaches to each rigortype release the Gemfile.lock that a pinned bundle
+# (ADR-27 WD9) and the VS Code extension's managed Rigor (WD10) install from
+# with BUNDLE_FROZEN, so every machine gets the same transitive gems, each
+# checked against the lockfile's CHECKSUMS (#2754). tool/release_lockfile.rb
+# holds the steps; docs/manual/01-installation.md the user's side.
+#
+# - release (published): `rake release` pushes the gem, then
+#   `rake release:github` publishes the GitHub release, which starts this.
+#   `lock` resolves the version's lockfile once, `verify` installs it frozen
+#   on every OS the managed Rigor runs on, and `publish` attaches the
+#   Gemfile, the lockfile and a SHA256SUMS over both to the release. An asset
+#   already there fails the upload instead of being replaced: a published
+#   lockfile never changes under the people who installed from it.
+#   A prerelease, or a tag that is not vX.Y.Z, gets no lockfile: the run
+#   skips rather than fails.
+# - workflow_dispatch: the same for a version named by hand, to retry a run
+#   that failed or to give a release published before this workflow its
+#   files. The release `v<version>` must exist.
+# - pull_request touching this file, the script, the gemspec, the Gemfile or
+#   the version (so the release PR runs it before the release does): a dry
+#   run of `lock` and `verify` for the current version, or the newest release
+#   while the current one is unpublished. It attaches nothing. It resolves a
+#   version rubygems.org already serves, so it checks this workflow, the
+#   script and the runners, not a gemspec or Gemfile change in the pull
+#   request itself: that reaches a lockfile only at the release that ships
+#   it, whose own `verify` checks it on every OS before anything is uploaded.
+#
+# `ruby-version` names the series rigortype.gemspec's required_ruby_version
+# admits; spec/docs/release_lockfile_ruby_sync_spec.rb fails when they part.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "rigortype version (X.Y.Z) whose release v<version> gets the lockfile"
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - ".github/workflows/release-lockfile.yml"
+      - "tool/release_lockfile.rb"
+      - "rigortype.gemspec"
+      - "Gemfile"
+      - "Gemfile.lock"
+      - "lib/rigor/version.rb"
+
+permissions:
+  contents: read
+
+# One group per version, whether a release or a dispatch named it (with or
+# without its `v`), so a rerun never races the run it repeats.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.release.tag_name || (inputs.version && (startsWith(inputs.version, 'v') && inputs.version || format('v{0}', inputs.version))) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lock:
+    name: Resolve the lockfile
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.lock.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: false
+          persist-credentials: false
+
+      # The Bundler that ships with the Ruby, not the one this repository's
+      # Gemfile.lock names: it writes the lockfile's BUNDLED WITH.
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1.338.0
+        with:
+          ruby-version: "4.0"
+          bundler: default
+
+      - name: Resolve
+        id: lock
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          OUT: ${{ runner.temp }}/release-lockfile
+        run: |
+          case "$EVENT" in
+            release)
+              version="${TAG#v}"
+              if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::notice::$TAG is not a vX.Y.Z release tag, so it gets no lockfile"
+                exit 0
+              fi
+              ;;
+            workflow_dispatch) version="${INPUT_VERSION#v}" ;;
+            *) version="" ;;
+          esac
+          args=(lock --out "$OUT")
+          if [ -n "$version" ]; then
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::not a release version: $version"
+              exit 1
+            fi
+            args+=(--version "$version")
+          else
+            args+=(--latest-if-unpublished)
+          fi
+          # The gem reaches rubygems.org moments before the release is
+          # published, and its index can lag behind: exit 75 means "not served
+          # yet", so wait for it, up to 15 minutes.
+          for attempt in $(seq 1 30); do
+            status=0
+            ruby tool/release_lockfile.rb "${args[@]}" || status=$?
+            [ "$status" -ne 75 ] && break
+            [ "$attempt" -lt 30 ] && sleep 30
+          done
+          [ "$status" -eq 0 ] || exit "$status"
+          lock=$(cd "$OUT" && ls rigortype-*.Gemfile.lock)
+          version="${lock#rigortype-}"
+          echo "version=${version%.Gemfile.lock}" >> "$GITHUB_OUTPUT"
+          cat "$OUT/$lock"
+
+      - name: Keep the files for verify and publish
+        if: steps.lock.outputs.version != ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-lockfile
+          path: ${{ runner.temp }}/release-lockfile/
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    name: Install it frozen (${{ matrix.os }})
+    needs: lock
+    if: needs.lock.outputs.version != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: false
+          persist-credentials: false
+
+      # The Bundler that ships with the Ruby, not the one this repository's
+      # Gemfile.lock names, and not the lockfile's BUNDLED WITH either (the
+      # script sets BUNDLE_VERSION=system, as the extension does).
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1.338.0
+        with:
+          ruby-version: "4.0"
+          bundler: default
+
+      - name: Fetch the files
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-lockfile
+          path: ${{ runner.temp }}/release-lockfile
+
+      - name: Verify
+        shell: bash
+        env:
+          VERSION: ${{ needs.lock.outputs.version }}
+          DIR: ${{ runner.temp }}/release-lockfile
+        run: ruby tool/release_lockfile.rb verify --dir "$DIR" --version "$VERSION"
+
+  publish:
+    name: Attach to the release
+    needs: [lock, verify]
+    if: github.event_name != 'pull_request' && needs.lock.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch the files
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-lockfile
+          path: ${{ runner.temp }}/release-lockfile
+
+      - name: Upload the release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.lock.outputs.version }}
+          DIR: ${{ runner.temp }}/release-lockfile
+        run: |
+          # No --clobber: an asset of the same name already on the release
+          # fails this step rather than being replaced.
+          gh release upload "v$VERSION" "$DIR"/rigortype-"$VERSION".* --repo "$GITHUB_REPOSITORY"
+          {
+            echo "Attached to v$VERSION:"
+            echo
+            echo '```'
+            cat "$DIR/rigortype-$VERSION.SHA256SUMS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

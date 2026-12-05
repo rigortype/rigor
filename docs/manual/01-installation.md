@@ -437,15 +437,48 @@ The same pin then serves local runs and CI, Dependabot can keep it
 current (see [Pinning Rigor's version](11-ci.md#pinning-rigors-version)
 in the CI chapter), and it is where a third-party Rigor plugin gem
 goes. What it does **not** do is provide Ruby: every `bundle exec`
-must already run under a Ruby 4.0, which the `ruby` line checks. Only
-`rigortype` is pinned exactly; the lockfile records the dependency
-versions Bundler resolved when you installed.
+must already run under a Ruby 4.0, which the `ruby` line checks. With
+the `Gemfile` above, the lockfile records the dependency versions
+Bundler resolved when you installed, so another machine that resolves
+it anew can get others; the release's own lockfile, below, fixes them.
 
 On a project that already runs Ruby 4.0 it is more moving parts than
 `mise use --pin gem:rigortype`, which needs no `bundle exec`; reach
 for it there when your team runs everything through Bundler, or needs
 a plugin gem. Upgrade with `bundle update rigortype` under the same
 `BUNDLE_GEMFILE` and Ruby 4.0, and commit the new lockfile.
+
+### From the release's own lockfile
+
+Each release from v0.5.0 on attaches to its
+[GitHub release](https://github.com/rigortype/rigor/releases) the
+`Gemfile` and `Gemfile.lock` it was resolved and installed with, and a
+`SHA256SUMS` over both. Installed frozen, they give every machine the
+same dependency versions, and Bundler checks each gem it downloads
+against the checksums in the lockfile's `CHECKSUMS` section. They
+replace the `Gemfile` above; set `v` to the version, whose release
+must carry them:
+
+```sh
+v=X.Y.Z
+base="https://github.com/rigortype/rigor/releases/download/v$v"
+mkdir -p .github/rigor && cd .github/rigor
+for f in Gemfile Gemfile.lock SHA256SUMS; do curl -fsSLO "$base/rigortype-$v.$f"; done
+shasum -a 256 -c "rigortype-$v.SHA256SUMS"   # or sha256sum -c
+mv "rigortype-$v.Gemfile" Gemfile
+mv "rigortype-$v.Gemfile.lock" Gemfile.lock
+rm "rigortype-$v.SHA256SUMS"
+cd -
+BUNDLE_GEMFILE=.github/rigor/Gemfile BUNDLE_FROZEN=true mise exec ruby@4.0 -- bundle install
+```
+
+Commit both files. This `Gemfile` pins `rigortype` exactly
+(`= X.Y.Z`), so `bundle update rigortype` does not move it: upgrade by
+repeating the commands with the next version. A Dependabot update
+changes the pin and resolves the lockfile itself, which keeps you
+current but not on the release's lockfile. The VS Code extension's
+managed Rigor installs from these files on its own (see
+[Editor integration](09-editor-integration.md)).
 
 ## Simple alternative — gem install
 

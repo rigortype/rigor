@@ -24,6 +24,12 @@ version-manager channel (WD2) pins only a project that runs Rigor's
 Ruby, or one its team chooses to move there; any other project pins
 with WD9's bundle; and a
 global install (WD6) is recommended only in disposable environments.
+**Amended 2026-12-05
+([#2754](https://github.com/rigortype/rigor/issues/2754), scheduled for v0.5.0 by the maintainer):**
+each release attaches the Gemfile and lockfile its release workflow
+resolved and installed frozen; WD9's bundle can install from them and
+WD10's managed install does, with `BUNDLE_FROZEN`, so every machine gets
+the same transitive gems for those releases.
 
 ## Context
 
@@ -365,11 +371,21 @@ gems that a version manager's `gem:` backend may not load
 **It does not provision Ruby.** Every invocation must already run a
 Ruby 4.0, so the `Gemfile` carries `ruby ">= 4.0.0", "< 4.1"` and a
 wrong Ruby fails at `bundle exec` rather than inside the analyzer.
-Nor does it make the transitive gems reproducible in any verifying
-sense: the lockfile is written by the same resolution that downloads
-them. A lockfile produced at release time would change that
-([#2754](https://github.com/rigortype/rigor/issues/2754)); until then
-it is not claimed.
+A lockfile the user resolves is written by the same resolution that
+downloads the gems, so on its own it makes the transitive gems
+reproducible in no verifying sense. Each release from v0.5.0 on
+attaches the Gemfile and lockfile it was resolved with
+([#2754](https://github.com/rigortype/rigor/issues/2754)): the
+workflow `.github/workflows/release-lockfile.yml` resolves a Gemfile
+that pins that version exactly, locks every platform the managed
+Rigor runs on with each gem's SHA256 under `CHECKSUMS`, installs it
+frozen on Linux, macOS and Windows, and uploads it with a `SHA256SUMS`;
+an asset already on the release is never replaced. A bundle that
+installs those two files with `BUNDLE_FROZEN` gets the same gems as
+every other machine, and Bundler checks each gem it downloads against
+the checksums the release recorded. A Dependabot update re-resolves
+the lockfile itself, so it gives that up until the next release's
+files replace it.
 
 Follow-ups: the VS Code extension discovers and runs `.github/rigor/`
 (done in [#2750](https://github.com/rigortype/rigor/issues/2750): kind
@@ -387,8 +403,7 @@ bundle ([#2753](https://github.com/rigortype/rigor/issues/2753)).
 **Acceptance:** the installation guide and manual chapter 01 present
 it under the version manager with the `ruby` range; doctor and the
 extension recognise the path (#2750, #2751). **Revisit when:** the
-single binary (WD5) ships, or #2754 lands a release lockfile (then
-reproducibility can be claimed).
+single binary (WD5) ships.
 
 ### WD10 — The editor installs a per-user pinned bundle for a first-time user
 
@@ -431,8 +446,22 @@ Tiers, by what the machine has (`editors/vscode/src/runtime.ts`):
   `BUNDLE_PATH` and `BUNDLE_IGNORE_CONFIG=1` set, dropping every
   inherited `BUNDLE_*` / `BUNDLER_*` variable (but
   `BUNDLE_MIRROR__*`), `GEM_HOME`, `GEM_PATH`, `RUBYOPT` and
-  `RUBYLIB`. The server is `ruby <bundler> exec rigor lsp` with the
-  project as its working directory.
+  `RUBYLIB`. For a release that attaches its lockfile (#2754, WD9), it
+  writes that release's `Gemfile` and lockfile instead, once they match
+  the release's `SHA256SUMS`, the `Gemfile` holds nothing but its
+  `source`, `ruby` and `gem "rigortype", "= X"` lines, and the lockfile
+  pins exactly that version from rubygems.org with a SHA256 for every
+  gem; it installs them with `BUNDLE_FROZEN`, under the Bundler the
+  Ruby probe found (`BUNDLE_VERSION=system`, so the lockfile's
+  `BUNDLED WITH` downloads nothing). Files that do not verify are not
+  used, and the user is told; a release without them, or an unreachable
+  GitHub, installs as before, logged as not reproducible. A frozen
+  install that fails starts again that way too, with a warning, unless
+  Bundler refused a gem whose checksum differs, which fails the install:
+  a locked gem rubygems.org stops serving, or a Ruby, platform or
+  Bundler that refuses the lockfile, never strands the version. The
+  server is `ruby <bundler> exec rigor lsp` with the project as its
+  working directory.
 - **B — no Ruby 4.0, but mise.** The extension offers to run `mise
   install ruby@4.0` — its one deliberate `mise` invocation, after a
   click, with a prompt that says mise applies the user's own settings
@@ -491,8 +520,7 @@ installing on activation without a click.
 yields a running server whose kind is `managed`; a pinned project is
 never served by it; nothing installs untrusted or unclicked; tier C
 never shows a bare spawn error. **Revisit when:** the `rigor runtime`
-helper is built, #926 ships (tier C), or #2754 lands (the managed
-install can then use the release lockfile).
+helper is built, or #926 ships (tier C).
 
 ## Consequences
 
@@ -540,8 +568,14 @@ install can then use the release lockfile).
   `ruby` line (WD9) and the extension's Ruby check (WD10) copy the
   gemspec's `required_ruby_version`
   ([#2755](https://github.com/rigortype/rigor/issues/2755)).
-- **Transitive versions drift between installs (WD9, WD10).** Only
-  `rigortype` is pinned until a release lockfile exists (#2754).
+- **Transitive versions still drift for older releases (WD9, WD10).**
+  A release before v0.5.0 has no release lockfile unless the workflow is
+  run for it by hand, so only `rigortype` is pinned there, and a pinned
+  bundle that Dependabot updates re-resolves the rest itself (#2754).
+- **The release lockfile follows the gem (WD9, WD10).** The workflow
+  attaches it minutes after `rake release` publishes the release; until
+  it does, or when the run fails and is not rerun by hand, the managed
+  install of that version resolves as before.
 
 ### Carry-over
 

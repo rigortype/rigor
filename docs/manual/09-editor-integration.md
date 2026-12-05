@@ -61,7 +61,9 @@ The [VS Code extension](../../editors/vscode/README.md) also finds a
 mise or asdf shim when `rigor` is not on `PATH`. When it finds no
 `rigor` at all, it offers to install a **managed Rigor** into its own
 storage with a Ruby 4.0 already on the machine, and uses it as its
-last resort; a project that pins `rigortype` in `Gemfile.lock`,
+last resort. For a release that carries its own lockfile (from v0.5.0
+on; see [Installing Rigor](01-installation.md#from-the-releases-own-lockfile)),
+it installs from that lockfile, frozen. A project that pins `rigortype` in `Gemfile.lock`,
 `mise.toml` or `.tool-versions` is never served by it. See the
 extension README's *Server discovery*.
 

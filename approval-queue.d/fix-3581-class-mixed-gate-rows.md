@@ -25,7 +25,10 @@ records per file.
 
 ## Decision
 
-Five `producers.yml` rows under `lib/rigor/inference/scope_indexer/class_mixin_marks.rb`, and
+Five `producers.yml` rows under `lib/rigor/inference/scope_indexer/class_mixin_marks.rb`, two under
+`lib/rigor/inference/scope_indexer/mixin_installs.rb` (the hook and computed-definer reading, round 2), a
+reflective-spelling ratchet row for `class_mixed.rb#records?` with the `DEPENDENCY_KIND` reason (its `:method`
+dependency edge kind, as `relevance.rb#project_clean?` has), and
 `lib/rigor/scope/resolution_chain/class_mixed.rb` under `discovered_parameter_envelopes` reads, justified
 `existence`, as `definer_candidates.rb`'s object-extended scan of the same table is.
 

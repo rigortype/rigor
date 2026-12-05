@@ -266,6 +266,14 @@ module Rigor
       # Issue #3581 — a constant write whose value may be another class or module (`K = Page`, `K = const_get(n)`,
       # `K = c ? A : B`), on each name the write can denote: a mixin on `K` may then reach a class no table names.
       ENVELOPE_CONSTANT_ALIAS_MARK = :"<constant-alias>"
+      # Issue #3581 — the names a module puts on a class that mixes it in beyond its own methods
+      # (`ScopeIndexer::MixinInstalls`): `[ENVELOPE_HOOK_INSTALLS_KIND, name]` for a name a mixin hook defines on its
+      # parameter, `[ENVELOPE_HOOK_MIXIN_KIND, name]` for a module the hook mixes into it, and
+      # `[ENVELOPE_LITERAL_DEFINES_KIND, name]` for a name a computed definer of the body spells through a literal
+      # array iterator; `"*"` for a name the body does not spell.
+      ENVELOPE_HOOK_INSTALLS_KIND = :hook_installs
+      ENVELOPE_HOOK_MIXIN_KIND = :hook_mixin
+      ENVELOPE_LITERAL_DEFINES_KIND = :literal_defines
       ENVELOPE_REFINED_MARK = :"<refined>"
       # Issue #2793 — a class-body macro defines methods under names its syntax does not spell
       # (`def_delegators :@x, *NAMES`), so no table can enumerate the class's members: `call.undefined-method`

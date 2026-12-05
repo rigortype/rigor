@@ -196,6 +196,50 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     end
   end
 
+  # #3732 fix round 2 — a listed module that defines no `greet` of its own but puts one on the class it is mixed into.
+  # Ruby prints `fold` for each.
+  {
+    "a literal array iterator's `define_method` in its body (b01)" =>
+      "module Tpl\n  %i[greet].each { |n| define_method(n) { :loud } }\nend\n",
+    "a hook's `define_method` on its parameter (b06)" =>
+      "module Tpl\n  def self.included(base) = base.define_method(:greet) { :loud }\nend\n",
+    "a `def` in a hook's `class_eval` block on its parameter (b07)" =>
+      "module Tpl\n  def self.included(base)\n    base.class_eval do\n      def greet = :loud\n    end\n  end\nend\n",
+    "a hook that prepends another module to its parameter (b08)" =>
+      "module Other\n  def greet = :loud\nend\nmodule Tpl\n  def self.included(base) = base.prepend(Other)\nend\n",
+    "a hook's `send(:define_method, …)` on its parameter (b12)" =>
+      "module Tpl\n  def self.included(base) = base.send(:define_method, :greet) { :loud }\nend\n",
+    "a hook that defines names it computes (b13)" =>
+      "NAMES = %i[greet].freeze\nmodule Tpl\n  " \
+      "def self.included(base) = NAMES.each { |n| base.define_method(n) { :loud } }\nend\n",
+    "a string `class_eval` over a literal array (the pycall shape)" =>
+      "module Tpl\n  [:greet].each { |op| class_eval(\"def \#{op} = :loud\") }\nend\n"
+  }.each do |shape, mod|
+    it "reads the name as open when the module mixed in through a local has #{shape}" do
+      expect(check("#{mod}k = Page\nk.include(Tpl)\nputs 'fold' if Page.new.run == :loud\n")).to be_empty
+    end
+  end
+
+  {
+    "a hook's `define_method`" => "module Tpl\n  def self.included(base) = base.define_method(:greet) { :loud }\nend\n",
+    "a string `class_eval` over a literal array" =>
+      "module Tpl\n  [:greet].each { |op| class_eval(\"def \#{op} = :loud\") }\nend\n"
+  }.each do |shape, mod|
+    it "keeps folding a name #{shape} does not put on the class" do
+      source = "#{mod}k = Page\nk.include(Tpl)\nputs 'fold' if Page.new.run2 == :loud\n"
+
+      expect(check(source)).to eq([10 + mod.count("\n") + 3])
+    end
+  end
+
+  it "reads a module a hook extends its parameter with as answering on the class side" do
+    source = "class Page\n  def self.cm = :page\nend\nmodule CM\n  def cm = :loud\nend\n" \
+             "module Tpl\n  def self.included(base) = base.extend(CM)\nend\nclass Sub < Page\nend\n" \
+             "k = Sub\nk.include(Tpl)\nputs 'fold' if Sub.cm == :loud\n"
+
+    expect(check(source)).to be_empty
+  end
+
   it "keeps an instance read's fold for a concern whose methods are all class methods (the FromUnion shape)" do
     source = "module ActiveSupport\n  module Concern\n    def class_methods(&) = nil\n  end\nend\n" \
              "module FromUnion\n  extend ActiveSupport::Concern\n  class_methods do\n    " \

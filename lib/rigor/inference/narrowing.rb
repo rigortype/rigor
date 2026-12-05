@@ -624,14 +624,8 @@ module Rigor
         regexes = conditions.grep(Prism::RegularExpressionNode)
         return scope if regexes.empty?
 
-        unconditional, names =
-          if regexes.size == 1
-            source = regexes.first.unescaped
-            groups = RegexMatch.unconditional_capture_groups(source)
-            [groups, RegexMatch.unconditional_capture_names(source, groups)]
-          else
-            [Set.new, Set.new]
-          end
+        source = regexes.first.unescaped if regexes.size == 1
+        unconditional, names = source ? RegexMatch.unconditional_captures(source) : [Set.new] * 2
         truthy, falsey = RegexMatch.regex_match_predicate_scopes(scope, unconditional, names)
         return truthy if regexes.size == conditions.size
 
@@ -833,9 +827,7 @@ module Rigor
         # join after `if v; …; end` with no `else` lost the mark on both arms and read `v` as nil-free, although
         # a miss reaches that join through the implicit else. The truthy edge proves the value non-nil, so it
         # keeps dropping the mark.
-        #
-        # Issue #3735 — the truthy edge keeps the groups a `m = str.match(re)` binding records
-        # ({RegexMatch.carry_match_facts}): `m[1] if m` reads the match the write made.
+        # The truthy edge keeps the groups `m = str.match(re)` records ({RegexMatch.carry_match_facts}, #3735).
         def local_truthiness_edges(name, scope)
           current = scope.local(name)
           return nil if current.nil?

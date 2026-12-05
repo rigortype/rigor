@@ -7,9 +7,10 @@ require "prism"
 #
 # A *selector list* is a literal collection whose Symbol literals name two or more selectors the table has a row for
 # (on any class, either side): an Array literal (`%i[]`, `[...]`), the arguments of a `Set[...]` call, or the keys of a
-# Hash literal. A String names a class or a file far more often than a selector here, so only Symbols count. A list nested in another counts once, at the outermost. A row is one site: the innermost `def` or constant
-# assignment that encloses the list, keyed `"path#name"` with the path relative to `lib/` (`"path#<file>"` outside
-# both), and it counts the lists there.
+# Hash literal. A String names a class or a file far more often than a selector here, so only Symbols count. A list
+# nested in another counts once, at the outermost. A row is one site: the innermost `def` or constant assignment that
+# encloses the list, keyed `"path#name"` with the path relative to `lib/` (`"path#<file>"` outside both), and it
+# counts the lists there.
 module ObjectEffectsRatchetScan
   TABLE = "rigor/effects/object_effects.rb"
   LIB = File.expand_path("../../lib", __dir__)
@@ -91,6 +92,6 @@ module ObjectEffectsRatchetScan
   # spelling with the class they convert to, and a list of class names is no selector list.
   def vocabulary(table)
     selectors = table.rows.values.flat_map { |owners| owners.values.flat_map(&:keys) }
-    selectors.map(&:to_s).reject { |selector| selector.match?(/\A[A-Z]/) }.to_set
+    selectors.map(&:to_s).grep_v(/\A[A-Z]/).to_set
   end
 end

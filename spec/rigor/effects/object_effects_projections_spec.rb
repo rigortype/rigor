@@ -7,8 +7,7 @@ require "spec_helper"
 # `spec/fixtures/object_effects/legacy_constants.yml`, taken from origin/master before the move; a projection that
 # answers anything else changes what a seam reads, which is 135-S2's work, not this slice's.
 RSpec.describe "the legacy selector lists as projections of the object-effects table (ADR-135 WD3)" do
-  table = Rigor::Effects::ObjectEffects::TABLE
-  legacy = YAML.safe_load_file(File.expand_path("../../fixtures/object_effects/legacy_constants.yml", __dir__))
+  let(:legacy) { YAML.safe_load_file(File.expand_path("../../fixtures/object_effects/legacy_constants.yml", __dir__)) }
 
   def self.value_of(path)
     owner, _, name = path.rpartition("::")
@@ -27,25 +26,25 @@ RSpec.describe "the legacy selector lists as projections of the object-effects t
   end
 
   it "has one projection for every pinned constant, and pins every projection's constant" do
-    constants = table.projections.values.map { |spec| spec.fetch("constant") }
+    constants = Rigor::Effects::ObjectEffects::TABLE.projections.values.map { |spec| spec.fetch("constant") }
     expect(constants.tally.select { |_, count| count > 1 }).to eq({})
     expect(constants).to match_array(legacy.keys)
   end
 
-  table.projections.each do |name, spec|
-    constant = spec.fetch("constant")
+  Rigor::Effects::ObjectEffects::TABLE.projections.each do |name, spec|
+    describe spec.fetch("constant") do
+      let(:value) { self.class.value_of(spec.fetch("constant")) }
 
-    describe constant do
       it "is the projection #{name}, not a copy of it" do
-        expect(self.class.value_of(constant)).to equal(Rigor::Effects::ObjectEffects.projection(name))
+        expect(value).to equal(Rigor::Effects::ObjectEffects.projection(name))
       end
 
       it "answers what it held before the move" do
-        expect(self.class.spelled(self.class.value_of(constant))).to eq(legacy.fetch(constant))
+        expect(self.class.spelled(value)).to eq(legacy.fetch(spec.fetch("constant")))
       end
 
       it "is frozen and shareable across Ractors" do
-        expect(Ractor.shareable?(self.class.value_of(constant))).to be(true)
+        expect(Ractor.shareable?(value)).to be(true)
       end
     end
   end

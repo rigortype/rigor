@@ -8,26 +8,31 @@ require_relative "../../support/object_effects_oracle"
 # for a sample that refutes it. An oracle refutes a row; none proves one, so a "reads", "fresh", "borrowed" or
 # "immediate" claim names the samples that failed to refute it, and this spec checks they ran.
 RSpec.describe "the object-effects table against the interpreter (ADR-135 WD4)" do
-  table = Rigor::Effects::ObjectEffects::TABLE
+  def self.vocabulary
+    {
+      "receiver" => %w[reads adds removes reorders rewrites replaces reconfigures],
+      "removes" => %w[nil argument argument_elements block_truthy block_falsey position splice all duplicates nested],
+      "parts" => %w[elements keys values],
+      "empties" => [true, false],
+      "result" => %w[value fresh fresh_parts part self self_block block holds_self arg0 arg1 arg2],
+      "arguments" => %w[kept kept_by_result parts_kept borrowed],
+      "block" => %w[immediate deferred],
+      "yields" => %w[parts fresh_parts self memo_first memo_last arguments],
+      "block_value" => ["discarded"],
+      "rebinds_self" => [true],
+      "part_arity" => %w[0 1 1.. 1..2],
+      "samples" => Rigor::Effects::ObjectEffects::TABLE.samples.keys,
+      "why" => nil
+    }
+  end
 
-  vocabulary = {
-    "receiver" => %w[reads adds removes reorders rewrites replaces reconfigures],
-    "removes" => %w[nil argument argument_elements block_truthy block_falsey position splice all duplicates nested],
-    "parts" => %w[elements keys values],
-    "empties" => [true, false],
-    "result" => %w[value fresh fresh_parts part self self_block block holds_self arg0 arg1 arg2],
-    "arguments" => %w[kept kept_by_result parts_kept borrowed],
-    "block" => %w[immediate deferred],
-    "yields" => %w[parts fresh_parts self memo_first memo_last arguments],
-    "block_value" => ["discarded"],
-    "rebinds_self" => [true],
-    "part_arity" => %w[0 1 1.. 1..2],
-    "samples" => table.samples.keys,
-    "why" => nil
-  }
+  def table = Rigor::Effects::ObjectEffects::TABLE
 
-  every_row = table.rows.values.flat_map { |owners| owners.values.flat_map(&:values) }
-  sampled = every_row.select { |row| row.side == :instance && ObjectEffectsOracle.sampled_classes(row.owner).any? }
+  def vocabulary = self.class.vocabulary
+
+  def every_row = table.rows.values.flat_map { |owners| owners.values.flat_map(&:values) }
+
+  def sampled = every_row.select { |row| row.side == :instance && ObjectEffectsOracle.sampled_classes(row.owner).any? }
 
   def self.label(row) = "#{row.owner}#{row.side == :singleton ? '.' : '#'}#{row.selector}"
 
@@ -123,7 +128,7 @@ RSpec.describe "the object-effects table against the interpreter (ADR-135 WD4)" 
       expect(wrong).to eq([])
     end
 
-    it "finds no immediate block that ran only once its result was consumed, nor a rebound self it is silent on (block)" do
+    it "finds no immediate block run only once its result was consumed, nor a rebound self left unsaid (block)" do
       wrong = refuted(sampled) do |row, seen|
         if row.values("block").include?("immediate") && seen.block_deferred
           "the block ran after the call returned"
@@ -134,7 +139,7 @@ RSpec.describe "the object-effects table against the interpreter (ADR-135 WD4)" 
       expect(wrong).to eq([])
     end
 
-    it "finds no row that cannot empty its receiver when a sample did, nor one discarding a block value a sample read" do
+    it "finds no row that cannot empty a receiver a sample emptied, nor discards a block value a sample read" do
       wrong = refuted(sampled) do |row, seen|
         if row.facets["empties"] == false && seen.emptied
           "emptied a non-empty receiver"
@@ -167,17 +172,15 @@ RSpec.describe "the object-effects table against the interpreter (ADR-135 WD4)" 
       names.map { |name| [name, Array(query.fetch("of"))] }
     end
 
-    table.projections.each do |name, spec|
+    Rigor::Effects::ObjectEffects::TABLE.projections.each do |name, spec|
       describe name do
-        queries = queries(spec)
+        let(:queries) { self.class.queries(spec) }
 
         if spec.key?("names")
           it "holds each of its names to its query, but the violations it lists" do
             failing = queries.flat_map do |query|
               curated_pairs(query).reject do |n, classes|
-                classes.any? do
-                  holds?(query, it, n)
-                end
+                classes.any? { |klass| holds?(query, klass, n) }
               end
             end
             failing = failing.map(&:first).uniq
@@ -189,9 +192,7 @@ RSpec.describe "the object-effects table against the interpreter (ADR-135 WD4)" 
             held = violations.keys.select do |n|
               queries.any? do |query|
                 curated_pairs(query).any? do |pair, classes|
-                  pair == n && classes.any? do
-                    holds?(query, it, n)
-                  end
+                  pair == n && classes.any? { |klass| holds?(query, klass, n) }
                 end
               end
             end
@@ -201,7 +202,7 @@ RSpec.describe "the object-effects table against the interpreter (ADR-135 WD4)" 
         else
           it "lists only except: rows its query answers and plus: rows it does not, each with a reason" do
             stale = queries.flat_map do |query|
-              matched = ->(n) { Array(query.fetch("of")).any? { holds?(query, it, n) } }
+              matched = ->(n) { Array(query.fetch("of")).any? { |klass| holds?(query, klass, n) } }
               query.fetch("except", {}).keys.reject(&matched).map { "except #{it}" } +
                 query.fetch("plus", {}).keys.select(&matched).map { "plus #{it}" }
             end
@@ -266,10 +267,8 @@ RSpec.describe "the object-effects table against the interpreter (ADR-135 WD4)" 
       end
       [name, names.sort]
     end
-    RSpec.configuration.reporter.message(
-      "Object-effects table: methods with no row, " +
-      uncatalogued.map { |name, names| "#{name} (#{names.size}): #{names.join(' ')}" }.join("; ")
-    )
+    listed = uncatalogued.map { |name, names| "#{name} (#{names.size}): #{names.join(' ')}" }.join("; ")
+    RSpec.configuration.reporter.message("Object-effects table: methods with no row, #{listed}")
     expect(uncatalogued.values.map(&:size)).to all(be_positive)
   end
 end

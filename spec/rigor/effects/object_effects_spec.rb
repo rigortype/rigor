@@ -251,5 +251,14 @@ RSpec.describe Rigor::Effects::ObjectEffects do
     it "raises for a projection it does not define" do
       expect { described_class.projection(:no_such_list) }.to raise_error(KeyError)
     end
+
+    it "reads a projection through the reader of its own shape only" do
+      expect(described_class.selector_set(:array_mutators)).to equal(described_class.projection(:array_mutators))
+      expect(described_class.selector_list(:pure_self_returners)).to eq(%i[freeze dup clone itself])
+      expect(described_class.sets_by_class(:keepers).keys).to eq(%w[Array Hash Set])
+      expect { described_class.selector_set(:pure_self_returners) }.to raise_error(described_class::Error, /array/)
+      expect { described_class.selector_list(:array_mutators) }.to raise_error(described_class::Error, /set/)
+      expect { described_class.lists_by_class(:keepers) }.to raise_error(described_class::Error, /by_class_set/)
+    end
   end
 end

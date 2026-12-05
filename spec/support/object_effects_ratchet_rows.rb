@@ -182,6 +182,6 @@ module ObjectEffectsRatchet
     "rigor/sig_gen/meta_class_shape.rb#constructors" => [1, CONSTRUCTOR],
     "rigor/source/reflective_call.rb#INVOKERS" => [1, INVOKER],
     "rigor/source/reflective_call.rb#MIXERS" => [1, MIXIN],
-    "rigor/source/reflective_call.rb#MODULE_EVALUATORS" => [1, EVAL],
+    "rigor/source/reflective_call.rb#MODULE_EVALUATORS" => [1, EVAL]
   }.freeze
 end

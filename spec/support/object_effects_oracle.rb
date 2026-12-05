@@ -43,21 +43,10 @@ module ObjectEffectsOracle
       "ascii" => -> { (+"ab").encode("US-ASCII") },
       "invalid" => -> { (+"a\xFF").force_encoding("UTF-8") }
     },
-    "Enumerator" => {
-      "populated" => -> { [[1], [2]].each },
-      "empty" => -> { [].each }
-    },
-    "Integer" => {
-      "three" => -> { 3 },
-      "zero" => -> { 0 }
-    },
-    "Range" => {
-      "populated" => -> { 1..3 },
-      "empty" => -> { 1...1 }
-    },
-    "IO" => {
-      "file" => -> { File.open(__FILE__) }
-    }
+    "Enumerator" => { "populated" => -> { [[1], [2]].each }, "empty" => -> { [].each } },
+    "Integer" => { "three" => -> { 3 }, "zero" => -> { 0 } },
+    "Range" => { "populated" => -> { 1..3 }, "empty" => -> { 1...1 } },
+    "IO" => { "file" => -> { File.open(__FILE__) } }
   }.freeze
 
   # The argument shapes every method is called with. Mutable values are copied per call, so a result or the
@@ -87,9 +76,9 @@ module ObjectEffectsOracle
   }.freeze
 
   Observation = Struct.new(
-    :exercised, :frozen_raise, :results, :argument_results, :kept_arguments, :result_kept_arguments, :kept_block_value, :block_ran,
-    :block_not_run, :block_deferred, :block_self, :block_value_used, :emptied, :holds_self, :part, :fresh,
-    :fresh_parts, :value,
+    :exercised, :frozen_raise, :results, :argument_results, :kept_arguments, :result_kept_arguments,
+    :kept_block_value, :block_ran, :block_not_run, :block_deferred, :block_self, :block_value_used, :emptied,
+    :holds_self, :part, :fresh, :fresh_parts, :value,
     keyword_init: true
   )
 
@@ -135,7 +124,9 @@ module ObjectEffectsOracle
 
   # Whether a new container `result` holds one of `before` (the receiver's parts), directly or one level down.
   def holds_parts?(before, result)
-    parts(result).any? { |value| part_of?(before, value) || (value.is_a?(Array) && value.any? { part_of?(before, it) }) }
+    parts(result).any? do |value|
+      part_of?(before, value) || (value.is_a?(Array) && value.any? { |inner| part_of?(before, inner) })
+    end
   end
 
   # Everything the samples showed `name` does on the classes that answer for `owner`, memoised per row.
@@ -182,36 +173,32 @@ module ObjectEffectsOracle
     probe.close if probe.is_a?(IO)
   end
 
+  # One form of the call on a fresh receiver: what it answered, and, with a block, whether and how the block ran.
+  # Answers what the form left (its result and its receiver, inspected), which {collect} compares between a truthy
+  # and a falsy block: a call whose result or receiver differs read its block's value.
   def observe_form(seen, make, name, shape, block)
     frozen_form(seen, make, name, shape, block)
     receiver = make.call
     was_empty = receiver.respond_to?(:empty?) && receiver.empty?
     before = parts(receiver)
     passed = arguments(shape)
-    marker = +"block value"
-    ran = false
-    block_self = nil
-    callable = proc do |*|
-      ran = true
-      block_self = self
-      marker if block == :truthy
-    end
-    result = Timeout.timeout(1) { receiver.public_send(name, *passed, &(callable if block)) }
+    probe = BlockProbe.new(block)
+    result = Timeout.timeout(1) { receiver.public_send(name, *passed, &(probe.to_proc if block)) }
     seen.exercised += 1
-    record(seen, receiver, before, result, passed, block, marker)
+    record(seen, receiver, before, result, passed, block, probe.marker)
     seen.emptied = true if !was_empty && receiver.respond_to?(:empty?) && receiver.empty?
-    if block
-      ran ? seen.block_ran += 1 : seen.block_not_run += 1
-      seen.block_self = true if ran && block_self.equal?(receiver)
-      seen.block_deferred = true if !ran && ran_later?(result) { ran }
-    end
-    # What the form left, compared between a truthy and a falsy block: a call whose result or receiver differs read
-    # its block's value.
+    record_block(seen, receiver, result, probe) if block
     [result.inspect, receiver.inspect]
-  rescue StandardError, NotImplementedError, Timeout::Error
+  rescue StandardError, NotImplementedError
     nil
   ensure
     receiver.close if receiver.is_a?(IO) && !receiver.closed?
+  end
+
+  def record_block(seen, receiver, result, probe)
+    probe.ran ? seen.block_ran += 1 : seen.block_not_run += 1
+    seen.block_self = true if probe.ran && probe.self_seen.equal?(receiver)
+    seen.block_deferred = true if !probe.ran && ran_later?(result) { probe.ran }
   end
 
   # Whether `result` is no Enumerator, or one that yields without raising: a blockless form that builds its
@@ -221,7 +208,7 @@ module ObjectEffectsOracle
 
     Timeout.timeout(1) { result.first(1) }
     true
-  rescue StandardError, NotImplementedError, Timeout::Error
+  rescue StandardError, NotImplementedError
     false
   end
 
@@ -232,7 +219,7 @@ module ObjectEffectsOracle
 
     Timeout.timeout(1) { result.first(1) }
     yield
-  rescue StandardError, NotImplementedError, Timeout::Error
+  rescue StandardError, NotImplementedError
     nil
   end
 
@@ -243,7 +230,7 @@ module ObjectEffectsOracle
     Timeout.timeout(1) { receiver.freeze.public_send(name, *arguments(shape), &(proc { |*| } if block)) }
   rescue FrozenError
     seen.frozen_raise = true
-  rescue StandardError, NotImplementedError, Timeout::Error
+  rescue StandardError, NotImplementedError
     nil
   end
 
@@ -254,7 +241,16 @@ module ObjectEffectsOracle
       seen.results << :block
     elsif (index = passed.index { |value| mutable?(value) && result.equal?(value) })
       seen.argument_results << index
-    elsif part_of?(before, result)
+    else
+      record_kind(seen, receiver, before, result)
+    end
+    record_retention(seen, receiver, result, passed)
+    seen.kept_block_value = true if block && reachable?(receiver, marker)
+  end
+
+  # What a result that is neither the receiver, the block's value nor an argument is.
+  def record_kind(seen, receiver, before, result)
+    if part_of?(before, result)
       seen.part = true
     elsif mutable?(result)
       holds_parts?(before, result) ? seen.fresh_parts = true : seen.fresh = true
@@ -263,6 +259,10 @@ module ObjectEffectsOracle
     else
       seen.value = true
     end
+  end
+
+  # Whether an argument is reachable afterwards: from the receiver ("kept"), or only from a result that holds it.
+  def record_retention(seen, receiver, result, passed)
     passed.each do |value|
       next if !mutable?(value) || result.equal?(value)
 
@@ -272,6 +272,35 @@ module ObjectEffectsOracle
         seen.result_kept_arguments = true
       end
     end
-    seen.kept_block_value = true if block && reachable?(receiver, marker)
+  end
+end
+
+# The block {ObjectEffectsOracle.observe_form} passes.
+module ObjectEffectsOracle
+  # A block that records whether it ran and its `self`, answering a marker (`:truthy`) or `nil` (`:falsy`).
+  class BlockProbe
+    attr_reader :marker, :ran, :self_seen
+
+    def initialize(kind)
+      @kind = kind
+      @marker = +"block value"
+      @ran = false
+      @self_seen = nil
+    end
+
+    def to_proc
+      probe = self
+      proc do |*|
+        probe.hit(self)
+        probe.marker if probe.truthy?
+      end
+    end
+
+    def hit(block_self)
+      @ran = true
+      @self_seen = block_self
+    end
+
+    def truthy? = @kind == :truthy
   end
 end

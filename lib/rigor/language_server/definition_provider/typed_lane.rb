@@ -219,21 +219,28 @@ module Rigor
               @source.exact_new?(receiver)
           end
 
-          # Whether the call has a receiver other than `self` and the name is private or protected on a project
-          # entry of the receiver's chain, on a project class or module that holds it, or at the top level (a
-          # top-level `def` is a private method of `Object`): Ruby calls `method_missing` there, not the method.
+          # Whether the call has a receiver other than `self` and the method may be private or protected there:
+          # the name is so on a project entry of the receiver's chain or on a project class or module that holds
+          # it, or no entry of the chain defines it and a top-level `def` does (a private method of `Object`).
+          # Ruby calls `method_missing` there, not the method.
           def hidden?(class_name, sides)
             receiver = @call.receiver
             return false if receiver.nil? || receiver.is_a?(Prism::SelfNode)
 
-            owners = sides.flat_map do |side|
-              chain = Scope::ResolutionChain.for(@scope, class_name, side, :methods)
-              chain.entries.reject(&:external?).map { |entry| [entry.name, entry.side] } +
-                Answer::Overrides.holders(class_name, side, @scope).map { |owner, _ahead| [owner, side] }
+            sides.any? { |side| hidden_on?(class_name, side) }
+          end
+
+          def hidden_on?(class_name, side)
+            name = @call.name
+            chain = Scope::ResolutionChain.for(@scope, class_name, side, :methods)
+            owners = chain.entries.reject(&:external?).map { |entry| [entry.name, entry.side] } +
+                     Answer::Overrides.holders(class_name, side, @scope).map { |owner, _ahead| [owner, side] }
+            return true if owners.uniq.any? do |owner, on|
+              HIDDEN.include?(@scope.discovered_method_visibility(owner, name, singleton: on == :singleton))
             end
-            (owners + [["Object", :instance]]).uniq.any? do |owner, side|
-              HIDDEN.include?(@scope.discovered_method_visibility(owner, @call.name, singleton: side == :singleton))
-            end
+
+            @scope.top_level_def_for(name) &&
+              Reflection.method_definers(class_name, name, kind: side, scope: @scope).candidate_set.hits.empty?
           end
 
           # Whether a plugin supplies the member of `type`: the typer's own plugin tiers answer the name on it.

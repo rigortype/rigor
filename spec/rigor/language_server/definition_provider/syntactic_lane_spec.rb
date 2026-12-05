@@ -390,10 +390,18 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::SyntacticLane do
       test = "class FakeBase < Base\n  def greet = 2\nend\n"
       unrelated = "class Other\n  def greet = 2\nend\n"
 
-      in_lib = ->(other) { ask({ "lib/a.rb" => source, "test/a_test.rb" => other }, "greet", nth: 1, paths: ["lib"]) }
+      in_lib = lambda do |other, at = "test/a_test.rb"|
+        ask({ "lib/a.rb" => source, at => other }, "greet", nth: 1, paths: ["lib"])
+      end
 
       expect(in_lib.call(test)).to eq(:unknown_self)
       expect(in_lib.call(unrelated)).to eq(["lib/a.rb:2"])
+      expect(in_lib.call("class Other < Base\nend\n")).to eq(["lib/a.rb:2"])
+      expect(in_lib.call(test, "vendor/bundle/gem.rb")).to eq(["lib/a.rb:2"])
+      # A file that names only a project subclass of the class.
+      with_sub = { "lib/a.rb" => "#{source}class Sub < Base\nend\n",
+                   "db/deep.rb" => "class Deep < Sub\n  def greet = 3\nend\n" }
+      expect(ask(with_sub, "greet", nth: 1, paths: ["lib"])).to eq(:unknown_self)
     end
   end
 

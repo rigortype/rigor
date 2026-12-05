@@ -17,8 +17,8 @@ module Rigor
       # is opaque ({#opaque?}) when one of its values comes from
       #
       # - a method call, but an exact `Foo.new` ({#exact_new?}); `super`, `yield` and a backtick string are calls;
-      # - a block or lambda parameter, a `def` parameter's default that is opaque, a multiple-assignment, `for`,
-      #   `rescue =>` or pattern target, an operator write;
+      # - a block or lambda parameter, a multiple-assignment, `for`, `rescue =>` or pattern target, an operator
+      #   write;
       # - a global or class variable, a constant that holds no class;
       # - an instance variable the project may write out of the typer's sight
       #   ({Reflection::DefinitionAnswer::Overrides.ivar_written_below?}), one an instance-variable read outside an
@@ -70,15 +70,30 @@ module Rigor
         # `new` (its own, a superclass's, a module it or one of them extends): the value is an instance of exactly
         # `Foo`.
         def exact_new?(node)
-          unless node.is_a?(Prism::CallNode) && node.name == :new && CONSTANTS.include?(node.receiver.class)
-            return false
-          end
+          return false unless node.is_a?(Prism::CallNode) && node.name == :new
+          return false unless CONSTANTS.include?(node.receiver.class)
 
           type = @index[node.receiver].type_of(node.receiver)
           return false unless type.is_a?(Type::Singleton)
 
-          UNANSWERED.include?(Answer.for_method(type.class_name, :new, [:singleton], scope: @scope,
-                                                                                     sites: @sites).reason)
+          answer = Answer.for_method(type.class_name, :new, [:singleton], scope: @scope, sites: @sites)
+          UNANSWERED.include?(answer.reason)
+        end
+
+        # Whether a project file widens the instance variable `name`: it is the receiver or an argument of one of
+        # {WIDENING_CALLS}, a `send`, or {ARGUMENT_WIDENING}, the object of `class << @x`, or the receiver of
+        # `def @x.name`. A file whose text spells the variable is parsed; one that cannot be read widens it.
+        def ivar_widened?(name)
+          spelled = ->(node) { node.is_a?(Prism::InstanceVariableReadNode) && node.name == name }
+          pattern = /#{Regexp.escape(name.to_s)}(?!\w)/
+          @fold_paths.any? do |path|
+            text = @files.bytes_of(path)
+            next true if text.nil?
+            next false unless text.include?(name.to_s) && text.scrub.match?(pattern)
+
+            Source::NodeWalker.each(Prism.parse(text).value) { |node| return true if widening?(node, spelled) }
+            false
+          end
         end
 
         private
@@ -101,7 +116,8 @@ module Rigor
         def passed_on(node)
           case node
           when nil then []
-          when Prism::ParenthesesNode, Prism::ElseNode then [node.is_a?(Prism::ElseNode) ? node.statements : node.body]
+          when Prism::ParenthesesNode then [node.body]
+          when Prism::ElseNode then [node.statements]
           when Prism::StatementsNode then [node.body.last]
           when Prism::BeginNode then begin_values(node)
           when Prism::RescueModifierNode then [node.expression, node.rescue_expression]
@@ -138,8 +154,7 @@ module Rigor
           when :read, :block_local then false
           when :write then opaque_value?(node.value, seen)
           when :operator_write then node.is_a?(Prism::LocalVariableOperatorWriteNode) || opaque_value?(node.value, seen)
-          when :parameter
-            !binding.scope_node.is_a?(Prism::DefNode) || (node.respond_to?(:value) && opaque_value?(node.value, seen))
+          when :parameter then !binding.scope_node.is_a?(Prism::DefNode)
           else true
           end
         end
@@ -158,22 +173,6 @@ module Rigor
           spelled = ->(node) { node.is_a?(Prism::LocalVariableReadNode) && spellings.include?(node.location.start_offset) }
           Source::NodeWalker.each(binding.scope_node) { |node| return true if widening?(node, spelled) }
           false
-        end
-
-        # Whether a project file widens the instance variable `name`: it is the receiver or an argument of one of
-        # {WIDENING_CALLS}, a `send`, or {ARGUMENT_WIDENING}, the object of `class << @x`, or the receiver of
-        # `def @x.name`. A file whose text spells the variable is parsed; one that cannot be read widens it.
-        def ivar_widened?(name)
-          spelled = ->(node) { node.is_a?(Prism::InstanceVariableReadNode) && node.name == name }
-          pattern = /#{Regexp.escape(name.to_s)}(?!\w)/
-          @fold_paths.any? do |path|
-            text = @files.bytes_of(path)
-            next true if text.nil?
-            next false unless text.include?(name.to_s) && text.scrub.match?(pattern)
-
-            Source::NodeWalker.each(Prism.parse(text).value) { |node| return true if widening?(node, spelled) }
-            false
-          end
         end
 
         def widening?(node, spelled)

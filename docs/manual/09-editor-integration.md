@@ -343,12 +343,11 @@ On a method called with a receiver (`user.name`, `self.name`,
 class body, it reads the receiver's class from the type Rigor infers
 for it, and answers as above for that class. When the receiver may be
 one of several classes (`user || guest`), every class's method is
-listed; a class on which the method is missing contributes its
-`method_missing`, if the project defines one, and `nil` contributes
-nothing. Since `user` may hold an instance of a subclass, the list
-also holds the method of each project subclass that overrides it. On
-`Foo.new` it jumps to the project's `Foo.new` if there is one, else to
-`initialize`, else to the class itself.
+listed, and `x&.name` leaves `nil` out; if one of the classes lacks the
+method, nothing is answered. Since `user` may hold an instance of a
+subclass, the list also holds the method of each project subclass that
+overrides it. On `Foo.new` it jumps to the project's `Foo.new` if there
+is one, else to `initialize`, else to the class itself.
 
 Rigor gives no answer where it cannot stand behind every candidate. A
 single wrong jump would look the same as a right one, so these cases
@@ -362,18 +361,30 @@ answer nothing:
 - a class with an ancestor Rigor has no signature for, which may define
   the method first (`external_unknown`);
 - a call that a refinement activated with `using` may answer (`refined`);
-- a method nothing in the project defines (`no_definer`);
+- a method nothing in the project defines, even where the class has a
+  `method_missing`, and a private or protected method called on
+  another object (`no_definer`);
+- a class that defines or removes methods under computed names, up to
+  the class that defines the method (`site_unrecoverable`);
 - a target file that has unsaved changes in the editor (`target_moved`);
 - a receiver whose class Rigor does not infer, such as an untyped
-  parameter or the result of a call it cannot type (`opaque_receiver`);
-  on code without signatures this is most calls with a receiver;
-- a local that its own method extends with a module, opens
-  `class << x` on, or defines a singleton method on, whose class no
-  longer says which method runs (`opaque_receiver`);
+  parameter (`opaque_receiver`); on code without signatures this is
+  most calls with a receiver;
+- a receiver that holds the result of a method call (`make.label`,
+  `item = make; item.label`), a block parameter, a global variable, or
+  an instance variable the project sets from a call: the typed result
+  is the method's in the class Rigor reads, and a subclass's override
+  may return something else (`opaque_receiver`). `Foo.new` is read as a
+  `Foo`, unless the project defines `new` for it;
+- a local or an instance variable the project extends with a module
+  (directly or through `send`), opens `class << x` on, or defines a
+  singleton method on, whose class no longer says which method runs
+  (`opaque_receiver`);
 - a call inside a block that Rigor cannot prove runs with the
-  surrounding `self`, such as a DSL block, and a call at the top level
-  (`unknown_self`); a block of a core iterator like `each`, `map` or
-  `times` keeps `self` and is answered;
+  surrounding `self`, such as a DSL block, a call in a
+  `class << self` body, and a call at the top level (`unknown_self`); a
+  block of a core iterator like `each`, `map` or `times` keeps `self`
+  and is answered;
 - a method a plugin supplies, such as a model's column reader or an
   association (`generated`), and one a class macro such as `delegate`
   or `alias_attribute` defines ahead of a `def` (`site_unrecoverable`);
@@ -383,9 +394,13 @@ answer nothing:
 Each case is logged with its reason in the server's output
 (`definition: null (no_definer) for …`). A call without a receiver,
 or on `self`, lists the method of the class the `def` is written in
-and every override a project subclass or including class defines, and
-answers nothing inside a module that no project class includes, such
-as a Rails helper, since any class may override it there. For a class or a method the
+and every override a project subclass or including class defines. It
+answers nothing inside a module's instance methods (unless the module
+uses `extend self` or `module_function`), such as a Rails helper or a
+concern, since a class Rigor does not see may include it; and nothing
+where another Ruby file under the project's directory that Rigor does
+not analyze, such as a test, names both the method and one of those
+classes, since it may subclass one. For a class or a method the
 server reads the project's files as they are on disk, and the open file
 as it is in the editor. The exact rules are in the
 [language-server specification](../internal-spec/language-server.md#definition).

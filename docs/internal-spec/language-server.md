@@ -575,10 +575,10 @@ index; an answer on a candidate set that is not closed, under the rules below; n
 | Anything else | `no_target`. |
 
 The receiver's class and side come from its type, as hover maps them. A union answers the union of its members'
-answers; a member on which the name is closed-absent contributes its closed `method_missing`, or nothing when it
-has none; a member that refuses refuses the request. `Dynamic`, `top`, `bot`, an intersection, or a union holding
-one: `opaque_receiver`. So is a local that the same scope extends, opens a singleton class on, or defines a
-singleton method on. A block whose `self` is unknown: `unknown_self`.
+answers; a member that refuses refuses the request, a member with no definer of the name included. `Dynamic`,
+`top`, `bot`, an intersection, or a union holding one: `opaque_receiver`. So is a receiver whose value may come from
+where the typer reads only the static class (§ "The typed lane"). A block whose `self` is unknown, and a
+`class << self` body: `unknown_self`.
 
 An implicit-self call in a `def` of a module that extends itself, or that `module_function` covers, answers the
 union of the instance-side and the singleton-side sets.
@@ -653,7 +653,7 @@ For a class, a side and a name, the candidates are:
 | An external that may answer is a module the project declares, and some declaring body of it holds a direct statement other than a constant write, a nested declaration, `extend ActiveSupport::Concern`, or an `included` / `prepended` / `class_methods` block; or no body holds the `extend` | `external_unknown` |
 | No hit, and an undischarged mark that says the set of mixins is unknown | `unsettled_no_definer` |
 | No hit, and only order marks | The RBS declarations of the externals that declare the name; `no_definer` when none does |
-| No hit, no external that may answer, no mark | A closed `method_missing` on the same chain; else `no_definer` (a closed absence, § "The typed lane") |
+| No hit, no external that may answer, no mark | `no_definer`, never the `method_missing` Ruby calls instead |
 | Otherwise | The sites of candidates 1–6 and the RBS declaration of every external that declares the name |
 
 A candidate that is a plugin-generated or synthetic method with no literal the reader can re-find: `generated`.
@@ -668,7 +668,8 @@ the classes found so far, described in [`inference-engine.md`](inference-engine.
 a receiver that is not a constant, a lexical shadow by a member-less nested module, and the shapes a taint marks
 without the tables being able to name the owner. Three of them the amendment names:
 - a module that is not the project's is mixed in by a call the tables cannot name (`include(*MODS)`) and defines a
-  name the chain also defines (`g1`);
+  name the chain also defines (`g1`; the answer refuses where that call's mark stands up to the first hit,
+  § "The syntactic lane");
 - a project module on the chain reopens a library module, and the library's body defines the name (`r3b`);
 - a library adds a method to a core module with neither a signature nor its plugin (`mp`; with
   `rigor-activesupport-core-ext` configured, the core module's external entry declares the name and its
@@ -720,13 +721,14 @@ The lane reads the buffer's Prism tree for what is under the cursor, the request
   table reads as a definer (a class macro with a literal name: `delegate :name`, `alias_attribute :name, :other`),
   the answer is `site_unrecoverable`: Ruby calls what the macro defines, whose site only the member reader can
   give.
-- **A closed absence.** A `no_definer` set is a closed absence where nothing may define the name out of the tables'
-  sight: no taint, no `def` of the name discovery files under no owner, and no external entry that may answer. An
-  object extension cannot reach an instance of `NilClass`, `TrueClass`, `FalseClass`, `Integer`, `Float` or
-  `Symbol`, so that taint leaves their sets closed. On a closed absence Ruby calls `method_missing`, so the side
-  answers the sites of its `method_missing` instead; where only `BasicObject`'s answers and nothing out of the
-  tables' sight may define one (the same taint and ownerless-`def` tests, read on the `method_missing` set), it
-  keeps the closed absence, and any other answer for `method_missing`, a refusal included, stands.
+- **A dynamic mark through the first hit.** Where a project entry of the chain up to the first hit, that entry
+  included, carries the dynamic mark for its side (`Inference::DefinerCandidates.dynamic?`: a computed
+  `define_method`, `alias_method` or `attr_reader(*names)`, a `class_eval` string, a `send`, a removal under no
+  literal name), the answer is `site_unrecoverable`: that code may define the name there, ahead of the hit or after
+  a `def` the tables hold (`def greet` then `%i[greet].each { define_method(it) { } }`), at a site no table holds.
+  An entry behind the first hit does not refuse.
+- **No `method_missing`.** A name with no definer is never answered with the `method_missing` Ruby calls instead: a
+  subclass's, an includer's or a gem's may stand ahead of the class's own.
 - **Ownerless `def`s.** A concern block's `def` joins on the side it lands on only. A `def` nested in a `def` of a
   class joins only where that class is an instance-side entry of the receiver's chain. Any other ownerless `def`
   of the name joins. A receiverless `def` written directly in `class << expr` for an object joins an instance-side answer as
@@ -803,25 +805,46 @@ read as the syntactic lane reads them. A buffer the fold did not read answers `n
   instance, a literal, a tuple, a hash shape or a refinement to its class's instance side. A union answers each
   member (§ "Targets"); `x&.m` leaves `nil` out. A type that names no class (`Dynamic`, `top`, `bot`, an
   intersection, an interface, a struct carrier) or a union holding one is `opaque_receiver`.
-- **A widened local.** A receiver whose value is read from a local (the local itself, or a call chain on it) is
-  `opaque_receiver` where the scope that declares the local passes it to `extend`, `define_singleton_method`,
-  `singleton_class`, `instance_eval` or `instance_exec`, opens `class << x` on it, or writes `def x.name`: the
-  typer keeps the local's class, and Ruby looks the method up on its singleton class first.
+- **Where the receiver's value comes from** (`DefinitionProvider::ReceiverSource`). The typer types a method
+  call's value from the static class's `def`, a block parameter from the signature of the method that yields, and an
+  instance variable from the writes it sees, so the receiver is `opaque_receiver` where one of its values comes
+  from:
+  - a method call, but `Foo.new` on a constant naming a class whose class object has no project definer of `new`
+    (its own, a superclass's, a module it or one of them extends); `super` and `yield` count as calls;
+  - a block or lambda parameter, a multiple-assignment, `for`, `rescue =>` or pattern target, an operator write;
+  - a global or class variable, or a constant that holds no class;
+  - an instance variable that any project method writes from a value that is no literal, that a literal
+    `instance_variable_set` names, that a class whose instances may run the `def` (it, a subclass, an includer)
+    writes itself or may write through `instance_variable_set` on `self`, that is read outside an instance `def`,
+    or that a project file names as the receiver or argument of `extend`, `include`, `prepend`,
+    `define_singleton_method`, `singleton_class`, `instance_eval`, `instance_exec`, a `send` naming one of them or
+    a name no literal spells, or `extend_object` (a text test, then a parse of each file that spells it);
+  - a local its scope reads or writes reflectively, or widens: an occurrence of it is the receiver of one of those
+    calls or of such a `send`, an argument of such a `send` or of `extend_object`, the object of `class << x`, or
+    the receiver of `def x.name`.
+
+  It reads through the syntax that passes a value on: parentheses, `begin` with its `rescue` and `else` bodies, a
+  rescue modifier, `if`, `unless` and the ternary, `&&` and `||`, and a local write's value, and from a local to
+  every write of it in the scope that declares it.
 - **`self`.** An implicit-self call and a `self.` receiver read `self`'s type at the call. It is the typer's
   model only where no block stands between the call and its `def` or class body but one the typer proves runs
   under its caller's `self` (`Inference::SelfPreservingBlock`: a catalogued iterator such as `each`, `map`,
   `times`; issue #316), and where every `def` around the call is in such a place too: a `def` written in an
   `included do` block lands on the includer, and the typer reads the module as `self`. Elsewhere the answer is
   `unknown_self`, and so it is at the top level, in a `def` at the top level and in a `def` of another object's
-  singleton, where the typer has no `self`. A receiver read from `self` (an instance variable, an implicit-self
+  singleton, where the typer has no `self`, and in a `class << self` body, whose `self` is the singleton class (a
+  `Module` method answers there). A receiver read from `self` (an instance variable, an implicit-self
   call, `super`) is `unknown_self` where `self` is.
 - **Both sides.** Where `self` is the owner discovery filed the enclosing `def` under, the sides are the `def`'s:
   both for a `def` `module_function` covers. An instance of a module that extends itself is asked on the singleton
   side as well, as in the syntactic lane.
-- **A union.** The answer is every member's sites. A member on which the name is a closed absence (§ "The
-  syntactic lane") contributes its `method_missing`'s sites, or nothing where only `BasicObject`'s answers; a member
-  that refuses for any other reason refuses the request, a `no_definer` that is not a closed absence included;
-  `no_definer` when no member has a definer.
+- **A union.** The answer is every member's sites. A member that refuses refuses the request, a `no_definer`
+  included: Ruby calls that member's `method_missing`, or a definer the tables do not hold. A union with no member
+  left (`nil&.m`) is `no_definer`.
+- **A method another receiver does not reach.** For a receiver other than `self`, where the name is private or
+  protected on a project entry of the receiver's chain or on a project class or module that holds it, or where no
+  entry of the chain records it and a top-level `def` does (a private method of `Object`), the answer is
+  `no_definer`: Ruby calls `method_missing` there.
 - **`Foo.new`.** A class object's `new` with a receiver answers the class's singleton `new` where the project
   defines one, else its `initialize`, else, where neither has a project definer (`no_definer` or
   `rbs_site_unavailable`), the class's own sites as a constant naming it answers them. Any other refusal for
@@ -830,14 +853,9 @@ read as the syntactic lane reads them. A buffer the fold did not read answers `n
   `dynamic_return` tiers, `MethodDispatcher.plugin_member_answers?`), the answer is `generated`: the tables hold no
   such member, so a project `def` of the name further up the chain is not what Ruby calls.
 - **Overrides.** Every member's answer is widened as § "Overrides" says, `self` (implicit or written) included, with
-  `unknown_self` for `self` and `opaque_receiver` for another receiver where a module's includers are beyond the
-  tables. A receiver whose value is of exactly its class is not widened: a constant (the class object it names), a
-  literal, and `Foo.new` on a constant.
-- **A receiver an override may build.** A receiver read from a method a project subclass, includer or extender may
-  override (a call in the receiver's chain, or in a write of the local it starts at, on `self` or on a receiver not
-  of exactly its class), or from an instance variable a class whose instances may run the `def` writes itself, is
-  `opaque_receiver`: the typer reads it from the static class's `def` or write, and the override need not build the
-  same class (`make.label` where a subclass's `make` builds another; #3697's review, shape f2).
+  `unknown_self` for `self` and `opaque_receiver` for another receiver where the set is open. A receiver whose value
+  is of exactly its class is not widened: a constant (the class object it names), a literal, and `Foo.new` on a
+  constant as above.
 
 ### Overrides
 
@@ -845,22 +863,33 @@ A call whose receiver may be an instance of a project subclass, includer or exte
 self call, and every typed receiver not of exactly its class) answers the static class's sites and the sites of
 every definer such a class puts ahead of the static class on its chain
 (`Reflection::DefinitionAnswer.with_descendants`, `Overrides.descendants`): a subclass's or includer's own `def`, a
-module it mixes in ahead, an extender's singleton `def`. Where the static class has no definer of the name and the set is a closed absence, the
-answer is those definers alone. The answer refuses with the reason of the first such entry that may define the
-name out of the tables' sight: an external entry (`rbs_site_unavailable`, `external_unknown`) or an entry a class
-macro names it on (`site_unrecoverable`).
+module it mixes in ahead, an extender's singleton `def`. A refusal of the static class's own answer stands, its
+`no_definer` included: a subclass's definer does not answer for a class that lacks the name. The answer refuses
+with the reason of the first such entry that may define the name out of the tables' sight: an external entry
+(`rbs_site_unavailable`, `external_unknown`), an entry a class macro names it on, or an entry ahead of the static
+class that carries the dynamic mark (`site_unrecoverable`).
 
 The set is *open* where the objects that may run a module's instance side are beyond the tables
-(`Overrides.open_includers?`): the module, or a project module that holds it, is mixed into no project class's
-instances and is not its own extender (`extend self`, `module_function`). A Rails helper the framework mixes into
-its views, and a module a class macro includes from its method body, are open. An extender's class object does not
-close the set, because the tables read an `include` in a class macro's body as the macro module's own and put the
-included module on the extenders' class objects. An open set refuses: `unknown_self` for a self call,
-`opaque_receiver` for another receiver.
+(`Overrides.open_includers?`): every project module's instance side is, but a module that is its own extender
+(`extend self`, `module_function`, whose module object runs it). The tables need not hold every includer: a Rails
+helper the framework mixes into its views, a concern a test class includes, a module mixed into a gem's class or
+into `Object`. An open set refuses: `unknown_self` for a self call, `opaque_receiver` for another receiver.
 
-A class's subclasses outside the project (a gem's or a test's) are not read: a class is not open.
+*Known limits* of the typed lane and the overrides, each a shape the tables and the text tests do not see: a local
+copied to another local or passed to a method that widens it through a `send` (`d = c; d.send(:extend, M)`; the
+plain `extend` of a constant module is the object-extension taint's); a module named through a constant alias in
+an `extend` (issue #3702); a subclass in a gem outside the project directory, or in a file that builds the
+method's name at run time.
 
-*Implementation:* `Rigor::LanguageServer::DefinitionProvider` (`SyntacticLane`, `TypedLane`, `Target`, `Files`),
+A class's subclasses outside the fold are not read, so the text of the project's other Ruby files stands in
+(`DefinitionProvider::OutsideTexts`): every `.rb` file under the configuration file's directory that the fold does
+not read, less `vendor/bundle`, `.bundle` and `node_modules`. Where one of them spells the method's name (a setter
+as its attribute) and the last segment of the static class's name or of a project class or module that holds it
+(`DefinitionAnswer.holder_names`), or cannot be read, a widened answer is open as well. A test's subclass, a
+migration's model and a vendored library's class are read so; a gem outside the project directory is not.
+
+*Implementation:* `Rigor::LanguageServer::DefinitionProvider` (`SyntacticLane`, `TypedLane`, `ReceiverSource`,
+`OutsideTexts`, `Target`, `Files`),
 `Rigor::Reflection::DefinitionAnswer` (with `Absence` and `Overrides`), `Rigor::Reflection::DefinitionSites`, `Rigor::Reflection::LocalBinding`,
 `Rigor::Reflection.method_definers`, `Rigor::Reflection::ConstantBinding.resolve`. *Pinned:*
 `spec/integration/definition_witness_spec.rb` (owner level: each fixture in a child Ruby, the candidate owners
@@ -876,7 +905,10 @@ may override" (§ "Overrides"), `spec/rigor/language_server/definition_provider/
 typed refusal, one
 `with_scope_index` call per request inside the request scope, and the two lanes' agreement on every implicit-self
 call in a `def` and outside every block of the integration fixtures), `spec/integration/definition_typed_witness_spec.rb`
-(each typed fixture against the methods a child Ruby enters from the call), `tool/definition_oracle.rb` (falsifier
+(each typed fixture against the methods a child Ruby enters from the call; the review's shapes are
+`spec/support/definition_typed_review_fixtures.rb`), `spec/rigor/language_server/definition_provider/receiver_source_spec.rb`
+and `spec/rigor/language_server/definition_provider/outside_texts_spec.rb` (the two text tests),
+`tool/definition_oracle.rb` (falsifier
 F-11: a project's tests under `TracePoint`, every call site asked, each answer read against the method Ruby
 entered),
 `spec/rigor/reflection/definition_answer_spec.rb`, `spec/rigor/reflection/definition_answer/constants_spec.rb`

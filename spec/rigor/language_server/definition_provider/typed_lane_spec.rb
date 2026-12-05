@@ -49,6 +49,16 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       expect(RubyRun.stdout("#{source}p R.new.run\n")).to eq("2\n")
     end
 
+    it "refuses an explicit receiver's call that a subclass's private method or a top-level def may hide" do
+      overridden = "class C\n  def greet = 1\nend\nclass Sub < C\n  private def greet = 2\nend\nclass R\n  " \
+                   "def run = (c = C.new; c.greet)\nend\n"
+      top = "def helper = 1\nclass C\nend\nclass R\n  def run = C.new.helper\nend\n"
+
+      expect(ask(overridden, "greet", nth: 2)).to eq(:no_definer)
+      expect(ask(top, "helper", nth: 1)).to eq(:no_definer)
+      expect(ask(top.sub("class C\nend", "class C\n  def helper = 2\nend"), "helper", nth: 2)).to eq(["a.rb:3"])
+    end
+
     it "refuses an explicit receiver's call to a private or protected method, which reaches method_missing" do
       source = "class C\n  def method_missing(name, *) = 1\n  private def greet = 2\n  protected def hello = 3\n  " \
                "def run = [greet, self.greet]\nend\nclass R\n  def run = [C.new.greet, C.new.hello]\nend\n"
@@ -268,6 +278,21 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
                  "double", nth: 1)).to eq(:opaque_receiver)
     end
 
+    it "refuses an ivar the census says may be written out of the typer's sight" do
+      source = "class Integer\n  def double = self * 2\nend\nclass Box\n  def initialize = @n = 1\n  " \
+               "def show = @n.double\nend\n"
+      writers = ["class Box\n  class_eval 'def reset = @n = 2'\nend\n",
+                 "class Tool\n  def poke(box) = box.instance_variable_set(:@n, 'x')\nend\n",
+                 "class Box\n  def load(k, v) = instance_variable_set(\"@\#{k}\", v)\nend\n",
+                 "class SubBox < Box\n  def initialize = @n = 'x'\nend\n"]
+
+      expect(writers.map { |writer| ask("#{source}#{writer}", "double", nth: 1) }).to all(eq(:opaque_receiver))
+      # A class-level instance variable: the census records no write in a `def self.`.
+      singleton = "class Integer\n  def double = self * 2\nend\nclass Box\n  def self.setup = @n = 1\n  " \
+                  "def self.show = @n.double\nend\n"
+      expect(ask(singleton, "double", nth: 1)).to eq(:opaque_receiver)
+    end
+
     it "logs opaque_receiver for a global variable, a block parameter and a constant holding an instance" do
       source = "class C\n  def greet = 1\nend\nOBJ = C.new\n$c = C.new\nclass R\n  " \
                "def run = [$c.greet, [C.new].each { |c| c.greet }, OBJ.greet]\nend\n"
@@ -279,9 +304,34 @@ RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
       source = "class C\n  def greet = 1\nend\nclass R\n  def run(q)\n    " \
                "x = (q ? C.new : C.new) || (C.new rescue C.new)\n    " \
                "y = begin\n      C.new\n    rescue StandardError\n      C.new\n    end\n    " \
-               "[x.greet, y.greet, (C.new).greet]\n  end\nend\n"
+               "a = C.new\n    b = a\n    a = b\n    [x.greet, y.greet, (C.new).greet, a.greet]\n  end\nend\n"
 
-      expect((1..3).map { |nth| ask(source, "greet", nth: nth) }).to all(eq(["a.rb:2"]))
+      expect((1..4).map { |nth| ask(source, "greet", nth: nth) }).to all(eq(["a.rb:2"]))
+    end
+
+    it "logs opaque_receiver where one of the values it reads through is a call's" do
+      head = "class C\n  def greet = 1\nend\nclass R\n  def make = C.new\n  def run(name)\n    "
+      bodies = ["x = begin\n      C.new\n    rescue StandardError\n      make\n    end",
+                "x = begin\n      C.new\n    rescue StandardError\n      nil\n    else\n      make\n    end",
+                "x = C.new\n    x ||= make", "x = C.new\n    binding.local_variable_set(:x, make)",
+                "x = C.new\n    x.send(name, Comparable)", "x = unless name\n      make\n    end"]
+
+      expect(bodies.map { |body| ask("#{head}#{body}\n    x.greet\n  end\nend\n", "x.greet", offset: 2) })
+        .to all(eq(:opaque_receiver))
+    end
+
+    it "logs unknown_self where a file the fold does not read spells the name and a holder" do
+      base = "class V\n  def +(other) = 1\n  def greet = 1\n  def greet=(value)\n    value\n  end\n  " \
+             "def run = [self + 1, self.greet]\n  def set\n    self.greet = 2\n  end\nend\n"
+      outside = lambda do |test, needle, nth, offset = 0|
+        ask({ "lib/v.rb" => base, "test/v_test.rb" => test }, needle, nth: nth, offset: offset, paths: ["lib"])
+      end
+
+      expect(outside.call("class FakeV < V\n  def +(other) = 2\nend\n", " + ", 0, 1)).to eq(:unknown_self)
+      expect(outside.call("class FakeV < V\n  def greet = 2\nend\n", "greet", 2)).to eq(:unknown_self)
+      expect(outside.call("class FakeV < V\n  attr_writer :greet\nend\n", "greet = 2", 0)).to eq(:unknown_self)
+      expect(outside.call("class Other\n  attr_writer :greet\nend\n", "greet = 2", 0)).to eq(["lib/v.rb:4"])
+      expect(outside.call("class Other\n  def greet = 2\nend\n", "greet", 2)).to eq(["lib/v.rb:3"])
     end
 
     it "logs unknown_self for self in a block the typer cannot prove runs under its caller's self" do

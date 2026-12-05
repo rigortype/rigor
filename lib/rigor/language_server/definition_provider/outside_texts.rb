@@ -7,13 +7,12 @@ module Rigor
   module LanguageServer
     class DefinitionProvider
       # #143 S4 (issue #3564) — the project's Ruby files the fold does not read, as text: every `.rb` file under the
-      # configuration file's directory and under the configured test roots (`test_paths:`, or the `spec/` and
-      # `test/` directories found there), less the built-in exclusions (`vendor/bundle`, `.bundle`,
-      # `node_modules`). A test file, a migration or a vendored library may subclass a project class and override
-      # a method its code calls on `self`, and the tables hold no such class, so where a lane widens an answer by
-      # the project's subclasses and includers it asks {#mentions?} too, and refuses on a yes. Falsifier F-11 found
-      # three wrong locations on Liquid this way (`Tag#parse`, `Tag#render` and `Drop#liquid_method_missing`, each
-      # overridden by a test class).
+      # configuration file's directory (the working directory without one), its tests among them, less the built-in
+      # exclusions (`vendor/bundle`, `.bundle`, `node_modules`). A test file, a migration or a vendored library may
+      # subclass a project class and override a method its code calls on `self`, and the tables hold no such class,
+      # so where a lane widens an answer by the project's subclasses and includers it asks {#mentions?} too, and
+      # refuses on a yes. Falsifier F-11 found three wrong locations on Liquid this way (`Tag#parse`, `Tag#render`
+      # and `Drop#liquid_method_missing`, each overridden by a test class).
       #
       # The test is text, not discovery: a file that spells the method's name and one of the classes' names. It
       # reads more files than a subclass needs, never fewer, but for a name the file builds at run time.
@@ -52,11 +51,8 @@ module Rigor
           @paths ||= begin
             read = @fold_paths.to_set { |path| File.expand_path(path) }
             base = @configuration.exclude_base
-            roots = [base, *@configuration.resolved_test_paths(root: base)].select { |root| File.directory?(root) }
-            found = roots.flat_map do |root|
-              Analysis::PathExpansion.directory_files(root, Configuration::BUILTIN_EXCLUDES, base: root)
-            end
-            found.map { |path| File.expand_path(path) }.uniq.reject { |path| read.include?(path) }.freeze
+            found = Analysis::PathExpansion.directory_files(base, Configuration::BUILTIN_EXCLUDES, base: base)
+            found.map { |path| File.expand_path(path) }.reject { |path| read.include?(path) }.freeze
           end
         end
       end

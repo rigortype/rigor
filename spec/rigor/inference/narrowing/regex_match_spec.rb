@@ -153,7 +153,9 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
   end
 
   describe ".match_call_facts (#3735)" do
-    def facts(source) = described_class.match_call_facts(Prism.parse(source).value.statements.body.first, at("nil").last)
+    def facts(source)
+      described_class.match_call_facts(Prism.parse(source).value.statements.body.first, at("nil").last)
+    end
 
     it "records the groups a `match` with a literal pattern sets on every match" do
       expect(facts('"y".match(/(x)?(y)/)')).to eq(%i[match_groups_known match_group:2])

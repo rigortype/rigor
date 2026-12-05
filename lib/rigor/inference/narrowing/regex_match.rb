@@ -391,11 +391,8 @@ module Rigor
         # is a literal or a value-pinned constant without the `x` flag ({.regex_operand_pattern}); nil otherwise. The
         # MatchData such a call answers, when it is not nil, is a match of that pattern.
         def match_call_pattern(call, scope)
-          return nil unless call.is_a?(Prism::CallNode) && call.name == :match && call.block.nil?
-          return nil if call.receiver.nil?
-
-          args = call.arguments&.arguments || []
-          return nil unless args.size.between?(1, 2) && args.none?(Prism::SplatNode) && args.none?(Prism::KeywordHashNode)
+          args = plain_match_call_arguments(call)
+          return nil if args.nil?
 
           pattern = regex_operand_pattern(call.receiver, scope)
           unless pattern.is_a?(RegexMatchPattern)
@@ -404,6 +401,16 @@ module Rigor
             pattern = regex_operand_pattern(args.first, scope)
           end
           pattern if pattern.is_a?(RegexMatchPattern) && !pattern.extended
+        end
+
+        # The one or two positional arguments of a `match` call with a receiver and no block, or nil.
+        def plain_match_call_arguments(call)
+          return nil unless call.is_a?(Prism::CallNode) && call.name == :match && call.block.nil? && call.receiver
+
+          args = call.arguments&.arguments || []
+          return nil unless args.size.between?(1, 2)
+
+          args if args.none? { |arg| arg.is_a?(Prism::SplatNode) || arg.is_a?(Prism::KeywordHashNode) }
         end
 
         # `to` with the match-group facts `from` records on the local `name` ({.match_call_facts}) put back, for a
@@ -600,7 +607,8 @@ module Rigor
                              :regex_match_pattern, :regex_operand_pattern, :regex_operand_from_constant,
                              :each_structural_char, :named_groups?, :scan_group_char, :finalize_frame,
                              :next_quantifier_optional?, :capturing_group?, :named_group?, :skip_char_class,
-                             :capture_group_names, :never_captures?, :string_or_symbol_receiver?
+                             :capture_group_names, :never_captures?, :string_or_symbol_receiver?,
+                             :plain_match_call_arguments
       end
     end
   end

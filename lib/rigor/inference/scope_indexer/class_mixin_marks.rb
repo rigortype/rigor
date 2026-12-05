@@ -123,7 +123,8 @@ module Rigor
         end
 
         # The classes `receiver` reaches objects of when it is `x.singleton_class` and every write of the local `x` in
-        # `scope` is `C.new(...)` on a constant `C` other than `Class` or `Module`; nil otherwise.
+        # `scope` is `C.new(...)` on a constant `C`; nil otherwise. A `Class.new` or `Module.new` local is
+        # {.fresh_local?} already.
         def constructed_classes(receiver, scope, qualified_prefix)
           return nil unless ScopeIndexer.singleton_class_of_receiver?(receiver) && scope
 
@@ -142,7 +143,7 @@ module Rigor
 
         def constructed?(write)
           value = write.is_a?(Prism::LocalVariableWriteNode) && write.value
-          value.is_a?(Prism::CallNode) && value.name == :new && constant?(value.receiver) && !factory?(value)
+          value.is_a?(Prism::CallNode) && value.name == :new && constant?(value.receiver)
         end
 
         def record_via(receiver, arguments, qualified_prefix, tables)

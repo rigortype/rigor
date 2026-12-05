@@ -47,8 +47,9 @@ object-singleton entries, and four cold rows and three `--incremental` rows now 
 The mark is written for an `include` or `prepend` (or its `send` spelling), in a method body or outside one:
 
 - on a receiver that is neither a constant nor lexical `self`;
-- on a receiver that is a singleton class (`x.singleton_class.prepend(Loud)`), for singleton-side chains only: such
-  a mixin never reaches an instance chain (#1740's arity fixture keeps reporting);
+- on the singleton class of a local whose every write is `C.new(...)` (`x = Object.new;
+  x.singleton_class.prepend(Comparable)`), for `C`'s instance chain only: it reaches one `C` object (#1740's arity
+  fixture keeps reporting on `Baz` and `Repo`);
 - on a constant receiver whose write may bind another class: a constant reference, a `const_get`-family call or a
   branch holding one (`K = Page; K.prepend(Loud)`). No resolution places the module on the aliased class.
 

@@ -51,13 +51,16 @@ module Rigor
           !mark.nil? && !Relevance.discharged?(scope, chain, mark, name)
         end
 
-        # The rooted names of the marked modules the project declares, sorted.
+        # The rooted names of the marked modules the project declares, sorted. `Hash#each` with two block parameters
+        # yields no pair array, which an `Enumerable` method over the table would allocate per entry, per bucket.
         def listed_modules(discovery)
           mixed = DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK
           declared = DiscoveryIndex::ENVELOPE_MODULE_MARK
-          discovery.discovered_parameter_envelopes.filter_map do |owner, bucket|
-            "::#{owner}" if bucket.key?(mixed) && bucket.key?(declared)
-          end.sort.freeze
+          listed = []
+          discovery.discovered_parameter_envelopes.each do |owner, bucket|
+            listed << "::#{owner}" if bucket.key?(mixed) && bucket.key?(declared)
+          end
+          listed.sort!.freeze
         end
       end
     end

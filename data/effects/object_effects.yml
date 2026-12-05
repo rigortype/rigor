@@ -536,8 +536,6 @@ projections:
     constant: Rigor::Inference::MutationWidening::VALUE_REWRITING_MUTATORS
     of: [Array, Hash]
     where: { receiver: [rewrites, replaces], parts: [elements, values] }
-    except:
-      flatten!: Splices a nested Array's elements into its slot, a new value in an existing slot, which the list never had (135-S2).
   value_preserving:
     constant: Rigor::Inference::UnknownStoreWidening::VALUE_PRESERVING
     of: [Array, Hash]

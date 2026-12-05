@@ -15,3 +15,9 @@ Rigor::Inference::MutationWidening::ARGUMENT_REMOVERS:
   - issue: 3719
     new: { set: [":delete", ":delete?"] }
     why: The inline list of MutationWidening.removes_nil?, now the table's argument removers.
+Rigor::Inference::MutationWidening::VALUE_REWRITING_MUTATORS:
+  - issue: 3719
+    added: [":flatten!"]
+    why: >-
+      Splices a nested Array's elements into its slot, a new value in an existing slot. Neutral today: the rewrite
+      seam already answers flatten!'s values (RewriteMutation.values_mode).

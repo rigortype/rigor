@@ -356,8 +356,10 @@ A client keeps the hints it was last given until it asks again. The server MUST 
 in force change: the set of kinds the editor's settings, merged with the project's switches, turn on. It compares
 that set after each `workspace/didChangeConfiguration` and after each save round re-reads `.rigor.yml`, against
 the set it last recorded, and sends one request per change. It sends none at `initialize`, none for a push or a
-reload that leaves the set as it was (an editor switching on a kind the project holds off included), none after
-`shutdown`, and none to a client without the capability. The client's response is not read. *Implementation:*
+reload that leaves the set as it was (an editor switching on a kind the project holds off included), none to a
+client without the capability, and none after the `shutdown` response: a request a save round is already sending
+when `shutdown` arrives goes out before that response. The client's response is not read. A save round that fails to
+send the request (the client closed its end) logs the error and still publishes its diagnostics. *Implementation:*
 `Rigor::LanguageServer::InlayHintRefresh`. *Pinned:* `spec/rigor/language_server/inlay_hint_refresh_spec.rb`.
 
 *Implementation:* `Rigor::LanguageServer::InlayHintProvider`; the return type is `Rigor::SigGen::InferredReturn`,

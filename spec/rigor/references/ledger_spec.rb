@@ -223,7 +223,7 @@ RSpec.describe Rigor::References::Ledger do
             def x17 = [self].map { |s| s.item }.first.label
           end
           class SubFactory < Factory
-            def item = 1
+            def unrelated = 1
           end
         RUBY
 

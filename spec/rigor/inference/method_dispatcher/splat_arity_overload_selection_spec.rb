@@ -26,8 +26,8 @@ RSpec.describe "Overload selection behind a splat argument (#1801)", type: :runn
         def list: () -> Array[untyped]
         def rest3: (Integer, Integer, Integer, *Integer) -> Integer
                  | (String) -> String
-        def kw: (Integer, a: Integer) -> Integer
-              | (Integer, Hash[Symbol, Integer]) -> String
+        def kw: (Integer, Integer, a: Integer) -> Integer
+              | (Integer, Integer, Hash[Symbol, Integer]) -> String
       end
     RBS
   end
@@ -120,12 +120,12 @@ RSpec.describe "Overload selection behind a splat argument (#1801)", type: :runn
     RUBY
   end
 
-  # The keyword hash after a spelled-out splat is still the call's keywords. CRuby: `def kw(x, a:) = [x, a];
-  # kw(*[1], a: 2)` is `[1, 2]`.
+  # The keyword hash after a spelled-out splat is still the call's keywords. CRuby: `def kw(x, y, h = nil, a: nil) =
+  # [h, a]; kw(*[1, 2], a: 3)` is `[nil, 3]`.
   it "keeps reading the keyword hash after a spelled-out splat as keywords" do
     expect(dumped_types(<<~RUBY)).to eq(%w[Integer String])
-      dump_type(s.kw(*[1], a: 2))
-      dump_type(s.kw(*[1], { a: 2 }))
+      dump_type(s.kw(*[1, 2], a: 3))
+      dump_type(s.kw(*[1, 2], { a: 3 }))
     RUBY
   end
 

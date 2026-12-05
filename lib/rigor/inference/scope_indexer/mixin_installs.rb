@@ -172,25 +172,40 @@ module Rigor
         end
 
         def interpolated_def_names(argument, node, root)
+          parts = flat_parts(argument)
           names = []
-          parts = argument.parts
           parts.each_with_index do |part, index|
-            next unless part.is_a?(Prism::EmbeddedStatementsNode)
+            next if part.is_a?(String)
 
             previous = parts[index - 1] if index.positive?
-            next unless previous.is_a?(Prism::StringNode) && previous.unescaped.match?(/\bdef\s+(?:self\.)?\z/)
+            next unless previous.is_a?(String) && previous.match?(/\bdef\s+(?:self\.)?\z/)
 
-            statements = part.statements&.body || []
-            return nil unless statements.size == 1
-
-            iterated = iterated_names(statements.first, node, root)
+            iterated = iterated_names(part, node, root)
             return nil if iterated.nil?
 
             names.concat(iterated)
           end
-          static = parts.grep(Prism::StringNode).flat_map { |part| part.unescaped.scan(DEF_NAME).flatten }
-          names.concat(static)
+          names.concat(parts.grep(String).join.scan(DEF_NAME).flatten)
           names.empty? ? nil : names.uniq
+        end
+
+        # An interpolated string's parts in source order, its nested string literals (a heredoc interpolated into it,
+        # as `"\#{<<-"begin;"}"` spells) spliced in: Strings for the literal text, nodes for each other interpolation.
+        def flat_parts(node)
+          node.parts.flat_map do |part|
+            case part
+            when Prism::StringNode then [part.unescaped]
+            when Prism::EmbeddedStatementsNode
+              statements = part.statements&.body || []
+              inner = statements.first if statements.size == 1
+              if inner.is_a?(Prism::StringNode) || inner.is_a?(Prism::InterpolatedStringNode)
+                inner.is_a?(Prism::StringNode) ? [inner.unescaped] : flat_parts(inner)
+              else
+                [inner || part]
+              end
+            else [part]
+            end
+          end
         end
 
         # The iterator call whose block binds `name` as a parameter, enclosing `node`.
@@ -255,7 +270,7 @@ module Rigor
         end
 
         private_class_method :spelled, :hook_call, :hook_mixins, :eval_body, :definer_names, :writer_names,
-                             :computed_names, :iterated_names, :string_def_names, :interpolated_def_names,
+                             :computed_names, :iterated_names, :string_def_names, :interpolated_def_names, :flat_parts,
                              :iterator_of, :literal_elements, :literal, :path_to, :parameter?, :install,
                              :literal_defines, :entry
       end

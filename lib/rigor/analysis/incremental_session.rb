@@ -1599,17 +1599,25 @@ module Rigor
         keys
       end
 
-      # Issue #3581 — whether the `:class_mixed` list may have moved: a class-mixed mark moved, or a module mark moved
-      # on a name some file, before or after the edit, marks class-mixed (`ResolutionChain::ClassMixed` lists only
-      # those).
+      # Issue #3581 — whether a class mark is one the `:class_mixed` listing reads: the class-mixed mark, a
+      # constant-receiver entry, or the mark that says a module carries one.
+      def class_mixed_key?(mark)
+        index = Scope::DiscoveryIndex
+        return mark.first == index::ENVELOPE_CLASS_MIXED_VIA_KIND if mark.is_a?(Array)
+
+        [index::ENVELOPE_CLASS_MIXED_MARK, index::ENVELOPE_CLASS_MIXED_VIA_MARK].include?(mark)
+      end
+
+      # Whether the `:class_mixed` list may have moved: such a mark moved, or a module mark moved on a name some file,
+      # before or after the edit, carries one (`ResolutionChain::ClassMixed` lists only modules).
       def class_mixed_moved?(moved, before, def_index)
-        mixed = Scope::DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK
-        return true if moved.any? { |(_class_name, mark)| mark == mixed }
+        return true if moved.any? { |(_class_name, mark)| class_mixed_key?(mark) }
 
         seeds = @seed_bundles.each_value.map { |bundle| bundle&.dig(:parameter_envelopes) }
         tables = [*before, *seeds, def_index && def_index[:parameter_envelopes]].compact
         moved.any? do |(class_name, mark)|
-          mark == Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK && tables.any? { |table| table[class_name]&.key?(mixed) }
+          mark == Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK &&
+            tables.any? { |table| table[class_name]&.each_key&.any? { |key| class_mixed_key?(key) } }
         end
       end
 

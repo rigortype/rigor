@@ -65,6 +65,8 @@ module Rigor
         end
 
         def compute(scope, flavor, mark, name)
+          return ClassMixed.compute(scope, flavor, mark, name) if mark.kind == ClassMixed::KIND
+
           context = Context.new(scope, flavor, mark, name)
           verdict = !mark.listed.include?(WILDCARD) && listed_discharged?(context) && multi_file_discharged?(context)
           [verdict, context.edges.uniq.freeze].freeze
@@ -89,6 +91,7 @@ module Rigor
             when :class then ResolutionChain.record_class(scope, value)
             when :method then Analysis::DependencyRecorder.read_missing(:method, value)
             when :external then Analysis::DependencyRecorder.read_missing(:class, value)
+            when :defines then Analysis::DependencyRecorder.read_name(:defines, value)
             end
           end
         end

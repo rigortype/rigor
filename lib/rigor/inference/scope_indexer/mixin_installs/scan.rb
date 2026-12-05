@@ -24,12 +24,14 @@ module Rigor
           DEFINERS = %i[define_method attr_reader attr_writer attr_accessor attr alias_method].freeze
           MIXINS = %i[include prepend extend].freeze
           EVALS = %i[class_eval module_eval class_exec module_exec instance_eval instance_exec].freeze
-          # Calls on the class that put no name on it.
+          # Calls on the class that put no name on it: queries, visibility, and its instance variables.
           NEUTRAL = %i[
             private public protected module_function private_class_method public_class_method private_constant
             public_constant name to_s inspect respond_to? method_defined? public_method_defined?
             private_method_defined? protected_method_defined? instance_methods ancestors include? is_a? kind_of?
             instance_of? < <= > >= == != equal? superclass const_defined? singleton_class? class hash
+            instance_variable_get instance_variable_set instance_variable_defined? instance_variables instance_method
+            constants const_get frozen? nil?
           ].freeze
           # Receiverless calls that answer from `Kernel` and touch no method table.
           KERNEL = %i[raise fail require require_relative puts warn lambda proc].freeze

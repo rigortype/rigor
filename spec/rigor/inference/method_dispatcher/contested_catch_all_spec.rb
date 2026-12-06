@@ -50,6 +50,7 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
 
       class Src
         def num: () -> Numeric
+        def int: () -> Integer
       end
     RBS
   end
@@ -70,7 +71,7 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
         dump_type(LateArm2.new.m(numeric))
         dump_type(LateUntyped.new.m(numeric))
         LateBlock.new.b(numeric) { |v| dump_type(v) }
-        dump_type(TakesAll.new.m(1))
+        dump_type(TakesAll.new.m(Src.new.int))
       end
     RUBY
   end

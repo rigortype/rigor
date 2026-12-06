@@ -80,6 +80,10 @@ When the three sources differ, Rigor follows the resolution order documented in 
 > `:info` routing hint when it sees annotation-shaped comments with no synthesizer available.
 > [ADR-92](../adr/92-normative-status-fidelity.md) records why the residual is marked rather than
 > silently kept.
+> On `rbs` 4.1 and newer the plugin can instead read the annotations with the parser inside `rbs`
+> (`reader: builtin`, [ADR-141](../adr/141-builtin-inline-rbs-reader-default.md)), which drops with a
+> notice whatever it cannot place correctly; it is not auto-wired yet, so the residual stands for a
+> standalone install that does not list the plugin.
 
 Inline annotation handling: Rigor MUST be 100% compatible with RBS and rbs-inline syntax, and SHOULD follow Steep 2.0 behavior for inline annotation interpretation and precedence. Existing rbs-inline and Steep-compatible annotations are official type sources. Rigor MUST NOT rewrite them, MUST NOT warn solely because they are complex, and MUST NOT require `# rbs_inline: enabled` to begin parsing them. Only the rbs-inline configuration directives such as `# rbs_inline: enabled` and `# rbs_inline: disabled` are interpreted; the rbs-inline annotation comments themselves (for example `#: String`, `# @rbs`, parameter annotations) are always parsed and used whenever present.
 

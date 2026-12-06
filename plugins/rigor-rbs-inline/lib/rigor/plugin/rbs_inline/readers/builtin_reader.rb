@@ -1,0 +1,159 @@
+# frozen_string_literal: true
+
+require "prism"
+require "stringio"
+require_relative "builtin_reader/scope_index"
+require_relative "builtin_reader/converter"
+
+module Rigor
+  module Plugin
+    class RbsInline < Base
+      module Readers
+        # ADR-141 WD2 — the reader that runs the `RBS::InlineParser` shipped in `rbs` 4.1 and newer, selected by
+        # `reader: builtin`. It converts the parser's declarations to standard `RBS::AST::*` nodes ({Converter}, which
+        # applies the WD3 guards), renders them with `RBS::Writer`, and returns {Synthesizer}'s contract, so every
+        # consumer downstream reads the same text-shaped contribution the gem reader produces.
+        #
+        # It reads no RubyGems state (a plugin builds and runs inside a Ractor that may not touch it) and references no
+        # `RBS::AST::Ruby` constant at load time, so this file loads on an `rbs` that predates the inline parser.
+        class BuiltinReader
+          # `# rbs_inline: enabled` / `# rbs_inline: disabled`, copied from rbs-inline 0.14.0's
+          # `lib/rbs/inline/parser.rb` (`Parser.parse`, lines 71–72) so both readers honour the same comment.
+          ENABLED_MAGIC_COMMENT = /\A# rbs_inline: enabled\R?\z/
+          DISABLED_MAGIC_COMMENT = /\A# rbs_inline: disabled\R?\z/
+
+          # WD3 guard 5 — a type parameter (`@rbs generic`) or an embedded declaration (`@rbs!`) the built-in parser
+          # does not read leaves a name some member uses undeclared, and that fails the build of the whole class. So
+          # does a superclass (`@rbs inherits Array[String]`): without its type arguments `class Names < Array` does
+          # not build, and without the tag the class would claim the superclass the code names, not the one written.
+          STAND_DOWN_GRAMMAR = /\A#\s*@rbs(?:!|\s+(?:generic|inherits)\b)/
+
+          # Upstream diagnostics that describe the code, not an annotation: a top-level `def`, `include A, B`, a
+          # superclass or name that is not a constant, `attr_reader "x"`. The gem path drops the same shapes without a
+          # word, and an unannotated file trips them, so they neither gate a file in nor become notices.
+          STRUCTURAL_DIAGNOSTICS = %w[
+            NotImplementedYet NonConstantClassName NonConstantModuleName NonConstantSuperClassName
+            TopLevelMethodDefinition TopLevelAttributeDefinition NonConstantConstantDeclaration
+            MixinMultipleArguments MixinNonConstantModule AttributeNonSymbolName
+          ].freeze
+
+          # ADR-141 WD5 — grammar only the `rbs-inline` gem reads, recognised on the comment line an upstream diagnostic
+          # points at, and the name the notice gives it.
+          GEM_ONLY_GRAMMAR = [
+            [/\A#\s*@rbs\s+override\b/, "`@rbs override`"],
+            [/\A#\s*@rbs\s+module-self\s+[^:\s]/, "`@rbs module-self Foo` (without the colon)"],
+            [/\A#\s*@rbs\s+%a/, "an own-line `# @rbs %a{…}`"],
+            [/\A#\s*@rbs\s+@\w+\s*:/, "an `# @rbs @ivar: T` in a position other than the class body"],
+            [/\A#:.*\s--(?:\s|\z)/, "a `#: … -- comment` note"]
+          ].map(&:freeze).freeze
+
+          # The `@extrbs` tag ({ExtrbsComments::TAG}) in its normative one-space spelling.
+          EXTRBS_LINE = /\A# @extrbs(?=\s|\z)/
+
+          def initialize(require_magic_comment:)
+            @require_magic_comment = require_magic_comment
+            freeze
+          end
+
+          # The contract of {Synthesizer#call}.
+          def call(source_file_path)
+            return nil unless File.file?(source_file_path)
+
+            source = File.read(source_file_path)
+            return nil if source.empty?
+
+            source, prism = StrayCommentBytes.scrub(source, ::Prism.parse(source))
+            comments = prism.comments
+            texts = comments.map { |comment| comment.location.slice }
+            return nil if texts.any?(DISABLED_MAGIC_COMMENT)
+            return nil if @require_magic_comment && texts.none?(ENABLED_MAGIC_COMMENT)
+
+            stand_down = stand_down_notice(comments)
+            return [:ok, "", [stand_down]] if stand_down
+
+            synthesize(source_file_path, source, prism)
+          rescue ::StandardError => e
+            # ADR-32 WD6 fail-soft, as on the gem path: an unknown upstream node ({Converter::UnknownNode}) lands here too.
+            [:error, "#{e.class}: #{e.message.to_s.lines.first.to_s.strip}"]
+          end
+
+          private
+
+          def synthesize(path, source, prism)
+            parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)
+            converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments)
+            declarations = converter.call
+            diagnostic_notices = diagnostic_notices(parsed.diagnostics, prism.comments)
+            extrbs = extrbs_present?(prism)
+            return nil unless @require_magic_comment || converter.annotated? || diagnostic_notices.any? || extrbs
+
+            rendered = render(declarations)
+            notices = (diagnostic_notices + converter.notices + (extrbs ? [extrbs_notice] : [])).uniq
+            return (notices.empty? ? nil : [:ok, "", notices]) if rendered.strip.empty?
+
+            notices.empty? ? rendered : [:ok, rendered, notices]
+          end
+
+          def render(declarations)
+            out = ::StringIO.new
+            ::RBS::Writer.new(out: out).write(declarations)
+            out.string
+          end
+
+          def stand_down_notice(comments)
+            comment = comments.find { |candidate| STAND_DOWN_GRAMMAR.match?(candidate.location.slice) }
+            return nil if comment.nil?
+
+            "the file uses `#{comment.location.slice.strip[/@rbs!?\s*\w*/]}` (line #{comment.location.start_line}), " \
+              "which the built-in inline-RBS reader does not read; a type parameter, superclass or declaration it leaves " \
+              "out would fail or misstate the whole class, so none of this file's annotations were read. Set `reader: rbs-inline` in the " \
+              "rbs-inline plugin's config to honour them."
+          end
+
+          # ADR-32 WD12 / ADR-141 WD5 — one notice per upstream annotation diagnostic. An RDoc directive (`#:nodoc:`) is
+          # rejected by the built-in parser, which leaves the method untyped, so its diagnostic is no notice; neither is
+          # a structural one ({STRUCTURAL_DIAGNOSTICS}).
+          def diagnostic_notices(diagnostics, comments)
+            by_line = comments.to_h { |comment| [comment.location.start_line, comment.location.slice] }
+            diagnostics.filter_map do |diagnostic|
+              kind = diagnostic.class.name.to_s.split("::").last
+              next if STRUCTURAL_DIAGNOSTICS.include?(kind)
+
+              line = diagnostic.location.start_line
+              text = by_line[line].to_s
+              next if GemReader::RDOC_DIRECTIVE_COMMENT.match?(text)
+
+              diagnostic_notice(line, text, diagnostic.message)
+            end
+          end
+
+          def diagnostic_notice(line, text, message)
+            _, name = GEM_ONLY_GRAMMAR.find { |pattern, _| pattern.match?(text) }
+            if name
+              "#{name} on line #{line} is grammar only the rbs-inline gem reads, so the built-in inline-RBS reader " \
+                "dropped it. Set `reader: rbs-inline` in the rbs-inline plugin's config to honour it."
+            else
+              "the inline-RBS annotation on line #{line} (`#{text.strip}`) was not read by the built-in inline-RBS " \
+                "reader (#{message}) and was DROPPED. Fix the annotation, or set `reader: rbs-inline` in the " \
+                "rbs-inline plugin's config if it is grammar only the gem reads."
+            end
+          end
+
+          # ADR-112's `@extrbs` lines opt a file in (ADR-93 WD1). The built-in reader does not read them yet, so it says
+          # so rather than half-read them. Without the gem, {ExtrbsComments.present?} cannot parse the line, and any
+          # normative `# @extrbs` line counts.
+          def extrbs_present?(prism)
+            return ExtrbsComments.present?(prism) if RBS_INLINE_AVAILABLE
+
+            prism.comments.any? { |comment| EXTRBS_LINE.match?(comment.location.slice) }
+          end
+
+          def extrbs_notice
+            "the file's `# @extrbs` lines were not read: the built-in inline-RBS reader does not read `@extrbs` yet. " \
+              "Set `reader: rbs-inline` in the rbs-inline plugin's config to honour them."
+          end
+        end
+      end
+    end
+  end
+end

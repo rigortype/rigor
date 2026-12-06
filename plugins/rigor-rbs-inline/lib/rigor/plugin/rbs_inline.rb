@@ -5,7 +5,9 @@ require "digest"
 require "rigor/inline_rbs_reader"
 require_relative "rbs_inline/same_line_annotations"
 require_relative "rbs_inline/extrbs_comments"
+require_relative "rbs_inline/readers/stray_comment_bytes"
 require_relative "rbs_inline/readers/gem_reader"
+require_relative "rbs_inline/readers/builtin_reader"
 
 # ADR-32 — bundled `rigor-rbs-inline` plugin.
 #
@@ -42,8 +44,8 @@ module Rigor
       # nothing (no annotation in the default mode, no magic comment under `require_magic_comment: true`,
       # or a parse error per WD6).
       #
-      # ADR-141 WD2 — a thin window over the reader the project resolved to ({Readers::GemReader} until the
-      # built-in reader arrives), so the engine, the specs and the other plugin files keep one callable. It
+      # ADR-141 WD2 — a thin window over the reader the project resolved to ({Readers::GemReader} or
+      # {Readers::BuiltinReader}), so the engine, the specs and the other plugin files keep one callable. It
       # also owns the provenance annotations both readers write.
       class Synthesizer
         # The RBS annotation the synthesizer writes on every member whose type upstream DEFAULTED rather
@@ -66,13 +68,16 @@ module Rigor
         INFERRED_SIGNATURE_ANNOTATION = "rigor:v1:inferred-signature"
 
         # @param require_magic_comment — see {Readers::GemReader#initialize}.
-        # @param reader — ADR-141: which reader this synthesizer runs, `:gem` or nil (no reader available, so
-        #   the file contributes nothing). The built-in reader arrives with a later ADR-141 step.
+        # @param reader — ADR-141: which reader this synthesizer runs, `:builtin`, `:gem`, or nil (no reader
+        #   available, so the file contributes nothing).
         def initialize(require_magic_comment:, reader: :gem)
           @reader = reader
-          if reader == :gem && RBS_INLINE_AVAILABLE
-            @implementation = Readers::GemReader.new(require_magic_comment: require_magic_comment)
-          end
+          @implementation =
+            case reader
+            when :builtin then Readers::BuiltinReader.new(require_magic_comment: require_magic_comment)
+            when :gem
+              Readers::GemReader.new(require_magic_comment: require_magic_comment) if RBS_INLINE_AVAILABLE
+            end
           freeze
         end
 

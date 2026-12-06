@@ -69,9 +69,8 @@ RSpec.describe "plugins/rigor-rbs-inline" do
       expect(Gem).not_to have_received(:loaded_specs)
     end
 
-    it "refuses a value that names no reader, and the built-in reader until it ships" do
+    it "refuses a value that names no reader" do
       expect { build("reader" => "steep") }.to raise_error(ArgumentError, /must be one of/)
-      expect { build("reader" => "builtin") }.to raise_error(ArgumentError, /not implemented in this build yet/)
     end
   end
 

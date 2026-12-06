@@ -36,10 +36,7 @@ module Rigor
           overloads = ReceiverAffinity.reorder(method_definition.method_types, self_type: self_type,
                                                                                environment: environment)
 
-          matches = overloads.select do |method_type|
-            engages_block_shape?(method_type, block_required) &&
-              strictly_typed_params?(method_type, shared) && overlaps?(method_type, shared)
-          end
+          matches = overlapping_overloads(overloads, shared)
           matches << chosen if shadowing && matches.none? { |method_type| method_type.equal?(chosen) }
           matches.empty? || (matches.size == 1 && matches.first.equal?(chosen)) ? nil : matches
         end
@@ -62,6 +59,15 @@ module Rigor
 
               param_type = translate_param(param, shared)
               !param_type.accepts(arg, mode: :gradual).yes? && arg.accepts(param_type, mode: :gradual).yes?
+            end
+          end
+
+          # Every strictly typed overload, in `overloads`' order, that engages the call's block shape and overlaps the
+          # arguments.
+          def overlapping_overloads(overloads, shared)
+            overloads.select do |method_type|
+              engages_block_shape?(method_type, shared[:block_required]) &&
+                strictly_typed_params?(method_type, shared) && overlaps?(method_type, shared)
             end
           end
 

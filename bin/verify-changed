@@ -502,7 +502,9 @@ for path in ${changed[@]+"${changed[@]}"}; do
       lib/rigor/inference/*escape*.rb | lib/rigor/inference/captured_locals.rb | \
       lib/rigor/inference/stored_block_call.rb | lib/rigor/inference/fresh_frame_blocks.rb | \
       lib/rigor/inference/block_call_timing.rb | lib/rigor/inference/deferred_mutation.rb | \
-      lib/rigor/inference/statement_evaluator.rb | lib/rigor/scope.rb)
+      lib/rigor/inference/statement_evaluator.rb | lib/rigor/scope.rb | lib/rigor/inference/narrowing.rb | \
+      lib/rigor/inference/narrowing/* | lib/rigor/inference/expression_typer.rb | \
+      lib/rigor/inference/unmodelled_use.rb | lib/rigor/inference/unmodelled_use/*)
       [[ -z "$quick" ]] && add_spec "$run_point_matrix_spec"
       ;;
   esac

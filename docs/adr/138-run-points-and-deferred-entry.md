@@ -54,9 +54,11 @@ A body that runs later is entered by one rule.
 no code that can reach the fact's target runs there. A point nothing classifies is a run point. A restore gives
 up certainty and never invents a precise type in its place.
 
-This partially supersedes ADR-135: WD1 below replaces WD12's trigger list, and WD3 adds the body side to WD2's
-captures rule. ADR-135's floor (WD6), its split of a guard fact into a size half and an element half (WD12), and
-its proofs stand.
+This partially supersedes ADR-135: WD1 below extends WD12's trigger list, WD3 adds the body side to WD2's
+captures rule, and slices R6 and R9 take over the local half of its slice S8 without waiting for S4a (WD4).
+ADR-135's floor (WD6), its split of a guard fact into a size half and an element half (WD12), and its proofs
+stand. So does every trigger WD12 names: a rowless call still ends a content fact with no grant when WD1 reads
+the call as `:core`, because a rowless core method may itself write an alias of the binding.
 
 ### WD1 — The run-point predicate, closed over operands
 
@@ -74,15 +76,36 @@ It is `GuardRebinding`'s predicate extracted, with three changes:
    decide, call, implicit call, definition (runs nothing where it is written), or foreign. A class the table does
    not hold fails the gate (G1) and answers `:foreign` at run time.
 2. **Implicit calls desugar.** A node that calls a method its syntax does not spell is read as a selector and an
-   operand: interpolation (`to_s`), a splat (`to_a`), a double splat (`to_hash`), a block-pass (`to_proc`), a
-   multiple assignment (`to_ary`), a `when` clause (`===`), an `in` pattern (`deconstruct`, `deconstruct_keys`,
-   `===`), a range literal (`<=>`), a hash literal key (`hash`, `eql?`), a `rescue` match (`===`), and the
-   compound writes and `for` loop `GuardRebinding` reads already.
+   operand: interpolation in a String, Symbol, Regexp or xstring (`to_s`), an xstring itself (``Kernel#` ``), a
+   splat (`to_a`), a double splat (`to_hash`), a block-pass (`to_proc`), a multiple assignment and a destructuring
+   parameter (`|a, b|`, `|(a, b)|`, `->(a, (b, c))`: `to_ary`), a `when` clause (`===`), an `in` pattern
+   (`deconstruct`, `deconstruct_keys`, `===`), a range literal (`<=>`), a hash literal key (`hash`, `eql?`), a
+   `rescue` match (`===`), `defined?(recv.m)` (`respond_to?`, `respond_to_missing?`), and the compound writes
+   and `for` loop `GuardRebinding` reads already. Ruby probes `respond_to?` before `to_a`, `to_hash`, `to_ary`,
+   `deconstruct` and `deconstruct_keys`, so each of those desugars to the probe as well.
 3. **Operand closure.** A core method on a core receiver is `:core` only when the receiver, every argument and
-   every element type is *closed*: a literal; a nominal of a core value class that the project neither subclasses
-   nor redefines (`UnmodelledUse.project_definer?`); or a container of closed types. Any other operand makes the
-   call `:foreign`. Whatever selector core code calls back on a closed operand reaches core code, so the rule
-   needs no per-method knowledge of which methods convert, compare or hash their operands.
+   every element type is *closed*. Any other operand makes the call `:foreign`. A type is closed when it is:
+   - a literal of a core value class; or
+   - a nominal of a core value class the project neither subclasses nor redefines; or
+   - a container of closed types.
+
+   A *core value class* is one of `Integer`, `Float`, `Rational`, `Complex`, `String`, `Symbol`, `NilClass`,
+   `TrueClass`, `FalseClass`, and the containers `Array`, `Hash`, `Set` and `Range`. The list is a constant of
+   the predicate (R3). A class whose instances hold code is never closed: `Proc`, `Method`, `Enumerator` and the
+   rest of `GuardRebinding::CODE_OBJECT_CLASSES`.
+
+   The project *redefines* a class when it defines a callback selector on the class or anywhere in its ancestry:
+   an included or prepended module, `Comparable`, `Enumerable`, `Object`, `Kernel` and `BasicObject` included, by
+   any definer route `UnmodelledUse.project_definer?` reads (`lib/rigor/inference/unmodelled_use.rb`). The
+   callback selectors are the ones core code calls on an operand without the program spelling them: `to_s`,
+   `to_str`, `to_a`, `to_ary`, `to_hash`, `to_proc`, `to_int`, `to_sym`, `inspect`, `==`, `!=`, `===`, `eql?`,
+   `hash`, `<=>`, `coerce`, `each`, `call`, `!`, `respond_to?`, `respond_to_missing?`, `method_missing`,
+   `deconstruct` and `deconstruct_keys`. A project `Object#==` or `Kernel#===` therefore opens every class, and
+   `a, b = 1`, `[*1]`, `puts 1` and `case 1 when nil` are `:foreign` in that project. The list is one constant, so
+   the rule still needs no knowledge of which core method calls which selector.
+
+   A value the frame saw receive a singleton method or an `extend` (`def xs.==`, `xs.extend(M)`) is not closed,
+   by the per-object routes of ADR-135 I7. One that received it out of the frame's sight is a limit (§ Limits).
 
 A `runs:` facet on an object-effects row (ADR-135 WD3's "runs element code") may later prove a call on an open
 operand `:core`. It adds precision only, and a tripwire oracle checks each row against CRuby.
@@ -95,7 +118,7 @@ beside the three kinds it holds, and restored by the one generalised `Scope#forg
 | Kind | Recorded when | Restored at | Restores to |
 |---|---|---|---|
 | global, constant, class-guarded ivar | a guard narrows it | `:foreign` | the union with its pre-guard binding, as before |
-| `:local` content | a guard puts a content fact on a local with no sole-possession proof | `:foreign` | ADR-135 WD6's floor |
+| `:local` content | a guard puts a content fact on a local with no sole-possession proof | `:foreign`, and a rowless call (ADR-135 WD12) | ADR-135 WD6's floor |
 | `:captured` | the frame binds a local that a closure not proven immediate writes | any level but `:none` | `Dynamic[top]` |
 | ivar content | a guard puts an emptiness or shape fact on an instance variable | `:foreign` | ADR-135 WD6's floor |
 
@@ -163,7 +186,8 @@ These are axioms of the model. Each is stated, none is checked, and none is a de
 - method-chain and indexed narrowings;
 - a closure invoked before the later write: WD3 item 2 withholds a true positive there;
 - a Hash default proc, for every record kind except `:captured`;
-- a core-typed value that is really an instance of a gem subclass;
+- a core-typed value that is really an instance of a gem subclass, or that received a singleton method or an
+  `extend` where the frame did not see it;
 - threads, signals, finalizers, `TracePoint`, autoload, `const_missing` and definition hooks;
 - operand order within one statement (#3683), and the kept key set (#3646, ADR-135 WD6).
 
@@ -227,8 +251,9 @@ rows).
 ## Relationship to other ADRs
 
 - **[ADR-135](135-mutable-value-floor.md)** — this ADR partially supersedes ADR-135: WD12's list of statements
-  that can run unmodelled code is replaced by WD1's `:foreign` level, and WD2's captures rule gains WD3's body
-  side. #3124 is a slot, not a local, and stays with ADR-135 S6.
+  that can run unmodelled code is extended by WD1's `:foreign` level and loses no trigger, WD2's captures rule
+  gains WD3's body side, and the local half of slice S8 is R6 and R9 here. #3124 is a slot, not a local, and
+  stays with ADR-135 S6.
 - **[ADR-101](101-optimistic-carrier-branch-elision.md)** — the element half of a restored content fact keeps
   ADR-101's optimistic mark, as ADR-135 WD12 says.
 - **[ADR-56](56-block-captured-local-mutation.md)** — its floor of a capture in the frame stands; WD3 item 3

@@ -71,4 +71,7 @@ withheld_rules:
     not answer or a project definer voids, a per-object definition, frame access) takes the mutable-value floor: a
     closed hash shape keeps its keys with gradual values, any other carrier its gradual nominal
     (Inference::UnmodelledUse).
+  closure-written-local: >-
+    A local that a loop body or another closure writes is read as Dynamic[top] inside a lambda body, so the body
+    claims nothing about the value it holds when it runs.
   grown-floor: "#2555. A synthesised carrier under a remover nothing narrows takes the :grown floor."

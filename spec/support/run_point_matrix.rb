@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "prism"
 require_relative "mut_soundness_matrix"
 
 # ADR-138 slice R0 (#3779) — the rows behind spec/integration/run_point_matrix_spec.rb, and how one of its findings
@@ -43,13 +44,14 @@ module RunPointMatrix
   #   (`&&`, `||`, a `case` arm) or never ran it;
   # - any other finding says the line raises. It is `:confirmed` when the row names the error (`raises`) and the
   #   program printed it from its own rescue, `:refuted` when the line ran in a program that rescues nothing, and
-  #   `:unjudged` otherwise.
+  #   `:unjudged` otherwise. A line a block or lambda opens on is counted when the closure is made, whether or not
+  #   its body ever runs, so a finding there is `:unjudged`: a row spells such a body on lines of its own.
   def finding_verdicts(row)
     coverage = witness(row)[:coverage]
     engine(row)[:fires].map do |line, rule, message|
       next :unjudged if coverage.nil? || !coverage.fetch("lines")[line - 1]&.positive?
 
-      rule == CONDITION_RULE ? condition_verdict(coverage, line, message) : raise_verdict(row)
+      rule == CONDITION_RULE ? condition_verdict(coverage, line, message) : raise_verdict(row, line)
     end
   end
 
@@ -60,10 +62,24 @@ module RunPointMatrix
     untaken_arm(coverage, line, message.include?("always truthy")) ? :confirmed : :refuted
   end
 
-  def raise_verdict(row)
+  def raise_verdict(row, line)
+    return :unjudged if closure_opens_on?(program_of(row), line)
     return raised_errors(row) == [row["raises"]] ? :confirmed : :unjudged if row.key?("raises")
 
     row.fetch("program").match?(/\brescue\b/) ? :unjudged : :refuted
+  end
+
+  # Whether a block or a lambda literal of `source` opens on `line`.
+  def closure_opens_on?(source, line)
+    pending = [Prism.parse(source).value]
+    until pending.empty?
+      node = pending.pop
+      closure = node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
+      return true if closure && node.location.start_line == line
+
+      pending.concat(node.compact_child_nodes)
+    end
+    false
   end
 
   # The error classes the program printed from its own rescue, as `MATRIX_RAISED <class>` lines.

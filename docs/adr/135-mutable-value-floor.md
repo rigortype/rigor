@@ -306,14 +306,15 @@ splits:
   key) answers its non-nil type with ADR-101's optimistic mark, and no certainty judgment (the always-truthy rule,
   branch and `case` elision, the `==`/`zero?`/`positive?` folds) may rest on it.
 
-> **Partially superseded by [ADR-138](138-run-points-and-deferred-entry.md) (WD1, WD2).** "The next statement that
-> can run unmodelled code" is ADR-138's run point at level `:foreign`, which adds implicit conversions and the
-> code an operand runs to the list above. The split stands.
-
 A key set WD6 keeps is outside this split until D-g is decided (WD6, "What the kept key set contradicts").
 
 This amends ADR-101: its exclusion of shape-tier reads is lifted for answers that rest on a witness. Until S8
 the fact keeps today's lifetime and the deferred-closure scan stays.
+
+> **Partially superseded by [ADR-138](138-run-points-and-deferred-entry.md) (WD1, WD2, WD4).** The trigger list
+> above is extended, not replaced: every trigger it names stands, and ADR-138's run point at level `:foreign`
+> adds implicit conversions and the code an operand runs. The split stands. "Until S8" is overtaken for a local:
+> ADR-138's slices R6 and R9 do S8's work on a local behind an interim sole proof, without waiting for S4a.
 
 ### WD13 — The String floor stays gradual where unproven
 
@@ -418,6 +419,10 @@ neutral allocation A/B. The issue map per slice is in the note's § "The 84-issu
 | S6 | Non-local holders (WD10). | S4a, O2, ADR-134 S6c | Behaviour | #3124 |
 | S7 | The effect system reads the classifier; local ownership goes. | S1, S4a, after #409 | Behaviour, `rigor effects` only | #1288 |
 | S8 | Guard facts without the grant (WD12) and the ADR-101 amendment; then the local half of deferred mutation goes under I13. | S4a, O5 | Behaviour, then neutral | #3351 |
+
+> **Partially superseded by [ADR-138](138-run-points-and-deferred-entry.md) (§ Slices).** S8's local half, and the
+> deletion of the local half of deferred mutation, are ADR-138's R6 and R9. They depend on ADR-138's R4 and its
+> interim sole proof (WD4), not on S4a; S4a's grant replaces that proof when it exists.
 
 **Order relative to #409.** Effects default-on flips last in v0.5.0, gated only on DF's `mutators: set`
 (decision #4): after the flip, that change would move committed effect snapshots. S1 is neutral and neither waits

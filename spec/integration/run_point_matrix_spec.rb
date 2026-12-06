@@ -10,7 +10,8 @@ require_relative "../support/run_point_matrix"
 # spec/support/oracle_rows.rb):
 #
 # - `stale(#N)`: Ruby refutes a finding (it took the arm a constant-condition finding says never runs, or ran a line
-#   another finding says raises), or a `dump_type` answers a type that rejects the value Ruby printed. The row pins a
+#   another finding says raises, in a program that rescues nothing), or a `dump_type` answers a type that rejects the
+#   value Ruby printed. The row pins a
 #   wrong answer to the issue that tracks it, and the pull request that fixes #N re-pins it.
 # - `withheld(rule)`: no finding is refuted, and a `dump_type` admits Ruby's value only through a gradual part.
 # - `sound`: neither. A sound row that fires is a positive control (`control: must-report`): Ruby confirms each
@@ -34,9 +35,6 @@ RSpec.describe "the run-point matrix (ADR-138 R0)", type: :runner do
       expect(reported_at(row)).to eq(Array(row["fires"]).sort), explain(row)
       expect(engine(row)[:dumps]).to eq(Array(row["dumps"])), explain(row)
       expect(cell(row)).to eq(row["parsed_state"].kind), explain(row)
-      if row["parsed_state"].kind == :stale
-        expect(row["program"]).not_to match(/\brescue\b/), "a stale row's program must not rescue what it reports"
-      end
     end
   end
 
@@ -54,11 +52,17 @@ RSpec.describe "the run-point matrix (ADR-138 R0)", type: :runner do
       expect(rows.filter_map { |row| row["control"] }.uniq).to eq(["must-report"])
     end
 
-    # A silent row's state rests on its dumps, so it dumps what it is about, or says why it cannot.
-    it "dumps the carrier of every silent row, or says why not" do
-      silent = rows.reject { |row| row.key?("fires") }
-      blind = silent.reject { |row| row.key?("dumps") || !row["no_dump"].to_s.strip.empty? }
-      expect(blind.map { |row| row["row"] }).to eq([])
+    # A silent row's state rests on its dumps alone, so it dumps the carrier it is about, with no exemption: a
+    # row whose carrier is gradual (an untyped parameter, where no guard fact exists) then computes `withheld`, and
+    # cannot be pinned `sound` on an answer no engine could get wrong.
+    it "dumps the carrier of every silent row" do
+      expect(rows.reject { |row| row.key?("fires") || row.key?("dumps") }.map { |row| row["row"] }).to eq([])
+    end
+
+    it "pins no silent row sound on a gradual answer" do
+      silent = rows.select { |row| row["parsed_state"].kind == :sound && !row.key?("fires") }
+      gradual = silent.select { |row| row.fetch("dumps").any? { |answer| DescribedTypeAdmission.gradual?(answer) } }
+      expect(gradual.map { |row| row["row"] }).to eq([])
     end
 
     it "pins a wrong answer for every issue of the family" do
@@ -70,11 +74,13 @@ RSpec.describe "the run-point matrix (ADR-138 R0)", type: :runner do
       expect(rows.map { |row| row["class"] }.uniq.sort).to eq(RunPointMatrix.harness.fetch("classes").sort)
     end
 
-    # #3755's spellings: each runs the holder's code through a method the statement does not spell.
+    # #3755's spellings: each runs the holder's code through a method the statement does not spell, and each is
+    # the one false always-falsey finding on the re-check.
     it "pins every conversion spelling of a local a project object holds" do
       spelled = rows.select { |row| row["row"].start_with?("lc-holder-") && row["parsed_state"].issue == 3755 }
-      expect(spelled.size).to eq(15)
-      expect(spelled.map { |row| row["fires"] }.uniq).to eq([["flow.always-truthy-condition@6"]])
+      expect(spelled.size).to eq(25)
+      expect(spelled.map { |row| row["fires"].map { |finding| finding.split("@").first } }.uniq)
+        .to eq([["flow.always-truthy-condition"]])
     end
   end
 
@@ -92,6 +98,25 @@ RSpec.describe "the run-point matrix (ADR-138 R0)", type: :runner do
 
     it "leaves a line without branch counts unjudged" do
       expect(condition_verdict(coverage, 1, "condition is always falsey")).to eq(:unjudged)
+    end
+
+    # Coverage counts the line a closure is written on when the closure is made. A body that never runs must not
+    # refute (or confirm) a finding inside it through that count.
+    it "leaves a raise finding on the line a closure opens on unjudged" do
+      never_called = { "id" => "run-point:harness-closure-line", "prelude_lines" => 0, "program" => <<~RUBY }
+        def probe
+          handler = nil
+          proc { handler.upcase }
+        end
+        probe
+      RUBY
+      expect(engine(never_called)[:fires].map { |_, rule, _| rule }).to eq(["call.undefined-method"])
+      expect(finding_verdicts(never_called)).to eq([:unjudged])
+    end
+
+    it "reads a closure's opening line off the source" do
+      source = "f = proc do\n  x.y\nend\ng = -> { x.y }\n"
+      expect([1, 2, 4].map { |line| closure_opens_on?(source, line) }).to eq([true, false, true])
     end
   end
 end

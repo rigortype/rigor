@@ -604,7 +604,13 @@ module Rigor
       def initialize(services:, config: {})
         super
         @require_magic_comment = config.fetch("require_magic_comment", false) ? true : false
-        resolution = Rigor::InlineRbsReader.resolve(config["reader"], gem: RBS_INLINE_AVAILABLE)
+        # `rbs` is loaded by now, so its version is read from the constant rather than from RubyGems, whose state
+        # a non-main Ractor (where a plugin may be built) cannot touch.
+        resolution = Rigor::InlineRbsReader.resolve(
+          config["reader"],
+          builtin: Rigor::InlineRbsReader.builtin_available?(rbs_version: ::RBS::VERSION),
+          gem: RBS_INLINE_AVAILABLE
+        )
         raise ArgumentError, resolution.error if resolution.error
 
         @synthesizer = Synthesizer.new(require_magic_comment: @require_magic_comment, reader: resolution.reader)

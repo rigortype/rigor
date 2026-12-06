@@ -54,6 +54,21 @@ RSpec.describe "plugins/rigor-rbs-inline" do
       expect(build({}).plugin_entry.config_hash).not_to eq(before)
     end
 
+    it "keys it on the rbs-inline version the plugin loaded as well" do
+      before = build({}).plugin_entry.config_hash
+      stub_const("RBS::Inline::VERSION", "0.0.1")
+
+      expect(build({}).plugin_entry.config_hash).not_to eq(before)
+    end
+
+    it "builds without reading RubyGems state, which a plugin built in a non-main Ractor may not touch" do
+      allow(Gem).to receive(:loaded_specs).and_call_original
+
+      build({})
+
+      expect(Gem).not_to have_received(:loaded_specs)
+    end
+
     it "refuses a value that names no reader, and the built-in reader until it ships" do
       expect { build("reader" => "steep") }.to raise_error(ArgumentError, /must be one of/)
       expect { build("reader" => "builtin") }.to raise_error(ArgumentError, /not implemented in this build yet/)

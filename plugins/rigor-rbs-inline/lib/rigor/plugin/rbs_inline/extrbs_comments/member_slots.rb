@@ -9,7 +9,7 @@ module Rigor
         # line's own line and column, so it is indistinguishable from one the gem built.
         module MemberSlots
           # The `%a…` delimiters the gem's tokenizer accepts, in the order the RBS writer tries them.
-          DELIMITERS = [%w[{ }], %w[( )], %w[[ ]]].freeze
+          DELIMITERS = [%w[{ }].freeze, %w[( )].freeze, %w[[ ]].freeze].freeze
           # The gem's method-type annotations, by name: this file loads before (and without) `rbs/inline`.
           METHOD_TYPE_ANNOTATIONS = %i[MethodTypeAssertion Method Dot3Assertion].freeze
 

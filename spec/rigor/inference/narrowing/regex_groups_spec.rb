@@ -21,18 +21,24 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
 
     matches = subjects.filter_map { |subject| regexp.match(subject) }
     expect(matches).not_to be_empty
-    matches.each do |m|
-      expect(analysis.count).to eq(m.size - 1) unless analysis.count.nil?
-      analysis.statuses.each do |key, status|
-        expect(m[key]).not_to be_nil, "#{source}: #{key} on #{m[0].inspect}" if status == :required
-      end
+    matches.each { |m| expect_required_set(source, analysis, m) }
+    expect_optional_unset(source, analysis, matches)
+    analysis.statuses
+  end
+
+  def expect_required_set(source, analysis, match)
+    expect(analysis.count).to eq(match.size - 1) unless analysis.count.nil?
+    analysis.statuses.each do |key, status|
+      expect(match[key]).not_to be_nil, "#{source}: #{key} on #{match[0].inspect}" if status == :required
     end
+  end
+
+  def expect_optional_unset(source, analysis, matches)
     analysis.statuses.each do |key, status|
       next unless status == :optional
 
       expect(matches.any? { |m| m[key].nil? }).to be(true), "#{source}: #{key} is set on every sample"
     end
-    analysis.statuses
   end
 
   # Redmine's `ApplicationHelper::LINKS_RE` (app/helpers/application_helper.rb), an extended pattern with comments of

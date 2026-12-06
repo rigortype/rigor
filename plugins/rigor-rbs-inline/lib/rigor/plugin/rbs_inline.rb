@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "rigor/plugin"
+require "digest"
+require "rigor/inline_rbs_reader"
 require_relative "rbs_inline/same_line_annotations"
 require_relative "rbs_inline/extrbs_comments"
 
@@ -106,10 +108,15 @@ module Rigor
         #   comment is not required and the file is processed only if it actually carries an annotation — see
         #   {#annotated?}. When `true` (the old ADR-32 WD2 gate), only files opening with
         #   `# rbs_inline: enabled` are processed, and upstream's opt-in semantics apply verbatim.
-        def initialize(require_magic_comment:)
+        # @param reader — ADR-141: which reader this synthesizer runs, `:gem` or nil (no reader available, so
+        #   the file contributes nothing). The built-in reader arrives with a later ADR-141 step.
+        def initialize(require_magic_comment:, reader: :gem)
           @require_magic_comment = require_magic_comment
+          @reader = reader
           freeze
         end
+
+        attr_reader :reader
 
         # Return value contract:
         # - `String` (non-empty)          → successful synthesis
@@ -118,7 +125,7 @@ module Rigor
         # - `[:ok, source, [message, …]]` → synthesis succeeded, but an annotation was parsed and NOT
         #                                   honoured; surface info diagnostics per ADR-32 WD12
         def call(source_file_path)
-          return nil unless RBS_INLINE_AVAILABLE
+          return nil unless @reader == :gem && RBS_INLINE_AVAILABLE
           return nil unless File.file?(source_file_path)
 
           source = File.read(source_file_path)
@@ -578,7 +585,7 @@ module Rigor
         version: "0.1.0",
         description: "Ingests rbs-inline-shaped comments " \
                      "(`# @rbs name: T`, `#: () -> T`, …) as RBS contributions.",
-        config_schema: { "require_magic_comment" => :boolean },
+        config_schema: { "require_magic_comment" => :boolean, "reader" => :string },
         source_rbs_synthesizer: nil # set per-instance below
       )
 
@@ -597,7 +604,16 @@ module Rigor
       def initialize(services:, config: {})
         super
         @require_magic_comment = config.fetch("require_magic_comment", false) ? true : false
-        @synthesizer = Synthesizer.new(require_magic_comment: @require_magic_comment)
+        # `rbs` is loaded by now, so its version is read from the constant rather than from RubyGems, whose state
+        # a non-main Ractor (where a plugin may be built) cannot touch.
+        resolution = Rigor::InlineRbsReader.resolve(
+          config["reader"],
+          builtin: Rigor::InlineRbsReader.builtin_available?(rbs_version: ::RBS::VERSION),
+          gem: RBS_INLINE_AVAILABLE
+        )
+        raise ArgumentError, resolution.error if resolution.error
+
+        @synthesizer = Synthesizer.new(require_magic_comment: @require_magic_comment, reader: resolution.reader)
         # Build the per-instance manifest eagerly (before `freeze`) so the registry's repeated reads
         # return the same object and we don't need to mutate a frozen instance later.
         base = self.class.manifest
@@ -606,6 +622,22 @@ module Rigor
       end
 
       attr_reader :synthesizer
+
+      # ADR-141 WD2 — the per-file synthesizer cache keys on this entry, and the text a file renders to is a
+      # function of the parser that read its comments, whose version moves neither the manifest version nor
+      # the engine source key. So the entry folds in the `rbs` version (the built-in reader) and the
+      # `rbs-inline` version the plugin actually loaded (the gem reader, which may come from the project's
+      # bundle rather than RubyGems' active set), once per plugin rather than per file. Both are frozen
+      # constants, which a non-main Ractor may read.
+      def plugin_entry
+        entry = super
+        inline_version = RBS_INLINE_AVAILABLE ? ::RBS::Inline::VERSION : "none"
+        Rigor::Cache::Descriptor::PluginEntry.new(
+          id: entry.id,
+          version: entry.version,
+          config_hash: Digest::SHA256.hexdigest([entry.config_hash, ::RBS::VERSION, inline_version].join("\0"))
+        )
+      end
 
       # Override the manifest-level `source_rbs_synthesizer:` (which is nil at the class level) with the
       # per-instance synthesizer built from the merged config. The registry reads this through

@@ -25,7 +25,54 @@ RSpec.describe "plugins/rigor-rbs-inline" do
 
   it "declares the rbs-inline plugin id and config schema" do
     expect(plugin_class.manifest.id).to eq("rbs-inline")
-    expect(plugin_class.manifest.config_schema).to eq("require_magic_comment" => :boolean)
+    expect(plugin_class.manifest.config_schema).to eq("require_magic_comment" => :boolean, "reader" => :string)
+  end
+
+  describe "reader selection (ADR-141 WD1)" do
+    def build(config)
+      plugin_class.new(
+        services: Rigor::Plugin::Services.new(
+          reflection: Rigor::Reflection,
+          type: Rigor::Type::Combinator,
+          configuration: Rigor::Configuration.new
+        ),
+        config: config
+      )
+    end
+
+    it "runs the gem reader when it is named and when nothing is" do
+      expect(build("reader" => "rbs-inline").synthesizer.reader).to eq(:gem)
+      expect(build({}).synthesizer.reader).to eq(:gem)
+    end
+
+    it "keys the per-file synthesizer cache on the parser versions, not only on the config" do
+      before = build({}).plugin_entry.config_hash
+      same = build({}).plugin_entry.config_hash
+      stub_const("RBS::VERSION", "0.0.1")
+
+      expect(same).to eq(before)
+      expect(build({}).plugin_entry.config_hash).not_to eq(before)
+    end
+
+    it "keys it on the rbs-inline version the plugin loaded as well" do
+      before = build({}).plugin_entry.config_hash
+      stub_const("RBS::Inline::VERSION", "0.0.1")
+
+      expect(build({}).plugin_entry.config_hash).not_to eq(before)
+    end
+
+    it "builds without reading RubyGems state, which a plugin built in a non-main Ractor may not touch" do
+      allow(Gem).to receive(:loaded_specs).and_call_original
+
+      build({})
+
+      expect(Gem).not_to have_received(:loaded_specs)
+    end
+
+    it "refuses a value that names no reader, and the built-in reader until it ships" do
+      expect { build("reader" => "steep") }.to raise_error(ArgumentError, /must be one of/)
+      expect { build("reader" => "builtin") }.to raise_error(ArgumentError, /not implemented in this build yet/)
+    end
   end
 
   it "exposes a per-instance source_rbs_synthesizer via the instance manifest" do

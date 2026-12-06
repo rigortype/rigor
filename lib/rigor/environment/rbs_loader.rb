@@ -6,6 +6,7 @@ require_relative "../type"
 require_relative "../inference/rbs_type_translator"
 require_relative "../builtins/imported_refinements"
 require_relative "rbs_hierarchy"
+require_relative "rbs_descendants"
 require_relative "receiver_surface"
 require_relative "member_consistency"
 require_relative "required_features"
@@ -2566,6 +2567,15 @@ module Rigor
         entry.is_a?(::RBS::Environment::ModuleEntry)
       rescue ::RBS::BaseError
         false
+      end
+
+      # ADR-140 (#3790) — the classes the RBS environment declares below `class_name`, transitively, or nil when
+      # there are more than `limit` of them or no environment ({RbsDescendants}). Memoised per loader.
+      def descendants_within(class_name, limit)
+        return nil if env.nil?
+
+        children = (@state[:declared_children] ||= RbsDescendants.children(env, self.class))
+        RbsDescendants.within(children, class_name.to_s.delete_prefix("::"), limit)
       end
 
       # Issue #1698 — the modules and classes `name`'s RBS declarations place in its ancestry, read from the

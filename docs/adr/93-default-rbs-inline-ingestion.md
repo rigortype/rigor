@@ -326,3 +326,7 @@ warning reproduces on a five-line plain-Ruby file with no plugin, no annotation 
 all. herb's `-> untyped` skeleton was masking a diagnostic Rigor already emits for everyone else,
 which is WD4's Finding 2 with a different root; it routes to its own issue, and unlike WD1a's
 `Regexp.last_match` this change does not create the exposure class.
+
+## Amendment 2026-12-06 — reader and autowire condition
+
+[ADR-141](141-builtin-inline-rbs-reader-default.md) changes what this ADR default-wires. The autowire condition (WD2) becomes "the built-in parser is available, or the gem resolves", the annotation-presence gate (WD1) is rebuilt on the built-in reader's AST, and the standalone residual (WD3) is retired for rbs 4.1 and newer.

@@ -46,7 +46,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-29 | [Browser Playground](29-browser-playground.md) | Accepted, 2026-05-29 |
 | ADR-30 | [`rigor-ffi` Plugin Shape](30-rigor-ffi-plugin-shape.md) | Accepted, 2026-09-03 |
 | ADR-31 | [Contribution and Supply-chain Policy](31-contribution-and-supply-chain-policy.md) | Accepted, 2026-05-29; partially supersedes ADR-12 |
-| ADR-32 | [Inline-RBS Comment Ingestion](32-rbs-inline-comment-ingestion.md) | Accepted, 2026-05-29; partially superseded by ADR-93 and ADR-112; partially supersedes ADR-94 |
+| ADR-32 | [Inline-RBS Comment Ingestion](32-rbs-inline-comment-ingestion.md) | Accepted, 2026-05-29; partially superseded by ADR-93, ADR-112 and ADR-141; partially supersedes ADR-94 |
 | ADR-33 | [MCP Server Packaging](33-mcp-server.md) | Accepted, 2026-05-29 |
 | ADR-34 | [Toplevel Unresolved Implicit-self Calls Warn by Default](34-toplevel-unresolved-self-call-default.md) | Accepted, 2026-05-29; partially superseded by ADR-52 |
 | ADR-35 | [Override Signature Compatibility (Liskov signature rule)](35-override-signature-compatibility.md) | Accepted, 2026-05-29 |
@@ -108,7 +108,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-91 | [Kernel intrinsic fold ownership gate + spelling-parity invariant](91-kernel-intrinsic-fold-ownership-gate.md) | Accepted, 2026-07-16 |
 | ADR-92 | [Normative status fidelity: the founding-era stratum and the declare-or-mark gate](92-normative-status-fidelity.md) | Accepted, 2026-07-16 |
 | ADR-93 | [Default rbs-inline ingestion: reconciling ADR-32's opt-in with the always-parse spec](93-default-rbs-inline-ingestion.md) | Accepted, 2026-07-18; partially supersedes ADR-32 |
-| ADR-94 | [The inline-RBS reader: `RBS::InlineParser` and the rbs 3.x floor](94-rbs-inline-reader-and-the-rbs-3x-floor.md) | Accepted, 2026-07-16; partially superseded by ADR-32 |
+| ADR-94 | [The inline-RBS reader: `RBS::InlineParser` and the rbs 3.x floor](94-rbs-inline-reader-and-the-rbs-3x-floor.md) | Accepted, 2026-07-16; partially superseded by ADR-32 and ADR-141 |
 | ADR-95 | [Homebrew distribution: deferred behind the single binary](95-homebrew-tap-deferral.md) | Accepted, 2026-12-02 |
 | ADR-96 | [Plugin target-gem declaration, the plugin-gap advisory, and presence-gated umbrella expansion](96-plugin-target-gems.md) | Accepted, 2026-07-17 |
 | ADR-97 | [Index entries are not summaries: the ADR-index budgets and their gate](97-adr-index-budgets.md) | Accepted, 2026-07-17; partially superseded by ADR-133 |
@@ -152,6 +152,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-136 | [References and rename read one name ledger, and rename refuses unless the ledger is closed](136-references-and-rename.md) | Accepted, 2026-12-02 |
 | ADR-137 | [A definition channel is a surface write, read by one positional rule](137-surface-writes.md) | Accepted, 2026-12-06; partially supersedes ADR-119 |
 | ADR-138 | [Where project code may run: one run-point predicate and one deferred-body entry rule](138-run-points-and-deferred-entry.md) | Accepted, 2026-12-06; partially supersedes ADR-135 |
+| ADR-141 | [The built-in `RBS::InlineParser` is the default inline-RBS reader; the `rbs-inline` gem is the explicit fallback](141-builtin-inline-rbs-reader-default.md) | Accepted, 2026-12-06; partially supersedes ADR-32 and ADR-94 |
 
 ## Withdrawn numbers
 

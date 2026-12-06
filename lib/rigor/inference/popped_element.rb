@@ -56,12 +56,11 @@ module Rigor
         @tracer = tracer
       end
 
+      # The patch check walks ancestors when the project defines any `pop`, so it is asked last.
       def stamps?(value)
-        return false if array_pop_patched?
         # At the top level a call other than such a `pop` can never answer `:popped`, so it is not typed again.
-        return core_array_pop?(value) if value.is_a?(Prism::CallNode)
-
-        verdict(value) == :popped
+        popped = value.is_a?(Prism::CallNode) ? core_array_pop?(value) : verdict(value) == :popped
+        popped && !array_pop_patched?
       end
 
       private

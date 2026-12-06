@@ -1,4 +1,4 @@
-# ADR-140's overlap oracle narrows six of its table's proofs to `:unknown`, recorded as an amendment
+# ADR-140's overlap oracle narrows its table's proofs to `:unknown` wherever Ruby refutes them, recorded as an amendment
 
 - **PR:** [#3802](https://github.com/rigortype/rigor/pull/3802)
 - **Issue:** [#3790](https://github.com/rigortype/rigor/issues/3790)
@@ -9,58 +9,64 @@
 ## Background
 
 Slice S1 of ADR-140 implements WD1's pair oracle, `ParamOverlap`, to the letter of the ADR's table. The ADR calls
-that table "their only durable record". The S1 plan was read against the code and against Ruby values, and in four
-places the table as written proves something Ruby refutes, or leaves a node class without a row:
+that table "their only durable record". The S1 plan was read against the code and against Ruby values, and the PR's
+first review round added more cases. In each, the table as written proves something Ruby refutes, or leaves a case
+without a row:
 
 - An interface parameter is `:none` for `Object` at `_ToStr`, though a `String` is an `Object`.
-- An interface parameter is `:none` for `SimpleDelegator` at `_ToInt`, though Ruby gives
-  `[10, 20][SimpleDelegator.new(1)] == 20`.
-- `C[args]` is `:all` wherever Acceptance answers `yes`, and Acceptance answers `yes` for any `Dynamic` and for
-  `Array[int]` against `Array[String]`.
+- It is `:none` for `SimpleDelegator` at `_ToInt`, though Ruby gives `[10, 20][SimpleDelegator.new(1)] == 20`.
+- It is `:none` for `Class` at `_Exception`, though `raise klass` takes it.
+- It is `:all` for `Complex` at `Comparable::_CompareToZero`, though Ruby undefines `Complex#<`.
+- `C[args]` is `:all` wherever Acceptance answers `yes`, and Acceptance answers `yes` for any `Dynamic`, for
+  `Array[int]` against `Array[String]`, and for `Array[self]` under a gradual receiver.
+- `singleton(Comparable)` is `:all` for `Integer`, read through instance ancestry; a singleton ancestry holds no
+  included module.
+- A source-only module object reads as an instance of `Class`, and so does a module object.
+- `0` at `IntegerRange[1..10]` is `:part`, which keeps a wrong arm reachable.
+- An unbound class type variable is `:all`, though its class-level bound is not read.
 - The `class` node has no row.
 
-The coordinator ruled that these four plan items (§4–6) land in S1, each with an ADR amendment. While
-implementing them, the lane found two more of the same kind:
-
-- A module object read as an instance of `Class` proves `:all` at `(Class)`.
-- A `Dynamic` substitution for `self`, `instance` or a class variable is read by its facet's class.
+The coordinator ruled that the plan's items (§4–6) land in S1 with an ADR amendment, and that every review finding
+is fixed by answering `:unknown`, never by moving an answer toward `:all` or `:none`.
 
 ## Options and trade-offs
 
 - **Implement the table as written.** Then each refuted proof becomes a false positive once S2 and S3 read the
-  oracle, because a wrong `:none` drops the arm Ruby takes.
+  oracle, because a wrong `:none` drops the arm Ruby takes and a wrong `:all` stops the walk early.
 - **Narrow each row toward `:unknown`.** Taken. An `:unknown` widens the answer and never adds a diagnostic (ADR-5).
   The costs:
-  - `Nominal[NilClass]` at `nil` is `:part`.
-  - An interface parameter against a wide or project class stays `:unknown`.
-  - A raw `Nominal[Array]` at `Array[untyped]` is `:unknown`.
+  - `nil` at `Nominal[NilClass]` and `true` at `Nominal[TrueClass]` are `:part`, though Ruby takes every value.
+  - An interface parameter against a wide, project, `Class`-like or `Complex` argument stays `:unknown`.
+  - A non-`Constant` argument is never `:none` at an interface until S2 supplies the source reader.
+  - An unbound class type variable, and a parameter holding `self`, `instance` or `class`, are `:unknown`.
 
   None of these is measured until S3's census, and the plan names the rows to measure if the LOSS rate rises.
 
 ## Decision
 
-These rows change:
+Every row of ADR-140's 2026-12-07 amendment, in short:
 
-- **Interface `:none`.** It also needs all of the following:
-  - the argument's class is not a module;
-  - no class except the root of the class's RBS ancestry defines `method_missing` or `respond_to_missing?`;
-  - no source reopen of a missing member;
-  - the argument is a `Constant`, or the class has at most 16 declared descendants and none of them carries the
-    member.
-- **`C[args]`, tuple and record `:all`.** These also need nothing unprovable inside the parameter (an interface, an
-  intersection, a proc or a bounded variable) and nothing gradual inside the argument.
-- **Exactness.** Only a `Constant` is exact, so the oracle holds no list of sealed core classes.
+- **Interface.** `:none` needs a class that is no module and no dynamic responder, a source reader answering no for
+  every RBS ancestor, and either a `Constant` or a present reader plus at most 16 declared descendants, none
+  carrying the member. A `Class`-like argument is never decided. `:all` is withheld when a member's every overload
+  returns `bot`.
+- **`C[args]`, tuple and record `:all`.** Nothing unprovable inside the parameter (an interface, an intersection, a
+  proc, `self`, `instance`, `class`, a bounded method variable, an unbound or gradual class variable) and nothing
+  gradual inside the argument.
+- **Exactness.** Only a `Constant` is exact.
+- **Literal rows.** At a refinement argument the answer is `:unknown`, not `:part`.
 - **`class`.** It is a declared `:unknown` row.
-- **Module objects.** A module object at an instance parameter is `:unknown`. A class object still reads as an exact
-  instance of `Class`.
-- **Substitutions.** A `Dynamic` substitution other than `untyped` is `:unknown`.
+- **Class objects.** A class object reads as an instance of `Class` only when its name is a declared class.
+- **`singleton(C)`.** Between class objects it is decided by singleton ancestry: with a module or an undeclared
+  name on either side, only equal names.
+- **Substitutions.** A substitution with anything gradual inside is `:unknown`, except `untyped`. An unbound class
+  variable is `:unknown`.
 
-All six are written into ADR-140's 2026-12-07 amendment. Each one is pinned by a proof row in
-`spec/rigor/inference/method_dispatcher/param_overlap_spec.rb`, by a mutant in `param_overlap/mutants_spec.rb`,
-or by both.
+Each one is pinned by a proof row in `spec/rigor/inference/method_dispatcher/param_overlap_spec.rb`, by a mutant in
+`param_overlap/mutants_spec.rb`, or by both; removing any guard fails a spec.
 
 ## To undo
 
-Revert the amendment and the matching guard in `param_overlap.rb`, then update the proof row that pins it. Nothing
-outside the specs reads the oracle until S2. Once S2 and S3 land, removing a guard turns its `:unknown` into a
-proof. The G-R spec (`param_overlap/ruby_truth_spec.rb`) shows whether Ruby agrees with that proof.
+Revert the amendment's row and the matching guard in `param_overlap.rb`, then update the proof row that pins it.
+Nothing outside the specs reads the oracle until S2. Once S2 and S3 land, removing a guard turns its `:unknown` into
+a proof. The G-R spec (`param_overlap/ruby_truth_spec.rb`) shows whether Ruby agrees with that proof.

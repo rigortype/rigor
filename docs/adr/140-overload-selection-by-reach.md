@@ -60,8 +60,9 @@ The oracle answers `:all | :part | :unknown | :none` on the RBS parameter type, 
 interfaces are still visible. It is computed from the parameter's own structure, and `:unknown` is the default of
 every case.
 
-- `:all` and `:none` are proofs. `:part` means the parameter is proven to take a proper part (`Numeric` at
-  `(Integer)`).
+- `:all` and `:none` are proofs. `:part` means the parameter and the argument are proven to overlap, with neither
+  `:all` nor `:none` proven (`Numeric` at `(Integer)`). It may stand where every value is in fact taken, never where
+  none is (amendment 2026-12-07).
 - The class relation is the RBS hierarchy (`RbsLoader#class_ordering`), never the host process. An undeclared or
   stubbed name answers `:unknown`. A module is never `:none`, since a source-only `include` is invisible (#1351).
 - A union argument is split per member up to the overload-candidate cap (8, ADR-1); past the cap the argument is
@@ -269,18 +270,25 @@ one argument kind. Each row has its reason, its fixture (`spec/integration/overl
 ## Amendment 2026-12-07 — S1's table deltas
 
 S1 (#3790) implements WD1's table as `Inference::MethodDispatcher::ParamOverlap`
-(`lib/rigor/inference/method_dispatcher/param_overlap.rb`). Read against Ruby values, five rows as written prove what
-Ruby refutes or leave a node class without a row. Each change below moves an answer toward `:unknown`, never away
-from it. This section is now part of the table's durable record.
+(`lib/rigor/inference/method_dispatcher/param_overlap.rb`). Read against Ruby values, and in the PR's first review
+round (#3802), several rows as written proved what Ruby refutes or left a case without a row. Each change below
+moves an answer toward `:unknown`, never away from it. This section is now part of the table's durable record.
 
 | Row | Change | Why |
 | --- | --- | --- |
-| interface | `:none` also needs: the argument's class is no module; no class but the root of its RBS ancestry defines `method_missing` or `respond_to_missing?`; no source definition of a missing member (`Context#source_definers`, wired in S2); and the argument is a `Constant`, or its class has at most 16 declared descendants (`RbsLoader#descendants_within`) and some missing member is public in none of them | As written, `Object` is `:none` at `_ToStr` (a `String` is an `Object`), and `SimpleDelegator` at `_ToInt` (Ruby gives `[10, 20][SimpleDelegator.new(1)] == 20`) |
-| `C[args]`, tuple, record | `:all` also needs no interface, intersection, proc or bounded method type variable anywhere inside the parameter, and no `Dynamic` (or `bot`) anywhere inside the argument; otherwise `:unknown` | `Acceptance` answers `yes` for any `Dynamic`, and `int` translates to a gradual type, so `Array[int]` "accepts" `Array[String]` |
-| the argument side | Only a `Constant` is exact; "the sealed core classes" get no name list | A list is a class-name spelling the oracle must not hold; the descendant guard gives `Integer`, `Range` and `Symbol` the same `:none` without one. Cost: a `Nominal[NilClass]` at `nil` is `:part` |
-| `class` (`RBS::Types::Bases::Class`) | A declared `:unknown` row | Absent from the table; no measured site needs it |
-| class object at an instance parameter | A class object reads as an exact instance of `Class`; a module object answers `:unknown` | A module is an instance of `Module`, not of `Class`, so reading it as `Class` proves `:all` at `(Class)` for `Comparable` |
-| `self`, `instance`, class type variable | A substitution that is a `Dynamic` other than `untyped` answers `:unknown` | Its facet is not a proof of the receiver's class |
+| interface, `:none` | Also needs all of: the argument's class is no module; no class but the root of its RBS ancestry defines `method_missing` or `respond_to_missing?` (a module that defines them, such as `Kernel`, does not count); the source reader answers no for every RBS ancestor of the class, modules included; and the argument is a `Constant`, or a reader is present and the class has at most 16 declared descendants, none carrying the member. A private member counts as missing | As written, `Object` is `:none` at `_ToStr` (a `String` is an `Object`); `SimpleDelegator` at `_ToInt` although Ruby gives `[10, 20][SimpleDelegator.new(1)] == 20`. `RbsLoader#descendants_within` reads the RBS alone, so the source reader must answer for source-declared descendants (`Context`'s documented contract) |
+| interface, `:all` | Not when a member's every overload returns `bot` | RBS spells a method Ruby undefines that way: `Complex#<` and `Complex#divmod`, so `Comparable::_CompareToZero` and `Time::_Timeout` are not proven at `Complex` |
+| interface, both | A `Class` or `Module` argument, or one whose class is at or above `Class`, answers `:unknown` | A class object answers its own singleton methods: `Class` at `_Exception` would be `:none`, yet `raise klass` takes it |
+| `C[args]`, tuple, record, `:all` | Also needs nothing unprovable anywhere inside the parameter: an interface, an intersection, a proc, `self`, `instance`, `class`, a bounded method type variable, or a class type variable that is unbound or substituted with anything gradual. The argument must hold no `Dynamic` (or `bot`) anywhere inside | `Acceptance` answers `yes` for any `Dynamic`. `int` translates to a gradual type, so `Array[int]` "accepts" `Array[String]`. `Array[self]` and `Array[Elem]` read a substitution that may be gradual |
+| the argument side | Only a `Constant` is exact. "The sealed core classes" get no name list | A list is a class-name spelling the oracle must not hold. The descendant guard gives `Integer`, `Range` and `Symbol` the same `:none` without one |
+| literal, `nil`, `bool` | At a refinement argument (`IntegerRange`, `FloatRange`, `Refined`, `Difference`) whose class row is `:all`, the answer is `:unknown`, not `:part` | `0` at `IntegerRange[1..10]` takes nothing, and `:part` would keep a wrong arm reachable |
+| `class` (`RBS::Types::Bases::Class`) | A declared `:unknown` row | Absent from the table. No measured site needs it |
+| class object at an instance parameter | Read as an exact instance of `Class` only when the loader knows the name as a class (not a module, a stub or an undeclared name). Otherwise `:unknown` | A module is an instance of `Module`, not of `Class`, and a source-only module is invisible to the RBS |
+| `singleton(C)` between class objects, and `self` substituted with a class object | When either name is a module or not a declared class, only equal names are decided (`:all`); otherwise `:unknown` | A singleton ancestry holds no included module: `Integer <= Comparable`, yet `Integer` is no `singleton(Comparable)` |
+| `self`, `instance`, class type variable | A substitution with anything gradual inside (a `Dynamic`, or a union holding one) answers `:unknown`, except `untyped` itself, which is `:all`. An unbound class type variable answers `:unknown`, since its class-level bound is not in the context | A facet is no proof of the receiver's class, and an unread bound is no proof it is unbounded |
 
-Method type variables (D12 of the S1 plan): a variable with a lower bound answers `:unknown`, and `singleton(T)` over a
-method type variable reads its upper bound (#2828), unbounded taking every class object.
+Method type variables: a variable with a lower bound answers `:unknown`. `singleton(T)` over a method type variable
+reads its upper bound (#2828), and with no bound it takes every class object.
+
+Precision costs this accepts, each `:part` where Ruby takes every value: a literal at its singleton class (`nil` at
+`Nominal[NilClass]`, `true` at `Nominal[TrueClass]`), since only a `Constant` is exact.

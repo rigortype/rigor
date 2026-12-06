@@ -9,14 +9,13 @@ module Rigor
   module Inference
     module MethodDispatcher
       # ADR-140 WD1 (#3790, slice S1) — the pair oracle: how much of an argument type an RBS parameter type takes.
-      # {.verdict} answers `:all` (proven to take every value), `:none` (proven to take none), `:part` (proven to
-      # take a proper part) or `:unknown`, which is the default of every case. `:all` and `:none` are proofs.
+      # {.verdict} answers `:all` (proven to take every value), `:none` (proven to take none), `:part` (the classes
+      # are proven to overlap, with neither `:all` nor `:none` proven; it may be returned where every value is in
+      # fact taken, never where none is) or `:unknown`, which is the default of every case. `:all` and `:none` are
+      # proofs.
       #
-      # The rows are ADR-140's table as amended on 2026-12-07: an interface parameter's `:none` also needs the
-      # argument's class to be no module, to have no dynamic responder, no source reopen and no declared descendant
-      # carrying the member; a parameterised class, tuple or record proves `:all` only with no interface,
-      # intersection, proc or bounded variable inside the parameter and no `Dynamic` inside the argument; only a
-      # `Constant` is exact; `class` is an `:unknown` row.
+      # The rows are ADR-140's table as amended on 2026-12-07; the amendment lists each narrowing toward
+      # `:unknown` and the guard that carries it.
       #
       # No production code calls it until slice S2; only specs load it. A pure function of the RBS environment
       # and the {Context}: no instance state, no memo.

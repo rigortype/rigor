@@ -4,7 +4,8 @@ require "spec_helper"
 
 # Issue #3735 — {Rigor::Inference::Narrowing::RegexGroups}, a function of a regex source and its extended flag. CRuby is
 # the oracle throughout: {#oracle} checks that the walk counts the groups as Ruby does, names them as `Regexp#names`
-# does, and that every match of the sample subjects sets each group and name the walk calls required.
+# does, that every match of the sample subjects sets each group and name the walk calls required, and that some match
+# leaves unset each one it calls optional.
 RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
   def analyze(source, extended: false) = described_class.analyze(source, extended: extended)
   def groups(source, extended: false) = described_class.required_indices(analyze(source, extended: extended)).to_a.sort
@@ -25,6 +26,11 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
       analysis.statuses.each do |key, status|
         expect(m[key]).not_to be_nil, "#{source}: #{key} on #{m[0].inspect}" if status == :required
       end
+    end
+    analysis.statuses.each do |key, status|
+      next unless status == :optional
+
+      expect(matches.any? { |m| m[key].nil? }).to be(true), "#{source}: #{key} is set on every sample"
     end
     analysis.statuses
   end
@@ -205,6 +211,22 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
       expect(oracle("(?<n>x)|(?!(?<n>y))z", %w[x z])).to eq(1 => :optional, 2 => :optional)
     end
 
+    it "keeps no optional group in a pattern with a back-reference, which fails where its group is unset" do
+      expect(oracle("\\A([\"'])?(.*)\\1\\z", ["'x'", "xy"])).to eq(2 => :required)
+      expect(oracle("(a)?b\\1", %w[aba])).to eq({})
+      expect(oracle("(?<q>a)?b\\k<q>", %w[aba])).to eq({})
+      expect(oracle("(?<q>a)?b\\k'q'", %w[aba])).to eq({})
+      expect(oracle("(a)|b\\1", %w[a])).to eq({})
+      expect(oracle("(a)?(b)\\k<-1>", %w[bb abb])).to eq(2 => :required)
+      expect(analyze("(a)?(b)(c)(d)(e)(f)(g)(h)(i)(j)\\10")).to have_attributes(count: 10)
+      expect(statuses("(a)?(b)(c)(d)(e)(f)(g)(h)(i)(j)\\10").keys).not_to include(1)
+      expect(oracle("^:(['\"])?(.+?)\\1?$|^(:)(.+)", [":'x'", ":x"])).to eq({})
+    end
+
+    it "keeps an octal escape inside a bracket class from counting as a back-reference" do
+      expect(oracle("(a)?[\\1]", ["\u0001", "a\u0001"])).to eq(1 => :optional)
+    end
+
     it "keeps only the required groups and no count past an inline option group with no body" do
       expect(analyze("(x)(?i)y|z")).to have_attributes(count: nil, statuses: {})
       expect(analyze("(x)(?i)(y)?")).to have_attributes(count: nil, statuses: { 1 => :required })
@@ -233,6 +255,10 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
       expect(statuses("(z)|(?u-x:#)", extended: true)).to eq(:unread)
       expect(statuses("(a) # c\n ?b", extended: true)).to eq(:unread)
       expect(statuses("(a)* ?b", extended: true)).to eq(:unread)
+    end
+
+    it "reads a raw vertical tab in an extended pattern as a literal, as Onigmo does" do
+      expect(oracle("(a)\v?b", %W[ab a\vb], extended: true)).to eq(1 => :required)
     end
 
     it "agrees with CRuby on Redmine's LINKS_RE: a top-level alternation leaves every group optional" do

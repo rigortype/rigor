@@ -227,3 +227,22 @@ def unguarded(line)
   sign = $~[:sign]
   sign.size # GENUINE-NIL
 end
+
+# A back-reference fails the match where its group is unset, so a pattern with one reports no optional group.
+def back_references(text)
+  m = %("x").match(/\A(["'])?(.*)\1\z/)
+  return unless m
+
+  quote = m[1]
+  quote.upcase # "\""
+  return unless "aba" =~ /(a)?b\1/
+
+  group = $~[1]
+  group.size # "a"
+  named = "aba".match(/(?<q>a)?b\k<q>/)
+  [named[:q].size, text] if named # "a"
+  either = "a".match(/(a)|b\1/)
+  either[1].size if either # "a"
+  yard = ":'x'".match(/^:(['"])?(.+?)\1?$|^(:)(.+)/)
+  assert_type("String", yard[1]) if yard # "'"
+end

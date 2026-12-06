@@ -27,6 +27,10 @@ module Rigor
       # - a name is required when every match sets some group of that name (`(?<n>a)|(?<n>b)`), takes its one group's
       #   status when only one group carries it, and is unknown otherwise.
       #
+      # A back-reference (`\1`, `\k<name>`, in any form) fails the match where its group is unset, so it can make a
+      # group the structure reads as optional set on every match (`/(a)?b\1/` never matches without the group). A
+      # pattern with one keeps its required groups and its count, and reports no optional group.
+      #
       # An inline option group with no `:` body (`(?i)`) reaches to the end of its enclosing group and takes a later
       # `|` inside it (`/(x)(?i)y|z/` is `(x)(?i:y|z)`), which the walk does not follow. Such a pattern keeps only
       # its required groups, which that reading never adds to, and reports no optional group and no count.
@@ -41,16 +45,17 @@ module Rigor
         private_constant :Unreadable
 
         STACKED_QUANTIFIER = /\+[?+]?[*{]|\+[?+][?+]|\}[*+?{]/
-        EXTENDED_SPACE = [" ", "\t", "\n", "\r", "\f", "\v"].freeze
+        EXTENDED_SPACE = [" ", "\t", "\n", "\r", "\f"].freeze
         ZERO_WIDTH_ESCAPES = "AzZbBGK123456789k"
+        BACKREFERENCE_ESCAPES = "123456789k"
         QUANTIFIER_START = ["?", "*", "+", "{"].freeze
         INTERVAL = /\G\{(?:(\d+)(?:,\d*)?|,\d+)\}/
         OPTION_GROUP = /\G\?([imxadu]*(?:-[imxadu]*)?)([:)])/
         NAMED_GROUP = /\G\?(?:<([A-Za-z_]\w*)>|'([A-Za-z_]\w*)')/
         LOOKAROUND = { "?=" => :look, "?!" => :never, "?<=" => :look, "?<!" => :never, "?>" => :plain,
                        "?~" => :absence, "?:" => :plain }.freeze
-        private_constant :STACKED_QUANTIFIER, :EXTENDED_SPACE, :ZERO_WIDTH_ESCAPES, :QUANTIFIER_START, :INTERVAL,
-                         :OPTION_GROUP, :NAMED_GROUP, :LOOKAROUND
+        private_constant :STACKED_QUANTIFIER, :EXTENDED_SPACE, :ZERO_WIDTH_ESCAPES, :BACKREFERENCE_ESCAPES,
+                         :QUANTIFIER_START, :INTERVAL, :OPTION_GROUP, :NAMED_GROUP, :LOOKAROUND
 
         module_function
 
@@ -67,9 +72,11 @@ module Rigor
           statuses = {}
           group_statuses(root, :required, statuses)
           name_statuses(root, parser.groups, statuses)
-          return Analysis.new(count: parser.count, statuses: statuses) unless parser.scoped_options
+          required = statuses.select { |_, status| status == :required }
+          return Analysis.new(count: nil, statuses: required) if parser.scoped_options
+          return Analysis.new(count: parser.count, statuses: required) if parser.backreference
 
-          Analysis.new(count: nil, statuses: statuses.select { |_, status| status == :required })
+          Analysis.new(count: parser.count, statuses: statuses)
         rescue Unreadable
           nil
         end
@@ -155,7 +162,7 @@ module Rigor
         # `[atom, min]` pairs, an atom `:char` (matches one character or more), `:zero` (may match the empty string:
         # an anchor or a back-reference) or a {Group}.
         class Parser
-          attr_reader :groups, :scoped_options
+          attr_reader :groups, :scoped_options, :backreference
 
           # `named:` says the pattern has a named group, so that a plain `(…)` does not capture (#1471).
           def initialize(source, extended, named:)
@@ -165,6 +172,7 @@ module Rigor
             @groups = []
             @named = named
             @scoped_options = false
+            @backreference = false
           end
 
           def count = @groups.count(&:index)
@@ -291,6 +299,7 @@ module Rigor
             raise Unreadable if chr.nil? || chr == "g"
 
             @pos += 1
+            @backreference ||= BACKREFERENCE_ESCAPES.include?(chr)
             ZERO_WIDTH_ESCAPES.include?(chr) ? :zero : :char
           end
 

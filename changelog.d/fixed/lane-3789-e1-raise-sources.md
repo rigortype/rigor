@@ -1,0 +1,5 @@
+- **[inference]** A rescue clause no longer keeps an indexed or method-chain narrowing that a block inside the `begin` body invalidated before raising. ([#3806](https://github.com/rigortype/rigor/pull/3806))
+  - `begin; [1].each { o.r = 2; raise ArgumentError }; rescue ArgumentError; o.r; end` read `o.r` as the `String` an earlier `o.r.is_a?(String)` guard narrowed it to, although the block had written `2` before raising (#2923).
+  - A block's body now counts as part of the `begin` body it sits in, nested blocks included. A nested `def`, class or module body, a `->` literal and a stored block (`lambda { }`, `proc { }`, `define_method`, `Thread.new`, …) do not count, since nothing in them runs at that point.
+  - A block that declares a local of the same name as the receiver (`others.each { |o| o.r = 2 }`) leaves the outer `o.r` narrowing in place. So does a block that runs on another `self` (`Class.new do … end`, `instance_eval`) for a narrowing rooted at an instance variable.
+  - Local, instance, class and global variable bindings, the rescue modifier and `ensure` clauses are unchanged.

@@ -261,11 +261,11 @@ module Rigor
             min
           end
 
-          # Consumes a lazy or possessive suffix after a quantifier; a further quantifier is not read.
+          # Consumes a lazy or possessive suffix after a quantifier. A further quantifier is not read: {#sequence}
+          # finds it with nothing to repeat.
           def suffix_and_stack
             @pos += 1 if ["?", "+"].include?(peek)
             skip_insignificant
-            raise Unreadable if quantifier_at?
           end
 
           def quantifier_at?

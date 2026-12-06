@@ -149,6 +149,8 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
       expect(groups("[]x](a)")).to eq([1])
       expect(groups("[^]x](a)")).to eq([1])
       expect(groups("[a\\]b](c)")).to eq([1])
+      expect(oracle("[](](a)", ["(a"])).to eq(1 => :required)
+      expect(oracle("[^]|](a)", [" a"])).to eq(1 => :required)
     end
 
     it "reads nothing from an unterminated class, a trailing escape or an unbalanced paren" do
@@ -176,6 +178,10 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
       expect(oracle("(\\s*)?a", %w[a])).to eq({})
       expect(oracle("(a*)*b", %w[b ab])).to eq({})
       expect(oracle("(?:(b)(a*))?c", %w[c bc])).to eq(1 => :optional, 2 => :optional)
+      expect(oracle("(?:(b)(a*)?)?c", %w[c bc])).to eq(1 => :optional, 2 => :optional)
+      expect(oracle("(\\b)?x", %w[x])).to eq({})
+      expect(oracle("(^)?x", %w[x])).to eq({})
+      expect(oracle("((?=a))?a", %w[a])).to eq({})
     end
 
     it "does not call a group optional when its alternation branch may match the empty string" do
@@ -183,8 +189,10 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
       expect(oracle("(a)|b*", %w[a b])).to eq(1 => :optional)
     end
 
-    it "leaves a group inside an absence group unknown" do
+    it "leaves a group inside an absence group unknown, whatever encloses it there" do
       expect(statuses("(?~(a))b")).to eq({})
+      expect(statuses("(?~(a)|b)c")).to eq({})
+      expect(statuses("(?~(a)?)c")).to eq({})
     end
 
     it "vouches for a name every alternation branch defines, and for no other written-twice name" do
@@ -194,6 +202,7 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
       expect(oracle("(?<a>x)(?<a>y)?", %w[x xy])).to eq(1 => :required, 2 => :optional, "a" => :required)
       expect(oracle("(?<a>x)?(?<a>y)?", %w[x y])).to eq(1 => :optional, 2 => :optional)
       expect(oracle("(?<a>x)?(?<b>y)", %w[y])).to eq(1 => :optional, 2 => :required, "a" => :optional, "b" => :required)
+      expect(oracle("(?<n>x)|(?!(?<n>y))z", %w[x z])).to eq(1 => :optional, 2 => :optional)
     end
 
     it "keeps only the required groups and no count past an inline option group with no body" do
@@ -205,7 +214,7 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
     it "reads nothing from a pattern whose groups it could misnumber or misjudge" do
       [
         "(a){2}?b", "(a)+{0}", "(a)(?#c)?b", "(a)|[[b](]", "(?(1)a|b)(c)", "(a)\\g<1>", "(?P<a>x)", "*(a)",
-        "(a)(?-x:#)", "(?x)(a) #", "(?#a\\)(b)", "(?#a"
+        "(a)(?-x:#)", "(?x)(a) #", "(?#a\\)(b)", "(?#a", "(a)???", "(a){1,2}+*"
       ].each { |source| expect(statuses(source)).to eq(:unread), source }
     end
 

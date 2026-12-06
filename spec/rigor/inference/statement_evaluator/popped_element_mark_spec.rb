@@ -3,9 +3,10 @@
 require "spec_helper"
 
 # Issue #3517 — a local bound straight from a no-argument `pop` on a core `Array` carries the `:popped_element` mark
-# (`StatementEvaluator#bind_local_write` through `Inference::PoppedElement`, `Scope#with_popped_element_mark`), and `call.possible-nil-receiver` withholds
-# the `nil` it would otherwise report through `DeclarationSourcedGuard.withholds_nil?`. The value keeps its `E | nil`
-# type: only the report is withheld, so a lost mark falls back to the report master made.
+# (`StatementEvaluator#bind_local_write` through `Inference::PoppedElement`, `Scope#with_popped_element_mark`), and
+# `call.possible-nil-receiver` withholds the `nil` it would otherwise report through
+# `DeclarationSourcedGuard.withholds_nil?`. The value keeps its `E | nil` type: only the report is withheld, so a lost
+# mark falls back to the report master made.
 #
 # Each snippet is indexed against an empty scope (with the core RBS), as `nil_receiver_spec.rb` does, and the rule is
 # asked of every call in it.

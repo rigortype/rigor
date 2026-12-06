@@ -1,18 +1,24 @@
-# ADR-139 slice E0 (#3789), gate EG3: the edge × storage matrix, pinned at the engine's answers on 386dbefb7.
+# ADR-139 slice E0 (#3789), gate EG3: the edge × storage matrix, pinned at the engine's answers on 386dbefb7 (master
+# after #3783 merged, 2026-12-06; the answers held unchanged on the rebase onto 61c7fc205).
 # spec/integration/edge_matrix_spec.rb builds one method per (edge, storage) pair from the two lists below, runs them
 # as one program under CRuby and under the engine (spec/support/edge_matrix.rb), and holds every row's pinned state
-# and answer. The states are H-F0's (spec/support/oracle_rows.rb). Design: docs/adr/139-control-flow-edges-from-source-scopes.md.
+# and answer. The states are H-F0's (spec/support/oracle_rows.rb).
+# Design: docs/adr/139-control-flow-edges-from-source-scopes.md.
 #
 # The rows are exactly the cross product of `edges` and `storages`; the spec fails a missing or an extra one. A
-# wrong answer is pinned `stale(#N)` to the issue in #3789's Covers list that tracks it: the slice that fixes #N flips
-# the row to `sound` (or to the `withheld` rule that gave the fact up) and repins its `dump`.
+# wrong answer is pinned `stale(#N)` to the issue that tracks its mechanism, and the slice that fixes #N flips the row
+# to `sound` (or to the `withheld` rule that gave the fact up) and repins its `dump`.
+#
+# `covers` is #3789's Covers list. `filed` holds issues filed from this matrix for a cell no Covers issue tracks. A
+# cell whose mechanism has neither is pinned to the umbrella, #3789.
 #
 # A storage spelling: `init` and `write` take the value with `%s` (`write` may hold none, and writes its own), `read`
 # is what `dump_type` reads. `ID` becomes the cell's method name, so no two cells share a location.
 #
-# An edge: `kind` is ADR-139's edge class (control, raise, join, back, exit), and `template` is the method body, one
-# statement per line, with `I` the initialising write, `W` the write on the far side of the edge, and `R` the read on
-# the near side.
+# An edge: `kind` is the control row (`control`) or ADR-139's edge class (raise, join, back, exit), and `template` is
+# the method body, one statement per line, with `I` the initialising write, `W` the write on the far side of the edge,
+# and `R` the read on the near side. `issues` maps a storage to the one issue a stale cell of that column may cite on
+# this edge (`"*"` for the other columns); an edge without it may hold no stale cell.
 #
 # A row:
 #   id     `edge/storage`.
@@ -24,6 +30,7 @@
 harness: edge-matrix
 covers: [1227, 2064, 2691, 2493, 2806, 2923, 3106, 3117, 3118, 1283, 3107, 2928, 2369, 1464, 2244, 2925, 1439, 1375,
   3343, 3704, 3778, 1497, 1458, 3122, 1372, 3147, 1501]
+filed: [3794]
 storages:
   local: { init: "x = %s", write: "x = %s", read: "x" }
   ivar: { init: "@x_ID = %s", write: "@x_ID = %s", read: "@x_ID" }
@@ -42,15 +49,19 @@ edges:
     template: "I\nW\nR"
   rescue:
     kind: raise
+    issues: { ivar_set: 2806, global: 1464, "*": 2691 }
     template: "I\nbegin\nW\nInteger('x')\nrescue ArgumentError\nR\nend"
   rescue_exiting_branch:
     kind: raise
+    issues: { ivar_set: 2806, global: 1464, "*": 2691 }
     template: "I\nbegin\nif t\nW\nraise ArgumentError\nend\nrescue ArgumentError\nR\nend"
   rescue_in_block:
     kind: raise
+    issues: { "*": 2923 }
     template: "I\nbegin\n[1].each do\nW\nraise ArgumentError\nend\nrescue ArgumentError\nR\nend"
   rescue_modifier:
     kind: raise
+    issues: { ivar_set: 2806, global: 1464, "*": 2691 }
     template: "I\n(<W>; Integer('x')) rescue <R>"
   after_rescue:
     kind: join
@@ -63,36 +74,47 @@ edges:
     template: "I\nbegin\nbegin\nW\nInteger('x')\nensure\nR\nend\nrescue ArgumentError\nend"
   ensure_raised_before_write:
     kind: raise
+    issues: { "*": 3106 }
     template: "I\nbegin\nbegin\nInteger('x')\nW\nensure\nR\nend\nrescue ArgumentError\nend"
   retry:
     kind: back
+    issues: { cvar: 1283, global: 1283, slot_op: 3107, "*": 3789 }
     template: "I\nn = 0\nbegin\nR\nW\nn += 1\nraise ArgumentError if n < 2\nrescue ArgumentError\nretry\nend"
   while:
     kind: back
+    issues: { global: 1464, "*": 3789 }
     template: "I\ni = 0\nwhile i < 2\nR\nW\ni += 1\nend"
   until:
     kind: back
+    issues: { global: 1464, "*": 3789 }
     template: "I\ni = 0\nuntil i > 1\nR\nW\ni += 1\nend"
   begin_end_while:
     kind: back
+    issues: { global: 1464, "*": 3789 }
     template: "I\ni = 0\nbegin\nR\nW\ni += 1\nend while i < 2"
   for:
     kind: back
+    issues: { "*": 3343 }
     template: "I\nfor _i in [1, 2]\nR\nW\nend"
   loop_do:
     kind: back
+    issues: { "*": 2925 }
     template: "I\ni = 0\nloop do\nR\nW\ni += 1\nbreak if i > 1\nend"
   each_reentry:
     kind: back
+    issues: { cvar: 3122, "*": 3789 }
     template: "I\n[1, 2].each do\nR\nW\nend"
   times_reentry:
     kind: back
+    issues: { cvar: 3122, "*": 3789 }
     template: "I\n2.times do\nR\nW\nend"
   each_exit:
     kind: exit
+    issues: { cvar: 3122, chain: 2923, global: 3794 }
     template: "I\n[1, 2].each do\nW\nend\nR"
   each_exit_break:
     kind: exit
+    issues: { cvar: 3122, chain: 2923, global: 3794 }
     template: "I\n[1, 2].each do\nif t\nW\nbreak\nend\nend\nR"
   while_exit_break:
     kind: exit
@@ -246,7 +268,7 @@ rows:
   - { id: each_exit/ivar, state: sound, dump: "\"a\" | 2" }
   - { id: each_exit/ivar_set, state: sound, dump: "\"a\" | 2" }
   - { id: each_exit/cvar, state: stale(#3122), dump: "\"a\"" }
-  - { id: each_exit/global, state: stale(#3789), dump: "\"a\"" }
+  - { id: each_exit/global, state: stale(#3794), dump: "\"a\"" }
   - { id: each_exit/slot, state: withheld(unknown-store-floor), dump: "2 | Dynamic[top] | String" }
   - { id: each_exit/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
   - { id: each_exit/chain, state: stale(#2923), dump: "String" }
@@ -254,7 +276,7 @@ rows:
   - { id: each_exit_break/ivar, state: sound, dump: "\"a\" | 2" }
   - { id: each_exit_break/ivar_set, state: sound, dump: "\"a\" | 2" }
   - { id: each_exit_break/cvar, state: stale(#3122), dump: "\"a\"" }
-  - { id: each_exit_break/global, state: stale(#3789), dump: "\"a\"" }
+  - { id: each_exit_break/global, state: stale(#3794), dump: "\"a\"" }
   - { id: each_exit_break/slot, state: withheld(unknown-store-floor), dump: "2 | Dynamic[top] | String" }
   - { id: each_exit_break/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
   - { id: each_exit_break/chain, state: stale(#2923), dump: "String" }

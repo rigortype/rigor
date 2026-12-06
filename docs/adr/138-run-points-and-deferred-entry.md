@@ -185,8 +185,8 @@ added by the `runs:` slice.
 
 | | Invariant | Gate |
 |---|---|---|
-| G1 | Every node class is classified. | A spec enumerates `Prism::Node`'s subclasses against WD1's table; an unlisted class fails. |
-| G2 | Every flow table has a policy. | Each of `Scope`'s flow tables carries a row: keep, restore, floor or reset at a run point and at a deferred entry, with a reason. A table without a row fails. |
+| G1 | Every node class is classified. | A spec enumerates `Prism::Node`'s subclasses against WD1's table; an unlisted class fails. Amended 2026-12-06: WD1's classification is a column of ADR-139's node table (`Inference::ControlFlowEdges`), one enumeration (§ Amendment 2026-12-06). |
+| G2 | Every flow table has a policy. | Each of `Scope`'s flow tables carries a row: keep, restore, floor or reset at a run point and at a deferred entry, with a reason. A table without a row fails. Amended 2026-12-06: the rows are ADR-139's `Scope::FieldPolicy::ROWS`, to which this gate adds its columns (§ Amendment 2026-12-06). |
 | G3 | A non-escaping row survives CRuby. | A timing oracle runs each catalogue row under CRuby and asserts its block ran before the call returned. It would have caught #3752 and #1311. |
 | G4 | The family's answers are pinned before they move. | The run-point matrix (`spec/integration/run_point_matrix_spec.rb`): fact class by spelling, closure shapes and positive controls, each run under CRuby and the engine; a wrong answer is `stale(#N)`, a control must report. |
 | G5 | A move changes nothing; a behaviour slice changes only what it names. | `tool/engine_diag_diff.rb` over the survey corpus and `lib`, and the allocation A/B, per slice (ADR-135 I10). |
@@ -272,3 +272,10 @@ rows).
   ADR-101's optimistic mark, as ADR-135 WD12 says.
 - **[ADR-56](56-block-captured-local-mutation.md)** — its floor of a capture in the frame stands; WD3 item 3
   applies a floor inside the body as well.
+
+## Amendment 2026-12-06 — G1 and G2 share ADR-139's tables
+
+ADR-139 landed its node table and field-row table first (its slice E0, #3789). G1's run-point classification is a
+column of `Inference::ControlFlowEdges` (`lib/rigor/inference/control_flow_edges.rb`), and G2's keep, restore, floor
+and reset columns are added to `Scope::FieldPolicy::ROWS` (`lib/rigor/scope/field_policy.rb`), rather than each ADR
+keeping a table of its own. R3 adds the columns and extends the two specs that check the tables are total.

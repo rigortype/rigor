@@ -2,9 +2,10 @@
 
 module Rigor
   module Inference
-    # ADR-139 gate EG2 (#3789): every Prism node class is straight-line or names the control-flow edges it owns.
-    # `spec/rigor/inference/control_flow_edges_spec.rb` fails a node class in neither table and a name in both or in
-    # neither Prism nor the tables, so a new Prism node cannot reach the evaluator without a classification. ADR-138 G1
+    # ADR-139 gate EG2 (#3789): every Prism node class is straight-line, unevaluated, or names the control-flow edges it
+    # owns.
+    # `spec/rigor/inference/control_flow_edges_spec.rb` fails a node class in no table, a class in two, and a name
+    # Prism does not define, so a new Prism node cannot reach the evaluator without a classification. ADR-138 G1
     # classifies the same node classes for run points; the two tables are one enumeration.
     #
     # The edge classes (ADR-139 § "Edges and their sources"):
@@ -14,7 +15,8 @@ module Rigor
     #   re-enters.
     # - `exit` — the scope after a loop or a block call.
     # - `arm` — the entry of the next `when` or `in` clause, after the previous one's condition failed.
-    # - `join` — a merge of arms: a conditional, a short-circuit, a conditional write.
+    # - `join` — a forward merge of arms under `Scope#join`: a conditional, a short-circuit, a conditional or
+    #   safe-navigation write, a parameter default.
     # - `jump` — a scope handed to a sink another edge reads (`break`, `next`, `return`).
     # - `deferred` — a body that runs later (ADR-138 WD3).
     # - `frame` — a body evaluated in a frame of its own, which no edge of the enclosing body enters.
@@ -33,6 +35,7 @@ module Rigor
         MatchPredicateNode: %i[join],
         CallNode: %i[join], # safe navigation skips the arguments; a block's edges are BlockNode's
         CallAndWriteNode: %i[join],
+        CallOperatorWriteNode: %i[join], # `recv&.m += v` skips the operand when `recv` is nil
         CallOrWriteNode: %i[join],
         IndexAndWriteNode: %i[join],
         IndexOrWriteNode: %i[join],
@@ -48,6 +51,8 @@ module Rigor
         ConstantOrWriteNode: %i[join],
         ConstantPathAndWriteNode: %i[join],
         ConstantPathOrWriteNode: %i[join],
+        OptionalParameterNode: %i[join], # the default runs only when the argument is omitted
+        OptionalKeywordParameterNode: %i[join],
         CaseNode: %i[arm join],
         CaseMatchNode: %i[arm join],
         BeginNode: %i[join], # the merge past the body, its `else` and its rescue clauses
@@ -79,10 +84,10 @@ module Rigor
       STRAIGHT_NODES = %i[
         AliasGlobalVariableNode AliasMethodNode AlternationPatternNode ArgumentsNode ArrayNode ArrayPatternNode
         AssocNode AssocSplatNode BackReferenceReadNode BlockArgumentNode BlockLocalVariableNode BlockParameterNode
-        BlockParametersNode CallOperatorWriteNode CallTargetNode CapturePatternNode ClassVariableOperatorWriteNode
+        BlockParametersNode CallTargetNode CapturePatternNode ClassVariableOperatorWriteNode
         ClassVariableReadNode ClassVariableTargetNode ClassVariableWriteNode ConstantOperatorWriteNode ConstantPathNode
         ConstantPathOperatorWriteNode ConstantPathTargetNode ConstantPathWriteNode ConstantReadNode ConstantTargetNode
-        ConstantWriteNode DefinedNode ElseNode EmbeddedStatementsNode EmbeddedVariableNode FalseNode FindPatternNode
+        ConstantWriteNode ElseNode EmbeddedStatementsNode EmbeddedVariableNode FalseNode FindPatternNode
         FloatNode ForwardingArgumentsNode ForwardingParameterNode ForwardingSuperNode GlobalVariableOperatorWriteNode
         GlobalVariableReadNode GlobalVariableTargetNode GlobalVariableWriteNode HashNode HashPatternNode ImaginaryNode
         ImplicitNode ImplicitRestNode InNode IndexOperatorWriteNode IndexTargetNode InstanceVariableOperatorWriteNode
@@ -91,12 +96,16 @@ module Rigor
         InterpolatedXStringNode ItLocalVariableReadNode ItParametersNode KeywordHashNode KeywordRestParameterNode
         LocalVariableOperatorWriteNode LocalVariableReadNode LocalVariableTargetNode LocalVariableWriteNode
         MatchLastLineNode MatchRequiredNode MatchWriteNode MissingNode MultiTargetNode MultiWriteNode NilNode
-        NoKeywordsParameterNode NumberedParametersNode NumberedReferenceReadNode OptionalKeywordParameterNode
-        OptionalParameterNode ParametersNode ParenthesesNode PinnedExpressionNode PinnedVariableNode RangeNode
+        NoKeywordsParameterNode NumberedParametersNode NumberedReferenceReadNode ParametersNode ParenthesesNode
+        PinnedExpressionNode PinnedVariableNode RangeNode
         RationalNode RegularExpressionNode RequiredKeywordParameterNode RequiredParameterNode RestParameterNode SelfNode
         ShareableConstantNode SourceEncodingNode SourceFileNode SourceLineNode SplatNode StatementsNode StringNode
         SuperNode SymbolNode TrueNode UndefNode WhenNode XStringNode YieldNode
       ].freeze
+
+      # Node classes whose operand never runs, so it is neither straight-line nor an edge: `defined?(x)` reads what
+      # its operand would resolve to without evaluating it.
+      UNEVALUATED_NODES = %i[DefinedNode].freeze
     end
   end
 end

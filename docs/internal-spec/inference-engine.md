@@ -572,7 +572,7 @@ The tables the edges read, and the gates on them:
   row fails `spec/rigor/scope/field_policy_spec.rb`. [ADR-138](../adr/138-run-points-and-deferred-entry.md) G2 adds
   its run-point columns to the same rows.
 - `Inference::ControlFlowEdges` (`lib/rigor/inference/control_flow_edges.rb`) classifies every Prism node class as
-  straight-line or names the edges it owns. An unclassified class fails
+  straight-line, unevaluated (`defined?`), or by the edges it owns. An unclassified class fails
   `spec/rigor/inference/control_flow_edges_spec.rb`.
 - The edge matrix (`spec/integration/edge_matrix_spec.rb`, rows in `spec/fixtures/oracle_rows/edge_matrix.yml`) runs
   every (edge, storage spelling) pair under CRuby and the engine. A wrong answer is pinned `stale(#N)`; the slice

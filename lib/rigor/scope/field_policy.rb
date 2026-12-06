@@ -11,9 +11,11 @@ module Rigor
     # - `binding` — a variable table. Fail-closed is `:dynamic_top`: a binding the edge cannot prove floors to
     #   `Dynamic[top]`.
     # - `fact` — a narrowing or a grant that licenses a precise answer. Fail-closed is `:absent`: the fact is dropped.
-    # - `mark` — a mark that withholds or allows a finding. Fail-closed is `:own_join`: the field's own rule in
+    # - `mark` — a mark or record set that joins in a direction of its own: a union-joined one withholds a finding
+    #   or floors a carrier, an intersection-joined one grants. Fail-closed is `:own_join`: the field's own rule in
     #   {Scope#join}, folded over the edge's sources; a mark on a floored binding goes with it.
-    # - `frame` — a property of the body, stamped at its entry. Fail-closed is `:entry`: the entry's value.
+    # - `frame` — a property of the body, stamped at its entry or narrowed from it. Fail-closed is `:entry`: the
+    #   entry's value, which every source of an edge inside the body is dominated by.
     # - `side_table` — a per-node record shared by reference, not flow state. Fail-closed is `:shared`.
     # - `environment` — the run's environment and discovery tables. Fail-closed is `:entry`.
     #
@@ -39,7 +41,6 @@ module Rigor
         method_chain_narrowings: { class: :fact, fail_closed: :absent },
         constant_narrowings: { class: :fact, fail_closed: :absent },
         bot_guard_classes: { class: :fact, fail_closed: :absent },
-        construction_facts: { class: :fact, fail_closed: :absent },
         struct_fold_safe_locals: { class: :fact, fail_closed: :absent },
         declaration_sourced: { class: :mark, fail_closed: :own_join },
         published_constant_sourced: { class: :mark, fail_closed: :own_join },
@@ -49,6 +50,12 @@ module Rigor
         local_origins: { class: :mark, fail_closed: :own_join },
         ivar_origins: { class: :mark, fail_closed: :own_join },
         guard_records: { class: :mark, fail_closed: :own_join },
+        # A fact set that mostly intersects, but whose `:grown` member joins by union and floors the carrier
+        # (`Scope#join_fact_sets`). Dropping the set would drop a floor, so it follows its own join, as the
+        # declaration-sourced mark does.
+        construction_facts: { class: :mark, fail_closed: :own_join },
+        # Narrowing rewrites `self_type` in flow (`Scope#with_self_type`). The entry's is sound because the entry
+        # dominates every source of an edge inside one body and `self` never rebinds there.
         self_type: { class: :frame, fail_closed: :entry },
         source_path: { class: :frame, fail_closed: :entry },
         lexical_nesting: { class: :frame, fail_closed: :entry },

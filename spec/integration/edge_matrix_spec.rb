@@ -9,8 +9,9 @@ require_relative "../support/edge_matrix"
 # `dump_type` on the near side. Every cell runs under CRuby 4.0 and under the engine (spec/support/edge_matrix.rb),
 # and its state is computed, then compared with the pin (H-F0, spec/support/oracle_rows.rb):
 #
-# - `stale(#N)`: a value Ruby saw at the read is outside the type the engine printed. #N is the issue in #3789's
-#   Covers list that tracks the mechanism, or #3789 itself where none narrower does; the slice that fixes it repins.
+# - `stale(#N)`: a value Ruby saw at the read is outside the type the engine printed. #N is the issue the edge names
+#   for the column: one in #3789's Covers list, one filed from this matrix, or #3789 itself where none narrower
+#   does. The slice that fixes it repins.
 # - `withheld(rule)`: the type admits every value only through a gradual part, which the named rule put there.
 # - `sound`: the type admits every value without one.
 #
@@ -50,15 +51,32 @@ RSpec.describe "the edge matrix (ADR-139 E0)", type: :runner do
       expect(rows.map { |row| row["id"] }).to eq(product)
     end
 
-    it "names an edge class of ADR-139 for every edge" do
-      expect(EdgeMatrix.edges.values.map { |edge| edge.fetch("kind") }.uniq - %w[control raise join back exit])
-        .to eq([])
+    it "names an edge class of ADR-139, or the control row, for every edge" do
+      kinds = EdgeMatrix.edges.values.map { |edge| edge.fetch("kind") }.uniq
+      expect(kinds - ["control"] - %w[raise join back exit]).to eq([])
+      expect(kinds).to include("control")
     end
 
-    # A pin names the issue that tracks its mechanism: one #3789 covers, or the umbrella where none narrower does.
-    it "pins every stale cell to an issue #3789 covers" do
-      stale = rows.filter_map { |row| row["parsed_state"].issue }.uniq
-      expect(stale - EdgeMatrix.harness.fetch("covers") - [3789]).to eq([])
+    # Each edge says which issue a stale cell of each column cites, so a pin cannot drift to an issue that tracks
+    # another mechanism (`while/cvar` pinned to #1464, the global one, fails here).
+    it "pins every stale cell to the issue its edge names for its column" do
+      wrong = rows.filter_map do |row|
+        issue = row["parsed_state"].issue
+        next if issue.nil?
+
+        edge, storage = row["id"].split("/")
+        map = EdgeMatrix.edges.fetch(edge).fetch("issues", {})
+        named = map.fetch(storage, map["*"])
+        "#{row['id']} cites ##{issue}; its edge names #{named.inspect}" unless named == issue
+      end
+      expect(wrong).to eq([])
+    end
+
+    # An edge's issues are #3789's Covers, an issue filed from this matrix, or the umbrella itself.
+    it "names only issues #3789 covers, filed ones, or #3789" do
+      named = EdgeMatrix.edges.values.flat_map { |edge| edge.fetch("issues", {}).values }.uniq
+      allowed = EdgeMatrix.harness.fetch("covers") + EdgeMatrix.harness.fetch("filed") + [3789]
+      expect(named - allowed).to eq([])
     end
 
     # The controls must between them answer each column precisely, or a column could pass on an answer no engine

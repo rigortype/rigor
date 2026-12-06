@@ -45,11 +45,14 @@ The rules:
 - **R1.** An edge target is computed from its sources over every field of `Scope`, the field's class deciding how
   (WD1). The entry is only one source.
 - **R2. Raise edges (rescue, rescue modifier, ensure) are identity or floor.** A binding survives only when every
-  reached source holds the identical object; otherwise it is `Dynamic[top]`. A fact survives on the same identity
-  test; otherwise it is dropped. A mark follows its own join rule (#3773's launder table).
+  reached source holds the identical object; otherwise it is `Dynamic[top]`. A name bound in only some sources is
+  `Dynamic[top]` too, never unbound and never `nil`. A fact survives on the same identity test; otherwise it is
+  dropped. A mark follows its own rule in `Scope#join`, folded over the sources; #3773's launder table supersedes
+  that rule for the marks it lists when it lands. The sources are the pre-scopes of the may-raise points (WD3).
 - **R3. Back and exit edges are propose and check.** The existing fixpoints and overlays stay as proposers. One
   `closed?(target, sources)` over every field floors whatever the proposal does not cover. `BodyFixpoint` widens
-  before its last pass, which makes that pass the check at the same pass count (#1220).
+  before its last pass, which makes that pass the check at the same pass count (#1220). Arm and join edges are
+  forward merges under `Scope#join`'s existing rules, and `closed?` applies to them too.
 - **R4. Gates** (§ Gates): a field-row table, a node-class edge table, the generated edge matrix, a spec-mode audit,
   a ratchet that keeps name lists out, and the diagnostic, typing-census and allocation A/B on every slice.
 
@@ -62,11 +65,16 @@ rows rather than keeping a second table.
 | Class | Fields | Fail-closed at an edge |
 |---|---|---|
 | binding | `locals`, `ivars`, `cvars`, `globals` | `Dynamic[top]` |
-| fact | `fact_store`, `indexed_narrowings`, `method_chain_narrowings`, `constant_narrowings`, `bot_guard_classes`, `construction_facts`, `struct_fold_safe_locals` | absent |
-| mark | `declaration_sourced`, `published_constant_sourced`, `repeated_or_writes`, `optimistic_locals`, `optimistic_ivars`, `local_origins`, `ivar_origins`, `guard_records` | the field's own `Scope#join` rule, folded over the sources |
+| fact | `fact_store`, `indexed_narrowings`, `method_chain_narrowings`, `constant_narrowings`, `bot_guard_classes`, `struct_fold_safe_locals` | absent |
+| mark | `declaration_sourced`, `published_constant_sourced`, `repeated_or_writes`, `optimistic_locals`, `optimistic_ivars`, `local_origins`, `ivar_origins`, `guard_records`, `construction_facts` | the field's own `Scope#join` rule, folded over the sources |
 | frame | `self_type`, `source_path`, `lexical_nesting`, `singleton_class_body`, `opaque_block_self`, `block_self_unknown`, `match_frame`, `declared_refinements` | the entry's |
 | side table | `dynamic_origins`, `void_origins`, `plugin_typed_calls`, `optimistic_origins` | shared by reference |
 | environment | `environment`, `discovery` | the entry's |
+
+`construction_facts` is a mark, not a fact: its sets intersect, but their `:grown` member joins by union and floors
+the carrier (`Scope#join_fact_sets`), so dropping the set would drop a floor. `self_type` is rewritten in flow by
+narrowing (`Scope#with_self_type`); the entry's value is sound for it only because the entry dominates every source
+of an edge inside one body and `self` never rebinds there.
 
 Folding a mark's own join is what drops a withhold mark the entry holds and a pass exit does not (#3778, #2928):
 both edges compare types only today.
@@ -84,26 +92,64 @@ cannot reach the clause.
 
 A *cover* rule (keep the widest source when it covers the rest) is a later slice, measured on its own.
 
-### WD3 — Raise sources are pre-scopes
+### WD3 — Raise sources are pre-scopes of may-raise points
 
-A raise source is the scope a may-raise point *starts* from, not the scope after it. In `r = nil; begin; r =
-work(s); rescue; r; end` the raise happens before the write, so the post-scope of `r = work(s)` is a scope no raise
-leaves. Recording post-scopes is why #1837 fell back to `Dynamic`. With identity-or-floor, extra sources only lose
-precision, so every statement's pre-scope plus the entry is sound before ADR-138's run-point predicate lands; that
-predicate later removes sources, as precision.
+A raise source is the scope a may-raise *point* starts from, at sub-expression granularity, not the scope after it.
+In `r = nil; begin; r = work(s); rescue; r; end` the raise happens before the write, so the post-scope of `r =
+work(s)` is a scope no raise leaves. Recording post-scopes is why #1837 fell back to `Dynamic`.
+
+A statement's pre-scope is not enough either: a statement can write before its own may-raise point. In `x = nil;
+begin; work(x = "s", Integer(s)); rescue ArgumentError; x.upcase; end` the raise in `Integer(s)` starts after `x =
+"s"`, so a source set of statement pre-scopes would keep `nil` and report. Master reads `Dynamic[top]` there, and E2
+must not regress it. So until the recorder reaches sub-expression granularity, a statement that writes before a
+may-raise point inside it floors each name it writes, to that field's fail-closed value (WD1), in the source it
+contributes. With identity-or-floor, extra sources only lose precision, so this is sound before ADR-138's run-point
+predicate lands; that predicate later removes sources, as precision.
 
 ### WD4 — `Kernel#loop` has a back edge
 
 `loop do … end` runs its block again, so it gets a back edge like any repeating block the engine reads as
-immediate. Today a capture it rebinds keeps its call-site binding (`block_call_timing.rb`). A block of unknown timing
-stays with ADR-138 WD3 and WD5.
+immediate. Today a capture it rebinds keeps its call-site binding (`block_call_timing.rb`). Its exit sources are each
+`break` site's scope, and, because `loop` rescues `StopIteration`, the raise sources of every may-raise point in the
+body (WD3), under R2. A block of unknown timing stays with ADR-138 WD3 and WD5.
+
+## Edges and their sources
+
+`Inference::ControlFlowEdges` (`lib/rigor/inference/control_flow_edges.rb`) gives every Prism node class the edges
+it owns, in these kinds:
+
+| Kind | Target | Sources | Rule |
+|---|---|---|---|
+| raise | a rescue or rescue-modifier clause entry; an ensure clause entry on the raise path | the body's entry and the pre-scope of every may-raise point the body's frame evaluates (WD3), nested loop passes and terminating branches included; for ensure, also those of each rescue clause and the `else` | R2 |
+| back | a loop body entry; a repeating immediate block body (WD4); the body `retry` or `redo` re-enters | the entry, each exit of the body evaluated from the target (fall-through and each `next`), each `retry` scope | R3 |
+| exit | the scope after a loop or a block call | the zero-iteration scope where one exists, the exits of the final pass, each `break` scope | R3 |
+| arm | the next `when` or `in` clause | the scope the previous clause's condition left on its failing edge | forward merge under `Scope#join`; `closed?` applies |
+| join | after `if`, `case`, `&&`/`\|\|`, a conditional or safe-navigation write, a parameter default, the merge past a `begin` | each arm's exit | forward merge under `Scope#join`; `closed?` applies |
+| jump | none of its own: `break`, `next` and `return` hand their scope to the sink an exit, back or return edge reads | | |
+| deferred | a body that runs later | ADR-138 WD3 | ADR-138 |
+| frame | a `def`, class, module or program body | none from the enclosing body | its own entry |
+
+Ensure runs on two paths. On normal completion its entry is the body's exit scope (after the `else` or a rescue
+clause), and the scope past it is that exit plus the clause's effects. On the raise path its entry is the R2 target
+over the raise sources above, and the exception continues after it.
+
+What *covers* means for each field class, used by `closed?` and by the identity test's alternative in a later cover
+slice:
+
+| Class | A target entry covers the sources' entries when |
+|---|---|
+| binding | the target accepts every source's value (`retry_binding_accepted?` as it stands: a source carrying `Dynamic` is covered only by a target with a `Dynamic` member) |
+| fact | it is present only if present, the same, in every source |
+| mark | it is what the mark's own join gives over the sources: a union-joined mark is held if any source holds it, an intersection-joined one only if all do |
+| frame | it is the entry's, which dominates every source |
+| side table, environment | shared by reference; always |
 
 ## Gates
 
 | | Invariant | Gate |
 |---|---|---|
 | EG1 | Every `Scope` field has a row (WD1). | `spec/rigor/scope/field_policy_spec.rb` compares the rows with `Scope#initialize`'s parameters; a field without a row fails. From E1 the check also runs when `scope.rb` loads. |
-| EG2 | Every Prism node class is straight-line or names its edges. | `Inference::ControlFlowEdges` (`lib/rigor/inference/control_flow_edges.rb`) and `spec/rigor/inference/control_flow_edges_spec.rb`. ADR-138 G1 classifies the same node classes for run points; one enumeration. |
+| EG2 | Every Prism node class is straight-line, unevaluated (`defined?`), or names its edges. | `Inference::ControlFlowEdges` (`lib/rigor/inference/control_flow_edges.rb`) and `spec/rigor/inference/control_flow_edges_spec.rb`. ADR-138 G1 classifies the same node classes for run points; one enumeration. |
 | EG3 | Every (edge, storage) cell is judged against CRuby. | `spec/integration/edge_matrix_spec.rb`: the cells are the cross product of two lists in `spec/fixtures/oracle_rows/edge_matrix.yml`, so a new storage spelling is a column and a new construct a row. A stale cell is pinned `stale(#N)`; a cell whose state or answer moves fails until it is repinned. The control rows must answer every column precisely. |
 | EG4 | The fast path equals the definition. | A spec-mode audit: each edge site recomputes its target by the definitional fold over its sources and compares. |
 | EG5 | No name list returns. | A ratchet on the write-scan constants this ADR retires. |
@@ -117,8 +163,8 @@ to E7 go.
 | Slice | Content |
 |---|---|
 | E0 | This ADR; the field-row table (EG1) and the node-class edge table (EG2), with no reader; the edge matrix pinned at today's answers (EG3) |
-| E1 | The raise-point recorder: the pre-scope of each may-raise point, operand writes, immediate block bodies |
-| E2 | Rescue and rescue modifier under R2; `ClauseWidening` and `clause_fact_scope` deleted |
+| E1 | The raise-point recorder: the pre-scope of each may-raise point, operand writes (floored per WD3 until the recorder is finer than a statement), immediate block bodies |
+| E2 | Rescue and rescue modifier under R2; `ClauseWidening` and `clause_fact_scope` deleted. WD3's `work(x = "s", Integer(s))` example is a must-not-regress fixture: the clause reads `x` as `Dynamic[top]`, as master does |
 | E3 | Ensure under R2 |
 | E4 | `closed?`; `while`/`until` under R3, with pass counts measured |
 | E5 | `for`, `loop do` |

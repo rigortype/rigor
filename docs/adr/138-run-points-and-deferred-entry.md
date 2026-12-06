@@ -203,19 +203,19 @@ One pull request per slice; all are tracked in #3779.
 
 Measured on the prototype, with baselines removed (11 survey targets, 4,881 diagnostics):
 
-- 0 rows added by any arm set. Under the recommended set: `lib` 1 to 1, Redmine 1,855 to 1,855, yard 101 to 96.
+- 0 rows added, by the strongest arm set and by the recommended one. Under the recommended set: `lib` 1 to 1, Redmine 1,855 to 1,855, yard 101 to 96.
   The yard rows are statement-granularity artefacts and are not counted as wins.
 - Redmine typing census: 4,499 pairs, 0 lost, 0 gained.
 - Wall time, single runs at load 8 to 11: 187.8 s to 193.2 s over the eleven targets. Each slice repeats this
   under the A/B protocol (G5).
 
 Positive: the implicit-conversion gap in the binding spec closes for every subscriber at once; a new fact class
-subscribes by adding a record kind and a G2 row; three timing tables (`DEFERRED_BLOCK_CALLS`, the non-escaping
-catalogue, `DeferredMutation`'s local half) reduce to one.
+subscribes by adding a record kind and a G2 row; R9 deletes `DEFERRED_BLOCK_CALLS`, a third block-timing table,
+and the local half of `DeferredMutation`.
 
 Negative: a true positive is withheld where a closure runs before the later write (§ Limits); a content fact on
-a captured local is floored inside every deferred body, read-only captures included; the predicate types every
-operand of a statement that holds a guard record.
+a captured local is floored inside every deferred body, read-only captures included; the predicate is asked at
+more statements, at the wall-time cost above.
 
 Binding-spec text moves with each behaviour slice, not with this ADR: `control-flow-analysis.md` § "Fact
 stability and mutation" (the run point, the record kinds, the restore rule), § "Guards on globals and constants"

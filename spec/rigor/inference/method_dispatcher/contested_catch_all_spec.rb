@@ -25,6 +25,29 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
              | (Integer) -> :int
       end
 
+      class LateArm2
+        def m: (Integer) -> :int
+             | (Object) -> :obj
+             | (Float) -> :flt
+      end
+
+      class LateUntyped
+        def m: (Integer) -> :int
+             | (untyped) -> :any
+             | (Float) -> :flt
+      end
+
+      class LateBlock
+        def b: (Integer) { (Integer) -> void } -> void
+             | (Object) { (Integer) -> void } -> void
+             | (Float) { (String) -> void } -> void
+      end
+
+      class TakesAll
+        def m: (Numeric) -> :n
+             | (Object) -> :o
+      end
+
       class Src
         def num: () -> Numeric
       end
@@ -44,6 +67,10 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
         UArm.new.m(numeric) { |v| dump_type(v) }
         dump_type(NumArm.new.m(1) { |v| v.even? })
         dump_type(LateArm.new.m(numeric))
+        dump_type(LateArm2.new.m(numeric))
+        dump_type(LateUntyped.new.m(numeric))
+        LateBlock.new.b(numeric) { |v| dump_type(v) }
+        dump_type(TakesAll.new.m(1))
       end
     RUBY
   end
@@ -76,5 +103,20 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
   # An overload declared after the catch-all never shares its values: the catch-all shadows it.
   it "does not contest a catch-all with an overload declared after it" do
     expect(dumped(11)).to eq("dump_type: :obj")
+  end
+
+  # The trigger is an earlier overload; the join stops at the catch-all too. `(Float)` after `(Object)` or `(untyped)`
+  # is never reached, so neither its return nor its block parameter joins.
+  it "leaves an overload declared after the catch-all out of the join" do
+    expect(dumped(12)).to eq("dump_type: :int | :obj")
+    expect(dumped(13)).to eq("dump_type: :any | :int")
+    expect(dumped(14)).to eq("dump_type: Integer")
+  end
+
+  # An earlier overload that takes the whole argument does not contest: only a narrower parameter the argument
+  # overlaps does. Flip this when #1869: receiver affinity moves `(Object)` ahead of `(Numeric)`, so the call selects
+  # `(Object)` at all; once it selects `(Numeric)`, the answer is `:n`.
+  it "does not contest with an earlier overload that is not narrower than the argument" do
+    expect(dumped(15)).to eq("dump_type: :o")
   end
 end

@@ -38,9 +38,7 @@ module Rigor
       #   string / symbol / regexp).
       class AlwaysTruthyConditionCollector
         DEFENSIVE_PREDICATES = %i[nil? empty? zero? any? none? all? respond_to?].freeze
-        LOOP_OR_BLOCK_NODE_CLASSES = [
-          Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::BlockNode
-        ].freeze
+        LOOP_OR_BLOCK_NODE_CLASSES = RuleWalk::LOOP_OR_BLOCK_NODE_CLASSES
         LITERAL_PREDICATE_NODE_CLASSES = [
           Prism::TrueNode, Prism::FalseNode, Prism::NilNode,
           Prism::IntegerNode, Prism::FloatNode,

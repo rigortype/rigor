@@ -45,9 +45,7 @@ module Rigor
       # reported only when every class it names is at or below a class an earlier clause names ({ClauseCoverage}), so
       # `io = STDOUT; case io when IO … when StringIO` is quiet and `when IO … when File` still reports.
       class UnreachableClauseCollector
-        LOOP_OR_BLOCK_NODE_CLASSES = [
-          Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::BlockNode
-        ].freeze
+        LOOP_OR_BLOCK_NODE_CLASSES = RuleWalk::LOOP_OR_BLOCK_NODE_CLASSES
 
         # A trailing `else` whose body only re-raises / aborts is a deliberate defensive guard ("this should
         # be unreachable — shout if it ever isn't"), NOT dead code the author wants removed. Flagging it

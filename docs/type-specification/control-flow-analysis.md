@@ -495,6 +495,8 @@ Not covered: what implicit `self`, explicit `self` or a constant receiver holds 
 
 Closure-captured locals need explicit handling. When a block, proc, or lambda writes an outer local, Rigor MUST record a captured-local write effect. If the closure is invoked immediately and its body is available, Rigor applies the write at the call edge. If the closure escapes or may be invoked later, facts about locals it can write become unstable after the escape point and before any unknown invocation of that closure.
 
+The flow rules `flow.always-truthy-condition` and `flow.unreachable-clause` do not report a conditional inside a `while`, `until`, `for`, block or `->` lambda body: the body runs again, and a captured local keeps its mutations between runs, so a verdict folded from the facts at capture time can be false ([#3751](https://github.com/rigortype/rigor/issues/3751)). A conditional outside the lambda keeps its verdict. Typing a lambda body from facts that hold when it runs is a separate matter ([#3759](https://github.com/rigortype/rigor/issues/3759)).
+
 ### Block call timing
 
 Block and higher-order method calls SHOULD be modeled through call-timing and mutation effects instead of a blanket "yield invalidates everything" rule. Useful first categories are:

@@ -142,7 +142,6 @@ A **minor** bump is the only time the supported-range markers move. They move to
 - **`Gemfile`** — the `ruby` directive is a range mirroring the gemspec. If the gemspec range changed, update the directive to match. Keep it a range; never an exact patch.
 - **`Gemfile.lock`** — the `RUBY VERSION` block is held at the supported **floor**. Update it only if the floor moved. Hand-edit it; do **not** regenerate it from the running Ruby (see below).
 - **`.github/workflows/ci.yml`** — the `ruby:` matrix uses a minor series (`"4.0"`); `ruby/setup-ruby` resolves it to the latest patch automatically, so a *patch* bump needs no change. A *minor* bump updates the entry (`"4.0"` → `"4.1"`).
-- **`tool/surface_write_census/verbs.rb`** — the verb table is reviewed per minor (`REVIEWED_AT`). `spec/tool/surface_write_verbs_spec.rb` fails on a new minor and names each method the new Ruby added or dropped; classify each, then move `REVIEWED_AT` (ADR-137 WD2).
 
 ### `Gemfile.lock`'s `RUBY VERSION` is not regenerated per bump
 

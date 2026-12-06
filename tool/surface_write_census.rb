@@ -39,6 +39,9 @@
 #
 # - Constants resolve by suffix against the names the given project declares, not by Ruby's lookup.
 # - A local's writes are read without flow: one opaque write makes it `top`.
+# - The block parameter of a `tap` / `then` whose receiver has no bound is classed `bounded`, not `top`: its
+#   target reads `blockparam(tap/then:TOP(…))` and `Row#target_class` looks for `TOP` at the start. "Fails
+#   closed" does not hold for that one shape until slice S1 of #3774 replaces these classes.
 # - `--rows` prints the `top` rows only. `--json` writes every row.
 # - A `Top × Every` count is reported twice: as classified, and after dropping `include` / `prepend` / `extend`
 #   calls whose argument cannot be a module by its syntax (a string, a number, `X.new`), which are other

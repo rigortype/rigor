@@ -68,8 +68,8 @@ A surface write is `(target, side, kind, payload, site)`.
   A removal (`remove_method`, `undef_method`) and a visibility verb (`private`, `public`, `protected`,
   `private_class_method`, `public_class_method`, `module_function` with names) are `table` writes: each files
   or drops an entry on the receiver's own table, and `class S < B; private :foo; end` makes `S` the owner of
-  `foo`. A visibility row with a literal name contests that name for `:visibility`; one with a computed name
-  is `Every`, and one on a receiver the classifier cannot bound has target `Top`.
+  `foo`. A visibility row with a literal name contests that name for `:visibility` only (WD4); one with a
+  computed name is `Every`, and one on a receiver the classifier cannot bound has target `Top`.
 - **Payload**: `Names{…}`, `Closure(M)` (the names a module's closure defines), or `Every`.
 - **Site**: the file and position, for reporting.
 
@@ -118,7 +118,10 @@ external entry ahead of the answer" to "an open project entry ahead of the answe
 ### WD4 — Two tiers
 
 - **Contested**: the payload names `n`. Every question declines. The storage is ADR-119 WD1's `possible_*` and
-  `contested_*` members; no new decline path is added.
+  `contested_*` members; no new decline path is added. The one exception by question is a visibility row with a
+  literal name, which contests `n` for `:visibility` and for nothing else: on an inherited name the verb files
+  an entry on the receiver, but the body that entry dispatches to is the one already recorded, so `:definer`,
+  `:arity` and `:site` keep their answers.
 - **Open**: the payload is `Every`. The questions `:visibility`, `:arity`, `:override` and `:site` decline.
   `:definer` answers `Known`, flagged open, and its three consumers (`call_ladder/user_method.rb:147`,
   `statement_evaluator/pattern_bindings.rb:222`, `refined_dispatch/own_method.rb:503`) drop a result that is

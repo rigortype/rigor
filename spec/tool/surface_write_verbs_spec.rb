@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
 require "spec_helper"
-require_relative "../support/ruby_run"
+require "open3"
+require "rbconfig"
 require_relative "../../tool/surface_write_census"
 
 # ADR-137 WD2 — the verb table against the interpreter. The methods are listed by a child Ruby with RubyGems
 # off, because what this process holds on `Module`, `Class` and `Kernel` depends on what it has required
-# (`json` adds `Class#json_creatable?`, RubyGems adds `Kernel#gem`).
+# (`json` adds `Class#json_creatable?`, RubyGems adds `Kernel#gem`). The child's `RUBYOPT` and `RUBYLIB` are
+# cleared for the same reason: a `-r` there loads a library into the listing.
 RSpec.describe "tool/surface_write_census/verbs.rb" do
   let(:verbs) { SurfaceWriteCensus::Verbs }
   let(:listing) do
@@ -18,8 +20,11 @@ RSpec.describe "tool/surface_write_census/verbs.rb" do
     RUBY
   end
 
-  let(:interpreter) do
-    out, err, status = RubyRun.capture("--disable=gems", "-e", listing)
+  let(:interpreter) { list_methods }
+
+  def list_methods
+    clean = { "RUBYOPT" => nil, "RUBYLIB" => nil }
+    out, err, status = Open3.capture3(clean, RbConfig.ruby, "--disable=gems", "-e", listing, stdin_data: "")
     raise "the listing failed: #{err}" unless status.success?
 
     out.lines.to_h do |line|
@@ -45,6 +50,16 @@ RSpec.describe "tool/surface_write_census/verbs.rb" do
     it "classifies every method #{owner} holds, and none it does not hold" do
       expect(verbs.names(owner)).to match_array(methods_of(owner))
     end
+  end
+
+  it "lists the same methods whatever `RUBYOPT` the suite runs under" do
+    saved = ENV.fetch("RUBYOPT", nil)
+    ENV["RUBYOPT"] = "-rjson"
+
+    expect(list_methods).to eq(interpreter)
+    expect(verbs.names("Kernel")).to match_array(list_methods.fetch("Kernel").map(&:to_sym))
+  ensure
+    ENV["RUBYOPT"] = saved
   end
 
   it "puts each name in one class of the closed list" do

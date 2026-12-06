@@ -991,6 +991,10 @@ fix deletes its row.
 - *No resolver object, no per-overload `Match`.* The lookup memos are already declared slots keyed on
   discovery, environment and recording; an object would be one allocation per lookup or a second cache
   of the same key. Selection stays in `OverloadSelector`.
+
+  > **Partially superseded by [ADR-140](140-overload-selection-by-reach.md) (WD1, WD2).** Selection leaves
+  > `OverloadSelector`'s passes for ADR-140's overlap oracle and walk; arity and positional reading stay.
+
 - *`Resolved`.* A plain frozen class built with twelve keywords (one allocation per `new` on Ruby 4.0.5,
   where `Data.new` takes three). It has two builders. `for_return` is built after the return path's three
   member declines and its override exit, so a decline allocates nothing. `for_block` is built in the
@@ -1006,6 +1010,14 @@ fix deletes its row.
   starts with eighteen rows, seven of them drift or unclassified; a flagged single driver is therefore
   not the starting point. One driver is where the table may end once the drift rows are gone, as one
   more neutral slice outside #3487.
+
+  > **Partially superseded by [ADR-140](140-overload-selection-by-reach.md) (WD2).** Over selection only: one
+  > `Reached` value is computed per call before `for_return` and `for_block` diverge, and both consumers read it.
+  > The `RULES` rows about selection (`imprecise_argument`, `union_or_supertype_argument`,
+  > `no_overload_takes_call`, `keyword_trigger`, `keyword_fall_through`, `faceted_argument`, `splat`, and the drift
+  > half of `class_keyed_block_params`) are deleted, and parity becomes "equal" over selection. Every other row
+  > stands. That end is reached through ADR-140's slices, which change answers and run gate C with `--classify`,
+  > not as a neutral slice.
 - *The moves.* A value constant two modules read is copied into each (`RETURN_TYPE_UNWRAP_DEPTH`, an
   Integer, in M1). An identity sentinel is never copied: it has one owner and is read by qualified name
   (`NOT_DISTRIBUTED` is compared with `equal?`). Each move's report lists every constant its bodies read

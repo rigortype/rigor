@@ -354,14 +354,17 @@ plugins:
   `reader: builtin` works on `rbs` 4.1.0 and newer, and on an older `rbs` fails the plugin's load with a
   message naming the reason. The built-in reader declares nothing it cannot place correctly; what it drops, it
   reports as a `plugin.rbs-inline.source-rbs-annotation-not-honoured` notice:
-  - Grammar only the gem reads: `@rbs inherits`, `@rbs override`, `# @rbs module-self Foo` without the colon
+  - Grammar only the gem reads: `@rbs override`, `# @rbs module-self Foo` without the colon
     (the colon spelling `module-self: Foo` is read), an `# @rbs %a{…}` on its own line, a `#: T -- note`, and
     an `# @rbs @ivar: T` outside the class body.
-  - A file that uses `@rbs generic` or `@rbs!` is not read at all, because a type parameter or declaration
-    left out would break the whole class.
+  - A file that uses `@rbs generic`, `@rbs!` or `@rbs inherits` is not read at all, because a type parameter,
+    declaration or superclass left out would break or misstate the whole class.
   - `@extrbs` lines are not read yet.
   - Inside `class << self`, a `def` and an `attr_*` are declared on the class; an `include`, a constant, a
     nested class or a `def self.x` there, and anything inside `class << obj`, is dropped.
+  - A `def`, an `attr_*` or a mixin inside a block that runs with another `self` (`instance_eval`,
+    `instance_exec`, `class_eval` on a receiver other than `self`, `class_methods`, `refine`, `Class.new`) is
+    dropped; a nested `class` or constant there is still declared.
   - A trailing `#: T` on an endless `def` (`def x = 1 #: Integer`) is not read; write the type above the `def`.
   - `X = Data.define(…)` and `X = Struct.new(…)` are not declared (the gem synthesizes their classes), and a
     constant whose type is not written or a literal is not declared either.

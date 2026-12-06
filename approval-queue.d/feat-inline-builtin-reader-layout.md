@@ -24,6 +24,17 @@ The lane brief delegated the file layout, the class split and the notice wording
 - **The `@extrbs` presence check without the gem.** `ExtrbsComments.present?` needs the gem's parser.
   Without the gem, any normative `# @extrbs` line counts.
 - **`.rubocop.yml`.** Autocorrect rewrites `#:` to `# :`, which changes what the fixtures mean.
+- **Blocks that rebind `self`** (review round 1). Upstream declares a `def` inside `instance_eval`,
+  `class_methods` or `refine` on the enclosing class. Placing it (on the singleton, on `ClassMethods`, on a
+  refinement) needs the engine's receiver resolution; dropping it with a notice declares nothing wrong. The
+  call list follows the engine's `DeclarationWalk::Rules` and `AnonymousMetaClass::META_NEW_SELECTORS`, plus
+  `refine` and `class_methods`.
+- **`@rbs inherits`** (review round 1). Dropping the tag left `class Names < Array` without type
+  arguments, which fails the class build. Standing the file down as guard 5 does costs the file's other
+  annotations; keeping the code's superclass would declare a superclass the author overrode.
+- **A block's visibility.** Ruby shares a body's visibility with a block that runs at once (`each`) but
+  not with one that runs later (`included do`). Each block starts public and its sections end with it,
+  the reading that never makes a public method private.
 
 ## Decision
 
@@ -33,6 +44,9 @@ The lane brief delegated the file layout, the class split and the notice wording
 - **Conversion calls:** `protected` renders public, a single overload's annotation is hoisted, the
   `Data.define` notice is added, and any `# @extrbs` line counts when the gem is absent.
 - **`.rubocop.yml`:** the differential fixtures are excluded, like the existing fixture trees.
+- **Rebinding blocks:** their `def`, `attr_*` and mixins are dropped with a notice; a nested `class` or
+  constant there keeps its lexical owner. **`@rbs inherits`:** stands the file down. **Blocks:** start
+  public.
 - **Wording:** each notice names the line and the construct, and says to set `reader: rbs-inline`.
 
 ## To undo

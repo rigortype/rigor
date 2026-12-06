@@ -1,4 +1,4 @@
-# The ADR-141 differential gate adds an `absent` row class and compares facts with three stated folds
+# The ADR-141 differential gate adds an `absent` row class and compares facts with four stated folds
 
 - **PR:** [#3804](https://github.com/rigortype/rigor/pull/3804)
 - **Issue:** [#2542](https://github.com/rigortype/rigor/issues/2542)
@@ -24,13 +24,17 @@ On normalisation:
 
 - The parameter list of a `rigor:v1:inferred-signature` member is folded away, because the engine reads
   that member's arity from the `def` (`Source::ParameterEnvelope`).
-- `builtin_notice`'s subset admits a skeleton where the gem has a type.
-- It also admits fewer member annotations, and a class or module without the superclass arguments or
-  self-types the gem read.
+- `builtin_notice`'s subset admits a skeleton where the gem has a type, only at the same visibility.
+- It admits fewer member annotations (`%a{pure}`, an `@extrbs` refinement), never a missing
+  `rigor:v1:inferred-return` or `rigor:v1:inferred-signature`: a member without one would claim a type
+  the gem says was defaulted.
+- It admits a module without the self-types the gem read (`@rbs module-self Foo`), which is fewer
+  constraints. A class gets no superclass fold: a superclass left out is `Object`, a different claim,
+  so a file using `@rbs inherits` stands down instead.
 
 ## Decision
 
-Option 2, plus the three folds. Each fold is written in the spec header, and none lets a different
+Option 2, plus the four folds. Each fold is written in the spec header, and none lets a different
 type or kind through.
 
 ## To undo

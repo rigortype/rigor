@@ -789,3 +789,7 @@ type), the inline-only `Demo#only_inline` still binds, `sig/`'s
   same migration on different grounds: here the floor does not bind.
 - [`docs/notes/20260730-inline-rbs-parser-grammar-diff.md`](../notes/20260730-inline-rbs-parser-grammar-diff.md)
   — the measured grammar diff WD11 and WD12 rest on.
+
+## Amendment 2026-12-06 — the built-in parser becomes the default reader
+
+[ADR-141](141-builtin-inline-rbs-reader-default.md) supersedes WD11's choice of reader: `RBS::InlineParser` is the default and the `rbs-inline` gem is an explicit fallback (`reader: rbs-inline`). WD11's finding stands and is the reason for ADR-141 WD3: the built-in parser still misattributes `class << self` on rbs 4.2.0, so the converter repairs it rather than trusting it. One claim in WD11 did not reproduce: the misattribution gives a false negative and a lost declared type, not `call.undefined-method` false positives (see the 2026-12-06 prototype note).

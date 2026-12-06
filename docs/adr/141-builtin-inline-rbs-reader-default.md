@@ -1,0 +1,69 @@
+# ADR-141 — The built-in `RBS::InlineParser` is the default inline-RBS reader; the `rbs-inline` gem is the explicit fallback
+
+Status: **Proposed, 2026-12-06.**
+
+Tracked in: #2542.
+
+Grounding:
+- [`docs/notes/20261206-builtin-inline-reader-prototype.md`](../notes/20261206-builtin-inline-reader-prototype.md) — the prototype measurements behind WD2–WD4.
+- [`docs/notes/20260730-inline-rbs-parser-grammar-diff.md`](../notes/20260730-inline-rbs-parser-grammar-diff.md) — the grammar diff ADR-32 WD11 rests on, re-run on rbs 4.2.0.
+- A design consult with Claude Fable 5.2, and the maintainer's decision of 2026-12-06 that the built-in parser is the default and the gem is an explicit fallback.
+- ADR-49 archetype: deliberative. Stakes: high. It changes the reader behind a default-wired plugin ([ADR-93](93-default-rbs-inline-ingestion.md)), and the reader decides which annotations become declared types.
+
+## Context
+
+[ADR-32](32-rbs-inline-comment-ingestion.md) WD11 kept the `rbs-inline` gem as the reader because the built-in `RBS::InlineParser` was not a superset: it misattributes `class << self` and drops four constructs. [ADR-94](94-rbs-inline-reader-and-the-rbs-3x-floor.md) deferred the move on an rbs 3.x floor that WD11 later showed does not bind.
+
+The maintainer's position is that rbs 4.x is the standard toolchain, rbs 3.x is a compatibility tier, and the parser shipped inside `rbs` is the one to follow. `rbs-inline` is a gem upstream calls a prototype ([soutaro/rbs-inline#9](https://github.com/soutaro/rbs-inline/issues/9)); every repair Rigor makes to its output is a local patch ([#2548](https://github.com/rigortype/rigor/issues/2548)).
+
+The cost of following that position is in WD11 and unchanged on rbs 4.2.0: the built-in parser still declares an annotated `def` inside `class << self` as an instance method, with no diagnostic. That is a wrong fact in the environment, which [ADR-5](5-robustness-principle.md) ranks above a missed one.
+
+## Decision
+
+> **A reader may be the default only if every construct it cannot read correctly is dropped with a notice, never declared wrongly. The built-in parser becomes the default under that rule; the gem stays for the grammar the built-in lacks, chosen by configuration and never by a per-file guess.**
+
+## Working decisions
+
+**WD1 — Selection.** The plugin takes `config: { reader: builtin | rbs-inline }`. Unset, it resolves to `builtin` when `RBS::InlineParser` is defined and rbs is 4.1.0 or newer (4.1 is where `def self.` support and the non-ASCII offset fix landed). Otherwise it resolves to the gem when that resolves, silently, which is today's behaviour. `reader: builtin` on an older rbs is a configuration error; `reader: rbs-inline` without the gem promotes today's load-time `warn` to a run-level warning. The manifest schema has no enum type, so the plugin validates the value in `initialize`.
+
+**WD2 — The seam stays text.** `Synthesizer#call` keeps reading the file, parsing it with Prism and scrubbing bytes, then delegates to `Readers::Gem` (today's body, moved without a behaviour change) or `Readers::Builtin`. Both return the existing `nil | String | [:ok, text, notices] | [:error, message]`. `Readers::Builtin` runs `RBS::InlineParser`, converts its declarations to standard `RBS::AST::*` nodes, and renders them with `RBS::Writer`. No `RBS::Source::Ruby` hook is added: `DefMember#annotations` is a constant `[]` that `Environment#resolve_type_names` rebuilds, so the `rigor:v1:` provenance, refinement and `@extrbs` annotations would have nowhere to ride, and member consistency, the incremental digest, sig-gen and the environment cache all consume the text. The one engine change is that the per-file synthesizer cache key gains `RBS::VERSION`.
+
+**WD3 — Guards: no wrong fact reaches the environment.** The converter indexes each node's enclosing scope with Prism, and applies:
+1. `class << self`: the built-in has no singleton-class visitor, so everything inside is attributed to the enclosing class. A `def` is flipped to a singleton member, an `attr_*` to a singleton attribute; `include`, constants, nested classes, `def self.x` and `class << obj` are dropped, with a notice when an annotation was attached. Dropping the `def` instead loses its declared return. The guard stands down by itself if upstream starts emitting `:singleton`, and an unknown declaration class fails the file closed (ADR-32 WD6).
+2. A constant with no annotation is never emitted as `untyped`. Upstream types `X = Data.define(...)` as `X: untyped`, which blocks stubbing `X` as a type name.
+3. A doc-style parameter list upstream cannot represent (`def m((a, b), c)`, `def m(...)`) renders `(?) -> R`, never a wrong arity.
+4. A trailing `#: T` on an endless `def` is silently unread upstream, so it gets a notice.
+5. A file using `@rbs generic` or `@rbs!` is stood down whole: a leaked type parameter or alias name fails class builds.
+
+**WD4 — What the gem path provided, rebuilt.** Provenance (defaulted versus written `untyped`) is read off the AST instead of through `default_type`, and a bare `def` renders `(?) -> untyped` with both `rigor:v1:inferred-*` annotations. The presence gate (ADR-93 WD1) contributes a file when any member carries an annotation, any non-RDoc diagnostic exists, or `@extrbs` is present. `# rbs_inline: enabled/disabled` is two regexes copied from the gem. RDoc directives (`#:nodoc:`) need no source rewrite, because the built-in rejects them and leaves the method untyped; only their diagnostics are filtered out of the notices and the gate.
+
+**WD5 — Autowire and notices.** ADR-93's autowire condition becomes "the built-in is available, or the gem resolves", using the existing no-load probe; the old method name stays as a delegate. Grammar only the gem reads (`@rbs generic`, `@rbs!`, `@rbs inherits`, `@rbs override`, the space spelling of `module-self`, own-line `# @rbs %a{}`) is dropped with an ADR-32 WD12 notice that names `reader: rbs-inline`. When the gem is resolvable and any such grammar was dropped, the run also prints one info line with the counts.
+
+**WD6 — The gate.** A differential spec drives one fixture per construct from a table (the file count must equal the table), comparing normalized `(class, kind, member, type, visibility, rigor annotations)` tuples from both readers. Each row is `equal`, `builtin_notice` or `gem_defect`. Rows cover every WD3 guard, parameter shapes (post-required, splat then required, keywords, block, destructure, `...`), nested relative names, and the `@extrbs` rows ([#3792](https://github.com/rigortype/rigor/pull/3792): opt-in file, the same-slot ruling, a misplaced line). Guards 1–3 also carry a mutation pin that asserts the raw upstream parser's tuples differ from the guarded output, so the guard is proven live and flips when upstream fixes it. A tool, `tool/inline_reader_diff.rb`, diffs the survey projects at rbs bumps and release prep; it is not CI.
+
+**WD7 — Order.** The default flips in its own PR, last and revertible, after a survey run. The extraction of `Readers::Gem` waits for #3792 to land.
+
+## Rejected and deferred alternatives
+
+| Alternative | Why not |
+| --- | --- |
+| Stay on the gem (ADR-32 WD11) | Ties the default dialect to a prototype upstream is retiring; rejected by the maintainer's standard-toolchain position. |
+| Per-file automatic fallback to the gem | Removes the notice cost entirely, which is its strength, but a project's dialect would then depend on which constructs each file happens to use. The maintainer chose an explicit setting. Revisit if the notice volume in WD5 proves a real adoption cost. |
+| An `env.add_source(RBS::Source::Ruby)` hook | The annotation carrier and four text consumers it would bypass (WD2). |
+| Narrow the floor to rbs 4.x | ADR-79's range stands; the gem path keeps rbs 3.x working. |
+| Drop the `class << self` defs instead of repairing | Loses the declared return type (the repaired fixture keeps `Integer`). |
+
+## Consequences
+
+- Every project on rbs 4.1 or newer is now ingested, standalone installs included, which retires ADR-93 WD3's residual. A project auto-wired today (it has the gem) sees annotations in gem-only grammar change from honoured to a notice until it sets `reader: rbs-inline`.
+- On three survey projects with annotations, a prototype showed no new error or warning against the gem reader. The costs it showed are false negatives, failed class builds where WD3 guard 2 or 5 was missing, and notice volume.
+- The reader depends on `RBS::InlineParser`, which upstream still labels experimental, so WD3's fail-closed rule is load-bearing.
+- #3796 (post-required parameters dropped) does not reproduce on the built-in reader. The destructure and `(...)` cases are its sibling (WD3 guard 3).
+
+## Relationship to other ADRs
+
+- [ADR-32](32-rbs-inline-comment-ingestion.md) WD11 — amended: the built-in becomes the default under WD3.
+- [ADR-93](93-default-rbs-inline-ingestion.md) — WD2's autowire condition changes (WD5); WD1's gate is rebuilt (WD4); WD3's residual is retired.
+- [ADR-94](94-rbs-inline-reader-and-the-rbs-3x-floor.md) — its deferral trigger is met; the migration it described is this ADR.
+- [ADR-79](79-rbs-version-range-over-pinned-determinism.md) — the range this keeps.
+- [ADR-112](112-extrbs-comment-channel.md) — `@extrbs` needs its own reader on the built-in path (WD6 rows).

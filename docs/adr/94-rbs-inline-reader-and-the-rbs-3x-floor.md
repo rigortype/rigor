@@ -139,3 +139,7 @@ precision loss, which is the worse deal.
 - **ADR-93** — WD2/WD3 would be retired by the migration; both stay live while it is deferred.
 - **ADR-0** — the zero-dep stance that made `rbs-inline` a plugin. A reader inside `rbs` would
   satisfy it directly.
+
+## Amendment 2026-12-06 — the migration
+
+[ADR-141](141-builtin-inline-rbs-reader-default.md) carries out the migration this ADR deferred. WD3's trigger no longer applies: WD11 of ADR-32 showed the floor does not bind, and the maintainer has chosen to follow the rbs 4.x parser while keeping the gem as an explicit fallback for rbs 3.x.

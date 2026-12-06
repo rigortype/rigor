@@ -1,0 +1,111 @@
+# frozen_string_literal: true
+
+module Rigor
+  module Inference
+    # ADR-139 gate EG2 (#3789): every Prism node class is straight-line, unevaluated, or names the control-flow edges it
+    # owns.
+    # `spec/rigor/inference/control_flow_edges_spec.rb` fails a node class in no table, a class in two, and a name
+    # Prism does not define, so a new Prism node cannot reach the evaluator without a classification. ADR-138 G1
+    # classifies the same node classes for run points; the two tables are one enumeration.
+    #
+    # The edge classes (ADR-139 § "Edges and their sources"):
+    #
+    # - `raise` — a clause entered after its body raised from any point: rescue, rescue modifier, ensure.
+    # - `back` — the entry of a body that may run again: a loop, a repeating block, the body `retry` or `redo`
+    #   re-enters.
+    # - `exit` — the scope after a loop or a block call.
+    # - `arm` — the entry of the next `when` or `in` clause, after the previous one's condition failed.
+    # - `join` — a forward merge of arms under `Scope#join`: a conditional, a short-circuit, a conditional or
+    #   safe-navigation write, a parameter default.
+    # - `jump` — a scope handed to a sink another edge reads (`break`, `next`, `return`).
+    # - `deferred` — a body that runs later (ADR-138 WD3).
+    # - `frame` — a body evaluated in a frame of its own, which no edge of the enclosing body enters.
+    #
+    # Nothing reads the table yet; ADR-139's slices E1 onward route their edges through it.
+    module ControlFlowEdges
+      KINDS = %i[raise back exit arm join jump deferred frame].freeze
+
+      # Node class name => the edges a node of that class owns.
+      NODE_EDGES = {
+        AndNode: %i[join],
+        OrNode: %i[join],
+        IfNode: %i[join],
+        UnlessNode: %i[join],
+        FlipFlopNode: %i[join],
+        MatchPredicateNode: %i[join],
+        CallNode: %i[join], # safe navigation skips the arguments; a block's edges are BlockNode's
+        CallAndWriteNode: %i[join],
+        CallOperatorWriteNode: %i[join], # `recv&.m += v` skips the operand when `recv` is nil
+        CallOrWriteNode: %i[join],
+        IndexAndWriteNode: %i[join],
+        IndexOrWriteNode: %i[join],
+        LocalVariableAndWriteNode: %i[join],
+        LocalVariableOrWriteNode: %i[join],
+        InstanceVariableAndWriteNode: %i[join],
+        InstanceVariableOrWriteNode: %i[join],
+        ClassVariableAndWriteNode: %i[join],
+        ClassVariableOrWriteNode: %i[join],
+        GlobalVariableAndWriteNode: %i[join],
+        GlobalVariableOrWriteNode: %i[join],
+        ConstantAndWriteNode: %i[join],
+        ConstantOrWriteNode: %i[join],
+        ConstantPathAndWriteNode: %i[join],
+        ConstantPathOrWriteNode: %i[join],
+        OptionalParameterNode: %i[join], # the default runs only when the argument is omitted
+        OptionalKeywordParameterNode: %i[join],
+        CaseNode: %i[arm join],
+        CaseMatchNode: %i[arm join],
+        BeginNode: %i[join], # the merge past the body, its `else` and its rescue clauses
+        RescueNode: %i[raise],
+        RescueModifierNode: %i[raise join],
+        EnsureNode: %i[raise],
+        RetryNode: %i[back],
+        RedoNode: %i[back],
+        WhileNode: %i[back exit],
+        UntilNode: %i[back exit],
+        ForNode: %i[back exit],
+        BlockNode: %i[back exit deferred], # by the call's timing: immediate and repeating, after the call, or later
+        BreakNode: %i[jump],
+        NextNode: %i[jump],
+        ReturnNode: %i[jump],
+        LambdaNode: %i[deferred],
+        PostExecutionNode: %i[deferred],
+        ProgramNode: %i[frame],
+        PreExecutionNode: %i[frame],
+        DefNode: %i[frame],
+        ClassNode: %i[frame],
+        ModuleNode: %i[frame],
+        SingletonClassNode: %i[frame]
+      }.transform_values(&:freeze).freeze
+
+      # Node classes that own no edge: their parts run in order, or their owner names the edge (`ElseNode`,
+      # `WhenNode`, `InNode`). A node that may raise is still straight-line here: its raise is a source of the
+      # enclosing `raise` edge, not an edge of its own.
+      STRAIGHT_NODES = %i[
+        AliasGlobalVariableNode AliasMethodNode AlternationPatternNode ArgumentsNode ArrayNode ArrayPatternNode
+        AssocNode AssocSplatNode BackReferenceReadNode BlockArgumentNode BlockLocalVariableNode BlockParameterNode
+        BlockParametersNode CallTargetNode CapturePatternNode ClassVariableOperatorWriteNode
+        ClassVariableReadNode ClassVariableTargetNode ClassVariableWriteNode ConstantOperatorWriteNode ConstantPathNode
+        ConstantPathOperatorWriteNode ConstantPathTargetNode ConstantPathWriteNode ConstantReadNode ConstantTargetNode
+        ConstantWriteNode ElseNode EmbeddedStatementsNode EmbeddedVariableNode FalseNode FindPatternNode
+        FloatNode ForwardingArgumentsNode ForwardingParameterNode ForwardingSuperNode GlobalVariableOperatorWriteNode
+        GlobalVariableReadNode GlobalVariableTargetNode GlobalVariableWriteNode HashNode HashPatternNode ImaginaryNode
+        ImplicitNode ImplicitRestNode InNode IndexOperatorWriteNode IndexTargetNode InstanceVariableOperatorWriteNode
+        InstanceVariableReadNode InstanceVariableTargetNode InstanceVariableWriteNode IntegerNode
+        InterpolatedMatchLastLineNode InterpolatedRegularExpressionNode InterpolatedStringNode InterpolatedSymbolNode
+        InterpolatedXStringNode ItLocalVariableReadNode ItParametersNode KeywordHashNode KeywordRestParameterNode
+        LocalVariableOperatorWriteNode LocalVariableReadNode LocalVariableTargetNode LocalVariableWriteNode
+        MatchLastLineNode MatchRequiredNode MatchWriteNode MissingNode MultiTargetNode MultiWriteNode NilNode
+        NoKeywordsParameterNode NumberedParametersNode NumberedReferenceReadNode ParametersNode ParenthesesNode
+        PinnedExpressionNode PinnedVariableNode RangeNode
+        RationalNode RegularExpressionNode RequiredKeywordParameterNode RequiredParameterNode RestParameterNode SelfNode
+        ShareableConstantNode SourceEncodingNode SourceFileNode SourceLineNode SplatNode StatementsNode StringNode
+        SuperNode SymbolNode TrueNode UndefNode WhenNode XStringNode YieldNode
+      ].freeze
+
+      # Node classes whose operand never runs, so it is neither straight-line nor an edge: `defined?(x)` reads what
+      # its operand would resolve to without evaluating it.
+      UNEVALUATED_NODES = %i[DefinedNode].freeze
+    end
+  end
+end

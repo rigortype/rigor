@@ -7,7 +7,9 @@
 open_issues:
   601: "Aliasing optimism: mutation and escape evidence updates exactly one binding (umbrella)"
   1282: A lambda that rebinds a captured local is invisible after it is called
+  1283: Carry global and class-variable rebinds across the retry edge
   1298: Escaping-closure content floor drops the Array member of a mixed Array | Hash seed
+  1464: A global written in a loop body or a begin body is not joined into the next pass or the rescue clause
   2376: Callee mutation floor misses shrinking mutators, send(:[]=), and a lambda the callee calls
   2393: Element mutation widening misses ivar roots, readers outside ELEMENT_READERS, element-read iterator receivers
   2396: "Loop element mutation: block-local shadowing, each_slice/zip receivers, ivar index roots"
@@ -25,19 +27,27 @@ open_issues:
   2641: Callee census does not follow a part of the parameter handed to another method
   2642: Callee census misses Set adders through an alias
   2675: "Callee floor: a self-call captured in a callee's lambda is not followed"
+  2691: A rescue clause starts from the pre-begin narrowed scope, ignoring writes in the begin body
   2695: "Alias floor: a part floor applies the trigger's own mutator to the container"
   2700: "Alias floor: an argument kept by a call the scan does not count as keeping"
   2701: "Alias floor: a local copied from a method parameter a callee writes"
   2702: "Alias floor: a mutation by name leaves a non-local holder, Hash value or block parameter stale"
   2703: "Alias floor: a conversion or bound-method receiver is not traced to the local"
+  2806: A literal instance_variable_set before a raising call is not seen by the rescue clause
   2913: Constant[Set] is not widened by closure, &:sym, method(...), instance_eval or def-mutated-global escapes
+  2923: Rescue/ensure raise-point set does not cover ensure entries or block-body raises
+  2925: "loop do … end has no back-edge: a write in the block is not joined into the next iteration"
+  3106: ensure reads the body's normal-exit slot narrowing, missing the raise path
+  3107: retry does not loop indexed-slot narrowings back to the begin body
   3109: An in-place mutation of a narrowed slot's value keeps the stale slot narrowing
+  3122: A class variable rebound inside a block is never written back
   3124: Shrinking or reordering mutators in a block are not ADR-56 content mutators
   3125: Element-rooted or aliased in-place mutation of a captured non-local is not seen
   3126: Plain-storage builtin globals ($;, $_) keep stale contents after a block mutates them
   3134: String-form instance_eval/class_eval that mutates a cvar is invisible
   3136: A cvar or global that a block only rewrites (map!) keeps its pre-call contents
   3172: Non-local content mutation is missed through an alias, an element receiver, an argument pass, or a def
+  3343: "Loop content join: for has no rebind fixpoint, a nested block local counts as the loop's, and a block-introduced local stores as Dynamic"
   3351: "Known limitation: the non-empty-array fact can be stale after a mutation through an unlinked alias"
   3630: "Unique-borrow floor: two call results, a callee default alias and a constant holder keep the argument precise"
   3646: "MUT floor (ADR-135 option 1b): key-set folds stay after a callee adds or removes a hash key"
@@ -45,6 +55,8 @@ open_issues:
   3755: "Implicit argument conversions (*o, **o, &o, \"#{o}\") run project code the mutation floor misses"
   3759: A proc/lambda body reads a captured local at creation time, ignoring later reassignments
   3779: Make the run-point predicate total and conversion-aware; one deferred-body entry rule
+  3789: Route control-flow edges from whole source scopes, not name lists (ADR-139)
+  3794: A global written in a block reads stale or Dynamic depending on unrelated project code
 
 # Rules a `withheld(rule)` row may name: the floor that gave up the precise fact.
 withheld_rules:
@@ -74,3 +86,9 @@ withheld_rules:
     A local that a loop body or another closure writes is read as Dynamic[top] inside a lambda body, so the body
     claims nothing about the value it holds when it runs.
   grown-floor: "#2555. A synthesised carrier under a remover nothing narrows takes the :grown floor."
+  clause-entry-floor: >-
+    #1231, #1839. A local or instance variable the protected body writes enters a rescue or ensure clause as
+    Dynamic[top] (Inference::ClauseWidening).
+  untyped-attribute: >-
+    A write through an attribute writer drops the reader's chain narrowing, and the reader answers its instance
+    variable's census type, gradual when an unannotated parameter seeds it.

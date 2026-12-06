@@ -3,6 +3,7 @@
 require_relative "type"
 require_relative "environment"
 require_relative "scope/discovery_index"
+require_relative "scope/field_policy"
 require_relative "typing_state"
 require_relative "memo_audit"
 require_relative "read_audit"

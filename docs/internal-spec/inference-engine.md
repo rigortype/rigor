@@ -553,6 +553,31 @@ The catalogue of nodes that the evaluator MUST recognise in Slice 3 phase 2 is:
 - `Prism::LambdaNode` — the body is evaluated from the block-entry scope with the method's return sink suspended, as a nested `def` body is: `return` inside a lambda returns from the lambda, not from the enclosing method, so `cb = -> { return :skip }` MUST NOT add `:skip` to the method's inferred return type. The block of a `lambda { … }`, `define_method` or `define_singleton_method` call (implicit or `self` receiver, or through `send` / `public_send` / `__send__` with that name as a Symbol) MUST be evaluated the same way.
 - `Prism::DefNode` — builds the method-entry scope by binding every named parameter through `Rigor::Inference::MethodParameterBinder` (see below) and evaluates the body under that scope. The pair's type MUST be `Constant[:method_name]` (matching Ruby's runtime behaviour of `def` evaluating to a Symbol) and the pair's scope MUST be the receiver scope unchanged (a `def` does not introduce a binding in its enclosing scope). The body MUST NOT see the outer scope's locals.
 
+### Control-flow edges (ADR-139)
+
+A control-flow edge is the scope a clause, a loop or block body, or the code after either is entered with: a rescue,
+rescue-modifier or ensure clause entry (raise edges), a loop or repeating block body and the body `retry` re-enters
+(back edges), the scope after a loop or a block call (exit edges), and the next `when` or `in` clause (arm edges).
+The bullets above describe how each is built today, from the entry scope and the names a write scan finds.
+[ADR-139](../adr/139-control-flow-edges-from-source-scopes.md) governs them from its slice E1 onward: an edge target
+is a function of the edge's source scopes over every `Scope` field, never of a name list. A raise edge keeps a binding
+or fact only when every source holds the identical object and otherwise floors it; a back or exit edge keeps what a
+proposer offers only when a whole-scope check finds it covers every source. Each slice that moves an edge restates
+that edge's bullet here.
+
+The tables the edges read, and the gates on them:
+
+- `Scope::FieldPolicy::ROWS` (`lib/rigor/scope/field_policy.rb`) holds one row per `Scope` field: its class (binding,
+  fact, mark, frame, side table, environment) and the value it takes when an edge cannot prove it. A field without a
+  row fails `spec/rigor/scope/field_policy_spec.rb`. [ADR-138](../adr/138-run-points-and-deferred-entry.md) G2 adds
+  its run-point columns to the same rows.
+- `Inference::ControlFlowEdges` (`lib/rigor/inference/control_flow_edges.rb`) classifies every Prism node class as
+  straight-line, unevaluated (`defined?`), or by the edges it owns. An unclassified class fails
+  `spec/rigor/inference/control_flow_edges_spec.rb`.
+- The edge matrix (`spec/integration/edge_matrix_spec.rb`, rows in `spec/fixtures/oracle_rows/edge_matrix.yml`) runs
+  every (edge, storage spelling) pair under CRuby and the engine. A wrong answer is pinned `stale(#N)`; the slice
+  that fixes it repins the row.
+
 ### Self typing (Slice A-engine)
 
 `Rigor::Scope` carries an optional `self_type:` field, accessed through `Scope#self_type` and updated via `Scope#with_self_type(type)`. The field is `nil` for top-level scopes and is injected by the `StatementEvaluator` at the boundaries where Ruby gives `self` a definite identity:

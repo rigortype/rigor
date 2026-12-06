@@ -9,6 +9,18 @@ require "spec_helper"
 #
 # Each snippet is indexed against an empty scope (with the core RBS), as `nil_receiver_spec.rb` does, and the rule is
 # asked of every call in it.
+#
+# Mutation-proved: each condition of the stamp was removed in turn and an example here failed, except these guards,
+# which no input distinguishes (one line on why each):
+#
+# - the `pop_shaped?` pre-check in `popped_element_value?`: it only keeps the typing off every other write; the
+#   verdict below it answers the same.
+# - `call.arguments.nil?`: `pop(n)` answers an `Array`, never `nil`, so its write is no nil-bearing union to mark.
+# - `call.block.nil?`: Ruby ignores a block given to `pop`, so the answer is the same; the stamp keeps to the spelling
+#   the issue names.
+# - `return false if call.receiver.nil?`: a receiver-less `pop` types its receiver from `nil`, which is no `Array`,
+#   so "does not mark a receiver-less pop in a reopened Array" passes without it.
+# - the `NilClass` branch of `nil_free_member?`: no arm here types as `Nominal[NilClass]` rather than `nil`.
 RSpec.describe "the popped-element mark on a local bound from Array#pop" do
   def calls_in(node, found = [])
     found << node if node.is_a?(Prism::CallNode)

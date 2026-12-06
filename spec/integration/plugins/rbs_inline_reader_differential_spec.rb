@@ -259,7 +259,8 @@ module InlineReaderDifferential
       kind = "attr_#{node.class.name.split('::').last.delete_prefix('Attr').delete_suffix('Member').downcase}"
       node.names.each { |attr| out << [owner, kind, attr.to_s, (node.type || "untyped").to_s] }
     when ruby::Members::MixinMember
-      out << [owner, node.class.name.split("::").last.delete_suffix("Member").downcase, node.module_name.to_s]
+      out << [owner, node.class.name.split("::").last.delete_suffix("Member").downcase, node.module_name.to_s,
+              node.type_args.join(", ")]
     end
   end
 

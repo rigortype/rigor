@@ -23,8 +23,10 @@ module Rigor
           DISABLED_MAGIC_COMMENT = /\A# rbs_inline: disabled\R?\z/
 
           # WD3 guard 5 — a type parameter (`@rbs generic`) or an embedded declaration (`@rbs!`) the built-in parser
-          # does not read leaves a name some member uses undeclared, and that fails the build of the whole class.
-          STAND_DOWN_GRAMMAR = /\A#\s*@rbs(?:!|\s+generic\b)/
+          # does not read leaves a name some member uses undeclared, and that fails the build of the whole class. So
+          # does a superclass (`@rbs inherits Array[String]`): without its type arguments `class Names < Array` does
+          # not build, and without the tag the class would claim the superclass the code names, not the one written.
+          STAND_DOWN_GRAMMAR = /\A#\s*@rbs(?:!|\s+(?:generic|inherits)\b)/
 
           # Upstream diagnostics that describe the code, not an annotation: a top-level `def`, `include A, B`, a
           # superclass or name that is not a constant, `attr_reader "x"`. The gem path drops the same shapes without a
@@ -38,7 +40,6 @@ module Rigor
           # ADR-141 WD5 — grammar only the `rbs-inline` gem reads, recognised on the comment line an upstream diagnostic
           # points at, and the name the notice gives it.
           GEM_ONLY_GRAMMAR = [
-            [/\A#\s*@rbs\s+inherits\b/, "`@rbs inherits`"],
             [/\A#\s*@rbs\s+override\b/, "`@rbs override`"],
             [/\A#\s*@rbs\s+module-self\s+[^:\s]/, "`@rbs module-self Foo` (without the colon)"],
             [/\A#\s*@rbs\s+%a/, "an own-line `# @rbs %a{…}`"],
@@ -104,8 +105,8 @@ module Rigor
             return nil if comment.nil?
 
             "the file uses `#{comment.location.slice.strip[/@rbs!?\s*\w*/]}` (line #{comment.location.start_line}), " \
-              "which the built-in inline-RBS reader does not read; a type parameter or declaration it leaves out would " \
-              "fail the whole class, so none of this file's annotations were read. Set `reader: rbs-inline` in the " \
+              "which the built-in inline-RBS reader does not read; a type parameter, superclass or declaration it leaves " \
+              "out would fail or misstate the whole class, so none of this file's annotations were read. Set `reader: rbs-inline` in the " \
               "rbs-inline plugin's config to honour them."
           end
 

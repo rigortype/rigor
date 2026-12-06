@@ -261,6 +261,68 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
 
       expect(text).to include("private def self.build: () -> Factory")
     end
+
+    it "keeps a `protected` member public, as RBS declares it" do
+      text = text_of(synthesize(<<~RUBY))
+        class Peer
+          protected
+
+          #: () -> Integer
+          def rank = 1
+        end
+      RUBY
+
+      expect(text).to include("def rank: () -> Integer")
+      expect(text).not_to include("private def rank")
+    end
+
+    it "ends a `module_function` section at a visibility section" do
+      text = text_of(synthesize(<<~RUBY))
+        module Helpers
+          module_function
+
+          #: () -> Integer
+          def shared = 1
+
+          private
+
+          #: () -> Integer
+          def internal = 1
+        end
+      RUBY
+
+      expect(text).to include("def self?.shared: () -> Integer", "private def internal: () -> Integer")
+    end
+
+    it "reads a bare `module_function` only in a module body" do
+      text = text_of(synthesize(<<~RUBY))
+        class Plain
+          module_function
+
+          #: () -> Integer
+          def plain = 1
+        end
+      RUBY
+
+      expect(text).to include("def plain: () -> Integer")
+      expect(text).not_to include("self?.plain")
+    end
+
+    it "ends a section a block opens with the block, which may run later and elsewhere (`included do`)" do
+      text = text_of(synthesize(<<~RUBY))
+        module Concern
+          included do
+            private
+          end
+
+          #: () -> Integer
+          def visible = 1
+        end
+      RUBY
+
+      expect(text).to include("def visible: () -> Integer")
+      expect(text).not_to include("private def visible")
+    end
   end
 
   it "repairs a stray invalid byte in an ordinary comment rather than failing the file" do

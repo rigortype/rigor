@@ -35,6 +35,7 @@ module InlineReaderDifferential
   ROOT = File.expand_path("../../..", __dir__)
   FIXTURE_DIR = "spec/fixtures/inline_reader_differential"
   SIGNATURE_MARKER = "rigor:v1:inferred-signature"
+  PROVENANCE_MARKERS = ["rigor:v1:inferred-return", SIGNATURE_MARKER].freeze
   DEF_KINDS = { instance: "def", singleton: "def.self", singleton_instance: "def.self?" }.freeze
 end
 
@@ -49,6 +50,19 @@ module InlineReaderDifferential
         ["Registry", "def.self", "lookup", "(String) -> Integer", "public", []],
         ["Registry", "attr_reader.self", "count", "Integer", "public", []],
         ["Registry", "def", "size", "() -> Integer", "public", []]
+      ]
+    },
+    "rebinding_blocks.rb" => {
+      class: :gem_defect, raw_pin: true,
+      notice: /`def concern_class_method` on line 20 stands inside a block that runs with another `self`/,
+      # The gem declares every `def` in a block on instances of `Rebound`. Upstream reads only receiverless blocks, so
+      # `String.class_eval`, `Class.new` and `[1].each` reach neither the raw parser nor this reader.
+      expected: [
+        ["", "class", "Rebound", "", "public", []],
+        ["Rebound", "def", "own_class_eval", "() -> Integer", "public", []],
+        ["Rebound", "class", "Rebound::Nested", "", "public", []],
+        ["Rebound::Nested", "def", "lexical", "() -> Integer", "public", []],
+        ["Rebound", "def", "control", "() -> Integer", "public", []]
       ]
     },
     "untyped_constant.rb" => { class: :builtin_notice, raw_pin: true, notice: /`Point = Data\.define\(…\)`/ },
@@ -102,7 +116,7 @@ module InlineReaderDifferential
     "disabled.rb" => { class: :absent, control: :strip_first_line },
     "magic_comment_required.rb" => { class: :absent, require_magic_comment: true, control: :no_requirement },
     "magic_comment_enabled.rb" => { class: :equal, require_magic_comment: true },
-    "gem_only_inherits.rb" => { class: :builtin_notice, notice: /`@rbs inherits` on line 2 is grammar only/ },
+    "gem_only_inherits.rb" => { class: :builtin_notice, notice: /uses `@rbs inherits` \(line 2\)/ },
     "gem_only_override.rb" => { class: :builtin_notice, notice: /`@rbs override` on line 3 is grammar only/ },
     "gem_only_module_self_space.rb" => {
       class: :builtin_notice, notice: /`@rbs module-self Foo` \(without the colon\) on line 2/
@@ -234,15 +248,27 @@ module InlineReaderDifferential
     (member.visibility || (member.kind == :instance ? section : "public")).to_s
   end
 
-  # Whether the built-in `fact` is one the gem declares, or the gem's with something left out: a skeleton in place
-  # of a member's type, fewer of its annotations, or a class or module without the superclass arguments or
-  # self-types the gem read.
+  # Whether the built-in `fact` is one the gem declares, or the gem's with something left out: an inferred-signature
+  # skeleton in place of a member's type (same visibility), fewer of its annotations (never a provenance marker), or
+  # a module without the self-types the gem read.
   def absent_or_equal?(fact, gem_facts)
     gem_facts.include?(fact) ||
-      (fact[5].include?(SIGNATURE_MARKER) && gem_facts.any? { |other| other[0, 3] == fact[0, 3] }) ||
-      gem_facts.any? { |other| other[0, 5] == fact[0, 5] && (fact[5] - other[5]).empty? } ||
-      (%w[class module].include?(fact[1]) &&
-        gem_facts.any? { |other| other[0, 3] == fact[0, 3] && ["", other[3].sub(/\[.*\]\z/, "")].include?(fact[3]) })
+      (fact[5].include?(SIGNATURE_MARKER) &&
+        gem_facts.any? { |other| other[0, 3] == fact[0, 3] && other[4] == fact[4] }) ||
+      gem_facts.any? { |other| fewer_annotations?(fact, other) } ||
+      gem_facts.any? { |other| module_without_self_type?(fact, other) }
+  end
+
+  # The built-in reader dropped an annotation the gem read (`%a{pure}`, an `@extrbs` refinement), but neither
+  # provenance marker: a member missing one would claim a type the gem says was defaulted.
+  def fewer_annotations?(fact, other)
+    other[0, 5] == fact[0, 5] && (fact[5] - other[5]).empty? && !(other[5] - fact[5]).intersect?(PROVENANCE_MARKERS)
+  end
+
+  # A module whose self-type the built-in reader dropped (`@rbs module-self Foo`): fewer constraints, not other ones.
+  # A class has no such fold: a superclass left out is `Object`, a different claim.
+  def module_without_self_type?(fact, other)
+    fact[1] == "module" && fact[3] == "" && other[0, 3] == fact[0, 3] && other[4] == fact[4] && other[5] == fact[5]
   end
 
   # The raw upstream parser's facts, before any guard, as `[owner, kind, member, type]` (`[owner, kind, name]` for

@@ -13,14 +13,22 @@ module Rigor
           # node identity, so the converter can look up the very `Prism::DefNode` / `Prism::CallNode` an upstream member
           # carries:
           #
-          # - {#context}: `nil` for a node directly in a `class` / `module` body (through `if`, `begin` and blocks, as
-          #   upstream reads them), `:self` inside a `class << self` that stands directly in that body, `:other` inside
-          #   `class << obj` or a singleton class nested in another.
+          # - {#context}: `nil` for a node directly in a `class` / `module` body (through `if`, `begin` and ordinary
+          #   blocks, as upstream reads them), `:self` inside a `class << self` that stands directly in that body,
+          #   `:other` inside `class << obj` or a singleton class nested in another, and `:rebound` inside the block of
+          #   a call that evaluates it with another `self` or definee, which upstream reads as the enclosing body too:
+          #   `instance_eval` / `instance_exec` (any receiver), `class_eval` / `module_eval` / `class_exec` /
+          #   `module_exec` on a receiver other than `self`, `Class.new` / `Module.new` / `Struct.new` / `Data.define`,
+          #   and a receiverless `refine` or `class_methods` (ActiveSupport::Concern). A `class`, `module` or constant
+          #   inside such a block keeps `nil`: the `class` keyword and a constant write name the lexical scope, not
+          #   `self`.
           # - {#visibility}: the visibility of a `def` (`:public`, `:private`, `:protected`), and for an `attr_*` call
           #   the visibility of each name's reader and writer. A `private` / `public` / `protected` section, `private
           #   def`, `private :name` (also `"name"`), `private attr_reader :a`, and `private_class_method :name` /
-          #   `private_class_method def self.x` are read. Each scope — a class or module body, a `class << self` body, a
-          #   block — starts public, as Ruby's does.
+          #   `private_class_method def self.x` are read. A class or module body and a `class << self` body start public,
+          #   as Ruby's do. So does a block, which Ruby does not promise: a block that runs at once (`each`) shares its
+          #   body's visibility, but one that runs later (`included do`) does not, and reading every block as a fresh
+          #   public scope whose sections end with it is the reading that never makes a public method private.
           # - {#module_function?}: a receiverless `def` that a bare `module_function` section, `module_function :name`
           #   or `module_function def` turned into a module function. A `public` / `private` / `protected` section ends
           #   a `module_function` one, as in Ruby.
@@ -29,6 +37,15 @@ module Rigor
           class ScopeIndex
             VISIBILITIES = %i[public private protected].freeze
             ATTRIBUTE_CALLS = %i[attr_reader attr_writer attr_accessor].freeze
+
+            # The block-taking calls whose block runs with another `self` or default definee, after the engine's
+            # `DeclarationWalk::Rules::INSTANCE_EVAL_CALLS` / `SELF_REBINDING_EVAL_CALLS` and
+            # `AnonymousMetaClass::META_NEW_SELECTORS`; copied rather than required, as a plugin does not load the
+            # engine's internals.
+            INSTANCE_EVAL_CALLS = %i[instance_eval instance_exec].freeze
+            SELF_REBINDING_EVAL_CALLS = %i[class_eval module_eval class_exec module_exec].freeze
+            META_NEW_SELECTORS = { Class: :new, Module: :new, Struct: :new, Data: :define }.freeze
+            RECEIVERLESS_REBINDING_CALLS = %i[refine class_methods].freeze
 
             # Per-scope state while walking one body.
             Scope = Struct.new(:section, :module_function, :module_body, :defs, :singleton_defs, :attrs)
@@ -71,7 +88,7 @@ module Rigor
             def walk(node, context, scope)
               case node
               when ::Prism::ClassNode, ::Prism::ModuleNode
-                @context[node] = context
+                @context[node] = lexical(context)
                 walk(node.body, nil, new_scope(module_body: node.is_a?(::Prism::ModuleNode))) if node.body
               when ::Prism::SingletonClassNode
                 inner = context.nil? && node.expression.is_a?(::Prism::SelfNode) ? :self : :other
@@ -80,7 +97,7 @@ module Rigor
                 record_def(node, context, scope)
               when ::Prism::ConstantWriteNode, ::Prism::ConstantPathWriteNode
                 # Upstream reads a constant's annotation and does not visit its value, so neither does this index.
-                @context[node] = context
+                @context[node] = lexical(context)
               when ::Prism::BlockNode
                 walk(node.body, context, new_scope(module_body: false)) if node.body
               when ::Prism::CallNode
@@ -88,6 +105,11 @@ module Rigor
               else
                 node&.compact_child_nodes&.each { |child| walk(child, context, scope) }
               end
+            end
+
+            # A `class`, `module` or constant inside a rebinding block names the lexical scope, which `self` does not move.
+            def lexical(context)
+              context == :rebound ? nil : context
             end
 
             def record_def(node, context, scope)
@@ -102,6 +124,7 @@ module Rigor
 
             def walk_call(node, context, scope)
               @context[node] = context
+              return walk_rebinding_call(node, context, scope) if rebinding_call?(node)
               return walk_children(node, context, scope) unless node.receiver.nil?
 
               case node.name
@@ -111,6 +134,25 @@ module Rigor
               when *ATTRIBUTE_CALLS then record_attribute(node, scope)
               else walk_children(node, context, scope)
               end
+            end
+
+            def rebinding_call?(node)
+              return false unless node.block.is_a?(::Prism::BlockNode)
+
+              receiver = node.receiver
+              case node.name
+              when *INSTANCE_EVAL_CALLS then true
+              when *SELF_REBINDING_EVAL_CALLS then !receiver.nil? && !receiver.is_a?(::Prism::SelfNode)
+              when *RECEIVERLESS_REBINDING_CALLS then receiver.nil?
+              else
+                receiver.is_a?(::Prism::ConstantReadNode) && META_NEW_SELECTORS[receiver.name] == node.name
+              end
+            end
+
+            def walk_rebinding_call(node, context, scope)
+              walk(node.receiver, context, scope)
+              walk(node.arguments, context, scope)
+              walk(node.block.body, :rebound, new_scope(module_body: false)) if node.block.body
             end
 
             def walk_children(node, context, scope)

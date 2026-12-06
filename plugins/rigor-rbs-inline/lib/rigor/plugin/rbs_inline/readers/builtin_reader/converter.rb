@@ -11,7 +11,11 @@ module Rigor
           #
           # 1. `class << self` (via {ScopeIndex#context}): a receiverless `def` becomes a singleton member and an
           #    `attr_*` a singleton attribute; `include`, constants, nested classes, `def self.x` inside it and anything
-          #    inside `class << obj` are dropped, with a notice when an annotation was attached. A receiverless `def`
+          #    inside `class << obj` are dropped, with a notice when an annotation was attached. So are a `def`, an
+          #    `attr_*` and a mixin inside a block that runs with another `self` (`instance_eval`, `class_eval` on a
+          #    receiver, `class_methods`, `refine`, `Class.new`; see {ScopeIndex#context}). A `def obj.x` is not this
+          #    guard's: upstream drops it with a diagnostic this reader treats as structural, so it surfaces only as an
+          #    unused annotation. A receiverless `def`
           #    upstream already declares `:singleton` is left alone, so the guard stands down by itself once upstream
           #    reads singleton classes.
           # 2. A constant with no annotation whose type upstream could not infer is not declared, rather than declared
@@ -181,7 +185,7 @@ module Rigor
                 # Upstream attributes the body of `class << self` to the enclosing class; once it declares such a
                 # `def` `:singleton` itself, this flip has nothing left to do.
                 return :singleton
-              when :other
+              when :other, :rebound
                 return drop_member(node, "def #{member.name}", written)
               end
               return :singleton_instance if member.kind == :instance && @index.module_function?(node)
@@ -299,8 +303,8 @@ module Rigor
               @annotated ||= typed
               kind = case @index.context(member.node)
                      when :self then :singleton
-                     when :other then return drop_member(member.node, "#{member.node.name} #{member.names.join(', ')}",
-                                                         typed) || []
+                     when :other, :rebound
+                       return drop_member(member.node, "#{member.node.name} #{member.names.join(', ')}", typed) || []
                      else :instance
                      end
               annotations = typed ? [] : [Synthesizer::INFERRED_RETURN_ANNOTATION, Synthesizer::INFERRED_SIGNATURE_ANNOTATION]
@@ -354,11 +358,16 @@ module Rigor
 
             def drop_notice(node, spelling)
               @annotated = true
-              where = @index.context(node) == :self ? "`class << self`" : "a `class << <expression>` body"
+              where, move = case @index.context(node)
+                            when :self then ["`class << self`", "Move it out of the singleton class (`def self.x`)"]
+                            when :rebound
+                              ["a block that runs with another `self` (`instance_eval`, `class_eval` on a receiver, " \
+                               "`class_methods`, `refine`, `Class.new`, …)", "Declare it where it belongs in an `.rbs` file"]
+                            else ["a `class << <expression>` body", "Move it out of the singleton class (`def self.x`)"]
+                            end
               @notices << "`#{spelling}` on line #{node.location.start_line} stands inside #{where}, which the built-in " \
                           "inline-RBS reader cannot attribute to the right receiver, so its annotation was not read. " \
-                          "Move it out of the singleton class (`def self.x`), or set `reader: rbs-inline` in the " \
-                          "rbs-inline plugin's config."
+                          "#{move}, or set `reader: rbs-inline` in the rbs-inline plugin's config."
             end
 
             def annotated_subtree?(declaration)

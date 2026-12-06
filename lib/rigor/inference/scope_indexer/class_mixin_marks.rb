@@ -2,6 +2,7 @@
 
 require "prism"
 
+require_relative "hook_parameters"
 require_relative "mixin_effects"
 require_relative "../../scope/discovery_index"
 require_relative "../../source/constant_path"
@@ -20,15 +21,18 @@ module Rigor
       #   {Scope::DiscoveryIndex::ENVELOPE_CONSTANT_ALIAS_MARK}, which {.record_constant_alias} files for a constant
       #   write whose value may be another class (`K = Page`).
       #
-      # An argument that names no constant marks nothing: a local's `prepend(item)` is far more often `Array#prepend`
-      # or `String#prepend` than a mixin. Two receivers mark nothing either:
+      # Issue #3761 — an `extend` on such a receiver reaches the module ({.record_unknown}), a hook's mixin on its own
+      # parameter marks the module the hook is written in ({.record_hook}, {HookParameters.host}), and a call of a hook
+      # by name reaches the module it is called on ({.record_hook_call}); `ResolutionChain::ClassMixed` lists what a
+      # reached module's hooks mix in.
       #
-      # - a parameter of a mixin hook in its singleton context (`def self.included(base)`, or `def included(base)` in a
-      #   `class << self` body), which the mixin walk reads as the hook's includer ({MixinEffects.hook_def_params});
-      # - a local whose every write in its local scope builds something that is no project class: `Module.new`,
-      #   `Class.new`, `const_set(name, Module.new)` (or `Class.new`), an array or a hash literal ({.fresh_local?}).
-      #   A local with no write there, a parameter, a block parameter, or any other write is read as possibly holding
-      #   any class.
+      # An argument that names no constant marks nothing: a local's `prepend(item)` is far more often `Array#prepend`
+      # or `String#prepend` than a mixin. A receiver that is provably no project class marks nothing either
+      # ({.fresh_local?}): a local whose every write in its local scope is `Module.new`, `Class.new` (with no
+      # argument), `const_set(name, Module.new)` (or `Class.new`), an array or a hash literal. A local with no write
+      # there, a parameter, a block parameter (a `Class.new` block's included: a constant write or `const_set` anywhere
+      # can name the class), or any other write is read as possibly holding any class. So is a hook's parameter, except
+      # where {HookParameters.host} reads it as the hook's own: then the mark is the hook's, and conditional.
       #
       # `ScopeIndexer.record_surface_evidence` calls {.record} outside method bodies, and
       # `ScopeIndexer.record_def_body_evidence` calls {.record_def_body} in them. They call back
@@ -37,7 +41,6 @@ module Rigor
       module ClassMixinMarks
         module_function
 
-        KINDS = %i[include prepend].freeze
         # The nodes a local scope stops at: a local of the enclosing scope is not visible in their bodies.
         SCOPE_GATES = [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
         # The writes that bind a local to a value the reader cannot follow.
@@ -49,36 +52,89 @@ module Rigor
         ].freeze
         FACTORIES = %w[Module Class].freeze
         LOOKUPS = %i[const_get constantize safe_constantize].freeze
-        private_constant :KINDS, :SCOPE_GATES, :OPAQUE_WRITES, :FACTORIES, :LOOKUPS
+        private_constant :SCOPE_GATES, :OPAQUE_WRITES, :FACTORIES, :LOOKUPS
 
         # The marks of a mixin call outside a method body; `tables.root` is the walked file.
         def record(node, qualified_prefix, tables)
+          record_hook_call(node, qualified_prefix, tables)
           kind, arguments, = ScopeIndexer.mixin_call_view(node)
-          return unless arguments && KINDS.include?(kind)
+          return unless arguments && MIXIN_KINDS.include?(kind)
 
           receiver = node.receiver
           if constant?(receiver)
-            record_via(receiver, arguments, qualified_prefix, tables)
+            record_via(kind, receiver, arguments, qualified_prefix, tables)
           elsif ObjectExtensionMarks.receiver?(receiver)
             scope = enclosing_scope(tables.root, node)
             return if fresh_local?(receiver, scope)
 
-            record_mixed(arguments, qualified_prefix, tables, constructed_classes(receiver, scope, qualified_prefix))
+            record_unknown(kind, receiver, arguments, qualified_prefix, tables, scope)
           end
         end
 
         # The marks of a mixin call in the body of `def_node`, a `def` on `side` (`:singleton` for `def self.x` or a
         # `class << self` body).
         def record_def_body(def_node, side, node, qualified_prefix, tables)
+          record_hook_call(node, qualified_prefix, tables)
           kind, arguments, = ScopeIndexer.mixin_call_view(node)
-          return unless arguments && KINDS.include?(kind)
+          return unless arguments && MIXIN_KINDS.include?(kind)
 
           receiver = node.receiver
-          return record_via(receiver, arguments, qualified_prefix, tables) if constant?(receiver)
+          return record_via(kind, receiver, arguments, qualified_prefix, tables) if constant?(receiver)
           return unless ObjectExtensionMarks.receiver?(receiver)
-          return if hook_parameter?(def_node, side, receiver) || fresh_local?(receiver, def_node)
+          return if fresh_local?(receiver, def_node)
 
-          record_mixed(arguments, qualified_prefix, tables, constructed_classes(receiver, def_node, qualified_prefix))
+          host = HookParameters.host(def_node, side, receiver, qualified_prefix)
+          return record_hook(kind, arguments, host, qualified_prefix, tables) if host
+
+          record_unknown(kind, receiver, arguments, qualified_prefix, tables, def_node)
+        end
+
+        # Issue #3761 — a mixin call on a receiver no table names: an `include` or `prepend` lists the module
+        # ({.record_mixed}); an `extend` reaches it ({Scope::DiscoveryIndex::ENVELOPE_CLASS_REACHED_MARK}), so the
+        # modules its hooks mix into their parameter are listed, and not the module itself, whose methods land on the
+        # receiver's singleton.
+        def record_unknown(kind, receiver, arguments, qualified_prefix, tables, scope)
+          if kind == :extend
+            return each_module_name(arguments, qualified_prefix) do |name|
+              ScopeIndexer.record_surface_mark(tables, name, Scope::DiscoveryIndex::ENVELOPE_CLASS_REACHED_MARK)
+            end
+          end
+
+          record_mixed(arguments, qualified_prefix, tables, constructed_classes(receiver, scope, qualified_prefix))
+        end
+
+        # Issue #3761 — a hook's mixin on its own parameter ({.hook_host}): `host`, the module the hook is written in,
+        # takes a `<hook-mixes:M>` (`include`, `prepend`) or `<hook-extends:M>` (`extend`) mark per module `M`, which
+        # `ResolutionChain::ClassMixed` reads only when `host` is reached.
+        def record_hook(kind, arguments, host, qualified_prefix, tables)
+          index = Scope::DiscoveryIndex
+          each_module_name(arguments, qualified_prefix) do |name|
+            mark = kind == :extend ? index.hook_extends_mark(name) : index.hook_mixes_mark(name)
+            ScopeIndexer.record_surface_mark(tables, host, mark)
+            ScopeIndexer.record_surface_mark(tables, host, index::ENVELOPE_HOOK_TARGETS_MARK)
+          end
+        end
+
+        # Issue #3761 — a call of a mixin hook by name (`Hooked.included(Page)`, `Hooked.send(:extend_object, k)`) runs
+        # it on a target no table names: a constant receiver's names, or the lexical module for an implicit or `self`
+        # receiver, take {Scope::DiscoveryIndex::ENVELOPE_CLASS_REACHED_MARK}; any other receiver (or `self` at the top
+        # level) {Scope::DiscoveryIndex::ENVELOPE_CLASS_REACHED_ANY_MARK}, which reaches every module.
+        def record_hook_call(node, qualified_prefix, tables)
+          return unless HookParameters.call?(node)
+
+          index = Scope::DiscoveryIndex
+          receiver = node.receiver
+          names = if constant?(receiver)
+                    ScopeIndexer.constant_receiver_candidates(receiver, qualified_prefix)
+                  elsif (receiver.nil? || receiver.is_a?(Prism::SelfNode)) && !qualified_prefix.empty?
+                    [qualified_prefix.join("::")]
+                  end
+          unless names
+            return ScopeIndexer.record_surface_mark(tables, index::ENVELOPE_HOOK_REACH_BUCKET,
+                                                    index::ENVELOPE_CLASS_REACHED_ANY_MARK)
+          end
+
+          names.each { |name| ScopeIndexer.record_surface_mark(tables, name, index::ENVELOPE_CLASS_REACHED_MARK) }
         end
 
         # A constant write whose value may be another class or module ({.alias_value?}) marks each name it can denote
@@ -146,12 +202,20 @@ module Rigor
           value.is_a?(Prism::CallNode) && value.name == :new && constant?(value.receiver)
         end
 
-        def record_via(receiver, arguments, qualified_prefix, tables)
+        # A mixin call on a constant receiver: an `include` or `prepend` files `[ENVELOPE_CLASS_MIXED_VIA_KIND, K]` per
+        # name `K` the receiver may denote; an `extend` the class mark `:"<class-reached-via:K>"` (#3761).
+        def record_via(kind, receiver, arguments, qualified_prefix, tables)
+          index = Scope::DiscoveryIndex
           receivers = ScopeIndexer.constant_receiver_candidates(receiver, qualified_prefix)
           each_module_name(arguments, qualified_prefix) do |name|
-            ScopeIndexer.record_surface_mark(tables, name, Scope::DiscoveryIndex::ENVELOPE_CLASS_MIXED_VIA_MARK)
+            if kind == :extend
+              receivers.each { |via| ScopeIndexer.record_surface_mark(tables, name, index.class_reached_via_mark(via)) }
+              next ScopeIndexer.record_surface_mark(tables, name, index::ENVELOPE_CLASS_REACHED_VIA_MARK)
+            end
+
+            ScopeIndexer.record_surface_mark(tables, name, index::ENVELOPE_CLASS_MIXED_VIA_MARK)
             receivers.each do |via|
-              key = [Scope::DiscoveryIndex::ENVELOPE_CLASS_MIXED_VIA_KIND, via]
+              key = [index::ENVELOPE_CLASS_MIXED_VIA_KIND, via]
               ScopeIndexer.record_envelope(tables.envelopes, name, key, Source::ParameterEnvelope::OPAQUE)
             end
           end
@@ -166,13 +230,6 @@ module Rigor
           end
         end
 
-        # A parameter of a mixin hook written in its singleton context.
-        def hook_parameter?(def_node, side, receiver)
-          return false unless side == :singleton && receiver.is_a?(Prism::LocalVariableReadNode)
-
-          MixinEffects.hook_def_params(def_node)&.include?(receiver.name) || false
-        end
-
         # Whether `receiver` is a local whose every write in `scope` (a `def`, a class or module body, or the program)
         # builds a module, a class or a collection literal, so that it holds no class the project declares.
         def fresh_local?(receiver, scope)
@@ -183,6 +240,8 @@ module Rigor
           !writes.empty? && writes.all? { |write| write.is_a?(Prism::LocalVariableWriteNode) && fresh?(write.value) }
         end
 
+        # Each write of the local `name` in `node`'s local scope: a plain write, or a binding the reader cannot follow
+        # ({OPAQUE_WRITES}). {HookParameters} counts a hook parameter's writes with it.
         def each_write(node, name, top, &)
           return if !top && SCOPE_GATES.any? { |gate| node.is_a?(gate) }
 
@@ -201,8 +260,10 @@ module Rigor
           value.name == :const_set && factory?(value.arguments&.arguments&.[](1))
         end
 
+        # An argument-less `Class.new` or `Module.new`: `Class.new(Page)` builds a subclass of a project class, whose
+        # objects run `Page`'s methods (#3761).
         def factory?(node)
-          node.is_a?(Prism::CallNode) && node.name == :new && constant?(node.receiver) &&
+          node.is_a?(Prism::CallNode) && node.name == :new && node.arguments.nil? && constant?(node.receiver) &&
             FACTORIES.include?(Source::ConstantPath.qualified_name(node.receiver)&.delete_prefix("::"))
         end
 
@@ -224,8 +285,9 @@ module Rigor
         end
 
         def constant?(node) = node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
-        private_class_method :record_mixed, :record_via, :each_module_name, :hook_parameter?, :each_write, :fresh?,
-                             :factory?, :constructed_classes, :constructed?, :enclosing_scope, :constant?, :alias_value?
+        private_class_method :record_mixed, :record_via, :record_unknown, :record_hook, :record_hook_call,
+                             :each_module_name, :fresh_local?, :fresh?, :factory?,
+                             :constructed_classes, :constructed?, :enclosing_scope, :constant?, :alias_value?
       end
     end
   end

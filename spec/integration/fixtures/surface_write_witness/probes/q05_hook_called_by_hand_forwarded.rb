@@ -2,7 +2,7 @@
 # assumption: none
 # ruby: fold
 # ruby -w: none
-# today: flow.always-truthy-condition@11:falsey
+# today: none
 # note: a hook forwarded by hand through a second hook. Ruby: fold
 module Loud; def greet = :loud; end
 module Inner; def self.included(base) = base.prepend(Loud); end

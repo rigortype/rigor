@@ -217,6 +217,7 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
     "rigor/references/mixin_scan.rb#CLASS_EVALS" => [1, EVAL],
     "rigor/references/mixin_scan.rb#MIXERS" => [1, MIXIN],
     "rigor/references/shape_walk/tables.rb#NAME_IMPLICIT" => [3, SYNTAX],
+    "rigor/scope/discovery_index.rb#MIXIN_HOOKS_BY_VERB" => [1, MIXIN],
     "rigor/scope/discovery_view.rb#META" => [1, PREDICATE],
     "rigor/scope/discovery_view.rb#ROW_RULES" => [2, DISCOVERY],
     "rigor/sig_gen/meta_class_shape.rb#constructors" => [1, CONSTRUCTOR],

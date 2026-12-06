@@ -75,6 +75,7 @@ require_relative "scope_indexer/declaration_artifacts"
 require_relative "scope_indexer/mixin_effects"
 require_relative "scope_indexer/object_extension_marks"
 require_relative "scope_indexer/class_mixin_marks"
+require_relative "scope_indexer/hook_escapes"
 require_relative "scope_indexer/inert_modules"
 require_relative "scope_indexer/value_uses"
 require_relative "scope_indexer/mixin_tables"
@@ -694,6 +695,7 @@ module Rigor
         def_nodes = {}
         walk_methods_and_def_nodes(root, [], false, tables, def_nodes, source_path)
         ValueUses.record_value_uses(root, tables)
+        HookEscapes.record(root, tables)
         AliasDefNodes.apply_alias_def_nodes(root, def_nodes, tables)
         [tables.existence.transform_values(&:freeze).freeze, def_nodes.transform_values(&:freeze).freeze,
          tables.envelopes.transform_values(&:freeze).freeze, freeze_refinements(tables.refinements),

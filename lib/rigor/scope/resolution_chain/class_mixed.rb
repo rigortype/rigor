@@ -189,17 +189,24 @@ module Rigor
           unknown
         end
 
+        # The listed modules, beside those a listed or otherwise reached module's hooks mix in ({ClassMixedHooks},
+        # #3761).
         def build(scope)
           envelopes = scope.discovered_parameter_envelopes
-          listed = []
+          seeds = []
           envelopes.each do |owner, entries|
             next unless entries.key?(DiscoveryIndex::ENVELOPE_CLASS_MIXED_MARK) || aliased_via?(envelopes, entries) ||
                         aliased_on?(envelopes, entries)
-            next unless entries.key?(DiscoveryIndex::ENVELOPE_MODULE_MARK) || rbs_module?(scope, owner)
 
-            listed << owner
+            seeds << owner
           end
+          listable = ->(owner) { listable?(scope, envelopes, owner) }
+          listed = seeds.select(&listable) | ClassMixedHooks.listed(envelopes, seeds, listable)
           listed.empty? ? nil : Mark.new(node: nil, kind: KIND, listed: listed.sort!.freeze, multi_file: false)
+        end
+
+        def listable?(scope, envelopes, owner)
+          envelopes[owner]&.key?(DiscoveryIndex::ENVELOPE_MODULE_MARK) || rbs_module?(scope, owner)
         end
 
         # Whether a constant receiver that mixed the module in is a constant a write may bind to another class
@@ -232,7 +239,7 @@ module Rigor
           false
         end
 
-        private_class_method :build, :build_on, :rooted_mark, :aliased_via?, :aliased_on?, :rbs_module?,
+        private_class_method :build, :listable?, :build_on, :rooted_mark, :aliased_via?, :aliased_on?, :rbs_module?,
                              :module_answers?, :resolver_admits?, :entry_answers?, :declared_module?, :every_name?,
                              :read_every, :open_surface?, :records?, :rbs_answers?
       end

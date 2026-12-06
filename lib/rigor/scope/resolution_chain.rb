@@ -1967,3 +1967,4 @@ end
 
 require_relative "resolution_chain/relevance"
 require_relative "resolution_chain/class_mixed"
+require_relative "resolution_chain/class_mixed_hooks"

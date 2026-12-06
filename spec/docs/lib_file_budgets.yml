@@ -25,6 +25,7 @@ lib/rigor/inference/scope_indexer/class_ivar_index.rb: 2100
 lib/rigor/inference/statement_evaluator.rb: 9600
 lib/rigor/plugin/base.rb: 1400
 lib/rigor/scope.rb: 3300
+lib/rigor/scope/discovery_index.rb: 1100
 lib/rigor/scope/resolution_chain.rb: 2000
 lib/rigor/sig_gen/generator.rb: 3100
 lib/rigor/sig_gen/writer.rb: 1100

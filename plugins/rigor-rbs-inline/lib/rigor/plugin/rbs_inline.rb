@@ -14,7 +14,7 @@ require_relative "rbs_inline/readers/gem_reader"
 # through the `source_rbs_synthesizer:` manifest hook.
 #
 # Since ADR-93 WD1 the default is `require_magic_comment: false`: a file is processed whenever it actually
-# carries an annotation (see {Synthesizer#annotated?}), with only the upstream `# rbs_inline: disabled`
+# carries an annotation (see {Readers::GemReader#annotated?}), with only the upstream `# rbs_inline: disabled`
 # directive opting a file out. Set `require_magic_comment: true` to restore the old ADR-32 WD2 gate that
 # processed only files opening with `# rbs_inline: enabled`.
 module Rigor
@@ -60,7 +60,7 @@ module Rigor
         # true of a member whose parameters WERE annotated (`# @rbs num: Float` with no `# @rbs return:`).
         # This annotation distinguishes "nobody said anything about this member" from "the return half was
         # left to inference" — the two collapse under return-only provenance, because no equivalent
-        # per-parameter survivor exists to separate them (see {DEFAULTED_TYPE_NAME}), so this constant
+        # per-parameter survivor exists to separate them (see {Readers::GemReader::DEFAULTED_TYPE_NAME}), so this constant
         # exists precisely to carry that missing half. Its meaning is normative in
         # `docs/type-specification/rbs-extended.md`. `Rigor::RbsExtended.inferred_signature?` is the reader.
         INFERRED_SIGNATURE_ANNOTATION = "rigor:v1:inferred-signature"
@@ -106,7 +106,7 @@ module Rigor
       # ADR-93 WD1 — `require_magic_comment` defaults to `false`: annotations are official type sources
       # "always parsed whenever present" per the binding spec (overview.md § Compatibility hierarchy), so
       # a file is processed when it actually carries an annotation, with the magic comment not required.
-      # The magic-comment-free mode is annotation-presence-gated (see {Synthesizer#annotated?}), so an
+      # The magic-comment-free mode is annotation-presence-gated (see {Readers::GemReader#annotated?}), so an
       # unannotated file contributes nothing and the flip cannot regress it. Set `require_magic_comment:
       # true` in `.rigor.yml` to restore the ADR-32 opt-in behaviour; `# rbs_inline: disabled` remains the
       # per-file opt-out either way (honoured by upstream unconditionally).

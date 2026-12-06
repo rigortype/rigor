@@ -34,7 +34,7 @@ module Rigor
         # The normative spelling (WD2): one space between `#` and the tag.
         NORMATIVE = "# @extrbs"
 
-        # True when some `@extrbs` line in the file opts it in to synthesis ({Synthesizer#annotated?}): a
+        # True when some `@extrbs` line in the file opts it in to synthesis ({Readers::GemReader#annotated?}): a
         # one-space line, in a comment block directly above a `def`, that reads as one of the forms the tag takes
         # and, for `name: T`, names a parameter of that `def`. As for `@rbs`, prose that happens to open with the
         # tag (`# @extrbs note: this is prose`) does not opt a file in.

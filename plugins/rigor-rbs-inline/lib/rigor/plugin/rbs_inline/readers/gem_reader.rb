@@ -133,15 +133,15 @@ module Rigor
           # declared class reads to RBS as a fully declared one (32 `call.undefined-method` and 12
           # `call.wrong-arity` on `new`, and 44 classes to `Dynamic[top]` behind cross-file references that
           # stopped resolving). What changes is what the skeleton CLAIMS: a defaulted type slot is rewritten
-          # back to `untyped` and its member is annotated {INFERRED_RETURN_ANNOTATION}, so the declaration
+          # back to `untyped` and its member is annotated {Synthesizer::INFERRED_RETURN_ANNOTATION}, so the declaration
           # keeps the class's full method surface, `new`'s arity and every cross-file name, and states nothing
           # about the return. The engine reads the annotation in `RbsDispatch` and falls through to the same
           # body-inference tier an undeclared method takes.
           #
-          # A member additionally carries {INFERRED_SIGNATURE_ANNOTATION} when EVERY type slot on it —
+          # A member additionally carries {Synthesizer::INFERRED_SIGNATURE_ANNOTATION} when EVERY type slot on it —
           # not only the return — defaulted: a fully bare `def`, or one whose only annotation lives on a
           # sibling member the file also happens to carry. A member with a parameter annotated (`# @rbs num:
-          # Float`) but no `# @rbs return:` still gets {INFERRED_RETURN_ANNOTATION} (the return did default),
+          # Float`) but no `# @rbs return:` still gets {Synthesizer::INFERRED_RETURN_ANNOTATION} (the return did default),
           # but NOT this one — the author asserted something about the member, just not its return. Issue
           # #991's `call.wrong-arity` reads this one rather than the return-only annotation, because the
           # arity question is about the parameter list, and the parameter list is exactly what tells the two

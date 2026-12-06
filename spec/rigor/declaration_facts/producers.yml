@@ -1129,6 +1129,21 @@ plugins/rigor-rails-routes/lib/rigor/plugin/rails_routes/helper_discoverer.rb:
   producers:
     Rigor::Plugin::RailsRoutes::HelperDiscoverer::ModuleBodyWalker#visit_program_children: grandfathered
     Rigor::Plugin::RailsRoutes::HelperDiscoverer::ModuleBodyWalker#visit_statements: grandfathered
+plugins/rigor-rbs-inline/lib/rigor/plugin/rbs_inline/readers/builtin_reader/converter.rb:
+  computes: the RBS text the built-in inline-RBS reader contributes (ADR-141), converted from RBS::InlineParser's declarations
+  producers:
+    Rigor::Plugin::RbsInline::Readers::BuiltinReader::Converter#def_member: renders one method member of the synthesized RBS with the kind and visibility ScopeIndex read; the engine reads the result only as RBS text through the source_rbs_synthesizer channel, as it reads the gem reader's, and no declaration context is derived here
+    Rigor::Plugin::RbsInline::Readers::BuiltinReader::Converter#visibility_of: maps a Ruby visibility onto the one RBS spells (protected stays public); it reads no source
+plugins/rigor-rbs-inline/lib/rigor/plugin/rbs_inline/readers/builtin_reader/scope_index.rb:
+  computes: the singleton-class context, visibility and module_function state of the members RBS::InlineParser reads, for the built-in inline-RBS reader's output (ADR-141 WD3 guards 1 and 6)
+  producers:
+    Rigor::Plugin::RbsInline::Readers::BuiltinReader::ScopeIndex: the plugin's own Prism index over the file it re-reads, consumed only by its Converter to render RBS text; DeclarationWalk::Context runs in the engine's analysis pass, not inside a source_rbs_synthesizer, which must be a pure function of the file's bytes
+    Rigor::Plugin::RbsInline::Readers::BuiltinReader::ScopeIndex#attribute_visibility: answers the visibility ScopeIndex recorded for an attr_* name, defaulting to public; it derives nothing new
+    Rigor::Plugin::RbsInline::Readers::BuiltinReader::ScopeIndex#new_scope: builds the per-body visibility state ScopeIndex walks with, starting public as Ruby's does
+    Rigor::Plugin::RbsInline::Readers::BuiltinReader::ScopeIndex#private_class_method_call: reads `private_class_method` arguments into the singleton defs ScopeIndex marks private, for the rendered RBS only
+    Rigor::Plugin::RbsInline::Readers::BuiltinReader::ScopeIndex#visibility: answers the visibility ScopeIndex recorded for a def, defaulting to public; it derives nothing new
+    Rigor::Plugin::RbsInline::Readers::BuiltinReader::ScopeIndex#walk: the walk that records each node's singleton-class context for the Converter's RBS text, mirroring the bodies RBS::InlineParser visits
+    Rigor::Plugin::RbsInline::Readers::BuiltinReader::ScopeIndex#walk_call: dispatches a receiverless call to the visibility, module_function and attr_* readers above, for the Converter's RBS text
 plugins/rigor-sidekiq/lib/rigor/plugin/sidekiq/worker_discoverer.rb:
   computes: the Sidekiq worker classes and their lexical paths
   producers:

@@ -152,7 +152,10 @@ module Rigor
             def walk_rebinding_call(node, context, scope)
               walk(node.receiver, context, scope)
               walk(node.arguments, context, scope)
-              walk(node.block.body, :rebound, new_scope(module_body: false)) if node.block.body
+              # Inside `class << self` / `class << obj` the block keeps that context, so guard 1 still drops what it
+              # declares: `lexical` resets only a `:rebound` the class body itself opened.
+              inner = context.nil? ? :rebound : context
+              walk(node.block.body, inner, new_scope(module_body: false)) if node.block.body
             end
 
             def walk_children(node, context, scope)

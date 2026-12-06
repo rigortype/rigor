@@ -11,13 +11,17 @@ module Rigor
           #
           # 1. `class << self` (via {ScopeIndex#context}): a receiverless `def` becomes a singleton member and an
           #    `attr_*` a singleton attribute; `include`, constants, nested classes, `def self.x` inside it and anything
-          #    inside `class << obj` are dropped, with a notice when an annotation was attached. So are a `def`, an
-          #    `attr_*` and a mixin inside a block that runs with another `self` (`instance_eval`, `class_eval` on a
-          #    receiver, `class_methods`, `refine`, `Class.new`; see {ScopeIndex#context}). A `def obj.x` is not this
-          #    guard's: upstream drops it with a diagnostic this reader treats as structural, so it surfaces only as an
-          #    unused annotation. A receiverless `def`
+          #    inside `class << obj` are dropped, with a notice when an annotation was attached. A receiverless `def`
           #    upstream already declares `:singleton` is left alone, so the guard stands down by itself once upstream
           #    reads singleton classes.
+          #
+          #    So are a `def`, an `attr_*` and a mixin inside a block that runs with another `self` (`instance_eval`,
+          #    `class_eval` on a receiver, `class_methods`, `refine`, `Class.new`; see {ScopeIndex#context}). A
+          #    receiverless DSL block the list does not name (Grape's `helpers do`, ActiveSupport's
+          #    `included do def self.x`) is still read as the class body, as the gem and the engine read it.
+          #
+          #    A `def obj.x` is not this guard's: upstream drops it with a diagnostic this reader treats as
+          #    structural, so it surfaces only as an unused annotation.
           # 2. A constant with no annotation whose type upstream could not infer is not declared, rather than declared
           #    `untyped`.
           # 3. A doc-style (`# @rbs name: T`) parameter list upstream cannot represent renders `(?) -> R`.

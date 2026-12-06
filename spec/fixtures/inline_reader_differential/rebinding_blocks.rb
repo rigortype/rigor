@@ -44,6 +44,11 @@ class Rebound
     end
   end
 
+  instance_exec do
+    #: () -> Integer
+    def executed = 1
+  end
+
   #: () -> Integer
   def control = 1
 end

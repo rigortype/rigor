@@ -65,6 +65,10 @@ module InlineReaderDifferential
         ["Rebound", "def", "control", "() -> Integer", "public", []]
       ]
     },
+    "rebinding_in_singleton_class.rb" => {
+      # Both readers drop every member; the raw parser declares `LIMIT`, `Inner` and `OTHER` on `Keeper`.
+      class: :builtin_notice, raw_pin: true, notice: /`class Inner` on line 7 stands inside `class << self`/
+    },
     "untyped_constant.rb" => { class: :builtin_notice, raw_pin: true, notice: /`Point = Data\.define\(…\)`/ },
     "unrepresentable_params.rb" => {
       class: :gem_defect, raw_pin: true,
@@ -253,10 +257,15 @@ module InlineReaderDifferential
   # a module without the self-types the gem read.
   def absent_or_equal?(fact, gem_facts)
     gem_facts.include?(fact) ||
-      (fact[5].include?(SIGNATURE_MARKER) &&
-        gem_facts.any? { |other| other[0, 3] == fact[0, 3] && other[4] == fact[4] }) ||
+      (fact[5].include?(SIGNATURE_MARKER) && gem_facts.any? { |other| skeleton_of?(fact, other) }) ||
       gem_facts.any? { |other| fewer_annotations?(fact, other) } ||
       gem_facts.any? { |other| module_without_self_type?(fact, other) }
+  end
+
+  # A built-in skeleton where the gem has a type: same member and visibility, and no provenance marker the gem
+  # carries is missing (a skeleton without `inferred-return` would claim a return the gem says was defaulted).
+  def skeleton_of?(fact, other)
+    other[0, 3] == fact[0, 3] && other[4] == fact[4] && !(other[5] - fact[5]).intersect?(PROVENANCE_MARKERS)
   end
 
   # The built-in reader dropped an annotation the gem read (`%a{pure}`, an `@extrbs` refinement), but neither

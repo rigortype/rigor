@@ -308,6 +308,46 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       expect(text).not_to include("self?.plain")
     end
 
+    it "ends a section a rebinding block opens with the block" do
+      text = text_of(synthesize(<<~RUBY))
+        class Evaluated
+          instance_eval do
+            private
+          end
+
+          #: () -> Integer
+          def visible = 1
+        end
+      RUBY
+
+      expect(text).to include("def visible: () -> Integer")
+      expect(text).not_to include("private def visible")
+    end
+
+    it "reads `self.class_eval` as the class body, and `Class.new` as a rebinding block" do
+      source = <<~RUBY
+        class Host
+          self.class_eval do
+            def own = 1
+          end
+
+          Class.new do
+            def anonymous = 1
+          end
+        end
+      RUBY
+      program = Prism.parse(source).value
+      index = Rigor::Plugin::RbsInline::Readers::BuiltinReader::ScopeIndex.new(program)
+      defs = {}
+      collect = lambda do |node|
+        defs[node.name] = node if node.is_a?(Prism::DefNode)
+        node.compact_child_nodes.each { |child| collect.call(child) }
+      end
+      collect.call(program)
+
+      expect(defs.transform_values { |node| index.context(node) }).to eq(own: nil, anonymous: :rebound)
+    end
+
     it "ends a section a block opens with the block, which may run later and elsewhere (`included do`)" do
       text = text_of(synthesize(<<~RUBY))
         module Concern

@@ -151,6 +151,20 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       expect(notices_of(outcome)).to include(include("`# @extrbs` lines were not read"))
     end
 
+    it "reads without the rbs-inline gem, where any normative `# @extrbs` line opts a file in" do
+      stub_const("Rigor::Plugin::RBS_INLINE_AVAILABLE", false)
+
+      outcome = synthesize(<<~RUBY)
+        class Refined
+          # @extrbs note: not a form the tag takes
+          def count = 1
+        end
+      RUBY
+
+      expect(text_of(outcome)).to include("def count: (?) -> untyped")
+      expect(notices_of(outcome)).to include(include("`# @extrbs` lines were not read"))
+    end
+
     it "contributes every member of a file that opts in with the magic comment" do
       outcome = synthesize(<<~RUBY, require_magic_comment: true)
         # rbs_inline: enabled

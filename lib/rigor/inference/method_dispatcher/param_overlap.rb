@@ -86,7 +86,7 @@ module Rigor
           "App" => [:no_evidence, "a higher-kinded application, never projected to one class"],
           "Result" => [:no_evidence, "a result carrier, never projected to one class"],
           "Maybe" => [:no_evidence, "a maybe carrier, never projected to one class"]
-        }.freeze
+        }.transform_values(&:freeze).freeze
 
         # The most declared descendants the interface row reads before it declines (`Integer` 0, `IO` 10,
         # `Exception` 335 with the default libraries).
@@ -115,11 +115,11 @@ module Rigor
 
         module_function
 
-        # @param rbs_type an `RBS::Types` node, before translation
-        # @param arg [Rigor::Type] the argument's type
-        # @param context [Context]
-        # @param type_params the arm's `method_type.type_params` (Array of `RBS::AST::TypeParam`)
-        # @return [Symbol] `:all`, `:part`, `:unknown` or `:none`
+        # @param rbs_type — an `RBS::Types` node, before translation
+        # @param arg — the argument's Rigor type
+        # @param context — the call site's {Context}
+        # @param type_params — the arm's `method_type.type_params` (Array of `RBS::AST::TypeParam`)
+        # @return `:all`, `:part`, `:unknown` or `:none`
         def verdict(rbs_type, arg, context, type_params = NO_TYPE_PARAMS)
           verdict_at(rbs_type, arg, context, type_params, 0)
         end

@@ -9,10 +9,11 @@ module Rigor
     module RbsDescendants
       module_function
 
-      # @param env [RBS::Environment]
-      # @param entry_reader [#entry_declarations] reads an entry's AST declarations ({RbsLoader.entry_declarations})
-      # @return [Hash{String => Array<String>}] each declared class's direct subclasses, `::`-stripped. A class
-      #   whose declarations name no superclass is recorded under `Object`; `BasicObject` and a self edge are not.
+      # @param env — the RBS environment
+      # @param entry_reader — answers `entry_declarations(entry)`, an entry's AST declarations
+      #   ({RbsLoader.entry_declarations})
+      # @return each declared class's direct subclasses by its name, `::`-stripped. A class whose declarations name
+      #   no superclass is recorded under `Object`; `BasicObject` and a self edge are not.
       def children(env, entry_reader)
         found = Hash.new { |hash, key| hash[key] = [] }
         env.class_decls.each do |type_name, entry|
@@ -28,7 +29,7 @@ module Rigor
         found.transform_values(&:freeze).freeze
       end
 
-      # @return [Array<String>, nil] the transitive descendants of `class_name` in `children`, or nil as soon as
+      # @return the transitive descendants of `class_name` in `children`, or nil as soon as
       #   more than `limit` are found.
       def within(children, class_name, limit)
         result = []

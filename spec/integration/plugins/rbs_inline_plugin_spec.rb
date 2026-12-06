@@ -25,7 +25,29 @@ RSpec.describe "plugins/rigor-rbs-inline" do
 
   it "declares the rbs-inline plugin id and config schema" do
     expect(plugin_class.manifest.id).to eq("rbs-inline")
-    expect(plugin_class.manifest.config_schema).to eq("require_magic_comment" => :boolean)
+    expect(plugin_class.manifest.config_schema).to eq("require_magic_comment" => :boolean, "reader" => :string)
+  end
+
+  describe "reader selection (ADR-141 WD1)" do
+    def build(config)
+      plugin_class.new(
+        services: Rigor::Plugin::Services.new(
+          reflection: Rigor::Reflection,
+          type: Rigor::Type::Combinator,
+          configuration: Rigor::Configuration.new
+        ),
+        config: config
+      )
+    end
+
+    it "accepts the gem reader by name" do
+      expect(build("reader" => "rbs-inline").manifest.source_rbs_synthesizer).to respond_to(:call)
+    end
+
+    it "refuses a value that names no reader, and the built-in reader until it ships" do
+      expect { build("reader" => "steep") }.to raise_error(ArgumentError, /must be one of/)
+      expect { build("reader" => "builtin") }.to raise_error(ArgumentError, /not available in this build/)
+    end
   end
 
   it "exposes a per-instance source_rbs_synthesizer via the instance manifest" do

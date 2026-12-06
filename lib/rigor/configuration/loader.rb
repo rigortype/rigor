@@ -4,6 +4,7 @@ require "yaml"
 
 require_relative "../config_path"
 require_relative "../configuration_error"
+require_relative "../inline_rbs_reader"
 require_relative "defaults"
 
 module Rigor
@@ -105,15 +106,12 @@ module Rigor
         end
       end
 
-      # A probe with no load side effect: it does not `require` the library, only asks whether RubyGems can
-      # resolve the name. `Gem::Specification.find_by_name` raises `Gem::MissingSpecError` (a `Gem::LoadError`)
-      # when the gem is absent — the standalone `gem install rigortype` case, WD3's residual. ADR-90's
-      # project-bundle fallback resolves the same name at the plugin's own `require` time.
+      # ADR-141 WD5 — true when an inline-RBS reader is available: the built-in parser or the `rbs-inline` gem,
+      # as {Rigor::InlineRbsReader} resolves them. The method keeps its old name because specs stub it through
+      # `Configuration`; until the built-in reader ships it answers exactly "the gem resolves", the question
+      # ADR-93 WD2 asked.
       def self.rbs_inline_library_resolvable?
-        Gem::Specification.find_by_name("rbs-inline")
-        true
-      rescue Gem::LoadError
-        false
+        InlineRbsReader.reader_available?
       end
 
       # Returns the path to the config file Rigor would load under auto-discovery, or `nil` when neither

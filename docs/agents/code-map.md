@@ -75,6 +75,7 @@ A `rigor check` run goes through these stages. A change usually belongs to one o
 | `lib/rigor/effects.rb` | Loads `lib/rigor/effects/`. |
 | `lib/rigor/environment.rb` | The `Environment` object: what the engine asks about classes and signatures. |
 | `lib/rigor/flow_contribution.rb` | The contribution bundle and its provenance. |
+| `lib/rigor/inline_rbs_reader.rb` | Which inline-RBS reader a project resolves to: the built-in parser or the `rbs-inline` gem (ADR-141 WD1). |
 | `lib/rigor/language_server.rb` | Loads `lib/rigor/language_server/`. |
 | `lib/rigor/lens.rb` | The lens document's version and span shape. |
 | `lib/rigor/library_probe.rb` | Which configured library names the environment can load. |

@@ -225,10 +225,10 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
   end
 
   it "row 37: carrier_verdict, the override row" do
-    expect([const(1), nominal("String"), c.untyped].map do |arg|
+    expect([const(1), nominal("String"), c.untyped, c.bot].map do |arg|
       described_class.carrier_verdict(nominal("Integer"), arg)
     end)
-      .to eq(%i[all unknown unknown])
+      .to eq(%i[all unknown unknown unknown])
   end
 
   it "bot as a parameter takes none of an argument with a class" do

@@ -159,7 +159,7 @@ rows:
   - { id: rescue_in_block/global, state: stale(#2923), dump: "\"a\"" }
   - { id: rescue_in_block/slot, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
   - { id: rescue_in_block/slot_op, state: withheld(unknown-store-floor), dump: "Dynamic[top] | String" }
-  - { id: rescue_in_block/chain, state: stale(#2923), dump: "String" }
+  - { id: rescue_in_block/chain, state: withheld(untyped-attribute), dump: "Dynamic[top]" }
   - { id: rescue_modifier/local, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_modifier/ivar, state: withheld(clause-entry-floor), dump: "Dynamic[top]" }
   - { id: rescue_modifier/ivar_set, state: stale(#2806), dump: "\"a\"" }

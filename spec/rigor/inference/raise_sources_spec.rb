@@ -109,6 +109,132 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
     end
   end
 
+  # The behaviour E1 changes: a write inside a call's block, before a raise there, now drops the fact. Each row
+  # kept the fact before E1 (#2923).
+  describe "a block body's raise at a rescue clause's entry" do
+    it "B1: drops the fact a block wrote before raising (the edge matrix's rescue_in_block/chain)" do
+      expect(local_fact("[1].each do\n  o.r = 2\n  raise ArgumentError\nend")).to be_nil
+    end
+
+    it "B2: drops the fact a nested block wrote before raising" do
+      expect(local_fact("[1].each { [2].each { o.r = 2; raise ArgumentError } }")).to be_nil
+    end
+
+    it "B3: drops the fact a block inside a loop wrote" do
+      expect(local_fact("i = 0\nwhile i < 2\n  [1].each { o.r = 2 }\n  i += 1\nend\nInteger('x')")).to be_nil
+    end
+
+    it "B4: drops the fact a block wrote before raising, under a retry edge" do
+      scope = probe_scope(<<~RUBY)
+        def m(o, n)
+          return unless o.r.is_a?(String)
+          begin
+            n += 1
+            [1].each { o.r = 2; raise ArgumentError if n < 2 }
+          rescue ArgumentError
+            probe = o.r
+            retry
+          end
+        end
+      RUBY
+      expect(scope.method_chain_narrowing(:local, :o, :r)).to be_nil
+    end
+
+    it "B5: drops the fact an unknown receiver's block wrote before raising" do
+      expect(local_fact("q.walk { o.r = 2; raise ArgumentError }")).to be_nil
+    end
+  end
+
+  # The sources one evaluation of a `begin` (the program's last statement) records. Assertions read the distinct
+  # bindings of a name over the sources, never an exact list or a count: the evaluator may record a source twice.
+  describe "the recorder" do
+    def sources_of(source)
+      *prefix, begin_node = Prism.parse(source).value.statements.body
+      entry = prefix.reduce(Rigor::Scope.empty) { |scope, stmt| scope.evaluate(stmt).last }
+      collector = Rigor::Inference::RaiseSources.collector(begin_node.statements, entry)
+      Rigor::Inference::StatementEvaluator.with_raise_collector(collector) { entry.evaluate(begin_node.statements) }
+      collector.scopes.zip(collector.views)
+    end
+
+    def bindings(source, name, kind: :local)
+      sources_of(source).map { |scope, _| scope.public_send(kind, name)&.describe }.uniq
+    end
+
+    def program(body, prelude: "x = nil")
+      "#{prelude}\nbegin\n#{body}\nrescue ArgumentError\nend"
+    end
+
+    it "R1: records the scope an operand is entered with after an earlier operand wrote" do
+      expect(bindings(program('work(x = "s", Integer(s))'), :x)).to include("nil", '"s"')
+    end
+
+    it "R2: records an operand's write the same call then resets" do
+      expect(bindings(program('work(x = "s", Integer(s), x = nil)'), :x)).to include('"s"')
+    end
+
+    it "R3: records an `&&` operand's write a later operand resets" do
+      expect(bindings(program('(x = "s") && Integer(s) && (x = nil)'), :x)).to include('"s"')
+    end
+
+    # Without parentheses no statement list holds the write, so only the entry of the `and`'s right operand
+    # ({StatementEvaluator#evaluate}) sees it.
+    it "R3b: records the entry of an `and` operand after an earlier one wrote" do
+      expect(bindings(program('x = "s" and Integer(s) and x = nil'), :x)).to include('"s"')
+    end
+
+    # The pure operand `s` is entered after `x = "s"` moved the scope ({StatementEvaluator#thread_operand}); the
+    # nested call's entry records the same scope, so removing either recording alone leaves this passing.
+    it "R11: records a pure operand entered after an earlier operand wrote" do
+      expect(bindings(program('work(x = "s", s, reset(x = nil))'), :x)).to include('"s"')
+    end
+
+    # The call raises after its operand wrote and before the statement's own write lands
+    # ({StatementEvaluator#invoke_from}).
+    it "R12: records a call's scope after its operands wrote" do
+      expect(bindings(program('x = work(x = "s")'), :x)).to include('"s"')
+    end
+
+    # The second binding is the statement's post-scope, ADR-139 WD3's interim source: the write lands only after
+    # `work(s)` returned, so no raise from it sees it.
+    it "R4: records the entry and the statement's post-scope of a write from a call" do
+      expect(bindings("r = nil\nbegin\n  r = work(s)\nrescue\nend", :r)).to include("nil", "Dynamic[top]")
+    end
+
+    it "R5: records a write on a branch that then raises" do
+      expect(bindings(program("if c\n  x = 1\n  raise ArgumentError\nend"), :x)).to include("1")
+    end
+
+    it "R6: records a block body's write under a view that does not hide the outer local" do
+      sources = sources_of(program("[1].each do\n  x = 2\n  raise ArgumentError\nend"))
+      in_block = sources.select { |scope, view| view && scope.local(:x)&.describe == "2" }
+      expect(in_block).not_to be_empty
+      expect(in_block.map(&:last)).to all(satisfy { |view| !view.include?(:x) })
+    end
+
+    ["[1].each { |x| x = 2; work }", "[1].each { |i; x| x = 2; work }"].each do |body|
+      it "R7: hides a block-declared local from its body's sources (#{body})" do
+        rebound = sources_of(program(body, prelude: 'x = "a"')).reject { |scope, _| scope.local(:x)&.describe == '"a"' }
+        expect(rebound).not_to be_empty
+        expect(rebound.map(&:last)).to all(satisfy { |view| view&.include?(:x) })
+      end
+    end
+
+    ["def inner\n  x = 2\n  work\nend\nwork", "f = -> { x = 2; work }\nwork"].each do |body|
+      it "R8: records nothing from a body that runs later (#{body.lines.first.strip})" do
+        expect(bindings(program(body), :x)).not_to include("2")
+      end
+    end
+
+    it "R9: records each loop pass" do
+      expect(bindings(program("while i < 3\n  i += 1\n  work\nend", prelude: "i = 0"), :i).size).to be > 2
+    end
+
+    it "R10: records a block body's instance-variable and global writes" do
+      expect(bindings(program("[1].each { @x = 2; work }", prelude: '@x = "a"'), :@x, kind: :ivar)).to include("2")
+      expect(bindings(program("[1].each { $g = 2; work }", prelude: '$g = "a"'), :$g, kind: :global)).to include("2")
+    end
+  end
+
   describe ".frame" do
     let(:raise_sources) { Rigor::Inference::RaiseSources }
 

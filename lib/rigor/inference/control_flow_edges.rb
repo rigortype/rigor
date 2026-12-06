@@ -21,7 +21,7 @@ module Rigor
     # - `deferred` — a body that runs later (ADR-138 WD3).
     # - `frame` — a body evaluated in a frame of its own, which no edge of the enclosing body enters.
     #
-    # Nothing reads the table yet; ADR-139's slices E1 onward route their edges through it.
+    # `RaiseSources` reads the table (ADR-139 E1): its frame walk stops at a `frame`-only or `deferred`-only class.
     module ControlFlowEdges
       KINDS = %i[raise back exit arm join jump deferred frame].freeze
 

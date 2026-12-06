@@ -33,6 +33,7 @@ require_relative "closure_escape_analyzer"
 require_relative "self_preserving_block"
 require_relative "content_join"
 require_relative "control_flow_edges"
+require_relative "raise_sources"
 require_relative "construction_escape"
 require_relative "define_method_block_self"
 require_relative "macro_block_self_type"
@@ -421,6 +422,20 @@ module Rigor
         [result, sink]
       end
 
+      # @api private
+      # Runs `block` with `collector` ({RaiseSources::Collector}) installed as {#begin_fact_collector}'s is.
+      def self.with_raise_collector(collector, &)
+        push_raise_frames([collector], &)
+      end
+
+      # @api private
+      # Runs `block` with `frames` on top of the thread-local stack {RETRY_FRAMES} holds.
+      def self.push_raise_frames(frames, &)
+        state = TypingState.current
+        previous = state[RETRY_FRAMES]
+        state.with(RETRY_FRAMES, (previous ? previous + frames : frames).freeze, &)
+      end
+
       # Runs `block` with none of {CALLER_SINKS} installed: a user-method body re-typed for its return starts outside
       # its caller's constructs (ADR-129 WD1: the return memo forces these Frames at its entry). Installs only when one
       # is set, read with `forcing_read`, so the common entry costs no frame.
@@ -461,6 +476,7 @@ module Rigor
         return evaluator_at(@scope.forget_last_line).evaluate(node) if forget_last_line_first?(node)
 
         @on_enter&.call(node, @scope)
+        record_raise_source(node, @scope)
         @store_sites[node] = @scope if @store_sites&.key?(node)
 
         handler = HANDLERS[node.class]
@@ -1371,8 +1387,8 @@ module Rigor
       # statement (or `Constant[nil]` for an empty body); intermediate statements' types are discarded, but their scope
       # effects are preserved.
       #
-      # Inside a retrying `begin`'s primary body, each statement's post-scope is also a point the body can raise from
-      # ({#record_raise_points}).
+      # Inside a retrying `begin`'s primary body, or one whose rescue entry holds a fact, each statement's post-scope is
+      # also a point the body can raise from ({#record_raise_points}).
       def eval_statements(node)
         result_type = Type::Combinator.constant_of(nil)
         current = scope
@@ -2825,11 +2841,11 @@ module Rigor
         # prefix of the body, and so reads it forgotten whenever the body may set it.
         entry = edge ? forget_guard_if_rebinds(LastLine.forget_if_set(scope, node), node) : scope
         rescue_entry = ClauseWidening.content_entry(rescue_entry_scope(node, entry), node)
-        collector = begin_fact_collector(node, rescue_entry, edge)
+        collector = begin_fact_collector(node, rescue_entry, entry)
         primary_type, primary_scope = eval_begin_primary_under(node, entry, edge: edge, collector: collector)
         rescue_chain = collect_rescue_chain_results(node.rescue_clause, rescue_entry,
                                                     edge: edge, writes: rescue_writes(node, edge),
-                                                    raise_scopes: collector&.raise_scopes)
+                                                    sources: collector)
 
         # B2.1 — retry-edge widening. When a `retry` in the rescue chain targets this `begin`, control re-enters the
         # primary body carrying every rebind made before the retry: the arm's (`rescue; tries += 1; retry; end`), and
@@ -2997,10 +3013,13 @@ module Rigor
 
       # Issue #2691 — a rescue clause runs after any prefix of the `begin` body raised, so a fact the clause's
       # entry scope holds for an indexed read (`h[:k]`) or a single-hop chain (`x.r`) survives into it only where
-      # EVERY scope the body can raise from still binds the identical type object. `raise_scopes` is that set —
-      # the post-scope of each statement of the body's frame and the scope it ends with
-      # ({#eval_begin_primary_under}'s collector) — not the fall-through exit alone: `eval_if` and kin discard a
-      # branch that terminates, so a write on `if c; @x.r = nil; raise; end` never reaches the exit scope.
+      # EVERY scope the body can raise from still binds the identical type object. `sources` is that set, a
+      # {RaiseSources::Collector} (ADR-139 E1): the body's entry, the scope each node of the body's frame is entered
+      # with, each statement's post-scope and the scope the body ends with — not the fall-through exit alone:
+      # `eval_if` and kin discard a branch that terminates, so a write on `if c; @x.r = nil; raise; end` never reaches
+      # the exit scope. The frame holds the bodies of the blocks the body's calls hold (#2923), so a write inside
+      # `each do … raise … end` drops the fact too; a source inside a block abstains on a local the block declares
+      # and, when the block runs on another `self`, on an instance-variable fact ({RaiseSources}).
       # `equal?` keeps only an untouched fact: a re-narrowed or re-joined one is a new object and drops (the
       # conservative side).
       #
@@ -3014,18 +3033,18 @@ module Rigor
       # The filter covers rescue entries only: an `ensure` clause enters from the scope past the `begin` — the
       # join of the fall-through exits — so it keeps a fact a terminating-branch write voided, the pre-#2691
       # hole left open because collecting raise points for every `ensure`-only `begin` costs a frame walk.
-      def clause_fact_scope(entry_scope, raise_scopes)
+      def clause_fact_scope(entry_scope, sources)
         return entry_scope if entry_scope.indexed_narrowings.empty? && entry_scope.method_chain_narrowings.empty?
 
         indexed = entry_scope.indexed_narrowings.reduce(entry_scope) do |acc, (key, type)|
-          if raise_scopes.all? { |point| point.indexed_narrowings[key].equal?(type) }
+          if sources.fact_identical?(key, type) { |point| point.indexed_narrowings[key] }
             acc
           else
             acc.without_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key)
           end
         end
         indexed.method_chain_narrowings.reduce(indexed) do |acc, (key, type)|
-          if raise_scopes.all? { |point| point.method_chain_narrowings[key].equal?(type) }
+          if sources.fact_identical?(key, type) { |point| point.method_chain_narrowings[key] }
             acc
           else
             acc.without_method_chain_narrowing(key.receiver_kind, key.receiver_name, key.method_name)
@@ -3033,25 +3052,16 @@ module Rigor
         end
       end
 
-      # Issue #2691 — the {BodyRaiseScopes} {#eval_begin_primary_under} fills while evaluating `node`'s primary
-      # body, or nil when {#clause_fact_scope} has nothing to filter: no rescue clause, no body, or a `clause_entry`
+      # Issue #2691 — the {RaiseSources::Collector} the evaluation of `node`'s primary body from `body_entry` fills,
+      # or nil when {#clause_fact_scope} has nothing to filter: no rescue clause, no body, or a `clause_entry`
       # (the scope the chain enters with — `rescue_entry_scope`'s result, or the retry-widened entry under an
       # edge) holding no indexed or method-chain fact. The frame walk is skipped unless a fact could drop, so a
       # `begin` whose entry binds none pays nothing.
-      def begin_fact_collector(node, clause_entry, edge)
+      def begin_fact_collector(node, clause_entry, body_entry)
         return nil unless node.rescue_clause && node.statements
         return nil if clause_entry.indexed_narrowings.empty? && clause_entry.method_chain_narrowings.empty?
 
-        frame = edge ? edge.frame : primary_body_frame(node.statements)
-        BodyRaiseScopes.new(frame: frame, raise_scopes: [])
-      end
-
-      # The set {#walk_primary_frame} collects for a primary body — the nodes whose post-statement scopes are the
-      # body's raise points — without the write-name pass a retry edge also needs.
-      def primary_body_frame(statements)
-        frame = Set.new.compare_by_identity
-        walk_primary_frame(statements, true, frame, Set.new)
-        frame
+        RaiseSources.collector(node.statements, body_entry)
       end
 
       # Rescue arms that never fall through contribute neither a type fragment NOR a scope to the post-begin flow —
@@ -3105,10 +3115,9 @@ module Rigor
       # its frame ({#record_raise_points}), and the scope it ends with. The else-clause is not among them: what it
       # raises is not rescued here.
       #
-      # `collector`, when given, is a {BodyRaiseScopes} the same recording fills for {#clause_fact_scope} — built
-      # only when the clause entry still holds an indexed or method-chain fact a raise-point write could
-      # invalidate ({#begin_fact_collector}). A retry `edge` collects the same scopes for its own widening; the
-      # collector is separate so each evaluation pass filters against exactly its own raise points.
+      # `collector`, when given, is the {RaiseSources::Collector} {#clause_fact_scope} reads ({#begin_fact_collector}).
+      # It records every node of the frame on entry, a block's body included ({#record_raise_source}); the retry
+      # `edge` keeps its own statement post-scopes, unchanged by ADR-139 E1.
       #
       # Returns `[type, scope]`: the construct's value and exit scope (the else-clause's when present). The scope the
       # primary body alone ended with is recorded as a raise point before the `else` runs — the `else` runs only when
@@ -3120,7 +3129,7 @@ module Rigor
           else
             [Type::Combinator.constant_of(nil), entry_scope]
           end
-        collector.raise_scopes << body_scope if collector
+        collector&.push(body_scope)
         edge.raise_scopes << body_scope if edge
 
         if node.else_clause
@@ -3144,13 +3153,6 @@ module Rigor
       end
       private_constant :RetryEdge
 
-      # Issue #2691 — the raise-point scopes one evaluation of a `begin` primary body collects for
-      # {#clause_fact_scope}: {RetryEdge}'s `frame` / `raise_scopes` pair without the retry bookkeeping, so
-      # {#record_raise_points} records into it exactly as into an edge. `frame` is the body's own frame — shared
-      # with the retry edge when one exists, since both walks collect the same nodes.
-      BodyRaiseScopes = Data.define(:frame, :raise_scopes)
-      private_constant :BodyRaiseScopes
-
       # The entry and edge one widening reads, whether it widens to the Nominal envelope or keeps literals, and, per
       # name, the rebinds it has already weighed: a statement-by-statement body shares one binding object across every
       # scope until the name is rebound, and weighing each copy again is what made a long body quadratic.
@@ -3160,9 +3162,8 @@ module Rigor
       private_constant :RetryWidening
 
       # The thread-local stack of the raise-point frames whose primary body is being evaluated, innermost last, or
-      # nil: a {RetryEdge} and/or a {BodyRaiseScopes}. The
-      # frozen stack is the Frame; a statement's raise point recorded into a frame is a Resource touch
-      # ({#record_raise_points}).
+      # nil: a {RetryEdge} and/or a {RaiseSources::Collector}. The frozen stack is the Frame; a raise point recorded
+      # into a frame is a Resource touch ({#record_raise_points}, {#record_raise_source}).
       RETRY_FRAMES = TypingState.frame(
         :retry_frames,
         contents: :resource, reason: "installed per retrying body; each raise point records into it",
@@ -3259,11 +3260,10 @@ module Rigor
       end
 
       def eval_begin_paths(node, entry, edge)
-        collector = begin_fact_collector(node, entry, edge)
+        collector = begin_fact_collector(node, entry, entry)
         primary_type, primary_scope = eval_begin_primary_under(node, entry, edge: edge, collector: collector)
         [primary_type, primary_scope,
-         collect_rescue_chain_results(node.rescue_clause, entry,
-                                      edge: edge, raise_scopes: collector&.raise_scopes)]
+         collect_rescue_chain_results(node.rescue_clause, entry, edge: edge, sources: collector)]
       end
 
       # B2.1 — the entry scope widened by what crosses the retry edge, or nil when nothing does. A local or ivar bound
@@ -3288,32 +3288,46 @@ module Rigor
         widened
       end
 
-      # Runs `block` with `frames` — a retry edge and/or a {BodyRaiseScopes}, nils skipped — on top of the
-      # thread-local stack {#record_raise_points} reads.
+      # Runs `block` with `frames` — a retry edge and/or a {RaiseSources::Collector}, nils skipped — on top of the
+      # thread-local stack {#record_raise_points} and {#record_raise_source} read.
       def with_raise_frame(first, second, &)
         return yield if first.nil? && second.nil?
 
-        frames = first && second ? [first, second] : [first || second]
-        state = TypingState.current
-        previous = state[RETRY_FRAMES]
-        state.with(RETRY_FRAMES, (previous ? previous + frames : frames).freeze, &)
+        StatementEvaluator.push_raise_frames(first && second ? [first, second] : [first || second], &)
       end
 
       # The scope after each statement of a primary body's frame is a point the body can raise from, the next
       # statement's being the one after — into every frame on the stack: a retrying begin's edge, which carries
-      # every rebind a retry can re-enter with, and a {BodyRaiseScopes}, which {#clause_fact_scope} intersects
-      # over. Both see a rebind on a branch that then raises and so never reaches the body's exit scope
+      # every rebind a retry can re-enter with, and a {RaiseSources::Collector}, which {#clause_fact_scope}
+      # intersects over. Both see a rebind on a branch that then raises and so never reaches the body's exit scope
       # (`if bad; tries += 1; raise; end`), and a write threaded into the raising call's own operands
-      # (`raise Retry.new(tries += 1) if flaky?`). A statement of a nested block or lambda body is not in the
-      # frame (a block parameter can shadow the counter); the block's effect
-      # on this frame shows in the post-scope of the statement holding it. Recording from the evaluator rather than
-      # `on_enter` keeps a statement reached with the index recorder off (a threaded operand, a loop fixpoint pass).
+      # (`raise Retry.new(tries += 1) if flaky?`). For the edge, a statement of a nested block or lambda body is not
+      # in the frame (a block parameter can shadow the counter); the block's effect on this frame shows in the
+      # post-scope of the statement holding it. The collector's frame holds a call block's statements under a view
+      # ({RaiseSources}). Recording from the evaluator rather than `on_enter` keeps a statement reached with the
+      # index recorder off (a threaded operand, a loop fixpoint pass).
       def record_raise_points(frames, stmt, stmt_scope)
-        frames.each do |collector|
-          next unless collector.frame.include?(stmt)
+        frames.each do |frame|
+          if frame.is_a?(RaiseSources::Collector)
+            typing_state.touch(RETRY_FRAMES) if frame.record(stmt, stmt_scope)
+          elsif frame.frame.include?(stmt)
+            typing_state.touch(RETRY_FRAMES)
+            frame.raise_scopes << stmt_scope
+          end
+        end
+      end
 
-          typing_state.touch(RETRY_FRAMES)
-          collector.raise_scopes << stmt_scope
+      # ADR-139 E1 — the scope `at` a node of a collector's frame is entered with is a raise source: {#evaluate}'s
+      # entry, an operand entered after an earlier one moved the scope ({#thread_operand}), and a call's own scope
+      # after its operands wrote ({#invoke_from}). A {RetryEdge} reads statement post-scopes only and is skipped.
+      def record_raise_source(node, at)
+        frames = typing_state[RETRY_FRAMES]
+        return unless frames
+
+        frames.each do |frame|
+          next unless frame.is_a?(RaiseSources::Collector)
+
+          typing_state.touch(RETRY_FRAMES) if frame.record(node, at)
         end
       end
 
@@ -3480,14 +3494,13 @@ module Rigor
       # Issue #1231 — `writes` widens the scope each clause enters with ({#widen_clause_entry}) before its
       # reference is bound, so `rescue => e` still binds `e` to the exception. It is nil under a retry edge, which
       # already carries every scope the primary body raises from ({#widen_entry_for_retry}).
-      # `raise_scopes`, when given, is every scope the primary body can raise from — the post-scope of each
-      # statement of its frame and the scope it ends with ({#eval_begin_primary_under}'s collector): the rescue
-      # entry keeps only the indexed and method-chain facts every one of them still binds verbatim
-      # ({#clause_fact_scope}).
-      def collect_rescue_chain_results(rescue_node, entry_scope, edge: nil, writes: nil, raise_scopes: nil)
+      # `sources`, when given, is the {RaiseSources::Collector} of every scope the primary body can raise from
+      # ({#begin_fact_collector}): the rescue entry keeps only the indexed and method-chain facts every one of them
+      # still binds verbatim ({#clause_fact_scope}).
+      def collect_rescue_chain_results(rescue_node, entry_scope, edge: nil, writes: nil, sources: nil)
         return [] if rescue_node.nil?
 
-        entry_scope = clause_fact_scope(entry_scope, raise_scopes) if raise_scopes
+        entry_scope = clause_fact_scope(entry_scope, sources) if sources
         on_enter = edge ? retry_scope_recorder(edge) : @on_enter
         results = []
         current = rescue_node
@@ -4818,6 +4831,8 @@ module Rigor
       def invoke_from(node, invoked, call_type, operand_types)
         return invoke_call(node, call_type) if invoked.equal?(scope) && operand_types.nil?
 
+        record_raise_source(node, invoked) unless invoked.equal?(scope)
+
         evaluator_at(invoked, operand_scope: scope, operand_types: operand_types).send(:invoke_call, node, call_type)
       end
 
@@ -4866,7 +4881,10 @@ module Rigor
         return entry unless node.is_a?(Prism::Node)
 
         taken = !entry.equal?(typed_from)
-        slot = walk.later(node, entry) if taken
+        if taken
+          record_raise_source(node, entry)
+          slot = walk.later(node, entry)
+        end
         typed_from = entry if slot
         unless OperandEffects.any?(node)
           # A taken position with no value of its own leaves its children to be taken: nothing types it whole.

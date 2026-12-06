@@ -2,6 +2,8 @@
 
 Status: **Accepted, 2026-08-06.**
 
+Tracked in: #3773.
+
 Grounding: the [shape census](../notes/20260805-issue-286-if-unless-truthiness-elision-census.md) that
 found the third consumer, and the [provenance census](../notes/20260806-issue-286-optimistic-carrier-provenance-census.md)
 that measured it and retired the carrier-shape option. Both for
@@ -105,7 +107,7 @@ drops the arm that actually runs.
 | Decline for all non-`Constant` carriers | Rejected | Over- and under-declines simultaneously (WD3); the shape a carrier happens to have is not the property the judgment turns on. |
 | Tighten `falsey_nominal?` so `Object` / `BasicObject` / `Kernel` read as undecidable (#286 as originally filed) | Rejected | Measured zero firings in 41,836 predicates — Rigor's unknown carrier is `Dynamic`, not `Nominal[Object]`. An untested guard defending an empty set, whose acceptance criterion would be met vacuously. |
 | Honour `%a{implicitly-returns-nil}` at the source, typing the read `V?` | Rejected | The original 25-FP measurement stands; this ADR deliberately keeps the optimistic *type* and constrains only what a certainty judgment may conclude from it. |
-| Propagate the mark through method returns and further chains | Deferred (partly taken) | Demand-gated. The corpus's optimistic predicates are all direct reads or one binding hop; no evidence yet that a deeper channel pays for its complexity. Destructuring and a safe-navigation call were taken in PR #1295 (see the follow-up above); method returns are issue #1177. |
+| Propagate the mark through method returns and further chains | Deferred (partly taken) | Demand-gated. The corpus's optimistic predicates are all direct reads or one binding hop; no evidence yet that a deeper channel pays for its complexity. Destructuring and a safe-navigation call were taken in PR #1295 (see the follow-up above); method returns are issue #1177. Amended 2026-12-06: this row is taken as the default (§ Amendment 2026-12-06). |
 
 ## Consequences
 
@@ -138,3 +140,61 @@ drops the arm that actually runs.
   invariant is assumed, so the conservative move is to keep both arms rather than to reason from a bet.
 - Issue #152 — the `&&`/`||` widening declined for this same reason; the exclusion this ADR extends is
   what forbids it.
+
+## Amendment 2026-12-06 — the mark propagates fail-closed; the deferred row becomes the default
+
+Maintainer decision, 2026-12-06, recorded on
+[#3773](https://github.com/rigortype/rigor/issues/3773#issuecomment-7452533291). Grounding: the measurements
+in that issue, taken on `05eb80c7a` and on a prototype of the form layer.
+
+**What changes.** The alternative "Propagate the mark through method returns and further chains" was deferred as
+demand-gated. It is now the default, and the burden moves: a form, binding or store drops the mark only with a
+stated proof. WD1, WD2 and WD3 are unchanged. The one statement is that a marked value's type holds on a hit only: the carrier, typed `T`, stands for `T | nil`,
+and a value derived from it stands for its type or whatever it evaluates to on a miss. It applies at four layers:
+
+1. *Forms.* The resolver gets a default arm: an expression is as doubtful as anything evaluated inside it. Every
+   other arm only drops a doubt, with a proof.
+2. *Judgment.* One certainty gate: a verdict stands when there is no doubt, or when the miss answer is known and
+   gives the same verdict.
+3. *Bindings.* A write binds the right-hand side's doubt through one binder with a required keyword. A narrowing
+   is not a write: it keeps the mark unless the binding's miss answer is known and fails the same narrowing.
+4. *Stores.* The inferred-return memo entry carries the doubt and replays it onto the call node, and a callee
+   inferred per call site binds its parameters with the argument's doubt. Global, constant and class-variable
+   stores are left to a later slice of the same issue.
+
+The binding rules, and which of them the engine implements, are in
+[`inference-engine.md`](../internal-spec/inference-engine.md) § "This exclusion binds every reader of the
+judgment". That text reverses the sentence it carried until this date, "The derivation MUST stop there".
+
+**Why.** Demand-gating assumed that a lost mark costs nothing until the corpus shows a predicate that needs it.
+The corpus still shows none, and the issue tracker does: #3760, #3767, #2922, #1177, #3394 and #1299 are each one
+spelling of the same loss, and the fixes before them (#313, #1094, #2617, #3054) each added one arm. The cause is that every layer answers "certain" for what
+it does not recognise. `OptimisticOrigin.resolve_node` is a `case` with no `else`, and an unlisted node answers
+`nil`, which a consumer reads as proof: 29 of 43 value forms passed a marked value on unmarked. `Scope#with_local`
+drops the mark and 6 of its 47 call sites re-stamp it. A user method's inferred return carries none. A lost mark
+lets a flow rule fold a predicate `nil` can still reach, which is a false positive on correct code. A default
+that declines turns a form nobody listed from a wrong verdict into a withheld one.
+
+**Measured, on a prototype of layer 1.** 29 leaking forms became 5. `tool/engine_diag_diff.rb` showed 0 added
+and 0 removed rows over 34 survey targets (839 rows), Redmine (1,855 rows) and 11 targets with their generated
+`sig/` removed (352 rows), which agrees with the original row's observation that the corpus's optimistic
+predicates are direct reads or one binding hop. 1.5% of 1,440 elision verdicts became conservative, and one of
+the changed sites is a live guard the unamended engine elides. Mastodon, `rigor sig-gen` output and the coverage
+ratchet were not measured; they gate the slice that changes the resolver.
+
+**What it pays for.** Not corpus rows. It closes the issue stream above, and it is a premise of
+[ADR-135](135-mutable-value-floor.md): WD12 and I8 require that a guard fact certifies nothing "directly or
+through a derived value", which the unamended resolver does not deliver for a derived value.
+
+**Rejected.**
+
+| Alternative | Reason |
+| --- | --- |
+| Carry the doubt in the type lattice | WD1 keeps the mark a side channel that never participates in subtyping, consistency, normalization or erasure. |
+| A blanket doubtful default at stores (every inferred return is doubtful) | It removes closed-world true positives: `def enabled? = true` and `return :off unless enabled?`. |
+| Expire the mark at any call | ADR-135 rejected the same rule for content facts. |
+
+**Unchanged neighbours.** The mark stays separate from [ADR-58](58-ivar-field-typing.md)'s declaration-sourced
+mark, because the two need opposite rules at a narrowing. Doubt does not cross a declared return
+([ADR-131](131-declarations-are-contracts.md)), `rigor sig-gen` output included, and default-propagated doubt
+takes a cause of its own that `rigor sig-gen` does not turn into a `nil`.

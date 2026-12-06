@@ -1,0 +1,3 @@
+- **[plugins]** `rigor-rbs-inline` accepts a `reader:` setting that names the inline-RBS reader. ([#3798](https://github.com/rigortype/rigor/pull/3798))
+  - `rbs-inline`, the upstream gem, is the reader today.
+  - `builtin` is rejected until the parser built into `rbs` 4.1 and newer is supported.

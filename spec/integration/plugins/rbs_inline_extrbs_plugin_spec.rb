@@ -248,6 +248,20 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
       end
     end
 
+    it "reads the first of two lines for one slot and reports the second" do
+      outcome = synthesize(<<~RUBY)
+        class Probe
+          # @extrbs return: non-empty-string
+          # @extrbs return: positive-int
+          def name = "x"
+        end
+      RUBY
+
+      expect(rbs_of(outcome)).to include("%a{rigor:v1:return: non-empty-string}")
+      expect(rbs_of(outcome)).not_to include("positive-int")
+      expect(notices_of(outcome).join).to include("line 3", "a second time")
+    end
+
     it "reports an `@extrbs` line attached to no declaration" do
       outcome = synthesize("class Probe\n  # @rbs return: Integer\n  def ok = 1\nend\n\n# @extrbs return: String\n")
 

@@ -4,6 +4,7 @@ require "prism"
 
 require_relative "../type"
 require_relative "operand_effects"
+require_relative "unmodelled_use"
 
 module Rigor
   module Inference
@@ -57,6 +58,8 @@ module Rigor
 
       def stamps?(value)
         return false if array_pop_patched?
+        # At the top level a call other than such a `pop` can never answer `:popped`, so it is not typed again.
+        return core_array_pop?(value) if value.is_a?(Prism::CallNode)
 
         verdict(value) == :popped
       end
@@ -118,15 +121,29 @@ module Rigor
 
         receiver = @scope.type_of(call.receiver, tracer: @tracer)
         case receiver
-        when Type::Tuple then !receiver.elements.empty?
-        when Type::Nominal then receiver.class_name == "Array"
+        when Type::Tuple then !receiver.elements.empty? && receiver.elements.all? { |element| element_nil_free?(element) }
+        when Type::Nominal
+          receiver.class_name == "Array" && receiver.type_args.all? { |element| element_nil_free?(element) }
         else false
         end
       end
 
-      # A `pre_eval:` reopen of `Array#pop` (ADR-17) may answer `nil` for its own reasons, so no write from it is
-      # marked.
+      # True when an element of this type cannot be `nil`, so a `nil` the `pop` answers is the empty array's: an
+      # element `nil` (`[1, nil, 3]`, `Array[String?]`) is a value of the program's own. An untyped element is
+      # admitted: Rigor reports no `nil` it does not know of.
+      def element_nil_free?(type)
+        members = type.is_a?(Type::Union) ? type.members : [type]
+        members.none? do |member|
+          member.is_a?(Type::Top) || (member.is_a?(Type::Constant) && member.value.nil?) ||
+            (member.is_a?(Type::Nominal) && member.class_name == "NilClass")
+        end
+      end
+
+      # A `pre_eval:` reopen of `Array#pop` (ADR-17), or a project source that defines it, may answer `nil` for its own
+      # reasons, so no write from it is marked.
       def array_pop_patched?
+        return true if UnmodelledUse.project_definer?(@scope, "Array", :pop)
+
         registry = @scope.environment&.project_patched_methods
         return false if registry.nil? || registry.empty?
 

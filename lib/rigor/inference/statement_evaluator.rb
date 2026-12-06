@@ -3378,8 +3378,13 @@ module Rigor
       # Issue #1362 — a re-entered binding the accumulated one already accepts is not rebound, so ADR-58's mark would
       # stand on a local that copies a global's seed while the retried pass holds something else. As at a join, a copy
       # of other global seeds adds their globals to the record, and any other value makes the local flow-live.
+      #
+      # Issue #3517 — the popped-element mark likewise: `v = nil` before a `retry` is absorbed by the `E | nil` the
+      # entry binds, so the mark stays only when the re-entered scope carries it too.
       def forget_diverged_copy(scope_acc, post_scope, kind, name)
         return scope_acc unless kind == :local
+        return scope_acc.without_local_declaration_marks(name) if
+          scope_acc.declaration_sourced?(:popped_element, name) && !post_scope.declaration_sourced?(:popped_element, name)
 
         copies = scope_acc.declaration_sourced_global_copies(name)
         return scope_acc if copies.empty?
@@ -8887,7 +8892,7 @@ module Rigor
         # Issue #1358 — a body that may run a match reads the match globals an earlier iteration may have rebound
         # ({MatchRebinding.block_entry}).
         entry = MatchRebinding.block_entry(block_self_entry(block_node, call_node), block_node, call_node)
-        entry = entry.entering_block_without_gradual_marks(block_node)
+        entry = entry.entering_block_without_back_edge_marks(block_node)
         scope_with_params = BlockParameterBinder.new(expected_param_types: expected).bind_onto(block_node, entry)
         # ADR-16 Tier A — a plugin `block_as_methods:` entry that matches `(receiver, name)` narrows the
         # body's `self` to the object the DSL `instance_eval`s the block on (`params` on

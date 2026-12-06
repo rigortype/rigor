@@ -974,8 +974,17 @@ module Rigor
     # `with_local` (any rebinding or narrowing), intersected by `join`, never transferred to a copy. Applied after the
     # binding.
     def with_popped_element_mark(name)
-      rebuild(declaration_sourced: add_declaration_sourced(:popped_element, name))
+      marks = add_declaration_sourced(:popped_element, name)
+      return self if marks.equal?(@declaration_sourced)
+
+      marks = (marks.dup << POPPED_HINT).freeze unless marks.include?(POPPED_HINT)
+      rebuild(declaration_sourced: marks)
     end
+
+    # Issue #3517 — the {GRADUAL_HINT} of the popped-element mark, so {#entering_block_without_back_edge_marks} can
+    # answer "none" with one hash lookup.
+    POPPED_HINT = [:popped_element_hint].freeze
+    private_constant :POPPED_HINT
 
     # Issue #1287 — rebinds `name` for an in-place mutation of the object it already holds: a mutator's widening
     # (`r << x`), a content floor after a closure or callee mutated it, an element or member write through it. The
@@ -1074,17 +1083,31 @@ module Rigor
 
     # Issue #2656 — this scope without the gradual-narrowing mark of every local `block_node` writes: a block may run
     # again after its own write (`loop do mode(x); x = "zz".dup; end`), and its entry does not see that back edge, so
-    # a mark from before the block must not reach a read the write may precede. Zero-alloc when no local is marked.
-    def entering_block_without_gradual_marks(block_node)
-      names = gradual_narrowing_names
-      return self if names.empty?
+    # a mark from before the block must not reach a read the write may precede. Issue #3517 — the popped-element mark
+    # likewise (`n.times do v.upcase; v = nil end`): the write's `nil` is absorbed by the `E | nil` the entry already
+    # binds, so no rebind drops it. Zero-alloc when no local is marked.
+    def entering_block_without_back_edge_marks(block_node)
+      gradual = gradual_narrowing_names
+      popped = popped_element_names
+      return self if gradual.empty? && popped.empty?
 
       written = Inference::OperandEffects.written_variables(block_node).map(&:to_sym)
-      dropped = names.reduce(@declaration_sourced) do |marks, name|
+      dropped = gradual.reduce(@declaration_sourced) do |marks, name|
         written.include?(name) ? drop_gradual_narrowing_mark(marks, name) : marks
+      end
+      dropped = popped.reduce(dropped) do |marks, name|
+        written.include?(name) ? drop_popped_element_mark(marks, name) : marks
       end
       dropped.equal?(@declaration_sourced) ? self : rebuild(declaration_sourced: dropped)
     end
+
+    # Issue #3517 — the locals carrying the popped-element mark, empty when none does.
+    def popped_element_names
+      return EMPTY_GRADUAL_NAMES unless @declaration_sourced.include?(POPPED_HINT)
+
+      @declaration_sourced.filter_map { |ref| ref[1] if ref[0] == :popped_element }
+    end
+    private :popped_element_names
 
     # Issue #2656 — the locals carrying the gradual-narrowing mark, empty when none does.
     def gradual_narrowing_names

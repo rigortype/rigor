@@ -106,6 +106,11 @@ RSpec.describe "the popped-element mark on a local bound from Array#pop" do
       expect(reported_lines(wrap("  xs = [1, 2]\n  v = if c then xs.pop else 7; nil end\n"))).to eq([4])
     end
 
+    # The arm is judged in the scope before the write, where `y` is still `1`; only a single-statement arm is read.
+    it "still reports an arm of several statements whose last one is nil only after its own write" do
+      expect(reported_lines(wrap("  xs = [1, 2]\n  y = 1\n  v = if c then xs.pop else y = nil; y end\n"))).to eq([5])
+    end
+
     it "still reports an if without an else" do
       expect(reported_lines(wrap("  xs = [1, 2]\n  v = (xs.pop if c)\n"))).to eq([4])
     end
@@ -162,6 +167,11 @@ RSpec.describe "the popped-element mark on a local bound from Array#pop" do
       expect(marked_at_succ?(source)).to be(false)
     end
 
+    it "does not mark under a project source's own Array#pop" do
+      source = "class Array\n  def pop\n    rand > 0.5 ? nil : 1\n  end\nend\n#{wrap("  xs = [1, 2]\n  v = xs.pop\n")}"
+      expect([marked_at_succ?(source), reported_lines(source)]).to eq([false, [9]])
+    end
+
     it "does not mark Thread::Queue#pop" do
       expect(marked_at_succ?(wrap("  q = Thread::Queue.new\n  v = q.pop\n"))).to be(false)
     end
@@ -183,4 +193,55 @@ RSpec.describe "the popped-element mark on a local bound from Array#pop" do
       expect(marked_at_succ?(source, environment: environment)).to be(false)
     end
   end
+
+  # Review round 1 of #3770: an element `nil` is the program's own, so a receiver whose element type holds one is not
+  # stamped; `shift` and `first` on the same receivers are the controls (they report on master too).
+  describe "a receiver whose element may be nil" do
+    def lines_of(body) = reported_lines("def t\n#{body}end\n")
+
+    it "still reports a tuple with a nil element" do
+      expect(lines_of("  arr = [1, nil, 3]\n  n = arr.pop\n  n.succ\n")).to eq([4])
+    end
+
+    it "still reports an Array whose element type holds nil" do
+      expect(lines_of("  names = gets.to_s.split.map { |s| s[/\\d+/] }\n  n = names.pop\n  n.upcase\n")).to eq([4])
+    end
+
+    it "still reports a tuple of nilable elements" do
+      expect(lines_of("  opt = [gets, gets]\n  o = opt.pop\n  o.upcase\n")).to eq([4])
+    end
+
+    it "still reports an Array.new whose block may answer nil" do
+      expect(lines_of("  xs = Array.new(3) { rand > 0.5 ? nil : 1 }\n  v = xs.pop\n  v.succ\n")).to eq([4])
+    end
+
+    it "leaves shift and first reporting on such receivers" do
+      expect(lines_of("  arr = [1, nil, 3]\n  n = arr.shift\n  n.succ\n")).to eq([4])
+      expect(lines_of("  names = gets.to_s.split.map { |s| s[/\\d+/] }\n  n = names.first\n  n.upcase\n")).to eq([4])
+    end
+  end
+
+  # Review round 1 of #3770: a write on a back edge (`v = nil` in a block body or before a `retry`) is absorbed by the
+  # `E | nil` the entry already binds, so no rebind drops the mark; the block entry and the retry re-entry drop it.
+  describe "a write the local's read may follow on a back edge" do
+    def lines_of(body) = reported_lines("def t(n)\n  xs = gets.to_s.chars\n  v = xs.pop\n#{body}end\n")
+
+    it "reports again in a block that writes the local" do
+      expect(lines_of("  n.times do\n    v.upcase\n    v = nil\n  end\n")).to eq([5])
+    end
+
+    it "reports again in a loop whose write is absorbed by the element type" do
+      expect(lines_of("  loop do\n    v.upcase\n    v = ENV[\"k\"]\n    break if n > 3\n  end\n")).to eq([5])
+    end
+
+    it "reports again in a begin the rescue retries" do
+      source = "  begin\n    v.upcase\n    v = nil\n    raise \"x\" if n > 1\n  rescue StandardError\n    retry\n  end\n"
+      expect(lines_of(source)).to eq([5])
+    end
+
+    it "reports again in a lambda called twice" do
+      expect(lines_of("  f = lambda do\n    v.upcase\n    v = nil\n  end\n  f.call\n  f.call\n")).to eq([5])
+    end
+  end
+
 end

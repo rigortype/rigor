@@ -966,6 +966,21 @@ module Rigor
       rebuild(declaration_sourced: add_declaration_sourced(:local, name))
     end
 
+    # Issue #3517 — stamp the popped-element mark on the local `name`, bound from a core `Array#pop`
+    # ({Inference::PoppedElement}): its `nil` stays in the type but is withheld as diagnostic fuel. A distinct ADR-58
+    # kind with `:local`'s lifecycle, plus the block back edge ({#entering_block_without_back_edge_marks}).
+    def with_popped_element_mark(name)
+      marks = add_declaration_sourced(:popped_element, name)
+      return self if marks.equal?(@declaration_sourced)
+
+      marks = (marks.dup << POPPED_HINT).freeze unless marks.include?(POPPED_HINT)
+      rebuild(declaration_sourced: marks)
+    end
+
+    # Issue #3517 — the {GRADUAL_HINT} of the popped-element mark.
+    POPPED_HINT = [:popped_element_hint].freeze
+    private_constant :POPPED_HINT
+
     # Issue #1287 — rebinds `name` for an in-place mutation of the object it already holds: a mutator's widening
     # (`r << x`), a content floor after a closure or callee mutated it, an element or member write through it. The
     # binding still names the same object, so this is not a flow-live write, and the marks `with_local` drops stay:
@@ -1001,6 +1016,8 @@ module Rigor
     # write/narrowing has touched it).
     def declaration_sourced?(kind, name)
       return false if @declaration_sourced.empty?
+      # Issue #3517 — every popped-element mark sits beside its hint, so a scope without one answers allocation-free.
+      return false if kind == :popped_element && !@declaration_sourced.include?(POPPED_HINT)
 
       @declaration_sourced.include?([kind.to_sym, name.to_sym])
     end
@@ -1063,17 +1080,23 @@ module Rigor
 
     # Issue #2656 — this scope without the gradual-narrowing mark of every local `block_node` writes: a block may run
     # again after its own write (`loop do mode(x); x = "zz".dup; end`), and its entry does not see that back edge, so
-    # a mark from before the block must not reach a read the write may precede. Zero-alloc when no local is marked.
-    def entering_block_without_gradual_marks(block_node)
-      names = gradual_narrowing_names
-      return self if names.empty?
+    # a mark from before the block must not reach a read the write may precede. Issue #3517 — the popped-element mark
+    # too (`n.times do v.upcase; v = nil end`), whose write `E | nil` absorbs. The block is walked only while a live
+    # mark of either kind remains: the hints are sticky, so a hint alone does not pay for the walk.
+    def entering_block_without_back_edge_marks(block_node)
+      return self unless @declaration_sourced.include?(GRADUAL_HINT) || @declaration_sourced.include?(POPPED_HINT)
+
+      live = @declaration_sourced.select { |ref| BACK_EDGE_KINDS.include?(ref[0]) }
+      return self if live.empty?
 
       written = Inference::OperandEffects.written_variables(block_node).map(&:to_sym)
-      dropped = names.reduce(@declaration_sourced) do |marks, name|
-        written.include?(name) ? drop_gradual_narrowing_mark(marks, name) : marks
+      dropped = live.reduce(@declaration_sourced) do |marks, (kind, name)|
+        written.include?(name) ? drop_local_kind_mark(marks, kind, name) : marks
       end
       dropped.equal?(@declaration_sourced) ? self : rebuild(declaration_sourced: dropped)
     end
+    BACK_EDGE_KINDS = %i[gradual_narrowing popped_element].freeze
+    private_constant :BACK_EDGE_KINDS
 
     # Issue #2656 — the locals carrying the gradual-narrowing mark, empty when none does.
     def gradual_narrowing_names
@@ -3215,6 +3238,7 @@ module Rigor
     def drop_local_declaration_marks(name)
       dropped = drop_declaration_sourced_for(:local, name)
       dropped = drop_gradual_narrowing_mark(dropped, name)
+      dropped = drop_local_kind_mark(dropped, :popped_element, name) if @declaration_sourced.include?(POPPED_HINT)
       return dropped if dropped.equal?(@declaration_sourced)
 
       name = name.to_sym
@@ -3225,9 +3249,14 @@ module Rigor
 
     # `marks` without the local `name`'s `:gradual_narrowing` mark (issue #2656); `marks` itself when it has none.
     def drop_gradual_narrowing_mark(marks, name)
+      drop_local_kind_mark(marks, :gradual_narrowing, name)
+    end
+
+    # `marks` without the `[kind, name]` ref; `marks` itself when it has none.
+    def drop_local_kind_mark(marks, kind, name)
       return marks if marks.empty?
 
-      ref = [:gradual_narrowing, name.to_sym]
+      ref = [kind, name.to_sym]
       return marks unless marks.include?(ref)
 
       dropped = marks.dup

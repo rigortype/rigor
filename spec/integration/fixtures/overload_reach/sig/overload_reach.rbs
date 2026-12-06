@@ -1,0 +1,48 @@
+class Widget
+end
+class Gadget
+end
+class Animal
+end
+class Dog < Animal
+end
+class Cat < Animal
+end
+class Base1
+end
+class Sub1 < Base1
+end
+class MyNum < Numeric
+  def coerce: (Numeric) -> [MyNum, MyNum]
+  def +: (untyped) -> MyNum
+  def hello: () -> Symbol
+end
+class Src
+  def i: () -> Integer
+  def f: () -> Float
+  def r: () -> Rational
+  def n: () -> Numeric
+  def s: () -> String
+  def ai: () -> Array[Integer]
+  def rng: () -> Range[Integer]
+  def i_or_f: () -> (Integer | Float)
+  def i_or_range: () -> (Integer | Range[Integer])
+  def anything: () -> untyped
+end
+class Pick
+  def pick2: (singleton(Widget) k) -> Widget
+           | (singleton(Gadget) k) -> Gadget
+  def d2: (Dog) -> :dog | (Cat) -> :cat
+  def get_char: () -> String | () -> Integer
+  def make: [X < Numeric] (X) -> X | [T] (T) -> Array[T]
+  def mi: () -> :none | (int) -> :int
+  def blk: (Integer) { (Integer) -> void } -> :r0 | (String) { (String) -> void } -> :r1
+end
+class Pref
+  def m: (Base1) -> :base | (Object) -> :obj
+end
+class Mark
+end
+class Buf
+  def store: (Symbol, Integer) -> Integer | (Symbol, Mark) -> Mark | (Symbol, String) -> String
+end

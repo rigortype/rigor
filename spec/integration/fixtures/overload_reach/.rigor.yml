@@ -1,0 +1,6 @@
+# ADR-140 S0 (#3790): today's overload-selection answers, pinned. Checked from inside this directory by
+# `spec/integration/overload_reach_pins_spec.rb`.
+paths:
+  - lib
+signature_paths:
+  - sig

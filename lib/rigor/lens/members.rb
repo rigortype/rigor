@@ -204,8 +204,7 @@ module Rigor
       def mark_inline_sites
         @sites.each do |site|
           path = @site_paths.fetch(site.data["key"])
-          asserted = site.contract_comments.any? { |comment| !comment.location.slice.match?(/\A#\s*@extrbs\b/) }
-          inline = asserted && site.data["members"].any? do |name|
+          inline = site.contract_comments.any? && site.data["members"].any? do |name|
             contract = @contracts[[site.data["owner"], site.data["scope"], name]]
             contract&.provenance == "inline" && contract.buffers.any? { |buffer| buffer.end_with?(":#{path}") }
           end

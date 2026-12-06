@@ -35,7 +35,8 @@
     "body_return",
     "diagnostics",
     "inputs",
-    "claims"
+    "claims",
+    "extrbs"
   ],
   "files": [
     {
@@ -43,7 +44,7 @@
       "path": "lib/shop.rb",
       "status": "ok",
       "reason": null,
-      "digest": "xxh3-64:5fcf0cb4b523eaf1",
+      "digest": "xxh3-64:ef5845c478ed3267",
       "complete": true,
       "omissions": [],
       "sites": [
@@ -634,6 +635,129 @@
           "body_return": {
             "state": "typed",
             "type": "1",
+            "provenance": "inferred",
+            "path": null,
+            "from_site": null
+          },
+          "value": null,
+          "alias_of": null
+        },
+        {
+          "key": "lib/shop.rb:568-707:0",
+          "kind": "class",
+          "name": "Label",
+          "owner": null,
+          "scope": null,
+          "attribute": null,
+          "members": [],
+          "module_function": false,
+          "builder": null,
+          "ordinal": 0,
+          "span": {
+            "start_line": 38,
+            "start_column": 0,
+            "end_line": 44,
+            "end_column": 3,
+            "start_offset": 568,
+            "end_offset": 707
+          },
+          "contract_span": null,
+          "anchor": "38:38c6",
+          "visibility": null,
+          "contract": null,
+          "params": null,
+          "block": null,
+          "body_return": null,
+          "value": null,
+          "alias_of": null
+        },
+        {
+          "key": "lib/shop.rb:619-637:0",
+          "kind": "method",
+          "name": "text",
+          "owner": "Label",
+          "scope": "instance",
+          "attribute": null,
+          "members": [
+            "text"
+          ],
+          "module_function": false,
+          "builder": null,
+          "ordinal": 0,
+          "span": {
+            "start_line": 40,
+            "start_column": 2,
+            "end_line": 40,
+            "end_column": 20,
+            "start_offset": 619,
+            "end_offset": 637
+          },
+          "contract_span": {
+            "start_line": 39,
+            "start_column": 2,
+            "end_line": 39,
+            "end_column": 36,
+            "start_offset": 582,
+            "end_offset": 616
+          },
+          "anchor": "39:f210",
+          "visibility": "public",
+          "contract": "inline",
+          "params": [],
+          "block": null,
+          "body_return": {
+            "state": "typed",
+            "type": "\"label\"",
+            "provenance": "inferred",
+            "path": null,
+            "from_site": null
+          },
+          "value": null,
+          "alias_of": null
+        },
+        {
+          "key": "lib/shop.rb:675-703:0",
+          "kind": "method",
+          "name": "pad",
+          "owner": "Label",
+          "scope": "instance",
+          "attribute": null,
+          "members": [
+            "pad"
+          ],
+          "module_function": false,
+          "builder": null,
+          "ordinal": 0,
+          "span": {
+            "start_line": 43,
+            "start_column": 2,
+            "end_line": 43,
+            "end_column": 30,
+            "start_offset": 675,
+            "end_offset": 703
+          },
+          "contract_span": {
+            "start_line": 42,
+            "start_column": 2,
+            "end_line": 42,
+            "end_column": 33,
+            "start_offset": 641,
+            "end_offset": 672
+          },
+          "anchor": "42:1455",
+          "visibility": "public",
+          "contract": "inline",
+          "params": [
+            {
+              "name": "width",
+              "kind": "required",
+              "type": null
+            }
+          ],
+          "block": null,
+          "body_return": {
+            "state": "typed",
+            "type": "String",
             "provenance": "inferred",
             "path": null,
             "from_site": null
@@ -1263,6 +1387,70 @@
     }
   ],
   "members": [
+    {
+      "owner": "Label",
+      "scope": "instance",
+      "name": "pad",
+      "kind": "method",
+      "visibility": "public",
+      "sites": [
+        "lib/shop.rb:675-703:0"
+      ],
+      "also_defined_at": [],
+      "basis": "contract",
+      "overloads": [
+        {
+          "rbs": "%a{rigor:v1:param: width is Integer[1..80]} (::Integer width) -> String",
+          "params": [
+            {
+              "name": "width",
+              "kind": "required",
+              "type": {
+                "state": "typed",
+                "type": "::Integer",
+                "provenance": "inline",
+                "path": null,
+                "from_site": null
+              }
+            }
+          ],
+          "block": null,
+          "return": {
+            "state": "typed",
+            "type": "String",
+            "provenance": "inferred",
+            "path": null,
+            "from_site": "lib/shop.rb:675-703:0"
+          }
+        }
+      ]
+    },
+    {
+      "owner": "Label",
+      "scope": "instance",
+      "name": "text",
+      "kind": "method",
+      "visibility": "public",
+      "sites": [
+        "lib/shop.rb:619-637:0"
+      ],
+      "also_defined_at": [],
+      "basis": "contract",
+      "overloads": [
+        {
+          "rbs": "%a{rigor:v1:return: non-empty-string} () -> ::String",
+          "params": [],
+          "block": null,
+          "return": {
+            "state": "typed",
+            "type": "::String",
+            "provenance": "inline",
+            "path": null,
+            "from_site": null
+          }
+        }
+      ]
+    },
     {
       "owner": "Object",
       "scope": "instance",

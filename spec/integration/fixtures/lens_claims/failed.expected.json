@@ -31,7 +31,8 @@
       "body_return",
       "diagnostics",
       "inputs",
-      "claims"
+      "claims",
+      "extrbs"
     ],
     "files": [
       {
@@ -123,7 +124,7 @@
     "claims": {
       "schema": "lens-claims/v0",
       "revision": 1,
-      "request_digest": "xxh3-64:5af76ef8e9e6ac7a",
+      "request_digest": "xxh3-64:3dd1fa34975d1a97",
       "grammar": "rbs",
       "capabilities": [
         "return",

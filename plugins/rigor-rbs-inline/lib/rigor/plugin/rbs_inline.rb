@@ -2,6 +2,7 @@
 
 require "rigor/plugin"
 require_relative "rbs_inline/same_line_annotations"
+require_relative "rbs_inline/extrbs_comments"
 
 # ADR-32 — bundled `rigor-rbs-inline` plugin.
 #
@@ -137,11 +138,14 @@ module Rigor
           # Issue #998 — before the writer reads the annotation lists, so a same-line `%a{…} () -> T` renders
           # with its method type and its annotation both attached. See {SameLineAnnotations}.
           SameLineAnnotations.each_parsing_result(decls) { |comments| SameLineAnnotations.split!(comments) }
+          # ADR-112 WD1–WD2 (issue #1073) — `# @extrbs` lines attach to their member as the `%a{rigor:v1:…}`
+          # annotations they mean, after the #998 repair so they see the method types it restored.
+          extrbs_notices = ExtrbsComments.apply!(decls, result)
           rendered = mark_inferred_returns(render_with_defaulted_marker(uses, decls, rbs_decls))
           rendered = reattach_declaration_annotations(rendered)
           return nil if rendered.nil? || rendered.strip.empty?
 
-          notices = unhonoured_annotations(result)
+          notices = (unhonoured_annotations(result) + extrbs_notices).uniq
           notices.empty? ? rendered : [:ok, rendered, notices]
         rescue ::StandardError => e
           # WD6 fail-soft — surface a structured error tuple so the engine's `Environment.for_project` can
@@ -350,9 +354,13 @@ module Rigor
         # comment that merely mentions `@rbs`, or a URL containing `#:`, from opting a file in. A file with
         # the magic comment keeps upstream's semantics verbatim — the author opted that file in explicitly,
         # skeletons and all, which is what `rbs-inline --output` would generate for it.
+        #
+        # An `@extrbs` line (ADR-112 WD1) opts a file in the same way: the gem reads it as an ordinary comment,
+        # and it needs no magic comment.
         def annotated?(prism_result)
-          ::RBS::Inline::AnnotationParser.parse(prism_result.comments)
-                                         .any? { |parsed| parsed.each_annotation.any? }
+          ExtrbsComments.present?(prism_result) ||
+            ::RBS::Inline::AnnotationParser.parse(prism_result.comments)
+                                           .any? { |parsed| parsed.each_annotation.any? }
         end
 
         # ADR-32 WD12 — annotations upstream's parser ACCEPTS and its writer then contributes nothing from.

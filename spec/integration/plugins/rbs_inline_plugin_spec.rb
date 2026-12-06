@@ -862,9 +862,9 @@ RSpec.describe "plugins/rigor-rbs-inline" do
         expect(result.diagnostics.map(&:qualified_rule)).not_to include("source-rbs-synthesis-failed")
       end
 
-      # The must-still-succeed twins: a comment that never claimed to be `@rbs` stays silent, whether it
-      # merely mentions `@rbs` in prose or spells the maintainer's own counter-proposal (`@extrbs`, measured
-      # clean in ADR-111). Neither begins with the gem's `@rbs` marker, so neither is this row.
+      # The must-still-succeed twins: a comment that never claimed to be `@rbs` is not this row, whether it
+      # merely mentions `@rbs` in prose or is Rigor's own `@extrbs` tag (ADR-112, read since #1073). Neither
+      # begins with the gem's `@rbs` marker.
       it "stays silent on a plain comment that merely mentions @rbs in prose" do
         outcome = synthesizer_outcome(<<~RUBY)
           class ProseProbe
@@ -880,7 +880,7 @@ RSpec.describe "plugins/rigor-rbs-inline" do
         expect(outcome).to include("def name: () -> String")
       end
 
-      it "stays silent on the `@extrbs` counter-proposal, which the gem reads as an ordinary comment" do
+      it "does not report an `@extrbs` line as an `@rbs` attempt, and reads it as its own tag" do
         outcome = synthesizer_outcome(<<~RUBY)
           class ExtRbsProbe
             # @extrbs return: non-empty-string
@@ -892,7 +892,7 @@ RSpec.describe "plugins/rigor-rbs-inline" do
         RUBY
 
         expect(outcome).to be_a(String)
-        expect(outcome).to include("def name: () -> String")
+        expect(outcome).to include("%a{rigor:v1:return: non-empty-string}\n  def name: () -> String")
       end
     end
   end

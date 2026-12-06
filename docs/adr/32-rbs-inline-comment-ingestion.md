@@ -251,6 +251,8 @@ feeds it into `RbsLoader`'s synthetic-source channel.
   Restricting the supported subset can be added later as a
   configuration knob if a real need emerges.
 
+> **Note ([ADR-112](112-extrbs-comment-channel.md) WD2, [#1073](https://github.com/rigortype/rigor/issues/1073)):** the one exception is a `# @extrbs` line, where the gem still finds the tag boundaries and items and Rigor's `rigor:v1:` payload parser reads only the type positions.
+
 ### WD4 — A new `source_rbs_synthesizer:` manifest field
 
 The engine-side hook is a new optional `Plugin::Manifest` field

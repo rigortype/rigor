@@ -45,7 +45,7 @@ plugin id/version + config), so an unchanged second run skips the parse.
 | Rule | Severity | Fires when |
 | --- | --- | --- |
 | `plugin.rbs-inline.source-rbs-synthesis-failed` | info | rbs-inline could not parse a file; analysis falls back to no inline-RBS contribution and the diagnostic carries the upstream error |
-| `plugin.rbs-inline.source-rbs-annotation-not-honoured` | info | an annotation parsed successfully but contributed nothing — the file's other annotations still apply. Six causes: a member your `sig/` also declares where Rigor cannot tell which of the two is more precise (see [Precedence](#precedence)), the `# @rbs module-self: Foo` spelling (see below), a `#:` line whose type does not parse (see [Unparseable `#:` types](#unparseable--types)), a same-line `# @rbs %a{…}` whose method type does not parse (see [Same-line annotations](#same-line-annotations)), a `# @rbs name: T` parameter type that does not parse (see [Unparseable `# @rbs name:` types](#unparseable--rbs-name-types)), and an `@rbs`-prefixed tag the gem does not recognise (see [An unrecognised tag after `@rbs`](#an-unrecognised-tag-after-rbs)) |
+| `plugin.rbs-inline.source-rbs-annotation-not-honoured` | info | an annotation parsed successfully but contributed nothing — the file's other annotations still apply. Seven causes: a member your `sig/` also declares where Rigor cannot tell which of the two is more precise (see [Precedence](#precedence)), the `# @rbs module-self: Foo` spelling (see below), a `#:` line whose type does not parse (see [Unparseable `#:` types](#unparseable--types)), a same-line `# @rbs %a{…}` whose method type does not parse (see [Same-line annotations](#same-line-annotations)), a `# @rbs name: T` parameter type that does not parse (see [Unparseable `# @rbs name:` types](#unparseable--rbs-name-types)), an `@rbs`-prefixed tag the gem does not recognise (see [An unrecognised tag after `@rbs`](#an-unrecognised-tag-after-rbs)), and a `# @extrbs` line Rigor could not read (see [`@extrbs` lines](#extrbs-lines)) |
 | `rbs.contradicting-signature` | error | an inline declaration contradicts the `sig/` declaration of the same method, or an inline `%a{rigor:v1:…}` refinement is outside its own declared type (see [Precedence](#precedence)). A core rule rather than the plugin's own, so it carries no `plugin.rbs-inline.` prefix |
 
 ## Precedence
@@ -293,8 +293,42 @@ this, said nothing either. Rigor reports the drop as
 `plugin.rbs-inline.source-rbs-annotation-not-honoured`, naming the line and
 the comment text — without implying `@rbs-ext` is a recognised tag of any
 kind. A comment that merely mentions `@rbs` in prose, or one that opens with
-a tag not starting with `@rbs` (`# @extrbs …`), is outside the gem's
-detector and stays silent.
+a tag not starting with `@rbs`, is outside the gem's detector and stays
+silent. `# @extrbs …` is Rigor's own tag, read as the next section says.
+
+## `@extrbs` lines
+
+Rigor reads a `# @extrbs` comment above a `def` as a type source
+([ADR-112](../../adr/112-extrbs-comment-channel.md)); the forms and what
+each means are in
+[RBS::Extended annotations](../16-rbs-extended-annotations.md#the-extrbs-comment-what-rbs-cannot-spell-stated-once).
+The plugin attaches each line to the synthesized member as the
+`%a{rigor:v1:…}` annotation it means, and declares the plain type when
+no `@rbs` / `#:` line states it. A plain-RBS `@extrbs` type is declared
+through RBS as the `@rbs` line would be, so its class names resolve as
+there; only a lowercase alias or `_Interface` the file cannot see sends
+it to the engine as the annotation instead. One beside an `@rbs` / `#:`
+line for the same slot is not read, because the neighbour binds. The
+gem itself reads the line as an ordinary comment, so this needs no magic
+comment. A file is synthesized for an `@extrbs` line above a `def` in
+one of the forms Rigor reads; prose that merely starts with `# @extrbs`,
+or a `name: T` line naming no parameter, does not opt a file in.
+
+A line it cannot read contributes nothing and is reported as
+`plugin.rbs-inline.source-rbs-annotation-not-honoured`, naming the line:
+
+```rb
+class Reader
+  # @rbs return: String
+  #  @extrbs return: non-empty-string   # indented past one space: reported
+  def name = "x"
+end
+```
+
+rbs-inline continues an `@rbs` annotation onto a following line that is
+indented further than its tag, so the second line above belongs to the
+`@rbs return:` annotation and would otherwise vanish. Write it as
+`# @extrbs …`, first in the block.
 
 ## Configuration
 
@@ -321,6 +355,9 @@ plugins:
 - **Parse failures fail soft.** A file rbs-inline can't parse is
   analysed as if it had no inline RBS (the `:info` diagnostic above
   records it); re-stamp the severity via `severity_profile:` to escalate.
+- **`@extrbs` under `require_magic_comment: true`.** A file without
+  `# rbs_inline: enabled` is skipped whole in that mode, its `@extrbs`
+  lines included.
 - **Runtime dependency.** The plugin pulls in the `rbs-inline` gem; core
   `rigortype` stays zero-runtime-dep, so only projects that opt in pay it.
 

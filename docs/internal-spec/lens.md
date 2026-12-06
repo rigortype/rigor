@@ -74,7 +74,7 @@ rigor lens [--format text|json] [--config FILE] [--workers N] FILE...
   "revision": 1,
   "producer": { "name": "rigor", "version": "0.4.3", "engine_source": null },
   "context": { "...": "§ Context" },
-  "capabilities": ["class", "module", "method", "attribute", "constant", "module_function", "builder", "alias", "body_return", "diagnostics", "inputs", "claims"],
+  "capabilities": ["class", "module", "method", "attribute", "constant", "module_function", "builder", "alias", "body_return", "diagnostics", "inputs", "claims", "extrbs"],
   "files": [ { "...": "§ Files" } ],
   "members": [ { "...": "§ Members" } ],
   "claims": null
@@ -87,6 +87,11 @@ rigor lens [--format text|json] [--config FILE] [--workers N] FILE...
   `"unknown"`, may have used different engines.
 - `capabilities` lists the row kinds and optional fields this revision emits. A consumer MUST NOT read
   a missing capability as an empty answer.
+  `extrbs` says the producer reads `@extrbs` lines as part of a site's inline contract
+  ([#1073](https://github.com/rigortype/rigor/issues/1073)): a site whose only contract comment is an
+  `@extrbs` line can read `contract: inline`. Without it, an older producer ignored such a line, and a
+  consumer comparing `contract` across producers ([#1907](https://github.com/rigortype/rigor/issues/1907))
+  must not read the difference as a change in the code.
 - `claims` is `null` unless `--claims` is passed; its request and response are defined in
   [`lens-claims.md`](lens-claims.md).
 
@@ -211,7 +216,7 @@ A site is one source declaration in a requested file.
 | `contract_span` | The span from the first to the last contract comment of the site (§ Anchors, steps 1 and 2), or `null`. |
 | `anchor` | § Anchors. |
 | `visibility` | For `method` / `attribute`: `public`, `protected` or `private` as Ruby gives it from this file's own visibility calls. An alias takes the original's visibility at the alias, not the body's running default: that of the last site of the same owner above it defining `old` (an instance method or attribute member), `null` when there is none or an omission names `old` for that owner; a later `private :new` revises it like any other member, and a later `private :old` leaves it. An instance `def` or alias named `initialize`, `initialize_copy`, `initialize_clone`, `initialize_dup` or `respond_to_missing?` is `private` whatever the running default, as Ruby makes it (a wrapping or later `public` still revises it); an instance attribute site with such a member is `null`. Otherwise: a wrapping `private def x` / `private attr_reader :x`, else the body's running default set by a bare `private` / `protected` / `public` written directly in the body, revised by a later `private :x` / `private %i[x y]` / `private_class_method :x` written directly in the body. A class body's default does not reach a `def self.x`, and a top-level `def` is `private`. `null` when Rigor cannot tell: a bare toggle under an `if`, a `begin` or a block leaves the default unknown; a named call written anywhere but directly in the body (an `if`, a block, a method body) leaves the members it names unknown; a non-literal argument (`private *NAMES`) leaves the body's members unknown; `private def self.x`, which Ruby rejects, is unknown; and so is an attribute site whose members a named call covers only in part. For `constant`: from this file's own calls, `public`, or `private` after a `private_constant :X` written directly in its namespace's body (`null` when that call is written anywhere else, or has a non-literal argument). A reassignment keeps the visibility the constant had, as in Ruby. A `private_constant` inside `class << self` or a builder's block targets that class, not these constants, and changes none of them. A call in another file is not read. `null` for `class` / `module`. |
-| `contract` | `inline` when the site carries a contract comment other than `@extrbs` and a member it defines has an inline declaration from this site's file that is not a defaulted one (`inferred-signature`, § Members); otherwise `null`. When one file holds several such sites for a member, each reads `inline`: the cached environment keeps the file, not the position. A `sig/` or library contract belongs to the member, not to a site. An annotated block of an otherwise defaulted declaration does not make the site `inline` (§ Members). |
+| `contract` | `inline` when the site carries a contract comment (an `@extrbs` line included, since Rigor reads it: [#1073](https://github.com/rigortype/rigor/issues/1073)) and a member it defines has an inline declaration from this site's file that is not a defaulted one (`inferred-signature`, § Members); otherwise `null`. When one file holds several such sites for a member, each reads `inline`: the cached environment keeps the file, not the position. A `sig/` or library contract belongs to the member, not to a site. An annotated block of an otherwise defaulted declaration does not make the site `inline` (§ Members). |
 | `params`, `block` | For `method`: this definition's own parameter list as written, in the shape of an overload's `params` and `block` (§ Members) but with every `type` `null`: the shape only. Types are on the member's overloads; the cached environment keeps which file an inline contract came from, not which definition. An alias site copies the original's when exactly one site above it in the file defines `old` for the owner, that site is a `def` (or an alias that copied one), and no omission names `old`; otherwise `null`. `null` for every other kind. |
 | `body_return` | For `method`: a slot (§ Slots), the type this body returns with its parameters as declared, or unknown where none is declared. Its calls resolve against the same seeded index `check` uses, so a call to another member reads that member as `check` reads it. A body-less `def` returns `nil`; `initialize` reads `void`. An alias site copies the original's under the rule for `params`, unless either name is `initialize` (whose `void` is the name's, not the body's, so an alias named `initialize` reads `unavailable` too), and is otherwise `unavailable` with `not_computed`: Ruby copies the `def` in place at the alias, `check` reads the last one. `null` for every other kind. |
 
@@ -320,7 +325,8 @@ Every type position is a tagged slot:
   - a buffer whose name did not survive the environment cache (`<cached>`, or empty) cannot be
     classified, so the member's slots are `unavailable` with `not_computed`.
 
-  `extrbs` is reserved until `@extrbs` is read ([#1073](https://github.com/rigortype/rigor/issues/1073)).
+  A slot an `@extrbs` line states reads `inline`: the line is part of the inline declaration, its refinement
+  an annotation on it ([#1073](https://github.com/rigortype/rigor/issues/1073)). `extrbs` stays reserved and is not emitted.
 - `path` is set for `sig` provenance and `null` otherwise. `from_site` is set on an `inferred` slot of a
   member and names the site whose body produced it; it is `null` on a site's own `body_return`.
 
@@ -395,7 +401,7 @@ line numbers or documentation: a consumer re-associates on the current file when
 
 ## What revision 1 does not carry
 
-Named-type references, inherited members, symbol queries, plugin-synthesized members, `@extrbs`,
+Named-type references, inherited members, symbol queries, plugin-synthesized members, a separate `@extrbs` provenance,
 inferred refinements, effect labels, source bodies and callers. Each is a later capability and appears in
 `capabilities` when it ships.
 Documentation claim checking (`--claims`, released in v0.4.8) is specified in [`lens-claims.md`](lens-claims.md).

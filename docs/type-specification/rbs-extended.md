@@ -44,7 +44,7 @@ The right-hand side of `return:`, `param:`, `assert*`, and `predicate-if-*` acce
 
 > **Partly implemented as of this writing.** The exceeds check runs on every member an rbs-inline source declares and on each `sig/` member an inline declaration also declares ([#1075](https://github.com/rigortype/rigor/issues/1075)). A refinement on a member only `sig/` declares is not yet compared with its declared type.
 
-> **Accepted, not yet implemented — [ADR-112](../adr/112-extrbs-comment-channel.md).** The payload grammar above becomes a superset of the RBS type grammar, with a `\u{…}` escape for `%a` closers ([#1074](https://github.com/rigortype/rigor/issues/1074)). A `# @extrbs` comment in a `.rb` file carries the same grammar ([#1073](https://github.com/rigortype/rigor/issues/1073)). The "exported plain RBS" rule narrows to plain-RBS export: `rigor sig-gen` keeps declared refinements as annotations ([#1076](https://github.com/rigortype/rigor/issues/1076)). Each change updates this document when it lands.
+> **Accepted, not yet implemented — [ADR-112](../adr/112-extrbs-comment-channel.md).** The payload grammar above becomes a superset of the RBS type grammar, with a `\u{…}` escape for `%a` closers ([#1074](https://github.com/rigortype/rigor/issues/1074)); a `# @extrbs` comment carries the same grammar (§ "Inline `@extrbs` comments" below). The "exported plain RBS" rule narrows to plain-RBS export: `rigor sig-gen` keeps declared refinements as annotations ([#1076](https://github.com/rigortype/rigor/issues/1076)). Each change updates this document when it lands.
 
 ## Type predicates and assertions
 
@@ -116,6 +116,27 @@ def string?: (untyped) -> bool
 ```
 
 Future versions MAY extend targets to instance variables, record keys, shape paths, and block parameters, but those SHOULD use explicit path syntax rather than overloading the annotation directive name.
+
+## Inline `@extrbs` comments
+
+A `# @extrbs` comment in a `.rb` file carries `RBS::Extended` facts for the method below it ([ADR-112](../adr/112-extrbs-comment-channel.md) WD1–WD2). Rigor reads it through its rbs-inline ingestion; a file needs no `# rbs_inline:` magic comment for it, and a file whose only annotation is an `@extrbs` line is ingested as an annotated file.
+
+```rb
+class Reader
+  # @extrbs return: non-empty-string
+  def read_name = "x"
+
+  # @extrbs (non-empty-string id, ?Integer[1..10]) -> positive-int
+  def lookup(id, depth = 1) = 1
+end
+```
+
+- **Forms.** An `@extrbs` line has the forms of an `@rbs` line: `name: T`, `return: T`, a method type `(T) -> U`, and `%a{…}`. The rbs-inline reader decides where an item starts and ends, continuation lines included, as for the `@rbs` line it would be with the tag renamed ([ADR-32](../adr/32-rbs-inline-comment-ingestion.md) WD3). A type position is read with the payload grammar above, which is the one place Rigor reads inline grammar itself.
+- **Meaning.** Each line means what the matching annotation means on the synthesized member, and the engine reads it through `RBS::Definition::Method#annotations` with nothing else changed: `return: T` is `%a{rigor:v1:return: T}`, `name: T` is `%a{rigor:v1:param: name is T}`, `%a{…}` is that annotation. A method type is read slot by slot: its positionals pair with the `def`'s required and optional positional parameters by position, its keywords with the `def`'s keywords by name, and its return is the `return:` slot.
+- **The plain type.** When no `@rbs` / `#:` line states a slot, Rigor declares the slot with the payload's erasure (`String` for `non-empty-string`), so the member has the declaration the annotation refines. When one does, that declaration binds and the annotation narrows it; a refinement proven disjoint from it is `rbs.contradicting-signature` under the rule above.
+- **Plain RBS.** A payload that is plain RBS, whose every lowercase alias and `_Interface` name resolves where the member is declared (RBS core, the file's own declarations through the member's lexical nesting, and the enclosing type parameters; a capitalised class name is not checked, and RBS resolves it in the declaring namespace as for the `@rbs` line), and that the refinement grammar either does not read or reads as the same RBS type (`:asc | :desc`, `Array[String]`) is declared as the `@rbs` line it spells, and draws no diagnostic. Beside an `@rbs` / `#:` declaration of the same slot it MUST NOT be applied by either route: the neighbour binds, and Rigor reports the line as `source-rbs-annotation-not-honoured` at `:info`. The consistency rule of [overview.md](overview.md) does not yet compare the two ([#1075](https://github.com/rigortype/rigor/issues/1075)). A plain-RBS payload with an alias or interface that does not resolve at synthesis (one declared in `sig/`) is attached as the annotation only, under the next rule, unless it names a class by a relative name: an annotation resolves that from the top level ([#3795](https://github.com/rigortype/rigor/issues/3795)), so Rigor MUST NOT attach it, and reports the line instead. A refinement's erasure is declared only when every name in it, class names included, resolves at synthesis.
+- **Resolution order.** A payload the refinement grammar reads is a refinement even when it is also an RBS alias by shape (`int_mask[1, 2]`). A class name inside a refinement resolves from the top level ([#3795](https://github.com/rigortype/rigor/issues/3795)). A payload neither grammar reads becomes the annotation and nothing else, so the engine resolves it through plugin resolvers and the project's names or reports `dynamic.rbs-extended.unresolved`; it never becomes an RBS type.
+- **Placement.** The `@extrbs` lines SHOULD come first in the comment block, spelled `# @extrbs` with one space. A line spelled otherwise is not read. Rigor MUST report it, along with every other `@extrbs` line it does not apply (one not above a `def`, a slot the method does not have, a method type with a splat, a block, a type-parameter list or an overload, a parameter it does not type (post-required, `*rest`, `**rest`, block), a proc type, `(?)` or `(...)` in a method type, a plain-RBS payload beside an `@rbs` / `#:` for the same slot, a second line for one slot, a form other than the four above, a line in an `@rbs skip` block or above a top-level `def`). A file opts in to synthesis through `@extrbs` only when one of its `# @extrbs` lines reads as one of the four forms, as `source-rbs-annotation-not-honoured` at `:info` ([ADR-32](../adr/32-rbs-inline-comment-ingestion.md) WD12). A `#  @extrbs` line below `# @rbs return: T` is the case in point: rbs-inline reads it as a continuation of that annotation.
 
 ## Declarations that do not state a return type
 

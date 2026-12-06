@@ -14,7 +14,7 @@ class Formatter
   def overloaded(value) = value
   def forwarding(...) = ""
   def inferred = ""
-  # @extrbs () -> non-empty-string
+  # Read in lib/inline.rb instead.
   def extended = ""
   def refined(value) = value
   def refined_keyword(value:) = value

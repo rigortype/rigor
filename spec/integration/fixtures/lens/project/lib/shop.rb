@@ -33,3 +33,12 @@ class Shop
 
   def secret = 1
 end
+
+# An `@extrbs` contract: the refinement rides on the inline declaration.
+class Label
+  # @extrbs return: non-empty-string
+  def text = "label"
+
+  # @extrbs width: Integer[1..80]
+  def pad(width) = " " * width
+end

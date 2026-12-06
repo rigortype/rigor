@@ -171,6 +171,18 @@ declaration of class`) and no annotation is read at all — good or bad.
    `untyped` — but both are now reported, closing #998's "no row is dropped without a diagnostic"
    criterion for the last two rows it left open.
 
+8. **After #1073, Rigor reads `@extrbs` in rows X and Y.** Re-run 2026-12-06 on the
+   [#1073](https://github.com/rigortype/rigor/issues/1073) branch, forked from `ed5af322`, same rbs and
+   rbs-inline; Steep was not re-run, and the gem and built-in columns cannot move because the change is
+   Rigor-side. X (above `# @rbs return: String`, and above `#: () -> String`) and Y (below `#: () -> String`)
+   each synthesize `%a{rigor:v1:return: non-empty-string}` on `def name: () -> String`, with no
+   diagnostic; `rigor type-of` reads `Probe.new.name` as `non-empty-string` in all three, and X's body
+   changed to `1` reports `def.return-type-mismatch … declared non-empty-string, inferred 1`. The
+   neighbouring line still binds: the `() -> String` it states is the declaration the annotation sits on.
+   Y's line is read although the gem folds it into the `#:` annotation as a continuation line, because
+   it is spelled `# @extrbs` with one space. The same line indented further under `# @rbs return: String`
+   (`#  @extrbs …`) is not read and is reported as `source-rbs-annotation-not-honoured`.
+
 What this note does not establish: whether a Steep other than 2.0.0, or an rbs other than 4.0.2 /
 4.2.0, gives the built-in grammar a different shape — ADR-79 keeps Rigor on the project's own `rbs`,
 so the built-in and Steep columns are version-dependent by construction; and anything about the

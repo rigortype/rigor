@@ -245,7 +245,7 @@
   ],
   "extended-contract": [
     "unknown",
-    "extrbs_contract"
+    "refined_contract"
   ],
   "refined-return": [
     "unknown",

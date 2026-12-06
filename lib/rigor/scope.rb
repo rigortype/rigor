@@ -966,6 +966,17 @@ module Rigor
       rebuild(declaration_sourced: add_declaration_sourced(:local, name))
     end
 
+    # Issue #3517 — stamp the popped-element mark on the local `name`, bound straight from a no-argument `pop` on a
+    # core `Array` ({Inference::StatementEvaluator#bind_local_write}). The value keeps its `E | nil` type; the mark
+    # only withholds that `nil` as diagnostic fuel ({Analysis::CheckRules::DeclarationSourcedGuard.marked?}), since
+    # `xs.pop` past the program's own emptiness check is the idiom, not a nil the program meant to handle. Rides the
+    # ADR-58 side-mark machinery under a distinct `:popped_element` kind with `:local`'s lifecycle: dropped by
+    # `with_local` (any rebinding or narrowing), intersected by `join`, never transferred to a copy. Applied after the
+    # binding.
+    def with_popped_element_mark(name)
+      rebuild(declaration_sourced: add_declaration_sourced(:popped_element, name))
+    end
+
     # Issue #1287 — rebinds `name` for an in-place mutation of the object it already holds: a mutator's widening
     # (`r << x`), a content floor after a closure or callee mutated it, an element or member write through it. The
     # binding still names the same object, so this is not a flow-live write, and the marks `with_local` drops stay:
@@ -3215,6 +3226,7 @@ module Rigor
     def drop_local_declaration_marks(name)
       dropped = drop_declaration_sourced_for(:local, name)
       dropped = drop_gradual_narrowing_mark(dropped, name)
+      dropped = drop_popped_element_mark(dropped, name)
       return dropped if dropped.equal?(@declaration_sourced)
 
       name = name.to_sym
@@ -3223,11 +3235,21 @@ module Rigor
       dropped.dup.delete_if { |ref| ref[0] == :global_copy && ref[1] == name }.freeze
     end
 
+    # `marks` without the local `name`'s `:popped_element` mark (issue #3517); `marks` itself when it has none.
+    def drop_popped_element_mark(marks, name)
+      drop_local_kind_mark(marks, :popped_element, name)
+    end
+
     # `marks` without the local `name`'s `:gradual_narrowing` mark (issue #2656); `marks` itself when it has none.
     def drop_gradual_narrowing_mark(marks, name)
+      drop_local_kind_mark(marks, :gradual_narrowing, name)
+    end
+
+    # `marks` without the `[kind, name]` ref; `marks` itself when it has none.
+    def drop_local_kind_mark(marks, kind, name)
       return marks if marks.empty?
 
-      ref = [:gradual_narrowing, name.to_sym]
+      ref = [kind, name.to_sym]
       return marks unless marks.include?(ref)
 
       dropped = marks.dup

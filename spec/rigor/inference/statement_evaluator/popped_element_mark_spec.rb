@@ -1,0 +1,173 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+# Issue #3517 — a local bound straight from a no-argument `pop` on a core `Array` carries the `:popped_element` mark
+# (`StatementEvaluator#bind_local_write`, `Scope#with_popped_element_mark`), and `call.possible-nil-receiver` withholds
+# the `nil` it would otherwise report through `DeclarationSourcedGuard.withholds_nil?`. The value keeps its `E | nil`
+# type: only the report is withheld, so a lost mark falls back to the report master made.
+#
+# Each snippet is indexed against an empty scope (with the core RBS), as `nil_receiver_spec.rb` does, and the rule is
+# asked of every call in it.
+RSpec.describe "the popped-element mark on a local bound from Array#pop" do
+  def calls_in(node, found = [])
+    found << node if node.is_a?(Prism::CallNode)
+    node.compact_child_nodes.each { |child| calls_in(child, found) }
+    found
+  end
+
+  def index(source, environment: nil)
+    program = Prism.parse(source).value
+    scope = environment ? Rigor::Scope.empty(environment: environment) : Rigor::Scope.empty
+    [program, Rigor::Inference::ScopeIndexer.index(program, default_scope: scope)]
+  end
+
+  # The lines of `source` the nil-receiver rule reports.
+  def reported_lines(source, environment: nil)
+    program, scope_index = index(source, environment: environment)
+    sites = Rigor::Analysis::CheckRules::LexicalMethodSites.new(program)
+    calls_in(program).filter_map do |call|
+      facts = Rigor::Analysis::CheckRules::CallFacts.new(call, scope_index)
+      call.location.start_line if Rigor::Analysis::CheckRules::NilReceiver.diagnostic("mem.rb", call, facts, sites)
+    end
+  end
+
+  # The scope at the `succ` call of `source`, and the type of its receiver there.
+  def at_succ(source, environment: nil)
+    program, scope_index = index(source, environment: environment)
+    call = calls_in(program).find { |c| c.name == :succ }
+    scope = scope_index[call]
+    [scope, scope.type_of(call.receiver)]
+  end
+
+  def marked_at_succ?(source, environment: nil)
+    at_succ(source, environment: environment).first.declaration_sourced?(:popped_element, :v)
+  end
+
+  def wrap(body) = "def t(c)\n#{body}  v.succ\nend\n"
+
+  describe "a local bound from a core Array#pop" do
+    it "is not reported, and still types with nil (the #3517 repro)" do
+      source = wrap("  xs = [1, 2, 3]\n  v = xs.pop\n")
+      expect(reported_lines(source)).to eq([])
+      expect(at_succ(source).last.describe).to eq("1 | 2 | 3 | nil")
+    end
+
+    it "is marked on a nominal Array receiver" do
+      source = wrap("  xs = \"1 2\".split.map(&:to_i)\n  v = xs.pop\n")
+      expect([marked_at_succ?(source), reported_lines(source)]).to eq([true, []])
+    end
+
+    it "is marked through parentheses" do
+      expect(reported_lines(wrap("  xs = [1, 2]\n  v = (xs.pop)\n"))).to eq([])
+    end
+
+    it "is marked through a ternary whose other arm is nil-free" do
+      expect(reported_lines(wrap("  xs = [1, 2]\n  v = c ? xs.pop : 7\n"))).to eq([])
+    end
+
+    it "is marked through an elsif chain whose other arms are nil-free" do
+      expect(reported_lines(wrap("  xs = [1, 2]\n  v = if c then xs.pop elsif c.nil? then 7 else 8 end\n"))).to eq([])
+    end
+
+    it "is marked through an if/else whose arms both pop" do
+      expect(reported_lines(wrap("  xs = [1, 2]\n  ys = [3]\n  v = if c then xs.pop else ys.pop end\n"))).to eq([])
+    end
+  end
+
+  describe "a nil of the program's own" do
+    it "still reports a ternary whose other arm is nil" do
+      expect(reported_lines(wrap("  xs = [1, 2]\n  v = c ? xs.pop : nil\n"))).to eq([4])
+    end
+
+    it "still reports an elsif chain that ends in nil" do
+      expect(reported_lines(wrap("  xs = [1, 2]\n  v = if c then xs.pop elsif c.nil? then 7 else nil end\n")))
+        .to eq([4])
+    end
+
+    it "still reports an arm whose value is untyped" do
+      expect(reported_lines(wrap("  xs = [1, 2]\n  v = c ? xs.pop : c.itself\n"))).to eq([4])
+    end
+
+    it "still reports an arm of several statements, judged by its last" do
+      expect(reported_lines(wrap("  xs = [1, 2]\n  v = if c then xs.pop else 7; nil end\n"))).to eq([4])
+    end
+
+    it "still reports an if without an else" do
+      expect(reported_lines(wrap("  xs = [1, 2]\n  v = (xs.pop if c)\n"))).to eq([4])
+    end
+
+    it "still reports a ternary whose predicate writes a local" do
+      expect(reported_lines(wrap("  xs = [1, 2]\n  v = (y = c) ? xs.pop : 7\n"))).to eq([4])
+    end
+
+    it "still reports after a conditional rebinding (an asymmetric join drops the mark)" do
+      source = wrap("  xs = [1, 2]\n  v = xs.pop\n  v = nil if c\n")
+      expect([marked_at_succ?(source), reported_lines(source)]).to eq([false, [5]])
+    end
+
+    it "still reports after a nil test the program handles and falls through" do
+      expect(reported_lines(wrap("  xs = [1, 2]\n  v = xs.pop\n  (puts if v.nil?)\n"))).to eq([5])
+    end
+
+    it "still reports after a block writes nil to the local" do
+      expect(reported_lines(wrap("  xs = [1, 2]\n  v = xs.pop\n  [1].each { v = nil }\n"))).to eq([5])
+    end
+
+    it "keeps the mark on a symmetric join" do
+      source = wrap("  xs = [1, 2]\n  if c then v = xs.pop else v = xs.pop end\n")
+      expect(marked_at_succ?(source)).to be(true)
+    end
+
+    it "does not transfer the mark to a copy" do
+      source = "def t\n  xs = [1, 2]\n  w = xs.pop\n  v = w\n  v.succ\nend\n"
+      expect([marked_at_succ?(source), reported_lines(source)]).to eq([false, [5]])
+    end
+  end
+
+  describe "a pop that is not a core Array's no-argument pop" do
+    it "does not mark `&.pop`" do
+      expect(marked_at_succ?(wrap("  xs = [1, 2]\n  v = xs&.pop\n"))).to be(false)
+    end
+
+    it "does not mark `pop(n)`" do
+      expect(marked_at_succ?(wrap("  xs = [1, 2]\n  v = xs.pop(1).first\n"))).to be(false)
+    end
+
+    it "does not mark a project class's own pop" do
+      source = "class Stack\n  def pop = [nil, 1].sample\nend\n#{wrap("  v = Stack.new.pop\n")}"
+      expect([marked_at_succ?(source), reported_lines(source)]).to eq([false, [6]])
+    end
+
+    it "does not mark an implicit-self pop" do
+      source = "class Stack < Array\n  def t\n    v = pop\n    v.succ\n  end\nend\n"
+      expect(marked_at_succ?(source)).to be(false)
+    end
+
+    it "does not mark a receiver-less pop in a reopened Array" do
+      source = "class Array\n  def t\n    v = pop\n    v.succ\n  end\nend\n"
+      expect(marked_at_succ?(source)).to be(false)
+    end
+
+    it "does not mark Thread::Queue#pop" do
+      expect(marked_at_succ?(wrap("  q = Thread::Queue.new\n  v = q.pop\n"))).to be(false)
+    end
+
+    it "does not mark a pop that answers nil alone" do
+      expect(marked_at_succ?(wrap("  xs = [nil]\n  v = xs.pop\n"))).to be(false)
+    end
+
+    it "does not mark a pop on an empty tuple, whose element is unknown" do
+      expect(marked_at_succ?(wrap("  xs = []\n  v = xs.pop\n"))).to be(false)
+    end
+
+    it "does not mark under a `pre_eval:` reopen of Array#pop (ADR-17)" do
+      patches = Rigor::Inference::ProjectPatchedMethods
+      entry = patches::Entry.new(class_name: "Array", method_name: :pop, kind: :instance,
+                                 source_path: "patch.rb", source_line: 1)
+      environment = Rigor::Environment.for_project(project_patched_methods: patches.new(entries: [entry]))
+      source = wrap("  xs = [1, 2]\n  v = xs.pop\n")
+      expect(marked_at_succ?(source, environment: environment)).to be(false)
+    end
+  end
+end

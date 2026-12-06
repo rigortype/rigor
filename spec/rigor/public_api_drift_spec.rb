@@ -247,6 +247,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     with_mutated_local(req:name,req:type)
     with_optimistic_ivar(req:name,req:cause,key:miss)
     with_optimistic_local(req:name,req:cause,key:miss)
+    with_popped_element_mark(req:name)
     with_published_constant_mark(req:kind,req:name)
     with_rejoined_locals(req:bindings)
     with_repeated_or_writes(req:nodes)

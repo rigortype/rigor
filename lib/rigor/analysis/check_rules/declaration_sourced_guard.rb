@@ -49,10 +49,14 @@ module Rigor
         # True when `node` is a direct read of a binding whose optionality is purely declaration-sourced. Any
         # flow-live touch (a method-local `@x = nil` write, a failed-guard narrowing, a rebinding local write)
         # drops the mark upstream, so this returns false there and the caller fires exactly as before.
+        #
+        # Issue #3517 — a local bound straight from a core `Array#pop` (`Scope#with_popped_element_mark`) answers
+        # true as well: its `nil` is the empty-array answer the program's own emptiness check rules out.
         def marked?(node, scope)
           case node
           when Prism::InstanceVariableReadNode then scope.declaration_sourced?(:ivar, node.name)
-          when Prism::LocalVariableReadNode then scope.declaration_sourced?(:local, node.name)
+          when Prism::LocalVariableReadNode
+            scope.declaration_sourced?(:local, node.name) || scope.declaration_sourced?(:popped_element, node.name)
           when Prism::GlobalVariableReadNode then scope.declaration_sourced?(:global, node.name)
           else false
           end

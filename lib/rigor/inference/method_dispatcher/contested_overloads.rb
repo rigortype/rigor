@@ -15,6 +15,12 @@ module Rigor
         # `(Complex)` for those subclasses. Answers, in affinity order, every strictly typed overload whose every
         # parameter takes its argument or is taken by a nominal one; nil when no argument is wider than `chosen`'s
         # parameter or `chosen` is the only such overload.
+        #
+        # Issue #3749 — a catch-all `chosen` that takes the whole argument (`(Object)`, `(untyped)`) is contested too
+        # when an overload declared before it has a parameter the argument is wider than and overlaps:
+        # `(Integer) | (Float) | (Object)` at a `Numeric` reached `(Object)` alone, though an `Integer` value takes
+        # `(Integer)`. Declaration order, not {ReceiverAffinity}'s: the affinity pass moves `(Object)` to the front
+        # for any receiver. The answer then holds `chosen` as well, strictly typed or not.
         # rubocop:disable-next Metrics/ParameterLists -- the selection inputs.
         def contested_matches(method_definition, chosen, arg_types:, self_type:, instance_type:, type_vars:,
                               block_required:, environment:)
@@ -24,14 +30,17 @@ module Rigor
                      type_vars: type_vars, block_required: block_required,
                      param_overrides: RbsExtended.param_type_override_map(method_definition, environment: environment),
                      environment: environment, keywords_last: false }
-          return nil unless wider_argument?(chosen, shared)
+          shadowing = !wider_argument?(chosen, shared)
+          return nil if shadowing && !earlier_overlap?(method_definition.method_types, chosen, shared)
 
           overloads = ReceiverAffinity.reorder(method_definition.method_types, self_type: self_type,
                                                                                environment: environment)
+
           matches = overloads.select do |method_type|
             engages_block_shape?(method_type, block_required) &&
               strictly_typed_params?(method_type, shared) && overlaps?(method_type, shared)
           end
+          matches << chosen if shadowing && matches.none? { |method_type| method_type.equal?(chosen) }
           matches.empty? || (matches.size == 1 && matches.first.equal?(chosen)) ? nil : matches
         end
 
@@ -53,6 +62,16 @@ module Rigor
 
               param_type = translate_param(param, shared)
               !param_type.accepts(arg, mode: :gradual).yes? && arg.accepts(param_type, mode: :gradual).yes?
+            end
+          end
+
+          # Whether an overload declared before `chosen` binds a nominal argument to a narrower parameter it
+          # overlaps: the selector passed it over only because it does not take the whole argument.
+          def earlier_overlap?(overloads, chosen, shared)
+            overloads.take_while { |method_type| !method_type.equal?(chosen) }.any? do |method_type|
+              engages_block_shape?(method_type, shared[:block_required]) &&
+                strictly_typed_params?(method_type, shared) &&
+                wider_argument?(method_type, shared) && overlaps?(method_type, shared)
             end
           end
 

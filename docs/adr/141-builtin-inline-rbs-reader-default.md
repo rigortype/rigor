@@ -1,13 +1,13 @@
 # ADR-141 — The built-in `RBS::InlineParser` is the default inline-RBS reader; the `rbs-inline` gem is the explicit fallback
 
-Status: **Proposed, 2026-12-06.**
+Status: **Accepted, 2026-12-06.**
 
 Tracked in: #2542.
 
 Grounding:
 - [`docs/notes/20261206-builtin-inline-reader-prototype.md`](../notes/20261206-builtin-inline-reader-prototype.md) — the prototype measurements behind WD2–WD4.
 - [`docs/notes/20260730-inline-rbs-parser-grammar-diff.md`](../notes/20260730-inline-rbs-parser-grammar-diff.md) — the rbs 4.1.0 grammar diff ADR-32 WD11 rests on. The prototype note spot-checks its decisive rows on rbs 4.2.0; it is not a re-run of the diff.
-- A design consult with Claude Fable 5.2, and the maintainer's decision of 2026-12-06 that the built-in parser is the default and the gem is an explicit fallback.
+- A design consult with Claude Fable 5.2, and the maintainer's decision of 2026-12-06 that the built-in parser is the default and the gem is an explicit fallback, and the maintainer's acceptance of this ADR the same day.
 - ADR-49 archetype: deliberative. Stakes: high. It changes the reader behind a default-wired plugin ([ADR-93](93-default-rbs-inline-ingestion.md)), and the reader decides which annotations become declared types.
 
 ## Context

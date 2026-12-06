@@ -152,7 +152,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-136 | [References and rename read one name ledger, and rename refuses unless the ledger is closed](136-references-and-rename.md) | Accepted, 2026-12-02 |
 | ADR-137 | [A definition channel is a surface write, read by one positional rule](137-surface-writes.md) | Accepted, 2026-12-06; partially supersedes ADR-119 |
 | ADR-138 | [Where project code may run: one run-point predicate and one deferred-body entry rule](138-run-points-and-deferred-entry.md) | Accepted, 2026-12-06; partially supersedes ADR-135 |
-| ADR-141 | [The built-in `RBS::InlineParser` is the default inline-RBS reader; the `rbs-inline` gem is the explicit fallback](141-builtin-inline-rbs-reader-default.md) | Proposed, 2026-12-06; partially supersedes ADR-32 and ADR-94 |
+| ADR-141 | [The built-in `RBS::InlineParser` is the default inline-RBS reader; the `rbs-inline` gem is the explicit fallback](141-builtin-inline-rbs-reader-default.md) | Accepted, 2026-12-06; partially supersedes ADR-32 and ADR-94 |
 
 ## Withdrawn numbers
 

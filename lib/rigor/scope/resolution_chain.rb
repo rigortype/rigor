@@ -307,13 +307,15 @@ module Rigor
       # passes it): a `:master` verdict becomes `:unknown`, since a reader that can decline has no use for the
       # replaced walk's answer, and a chain whose every mark is discharged for `name` (see {Relevance}) and that
       # has no fork is read as settled. Without the option the verdict is never `:unknown`: the readers that
-      # compare it with `:master` would read a leaked `:unknown` as `:chain`.
-      def settle(scope, answer, owner: nil, unknown_for: nil, &)
+      # compare it with `:master` would read a leaked `:unknown` as `:chain`. Issue #3762 — `definer:` is the same
+      # read's first candidate ({Inference::DefinerResolution::Hit}), or nil: a `:class_mixed` mark is discharged
+      # for it as well when it is the one definer the mark's modules hold ({ClassMixed.same_definer?}).
+      def settle(scope, answer, owner: nil, unknown_for: nil, definer: nil, &)
         # The verdict depends on EVERY node of the chain (a fork, an unpositioned edge, a second declaring file),
         # and `:master` changes the answer, so the entries past the answer are dependencies whichever way it
         # goes; `search` files only the entries ahead of an answer. `owner` names the entry that answered.
         record_beyond(scope, owner, unknown_for.nil?)
-        return settle_unknown(scope, answer, unknown_for, &) unless unknown_for.nil?
+        return settle_unknown(scope, answer, unknown_for, definer, &) unless unknown_for.nil?
         return :master unless order_marks.empty?
 
         case @forks
@@ -327,8 +329,8 @@ module Rigor
       # (relevance is argued for the fork-free case only), a second fork or a retro world that answers
       # otherwise are all `:unknown`. The retro world is the one built when the chain had exactly one fork and
       # no mark; a chain with a fork is never narrowed, so none is built on demand.
-      def settle_unknown(scope, answer, name)
-        return settle_marked(scope, name) unless @marks.empty?
+      def settle_unknown(scope, answer, name, definer)
+        return settle_marked(scope, name, definer) unless @marks.empty?
 
         case @forks
         when 0 then :chain
@@ -338,12 +340,19 @@ module Rigor
       end
 
       # A marked chain stands only with no fork and every mark discharged for the name.
-      def settle_marked(scope, name)
+      def settle_marked(scope, name, definer)
         fork_free = @forks.zero?
-        return :unknown unless fork_free && @marks.all? { |mark| Relevance.discharged?(scope, self, mark, name) }
+        return :unknown unless fork_free && @marks.all? { |mark| mark_discharged?(scope, mark, name, definer) }
 
         :chain
       end
+
+      def mark_discharged?(scope, mark, name, definer)
+        return true if Relevance.discharged?(scope, self, mark, name)
+
+        mark.kind == ClassMixed::KIND && ClassMixed.same_definer?(scope, self, mark, name, definer)
+      end
+      private :mark_discharged?
       private :settle_marked
       private :settle_unknown
 
@@ -915,7 +924,8 @@ module Rigor
         run_scoped: true,
         audit: ["resolution chain", "resolution chain name", "resolution chain relevance",
                 "resolution chain master order", "resolution chain linearisation", "resolution chain mark",
-                "resolution chain entry", "resolution chain external entry", "singleton hook verdict"],
+                "resolution chain entry", "resolution chain external entry", "singleton hook verdict",
+                "class-mixed answerers"],
         reason: "one slot keyed on the discovery index's identity; a chain is a pure function of that frozen index " \
                 "and the flavor"
       )

@@ -620,6 +620,15 @@ lib/rigor/inference/scope_indexer/def_nestings_collector.rb:
   computes: the Module.nesting of each def, as a collector on the shared declaration walk
   producers:
     Rigor::Inference::ScopeIndexer::DefNestingsCollector: grandfathered
+lib/rigor/inference/scope_indexer/inert_modules.rb:
+  computes: 'the not-inert mark and the value-use bucket the same-definer discharge reads (#3762)'
+  producers:
+    Rigor::Inference::ScopeIndexer::InertModules: 'issue #3762, marks a module not inert from its own module body (the name comes from ScopeIndexer.record_declaration_facts, which hands it the declaration context it derived) and files the name a constant is written as in the value-use bucket, with no resolution; it derives no declaration context'
+    Rigor::Inference::ScopeIndexer::InertModules#constant_mixin?: 'issue #3762, tells a module-body include, prepend or extend whose every argument is a constant, one of the shapes an inert body may hold; it names no class and derives no declaration context'
+    Rigor::Inference::ScopeIndexer::InertModules#inert_body?: 'issue #3762, tests a module body statement by statement and tracks an argument-less module_function, after which a def runs on the module too; the name comes from record_body, so it derives no declaration context'
+    Rigor::Inference::ScopeIndexer::InertModules#inert_statement?: 'issue #3762, tells the module-body statements an inert body may hold (a def, a constant mixin, an argument-less visibility toggle, a literal attr_*, a nested constant, class or module definition); a nested definition is skipped here and walked by the declaration walk, so it derives no declaration context'
+    Rigor::Inference::ScopeIndexer::InertModules#loud?: 'issue #3762, tells a method-body node that may change a module''s names (a nested def, undef, alias, class << body, a BODY_CALL_EXCLUDED definer or visibility call, a removal, an eval or a send); it names no class and derives no declaration context'
+    Rigor::Inference::ScopeIndexer::InertModules#visibility_toggle?: 'issue #3762, tells an argument-less private, public, protected or module_function call in a module body, a shape an inert body may hold; it names no class and derives no declaration context'
 lib/rigor/inference/scope_indexer/literal_receiver_mutations.rb:
   computes: the constants and class variables a file mutates in place, and the elements it mutates through a read of one, for the two literal wideners; it asks DeclarationWalk::Rules for every declaration context and keeps the walk that threads the prefix a class variable keys on and the nesting a constant name resolves through
   producers:
@@ -767,6 +776,12 @@ lib/rigor/inference/scope_indexer/unseen_ivar_writers.rb:
   producers:
     Rigor::Inference::ScopeIndexer::UnseenIvarWriters: 'issue #1154, stops its scan of an ancestor''s def body at a nested def, class, module or class << self, whose ivar writes are not the instance''s; the ancestors come from Scope::ResolutionChain, and it derives no declaration context'
     Rigor::Inference::ScopeIndexer::UnseenIvarWriters#writes?: 'issue #1154, stops its scan of an ancestor''s def body at a nested def, class, module or class << self, whose ivar writes are not the instance''s; the ancestors come from Scope::ResolutionChain, and it derives no declaration context'
+lib/rigor/inference/scope_indexer/value_uses.rb:
+  computes: 'the value-use bucket and the mixin-redefinition mark the same-definer discharge reads (#3762)'
+  producers:
+    Rigor::Inference::ScopeIndexer::ValueUses#mixin_method?: 'issue #3762, tells a mixin method name (ScopeIndexer MIXIN_KINDS or a mixin internal such as prepend_features) that a def, alias or definer call outside a plain class instance side redefines; it names no class and derives no declaration context'
+    Rigor::Inference::ScopeIndexer::ValueUses#visit: 'issue #3762, files every constant read and constant write target in the value-use bucket, skipping a module or class header; the header names nothing here and it derives no declaration context'
+    Rigor::Inference::ScopeIndexer::ValueUses#visit_body: 'issue #3762, tells whether a class, module or class << self body is a plain class instance side for the mixin-redefinition check; it names no class and derives no declaration context'
 lib/rigor/inference/self_call_ivar_writes.rb:
   computes: the instance variables an implicit-self or self. call may write, for the intervening-call reset and the class-guard restore (#1596)
   producers:

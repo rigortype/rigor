@@ -22,6 +22,9 @@ module Rigor
       # names nothing defines). So `k = Page; k.prepend(Loud)` declines `greet`, which `Loud` defines, on every chain,
       # and no other name while `Loud` has none of those spots.
       #
+      # Issue #3762 — a candidate-set read whose first definer is the one entry the listed closures record the name on
+      # stands as well ({.same_definer?}).
+      #
       # It is not an order mark ({HOOK_MARK_KINDS}): a reader that does not decline keeps the chain's order. The
       # candidate-set read (the declining {ResolutionChain#settle}) and the class-side typing read ({.open?}) narrow
       # it per name.
@@ -236,3 +239,5 @@ module Rigor
     end
   end
 end
+
+require_relative "class_mixed/same_definer"

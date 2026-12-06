@@ -129,7 +129,9 @@ module Rigor
         hits = candidates(scope, chain, method_name, from, answer_in, reads_visibility)
         return hits if hits.is_a?(Symbol)
 
-        verdict = chain.settle(scope, outcomes(hits), owner: hits.first&.owner, unknown_for: method_name) do |retro|
+        first = hits.first
+        verdict = chain.settle(scope, outcomes(hits), owner: first&.owner, unknown_for: method_name,
+                                                      definer: first) do |retro|
           retro_from = retro_position(chain, retro, from)
           outcomes(retro_from && candidates(scope, retro, method_name, retro_from, answer_in, reads_visibility))
         end

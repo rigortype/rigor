@@ -80,7 +80,8 @@ module Rigor
         # * `(N)`  -> `String` when capture group N is unconditional on every successful match (the same
         #             set the `$N` globals narrow), else `String?` (an optional / alternation-reachable
         #             group is nil at runtime even on a successful match).
-        # * `(:name)` / `(0)` and other forms defer to RBS.
+        # * `(:name)` / `("name")` -> the group's status where the match's pattern was read (issue #3735).
+        # * `(0)` and other forms defer to RBS.
         #
         # Declines (returns nil -> RBS) whenever `$~` is NOT proven non-nil: no match edge established it,
         # or a falsey edge bound it to `Constant[nil]`. Narrowing only on the proven edge keeps the bare
@@ -110,18 +111,64 @@ module Rigor
         # predicate edge already narrowed: present (`String`) means the group is unconditional, absent
         # means it is optional / alternation-reachable (nil at runtime on a success), so we surface
         # `String?`. A non-constant or non-positive index defers to RBS.
+        #
+        # Issue #3735 — a group name (`(:name)`, `("name")`) reads through the frame's group slots instead
+        # ({.frame_group_view}, {.group_read_type}): `String` for a name every match sets, `String?` for one the walk
+        # proves a match may leave unset, and the RBS answer for any other name and wherever the match's pattern was
+        # not read.
         def fold_last_match_group(arg, scope)
           return nil unless arg.is_a?(Type::Constant)
 
-          index = arg.value
-          return nil unless index.is_a?(Integer) && index.positive?
+          key = arg.value
+          if name_key?(key)
+            view = frame_group_view(scope)
+            return view && group_read_type(*view, key)
+          end
+          return nil unless key.is_a?(Integer) && key.positive?
 
-          string_t = Type::Combinator.nominal_of("String")
-          group_global = scope.global(:"$#{index}")
-          return string_t if group_global.is_a?(Type::Nominal) && group_global.class_name == "String"
-
-          Type::Combinator.union(string_t, Type::Combinator.constant_of(nil))
+          group_global = scope.global(:"$#{key}")
+          group_global.is_a?(Type::Nominal) && group_global.class_name == "String" ? string_type : maybe_string_type
         end
+
+        def name_key?(key) = key.is_a?(String) || key.is_a?(Symbol)
+
+        # Issue #3735 — `[count, status]` for the frame's proven match when the match edge read its pattern: the
+        # group count (`RegexMatch::PATTERN_READ_GLOBAL`) and a reader of each group's status from its slot
+        # (`RegexMatch.group_slot`); nil when the pattern was not read, or two ways in read different counts.
+        def frame_group_view(scope)
+          count = scope.global(Narrowing::RegexMatch::PATTERN_READ_GLOBAL)
+          return nil unless count.is_a?(Type::Constant) && count.value.is_a?(Integer)
+
+          [count.value, ->(key) { slot_status(scope.global(Narrowing::RegexMatch.group_slot(key))) }]
+        end
+
+        def slot_status(type)
+          if type == string_type then :required
+          elsif type == maybe_string_type then :optional
+          end
+        end
+
+        # Issue #3735 — the type of `match[key]` on a match of `count` groups (nil when unknown) whose group statuses
+        # `status` reads (`:required`, `:optional` or nil), or nil to keep the RBS answer. Index 0 is the whole match.
+        # An index past the last group, and a negative one past the first, reads nil in Ruby (`String?`); any other
+        # negative index counts back from the last group, so it needs the count. A group or name whose status is
+        # unknown keeps the RBS answer.
+        def group_read_type(count, status, key)
+          if key.is_a?(Integer)
+            key += count + 1 if key.negative? && count
+            return string_type if key.zero?
+            return nil if key.negative? && count.nil?
+            return maybe_string_type if key.negative? || (count && key > count)
+          end
+          case status.call(key)
+          when :required then string_type
+          when :optional then maybe_string_type
+          end
+        end
+
+        def string_type = Type::Combinator.nominal_of("String")
+
+        def maybe_string_type = Type::Combinator.union(string_type, Type::Combinator.constant_of(nil))
 
         # `Regexp.escape(str)` / `.quote(str)` — one String arg.
         def fold_escape(args)

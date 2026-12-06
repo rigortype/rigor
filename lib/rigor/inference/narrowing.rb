@@ -624,13 +624,9 @@ module Rigor
         regexes = conditions.grep(Prism::RegularExpressionNode)
         return scope if regexes.empty?
 
-        unconditional =
-          if regexes.size == 1
-            RegexMatch.unconditional_capture_groups(regexes.first.unescaped)
-          else
-            Set.new
-          end
-        truthy, falsey = RegexMatch.regex_match_predicate_scopes(scope, unconditional)
+        analysis = RegexGroups.analyze(regexes.first.unescaped, extended: regexes.first.extended?) if regexes.size == 1
+        groups = RegexGroups.required_indices(analysis)
+        truthy, falsey = RegexMatch.regex_match_predicate_scopes(scope, groups, analysis)
         return truthy if regexes.size == conditions.size
 
         empty_truthy, empty_falsey = RegexMatch.regex_match_predicate_scopes(scope, Set.new)
@@ -679,46 +675,41 @@ module Rigor
       # Issue #2443, #1371 — the scope the block of a call that yields only after it has matched in the caller's frame
       # enters with ({MatchRebinding::YieldingMatch}): the match edge of `pattern`, the call's pattern argument, over
       # `scope` with the match globals forgotten. `$~` is a `MatchData`, `$&` and the pre- and post-match a `String`,
-      # and so is each numbered group {#yielded_capture_groups} vouches for; every other group is unbound, so it
+      # and so is each numbered group {#yielded_capture_analysis} vouches for; every other group is unbound, so it
       # reads the RBS `String?` whatever an earlier match in the method bound it to.
       def yielded_match_scope(scope, pattern)
-        RegexMatch.regex_match_predicate_scopes(scope, yielded_capture_groups(pattern)).first
+        analysis = yielded_capture_analysis(pattern)
+        RegexMatch.regex_match_predicate_scopes(scope, RegexGroups.required_indices(analysis), analysis).first
       end
 
-      # The pattern sources {#yielded_capture_groups} reads groups from: literal characters, `.`, the anchors, the
+      # The pattern sources {#yielded_capture_analysis} reads groups from: literal characters, `.`, the anchors, the
       # quantifiers, `|`, plain and `(?:…)` groups, the class escapes, `\n`, `\r` and `\t`, an escaped punctuation
       # character, and a bracket class holding only those with no bracket inside it. The group walk
-      # ({RegexMatch.unconditional_capture_groups}) reads these right; it misreads sources outside them (#2472, #1476).
+      # ({RegexGroups}) reads these right; it misreads sources outside them (#2472, #1476).
       PLAIN_PATTERN_ATOM = %r{[A-Za-z0-9 _\-.,:;=<>!@%&~'"`/^$+*?|(){}#]|\\[wWdDsShHnrt]|\\[^A-Za-z0-9\s]}
       PLAIN_PATTERN_CLASS =
         %r{\[\^?(?:[A-Za-z0-9 _\-.,:;=<>!@%~'"`/^$+*?|(){}#]|\\[wWdDsShHnrt]|\\[^A-Za-z0-9\s])+\]}
       PLAIN_PATTERN = /\A(?:#{PLAIN_PATTERN_CLASS}|#{PLAIN_PATTERN_ATOM}|\\[bBAzZG])*\z/
       OTHER_GROUP_FORM = /\(\?(?!:)/
-      # A quantifier on a quantifier repeats the quantified atom, so `(a)+{0}` and `(a){2}?` may match without the
-      # group. `+?` and `++` are one quantifier.
-      STACKED_QUANTIFIER = /\+[?+]?[*{]|\+[?+][?+]|\}[*+?{]/
-      NO_GROUPS = Set.new.freeze
-      private_constant :PLAIN_PATTERN_ATOM, :PLAIN_PATTERN_CLASS, :PLAIN_PATTERN, :OTHER_GROUP_FORM,
-                       :STACKED_QUANTIFIER, :NO_GROUPS
+      private_constant :PLAIN_PATTERN_ATOM, :PLAIN_PATTERN_CLASS, :PLAIN_PATTERN, :OTHER_GROUP_FORM
 
-      # Issue #1371 — the 1-based indices of the groups every match of `pattern` sets, read only from a regex
-      # literal written between slashes, without interpolation or the `x` flag, whose source is a {PLAIN_PATTERN}
-      # with no `(?` form but `(?:` and no {STACKED_QUANTIFIER}. Any other pattern, a String one included, vouches
-      # for no group: declining costs precision, while a misread group would read `String` where Ruby has nil. A
+      # Issue #1371 — the {RegexGroups::Analysis} of `pattern`, read only from a regex literal written between
+      # slashes, without interpolation or the `x` flag, whose source is a {PLAIN_PATTERN} with no `(?` form but `(?:`
+      # (and which {RegexGroups} reads: no stacked quantifier). Any other pattern, a String one included, is nil and
+      # vouches for no group: declining costs precision, while a misread group would read `String` where Ruby has nil. A
       # `%r` literal is declined because its source escapes the delimiter, which hides a quantifier from the walk:
       # `%r,(a){\,1}b,` is `/(a){,1}b/`.
-      def yielded_capture_groups(pattern)
-        return NO_GROUPS unless pattern.is_a?(Prism::RegularExpressionNode) && !pattern.extended?
-        return NO_GROUPS unless pattern.opening == "/"
+      def yielded_capture_analysis(pattern)
+        return nil unless pattern.is_a?(Prism::RegularExpressionNode) && !pattern.extended?
+        return nil unless pattern.opening == "/"
 
-        plain_pattern_source?(pattern.content) ? RegexMatch.unconditional_capture_groups(pattern.content) : NO_GROUPS
+        RegexGroups.analyze(pattern.content) if plain_pattern_source?(pattern.content)
       end
 
       def plain_pattern_source?(source)
-        source.ascii_only? && PLAIN_PATTERN.match?(source) && !OTHER_GROUP_FORM.match?(source) &&
-          !STACKED_QUANTIFIER.match?(source)
+        source.ascii_only? && PLAIN_PATTERN.match?(source) && !OTHER_GROUP_FORM.match?(source)
       end
-      private_class_method :yielded_capture_groups, :plain_pattern_source?
+      private_class_method :yielded_capture_analysis, :plain_pattern_source?
 
       # Issue #2443 — true when every member of `type` is a String (a project subclass included) or a `Dynamic` that
       # is untyped or may hold only Strings, Symbols and nil ({RegexMatch.match_member_kind}). A `nil` member never runs
@@ -831,13 +822,15 @@ module Rigor
         # join after `if v; …; end` with no `else` lost the mark on both arms and read `v` as nil-free, although
         # a miss reaches that join through the implicit else. The truthy edge proves the value non-nil, so it
         # keeps dropping the mark.
+        # Both edges keep the groups `m = str.match(re)` records ({RegexMatch.carry_match_facts}, #3735): they describe
+        # the value whenever it is a MatchData, so a later join of the two keeps them.
         def local_truthiness_edges(name, scope)
           current = scope.local(name)
           return nil if current.nil?
 
-          falsey = scope.with_local(name, narrow_falsey(current))
+          falsey = RegexMatch.carry_match_facts(scope, scope.with_local(name, narrow_falsey(current)), name)
           [
-            scope.with_local(name, narrow_truthy(current)),
+            RegexMatch.carry_match_facts(scope, scope.with_local(name, narrow_truthy(current)), name),
             OptimisticOrigin.carry_local_mark(scope, falsey, name, nil)
           ]
         end

@@ -3,8 +3,8 @@
 require "spec_helper"
 require "prism"
 
-# ADR-116 C4 — {Rigor::Inference::Narrowing::RegexMatch}. {.unconditional_capture_groups} is a function of a source
-# string, and {.regex_match_predicate_scopes} of an empty `Scope` and a set of group indices: no parse, no runner. The
+# ADR-116 C4 — {Rigor::Inference::Narrowing::RegexMatch}. {.regex_match_predicate_scopes} is a function of an empty
+# `Scope`, a set of group indices and a group analysis (`regex_groups_spec.rb` pins the walk): no parse, no runner. The
 # predicate entries take a Prism call node and the scope in effect at it, built by indexing a snippet against
 # `Scope.empty` with the subject local bound to a type (the style `unreachable_branch_spec.rb` uses).
 # `narrowing_spec.rb` pins the same predicates through `Narrowing.predicate_scopes` and `case_when_scopes`; these
@@ -46,84 +46,30 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
   # `[match, no_match]` reads of the globals `names` on a pair of edge scopes, `:unbound` where no type is recorded.
   def globals(pair, names = %i[$~ $1 $2]) = pair.map { |edge| names.map { |name| short(edge.global(name)) } }
 
-  def groups(source) = described_class.unconditional_capture_groups(source).to_a.sort
-
-  describe ".unconditional_capture_groups" do
-    it "counts every plain group of a pattern with no quantifier or alternation" do
-      expect(groups("(a)(b)")).to eq([1, 2])
-      expect(groups("(x(y))")).to eq([1, 2])
-      expect(groups("")).to eq([])
+  describe ".match_call_facts (#3735)" do
+    def facts(source)
+      described_class.match_call_facts(Prism.parse(source).value.statements.body.first, at("nil").last)
     end
 
-    it "drops a group an optional quantifier applies to, with its descendants" do
-      expect(groups("(a)?(b)")).to eq([2])
-      expect(groups("(a)*b")).to eq([])
-      expect(groups("((a)(b))?")).to eq([])
-      expect(groups("(a)*?")).to eq([])
-      expect(groups("(a)??")).to eq([])
-      expect(groups("(a)*+")).to eq([])
+    it "records the count and the status of each group a `match` with a literal pattern knows" do
+      expect(facts('"y".match(/(x)?(y)/)')).to eq(%i[match_groups_known match_count:2 match_optional:1 match_group:2])
+      expect(facts('/(?<a>x)(?<b>y)?/.match("y")'))
+        .to eq(%i[match_groups_known match_count:2 match_group:1 match_optional:2 match_group:<a> match_optional:<b>])
+      expect(facts('"y".match(/(a*)?(y)/)')).to eq(%i[match_groups_known match_count:2 match_group:2])
     end
 
-    it "drops a group a zero-permitting brace quantifier applies to" do
-      expect(groups("(a){0,2}")).to eq([])
-      expect(groups("(a){0}")).to eq([])
-      expect(groups("(a){,2}")).to eq([])
+    it "records the groups of an extended pattern from its source without comments" do
+      expect(facts("\"y\".match(/(x) # (z)\n (y)/x)"))
+        .to eq(%i[match_groups_known match_count:2 match_group:1 match_group:2])
     end
 
-    it "keeps a group a `+` or a non-zero brace quantifier applies to, and braces that are literal" do
-      expect(groups("(a)+")).to eq([1])
-      expect(groups("(a){1,2}")).to eq([1])
-      expect(groups("(a){,}")).to eq([1])
-      expect(groups("(a){x}")).to eq([1])
-    end
-
-    it "drops every group of a pattern with a top-level alternation" do
-      expect(groups("(a)|(b)")).to eq([])
-      expect(groups("a|(b)")).to eq([])
-      expect(groups("(a)|b")).to eq([])
-    end
-
-    it "keeps a group that holds an alternation but drops the groups inside its branches" do
-      expect(groups("(a|b)")).to eq([1])
-      expect(groups("(a|(b))")).to eq([1])
-      expect(groups("((a)|b)(c)")).to eq([1, 3])
-      expect(groups("(a(b|c))")).to eq([1, 2])
-    end
-
-    it "does not count groups that do not capture" do
-      expect(groups("(?:x)(y)")).to eq([1])
-      expect(groups("(?=(x))y")).to eq([1])
-      expect(groups("(?<=x)(y)")).to eq([1])
-      expect(groups("(?<!x)(y)")).to eq([1])
-      expect(groups("(?i)(a)")).to eq([1])
-      expect(groups("(a(?:b|c))")).to eq([1])
-    end
-
-    it "counts only the named groups once the pattern has one, with either spelling" do
-      expect(groups("(?<n>a)(b)")).to eq([1])
-      expect(groups("(?'n'a)(b)")).to eq([1])
-      expect(groups("(?<a>x)(?<b>y)")).to eq([1, 2])
-      expect(groups("(?'n'a)(b)(c)")).to eq([1])
-    end
-
-    it "does not take a plain group for a named one because of a `'` or `<` after its first character" do
-      expect(groups("(a')(b)")).to eq([1, 2])
-      expect(groups("(a<b)(c)")).to eq([1, 2])
-    end
-
-    it "skips an escaped paren and a paren inside a character class" do
-      expect(groups("\\((x)\\)")).to eq([1])
-      expect(groups("[(](x)")).to eq([1])
-      expect(groups("[]x](a)")).to eq([1])
-      expect(groups("[^]x](a)")).to eq([1])
-      expect(groups("[a\\]b](c)")).to eq([1])
-    end
-
-    it "stops at an unterminated character class and a trailing escape" do
-      expect(groups("(a)[(")).to eq([1])
-      expect(groups("(a)\\")).to eq([1])
-      expect(groups("[")).to eq([])
-      expect(groups("[^")).to eq([])
+    it "records nothing for an unread or uncounted pattern, a block, a non-String receiver, or another call" do
+      expect(facts('"y".match(/(x)(?-x)/x)')).to be_nil
+      expect(facts('"y".match(/(x)(?i)y/)')).to be_nil
+      expect(facts('"y".match(/(x)/) { 1 }')).to be_nil
+      expect(facts("1.match(/(x)/)")).to be_nil
+      expect(facts('"y".match?(/(x)/)')).to be_nil
+      expect(facts('"y".match("(x)")')).to be_nil
     end
   end
 
@@ -149,6 +95,28 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
       pair = described_class.regex_match_predicate_scopes(scope, Set.new)
 
       expect(globals(pair, %i[$~ $1 $+])).to eq([["MatchData", :unbound, :unbound], ["nil", :unbound, :unbound]])
+    end
+
+    def analysis(source) = Rigor::Inference::Narrowing::RegexGroups.analyze(source)
+
+    it "binds the group count on the match edge only for a pattern the walk counts (#3735)" do
+      slot = described_class::PATTERN_READ_GLOBAL
+      read = described_class.regex_match_predicate_scopes(scope, Set[1], analysis("(a)(b)?"))
+      unread = described_class.regex_match_predicate_scopes(scope, Set[1])
+      scoped = described_class.regex_match_predicate_scopes(scope, Set[1], analysis("(a)(?i)b"))
+
+      expect([read, unread, scoped].map { |pair| globals(pair, [slot]) })
+        .to eq([[["2"], [:unbound]], [[:unbound], [:unbound]], [[:unbound], [:unbound]]])
+      expect(read.first.forget_match_globals.global(slot)).to be_nil
+    end
+
+    it "binds the slot of each group index and name whose status the walk knows, on the match edge (#3735)" do
+      slots = [1, 2, 3, "a", "b", "c"].map { |key| described_class.group_slot(key) }
+      pair = described_class.regex_match_predicate_scopes(scope, Set[1], analysis("(?<a>x)(?<b>y)?(?<c>z*)?"))
+
+      expect(globals(pair, slots))
+        .to eq([["String", "String?", :unbound, "String", "String?", :unbound], [:unbound] * 6])
+      expect(pair.first.forget_match_globals.global(slots[1])).to be_nil
     end
 
     it "forgets the globals an earlier match bound, on both edges" do
@@ -240,8 +208,12 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
       expect(match("/a/ =~ /b/", {})).to be_nil
     end
 
-    it "declines an extended-mode pattern, which the group walk would miscount" do
-      expect(match("s =~ /(a) # (\n(b)/x")).to be_nil
+    it "reads an extended-mode pattern without its comments, and binds no group of one it does not read (#3735)" do
+      expect(globals(match("s =~ /(a) # (\n(b)/x"), %i[$1 $2 $3]))
+        .to eq([["String", "String", :unbound], ["nil", "nil", :unbound]])
+      expect(globals(match("s =~ /(a)(?x) # (\n(b)/"), %i[$~ $1 $2]))
+        .to eq([["MatchData", :unbound, :unbound], ["nil", :unbound, :unbound]])
+      expect(globals(match("s =~ /(a){2}?b/"), %i[$~ $1])).to eq([["MatchData", :unbound], ["nil", :unbound]])
     end
 
     it "keeps the whole-match globals for a pattern with no group" do
@@ -289,8 +261,8 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
         end
       end
 
-      it "declines an unknown, a non-Regexp, an extended, a twice-assigned and an opaque constant" do
-        ["s =~ RE", "RE = \"(a)\"\ns =~ RE", "RE = /(a) # (\n(b)/x\ns =~ RE", "RE = /(a)/\nRE = /(b)(c)/\ns =~ RE",
+      it "declines an unknown, a non-Regexp, a twice-assigned and an opaque constant" do
+        ["s =~ RE", "RE = \"(a)\"\ns =~ RE", "RE = /(a)/\nRE = /(b)(c)/\ns =~ RE",
          "RE = Object.new\ns =~ RE"].each do |source|
           expect(match(source)).to be_nil
         end
@@ -345,6 +317,7 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
 
       it "leaves a pattern the refinement table does not know alone" do
         expect(refined("s =~ /\\d+/", string)).to eq("String")
+        expect(refined("s =~ /\\A\\d+\\z/x", string)).to eq("String")
       end
 
       it "narrows nothing when the operand is not a local the scope binds" do
@@ -390,7 +363,6 @@ RSpec.describe Rigor::Inference::Narrowing::RegexMatch do
 
     it "declines what `=~` declines" do
       expect(not_match("s !~ 1")).to be_nil
-      expect(not_match("s !~ /(a) # (\n(b)/x")).to be_nil
     end
   end
 

@@ -1801,15 +1801,21 @@ RSpec.describe Rigor::Inference::Narrowing do
       expect(truthy.global(:$~)).to be_nil
     end
 
-    it "bails on an extended-mode (`//x`) constant operand — the `(` miscount trap" do
+    # #3735 — an extended-mode pattern is read without its comments, so the comment's `(` is no group.
+    it "reads an extended-mode (`//x`) constant operand without the comment's `(`" do
       truthy, = edges_with("x =~ RE", { "RE" => const_regexp(/a(b)c # comment with ( paren/x) })
-      expect(truthy.global(:$~)).to be_nil
+      expect([truthy.global(:$1)&.describe, truthy.global(:$2)]).to eq(["String", nil])
     end
 
-    it "bails on an extended-mode (`//x`) regex literal operand" do
+    it "reads an extended-mode (`//x`) regex literal operand without the comment's `(`" do
       predicate = parse_predicate("x =~ /a(b)c # comment with ( paren/x", locals: %i[x])
       truthy, = described_class.predicate_scopes(predicate, scope)
-      expect(truthy.global(:$~)).to be_nil
+      expect([truthy.global(:$1)&.describe, truthy.global(:$2)]).to eq(["String", nil])
+    end
+
+    it "binds no group of a pattern with an inline extended toggle, whose comments the walk does not follow" do
+      truthy, = edges_with("x =~ RE", { "RE" => const_regexp(/a(b)c(?x) # comment with ( paren/) })
+      expect([truthy.global(:$~)&.describe, truthy.global(:$1)]).to eq(["MatchData", nil])
     end
   end
 

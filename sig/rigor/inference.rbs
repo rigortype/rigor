@@ -265,7 +265,7 @@ module Rigor
         def self?.try_dispatch: (CallContext context) -> Type::t?
       end
       module MatchDataFolding
-        def self?.try_dispatch: (CallContext context) -> (Type::Tuple | nil)
+        def self?.try_dispatch: (CallContext context) -> Type::t?
       end
       module MathFolding
         def self?.try_dispatch: (CallContext context) -> (Type::Constant | Type::FloatRange | Type::Tuple | nil)

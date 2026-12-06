@@ -50,6 +50,9 @@ module Rigor
 
           scope = context.scope
           return nil if scope.nil?
+
+          key = group_key(context)
+          return group_read(context.call_node, key, scope) unless key.nil?
           return nil unless last_match_read?(context.call_node, scope)
           return nil unless RegexpFolding.proven_match?(scope.global(:$~))
 
@@ -60,6 +63,49 @@ module Rigor
           return nil if indices.nil?
 
           Type::Combinator.tuple_of(*indices.map { |index| slot_type(index, scope) })
+        end
+
+        # Issue #3735 — the group a one-argument `[]` reads: a constant Integer index or a constant String or Symbol
+        # name, or nil for any other call.
+        def group_key(context)
+          return nil unless context.method_name == :[] && context.args.size == 1
+
+          key = constant_value(context.args.first)
+          key if key.is_a?(Integer) || key.is_a?(String) || key.is_a?(Symbol)
+        end
+
+        # Issue #3735 — `match[key]` for one group, where the engine read the pattern of the match: on the frame's
+        # proven match (`$~[key]`, `Regexp.last_match[key]`), through the count and group slots the match edge binds
+        # ({RegexpFolding.frame_group_view}); on a local bound to `str.match(re)`, through the construction facts the
+        # write recorded (`RegexMatch.match_call_facts`). {RegexpFolding.group_read_type} answers from them; anywhere
+        # else, and for a group whose status the walk does not know, the call keeps the RBS answer.
+        def group_read(call_node, key, scope)
+          view = group_view(call_node, scope)
+          view && RegexpFolding.group_read_type(*view, key)
+        end
+
+        # `[count, status]` for the match `call_node`'s receiver holds, or nil when the engine does not know its
+        # pattern's groups.
+        def group_view(call_node, scope)
+          if last_match_read?(call_node, scope)
+            return nil unless RegexpFolding.proven_match?(scope.global(:$~))
+
+            return RegexpFolding.frame_group_view(scope)
+          end
+          local = local_match_receiver(call_node, scope)
+          return nil if local.nil?
+
+          facts = Narrowing::RegexMatch
+          [facts.local_group_count(scope, local), ->(key) { facts.local_group_status(scope, local, key) }]
+        end
+
+        # The local a `[]` call reads, when its binding records the groups of the pattern it matched.
+        def local_match_receiver(call_node, scope)
+          receiver = call_node.is_a?(Prism::CallNode) ? call_node.receiver : nil
+          return nil unless receiver.is_a?(Prism::LocalVariableReadNode)
+          return nil unless scope.construction_fact?(receiver.name, Narrowing::RegexMatch::MATCH_GROUPS_KNOWN)
+
+          receiver.name
         end
 
         # The receiver expression reads the frame's current match: `$~`, or `last_match` with no arguments and no block
@@ -110,7 +156,7 @@ module Rigor
           indices.to_a
         end
 
-        # `[range]` or `[start, length]`. A single Integer index is left to RBS, which already reads `String`.
+        # `[range]` or `[start, length]`. A single index is {.group_read}'s.
         def index_slice(args)
           case args.size
           when 1 then range_indices(args.first)

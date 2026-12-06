@@ -1400,6 +1400,7 @@ module Rigor
         rhs_type, post_rhs = sub_eval(node.value, scope)
         bound = bind_local_write(node, rhs_type, post_rhs)
         bound = bound.with_construction_fact(node.name, :synthesised) if synthesised_write?(node, rhs_type)
+        bound = with_match_group_facts(bound, node)
         # Issue #667 — `m = AppConfig::MODE` makes `m` a copy of a constant the reader's file does not
         # declare, so `m == :production` folding to `true` is the project's configuration and not a logic
         # error the author can see. Stamped LAST, across every binding path above: an RHS can be both an
@@ -1408,6 +1409,16 @@ module Rigor
         return [rhs_type, bound] unless published_constant_copy?(node.value, rhs_type, post_rhs)
 
         [rhs_type, bound.with_published_constant_mark(:local, node.name)]
+      end
+
+      # Issue #3735 — `m = str.match(/(x)?(y)/)` records which groups of the pattern every match sets, so that `m[1]`
+      # reads `String?` and `m[2]` `String` ({MethodDispatcher::MatchDataFolding}). A MatchData is frozen, so the
+      # facts hold for as long as the binding does.
+      def with_match_group_facts(bound, node)
+        facts = Narrowing::RegexMatch.match_call_facts(node.value, scope)
+        return bound if facts.nil?
+
+        facts.reduce(bound) { |acc, fact| acc.with_construction_fact(node.name, fact) }
       end
 
       # Issue #2555 L3 — whether the object a local write binds is one the engine built itself, so the binding

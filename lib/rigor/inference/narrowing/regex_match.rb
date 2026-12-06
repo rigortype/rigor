@@ -6,6 +6,7 @@ require_relative "../../source/constant_path"
 require_relative "../../type"
 require_relative "../../builtins/regex_refinement"
 require_relative "../project_method_ownership"
+require_relative "regex_groups"
 
 module Rigor
   module Inference
@@ -13,13 +14,13 @@ module Rigor
       # ADR-116 C1 — the regex match predicates and the capture-group analysis: `=~`, `!~`, `match`, `match?`
       # and the whole-receiver refinement a match proves ({.analyse_regex_match_predicate},
       # {.analyse_regex_not_match_predicate}, {.analyse_whole_regex_match_predicate}), the scopes a successful match
-      # binds ({.regex_match_predicate_scopes}), the receiver's kind ({.match_member_kinds}) and the groups a pattern
-      # captures unconditionally ({.unconditional_capture_groups}).
+      # binds ({.regex_match_predicate_scopes}) from the groups {RegexGroups} reads off the pattern, and the receiver's
+      # kind ({.match_member_kinds}).
       #
       # Calls back into `Narrowing` for `narrow_nil` and `narrow_not_class` only, which `match_member_kind` asks to
       # classify a receiver member as `nil`, a `String` or a `Symbol`; nothing else in `Narrowing` is reached from
-      # here. `Narrowing`'s `case`/`when` entries and `string_match_receiver?` call {.regex_match_predicate_scopes},
-      # {.unconditional_capture_groups} and {.match_member_kinds}.
+      # here. `Narrowing`'s `case`/`when` entries and `string_match_receiver?` call {.regex_match_predicate_scopes}
+      # and {.match_member_kinds}.
       # rubocop:disable-next Metrics/ModuleLength
       module RegexMatch
         module_function
@@ -91,20 +92,19 @@ module Rigor
           arg = node.arguments.arguments.first
           pattern = regex_match_pattern(node.receiver, arg, scope)
           return nil if pattern.nil?
-          # Extended mode (`//x`) lets the pattern carry free whitespace and `#` comments, and a
-          # comment may contain a literal `(` — which the light char-scan walker would miscount as a
-          # capturing group, shifting `$N` indices and narrowing the wrong global. That is a
-          # false-negative-class misnarrowing, so bail rather than risk it. The literal path shares
-          # this bail: `RegularExpressionNode` carries the same latent miscount.
-          return nil if pattern.extended
 
-          unconditional = unconditional_capture_groups(pattern.source)
-          truthy, falsey = regex_match_predicate_scopes(scope, unconditional)
+          # Issue #3735 — {RegexGroups} reads an extended (`//x`) pattern too, and a pattern it cannot read binds no
+          # group; the match globals that do not depend on the groups are bound all the same.
+          analysis = RegexGroups.analyze(pattern.source, extended: pattern.extended)
+          truthy, falsey = regex_match_predicate_scopes(scope, RegexGroups.required_indices(analysis), analysis)
           # #164 — layer whole-receiver refinement onto the truthy edge without disturbing the
           # match-global logic above. A successful `str =~ /\A\d+\z/` proves the WHOLE string
           # matched, so the string operand narrows to the imported refinement the anchored pattern
-          # names. The falsey edge is untouched: a failed match proves nothing about the shape.
-          truthy = apply_whole_receiver_refinement(truthy, node.receiver, arg, pattern.source, scope) if refine
+          # names. The falsey edge is untouched: a failed match proves nothing about the shape. The refinement reads
+          # the source as written, so an extended pattern, whose whitespace is not literal, gets none.
+          return [truthy, falsey] unless refine && !pattern.extended
+
+          truthy = apply_whole_receiver_refinement(truthy, node.receiver, arg, pattern.source, scope)
           [truthy, falsey]
         end
 
@@ -327,7 +327,14 @@ module Rigor
         # Both edges start from `scope` with the match globals forgotten (#1385): the match rebinds every one of them,
         # so a `$N` an earlier match narrowed says nothing here. Without that, a `when /(x)/` arm, or the right operand
         # of `s =~ /(a)(b)(c)/ && t =~ /(x)/`, kept `$2` and `$3` narrowed to `String` where Ruby reads nil.
-        def regex_match_predicate_scopes(scope, unconditional)
+        #
+        # Issue #3735 — `analysis` is the {RegexGroups::Analysis} of the pattern, or nil when the engine did not read
+        # it. When it counts the groups, the match edge binds {PATTERN_READ_GLOBAL} to that count and, for each group
+        # index and name whose status it knows, the slot {.group_slot} names to `String` (required) or `String?`
+        # (optional). A `$~[...]` read answers from them only where the count is bound
+        # ({MethodDispatcher::MatchDataFolding}), and keeps the RBS answer elsewhere (an interpolated `when`, a `gsub`
+        # block whose pattern is not a plain literal, `when /a/, /b/`, a pattern the walk does not read).
+        def regex_match_predicate_scopes(scope, unconditional, analysis = nil)
           string_t = Type::Combinator.nominal_of("String")
           match_data_t = Type::Combinator.nominal_of("MatchData")
           nil_t = Type::Combinator.constant_of(nil)
@@ -335,6 +342,7 @@ module Rigor
           truthy = scope.forget_match_globals
           falsey = truthy
           truthy = truthy.with_global(:$~, match_data_t)
+          truthy = bind_group_slots(truthy, analysis)
           falsey = falsey.with_global(:$~, nil_t)
           REGEX_MATCH_GLOBALS.each do |name|
             next if name == :$~
@@ -342,8 +350,7 @@ module Rigor
             truthy = truthy.with_global(name, string_t)
             falsey = falsey.with_global(name, nil_t)
           end
-          unconditional.each do |index|
-            name = :"$#{index}"
+          unconditional.map { |index| :"$#{index}" }.each do |name|
             truthy = truthy.with_global(name, string_t)
             falsey = falsey.with_global(name, nil_t)
           end
@@ -359,140 +366,116 @@ module Rigor
           [truthy, falsey]
         end
 
-        # Returns the Set of 1-based numbered-capture indices that are UNCONDITIONAL in
-        # `source`: present on every successful match because no optional quantifier (`?`,
-        # `*`, `{0,…}`, `{,…}`) applies to the group or any ancestor group, and the pattern contains no
-        # alternation (`|`). Optional and alternation-reachable groups are excluded — at
-        # runtime `$N` is `nil` for them even when the overall match succeeds, so narrowing
-        # them to non-nil `String` would be unsound. The walker is intentionally light (char
-        # scan, not a regex-AST parse): backslash escapes are skipped; `(?:…)`, lookahead
-        # `(?=…)`/`(?!…)`, and lookbehind `(?<=…)`/`(?<!…)` do not capture; named groups
-        # `(?<name>…)` / `(?'name'…)` do. Once the pattern has a named group, Ruby numbers only
-        # the named groups and a plain `(…)` does not capture (#1471): `/(?<x>a)(b)/` has one
-        # group, so `$2` is nil. Conservatism is one-directional — when in doubt a group is
-        # treated as conditional (dropped from the Set), never the reverse.
-        def unconditional_capture_groups(source)
-          # `unconditional` collects every capturing index; a group is later removed (with its
-          # whole subtree) when it is optionally quantified, nested under an optional ancestor,
-          # or sits in an alternation branch. `stack` holds one frame per open group (plus a
-          # virtual root frame for the top level) as `[group_index_or_nil, descendant_indices,
-          # alternated?]`. A `|` marks the CURRENT group's frame alternated — its branches are
-          # mutually exclusive, so its descendant captures may be absent on a successful match;
-          # the group itself still participates. Closing a frame rolls its subtree up to the
-          # parent so an optional / alternated ancestor disqualifies it.
-          state = { unconditional: Set.new, stack: [[nil, [], false]], group_index: 0, named: named_groups?(source) }
-          each_structural_char(source) { |pos, chr| scan_group_char(source, pos, chr, state) }
-          # Drain the virtual root: a top-level `|` disqualifies all.
-          finalize_frame(state, state[:stack].pop, optional: false)
-          state[:unconditional]
-        end
+        # Binds the group slots of `analysis` on the match edge `scope` ({.regex_match_predicate_scopes}).
+        def bind_group_slots(scope, analysis)
+          return scope if analysis.nil? || analysis.count.nil?
 
-        # Yields each position of `source` outside a backslash escape and a character class, with its char.
-        def each_structural_char(source)
-          pos = 0
-          length = source.length
-          while pos < length
-            chr = source[pos]
-            if chr == "\\"
-              pos += 2
-              next
-            end
-            if chr == "["
-              pos = skip_char_class(source, pos) + 1
-              next
-            end
-            yield pos, chr
-            pos += 1
+          string_t = Type::Combinator.nominal_of("String")
+          maybe_t = Type::Combinator.union(string_t, Type::Combinator.constant_of(nil))
+          scope = scope.with_global(PATTERN_READ_GLOBAL, Type::Combinator.constant_of(analysis.count))
+          analysis.statuses.reduce(scope) do |acc, (key, status)|
+            acc.with_global(group_slot(key), status == :required ? string_t : maybe_t)
           end
         end
 
-        def named_groups?(source)
-          each_structural_char(source) { |pos, chr| break true if chr == "(" && named_group?(source, pos) } == true
+        # Issue #3735 — the match-frame slot that records how many groups the pattern of the frame's match numbers,
+        # bound only where the engine read that pattern ({.regex_match_predicate_scopes}). No Ruby source spells it,
+        # and `Scope#forget_match_globals` clears it with `$~`.
+        PATTERN_READ_GLOBAL = :"$~()"
+
+        # Issue #3735 — the match-frame slot that records whether a match sets the group `key`, an Integer index or a
+        # name, read by `$~[key]` and `Regexp.last_match(:name)`. `$~[` cannot begin a global variable's name in Ruby
+        # source, so the slot never collides with a program's own global, and `Scope#forget_match_globals` clears it
+        # with `$~`.
+        def group_slot(key) = :"$~[#{key}]"
+
+        # Issue #3735 — the construction facts (`Scope#construction_fact?`) a local bound to `recv.match(re)` carries:
+        # {MATCH_GROUPS_KNOWN}, which says the engine read the pattern, the group count ({.group_count_fact}), and one
+        # fact per group index and name whose status the walk knows ({.capture_group_fact}). A merge keeps only the
+        # facts both arms hold, so a status or a count survives only when each arm's pattern gives the same one.
+        MATCH_GROUPS_KNOWN = :match_groups_known
+
+        # The construction fact that says every match sets the group `key` (`:required`), or that a match may leave
+        # it unset (`:optional`); `key` is a 1-based Integer index or a name.
+        def capture_group_fact(key, status = :required)
+          kind = status == :required ? "group" : "optional"
+          :"match_#{kind}:#{key.is_a?(Integer) ? key : "<#{key}>"}"
         end
 
-        # Updates the walk `state` at a group-relevant char during
-        # {#unconditional_capture_groups}: `(` pushes a frame, `)` pops and resolves it, `|`
-        # flags the current frame as alternated.
-        def scan_group_char(source, pos, chr, state)
-          case chr
-          when "("
-            idx = nil
-            if capturing_group?(source, pos, named: state[:named])
-              idx = (state[:group_index] += 1)
-              state[:unconditional] << idx
-            end
-            state[:stack].push([idx, [], false])
-          when ")"
-            finalize_frame(state, state[:stack].pop, optional: next_quantifier_optional?(source, pos + 1))
-          when "|"
-            state[:stack].last[2] = true
+        def group_count_fact(count) = :"match_count:#{count}"
+
+        # Issue #3735 — the construction facts for a local bound to `call`'s value when `call` is a `match` whose
+        # pattern the engine reads and counts (see {.match_call_pattern}), or nil.
+        def match_call_facts(call, scope)
+          pattern = match_call_pattern(call, scope)
+          analysis = pattern && RegexGroups.analyze(pattern.source, extended: pattern.extended)
+          return nil if analysis.nil? || analysis.count.nil?
+
+          [MATCH_GROUPS_KNOWN, group_count_fact(analysis.count),
+           *analysis.statuses.map { |key, status| capture_group_fact(key, status) }]
+        end
+
+        # The group count the facts of the local `name` record, or nil.
+        def local_group_count(scope, name)
+          facts = scope.construction_facts.fetch(name.to_sym, nil) || []
+          fact = facts.find { |candidate| candidate.start_with?("match_count:") }
+          fact && Integer(fact.to_s.delete_prefix("match_count:"))
+        end
+
+        # `:required`, `:optional` or nil (unknown) for the group `key` of the match the local `name` holds.
+        def local_group_status(scope, name, key)
+          %i[required optional].find { |status| scope.construction_fact?(name, capture_group_fact(key, status)) }
+        end
+
+        # The pattern of `re.match(str)` (`Regexp#match`) or `str.match(re)` (`String#match` / `Symbol#match`, every
+        # member of the receiver a String or a Symbol), with an optional position argument and no block, whose regex
+        # is a literal or a value-pinned constant ({.regex_operand_pattern}); nil otherwise. The
+        # MatchData such a call answers, when it is not nil, is a match of that pattern.
+        def match_call_pattern(call, scope)
+          args = plain_match_call_arguments(call)
+          return nil if args.nil?
+
+          pattern = regex_operand_pattern(call.receiver, scope)
+          unless pattern.is_a?(RegexMatchPattern)
+            return nil unless pattern.nil? && string_or_symbol_receiver?(call.receiver, scope)
+
+            pattern = regex_operand_pattern(args.first, scope)
+          end
+          pattern if pattern.is_a?(RegexMatchPattern)
+        end
+
+        # The one or two positional arguments of a `match` call with a receiver and no block, or nil.
+        def plain_match_call_arguments(call)
+          return nil unless call.is_a?(Prism::CallNode) && call.name == :match && call.block.nil? && call.receiver
+
+          args = call.arguments&.arguments || []
+          return nil unless args.size.between?(1, 2)
+
+          args if args.none? { |arg| arg.is_a?(Prism::SplatNode) || arg.is_a?(Prism::KeywordHashNode) }
+        end
+
+        # `to` with the match-group facts `from` records on the local `name` ({.match_call_facts}) put back, for a
+        # narrowing that rebinds the local to part of the same value (a `Scope#with_local` drops every construction
+        # fact).
+        def carry_match_facts(from, to, name)
+          return to unless from.construction_fact?(name, MATCH_GROUPS_KNOWN)
+
+          facts = from.construction_facts.fetch(name.to_sym)
+          facts.select { |fact| fact.start_with?("match_") }.reduce(to) do |acc, fact|
+            acc.with_construction_fact(name, fact)
           end
         end
 
-        # Resolves a closed (or virtual-root) group frame: its subtree is its own index plus
-        # every descendant index. The subtree is disqualified when the group is optionally
-        # quantified or its branches are alternated (only the descendants in that case — but a
-        # self subtree always keeps its own index unless optional).
-        def finalize_frame(state, frame, optional:)
-          idx, descendants, alternated = frame
-          subtree = descendants.dup
-          subtree << idx if idx
-          state[:unconditional].subtract(subtree) if optional
-          # Alternation disqualifies the branch contents (descendants),
-          # never the enclosing group itself.
-          state[:unconditional].subtract(descendants) if alternated
-          state[:stack].last && state[:stack].last[1].concat(subtree)
-        end
-
-        # True when the group whose closing paren is at `source[pos]` is followed by a
-        # quantifier that permits zero repetitions (`?`, `*`, `{0…}`, `{,…}`). `+` and `{1,…}`
-        # do NOT make a group optional. A lazy/possessive suffix (`*?`, `*+`) is still
-        # zero-permitting on the base quantifier. `{,…}` counts only with a digit after the
-        # comma — `{,}`, `{,x}` and `{, }` are literal braces, not quantifiers.
-        def next_quantifier_optional?(source, pos)
-          case source[pos]
-          when "?", "*" then true
-          when "{" then source[pos + 1] == "0" ||
-            (source[pos + 1] == "," && source[pos + 2].to_s.match?(/\d/))
-          else false
-          end
-        end
-
-        # A plain `(…)` captures unless the pattern has a named group (`named:`); of the `(?…)` forms only a named
-        # group does.
-        def capturing_group?(source, pos, named:)
-          return !named unless source[pos + 1] == "?"
-
-          named_group?(source, pos)
-        end
-
-        # `(?<name>…)` and `(?'name'…)` are named groups; `(?<=…)`/`(?<!…)` (lookbehind) and
-        # `(?:…)`/`(?=…)`/`(?!…)` are not.
-        def named_group?(source, pos)
-          return false unless source[pos + 1] == "?"
-          return true if source[pos + 2] == "'"
-
-          source[pos + 2] == "<" && source[pos + 3] != "=" && source[pos + 3] != "!"
-        end
-
-        def skip_char_class(source, start)
-          pos = start + 1
-          pos += 1 if source[pos] == "^"
-          pos += 1 if source[pos] == "]" # literal ] as first member
-          while pos < source.length
-            return pos if source[pos] == "]"
-
-            pos += source[pos] == "\\" ? 2 : 1
-          end
-          pos
+        def string_or_symbol_receiver?(receiver, scope)
+          type = scope.type_of(receiver)
+          match_member_kinds(type, scope).all? { |kind| %i[string symbol].include?(kind) }
         end
 
         private_class_method :gated_regex_match_edges, :regex_match_edges, :match_receiver_edges, :match_operator_edges,
                              :not_match_operator_edges, :refinable_operand?, :match_member_kind, :match_dynamic_kind,
                              :custom_match_operator?, :project_string_subclass?, :apply_whole_receiver_refinement,
                              :regex_match_pattern, :regex_operand_pattern, :regex_operand_from_constant,
-                             :each_structural_char, :named_groups?, :scan_group_char, :finalize_frame,
-                             :next_quantifier_optional?, :capturing_group?, :named_group?, :skip_char_class
+                             :string_or_symbol_receiver?, :plain_match_call_arguments, :bind_group_slots
       end
     end
   end

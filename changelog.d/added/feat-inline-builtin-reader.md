@@ -1,0 +1,4 @@
+- **[rbs-inline]** `reader: builtin` in the `rigor-rbs-inline` plugin's config reads inline-RBS comments with the parser inside `rbs` 4.1 and newer instead of the `rbs-inline` gem, which stays the default. ([#3804](https://github.com/rigortype/rigor/pull/3804))
+  - On an `rbs` older than 4.1.0, `reader: builtin` fails the plugin's load with the reason.
+  - What the built-in reader cannot place correctly is dropped with a `source-rbs-annotation-not-honoured` notice rather than declared: gem-only grammar (`@rbs inherits`, `@rbs override`, `module-self` without the colon, own-line `# @rbs %a{…}`, `#: … -- note`), a file using `@rbs generic` or `@rbs!`, `@extrbs` lines, and the parts of `class << self` it cannot attribute.
+  - Inside `class << self`, an annotated `def` or `attr_*` is declared on the class; `private`, `private :name`, `private def` and `module_function` are read into the declared visibility.

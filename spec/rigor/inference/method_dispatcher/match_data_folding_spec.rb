@@ -131,7 +131,8 @@ RSpec.describe Rigor::Inference::MethodDispatcher::MatchDataFolding do
 
     it "declines a local with no recorded groups, an unproven match and a non-constant index" do
       expect(fold("md[1]", :[], c(1))).to be_nil
-      expect(fold("$~[1]", :[], c(1), scope: Rigor::Scope.empty.with_global(read_slot, c(1)))).to be_nil
+      expect(fold("$~[1]", :[], c(1),
+                  scope: Rigor::Scope.empty.with_global(read_slot, c(1)).with_global(slot(1), string_t))).to be_nil
       expect(fold("$~[i]", :[], Rigor::Type::Combinator.nominal_of("Integer"))).to be_nil
     end
   end

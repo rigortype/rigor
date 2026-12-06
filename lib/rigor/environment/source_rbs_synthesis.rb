@@ -116,25 +116,12 @@ module Rigor
             value: input_digest(path)
           )],
           plugins: [plugin.plugin_entry],
-          gems: reader_gem_entries,
           configs: Cache::EngineSource.key_config_entries
         )
       rescue Cache::EngineSource::Unavailable
         # An engine that cannot be identified must not be keyed by its inputs alone (issue #1009): nil runs the
         # synthesizer uncached rather than serving an entry another build may have written.
         nil
-      end
-
-      # ADR-141 WD2 — the readers' own versions are inputs: a synthesized text is a function of the parser that
-      # read the comments, and neither version moves the plugin's manifest version or the engine source key. The
-      # `rbs` gem is the built-in reader; `rbs-inline`, when resolvable, is the gem reader.
-      def reader_gem_entries
-        entries = [Cache::RbsDescriptor.rbs_gem_entry]
-        inline = Gem.loaded_specs["rbs-inline"] || Gem::Specification.find_all_by_name("rbs-inline").max_by(&:version)
-        if inline
-          entries << Cache::Descriptor::GemEntry.new(name: "rbs-inline", requirement: ">= 0", locked: inline.version)
-        end
-        entries
       end
 
       def input_digest(path)
@@ -154,8 +141,7 @@ module Rigor
         nil
       end
 
-      private_class_method :contribution, :generation_cap, :cache_descriptor, :reader_gem_entries, :input_digest,
-                           :invoke_safely
+      private_class_method :contribution, :generation_cap, :cache_descriptor, :input_digest, :invoke_safely
     end
   end
 end

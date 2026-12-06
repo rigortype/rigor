@@ -53,8 +53,13 @@ module Rigor
     # True when `RBS::InlineParser` can be used: the built-in reader is implemented and the resolved `rbs` is
     # 4.1.0 or newer. The version comes from RubyGems, not `::RBS::VERSION`: the auto-wire gate asks this while
     # the configuration loads, before `rbs` is required, and the probe must not load it.
-    def self.builtin_available?(rbs_version: resolved_rbs_version)
-      return false unless builtin_implemented? && rbs_version
+    def self.builtin_available?(rbs_version: nil)
+      return false unless builtin_implemented?
+
+      # Read only once the switch is on: RubyGems module state is off limits to a non-main Ractor, and a
+      # plugin builds inside one.
+      rbs_version ||= resolved_rbs_version
+      return false unless rbs_version
 
       Gem::Version.new(rbs_version.to_s) >= Gem::Version.new(BUILTIN_MIN_RBS)
     end
@@ -92,11 +97,13 @@ module Rigor
     def self.resolve_builtin(builtin)
       return Resolution.new(reader: :builtin, error: nil) if builtin
 
-      Resolution.new(
-        reader: nil,
-        error: "config key \"reader\" is \"builtin\", but the built-in inline-RBS reader needs `rbs` " \
-               "#{BUILTIN_MIN_RBS} or newer and is not available in this build; use \"rbs-inline\""
-      )
+      reason = if builtin_implemented?
+                 "needs `rbs` #{BUILTIN_MIN_RBS} or newer"
+               else
+                 "is not implemented in this build yet"
+               end
+      Resolution.new(reader: nil, error: "config key \"reader\" is \"builtin\", but the built-in reader #{reason}; " \
+                                         "use \"rbs-inline\"")
     end
     private_class_method :resolve_builtin
   end

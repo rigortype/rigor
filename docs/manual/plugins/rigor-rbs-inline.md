@@ -346,7 +346,7 @@ plugins:
   [browser playground](../../adr/29-browser-playground.md), which sets
   it so pasted snippets analyse without the magic line).
 
-- **`reader`** (default unset) — which reader turns the comments into declarations: `rbs-inline` (the
+- **`reader`** (omit it for the default) — which reader turns the comments into declarations: `rbs-inline` (the
   upstream gem) or `builtin` (the parser inside `rbs` 4.1 and newer). Unset, Rigor picks one
   ([ADR-141](../../adr/141-builtin-inline-rbs-reader-default.md) WD1). The built-in reader is not available
   in this build yet, so unset resolves to the gem, and `reader: builtin` fails the plugin's load with a

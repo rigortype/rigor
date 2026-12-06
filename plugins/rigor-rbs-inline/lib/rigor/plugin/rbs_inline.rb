@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rigor/plugin"
+require "digest"
 require "rigor/inline_rbs_reader"
 require_relative "rbs_inline/same_line_annotations"
 require_relative "rbs_inline/extrbs_comments"
@@ -114,6 +115,8 @@ module Rigor
           @reader = reader
           freeze
         end
+
+        attr_reader :reader
 
         # Return value contract:
         # - `String` (non-empty)          → successful synthesis
@@ -613,6 +616,22 @@ module Rigor
       end
 
       attr_reader :synthesizer
+
+      # ADR-141 WD2 — the per-file synthesizer cache keys on this entry, and the text a file renders to is a
+      # function of the parser that read its comments, whose version moves neither the manifest version nor
+      # the engine source key. So the entry folds in the `rbs` version (the built-in reader) and the
+      # `rbs-inline` version the plugin actually loaded (the gem reader, which may come from the project's
+      # bundle rather than RubyGems' active set), once per plugin rather than per file. Both are frozen
+      # constants, which a non-main Ractor may read.
+      def plugin_entry
+        entry = super
+        inline_version = RBS_INLINE_AVAILABLE ? ::RBS::Inline::VERSION : "none"
+        Rigor::Cache::Descriptor::PluginEntry.new(
+          id: entry.id,
+          version: entry.version,
+          config_hash: Digest::SHA256.hexdigest([entry.config_hash, ::RBS::VERSION, inline_version].join("\0"))
+        )
+      end
 
       # Override the manifest-level `source_rbs_synthesizer:` (which is nil at the class level) with the
       # per-instance synthesizer built from the merged config. The registry reads this through

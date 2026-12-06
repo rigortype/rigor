@@ -76,26 +76,4 @@ RSpec.describe Rigor::Environment::SourceRbsSynthesis do
   it "reads a raising synthesizer as no contribution, which is what the loader reads too" do
     expect(digest(synthesizer("a") { raise ArgumentError, "boom" })).to eq(none)
   end
-
-  describe "the per-file cache key" do
-    let(:plugin) do
-      entry = Rigor::Cache::Descriptor::PluginEntry.new(id: "a", version: "1")
-      Struct.new(:plugin_entry).new(entry)
-    end
-
-    it "names the rbs gem, whose parser reads the comments, so an rbs bump moves the key" do
-      descriptor = described_class.send(:cache_descriptor, plugin, path)
-
-      expect(descriptor.gems.map(&:name)).to include("rbs")
-      expect(descriptor.gems.find { |gem| gem.name == "rbs" }.locked).to eq(RBS::VERSION)
-    end
-
-    it "names the rbs-inline gem, the other reader, at the version that resolved" do
-      descriptor = described_class.send(:cache_descriptor, plugin, path)
-      inline = descriptor.gems.find { |gem| gem.name == "rbs-inline" }
-
-      expect(inline&.locked).to eq(Gem.loaded_specs["rbs-inline"]&.version&.to_s ||
-        Gem::Specification.find_all_by_name("rbs-inline").map(&:version).max.to_s)
-    end
-  end
 end

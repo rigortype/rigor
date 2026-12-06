@@ -19,7 +19,10 @@ RSpec.describe Rigor::InlineRbsReader do
 
     it "honours an explicit built-in reader only when it is available" do
       expect(resolve("builtin", builtin: true, gem: true)).to have_attributes(reader: :builtin, error: nil)
-      expect(resolve("builtin", builtin: false, gem: true).error).to match(/"builtin".*4\.1\.0/)
+      expect(resolve("builtin", builtin: false, gem: true).error).to match(/"builtin".*not implemented/)
+
+      allow(described_class).to receive(:builtin_implemented?).and_return(true)
+      expect(resolve("builtin", builtin: false, gem: true).error).to match(/"builtin".*needs `rbs` 4\.1\.0/)
     end
 
     it "honours an explicit gem reader when it resolves and stands down when it does not" do

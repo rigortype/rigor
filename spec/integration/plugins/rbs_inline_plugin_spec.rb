@@ -40,13 +40,23 @@ RSpec.describe "plugins/rigor-rbs-inline" do
       )
     end
 
-    it "accepts the gem reader by name" do
-      expect(build("reader" => "rbs-inline").manifest.source_rbs_synthesizer).to respond_to(:call)
+    it "runs the gem reader when it is named and when nothing is" do
+      expect(build("reader" => "rbs-inline").synthesizer.reader).to eq(:gem)
+      expect(build({}).synthesizer.reader).to eq(:gem)
+    end
+
+    it "keys the per-file synthesizer cache on the parser versions, not only on the config" do
+      before = build({}).plugin_entry.config_hash
+      same = build({}).plugin_entry.config_hash
+      stub_const("RBS::VERSION", "0.0.1")
+
+      expect(same).to eq(before)
+      expect(build({}).plugin_entry.config_hash).not_to eq(before)
     end
 
     it "refuses a value that names no reader, and the built-in reader until it ships" do
       expect { build("reader" => "steep") }.to raise_error(ArgumentError, /must be one of/)
-      expect { build("reader" => "builtin") }.to raise_error(ArgumentError, /not available in this build/)
+      expect { build("reader" => "builtin") }.to raise_error(ArgumentError, /not implemented in this build yet/)
     end
   end
 

@@ -1,0 +1,61 @@
+# frozen_string_literal: true
+
+module Rigor
+  module Plugin
+    class RbsInline < Base
+      module ExtrbsComments
+        # Whether every type name an RBS type mentions resolves where the member is declared, read at synthesis time
+        # without the project's environment: RBS core, plus the classes and modules the file itself declares, looked
+        # up through the member's lexical nesting as RBS looks up a relative name, plus the enclosing declarations'
+        # type parameters. A name it cannot see (a project alias in `sig/`, a class another file declares) does not
+        # resolve here, and the payload is attached as an annotation instead of declared (see {Payload}).
+        class NameScope
+          attr_reader :variables
+
+          # @param nesting — the absolute names (`"Outer::User"`) of the enclosing declarations, outermost first.
+          # @param declared — every absolute class / module name the file declares.
+          def initialize(nesting:, declared:, variables:)
+            @nesting = nesting
+            @declared = declared
+            @variables = variables
+          end
+
+          def resolves?(type)
+            each_name(type).all? { |name| resolvable?(name) }
+          end
+
+          # RBS core, loaded once per process: the class, interface and alias declarations a bare name may mean.
+          def self.core
+            @core ||= begin
+              env = ::RBS::Environment.from_loader(::RBS::EnvironmentLoader.new)
+              names = env.class_decls.keys + env.interface_decls.keys + env.type_alias_decls.keys
+              names.to_set { |name| name.to_s.delete_prefix("::") }.freeze
+            end
+          rescue ::StandardError
+            @core = Set.new.freeze
+          end
+
+          private
+
+          def each_name(type, names = [])
+            names << type.name if type.respond_to?(:name) && type.name.is_a?(::RBS::TypeName)
+            type.each_type { |inner| each_name(inner, names) } if type.respond_to?(:each_type)
+            names
+          end
+
+          def resolvable?(type_name)
+            written = type_name.to_s
+            return known?(written.delete_prefix("::")) if type_name.absolute?
+
+            prefixes = @nesting.reverse + [nil]
+            prefixes.any? { |prefix| known?(prefix ? "#{prefix}::#{written}" : written) }
+          end
+
+          def known?(name)
+            @declared.include?(name) || self.class.core.include?(name)
+          end
+        end
+      end
+    end
+  end
+end

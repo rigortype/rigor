@@ -74,7 +74,7 @@ rigor lens [--format text|json] [--config FILE] [--workers N] FILE...
   "revision": 1,
   "producer": { "name": "rigor", "version": "0.4.3", "engine_source": null },
   "context": { "...": "§ Context" },
-  "capabilities": ["class", "module", "method", "attribute", "constant", "module_function", "builder", "alias", "body_return", "diagnostics", "inputs", "claims"],
+  "capabilities": ["class", "module", "method", "attribute", "constant", "module_function", "builder", "alias", "body_return", "diagnostics", "inputs", "claims", "extrbs"],
   "files": [ { "...": "§ Files" } ],
   "members": [ { "...": "§ Members" } ],
   "claims": null
@@ -87,6 +87,11 @@ rigor lens [--format text|json] [--config FILE] [--workers N] FILE...
   `"unknown"`, may have used different engines.
 - `capabilities` lists the row kinds and optional fields this revision emits. A consumer MUST NOT read
   a missing capability as an empty answer.
+  `extrbs` says the producer reads `@extrbs` lines as part of a site's inline contract
+  ([#1073](https://github.com/rigortype/rigor/issues/1073)): a site whose only contract comment is an
+  `@extrbs` line can read `contract: inline`. Without it, an older producer ignored such a line, and a
+  consumer comparing `contract` across producers ([#1907](https://github.com/rigortype/rigor/issues/1907))
+  must not read the difference as a change in the code.
 - `claims` is `null` unless `--claims` is passed; its request and response are defined in
   [`lens-claims.md`](lens-claims.md).
 

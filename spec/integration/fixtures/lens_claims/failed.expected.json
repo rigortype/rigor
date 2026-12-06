@@ -31,7 +31,8 @@
       "body_return",
       "diagnostics",
       "inputs",
-      "claims"
+      "claims",
+      "extrbs"
     ],
     "files": [
       {

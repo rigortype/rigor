@@ -134,30 +134,109 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
       expect(notices_of(outcome)).to be_empty
     end
 
-    it "uses the plain `@extrbs` type over a `#:` that states the same slot" do
-      outcome = synthesize(<<~RUBY)
-        class Probe
-          #: (Symbol) -> void
-          # @extrbs order: :asc | :desc
-          def h(order) = nil
+    it "declares a plain relative class name through RBS, which resolves it in the member's nesting" do
+      result = run_plugin(source: <<~RUBY)
+        module Outer
+          class Inner; end
+
+          class User
+            # @extrbs value: Inner
+            def take(value) = value
+          end
         end
+
+        Outer::User.new.take(Outer::Inner.new)
       RUBY
 
-      expect(rbs_of(outcome)).to include("def h: (:asc | :desc) -> void")
-      expect(notices_of(outcome)).to be_empty
+      expect(result.diagnostics.map(&:message)).to be_empty
+    end
+  end
+
+  # Review round 1, S1: a plain payload beside a neighbour for the same slot is not read by either route. Attached
+  # as the annotation its names resolved from the top level, a type variable read as a class, and a wider type
+  # overrode a narrower one, each an error on correct code.
+  describe "a plain payload beside an `@rbs` / `#:` for the same slot" do
+    {
+      "a relative class name" => <<~RUBY,
+        module Outer
+          class Inner; end
+
+          class User
+            # @extrbs value: Inner
+            # @rbs value: Inner
+            def take(value) = value
+          end
+        end
+
+        Outer::User.new.take(Outer::Inner.new)
+      RUBY
+      "a type variable" => <<~RUBY,
+        # @rbs generic T
+        class Box
+          # @extrbs value: T
+          #: (T value) -> T
+          def put(value) = value
+        end
+
+        Box.new.put(1)
+      RUBY
+      "a type wider than the neighbour" => <<~RUBY
+        class Counter
+          # @extrbs n: Numeric
+          # @rbs n: Integer
+          def half(n) = n.even?
+        end
+
+        Counter.new.half(2)
+      RUBY
+    }.each do |label, source|
+      it "is not read, and the neighbour binds (#{label})" do
+        result = run_plugin(source: source)
+
+        rows = result.diagnostics.reject { |d| d.qualified_rule == "source-rbs-annotation-not-honoured" }
+        expect(rows.map(&:message)).to be_empty
+        notices = messages(result, "source-rbs-annotation-not-honoured")
+        expect(notices.size).to eq(1)
+        expect(notices.first).to include("plain RBS beside an `@rbs` / `#:` line", "the neighbour binds", "#1075")
+      end
     end
 
-    it "attaches a refinement-readable plain type beside an `@rbs` for the slot, so the `@rbs` still binds" do
-      outcome = synthesize(<<~RUBY)
-        class Probe
-          # @extrbs value: Integer
-          # @rbs value: String
-          def h(value) = value
-        end
-      RUBY
+    it "is not read beside a trailing `#:` return either" do
+      outcome = synthesize("class Probe\n  # @extrbs return: Symbol\n  def name = :a #: Symbol\nend\n")
 
-      expect(rbs_of(outcome)).to include("%a{rigor:v1:param: value is Integer}")
-      expect(rbs_of(outcome)).to include("(String value)")
+      expect(notices_of(outcome).join).to include("the neighbour binds")
+    end
+
+    it "still attaches a refinement beside a trailing `#:` return, and declares no erasure over it" do
+      outcome = synthesize("class Probe\n  # @extrbs return: non-empty-string\n  def name = \"x\" #: String\nend\n")
+
+      expect(rbs_of(outcome)).to include("%a{rigor:v1:return: non-empty-string}\n  def name: () -> String")
+      expect(notices_of(outcome)).to be_empty
+    end
+  end
+
+  # Review round 1, M1: a name RBS cannot resolve fails the whole class's definition build, so a payload whose
+  # names do not resolve here is attached as the annotation only.
+  describe "a payload whose names do not resolve at synthesis" do
+    ["positive_int", "key_of[{ a: Integer }]"].each do |payload|
+      it "attaches `#{payload}` as the annotation only, and the class still builds" do
+        source = <<~RUBY
+          class Probe
+            # @extrbs n: #{payload}
+            def take(n) = n
+
+            # @rbs return: Integer
+            def other = 1
+          end
+        RUBY
+        outcome = synthesize(source)
+        result = run_plugin(source: source)
+
+        expect(rbs_of(outcome)).to include("rigor:v1:param: n is #{payload}")
+        expect(rbs_of(outcome)).to include("def take: (untyped n)")
+        expect(result.diagnostics.map(&:qualified_rule)).not_to include("rbs.coverage.definition-build-failed")
+        expect(result.diagnostics.map(&:qualified_rule)).to include("dynamic.rbs-extended.unresolved")
+      end
     end
   end
 
@@ -188,6 +267,21 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
       RUBY
 
       expect(rbs_of(outcome)).to include("%a{pure}\n  def pp: () -> Integer")
+    end
+
+    it "drops an rbs-inline `-- comment` from the payload, but not a ` -- ` inside a string literal" do
+      outcome = synthesize(<<~RUBY)
+        class Probe
+          # @extrbs return: non-empty-string -- the display name
+          def name = "x"
+
+          # @extrbs return: "a -- b" -- the separator
+          def sep = "a -- b"
+        end
+      RUBY
+
+      expect(rbs_of(outcome)).to include("%a{rigor:v1:return: non-empty-string}\n  def name: () -> String")
+      expect(rbs_of(outcome)).to include('def sep: () -> "a -- b"')
     end
 
     it "picks an annotation delimiter the payload does not close" do
@@ -234,18 +328,72 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
 
     {
       "a slot the method does not have" => ["# @extrbs nope: String\n  def bad(a) = 1", "`nope` names no parameter"],
-      "a splat in a method type" => ["# @extrbs (*Integer) -> String\n  def bad(*a) = 1", "does not read"],
+      "a post-required parameter" => ["# @extrbs b: String\n  def bad(a, *r, b) = 1",
+                                      "`b` names a parameter `@extrbs` does not type"],
+      "a rest parameter" => ["# @extrbs r: String\n  def bad(*r) = 1", "`r` names a parameter `@extrbs` does not type"],
+      "a block parameter" => ["# @extrbs blk: String\n  def bad(&blk) = 1",
+                              "`blk` names a parameter `@extrbs` does not type"],
+      "a splat in a method type" => ["# @extrbs (*Integer) -> String\n  def bad(*a) = 1", "does not read exactly"],
+      "a proc type in a method type" => ["# @extrbs (^() -> void) -> String\n  def bad(a) = 1",
+                                         "does not read exactly"],
+      "an untyped `(?)` method type" => ["# @extrbs (?) -> String\n  def bad(a) = 1", "does not read exactly"],
+      "a forwarding `(...)` method type" => ["# @extrbs (...) -> String\n  def bad(...) = 1", "does not read exactly"],
+      "an overload" => ["# @extrbs (Integer) -> String | (String) -> String\n  def bad(a) = 1",
+                        "does not read exactly"],
       "a method type of another arity" => ["# @extrbs (Integer, Integer) -> String\n  def bad(a) = 1",
                                            "does not match the method's parameters"],
-      "a tag form `@extrbs` does not take" => ["# @extrbs skip\n  def bad = 1", "is not one of the forms"],
+      "a keyword the method does not have" => ["# @extrbs (k2: String) -> String\n  def bad(k:) = 1",
+                                               "does not match the method's parameters"],
+      "a tag form `@extrbs` does not take" => ["# @extrbs skip\n  # @rbs return: Integer\n  def bad = 1",
+                                               "is not one of the forms"],
+      "a form the gem's parser raises on" => ["# @extrbs self: Integer\n  # @rbs return: Integer\n  def bad = 1",
+                                              "is not one of the forms"],
       "a line above a non-method" => ["# @extrbs return: String\n  attr_reader :bad", "not a method definition"]
     }.each do |label, (body, reason)|
       it "reports #{label} and applies nothing" do
         outcome = synthesize("class Probe\n  #{body}\nend\n")
 
+        expect(outcome).not_to include(:error)
         expect(rbs_of(outcome)).not_to match(/rigor:v1:(?:return|param):/)
-        expect(notices_of(outcome).join).to include(reason)
+        expect(notices_of(outcome).join).to include(reason).and match(/was not applied|nothing (?:on it )?was applied/)
       end
+    end
+
+    it "says the `%a{…}` was applied when only the method type after it was not" do
+      outcome = synthesize("class Probe\n  # @extrbs %a{pure} (*Integer) -> String\n  def bad(*a) = 1\nend\n")
+
+      expect(rbs_of(outcome)).to include("%a{pure}")
+      expect(notices_of(outcome).join).to include("its `%a{…}` was")
+      expect(notices_of(outcome).join).not_to include("nothing on it was applied")
+    end
+
+    it "reports a line in a block with `@rbs skip`" do
+      outcome = synthesize(<<~RUBY)
+        class Probe
+          # @rbs skip
+          # @extrbs return: String
+          def skipped = 1
+
+          # @rbs return: Integer
+          def ok = 1
+        end
+      RUBY
+
+      expect(notices_of(outcome).join).to include("line 3", "`@rbs skip`")
+    end
+
+    it "reports a line above a top-level `def`" do
+      outcome = synthesize(<<~RUBY)
+        # @extrbs return: String
+        def top = 1
+
+        class Probe
+          # @rbs return: Integer
+          def ok = 1
+        end
+      RUBY
+
+      expect(notices_of(outcome).join).to include("line 1", "top-level `def`")
     end
 
     it "reads the first of two lines for one slot and reports the second" do
@@ -274,8 +422,8 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
       expect(outcome).not_to be_nil
     end
 
-    it "leaves a file with no `@extrbs` and no annotation alone" do
-      expect(synthesize("class Probe\n  # @extrbs-like prose\n  def name = \"x\"\nend\n")).to be_nil
+    it "leaves a file alone whose `@extrbs` lines are prose rather than a form the tag takes" do
+      expect(synthesize("class Probe\n  # @extrbs is the tag Rigor reads\n  def name = \"x\"\nend\n")).to be_nil
     end
   end
 end

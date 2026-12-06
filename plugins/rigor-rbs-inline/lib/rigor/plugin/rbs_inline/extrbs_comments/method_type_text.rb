@@ -9,8 +9,10 @@ module Rigor
         # ends, because RBS's method-type parser rejects the refinement vocabulary the positions may hold.
         #
         # The supported shape is a parameter list of positionals (`T`, `T name`, `?T`) and keywords (`k: T`,
-        # `?k: T`), then `->` and one return type. A splat, a block, a type-parameter list or an overload `|`
-        # returns `nil`, and the whole line is reported as not read rather than half-applied.
+        # `?k: T`), then `->` and one return type. Anything it cannot read exactly returns `nil`, and the whole
+        # line is reported as not read rather than half-applied: a splat, a block, a type-parameter list, an
+        # overload `|`, a proc type (`^() -> void`, whose `->` and trailing word the split could misread), the
+        # untyped `(?)` and the forwarding `(...)`.
         module MethodTypeText
           Shape = Data.define(:positionals, :keywords, :return_type)
 
@@ -32,7 +34,8 @@ module Rigor
             return nil unless rest.start_with?("->")
 
             return_type = rest.delete_prefix("->").strip
-            return nil if return_type.empty? || top_level(return_type).any? { |part| part.include?("->") }
+            # A proc type in the return (`-> ^() -> void`) always carries a second `->`.
+            return nil if return_type.empty? || return_type.include?("->")
 
             params(text[1...close], return_type)
           end
@@ -43,7 +46,8 @@ module Rigor
             parts = list.strip.empty? ? [] : top_level(list, separator: ",")
             parts.each do |part|
               part = part.strip
-              return nil if part.empty? || part.start_with?("*", "&")
+              return nil if part.delete_prefix("?").strip.empty? || part.start_with?("*", "&") || part == "..."
+              return nil if part.include?("^")
 
               if (keyword = KEYWORD.match(part))
                 keywords[keyword[:name].to_sym] = keyword[:type].strip
@@ -60,19 +64,14 @@ module Rigor
             named && !named[:type].strip.end_with?(",", "|", "&") ? named[:type].strip : part
           end
 
-          # `text` split at `separator` where no bracket is open, or split into its top-level spans when
-          # `separator` is nil (used to look for a second `->` outside brackets).
-          def top_level(text, separator: nil)
+          # `text` split at `separator` where no bracket is open.
+          def top_level(text, separator:)
             parts = [+""]
             depth = 0
             text.each_char do |char|
               depth += 1 if OPENERS.key?(char)
               depth -= 1 if OPENERS.value?(char)
-              if separator && char == separator && depth.zero?
-                parts << +""
-              elsif depth.zero? || separator
-                parts.last << char
-              end
+              char == separator && depth.zero? ? parts << +"" : parts.last << char
             end
             parts
           end

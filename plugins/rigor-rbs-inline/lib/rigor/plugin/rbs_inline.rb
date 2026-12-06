@@ -140,7 +140,7 @@ module Rigor
           SameLineAnnotations.each_parsing_result(decls) { |comments| SameLineAnnotations.split!(comments) }
           # ADR-112 WD1–WD2 (issue #1073) — `# @extrbs` lines attach to their member as the `%a{rigor:v1:…}`
           # annotations they mean, after the #998 repair so they see the method types it restored.
-          extrbs_notices = ExtrbsComments.apply!(decls, result.comments)
+          extrbs_notices = ExtrbsComments.apply!(decls, result)
           rendered = mark_inferred_returns(render_with_defaulted_marker(uses, decls, rbs_decls))
           rendered = reattach_declaration_annotations(rendered)
           return nil if rendered.nil? || rendered.strip.empty?

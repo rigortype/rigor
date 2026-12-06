@@ -106,9 +106,11 @@ by position, keywords by name.
   `non-empty-string`). With an `@rbs` or `#:` line beside it, that
   line still binds and the `@extrbs` type narrows it. Until the
   consistency check of [#1075](https://github.com/rigortype/rigor/issues/1075)
-  lands, the `@extrbs` type is the one used; a refinement proven
-  disjoint from its neighbour is still reported as
-  `rbs.contradicting-signature`.
+  lands, the `@extrbs` refinement is the one used; a refinement
+  proven disjoint from its neighbour is still reported as
+  `rbs.contradicting-signature`. A plain-RBS `@extrbs` type beside
+  an `@rbs` / `#:` line for the same slot is not read: the neighbour
+  binds, and Rigor reports the line.
 - **Placement.** Write the `@extrbs` lines first in the comment
   block, spelled `# @extrbs` with one space. A line indented
   further (`#  @extrbs`) under an `# @rbs` line is read by rbs-inline
@@ -118,6 +120,12 @@ by position, keywords by name.
   and do not read `@extrbs`. An `@extrbs` holding plain RBS
   (`# @extrbs order: :asc | :desc`) still works and draws no
   diagnostic, but only Rigor sees it.
+- **Class names inside a refinement resolve from the top level.**
+  In a namespaced class, write `Outer::Inner`, not `Inner`, inside
+  a refinement such as `non-empty-array[Inner]` until
+  [#3795](https://github.com/rigortype/rigor/issues/3795) lands. A
+  plain-RBS type is declared through RBS, which resolves relative
+  names as usual.
 
 A line Rigor cannot read is never turned into a type. It is reported
 as [`plugin.rbs-inline.source-rbs-annotation-not-honoured`](plugins/rigor-rbs-inline.md#extrbs-lines)
@@ -127,8 +135,11 @@ overload, a second line for the same slot, and an `@extrbs` line that
 is not above a `def`. A type that names an unknown refinement reaches
 the engine as the annotation and is reported there as
 `dynamic.rbs-extended.unresolved`, as a misspelled `%a{rigor:v1:…}`
-is. The forms `Array[non-empty-string]` and `non-empty-string?` wait
-on the widened payload grammar
+is, and so is a plain-RBS type whose name Rigor cannot see while it
+reads the file (a project alias, or a class declared in another
+file): it reaches the engine as the annotation only. Generic forms
+such as `Array[non-empty-string]` already read; `non-empty-string?`
+and unions mixing refinements wait on the widened payload grammar
 ([#1074](https://github.com/rigortype/rigor/issues/1074)).
 
 This page is the *operational* reference — the directives you can

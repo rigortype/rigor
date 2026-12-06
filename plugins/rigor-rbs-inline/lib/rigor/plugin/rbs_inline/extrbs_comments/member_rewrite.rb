@@ -14,17 +14,17 @@ module Rigor
         # - refined: the `%a{rigor:v1:return: …}` / `%a{rigor:v1:param: name is …}` annotation. When no `@rbs` /
         #   `#:` states the slot, its erasure is declared as an `@rbs` line would declare it (WD2: Rigor derives
         #   the erasure). When one does, it binds, and the annotation narrows it.
-        # - plain: declared as the `@rbs` line it spells. Beside an `@rbs` / `#:` for the same slot, the `@extrbs`
-        #   type is the one used until ADR-112 WD5's consistency check (#1075) lands: as the annotation when the
-        #   refinement grammar reads it, otherwise by replacing the neighbour's type for that slot.
+        # - plain: declared as the `@rbs` line it spells, when no `@rbs` / `#:` states the slot. Beside one that
+        #   does, it is reported and not read: the neighbour binds until ADR-112 WD5's check (#1075) lands.
         # - unknown: the annotation only, for the engine to resolve or report.
         class MemberRewrite
           include MemberSlots
 
           Item = Data.define(:key, :payload, :comment)
 
-          def initialize(member)
+          def initialize(member, names)
             @member = member
+            @names = names
             @parsing_result = member.comments
             @notices = []
           end
@@ -78,17 +78,19 @@ module Rigor
           def annotation_items(annotation, comment)
             @parsing_result.annotations << annotation
             remainder = SameLineAnnotations.dropped_remainder(annotation)
-            remainder.nil? || remainder.empty? ? [] : method_items(remainder, comment)
+            remainder.nil? || remainder.empty? ? [] : method_items(remainder, comment, annotated: true)
           end
 
-          def method_items(text, comment)
+          # `annotated:` — the line's leading `%a{…}` was attached, so a notice must not say nothing was.
+          def method_items(text, comment, annotated: false)
             shape = MethodTypeText.split(Payload.normalize(text))
             if shape.nil?
-              return unread(comment, "is a method type `@extrbs` does not read (a splat, block or overload)")
+              return unread(comment, "is a method type `@extrbs` does not read exactly (a splat, block, proc type, " \
+                                     "overload, `(?)` or `(...)`)", annotated: annotated)
             end
 
             slots = method_slots(shape)
-            return unread(comment, "does not match the method's parameters") if slots.nil?
+            return unread(comment, "does not match the method's parameters", annotated: annotated) if slots.nil?
 
             slots.map { |key, payload| Item.new(key: key, payload: payload, comment: comment) }
           end
@@ -129,8 +131,9 @@ module Rigor
             end
           end
 
-          def unread(comment, reason)
-            @notices << ExtrbsComments.notice(comment, "#{reason}, so nothing on it was applied")
+          def unread(comment, reason, annotated: false)
+            outcome = annotated ? "so its method type was not applied (its `%a{…}` was)" : "so nothing on it was applied"
+            @notices << ExtrbsComments.notice(comment, "#{reason}, #{outcome}")
             []
           end
 

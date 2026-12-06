@@ -6,13 +6,17 @@ module Rigor
       module ExtrbsComments
         # What an `@extrbs` type position holds, decided once per payload:
         #
-        # - `:plain` — plain RBS, and not a Rigor refinement spelled like one. `@extrbs order: :asc | :desc` is
-        #   valid (WD1) and is declared exactly as `@rbs order: :asc | :desc` would declare it.
+        # - `:plain` — plain RBS whose every type name resolves where the member is declared ({NameScope}), and not
+        #   a Rigor refinement spelled like one. `@extrbs order: :asc | :desc` is valid (WD1) and is declared exactly
+        #   as `@rbs order: :asc | :desc` would declare it, so RBS resolves its names.
         # - `:refined` — the `rigor:v1:` payload grammar reads it (`non-empty-string`, `Integer[1..10]`,
-        #   `int_mask[1, 2]`). It attaches as the `%a{rigor:v1:…}` annotation, and its erasure is the RBS type.
-        # - `:unknown` — neither reads it here. A plugin resolver or the project's names may still, so it attaches
-        #   as the annotation, and the engine resolves it or reports `dynamic.rbs-extended.unresolved` there, the
-        #   family a malformed `%a{rigor:v1:…}` already lands in. It never becomes an RBS type.
+        #   `int_mask[1, 2]`). It attaches as the `%a{rigor:v1:…}` annotation; its erasure is the RBS type, when
+        #   every name in the erasure resolves.
+        # - `:unknown` — anything else: a name nothing here resolves (`positive_int`, a project alias, a class
+        #   declared in another file), or a payload neither grammar reads. It attaches as the annotation only, and
+        #   the engine resolves it through plugin resolvers and the project's names or reports
+        #   `dynamic.rbs-extended.unresolved`, the family a malformed `%a{rigor:v1:…}` already lands in. It never
+        #   becomes an RBS type, because a type name RBS cannot resolve fails the whole class's definition build.
         #
         # Name resolution follows ADR-112 WD3's order: a refinement name first. A payload both grammars read is
         # plain only when the refinement reading erases to the same RBS type, so `int_mask[1, 2]` (an RBS alias
@@ -22,17 +26,20 @@ module Rigor
 
           module_function
 
-          def classify(payload)
+          def classify(payload, names)
             refined = refinement(payload)
-            plain = rbs_type(payload)
-            erasure = refined && rbs_type(refined.erase_to_rbs.to_s)
-            if plain && (refined.nil? || erasure.to_s == plain.to_s)
-              Classified.new(kind: :plain, refined: nil, erasure: plain)
-            elsif refined
-              Classified.new(kind: :refined, refined: refined, erasure: erasure)
-            else
-              Classified.new(kind: :unknown, refined: nil, erasure: nil)
+            plain = rbs_type(payload, variables: names.variables)
+            if plain && names.resolves?(plain) && (refined.nil? || erasure_of(refined).to_s == plain.to_s)
+              return Classified.new(kind: :plain, refined: nil, erasure: plain)
             end
+            return Classified.new(kind: :unknown, refined: nil, erasure: nil) if refined.nil?
+
+            erasure = erasure_of(refined)
+            Classified.new(kind: :refined, refined: refined, erasure: erasure && names.resolves?(erasure) ? erasure : nil)
+          end
+
+          def erasure_of(refined)
+            rbs_type(refined.erase_to_rbs.to_s)
           end
 
           def refinement(payload)
@@ -43,15 +50,27 @@ module Rigor
             nil
           end
 
-          def rbs_type(text)
-            ::RBS::Parser.parse_type(text, require_eof: true)
+          def rbs_type(text, variables: [])
+            ::RBS::Parser.parse_type(text, require_eof: true, variables: variables)
           rescue ::StandardError
             nil
           end
 
-          # `payload` with its lines joined and an rbs-inline `-- comment` suffix removed.
+          # `text` with its lines joined and an rbs-inline `-- comment` suffix removed. A ` -- ` inside a string
+          # literal is part of the type.
           def normalize(text)
-            text.to_s.gsub(/\s+/, " ").sub(/\s--(?:\s.*)?\z/, "").strip
+            joined = text.to_s.gsub(/\s+/, " ")
+            quote = nil
+            joined.each_char.with_index do |char, index|
+              if quote
+                quote = nil if char == quote
+              elsif ['"', "'"].include?(char)
+                quote = char
+              elsif index.positive? && joined[index - 1] == " " && joined[index, 3].match?(/\A--(?: |\z)/)
+                return joined[0...index].strip
+              end
+            end
+            joined.strip
           end
         end
       end

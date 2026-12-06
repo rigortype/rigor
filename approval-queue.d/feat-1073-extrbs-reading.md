@@ -31,9 +31,13 @@ type the slot mapping cannot read, a name that is not a parameter, an `@extrbs` 
 
 Read every one-space `# @extrbs` line in a `def`'s comment block; report (`source-rbs-annotation-not-honoured`,
 `:info`) every other spelling, a line not above a `def`, a slot the method lacks, a second line for one
-slot, a form other than the four, and a method type with a splat, a block, a type-parameter list or an
-overload. A payload neither grammar reads becomes the annotation only, never an RBS type. Files skipped
-under `require_magic_comment: true` stay skipped whole (a known limit).
+slot, a form other than the four, a parameter `@extrbs` does not type (post-required, rest, block), a
+line in an `@rbs skip` block or above a top-level `def`, a line the gem's parser raises on, and a method
+type with a splat, a block, a proc type, `(?)`, `(...)`, a type-parameter list or an overload. A payload
+neither grammar reads, or a plain-RBS payload with a name that does not resolve at synthesis, becomes the
+annotation only, never an RBS type. A file opts in to synthesis through `@extrbs` only when one of its
+lines reads as one of the four forms, so prose starting with `# @extrbs` does not. Files skipped under
+`require_magic_comment: true` stay skipped whole (a known limit).
 
 ## To undo
 

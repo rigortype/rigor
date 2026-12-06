@@ -16,9 +16,14 @@ module Rigor
           private
 
           def apply_slot(item)
-            return slot_notice(item, "names no parameter of this method") unless slot_exists?(item.key)
+            unless slot_exists?(item.key)
+              return slot_notice(item, "names no parameter of this method") unless other_parameter?(item.key)
 
-            classified = Payload.classify(item.payload)
+              return slot_notice(item, "names a parameter `@extrbs` does not type (a post-required, `*rest`, " \
+                                       "`**rest` or block parameter)")
+            end
+
+            classified = Payload.classify(item.payload, @names)
             case classified.kind
             when :plain then apply_plain(item, classified)
             when :refined then apply_refined(item, classified)
@@ -26,24 +31,24 @@ module Rigor
             end
           end
 
-          # Beside an `@rbs` / `#:` for the same slot, a type the refinement grammar also reads attaches as the
-          # annotation, so the neighbour still binds and RBS::Extended's exceeds check compares the two. One it does
-          # not read (`:asc | :desc`) replaces the neighbour's type for the slot.
+          # A plain type is declared as the `@rbs` line it spells, so RBS resolves its names. Beside an `@rbs` / `#:`
+          # that states the same slot it is not read, by either route: the neighbour binds. Until ADR-112 WD5's
+          # consistency check (#1075) compares the two, Rigor cannot tell which is right, and attaching it as the
+          # annotation would resolve its names from the top level (#3795).
           def apply_plain(item, classified)
-            readable = !Payload.refinement(item.payload).nil?
-            return if readable && declared?(item.key) && annotate(item)
-            return if declare(item, classified.erasure.to_s, replace: true)
-            return if readable && annotate(item)
+            if declared?(item.key)
+              return slot_notice(item, "is plain RBS beside an `@rbs` / `#:` line that states it; the neighbour " \
+                                       "binds (the consistency check is #1075)")
+            end
 
-            slot_notice(item, "could not be merged into the method type the `#:` / `@rbs` line beside it states; " \
-                              "write the type there")
+            declare(item, classified.erasure.to_s) || unrepresentable(item)
           end
 
           def apply_refined(item, classified)
             annotate(item) || unrepresentable(item)
             return if declared?(item.key) || classified.erasure.nil?
 
-            declare(item, classified.erasure.to_s, replace: false)
+            declare(item, classified.erasure.to_s)
           end
 
           # The `%a{rigor:v1:…}` annotation that says what the slot says, appended to the member. Returns it, or
@@ -64,70 +69,13 @@ module Rigor
             annotation
           end
 
-          # Declares the slot as `@rbs key: type` would. With `replace:`, an existing declaration of the slot is
-          # replaced: a `ReturnType` / `VarType` by the new line, a method type by the same method type with the
-          # slot's type substituted.
-          def declare(item, type_text, replace:)
-            return splice(item.key, type_text) if method_typed?
-            return false if item.key == :return && @member.assertion
-
+          # Declares a slot nothing else states, as `@rbs key: type` would. Returns the annotation, or `nil`.
+          def declare(item, type_text)
             annotation = ExtrbsComments.reparse(item.comment.location, ["# @rbs #{item.key}: #{type_text}"])
-            return false unless annotation.respond_to?(:type) && annotation.type
+            return nil unless annotation.respond_to?(:type) && annotation.type
 
-            @parsing_result.annotations.reject! { |existing| declares?(existing, item.key) } if replace
             @parsing_result.annotations << annotation
-            true
-          end
-
-          # The method types with the slot's type substituted, put in place of the originals; `nil` when one
-          # cannot be.
-          def splice(key, type_text)
-            type = Payload.rbs_type(type_text)
-            return nil if type.nil?
-
-            originals = @parsing_result.each_annotation.select { |a| method_type_annotation?(a) }
-            return nil unless originals.all?(::RBS::Inline::AST::Annotations::MethodTypeAssertion)
-
-            replacements = originals.map { |original| respliced(original, key, type) }
-            return nil if replacements.any?(&:nil?)
-
-            originals.zip(replacements).each do |original, replacement|
-              index = @parsing_result.annotations.index { |a| a.equal?(original) }
-              @parsing_result.annotations[index] = replacement
-            end
-            replacements
-          end
-
-          def respliced(original, key, type)
-            method_type = original.method_type
-            function = method_type.type
-            return nil unless function.is_a?(::RBS::Types::Function)
-
-            updated = key == :return ? function.with_return_type(type) : with_param_type(function, key, type)
-            return nil if updated.nil?
-
-            location = original.source.comments.first.location
-            replacement = ExtrbsComments.reparse(location, ["#: #{method_type.update(type: updated)}"])
-            replacement.is_a?(::RBS::Inline::AST::Annotations::MethodTypeAssertion) ? replacement : nil
-          end
-
-          def with_param_type(function, name, type)
-            %i[required_keywords optional_keywords].each do |field|
-              params = function.public_send(field)
-              next unless params.key?(name)
-
-              return function.update(field => params.merge(name => params[name].map_type { type }))
-            end
-            positional = function.required_positionals + function.optional_positionals
-            index = positional.index { |param| param.name == name }
-            index ||= def_positional_names.index(name) if positional.size == def_positional_names.size
-            return nil if index.nil?
-
-            field = index < function.required_positionals.size ? :required_positionals : :optional_positionals
-            offset = field == :required_positionals ? index : index - function.required_positionals.size
-            params = function.public_send(field).dup
-            params[offset] = params[offset].map_type { type }
-            function.update(field => params)
+            annotation
           end
 
           def declared?(key)
@@ -155,6 +103,16 @@ module Rigor
 
           def slot_exists?(key)
             key == :return || def_positional_names.include?(key) || def_keyword_names.include?(key)
+          end
+
+          # A parameter of the `def` that is not a slot `@extrbs` types: post-required (rbs-inline declares none,
+          # #3796), `*rest`, `**rest` or `&block`.
+          def other_parameter?(key)
+            parameters = @member.node.parameters
+            return false if parameters.nil?
+
+            others = parameters.posts + [parameters.rest, parameters.keyword_rest, parameters.block]
+            others.compact.any? { |param| param.respond_to?(:name) && param.name == key }
           end
 
           def def_positional_names

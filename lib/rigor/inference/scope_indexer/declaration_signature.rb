@@ -71,9 +71,14 @@ module Rigor
 
         # Issue #992 — the joined envelope table is a declaration surface the per-def signatures above cannot
         # reconstruct: they keep the LAST `def` of a name, and they see neither a second `def` with another
-        # shape nor a `memoize :f` beside it, either of which moves a dependent's `call.wrong-arity` verdict.
+        # shape nor a `memoize :f` beside it, either of which moves a dependent's `call.wrong-arity` verdict. Issue
+        # #3762 — the value-use bucket is left out: it moves with any constant read, and its one reader, the
+        # same-definer discharge, re-checks through the `mark:<value-used>` edge `IncrementalSession#mark_affected`
+        # fires whatever this signature says.
         def append_envelope_signature(parts, envelopes)
           envelopes.sort_by { |cn, _| cn.to_s }.each do |class_name, entries|
+            next if class_name == Scope::DiscoveryIndex::ENVELOPE_VALUE_USES
+
             entries.map { |key, envelope| "a:#{class_name}#{key.inspect}=#{envelope.inspect}" }.sort.each do |part|
               parts << part
             end

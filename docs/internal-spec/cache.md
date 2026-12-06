@@ -1813,7 +1813,10 @@ Two persisted summaries prove "nothing changed":
   parameter structure, visibility) plus superclass / include / layout, and
   the joined [#992](https://github.com/rigortype/rigor/issues/992)
   parameter-envelope table (which also moves on a wrapping macro such as
-  `memoize :f` that no per-def shape records). A
+  `memoize :f` that no per-def shape records), less the value-use bucket
+  ([#3762](https://github.com/rigortype/rigor/issues/3762)), which moves
+  with any constant read and whose one reader re-checks through
+  `mark:<value-used>` instead. A
   body edit leaves it equal; an arity, visibility, or added/removed-method
   edit does not. A declaration-stable changed file drops its ancestry /
   file-level dependents from the closure.

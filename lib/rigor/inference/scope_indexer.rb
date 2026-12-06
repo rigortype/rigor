@@ -75,6 +75,8 @@ require_relative "scope_indexer/declaration_artifacts"
 require_relative "scope_indexer/mixin_effects"
 require_relative "scope_indexer/object_extension_marks"
 require_relative "scope_indexer/class_mixin_marks"
+require_relative "scope_indexer/inert_modules"
+require_relative "scope_indexer/value_uses"
 require_relative "scope_indexer/mixin_tables"
 require_relative "scope_indexer/census_scope"
 require_relative "scope_indexer/class_ivar_index"
@@ -691,6 +693,7 @@ module Rigor
         tables.census = census
         def_nodes = {}
         walk_methods_and_def_nodes(root, [], false, tables, def_nodes, source_path)
+        ValueUses.record_value_uses(root, tables)
         AliasDefNodes.apply_alias_def_nodes(root, def_nodes, tables)
         [tables.existence.transform_values(&:freeze).freeze, def_nodes.transform_values(&:freeze).freeze,
          tables.envelopes.transform_values(&:freeze).freeze, freeze_refinements(tables.refinements),
@@ -1611,6 +1614,7 @@ module Rigor
           record_constructed_superclass(node.superclass, child_prefix.join("::"), tables)
         else
           record_surface_mark(tables, child_prefix.join("::"), Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK)
+          InertModules.record_body(node, child_prefix, tables)
         end
       end
 
@@ -1685,6 +1689,7 @@ module Rigor
         return unless DeclarationWalk::Rules.module_new_call?(rvalue)
 
         record_surface_mark(tables, child_prefix.join("::"), Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK)
+        InertModules.record_built_module(child_prefix.join("::"), tables)
       end
 
       def record_alias_or_undef(node, qualified_prefix, in_singleton_class, tables)

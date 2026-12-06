@@ -263,6 +263,15 @@ module Rigor
       # The class mark a module carrying any `ENVELOPE_CLASS_MIXED_VIA_KIND` entry carries too, so the reader scans
       # the entries of those buckets alone.
       ENVELOPE_CLASS_MIXED_VIA_MARK = :"<class-mixed-via>"
+      # Issue #3762 — a module whose body or method bodies fail `Inference::ScopeIndexer::InertModules`'s closed
+      # syntactic test, or one built by `Module.new`; `ResolutionChain::ClassMixed.same_definer?` refuses its closure.
+      ENVELOPE_NOT_INERT_MARK = :"<not-inert>"
+      # Issue #3762 — the one bucket whose class marks are the names (`:L`, `:"A::L"`, no leading `::`) the program
+      # uses a constant as a value under: anywhere but a mixin argument, its own header, a `::` prefix or a `.new`
+      # receiver, plus a literal `const_get`-family name; a moved name fires only `mark:<value-used>`.
+      ENVELOPE_VALUE_USES = "<value-used>"
+      # Issue #3762 — in {ENVELOPE_VALUE_USES}: the project redefines a mixin method (`def self.prepend`, …).
+      ENVELOPE_MIXIN_REDEFINED = :"<mixin-redefined>"
       # Issue #3581 — the class mark `:"<class-mixed-on:C>"` ({.class_mixed_on_mark}) on a module: an `include` or
       # `prepend` on the singleton class of a local whose every write is `C.new(...)`
       # (`x = Object.new; x.singleton_class.prepend(Comparable)`) mixes it into one `C` object, so

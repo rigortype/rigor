@@ -265,3 +265,22 @@ one argument kind. Each row has its reason, its fixture (`spec/integration/overl
 - [ADR-101](101-optimistic-carrier-branch-elision.md) — the `OptimisticOrigin` mark a nil-only tie carries.
 - [ADR-1](1-types.md) — the overload-candidate cap the argument split reads.
 - [ADR-5](5-robustness-principle.md) — `:unknown` widens and never narrows; a decline is not a finding.
+
+## Amendment 2026-12-07 — S1's table deltas
+
+S1 (#3790) implements WD1's table as `Inference::MethodDispatcher::ParamOverlap`
+(`lib/rigor/inference/method_dispatcher/param_overlap.rb`). Read against Ruby values, five rows as written prove what
+Ruby refutes or leave a node class without a row. Each change below moves an answer toward `:unknown`, never away
+from it. This section is now part of the table's durable record.
+
+| Row | Change | Why |
+| --- | --- | --- |
+| interface | `:none` also needs: the argument's class is no module; no class but the root of its RBS ancestry defines `method_missing` or `respond_to_missing?`; no source definition of a missing member (`Context#source_definers`, wired in S2); and the argument is a `Constant`, or its class has at most 16 declared descendants (`RbsLoader#descendants_within`) and some missing member is public in none of them | As written, `Object` is `:none` at `_ToStr` (a `String` is an `Object`), and `SimpleDelegator` at `_ToInt` (Ruby gives `[10, 20][SimpleDelegator.new(1)] == 20`) |
+| `C[args]`, tuple, record | `:all` also needs no interface, intersection, proc or bounded method type variable anywhere inside the parameter, and no `Dynamic` (or `bot`) anywhere inside the argument; otherwise `:unknown` | `Acceptance` answers `yes` for any `Dynamic`, and `int` translates to a gradual type, so `Array[int]` "accepts" `Array[String]` |
+| the argument side | Only a `Constant` is exact; "the sealed core classes" get no name list | A list is a class-name spelling the oracle must not hold; the descendant guard gives `Integer`, `Range` and `Symbol` the same `:none` without one. Cost: a `Nominal[NilClass]` at `nil` is `:part` |
+| `class` (`RBS::Types::Bases::Class`) | A declared `:unknown` row | Absent from the table; no measured site needs it |
+| class object at an instance parameter | A class object reads as an exact instance of `Class`; a module object answers `:unknown` | A module is an instance of `Module`, not of `Class`, so reading it as `Class` proves `:all` at `(Class)` for `Comparable` |
+| `self`, `instance`, class type variable | A substitution that is a `Dynamic` other than `untyped` answers `:unknown` | Its facet is not a proof of the receiver's class |
+
+Method type variables (D12 of the S1 plan): a variable with a lower bound answers `:unknown`, and `singleton(T)` over a
+method type variable reads its upper bound (#2828), unbounded taking every class object.

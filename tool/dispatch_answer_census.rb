@@ -74,9 +74,21 @@
 # Usage:
 #   ruby tool/dispatch_answer_census.rb --base REV --head REV [--corpus NAME]... [--corpus-dir DIR]... [--load-paths]
 #                                       [--self-test] [--coverage] [--coverage-target PATH]...
+#   ruby tool/dispatch_answer_census.rb --base REV --head REV --classify [--adjudications FILE] ...  # ADR-140 slices
 #   ruby tool/dispatch_answer_census.rb --head REV --self-test            # the self-test alone; coverage advisory
 #   ruby tool/dispatch_answer_census.rb --head REV --record-signatures    # base engine only; writes signatures.yml
 #   ruby tool/dispatch_answer_census.rb --measure ENGINE_DIR CORPUS_DIR CENSUS_FILE CONFIG TARGET...  # internal
+#
+# ## Classify: the gate of a slice that changes answers (ADR-140)
+#
+# A WD14 slice must leave the census identical; an ADR-140 slice (S2-S7, #3790) changes answers on purpose. With
+# `--classify` the children also log each answer's site and cell, a census difference is not a problem, and each
+# changed site is printed in one class (FIX, LOSS, SHIFT, GAIN) and one receiver/argument cell, with per-cell counts,
+# the multi-overload `try_dispatch` LOSS rate, and the unadjudicated SHIFT and GAIN count of the `core` cells, so
+# ADR-140's two census falsifiers read off the summary. The run still fails on files, entries and `NameError`s, and
+# also on a stale adjudication, on a precise cell's rate above the limit, and on a row with no site that resolves to a
+# core multi-overload method. Sites, cells, classes, adjudications and the rate are defined in
+# `tool/dispatch_answer_census/classify.rb`.
 #
 # Corpora (`--corpus`, default all three): `parity` (the fixture, both configurations), `fixtures`
 # (`spec/integration/fixtures`) and `inference` (`lib/rigor/inference` under `.rigor.gates.yml`), each from the head
@@ -95,6 +107,7 @@ require "yaml"
 
 require_relative "engine_alloc_ab"
 require_relative "dispatch_answer_census/mutants"
+require_relative "dispatch_answer_census/classify"
 
 module DispatchAnswerCensus
   ROOT = EngineAllocAB::ROOT
@@ -132,7 +145,6 @@ module DispatchAnswerCensus
   ].freeze
   COVERAGE_ALLOW = File.join(__dir__, "dispatch_answer_census", "coverage_allow.yml")
   TREE_PATHS = ["spec/integration/fixtures", "lib", "sig", ".rigor.dist.yml", EngineAllocAB::GATES_CONFIG].freeze
-
   # The child's log. One per process.
   module Log
     @rows = []
@@ -143,16 +155,19 @@ module DispatchAnswerCensus
     @name_errors = Hash.new(0)
     @files = Set.new
     @sources = ObjectSpace::WeakMap.new
+    @classified = []
+    @outer = []
 
     class << self
-      attr_reader :rows, :unknown, :name_errors, :files
+      attr_reader :rows, :unknown, :name_errors, :files, :classified
       attr_accessor :path
 
-      # Runs the block as `entry`; logs its answer only for the outermost entry on the stack.
-      def entry(name, node, key = nil)
+      # Runs the block as `entry`; logs its answer only for the outermost entry on the stack, and under `--classify`
+      # the cell of its call `context`.
+      def entry(name, node, key = nil, context = nil)
         @depth += 1
         answer = yield
-        record(name, node, key, answer) if @depth == 1
+        record(name, node, key, answer, context) if @depth == 1
         answer
       ensure
         @depth -= 1
@@ -166,8 +181,40 @@ module DispatchAnswerCensus
       # Rows logged per entry name.
       def entries = @rows.each_with_object(Hash.new(0)) { |row, counts| counts[row[0, row.index("\t")]] += 1 }
 
-      def record(name, node, key, value)
-        @rows << "#{name}\t#{location(name, node, key)}\t#{DispatchAnswerCensus.census_dump(value, @unknown)}"
+      def record(name, node, key, value, context = nil)
+        location = location(name, node, key)
+        dump = DispatchAnswerCensus.census_dump(value, @unknown)
+        @rows << "#{name}\t#{location}\t#{dump}"
+        classify_row(name, location, dump, context) if ENV.key?(Classify::ENV_KEY)
+      end
+
+      # `--classify`'s rows: one per cell of the context; a node-less context reads the location of the node the
+      # engine dispatches it for ({.outer}), and with none is cell `unanchored/` and its reading.
+      def classify_row(name, location, dump, context)
+        return @classified << "#{name}\t#{location}\t-\tnone\t#{dump}" if context.nil?
+
+        node = context.call_node || @outer.last
+        cells = Classify.cells_of(context)
+        if node.nil?
+          site = "#{name}\t#{@path}#unanchored\t#{context.method_name}"
+          cells = cells.map { |cell| "unanchored/#{cell}" }
+        elsif node.is_a?(String)
+          site = "#{name}\t#{@path}##{node}\t#{context.method_name}"
+        else
+          site = "#{name}\t#{path_of(node)}:#{node.location.start_line}:#{node.location.start_column}\t" \
+                 "#{context.method_name}"
+        end
+        cells.each { |cell| @classified << "#{site}\t#{cell}\t#{dump}" }
+      end
+
+      # Runs the block with `anchor` as the site a node-less dispatch inside it is logged at: a node with a
+      # location, or a label (a pre-pass's class and ivar). Anything else anchors nothing.
+      def outer(anchor)
+        pushed = anchor.is_a?(String) || (anchor.respond_to?(:location) && anchor.location)
+        @outer.push(anchor) if pushed
+        yield
+      ensure
+        @outer.pop if pushed
       end
 
       def location(name, node, key)
@@ -203,16 +250,51 @@ module DispatchAnswerCensus
 
   # Prepended over `RbsDispatch`'s singleton class: the tier's public entries.
   module EntryInstrument
-    def try_dispatch(context) = Log.entry("try_dispatch", context.call_node) { super }
+    def try_dispatch(context) = Log.entry("try_dispatch", context.call_node, nil, context) { super }
 
     def block_param_types(context, signature: false)
-      Log.entry(signature ? "block_param_types(signature)" : "block_param_types", context.call_node) { super }
+      Log.entry(signature ? "block_param_types(signature)" : "block_param_types", context.call_node, nil, context) do
+        super
+      end
     end
 
-    def block_signature(context) = Log.entry("block_signature", context.call_node) { super }
+    def block_signature(context) = Log.entry("block_signature", context.call_node, nil, context) { super }
 
     def declared_singleton_return(context, method_definition, class_name)
-      Log.entry("declared_singleton_return", context.call_node) { super }
+      Log.entry("declared_singleton_return", context.call_node, nil, context) { super }
+    end
+  end
+
+  # Prepended over `UserClassFallback`'s singleton class: the call its node-less RBS re-dispatch stands for.
+  module FallbackInstrument
+    def try_dispatch(context) = Log.outer(context.call_node) { super }
+  end
+
+  # Under `--classify`, prepended over `ExpressionTyper` and `StatementEvaluator`: the node being typed, innermost
+  # last, so a dispatch the engine makes with no call node is anchored at the node it was typing. An operator write
+  # (`x += y`, `@a *= y`, `h[k] += y`) dispatches its operator so, as do `map(&:sym)`'s per-element call,
+  # `inject(:+)`'s fold and a pattern's `deconstruct`.
+  module TypingInstrument
+    def type_of(node) = Log.outer(node) { super }
+  end
+
+  module EvaluateInstrument
+    def evaluate(node) = Log.outer(node) { super }
+  end
+
+  # Under `--classify`, prepended over `ScopeIndexer::ClassIvarIndex`'s singleton class: the class-wide ivar pre-pass
+  # dispatches each held `@x op= v` write with no node and outside any typing, so it is anchored at its class and ivar.
+  module IvarSeedInstrument
+    private
+
+    def merge_ivar_operator_writes!(accumulator, operator_writes)
+      operator_writes.each do |class_name, ivars|
+        ivars.each do |ivar_name, writes|
+          Log.outer("ivar-seed #{class_name} #{ivar_name}") do
+            super(accumulator, { class_name => { ivar_name => writes } })
+          end
+        end
+      end
     end
   end
 
@@ -320,6 +402,7 @@ module DispatchAnswerCensus
     result = { "diagnostics" => diagnostic_rows(document, File.realpath(corpus_dir)), "census_rows" => Log.rows.size,
                "files" => Log.files.size, "name_errors" => Log.name_errors, "entries" => Log.entries }
     result["coverage"] = coverage_of(Coverage.result, coverage_targets) if coverage_targets
+    File.write("#{census_file}.classified", Log.classified.join("\n")) if ENV.key?(Classify::ENV_KEY)
     result
   end
 
@@ -345,9 +428,28 @@ module DispatchAnswerCensus
     dispatch.singleton_class.prepend(EntryInstrument)
     owner_of(:def_declaration, dispatch, "MethodLookup").each { |owner| owner.prepend(DeclarationInstrument) }
     owner_of(:array_conversion_free?, dispatch, nil).each { |owner| owner.prepend(ArrayConversionInstrument) }
+    Rigor::Inference::MethodDispatcher::UserClassFallback.singleton_class.prepend(FallbackInstrument)
     Rigor::Scope.prepend(WriterInstrument)
     Rigor::Analysis::Runner.prepend(PathInstrument)
     Prism.singleton_class.prepend(ParseInstrument)
+    instrument_anchors if ENV.key?(Classify::ENV_KEY)
+  end
+
+  # The engine methods {TypingInstrument}, {EvaluateInstrument} and {IvarSeedInstrument} wrap; a run whose engine lost
+  # one aborts, for the dispatches under it would read as unanchored.
+  def instrument_anchors
+    inference = Rigor::Inference
+    index = inference::ScopeIndexer::ClassIvarIndex.singleton_class
+    missing = []
+    missing << "ExpressionTyper#type_of" unless inference::ExpressionTyper.method_defined?(:type_of)
+    missing << "StatementEvaluator#evaluate" unless inference::StatementEvaluator.method_defined?(:evaluate)
+    unless index.private_method_defined?(:merge_ivar_operator_writes!)
+      missing << "ClassIvarIndex.merge_ivar_operator_writes!"
+    end
+    abort("no engine method #{missing.join(', ')} to anchor node-less dispatches at") unless missing.empty?
+    inference::ExpressionTyper.prepend(TypingInstrument)
+    inference::StatementEvaluator.prepend(EvaluateInstrument)
+    index.prepend(IvarSeedInstrument)
   end
 
   # The singleton classes that define `name`: the tier, its nested `nested` module after a move, and
@@ -442,16 +544,20 @@ module DispatchAnswerCensus
   # ---- the parent ----
 
   # One child run; `{ "diagnostics", "census_rows", "files", "name_errors", "census" }` with the census lines read back.
-  def run_child(engine_dir, corpus_dir, config, targets, scratch, coverage: nil)
+  def run_child(engine_dir, corpus_dir, config, targets, scratch, coverage: nil, cells: false)
     census_file = File.join(scratch, "census-#{Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)}.tsv")
     command = [RbConfig.ruby, File.expand_path(__FILE__), "--measure", engine_dir, corpus_dir, census_file,
                config || CONFIG_NONE, *targets]
-    env = coverage ? { COVERAGE_ENV => coverage.targets.join(",") } : {}
+    env = Classify.child_env(coverage&.targets, cells)
     raw, stderr, status = Open3.capture3(env, *command, chdir: ROOT)
     abort("engine run for #{engine_dir} over #{corpus_dir} failed (#{status.inspect}):\n#{stderr}") unless status.success?
     result = JSON.parse(raw.lines.last)
     result["census"] = File.read(census_file).split("\n")
     File.delete(census_file)
+    if cells
+      result["classified"] = File.read("#{census_file}.classified").split("\n")
+      File.delete("#{census_file}.classified")
+    end
     coverage&.add(result["coverage"])
     result
   end
@@ -741,7 +847,8 @@ module DispatchAnswerCensus
   end
 
   # `required`: the entries each side must have logged at least once (every entry, on the parity fixture).
-  def compare_corpus(name, base, head, required: [])
+  # `census: false` (under `--classify`) leaves the census difference to {.classify}.
+  def compare_corpus(name, base, head, required: [], census: true)
     problems = []
     [["base", base], ["head", head]].each do |side, run|
       problems << "#{name}: #{side} logged no census row" unless run["census"].size.positive?
@@ -751,7 +858,7 @@ module DispatchAnswerCensus
     logged = base.fetch("entries", {}).keys | head.fetch("entries", {}).keys
     one_sided = logged.reject { |entry| base.fetch("entries", {}).key?(entry) && head.fetch("entries", {}).key?(entry) }
     problems << "#{name}: only one side logged #{one_sided.join(', ')}" unless one_sided.empty?
-    census = diff(base["census"], head["census"])
+    census = census ? diff(base["census"], head["census"]) : { added: [], removed: [] }
     unless census[:added].empty? && census[:removed].empty?
       problems << "#{name}: census differs (#{census[:removed].size} rows only at base, #{census[:added].size} only " \
                   "at head)"
@@ -827,7 +934,7 @@ module DispatchAnswerCensus
 
   def verdict(options)
     passed = []
-    passed << "census identical" if options[:base]
+    passed << (options[:classify] ? "census classified" : "census identical") if options[:base]
     passed << "TypingState.slots identical per load path" if options[:base] && options[:load_paths]
     passed << "all #{MUTANTS.size} pinned signatures reproduced" if options[:self_test]
     passed << "every unreached line and arm allow-listed" if coverage_enforced?(options)
@@ -848,14 +955,24 @@ module DispatchAnswerCensus
   def census_problems(options, head_dir, tree, scratch, coverage)
     base_dir = File.join(scratch, "base")
     EngineAllocAB.materialise(options.fetch(:base), base_dir, EngineAllocAB::ENGINE_PATHS)
-    corpus_runs(options, tree).flat_map do |name, dir, config, targets|
-      base = run_child(base_dir, dir, config, targets, scratch)
-      head = run_child(head_dir, dir, config, targets, scratch, coverage: coverage)
+    adjudications = Classify.load_adjudications(options[:adjudications])
+    changes = []
+    problems = corpus_runs(options, tree).flat_map do |name, dir, config, targets|
+      base = run_child(base_dir, dir, config, targets, scratch, cells: options[:classify])
+      head = run_child(head_dir, dir, config, targets, scratch, coverage: coverage, cells: options[:classify])
       warn "  #{name}: #{base['census_rows']} census rows at base, #{head['census_rows']} at head; " \
            "#{base['files']} files; NameErrors base #{base['name_errors'].values.sum}, head " \
            "#{head['name_errors'].values.sum}"
-      compare_corpus(name, base, head, required: name.start_with?("parity/") ? ENTRIES : [])
+      classified = []
+      if options[:classify]
+        corpus, lines, classified = Classify.corpus(name, base, head, adjudications)
+        changes.concat(corpus)
+        puts lines
+      end
+      classified + compare_corpus(name, base, head, required: name.start_with?("parity/") ? ENTRIES : [],
+                                                    census: !options[:classify])
     end
+    problems + Classify.stale_adjudications(adjudications, changes)
   end
 
   def self_test_problems(head_dir, fixture_dir, scratch, coverage)
@@ -901,8 +1018,11 @@ if $PROGRAM_NAME == __FILE__
     parser.on("--coverage") { options[:coverage] = true }
     parser.on("--coverage-target PATH") { |v| options[:coverage_targets] << v }
     parser.on("--record-signatures") { options[:record] = true }
+    parser.on("--classify") { options[:classify] = true }
+    parser.on("--adjudications FILE") { |v| options[:adjudications] = v }
   end.parse!
   abort("--head is required") unless options[:head]
+  abort("--classify needs --base") if options[:classify] && !options[:base]
   options[:explicit_coverage_targets] = !options[:coverage_targets].empty?
   options[:coverage] ||= options[:explicit_coverage_targets]
   abort("--base, --self-test or --record-signatures is required") unless options[:base] || options[:self_test] ||

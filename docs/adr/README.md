@@ -130,7 +130,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-113 | [`rigor lens`: a declaration map with type provenance, for agents and tools](113-rigor-lens.md) | Accepted, 2026-09-19 |
 | ADR-114 | [Inherited dispatch into core and stdlib RBS](114-core-stdlib-ancestor-dispatch.md) | Accepted, 2026-09-20; partially supersedes ADR-43 |
 | ADR-115 | [Multi-model agent harness via pi (own-software first)](115-pi-multi-model-harness.md) | Accepted, 2026-12-02 |
-| ADR-116 | [Restructuring the engine's hot files: declare each growing kind once, walk each traversal once](116-hot-file-restructuring.md) | Accepted, 2026-09-23; partially supersedes ADR-53 |
+| ADR-116 | [Restructuring the engine's hot files: declare each growing kind once, walk each traversal once](116-hot-file-restructuring.md) | Accepted, 2026-09-23; partially superseded by ADR-140; partially supersedes ADR-53 |
 | ADR-117 | [Standard streams: typed by idiom, checked by runtime contract](117-standard-streams-typed-by-idiom.md) | Accepted, 2026-09-26; partially supersedes ADR-47 and ADR-101 |
 | ADR-119 | [Certainty on discovery facts, candidate-set reads over the resolution chain](119-discovery-fact-certainty.md) | Accepted, 2026-10-01; partially superseded by ADR-137 |
 | ADR-120 | [`--incremental` as the default local `check` route](120-incremental-by-default.md) | Accepted, 2026-12-02 |
@@ -152,6 +152,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-136 | [References and rename read one name ledger, and rename refuses unless the ledger is closed](136-references-and-rename.md) | Accepted, 2026-12-02 |
 | ADR-137 | [A definition channel is a surface write, read by one positional rule](137-surface-writes.md) | Accepted, 2026-12-06; partially supersedes ADR-119 |
 | ADR-138 | [Where project code may run: one run-point predicate and one deferred-body entry rule](138-run-points-and-deferred-entry.md) | Accepted, 2026-12-06; partially supersedes ADR-135 |
+| ADR-140 | [Overload selection by reach: one overlap oracle, one walk, and no position](140-overload-selection-by-reach.md) | Accepted, 2026-12-06; partially supersedes ADR-116 |
 | ADR-141 | [The built-in `RBS::InlineParser` is the default inline-RBS reader; the `rbs-inline` gem is the explicit fallback](141-builtin-inline-rbs-reader-default.md) | Accepted, 2026-12-06; partially supersedes ADR-32 and ADR-94 |
 
 ## Withdrawn numbers

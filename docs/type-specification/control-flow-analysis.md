@@ -402,6 +402,8 @@ The kept key set is a content fact with no proof behind it, and is the one excep
 
 As of this writing the analyzer does not meet this rule on every route. The routes where a content fact can still go stale are known deviations, not accepted scope; they are listed under [Mutations a call site does not spell](#mutations-a-call-site-does-not-spell), and each names its issue.
 
+The planned direction for where facts are restored is [ADR-138](../adr/138-run-points-and-deferred-entry.md): one predicate that says whether project code may run at a program point, implicit conversions and the code an operand runs included, and one rule for the scope a closure body enters when it runs later. This document does not bind any of it yet; each of its slices changes the sections it names, with the behaviour. Until then the sections below bind as before, and `spec/integration/run_point_matrix_spec.rb` pins its answers on the routes that ADR is about ([#3779](https://github.com/rigortype/rigor/issues/3779)).
+
 Facts MUST carry a target and a stability reason. The first implementation distinguishes at least:
 
 - **local binding facts**, such as "local `x` currently refers to a non-nil value";

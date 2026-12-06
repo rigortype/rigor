@@ -214,7 +214,7 @@ RSpec.describe Rigor::Inference::Narrowing::RegexGroups do
     it "reads nothing from a pattern whose groups it could misnumber or misjudge" do
       [
         "(a){2}?b", "(a)+{0}", "(a)(?#c)?b", "(a)|[[b](]", "(?(1)a|b)(c)", "(a)\\g<1>", "(?P<a>x)", "*(a)",
-        "(a)(?-x:#)", "(?x)(a) #", "(?#a\\)(b)", "(?#a", "(a)???", "(a){1,2}+*"
+        "(a)(?-x:#)", "(?x)(a) #", "(?#a\\)(b)", "(?#a", "(a)???", "(a){1,2}+*", "[[a]](b)", "(?)(a)"
       ].each { |source| expect(statuses(source)).to eq(:unread), source }
     end
 

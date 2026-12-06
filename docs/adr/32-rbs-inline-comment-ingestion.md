@@ -416,6 +416,8 @@ place. A plugin-config knob is both surfaces.
 
 ### WD11 — The `rbs-inline` gem stays the reader; `RBS::InlineParser` is not yet a superset
 
+> **Partially superseded by [ADR-141](141-builtin-inline-rbs-reader-default.md) (WD1, WD3), 2026-12-06.** The reader choice moved to the built-in parser as the default; this section's measurements stand.
+
 rbs 4.0 shipped `RBS::InlineParser` built into the `rbs` gem, and rbs 4.1
 moved it forward. WD3 chose the `rbs-inline` gem when it was the only
 implementation, so the choice is now a live one, and

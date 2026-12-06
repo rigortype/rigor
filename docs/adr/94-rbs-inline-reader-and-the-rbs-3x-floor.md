@@ -95,6 +95,8 @@ enforce, no declared params to zip — and, load-bearing for false positives, `(
 win the selector's strict pass over a genuinely typed sibling overload, since a param list of
 nothing otherwise satisfies "every param is strict" vacuously.
 
+> **Partially superseded by [ADR-141](141-builtin-inline-rbs-reader-default.md) (WD1), 2026-12-06.** The reader follows the maintainer's standard-toolchain position, not a floor move.
+
 **WD3 — the decision under review is the floor, not the reader.** Re-open this ADR when the
 rbs 3.x floor moves for its own reasons, not to make the migration possible. The reader
 follows the floor.
@@ -142,4 +144,4 @@ precision loss, which is the worse deal.
 
 ## Amendment 2026-12-06 — the migration
 
-[ADR-141](141-builtin-inline-rbs-reader-default.md) carries out the migration this ADR deferred. WD3's trigger no longer applies: WD11 of ADR-32 showed the floor does not bind, and the maintainer has chosen to follow the rbs 4.x parser while keeping the gem as an explicit fallback for rbs 3.x.
+[ADR-141](141-builtin-inline-rbs-reader-default.md) carries out the migration this ADR deferred. WD3's trigger no longer applies: WD11 of ADR-32 showed the floor does not bind, and the maintainer has chosen to follow the rbs 4.x parser while keeping the gem as an explicit fallback, which exists on rbs older than 4.1 only where an `rbs-inline` release accepting that rbs resolves.

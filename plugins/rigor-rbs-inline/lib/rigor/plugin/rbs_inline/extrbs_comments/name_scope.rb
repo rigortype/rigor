@@ -4,11 +4,16 @@ module Rigor
   module Plugin
     class RbsInline < Base
       module ExtrbsComments
-        # Whether every type name an RBS type mentions resolves where the member is declared, read at synthesis time
+        # Whether the type names an RBS type mentions resolve where the member is declared, read at synthesis time
         # without the project's environment: RBS core, plus the classes and modules the file itself declares, looked
         # up through the member's lexical nesting as RBS looks up a relative name, plus the enclosing declarations'
-        # type parameters. A name it cannot see (a project alias in `sig/`, a class another file declares) does not
-        # resolve here, and the payload is attached as an annotation instead of declared (see {Payload}).
+        # type parameters.
+        #
+        # A plain payload is gated on its lowercase alias and `_Interface` names only ({#resolves?}): a capitalised
+        # class name is left to RBS, which resolves it in the declaring namespace exactly as for the `@rbs` line,
+        # and a name declared in another file is the common case. A refinement's erasure is gated on every name
+        # ({#resolves?} with `classes: true}`), because the refinement beside it resolves its class names from the
+        # top level (#3795) and the two must not name different classes.
         class NameScope
           attr_reader :variables
 
@@ -20,8 +25,14 @@ module Rigor
             @variables = variables
           end
 
-          def resolves?(type)
-            each_name(type).all? { |name| resolvable?(name) }
+          def resolves?(type, classes: false)
+            each_name(type).all? { |name| (name.class? && !classes) || resolvable?(name) }
+          end
+
+          # True when the type names a class by a relative name, which an annotation would resolve from the top
+          # level rather than where the member is declared (#3795).
+          def relative_class?(type)
+            each_name(type).any? { |name| name.class? && !name.absolute? }
           end
 
           # RBS core, loaded once per process: the class, interface and alias declarations a bare name may mean.

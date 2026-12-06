@@ -215,10 +215,10 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
     end
   end
 
-  # Review round 1, M1: a name RBS cannot resolve fails the whole class's definition build, so a payload whose
-  # names do not resolve here is attached as the annotation only.
-  describe "a payload whose names do not resolve at synthesis" do
-    ["positive_int", "key_of[{ a: Integer }]"].each do |payload|
+  # Review rounds 1 and 2, M1: an alias or interface RBS cannot resolve fails the whole class's definition build, so a
+  # payload naming one attaches as the annotation only. A capitalised class name is RBS's to resolve, as in `@rbs`.
+  describe "a payload whose alias names do not resolve at synthesis" do
+    ["positive_int", "key_of[{ a: ::Integer }]"].each do |payload|
       it "attaches `#{payload}` as the annotation only, and the class still builds" do
         source = <<~RUBY
           class Probe
@@ -236,6 +236,85 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
         expect(rbs_of(outcome)).to include("def take: (untyped n)")
         expect(result.diagnostics.map(&:qualified_rule)).not_to include("rbs.coverage.definition-build-failed")
         expect(result.diagnostics.map(&:qualified_rule)).to include("dynamic.rbs-extended.unresolved")
+      end
+    end
+
+    it "applies nothing when such a payload names a class by a relative name, which the annotation would misread" do
+      outcome = synthesize("class Probe\n  # @extrbs n: key_of[{ a: Integer }]\n  def take(n) = n\nend\n")
+
+      expect(rbs_of(outcome)).not_to include("rigor:v1:param")
+      expect(notices_of(outcome).join).to include("relative name", "#3795", "was not applied")
+    end
+
+    it "declares an absolute alias RBS core has, and attaches an absolute one it does not" do
+      outcome = synthesize(<<~RUBY)
+        class Probe
+          # @extrbs n: ::int
+          def take(n) = n
+
+          # @extrbs m: ::nope_alias
+          def give(m) = m
+        end
+      RUBY
+
+      expect(rbs_of(outcome)).to include("def take: (::int n)")
+      expect(rbs_of(outcome)).to include("rigor:v1:param: m is ::nope_alias", "def give: (untyped m)")
+    end
+
+    it "declares no erasure naming a class nothing resolves, so the class still builds" do
+      source = <<~RUBY
+        class Probe
+          # @extrbs xs: non-empty-array[Nope]
+          def take(xs) = xs
+
+          # @rbs return: Integer
+          def other = 1
+        end
+      RUBY
+      outcome = synthesize(source)
+      result = run_plugin(source: source)
+
+      expect(rbs_of(outcome)).to include("def take: (untyped xs)")
+      expect(rbs_of(outcome)).not_to include("Array[Nope]")
+      expect(result.diagnostics.map(&:qualified_rule)).not_to include("rbs.coverage.definition-build-failed")
+    end
+  end
+
+  # Review round 2, S1'/M1': a class another file declares is declared through RBS exactly as `@rbs` would declare
+  # it, so the relative name resolves in the member's namespace and the type is not lost.
+  describe "a class name declared in another file" do
+    let(:account_file) do
+      { "lib/account.rb" => "module App\n  class Account\n    # @rbs return: Integer\n    def id = 1\n  end\nend\n" }
+    end
+
+    {
+      "a method type" => ["# @extrbs (Account) -> non-empty-string", "# @rbs (Account) -> String",
+                          'def label(a) = "x"', "label(App::Account.new)", "label(1)"],
+      "a parameter" => ["# @extrbs a: Account", "# @rbs a: Account", "def take(a) = a",
+                        "take(App::Account.new)", "take(1)"],
+      "an optional" => ["# @extrbs a: Account?", "# @rbs a: Account?", "def take(a) = a", "take(nil)", "take(1)"],
+      "a union" => ["# @extrbs a: Account | Symbol", "# @rbs a: Account | Symbol", "def take(a) = a",
+                    "take(:x)", "take(1)"]
+    }.each do |label, (extrbs, control, definition, good_call, bad_call)|
+      it "reads #{label} as the `@rbs` line does" do
+        outcomes = [extrbs, control].map do |comment|
+          result = run_plugin(files: account_file, paths: ["demo.rb", *account_file.keys], source: <<~RUBY)
+            module App
+              class User
+                #{comment}
+                #{definition}
+              end
+            end
+
+            App::User.new.#{good_call}
+            App::User.new.#{bad_call}
+          RUBY
+          result.diagnostics.map(&:qualified_rule)
+        end
+
+        expect(outcomes.first).to eq(outcomes.last)
+        expect(outcomes.first).to include("call.argument-type-mismatch")
+        expect(outcomes.first).not_to include("dynamic.rbs-extended.unresolved", "rbs.coverage.definition-build-failed")
       end
     end
   end
@@ -344,6 +423,8 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
                                            "does not match the method's parameters"],
       "a keyword the method does not have" => ["# @extrbs (k2: String) -> String\n  def bad(k:) = 1",
                                                "does not match the method's parameters"],
+      "a method type over a post-required parameter" => ["# @extrbs (Integer) -> String\n  def bad(a, *r, b) = 1",
+                                                         "does not match the method's parameters"],
       "a tag form `@extrbs` does not take" => ["# @extrbs skip\n  # @rbs return: Integer\n  def bad = 1",
                                                "is not one of the forms"],
       "a form the gem's parser raises on" => ["# @extrbs self: Integer\n  # @rbs return: Integer\n  def bad = 1",
@@ -351,7 +432,8 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
       "a line above a non-method" => ["# @extrbs return: String\n  attr_reader :bad", "not a method definition"]
     }.each do |label, (body, reason)|
       it "reports #{label} and applies nothing" do
-        outcome = synthesize("class Probe\n  #{body}\nend\n")
+        # The `@rbs` method opts the file in whether or not the line under test would.
+        outcome = synthesize("class Probe\n  #{body}\n\n  # @rbs return: Integer\n  def ok = 1\nend\n")
 
         expect(outcome).not_to include(:error)
         expect(rbs_of(outcome)).not_to match(/rigor:v1:(?:return|param):/)
@@ -422,8 +504,34 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
       expect(outcome).not_to be_nil
     end
 
-    it "leaves a file alone whose `@extrbs` lines are prose rather than a form the tag takes" do
-      expect(synthesize("class Probe\n  # @extrbs is the tag Rigor reads\n  def name = \"x\"\nend\n")).to be_nil
+    {
+      "prose that is no form the tag takes" => "# @extrbs is the tag Rigor reads",
+      "prose shaped like `name: T` that names no parameter" => "# @extrbs note: this is prose",
+      "a `name: T` line that names no parameter" => "# @extrbs note: String",
+      "a `name:` line with no type" => "# @extrbs a:",
+      "a line whose block a code line ends before the `def`" =>
+        "# @extrbs return: non-empty-string\n  attr_reader :x # the reader",
+      "a line above no `def`" => "# @extrbs return: non-empty-string\n  attr_reader :x"
+    }.each do |label, line|
+      it "leaves a file alone whose only `@extrbs` line is #{label}" do
+        expect(synthesize("class Probe\n  #{line}\n  def name(a) = \"x\"\nend\n")).to be_nil
+      end
+    end
+
+    it "opts a file in through a `name: T` line that names a parameter" do
+      expect(synthesize("class Probe\n  # @extrbs a: non-empty-string\n  def name(a) = a\nend\n")).not_to be_nil
+    end
+
+    it "opts a file in through a line further up a comment block above a `def`" do
+      outcome = synthesize(<<~RUBY)
+        class Probe
+          # @extrbs return: non-empty-string
+          # The name.
+          def name = "x"
+        end
+      RUBY
+
+      expect(outcome).not_to be_nil
     end
   end
 end

@@ -34,9 +34,12 @@ Read every one-space `# @extrbs` line in a `def`'s comment block; report (`sourc
 slot, a form other than the four, a parameter `@extrbs` does not type (post-required, rest, block), a
 line in an `@rbs skip` block or above a top-level `def`, a line the gem's parser raises on, and a method
 type with a splat, a block, a proc type, `(?)`, `(...)`, a type-parameter list or an overload. A payload
-neither grammar reads, or a plain-RBS payload with a name that does not resolve at synthesis, becomes the
-annotation only, never an RBS type. A file opts in to synthesis through `@extrbs` only when one of its
-lines reads as one of the four forms, so prose starting with `# @extrbs` does not. Files skipped under
+neither grammar reads, or a plain-RBS payload with a lowercase alias or `_Interface` that does not resolve
+at synthesis, becomes the annotation only, never an RBS type; class names are left to RBS, as in `@rbs`.
+Such an annotation-only payload that names a class by a relative name is reported and not applied, because
+the annotation would resolve it from the top level (#3795). A file opts in to synthesis through `@extrbs`
+only through a line above a `def` that reads as one of the four forms and, for `name: T`, names one of its
+parameters, so prose starting with `# @extrbs` does not. Files skipped under
 `require_magic_comment: true` stay skipped whole (a known limit).
 
 ## To undo

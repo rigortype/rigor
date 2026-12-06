@@ -98,6 +98,9 @@ module Rigor
           # `[key, payload]` pairs for the shape, matched against the `def`'s own parameters: positionals by
           # position, keywords by name.
           def method_slots(shape)
+            # A post-required parameter has no slot (#3796), so a method type over such a `def` cannot bind whole.
+            return nil if @member.node.parameters&.posts&.any?
+
             positional_names = def_positional_names
             return nil unless shape.positionals.size == positional_names.size
             return nil unless shape.keywords.keys.all? { |name| def_keyword_names.include?(name) }

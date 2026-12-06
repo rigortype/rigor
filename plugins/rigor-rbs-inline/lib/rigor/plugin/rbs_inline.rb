@@ -358,7 +358,7 @@ module Rigor
         # An `@extrbs` line (ADR-112 WD1) opts a file in the same way: the gem reads it as an ordinary comment,
         # and it needs no magic comment.
         def annotated?(prism_result)
-          ExtrbsComments.present?(prism_result.comments) ||
+          ExtrbsComments.present?(prism_result) ||
             ::RBS::Inline::AnnotationParser.parse(prism_result.comments)
                                            .any? { |parsed| parsed.each_annotation.any? }
         end

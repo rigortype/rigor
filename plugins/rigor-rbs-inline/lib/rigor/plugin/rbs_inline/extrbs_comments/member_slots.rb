@@ -27,8 +27,20 @@ module Rigor
             case classified.kind
             when :plain then apply_plain(item, classified)
             when :refined then apply_refined(item, classified)
-            else annotate(item) || unrepresentable(item)
+            else apply_unknown(item, classified)
             end
+          end
+
+          # A payload only the engine can resolve attaches as the annotation, unless it names a class by a relative
+          # name: the annotation would resolve it from the top level, not where the member is declared (#3795).
+          def apply_unknown(item, classified)
+            if classified.rbs && @names.relative_class?(classified.rbs)
+              return slot_notice(item, "names a class by a relative name in a type Rigor can only attach as an " \
+                                       "annotation, which would resolve it from the top level (#3795); write it " \
+                                       "fully qualified (`::A::B`)")
+            end
+
+            annotate(item) || unrepresentable(item)
           end
 
           # A plain type is declared as the `@rbs` line it spells, so RBS resolves its names. Beside an `@rbs` / `#:`

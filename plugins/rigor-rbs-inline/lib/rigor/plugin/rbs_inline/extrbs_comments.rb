@@ -5,6 +5,7 @@ require_relative "extrbs_comments/name_scope"
 require_relative "extrbs_comments/method_type_text"
 require_relative "extrbs_comments/member_rewrite"
 require_relative "extrbs_comments/unattached"
+require_relative "extrbs_comments/opt_in"
 
 module Rigor
   module Plugin
@@ -33,26 +34,23 @@ module Rigor
         # The normative spelling (WD2): one space between `#` and the tag.
         NORMATIVE = "# @extrbs"
 
-        # True when some `@extrbs` line in the file reads as one of the forms the tag takes, so a file whose only
-        # annotation is one is synthesized ({Synthesizer#annotated?}). As for `@rbs`, a line that does not read
-        # (prose that happens to open with the tag) does not opt a file in.
-        def present?(prism_comments)
-          prism_comments.any? do |comment|
+        # True when some `@extrbs` line in the file opts it in to synthesis ({Synthesizer#annotated?}): a
+        # one-space line, in a comment block directly above a `def`, that reads as one of the forms the tag takes
+        # and, for `name: T`, names a parameter of that `def`. As for `@rbs`, prose that happens to open with the
+        # tag (`# @extrbs note: this is prose`) does not opt a file in.
+        def present?(prism_result)
+          tagged = prism_result.comments.select do |comment|
             match = TAG.match(comment.location.slice)
-            match && match[:space] == " " && readable_form?(comment)
+            match && match[:space] == " "
           end
+          return false if tagged.empty?
+
+          defs = OptIn.new(prism_result)
+          tagged.any? { |comment| defs.opts_in?(comment, reparse_line(comment)) }
         end
 
-        def readable_form?(comment)
-          annotation = reparse(comment.location, ["# @rbs#{comment.location.slice.delete_prefix(NORMATIVE)}"])
-          case annotation
-          when ::RBS::Inline::AST::Annotations::VarType, ::RBS::Inline::AST::Annotations::ReturnType
-            annotation.source.string.match?(/:\s*\S/)
-          when ::RBS::Inline::AST::Annotations::Method, ::RBS::Inline::AST::Annotations::RBSAnnotation
-            true
-          else
-            false
-          end
+        def reparse_line(comment)
+          reparse(comment.location, ["# @rbs#{comment.location.slice.delete_prefix(NORMATIVE)}"])
         end
 
         # Applies every `@extrbs` line in the comment blocks of `decls` to the gem's annotation lists, in place,

@@ -135,9 +135,15 @@ overload, a second line for the same slot, and an `@extrbs` line that
 is not above a `def`. A type that names an unknown refinement reaches
 the engine as the annotation and is reported there as
 `dynamic.rbs-extended.unresolved`, as a misspelled `%a{rigor:v1:…}`
-is, and so is a plain-RBS type whose name Rigor cannot see while it
-reads the file (a project alias, or a class declared in another
-file): it reaches the engine as the annotation only. Generic forms
+is. A plain-RBS type is declared as the `@rbs` line would declare it,
+so its class names resolve where the method is defined, wherever the
+class is declared. Only a lowercase alias or an `_Interface` that
+Rigor cannot see while it reads the file (one declared in `sig/`, say)
+sends the type to the engine as the annotation instead; if that type
+also names a class by a relative name, Rigor applies nothing and
+reports the line, because the annotation would look the class up from
+the top level ([#3795](https://github.com/rigortype/rigor/issues/3795)).
+Write the class name fully qualified there. Generic forms
 such as `Array[non-empty-string]` already read; `non-empty-string?`
 and unions mixing refinements wait on the widened payload grammar
 ([#1074](https://github.com/rigortype/rigor/issues/1074)).

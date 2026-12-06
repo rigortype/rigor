@@ -305,13 +305,14 @@ each means are in
 The plugin attaches each line to the synthesized member as the
 `%a{rigor:v1:…}` annotation it means, and declares the plain type when
 no `@rbs` / `#:` line states it. A plain-RBS `@extrbs` type is declared
-through RBS when every name in it resolves from the file (RBS core and
-the file's own classes); one beside an `@rbs` / `#:` line for the same
-slot is not read, because the neighbour binds. The gem itself reads the
-line as an ordinary comment, so this needs no magic comment, and a file
-with an `@extrbs` line in one of the forms Rigor reads is synthesized
-like any annotated file; prose that merely starts with `# @extrbs` does
-not opt a file in.
+through RBS as the `@rbs` line would be, so its class names resolve as
+there; only a lowercase alias or `_Interface` the file cannot see sends
+it to the engine as the annotation instead. One beside an `@rbs` / `#:`
+line for the same slot is not read, because the neighbour binds. The
+gem itself reads the line as an ordinary comment, so this needs no magic
+comment. A file is synthesized for an `@extrbs` line above a `def` in
+one of the forms Rigor reads; prose that merely starts with `# @extrbs`,
+or a `name: T` line naming no parameter, does not opt a file in.
 
 A line it cannot read contributes nothing and is reported as
 `plugin.rbs-inline.source-rbs-annotation-not-honoured`, naming the line:

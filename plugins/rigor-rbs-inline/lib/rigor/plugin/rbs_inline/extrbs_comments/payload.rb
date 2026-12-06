@@ -6,14 +6,14 @@ module Rigor
       module ExtrbsComments
         # What an `@extrbs` type position holds, decided once per payload:
         #
-        # - `:plain` — plain RBS whose every type name resolves where the member is declared ({NameScope}), and not
-        #   a Rigor refinement spelled like one. `@extrbs order: :asc | :desc` is valid (WD1) and is declared exactly
+        # - `:plain` — plain RBS whose every alias and interface name resolves where the member is declared
+        #   ({NameScope}; class names are RBS's to resolve), and not a Rigor refinement spelled like one. `@extrbs order: :asc | :desc` is valid (WD1) and is declared exactly
         #   as `@rbs order: :asc | :desc` would declare it, so RBS resolves its names.
         # - `:refined` — the `rigor:v1:` payload grammar reads it (`non-empty-string`, `Integer[1..10]`,
         #   `int_mask[1, 2]`). It attaches as the `%a{rigor:v1:…}` annotation; its erasure is the RBS type, when
-        #   every name in the erasure resolves.
-        # - `:unknown` — anything else: a name nothing here resolves (`positive_int`, a project alias, a class
-        #   declared in another file), or a payload neither grammar reads. It attaches as the annotation only, and
+        #   every name in the erasure, class names included, resolves.
+        # - `:unknown` — anything else: an alias or interface nothing here resolves (`positive_int`, a project
+        #   alias in `sig/`), or a payload neither grammar reads. `rbs` keeps the RBS reading, when there is one. It attaches as the annotation only, and
         #   the engine resolves it through plugin resolvers and the project's names or reports
         #   `dynamic.rbs-extended.unresolved`, the family a malformed `%a{rigor:v1:…}` already lands in. It never
         #   becomes an RBS type, because a type name RBS cannot resolve fails the whole class's definition build.
@@ -22,7 +22,7 @@ module Rigor
         # plain only when the refinement reading erases to the same RBS type, so `int_mask[1, 2]` (an RBS alias
         # by shape) is a refinement and `Array[String]` is plain.
         module Payload
-          Classified = Data.define(:kind, :refined, :erasure)
+          Classified = Data.define(:kind, :refined, :erasure, :rbs)
 
           module_function
 
@@ -30,12 +30,13 @@ module Rigor
             refined = refinement(payload)
             plain = rbs_type(payload, variables: names.variables)
             if plain && names.resolves?(plain) && (refined.nil? || erasure_of(refined).to_s == plain.to_s)
-              return Classified.new(kind: :plain, refined: nil, erasure: plain)
+              return Classified.new(kind: :plain, refined: nil, erasure: plain, rbs: plain)
             end
-            return Classified.new(kind: :unknown, refined: nil, erasure: nil) if refined.nil?
+            return Classified.new(kind: :unknown, refined: nil, erasure: nil, rbs: plain) if refined.nil?
 
             erasure = erasure_of(refined)
-            Classified.new(kind: :refined, refined: refined, erasure: erasure && names.resolves?(erasure) ? erasure : nil)
+            erasure = nil unless erasure && names.resolves?(erasure, classes: true)
+            Classified.new(kind: :refined, refined: refined, erasure: erasure, rbs: plain)
           end
 
           def erasure_of(refined)

@@ -1,0 +1,75 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+# ADR-141 WD1 — which inline-RBS reader a project resolves to. The built-in reader is not implemented yet
+# (its two switches are false), so the unstubbed selection is the gem exactly as before; the table below
+# drives the resolution with both readers made available so the rules are pinned ahead of the reader.
+RSpec.describe Rigor::InlineRbsReader do
+  def resolve(configured, builtin:, gem:)
+    described_class.resolve(configured, builtin: builtin, gem: gem)
+  end
+
+  describe ".resolve with the built-in reader not the default" do
+    it "resolves an unset reader to the gem when it resolves, and to nothing otherwise" do
+      expect(resolve(nil, builtin: true, gem: true).reader).to eq(:gem)
+      expect(resolve(nil, builtin: true, gem: false).reader).to be_nil
+      expect(resolve(nil, builtin: false, gem: true).reader).to eq(:gem)
+    end
+
+    it "honours an explicit built-in reader only when it is available" do
+      expect(resolve("builtin", builtin: true, gem: true)).to have_attributes(reader: :builtin, error: nil)
+      expect(resolve("builtin", builtin: false, gem: true).error).to match(/"builtin".*not implemented/)
+
+      allow(described_class).to receive(:builtin_implemented?).and_return(true)
+      expect(resolve("builtin", builtin: false, gem: true).error).to match(/"builtin".*needs `rbs` 4\.1\.0/)
+    end
+
+    it "honours an explicit gem reader when it resolves and stands down when it does not" do
+      expect(resolve("rbs-inline", builtin: true, gem: true)).to have_attributes(reader: :gem, error: nil)
+      expect(resolve("rbs-inline", builtin: true, gem: false)).to have_attributes(reader: nil, error: nil)
+    end
+
+    it "rejects a value that names no reader" do
+      expect(resolve("steep", builtin: true, gem: true).error).to include('"builtin", "rbs-inline"', '"steep"')
+    end
+  end
+
+  describe ".resolve once the built-in reader is the default" do
+    before { allow(described_class).to receive(:builtin_default?).and_return(true) }
+
+    it "prefers the built-in reader, falls back to the gem, and then to nothing" do
+      expect(resolve(nil, builtin: true, gem: true).reader).to eq(:builtin)
+      expect(resolve(nil, builtin: false, gem: true).reader).to eq(:gem)
+      expect(resolve(nil, builtin: false, gem: false).reader).to be_nil
+    end
+
+    it "keeps an explicit gem reader even though the built-in one is available" do
+      expect(resolve("rbs-inline", builtin: true, gem: true).reader).to eq(:gem)
+    end
+  end
+
+  describe ".builtin_available?" do
+    before { allow(described_class).to receive(:builtin_implemented?).and_return(true) }
+
+    it "needs rbs 4.1.0 or newer" do
+      expect(described_class.builtin_available?(rbs_version: "4.0.9")).to be(false)
+      expect(described_class.builtin_available?(rbs_version: "4.1.0")).to be(true)
+      expect(described_class.builtin_available?(rbs_version: "3.10.0")).to be(false)
+    end
+
+    it "is false while the reader is not implemented" do
+      allow(described_class).to receive(:builtin_implemented?).and_return(false)
+
+      expect(described_class.builtin_available?(rbs_version: "4.2.0")).to be(false)
+    end
+  end
+
+  it "answers the auto-wire question from the implicit selection" do
+    allow(described_class).to receive_messages(builtin_available?: false, gem_available?: true)
+    expect(described_class.reader_available?).to be(true)
+
+    allow(described_class).to receive(:gem_available?).and_return(false)
+    expect(described_class.reader_available?).to be(false)
+  end
+end

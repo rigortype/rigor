@@ -115,6 +115,10 @@ block of a rowless or deferred call, `define_method`) is a capture. A capture wh
 borrow keeps the fact. Any other inner use, a modelled mutation included, escapes the outer binding where the
 closure is made and withdraws its grant.
 
+> **Partially superseded by [ADR-138](138-run-points-and-deferred-entry.md) (WD3).** This rule decides the outer
+> binding's grant, and stands. What the closure's body may read at entry is ADR-138's deferred-body entry rule: a
+> content fact on a captured local enters the body at the floor unless frozen, a read-only capture included.
+
 A call no method answers is not a borrow.
 
 ### WD3 — One object-effects table
@@ -301,6 +305,10 @@ splits:
 - its *element half* stays only as nil-suppression: an element read (`first`, `last`, `pop`, `shift`, a guarded
   key) answers its non-nil type with ADR-101's optimistic mark, and no certainty judgment (the always-truthy rule,
   branch and `case` elision, the `==`/`zero?`/`positive?` folds) may rest on it.
+
+> **Partially superseded by [ADR-138](138-run-points-and-deferred-entry.md) (WD1, WD2).** "The next statement that
+> can run unmodelled code" is ADR-138's run point at level `:foreign`, which adds implicit conversions and the
+> code an operand runs to the list above. The split stands.
 
 A key set WD6 keeps is outside this split until D-g is decided (WD6, "What the kept key set contradicts").
 

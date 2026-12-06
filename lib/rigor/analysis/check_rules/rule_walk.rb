@@ -35,8 +35,10 @@ module Rigor
       # as the oracle, compared against this walk by the permanent `rule_walk_equivalence_spec` and, over
       # whole corpora, by `RIGOR_SHADOW_RULE_WALK=1` (see `CheckRules.run_node_collectors`).
       module RuleWalk
+        # Issue #3751 — the one list of repeat contexts the flow collectors skip: a `->` lambda body runs on
+        # every `.call` and keeps its captured locals' mutations between calls, exactly as a block body does.
         LOOP_OR_BLOCK_NODE_CLASSES = [
-          Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::BlockNode
+          Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::BlockNode, Prism::LambdaNode
         ].freeze
 
         CLASS_OR_MODULE_NODE_CLASSES = [Prism::ClassNode, Prism::ModuleNode].freeze

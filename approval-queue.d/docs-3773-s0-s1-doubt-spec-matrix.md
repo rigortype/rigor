@@ -17,9 +17,9 @@ under the engine, which is the shape H-F0 (#3554, PR #3586) gives a convention f
 
 ## Options and trade-offs
 
-- **How a cell is decided.** (a) Hand-written expectations per cell: 1,764 judgments nobody can re-derive. (b)
+- **How a cell is decided.** (a) Hand-written expectations per cell: 2,289 judgments nobody can re-derive. (b)
   Compute each cell from three runs: the engine on the carrier, the engine on a declared control of the same type,
-  and CRuby on a real miss. Taken. It costs six engine runs and three Ruby runs (about 8 s), and it gives five
+  and CRuby on a real miss. Taken. It costs six engine runs and three Ruby runs (about 10 s), and it gives five
   states: held, leak, proof (concludes, and the miss agrees or raises), over-declined, and blind (the control
   concludes nothing either).
 - **Where the pins live.** (a) An H-F0 oracle-row file. Its three states have no place for blind, and it would hold

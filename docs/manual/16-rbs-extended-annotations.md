@@ -65,12 +65,71 @@ inline annotations by default when it is
 ([ADR-93](../adr/93-default-rbs-inline-ingestion.md)). `# rigor:`
 comments remain suppression-only.
 
-A dedicated `# @extrbs` comment for what RBS cannot spell is
-accepted in [ADR-112](../adr/112-extrbs-comment-channel.md) but
-not implemented yet ([#1073](https://github.com/rigortype/rigor/issues/1073)).
-Until it ships, the `%a{}` forms above are the inline route. A type
-plain RBS can spell, such as `:asc | :desc`, belongs in `# @rbs` or
-`#:` either way.
+### The `@extrbs` comment: what RBS cannot spell, stated once
+
+The `%a{}` forms make you state a type twice: the plain RBS type,
+then the refinement in the annotation. A `# @extrbs` comment states
+it once ([ADR-112](../adr/112-extrbs-comment-channel.md)):
+
+```rb
+class Reader
+  # @extrbs return: non-empty-string
+  def read_name = "x"
+
+  # @extrbs limit: Integer[1..100]
+  # @rbs return: Array[String]
+  def first(limit) = []
+
+  # @extrbs (non-empty-string id, ?Integer[1..10]) -> positive-int
+  def lookup(id, depth = 1) = 1
+
+  # @extrbs %a{pure}
+  def size = 0
+end
+```
+
+An `@extrbs` line takes the forms an `@rbs` line takes: `name: T`,
+`return: T`, a method type `(T) -> U`, and `%a{…}`. A type in it may
+use the refinement vocabulary of the `%a{rigor:v1:…}` payload
+(`non-empty-string`, `Integer[1..10]`, `positive-int`, …). Each line
+means exactly what the matching annotation means on the member:
+`# @extrbs return: T` is `%a{rigor:v1:return: T}`, and
+`# @extrbs name: T` is `%a{rigor:v1:param: name is T}`. A method type
+is read slot by slot against the `def`'s own parameters: positionals
+by position, keywords by name.
+
+- **No magic comment.** Rigor reads `@extrbs` without
+  `# rbs_inline: enabled`; a file whose only annotation is an
+  `@extrbs` line is read too. Other tools see an ordinary comment.
+- **On its own, or beside `@rbs` / `#:`.** With nothing else for the
+  method, Rigor derives the plain type (`String` for
+  `non-empty-string`). With an `@rbs` or `#:` line beside it, that
+  line still binds and the `@extrbs` type narrows it. Until the
+  consistency check of [#1075](https://github.com/rigortype/rigor/issues/1075)
+  lands, the `@extrbs` type is the one used; a refinement proven
+  disjoint from its neighbour is still reported as
+  `rbs.contradicting-signature`.
+- **Placement.** Write the `@extrbs` lines first in the comment
+  block, spelled `# @extrbs` with one space. A line indented
+  further (`#  @extrbs`) under an `# @rbs` line is read by rbs-inline
+  as a continuation of that annotation, so Rigor does not read it and
+  reports it.
+- **Plain RBS belongs in `@rbs` / `#:`.** Steep and Sorbet read those
+  and do not read `@extrbs`. An `@extrbs` holding plain RBS
+  (`# @extrbs order: :asc | :desc`) still works and draws no
+  diagnostic, but only Rigor sees it.
+
+A line Rigor cannot read is never turned into a type. It is reported
+as [`plugin.rbs-inline.source-rbs-annotation-not-honoured`](plugins/rigor-rbs-inline.md#extrbs-lines)
+at `:info`: a misplaced or mis-spaced line, a name that is not a
+parameter of the method, a method type with a splat, a block or an
+overload, a second line for the same slot, and an `@extrbs` line that
+is not above a `def`. A type that names an unknown refinement reaches
+the engine as the annotation and is reported there as
+`dynamic.rbs-extended.unresolved`, as a misspelled `%a{rigor:v1:…}`
+is. The forms `Array[non-empty-string]` and `non-empty-string?` wait
+on the widened payload grammar
+([#1074](https://github.com/rigortype/rigor/issues/1074)).
 
 This page is the *operational* reference — the directives you can
 write and their syntax. For the normative rules (conflict

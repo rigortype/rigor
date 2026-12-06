@@ -9,7 +9,7 @@ module Rigor
     # Read-only documentation coverage against the contracts retained by this lens run.
     class Claims
       REASONS = %w[no_such_declaration unsupported_declaration declaration_mismatch unsupported_subject
-                   no_authored_contract unsupported_contract_source extrbs_contract refined_contract
+                   no_authored_contract unsupported_contract_source refined_contract
                    unsupported_overloads no_such_parameter unsupported_parameter_kind unmatched_parameter
                    unsupported_grammar_feature unresolved_name ambiguous_name dynamic_type unsupported_type
                    unproven].freeze
@@ -76,7 +76,7 @@ module Rigor
 
         raw = @run.raw_contracts[member.values_at("owner", "scope", "name")]
         overloads = member.fetch("overloads")
-        reasons = member_reasons(site, member) + [grammar_reason].compact
+        reasons = member_reasons(member) + [grammar_reason].compact
         slot, index, subject_reason = subject(tag, site, overloads.one? ? overloads.first : nil)
         reasons << subject_reason if subject_reason
         if slot
@@ -96,14 +96,11 @@ module Rigor
         contract_type(raw.types.first.type, tag, index) if raw&.types&.one?
       end
 
-      def member_reasons(site, member)
+      def member_reasons(member)
         reasons = []
         overloads = member.fetch("overloads")
         reasons << "no_authored_contract" if member["basis"] != "contract"
         reasons << "unsupported_overloads" unless overloads.one? && overloads.first["params"]
-        reasons << "extrbs_contract" if site.contract_comments.any? do |comment|
-          comment.location.slice.match?(/\A#\s*@extrbs\b/)
-        end
         reasons
       end
 

@@ -192,7 +192,6 @@ The lens document carries the answer as its `claims` field:
 | `unsupported_subject` | The tag is not `@param` or `@return`, or a `@param` has no `subject`. |
 | `no_authored_contract` | The slot has no `sig` or `inline` contract: the member's `basis` is not `contract`, the slot is inferred (an `inferred-return` member's return), or the slot reads `unavailable`. |
 | `unsupported_contract_source` | The contract slot's provenance is `library` or `plugin:<id>`. |
-| `extrbs_contract` | The site carries an `@extrbs` contract comment. Rigor does not read `@extrbs` yet ([#1073](https://github.com/rigortype/rigor/issues/1073)), so the contract it holds may be an erasure of the authored one. |
 | `refined_contract` | The contract slot carries an authored `%a{rigor:v1:…}` refinement. Its erasure is wider than the contract, so it proves nothing for a parameter; revision 1 reads neither direction through an erasure. |
 | `unsupported_overloads` | The contract has more than one overload, or a forwarding parameter list (`params` is `null`). |
 | `no_such_parameter` | No parameter of the site is named `subject`. |

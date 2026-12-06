@@ -5,7 +5,7 @@
   "files": [
     {
       "path": "lib/formatter.rb",
-      "digest": "xxh3-64:3cfd601726f2f5fd"
+      "digest": "xxh3-64:3a6bd584bc839ac1"
     },
     {
       "path": "lib/library.rb",
@@ -13,7 +13,7 @@
     },
     {
       "path": "lib/inline.rb",
-      "digest": "xxh3-64:3a740969a17bee4d"
+      "digest": "xxh3-64:66520df2fd2d4116"
     },
     {
       "path": "lib/broken.rb",
@@ -1438,15 +1438,15 @@
     },
     {
       "id": "extended-contract",
-      "file": "lib/formatter.rb",
+      "file": "lib/inline.rb",
       "declaration": {
         "kind": "method",
         "owner": "Formatter",
         "scope": "instance",
-        "name": "extended",
+        "name": "extended_inline",
         "span": {
-          "start_offset": 520,
-          "end_offset": 537
+          "start_offset": 153,
+          "end_offset": 178
         }
       },
       "tag": {

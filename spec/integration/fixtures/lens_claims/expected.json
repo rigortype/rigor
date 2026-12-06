@@ -43,7 +43,7 @@
       "path": "lib/formatter.rb",
       "status": "ok",
       "reason": null,
-      "digest": "xxh3-64:3cfd601726f2f5fd",
+      "digest": "xxh3-64:3a6bd584bc839ac1",
       "complete": false,
       "omissions": [
         {
@@ -83,7 +83,7 @@
             "end_offset": 730
           },
           "contract_span": null,
-          "anchor": "1:8400",
+          "anchor": "1:f008",
           "visibility": null,
           "contract": null,
           "params": null,
@@ -761,15 +761,8 @@
             "start_offset": 520,
             "end_offset": 537
           },
-          "contract_span": {
-            "start_line": 17,
-            "start_column": 2,
-            "end_line": 17,
-            "end_column": 34,
-            "start_offset": 485,
-            "end_offset": 517
-          },
-          "anchor": "17:5a63",
+          "contract_span": null,
+          "anchor": "18:a318",
           "visibility": "public",
           "contract": null,
           "params": [],
@@ -1509,7 +1502,7 @@
       "inputs": [
         {
           "path": "lib/inline.rb",
-          "digest": "xxh3-64:3a740969a17bee4d"
+          "digest": "xxh3-64:66520df2fd2d4116"
         }
       ]
     },
@@ -1603,12 +1596,12 @@
       "path": "lib/inline.rb",
       "status": "ok",
       "reason": null,
-      "digest": "xxh3-64:3a740969a17bee4d",
+      "digest": "xxh3-64:66520df2fd2d4116",
       "complete": true,
       "omissions": [],
       "sites": [
         {
-          "key": "lib/inline.rb:0-119:0",
+          "key": "lib/inline.rb:0-182:0",
           "kind": "class",
           "name": "Formatter",
           "owner": null,
@@ -1621,13 +1614,13 @@
           "span": {
             "start_line": 1,
             "start_column": 0,
-            "end_line": 6,
+            "end_line": 8,
             "end_column": 3,
             "start_offset": 0,
-            "end_offset": 119
+            "end_offset": 182
           },
           "contract_span": null,
-          "anchor": "1:d16e",
+          "anchor": "1:7ee7",
           "visibility": null,
           "contract": null,
           "params": null,
@@ -1729,13 +1722,57 @@
           },
           "value": null,
           "alias_of": null
+        },
+        {
+          "key": "lib/inline.rb:153-178:0",
+          "kind": "method",
+          "name": "extended_inline",
+          "owner": "Formatter",
+          "scope": "instance",
+          "attribute": null,
+          "members": [
+            "extended_inline"
+          ],
+          "module_function": false,
+          "builder": null,
+          "ordinal": 0,
+          "span": {
+            "start_line": 7,
+            "start_column": 2,
+            "end_line": 7,
+            "end_column": 27,
+            "start_offset": 153,
+            "end_offset": 178
+          },
+          "contract_span": {
+            "start_line": 6,
+            "start_column": 2,
+            "end_line": 6,
+            "end_column": 34,
+            "start_offset": 118,
+            "end_offset": 150
+          },
+          "anchor": "6:88e7",
+          "visibility": "public",
+          "contract": "inline",
+          "params": [],
+          "block": null,
+          "body_return": {
+            "state": "typed",
+            "type": "\"x\"",
+            "provenance": "inferred",
+            "path": null,
+            "from_site": null
+          },
+          "value": null,
+          "alias_of": null
         }
       ],
       "diagnostics": [],
       "inputs": [
         {
           "path": "lib/formatter.rb",
-          "digest": "xxh3-64:3cfd601726f2f5fd"
+          "digest": "xxh3-64:3a6bd584bc839ac1"
         }
       ]
     },
@@ -1957,6 +1994,32 @@
             "type": "::String",
             "provenance": "sig",
             "path": "sig/contracts.rbs",
+            "from_site": null
+          }
+        }
+      ]
+    },
+    {
+      "owner": "Formatter",
+      "scope": "instance",
+      "name": "extended_inline",
+      "kind": "method",
+      "visibility": "public",
+      "sites": [
+        "lib/inline.rb:153-178:0"
+      ],
+      "also_defined_at": [],
+      "basis": "contract",
+      "overloads": [
+        {
+          "rbs": "%a{rigor:v1:return: non-empty-string} () -> ::String",
+          "params": [],
+          "block": null,
+          "return": {
+            "state": "typed",
+            "type": "::String",
+            "provenance": "inline",
+            "path": null,
             "from_site": null
           }
         }
@@ -2888,7 +2951,7 @@
   "claims": {
     "schema": "lens-claims/v0",
     "revision": 1,
-    "request_digest": "xxh3-64:5af76ef8e9e6ac7a",
+    "request_digest": "xxh3-64:3dd1fa34975d1a97",
     "grammar": "rbs",
     "capabilities": [
       "return",
@@ -4419,22 +4482,22 @@
       {
         "id": "extended-contract",
         "verdict": "unknown",
-        "reason": "extrbs_contract",
+        "reason": "refined_contract",
         "relation": "documentation_coverage",
         "direction": "contract_within_claim",
-        "site": "lib/formatter.rb:520-537:0",
+        "site": "lib/inline.rb:153-178:0",
         "member": {
           "owner": "Formatter",
           "scope": "instance",
-          "name": "extended"
+          "name": "extended_inline"
         },
         "slot": {
           "kind": "return"
         },
         "contract": {
           "type": "::String",
-          "provenance": "sig",
-          "path": "sig/contracts.rbs"
+          "provenance": "inline",
+          "path": null
         },
         "evidence": []
       },

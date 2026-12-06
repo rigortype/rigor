@@ -52,7 +52,7 @@ RSpec.describe "rigor lens documentation claims conformance" do
     unknown_reasons = actual.values.filter_map { |verdict, reason| reason if verdict == "unknown" }
     expect(unknown_reasons.uniq).to match_array(
       %w[no_such_declaration unsupported_declaration declaration_mismatch unsupported_subject
-         no_authored_contract unsupported_contract_source extrbs_contract refined_contract
+         no_authored_contract unsupported_contract_source refined_contract
          unsupported_overloads no_such_parameter unsupported_parameter_kind unmatched_parameter
          unsupported_grammar_feature unresolved_name ambiguous_name dynamic_type unsupported_type unproven]
     )

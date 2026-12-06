@@ -96,8 +96,14 @@ module Rigor
         EMPTY_TYPE_VARS = {}.freeze
 
         # What a call site knows beside the two types: the loader, the receiver substitution, and (from S2) a
-        # reader of source-defined members, `source_definers.call(class_name, member) -> bool`. Every argument is
-        # positional and may be nil but the loader; `type_vars` maps a class variable's Symbol to a Rigor type.
+        # reader of source-defined members. Every argument is positional and may be nil but the loader;
+        # `type_vars` maps a class variable's Symbol to a Rigor type.
+        #
+        # The reader's contract: `source_definers.call(name, member)` answers true when the project's source
+        # defines `member` on the class or module `name`, or on any class the source declares below `name` (a source
+        # subclass the RBS does not show). The interface row asks it for every RBS ancestor of the argument's class,
+        # modules included. Since {RbsLoader#descendants_within} reads the RBS alone, a `:none` proof for an
+        # argument that is not a `Constant` needs the reader: with no reader it answers `:unknown`.
         class Context
           attr_reader :loader, :self_type, :instance_type, :type_vars, :source_definers
 
@@ -214,12 +220,30 @@ module Rigor
         end
 
         # The class row of an instance parameter named `param_name`. A class object reads as an exact instance of
-        # `Class`; a module object answers `:unknown`, since it is an instance of `Module` and not of `Class`.
+        # `Class` only when the loader knows its name as a class; a module object, or a name the RBS does not
+        # declare as a class (a source-only module), answers `:unknown`.
         def instance_class_row(param_name, argument, context)
           return class_row(param_name, argument.name, argument.exact, context) unless argument.class_object
-          return :unknown if context.loader.rbs_module?(argument.name)
+          return :unknown unless known_class?(argument.name, context.loader)
 
           class_row(param_name, "Class", true, context)
+        end
+
+        # Two class objects. `singleton(C)` takes a class object whose singleton class is C's or below it. Included
+        # modules are not in a singleton ancestry, so when either name is not a declared class only equal names
+        # are decided.
+        def singleton_class_row(param_name, arg_name, context)
+          param_name = param_name.to_s.delete_prefix("::")
+          loader = context.loader
+          unless known_class?(param_name, loader) && known_class?(arg_name, loader)
+            return param_name == arg_name ? :all : :unknown
+          end
+
+          class_row(param_name, arg_name, false, context)
+        end
+
+        def known_class?(name, loader)
+          loader.class_known?(name) && !loader.rbs_module?(name) && !loader.synthesized_type_names.include?(name)
         end
 
         # An instance argument against a `singleton(C)` parameter: a `Constant` is never a class object.
@@ -249,7 +273,7 @@ module Rigor
           end
           return instance_against_singleton(argument, context) unless argument.class_object
 
-          class_row(param_name, argument.name, false, context)
+          singleton_class_row(param_name, argument.name, context)
         end
 
         def literal_row(literal, argument, context)
@@ -259,7 +283,15 @@ module Rigor
           end
 
           row = instance_class_row(literal.class.name, argument, context)
-          row == :all ? :part : row
+          return row unless row == :all
+
+          # A refinement (`IntegerRange`, `Refined`, …) may exclude the literal, and its class row cannot say.
+          refinement?(argument.type) ? :unknown : :part
+        end
+
+        def refinement?(type)
+          type.is_a?(Type::IntegerRange) || type.is_a?(Type::FloatRange) || type.is_a?(Type::Refined) ||
+            type.is_a?(Type::Difference)
         end
 
         def interface_row(rbs_type, argument, context)
@@ -271,22 +303,37 @@ module Rigor
           return :unknown if definition.nil?
 
           missing = names.reject { |member| public_member?(definition, member) }
-          return rbs_type.args.empty? ? :all : :unknown if missing.empty?
+          unless missing.empty?
+            return proven_missing?(missing, argument, definition, context) ? :none : :unknown
+          end
+          return :unknown if names.any? { |member| undefined_member?(definition, member) }
 
-          proven_missing?(missing, argument, definition, context) ? :none : :unknown
+          rbs_type.args.empty? ? :all : :unknown
         end
 
+        # A class object carries its own singleton methods, so an argument whose class is `Class` or one of its
+        # ancestors (`Module`, `Object`, `BasicObject`) is never decided by its instance methods.
         def interface_decidable?(argument, loader)
           !argument.class_object &&
-            !loader.synthesized_type_names.include?(argument.name) &&
             !loader.rbs_module?(argument.name) &&
-            loader.core_or_stdlib_class?(argument.name)
+            loader.core_or_stdlib_class?(argument.name) &&
+            loader.class_ordering("Class", argument.name) == :disjoint
+        end
+
+        # RBS spells a method Ruby undefines on a class (`Complex#<`, `Complex#divmod`) as one returning `bot`.
+        def undefined_member?(definition, member)
+          definition.methods[member].method_types.all? do |method_type|
+            method_type.type.return_type.is_a?(::RBS::Types::Bases::Bottom)
+          end
         end
 
         def proven_missing?(missing, argument, definition, context)
           return false if dynamic_responder?(definition, context.loader)
-          return false if missing.any? { |member| context.reopened?(argument.name, member) }
+
+          ancestors = definition.ancestors.ancestors.map { |ancestor| ancestor.name.to_s.delete_prefix("::") }
+          return false if missing.any? { |member| ancestors.any? { |name| context.reopened?(name, member) } }
           return true if argument.exact
+          return false if context.source_definers.nil?
 
           descendants = context.loader.descendants_within(argument.name, DESCENDANT_LIMIT)
           return false if descendants.nil?
@@ -329,15 +376,18 @@ module Rigor
             return bound.nil? ? :all : verdict_at(bound, argument.type, context, type_params, depth)
           end
 
+          # An unbound class variable may carry a class-level bound the context does not hold.
           bound = context.type_vars[rbs_type.name]
-          return :all if bound.nil? || Type::Combinator.untyped?(bound)
+          return :unknown if bound.nil?
+          return :all if Type::Combinator.untyped?(bound)
 
           substituted(bound, argument, context)
         end
 
-        # A parameter that is a Rigor type after the receiver substitution. A gradual one proves nothing.
+        # A parameter that is a Rigor type after the receiver substitution. One with anything gradual inside proves
+        # nothing.
         def substituted(param_type, argument, context)
-          return :unknown if param_type.nil? || param_type.is_a?(Type::Dynamic)
+          return :unknown if param_type.nil? || gradual_inside?(param_type)
 
           name, kind, type_args = RbsDispatch::ReceiverProjection.receiver_descriptor(param_type)
           return carrier_verdict(param_type, argument.type) if name.nil?
@@ -352,7 +402,7 @@ module Rigor
           return instance_class_row(param_name, argument, context) unless param_class_object
           return instance_against_singleton(argument, context) unless argument.class_object
 
-          class_row(param_name, argument.name, false, context)
+          singleton_class_row(param_name, argument.name, context)
         end
 
         def shape_row(rbs_type, argument, context, type_params)
@@ -379,13 +429,16 @@ module Rigor
         end
 
         # True when the parameter holds, at any depth, a node Acceptance cannot prove `:all` through: an interface,
-        # an intersection, a proc, or a bounded method type variable. An unresolved alias counts.
+        # an intersection, a proc, `self`, `instance`, `class`, a bounded method type variable, or a class variable
+        # that is unbound or substituted with anything gradual. An unresolved alias counts.
         def unprovable_inside?(rbs_type, context, type_params, depth)
           return true if depth > ALIAS_DEPTH_LIMIT
 
           case rbs_type
-          when ::RBS::Types::Interface, ::RBS::Types::Intersection, ::RBS::Types::Proc then true
-          when ::RBS::Types::Variable then bounded_type_param?(rbs_type.name, type_params)
+          when ::RBS::Types::Interface, ::RBS::Types::Intersection, ::RBS::Types::Proc, ::RBS::Types::Bases::Self,
+               ::RBS::Types::Bases::Instance, ::RBS::Types::Bases::Class
+            true
+          when ::RBS::Types::Variable then unprovable_variable?(rbs_type.name, context, type_params)
           when ::RBS::Types::Alias
             expanded = context.loader.expand_type_alias(rbs_type)
             expanded.nil? || unprovable_inside?(expanded, context, type_params, depth + 1)
@@ -393,9 +446,12 @@ module Rigor
           end
         end
 
-        def bounded_type_param?(name, type_params)
+        def unprovable_variable?(name, context, type_params)
           type_param = method_type_param(name, type_params)
-          !type_param.nil? && !(type_param.upper_bound_type.nil? && type_param.lower_bound_type.nil?)
+          return !(type_param.upper_bound_type.nil? && type_param.lower_bound_type.nil?) if type_param
+
+          bound = context.type_vars[name]
+          bound.nil? || (!Type::Combinator.untyped?(bound) && gradual_inside?(bound))
         end
 
         def inner_types(rbs_type)
@@ -444,11 +500,12 @@ module Rigor
         end
 
         private_class_method :verdict_at, :alias_row, :leaf, :leaf_row, :class_evidence?, :class_row,
-                             :instance_class_row, :instance_against_singleton, :class_instance_row, :singleton_row,
+                             :instance_class_row, :singleton_class_row, :known_class?, :refinement?,
+                             :undefined_member?, :instance_against_singleton, :class_instance_row, :singleton_row,
                              :literal_row, :interface_row, :interface_decidable?, :proven_missing?, :carries?,
                              :public_member?, :dynamic_responder?, :responder?, :variable_row, :substituted,
                              :substituted_class_row, :shape_row, :method_type_param, :translate,
-                             :unprovable_inside?, :bounded_type_param?, :inner_types, :gradual_inside?,
+                             :unprovable_inside?, :unprovable_variable?, :inner_types, :gradual_inside?,
                              :combine_argument, :param_join, :intersection_join
       end
     end

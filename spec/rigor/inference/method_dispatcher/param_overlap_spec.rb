@@ -10,7 +10,14 @@ require "rigor/inference/method_dispatcher/param_overlap"
 RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
   let(:c) { Rigor::Type::Combinator }
   let(:loader) { ReachTruth.shared_loader }
-  let(:context) { described_class::Context.new(loader, nil, nil, nil, nil) }
+  # A reader for a project with no source, so a `:none` proof on a non-`Constant` argument is reachable.
+  let(:context) { described_class::Context.new(loader, nil, nil, nil, ReachTruth::NO_SOURCE) }
+  let(:no_reader) { described_class::Context.new(loader, nil, nil, nil, nil) }
+
+  def with_vars(vars, self_type: nil)
+    described_class::Context.new(loader, self_type, self_type, vars,
+                                 ReachTruth::NO_SOURCE)
+  end
 
   def verdict(source, arg, ctx = context, type_params = described_class::NO_TYPE_PARAMS)
     rbs_type = source.is_a?(String) ? ReachTruth.param(source) : source
@@ -105,7 +112,9 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
       .to eq(%i[none none none])
   end
 
-  it "row 20 (FP guard): Object is over the descendant limit, and a String is an Object" do
+  it "row 20 (FP guard): a class over the descendant limit is never :none at an interface" do
+    expect(loader.descendants_within("Exception", described_class::DESCENDANT_LIMIT)).to be_nil
+    expect(verdict("_ToStr", nominal("Exception"))).to eq(:unknown)
     expect(verdict("_ToStr", nominal("Object"))).to eq(:unknown)
   end
 
@@ -113,6 +122,25 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
     expect(verdict("_ToStr", nominal("Numeric"))).to eq(:none)
     reopened = described_class::Context.new(loader, nil, nil, nil, ->(_name, _member) { true })
     expect(verdict("_ToStr", nominal("Numeric"), reopened)).to eq(:unknown)
+  end
+
+  it "row 21 (FP guard, review 5): the reader is asked for every RBS ancestor, modules included" do
+    asked = []
+    recording = described_class::Context.new(loader, nil, nil, nil, lambda { |name, member|
+      asked << [name, member]
+      false
+    })
+    expect(verdict("_ToStr", nominal("Numeric"), recording)).to eq(:none)
+    ancestors = loader.instance_definition("Numeric").ancestors.ancestors.map { |a| a.name.to_s.delete_prefix("::") }
+    expect(asked).to match_array(ancestors.map { |name| [name, :to_str] })
+    expect(ancestors).to include("Numeric", "Comparable", "Kernel", "BasicObject")
+    mixin = described_class::Context.new(loader, nil, nil, nil, ->(name, _member) { name == "Comparable" })
+    expect(verdict("_ToStr", nominal("Numeric"), mixin)).to eq(:unknown)
+  end
+
+  it "row 21 (FP guard, review 5): with no reader, only a Constant is proven to lack a member" do
+    expect(verdict("_ToStr", nominal("Numeric"), no_reader)).to eq(:unknown)
+    expect(verdict("_ToStr", const(1), no_reader)).to eq(:none)
   end
 
   it "row 22 (FP guard): a dynamic responder withholds :none" do
@@ -165,10 +193,11 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
     expect(verdict(lower, nominal("Integer"), context, params)).to eq(:unknown)
   end
 
-  it "row 30: a class type variable reads its substitution; unbound, it takes all" do
-    expect(verdict(ReachTruth.param("Elem", variables: [:Elem]), nominal("String"))).to eq(:all)
-    bound = described_class::Context.new(loader, nil, nil, { Elem: nominal("Integer") }, nil)
-    expect(verdict(ReachTruth.param("Elem", variables: [:Elem]), nominal("String"), bound)).to eq(:none)
+  it "row 30: a class type variable reads its substitution; unbound, it is :unknown (review 8)" do
+    elem = ReachTruth.param("Elem", variables: [:Elem])
+    expect(verdict(elem, nominal("String"))).to eq(:unknown)
+    expect(verdict(elem, nominal("String"), with_vars({ Elem: nominal("Integer") }))).to eq(:none)
+    expect(verdict(elem, nominal("String"), with_vars({ Elem: c.untyped }))).to eq(:all)
   end
 
   it "row 31: singleton(C) (predicts singleton_second_arm, #2844)" do
@@ -233,5 +262,87 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
 
   it "bot as a parameter takes none of an argument with a class" do
     expect(verdict("bot", nominal("Integer"))).to eq(:none)
+  end
+
+  describe "review 1 pins" do
+    it "1: a Class or Module argument is never decided at an interface" do
+      %w[_Exception _Reader _ToProc].each { |name| expect(loader.interface_method_names(name)).not_to be_nil, name }
+      %w[Class Module].each do |klass|
+        %w[_Exception _Reader _ToProc string int].each do |source|
+          expect(verdict(source, nominal(klass))).to eq(:unknown), "#{source} at #{klass}"
+        end
+      end
+    end
+
+    it "2: singleton(M) of a module decides only equal names" do
+      expect(verdict("singleton(Comparable)", singleton("Integer"))).to eq(:unknown)
+      expect(verdict("singleton(Integer)", singleton("Comparable"))).to eq(:unknown)
+      expect(verdict("singleton(Comparable)", singleton("Comparable"))).to eq(:all)
+      module_self = with_vars(nil, self_type: singleton("Comparable"))
+      expect(verdict("self", singleton("Integer"), module_self)).to eq(:unknown)
+    end
+
+    it "3: a class object the RBS does not declare as a class is read as no instance" do
+      expect(verdict("Class", singleton("SrcOnlyMod"))).to eq(:unknown)
+      expect(verdict("Object", singleton("SrcOnlyMod"))).to eq(:unknown)
+      expect(verdict("Class", singleton(ReachTruth.ghost_param(loader).name.to_s.delete_prefix("::")))).to eq(:unknown)
+    end
+
+    it "4: self, instance, class and gradual class variables withhold :all at depth" do
+      integer_self = with_vars(nil, self_type: nominal("Integer"))
+      expect(verdict("Array[self]", nominal("Array", [nominal("Integer")]), integer_self)).to eq(:unknown)
+      expect(verdict("Array[instance]", nominal("Array", [nominal("Integer")]), integer_self)).to eq(:unknown)
+      expect(verdict("[self]", c.tuple_of(const(1)), integer_self)).to eq(:unknown)
+      expect(verdict("Array[class]", nominal("Array", [singleton("Integer")]))).to eq(:unknown)
+      array_elem = ReachTruth.param("Array[Elem]", variables: [:Elem])
+      [c.dynamic(nominal("Integer")), c.union(nominal("Integer"), c.dynamic(nominal("String")))].each do |bound|
+        expect(verdict(array_elem, nominal("Array", [nominal("Integer")]), with_vars({ Elem: bound }))).to eq(:unknown)
+      end
+      expect(verdict(array_elem, nominal("Array", [nominal("Integer")]))).to eq(:unknown)
+      gradual_union = with_vars({ Elem: c.union(nominal("Integer"), c.dynamic(nominal("String"))) })
+      expect(verdict(ReachTruth.param("Elem", variables: [:Elem]), nominal("Integer"), gradual_union)).to eq(:unknown)
+    end
+
+    it "6: a tuple parameter with an interface inside is never :all" do
+      expect(verdict("[int]", c.tuple_of(const("a")))).to eq(:unknown)
+    end
+
+    it "6: a private member is missing" do
+      expect(verdict("ReachTruth::_Puts", const(1))).to eq(:none)
+    end
+
+    it "6: a literal takes only a Constant of its own class" do
+      expect(verdict("1", const(1.0))).to eq(:none)
+    end
+
+    it "6: a declared descendant carrying the member withholds :none" do
+      expect(verdict("ReachTruth::_Bit", nominal("Numeric"))).to eq(:unknown)
+      expect(verdict("ReachTruth::_Bit", nominal("Float"))).to eq(:none)
+    end
+
+    it "6: a bounded method variable, an intersection or a proc inside the parameter withholds :all" do
+      bounded, params = ReachTruth.method_param("[X < Numeric] (Array[X]) -> void")
+      expect(verdict(bounded, nominal("Array", [nominal("String")]), context, params)).to eq(:unknown)
+      expect(verdict("Array[Integer & Comparable]", nominal("Array", [nominal("Integer")]))).to eq(:unknown)
+      expect(verdict("Array[^() -> void]", nominal("Array", [nominal("Proc")]))).to eq(:unknown)
+    end
+
+    it "6: a cyclic alias answers :unknown" do
+      expect(verdict("ReachTruth::loop_a", nominal("Integer"))).to eq(:unknown)
+    end
+
+    it "7: a literal at a refinement that may exclude it is :unknown, not :part" do
+      expect(verdict("0", c.integer_range(1, 10))).to eq(:unknown)
+    end
+
+    it "7: precision cost, labelled: a literal at its singleton class is :part though it takes all" do
+      expect(verdict("nil", nominal("NilClass"))).to eq(:part)
+    end
+
+    it "9: a member RBS spells as returning bot is not proven present" do
+      expect(verdict("Comparable::_CompareToZero", nominal("Complex"))).to eq(:unknown)
+      expect(verdict("Time::_Timeout", nominal("Complex"))).to eq(:unknown)
+      expect(verdict("Comparable::_CompareToZero", nominal("Integer"))).to eq(:all)
+    end
   end
 end

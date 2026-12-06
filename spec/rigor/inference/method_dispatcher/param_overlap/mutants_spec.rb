@@ -26,7 +26,7 @@ module ParamOverlapMutants
     { id: "dynamic_leaf_all", rule: "a Dynamic leaf answers :all",
       find: "return :unknown unless class_evidence?(arg)", replace: "return :all unless class_evidence?(arg)" },
     { id: "literal_same_class_all", rule: "a literal's same class answers :all",
-      find: "row == :all ? :part : row", replace: "row" },
+      find: "refinement?(argument.type) ? :unknown : :part", replace: ":all" },
     { id: "interface_any_class", rule: "the interface row drops core_or_stdlib_class?",
       find: /&&\n\s+loader\.core_or_stdlib_class\?\(argument\.name\)/, replace: "" },
     { id: "interface_no_responder_guard", rule: "the interface row drops the dynamic-responder guard",
@@ -56,7 +56,7 @@ module ParamOverlapMutants
 
   # Every verdict the mutants are read on: the G-R matrix, then proof rows it does not reach.
   def verdicts(oracle, loader)
-    context = oracle::Context.new(loader, nil, nil, nil, nil)
+    context = oracle::Context.new(loader, nil, nil, nil, ReachTruth::NO_SOURCE)
     matrix = ReachTruthMatrix::PARAMS.flat_map do |source|
       rbs_type = source == :ghost ? ReachTruth.ghost_param(loader) : ReachTruth.param(source)
       ReachTruthMatrix.arguments.map { |_, type, _, _| oracle.verdict(rbs_type, type, context) }
@@ -66,14 +66,15 @@ module ParamOverlapMutants
 
   def probes(oracle, loader)
     c = Rigor::Type::Combinator
-    context = oracle::Context.new(loader, nil, nil, nil, nil)
+    context = oracle::Context.new(loader, nil, nil, nil, ReachTruth::NO_SOURCE)
     delegating = ReachTruth.loader(libraries: ["delegate"])
     [
       oracle.verdict(ReachTruth.param("Integer"), c.untyped, context),
       oracle.verdict(ReachTruth.param("Array[Integer]"), c.nominal_of("Array", type_args: [c.nominal_of("String")]),
                      context),
+      oracle.verdict(ReachTruth.param("_ToStr"), c.nominal_of("Exception"), context),
       oracle.verdict(ReachTruth.param("_ToInt"), c.nominal_of("SimpleDelegator"),
-                     oracle::Context.new(delegating, nil, nil, nil, nil))
+                     oracle::Context.new(delegating, nil, nil, nil, ReachTruth::NO_SOURCE))
     ]
   end
 end

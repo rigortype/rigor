@@ -26,6 +26,17 @@ module ReachTruth
       class Uses
         def ghost: (Ghost) -> void
       end
+
+      interface _Bit
+        def bit_length: () -> Integer
+      end
+
+      interface _Puts
+        def puts: (*untyped) -> nil
+      end
+
+      type loop_a = loop_b
+      type loop_b = loop_a
     end
   RBS
 
@@ -58,6 +69,9 @@ module ReachTruth
       File.write(File.join(dir, "reach_truth.rbs"), RBS_SOURCE)
     end
   end
+
+  # A source-definition reader for a project with no source: it defines nothing, on any class or its descendants.
+  NO_SOURCE = ->(_name, _member) { false }
 
   # The parameter type `Uses#ghost` declares: a reference to the stubbed name.
   def ghost_param(loader)
@@ -92,7 +106,10 @@ module ReachTruth
   def takes_named?(rbs_type, value, loader)
     case rbs_type
     when RBS::Types::ClassInstance then value.is_a?(ruby_constant(rbs_type.name))
-    when RBS::Types::ClassSingleton then value.is_a?(Module) && value <= ruby_constant(rbs_type.name)
+    # A class object is of type `singleton(C)` when its singleton class is C's or below it; an included module
+    # is not in a singleton ancestry (`Integer <= Comparable`, but `Integer` is no `singleton(Comparable)`).
+    when RBS::Types::ClassSingleton
+      value.is_a?(Module) && value.singleton_class <= ruby_constant(rbs_type.name).singleton_class
     when RBS::Types::Interface
       loader.interface_method_names(rbs_type.name.to_s).all? { |member| value.respond_to?(member) }
     else raise ArgumentError, "no truth for #{rbs_type}"
@@ -118,7 +135,8 @@ module ReachTruthMatrix
   PARAMS = (%w[untyped top bot Integer Float Numeric String Symbol Object Comparable Array[untyped] nil bool 1] +
             ['"a"'] +
             %w[:s int string _ToInt _ToStr Integer? Integer|String ReachTruth::Animal ReachTruth::Dog ReachTruth::Cat
-               ReachTruth::MyNum ReachTruth::Walker singleton(Integer) singleton(ReachTruth::Dog)] +
+               ReachTruth::MyNum ReachTruth::Walker singleton(Integer) singleton(ReachTruth::Dog)
+               singleton(Comparable)] +
             [:ghost]).freeze
 
   # A sample of each class's values. A wide class's samples span its subclasses.
@@ -142,9 +160,9 @@ module ReachTruthMatrix
     "Object" => NARROW.values.flatten(1) + [Object.new, nil, true, Integer, ReachTruth::Dog]
   ).freeze
 
-  # 30 parameters x 27 arguments. Review the clauses of {.undecided?} before moving this: a looser clause turns (b)
+  # 31 parameters x 28 arguments. Review the clauses of {.undecided?} before moving this: a looser clause turns (b)
   # into (a).
-  UNDECIDED = 186
+  UNDECIDED = 243
 
   module_function
 
@@ -155,8 +173,9 @@ module ReachTruthMatrix
     nominals = SAMPLES.map do |name, samples|
       ["Nominal[#{name}]", c.nominal_of(name), samples, [ReachTruth.ruby_constant(name)]]
     end
-    singletons = %w[Integer ReachTruth::Dog].map do |name|
-      ["Singleton[#{name}]", c.singleton_of(name), [ReachTruth.ruby_constant(name)], [Class]]
+    singletons = %w[Integer ReachTruth::Dog Comparable].map do |name|
+      constant = ReachTruth.ruby_constant(name)
+      ["Singleton[#{name}]", c.singleton_of(name), [constant], [constant.class]]
     end
     unions = [%w[Integer Float], %w[Integer String], %w[ReachTruth::Dog ReachTruth::Cat]].map do |names|
       [names.join("|"), c.union(*names.map { |n| c.nominal_of(n) }), names.flat_map { |n| SAMPLES[n] },
@@ -166,7 +185,7 @@ module ReachTruthMatrix
   end
 
   def pairs(loader)
-    context = Rigor::Inference::MethodDispatcher::ParamOverlap::Context.new(loader, nil, nil, nil, nil)
+    context = Rigor::Inference::MethodDispatcher::ParamOverlap::Context.new(loader, nil, nil, nil, ReachTruth::NO_SOURCE)
     PARAMS.flat_map do |source|
       rbs_type = source == :ghost ? ReachTruth.ghost_param(loader) : ReachTruth.param(source)
       arguments.map do |label, type, samples, classes|
@@ -180,7 +199,20 @@ module ReachTruthMatrix
   # The pairs the RBS alone cannot decide, so `:unknown` is the right answer whatever Ruby says.
   def undecided?(pair, loader)
     pair[:param] == :ghost || unread_argument?(pair) || module_not_included?(pair) ||
-      class_object_at_value?(pair) || open_class_at_interface?(pair, loader) || raw_generic_at_parameterised?(pair)
+      class_object_at_value?(pair) || open_class_at_interface?(pair, loader) || raw_generic_at_parameterised?(pair) ||
+      module_object?(pair)
+  end
+
+  # A module object, or a `singleton` of a module: a singleton ancestry holds no included module, so only equal
+  # names are decided, and a module object is read as no instance of anything.
+  def module_object?(pair)
+    rbs_type = pair[:rbs_type]
+    module_param = rbs_type.is_a?(RBS::Types::ClassSingleton) && !ReachTruth.ruby_constant(rbs_type.name).is_a?(Class)
+    module_arg = pair[:type].is_a?(Rigor::Type::Singleton) && pair[:classes] == [Module]
+    return false unless module_param || module_arg
+
+    !(rbs_type.is_a?(RBS::Types::ClassSingleton) && pair[:type].is_a?(Rigor::Type::Singleton) &&
+      rbs_type.name.to_s.delete_prefix("::") == pair[:type].class_name)
   end
 
   # `IntegerRange` (no class), or a module `Nominal`.

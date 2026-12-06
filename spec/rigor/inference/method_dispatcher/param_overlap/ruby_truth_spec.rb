@@ -12,8 +12,8 @@ RSpec.describe "ParamOverlap against Ruby values" do
   let(:pairs) { ReachTruthMatrix.pairs(loader) }
 
   it "covers the product it claims" do
-    expect(ReachTruthMatrix.arguments.size).to eq(27)
-    expect(pairs.size).to eq(ReachTruthMatrix::PARAMS.size * 27)
+    expect(ReachTruthMatrix.arguments.size).to eq(28)
+    expect(pairs.size).to eq(ReachTruthMatrix::PARAMS.size * 28)
   end
 
   it "(a) never proves what a sample refutes" do

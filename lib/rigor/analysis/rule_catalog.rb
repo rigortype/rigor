@@ -417,8 +417,8 @@ module Rigor
             "`Dynamic`, preserving the gradual guarantee) or already `Bot` (dead code, not a clause error).",
             "A `when` condition is not a class / module constant — `when nil`, ranges, regexps, and " \
             "arbitrary expressions are out of the WD1 scope.",
-            "The clause sits inside a `WhileNode` / `UntilNode` / `ForNode` / `BlockNode` / `LambdaNode` (mutation tracking " \
-            "through those is incomplete), or its body is empty (no useful location)."
+            "The clause sits inside a `WhileNode` / `UntilNode` / `ForNode` / `BlockNode` / " \
+            "`LambdaNode` (mutation tracking through those is incomplete), or its body is empty (no useful location)."
           ],
           suppression: "`# rigor:disable unreachable-clause` on the dead-clause body line.",
           severity_authored: :warning,

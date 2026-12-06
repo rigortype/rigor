@@ -83,26 +83,40 @@ It is `GuardRebinding`'s predicate extracted, with three changes:
    `rescue` match (`===`), `defined?(recv.m)` (`respond_to?`, `respond_to_missing?`), and the compound writes
    and `for` loop `GuardRebinding` reads already. Ruby probes `respond_to?` before `to_a`, `to_hash`, `to_ary`,
    `deconstruct` and `deconstruct_keys`, so each of those desugars to the probe as well.
-3. **Operand closure.** A core method on a core receiver is `:core` only when the receiver, every argument and
-   every element type is *closed*. Any other operand makes the call `:foreign`. A type is closed when it is:
+3. **Operand closure.** `GuardRebinding`'s reading of a call's receiver stands. A core or standard-library
+   method on a core or standard-library receiver that the project neither subclasses nor redefines is not foreign
+   by its receiver: `$sep.strip`, `$stdout.rewind`, `File.read(path)`, and a call on a core class object such as
+   `Array.new` or `File.open`. What this ADR adds is the operands. Such a call is `:core` only when every
+   argument, and every element of a container among the receiver and the arguments, is *closed*; any other
+   operand makes it `:foreign`. The closed list below bounds the operands whose methods core code may call back.
+   It does not bound the receivers a core call may have, so `return unless $out; $out.rewind; $out.puts "x"`
+   keeps `$out` narrowed.
+
+   A type is closed when it is:
    - a literal of a core value class; or
    - a nominal of a core value class the project neither subclasses nor redefines; or
-   - a container of closed types.
+   - a container of closed types; or
+   - the class object of a core or standard-library class the project does not redefine (`x.is_a?(String)`,
+     `Array.new(3, Integer)`).
 
-   A *core value class* is one of `Integer`, `Float`, `Rational`, `Complex`, `String`, `Symbol`, `NilClass`,
-   `TrueClass`, `FalseClass`, and the containers `Array`, `Hash`, `Set` and `Range`. The list is a constant of
-   the predicate (R3). A class whose instances hold code is never closed: `Proc`, `Method`, `Enumerator` and the
-   rest of `GuardRebinding::CODE_OBJECT_CLASSES`.
+   A *core value class* is one of `Integer`, `Float`, `Rational`, `Complex`, `String`, `Symbol`, `Regexp`,
+   `NilClass`, `TrueClass`, `FalseClass`, and the containers `Array`, `Hash`, `Set` and `Range`. The list is a
+   constant of the predicate (R3). A class whose instances hold code is never closed: `Proc`, `Method`,
+   `Enumerator` and the rest of `GuardRebinding::CODE_OBJECT_CLASSES`.
 
-   The project *redefines* a class when it defines a callback selector on the class or anywhere in its ancestry:
-   an included or prepended module, `Comparable`, `Enumerable`, `Object`, `Kernel` and `BasicObject` included, by
-   any definer route `UnmodelledUse.project_definer?` reads (`lib/rigor/inference/unmodelled_use.rb`). The
-   callback selectors are the ones core code calls on an operand without the program spelling them: `to_s`,
-   `to_str`, `to_a`, `to_ary`, `to_hash`, `to_proc`, `to_int`, `to_sym`, `inspect`, `==`, `!=`, `===`, `eql?`,
-   `hash`, `<=>`, `coerce`, `each`, `call`, `!`, `respond_to?`, `respond_to_missing?`, `method_missing`,
-   `deconstruct` and `deconstruct_keys`. A project `Object#==` or `Kernel#===` therefore opens every class, and
-   `a, b = 1`, `[*1]`, `puts 1` and `case 1 when nil` are `:foreign` in that project. The list is one constant, so
-   the rule still needs no knowledge of which core method calls which selector.
+   The project *redefines* a class when, by any definer route `UnmodelledUse.project_definer?` reads
+   (`lib/rigor/inference/unmodelled_use.rb`), it defines on the class or anywhere in its ancestry (an included or
+   prepended module, `Comparable`, `Enumerable`, `Object`, `Kernel` and `BasicObject` included):
+   - any method that core already defines there; or
+   - a conversion or hook selector that core calls when it is present: `to_str`, `to_ary`, `to_a`, `to_hash`,
+     `to_proc`, `coerce`, `deconstruct`, `deconstruct_keys`, `respond_to_missing?`, `method_missing`.
+
+   The first clause is what makes the rule independent of which selector core code calls back. That set cannot
+   be listed: `%w[a b].sum("")` calls `String#+`, `3.times {}` calls `Integer#<` and `succ`, `[1].dup` calls
+   `initialize_dup`, `{ 1 => 1 }[1.0]` calls `Hash#default`. Every one of them is a method core defines, so a
+   project definition of it opens the class. A project `Object#==` or `Kernel#===` opens every class, and
+   `a, b = 1`, `[*1]`, `puts 1` and `case 1 when nil` are `:foreign` in that project. A project method under a
+   name core does not define and does not call (`Object#try`) redefines nothing.
 
    A value the frame saw receive a singleton method or an `extend` (`def xs.==`, `xs.extend(M)`) is not closed,
    by the per-object routes of ADR-135 I7. One that received it out of the frame's sight is a limit (§ Limits).

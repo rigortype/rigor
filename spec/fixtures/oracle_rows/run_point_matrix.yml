@@ -1,4 +1,4 @@
-# ADR-138 slice R0 (#3779): the run-point matrix, pinned at the engine's answers on 05eb80c7a. Each row is a correct
+# ADR-138 slice R0 (#3779): the run-point matrix, pinned at the engine's answers on 95a6d6f96. Each row is a correct
 # Ruby program in which project code runs at a point the analysis may read as inert: a conversion a statement does
 # not spell, a closure body that runs later, a block a core method keeps. spec/integration/run_point_matrix_spec.rb
 # runs every program under CRuby and under the engine and holds each pinned state; the states are H-F0's (#3554,
@@ -28,13 +28,15 @@
 #               `MATRIX_RAISED <class>`.
 #   dumps       what each `dump_type` answers, in order. Every silent row dumps the carrier it is about, so a
 #               carrier the engine holds gradually computes `withheld` and cannot be pinned `sound`.
+#   body_line   the one exemption: a silent row whose carrier is a Proc, which no dump can compare. It names the
+#               program line of the closure body, which Ruby must have run and no closure may open on.
 #   program     correct Ruby: CRuby runs it to the end.
 #
 # Not rows: ADR-138 § Limits are axioms. An instance variable's binding narrowing across a call on a foreign
 # receiver (`return unless @io; other.poke(self); @io`) stays narrowed by design, and a union restore there measured
 # as false positives; threads, signals and hooks are not read. #3124 is a slot and belongs to 135-M0's rows.
 harness: run-point-matrix
-required_sources: [3755, 3752, 3751, 3759, 1282, 3779]
+required_sources: [3755, 3752, 3759, 1282, 3779]
 classes: [local-content, ivar-content, global-binding, constant-binding, ivar-binding, captured-binding,
   captured-content, block-timing]
 preludes:
@@ -1053,8 +1055,7 @@ rows:
     from: [3751]
     class: captured-content
     route: "a lambda literal that empties its capture, called twice"
-    state: stale(#3751)
-    fires: ["flow.always-truthy-condition@3"]
+    state: sound
     dumps: ["non-negative-int"]
     program: |
       def probe
@@ -1433,7 +1434,7 @@ rows:
         def to_s = (poke; "x")
         def poke = Object.const_set(:SEP, nil)
       end
-      SEP = ENV["PATH"]
+      SEP = "s".dup.then { |s| s.empty? ? nil : s }
       def probe(o)
         return unless SEP
         o.poke
@@ -1453,7 +1454,7 @@ rows:
         def to_s = (poke; "x")
         def poke = Object.const_set(:SEP, nil)
       end
-      SEP = ENV["PATH"]
+      SEP = "s".dup.then { |s| s.empty? ? nil : s }
       def probe(o)
         return unless SEP
         puts o
@@ -1538,3 +1539,39 @@ rows:
         dump_type(xs.size)
       end
       probe(2)
+
+  # --- Quiet guards: shapes a slice must keep silent. ---
+  - id: ib-lambda-read-stays-quiet
+    from: [3779]
+    class: ivar-binding
+    route: "a lambda literal that dereferences the guarded variable, called at once"
+    state: sound
+    dumps: ["\"n\""]
+    program: |
+      class Named
+        def initialize = @name = nil
+        def name! = (@name = "n"; self)
+        def shout
+          return unless @name
+          lambda do
+            v = @name
+            dump_type(v)
+            @name.upcase
+          end
+        end
+      end
+      p Named.new.name!.shout&.call
+  - id: cb-recursive-lambda
+    from: [3779]
+    class: captured-binding
+    route: "a lambda body calls the local that holds the lambda"
+    state: sound
+    body_line: 3
+    program: |
+      def probe(n)
+        fib = lambda do |k|
+          k < 2 ? k : fib.(k - 1) + fib.(k - 2)
+        end
+        fib.(n)
+      end
+      p probe(5)

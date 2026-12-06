@@ -41,7 +41,6 @@ open_issues:
   3351: "Known limitation: the non-empty-array fact can be stale after a mutation through an unlinked alias"
   3630: "Unique-borrow floor: two call results, a callee default alias and a constant holder keep the argument precise"
   3646: "MUT floor (ADR-135 option 1b): key-set folds stay after a callee adds or removes a hash key"
-  3751: A -> lambda body folds predicates from capture-time facts
   3752: Enumerator::Lazy map/select blocks are treated as non-escaping
   3755: "Implicit argument conversions (*o, **o, &o, \"#{o}\") run project code the mutation floor misses"
   3759: A proc/lambda body reads a captured local at creation time, ignoring later reassignments

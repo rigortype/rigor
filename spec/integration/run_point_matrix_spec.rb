@@ -55,13 +55,22 @@ RSpec.describe "the run-point matrix (ADR-138 R0)", type: :runner do
     # A silent row's state rests on its dumps alone, so it dumps the carrier it is about, with no exemption: a
     # row whose carrier is gradual (an untyped parameter, where no guard fact exists) then computes `withheld`, and
     # cannot be pinned `sound` on an answer no engine could get wrong.
+    #
+    # The one exemption is a silent row whose carrier is a Proc, which no dump can compare: it names the line of the
+    # closure body (`body_line`), Ruby must have run that line, and no closure may open on it.
     it "dumps the carrier of every silent row" do
-      expect(rows.reject { |row| row.key?("fires") || row.key?("dumps") }.map { |row| row["row"] }).to eq([])
+      blind = rows.reject { |row| row.key?("fires") || row.key?("dumps") }
+      expect(blind.map { |row| row["row"] }).to eq(["cb-recursive-lambda"])
+      blind.each do |row|
+        line = MutSoundnessMatrix::HEADER.lines.size + row.fetch("prelude_lines") + row.fetch("body_line")
+        expect(witness(row)[:coverage].fetch("lines")[line - 1].to_i).to be_positive, explain(row)
+        expect(closure_opens_on?(program_of(row), line)).to be(false)
+      end
     end
 
     it "pins no silent row sound on a gradual answer" do
       silent = rows.select { |row| row["parsed_state"].kind == :sound && !row.key?("fires") }
-      gradual = silent.select { |row| row.fetch("dumps").any? { |answer| DescribedTypeAdmission.gradual?(answer) } }
+      gradual = silent.select { |row| Array(row["dumps"]).any? { |answer| DescribedTypeAdmission.gradual?(answer) } }
       expect(gradual.map { |row| row["row"] }).to eq([])
     end
 

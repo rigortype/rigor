@@ -24,7 +24,8 @@ On normalisation:
 
 - The parameter list of a `rigor:v1:inferred-signature` member is folded away, because the engine reads
   that member's arity from the `def` (`Source::ParameterEnvelope`).
-- `builtin_notice`'s subset admits a skeleton where the gem has a type, only at the same visibility.
+- `builtin_notice`'s subset admits a skeleton where the gem has a type, only at the same visibility and
+  with every provenance marker the gem carries.
 - It admits fewer member annotations (`%a{pure}`, an `@extrbs` refinement), never a missing
   `rigor:v1:inferred-return` or `rigor:v1:inferred-signature`: a member without one would claim a type
   the gem says was defaulted.

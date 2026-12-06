@@ -139,7 +139,7 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       expect(notices_of(outcome)).to include(match(/annotation on line 2 .* was not read by the built-in/))
     end
 
-    it "contributes for a file whose only annotation is an `@extrbs` line, saying it was not read" do
+    it "contributes for a file whose only annotation is an `@extrbs` line, and reads it" do
       outcome = synthesize(<<~RUBY)
         class Refined
           # @extrbs return: positive-int
@@ -147,22 +147,39 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         end
       RUBY
 
-      expect(text_of(outcome)).to include("def count:")
-      expect(notices_of(outcome)).to include(include("`# @extrbs` lines were not read"))
+      expect(text_of(outcome)).to include("%a{rigor:v1:return: positive-int}\n  def count: () -> Integer")
+      expect(notices_of(outcome)).to eq([])
     end
 
-    it "reads without the rbs-inline gem, where any normative `# @extrbs` line opts a file in" do
-      stub_const("Rigor::Plugin::RBS_INLINE_AVAILABLE", false)
+    # ADR-141 WD1: the built-in reader runs where the gem is not installed, so its `@extrbs` reading uses none of it.
+    describe "`@extrbs` without the rbs-inline gem" do
+      before { hide_const("RBS::Inline") }
 
-      outcome = synthesize(<<~RUBY)
-        class Refined
-          # @extrbs note: not a form the tag takes
-          def count = 1
-        end
-      RUBY
+      it "reads a line in a form the tag takes, and reports one it cannot read" do
+        outcome = synthesize(<<~RUBY)
+          class Refined
+            # @extrbs (non-empty-string s) -> positive-int
+            def count(s) = 1
 
-      expect(text_of(outcome)).to include("def count: (?) -> untyped")
-      expect(notices_of(outcome)).to include(include("`# @extrbs` lines were not read"))
+            # @extrbs *rest: String
+            # @extrbs %a{pure}
+            def many(*rest) = 1
+          end
+        RUBY
+
+        expect(text_of(outcome)).to include(
+          "%a{rigor:v1:param: s is non-empty-string}\n  %a{rigor:v1:return: positive-int}\n  " \
+          "def count: (String s) -> Integer"
+        )
+        expect(text_of(outcome)).to include("%a{pure}\n  def many:")
+        expect(notices_of(outcome)).to contain_exactly(include("line 5", "is not one of the forms"))
+      end
+
+      it "leaves a file alone whose only `@extrbs` line is prose, as the gem reader does" do
+        source = "class Refined\n  # @extrbs note: not a form the tag takes\n  def count = 1\nend\n"
+
+        expect(synthesize(source)).to be_nil
+      end
     end
 
     it "contributes every member of a file that opts in with the magic comment" do

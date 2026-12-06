@@ -145,7 +145,12 @@ module InlineReaderDifferential
         ["", "class-alias", "Alias", "Original", "public", []]
       ]
     },
-    "extrbs.rb" => { class: :builtin_notice, notice: /`# @extrbs` lines were not read/ }
+    # ADR-112 (#3792): both readers read `@extrbs` with the same rulings.
+    "extrbs_opt_in.rb" => { class: :equal, no_notices: true },
+    "extrbs_same_slot.rb" => { class: :equal, notice: /line 8 .*`return` is plain RBS beside .* the neighbour binds/ },
+    "extrbs_misplaced.rb" => {
+      class: :equal, notice: /line 8 .*is not spelled `# @extrbs` with one space after `#`, so it is not read/
+    }
   }.freeze
 end
 

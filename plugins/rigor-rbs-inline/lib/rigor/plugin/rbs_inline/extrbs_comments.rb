@@ -34,6 +34,11 @@ module Rigor
         # The normative spelling (WD2): one space between `#` and the tag.
         NORMATIVE = "# @extrbs"
 
+        # The reasons a line that is no item is reported with, shared by both readers.
+        NOT_A_FORM = "is not one of the forms `@extrbs` takes (`name: T`, `return: T`, `(T) -> U`, `%a{…}`)"
+        NO_PARAMETER_TYPE = "names a parameter but gives it no type"
+        NO_RETURN_TYPE = "gives no return type"
+
         # True when some `@extrbs` line in the file opts it in to synthesis ({Readers::GemReader#annotated?}): a
         # one-space line, in a comment block directly above a `def`, that reads as one of the forms the tag takes
         # and, for `name: T`, names a parameter of that `def`. As for `@rbs`, prose that happens to open with the
@@ -116,6 +121,14 @@ module Rigor
         def not_on_a_method_notice(comment)
           notice(comment, "is above a declaration that is not a method definition; `@extrbs` is read on a `def` " \
                           "only, so nothing was applied")
+        end
+
+        # WD2 — a line not spelled `# @extrbs` with one space. `absorbed_by` names the reader that reads it as a
+        # continuation of the annotation above it, or is `nil` when it stands on its own.
+        def misplaced_notice(comment, absorbed_by:)
+          where = absorbed_by ? "so #{absorbed_by} reads it as a continuation of the annotation above it" : "so it is not read"
+          notice(comment, "is not spelled `# @extrbs` with one space after `#`, #{where}, and nothing on it was applied. " \
+                          "Write it as `# @extrbs …`, first in the comment block")
         end
 
         # A WD12 notice naming the line and the text. `reason` completes "an `@extrbs` annotation on line N (…) …".

@@ -48,6 +48,16 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
              | (Object) -> :o
       end
 
+      class LooseEarly
+        def m: (Integer, untyped) -> :a
+             | (Object, Object) -> :b
+      end
+
+      class BlockEarly
+        def m: (Integer) { (Integer) -> void } -> :a
+             | (Object) -> :b
+      end
+
       class Src
         def num: () -> Numeric
         def int: () -> Integer
@@ -72,6 +82,8 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
         dump_type(LateUntyped.new.m(numeric))
         LateBlock.new.b(numeric) { |v| dump_type(v) }
         dump_type(TakesAll.new.m(Src.new.int))
+        dump_type(LooseEarly.new.m(numeric, Src.new.int))
+        dump_type(BlockEarly.new.m(numeric))
       end
     RUBY
   end
@@ -119,5 +131,16 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
   # `(Object)` at all; once it selects `(Numeric)`, the answer is `:n`.
   it "does not contest with an earlier overload that is not narrower than the argument" do
     expect(dumped(15)).to eq("dump_type: :o")
+  end
+
+  # Only an earlier overload the contest may read joins: one that is strictly typed (#2379's filter; an `untyped`
+  # parameter overlaps anything) and one the call's block shape engages (a block-requiring overload is not reached by
+  # a call without a block).
+  it "does not contest with an earlier overload that is not strictly typed" do
+    expect(dumped(16)).to eq("dump_type: :b")
+  end
+
+  it "does not contest with an earlier overload the call's block shape does not engage" do
+    expect(dumped(17)).to eq("dump_type: :b")
   end
 end

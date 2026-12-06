@@ -20,8 +20,8 @@ module Rigor
     # - `side_table` — a per-node record shared by reference, not flow state. Fail-closed is `:shared`.
     # - `environment` — the run's environment and discovery tables. Fail-closed is `:entry`.
     #
-    # Nothing reads the table yet: ADR-139's edge slices (E1 onward) read it, and ADR-138 R3 adds its run-point columns
-    # to the same rows.
+    # {.check!} runs when `scope.rb` loads (EG1), so a field without a row fails at load, not only in the spec.
+    # ADR-139's edge slices read the rows, and ADR-138 R3 adds its run-point columns to the same rows.
     module FieldPolicy
       FAIL_CLOSED = {
         binding: :dynamic_top,
@@ -72,6 +72,17 @@ module Rigor
         environment: { class: :environment, fail_closed: :entry },
         discovery: { class: :environment, fail_closed: :entry }
       }.transform_values(&:freeze).freeze
+
+      # Raises `ArgumentError` naming each of `fields` without a row and each row naming none of `fields`; returns nil
+      # when there is neither.
+      def self.check!(fields)
+        missing = fields - ROWS.keys
+        extra = ROWS.keys - fields
+        return nil if missing.empty? && extra.empty?
+
+        raise ArgumentError, "Scope::FieldPolicy: fields without a row: #{missing.inspect}; " \
+                             "rows without a field: #{extra.inspect}"
+      end
     end
   end
 end

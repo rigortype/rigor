@@ -43,4 +43,19 @@ RSpec.describe Rigor::Scope::FieldPolicy do
       expect(row[:fail_closed]).to eq(described_class::FAIL_CLOSED.fetch(row[:class])), field.to_s
     end
   end
+
+  # EG1 at load: `scope.rb` calls `check!` with Scope#initialize's fields.
+  describe ".check!" do
+    it "passes for Scope's own fields" do
+      expect(described_class.check!(fields)).to be_nil
+    end
+
+    it "raises for a field without a row" do
+      expect { described_class.check!(fields + [:new_field]) }.to raise_error(ArgumentError, /new_field/)
+    end
+
+    it "raises for a row naming no field" do
+      expect { described_class.check!(fields - [:locals]) }.to raise_error(ArgumentError, /locals/)
+    end
+  end
 end

@@ -3,7 +3,7 @@
 require "spec_helper"
 
 # Issue #3517 — a local bound straight from a no-argument `pop` on a core `Array` carries the `:popped_element` mark
-# (`StatementEvaluator#bind_local_write`, `Scope#with_popped_element_mark`), and `call.possible-nil-receiver` withholds
+# (`StatementEvaluator#bind_local_write` through `Inference::PoppedElement`, `Scope#with_popped_element_mark`), and `call.possible-nil-receiver` withholds
 # the `nil` it would otherwise report through `DeclarationSourcedGuard.withholds_nil?`. The value keeps its `E | nil`
 # type: only the report is withheld, so a lost mark falls back to the report master made.
 #
@@ -13,7 +13,7 @@ require "spec_helper"
 # Mutation-proved: each condition of the stamp was removed in turn and an example here failed, except these guards,
 # which no input distinguishes (one line on why each):
 #
-# - the `pop_shaped?` pre-check in `popped_element_value?`: it only keeps the typing off every other write; the
+# - the `pop_shaped?` pre-check in `PoppedElement.stamps?`: it only keeps the typing off every other write; the
 #   verdict below it answers the same.
 # - `call.arguments.nil?`: `pop(n)` answers an `Array`, never `nil`, so its write is no nil-bearing union to mark.
 # - `call.block.nil?`: Ruby ignores a block given to `pop`, so the answer is the same; the stamp keeps to the spelling

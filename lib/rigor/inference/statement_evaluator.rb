@@ -56,6 +56,7 @@ require_relative "mutation_widening"
 require_relative "out_buffer_mutation"
 require_relative "narrowing"
 require_relative "operand_effects"
+require_relative "popped_element"
 require_relative "operand_walk"
 require_relative "optimistic_origin"
 require_relative "loop_store_sites"
@@ -1490,118 +1491,11 @@ module Rigor
 
         bound = bound.without_inferred_param_mark(node.name)
         bound = bound.with_local_origin(node.name, rhs_origin(node.value, post_rhs, rhs_type))
-        bound = bound.with_popped_element_mark(node.name) if popped_element_value?(node.value, rhs_type)
+        bound = bound.with_popped_element_mark(node.name) if PoppedElement.stamps?(node.value, rhs_type, scope, tracer)
         cause = optimistic_rhs_origin(node.value, post_rhs)
         return bound if cause.nil?
 
         bound.with_optimistic_local(node.name, cause, miss: optimistic_rhs_miss(node.value, post_rhs))
-      end
-
-      # Issue #3517 — true when every `nil` a write's value can hold is the empty-array answer of a no-argument,
-      # blockless, non-`&.` `pop` on a core `Array` (`v = xs.pop`), so the written local takes
-      # `Scope#with_popped_element_mark`. The value keeps its `E | nil` type; the mark only withholds that `nil` as
-      # diagnostic fuel. Through a ternary or `if`/`else` value and single-statement parentheses, every arm that may
-      # be nil must be such a `pop` and every other arm nil-free: `v = c ? xs.pop : nil` writes a `nil` of the
-      # program's own and stays unmarked. A value that is `nil` and nothing else is not marked.
-      def popped_element_value?(value, rhs_type)
-        return false unless rhs_type.is_a?(Type::Union) && pop_shaped?(value)
-        return false if array_pop_patched?
-
-        popped_element_verdict(value) == :popped
-      end
-
-      # The syntactic pre-check that keeps the typing below off every other write: `value` is a `pop` call, or a
-      # parenthesis or `if` value with one somewhere in its arms.
-      def pop_shaped?(value)
-        case value
-        when Prism::CallNode then value.name == :pop
-        when Prism::ParenthesesNode then pop_shaped_arm?(value.body)
-        when Prism::IfNode then pop_shaped_arm?(value.statements) || pop_shaped_else?(value.subsequent)
-        else false
-        end
-      end
-
-      def pop_shaped_arm?(statements)
-        statements.is_a?(Prism::StatementsNode) && statements.body.size == 1 && pop_shaped?(statements.body.first)
-      end
-
-      def pop_shaped_else?(subsequent)
-        case subsequent
-        when Prism::ElseNode then pop_shaped_arm?(subsequent.statements)
-        when Prism::IfNode then pop_shaped?(subsequent)
-        else false
-        end
-      end
-
-      # `:popped` when `value`'s every possible `nil` comes from a core `Array#pop` (and at least one arm is such a
-      # `pop`), `:nil_free` when `value` types without `nil`, and nil otherwise. Arms are typed in the scope before the
-      # write, which a predicate that writes no variable only narrows, so a nil-free answer there holds in the arm.
-      def popped_element_verdict(value)
-        case value
-        when Prism::CallNode then core_array_pop?(value) ? :popped : nil_free_verdict(value)
-        when Prism::ParenthesesNode then arm_verdict(value.body)
-        when Prism::IfNode then popped_element_arms_verdict(value)
-        else nil_free_verdict(value)
-        end
-      end
-
-      def popped_element_arms_verdict(if_node)
-        return nil unless OperandEffects.written_variables(if_node.predicate).empty?
-
-        verdicts = [arm_verdict(if_node.statements), else_arm_verdict(if_node.subsequent)]
-        return nil if verdicts.include?(nil)
-
-        verdicts.include?(:popped) ? :popped : :nil_free
-      end
-
-      def else_arm_verdict(subsequent)
-        case subsequent
-        when Prism::ElseNode then arm_verdict(subsequent.statements)
-        when Prism::IfNode then popped_element_arms_verdict(subsequent)
-        end
-      end
-
-      # A single-statement arm's verdict; an empty or multi-statement arm answers nil.
-      def arm_verdict(statements)
-        return nil unless statements.is_a?(Prism::StatementsNode) && statements.body.size == 1
-
-        popped_element_verdict(statements.body.first)
-      end
-
-      def nil_free_verdict(value)
-        type = scope.type_of(value, tracer: tracer)
-        members = type.is_a?(Type::Union) ? type.members : [type]
-        members.all? { |member| nil_free_member?(member) } ? :nil_free : nil
-      end
-
-      def nil_free_member?(member)
-        case member
-        when Type::Dynamic, Type::Top, Type::Bot then false
-        when Type::Constant then !member.value.nil?
-        when Type::Nominal then member.class_name != "NilClass"
-        else true
-        end
-      end
-
-      def core_array_pop?(call)
-        return false unless call.name == :pop && call.arguments.nil? && call.block.nil? && !call.safe_navigation?
-        return false if call.receiver.nil?
-
-        receiver = scope.type_of(call.receiver, tracer: tracer)
-        case receiver
-        when Type::Tuple then !receiver.elements.empty?
-        when Type::Nominal then receiver.class_name == "Array"
-        else false
-        end
-      end
-
-      # A `pre_eval:` reopen of `Array#pop` (ADR-17) may answer `nil` for its own reasons, so no write from it is
-      # marked.
-      def array_pop_patched?
-        registry = scope.environment&.project_patched_methods
-        return false if registry.nil? || registry.empty?
-
-        !registry.lookup(class_name: "Array", method_name: :pop, kind: :instance).nil?
       end
 
       # Issue #667 — true when this write copies a value whose constancy rests on a foreign published

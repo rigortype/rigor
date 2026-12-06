@@ -3,7 +3,7 @@
 - **PR:** [#3802](https://github.com/rigortype/rigor/pull/3802)
 - **Issue:** [#3790](https://github.com/rigortype/rigor/issues/3790)
 - **Class:** open-choice
-- **Precedent:** [ADR-5](https://github.com/rigortype/rigor/blob/master/docs/adr/5-robustness-principle.md)
+- **Precedent:** [ADR-5](../docs/adr/5-robustness-principle.md)
 - **Decided:** 2026-12-07
 
 ## Background

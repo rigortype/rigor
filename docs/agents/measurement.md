@@ -94,6 +94,25 @@ head never does, with the typed and untyped call totals of each side. It is ADR-
 answering `Dynamic`" for the instance typing site, taken from the engine's own scopes. Run it with `bundle exec`, one
 heavy job at a time.
 
+## Surface-write census
+
+`tool/surface_write_census.rb [--rows] [--json FILE] PROJECT_DIR...` counts the sites of a checkout that can write a
+method table or an ancestor list, by what the text says of their target and payload
+([ADR-137](../adr/137-surface-writes.md)). It parses with Prism and runs no engine, so it reads a survey checkout in
+place and is not a heavy job. It answers "how common is this channel", never "what does Rigor answer": its classes
+are the census's own coarse ones, not the rows the engine files, and a constant resolves by suffix against the
+project's own declarations. `--rows` lists the sites with no bound.
+
+ADR-137's figures (7,227 sites, of which 26 are `top × every` in 8 checkouts) are over the 34 survey checkouts
+the consult of 2026-12-06 ran, at the revisions checked out that day: alba, concurrent-ruby, conference-app,
+dependabot-core, erubi, faraday, haml, hamlit, herb, jbuilder, kaminari, kramdown, liquid, mail, marcel, mastodon,
+net-ssh, oj, pages, parser, protobuf, pycall, rbnacl, redmine, rgl, rubocop-ast, slim, sponsor-app, spree,
+swapmyvote, tdiary-core, textbringer, typelizer and yard. The survey directory held 14 more that the consult did
+not run: the two largest (gitlab, rails), the algorithm and benchmark collections
+(Algorithms-and-Data-Structures-in-Ruby, Data-Structures-and-Algorithms-in-Ruby, JSONSerializerBenchmarks, Ruby,
+ac-library-rb, algorithms), and hexlet-basics, mangrove, numo-narray, ox, protobufable and strap. Over all 48 the
+tool counts 38,073 sites, 27,922 of them gitlab's, so a figure quoted without its checkout list says little.
+
 ## Probes that lie
 
 - **The run-result cache (ADR-45) serves an unanalyzed result.** A probe reads "No diagnostics" in

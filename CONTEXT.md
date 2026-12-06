@@ -101,6 +101,19 @@ define *behaviour*.
   **extension** adds a member the class did not have (ActiveSupport's `core_ext`); a **redefinition**
   replaces one it did. _Avoid_: "monkey patch", which names both. Not ADR-26's open receiver, which is
   about a partial RBS declaration.
+- **surface write** — one way a program changes what `C#n` dispatches to, as the fact
+  `(target, side, kind, payload, site)`: a `define_method`, a mixin, a string eval, a singleton method
+  on one object. Filed at the primitive verb, not at its callers
+  ([ADR-137](docs/adr/137-surface-writes.md) WD1). A plain `def` in a class body is not one: the
+  method tables already hold it. _Avoid_: "definition channel" for the fact (it names the family of
+  issues), and "effect" or "ledger", which are ADR-103's and ADR-134's.
+- **open entry** — a project entry of a resolution chain that a surface write with payload `Every`
+  lands on: some name may have been written there, and the tables cannot say which. A read answered
+  behind one keeps its definer and drops a value-pinned result (ADR-137 WD4). Not ADR-26's open
+  receiver (a partial RBS declaration), and not a **reopening**.
+- **contested name** — a name a surface write's payload spells, on an entry where the write matters
+  to the read (ADR-137 WD3): every question about it declines. The storage is ADR-119 WD1's
+  `contested_*` members.
 - **erasure** — the conservative mapping of a carrier to spellable RBS
   (`docs/type-specification/rbs-erasure.md`).
 - **dispatch tier** — one stage of method-call resolution; the dispatcher's tier ordering is

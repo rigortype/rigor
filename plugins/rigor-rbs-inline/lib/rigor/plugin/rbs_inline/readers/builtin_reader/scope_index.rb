@@ -15,7 +15,8 @@ module Rigor
           #
           # - {#context}: `nil` for a node directly in a `class` / `module` body (through `if`, `begin` and ordinary
           #   blocks, as upstream reads them), `:self` inside a `class << self` that stands directly in that body,
-          #   `:other` inside `class << obj` or a singleton class nested in another, and `:rebound` inside the block of
+          #   `:other` inside `class << obj`, a singleton class nested in another, or a rebinding block inside a
+          #   singleton class, and `:rebound` inside the block of
           #   a call that evaluates it with another `self` or definee, which upstream reads as the enclosing body too:
           #   `instance_eval` / `instance_exec` (any receiver), `class_eval` / `module_eval` / `class_exec` /
           #   `module_exec` on a receiver other than `self`, `Class.new` / `Module.new` / `Struct.new` / `Data.define`,
@@ -152,9 +153,10 @@ module Rigor
             def walk_rebinding_call(node, context, scope)
               walk(node.receiver, context, scope)
               walk(node.arguments, context, scope)
-              # Inside `class << self` / `class << obj` the block keeps that context, so guard 1 still drops what it
-              # declares: `lexical` resets only a `:rebound` the class body itself opened.
-              inner = context.nil? ? :rebound : context
+              # Inside `class << self` / `class << obj` the block is `:other`: guard 1 drops everything in it, as `lexical`
+              # resets only a `:rebound` the class body itself opened. Passing `:self` through would declare a `def` in
+              # `class << self; instance_eval do` on the class, where Ruby puts it on the singleton's singleton.
+              inner = context.nil? ? :rebound : :other
               walk(node.block.body, inner, new_scope(module_body: false)) if node.block.body
             end
 

@@ -66,8 +66,10 @@ module InlineReaderDifferential
       ]
     },
     "rebinding_in_singleton_class.rb" => {
-      # Both readers drop every member; the raw parser declares `LIMIT`, `Inner` and `OTHER` on `Keeper`.
-      class: :builtin_notice, raw_pin: true, notice: /`class Inner` on line 7 stands inside `class << self`/
+      # Both readers drop every member; the raw parser declares `meta`, `meta_count`, `LIMIT`, `Inner` and `OTHER` on
+      # `Keeper`, and passing `class << self` through would declare `meta` as `def self.meta`.
+      class: :builtin_notice, raw_pin: true,
+      notice: /`def meta` on line 7 stands inside a `class << <expression>` body or a block that runs with another/
     },
     "untyped_constant.rb" => { class: :builtin_notice, raw_pin: true, notice: /`Point = Data\.define\(…\)`/ },
     "unrepresentable_params.rb" => {

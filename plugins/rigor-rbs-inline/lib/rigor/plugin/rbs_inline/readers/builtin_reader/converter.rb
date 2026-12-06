@@ -367,7 +367,9 @@ module Rigor
                             when :rebound
                               ["a block that runs with another `self` (`instance_eval`, `class_eval` on a receiver, " \
                                "`class_methods`, `refine`, `Class.new`, …)", "Declare it where it belongs in an `.rbs` file"]
-                            else ["a `class << <expression>` body", "Move it out of the singleton class (`def self.x`)"]
+                            else
+                              ["a `class << <expression>` body or a block that runs with another `self` inside a " \
+                               "singleton class", "Move it out of the singleton class (`def self.x`)"]
                             end
               @notices << "`#{spelling}` on line #{node.location.start_line} stands inside #{where}, which the built-in " \
                           "inline-RBS reader cannot attribute to the right receiver, so its annotation was not read. " \

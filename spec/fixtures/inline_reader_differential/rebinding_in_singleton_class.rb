@@ -1,7 +1,13 @@
-# ADR-141 WD3 guard 1: a rebinding block inside a singleton class keeps the singleton-class context.
+# ADR-141 WD3 guard 1: a rebinding block inside a singleton class drops everything, as Ruby
+# puts its `def` on the singleton's singleton.
 class Keeper
   class << self
     instance_eval do
+      #: () -> Integer
+      def meta = 1
+
+      attr_reader :meta_count #: Integer
+
       LIMIT = 1 #: Integer
 
       class Inner

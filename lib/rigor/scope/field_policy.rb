@@ -11,9 +11,10 @@ module Rigor
     # - `binding` — a variable table. Fail-closed is `:dynamic_top`: a binding the edge cannot prove floors to
     #   `Dynamic[top]`.
     # - `fact` — a narrowing or a grant that licenses a precise answer. Fail-closed is `:absent`: the fact is dropped.
-    # - `mark` — a mark or record set that joins in a direction of its own: a union-joined one withholds a finding
-    #   or floors a carrier, an intersection-joined one grants. Fail-closed is `:own_join`: the field's own rule in
-    #   {Scope#join}, folded over the edge's sources; a mark on a floored binding goes with it.
+    # - `mark` — a mark or record set that joins in a direction of its own. Either direction can withhold: a
+    #   union-joined mark withholds a finding or floors a carrier where any source holds it, an intersection-joined one
+    #   (`declaration_sourced`'s :ivar/:local refs) only where every source does. Fail-closed is `:own_join`: the
+    #   field's own rule in {Scope#join}, folded over the edge's sources; a mark on a floored binding goes with it.
     # - `frame` — a property of the body, stamped at its entry or narrowed from it. Fail-closed is `:entry`: the
     #   entry's value, which every source of an edge inside the body is dominated by.
     # - `side_table` — a per-node record shared by reference, not flow state. Fail-closed is `:shared`.

@@ -101,17 +101,31 @@ work(s)` is a scope no raise leaves. Recording post-scopes is why #1837 fell bac
 A statement's pre-scope is not enough either: a statement can write before its own may-raise point. In `x = nil;
 begin; work(x = "s", Integer(s)); rescue ArgumentError; x.upcase; end` the raise in `Integer(s)` starts after `x =
 "s"`, so a source set of statement pre-scopes would keep `nil` and report. Master reads `Dynamic[top]` there, and E2
-must not regress it. So until the recorder reaches sub-expression granularity, a statement that writes before a
-may-raise point inside it floors each name it writes, to that field's fail-closed value (WD1), in the source it
-contributes. With identity-or-floor, extra sources only lose precision, so this is sound before ADR-138's run-point
-predicate lands; that predicate later removes sources, as precision.
+must not regress it.
+
+So until E1's recorder reaches point granularity, the interim rule is fail-closed, not precise:
+
+- A statement that contains a may-raise point contributes its post-scope as a source as well as its pre-scope.
+  Under identity-or-floor this floors everything the statement changed, whatever the channel: a write, a callee's
+  effect (`work(init!, …)`), a slot or fact write. No name list is involved.
+- A name the statement writes and then resets within itself (so its post-scope matches the pre-scope) is still
+  floored, to that field's fail-closed value (WD1), in the source the statement contributes.
+
+This interim rule is exempt from R1 and EG5 until E1 lands: the written-name check is a scan. Extra sources only
+lose precision, and ADR-138's run-point predicate later removes sources, as precision.
 
 ### WD4 — `Kernel#loop` has a back edge
 
 `loop do … end` runs its block again, so it gets a back edge like any repeating block the engine reads as
-immediate. Today a capture it rebinds keeps its call-site binding (`block_call_timing.rb`). Its exit sources are each
-`break` site's scope, and, because `loop` rescues `StopIteration`, the raise sources of every may-raise point in the
-body (WD3), under R2. A block of unknown timing stays with ADR-138 WD3 and WD5.
+immediate. Today a capture it rebinds keeps its call-site binding (`block_call_timing.rb`). Its exit has two inputs:
+
+- each `break` site's scope, proposed and checked under R3;
+- because `loop` rescues `StopIteration`, the raise sources of every may-raise point in the body (WD3), folded
+  under R2.
+
+The exit target is the join of the two, and the R2 floor wins wherever they disagree. After most loops this loses
+precision: a lost true positive, not a false positive. E5 measures the loss, and may narrow the `StopIteration`
+sources to the calls that can raise it. A block of unknown timing stays with ADR-138 WD3 and WD5.
 
 ## Edges and their sources
 
@@ -121,17 +135,23 @@ it owns, in these kinds:
 | Kind | Target | Sources | Rule |
 |---|---|---|---|
 | raise | a rescue or rescue-modifier clause entry; an ensure clause entry on the raise path | the body's entry and the pre-scope of every may-raise point the body's frame evaluates (WD3), nested loop passes and terminating branches included; for ensure, also those of each rescue clause and the `else` | R2 |
-| back | a loop body entry; a repeating immediate block body (WD4); the body `retry` or `redo` re-enters | the entry, each exit of the body evaluated from the target (fall-through and each `next`), each `retry` scope | R3 |
+| back | a loop body entry; a repeating immediate block body (WD4); the body `retry` or `redo` re-enters | the entry, each exit of the body evaluated from the target (fall-through and each `next`), each `redo` site's scope (which skips the condition), each `retry` scope | R3 |
 | exit | the scope after a loop or a block call | the zero-iteration scope where one exists, the exits of the final pass, each `break` scope | R3 |
 | arm | the next `when` or `in` clause | the scope the previous clause's condition left on its failing edge | forward merge under `Scope#join`; `closed?` applies |
 | join | after `if`, `case`, `&&`/`\|\|`, a conditional or safe-navigation write, a parameter default, the merge past a `begin` | each arm's exit | forward merge under `Scope#join`; `closed?` applies |
-| jump | none of its own: `break`, `next` and `return` hand their scope to the sink an exit, back or return edge reads | | |
+| jump | none of its own: `break`, `next`, `return` and `throw` hand their scope to the sink an exit, back or return edge reads. A jump that leaves through an `ensure` is first a source of that clause's entry, and reaches its sink with the clause's effects applied | | |
 | deferred | a body that runs later | ADR-138 WD3 | ADR-138 |
 | frame | a `def`, class, module or program body | none from the enclosing body | its own entry |
 
-Ensure runs on two paths. On normal completion its entry is the body's exit scope (after the `else` or a rescue
-clause), and the scope past it is that exit plus the clause's effects. On the raise path its entry is the R2 target
-over the raise sources above, and the exception continues after it.
+Ensure runs on three paths:
+
+- **Normal completion.** The entry is the body's exit scope (after the `else` or a rescue clause), and the scope past
+  the clause is that exit plus the clause's effects.
+- **Raise.** The entry is the R2 target over the raise sources above, and the exception continues after the clause.
+- **Jump.** Each `return`, `break`, `next` or `throw` scope that leaves the body through the clause is a source of
+  its entry under R2. The jump then continues to its own sink with the clause's effects applied. In `x = nil; begin;
+  x = 1; return; ensure; x.succ; end` the clause reads `x` as `Dynamic[top]`, as master does; E3 keeps that as a
+  must-not-regress fixture.
 
 What *covers* means for each field class, used by `closed?` and by the identity test's alternative in a later cover
 slice:
@@ -165,9 +185,9 @@ to E7 go.
 | E0 | This ADR; the field-row table (EG1) and the node-class edge table (EG2), with no reader; the edge matrix pinned at today's answers (EG3) |
 | E1 | The raise-point recorder: the pre-scope of each may-raise point, operand writes (floored per WD3 until the recorder is finer than a statement), immediate block bodies |
 | E2 | Rescue and rescue modifier under R2; `ClauseWidening` and `clause_fact_scope` deleted. WD3's `work(x = "s", Integer(s))` example is a must-not-regress fixture: the clause reads `x` as `Dynamic[top]`, as master does |
-| E3 | Ensure under R2 |
+| E3 | Ensure under R2, on the raise and jump paths. `x = nil; begin; x = 1; return; ensure; x.succ; end` is a must-not-regress fixture |
 | E4 | `closed?`; `while`/`until` under R3, with pass counts measured |
-| E5 | `for`, `loop do` |
+| E5 | `for`, `loop do`; the precision `loop do`'s `StopIteration` sources cost is measured (WD4) |
 | E6 | `retry`; the retry widening stays as a checked proposer |
 | E7 | Block write-back as an identity diff |
 | E8 | `when` and `in` arms; the deletions no slice kept as a proposer |

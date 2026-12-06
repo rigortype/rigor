@@ -1,0 +1,257 @@
+# frozen_string_literal: true
+
+# ADR-141 — the built-in inline-RBS reader (`reader: builtin`), beyond what the differential gate
+# (`rbs_inline_reader_differential_spec.rb`) compares against the gem: selection, the presence gate, the notices that
+# have no gem counterpart, fail-closed, provenance as the engine reads it, and Ractor safety.
+
+require "spec_helper"
+require "tmpdir"
+
+unless defined?(RBS_INLINE_PLUGIN_LIB)
+  RBS_INLINE_PLUGIN_LIB = File.expand_path(
+    "../../../plugins/rigor-rbs-inline/lib", __dir__
+  )
+end
+$LOAD_PATH.unshift(RBS_INLINE_PLUGIN_LIB) unless $LOAD_PATH.include?(RBS_INLINE_PLUGIN_LIB)
+require "rigor-rbs-inline"
+
+RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: :plugin_integration do
+  before { Rigor::Plugin.unregister! }
+  after { Rigor::Plugin.unregister! }
+
+  let(:plugin_class) { Rigor::Plugin::RbsInline }
+
+  def build(config)
+    plugin_class.new(
+      services: Rigor::Plugin::Services.new(
+        reflection: Rigor::Reflection,
+        type: Rigor::Type::Combinator,
+        configuration: Rigor::Configuration.new
+      ),
+      config: config
+    )
+  end
+
+  def synthesize(source, require_magic_comment: false)
+    Dir.mktmpdir("rigor-rbs-inline-builtin-") do |dir|
+      path = File.join(dir, "subject.rb")
+      File.binwrite(path, source)
+      Rigor::Plugin::RbsInline::Synthesizer.new(require_magic_comment: require_magic_comment, reader: :builtin)
+                                           .call(path)
+    end
+  end
+
+  def text_of(outcome)
+    outcome.is_a?(Array) ? outcome[1] : outcome
+  end
+
+  def notices_of(outcome)
+    outcome.is_a?(Array) && outcome[0] == :ok ? outcome[2] : []
+  end
+
+  describe "selection" do
+    it "runs the built-in reader when `reader: builtin` names it, and the gem otherwise" do
+      expect(build("reader" => "builtin").synthesizer.reader).to eq(:builtin)
+      expect(build({}).synthesizer.reader).to eq(:gem)
+    end
+
+    it "refuses `reader: builtin` on an rbs older than 4.1.0" do
+      stub_const("RBS::VERSION", "4.0.2")
+
+      expect { build("reader" => "builtin") }.to raise_error(ArgumentError, /needs `rbs` 4\.1\.0 or newer/)
+    end
+
+    it "moves the per-file synthesizer cache key when the reader changes" do
+      builtin = build("reader" => "builtin").plugin_entry.config_hash
+
+      expect(builtin).not_to eq(build("reader" => "rbs-inline").plugin_entry.config_hash)
+      expect(builtin).to eq(build("reader" => "builtin").plugin_entry.config_hash)
+    end
+
+    it "checks the rbs version without RubyGems, which a non-main Ractor may not touch" do
+      available = Ractor.new { Rigor::InlineRbsReader.builtin_available?(rbs_version: "4.2.0") }.value
+
+      expect(available).to be(true)
+    end
+
+    it "builds and reads without RubyGems state" do
+      allow(Gem).to receive(:loaded_specs).and_call_original
+
+      synthesizer = build("reader" => "builtin").synthesizer
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "a.rb")
+        File.write(path, "class A\n  #: () -> Integer\n  def x = 1\nend\n")
+        synthesizer.call(path)
+      end
+
+      expect(Gem).not_to have_received(:loaded_specs)
+    end
+  end
+
+  it "declares a written type end to end" do
+    result = run_plugin(
+      source: <<~RUBY,
+        class Typed
+          #: (Integer) -> String
+          def label(count) = count.to_s
+        end
+
+        Typed.new.label("not a number")
+      RUBY
+      plugin_entry: { "gem" => "rigor-rbs-inline", "config" => { "reader" => "builtin" } }
+    )
+
+    expect(result.diagnostics.map(&:qualified_rule)).to include("call.argument-type-mismatch")
+  end
+
+  describe "the presence gate (ADR-93 WD1)" do
+    it "contributes nothing for a file with no annotation, structural diagnostics or not" do
+      expect(synthesize(<<~RUBY)).to be_nil
+        def top_level = 1
+
+        class Plain < Struct.new(:a)
+          include Comparable, Enumerable
+          def value(x) = x
+          LIMIT = compute
+        end
+      RUBY
+    end
+
+    it "contributes nothing for a file whose only `#:` comments are RDoc directives" do
+      expect(synthesize(<<~RUBY)).to be_nil
+        class Documented
+          def hidden #:nodoc:
+            1
+          end
+        end
+      RUBY
+    end
+
+    it "contributes for a file whose only annotation does not parse, with the notice" do
+      outcome = synthesize(<<~RUBY)
+        class Broken
+          #: (Integer -> String
+          def label(count) = count.to_s
+        end
+      RUBY
+
+      expect(text_of(outcome)).to include("def label: (?) -> untyped")
+      expect(notices_of(outcome)).to include(match(/annotation on line 2 .* was not read by the built-in/))
+    end
+
+    it "contributes for a file whose only annotation is an `@extrbs` line, saying it was not read" do
+      outcome = synthesize(<<~RUBY)
+        class Refined
+          # @extrbs return: positive-int
+          def count = 1
+        end
+      RUBY
+
+      expect(text_of(outcome)).to include("def count:")
+      expect(notices_of(outcome)).to include(include("`# @extrbs` lines were not read"))
+    end
+
+    it "contributes every member of a file that opts in with the magic comment" do
+      outcome = synthesize(<<~RUBY, require_magic_comment: true)
+        # rbs_inline: enabled
+        class Plain
+          def value(x) = x
+        end
+      RUBY
+
+      expect(text_of(outcome)).to include("def value: (?) -> untyped")
+    end
+  end
+
+  describe "provenance (ADR-141 WD4)" do
+    it "marks what upstream defaulted the way the engine's readers look for it" do
+      text = text_of(synthesize(<<~RUBY))
+        class Provenance
+          def bare(x) = x
+
+          # @rbs num: Float
+          def parameter_only(num) = num
+
+          #: (untyped) -> untyped
+          def written(x) = x
+        end
+      RUBY
+      _, _, decls = RBS::Parser.parse_signature(RBS::Buffer.new(name: "(spec)", content: text))
+      members = decls.first.members.to_h { |member| [member.name, member] }
+
+      expect(members.transform_values { |m| Rigor::RbsExtended.inferred_return?(m) })
+        .to eq(bare: true, parameter_only: true, written: false)
+      expect(members.transform_values { |m| Rigor::RbsExtended.inferred_signature?(m) })
+        .to eq(bare: true, parameter_only: false, written: false)
+      expect(text).to include(
+        "%a{rigor:v1:inferred-return}\n  %a{rigor:v1:inferred-signature}\n  def bare: (?) -> untyped"
+      )
+    end
+  end
+
+  describe "WD3 guards with no gem counterpart" do
+    it "keeps a `class << self` member upstream already declares singleton, so the guard stands down by itself" do
+      # What a fixed upstream would hand over: the same member, declared `:singleton`.
+      original = RBS::InlineParser.method(:parse)
+      allow(RBS::InlineParser).to receive(:parse) do |*args|
+        original.call(*args).tap do |result|
+          result.declarations.first.members.each { |member| member.instance_variable_set(:@kind, :singleton) }
+        end
+      end
+
+      text = text_of(synthesize(<<~RUBY))
+        class Registry
+          class << self
+            #: () -> Integer
+            def size = 0
+          end
+        end
+      RUBY
+
+      expect(text).to include("def self.size: () -> Integer")
+    end
+
+    it "fails a file closed on a declaration it has no rule for (ADR-32 WD6)" do
+      original = RBS::InlineParser.method(:parse)
+      allow(RBS::InlineParser).to receive(:parse) do |*args|
+        original.call(*args).tap { |result| result.declarations << Object.new }
+      end
+
+      outcome = synthesize("class A\n  #: () -> Integer\n  def x = 1\nend\n")
+
+      expect(outcome).to match([:error, /UnknownNode: unsupported inline declaration Object/])
+    end
+
+    it "says so when a visibility call names members it cannot resolve" do
+      outcome = synthesize(<<~RUBY)
+        class Account
+          NAMES = %i[secret].freeze
+
+          #: () -> Integer
+          def secret = 1
+          private(*NAMES)
+        end
+      RUBY
+
+      expect(notices_of(outcome)).to include(include("`private *NAMES` on line 6 names members the built-in"))
+    end
+
+    it "reads `private_class_method` for a singleton `def`" do
+      text = text_of(synthesize(<<~RUBY))
+        class Factory
+          #: () -> Factory
+          def self.build = new
+          private_class_method :build
+        end
+      RUBY
+
+      expect(text).to include("private def self.build: () -> Factory")
+    end
+  end
+
+  it "repairs a stray invalid byte in an ordinary comment rather than failing the file" do
+    outcome = synthesize("class A\n  # caf\xFF\n  #: () -> Integer\n  def x = 1\nend\n".b)
+
+    expect(text_of(outcome)).to include("def x: () -> Integer")
+  end
+end

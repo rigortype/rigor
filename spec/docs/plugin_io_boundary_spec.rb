@@ -50,6 +50,9 @@ ALLOWED_PLUGIN_FILESYSTEM_CALLS = {
   # project's analysed files only, which the run-result caches already carry as analysed-file rows.
   "plugins/rigor-rbs-inline/lib/rigor/plugin/rbs_inline/readers/gem_reader.rb" =>
     [{ "File.file?" => 1, "File.read" => 1 }, "re-reads the file under analysis"],
+  # The same read on the built-in reader's path (ADR-141), for the same reason as the row above.
+  "plugins/rigor-rbs-inline/lib/rigor/plugin/rbs_inline/readers/builtin_reader.rb" =>
+    [{ "File.file?" => 1, "File.read" => 1 }, "re-reads the file under analysis"],
   # The `io: nil` branch of target detection, and its fallback for a path outside the boundary's trust
   # policy (the boundary refuses the read and has noted the refusal).
   "plugins/rigor-ffi/lib/rigor/plugin/ffi/target_detector.rb" =>

@@ -6,12 +6,11 @@ module Rigor
   # answers it, so the auto-wire gate in `Configuration::Loader` and the `rigor-rbs-inline` plugin cannot
   # disagree about what is available.
   #
-  # The built-in reader itself lands in a later change (ADR-141 WD7), so the two switches below stay `false`
-  # here and the selection resolves to the gem exactly as it did before this module existed:
+  # Two switches stage the move (ADR-141 WD7):
   #
-  # - {builtin_implemented?} turns the built-in reader on for an explicit `reader: builtin`.
+  # - {builtin_implemented?} turns the built-in reader on for an explicit `reader: builtin`. It is on.
   # - {builtin_default?} makes it the implicit default. It flips last, in its own change, so the flip can be
-  #   reverted alone (WD7).
+  #   reverted alone (WD7); until then an unset `reader:` resolves to the gem exactly as before.
   #
   # They are readers over module state, not constants, so the self-check does not fold the dormant branches
   # away as always-falsey and a spec can stub them.
@@ -22,7 +21,7 @@ module Rigor
     # `RBS::InlineParser` is not used (ADR-141 WD1).
     BUILTIN_MIN_RBS = "4.1.0"
 
-    @builtin_implemented = false
+    @builtin_implemented = true
     @builtin_default = false
 
     class << self
@@ -61,8 +60,44 @@ module Rigor
       rbs_version ||= resolved_rbs_version
       return false unless rbs_version
 
-      Gem::Version.new(rbs_version.to_s) >= Gem::Version.new(BUILTIN_MIN_RBS)
+      version_at_least?(rbs_version.to_s, BUILTIN_MIN_RBS)
     end
+
+    # `version >= minimum` by RubyGems' ordering, without `Gem::Version`: its constructor reads a class variable a
+    # non-main Ractor may not touch, and the plugin asks this while it builds, which may be inside one. Numeric
+    # segments compare as numbers, and a letter segment (`4.1.0.pre1`) sorts below the release it precedes.
+    def self.version_at_least?(version, minimum)
+      left = version.scan(/\d+|[a-z]+/i)
+      right = minimum.scan(/\d+|[a-z]+/i)
+      [left.size, right.size].max.times do |index|
+        a = left[index]
+        b = right[index]
+        order = version_segment_order(a, b)
+        return order.positive? unless order.zero?
+      end
+      true
+    end
+
+    def self.version_segment_order(left, right)
+      return 0 if left == right
+      return -version_segment_order(right, left) if left.nil?
+
+      # `left` is past the end of the other version: a trailing zero changes nothing, a number makes it newer and
+      # a letter makes it a prerelease of the other.
+      if right.nil?
+        return -1 unless left.match?(/\A\d+\z/)
+
+        return left.to_i.zero? ? 0 : 1
+      end
+
+      left_numeric = left.match?(/\A\d+\z/)
+      right_numeric = right.match?(/\A\d+\z/)
+      return left.to_i <=> right.to_i if left_numeric && right_numeric
+      return left_numeric ? 1 : -1 if left_numeric != right_numeric
+
+      left <=> right
+    end
+    private_class_method :version_at_least?, :version_segment_order
 
     def self.resolved_rbs_version
       Gem.loaded_specs["rbs"]&.version || Gem::Specification.find_by_name("rbs").version

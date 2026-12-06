@@ -1,0 +1,394 @@
+# frozen_string_literal: true
+
+module Rigor
+  module Plugin
+    class RbsInline < Base
+      module Readers
+        class BuiltinReader
+          # ADR-141 WD2–WD4 — turns `RBS::InlineParser`'s declarations (`RBS::AST::Ruby::*`) into the standard
+          # `RBS::AST::*` nodes `RBS::Writer` renders, applying the WD3 guards on the way, so that no wrong fact reaches
+          # the environment:
+          #
+          # 1. `class << self` (via {ScopeIndex#context}): a receiverless `def` becomes a singleton member and an
+          #    `attr_*` a singleton attribute; `include`, constants, nested classes, `def self.x` inside it and anything
+          #    inside `class << obj` are dropped, with a notice when an annotation was attached. A receiverless `def`
+          #    upstream already declares `:singleton` is left alone, so the guard stands down by itself once upstream
+          #    reads singleton classes.
+          # 2. A constant with no annotation whose type upstream could not infer is not declared, rather than declared
+          #    `untyped`.
+          # 3. A doc-style (`# @rbs name: T`) parameter list upstream cannot represent renders `(?) -> R`.
+          # 4. A trailing `#: T` on an endless `def`, which upstream does not read, gets a notice.
+          # 6. Visibility is copied from {ScopeIndex}; a visibility call whose arguments it cannot resolve gets a notice.
+          #
+          # Guard 5 (a file using `@rbs generic` or `@rbs!`) stands the whole file down before this runs; see
+          # {BuiltinReader#call}.
+          #
+          # A declaration or member class this does not know fails the file closed (ADR-32 WD6): {UnknownNode} reaches
+          # {BuiltinReader#call}'s rescue, and the file contributes nothing.
+          class Converter
+            # Raised on an upstream node class the converter has no rule for.
+            class UnknownNode < ::StandardError; end
+
+            DATA_LIKE_CONSTRUCTORS = { Data: :define, Struct: :new }.freeze
+            private_constant :DATA_LIKE_CONSTRUCTORS
+
+            # @param parsed — the `RBS::InlineParser::Result`.
+            # @param scope_index — the {ScopeIndex} of the same Prism tree.
+            # @param comments — the file's `Prism::Comment`s.
+            def initialize(parsed, scope_index, comments)
+              @parsed = parsed
+              @index = scope_index
+              @comments = comments
+              @notices = []
+              @annotated = false
+            end
+
+            attr_reader :notices
+
+            # True when some member or declaration in the file carries an annotation the converter read (ADR-93 WD1's
+            # presence gate), or a trailing `#:` the built-in reader cannot read.
+            def annotated?
+              @annotated
+            end
+
+            # The converted top-level declarations.
+            def call
+              declarations = @parsed.declarations.flat_map { |declaration| declaration(declaration) }
+              @index.unresolved.each do |line, spelling|
+                @notices << "`#{spelling}` on line #{line} names members the built-in inline-RBS reader cannot resolve, " \
+                            "so their visibility was not read and they are declared as their section leaves them."
+              end
+              declarations
+            end
+
+            private
+
+            def ruby_ast
+              ::RBS::AST::Ruby
+            end
+
+            def declaration(declaration)
+              case declaration
+              when ruby_ast::Declarations::ClassDecl then class_declaration(declaration)
+              when ruby_ast::Declarations::ModuleDecl then module_declaration(declaration)
+              when ruby_ast::Declarations::ConstantDecl then constant_declaration(declaration)
+              when ruby_ast::Declarations::ClassModuleAliasDecl then alias_declaration(declaration)
+              else raise UnknownNode, "unsupported inline declaration #{declaration.class}"
+              end
+            end
+
+            def class_declaration(declaration)
+              return drop_declaration(declaration, "class #{declaration.class_name}") if singleton?(declaration.node)
+
+              super_class = declaration.super_class&.then do |sup|
+                @annotated = true if sup.type_annotation
+                ::RBS::AST::Declarations::Class::Super.new(name: sup.type_name, args: sup.type_args, location: nil)
+              end
+              [::RBS::AST::Declarations::Class.new(
+                name: declaration.class_name, type_params: [], super_class: super_class,
+                members: members(declaration), annotations: [], location: nil, comment: nil
+              )]
+            end
+
+            def module_declaration(declaration)
+              return drop_declaration(declaration, "module #{declaration.module_name}") if singleton?(declaration.node)
+
+              self_types = declaration.members.grep(ruby_ast::Members::ModuleSelfMember).map do |member|
+                @annotated = true
+                ::RBS::AST::Declarations::Module::Self.new(name: member.name, args: member.args, location: nil)
+              end
+              [::RBS::AST::Declarations::Module.new(
+                name: declaration.module_name, type_params: [], self_types: self_types,
+                members: members(declaration), annotations: [], location: nil, comment: nil
+              )]
+            end
+
+            def constant_declaration(declaration)
+              annotated = !declaration.type_annotation.nil?
+              @annotated ||= annotated
+              if singleton?(declaration.node)
+                drop_notice(declaration.node, "constant #{declaration.constant_name}") if annotated
+                return []
+              end
+              # Guard 2: upstream types every constant it cannot infer as `untyped`, `X = Data.define(:a)` included,
+              # and an `untyped` constant blocks the class or type the name really stands for.
+              if !annotated && declaration.type.is_a?(::RBS::Types::Bases::Any)
+                data_like_notice(declaration)
+                return []
+              end
+
+              [::RBS::AST::Declarations::Constant.new(
+                name: declaration.constant_name, type: declaration.type, location: nil, comment: nil, annotations: []
+              )]
+            end
+
+            def alias_declaration(declaration)
+              @annotated = true
+              if singleton?(declaration.node)
+                drop_notice(declaration.node, "alias #{declaration.new_name}")
+                return []
+              end
+
+              klass = if declaration.annotation.is_a?(ruby_ast::Annotations::ClassAliasAnnotation)
+                        ::RBS::AST::Declarations::ClassAlias
+                      else
+                        ::RBS::AST::Declarations::ModuleAlias
+                      end
+              [klass.new(new_name: declaration.new_name, old_name: declaration.old_name, location: nil, comment: nil,
+                         annotations: [])]
+            end
+
+            def members(declaration)
+              declaration.members.flat_map do |member|
+                case member
+                when ruby_ast::Declarations::Base then declaration(member)
+                when ruby_ast::Members::DefMember then def_member(member)
+                when ruby_ast::Members::MixinMember then mixin_member(member)
+                when ruby_ast::Members::AttributeMember then attribute_member(member)
+                when ruby_ast::Members::InstanceVariableMember then ivar_member(member)
+                when ruby_ast::Members::ModuleSelfMember then [] # read by {#module_declaration}
+                else raise UnknownNode, "unsupported inline member #{member.class}"
+                end
+              end
+            end
+
+            def def_member(member)
+              node = member.node
+              endless_trailing_assertion(node)
+              written = !member.method_type.empty?
+              @annotated ||= written
+              kind = def_kind(member, written)
+              return [] if kind.nil?
+
+              annotations, overloads = provenance(member)
+              visibility = @index.visibility(node)
+              [::RBS::AST::Members::MethodDefinition.new(
+                name: member.name, kind: kind, overloads: overloads,
+                annotations: annotations.map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) },
+                location: nil, comment: nil, overloading: member.overloading?,
+                visibility: kind == :singleton_instance || visibility == :public ? nil : visibility_of(visibility)
+              )]
+            end
+
+            # Guard 1 for a `def`, and `module_function`.
+            def def_kind(member, written)
+              node = member.node
+              case @index.context(node)
+              when :self
+                # `def self.x` inside `class << self` defines a method on the singleton's singleton.
+                return drop_member(node, "def self.#{member.name}", written) if node.receiver
+
+                # Upstream attributes the body of `class << self` to the enclosing class; once it declares such a
+                # `def` `:singleton` itself, this flip has nothing left to do.
+                return :singleton
+              when :other
+                return drop_member(node, "def #{member.name}", written)
+              end
+              return :singleton_instance if member.kind == :instance && @index.module_function?(node)
+
+              member.kind
+            end
+
+            # RBS expresses `private` only; a `protected` member stays public, as RBS declares it.
+            def visibility_of(visibility)
+              visibility == :private ? :private : nil
+            end
+
+            # ADR-141 WD4 — provenance read off the upstream AST rather than through a stand-in type: what the author
+            # wrote is a contract, what upstream defaulted is not.
+            #
+            # - No annotation at all: upstream's `(?) -> untyped`, marked inferred-return and inferred-signature.
+            # - A doc-style annotation (`# @rbs name: T`, `# @rbs return: T`): inferred-return when no return was
+            #   written, and inferred-signature too when no parameter type was either (a block type alone does not
+            #   count, as on the gem path).
+            # - A method type (`#: () -> T`, `# @rbs () -> T`): neither; a written `untyped` is a contract.
+            def provenance(member)
+              annotations = member.method_type.type_annotations
+              case annotations
+              when nil
+                [[Synthesizer::INFERRED_RETURN_ANNOTATION, Synthesizer::INFERRED_SIGNATURE_ANNOTATION], member.overloads]
+              when ruby_ast::Members::MethodTypeAnnotation::DocStyle
+                doc_style_provenance(member, annotations)
+              else
+                hoist_overload_annotations(member.overloads)
+              end
+            end
+
+            def doc_style_provenance(member, doc)
+              markers = []
+              if doc.return_type_annotation.nil?
+                markers << Synthesizer::INFERRED_RETURN_ANNOTATION
+                markers << Synthesizer::INFERRED_SIGNATURE_ANNOTATION if parameters_defaulted?(doc)
+              end
+              overloads = member.overloads
+              overloads = overloads.map { |overload| untyped_parameters(overload) } if unrepresentable?(member.node)
+              [markers, overloads]
+            end
+
+            def parameters_defaulted?(doc)
+              params = doc.required_positionals + doc.optional_positionals + doc.trailing_positionals +
+                       doc.required_keywords.values + doc.optional_keywords.values +
+                       [doc.rest_positionals, doc.rest_keywords]
+              params.none?(ruby_ast::Annotations::Base)
+            end
+
+            # A single written overload's own `%a{…}` (`#: %a{pure} () -> T`) is a member annotation on the gem path
+            # (issue #998), and Rigor reads member annotations; several overloads keep theirs per overload.
+            def hoist_overload_annotations(overloads)
+              return [[], overloads] unless overloads.size == 1 && overloads.first.annotations.any?
+
+              overload = overloads.first
+              [overload.annotations.map(&:string),
+               [::RBS::AST::Members::MethodDefinition::Overload.new(method_type: overload.method_type, annotations: [])]]
+            end
+
+            # Guard 3: upstream's doc-style builder keeps only plain required parameters, so `def m((a, b), c)` and
+            # `def m(...)` would render with a wrong arity.
+            def unrepresentable?(node)
+              params = node.parameters
+              return false if params.nil?
+
+              params.keyword_rest.is_a?(::Prism::ForwardingParameterNode) ||
+                (params.requireds + params.posts).any? { |param| !param.is_a?(::Prism::RequiredParameterNode) }
+            end
+
+            def untyped_parameters(overload)
+              method_type = overload.method_type
+              function = ::RBS::Types::UntypedFunction.new(return_type: method_type.type.return_type)
+              ::RBS::AST::Members::MethodDefinition::Overload.new(
+                annotations: overload.annotations, method_type: method_type.update(type: function)
+              )
+            end
+
+            # Guard 4.
+            def endless_trailing_assertion(node)
+              return unless node.end_keyword_loc.nil? && node.equal_loc
+
+              comment = @comments.find do |candidate|
+                location = candidate.location
+                location.start_line == node.location.end_line && location.start_offset >= node.location.end_offset
+              end
+              text = comment&.location&.slice.to_s
+              return unless text.start_with?("#:") && !GemReader::RDOC_DIRECTIVE_COMMENT.match?(text)
+
+              @annotated = true
+              @notices << "the trailing `#{text.strip}` on line #{node.location.end_line} annotates an endless `def`, " \
+                          "which the built-in inline-RBS reader does not read, so `#{node.name}` was declared without " \
+                          "it. Write the type above the `def` (`#: () -> T`), or set `reader: rbs-inline` in the " \
+                          "rbs-inline plugin's config."
+            end
+
+            def mixin_member(member)
+              @annotated ||= !member.annotation.nil?
+              if singleton?(member.node)
+                drop_notice(member.node, "#{member.node.name} #{member.module_name}") if member.annotation
+                return []
+              end
+
+              klass = case member
+                      when ruby_ast::Members::IncludeMember then ::RBS::AST::Members::Include
+                      when ruby_ast::Members::ExtendMember then ::RBS::AST::Members::Extend
+                      when ruby_ast::Members::PrependMember then ::RBS::AST::Members::Prepend
+                      else raise UnknownNode, "unsupported inline mixin #{member.class}"
+                      end
+              [klass.new(name: member.module_name, args: member.type_args, annotations: [], location: nil, comment: nil)]
+            end
+
+            def attribute_member(member)
+              typed = !member.type.nil?
+              @annotated ||= typed
+              kind = case @index.context(member.node)
+                     when :self then :singleton
+                     when :other then return drop_member(member.node, "#{member.node.name} #{member.names.join(', ')}",
+                                                         typed) || []
+                     else :instance
+                     end
+              annotations = typed ? [] : [Synthesizer::INFERRED_RETURN_ANNOTATION, Synthesizer::INFERRED_SIGNATURE_ANNOTATION]
+              member.names.flat_map do |name|
+                attribute_nodes(member, name, kind, member.type || ::RBS::Types::Bases::Any.new(location: nil),
+                                annotations.map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) })
+              end
+            end
+
+            # One RBS attribute per name. An `attr_accessor` whose reader and writer differ in visibility
+            # (`private :name=`) is split into the two halves RBS can mark separately.
+            def attribute_nodes(member, name, kind, type, annotations)
+              reader, writer = @index.attribute_visibility(member.node, name).map { |vis| visibility_of(vis) }
+              build = lambda do |klass, visibility|
+                klass.new(name: name, type: type, ivar_name: nil, kind: kind, annotations: annotations, location: nil,
+                          comment: nil, visibility: visibility)
+              end
+              case member
+              when ruby_ast::Members::AttrReaderMember then [build.call(::RBS::AST::Members::AttrReader, reader)]
+              when ruby_ast::Members::AttrWriterMember then [build.call(::RBS::AST::Members::AttrWriter, writer)]
+              when ruby_ast::Members::AttrAccessorMember
+                if reader == writer
+                  [build.call(::RBS::AST::Members::AttrAccessor, reader)]
+                else
+                  [build.call(::RBS::AST::Members::AttrReader, reader), build.call(::RBS::AST::Members::AttrWriter, writer)]
+                end
+              else raise UnknownNode, "unsupported inline attribute #{member.class}"
+              end
+            end
+
+            def ivar_member(member)
+              @annotated = true
+              [::RBS::AST::Members::InstanceVariable.new(name: member.name, type: member.type, location: nil, comment: nil)]
+            end
+
+            def singleton?(node)
+              !@index.context(node).nil?
+            end
+
+            # Drops a member guard 1 cannot place, with a notice when the author wrote an annotation on it. Returns nil,
+            # so a caller computing a kind can `return` it.
+            def drop_member(node, spelling, annotated)
+              drop_notice(node, spelling) if annotated
+              nil
+            end
+
+            def drop_declaration(declaration, spelling)
+              drop_notice(declaration.node, spelling) if annotated_subtree?(declaration)
+              []
+            end
+
+            def drop_notice(node, spelling)
+              @annotated = true
+              where = @index.context(node) == :self ? "`class << self`" : "a `class << <expression>` body"
+              @notices << "`#{spelling}` on line #{node.location.start_line} stands inside #{where}, which the built-in " \
+                          "inline-RBS reader cannot attribute to the right receiver, so its annotation was not read. " \
+                          "Move it out of the singleton class (`def self.x`), or set `reader: rbs-inline` in the " \
+                          "rbs-inline plugin's config."
+            end
+
+            def annotated_subtree?(declaration)
+              declaration.members.any? do |member|
+                case member
+                when ruby_ast::Declarations::ClassDecl, ruby_ast::Declarations::ModuleDecl
+                  annotated_subtree?(member)
+                when ruby_ast::Members::DefMember then !member.method_type.empty?
+                when ruby_ast::Members::AttributeMember then !member.type.nil?
+                when ruby_ast::Members::MixinMember then !member.annotation.nil?
+                when ruby_ast::Declarations::ConstantDecl then !member.type_annotation.nil?
+                else true
+                end
+              end
+            end
+
+            # `X = Data.define(...)` and `X = Struct.new(...)` are declared by the gem reader, which synthesizes their
+            # classes; the built-in one declares nothing for them.
+            def data_like_notice(declaration)
+              value = declaration.node.value
+              return unless value.is_a?(::Prism::CallNode) && value.receiver.is_a?(::Prism::ConstantReadNode)
+              return unless DATA_LIKE_CONSTRUCTORS[value.receiver.name] == value.name
+
+              @notices << "`#{declaration.constant_name} = #{value.receiver.name}.#{value.name}(…)` on line " \
+                          "#{declaration.node.location.start_line} is not declared by the built-in inline-RBS reader; " \
+                          "set `reader: rbs-inline` in the rbs-inline plugin's config to synthesize its class."
+            end
+          end
+        end
+      end
+    end
+  end
+end

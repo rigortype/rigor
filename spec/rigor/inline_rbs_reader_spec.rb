@@ -2,9 +2,9 @@
 
 require "spec_helper"
 
-# ADR-141 WD1 — which inline-RBS reader a project resolves to. The built-in reader is not implemented yet
-# (its two switches are false), so the unstubbed selection is the gem exactly as before; the table below
-# drives the resolution with both readers made available so the rules are pinned ahead of the reader.
+# ADR-141 WD1 — which inline-RBS reader a project resolves to. The built-in reader is implemented but not yet
+# the default, so the unstubbed implicit selection is the gem exactly as before; the table below drives the
+# resolution with both readers made available so the rules are pinned ahead of the default flip.
 RSpec.describe Rigor::InlineRbsReader do
   def resolve(configured, builtin:, gem:)
     described_class.resolve(configured, builtin: builtin, gem: gem)
@@ -19,10 +19,10 @@ RSpec.describe Rigor::InlineRbsReader do
 
     it "honours an explicit built-in reader only when it is available" do
       expect(resolve("builtin", builtin: true, gem: true)).to have_attributes(reader: :builtin, error: nil)
-      expect(resolve("builtin", builtin: false, gem: true).error).to match(/"builtin".*not implemented/)
-
-      allow(described_class).to receive(:builtin_implemented?).and_return(true)
       expect(resolve("builtin", builtin: false, gem: true).error).to match(/"builtin".*needs `rbs` 4\.1\.0/)
+
+      allow(described_class).to receive(:builtin_implemented?).and_return(false)
+      expect(resolve("builtin", builtin: false, gem: true).error).to match(/"builtin".*not implemented/)
     end
 
     it "honours an explicit gem reader when it resolves and stands down when it does not" do
@@ -52,10 +52,20 @@ RSpec.describe Rigor::InlineRbsReader do
   describe ".builtin_available?" do
     before { allow(described_class).to receive(:builtin_implemented?).and_return(true) }
 
-    it "needs rbs 4.1.0 or newer" do
+    it "needs rbs 4.1.0 or newer, by RubyGems' ordering" do
       expect(described_class.builtin_available?(rbs_version: "4.0.9")).to be(false)
       expect(described_class.builtin_available?(rbs_version: "4.1.0")).to be(true)
       expect(described_class.builtin_available?(rbs_version: "3.10.0")).to be(false)
+      expect(described_class.builtin_available?(rbs_version: "4.10.0")).to be(true)
+      expect(described_class.builtin_available?(rbs_version: "4.1")).to be(true)
+      expect(described_class.builtin_available?(rbs_version: "4.1.0.pre1")).to be(false)
+      expect(described_class.builtin_available?(rbs_version: "4.2.0.dev")).to be(true)
+    end
+
+    it "is on in this build, so an explicit `reader: builtin` works" do
+      RSpec::Mocks.space.proxy_for(described_class).reset
+
+      expect(described_class.builtin_implemented?).to be(true)
     end
 
     it "is false while the reader is not implemented" do

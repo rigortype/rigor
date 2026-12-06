@@ -26,8 +26,9 @@ of nil-freeness, so it was cut. `docs/internal-spec/inference-engine.md` § "Dec
 ## Decision
 
 A new kind, stamped by `StatementEvaluator#bind_local_write` for a no-argument, blockless, non-`&.` `pop` on a
-`Nominal[Array]` or non-empty tuple receiver, and through ternary, `if`/`else` and single-statement parenthesis values
-whose other arms are such a `pop` or nil-free. `#2656`'s `:gradual_narrowing` is the precedent for a new kind in the
+`Nominal[Array]` or non-empty tuple receiver whose element type holds no `nil`, and through ternary, `if`/`else` and
+single-statement parenthesis values whose other arms are such a `pop` or nil-free. A project that defines or
+`pre_eval:`-reopens `Array#pop` gets no stamp, and a block or `retry` that writes the local drops it. `#2656`'s `:gradual_narrowing` is the precedent for a new kind in the
 same set with `:local`'s lifecycle. The ADR-58 WD4 zero-new-firing check is `tool/engine_diag_diff.rb`: added = 0
 under every rule on `lib` and the survey targets in the PR body.
 

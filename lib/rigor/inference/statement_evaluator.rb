@@ -3383,8 +3383,12 @@ module Rigor
       # entry binds, so the mark stays only when the re-entered scope carries it too.
       def forget_diverged_copy(scope_acc, post_scope, kind, name)
         return scope_acc unless kind == :local
-        return scope_acc.without_local_declaration_marks(name) if
-          scope_acc.declaration_sourced?(:popped_element, name) && !post_scope.declaration_sourced?(:popped_element, name)
+
+        if scope_acc.declaration_sourced?(:popped_element, name)
+          return scope_acc if post_scope.declaration_sourced?(:popped_element, name)
+
+          return scope_acc.without_local_declaration_marks(name)
+        end
 
         copies = scope_acc.declaration_sourced_global_copies(name)
         return scope_acc if copies.empty?

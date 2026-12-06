@@ -22,6 +22,9 @@ require "spec_helper"
 # - `return false if call.receiver.nil?`: a receiver-less `pop` types its receiver from `nil`, which is no `Array`,
 #   so "does not mark a receiver-less pop in a reopened Array" passes without it.
 # - the `NilClass` branch of `nil_free_member?`: no arm here types as `Nominal[NilClass]` rather than `nil`.
+# - the `Top` and `NilClass` branches of `element_nil_free?`: no array here has a `top` or `Nominal[NilClass]` element.
+# - the top-level return of `core_array_pop?` in `stamps?`: it only keeps a non-`pop` call from being typed again; the
+#   verdict below it answers the same.
 RSpec.describe "the popped-element mark on a local bound from Array#pop" do
   def calls_in(node, found = [])
     found << node if node.is_a?(Prism::CallNode)
@@ -235,13 +238,19 @@ RSpec.describe "the popped-element mark on a local bound from Array#pop" do
     end
 
     it "reports again in a begin the rescue retries" do
-      source = "  begin\n    v.upcase\n    v = nil\n    raise \"x\" if n > 1\n  rescue StandardError\n    retry\n  end\n"
-      expect(lines_of(source)).to eq([5])
+      expect(lines_of(<<~RUBY)).to eq([5])
+        begin
+          v.upcase
+          v = nil
+          raise "x" if n > 1
+        rescue StandardError
+          retry
+        end
+      RUBY
     end
 
     it "reports again in a lambda called twice" do
       expect(lines_of("  f = lambda do\n    v.upcase\n    v = nil\n  end\n  f.call\n  f.call\n")).to eq([5])
     end
   end
-
 end

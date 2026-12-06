@@ -48,7 +48,7 @@ WATCHED_PRODUCER_WALK = "the walk runs inside a producer whose `watch:` glob cov
 ALLOWED_PLUGIN_FILESYSTEM_CALLS = {
   # Re-reads the file the ENGINE is analysing, at the moment it analyses it: the synthesizer is offered the
   # project's analysed files only, which the run-result caches already carry as analysed-file rows.
-  "plugins/rigor-rbs-inline/lib/rigor/plugin/rbs_inline.rb" =>
+  "plugins/rigor-rbs-inline/lib/rigor/plugin/rbs_inline/readers/gem_reader.rb" =>
     [{ "File.file?" => 1, "File.read" => 1 }, "re-reads the file under analysis"],
   # The `io: nil` branch of target detection, and its fallback for a path outside the boundary's trust
   # policy (the boundary refuses the read and has noted the refusal).

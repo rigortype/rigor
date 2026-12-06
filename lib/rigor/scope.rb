@@ -1079,13 +1079,17 @@ module Rigor
     # Issue #2656 — this scope without the gradual-narrowing mark of every local `block_node` writes: a block may run
     # again after its own write (`loop do mode(x); x = "zz".dup; end`), and its entry does not see that back edge, so
     # a mark from before the block must not reach a read the write may precede. Issue #3517 — the popped-element mark
-    # too (`n.times do v.upcase; v = nil end`), whose write `E | nil` absorbs. Zero-alloc when no local is marked.
+    # too (`n.times do v.upcase; v = nil end`), whose write `E | nil` absorbs. The block is walked only while a live
+    # mark of either kind remains: the hints are sticky, so a hint alone does not pay for the walk.
     def entering_block_without_back_edge_marks(block_node)
       return self if BACK_EDGE_KINDS.none? { |hint, _| @declaration_sourced.include?(hint) }
 
+      live = @declaration_sourced.select { |ref| BACK_EDGE_KINDS.value?(ref[0]) }
+      return self if live.empty?
+
       written = Inference::OperandEffects.written_variables(block_node).map(&:to_sym)
-      dropped = BACK_EDGE_KINDS.reduce(@declaration_sourced) do |acc, (_, kind)|
-        written.reduce(acc) { |marks, name| drop_local_kind_mark(marks, kind, name) }
+      dropped = live.reduce(@declaration_sourced) do |marks, (kind, name)|
+        written.include?(name) ? drop_local_kind_mark(marks, kind, name) : marks
       end
       dropped.equal?(@declaration_sourced) ? self : rebuild(declaration_sourced: dropped)
     end

@@ -252,5 +252,13 @@ RSpec.describe "the popped-element mark on a local bound from Array#pop" do
     it "reports again in a lambda called twice" do
       expect(lines_of("  f = lambda do\n    v.upcase\n    v = nil\n  end\n  f.call\n  f.call\n")).to eq([5])
     end
+
+    it "reports again in a block that writes the local with another pop (the drop is by name)" do
+      expect(lines_of("  n.times do\n    v.upcase\n    v = xs.pop\n  end\n")).to eq([5])
+    end
+
+    it "reports again in a block that writes the local with ||=" do
+      expect(lines_of("  n.times do\n    v.upcase\n    v ||= \"z\"\n  end\n")).to eq([5])
+    end
   end
 end

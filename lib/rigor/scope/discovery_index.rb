@@ -287,7 +287,50 @@ module Rigor
       ENVELOPE_CONSTANT_ALIAS_MARK = :"<constant-alias>"
       # Issue #3581 — the hooks Ruby calls on a module as it is mixed in or on a class as it is subclassed; a listed
       # module that answers one on its singleton may put any name on a class that mixes it in (`ResolutionChain::ClassMixed`).
+      #
+      # Issue #3761 — by verb, in the order Ruby runs them, each handed the target as its one argument;
+      # `spec/rigor/scope/mixin_hook_table_spec.rb` checks the table against the running Ruby.
+      MIXIN_HOOKS_BY_VERB = Ractor.make_shareable(
+        { include: %i[append_features included], prepend: %i[prepend_features prepended],
+          extend: %i[extend_object extended], subclass: %i[inherited] }
+      )
       MIXIN_HOOK_NAMES = %i[included extended prepended inherited append_features prepend_features extend_object].freeze
+
+      # Issue #3761 — the class marks `ResolutionChain::ClassMixedHooks` reads (its header says what each says), filed
+      # by `Inference::ScopeIndexer::ClassMixinMarks`. All are Symbols, so none declares a surface.
+      ENVELOPE_HOOK_MIXES_PREFIX = "<hook-mixes:"
+      ENVELOPE_HOOK_EXTENDS_PREFIX = "<hook-extends:"
+      ENVELOPE_CLASS_REACHED_MARK = :"<class-reached>"
+      ENVELOPE_CLASS_REACHED_VIA_PREFIX = "<class-reached-via:"
+      ENVELOPE_CLASS_REACHED_ANY_MARK = :"<class-reached-any>"
+      ENVELOPE_HOOK_TARGETS_MARK = :"<hook-targets>"
+      ENVELOPE_CLASS_REACHED_VIA_MARK = :"<class-reached-via>"
+      # Issue #3761 — the bucket `Inference::ScopeIndexer::HookEscapes` files its marks in: `:"<escaped:M>"`
+      # ({.escaped_mark}) for the last segment `M` of each constant occurrence other than an inert one, and
+      # {ENVELOPE_CLASS_REACHED_ANY_MARK}. Not a constant character, so no class can be named it.
+      ENVELOPE_HOOK_REACH_BUCKET = "<hook-reach>"
+      ENVELOPE_ESCAPED_PREFIX = "<escaped:"
+      # `:"<inert:M@R>"` ({.inert_mark}): an inert mixin of `M` onto `R`, `:"<inert:class:M@R>"` ({.inert_class_mark})
+      # when `R` is the class whose body writes it (a class cannot be mixed in, so its escape spreads nothing);
+      # `:"<written:K>"` ({.written_mark}): a constant
+      # write of `K` whose value may be a class; {ENVELOPE_WRITTEN_ANY_MARK}: a `const_set` with a computed name. All
+      # last segments, all in {ENVELOPE_HOOK_REACH_BUCKET}.
+      ENVELOPE_INERT_PREFIX = "<inert:"
+      ENVELOPE_INERT_CLASS_PREFIX = "<inert:class:"
+      ENVELOPE_WRITTEN_PREFIX = "<written:"
+      ENVELOPE_WRITTEN_ANY_MARK = :"<written-any>"
+
+      def self.inert_mark(module_name, receiver_name) = :"#{ENVELOPE_INERT_PREFIX}#{module_name}@#{receiver_name}>"
+
+      def self.inert_class_mark(module_name, class_name)
+        :"#{ENVELOPE_INERT_CLASS_PREFIX}#{module_name}@#{class_name}>"
+      end
+
+      def self.written_mark(constant_name) = :"#{ENVELOPE_WRITTEN_PREFIX}#{constant_name}>"
+      def self.escaped_mark(constant_name) = :"#{ENVELOPE_ESCAPED_PREFIX}#{constant_name}>"
+      def self.hook_mixes_mark(module_name) = :"#{ENVELOPE_HOOK_MIXES_PREFIX}#{module_name}>"
+      def self.hook_extends_mark(module_name) = :"#{ENVELOPE_HOOK_EXTENDS_PREFIX}#{module_name}>"
+      def self.class_reached_via_mark(constant_name) = :"#{ENVELOPE_CLASS_REACHED_VIA_PREFIX}#{constant_name}>"
       ENVELOPE_REFINED_MARK = :"<refined>"
       # Issue #2793 — a class-body macro defines methods under names its syntax does not spell
       # (`def_delegators :@x, *NAMES`), so no table can enumerate the class's members: `call.undefined-method`

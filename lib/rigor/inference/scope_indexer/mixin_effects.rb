@@ -348,7 +348,9 @@ module Rigor
           [[current_class, :include], [current_class, :extend]]
         end
 
-        HOOK_DEFS = %i[included extended prepended inherited].freeze
+        # Issue #3761 — every hook `Scope::DiscoveryIndex::MIXIN_HOOKS_BY_VERB` names: `append_features`,
+        # `prepend_features` and `extend_object` are handed the target as `included`, `prepended` and `extended` are.
+        HOOK_DEFS = %i[included extended prepended inherited append_features prepend_features extend_object].freeze
         MIXIN_EVAL_CALLS = %i[class_eval module_eval class_exec module_exec instance_eval instance_exec].freeze
         private_constant :HOOK_DEFS, :MIXIN_EVAL_CALLS
 

@@ -1600,14 +1600,22 @@ module Rigor
       end
 
       # Issue #3581 — whether a class mark is one the `:class_mixed` listing reads: the class-mixed mark, a
-      # constant-receiver entry, the mark that says a module carries one, or a constant-alias mark.
+      # constant-receiver entry, the mark that says a module carries one, or a constant-alias mark. Issue #3761 — or a
+      # hook's conditional mixin or a reach mark (`ResolutionChain::ClassMixedHooks`); a moved escape or reach-any mark
+      # fires through {#escaped_host?}.
+      CLASS_MIXED_PREFIXES = [
+        Scope::DiscoveryIndex::ENVELOPE_CLASS_MIXED_ON_PREFIX, Scope::DiscoveryIndex::ENVELOPE_HOOK_MIXES_PREFIX,
+        Scope::DiscoveryIndex::ENVELOPE_HOOK_EXTENDS_PREFIX, Scope::DiscoveryIndex::ENVELOPE_CLASS_REACHED_VIA_PREFIX
+      ].freeze
+      private_constant :CLASS_MIXED_PREFIXES
+
       def class_mixed_key?(mark)
         index = Scope::DiscoveryIndex
         return mark.first == index::ENVELOPE_CLASS_MIXED_VIA_KIND if mark.is_a?(Array)
-        return true if mark.is_a?(Symbol) && mark.start_with?(index::ENVELOPE_CLASS_MIXED_ON_PREFIX)
+        return true if mark.is_a?(Symbol) && CLASS_MIXED_PREFIXES.any? { |prefix| mark.start_with?(prefix) }
 
         [index::ENVELOPE_CLASS_MIXED_MARK, index::ENVELOPE_CLASS_MIXED_VIA_MARK, index::ENVELOPE_CLASS_MIXED_ON_MARK,
-         index::ENVELOPE_CONSTANT_ALIAS_MARK].include?(mark)
+         index::ENVELOPE_CONSTANT_ALIAS_MARK, index::ENVELOPE_CLASS_REACHED_MARK].include?(mark)
       end
 
       # Whether the `:class_mixed` list may have moved: such a mark moved, or a module mark moved on a name some file,
@@ -1618,9 +1626,43 @@ module Rigor
         seeds = @seed_bundles.each_value.map { |bundle| bundle&.dig(:parameter_envelopes) }
         tables = [*before, *seeds, def_index && def_index[:parameter_envelopes]].compact
         moved.any? do |(class_name, mark)|
-          mark == Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK &&
-            tables.any? { |table| table[class_name]&.each_key&.any? { |key| class_mixed_key?(key) } }
+          if mark == Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK
+            tables.any? { |table| class_mixed_bucket?(table, class_name) }
+          else
+            escaped_host?(tables, mark)
+          end
         end
+      end
+
+      # Issue #3761 — whether a moved `ScopeIndexer::HookEscapes` mark can move the listing: an escape whose last
+      # segment names a hook module (a module carrying a hook mark, before or after the edit), or a reach-any,
+      # written-any, inert or written mark while any module is one. Most edits move some escape.
+      def escaped_host?(tables, mark)
+        index = Scope::DiscoveryIndex
+        return false unless mark.is_a?(Symbol)
+
+        escaped = mark.start_with?(index::ENVELOPE_ESCAPED_PREFIX)
+        return false unless escaped || REACH_ANY_MARKS.include?(mark) ||
+                            mark.start_with?(index::ENVELOPE_INERT_PREFIX, index::ENVELOPE_WRITTEN_PREFIX)
+
+        name = mark.to_s.delete_prefix(index::ENVELOPE_ESCAPED_PREFIX).delete_suffix(">") if escaped
+        tables.any? do |table|
+          table.any? { |key, b| b.key?(index::ENVELOPE_HOOK_TARGETS_MARK) && (!name || key.split("::").last == name) }
+        end
+      end
+
+      REACH_ANY_MARKS = [
+        Scope::DiscoveryIndex::ENVELOPE_CLASS_REACHED_ANY_MARK, Scope::DiscoveryIndex::ENVELOPE_WRITTEN_ANY_MARK
+      ].freeze
+      private_constant :REACH_ANY_MARKS
+
+      # Whether `class_name`'s bucket carries a mark the listing reads, or (#3761) some module's hook mixes `class_name`
+      # into its own parameter: the listing reads its module mark then too.
+      def class_mixed_bucket?(table, class_name)
+        return true if table[class_name]&.each_key&.any? { |key| class_mixed_key?(key) }
+
+        mark = Scope::DiscoveryIndex.hook_mixes_mark(class_name)
+        table.each_value.any? { |bucket| bucket.key?(mark) }
       end
 
       def dynamic_owners(moved)

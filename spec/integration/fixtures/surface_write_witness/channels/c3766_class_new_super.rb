@@ -2,7 +2,7 @@
 # assumption: none
 # ruby: fold
 # ruby -w: none
-# today: flow.always-truthy-condition@15:falsey
+# today: none
 module Loud
   def greet = :loud
 end

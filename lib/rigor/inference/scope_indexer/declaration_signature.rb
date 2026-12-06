@@ -75,9 +75,12 @@ module Rigor
         # #3762 — the value-use bucket is left out: it moves with any constant read, and its one reader, the
         # same-definer discharge, re-checks through the `mark:<value-used>` edge `IncrementalSession#mark_affected`
         # fires whatever this signature says.
+        # Issue #3761 — the `<hook-reach>` bucket (`HookEscapes`) is left out: nearly every edit moves an escape, and
+        # the incremental session follows the ones the `:class_mixed` listing reads by `mark:<class-mixed>`.
         def append_envelope_signature(parts, envelopes)
           envelopes.sort_by { |cn, _| cn.to_s }.each do |class_name, entries|
             next if class_name == Scope::DiscoveryIndex::ENVELOPE_VALUE_USES
+            next if class_name == Scope::DiscoveryIndex::ENVELOPE_HOOK_REACH_BUCKET
 
             entries.map { |key, envelope| "a:#{class_name}#{key.inspect}=#{envelope.inspect}" }.sort.each do |part|
               parts << part

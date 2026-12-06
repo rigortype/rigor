@@ -5,17 +5,15 @@ require_relative "../support/ruby_run"
 require_relative "../../tool/surface_write_census"
 
 # ADR-137 WD2 — the verb table against the interpreter. The methods are listed by a child Ruby with RubyGems
-# off, because what this process holds on `Module` and `Class` depends on what it has required (`json` adds
-# `Class#json_creatable?`).
+# off, because what this process holds on `Module`, `Class` and `Kernel` depends on what it has required
+# (`json` adds `Class#json_creatable?`, RubyGems adds `Kernel#gem`).
 RSpec.describe "tool/surface_write_census/verbs.rb" do
   let(:verbs) { SurfaceWriteCensus::Verbs }
   let(:listing) do
     <<~RUBY
       own = ->(mod) { (mod.instance_methods(false) + mod.private_instance_methods(false)).sort }
       puts "version " + RUBY_VERSION
-      { "Module" => Module, "Class" => Class, "Kernel" => Kernel, "BasicObject" => BasicObject }.each do |name, mod|
-        puts name + " " + own.(mod).join(" ")
-      end
+      [Module, Class, Kernel, BasicObject, Binding].each { |mod| puts mod.name + " " + own.(mod).join(" ") }
       puts "main " + own.(singleton_class).join(" ")
     RUBY
   end
@@ -33,18 +31,19 @@ RSpec.describe "tool/surface_write_census/verbs.rb" do
   def methods_of(owner) = interpreter.fetch(owner).map(&:to_sym)
 
   it "was reviewed at the minor version of the Ruby that runs the suite" do
-    expect(interpreter.fetch("version").first).to start_with("#{verbs::REVIEWED_AT}.")
+    running = interpreter.fetch("version").first
+
+    expect(running).to start_with("#{verbs::REVIEWED_AT}."), <<~MESSAGE
+      tool/surface_write_census/verbs.rb was reviewed at Ruby #{verbs::REVIEWED_AT} and the suite runs #{running}.
+      Run this spec: each "classifies every method" failure names a method the new Ruby added or dropped.
+      Give each a class in the table (and, for a write verb, count it in the census or list it in UNCOUNTED),
+      then set REVIEWED_AT to the new minor version.
+    MESSAGE
   end
 
-  %w[Module Class main].each do |owner|
+  %w[Module Class main Kernel BasicObject Binding].each do |owner|
     it "classifies every method #{owner} holds, and none it does not hold" do
       expect(verbs.names(owner)).to match_array(methods_of(owner))
-    end
-  end
-
-  %w[Kernel BasicObject].each do |owner|
-    it "names only methods #{owner} holds" do
-      expect(verbs.names(owner) - methods_of(owner)).to be_empty
     end
   end
 

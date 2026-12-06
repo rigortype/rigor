@@ -19,8 +19,8 @@
 #
 # The directories: `channels/` holds one program per issue of the channel family, `attributed/` writes the
 # indexer can attribute and the model's edges, `position/` writes that land ahead of an inherited definition,
-# `probes/` the consult's probes of single rules and the witnesses of assumptions NX and D. The first three are
-# the consult's 85 programs.
+# `probes/` the consult's probes of single rules (`q…`) and the witnesses added since (`x…`). The first three
+# are the consult's 85 programs.
 module SurfaceWriteWitnessFixtures
   ROOT = File.expand_path("../integration/fixtures/surface_write_witness", __dir__)
   CONSULT_GROUPS = %w[channels attributed position].freeze
@@ -34,9 +34,10 @@ module SurfaceWriteWitnessFixtures
     def assumption = tags.fetch("assumption")
     def prelude = tags["prelude"]
 
-    # Every program here runs cleanly and prints its `ruby` tag, so a condition folded to falsey and a call
-    # reported as an error are both wrong answers.
-    def wrong_today? = today.any? { |answer| answer.end_with?(":falsey") || answer.start_with?("call.") }
+    # Every program here runs cleanly and takes the branch that prints its `ruby` tag, so the one right
+    # diagnostic is "always truthy" on that branch's condition: a condition folded to falsey and an error on a
+    # call or a definition are wrong answers.
+    def wrong_today? = today.any? { |answer| !answer.end_with?(":truthy") }
 
     private
 

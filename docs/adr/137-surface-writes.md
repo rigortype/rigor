@@ -9,8 +9,9 @@ Grounding: the design consult of 2026-12-06 recorded in #3774. It ran 85 single-
 against master, a prototype of the read rule in four variants over seven corpora, and a census of write sites
 over 34 corpora. The programs are in the repository as witness fixtures
 (`spec/integration/fixtures/surface_write_witness/`) and the census as `tool/surface_write_census.rb`, which
-reproduces the consult's counts. The figures below are the consult's single runs unless a spec is named beside
-them. ADR-49 archetype: deliberative. Stakes: high. Every figure this ADR weighs is a diagnostic on a correct
+reproduces the consult's counts over the 34 checkouts
+[`docs/agents/measurement.md`](../agents/measurement.md) § "Surface-write census" names. The figures below are
+the consult's single runs unless a spec is named beside them. ADR-49 archetype: deliberative. Stakes: high. Every figure this ADR weighs is a diagnostic on a correct
 program or a typed call turned `Dynamic`.
 
 ## Context
@@ -31,8 +32,9 @@ The consult found three things that change how that family should be read.
    this in its marked-entry bullet: "Marked entries keep exactly master's declines and add none". Channels the
    indexer cannot attribute were reviewed against a standard the attributed ones never met, which is why #3732
    and #3744 did not converge.
-2. **The wrong answer is not only `flow.always-truthy-condition`.** Master reports `call.undefined-method` and
-   `call.wrong-arity` on correct programs in the family (`probes/q13_*`, `probes/q14_*`).
+2. **The wrong answer is not only `flow.always-truthy-condition`.** Master reports `call.undefined-method`,
+   `call.wrong-arity` and `def.method-visibility-mismatch` on correct programs in the family (`probes/q13_*`,
+   `probes/q14_*`, `probes/x06_*`; the last is #3785).
 3. **No corpus diagnostic depends on the family today, in either direction.** The diagnostic rows of
    pre-#3732, master and every prototype variant are equal on eight corpora. What a model buys is convergence
    and typing precision, not a row count.
@@ -63,6 +65,11 @@ A surface write is `(target, side, kind, payload, site)`.
 - **Side**: instance or singleton.
 - **Kind**, which fixes where the write lands on the target's chain: `table` (at the entry), `prepend` (ahead of
   it), `include` (just behind it), `object-singleton` (ahead of the whole chain of one object).
+  A removal (`remove_method`, `undef_method`) and a visibility verb (`private`, `public`, `protected`,
+  `private_class_method`, `public_class_method`, `module_function` with names) are `table` writes: each files
+  or drops an entry on the receiver's own table, and `class S < B; private :foo; end` makes `S` the owner of
+  `foo`. A visibility row with a literal name contests that name for `:visibility`; one with a computed name
+  is `Every`, and one on a receiver the classifier cannot bound has target `Top`.
 - **Payload**: `Names{…}`, `Closure(M)` (the names a module's closure defines), or `Every`.
 - **Site**: the file and position, for reporting.
 
@@ -80,10 +87,10 @@ constants, freshness, the hook protocol, guards, the syntactic kind of an argume
 An inferred type never bounds a target. Typing reads the rows, so a row that read a type would make each a
 premise of the other.
 
-The verb set is a table that classifies every method of `Module` and `Class`, the main object's own methods,
-and the `Kernel` and `BasicObject` evaluators. `spec/tool/surface_write_verbs_spec.rb` holds the table to a
-clean interpreter at the pinned Ruby: a method the table does not classify fails it, and so does a Ruby whose
-minor version the table was not reviewed at.
+The verb set is a table that classifies every method of `Module`, `Class`, `Kernel`, `BasicObject` and
+`Binding`, and the main object's own methods. `spec/tool/surface_write_verbs_spec.rb` holds the table to an
+interpreter with RubyGems off, at the pinned Ruby: a method the table does not classify fails it, a row for a
+method Ruby does not have fails it, and so does a Ruby whose minor version the table was not reviewed at.
 
 ### WD3 — One positional read rule
 
@@ -92,13 +99,16 @@ matters when:
 
 | Kind | Matters when |
 | --- | --- |
-| `prepend` | `j ≤ i` |
+| `prepend` | `h(j) ≤ i`, where `h(j)` is the first entry of `j`'s prepend block, and `j` itself where `j` prepends nothing |
 | `table` | `j < i`, or `j = i` with a literal name |
 | `include` | `j < i` |
 | `object-singleton` | always |
 
-Each line is where Ruby would find the written method before the recorded one. A `table` write with payload
-`Every` on the answering entry itself is the one case left out, and it is assumption NR (WD5).
+Each line is where Ruby would find the written method before the recorded one. A new prepend lands at the head
+of the target's prepend block, ahead of the modules the target already prepends, so it matters to an answer
+found in one of them: with `class C; prepend P1; end` and `P1#foo` the recorded answer, `C.prepend(P2)` gives
+`[P2, P1, C]` and `P2#foo` answers (`probes/x03_*`). A `table` write with payload `Every` on the answering
+entry itself is the one case left out, and it is assumption NR (WD5).
 
 The rule generalises `DefinerResolution.external_ahead?` (`inference/definer_resolution.rb:205`) from "an
 external entry ahead of the answer" to "an open project entry ahead of the answer", and it gives
@@ -126,9 +136,9 @@ re-keyed to the assumption it falls under.
 
 | Name | Assumes | Witness |
 | --- | --- | --- |
-| NR | A recorded `def` is not overwritten by an `Every` write on its own entry. Ruby's `-w` reports "method redefined" on every program that breaks it. | `attributed/n02`, `n03`, `n14`, `n29`, `n30` |
-| NV | A verb is the method its name says, and no verb is reached through a computed `send` or a method object. | `attributed/n17`, `n18` |
-| NE | A string eval defines on its lexical class, not on one the string opens. | `attributed/n19` |
+| NR | No `table` write with payload `Every` lands on the answering entry: no definition, removal, undef or visibility change of a computed name over a recorded `def`. Ruby's `-w` reports "method redefined" where such a write plainly overwrites a `def` that has no alias; it reports nothing for an aliased one, for a removal or for a visibility change. | `attributed/n02`, `n03`, `n14`, `n29`, `n30`; unwarned: `probes/x04`, `x05` |
+| NV | A verb is the method its name says, and no verb is reached through a computed `send`, a method object or an alias of the verb. | `attributed/n17`, `n18`, `probes/x07` |
+| NE | A string eval writes only its lexical cref: the string opens no other class and calls no verb on another receiver. `eval(string, binding)` and `Binding#eval` move the cref, and a `load` or `require` of generated code is the same string run from a file. | `attributed/n19` |
 | NX | Code outside the analysed paths writes no project surface. | `probes/x01` |
 | NT | Under the open tier, a replacement installed over a recorded method returns a type the recorded one's callers can use. | `probes/q08`, `q13` |
 | D | A `Top × Every` row is handled by policy (WD6), not by the read rule. | `probes/x02` |
@@ -224,8 +234,8 @@ folds wrongly on 58 and the tiered prototype on 11; the 11 are the singleton sid
   entry in a spelling list.
 - The 47 folds the tiered prototype corrects on the 85 programs come at the pinned-result cost of the first
   column above. That cost is the price of NT's bet not being taken on value-pinned results.
-- NR, NV, NE and NX stay wrong answers on programs that break them. They are stated, witnessed and counted,
-  and the NR witnesses are programs Ruby warns on.
+- NR, NV, NE and NX stay wrong answers on programs that break them. They are stated, witnessed and counted.
+  Ruby warns on the NR witnesses that plainly overwrite and not on the aliased or removing ones.
 - The singleton side has rows in the model and no prototype. Its fixtures (`channels/b3765_5`,
   `channels/h3747_c05`, `probes/q11`) are pinned at today's answers.
 - Until S7 the marks and the rows coexist. A slice that adds a reader must leave the mark it will replace in

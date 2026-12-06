@@ -61,6 +61,26 @@ RSpec.describe SurfaceWriteCensus do
                                                                        ["greet"]]])
   end
 
+  # The opener's receiver is read as the walk stood outside the opener's own block: read inside it, a receiver
+  # derived from `self` asks the block for the `self` it is itself computing.
+  {
+    "singleton_class.class_eval { attr_accessor :registry }" => ["singleton_of(lexical)", "bounded/names/objsingleton"],
+    "(self).class_eval { attr_accessor :registry }" => ["lexical", "attributed/names/table"],
+    "def go = self.class.class_eval { attr_accessor :registry }" =>
+      ["self.class(class+subclasses)", "bounded/names/table"],
+    "class << singleton_class; attr_accessor :registry; end" =>
+      ["sclass(singleton_of(lexical))", "bounded/names/objsingleton"],
+    "singleton_class.tap { |k| k.attr_accessor :registry }" =>
+      ["blockparam(tap/then:singleton_of(lexical))", "bounded/names/table"]
+  }.each do |statement, (target, cell)|
+    it "files `#{statement}` in a class body on #{target}" do
+      rows = described_class.of_sources("a.rb" => "class Page\n  #{statement}\nend\n").rows
+
+      expect(rows.select { |row| row.verb == :attr_accessor }.map { |row| [row.target, row.cell] })
+        .to eq([[target, cell]])
+    end
+  end
+
   it "counts a computed send and a string eval beside the rows, not among them" do
     census = described_class.of_sources("a.rb" => "#{page}Page.send(verb, Loud)\neval('class Page; end')")
 

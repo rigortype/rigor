@@ -374,16 +374,29 @@ module SurfaceWriteCensus
 
     def self_target
       rebinding = rebinding_blocks
-      return block_self_target(rebinding.last[1]) unless rebinding.empty?
+      return outside(rebinding.last) { block_self_target(rebinding.last[1]) } unless rebinding.empty?
 
       index = self_frame_index
       base = @frames[index]
       case base[0]
       when :program then "toplevel(Object/main)"
       when :class, :module then "lexical"
-      when :sclass then base[1].is_a?(Prism::SelfNode) ? "lexical(singleton)" : "sclass(#{classify(base[1])})"
+      when :sclass
+        base[1].is_a?(Prism::SelfNode) ? "lexical(singleton)" : "sclass(#{outside(base) { classify(base[1]) }})"
       when :def then def_self_target(base[1], index)
       end
+    end
+
+    # Runs the block as the walk stood just outside `frame`. The receiver of an opener, the expression of a
+    # `class <<` and the receiver of `tap` are evaluated before their block or body is entered, so their own
+    # frame must not answer for them: `singleton_class.class_eval { … }` would otherwise ask the block for
+    # the `self` its own receiver is derived from, without end.
+    def outside(frame)
+      saved = @frames
+      @frames = @frames[0...@frames.index { |candidate| candidate.equal?(frame) }]
+      yield
+    ensure
+      @frames = saved
     end
 
     def def_self_target(def_node, index)
@@ -476,7 +489,7 @@ module SurfaceWriteCensus
       @frames.reverse_each do |frame|
         found = case frame[0]
                 when :def then def_local(frame[1], name)
-                when :block then block_local(frame[1], name)
+                when :block then block_local(frame, name)
                 when :class, :module, :sclass, :program then local_writes(@root, name)
                 when :lambda
                   "TOP(lambda-param)" if SurfaceWriteCensus.required_names(frame[1].parameters).include?(name)
@@ -502,7 +515,8 @@ module SurfaceWriteCensus
       local_writes(def_node, name)
     end
 
-    def block_local(call, name)
+    def block_local(frame, name)
+      call = frame[1]
       return nil unless SurfaceWriteCensus.required_names(call.block.parameters).include?(name)
 
       receiver = call.receiver
@@ -512,7 +526,9 @@ module SurfaceWriteCensus
          receiver.elements.all? { |element| SurfaceWriteCensus.constant?(element) }
         return "set(const-array)"
       end
-      return "blockparam(tap/then:#{classify(receiver)})" if %i[tap then].include?(call.name) && receiver
+      if %i[tap then].include?(call.name) && receiver
+        return "blockparam(tap/then:#{outside(frame) { classify(receiver) }})"
+      end
 
       "TOP(blockparam:#{call.name})"
     end

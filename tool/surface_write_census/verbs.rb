@@ -1,34 +1,35 @@
 # frozen_string_literal: true
 
-# The verb table of the surface-write model (ADR-137): what every method of `Module` and `Class`, every method
-# the main object answers on its own, and the `Kernel` / `BasicObject` evaluators do to what `C#n` dispatches
-# to. `spec/tool/surface_write_verbs_spec.rb` holds the table to the interpreter: it lists the methods of a
-# clean child Ruby and fails on one this table does not classify, on one it classifies that Ruby no longer has,
-# and on a Ruby whose minor version is not REVIEWED_AT. A Ruby bump therefore stops here until each new method
-# has a row.
+# The verb table of the surface-write model (ADR-137): what every method of `Module`, `Class`, `Kernel`,
+# `BasicObject` and `Binding`, and every method the main object answers on its own, does to what `C#n`
+# dispatches to. `spec/tool/surface_write_verbs_spec.rb` holds the table to the interpreter: it lists the
+# methods of a child Ruby with RubyGems off and fails on one this table does not classify, on one it classifies
+# that Ruby no longer has, and on a Ruby whose minor version is not REVIEWED_AT. A Ruby bump therefore stops
+# here until each new method has a row.
 #
 # The classes:
 #
 # - `:ancestry`   writes an ancestor list (`include`, `prepend`, `extend`).
 # - `:table`      writes a method table under a name it is given.
-# - `:visibility` rewrites the visibility a name answers with; with a name the receiver inherits, Ruby files an
-#                 entry on the receiver's own table.
+# - `:visibility` rewrites the visibility a name answers with. It is a table write: with a name the receiver
+#                 inherits, Ruby files an entry on the receiver's own table and the receiver becomes the owner.
 # - `:opener`     runs a block or a string with `self` (and, for the class forms, the default definee) set to
 #                 the receiver, so the writes inside it land there.
-# - `:evaluator`  runs a string as a program.
+# - `:evaluator`  runs a string or a file as a program.
 # - `:fresh`      makes a class or module no constant names yet.
-# - `:hook`       is called by Ruby when a write happens, and may be called by hand.
+# - `:hook`       is called by Ruby, when a write happens or when a lookup fails, and may be called by hand.
 # - `:carrier`    hands a verb on without spelling it at the call: a computed `send`, a method object.
 # - `:constant`   names, renames or hides a constant, which is how a write's target is spelled.
 # - `:refinement` belongs to Ruby refinements (ADR-121), which this model does not cover.
 # - `:reader`     reads and writes nothing.
 # - `:inert`      writes something no dispatch reads.
+# - `:other`      has nothing to do with dispatch (`puts`, `sleep`).
 module SurfaceWriteCensus
   module Verbs
     REVIEWED_AT = "4.0"
 
     WRITE_CLASSES = %i[ancestry table visibility opener evaluator].freeze
-    CLASSES = (WRITE_CLASSES + %i[fresh hook carrier constant refinement reader inert]).freeze
+    CLASSES = (WRITE_CLASSES + %i[fresh hook carrier constant refinement reader inert other]).freeze
 
     MODULE = {
       ancestry: %i[include prepend],
@@ -67,39 +68,67 @@ module SurfaceWriteCensus
       inert: %i[ruby2_keywords]
     }.freeze
 
-    # The methods of `Kernel` and `BasicObject` that write, open, evaluate, carry or are called as hooks. The two
-    # modules are not classified whole: what `Kernel` holds depends on what the process has required.
     KERNEL = {
       ancestry: %i[extend],
       table: %i[define_singleton_method],
-      evaluator: %i[eval],
-      fresh: %i[clone dup],
+      evaluator: %i[eval load require require_relative],
+      fresh: %i[clone dup initialize_clone initialize_copy initialize_dup],
+      hook: %i[respond_to_missing?],
       carrier: %i[binding method public_method public_send send singleton_method],
-      reader: %i[singleton_class]
+      constant: %i[autoload],
+      reader: %i[!~ <=> === __callee__ __dir__ __method__ autoload? block_given? caller caller_locations class
+                 eql? frozen? global_variables hash inspect instance_of? instance_variable_defined?
+                 instance_variable_get instance_variables instance_variables_to_inspect is_a? iterator? itself
+                 kind_of? local_variables methods nil? object_id private_methods protected_methods
+                 public_methods respond_to? singleton_class singleton_methods to_s],
+      inert: %i[freeze instance_variable_set remove_instance_variable set_trace_func trace_var untrace_var],
+      other: %i[Array Complex Float Hash Integer Pathname Rational String ` abort at_exit catch display enum_for
+                exec exit exit! fail fork format gets lambda loop open p pp print printf proc putc puts raise rand
+                readline readlines select sleep spawn sprintf srand syscall system tap test then throw to_enum
+                trap warn yield_self]
     }.freeze
 
     BASIC_OBJECT = {
       opener: %i[instance_eval instance_exec],
       hook: %i[method_missing singleton_method_added singleton_method_removed singleton_method_undefined],
-      carrier: %i[__send__]
+      carrier: %i[__send__],
+      reader: %i[! != == __id__ equal?],
+      other: %i[initialize]
+    }.freeze
+
+    # `binding` hands out the object whose `eval` runs a string with another frame's `self` and definee.
+    BINDING = {
+      evaluator: %i[eval irb],
+      fresh: %i[clone dup],
+      reader: %i[implicit_parameter_defined? implicit_parameter_get implicit_parameters local_variable_defined?
+                 local_variable_get local_variables receiver source_location],
+      inert: %i[local_variable_set]
     }.freeze
 
     TABLES = { "Module" => MODULE, "Class" => CLASS, "main" => MAIN, "Kernel" => KERNEL,
-               "BasicObject" => BASIC_OBJECT }.freeze
+               "BasicObject" => BASIC_OBJECT, "Binding" => BINDING }.freeze
 
     # A write verb the census does not count, and why. The spec holds every verb of a write class to be either
     # counted or listed here.
     UNCOUNTED = {
-      module_function: "copies names onto the module's own singleton; a receiverless statement of a module body, " \
-                       "which the indexer attributes itself",
-      private: "visibility is outside the consult's verb set; the classifier slice of #3774 decides",
+      module_function: "with names, copies them onto the module's own singleton, over a singleton def of the " \
+                       "same name. The receiverless call with literal names in a module body is a statement the " \
+                       "indexer attributes itself; no other form is counted yet",
+      private: "a `table` row that bears on `:visibility` (ADR-137 WD1). The receiverless call with literal " \
+               "names in a class body is a statement the indexer attributes itself; a call on another " \
+               "receiver, through `send`, or with a computed name is not, and is not counted yet (#3785)",
       protected: "as `private`",
       public: "as `private`",
-      private_class_method: "as `private`",
-      public_class_method: "as `private`",
+      private_class_method: "as `private`, on the singleton side",
+      public_class_method: "as `private`, on the singleton side",
       refine: "its block is the body of a refinement, counted as the `refinement` target of the writes inside it",
       eval: "counted as `eval=` in a project's header line and not as a row: its target is whatever the string " \
-            "opens (assumption NE)"
+            "opens (assumption NE)",
+      irb: "an interactive `eval`",
+      load: "runs a file: one under the analysed paths is read as itself, generated code is assumption NE, " \
+            "and a gem's is assumption NX",
+      require: "as `load`",
+      require_relative: "as `load`"
     }.freeze
 
     module_function

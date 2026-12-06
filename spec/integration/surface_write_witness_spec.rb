@@ -57,10 +57,10 @@ RSpec.describe "surface-write witness (ADR-137)", type: :runner do
     expect(fixtures.map(&:assumption).uniq - ["none"]).to match_array(SurfaceWriteWitnessFixtures::ASSUMPTIONS)
   end
 
-  it "tags every witness of NR with a redefinition that `ruby -w` reports" do
-    witnesses = fixtures.select { |fixture| fixture.assumption == "NR" }
+  it "has `ruby -w` report a redefinition on the NR witnesses that plainly overwrite, and on no other" do
+    silent = fixtures.select { |fixture| fixture.assumption == "NR" && fixture.tags.fetch("ruby -w") == "none" }
 
-    expect(witnesses.map { |fixture| fixture.tags.fetch("ruby -w") }).to all(start_with("method redefined"))
+    expect(silent.map(&:name)).to contain_exactly("x04_nr_alias_chain_no_warning", "x05_nr_computed_remove_method")
   end
 
   SurfaceWriteWitnessFixtures.all.each do |fixture|

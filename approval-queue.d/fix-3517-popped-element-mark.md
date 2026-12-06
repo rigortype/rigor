@@ -21,7 +21,9 @@ of nil-freeness, so it was cut. `docs/internal-spec/inference-engine.md` § "Dec
   declaration seed, and the retry rebind and the global-copy records read it.
 - **A new `:popped_element` kind** with `:local`'s lifecycle: the type is unchanged, so every reader sees what master
   saw, and a lost mark falls back to master's report. It withholds a report on a `pop` that does answer `nil` (a third
-  `pop` on a two-element literal, an array a callback cleared), because Rigor tracks no length.
+  `pop` on a two-element literal, an array a callback cleared, a `pop` with no emptiness guard at all), because Rigor
+  tracks no length. `spec/rigor/inference/array_pop_non_empty_spec.rb`'s unguarded and stale-fact `Kernel#loop`
+  examples are re-pinned to that cost: the type there stays `String?` and the report is withheld.
 
 ## Decision
 

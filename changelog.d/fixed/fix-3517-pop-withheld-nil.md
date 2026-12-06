@@ -1,5 +1,6 @@
 - **[check]** A local bound from `pop` on an Array is no longer reported as a possible `nil` receiver. ([#3770](https://github.com/rigortype/rigor/pull/3770))
   - `xs = [1, 2, 3]; node = xs.pop; node.succ` reported `call.possible-nil-receiver` on correct code. Rigor tracks no array length, so it cannot prove the array non-empty, and `pop` past the program's own emptiness check is the idiom.
+  - This holds whether or not the code checks the array for emptiness first, so a `pop` that really can answer `nil` is no longer reported either.
   - The value still types as `E | nil`, so `dump_type`, nil tests and `case` clauses read it as before. Only the report on the `nil` is withheld, for `call.possible-nil-receiver` and `call.argument-type-mismatch`.
   - This covers `v = xs.pop`, `v = (xs.pop)`, and a ternary or `if`/`else` value whose other arms are a `pop` or hold no `nil` (`opts = args.last.is_a?(Hash) ? args.pop : {}`). `v = c ? xs.pop : nil`, a later `v = nil if c`, and a nil test before the use still report.
   - `xs&.pop`, `xs.pop(n)`, `pop` on an array whose elements may be `nil` (`[1, nil, 3]`, `[gets, gets]`), `pop` on your own classes or on `Thread::Queue`, and every `pop` in a project that defines `Array#pop` itself or reopens it in a `pre_eval:` file are unchanged. A block or `retry` that writes the local before the use also still reports.

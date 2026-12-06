@@ -15,6 +15,11 @@ require "spec_helper"
 # The block, unrefined, union, `&.pop`, tuple and unguarded examples are guards: controls that must not move, which no
 # removal of the fix's lines breaks.
 #
+# Issue #3517 withholds the possible-nil-receiver report on a local bound straight from a core `Array#pop`, guarded or
+# not (the `:popped_element` mark; `docs/internal-spec/inference-engine.md`, ADR-58 section), while the type keeps
+# `nil`. The unguarded and `Kernel#loop` examples therefore pin the type, which is what this file's projection
+# decides, and the withheld report beside it.
+#
 # Known limit (#3351): the projection trusts the `non-empty-array` fact, so where the fact is stale `pop` answers `T`
 # on an array that may be empty. The "stale fact" context pins the seams the engine drops the fact at (#3347): a
 # closure, the `Kernel#loop` back-edge, a rescue entry, a `self` call on an ivar, the receiver escaping. A mutation
@@ -159,16 +164,18 @@ RSpec.describe "Array#pop on non-empty-array", type: :runner do
     expect(nil_receiver_lines(source)).to be_empty
   end
 
-  it "still reports the receiver of an unguarded `pop`" do
+  it "still reads an unguarded `pop` as nilable, whose receiver report #3517 withholds" do
     source = <<~RUBY
       def f
         xs = gets.to_s.chars
         node = xs.pop
+        dump_type(node)
         node.upcase
         nil
       end
     RUBY
-    expect(nil_receiver_lines(source)).to eq([4])
+    expect(dumps(source)).to eq(["String?"])
+    expect(nil_receiver_lines(source)).to be_empty
   end
 
   # Each array below is empty at the `pop` in Ruby 4.0.5; the engine must have dropped the fact the guard wrote.
@@ -199,18 +206,20 @@ RSpec.describe "Array#pop on non-empty-array", type: :runner do
       expect(dumps(source)).to eq(["String?"])
     end
 
-    it "reports the receiver of a `pop` on the `Kernel#loop` back-edge" do
+    it "reads a `pop` on the `Kernel#loop` back-edge as nilable, whose receiver report #3517 withholds" do
       source = <<~RUBY
         def f
           xs = gets.to_s.chars
           return if xs.empty?
           loop do
             n = xs.pop
+            dump_type(n)
             n.upcase
           end
         end
       RUBY
-      expect(nil_receiver_lines(source)).to eq([6])
+      expect(dumps(source)).to eq(["String?"])
+      expect(nil_receiver_lines(source)).to be_empty
     end
 
     it "reads `pop` as nilable in a rescue clause entered after the body emptied the array" do

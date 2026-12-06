@@ -132,9 +132,16 @@ module Rigor
       # admitted: Rigor reports no `nil` it does not know of.
       def element_nil_free?(type)
         members = type.is_a?(Type::Union) ? type.members : [type]
-        members.none? do |member|
-          member.is_a?(Type::Top) || (member.is_a?(Type::Constant) && member.value.nil?) ||
-            (member.is_a?(Type::Nominal) && member.class_name == "NilClass")
+        members.all? { |member| element_member_nil_free?(member) }
+      end
+
+      # An untyped member is admitted (`Dynamic`); the real top type may be `nil`.
+      def element_member_nil_free?(member)
+        case member
+        when Type::Dynamic, Type::Top then member.is_a?(Type::Dynamic)
+        when Type::Constant then !member.value.nil?
+        when Type::Nominal then member.class_name != "NilClass"
+        else true
         end
       end
 

@@ -106,11 +106,13 @@ RSpec.describe "a hook on an extended module — instance-side taint" do
       expect(cold("k.rb" => source)).to eq([])
     end
 
-    it "still reports when the extended module mixes into its parameter outside a hook" do
+    # #3581 — not the hook taint: a mixin on a method parameter may reach any class, so `Y#greet` is read as possibly
+    # answering. Ruby 4.0.5 prints "bob" once `ClassMethods.setup(K)` runs, which no table can rule out.
+    it "declines through the class-mixed mark when the extended module mixes into its parameter outside a hook" do
       cm = "module ClassMethods\n  def self.setup(base)\n    base.include(Y)\n  end\nend\n"
-      expect(cold("g.rb" => greeters, "cm.rb" => cm,
-                  "k.rb" => "class K < Base\n  extend ClassMethods\nend\nK.new.greet(\"bob\")\n"))
-        .to eq([["k.rb", 4, "call.wrong-arity"]])
+      k = "class K < Base\n  extend ClassMethods\nend\nClassMethods.setup(K)\nK.new.greet(\"bob\")\n"
+      expect(cold("g.rb" => greeters, "cm.rb" => cm, "k.rb" => k))
+        .to eq([])
     end
   end
 

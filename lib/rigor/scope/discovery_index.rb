@@ -250,6 +250,35 @@ module Rigor
       ENVELOPE_MODULE_MARK = :"<module>"
       ENVELOPE_DYNAMIC_MARK = :"<dynamic>"
       ENVELOPE_OBJECT_EXTENDED_MARK = :"<object-extended>"
+      # Issue #3581 — an `include` or `prepend` outside a hook whose receiver is no constant and no lexical `self`
+      # (`k = Page; k.prepend(Loud)`, `[Page].each { |k| k.include(Loud) }`, `def wire(k) = k.prepend(Loud)`) mixes the
+      # constant argument into a class or module no table names. Every chain then carries a `:class_mixed` mark that
+      # lists the marked names the project declares as modules (`ResolutionChain::ClassMixed`), so a read of a name one
+      # of them may answer declines.
+      ENVELOPE_CLASS_MIXED_MARK = :"<class-mixed>"
+      # Issue #3581 — `[ENVELOPE_CLASS_MIXED_VIA_KIND, "K"]` on a module: an `include` or `prepend` on the constant
+      # receiver `K` mixes it in. `ResolutionChain::ClassMixed` lists the module when `K` carries
+      # {ENVELOPE_CONSTANT_ALIAS_MARK} (`K = Page; K.prepend(Loud)`).
+      ENVELOPE_CLASS_MIXED_VIA_KIND = :class_mixed_via
+      # The class mark a module carrying any `ENVELOPE_CLASS_MIXED_VIA_KIND` entry carries too, so the reader scans
+      # the entries of those buckets alone.
+      ENVELOPE_CLASS_MIXED_VIA_MARK = :"<class-mixed-via>"
+      # Issue #3581 — the class mark `:"<class-mixed-on:C>"` ({.class_mixed_on_mark}) on a module: an `include` or
+      # `prepend` on the singleton class of a local whose every write is `C.new(...)`
+      # (`x = Object.new; x.singleton_class.prepend(Comparable)`) mixes it into one `C` object, so
+      # `ResolutionChain::ClassMixed` lists it on `C`'s instance chain alone. The module carries
+      # `ENVELOPE_CLASS_MIXED_ON_MARK` too. Both are class marks, not `[kind, name]` entries: an entry on an RBS
+      # module's bucket (`Comparable`) would read as a project declaration of it.
+      ENVELOPE_CLASS_MIXED_ON_MARK = :"<class-mixed-on>"
+      ENVELOPE_CLASS_MIXED_ON_PREFIX = "<class-mixed-on:"
+
+      def self.class_mixed_on_mark(class_name) = :"#{ENVELOPE_CLASS_MIXED_ON_PREFIX}#{class_name}>"
+      # Issue #3581 — a constant write whose value may be another class or module (`K = Page`, `K = const_get(n)`,
+      # `K = c ? A : B`), on each name the write can denote: a mixin on `K` may then reach a class no table names.
+      ENVELOPE_CONSTANT_ALIAS_MARK = :"<constant-alias>"
+      # Issue #3581 — the hooks Ruby calls on a module as it is mixed in or on a class as it is subclassed; a listed
+      # module that answers one on its singleton may put any name on a class that mixes it in (`ResolutionChain::ClassMixed`).
+      MIXIN_HOOK_NAMES = %i[included extended prepended inherited append_features prepend_features extend_object].freeze
       ENVELOPE_REFINED_MARK = :"<refined>"
       # Issue #2793 — a class-body macro defines methods under names its syntax does not spell
       # (`def_delegators :@x, *NAMES`), so no table can enumerate the class's members: `call.undefined-method`
@@ -364,7 +393,7 @@ module Rigor
       def self.declaring_key?(key)
         return DECLARING_MARKS.include?(key) if key.is_a?(Symbol)
 
-        !(key.is_a?(Array) && MACRO_KINDS.include?(key.first))
+        !(key.is_a?(Array) && (MACRO_KINDS.include?(key.first) || key.first == ENVELOPE_CLASS_MIXED_VIA_KIND))
       end
 
       # Issue #2968 — the open-names marks of one side: {ENVELOPE_OPEN_NAMES_MARK} and the side's own twin.

@@ -1584,11 +1584,43 @@ module Rigor
         return Set.new if moved.empty? && tainted.empty?
 
         keys = moved.map { |(class_name, _mark)| "mark:#{class_name.split('::').last}" }.uniq
-        keys.concat(mixin_keys(tainted))
+        keys.concat(mixin_keys(tainted), project_mark_keys(moved, before, def_index))
+        Incremental.negative_closure(keys, @negative_dependents)
+      end
+
+      # The project-wide `mark:` keys the moved marks fire: `mark:*` for an object-extended or meta-superclass mark, and
+      # `mark:<class-mixed>` ({#class_mixed_moved?}).
+      def project_mark_keys(moved, before, def_index)
         extended = Scope::DiscoveryIndex::ENVELOPE_OBJECT_EXTENDED_MARK
         meta = Scope::DiscoveryIndex::ENVELOPE_META_SUPERCLASS_MARK
+        keys = []
         keys << "mark:*" if moved.any? { |(_class_name, mark)| mark == extended || mark == meta }
-        Incremental.negative_closure(keys, @negative_dependents)
+        keys << "mark:#{Scope::ResolutionChain::ClassMixed::KEY}" if class_mixed_moved?(moved, before, def_index)
+        keys
+      end
+
+      # Issue #3581 — whether a class mark is one the `:class_mixed` listing reads: the class-mixed mark, a
+      # constant-receiver entry, the mark that says a module carries one, or a constant-alias mark.
+      def class_mixed_key?(mark)
+        index = Scope::DiscoveryIndex
+        return mark.first == index::ENVELOPE_CLASS_MIXED_VIA_KIND if mark.is_a?(Array)
+        return true if mark.is_a?(Symbol) && mark.start_with?(index::ENVELOPE_CLASS_MIXED_ON_PREFIX)
+
+        [index::ENVELOPE_CLASS_MIXED_MARK, index::ENVELOPE_CLASS_MIXED_VIA_MARK, index::ENVELOPE_CLASS_MIXED_ON_MARK,
+         index::ENVELOPE_CONSTANT_ALIAS_MARK].include?(mark)
+      end
+
+      # Whether the `:class_mixed` list may have moved: such a mark moved, or a module mark moved on a name some file,
+      # before or after the edit, carries one (`ResolutionChain::ClassMixed` lists only modules).
+      def class_mixed_moved?(moved, before, def_index)
+        return true if moved.any? { |(_class_name, mark)| class_mixed_key?(mark) }
+
+        seeds = @seed_bundles.each_value.map { |bundle| bundle&.dig(:parameter_envelopes) }
+        tables = [*before, *seeds, def_index && def_index[:parameter_envelopes]].compact
+        moved.any? do |(class_name, mark)|
+          mark == Scope::DiscoveryIndex::ENVELOPE_MODULE_MARK &&
+            tables.any? { |table| table[class_name]&.each_key&.any? { |key| class_mixed_key?(key) } }
+        end
       end
 
       def dynamic_owners(moved)

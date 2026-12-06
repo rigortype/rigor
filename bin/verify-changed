@@ -417,9 +417,10 @@ self_check_gates_spec=spec/rigor/self_check_gates_config_spec.rb
 # oracle-row helper and registry (H-F0, #3554) also select their own spec.
 mut_matrix_spec=spec/integration/mut_soundness_matrix_spec.rb
 oracle_rows_spec=spec/tool/oracle_rows_spec.rb
-# #3773 S1: the optimistic-read doubt matrix runs the engine over a program per carrier (about 8 s). Its leaking
-# rows are pins, which every engine change runs by line; an edit to the mark's resolver, to a certainty reader or
-# to the matrix's own tables selects the whole file, held rows included.
+# #3773 S1: the optimistic-read doubt matrix runs the engine over a program per carrier (about 10 s). Every one of
+# its row groups is a pin, which every engine change runs by line; an edit to the mark's resolver, to a collector
+# that reads it or to the matrix's own tables selects the whole file, which adds only the totality group.
+# `DefReturnTyper.lookup_mark?` is not selected: no cell senses it (OptimisticDoubtMatrix::NOT_SENSED).
 doubt_matrix_spec=spec/integration/optimistic_doubt_matrix_spec.rb
 # ADR-136 WD9 gate 1: the must-not-break corpus enumerates spec/fixtures/references/ at run time, and
 # occurrence_scan_spec reads the A4 fixture there. Named, since the directory match falls through to
@@ -478,7 +479,7 @@ for path in ${changed[@]+"${changed[@]}"}; do
       ;;
   esac
   case "$path" in
-    lib/rigor/inference/optimistic_origin.rb | lib/rigor/inference/def_return_typer.rb | \
+    lib/rigor/inference/optimistic_origin.rb | \
       lib/rigor/analysis/check_rules/always_truthy_condition_collector.rb | \
       lib/rigor/analysis/check_rules/unreachable_clause_collector.rb)
       [[ -z "$quick" ]] && add_spec "$doubt_matrix_spec"

@@ -149,17 +149,18 @@ in that issue, taken on `05eb80c7a` and on a prototype of the form layer.
 
 **What changes.** The alternative "Propagate the mark through method returns and further chains" was deferred as
 demand-gated. It is now the default, and the burden moves: a form, binding or store drops the mark only with a
-stated proof. WD1, WD2 and WD3 are unchanged. The one statement is that a marked value typed `T` stands for
-`T | nil`, applied at four layers:
+stated proof. WD1, WD2 and WD3 are unchanged. The one statement is that a marked value's type holds on a hit only: the carrier, typed `T`, stands for `T | nil`,
+and a value derived from it stands for its type or whatever it evaluates to on a miss. It applies at four layers:
 
 1. *Forms.* The resolver gets a default arm: an expression is as doubtful as anything evaluated inside it. Every
    other arm only drops a doubt, with a proof.
 2. *Judgment.* One certainty gate: a verdict stands when there is no doubt, or when the miss answer is known and
    gives the same verdict.
 3. *Bindings.* A write binds the right-hand side's doubt through one binder with a required keyword. A narrowing
-   is not a write: it keeps the mark unless `nil` fails the same narrowing.
+   is not a write: it keeps the mark unless the binding's miss answer is known and fails the same narrowing.
 4. *Stores.* The inferred-return memo entry carries the doubt and replays it onto the call node, and a callee
-   inferred per call site binds its parameters with the argument's doubt.
+   inferred per call site binds its parameters with the argument's doubt. Global, constant and class-variable
+   stores are left to a later slice of the same issue.
 
 The binding rules, and which of them the engine implements, are in
 [`inference-engine.md`](../internal-spec/inference-engine.md) § "This exclusion binds every reader of the

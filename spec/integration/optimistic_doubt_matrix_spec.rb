@@ -6,12 +6,12 @@ require_relative "../support/optimistic_doubt_matrix"
 
 # Issue #3773 S1 — the carrier × form × consumer matrix for the optimistic-read mark (ADR-101), pinned at today's
 # answers. docs/internal-spec/inference-engine.md § "This exclusion binds every reader of the judgment" states the
-# rule the matrix measures: a marked value typed `T` stands for `T | nil`.
+# rule the matrix measures: a marked value's type holds on a hit only, and the carrier typed `T` stands for `T | nil`.
 #
 # A pin is three words, one per carrier (nominal, constant, union: spec/support/optimistic_doubt_matrix.rb), and
 # each word has a letter per consumer, in this order:
 #
-#   if_elision  or_operand  case_when  nil_fold  truthy_rule  dead_clause
+#   if_elision  or_operand  case_when  nil_fold  arm_edge  truthy_rule  dead_clause
 #
 # The letters (`OptimisticDoubtMatrix.state`) are computed from the engine's answer on the carrier, its answer on a
 # declared control of the same type, and what CRuby answers when the lookup misses:
@@ -24,6 +24,8 @@ require_relative "../support/optimistic_doubt_matrix"
 #
 # Every `L` is tied to the open issue whose fix removes it. The third letter of a word is the value-position
 # `case`/`when`, which consults no mark at all (#1177, slice S3): its `L` belongs to #1177 on every row.
+#
+# What reads the mark and no cell senses is listed in `OptimisticDoubtMatrix::NOT_SENSED`.
 RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   include OptimisticDoubtMatrix::Runs
 
@@ -49,47 +51,53 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   # hold is the `case`/`when` column. Flip these when #1177 is fixed: each third-letter `L` becomes `h`.
   describe "forms no consumer leaks through" do
     it_behaves_like "pinned rows", nil, {
-      direct: "hbbhbh hhLhhh hbbhbh",
-      copy: "hbbhbh hhLhhh hbbhbh",
-      chain_assign: "hbbhbh hhLhhh hbbhbh",
-      paren: "hbbhbh hhLhhh hbbhbh",
-      multi_literal: "hbbhbh hhLhhh hbbhbh",
-      splat: "bbbbbb bbbbbb bbbbbb",
-      nested_target: "hbbhbh hhLhhh hbbhbh",
-      operator_write: "pbbpbp pppppp pbbpbp",
-      ivar: "hbbhbh hhLhhh hbbhbh",
-      ivar_other_method: "bbbbbb bbbbbb bbbbbb",
-      class_variable: "bbbbbb bbbbbb bbbbbb",
-      index_write: "bbbbbb bbbbbb bbbbbb",
-      attribute_write: "bbbbbb bbbbbb bbbbbb",
-      attribute_or_write: "bbbbbb bbbbbb bbbbbb",
-      push: "bbbbbb bbbbbb bbbbbb",
-      hash_store: "bbbbbb bbbbbb bbbbbb",
-      modifier_if: "hbbhbh hhLhhh hbbhbh",
-      and_value: "hbbhbh hhLhhh hbbhbh",
-      or_nil: "bbbbbb hhhhhh bbbbbb",
-      for_index: "bbbbbb bbbbbb bbbbbb",
-      capture_pattern: "bbbbbb bbbbbb bbbbbb",
-      array_conversion: "bbbbbb bbLbbb bbbbbb",
-      interpolated_string: "pbbpbp pbbpbb pbbpbp",
-      interpolated_symbol: "pbbpbb pbbpbb pbbpbb",
-      interpolated_regexp: "pbbpbb pbbpbb pbbpbb",
-      safe_navigation: "hbbhbh hhLhhh hbbhbh",
-      block_parameter: "bbbbbb bbbbbb bbbbbb",
-      block_destructure: "bbbbbb bbbbbb bbbbbb",
-      element_call: "pbbpbp pppppp pbbpbp",
-      nil_predicate: "hhopho hhopho hhopho",
-      negation: "bbbpbo bbbpbo bbbpbo",
-      nil_comparison: "bbbpbo hhopho bbbpbo",
-      class_predicate: "bbbpbp bbbpbp bbbpbp",
-      pattern_predicate: "bbbpbp bbbpbp bbbpbp",
-      defined: "bbbbbb bbbbbb bbbbbb",
-      narrow_respond_to: "hbbhbh hhLhhh hbbhbh",
-      forwarding_super: "bbbbbb bbbbbb bbbbbb",
-      super_call: "bbbbbb bbbbbb bbbbbb",
-      lambda_call: "bbbbbb bbbbbb bbbbbb",
-      lambda_literal: "pbbpbb pbbpbb pbbpbb",
-      nested_def: "pppppp pppppp pppppp"
+      direct: "hbbhhbh hhLhhhh hbbhhbh",
+      copy: "hbbhhbh hhLhhhh hbbhhbh",
+      chain_assign: "hbbhhbh hhLhhhh hbbhhbh",
+      write_value: "hbbhhbh hhLhhhh hbbhhbh",
+      and_write_value: "hbbhhbh hhLhhhh hbbhhbh",
+      attribute_write_value: "hbbhhbh hhLhhhh hbbhhbh",
+      paren: "hbbhhbh hhLhhhh hbbhhbh",
+      multi_literal: "hbbhhbh hhLhhhh hbbhhbh",
+      splat: "bbbbbbb bbbbbbb bbbbbbb",
+      nested_target: "hbbhhbh hhLhhhh hbbhhbh",
+      operator_write: "pbbppbp ppppppp pbbppbp",
+      ivar: "hbbhhbh hhLhhhh hbbhhbh",
+      ivar_other_method: "bbbbbbb bbbbbbb bbbbbbb",
+      class_variable: "bbbbbbb bbbbbbb bbbbbbb",
+      index_write: "bbbbbbb bbbbbbb bbbbbbb",
+      attribute_write: "bbbbbbb bbbbbbb bbbbbbb",
+      attribute_or_write: "bbbbbbb bbbbbbb bbbbbbb",
+      push: "bbbbbbb bbbbbbb bbbbbbb",
+      hash_store: "bbbbbbb bbbbbbb bbbbbbb",
+      modifier_if: "hbbhhbh hhLhhhh hbbhhbh",
+      and_value: "hbbhhbh hhLhhhh hbbhhbh",
+      or_nil: "bbbbbbb hhhhhhh bbbbbbb",
+      for_index: "bbbbbbb bbbbbbb bbbbbbb",
+      capture_pattern: "bbbbbbb bbbbbbb bbbbbbb",
+      array_conversion: "bbbbbbb bbLbbbb bbbbbbb",
+      interpolated_string: "pbbppbp pbbppbb pbbppbp",
+      interpolated_symbol: "pbbppbb pbbppbb pbbppbb",
+      interpolated_regexp: "pbbppbb pbbppbb pbbppbb",
+      safe_navigation: "hbbhhbh hhLhhhh hbbhhbh",
+      block_parameter: "bbbbbbb bbbbbbb bbbbbbb",
+      block_destructure: "bbbbbbb bbbbbbb bbbbbbb",
+      element_call: "pbbppbp ppppppp pbbppbp",
+      nil_predicate: "hhopbho hhopbho hhopbho",
+      presence_predicate: "hhophho hhophho hhophho",
+      negation: "bbbpbbo bbbpbbo bbbpbbo",
+      nil_comparison: "bbbpbbo hhopbho bbbpbbo",
+      class_predicate: "bbbpbbp bbbpbbp bbbpbbp",
+      pattern_predicate: "bbbpbbp bbbpbbp bbbpbbp",
+      defined: "bbbbbbb bbbbbbb bbbbbbb",
+      narrow_respond_to: "hbbhhbh hhLhhhh hbbhhbh",
+      forwarding_super: "bbbbbbb bbbbbbb bbbbbbb",
+      super_call: "bbbbbbb bbbbbbb bbbbbbb",
+      lambda_call: "bbbbbbb bbbbbbb bbbbbbb",
+      default_parameter: "bbbbbbb bbbbbbb bbbbbbb",
+      default_keyword_parameter: "bbbbbbb bbbbbbb bbbbbbb",
+      lambda_literal: "pbbppbb pbbppbb pbbppbb",
+      nested_def: "ppppppp ppppppp ppppppp"
     }
   end
 
@@ -97,16 +105,16 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   # #3760 is fixed (#3773 slice S2): each `L` becomes `h`, the third letter included only once #1177 is fixed too.
   describe "value forms (#3760)" do
     it_behaves_like "pinned rows", 3760, {
-      paren_multi: "LbbLbL LLLLLL LbbLbL",
-      ternary: "LbbLbL LLLLLL LbbLbL",
-      if_value: "LbbLbL LLLLLL LbbLbL",
-      unless_value: "LbbLbL LLLLLL LbbLbL",
-      case_value: "LbbLbL LLLLLL LbbLbL",
-      case_in: "LbbLbL LLLLLL LbbLbL",
-      begin_value: "LbbLbL LLLLLL LbbLbL",
-      begin_rescue: "LbbLbL LLLLLL LbbLbL",
-      begin_ensure: "LbbLbL LLLLLL LbbLbL",
-      rescue_modifier: "LbbLbL LLLLLL LbbLbL"
+      paren_multi: "LbbLLbL LLLLLLL LbbLLbL",
+      ternary: "LbbLLbL LLLLLLL LbbLLbL",
+      if_value: "LbbLLbL LLLLLLL LbbLLbL",
+      unless_value: "LbbLLbL LLLLLLL LbbLLbL",
+      case_value: "LbbLLbL LLLLLLL LbbLLbL",
+      case_in: "LbbLLbL LLLLLLL LbbLLbL",
+      begin_value: "LbbLLbL LLLLLLL LbbLLbL",
+      begin_rescue: "LbbLLbL LLLLLLL LbbLLbL",
+      begin_ensure: "LbbLLbL LLLLLLL LbbLLbL",
+      rescue_modifier: "LbbLLbL LLLLLLL LbbLLbL"
     }
   end
 
@@ -114,15 +122,15 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   # when #3767 is fixed (#3773 slice S2): each `L` becomes `h`.
   describe "container slots (#3767)" do
     it_behaves_like "pinned rows", 3767, {
-      tuple_destructure: "LbbLbL LLLLLL LbbLbL",
-      tuple_index: "LbbLbL LLLLLL LbbLbL",
-      tuple_first: "LbbLbL LLLLLL LbbLbL",
-      tuple_local: "LbbLbL LLLLLL LbbLbL",
-      tuple_last: "LbbLbL LLLLLL LbbLbL",
-      hash_slot: "LbbLbL LLLLLL LbbLbL",
-      hash_fetch: "LbbLbL LLLLLL LbbLbL",
-      hash_dig: "LbbLbL LLLLLL LbbLbL",
-      hash_values: "LbbLbL LLLLLL LbbLbL"
+      tuple_destructure: "LbbLLbL LLLLLLL LbbLLbL",
+      tuple_index: "LbbLLbL LLLLLLL LbbLLbL",
+      tuple_first: "LbbLLbL LLLLLLL LbbLLbL",
+      tuple_local: "LbbLLbL LLLLLLL LbbLLbL",
+      tuple_last: "LbbLLbL LLLLLLL LbbLLbL",
+      hash_slot: "LbbLLbL LLLLLLL LbbLLbL",
+      hash_fetch: "LbbLLbL LLLLLLL LbbLLbL",
+      hash_dig: "LbbLLbL LLLLLLL LbbLLbL",
+      hash_values: "LbbLLbL LLLLLLL LbbLLbL"
     }
   end
 
@@ -130,14 +138,15 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   # #2922 is fixed (#3773 slice S6): each `L` becomes `h`.
   describe "compound writes and pattern bindings (#2922)" do
     it_behaves_like "pinned rows", 2922, {
-      or_write: "LbbLbL LLLLLL LbbLbL",
-      and_write: "LbbLbL LLLLLL LbbLbL",
-      ivar_or_write: "LbbLbL LLLLLL LbbLbL",
-      global_or_write: "LbbLbL LLLLLL LbbLbL",
-      index_or_write: "LbbLbL LLLLLL LbbLbL",
-      hash_pattern: "LbbLbL LLLLLL LbbLbL",
-      array_pattern: "LbbLbL LLLLLL LbbLbL",
-      find_pattern: "LbbLbL LLLLLL LbbLbL"
+      or_write: "LbbLLbL LLLLLLL LbbLLbL",
+      and_write: "LbbLLbL LLLLLLL LbbLLbL",
+      ivar_or_write: "LbbLLbL LLLLLLL LbbLLbL",
+      global_or_write: "LbbLLbL LLLLLLL LbbLLbL",
+      index_or_write: "LbbLLbL LLLLLLL LbbLLbL",
+      hash_pattern: "LbbLLbL LLLLLLL LbbLLbL",
+      array_pattern: "LbbLLbL LLLLLLL LbbLLbL",
+      find_pattern: "LbbLLbL LLLLLLL LbbLLbL",
+      or_write_value: "LbbLLbL LLLLLLL LbbLLbL"
     }
   end
 
@@ -145,9 +154,9 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   # when #1177 is fixed (#3773 slice S7): each `L` becomes `h`.
   describe "method returns (#1177)" do
     it_behaves_like "pinned rows", 1177, {
-      method_return: "LbbLbL LLLLLL LbbLbL",
-      return_keyword: "LbbLbL LLLLLL LbbLbL",
-      yield_value: "LbbLbL LLLLLL LbbLbL"
+      method_return: "LbbLLbL LLLLLLL LbbLLbL",
+      return_keyword: "LbbLLbL LLLLLLL LbbLLbL",
+      yield_value: "LbbLLbL LLLLLLL LbbLLbL"
     }
   end
 
@@ -155,38 +164,43 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   # Flip these when #3394 is fixed (#3773 slice S7): each `L` becomes `h`.
   describe "wrappers that return their argument (#3394)" do
     it_behaves_like "pinned rows", 3394, {
-      parameter: "LbbLbL LLLLLL LbbLbL",
-      keyword_parameter: "LbbLbL LLLLLL LbbLbL"
+      parameter: "LbbLLbL LLLLLLL LbbLLbL",
+      keyword_parameter: "LbbLLbL LLLLLLL LbbLLbL"
     }
   end
 
   # `a || b` resolves to the left operand's mark although a miss yields `b`. Flip this when #1299 is fixed (#3773
   # slice S8): each `o` becomes `p`.
   describe "the value fallback (#1299)" do
-    it_behaves_like "pinned rows", 1299, { or_default: "obbobo oopooo obbobo" }
+    it_behaves_like "pinned rows", 1299, { or_default: "obboobo oopoooo obboobo" }
   end
 
   # The spellings #3773 found that no earlier issue covers. Flip these when #3773 slice S2 lands: each `L` becomes
-  # `h`, and under miss agreement (slice S8) the comparison rows keep their `p`.
-  describe "calls nil answers, value predicates, loops and other containers (#3773)" do
+  # `h`, and under miss agreement (slice S8) the comparison rows keep their `p`. `class_body` and `module_body` reach
+  # `v` through a constant, so they flip only once the constant store holds too (slice S11).
+  describe "calls nil answers, value predicates, block and body values, loops and other containers (#3773)" do
     it_behaves_like "pinned rows", 3773, {
-      itself: "LbbLbL LLLLLL LbbLbL",
-      dup: "LbbLbL LLLLLL LbbLbL",
-      then_block: "LbbLbL LbbLbL bbbbbb",
-      then_it: "LbbLbL LbbLbL bbbbbb",
-      then_numbered: "LbbLbL LbbLbL bbbbbb",
-      tap: "LbbLbL LbbLbL LbbLbL",
-      block_return: "LbbLbL LLLLLL LbbLbL",
-      block_pass: "LbbLbL LLLLLL LbbLbL",
-      literal_comparison: "bbbpbp LLppLp bbbpbp",
-      to_s_comparison: "bbbpbp LLppLp bbbpbp",
-      argument_position: "bbbpbp LLppLp bbbpbp",
-      reopened_nil_class: "LLppLp bbbbbb bbbbbb",
-      while_break: "LbbLbL LLLLLL LbbLbL",
-      until_break: "LbbLbL LLLLLL LbbLbL",
-      singleton_class_body: "LbbLbL LLLLLL LbbLbL",
-      range_end: "LbbLbL LLLLLL LbbLbL",
-      struct_member: "LbbLbL LLLLLL LbbLbL"
+      itself: "LbbLLbL LLLLLLL LbbLLbL",
+      dup: "LbbLLbL LLLLLLL LbbLLbL",
+      then_block: "LbbLLbL LbbLLbL bbbbbbb",
+      then_it: "LbbLLbL LbbLLbL bbbbbbb",
+      then_numbered: "LbbLLbL LbbLLbL bbbbbbb",
+      tap: "LbbLLbL LbbLLbL LbbLLbL",
+      block_return: "LbbLLbL LLLLLLL LbbLLbL",
+      block_pass: "LbbLLbL LLLLLLL LbbLLbL",
+      block_then: "LbbLLbL LLLLLLL LbbLLbL",
+      next_value: "LbbLLbL LLLLLLL LbbLLbL",
+      literal_comparison: "bbbpbbp LLppLLp bbbpbbp",
+      to_s_comparison: "bbbpbbp LLppLLp bbbpbbp",
+      argument_position: "bbbpbbp LLppLLp bbbpbbp",
+      reopened_nil_class: "LLppLLp bbbbbbb bbbbbbb",
+      while_break: "LbbLLbL LLLLLLL LbbLLbL",
+      until_break: "LbbLLbL LLLLLLL LbbLLbL",
+      singleton_class_body: "LbbLLbL LLLLLLL LbbLLbL",
+      class_body: "LbbLLbL LLLLLLL LbbLLbL",
+      module_body: "LbbLLbL LLLLLLL LbbLLbL",
+      range_end: "LbbLLbL LLLLLLL LbbLLbL",
+      struct_member: "LbbLLbL LLLLLLL LbbLLbL"
     }
   end
 
@@ -194,20 +208,20 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   # nothing and is the control in the first group. Flip these when #3773 slice S5 lands: each `L` becomes `h`.
   describe "narrowing a marked binding (#3773)" do
     it_behaves_like "pinned rows", 3773, {
-      narrow_class: "LbbLbL LLLLLL LbbLbL",
-      narrow_case: "LbbLbL LLLLLL LbbLbL",
-      narrow_equality: "LbbLbL LLLLLL LbbLbL",
-      narrow_then_copy: "LbbLbL LLLLLL LbbLbL"
+      narrow_class: "LbbLLbL LLLLLLL LbbLLbL",
+      narrow_case: "LbbLLbL LLLLLLL LbbLLbL",
+      narrow_equality: "LbbLLbL LLLLLLL LbbLLbL",
+      narrow_then_copy: "LbbLLbL LLLLLLL LbbLLbL"
     }
   end
 
-  # A global or a constant holds the value without its mark. #3773 names no slice for these stores yet. Flip these
-  # when #3773 is fixed: each `L` becomes `h`.
+  # A global or a constant holds the value without its mark. Flip these when #3773 slice S11 lands: each `L`
+  # becomes `h`.
   describe "global and constant stores (#3773)" do
     it_behaves_like "pinned rows", 3773, {
-      global: "LbbLbL LLLLLL LbbLbL",
-      constant: "LbbLbL LLLLLL LbbLbL",
-      constant_path: "LbbLbL LLLLLL LbbLbL"
+      global: "LbbLLbL LLLLLLL LbbLLbL",
+      constant: "LbbLLbL LLLLLLL LbbLLbL",
+      constant_path: "LbbLLbL LLLLLLL LbbLLbL"
     }
   end
 
@@ -262,7 +276,11 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   # parser node class): a class is covered by a form or listed with the reason it needs none.
   describe "totality against Prism's node classes" do
     let(:node_classes) { Rigor::Source::NodeChildren::NODE_CLASSES }
-    let(:covered) { OptimisticDoubtMatrix::FORMS.flat_map(&:covers).uniq }
+    let(:blind_forms) { pins.select { |_, (_, expected)| expected.match?(/\A[b ]+\z/) }.keys }
+    # A class counts as covered only through a form with a cell that is not blind.
+    let(:covered) do
+      OptimisticDoubtMatrix::FORMS.reject { |form| blind_forms.include?(form.name) }.flat_map(&:covers).uniq
+    end
 
     def classes_in(source)
       found = []
@@ -281,6 +299,12 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
 
     it "decides every node class: a form covers it, or it is listed as uncovered" do
       expect((node_classes - covered - matrix.uncovered_classes).map(&:name)).to eq([])
+    end
+
+    it "lists as blind exactly the classes only blind forms cover" do
+      only_blind = OptimisticDoubtMatrix::FORMS.flat_map(&:covers).uniq - covered
+      listed = matrix::UNCOVERED.fetch(:blind).keys.map { |short| matrix.node_class(short) }
+      expect(listed.map(&:name)).to match_array(only_blind.map(&:name))
     end
 
     it "decides no node class twice" do

@@ -34,6 +34,19 @@ module OptimisticDoubtMatrix
       def string: () -> String
       def one: () -> 1
       def either: () -> (Integer | String)
+      def maybe: () -> String?
+    end
+    class Object
+      def present?: () -> bool
+    end
+    class NilClass
+      def present?: () -> false
+    end
+    class String
+      def present?: () -> true
+    end
+    class Integer
+      def present?: () -> true
     end
   RBS
 
@@ -47,6 +60,7 @@ module OptimisticDoubtMatrix
       def string = "s"
       def one = 1
       def either = 1
+      def maybe = "m"
     end
   RUBY
 
@@ -82,6 +96,11 @@ module OptimisticDoubtMatrix
                  rule: nil),
     # The predicate fold standing as the predicate's own type.
     Consumer.new(name: :nil_fold, code: "Rigor.dump_type(v.nil?) ? :miss : :hit", kind: :nil, rule: nil),
+    # An arm in predicate position whose type settles it (`Narrowing`'s `settled_edges`, #1017): with the arm's
+    # falsey edge dropped, the `else` is reached through a `nil` selector only.
+    Consumer.new(name: :arm_edge, kind: :arms, rule: nil,
+                 code: "c = DoubtSource.new.maybe\n" \
+                       "if (c ? v : false) then :hit else Rigor.dump_type(c ? :miss : :hit) end"),
     Consumer.new(name: :truthy_rule, code: "return :miss unless v\n:hit", kind: :rule,
                  rule: "flow.always-truthy-condition"),
     Consumer.new(name: :dead_clause, code: "case v\nwhen %<klass>s then :hit\nelse :miss\nend", kind: :rule,
@@ -92,6 +111,18 @@ module OptimisticDoubtMatrix
   HELPERS = OptimisticDoubtForms::HELPERS
   FORMS = OptimisticDoubtForms::FORMS
   UNCOVERED = OptimisticDoubtForms::UNCOVERED
+
+  # What reads or carries the mark and no cell of the matrix senses, with where it is held instead.
+  NOT_SENSED = {
+    "OptimisticOrigin.resolve_or_write" =>
+      "`v = (w ||= c)` leaks through the binding (#2922), so the arm shows only in condition position: " \
+      "spec/rigor/inference/optimistic_origin_spec.rb",
+    "CheckRules::InferredParamGuard#predicate_certainty" =>
+      "needs the `parameter_inference:` gate and a call-site seed; this lane found no spec that pins its mark check",
+    "DefReturnTyper.lookup_mark?" => "read by `rigor sig-gen` only: spec/rigor/inference/def_return_typer_spec.rb",
+    "OptimisticOrigin::PLUGIN_NIL_FREE" =>
+      "needs a plugin's `dynamic_return`: spec/rigor/inference/optimistic_origin_spec.rb"
+  }.freeze
 
   module_function
 

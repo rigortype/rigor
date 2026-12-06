@@ -232,6 +232,12 @@ report), and that each `stale` row really disagrees. The first adopter,
 attribution by the row's route, checked only against the registry's list: no harness asks the engine
 which rule floored the answer.
 
+One harness asks Ruby and keeps its rows elsewhere: `spec/integration/optimistic_doubt_matrix_spec.rb`
+(#3773 S1) runs a program per carrier under CRuby on a real miss and under the engine, and pins a letter
+per cell in the spec itself, grouped under "flip these when" comments, in five states of its own (held,
+leak, proof, over-declined, blind). It is outside `spec/fixtures/oracle_rows/` and outside the published
+count below; a leak there corresponds to `stale(#N)`.
+
 The registry is the network-free copy of "this issue is open", so it needs keeping current:
 
 - `spec/tool/oracle_rows_spec.rb` fails on a pinned issue no `stale` row cites and on a listed rule no

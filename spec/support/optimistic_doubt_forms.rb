@@ -20,6 +20,11 @@ module OptimisticDoubtForms
     cvar: "class DoubtCvar\n  @@v = %<c>s\n  def self.v = @@v\nend\n",
     const: "DOUBT_CONST = %<c>s\n",
     const_path: "module DoubtNs; end\nDoubtNs::V = %<c>s\n",
+    class_body: "DOUBT_CLASS_BODY = class DoubtClassBody\n  %<c>s\nend\n",
+    module_body: "DOUBT_MODULE_BODY = module DoubtModuleBody\n  %<c>s\nend\n",
+    default: "def doubt_default(x = %<c>s) = x\n",
+    default_keyword: "def doubt_default_keyword(x: %<c>s) = x\n",
+    presence: "class Object\n  def present? = true\nend\nclass NilClass\n  def present? = false\nend\n",
     lookup: "def doubt_lookup = %<c>s\n",
     returner: "def doubt_return\n  return %<c>s\nend\n",
     identity: "def doubt_identity(x) = x\n",
@@ -36,6 +41,11 @@ module OptimisticDoubtForms
     form(:direct, "v = %<c>s", %w[LocalVariableWrite Call]),
     form(:copy, "w = %<c>s\nv = w", %w[LocalVariableRead]),
     form(:chain_assign, "_a = v = %<c>s"),
+    # A write in value position: its value is the right-hand side's (`resolve_write` and its siblings).
+    form(:write_value, "v = (_w = %<c>s)"),
+    form(:or_write_value, "w = nil\nv = (w ||= %<c>s)"),
+    form(:and_write_value, "w = %<d>s\nv = (w &&= %<c>s)"),
+    form(:attribute_write_value, "o = DoubtOpen.new\nv = (o.v = %<c>s)", helper: :open),
     form(:paren, "v = (%<c>s)", %w[Parentheses]),
     form(:paren_multi, "v = (w = %<c>s; w)", %w[Statements]),
     form(:multi_literal, "v, _w = %<c>s, 2", %w[MultiWrite LocalVariableTarget]),
@@ -77,6 +87,10 @@ module OptimisticDoubtForms
     form(:until_break, "v = until false do break %<c>s end", %w[Until]),
     form(:for_index, "v = nil\nfor w in [%<c>s] do v = w end", %w[For]),
     form(:singleton_class_body, "v = class << self; %<c>s; end", %w[SingletonClass]),
+    # A class or module body cannot stand in a method, so its value reaches `v` through a constant. The constant
+    # store leaks by itself (the `constant` row), so these two rows show the body's leak only once that one holds.
+    form(:class_body, "v = DOUBT_CLASS_BODY", %w[Class], helper: :class_body),
+    form(:module_body, "v = DOUBT_MODULE_BODY", %w[Module], helper: :module_body),
     # Containers and literals.
     form(:tuple_index, "v = [%<c>s, 1][0]", %w[Array]),
     form(:tuple_first, "v = [%<c>s, 1].first"),
@@ -105,12 +119,15 @@ module OptimisticDoubtForms
     form(:then_numbered, "v = %<c>s.then { _1 }", %w[NumberedParameters]),
     form(:tap, "v = %<c>s.tap { }"),
     form(:block_return, "v = [1].map { %<c>s }.first"),
+    form(:block_then, "v = 1.then { %<c>s }"),
+    form(:next_value, "v = [1].map { next %<c>s }.first", %w[Next]),
     form(:block_parameter, "v = nil\n[%<c>s].each { |x| v = x }"),
     form(:block_destructure, "v = nil\n[[%<c>s, 1]].each { |(a, _b)| v = a }"),
     form(:block_pass, "v = [%<c>s].map(&:itself).first", %w[BlockArgument]),
     form(:element_call, "v = %<c>s.succ"),
     # Predicates over the carrier.
     form(:nil_predicate, "v = %<c>s.nil?"),
+    form(:presence_predicate, "v = %<c>s.present?", helper: :presence),
     form(:negation, "v = !%<c>s"),
     form(:nil_comparison, "v = %<c>s == nil"),
     form(:class_predicate, "v = %<c>s.is_a?(%<klass_one>s)"),
@@ -130,13 +147,16 @@ module OptimisticDoubtForms
     form(:method_return, "v = doubt_lookup", %w[Def], helper: :lookup),
     form(:return_keyword, "v = doubt_return", %w[Return], helper: :returner),
     form(:parameter, "v = doubt_identity(%<c>s)", helper: :identity),
+    form(:default_parameter, "v = doubt_default", %w[OptionalParameter], helper: :default),
+    form(:default_keyword_parameter, "v = doubt_default_keyword", %w[OptionalKeywordParameter],
+         helper: :default_keyword),
     form(:keyword_parameter, "v = doubt_keyword(x: %<c>s)", %w[KeywordHash RequiredKeywordParameter],
          helper: :keyword),
     form(:yield_value, "v = doubt_yield { %<c>s }", %w[Yield], helper: :yielder),
     form(:forwarding_super, "v = DoubtSub.new.m", %w[ForwardingSuper], helper: :supers),
     form(:super_call, "v = DoubtSub.new.n", %w[Super], helper: :supers),
-    form(:lambda_call, "w = %<c>s\nf = -> { w }\nv = f.call", %w[Lambda]),
-    form(:lambda_literal, "v = -> { %<c>s }"),
+    form(:lambda_call, "w = %<c>s\nf = -> { w }\nv = f.call"),
+    form(:lambda_literal, "v = -> { %<c>s }", %w[Lambda]),
     form(:nested_def, "v = (def doubt_inner = %<c>s)")
   ].freeze
 
@@ -146,9 +166,11 @@ module OptimisticDoubtForms
   # - `:literal` evaluates no sub-expression (checked: the class has no child-node field, but for `1i`, whose child
   #   is its numeric literal), so no doubt is inside it.
   # - `:piece` is a syntactic part of an expression a form covers, never a value by itself.
-  # - `:jump` leaves its position without a value there.
-  # - `:definition` yields a Symbol or `nil` and evaluates none of its body where it stands.
+  # - `:jump` leaves its position without a value there, and carries none elsewhere.
+  # - `:definition` yields `nil` and evaluates no expression of the program.
   # - `:unmeasured` is a value form the matrix does not hold yet; the text says which form it is the sibling of.
+  # - `:blind` is a class only blind forms cover: the consumers conclude nothing through them even from the
+  #   control, so the matrix cannot show whether the mark survives. The spec computes this list from the pins.
   UNCOVERED = {
     literal: %w[
       BackReferenceRead False Float Imaginary Integer MatchLastLine Nil NumberedReferenceRead Rational
@@ -158,11 +180,25 @@ module OptimisticDoubtForms
       AlternationPattern AssocSplat BlockLocalVariable BlockParameter CallTarget ClassVariableTarget ConstantPathTarget
       ConstantTarget EmbeddedVariable ForwardingArguments ForwardingParameter GlobalVariableTarget Implicit
       IndexTarget InstanceVariableTarget KeywordRestParameter Missing NoKeywordsParameter
-      OptionalKeywordParameter OptionalParameter PinnedExpression PinnedVariable Program RestParameter
+      PinnedExpression PinnedVariable Program RestParameter
       ShareableConstant
     ],
-    jump: %w[Next Redo Retry],
-    definition: %w[AliasGlobalVariable AliasMethod Class Module PostExecution PreExecution Undef],
+    jump: %w[Redo Retry],
+    definition: %w[AliasGlobalVariable AliasMethod PostExecution PreExecution Undef],
+    blind: {
+      "CallOrWrite" => "attribute_or_write: an attribute read back is typed from the reader, not the write",
+      "CapturePattern" => "capture_pattern: the capture is bound without the element's type",
+      "ClassVariableRead" => "class_variable: a class variable read concludes nothing",
+      "ClassVariableWrite" => "class_variable: a class variable read concludes nothing",
+      "Defined" => "defined: `defined?` is typed `String?` whatever its operand",
+      "For" => "for_index: a `for` index assigned in the body joins with the `nil` before the loop",
+      "ForwardingSuper" => "forwarding_super: a `super` return is not inferred",
+      "ImplicitRest" => "splat: a splatted right-hand side loses the tuple",
+      "OptionalKeywordParameter" => "default_keyword_parameter: a default's type does not reach the return",
+      "OptionalParameter" => "default_parameter: a default's type does not reach the return",
+      "Splat" => "splat: a splatted right-hand side loses the tuple",
+      "Super" => "super_call: a `super` return is not inferred"
+    },
     unmeasured: {
       "CallAndWrite" => "attribute_or_write, for `&&=`",
       "CallOperatorWrite" => "attribute_or_write, for an operator",

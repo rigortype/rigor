@@ -257,6 +257,11 @@ per cell in the spec itself, grouped under "flip these when" comments, in five s
 leak, proof, over-declined, blind). It is outside `spec/fixtures/oracle_rows/` and outside the published
 count below; a leak there corresponds to `stale(#N)`.
 
+A harness of correct programs reads every finding as a disagreement. One that also holds positive
+controls cannot: `spec/integration/run_point_matrix_spec.rb` (ADR-138 R0) judges each finding against
+the witness (`spec/support/run_point_matrix.rb`), so a `sound` row may fire when Ruby confirms the
+finding, and such a row is marked `control: must-report` and fails when the engine goes silent.
+
 The registry is the network-free copy of "this issue is open", so it needs keeping current:
 
 - `spec/tool/oracle_rows_spec.rb` fails on a pinned issue no `stale` row cites and on a listed rule no

@@ -416,6 +416,9 @@ self_check_gates_spec=spec/rigor/self_check_gates_config_spec.rb
 # pins: an edit to a mutation, alias, escape or census seam, or to the matrix's data or readers, selects it. The
 # oracle-row helper and registry (H-F0, #3554) also select their own spec.
 mut_matrix_spec=spec/integration/mut_soundness_matrix_spec.rb
+# ADR-138 R0's run-point matrix (#3779) shares that harness and pins the run-point, closure-entry and block-timing
+# seams the same way; it runs about 10 s.
+run_point_matrix_spec=spec/integration/run_point_matrix_spec.rb
 oracle_rows_spec=spec/tool/oracle_rows_spec.rb
 # #3773 S1: the optimistic-read doubt matrix runs the engine over a program per carrier (about 10 s). Every one of
 # its row groups is a pin, which every engine change runs by line; an edit to the mark's resolver, to a collector
@@ -472,9 +475,14 @@ for path in ${changed[@]+"${changed[@]}"}; do
       ;;
     spec/support/mut_soundness_matrix.rb | spec/support/described_type_admission.rb)
       add_spec "$mut_matrix_spec"
+      add_spec "$run_point_matrix_spec"
+      ;;
+    spec/support/run_point_matrix.rb)
+      add_spec "$run_point_matrix_spec"
       ;;
     spec/support/oracle_rows.rb | spec/fixtures/oracle_rows/* | tool/oracle_rows.rb)
       add_spec "$mut_matrix_spec"
+      add_spec "$run_point_matrix_spec"
       add_spec "$oracle_rows_spec"
       ;;
   esac
@@ -486,6 +494,16 @@ for path in ${changed[@]+"${changed[@]}"}; do
       ;;
     spec/support/optimistic_doubt_matrix.rb | spec/support/optimistic_doubt_forms.rb)
       add_spec "$doubt_matrix_spec"
+      ;;
+  esac
+  case "$path" in
+    lib/rigor/inference/guard_rebinding.rb | lib/rigor/inference/match_rebinding.rb | \
+      lib/rigor/inference/match_rebinding/* | lib/rigor/inference/run_point*.rb | \
+      lib/rigor/inference/*escape*.rb | lib/rigor/inference/captured_locals.rb | \
+      lib/rigor/inference/stored_block_call.rb | lib/rigor/inference/fresh_frame_blocks.rb | \
+      lib/rigor/inference/block_call_timing.rb | lib/rigor/inference/deferred_mutation.rb | \
+      lib/rigor/inference/statement_evaluator.rb | lib/rigor/scope.rb)
+      [[ -z "$quick" ]] && add_spec "$run_point_matrix_spec"
       ;;
   esac
   case "$path" in

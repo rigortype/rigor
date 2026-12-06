@@ -1,0 +1,97 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require_relative "../support/run_point_matrix"
+
+# ADR-138 slice R0 (#3779), gate G4: the run-point matrix, pinned at the engine's answers before any slice moves them.
+# Every row of spec/fixtures/oracle_rows/run_point_matrix.yml is a correct Ruby program in which project code runs at a
+# point the analysis may read as inert, run under CRuby and under the engine (135-M0's harness,
+# spec/support/mut_soundness_matrix.rb). The cell is computed, then compared with the pinned state (H-F0,
+# spec/support/oracle_rows.rb):
+#
+# - `stale(#N)`: Ruby refutes a finding (it took the arm a constant-condition finding says never runs, or ran a line
+#   another finding says raises), or a `dump_type` answers a type that rejects the value Ruby printed. The row pins a
+#   wrong answer to the issue that tracks it, and the pull request that fixes #N re-pins it.
+# - `withheld(rule)`: no finding is refuted, and a `dump_type` admits Ruby's value only through a gradual part.
+# - `sound`: neither. A sound row that fires is a positive control (`control: must-report`): Ruby confirms each
+#   finding, and the row fails when the engine stops reporting it.
+#
+# Every finding is pinned by rule and line, on every row, so a slice that moves one shows it here.
+RSpec.describe "the run-point matrix (ADR-138 R0)", type: :runner do
+  include MutSoundnessMatrix
+  include RunPointMatrix
+
+  let(:rows) { RunPointMatrix.rows }
+
+  RunPointMatrix.rows.each do |row|
+    it "#{row['row']} is #{row['parsed_state']}#{' and must report' if row['control']}" do
+      w = witness(row)
+      expect(w[:ok]).to be(true), "Ruby did not run the program to its end:\n#{w[:stdout]}\n#{w[:stderr]}"
+      expect(engine(row)[:sentinel]).to be(true), "the engine did not report the sentinel: #{explain(row)}"
+      expect(engine(row)[:dumps].size).to eq(w[:dumps].size), explain(row)
+      expect(dump_verdicts(row)).not_to include(:unread), explain(row)
+      expect(finding_verdicts(row)).not_to include(:unjudged), explain(row)
+      expect(reported_at(row)).to eq(Array(row["fires"]).sort), explain(row)
+      expect(engine(row)[:dumps]).to eq(Array(row["dumps"])), explain(row)
+      expect(cell(row)).to eq(row["parsed_state"].kind), explain(row)
+      if row["parsed_state"].kind == :stale
+        expect(row["program"]).not_to match(/\brescue\b/), "a stale row's program must not rescue what it reports"
+      end
+    end
+  end
+
+  describe "non-vacuity" do
+    it "holds a stale row, a silent sound row and a positive control" do
+      expect(rows.map { |row| row["parsed_state"].kind }).to include(:stale, :sound)
+      expect(rows.select { |row| row["control"] }.size).to be >= 5
+      expect(rows.count { |row| row["parsed_state"].kind == :sound && !row.key?("fires") }).to be >= 5
+    end
+
+    # A sound row that fires is a control and says so, and a control fires: no finding passes as sound unnoticed.
+    it "marks exactly the sound rows that fire as must-report" do
+      firing = rows.select { |row| row["parsed_state"].kind == :sound && row.key?("fires") }
+      expect(rows.select { |row| row["control"] }.map { |row| row["row"] }).to eq(firing.map { |row| row["row"] })
+      expect(rows.filter_map { |row| row["control"] }.uniq).to eq(["must-report"])
+    end
+
+    # A silent row's state rests on its dumps, so it dumps what it is about, or says why it cannot.
+    it "dumps the carrier of every silent row, or says why not" do
+      silent = rows.reject { |row| row.key?("fires") }
+      blind = silent.reject { |row| row.key?("dumps") || !row["no_dump"].to_s.strip.empty? }
+      expect(blind.map { |row| row["row"] }).to eq([])
+    end
+
+    it "pins a wrong answer for every issue of the family" do
+      stale = rows.filter_map { |row| row["parsed_state"].issue }.uniq
+      expect(RunPointMatrix.harness.fetch("required_sources") - stale).to eq([])
+    end
+
+    it "holds a row of every fact class, and a row of no other" do
+      expect(rows.map { |row| row["class"] }.uniq.sort).to eq(RunPointMatrix.harness.fetch("classes").sort)
+    end
+
+    # #3755's spellings: each runs the holder's code through a method the statement does not spell.
+    it "pins every conversion spelling of a local a project object holds" do
+      spelled = rows.select { |row| row["row"].start_with?("lc-holder-") && row["parsed_state"].issue == 3755 }
+      expect(spelled.size).to eq(15)
+      expect(spelled.map { |row| row["fires"] }.uniq).to eq([["flow.always-truthy-condition@6"]])
+    end
+  end
+
+  # The verdict a positive control rests on, against a witness written by hand.
+  describe "a finding's verdict" do
+    let(:coverage) do
+      { "lines" => [1, 1, 0],
+        "branches" => [{ "type" => "if", "line" => 2, "arms" => { "then" => 0, "else" => 1 } }] }
+    end
+
+    it "confirms a constant condition whose other arm Ruby never took, and refutes one Ruby took" do
+      expect(condition_verdict(coverage, 2, "condition is always falsey")).to eq(:confirmed)
+      expect(condition_verdict(coverage, 2, "condition is always truthy")).to eq(:refuted)
+    end
+
+    it "leaves a line without branch counts unjudged" do
+      expect(condition_verdict(coverage, 1, "condition is always falsey")).to eq(:unjudged)
+    end
+  end
+end

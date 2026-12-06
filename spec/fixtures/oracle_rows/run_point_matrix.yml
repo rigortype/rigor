@@ -1,0 +1,1220 @@
+# ADR-138 slice R0 (#3779): the run-point matrix, pinned at the engine's answers on 05eb80c7a. Each row is a correct
+# Ruby program in which project code runs at a point the analysis may read as inert: a conversion a statement does
+# not spell, a closure body that runs later, a block a core method keeps. spec/integration/run_point_matrix_spec.rb
+# runs every program under CRuby and under the engine and holds each pinned state; the states are H-F0's (#3554,
+# spec/support/oracle_rows.rb), and the harness is 135-M0's (spec/support/mut_soundness_matrix.rb) with a verdict
+# per finding added (spec/support/run_point_matrix.rb). Design: docs/adr/138-run-points-and-deferred-entry.md.
+#
+# A wrong answer is pinned to its issue: flip a `stale(#N)` row to `sound` (or to the `withheld` rule that gave the
+# fact up) in the pull request that fixes #N. A positive control is pinned as must-report: a slice that silences one
+# has withheld a true finding, and says so.
+#
+# A row:
+#   id          unique; the spec names its example after it.
+#   from        the issue the row was seeded from (#3779 for the design consult's own fixtures).
+#   class       the fact the row is about: local-content (an emptiness witness on a local), ivar-content (one on an
+#               instance variable), global-binding and ivar-binding (a guard's narrowing), captured-binding (a
+#               captured local's value), captured-content (a content fact on a captured local), block-timing.
+#   route       the spelling or closure shape through which project code runs.
+#   prelude     a key of `preludes`: project classes put before `program`, which the engine analyses too.
+#   note        anything a reader needs about the row's answer.
+#   state       sound | stale(#N) | withheld(rule).
+#   fires       every finding as `rule@line`, the line counted in `program`. A stale program never rescues.
+#   control     `must-report` on a positive control: a `sound` row that fires, each finding confirmed by Ruby. A
+#               constant-condition finding is confirmed when Ruby never took the arm it says never runs; any other
+#               finding when Ruby raised the error `raises` names, which the program prints from its own rescue as
+#               `MATRIX_RAISED <class>`.
+#   dumps       what each `dump_type` answers, in order. A silent row dumps what it is about, or says why not in
+#               `no_dump`.
+#   program     correct Ruby: CRuby runs it to the end.
+#
+# Not rows: ADR-138 § Limits are axioms. An instance variable's binding narrowing across a call on a foreign
+# receiver (`return unless @io; other.poke(self); @io`) stays narrowed by design, and a union restore there measured
+# as false positives; threads, signals and hooks are not read. #3124 is a slot and belongs to 135-M0's rows.
+harness: run-point-matrix
+required_sources: [3755, 3752, 3751, 3759, 1282, 3779]
+classes: [local-content, ivar-content, global-binding, ivar-binding, captured-binding, captured-content, block-timing]
+preludes:
+  drain: |
+    class Drain
+      def initialize(a) = @a = a
+      def poke = @a.clear
+      def to_a = (@a.clear; [])
+      def to_ary = (@a.clear; [])
+      def to_hash = (@a.clear; {})
+      def to_proc = (@a.clear; proc {})
+      def to_s = (@a.clear; "")
+      def to_str = (@a.clear; "")
+      def each = (@a.clear; nil)
+      def ==(_other) = (@a.clear; false)
+      def ===(_other) = (@a.clear; true)
+      def <=>(_other) = (@a.clear; 0)
+      def hash = (@a.clear; 1)
+      def coerce(n) = (@a.clear; [n, 1])
+      def deconstruct = (@a.clear; [])
+    end
+    class Holder
+      def initialize(d = nil) = @d = d
+      def keep(d) = @d = d
+      def run = @d&.poke
+    end
+rows:
+  # --- A guard on a local a project object holds, then one spelling that runs the object's code (#3755, #3351). ---
+  - id: lc-holder-explicit-call
+    from: [3755]
+    class: local-content
+    route: "an explicit call on the holder; a project object holds xs"
+    prelude: drain
+    state: sound
+    no_dump: "the program returns at the re-check, so nothing after it runs under Ruby"
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        o.poke
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-explicit-conversion
+    from: [3755]
+    class: local-content
+    route: "a conversion method called by name; a project object holds xs"
+    prelude: drain
+    state: sound
+    no_dump: "the program returns at the re-check, so nothing after it runs under Ruby"
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        o.to_a
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-splat-into-receiver
+    from: [3755]
+    class: local-content
+    route: "a splat argument (to_a) of a call on the array itself; a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        xs.push(*o)
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-splat
+    from: [3755]
+    class: local-content
+    route: "a splat argument (to_a); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        [].push(*o)
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-double-splat
+    from: [3755]
+    class: local-content
+    route: "a double-splat argument (to_hash); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        {}.merge(**o)
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-block-pass
+    from: [3755]
+    class: local-content
+    route: "a block-pass argument (to_proc); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        [1].each(&o)
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-interpolation
+    from: [3755]
+    class: local-content
+    route: "an interpolation (to_s); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        _s = "#{o}"
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-multiple-assignment
+    from: [3755]
+    class: local-content
+    route: "a multiple assignment (to_ary); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        _a, _b = o
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-element-equality
+    from: [3755]
+    class: local-content
+    route: "a core method comparing an element (==); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        [o].include?(1)
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-case-when
+    from: [3755]
+    class: local-content
+    route: "a when clause (===); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        case 1 when o then 1 else 2 end
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-string-plus
+    from: [3755]
+    class: local-content
+    route: "a core operator converting its operand (to_str); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        "a" + o
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-puts
+    from: [3755]
+    class: local-content
+    route: "a Kernel method converting its argument (to_s); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        puts o
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-for-loop
+    from: [3755]
+    class: local-content
+    route: "a for loop (each); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        for _x in o do end
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-sort
+    from: [3755]
+    class: local-content
+    route: "a core method comparing elements (<=>); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        [o, o].sort
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-hash-key
+    from: [3755]
+    class: local-content
+    route: "a hash literal key (hash); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        _h = { o => 1 }
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-pattern
+    from: [3755]
+    class: local-content
+    route: "an array pattern (deconstruct); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        case o; in [] then 1; else 2; end
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-integer-plus
+    from: [3755]
+    class: local-content
+    route: "a core operator coercing its operand (coerce); a project object holds xs"
+    prelude: drain
+    state: stale(#3755)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        return :was_empty if xs.empty?
+        1 + o
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+  - id: lc-holder-unrelated-receiver
+    from: [3755]
+    class: local-content
+    route: "a call on a parameter that was handed the holder"
+    prelude: drain
+    state: stale(#3351)
+    fires: ["flow.always-truthy-condition@7"]
+    program: |
+      def probe(n, other)
+        xs = Array.new(n, 0)
+        o = Drain.new(xs)
+        other.keep(o)
+        return :was_empty if xs.empty?
+        other.run
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2, Holder.new)
+  - id: lc-holder-two-hop
+    from: [3755]
+    class: local-content
+    route: "a resolved project call on an object that holds the holder"
+    prelude: drain
+    state: stale(#3351)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe(n)
+        xs = Array.new(n, 0)
+        h = Holder.new(Drain.new(xs))
+        return :was_empty if xs.empty?
+        h.run
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2)
+
+  # --- The same spellings with a guard on a parameter or on a local bound from a call result. ---
+  - id: lc-param-explicit-call
+    from: [3755]
+    class: local-content
+    route: "an unresolved call on another parameter; xs is a parameter"
+    prelude: drain
+    state: sound
+    no_dump: "the program returns at the re-check, so nothing after it runs under Ruby"
+    program: |
+      def probe(xs, o)
+        return :was_empty if xs.empty?
+        o.poke
+        return :emptied if xs.size == 0
+        :kept
+      end
+      xs = [0, 0]
+      p probe(xs, Drain.new(xs))
+  - id: lc-param-splat
+    from: [3755]
+    class: local-content
+    route: "a splat argument (to_a); xs is a parameter"
+    prelude: drain
+    state: sound
+    no_dump: "the program returns at the re-check, so nothing after it runs under Ruby"
+    program: |
+      def probe(xs, o)
+        return :was_empty if xs.empty?
+        [].push(*o)
+        return :emptied if xs.size == 0
+        :kept
+      end
+      xs = [0, 0]
+      p probe(xs, Drain.new(xs))
+  - id: lc-param-interpolation
+    from: [3755]
+    class: local-content
+    route: "an interpolation (to_s); xs is a parameter"
+    prelude: drain
+    state: sound
+    no_dump: "the program returns at the re-check, so nothing after it runs under Ruby"
+    program: |
+      def probe(xs, o)
+        return :was_empty if xs.empty?
+        _s = "#{o}"
+        return :emptied if xs.size == 0
+        :kept
+      end
+      xs = [0, 0]
+      p probe(xs, Drain.new(xs))
+  - id: lc-param-puts
+    from: [3755]
+    class: local-content
+    route: "a Kernel method converting its argument (to_s); xs is a parameter"
+    prelude: drain
+    state: sound
+    no_dump: "the program returns at the re-check, so nothing after it runs under Ruby"
+    program: |
+      def probe(xs, o)
+        return :was_empty if xs.empty?
+        puts o
+        return :emptied if xs.size == 0
+        :kept
+      end
+      xs = [0, 0]
+      p probe(xs, Drain.new(xs))
+  - id: lc-param-multiple-assignment
+    from: [3755]
+    class: local-content
+    route: "a multiple assignment (to_ary); xs is a parameter"
+    prelude: drain
+    state: sound
+    no_dump: "the program returns at the re-check, so nothing after it runs under Ruby"
+    program: |
+      def probe(xs, o)
+        return :was_empty if xs.empty?
+        _a, _b = o
+        return :emptied if xs.size == 0
+        :kept
+      end
+      xs = [0, 0]
+      p probe(xs, Drain.new(xs))
+  - id: lc-param-sort
+    from: [3755]
+    class: local-content
+    route: "a core method comparing elements (<=>); xs is a parameter"
+    prelude: drain
+    state: sound
+    no_dump: "the program returns at the re-check, so nothing after it runs under Ruby"
+    program: |
+      def probe(xs, o)
+        return :was_empty if xs.empty?
+        [o, o].sort
+        return :emptied if xs.size == 0
+        :kept
+      end
+      xs = [0, 0]
+      p probe(xs, Drain.new(xs))
+  - id: lc-param-symbol-block-pass
+    from: [3779]
+    class: local-content
+    route: "a block-passed Symbol over project objects; xs is a parameter"
+    state: sound
+    no_dump: "the program returns at the re-check, so nothing after it runs under Ruby"
+    program: |
+      class Tap
+        def initialize(a) = @a = a
+        def children = @a.push(1)
+      end
+      def probe(xs, nodes)
+        return 0 unless xs.empty?
+        nodes.each(&:children)
+        xs.empty? ? 1 : 2
+      end
+      xs = []
+      p probe(xs, [Tap.new(xs)])
+  - id: lc-slot-bound-unresolved-call
+    from: [3779]
+    class: local-content
+    route: "an unresolved call; xs is bound from a call result"
+    state: sound
+    no_dump: "the program returns at the re-check, so nothing after it runs under Ruby"
+    program: |
+      class Box
+        attr_reader :items
+        def initialize = @items = [0, 0]
+        def run = @items.clear
+      end
+      def probe(other)
+        xs = other.items
+        return :was_empty if xs.empty?
+        other.run
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(Box.new)
+
+  # --- Positive controls: a local nothing else holds keeps its fact across an unresolved call. ---
+  - id: lc-sole-array-new-control
+    from: [3779]
+    class: local-content
+    route: "an unresolved call; xs is a fresh local nothing else holds"
+    control: must-report
+    state: sound
+    fires: ["flow.always-truthy-condition@8"]
+    program: |
+      class Idle
+        def run = nil
+      end
+      def probe(n, other)
+        xs = Array.new(n, 0)
+        return :was_empty if xs.empty?
+        other.run
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(2, Idle.new)
+  - id: lc-sole-literal-control
+    from: [3779]
+    class: local-content
+    route: "an unresolved call; xs is a fresh literal the frame pushed to"
+    control: must-report
+    state: sound
+    fires: ["flow.always-truthy-condition@10"]
+    program: |
+      class Idle
+        def run = nil
+      end
+      def probe(a, other)
+        xs = []
+        xs << a
+        other.run
+        return :was_empty if xs.empty?
+        other.run
+        return :emptied if xs.size == 0
+        :kept
+      end
+      p probe(1, Idle.new)
+  - id: lc-param-inert
+    from: [3779]
+    class: local-content
+    route: "inert statements only between the guard and the re-check; xs is a parameter"
+    note: "a guard on a parameter folds nothing as pinned, so no row of the parameter group can report"
+    state: sound
+    no_dump: "the program returns at the re-check, so nothing after it runs under Ruby"
+    program: |
+      def probe(xs)
+        return 0 unless xs.empty?
+        n = 1 + 2
+        xs.empty? ? n : 2
+      end
+      p probe([])
+
+  # --- A guard on an instance variable's content. ---
+  - id: ic-unresolved-call-given-self
+    from: [3779]
+    class: ivar-content
+    route: "an unresolved call handed self"
+    state: stale(#3779)
+    fires: ["flow.always-truthy-condition@13"]
+    program: |
+      class Other
+        def run(k) = k.drain
+        def to_s = (@k&.drain; "")
+        def hold(k) = (@k = k; self)
+      end
+      class K
+        def initialize = @xs = Array.new(3, 0)
+        def drain = @xs.clear
+        def helper(other) = other.run(self)
+        def probe(other)
+          return :was_empty if @xs.empty?
+          other.run(self)
+          return :emptied if @xs.size == 0
+          :kept
+        end
+      end
+      K.new.then { |k| p k.probe(Other.new) }
+  - id: ic-interpolation
+    from: [3779]
+    class: ivar-content
+    route: "an interpolation (to_s) of an object that holds self"
+    state: stale(#3779)
+    fires: ["flow.always-truthy-condition@13"]
+    program: |
+      class Other
+        def run(k) = k.drain
+        def to_s = (@k&.drain; "")
+        def hold(k) = (@k = k; self)
+      end
+      class K
+        def initialize = @xs = Array.new(3, 0)
+        def drain = @xs.clear
+        def helper(other) = other.run(self)
+        def probe(other)
+          return :was_empty if @xs.empty?
+          _s = "#{other}"
+          return :emptied if @xs.size == 0
+          :kept
+        end
+      end
+      K.new.then { |k| p k.probe(Other.new.hold(k)) }
+  - id: ic-self-call-that-clears
+    from: [3779]
+    class: ivar-content
+    route: "a self call that clears the variable"
+    state: sound
+    no_dump: "the program returns at the re-check, so nothing after it runs under Ruby"
+    program: |
+      class Other
+        def run(k) = k.drain
+        def to_s = (@k&.drain; "")
+        def hold(k) = (@k = k; self)
+      end
+      class K
+        def initialize = @xs = Array.new(3, 0)
+        def drain = @xs.clear
+        def helper(other) = other.run(self)
+        def probe(other)
+          return :was_empty if @xs.empty?
+          drain
+          return :emptied if @xs.size == 0
+          :kept
+        end
+      end
+      p K.new.probe(nil)
+  - id: ic-self-call-that-calls-out
+    from: [3779]
+    class: ivar-content
+    route: "a self call that hands self to an unresolved call"
+    state: sound
+    no_dump: "the program returns at the re-check, so nothing after it runs under Ruby"
+    program: |
+      class Other
+        def run(k) = k.drain
+        def to_s = (@k&.drain; "")
+        def hold(k) = (@k = k; self)
+      end
+      class K
+        def initialize = @xs = Array.new(3, 0)
+        def drain = @xs.clear
+        def helper(other) = other.run(self)
+        def probe(other)
+          return :was_empty if @xs.empty?
+          helper(other)
+          return :emptied if @xs.size == 0
+          :kept
+        end
+      end
+      K.new.then { |k| p k.probe(Other.new) }
+
+  # --- A guard on a global, then code that assigns it. ---
+  - id: gb-explicit-call
+    from: [3779]
+    class: global-binding
+    route: "an explicit project call that assigns the global"
+    state: sound
+    dumps: ["\"s\"?"]
+    program: |
+      class Chatty
+        def to_s = ($g = nil; "x")
+        def poke = ($g = nil)
+      end
+      $g = "s"
+      def probe(o)
+        return unless $g
+        o.poke
+        v = $g
+        dump_type(v)
+      end
+      probe(Chatty.new)
+  - id: gb-puts
+    from: [3779]
+    class: global-binding
+    route: "a Kernel method converting its argument (to_s assigns the global)"
+    state: stale(#3779)
+    dumps: ["\"s\""]
+    program: |
+      class Chatty
+        def to_s = ($g = nil; "x")
+        def poke = ($g = nil)
+      end
+      $g = "s"
+      def probe(o)
+        return unless $g
+        puts o
+        v = $g
+        dump_type(v)
+      end
+      probe(Chatty.new)
+  - id: gb-interpolation
+    from: [3779]
+    class: global-binding
+    route: "an interpolation (to_s assigns the global)"
+    state: stale(#3779)
+    dumps: ["\"s\""]
+    program: |
+      class Chatty
+        def to_s = ($g = nil; "x")
+        def poke = ($g = nil)
+      end
+      $g = "s"
+      def probe(o)
+        return unless $g
+        _s = "#{o}"
+        v = $g
+        dump_type(v)
+      end
+      probe(Chatty.new)
+  - id: gb-nothing-control
+    from: [3779]
+    class: global-binding
+    route: "nothing runs between the guard and the read"
+    state: sound
+    dumps: ["\"s\""]
+    program: |
+      class Chatty
+        def to_s = ($g = nil; "x")
+        def poke = ($g = nil)
+      end
+      $g = "s"
+      def probe(o)
+        return unless $g
+        nil
+        v = $g
+        dump_type(v)
+      end
+      probe(Chatty.new)
+
+  # --- A guard on an instance variable or a global, read in a body that runs later. ---
+  - id: ib-lambda
+    from: [3779]
+    class: ivar-binding
+    route: "a lambda literal that runs after the variable is cleared"
+    state: stale(#3779)
+    dumps: ["\"io\""]
+    program: |
+      class Bus
+        def on_event(&block) = @block = block
+        def fire = @block.call
+      end
+      class Conn
+        def initialize = @io = "io"
+        def drop = @io = nil
+        def watch(bus)
+          return unless @io
+          -> { v = @io; dump_type(v) }
+        end
+      end
+      c = Conn.new
+      f = c.watch(nil)
+      c.drop
+      f&.call
+  - id: ib-proc
+    from: [3779]
+    class: ivar-binding
+    route: "a proc that runs after the variable is cleared"
+    state: stale(#3779)
+    dumps: ["\"io\""]
+    program: |
+      class Bus
+        def on_event(&block) = @block = block
+        def fire = @block.call
+      end
+      class Conn
+        def initialize = @io = "io"
+        def drop = @io = nil
+        def watch(bus)
+          return unless @io
+          proc { v = @io; dump_type(v) }
+        end
+      end
+      c = Conn.new
+      f = c.watch(nil)
+      c.drop
+      f&.call
+  - id: ib-stored-block
+    from: [3779]
+    class: ivar-binding
+    route: "the block of an unresolved call that stores it"
+    state: stale(#3779)
+    dumps: ["\"io\""]
+    program: |
+      class Bus
+        def on_event(&block) = @block = block
+        def fire = @block.call
+      end
+      class Conn
+        def initialize = @io = "io"
+        def drop = @io = nil
+        def watch(bus)
+          return unless @io
+          bus.on_event { v = @io; dump_type(v) }
+        end
+      end
+      c = Conn.new
+      b = Bus.new
+      c.watch(b)
+      c.drop
+      b.fire
+  - id: gb-lambda-control
+    from: [3779]
+    class: global-binding
+    route: "a lambda literal that runs after the global is cleared"
+    state: sound
+    dumps: ["\"io\"?"]
+    program: |
+      $io = "io"
+      def watch
+        return unless $io
+        -> { v = $io; dump_type(v) }
+      end
+      f = watch
+      $io = nil
+      f&.call
+  - id: ib-lambda-read-stays-quiet
+    from: [3779]
+    class: ivar-binding
+    route: "a lambda literal that dereferences the guarded variable"
+    state: sound
+    no_dump: "the row is about silence on the call"
+    program: |
+      class Named
+        def initialize = @name = nil
+        def name!(v) = (@name = v; self)
+        def shout
+          return unless @name
+          -> { @name.upcase }
+        end
+      end
+      p Named.new.name!("n").shout&.call
+
+  # --- A content fact on a captured local, read in a body that runs later (#3751). ---
+  - id: cc-lambda-literal-size
+    from: [3751]
+    class: captured-content
+    route: "a lambda literal that empties its capture, called twice"
+    state: stale(#3751)
+    fires: ["flow.always-truthy-condition@3"]
+    program: |
+      def probe
+        xs = [:a]
+        f = -> { return :empty if xs.size == 0; xs.pop }
+        [f.call, f.call]
+      end
+      p probe
+  - id: cc-proc-size
+    from: [3751]
+    class: captured-content
+    route: "a proc that empties its capture, called twice"
+    state: sound
+    no_dump: "the row is about the condition inside the body"
+    program: |
+      def probe
+        xs = [:a]
+        f = proc { next :empty if xs.size == 0; xs.pop }
+        [f.call, f.call]
+      end
+      p probe
+  - id: cc-lambda-keyword-size
+    from: [3751]
+    class: captured-content
+    route: "a lambda call that empties its capture, called twice"
+    state: sound
+    no_dump: "the row is about the condition inside the body"
+    program: |
+      def probe
+        xs = [:a]
+        f = lambda { return :empty if xs.size == 0; xs.pop }
+        [f.call, f.call]
+      end
+      p probe
+  - id: cc-set-cleared-by-lambda
+    from: [3779]
+    class: captured-content
+    route: "a called lambda clears a captured Set"
+    state: sound
+    dumps: ["non-negative-int"]
+    program: |
+      require "set"
+      def probe
+        s = Set[1, 2]
+        f = -> { s.clear }
+        f.call
+        dump_type(s.size)
+      end
+      probe
+  - id: cc-alias-written-in-lambda
+    from: [3779]
+    class: captured-content
+    route: "a called lambda pushes through an alias of its capture"
+    state: withheld(escaping-closure-floor)
+    dumps: ["Array[Dynamic[top] | String]"]
+    program: |
+      def probe
+        a = ["x"]
+        f = -> { b = a; b << :s }
+        f.()
+        dump_type(a.dup)
+      end
+      probe
+
+  # --- Block timing: a block the callee keeps past its return (#3752). ---
+  - id: bt-lazy-map
+    from: [3752]
+    class: block-timing
+    route: "the block of Enumerator::Lazy#map, forced after a later write"
+    state: stale(#3752)
+    fires: ["flow.always-truthy-condition@7"]
+    program: |
+      def probe
+        armed = false
+        hit = false
+        e = [1, 2, 3].lazy.map { |_l| hit = armed; 1 }
+        armed = true
+        e.to_a
+        hit ? :yes : :no
+      end
+      p probe
+  - id: bt-lazy-select
+    from: [3752]
+    class: block-timing
+    route: "the block of Enumerator::Lazy#select, forced after a later write"
+    state: stale(#3752)
+    fires: ["flow.always-truthy-condition@7"]
+    program: |
+      def probe
+        armed = false
+        hit = false
+        e = [1, 2, 3].lazy.select { |_l| hit = armed; true }
+        armed = true
+        e.to_a
+        hit ? :yes : :no
+      end
+      p probe
+  - id: bt-eager-map-control
+    from: [3752]
+    class: block-timing
+    route: "the block of Array#map, which runs before the later write"
+    control: must-report
+    state: sound
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe
+        armed = false
+        hit = false
+        [1, 2, 3].map { |_l| hit = armed; 1 }
+        armed = true
+        hit ? :yes : :no
+      end
+      p probe
+
+  # --- A captured local the frame writes after the closure is made (#3759). ---
+  - id: cb-later-callable
+    from: [3759]
+    class: captured-binding
+    route: "a proc calls a local assigned after the proc is made"
+    state: stale(#3759)
+    fires: ["call.undefined-method@3"]
+    program: |
+      def probe
+        cb = nil
+        run = proc { cb.call }
+        cb = -> { :ok }
+        run.call
+      end
+      p probe
+  - id: cb-later-string-proc
+    from: [3759]
+    class: captured-binding
+    route: "a proc dereferences a local assigned after it is made"
+    state: stale(#3759)
+    fires: ["call.undefined-method@3"]
+    program: |
+      def probe
+        handler = nil
+        hook = proc { handler.upcase }
+        handler = "ok"
+        hook.call
+      end
+      p probe
+  - id: cb-later-string-lambda
+    from: [3759]
+    class: captured-binding
+    route: "a lambda dereferences a local assigned after it is made"
+    state: stale(#3759)
+    fires: ["call.undefined-method@3"]
+    program: |
+      def probe
+        handler = nil
+        hook = -> { handler.upcase }
+        handler = "ok"
+        hook.call
+      end
+      p probe
+  - id: cb-later-flag
+    from: [3759]
+    class: captured-binding
+    route: "a lambda tests a local assigned after it is made"
+    state: stale(#3759)
+    fires: ["flow.always-truthy-condition@3"]
+    program: |
+      def probe
+        flag = false
+        hook = -> { flag ? :y : :n }
+        flag = true
+        hook.call
+      end
+      p probe
+  - id: cb-later-write-in-loop
+    from: [3779]
+    class: captured-binding
+    route: "a lambda made in a loop body that writes the local after it"
+    state: sound
+    no_dump: "the row is about silence on the call in the body"
+    program: |
+      def probe(items)
+        last = nil
+        hooks = []
+        items.each do |item|
+          hooks << -> { last.upcase }
+          last = item.to_s
+        end
+        hooks
+      end
+      p probe(%w[a b]).map(&:call)
+  - id: cb-define-method-later-write
+    from: [3779]
+    class: captured-binding
+    route: "a define_method block reads a class-body local written after it"
+    state: stale(#3759)
+    fires: ["call.undefined-method@3"]
+    program: |
+      class Late
+        flag = nil
+        define_method(:shout) { flag.upcase }
+        flag = "f"
+      end
+      p Late.new.shout
+  - id: cb-recursive-lambda
+    from: [3779]
+    class: captured-binding
+    route: "a lambda body reads the local that holds the lambda"
+    state: sound
+    no_dump: "the row is about silence on the calls"
+    program: |
+      def probe(n)
+        fib = ->(k) { k < 2 ? k : fib.(k - 1) + fib.(k - 2) }
+        fib.(n)
+      end
+      p probe(5)
+  - id: cb-no-later-write-control
+    from: [3779]
+    class: captured-binding
+    route: "a proc dereferences a nil local nothing writes again"
+    control: must-report
+    raises: NoMethodError
+    state: sound
+    fires: ["call.undefined-method@3"]
+    program: |
+      def probe
+        handler = nil
+        hook = proc { handler.upcase }
+        hook.call
+      end
+      begin
+        probe
+      rescue NoMethodError => e
+        puts "MATRIX_RAISED #{e.class}"
+      end
+  - id: cb-immediate-block-control
+    from: [3779]
+    class: captured-binding
+    route: "the block of Array#each dereferences a nil local"
+    control: must-report
+    raises: NoMethodError
+    state: sound
+    fires: ["call.undefined-method@3"]
+    program: |
+      def probe
+        x = nil
+        [1].each { x.foo }
+      end
+      begin
+        probe
+      rescue NoMethodError => e
+        puts "MATRIX_RAISED #{e.class}"
+      end
+  - id: cb-called-before-later-write
+    from: [3779]
+    class: captured-binding
+    route: "a lambda dereferences a nil local, and is called before the later write"
+    note: "ADR-138 § Limits (a closure invoked before the later write): slice R2a re-pins this row silent"
+    control: must-report
+    raises: NoMethodError
+    state: sound
+    fires: ["call.undefined-method@3"]
+    program: |
+      def probe
+        handler = nil
+        hook = -> { handler.upcase }
+        hook.call
+        handler = "x"
+        hook
+      end
+      begin
+        probe
+      rescue NoMethodError => e
+        puts "MATRIX_RAISED #{e.class}"
+      end
+
+  # --- A called closure rebinds a captured local (#1282). ---
+  - id: cb-rebound-by-called-lambda
+    from: [1282]
+    class: captured-binding
+    route: "a called lambda assigns nil to its capture"
+    state: stale(#1282)
+    dumps: ["\"\""]
+    program: |
+      def probe
+        cur = nil
+        close = -> { cur = nil }
+        cur = +""
+        close.call
+        dump_type(cur)
+      end
+      probe
+  - id: cb-rebound-in-each
+    from: [1282]
+    class: captured-binding
+    route: "a lambda called in an each block assigns nil to its capture"
+    state: stale(#1282)
+    fires: ["flow.always-truthy-condition@13"]
+    program: |
+      def probe
+        cur = nil
+        close = -> { cur = nil }
+        cur = +""
+        seen = false
+        %w[a b].each do |w|
+          seen = true if cur.nil?
+          cur ||= +""
+          cur << w
+          cur = cur.strip
+          close.call
+        end
+        puts "seen" if seen
+      end
+      probe
+  - id: cb-flag-set-by-called-lambda
+    from: [1282]
+    class: captured-binding
+    route: "a called lambda sets a flag the frame assigned after making it"
+    state: stale(#1282)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe
+        done = false
+        finish = -> { done = true }
+        done = false
+        finish.call
+        done ? :y : :n
+      end
+      p probe
+  - id: cb-nested-writer
+    from: [3779]
+    class: captured-binding
+    route: "a lambda returned by a lambda writes the local another lambda reads"
+    state: sound
+    no_dump: "the row is about silence on the call in the body"
+    program: |
+      def probe
+        state = nil
+        set = -> { -> { state = "s" } }
+        get = -> { state.upcase }
+        set.call.call
+        get.call
+      end
+      p probe
+  - id: cb-hash-default-proc
+    from: [3779]
+    class: captured-binding
+    route: "a Hash default proc writes a captured local at an index read"
+    state: stale(#3779)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe
+        count = 0
+        h = Hash.new { |hash, k| count += 1; hash[k] = k }
+        count = 0
+        h[1]
+        count == 0 ? :zero : :some
+      end
+      p probe

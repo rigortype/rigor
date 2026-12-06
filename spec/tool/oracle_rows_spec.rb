@@ -128,7 +128,7 @@ RSpec.describe "tool/oracle_rows.rb" do
     end
 
     it "counts every harness it holds" do
-      expect(OracleRows.counts.keys).to include("mut-soundness-matrix")
+      expect(OracleRows.counts.keys).to include("mut-soundness-matrix", "run-point-matrix")
     end
   end
 end

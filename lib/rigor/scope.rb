@@ -1016,6 +1016,8 @@ module Rigor
     # write/narrowing has touched it).
     def declaration_sourced?(kind, name)
       return false if @declaration_sourced.empty?
+      # Issue #3517 — every popped-element mark sits beside its hint, so a scope without one answers allocation-free.
+      return false if kind == :popped_element && !@declaration_sourced.include?(POPPED_HINT)
 
       @declaration_sourced.include?([kind.to_sym, name.to_sym])
     end
@@ -3236,7 +3238,7 @@ module Rigor
     def drop_local_declaration_marks(name)
       dropped = drop_declaration_sourced_for(:local, name)
       dropped = drop_gradual_narrowing_mark(dropped, name)
-      dropped = drop_local_kind_mark(dropped, :popped_element, name)
+      dropped = drop_local_kind_mark(dropped, :popped_element, name) if @declaration_sourced.include?(POPPED_HINT)
       return dropped if dropped.equal?(@declaration_sourced)
 
       name = name.to_sym

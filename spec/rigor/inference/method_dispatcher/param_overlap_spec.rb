@@ -345,4 +345,46 @@ RSpec.describe Rigor::Inference::MethodDispatcher::ParamOverlap do
       expect(verdict("Comparable::_CompareToZero", nominal("Integer"))).to eq(:all)
     end
   end
+
+  describe "review 2 pins" do
+    it "1: a class object's ancestors still prove :all, and only :none is withheld" do
+      expect(verdict("_ToS", nominal("Object"))).to eq(:all)
+      expect(verdict("_ToS", nominal("Class"))).to eq(:all)
+      expect(verdict("_Exception", nominal("Class"))).to eq(:unknown)
+    end
+
+    it "2: a literal-shaped argument is never :part at a subclass of Array or Hash" do
+      expect(verdict("ReachTruth::MyArr", c.tuple_of(const(1)))).to eq(:unknown)
+      expect(verdict("ReachTruth::MyHash", c.hash_shape_of({ a: const(1) }))).to eq(:unknown)
+      expect(verdict("ReachTruth::MyArr", nominal("Array"))).to eq(:part)
+    end
+
+    it "4: a descendant whose definition does not build may carry the member" do
+      rbs = <<~RBS
+        module Probe
+          interface _Bit
+            def bit_length: () -> Integer
+          end
+
+          class BrokenFloat < Float
+            def bit_length: () -> Integer
+            def bit_length: () -> String
+          end
+        end
+      RBS
+      broken = Rigor::Environment::RbsLoader.new(libraries: [], virtual_rbs: [["probe.rbs", rbs]])
+      expect(broken.descendants_within("Float", described_class::DESCENDANT_LIMIT)).to eq(["Probe::BrokenFloat"])
+      expect(broken.instance_definition("Probe::BrokenFloat")).to be_nil
+      ctx = described_class::Context.new(broken, nil, nil, nil, ReachTruth::NO_SOURCE)
+      expect(verdict("Probe::_Bit", nominal("Float"), ctx)).to eq(:unknown)
+    end
+
+    it "5: carrier_verdict proves nothing through a gradual parameter" do
+      gradual = c.dynamic(nominal("Integer"))
+      [gradual, c.union(nominal("Integer"), gradual), nominal("Array", [gradual])].each do |param|
+        arg = param.is_a?(Rigor::Type::Nominal) ? nominal("Array", [nominal("Integer")]) : nominal("Integer")
+        expect(described_class.carrier_verdict(param, arg)).to eq(:unknown), param.to_s
+      end
+    end
+  end
 end

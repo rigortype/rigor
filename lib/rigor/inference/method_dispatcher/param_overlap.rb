@@ -98,11 +98,12 @@ module Rigor
         # reader of source-defined members. Every argument is positional and may be nil but the loader;
         # `type_vars` maps a class variable's Symbol to a Rigor type.
         #
-        # The reader's contract: `source_definers.call(name, member)` answers true when the project's source
-        # defines `member` on the class or module `name`, or on any class the source declares below `name` (a source
-        # subclass the RBS does not show). The interface row asks it for every RBS ancestor of the argument's class,
-        # modules included. Since {RbsLoader#descendants_within} reads the RBS alone, a `:none` proof for an
-        # argument that is not a `Constant` needs the reader: with no reader it answers `:unknown`.
+        # The reader's contract: `source_definers.call(name, member)` answers true when the project's source could
+        # make instances of the class or module `name`, or of any class the source declares below it, respond to
+        # `member` by any means: a `def`, a mixin, `alias`, an `attr_*`, `define_method`, delegation, or anything
+        # else it adds. When in doubt it answers true. The interface row asks it for every RBS ancestor of the
+        # argument's class, modules included. Since {RbsLoader#descendants_within} reads the RBS alone, a `:none`
+        # proof for an argument that is not a `Constant` needs the reader: with no reader it answers `:unknown`.
         class Context
           attr_reader :loader, :self_type, :instance_type, :type_vars, :source_definers
 
@@ -131,7 +132,16 @@ module Rigor
 
         # A parameter that is already a Rigor type (a `rigor:v1:param:` override, a substituted bound): `:all` when
         # Acceptance answers yes with nothing gradual in the argument, else `:unknown`.
+        # A parameter with anything gradual inside proves nothing.
         def carrier_verdict(param_type, arg)
+          return :unknown if gradual_inside?(param_type)
+
+          accepted_whole(param_type, arg)
+        end
+
+        # Acceptance's `yes` with nothing gradual in the argument. The parameter is a translated RBS type the caller
+        # has already checked with {unprovable_inside?}, so an `untyped` inside it is a real `untyped`.
+        def accepted_whole(param_type, arg)
           param_type.accepts(arg, mode: :gradual).yes? && !gradual_inside?(arg) ? :all : :unknown
         end
 
@@ -222,7 +232,12 @@ module Rigor
         # `Class` only when the loader knows its name as a class; a module object, or a name the RBS does not
         # declare as a class (a source-only module), answers `:unknown`.
         def instance_class_row(param_name, argument, context)
-          return class_row(param_name, argument.name, argument.exact, context) unless argument.class_object
+          unless argument.class_object
+            row = class_row(param_name, argument.name, argument.exact, context)
+            # A literal-shaped carrier (`Tuple`, `HashShape`) is a plain `Array` or `Hash`, never a subclass's
+            # instance: `:part` would claim an overlap it does not have.
+            return row == :part && shaped?(argument.type) ? :unknown : row
+          end
           return :unknown unless known_class?(argument.name, context.loader)
 
           class_row(param_name, "Class", true, context)
@@ -257,7 +272,7 @@ module Rigor
           return row unless row == :all && !rbs_type.args.empty?
 
           provable = !unprovable_inside?(rbs_type, context, type_params, 0)
-          provable && carrier_verdict(translate(rbs_type, context), argument.type) == :all ? :all : :unknown
+          provable && accepted_whole(translate(rbs_type, context), argument.type) == :all ? :all : :unknown
         end
 
         def singleton_row(rbs_type, argument, context, type_params)
@@ -288,6 +303,8 @@ module Rigor
           refinement?(argument.type) ? :unknown : :part
         end
 
+        def shaped?(type) = type.is_a?(Type::Tuple) || type.is_a?(Type::HashShape)
+
         def refinement?(type)
           type.is_a?(Type::IntegerRange) || type.is_a?(Type::FloatRange) || type.is_a?(Type::Refined) ||
             type.is_a?(Type::Difference)
@@ -310,13 +327,10 @@ module Rigor
           rbs_type.args.empty? ? :all : :unknown
         end
 
-        # A class object carries its own singleton methods, so an argument whose class is `Class` or one of its
-        # ancestors (`Module`, `Object`, `BasicObject`) is never decided by its instance methods.
         def interface_decidable?(argument, loader)
           !argument.class_object &&
             !loader.rbs_module?(argument.name) &&
-            loader.core_or_stdlib_class?(argument.name) &&
-            loader.class_ordering("Class", argument.name) == :disjoint
+            loader.core_or_stdlib_class?(argument.name)
         end
 
         # RBS spells a method Ruby undefines on a class (`Complex#<`, `Complex#divmod`) as one returning `bot`.
@@ -326,7 +340,10 @@ module Rigor
           end
         end
 
+        # A class object answers its own singleton methods, so an argument whose class is `Class` or one of its
+        # ancestors (`Module`, `Object`, `BasicObject`) is never proven to lack a member.
         def proven_missing?(missing, argument, definition, context)
+          return false unless context.loader.class_ordering("Class", argument.name) == :disjoint
           return false if dynamic_responder?(definition, context.loader)
 
           ancestors = definition.ancestors.ancestors.map { |ancestor| ancestor.name.to_s.delete_prefix("::") }
@@ -410,7 +427,7 @@ module Rigor
           return :none if name && instance_class_row(name, argument, context) == :none
 
           provable = !unprovable_inside?(rbs_type, context, type_params, 0)
-          provable && carrier_verdict(translated, argument.type) == :all ? :all : :unknown
+          provable && accepted_whole(translated, argument.type) == :all ? :all : :unknown
         end
 
         def method_type_param(type_name, type_params)
@@ -499,7 +516,8 @@ module Rigor
         end
 
         private_class_method :verdict_at, :alias_row, :leaf, :leaf_row, :class_evidence?, :class_row,
-                             :instance_class_row, :singleton_class_row, :known_class?, :refinement?,
+                             :instance_class_row, :singleton_class_row, :known_class?, :refinement?, :shaped?,
+                             :accepted_whole,
                              :undefined_member?, :instance_against_singleton, :class_instance_row, :singleton_row,
                              :literal_row, :interface_row, :interface_decidable?, :proven_missing?, :carries?,
                              :public_member?, :dynamic_responder?, :responder?, :variable_row, :substituted,

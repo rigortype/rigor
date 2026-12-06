@@ -27,6 +27,12 @@ module ReachTruth
         def ghost: (Ghost) -> void
       end
 
+      class MyArr < Array[untyped]
+      end
+
+      class MyHash < Hash[untyped, untyped]
+      end
+
       interface _Bit
         def bit_length: () -> Integer
       end

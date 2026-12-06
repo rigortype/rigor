@@ -253,6 +253,27 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       expect(outcome).to match([:error, /UnknownNode: unsupported inline declaration Object/])
     end
 
+    it "drops an `@extrbs` line on a member it cannot place, and points out of the singleton class to an `.rbs` file" do
+      outcome = synthesize(<<~RUBY)
+        class Keeper
+          class << self
+            instance_eval do
+              # @extrbs return: positive-int
+              def meta = 1
+            end
+          end
+
+          #: () -> Integer
+          def control = 1
+        end
+      RUBY
+
+      expect(text_of(outcome)).not_to include("meta", "positive-int")
+      expect(notices_of(outcome)).to contain_exactly(
+        include("`def meta` on line 5", "Declare it where it belongs in an `.rbs` file")
+      )
+    end
+
     it "says so when a visibility call names members it cannot resolve" do
       outcome = synthesize(<<~RUBY)
         class Account

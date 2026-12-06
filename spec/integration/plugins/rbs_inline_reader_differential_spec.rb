@@ -36,7 +36,10 @@ module InlineReaderDifferential
   FIXTURE_DIR = "spec/fixtures/inline_reader_differential"
   SIGNATURE_MARKER = "rigor:v1:inferred-signature"
   DEF_KINDS = { instance: "def", singleton: "def.self", singleton_instance: "def.self?" }.freeze
+end
 
+# The table: one row per fixture.
+module InlineReaderDifferential
   ROWS = {
     "singleton_class.rb" => {
       class: :gem_defect, raw_pin: true, notice: /`def self\.meta` on line 10 stands inside `class << self`/,
@@ -124,7 +127,9 @@ module InlineReaderDifferential
     },
     "extrbs.rb" => { class: :builtin_notice, notice: /`# @extrbs` lines were not read/ }
   }.freeze
+end
 
+module InlineReaderDifferential
   module_function
 
   def path(file)
@@ -185,15 +190,8 @@ module InlineReaderDifferential
 
   def member_fact(member, owner, section, skeleton)
     case member
-    when RBS::AST::Members::MethodDefinition
-      annotations = member.annotations.map(&:string).sort
-      type = skeleton && annotations.include?(SIGNATURE_MARKER) ? skeleton_type(member) : method_type(member)
-      [owner, DEF_KINDS.fetch(member.kind), member.name.to_s, type, visibility(member, section), annotations]
-    when RBS::AST::Members::Attribute
-      kind = "attr_#{member.class.name.split('::').last.delete_prefix('Attr').downcase}"
-      kind += ".self" if member.kind == :singleton
-      [owner, kind, member.name.to_s, member.type.to_s, visibility(member, section),
-       member.annotations.map(&:string).sort]
+    when RBS::AST::Members::MethodDefinition then method_fact(member, owner, section, skeleton)
+    when RBS::AST::Members::Attribute then attribute_fact(member, owner, section)
     when RBS::AST::Members::Mixin
       [owner, member.class.name.split("::").last.downcase, member.name.to_s, member.args.join(", "), "public", []]
     when RBS::AST::Members::InstanceVariable
@@ -201,6 +199,19 @@ module InlineReaderDifferential
     else
       raise "the differential normaliser has no rule for #{member.class}"
     end
+  end
+
+  def method_fact(member, owner, section, skeleton)
+    annotations = member.annotations.map(&:string).sort
+    type = skeleton && annotations.include?(SIGNATURE_MARKER) ? skeleton_type(member) : method_type(member)
+    [owner, DEF_KINDS.fetch(member.kind), member.name.to_s, type, visibility(member, section), annotations]
+  end
+
+  def attribute_fact(member, owner, section)
+    kind = "attr_#{member.class.name.split('::').last.delete_prefix('Attr').downcase}"
+    kind += ".self" if member.kind == :singleton
+    [owner, kind, member.name.to_s, member.type.to_s, visibility(member, section),
+     member.annotations.map(&:string).sort]
   end
 
   def method_type(member)
@@ -245,23 +256,33 @@ module InlineReaderDifferential
   def raw_node_facts(node, owner, out)
     ruby = RBS::AST::Ruby
     case node
-    when ruby::Declarations::ClassDecl, ruby::Declarations::ModuleDecl
-      class_decl = node.is_a?(ruby::Declarations::ClassDecl)
-      name = [owner, (class_decl ? node.class_name : node.module_name).to_s].reject(&:empty?).join("::")
-      out << [owner, class_decl ? "class" : "module", name]
-      node.members.each { |member| raw_node_facts(member, name, out) }
+    when ruby::Declarations::ClassDecl, ruby::Declarations::ModuleDecl then raw_module_facts(node, owner, out)
     when ruby::Declarations::ConstantDecl
       out << [owner, "constant", node.constant_name.to_s, node.type.to_s]
-    when ruby::Members::DefMember
-      out << [owner, node.kind == :singleton ? "def.self" : "def", node.name.to_s,
-              node.overloads.map { |overload| overload.method_type.to_s }.join(" | ")]
+    when ruby::Members::DefMember then out << raw_def_fact(node, owner)
     when ruby::Members::AttributeMember
-      kind = "attr_#{node.class.name.split('::').last.delete_prefix('Attr').delete_suffix('Member').downcase}"
+      kind = "attr_#{raw_kind(node).delete_prefix('attr')}"
       node.names.each { |attr| out << [owner, kind, attr.to_s, (node.type || "untyped").to_s] }
     when ruby::Members::MixinMember
-      out << [owner, node.class.name.split("::").last.delete_suffix("Member").downcase, node.module_name.to_s,
-              node.type_args.join(", ")]
+      out << [owner, raw_kind(node), node.module_name.to_s, node.type_args.join(", ")]
     end
+  end
+
+  def raw_module_facts(node, owner, out)
+    class_decl = node.is_a?(RBS::AST::Ruby::Declarations::ClassDecl)
+    name = [owner, (class_decl ? node.class_name : node.module_name).to_s].reject(&:empty?).join("::")
+    out << [owner, class_decl ? "class" : "module", name]
+    node.members.each { |member| raw_node_facts(member, name, out) }
+  end
+
+  def raw_def_fact(node, owner)
+    [owner, node.kind == :singleton ? "def.self" : "def", node.name.to_s,
+     node.overloads.map { |overload| overload.method_type.to_s }.join(" | ")]
+  end
+
+  # `AttrReaderMember` -> `attrreader`, `IncludeMember` -> `include`.
+  def raw_kind(node)
+    node.class.name.split("::").last.delete_suffix("Member").downcase
   end
 
   # The guarded facts in the raw facts' shape.

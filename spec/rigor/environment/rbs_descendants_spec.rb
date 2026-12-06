@@ -36,9 +36,15 @@ RSpec.describe Rigor::Environment::RbsDescendants do
       expect(loader.descendants_within("::Symbol", 16)).to eq([])
     end
 
-    it "reads a class declared with no superclass under Object, and a virtual-RBS subclass under its parent" do
+    it "reads a virtual-RBS subclass under its parent" do
       expect(loader.descendants_within("Numeric", 16))
         .to contain_exactly("Complex", "Float", "Integer", "Rational", "ReachTruth::MyNum")
+    end
+
+    it "files a class whose declarations name no superclass under Object" do
+      below_object = loader.descendants_within("Object", 100_000)
+      expect(below_object).to include("String", "Array")
+      expect(below_object).not_to include("BasicObject")
     end
 
     it "declines the roots and the wide hierarchies" do

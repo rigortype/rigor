@@ -222,6 +222,12 @@ and `docs/internal-spec/inference-engine.md:670`. This ADR relies on the followi
   Typing through a marked entry is a known remainder, not a rule: on GitLab 1,730 entities carry the
   mark (Project, Group, User, Issue, MergeRequest among them), so 41–51 % of (class, name) pairs
   resolve at or beyond one; on Mastodon 4.7–7.6 %. Declining there would turn that share `Dynamic`.
+
+  > **Partially superseded by [ADR-137](137-surface-writes.md) (WD3, WD4), 2026-12-06.** A marked entry is an
+  > open entry of ADR-137's model: a read answered behind one is decided by where the write lands and what it may
+  > carry, and a `:definer` read there keeps its answer and drops only a value-pinned result, so the share above
+  > does not turn `Dynamic`. This bullet stays the rule for each mark until the slice of #3774 that migrates
+  > that mark; A9's residual lists are re-keyed by ADR-137's named assumptions in its slice S7.
 - **Three name-resolution flavours** (RC:280, 339–349): `:methods` via `known_user_class?`,
   `:constants` via the declared namespaces, `:arity` via `SourceArity`'s predicate with #986's ambiguous
   names expanded. A bug fix does not unify them.

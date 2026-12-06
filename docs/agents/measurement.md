@@ -94,6 +94,15 @@ head never does, with the typed and untyped call totals of each side. It is ADR-
 answering `Dynamic`" for the instance typing site, taken from the engine's own scopes. Run it with `bundle exec`, one
 heavy job at a time.
 
+## Surface-write census
+
+`tool/surface_write_census.rb [--rows] [--json FILE] PROJECT_DIR...` counts the sites of a checkout that can write a
+method table or an ancestor list, by what the text says of their target and payload
+([ADR-137](../adr/137-surface-writes.md)). It parses with Prism and runs no engine, so it reads a survey checkout in
+place and is not a heavy job. It answers "how common is this channel", never "what does Rigor answer": its classes
+are the census's own coarse ones, not the rows the engine files, and a constant resolves by suffix against the
+project's own declarations. `--rows` lists the sites with no bound.
+
 ## Probes that lie
 
 - **The run-result cache (ADR-45) serves an unanalyzed result.** A probe reads "No diagnostics" in

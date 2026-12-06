@@ -44,7 +44,11 @@ module Rigor
 
           # Whether a nominal argument is strictly wider than the parameter `method_type` binds it to: the parameter
           # does not take the whole argument, and the argument takes the parameter (`Numeric` against `(Integer)`).
-          def wider_argument?(method_type, shared)
+          #
+          # `shapes: false` passes over a tuple or record parameter (#2428): an `Array` or `Hash` argument of unknown
+          # arity or keys only `maybe` fits it, which is no evidence the call reaches that overload, so a shape does not
+          # contest a catch-all the call selected over it.
+          def wider_argument?(method_type, shared, shapes: true)
             fun = method_type.type
             arg_types = shared[:arg_types]
             return false unless fun.respond_to?(:required_positionals) && arity_compatible?(fun, arg_types.size)
@@ -56,6 +60,8 @@ module Rigor
               next false unless arg.is_a?(Type::Nominal)
 
               param_type = translate_param(param, shared)
+              next false if !shapes && (param_type.is_a?(Type::Tuple) || param_type.is_a?(Type::HashShape))
+
               !param_type.accepts(arg, mode: :gradual).yes? && arg.accepts(param_type, mode: :gradual).yes?
             end
           end
@@ -76,7 +82,7 @@ module Rigor
             earlier = declared.take_while { |method_type| !method_type.equal?(chosen) }.select do |method_type|
               engages_block_shape?(method_type, shared[:block_required]) &&
                 strictly_typed_params?(method_type, shared) &&
-                wider_argument?(method_type, shared) && overlaps?(method_type, shared)
+                wider_argument?(method_type, shared, shapes: false) && overlaps?(method_type, shared)
             end
             earlier.empty? ? nil : earlier << chosen
           end

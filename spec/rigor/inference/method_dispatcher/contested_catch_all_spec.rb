@@ -58,9 +58,18 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
              | (Object) -> :b
       end
 
+      class ShapeEarly
+        def t: ([Integer, Integer]) -> :pair
+             | (Object) -> :obj
+        def r: ({ a: Integer }) -> :rec
+             | (Object) -> :obj
+      end
+
       class Src
         def num: () -> Numeric
         def int: () -> Integer
+        def ints: () -> Array[Integer]
+        def counts: () -> Hash[Symbol, Integer]
       end
     RBS
   end
@@ -84,6 +93,8 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
         dump_type(TakesAll.new.m(Src.new.int))
         dump_type(LooseEarly.new.m(numeric, Src.new.int))
         dump_type(BlockEarly.new.m(numeric))
+        dump_type(ShapeEarly.new.t(Src.new.ints))
+        dump_type(ShapeEarly.new.r(Src.new.counts))
       end
     RUBY
   end
@@ -142,5 +153,12 @@ RSpec.describe "A catch-all overload a supertype argument shares with earlier on
 
   it "does not contest with an earlier overload the call's block shape does not engage" do
     expect(dumped(17)).to eq("dump_type: :b")
+  end
+
+  # #2428: an `Array` or `Hash` argument only `maybe` fits a tuple or record parameter, its arity or keys unknown. That
+  # is no evidence the call reaches the shape overload, so the shape does not contest the catch-all.
+  it "does not contest with an earlier tuple or record overload" do
+    expect(dumped(18)).to eq("dump_type: :obj")
+    expect(dumped(19)).to eq("dump_type: :obj")
   end
 end

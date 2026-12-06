@@ -1084,9 +1084,9 @@ module Rigor
     # too (`n.times do v.upcase; v = nil end`), whose write `E | nil` absorbs. The block is walked only while a live
     # mark of either kind remains: the hints are sticky, so a hint alone does not pay for the walk.
     def entering_block_without_back_edge_marks(block_node)
-      return self if BACK_EDGE_KINDS.none? { |hint, _| @declaration_sourced.include?(hint) }
+      return self unless @declaration_sourced.include?(GRADUAL_HINT) || @declaration_sourced.include?(POPPED_HINT)
 
-      live = @declaration_sourced.select { |ref| BACK_EDGE_KINDS.value?(ref[0]) }
+      live = @declaration_sourced.select { |ref| BACK_EDGE_KINDS.include?(ref[0]) }
       return self if live.empty?
 
       written = Inference::OperandEffects.written_variables(block_node).map(&:to_sym)
@@ -1095,7 +1095,7 @@ module Rigor
       end
       dropped.equal?(@declaration_sourced) ? self : rebuild(declaration_sourced: dropped)
     end
-    BACK_EDGE_KINDS = { GRADUAL_HINT => :gradual_narrowing, POPPED_HINT => :popped_element }.freeze
+    BACK_EDGE_KINDS = %i[gradual_narrowing popped_element].freeze
     private_constant :BACK_EDGE_KINDS
 
     # Issue #2656 — the locals carrying the gradual-narrowing mark, empty when none does.

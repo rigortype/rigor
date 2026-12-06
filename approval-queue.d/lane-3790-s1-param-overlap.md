@@ -46,21 +46,23 @@ is fixed by answering `:unknown`, never by moving an answer toward `:all` or `:n
 
 Every row of ADR-140's 2026-12-07 amendment, in short:
 
-- **Interface.** `:none` needs a class that is no module and no dynamic responder, a source reader answering no for
-  every RBS ancestor, and either a `Constant` or a present reader plus at most 16 declared descendants, none
-  carrying the member. A `Class`-like argument is never decided. `:all` is withheld when a member's every overload
-  returns `bot`.
+- **Interface.** `:none` needs a class that is no module, not `Class`-like and no dynamic responder; a source reader
+  answering no for every RBS ancestor (the reader answers whether the source could make instances respond to the
+  member by any means); and either a `Constant`, or a present reader plus at most 16 declared descendants, none
+  carrying the member. `:all` is withheld when a member's every overload returns `bot`.
 - **`C[args]`, tuple and record `:all`.** Nothing unprovable inside the parameter (an interface, an intersection, a
   proc, `self`, `instance`, `class`, a bounded method variable, an unbound or gradual class variable) and nothing
   gradual inside the argument.
-- **Exactness.** Only a `Constant` is exact.
+- **Exactness.** Only a `Constant` is exact. A `Tuple` or `HashShape` at a strict subclass of `Array` or `Hash` is
+  `:unknown`, not `:part`.
 - **Literal rows.** At a refinement argument the answer is `:unknown`, not `:part`.
 - **`class`.** It is a declared `:unknown` row.
 - **Class objects.** A class object reads as an instance of `Class` only when its name is a declared class.
 - **`singleton(C)`.** Between class objects it is decided by singleton ancestry: with a module or an undeclared
   name on either side, only equal names.
-- **Substitutions.** A substitution with anything gradual inside is `:unknown`, except `untyped`. An unbound class
-  variable is `:unknown`.
+- **Substitutions.** A substitution with anything gradual inside is `:unknown`, except a class variable bound to
+  `untyped` itself. An unbound class variable is `:unknown`. `carrier_verdict` proves nothing through a gradual
+  parameter.
 
 Each one is pinned by a proof row in `spec/rigor/inference/method_dispatcher/param_overlap_spec.rb`, by a mutant in
 `param_overlap/mutants_spec.rb`, or by both; removing any guard fails a spec.

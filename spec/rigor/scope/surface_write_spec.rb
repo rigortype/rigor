@@ -60,5 +60,7 @@ RSpec.describe Rigor::Scope::SurfaceWrite do
       .to eq("string evaluation on a receiver no bound reaches (class_eval, or a block passed to it)")
     expect(described_class.describe(row(verb: :instance_exec, payload: described_class::EVERY)))
       .to eq("evaluation of a passed block on Page (instance_exec)")
+    expect(described_class.describe(row(verb: :new, target: [:const, %w[K]], payload: described_class::EVERY)))
+      .to eq("evaluation of a passed block on K (new)")
   end
 end

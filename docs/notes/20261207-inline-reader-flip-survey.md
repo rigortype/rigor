@@ -176,6 +176,24 @@ reader on any of the eight.
   106 / 102, 11 (6 files); sponsor-app 105 / 105, none. The built-in-new counts equal the table above, the
   `private_class_method` and `class << self` writer gem defects; no wrong fact on the built-in side.
 
+## Addendum 2026-12-07: re-run after the review fixes
+
+The same arms and clones, on the branch after the review of #3813 (stood-down names declared, a generic one with its
+tag's parameters and the rest by name only; `sig-gen` skips what the reader dropped; the pre-parse gate), plus
+herb with `sig/` removed (`herb-nosig`), which the earlier addendum did not re-run.
+
+- The eight annotation-free corpora: all four arms byte-identical to one another and to the previous `flip` output.
+  That byte-identity is a property of these corpora, not a guarantee: a trailing comment that starts `#:` in prose
+  (`def go(x) #: the go method`) was ignored by the gem and gets a notice from the built-in reader.
+- herb, conference-app, sponsor-app: non-notice rows identical `preflip → flip` (10, 786, 728), failed class builds
+  unchanged (none, none, 16), `nogem-flip` equal to `flip`, info line as before. Against the previous `flip`, only
+  the stand-down notice's text changed (4 herb files, 12 conference-app files); sponsor-app is identical.
+- herb without `sig/`: 30 class builds fail in every gem-loaded arm, `preflip` and `flip` alike, all from
+  `Herb::Errors::Error`, which only `sig/` declares; none is new. Non-notice rows 13 → 12: the one lost is a
+  `def.return-type-mismatch` on `guarded_locals` (`template_dependencies.rb:134`), an annotation in a file stood
+  down for `@rbs!`, so the built-in reader does not read it; the stand-down notice says so. `nogem-flip` equals
+  `flip`.
+
 ## Not measured
 
 - An rbs older than 4.1, or the CI rbs-compat matrix. Every arm ran rbs 4.2.0.

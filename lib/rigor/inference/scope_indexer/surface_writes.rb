@@ -54,6 +54,7 @@ module Rigor
             @root = root
             @rows = []
             @meta_bodies = {}.compare_by_identity
+            @factory_passes = {}.compare_by_identity
             @memo = {}
             context = DeclarationWalk::Context.root(source_path: path)
             @frames = [Frame.new(root, :program, OBJECT, :instance, [OBJECT, :instance].freeze, context, nil)]
@@ -188,13 +189,16 @@ module Rigor
             visit_children(node)
           end
 
-          # `K = Class.new(S) { }`: the block's `self` is the class the write names.
+          # `K = Class.new(S) { }`: the block's `self` is the class the write names. `K = Class.new(&blk)`: the class
+          # its block-pass row lands on.
           def visit_constant_write(node)
             split = frame.ctx.meta_new_split(node)
-            if split && split[1]
+            if split
               body_self = split[2]
               target = body_self.empty? ? TOP : [:const, [body_self.join("::")]]
-              @meta_bodies[split[1]] = [target, body_self]
+              if split[1] then @meta_bodies[split[1]] = [target, body_self]
+              else @factory_passes[DeclarationWalk::Rules.meta_new_block_call(node)] = target
+              end
             end
             visit_children(node)
           end
@@ -224,22 +228,22 @@ module Rigor
           end
 
           # `self` in a method body a definer's block becomes. `define_method`'s runs on an instance of the module it
-          # writes: the definee when receiverless, a constant receiver otherwise. `define_singleton_method`'s runs on
-          # its receiver: `self` when receiverless or `self`, a constant receiver or a subclass of it otherwise. Any
-          # other receiver, and `self` at the top level, is no bound.
+          # writes, the definee when receiverless and a constant receiver otherwise, or on the module itself or a
+          # subclass when it writes a singleton side (`singleton_class.define_method`, a `class << self` body).
+          # `define_singleton_method`'s runs on its receiver: `self` when receiverless or `self`, a constant receiver or
+          # a subclass of it otherwise. Any other receiver, and `self` at the top level, is no bound.
           def definer_block_self(name, self_node)
             current = frame
             implicit = self_node == :implicit || self_node.is_a?(Prism::SelfNode)
             if SINGLETON_DEFINERS.include?(name)
               return TOP if implicit && current.kind == :program
               return singleton_self(current.self_target) if implicit
-            elsif self_node == :implicit
-              return wrap(:inst, current.definee.first)
             end
-            explicit = implicit ? current.self_target : receiver_of(self_node).first
-            return TOP unless explicit.first == :const
+            target, side = self_node == :implicit ? current.definee : receiver_of(self_node)
+            return TOP unless self_node == :implicit || target.first == :const
+            return singleton_self(target) if side == :singleton || SINGLETON_DEFINERS.include?(name)
 
-            SINGLETON_DEFINERS.include?(name) ? [:sub, explicit] : [:inst, explicit]
+            wrap(:inst, target)
           end
 
           # A singleton method's `self`: the receiver itself, a constant read as it or a subclass.
@@ -271,12 +275,18 @@ module Rigor
 
           # Whether a `def`, `alias` or `undef` here runs when a method or a rebinding block does, rather than as a
           # statement of a lexical body.
-          def dynamic_body?
-            @frames.reverse_each do |each|
+          def dynamic_body?(frames = @frames)
+            frames.reverse_each do |each|
               return false if LEXICAL.include?(each.kind)
               return true if %i[def rebind].include?(each.kind)
             end
             false
+          end
+
+          # A `class << expr` body whose `def`, `alias` and `undef` the tables do not hold: on an object, or opened
+          # where a method or a rebinding block runs, so it runs each time they do.
+          def singleton_body_row?
+            frame.kind == :sclass && (frame.self_target.first != :const || dynamic_body?(@frames[0...-1]))
           end
 
           def note(node, verb, side, kind, target, payload)

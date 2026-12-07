@@ -91,7 +91,7 @@ module Rigor
             when :singleton_class
               return [TOP, :instance] if node.arguments
 
-              return [(receiver_node ? receiver(receiver_node) : [frame.self_target]).first, :singleton]
+              return [singleton_receiver_of(receiver_node || :implicit).first, :singleton]
             when :class
               self_target = frame.self_target
               implicit = receiver_node.nil? || receiver_node.is_a?(Prism::SelfNode)

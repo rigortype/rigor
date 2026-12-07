@@ -199,6 +199,30 @@ RSpec.describe Rigor::Inference::ScopeIndexer::SurfaceWrites do
        [["class_eval", :instance, :table, const["Page"], every],
         ["instance_exec", :singleton, :table, top, every],
         ["module_exec", :instance, :table, const["Object"], every]]],
+    # Review round 2 of #3814.
+    "R2.A FP: define_method on a singleton side runs on the module or a subclass" =>
+      ["class Page; singleton_class.define_method(:a) { private :greet }; " \
+       "class << self; define_method(:b) { private :greet }; end; " \
+       "singleton_class.send(:define_method, :c) { private :greet }; end; " \
+       "Page.singleton_class.define_method(:d) { private :greet }",
+       [["define_method", :singleton, :table, const["Page"], [:names, [:a]]], private_greet[[:sub, const["Page"]]],
+        ["define_method", :singleton, :table, const["Page"], [:names, [:b]]], private_greet[[:sub, const["Page"]]],
+        ["define_method", :singleton, :table, const["Page"], [:names, [:c]]], private_greet[[:sub, const["Page"]]],
+        ["define_method", :singleton, :table, const["Page"], [:names, [:d]]], private_greet[[:sub, const["Page"]]]]],
+    "R2.B FP: a block passed to a class factory writes anything" =>
+      ["K = Class.new(&blk); M = Module.new(&blk); S = Struct.new(:a, &blk); Data.define(:a, &blk)",
+       [["new", :instance, :table, const["K"], every], ["new", :instance, :table, const["M"], every],
+        ["new", :instance, :table, const["S"], every], ["define", :instance, :table, top, every]]],
+    "R2.C FP: a class << Const body in a dynamic body runs with it" =>
+      ["def setup; class << Page; def a = 1; alias b greet; undef greet; end; end; " \
+       "class << Page; def c = 1; alias d greet; end",
+       [["def", :singleton, :table, const["Page"], [:names, [:a]]],
+        ["alias", :singleton, :table, const["Page"], [:names, [:b]]],
+        ["undef", :singleton, :table, const["Page"], greet]]],
+    "R2.F FP: at the top level, singleton_class and instance_eval write main's own singleton" =>
+      ["singleton_class.include(Loud); instance_eval { def a = 1 }",
+       [["include", :singleton, :object_singleton, [:inst, const["Object"]], [:closure, [["Loud"]]]],
+        ["def", :singleton, :object_singleton, [:inst, const["Object"]], [:names, [:a]]]]],
     "R1.5 P: WD6, more arguments that cannot be modules" =>
       ["class Page; include(a: 1); include(:\"a\#{1}\"); include(`x`); include(1r); include(1i); include(-> {}); " \
        "include(__FILE__); end", []]

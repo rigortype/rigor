@@ -27,8 +27,9 @@ module Rigor
 
       # The one row a classifier failure files for a whole file: fail-closed, and listed by `rigor doctor`.
       UNCLASSIFIED = [0, 0, "unclassified", :instance, :table, TOP, EVERY].freeze
-      # The verbs whose `Every` payload is code, not a name: a string evaluation or a passed block.
-      EVALUATOR_VERBS = %w[class_eval module_eval instance_eval class_exec module_exec instance_exec].freeze
+      # The verbs whose `Every` payload is code, not a name: a string evaluation or a passed block (a class factory's
+      # `new` / `define` among them).
+      EVALUATOR_VERBS = %w[class_eval module_eval instance_eval class_exec module_exec instance_exec new define].freeze
       STRING_EVALUATOR_VERBS = %w[class_eval module_eval instance_eval].freeze
 
       module_function

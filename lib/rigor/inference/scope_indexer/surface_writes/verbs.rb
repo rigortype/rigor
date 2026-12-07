@@ -51,6 +51,8 @@ module Rigor
           end
 
           def file_call(node)
+            return file_factory_block_pass(node) if factory?(node) && node.block.is_a?(Prism::BlockArgumentNode)
+
             invocation = Source::ReflectiveCall.invocation(node)
             unless invocation
               arguments = node.arguments&.arguments || []
@@ -85,12 +87,11 @@ module Rigor
             target, side = verb == :extend ? singleton_receiver_of(self_node) : receiver_of(self_node)
             return if arguments&.all? { |argument| not_a_module?(argument, target) }
 
-            if verb == :extend
-              side = :singleton
-              kind = inst_or_top?(target) ? :object_singleton : :include
-            else
-              kind = verb
-            end
+            side = :singleton if verb == :extend
+            kind = if side == :singleton && inst_or_top?(target) then :object_singleton
+                   elsif verb == :extend then :include
+                   else verb
+                   end
             note(node, verb, side, kind, target, closure_payload(arguments))
           end
 
@@ -139,39 +140,42 @@ module Rigor
           end
 
           # `def recv.x`, and a `def` that runs when a method or a rebinding block does, or that a `class << expr` body
-          # no table names holds. A `def` in a lexical class body is a statement the tables hold.
+          # holds where no table names it ({#singleton_body_row?}). A `def` in a lexical class body is a statement the
+          # tables hold.
           def file_def(node)
             receiver = node.receiver
             names = [:names, [node.name]]
             if receiver && !(receiver.is_a?(Prism::SelfNode) && !dynamic_body?)
               target, = receiver_of(receiver)
-              return note(node, "def", :singleton, inst_or_top?(target) ? :object_singleton : :table, target, names)
+              return note(node, "def", :singleton, definee_kind(target, :singleton), target, names)
             end
-            return if receiver
+            return if receiver || !(dynamic_body? || singleton_body_row?)
 
-            if dynamic_body?
-              target, side = frame.definee
-              note(node, "def", side, :table, target, names)
-            elsif frame.kind == :sclass && frame.self_target.first != :const
-              target = frame.self_target
-              note(node, "def", :singleton, inst_or_top?(target) ? :object_singleton : :table, target, names)
-            end
+            target, side = frame.definee
+            note(node, "def", side, definee_kind(target, side), target, names)
           end
 
-          # `alias` / `undef` in a dynamic body, in a `class << expr` body no table names (as {#file_def}), or with an
-          # interpolated name anywhere, on the definee.
+          # `alias` / `undef` where {#file_def} files a `def`, or with an interpolated name anywhere, on the definee.
           def file_alias_or_undef(node)
             alias_node = node.is_a?(Prism::AliasMethodNode)
             written = alias_node ? [node.new_name, node.old_name] : node.names
             interpolated = written.any? { |name| !name.is_a?(Prism::SymbolNode) }
             named = alias_node ? [node.new_name] : written
-            unnamed_singleton = frame.kind == :sclass && frame.self_target.first != :const
-            return unless interpolated || unnamed_singleton || dynamic_body?
+            return unless interpolated || dynamic_body? || singleton_body_row?
 
             target, side = frame.definee
-            kind = unnamed_singleton && inst_or_top?(target) ? :object_singleton : :table
             payload = interpolated ? EVERY : names_of(named)
-            note(node, alias_node ? "alias" : "undef", side, kind, target, payload)
+            note(node, alias_node ? "alias" : "undef", side, definee_kind(target, side), target, payload)
+          end
+
+          # A singleton-side write on an object (`main`, an instance, a receiver no bound reaches) lands on that
+          # object's own singleton; on a module, in its table.
+          def definee_kind(target, side) = side == :singleton && inst_or_top?(target) ? :object_singleton : :table
+
+          # `K = Class.new(&blk)`: the passed block's body is not at the site, so whatever it writes is `Every`, on the
+          # constant the write names, or on no bound when nothing names the class.
+          def file_factory_block_pass(node)
+            note(node, node.name, :instance, :table, @factory_passes.fetch(node, TOP), EVERY)
           end
         end
       end

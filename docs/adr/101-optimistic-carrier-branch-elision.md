@@ -153,7 +153,9 @@ stated proof. WD1, WD2 and WD3 are unchanged. The one statement is that a marked
 and a value derived from it stands for its type or whatever it evaluates to on a miss. It applies at four layers:
 
 1. *Forms.* The resolver gets a default arm: an expression is as doubtful as anything evaluated inside it. Every
-   other arm only drops a doubt, with a proof.
+   other arm only drops a doubt, with a proof. Landed in #3773 slice S2, which measured the gates the paragraph below leaves
+   open: `rigor sig-gen` output unchanged over Rigor's `lib` and three survey targets, the coverage ratchet within
+   its pin, and no diagnostic row added or removed over 36 targets, Mastodon and Redmine among them.
 2. *Judgment.* One certainty gate: a verdict stands when there is no doubt, or when the miss answer is known and
    gives the same verdict.
 3. *Bindings.* A write binds the right-hand side's doubt through one binder with a required keyword. A narrowing

@@ -1283,10 +1283,12 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
       expect_answers(table) { |source| expression(source) }
     end
 
+    # A predicate that binds other than by a plain write, and holds a doubt, fails closed.
     it "drops a conditional's predicate doubt and keeps an arm's (row L2), following a predicate that binds" do
-      expect_answers({ "c ? v : 1" => derived, "v ? 1 : 2" => nil, "if v then 1 end" => nil,
-                       "unless c then v end" => derived, "(w = v) ? w : 1" => derived, "(w = v) ? 1 : 2" => nil,
-                       "if (w = v) then w.upcase else \"n\" end" => nil }) { expression(it) }
+      table = { "c ? v : 1" => derived, "v ? 1 : 2" => nil, "if v then 1 end" => nil, "unless c then v end" => derived,
+                "(w = v) ? w : 1" => derived, "(w = v) ? 1 : 2" => nil,
+                "if (w = v) then w.upcase else \"n\" end" => nil, "(t += v) ? 1 : 2" => derived }
+      expect_answers(table) { |source| expression(source) }
     end
 
     it "drops an earlier statement's doubt and keeps the last one's (row L3), past the binder guard" do

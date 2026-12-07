@@ -37,7 +37,13 @@ items. Each is recorded here because it reads the amendment more narrowly or mor
   (the `else` after `when Integer`), and `spec/rigor/inference/method_dispatcher/block_folding_spec.rb:270`
   (`[Integer(ARGV.first), 2].any? { false }`).
   Their subjects now read `Integer("1")`, since they test clause coverage and block folding, not the mark; the
-  matrix spec pins the declined `Integer(ARGV.first)` verdict to flip at S8.
+  matrix spec pins the declined `Integer(ARGV.first)` verdict to flip at S8. The same recall cost (literal_comparison p→o until S8) reaches
+  seven `# GENUINE-FALSEY` folds of `spec/integration/type_construction_spec.rb`'s block-content fixtures, each an
+  element read compared with a literal: `spec/integration/fixtures/block_content_self_read.rb:150` and `:164`,
+  `spec/integration/fixtures/block_content_rebound_capture/demo.rb:204`, `:212`, `:223` and `:237`, and
+  `spec/integration/fixtures/block_content_ivar_capture/demo.rb:219`. Those fixtures test block-content capture,
+  so they read the element through `fetch` now, and the matrix spec pins the declined `xs.last == 6` shape to flip
+  at S8.
 - **D7, row L1 and visibility.** Count an RBS method of `NilClass` whatever its visibility, or only when it is not
   private. A private `Kernel` function (`select`, `format`, `open`) raises `NoMethodError` on an explicit
   receiver, which is L1's proof. A source definer counts at any visibility: reading it would only drop more doubt.
@@ -51,7 +57,8 @@ All six as the plan wrote them: L2 for `if`, `unless` and a ternary only; rule O
 derived form; arm K failing closed; no sixth launder row; L1 counting an RBS method only when it is not private;
 one weakest cause per destructure. Each declines a verdict where the text is unclear, except D4 and D7, which drop
 a doubt only with the proof the row states. The coordinator accepted the 47 matrix cells that go from proof to
-over-declined until S8, and the three lost reports of D6, as the recall cost of failing closed.
+over-declined until S8, the three lost reports of D6 and the seven fixture folds beside them, as the recall cost
+of failing closed.
 
 ## To undo
 

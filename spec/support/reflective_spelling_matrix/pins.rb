@@ -974,6 +974,23 @@ module ReflectiveSpellingMatrix # rubocop:disable Metrics/ModuleLength -- a gene
         public_method_block: [%i[implicit self constant], BLOCK_PASS]
       }
     },
+    "rigor/inference/scope_indexer/surface_writes/verbs.rb#VISIBILITY_SETTERS" => {
+      digest: "cb9fb1dbc178",
+      exceptions: {
+        send_invalid_bytes: [%i[implicit self constant local], SURFACE_WRITE_NV],
+        send_interpolated: [%i[implicit self constant local], SURFACE_WRITE_NV],
+        send_computed: [%i[implicit self constant local], SURFACE_WRITE_NV],
+        send_splat: [%i[implicit self constant local], SURFACE_WRITE_NV],
+        dunder_send_invalid_bytes: [%i[implicit self constant local], SURFACE_WRITE_NV],
+        dunder_send_interpolated: [%i[implicit self constant local], SURFACE_WRITE_NV],
+        dunder_send_computed: [%i[implicit self constant local], SURFACE_WRITE_NV],
+        public_send_invalid_bytes: [%i[implicit self constant local], SURFACE_WRITE_NV],
+        public_send_interpolated: [%i[implicit self constant local], SURFACE_WRITE_NV],
+        symbol_block: [%i[implicit self constant local], SURFACE_WRITE_NV],
+        method_block: [%i[implicit self constant local], SURFACE_WRITE_NV],
+        public_method_block: [%i[implicit self constant local], SURFACE_WRITE_NV]
+      }
+    },
     "rigor/inference/singleton_hook_definers.rb#OPAQUE_CALLS" => {
       digest: "3e079134409b",
       exceptions: {

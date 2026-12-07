@@ -719,6 +719,15 @@ RSpec.describe Rigor::SigGen::Generator do
       expect(find(candidates, :bare).rbs).to eq("def bare: () -> 2")
     end
 
+    # Guard 1 drops an annotated `def` in `class << obj` with a notice; sig-gen reads that `def` as the class's own.
+    it "skips every member of a class one of whose annotations it dropped for where it stands" do
+      source = "class Host\n  class << OTHER\n    #: () -> Integer\n    def away = 1\n  end\n\n  def here = 2\nend\n"
+      candidates = run_generator(write_fixture("lib/host.rb", source))
+
+      expect(candidates.map { |c| [c.class_name, c.method_name, c.skip_reason] })
+        .to include(["Host", :here, :inline_not_read])
+    end
+
     it "writes them from the gem's reading under `reader: rbs-inline`" do
       candidates = run_generator(write_fixture("lib/emb.rb", emb), reader: "rbs-inline")
 

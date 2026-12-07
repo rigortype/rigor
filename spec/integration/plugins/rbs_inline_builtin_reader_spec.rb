@@ -471,6 +471,7 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       RUBY
 
       expect(failures(rows)).to eq([["call.undefined-method", 9, "undefined method `upcase' for Integer"]])
+      expect(text_of(synthesize(box))).to start_with("%a{rigor:v1:annotation-not-read}\nclass Box[T]\n")
     end
 
     it "declares by name only what a stood-down file cannot state, so naming it fails no build, and a call passes" do
@@ -501,6 +502,7 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         u.greet(u.derived)
         u.pair.a
         Derived.new(1, 2, 3)
+        u.entry.anything
       RUBY
 
       expect(failures(rows)).to eq([["call.undefined-method", 22, "undefined method `upcase' for Integer"]])
@@ -730,6 +732,9 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
           %a{rigor:v1:annotation-not-read}
           module G[T]
           end
+
+          interface _Each
+          end
         end
 
         type t = untyped
@@ -795,6 +800,11 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
 
           # @rbs generic T
           module G; end
+
+          # @rbs!
+          #   interface _Each
+          #     def each: () -> void
+          #   end
         end
       RUBY
 

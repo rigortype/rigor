@@ -3,7 +3,7 @@
 - **PR:** none
 - **Issue:** [#3773](https://github.com/rigortype/rigor/issues/3773)
 - **Class:** open-choice
-- **Precedent:** [ADR-101](../docs/adr/101-optimistic-carrier-branch-elision.md) § Amendment 2026-12-06
+- **Precedent:** [ADR-101](../docs/adr/101-optimistic-carrier-branch-elision.md)
 - **Decided:** 2026-12-07
 
 ## Background

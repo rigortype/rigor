@@ -224,14 +224,19 @@ module Rigor
       # @param source_location — location attribution for the events the
       #   Resolver records. Carries the annotation's filename / line / column so the runner
       #   can stamp diagnostics with the user-visible source site.
+      # @param class_names — issue #3795: an object answering `#resolve(name)` with the absolute class name a
+      #   class-shaped name means where the annotated member is declared, or `nil` when it means none
+      #   ({Rigor::RbsExtended::PayloadNames}). A `nil` answer makes the payload unresolved. `nil` (default) keeps
+      #   class names as written.
       # @return the resolved refinement carrier, or `nil` when the payload
       #   is unparseable or names a refinement / class no registered source resolved.
-      def parse(payload, name_scope: nil, reporter: nil, source_location: nil)
+      def parse(payload, name_scope: nil, reporter: nil, source_location: nil, class_names: nil)
         Parser.new(
           payload.to_s,
           name_scope: name_scope,
           reporter: reporter,
-          source_location: source_location
+          source_location: source_location,
+          class_names: class_names
         ).parse
       end
 
@@ -296,12 +301,13 @@ module Rigor
       # {Rigor::TypeNode::ResolverChain}, and finally the RBS Nominal fallback in that order.
       # Plugin resolvers never see partial parses.
       class Parser
-        def initialize(input, name_scope: nil, reporter: nil, source_location: nil)
+        def initialize(input, name_scope: nil, reporter: nil, source_location: nil, class_names: nil)
           @scanner = StringScanner.new(input.strip)
           @resolver = Resolver.new(
             name_scope: name_scope,
             reporter: reporter,
-            source_location: source_location
+            source_location: source_location,
+            class_names: class_names
           )
         end
 
@@ -545,7 +551,8 @@ module Rigor
         SHAPE_PROJECTION_HEADS = %w[pick_of omit_of partial_of required_of readonly_of].freeze
         private_constant :SHAPE_PROJECTION_HEADS
 
-        def initialize(name_scope: nil, reporter: nil, source_location: nil)
+        def initialize(name_scope: nil, reporter: nil, source_location: nil, class_names: nil)
+          @class_names = class_names
           @chain = name_scope&.resolver
           @class_context = name_scope&.class_context
           @type_alias_table = name_scope&.type_alias_table || {}
@@ -603,7 +610,7 @@ module Rigor
             chain_type = consult_chain(node)
             return chain_type unless chain_type.nil?
 
-            return Type::Combinator.nominal_of(node.name)
+            return class_nominal(node.name)
           end
 
           builtin = ImportedRefinements.lookup(node.name)
@@ -629,7 +636,16 @@ module Rigor
           args = resolve_args(node.args)
           return nil if args.nil?
 
-          Type::Combinator.nominal_of(node.head, type_args: args)
+          class_nominal(node.head, args)
+        end
+
+        # The instance type of a class-shaped name, read where the annotated member is declared when the parse has
+        # a `class_names` resolver (#3795), or `nil` when the name means no class there.
+        def class_nominal(name, type_args = Type::Nominal::EMPTY_TYPE_ARGS)
+          resolved = @class_names ? @class_names.resolve(name) : name
+          return nil if resolved.nil?
+
+          Type::Combinator.nominal_of(resolved, type_args: type_args)
         end
 
         def resolve_indexed_access(node)

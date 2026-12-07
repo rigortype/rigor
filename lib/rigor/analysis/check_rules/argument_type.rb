@@ -112,7 +112,8 @@ module Rigor
           method_def = ReceiverPredicates.receiver_signature(facts)
           return nil if method_def.nil?
 
-          param_overrides = Rigor::RbsExtended.param_type_override_map(method_def, environment: scope.environment)
+          param_overrides = Rigor::RbsExtended.param_type_override_map(method_def, environment: scope.environment,
+                                                                                   scope: scope)
           mismatch = argument_mismatch(method_def.method_types, call_node, scope, param_overrides, facts.scope_index)
           return nil if mismatch.nil?
           return nil if argument_report_withheld?(receiver_type, class_name, call_node, mismatch, scope, lexical_sites)

@@ -120,12 +120,12 @@ by position, keywords by name.
   and do not read `@extrbs`. An `@extrbs` holding plain RBS
   (`# @extrbs order: :asc | :desc`) still works and draws no
   diagnostic, but only Rigor sees it.
-- **Class names inside a refinement resolve from the top level.**
-  In a namespaced class, write `Outer::Inner`, not `Inner`, inside
-  a refinement such as `non-empty-array[Inner]` until
-  [#3795](https://github.com/rigortype/rigor/issues/3795) lands. A
-  plain-RBS type is declared through RBS, which resolves relative
-  names as usual.
+- **Class names resolve where the method is declared.** Inside
+  `module Outer; class User`, `non-empty-array[Inner]` means
+  `Outer::Inner` when that exists, as `Array[Inner]` on the `@rbs`
+  line does. A name that resolves to no class is reported as
+  `dynamic.rbs-extended.unresolved`, and the annotation is not
+  applied.
 
 A line Rigor cannot read is never turned into a type. It is reported
 as [`plugin.rbs-inline.source-rbs-annotation-not-honoured`](plugins/rigor-rbs-inline.md#extrbs-lines)
@@ -139,11 +139,8 @@ is. A plain-RBS type is declared as the `@rbs` line would declare it,
 so its class names resolve where the method is defined, wherever the
 class is declared. Only a lowercase alias or an `_Interface` that
 Rigor cannot see while it reads the file (one declared in `sig/`, say)
-sends the type to the engine as the annotation instead; if that type
-also names a class by a relative name, Rigor applies nothing and
-reports the line, because the annotation would look the class up from
-the top level ([#3795](https://github.com/rigortype/rigor/issues/3795)).
-Write the class name fully qualified there. Generic forms
+sends the type to the engine as the annotation instead, which still
+reads its class names where the method is declared. Generic forms
 such as `Array[non-empty-string]` already read; `non-empty-string?`
 and unions mixing refinements wait on the widened payload grammar
 ([#1074](https://github.com/rigortype/rigor/issues/1074)).

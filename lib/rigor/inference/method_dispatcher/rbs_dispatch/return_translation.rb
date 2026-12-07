@@ -34,8 +34,9 @@ module Rigor
             # `return_type`-bearing contribution future slices add at this call site) through the merger
             # before consuming. Returns the merged return type or nil when no contribution overrides the
             # RBS-declared return.
-            def merged_return_type(method_definition, environment: nil)
-              contribution = RbsExtended.read_flow_contribution(method_definition, environment: environment)
+            def merged_return_type(method_definition, environment: nil, scope: nil)
+              contribution = RbsExtended.read_flow_contribution(method_definition, environment: environment,
+                                                                                   scope: scope)
               return nil if contribution.nil?
 
               Rigor::FlowContribution::Merger.merge([contribution]).return_type

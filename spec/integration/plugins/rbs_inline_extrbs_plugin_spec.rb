@@ -315,11 +315,13 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
     end
 
     on_both_readers do
-      it "applies nothing when such a payload names a class by a relative name, which the annotation would misread" do
+      # #3795 — the engine reads the annotation's class names where the member is declared, so a relative name no
+      # longer keeps such a payload from attaching.
+      it "attaches such a payload when it names a class by a relative name" do
         outcome = synthesize("class Probe\n  # @extrbs n: key_of[{ a: Integer }]\n  def take(n) = n\nend\n")
 
-        expect(rbs_of(outcome)).not_to include("rigor:v1:param")
-        expect(notices_of(outcome).join).to include("relative name", "#3795", "was not applied")
+        expect(rbs_of(outcome)).to include("rigor:v1:param: n is key_of[{ a: Integer }]")
+        expect(notices_of(outcome)).to be_empty
       end
 
       it "declares an absolute alias RBS core has, and attaches an absolute one it does not" do

@@ -155,7 +155,8 @@ module Rigor
           method_def = resolve_call_method(call_node, current_scope, tracer)
           return current_scope if method_def.nil?
 
-          contribution = RbsExtended.read_flow_contribution(method_def, environment: current_scope.environment)
+          contribution = RbsExtended.read_flow_contribution(method_def, environment: current_scope.environment,
+                                                                        scope: current_scope)
           return current_scope if contribution.nil?
 
           result = Rigor::FlowContribution::Merger.merge([contribution])

@@ -2928,6 +2928,12 @@ module Rigor
         end
       end
 
+      # Issue #3795 — what {RbsExtended::PayloadNames} reads, built on first use: the env, its type-name resolver (a
+      # build walks every declared name) and the per-annotation memo. The env is immutable for the loader's lifetime.
+      def payload_names_state
+        @state[:payload_names] ||= { env: env, resolver: type_name_resolver, memo: {}.compare_by_identity }
+      end
+
       # The resolved alias declaration, without substituting type arguments or translating its AST.
       def type_alias_declaration(name)
         declarations = env&.type_alias_decls

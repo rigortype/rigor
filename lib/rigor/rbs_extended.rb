@@ -169,7 +169,7 @@ module Rigor
     #   annotation-parse path. `nil` (default) preserves the
     #   pre-slice-3b behaviour — no plugin resolvers consulted
     #   and no diagnostics accumulated.
-    def read_predicate_effects(method_def, environment: nil)
+    def read_predicate_effects(method_def, environment: nil, scope: nil)
       return NO_DIRECTIVES if method_def.nil?
 
       annotations = method_def.annotations
@@ -185,7 +185,7 @@ module Rigor
           name_scope: name_scope,
           reporter: reporter,
           source_location: annotation.location,
-          class_names: payload_names(method_def, annotation, environment)
+          class_names: payload_names(method_def, annotation, environment, scope)
         )
         effects << effect if effect
       end
@@ -250,7 +250,7 @@ module Rigor
     # attached to the method.
     #
     # See {.read_predicate_effects} for the `environment:` keyword contract.
-    def read_assert_effects(method_def, environment: nil)
+    def read_assert_effects(method_def, environment: nil, scope: nil)
       return NO_DIRECTIVES if method_def.nil?
 
       annotations = method_def.annotations
@@ -266,7 +266,7 @@ module Rigor
           name_scope: name_scope,
           reporter: reporter,
           source_location: annotation.location,
-          class_names: payload_names(method_def, annotation, environment)
+          class_names: payload_names(method_def, annotation, environment, scope)
         )
         effects << effect if effect
       end
@@ -374,11 +374,12 @@ module Rigor
     end
 
     # Issue #3795 — the resolver a `rigor:v1:` annotation's class names are read through, where the member carrying
-    # it is declared; `nil` for any other annotation, and without an RBS environment ({PayloadNames.for}).
-    def payload_names(method_def, annotation, environment)
+    # it is declared, with `scope`'s source classes when there is a scope; `nil` for any other annotation, and without
+    # an RBS environment ({PayloadNames.for}).
+    def payload_names(method_def, annotation, environment, scope)
       return nil unless annotation.string.start_with?(DIRECTIVE_PREFIX)
 
-      PayloadNames.for(method_def, annotation, environment)
+      PayloadNames.for(method_def, annotation, environment)&.bind(scope)
     end
 
     def target_fields(target)
@@ -412,7 +413,7 @@ module Rigor
     # - the directive's payload names a refinement not registered in `Rigor::Builtins::ImportedRefinements` (the
     #   analyzer prefers a silent miss over crashing on a typo; ADR-13 slice 3b surfaces the miss as a
     #   `dynamic.rbs-extended.unresolved` `:info` diagnostic when an `environment:` is supplied).
-    def read_return_type_override(method_def, environment: nil)
+    def read_return_type_override(method_def, environment: nil, scope: nil)
       return nil if method_def.nil?
 
       annotations = method_def.annotations
@@ -429,7 +430,7 @@ module Rigor
           reporter: reporter,
           source_location: annotation.location,
           hkt_registry: hkt_registry,
-          class_names: payload_names(method_def, annotation, environment)
+          class_names: payload_names(method_def, annotation, environment, scope)
         )
         return type if type
       end
@@ -564,7 +565,7 @@ module Rigor
     # The RBS-declared type of `id` is `String`. The override tightens it to `non-empty-string` for
     # argument-check purposes; passing a too-wide `Nominal[String]` argument is flagged as an argument-type
     # mismatch at the call site.
-    def read_param_type_overrides(method_def, environment: nil)
+    def read_param_type_overrides(method_def, environment: nil, scope: nil)
       return NO_DIRECTIVES if method_def.nil?
 
       annotations = method_def.annotations
@@ -579,7 +580,7 @@ module Rigor
           name_scope: name_scope,
           reporter: reporter,
           source_location: annotation.location,
-          class_names: payload_names(method_def, annotation, environment)
+          class_names: payload_names(method_def, annotation, environment, scope)
         )
       end
     end
@@ -587,8 +588,8 @@ module Rigor
     # Convenience reader for call sites that want to look up a single override by parameter name. Returns a
     # frozen map from parameter name to type; missing keys mean "use the RBS-declared type". Callers MUST treat the
     # hash as read-only.
-    def param_type_override_map(method_def, environment: nil)
-      overrides = read_param_type_overrides(method_def, environment: environment)
+    def param_type_override_map(method_def, environment: nil, scope: nil)
+      overrides = read_param_type_overrides(method_def, environment: environment, scope: scope)
       return NO_OVERRIDES if overrides.empty?
 
       overrides.to_h { |o| [o.param_name, o.type] }.freeze
@@ -688,12 +689,12 @@ module Rigor
     # step without iterating an empty bundle).
     #
     # See {.read_predicate_effects} for the `environment:` keyword contract.
-    def read_flow_contribution(method_def, environment: nil)
+    def read_flow_contribution(method_def, environment: nil, scope: nil)
       return nil if method_def.nil?
 
-      predicate_effects = read_predicate_effects(method_def, environment: environment)
-      assert_effects = read_assert_effects(method_def, environment: environment)
-      return_override = read_return_type_override(method_def, environment: environment)
+      predicate_effects = read_predicate_effects(method_def, environment: environment, scope: scope)
+      assert_effects = read_assert_effects(method_def, environment: environment, scope: scope)
+      return_override = read_return_type_override(method_def, environment: environment, scope: scope)
       return nil if predicate_effects.empty? && assert_effects.empty? && return_override.nil?
 
       build_flow_contribution(predicate_effects, assert_effects, return_override)

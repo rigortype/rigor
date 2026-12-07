@@ -138,7 +138,8 @@ module Rigor
           return nil unless OverrideSupport.defined_on?(method_def, self_type.class_name)
           return nil if replaced_receiver_def?(def_node, replaced_defs)
 
-          override = Rigor::RbsExtended.read_return_type_override(method_def, environment: scope.environment)
+          override = Rigor::RbsExtended.read_return_type_override(method_def, environment: scope.environment,
+                                                                              scope: scope)
           return override if override
 
           OverrideSupport.declared_return_union(method_def, scope.environment)

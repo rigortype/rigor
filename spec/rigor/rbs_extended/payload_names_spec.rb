@@ -5,7 +5,8 @@ require "rigor/rbs_extended"
 require "tmpdir"
 
 # Issue #3795 — a class name in a `rigor:v1:` payload resolves where the annotated member is declared, as RBS resolves
-# the signature beside it, and a name that resolves to no class, or to two, makes the directive unresolved.
+# the signature beside it (the file's `use` clauses, then the lexical nesting), against the classes RBS declares and,
+# with a scope, the project's source classes. A name no class answers to makes the directive unresolved.
 RSpec.describe Rigor::RbsExtended::PayloadNames do
   def with_environment(rbs)
     Dir.mktmpdir("rigor-payload-names-spec-") do |dir|
@@ -16,14 +17,19 @@ RSpec.describe Rigor::RbsExtended::PayloadNames do
     end
   end
 
-  def return_override(rbs, class_name, method_name, singleton: false)
+  # A scope stand-in carrying only the project's source-declared classes, which is all {PayloadNames} reads off one.
+  def source_scope(*names)
+    Struct.new(:discovered_classes).new(names.to_h { |name| [name, true] }.freeze)
+  end
+
+  def return_override(rbs, class_name, method_name, singleton: false, scope: source_scope)
     with_environment(rbs) do |environment, loader, reporter|
       method_def = if singleton
                      loader.singleton_method(class_name: class_name, method_name: method_name)
                    else
                      loader.instance_method(class_name: class_name, method_name: method_name)
                    end
-      type = Rigor::RbsExtended.read_return_type_override(method_def, environment: environment)
+      type = Rigor::RbsExtended.read_return_type_override(method_def, environment: environment, scope: scope)
       return [type&.describe, reporter.unresolved_payloads.map(&:payload)]
     end
   end
@@ -102,10 +108,65 @@ RSpec.describe Rigor::RbsExtended::PayloadNames do
     expect(return_override(rbs, "User", :hand)).to eq(["non-empty-array[Outer::Inner]", []])
   end
 
-  it "reports a name nothing declares as unresolved instead of naming a class" do
+  it "reports a name neither RBS nor the project's source declares as unresolved instead of naming a class" do
     rbs = "class User\n  %a{rigor:v1:return: non-empty-array[Nope]}\n  def hand: () -> Array[untyped]\nend\n"
 
     expect(return_override(rbs, "User", :hand)).to eq([nil, ["rigor:v1:return: non-empty-array[Nope]"]])
+  end
+
+  it "keeps a name no signature declares as written when no scope is in reach, as before #3795" do
+    rbs = "class User\n  %a{rigor:v1:return: non-empty-array[Nope]}\n  def hand: () -> Array[untyped]\nend\n"
+
+    expect(return_override(rbs, "User", :hand, scope: nil)).to eq(["non-empty-array[Nope]", []])
+  end
+
+  it "resolves a class only the project's Ruby source declares, nearest first" do
+    rbs = "module Outer\n  class User\n    %a{rigor:v1:return: non-empty-array[Widget]}\n    " \
+          "def all: () -> Array[untyped]\n  end\nend\n"
+
+    expect(return_override(rbs, "Outer::User", :all, scope: source_scope("Widget", "Outer::Widget")))
+      .to eq(["non-empty-array[Outer::Widget]", []])
+    expect(return_override(rbs, "Outer::User", :all, scope: source_scope("Widget")))
+      .to eq(["non-empty-array[Widget]", []])
+  end
+
+  it "lets a nearer source class shadow a farther RBS-declared one" do
+    rbs = "class Widget\nend\nmodule Outer\n  class User\n    %a{rigor:v1:return: non-empty-array[Widget]}\n    " \
+          "def all: () -> Array[untyped]\n  end\nend\n"
+
+    expect(return_override(rbs, "Outer::User", :all, scope: source_scope("Outer::Widget")))
+      .to eq(["non-empty-array[Outer::Widget]", []])
+  end
+
+  it "resolves a qualified name's first segment lexically, then requires the rest under it, as Ruby does" do
+    rbs = "#{shadowed}module Outer\n  module Lib\n  end\nend\nmodule Lib\n  class Item\n  end\nend\nmodule Outer\n  " \
+          "class User\n    %a{rigor:v1:return: non-empty-array[Lib::Item]}\n    " \
+          "def all: () -> Array[untyped]\n  end\nend\n"
+
+    expect(return_override(rbs, "Outer::User", :all))
+      .to eq([nil, ["rigor:v1:return: non-empty-array[Lib::Item]"]])
+  end
+
+  it "applies the declaration file's `use` clauses before the lexical lookup, as RBS does" do
+    rbs = "use Lib::Item\nclass Item\nend\nmodule Lib\n  class Item\n  end\nend\nclass UseUser\n  " \
+          "%a{rigor:v1:return: non-empty-array[Item]}\n  def items: () -> Array[Item]\nend\n"
+
+    expect(return_override(rbs, "UseUser", :items)).to eq(["non-empty-array[Lib::Item]", []])
+  end
+
+  it "reads an annotation on an `alias` member in the alias's declaration" do
+    rbs = "#{shadowed}module Outer\n  class Al\n    def list: () -> Array[Inner]\n    " \
+          "%a{rigor:v1:return: non-empty-array[Inner]}\n    alias list3 list\n  end\nend\n"
+
+    expect(return_override(rbs, "Outer::Al", :list3)).to eq(["non-empty-array[Outer::Inner]", []])
+  end
+
+  it "reads an annotation in the declaration of the member it is written on, beside an overloading reopening" do
+    rbs = "#{shadowed}module Outer\n  class User\n    %a{rigor:v1:return: non-empty-array[Inner]}\n    " \
+          "def hand: () -> Array[Inner]\n  end\nend\nclass Outer::User\n  " \
+          "def hand: (Integer) -> Array[::Inner] | ...\nend\n"
+
+    expect(return_override(rbs, "Outer::User", :hand)).to eq(["non-empty-array[Outer::Inner]", []])
   end
 
   it "reports a type parameter's name as unresolved, even when a class of that name exists" do
@@ -120,18 +181,40 @@ RSpec.describe Rigor::RbsExtended::PayloadNames do
     expect(return_override(rbs, "Box", :all)).to eq([nil, ["rigor:v1:return: non-empty-array[T]"]])
   end
 
-  it "reports a name two declarations holding the member read differently as unresolved" do
+  # No declaration Rigor finds holds the member (stubbed: with real RBS one always does): the owner's name stands
+  # in, read both nested and compact, and a name the two readings disagree on is not taken.
+  it "falls back to the owner's name, nested and compact, when no declaration holds the member" do
+    rbs = "#{shadowed}class User\n  %a{rigor:v1:return: non-empty-array[Inner]}\n  " \
+          "def hand: () -> Array[Inner]\nend\n" \
+          "module Outer\n  class User\n    %a{rigor:v1:return: non-empty-array[Inner]}\n    " \
+          "def hand: () -> Array[Inner]\n  end\nend\n"
+    with_environment(rbs) do |environment, loader, _|
+      allow(described_class).to receive(:contexts_and_declarations).and_return([])
+      top = loader.instance_method(class_name: "User", method_name: :hand)
+      nested = loader.instance_method(class_name: "Outer::User", method_name: :hand)
+
+      expect(Rigor::RbsExtended.read_return_type_override(top, environment: environment, scope: source_scope)
+        .describe).to eq("non-empty-array[Inner]")
+      expect(Rigor::RbsExtended.read_return_type_override(nested, environment: environment, scope: source_scope))
+        .to be_nil
+    end
+  end
+
+  # A defensive guard: with real RBS a member belongs to one declaration, so its readings agree. Stubbed to pin that
+  # two readings that differ take neither.
+  it "reports a name two readings of the member's declaration read differently as unresolved" do
     rbs = "#{shadowed}module Outer\n  class User\n    %a{rigor:v1:return: non-empty-array[Inner]}\n    " \
           "def hand: () -> Array[Inner]\n  end\nend\n"
     with_environment(rbs) do |environment, loader, reporter|
       method_def = loader.instance_method(class_name: "Outer::User", method_name: :hand)
-      (context, decl), = described_class.contexts_and_declarations(
+      (nesting, decl), = described_class.contexts_and_declarations(
         loader.payload_names_state[:env].class_decls[RBS::TypeName.parse("::Outer::User")]
       )
-      compact = [nil, context.last]
-      allow(described_class).to receive(:contexts_and_declarations).and_return([[context, decl], [compact, decl]])
+      allow(described_class).to receive(:contexts_and_declarations)
+        .and_return([[nesting, decl], [nesting.first(1), decl]])
 
-      expect(Rigor::RbsExtended.read_return_type_override(method_def, environment: environment)).to be_nil
+      expect(Rigor::RbsExtended.read_return_type_override(method_def, environment: environment,
+                                                                      scope: source_scope)).to be_nil
       expect(reporter.unresolved_payloads.map(&:payload)).to eq(["rigor:v1:return: non-empty-array[Inner]"])
       expect(described_class.for(method_def, method_def.annotations.first, environment).resolve("Outer"))
         .to eq("Outer")

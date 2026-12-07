@@ -28,13 +28,21 @@ as "cannot be resolved", and what happens to the plugin's interim guard.
 
 ## Decision
 
-Option 2, as the issue's design note asked. A name that resolves to no class, a bare name that is a
-type parameter of the method or of the declaration (RBS reads it as a variable, and a class of the same
-name would otherwise be named), a member whose declaration Rigor cannot find, and a member whose
-declarations read the name differently all drop the directive with `dynamic.rbs-extended.unresolved`:
-false positives and wrong types outrank applying a guess (ADR-5, AGENTS.md). A reader with no RBS
-environment or no RBS method definition (`rigor lens` claims, the member-consistency comparator, parser
-unit callers) keeps the names as written, as before.
+Option 2, as the issue's design note asked. The lookup mirrors RBS: the declaration file's `use`
+clauses, then the lexical nesting of the declaration holding the member (an `alias` member included),
+innermost first. A candidate holds when RBS declares it or, where a scope is in reach, when the project's
+Ruby source declares it (review round 1 found that requiring an RBS declaration dropped payloads naming
+source-only classes, a regression). The nearest candidate that holds wins.
+
+A name no candidate holds, and a bare name that is a type parameter of the method or of the declaration
+(RBS reads it as a variable, and a class of the same name would otherwise be named), drop the directive
+with `dynamic.rbs-extended.unresolved`: false positives and wrong types outrank applying a guess (ADR-5,
+AGENTS.md). Two readings of a member that disagree also take neither. With real RBS that cannot happen,
+since a member belongs to one declaration, so it is a defensive guard.
+
+Where no scope is in reach, a name no signature declares keeps its spelling, as before. That covers
+overload selection reading a `param:` override, `rigor lens` claims and the member-consistency comparator.
+Threading a scope through overload selection was judged wider than this fix.
 
 The plugin's interim guard, which refused to attach an engine-only `@extrbs` payload naming a class by
 a relative name "because the annotation would resolve it from the top level", is removed: its premise
@@ -44,7 +52,7 @@ build).
 
 ## To undo
 
-Revert `RbsExtended::PayloadNames`, the loader's `payload_names_state`, and the `class_names:` keyword threaded through
-`Builtins::ImportedRefinements.parse` and the `RbsExtended` readers, and restore the plugin's
+Revert `RbsExtended::PayloadNames`, the loader's `payload_names_state`, the `class_names:` keyword threaded through
+`Builtins::ImportedRefinements.parse`, and the `scope:` keyword on the `RbsExtended` readers and their callers, and restore the plugin's
 `NameScope#relative_class?` guard in `SlotRules#apply_unknown`. A project that wrote `Outer::Inner`
 to work around #3795 keeps working either way.

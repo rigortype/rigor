@@ -5,15 +5,17 @@ require "rbs"
 module Rigor
   module RbsExtended
     # Issue #3795 — resolves a class name a `rigor:v1:` payload spells (`non-empty-array[Inner]`, `x is Inner`,
-    # `App[json::value, Inner]`) where RBS resolves the signature beside it: through the lexical context of the
-    # declaration that holds the annotated member. Inside `module Outer; class User`, `Inner` is `Outer::User::Inner`,
-    # then `Outer::Inner`, then `::Inner`; inside a compact `class Outer::User` it is `Outer::User::Inner`, then
-    # `::Inner`, as for the `@rbs` line and as in Ruby.
+    # `App[json::value, Inner]`) where RBS resolves the signature beside it: the declaration file's `use` clauses
+    # first, then the lexical nesting of the declaration that holds the annotated member, innermost first, then the
+    # top level. Inside `module Outer; class User`, `Inner` is `Outer::User::Inner`, then `Outer::Inner`, then
+    # `::Inner`; inside a compact `class Outer::User` it is `Outer::User::Inner`, then `::Inner`, as in Ruby. A
+    # qualified name resolves its first segment that way and then must exist under it, as Ruby's constant lookup does.
     #
-    # The answer is a name RBS knows, or `nil`, and a `nil` makes the payload unresolved
-    # (`dynamic.rbs-extended.unresolved`): a name nothing declares, a name that is one of the member's or the
-    # declaration's type parameters, a member Rigor cannot find in a declaration, and a member declared in several
-    # places whose contexts read the name differently. It never guesses one of two readings.
+    # A candidate holds when RBS declares it or, given a scope, when the project's Ruby source does (a class no
+    # signature declares). The nearest candidate that holds wins. The answer is `nil`, which makes the payload
+    # unresolved (`dynamic.rbs-extended.unresolved`), for a name no candidate holds and for a bare name that is a type
+    # parameter of the method or the declaration. Without a scope a name no signature declares keeps its spelling,
+    # as before #3795, since only the scope knows the project's source classes.
     class PayloadNames
       # The resolver for `annotation` on `method_def`, or `nil` when there is nothing to resolve against: no RBS
       # environment, or a method definition that is not RBS's (a test double answering only `#annotations`). A
@@ -27,62 +29,80 @@ module Rigor
         state[:memo].fetch(annotation) { state[:memo][annotation] = new(state, method_def, annotation) }
       end
 
+      # A {PayloadNames} with the project's source classes in reach, answering `#resolve(name)`.
+      Bound = Data.define(:names, :classes) do
+        def resolve(name) = names.resolve(name, classes)
+      end
+
       def initialize(state, method_def, annotation)
         @state = state
         @method_def = method_def
         @annotation = annotation
         @answers = {}
+        @answers_by_table = {}.compare_by_identity
+      end
+
+      # {Bound} to `scope`'s source classes, or `self` without a scope.
+      def bind(scope)
+        classes = scope&.discovered_classes
+        classes ? Bound.new(self, classes) : self
       end
 
       # @param name — a class name as the payload spells it (`Inner`, `Outer::Inner`, `::Inner`).
-      # @return the absolute name without its leading `::`, or `nil` when it does not resolve to exactly one class.
-      def resolve(name)
-        @answers.fetch(name) { @answers[name] = compute(name) }
+      # @param classes — the project's source-declared class and module names (`Scope#discovered_classes`), or nil.
+      # @return the absolute name without its leading `::`, or `nil` when no class answers to it.
+      def resolve(name, classes = nil)
+        memo = classes ? (@answers_by_table[classes] ||= {}) : @answers
+        memo.fetch(name) { memo[name] = compute(name, classes) }
       end
 
-      # `[inner_context, decl]` for each declaration of `entry`, across the supported RBS range. RBS 4.x stores the
-      # context a declaration appears in (`context_decls`), so the body's context appends the entry's name, as
-      # `RBS::Environment#insert_rbs_decl` does. RBS 3.x's `MultiEntry::D#context` already includes the declaration,
-      # and a single entry (an interface) carries its context beside its one declaration.
+      # `[nesting, decl]` for each declaration of `entry`, across the supported RBS range, where `nesting` lists the
+      # absolute names of the declaration's body context, innermost first. RBS 4.x stores the context a declaration
+      # appears in (`context_decls`), so the body appends the entry's own name, as `RBS::Environment#insert_rbs_decl`
+      # does. RBS 3.x's `MultiEntry::D#context` already includes the declaration, and a single entry (an interface)
+      # carries its context beside its one declaration.
       def self.contexts_and_declarations(entry)
         if entry.respond_to?(:context_decls)
-          entry.context_decls.map { |context, decl| [[context, entry.name], decl] }
+          entry.context_decls.map { |context, decl| [[entry.name.to_s, *nesting_of(context)], decl] }
         elsif entry.respond_to?(:decls)
-          entry.decls.map { |d| [d.context, d.decl] }
+          entry.decls.map { |d| [nesting_of(d.context), d.decl] }
         elsif entry.respond_to?(:context) && entry.respond_to?(:decl)
-          [[[entry.context, entry.name], entry.decl]]
+          [[[entry.name.to_s, *nesting_of(entry.context)], entry.decl]]
         else
           []
         end
       end
 
-      private
-
-      # `[context, declaration]` for each declaration of the class, module or interface `type_name`; empty for an
-      # unknown name and when the environment did not build.
-      def declaration_contexts(type_name)
-        env = @state[:env]
-        entry = env && (env.class_decls[type_name] || env.interface_decls[type_name])
-        entry ? self.class.contexts_and_declarations(entry) : []
+      # The names an RBS resolver context (`[outer, name]`, nested; `false` for a step that adds none) holds,
+      # innermost first.
+      def self.nesting_of(context)
+        names = []
+        while context
+          context, inner = context
+          names << inner.to_s if inner
+        end
+        names
       end
 
-      def compute(name)
+      private
+
+      def compute(name, classes)
         type_name = parse(name)
         return nil if type_name.nil?
 
-        declarations = declarations_of_member
-        return nil if declarations.empty?
+        readings = readings_of_member
         return nil if !type_name.absolute? && type_name.namespace.empty? &&
-                      declarations.any? { |_, type_params| type_params.include?(type_name.name) }
+                      readings.any? { |reading| reading[:type_params].include?(type_name.name) }
 
-        resolver = @state[:resolver]
-        readings = declarations.map { |context, _| resolver.resolve(type_name, context: context) }.uniq
-        return nil unless readings.size == 1 && readings.first
+        answers = readings.map { |reading| look_up(type_name, reading, classes) }.uniq
+        # Defensive: the declarations holding one member read a name one way with real RBS (a member belongs to one
+        # declaration); should two readings ever differ, neither is taken.
+        return nil unless answers.size == 1
 
-        readings.first.to_s.delete_prefix("::")
-      rescue ::RBS::BaseError, ::RuntimeError
-        # The resolver raises a bare `RuntimeError` on a context it cannot normalise; either is "no reading".
-        nil
+        answer = answers.first
+        return answer unless answer == :miss
+
+        classes ? nil : name.delete_prefix("::")
       end
 
       def parse(name)
@@ -92,20 +112,129 @@ module Rigor
         nil
       end
 
-      # `[context, type_param_names]` for every declaration holding the member the annotation is written on, where
-      # `context` is the RBS resolver context a type inside that declaration's body is resolved in.
-      def declarations_of_member
-        @declarations_of_member ||= @method_def.defs.flat_map do |type_def|
-          member = type_def.member
-          next [] unless member.respond_to?(:annotations) && member.annotations.any? { |a| a.equal?(@annotation) }
+      # The class `type_name` names under one reading (`nesting` and `use` map), or `:miss`.
+      def look_up(type_name, reading, classes)
+        type_name = reading[:use_map].resolve(type_name) if reading[:use_map]
+        head, *tail = [*type_name.namespace.path, type_name.name].map(&:to_s)
+        prefixes = type_name.absolute? ? [nil] : [*reading[:nesting].map { |n| n.delete_prefix("::") }, nil]
+        prefixes.each do |prefix|
+          head_name = prefix ? "#{prefix}::#{head}" : head
+          next unless known(head_name, classes)
 
-          method_params = type_def.type.respond_to?(:type_params) ? type_def.type.type_params.map(&:name) : []
-          declaration_contexts(type_def.defined_in).filter_map do |context, decl|
+          return known([head_name, *tail].join("::"), classes) || :miss
+        end
+        :miss
+      end
+
+      # The canonical name of `name` (absolute, without `::`) when RBS declares it, through a class alias too, or
+      # when the project's source does; nil otherwise.
+      def known(name, classes)
+        declared = @state[:resolver]&.resolve(::RBS::TypeName.parse("::#{name}"), context: nil)
+        return declared.to_s.delete_prefix("::") if declared
+        return name if classes&.key?(name)
+
+        nil
+      end
+
+      # One reading per declaration holding the member the annotation is written on: `{ nesting:, type_params:,
+      # use_map: }`. The member is a `def`, an `attr_*`, an overloading `...` member or an `alias` (whose `defs` are the
+      # aliased method's). When no declaration holds it, the owner's name stands in, read both nested and compact,
+      # so a name the two read differently is not taken.
+      def readings_of_member
+        @readings_of_member ||= begin
+          owners = @method_def.defs.flat_map { |d| [d.defined_in, d.implemented_in] }.compact.uniq
+          params = method_type_params
+          readings = annotated_members.flat_map { |member| declared_readings(owners, member, params) }.uniq
+          readings.empty? ? fallback_readings(owners.first, params) : readings
+        end
+      end
+
+      def annotated_members
+        [*@method_def.defs.map(&:member), alias_member].compact.uniq(&:object_id).select do |member|
+          member.respond_to?(:annotations) && member.annotations.any? { |a| a.equal?(@annotation) }
+        end
+      end
+
+      def method_type_params
+        @method_def.defs.flat_map { |d| d.type.respond_to?(:type_params) ? d.type.type_params.map(&:name) : [] }
+      end
+
+      def alias_member
+        @method_def.respond_to?(:alias_member) ? @method_def.alias_member : nil
+      end
+
+      def declared_readings(owners, member, method_params)
+        owners.flat_map do |owner|
+          declaration_contexts(owner).filter_map do |nesting, decl|
             next unless decl.members.any? { |m| m.equal?(member) }
 
-            [context, method_params + decl.type_params.map(&:name)]
+            { nesting: nesting, type_params: method_params + decl.type_params.map(&:name), use_map: use_map_of(decl) }
           end
-        end.uniq
+        end
+      end
+
+      def fallback_readings(owner, method_params)
+        return [{ nesting: [], type_params: method_params, use_map: nil }] if owner.nil?
+
+        path = [*owner.namespace.path, owner.name].map(&:to_s)
+        nested = (1..path.size).map { |size| path.first(size).join("::") }.reverse
+        [nested, [nested.first]].uniq.map { |nesting| { nesting: nesting, type_params: method_params, use_map: nil } }
+      end
+
+      # `[nesting, declaration]` for each declaration of the class, module or interface `type_name`; empty for an
+      # unknown name and when the environment did not build.
+      def declaration_contexts(type_name)
+        env = @state[:env]
+        entry = env && (env.class_decls[type_name] || env.interface_decls[type_name])
+        entry ? self.class.contexts_and_declarations(entry) : []
+      end
+
+      # The `use` clauses of the file that holds `decl`, as RBS applies them before the lexical lookup, or nil when the
+      # file has none. Memoised per file on the loader.
+      def use_map_of(decl)
+        location = decl.location
+        return nil if location.nil?
+
+        file = location.buffer.name.to_s
+
+        maps = (@state[:use_maps] ||= {})
+        maps.fetch(file) { maps[file] = build_use_map(file) }
+      end
+
+      def build_use_map(file)
+        clauses = directives_of(file).grep(::RBS::AST::Directives::Use).flat_map(&:clauses)
+        return nil if clauses.empty?
+
+        map = ::RBS::Environment::UseMap.new(table: use_table)
+        clauses.each { |clause| map.build_map(clause) }
+        map
+      rescue ::KeyError
+        # A wildcard clause (`use Foo::*`) over a namespace nothing declares: RBS rejects the file too.
+        nil
+      end
+
+      def directives_of(file)
+        env = @state[:env]
+        if env.respond_to?(:sources)
+          source = env.sources.find { |s| s.respond_to?(:directives) && s.buffer.name.to_s == file }
+          source ? source.directives : []
+        elsif env.respond_to?(:signatures)
+          env.signatures.each { |buffer, (directives, _)| return directives if buffer.name.to_s == file }
+          []
+        else
+          []
+        end
+      end
+
+      def use_table
+        @state[:use_table] ||= begin
+          env = @state[:env]
+          table = ::RBS::Environment::UseMap::Table.new
+          [env.class_decls, env.class_alias_decls, env.type_alias_decls, env.interface_decls].each do |decls|
+            table.known_types.merge(decls.keys)
+          end
+          table.compute_children
+        end
       end
     end
   end

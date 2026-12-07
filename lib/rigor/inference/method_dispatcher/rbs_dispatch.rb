@@ -159,7 +159,8 @@ module Rigor
         def declared_singleton_return(context, method_definition, class_name)
           return nil if RbsExtended.inferred_return?(method_definition)
 
-          override = ReturnTranslation.merged_return_type(method_definition, environment: context.environment)
+          override = ReturnTranslation.merged_return_type(method_definition, environment: context.environment,
+                                                                             scope: context.scope)
           return override if override
 
           args = selection_args(context)
@@ -279,7 +280,8 @@ module Rigor
 
             type_vars = ReceiverProjection.build_type_vars(environment, class_name, receiver_args)
             # Slice 4b-3 (ADR-7 § "Slice 4-A/4-B") — the return-type override, read through the merger.
-            override = ReturnTranslation.merged_return_type(method_definition, environment: environment)
+            override = ReturnTranslation.merged_return_type(method_definition, environment: environment,
+                                                                               scope: context.scope)
             return override if override
 
             resolved = Resolved.for_return(method_definition, descriptor, receiver, type_vars, context, args,
@@ -314,7 +316,7 @@ module Rigor
               accepted = InterfaceShape.accepting(definition, args, block: !shape_block.nil?,
                                                                     call_node: context.call_node)
               accepted && (
-                ReturnTranslation.merged_return_type(accepted, environment: environment) ||
+                ReturnTranslation.merged_return_type(accepted, environment: environment, scope: context.scope) ||
                 ReturnTranslation.translate_return_type(
                   Resolved.for_return(accepted, descriptor, receiver, type_vars, context, args, receiver), args,
                   shape_block

@@ -339,7 +339,7 @@ module Rigor
       # parameter to e.g. `non-empty-array[Integer]` describe the parameter binding they
       # actually want, not its element type.
       def apply_param_overrides(types, slots, rbs_method)
-        override_map = RbsExtended.param_type_override_map(rbs_method, environment: @environment)
+        override_map = RbsExtended.param_type_override_map(rbs_method, environment: @environment, scope: @scope)
         return if override_map.empty?
 
         slots.each do |slot|

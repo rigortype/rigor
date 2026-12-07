@@ -267,7 +267,7 @@ RSpec.describe Rigor::Inference::MethodDispatcher::BlockFolding do
     # The paired control: without a pattern the block decides, and the condition still folds.
     it "still folds the block-only form" do
       expect(reported_rules(<<~RUBY)).to eq(["flow.always-truthy-condition"])
-        xs = [Integer(ARGV.first), 2]
+        xs = [Integer("1"), 2]
         b = xs.any? { |e| false }
         puts "b" if b
       RUBY

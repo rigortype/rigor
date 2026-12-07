@@ -26,6 +26,14 @@ require_relative "../support/optimistic_doubt_matrix"
 # `case`/`when`, which consults no mark at all (#1177, slice S3): its `L` belongs to #1177 on every row.
 #
 # What reads the mark and no cell senses is listed in `OptimisticDoubtMatrix::NOT_SENSED`.
+# The spellings the slice S2 programs share.
+module S2Programs
+  TRUTHY = "flow.always-truthy-condition"
+  CLAUSE = "flow.unreachable-clause"
+  STRING_DEF = "class String\n  def dlabel = :some\nend\n"
+  DLABEL = "v = Src.new.strings.first.dlabel == :some\nRigor.dump_type(v ? :hit : :miss)\n"
+end
+
 RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   include OptimisticDoubtMatrix::Runs
 
@@ -332,6 +340,183 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         Rigor::Source::NodeChildren::CHILD_READERS.fetch(matrix.node_class(short)).empty?
       end
       expect(with_children).to eq([])
+    end
+  end
+
+  # Issue #3773 S2 — whole programs over a declared source. Each answer is the engine's dump and its diagnostics,
+  # in source order. The false-positive guards must answer as before the default arm; the issue repros and the held
+  # forms stop concluding on the carrier, while their controls still report.
+  describe "the programs slice S2 pins" do
+    let(:src_sig) do
+      <<~RBS
+        class Src
+          def strings: () -> Array[String]
+          def rows: () -> Array[Array[Integer]]
+          def ones: () -> Hash[Symbol, 1]
+          def key: () -> Symbol
+          def flag: () -> bool
+          def note: (untyped) -> void
+        end
+      RBS
+    end
+
+    def findings(source)
+      analyze(source, sig: { "src.rbs" => src_sig }, config: OptimisticDoubtMatrix::ENGINE_CONFIG)
+        .diagnostics.sort_by { |d| [d.line, d.column] }
+        .map { |d| d.rule == "dump.type" ? d.message : d.rule }
+    end
+
+    shared_examples "pinned programs" do |rows|
+      rows.each do |label, (source, expected)|
+        it(label) { expect(findings(source)).to eq(expected) }
+      end
+    end
+
+    describe "#3760 and #3767" do
+      it_behaves_like "pinned programs", {
+        "a ternary value read by case/when (#3760)" => [<<~RUBY, ["flow.unreachable-clause"]],
+          $work = [:parse, :emit]
+          def step(c)
+            x = c ? $work.shift : :none
+            case x
+            when Symbol then 1
+            else 4
+            end
+          end
+        RUBY
+        "a begin value (#3760)" => [<<~RUBY, [S2Programs::TRUTHY]],
+          $w = [:a]
+          def s1
+            x = begin; $w.shift; end
+            return :idle unless x
+            x
+          end
+        RUBY
+        "a tuple slot (#3767)" => [<<~RUBY, [S2Programs::TRUTHY]],
+          $pool = [:a]
+          def arr_hold
+            xs = $pool
+            pair = [xs.shift, 1]
+            return :idle unless pair[0]
+            pair
+          end
+        RUBY
+        "a hash-shape slot (#3767)" => [<<~RUBY, [S2Programs::TRUTHY]],
+          $pool = [:a]
+          def hash_hold
+            xs = $pool
+            h = { v: xs.shift }
+            return :idle unless h[:v]
+            h
+          end
+        RUBY
+        "the control: a literal local" => ["def c\n  x = :lit\n  return :idle unless x\n  x\nend\n", [S2Programs::TRUTHY]],
+        "the control: a literal tuple" => ["def c\n  pair = [:a, 1]\n  return :idle unless pair[0]\n  pair\nend\n",
+                                           [S2Programs::TRUTHY]]
+      }
+    end
+
+    # Each answers as before the default arm: a launder row, the binder guard or rule O1 holds it.
+    describe "false-positive guards" do
+      it_behaves_like "pinned programs", {
+        "a call nil does not answer (L1)" =>
+          ["s = Src.new.strings.first\nn = s.upcase\nRigor.dump_type(n ? :hit : :miss)\n", ["dump_type: :hit"]],
+        "a private Kernel method (L1)" =>
+          ["r = Src.new.rows.first\np = r.select { |x| x }\nRigor.dump_type(p ? :hit : :miss)\n", ["dump_type: :hit"]],
+        "an arm that binds then calls (B, then L1)" => [<<~RUBY, ["dump_type: :hit"]],
+          def m(c)
+            x = if c; y = Src.new.strings.first; y.upcase; else "z"; end
+            Rigor.dump_type(x ? :hit : :miss)
+          end
+        RUBY
+        "a block body that binds then calls" => [<<~RUBY, ["dump_type: :hit"]],
+          r = [1].map { |i| row = Src.new.strings.first; row.upcase }
+          Rigor.dump_type(r ? :hit : :miss)
+        RUBY
+        "a proof rebind (L3)" => [<<~RUBY, ["dump_type: :hit"]],
+          x = begin; y = Src.new.strings.first; y = y.upcase; y; end
+          Rigor.dump_type(x ? :hit : :miss)
+        RUBY
+        "an earlier statement that binds nothing (L3)" =>
+          ["x = (Src.new.note(Src.new.strings.first); 5)\nRigor.dump_type(x ? :hit : :miss)\n",
+           ["dump_type: :hit", S2Programs::TRUTHY]],
+        "an earlier block that binds nothing outside it (L3)" => [<<~RUBY, ["dump_type: :hit", S2Programs::TRUTHY]],
+          x = begin; Src.new.strings.each { |s| Src.new.note(Src.new.ones[s.to_sym]) }; 5; end
+          Rigor.dump_type(x ? :hit : :miss)
+        RUBY
+        "a lambda literal (L4)" =>
+          ["f = -> { Src.new.strings.first }\nRigor.dump_type(f ? :hit : :miss)\n", ["dump_type: :hit"]],
+        "a ternary's predicate (L2)" =>
+          ["x = Src.new.strings.first ? 1 : 2\nRigor.dump_type(x ? :hit : :miss)\n", ["dump_type: :hit"]],
+        "a predicate that binds (L2, B)" => [<<~RUBY, ["dump_type: :hit"]],
+          x = if (m = Src.new.strings.first) then m.upcase else "none" end
+          Rigor.dump_type(x ? :hit : :miss)
+        RUBY
+        "an index or-write compared (O1)" =>
+          ["pool = {}\nf = %w[a b].find { |s| (pool[s] ||= s) == \"b\" }\nputs f.upcase\n", []],
+        "an index or-write's receiver (O1)" =>
+          ["pool = Src.new.ones\nv = (pool[:k] ||= 1).succ\nRigor.dump_type(v ? :hit : :miss)\n",
+           ["dump_type: :hit", S2Programs::TRUTHY]],
+        "an index operator-write compared (O1)" =>
+          ["counts = Src.new.ones\nRigor.dump_type((counts[:a] += 1) == 2)\n", ["dump_type: true"]],
+        "an index or-write as the whole predicate" =>
+          ["def m\n  pool = Src.new.ones\n  return :miss unless (pool[:k] ||= 1)\nend\n", []]
+      }
+
+      it_behaves_like "pinned programs", {
+        "a top-level def, private on Object (L1)" =>
+          ["#{S2Programs::STRING_DEF}def dlabel = :none\n#{S2Programs::DLABEL}", ["dump_type: :hit", S2Programs::TRUTHY]],
+        "no second definer (L1)" => ["#{S2Programs::STRING_DEF}#{S2Programs::DLABEL}", ["dump_type: :hit", S2Programs::TRUTHY]]
+      }
+    end
+
+    # Each concluded on the carrier before the default arm.
+    describe "forms the default arm holds" do
+      {
+        "NilClass" => "class NilClass\n  def dlabel = :none\nend\n",
+        "Object" => "class Object\n  def dlabel = :none\nend\n",
+        "Kernel" => "module Kernel\n  def dlabel = :none\nend\n",
+        "BasicObject" => "class BasicObject\n  def dlabel = :none\nend\n",
+        "a module included into Object" =>
+          "module DLbl\n  def dlabel = :none\nend\nclass Object\n  include DLbl\nend\n",
+        "NilClass#method_missing" => "class NilClass\n  def method_missing(name, *args) = :none\n  " \
+                                     "def respond_to_missing?(name, priv = false) = true\nend\n"
+      }.each do |owner, definer|
+        it_behaves_like "pinned programs",
+                        { "a second definer on #{owner}" => ["#{S2Programs::STRING_DEF}#{definer}#{S2Programs::DLABEL}",
+                                                             ["dump_type: :hit", S2Programs::TRUTHY]] }
+      end
+
+      it_behaves_like "pinned programs", {
+        "an arm that binds and returns the binding (premise 4)" =>
+          ["def m(c)\n  return :miss unless (c ? (w = Src.new.ones[Src.new.key]; w) : 1)\nend\n", [S2Programs::TRUTHY]],
+        "the control: a sequence over a declared boolean" =>
+          ["def m\n  return :miss unless (w = Src.new.flag; 1)\nend\n", [S2Programs::TRUTHY, "flow.dead-assignment"]],
+        "a block body that returns the binding" => [<<~RUBY, ["dump_type: :hit"]],
+          r = [1].map { |i| row = Src.new.strings.first; row }.first
+          Rigor.dump_type(r ? :hit : :miss)
+        RUBY
+        "a block that writes an outer local" => [<<~RUBY, ["dump_type: :hit | :miss"]]
+          t = nil
+          x = begin; [1].each { |i| t = Src.new.strings.first }; t; end
+          Rigor.dump_type(x ? :hit : :miss)
+        RUBY
+      }
+    end
+
+    # A truthiness or class test over a derived value whose miss agrees with the hit. Flip these when #3773 slice S8
+    # lands: each gets back its conclusion.
+    describe "verdicts a miss agrees with" do
+      it_behaves_like "pinned programs", {
+        "a to_s value tested" =>
+          ["name = Src.new.strings.first.to_s\ny = name ? name.size : nil\nRigor.dump_type(y)\n",
+           ["dump_type: non-negative-int"]],
+        "a block's derived value" =>
+          ["r = Src.new.strings.map { |s| Src.new.ones[s.to_sym] }\nRigor.dump_type(r ? :hit : :miss)\n",
+           ["dump_type: :hit"]],
+        "Integer(ARGV.first) under case/when" =>
+          ["n = Integer(ARGV.first)\ncase n\nwhen Numeric then 1\nwhen Integer then 2\nend\n", [S2Programs::CLAUSE]]
+      }
     end
   end
 end

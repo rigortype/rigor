@@ -184,9 +184,9 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
     end
 
     # The entry scope installs the indexed fact, as `method_chain_narrowing_spec.rb`'s rescue-entry rows do.
-    def indexed_fact(body)
+    def indexed_fact(body, type = string_nominal)
       base = Rigor::Scope.empty.with_ivar(:@h, Rigor::Type::Combinator.untyped)
-                         .with_indexed_narrowing(:ivar, :@h, :k, string_nominal)
+                         .with_indexed_narrowing(:ivar, :@h, :k, type)
       seen = nil
       on_enter = ->(node, s) { seen = s if node.is_a?(Prism::LocalVariableWriteNode) && node.name == :probe }
       source = "begin\n#{body}\nrescue ArgumentError\n  probe = @h[:k]\nend\n"
@@ -201,6 +201,36 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
 
     it "W4: drops an indexed fact a block's index write invalidated" do
       expect(indexed_fact("[1].each { |y| @h[:k] = nil; Integer(y) }")).to be_nil
+    end
+
+    # Review round 2 of #3806: `||=` writes only when the slot reads `nil` or `false`, so on a fact whose type holds
+    # neither it cannot fire, and the block source abstains.
+    ["[1].each { |y| o.r ||= 'z'; Integer(y) }", "[1].each { |y| o&.r ||= 'z'; Integer(y) }"].each do |body|
+      it "W5 (FP guard): keeps a truthy chain fact past a block's or-write (#{body})" do
+        expect(local_fact(body)).to eq(string_nominal)
+      end
+    end
+
+    # The entry scope installs a `String | nil` fact; `scopes:` makes `o` parse as the local the scope binds.
+    it "W5: drops a chain fact that admits `nil` past a block's or-write" do
+      maybe = Rigor::Type::Combinator.union(string_nominal, Rigor::Type::Combinator.constant_of(nil))
+      base = Rigor::Scope.empty.with_local(:o, Rigor::Type::Combinator.untyped)
+                         .with_method_chain_narrowing(:local, :o, :r, maybe)
+      seen = nil
+      on_enter = ->(node, s) { seen = s if node.is_a?(Prism::LocalVariableWriteNode) && node.name == :probe }
+      source = "begin\n[1].each { |y| o.r ||= 'z'; Integer(y) }\nrescue ArgumentError\n  probe = o.r\nend\n"
+      Rigor::Inference::StatementEvaluator.new(scope: base, on_enter: on_enter, widen_clauses: true)
+                                          .evaluate(Prism.parse(source, scopes: [[:o]]).value)
+      expect(seen.method_chain_narrowing(:local, :o, :r)).to be_nil
+    end
+
+    it "W6 (FP guard): keeps a truthy indexed fact past a block's index or-write" do
+      expect(indexed_fact("[1].each { |y| @h[:k] ||= 'v'; Integer(y) }")).to eq(string_nominal)
+    end
+
+    it "W6: drops an indexed fact that admits `nil` past a block's index or-write" do
+      maybe = Rigor::Type::Combinator.union(string_nominal, Rigor::Type::Combinator.constant_of(nil))
+      expect(indexed_fact("[1].each { |y| @h[:k] ||= 'v'; Integer(y) }", maybe)).to be_nil
     end
   end
 

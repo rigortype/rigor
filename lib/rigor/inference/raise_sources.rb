@@ -6,6 +6,7 @@ require_relative "control_flow_edges"
 require_relative "stored_block_call"
 require_relative "indexed_narrowing"
 require_relative "mutation_widening"
+require_relative "narrowing"
 
 module Rigor
   module Inference
@@ -42,7 +43,8 @@ module Rigor
 
       # The view of a node inside a block: `locals`, the names the enclosing blocks declare, and `writes`, the chains
       # the outermost enclosing block writes — `[:attr, kind, name, method]`, `[:index, kind, name]` and
-      # `[:root, kind, name]` for a root `kind` of `:local` or `:ivar`.
+      # `[:root, kind, name]` for a root `kind` of `:local` or `:ivar`. An or-write (`o.r ||= v`, `h[k] ||= v`) is
+      # `:attr_or` / `:index_or`: it writes only when the slot reads `nil` or `false`.
       View = Data.define(:locals, :writes)
 
       ROOT_WRITE_NODES = {
@@ -53,9 +55,8 @@ module Rigor
         Prism::InstanceVariableOrWriteNode => :ivar, Prism::InstanceVariableAndWriteNode => :ivar,
         Prism::InstanceVariableTargetNode => :ivar
       }.freeze
-      ATTR_COMPOUND_NODES = [Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode].freeze
-      INDEX_WRITE_NODES = [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode,
-                           Prism::IndexTargetNode].freeze
+      ATTR_COMPOUND_NODES = [Prism::CallOperatorWriteNode, Prism::CallAndWriteNode].freeze
+      INDEX_WRITE_NODES = [Prism::IndexOperatorWriteNode, Prism::IndexAndWriteNode, Prism::IndexTargetNode].freeze
       # An attribute writer's name: an identifier and `=`, which leaves out `==`, `<=`, `!=` and `[]=`.
       ATTR_WRITER_NAME = /\A[A-Za-z_][A-Za-z0-9_]*=\z/
       private_constant :ROOT_WRITE_NODES, :ATTR_COMPOUND_NODES, :INDEX_WRITE_NODES, :ATTR_WRITER_NAME
@@ -90,7 +91,7 @@ module Rigor
           index = 0
           while index < scopes.size
             scope = scopes[index]
-            return false unless abstains?(scope, views[index], key, table) || yield(scope).equal?(object)
+            return false unless abstains?(scope, views[index], key, table, object) || yield(scope).equal?(object)
 
             index += 1
           end
@@ -99,7 +100,7 @@ module Rigor
 
         private
 
-        def abstains?(scope, view, key, table)
+        def abstains?(scope, view, key, table, type)
           return false if view.nil?
 
           kind = key.receiver_kind
@@ -110,7 +111,12 @@ module Rigor
           writes = view.writes
           return false if writes.include?([:root, kind, name])
 
-          !writes.include?(table == :chain ? [:attr, kind, name, key.method_name] : [:index, kind, name])
+          chain = table == :chain
+          return false if writes.include?(chain ? [:attr, kind, name, key.method_name] : [:index, kind, name])
+
+          # An or-write cannot fire while the fact's type holds no `nil` or `false`.
+          !(writes.include?(chain ? [:attr_or, kind, name, key.method_name] : [:index_or, kind, name]) &&
+            !Narrowing.narrow_falsey(type).is_a?(Type::Bot))
         end
       end
 
@@ -162,7 +168,9 @@ module Rigor
         root = IndexedNarrowing.stable_receiver(node.receiver) if node.respond_to?(:receiver)
         return nil unless root
 
-        if ATTR_COMPOUND_NODES.include?(node.class) then [:attr, *root, node.read_name]
+        if node.is_a?(Prism::CallOrWriteNode) then [:attr_or, *root, node.read_name]
+        elsif node.is_a?(Prism::IndexOrWriteNode) then [:index_or, *root]
+        elsif ATTR_COMPOUND_NODES.include?(node.class) then [:attr, *root, node.read_name]
         elsif INDEX_WRITE_NODES.include?(node.class) then [:index, *root]
         elsif node.is_a?(Prism::CallTargetNode) then [:attr, *root, node.name.to_s.chomp("=").to_sym]
         elsif node.is_a?(Prism::CallNode) then call_write(node, root)

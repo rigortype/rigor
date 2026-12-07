@@ -586,7 +586,8 @@ module Rigor
           return directive unless wildcard_use?(directive)
 
           clauses = directive.clauses.reject do |clause|
-            clause.is_a?(::RBS::AST::Directives::Use::WildcardClause) && !namespaces.include?(clause.namespace.absolute!)
+            clause.is_a?(::RBS::AST::Directives::Use::WildcardClause) &&
+              !namespaces.include?(clause.namespace.absolute!)
           end
           ::RBS::AST::Directives::Use.new(clauses: clauses, location: directive.location)
         end

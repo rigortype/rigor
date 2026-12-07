@@ -197,6 +197,7 @@ module Rigor
               line = diagnostic.location.start_line
               # A `@rbs use` this reader read: upstream's syntax error on it is no dropped annotation.
               next if use_lines.include?(line)
+
               text = by_line[line].to_s
               next if GemReader::RDOC_DIRECTIVE_COMMENT.match?(text)
 

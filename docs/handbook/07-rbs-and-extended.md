@@ -435,7 +435,7 @@ Rigor reads them by default with the parser built into `rbs` 4.1
 and newer. A few constructs only the
 [rbs-inline](https://github.com/soutaro/rbs-inline) gem reads —
 `# @rbs generic`, `# @rbs!` raw RBS embedding, `# @rbs inherits`,
-`# @rbs use`, `# @rbs override`, an own-line `# @rbs %a{…}` — are dropped with
+`# @rbs override`, an own-line `# @rbs %a{…}` — are dropped with
 a `source-rbs-annotation-not-honoured` notice instead; to read
 them, install the gem and set the plugin's reader:
 

@@ -20,8 +20,9 @@ module Rigor
     #
     # A source inside a block carries a view: the local names the enclosing blocks declare. Such a source abstains on
     # a fact keyed on one of those names (the outer variable of that name cannot be written while it is shadowed),
-    # and on an instance-variable fact when the block runs on another `self` (`Class.new do … end`,
-    # `instance_eval`), whose entry empties the instance-variable state without any code touching it.
+    # and on an instance-variable fact when the block runs on another `self` (`Class.new do … end`), whose entry
+    # empties the instance-variable state without any code touching it, or may (a block entered with an opaque
+    # `self`: `instance_exec`, `instance_eval`, or one handed to a method not proven to keep `self`).
     module RaiseSources
       # The node classes {ControlFlowEdges::NODE_EDGES} gives only a `frame` or only a `deferred` edge.
       BARRIER_CLASSES = ControlFlowEdges::NODE_EDGES.filter_map do |name, kinds|

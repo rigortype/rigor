@@ -25,6 +25,25 @@ RSpec.describe Rigor::CLI::SigGenCommand do
     YAML
   end
 
+  let(:gem_reader_config) do
+    plugin_config.sub("require_magic_comment: false", "require_magic_comment: false\n      reader: rbs-inline")
+  end
+
+  let(:generic_box_source) do
+    <<~RUBY
+      # @rbs generic T
+      class Box
+        #: () -> T
+        def get = @v
+      end
+
+      class User
+        #: () -> Box[Integer]
+        def box = Box.new
+      end
+    RUBY
+  end
+
   around { |example| Dir.chdir(root) { example.run } }
 
   before do
@@ -222,23 +241,23 @@ RSpec.describe Rigor::CLI::SigGenCommand do
 
   # Review of #1422 (probe `g_new`): the written `sig/` must build.
   it "writes a sig/ that builds when a class is generic by an inline declaration" do
-    write("lib/box.rb", <<~RUBY)
-      # @rbs generic T
-      class Box
-        #: () -> T
-        def get = @v
-      end
-
-      class User
-        #: () -> Box[Integer]
-        def box = Box.new
-      end
-    RUBY
-    sig_gen("--write", "lib/box.rb")
+    write("lib/box.rb", generic_box_source)
+    sig_gen("--write", "lib/box.rb", config: gem_reader_config)
 
     expect(File.exist?(File.join(root, "sig/box.rbs"))).to be(true)
     expect(File.read(File.join(root, "sig/box.rbs"))).not_to include("class Box")
 
+    expect(rigor_check_output("lib/box.rb")).not_to include("definition-build-failed")
+    expect(sig_gen("--check", "lib/box.rb", config: gem_reader_config).first).to eq(0)
+  end
+
+  # Review of #3813: the default built-in reader stands the file down for `@rbs generic`, so it read none of the
+  # file's annotations, and sig-gen writes nothing an inference would put in their place.
+  it "writes nothing for a file the default built-in reader stood down, and the check passes" do
+    write("lib/box.rb", generic_box_source)
+    sig_gen("--write", "lib/box.rb")
+
+    expect(File.exist?(File.join(root, "sig/box.rbs"))).to be(false)
     expect(rigor_check_output("lib/box.rb")).not_to include("definition-build-failed")
     expect(sig_gen("--check", "lib/box.rb").first).to eq(0)
   end

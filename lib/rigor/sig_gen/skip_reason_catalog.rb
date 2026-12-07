@@ -32,6 +32,21 @@ module Rigor
         end
       end
 
+      module_function
+
+      # @param token — a `sig.skipped.*` identifier.
+      # @return the matching entry, or nil when the token is not a known skip reason.
+      def resolve(token)
+        ENTRIES[token.to_s]
+      end
+
+      def all
+        ENTRIES.values
+      end
+    end
+
+    # The entries, one per skip reason, in a body of their own so the table alone meets the module-length budget.
+    module SkipReasonCatalog
       ENTRIES = {
         "sig.skipped.untyped-return" => Entry.new(
           id: "sig.skipped.untyped-return",
@@ -109,6 +124,15 @@ module Rigor
                        "the source is analysed.",
           next_step: "Declare the class in `sig/` with the same type parameters as the inline declaration " \
                      "(`class Box[T]` ... `end`) and re-run; sig-gen then writes the members into it."
+        ),
+        "sig.skipped.inline-not-read" => Entry.new(
+          id: "sig.skipped.inline-not-read",
+          summary: "The inline reader did not read an annotation written on the member or its class.",
+          explanation: "The built-in inline-RBS reader dropped the author's annotation here, and said why in a " \
+                       "`source-rbs-annotation-not-honoured` notice; a signature inferred from the body would " \
+                       "replace the type the author wrote.",
+          next_step: "Fix the annotation as the notice says, or set `reader: rbs-inline` in the rbs-inline " \
+                     "plugin's config, then re-run."
         ),
         "sig.skipped.generic-reopening" => Entry.new(
           id: "sig.skipped.generic-reopening",
@@ -220,18 +244,6 @@ module Rigor
                      "rather than taking the guarded file's stub as the contract."
         )
       }.freeze
-
-      module_function
-
-      # @param token — a `sig.skipped.*` identifier.
-      # @return the matching entry, or nil when the token is not a known skip reason.
-      def resolve(token)
-        ENTRIES[token.to_s]
-      end
-
-      def all
-        ENTRIES.values
-      end
     end
   end
 end

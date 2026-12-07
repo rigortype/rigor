@@ -31,7 +31,9 @@ module Rigor
       # - `signature_inferred` — every type slot defaulted; the author said nothing about this member.
       # - `attr_line` — for an attribute, the member in RBS's own `attr_*` spelling (`attr_reader name: String`),
       #   which is what replaces an `attr_*` declaration in `sig/` under `--overwrite`; nil for a `def`.
-      Member = Data.define(:method_types, :annotations, :return_inferred, :signature_inferred, :attr_line) do
+      # - `not_read` — the reader dropped an annotation the author wrote on it (`rigor:v1:annotation-not-read`).
+      Member = Data.define(:method_types, :annotations, :return_inferred, :signature_inferred, :attr_line,
+                           :not_read) do
         def declared?
           !signature_inferred
         end
@@ -46,7 +48,8 @@ module Rigor
       SYNTHESIZER_ID = Configuration::AUTOWIRED_RBS_INLINE_ID
       private_constant :SYNTHESIZER_ID
 
-      MARKERS = [RbsExtended::INFERRED_RETURN_DIRECTIVE, RbsExtended::INFERRED_SIGNATURE_DIRECTIVE].freeze
+      MARKERS = [RbsExtended::INFERRED_RETURN_DIRECTIVE, RbsExtended::INFERRED_SIGNATURE_DIRECTIVE,
+                 RbsExtended::ANNOTATION_NOT_READ_DIRECTIVE].freeze
       private_constant :MARKERS
 
       # rbs lexes `%a` with each of these pairs, up to the first matching closer and with no escape
@@ -71,6 +74,7 @@ module Rigor
       def initialize(virtual_rbs)
         @by_path = {}
         @generic_classes = {}
+        @not_read_classes = {}
         virtual_rbs.each do |name, content|
           prefix, plugin_id, path = name.to_s.split(":", 3)
           next unless prefix == "virtual" && plugin_id == SYNTHESIZER_ID && path
@@ -79,10 +83,21 @@ module Rigor
           next if decls.nil?
 
           table = (@by_path[path] ||= {})
-          each_member(decls, []) { |class_name, member| record(table, class_name, member) }
+          not_read = (@not_read_classes[path] ||= Set.new)
+          each_member(decls, [], not_read) { |class_name, member| record(table, class_name, member) }
         end
         @by_path.freeze
         @generic_classes.freeze
+        @not_read_classes.freeze
+      end
+
+      # ADR-141 WD3 — whether the reader dropped an annotation the author wrote on this member, or marks its whole
+      # class not read (a stood-down file; a member guard 1 dropped with its annotation). sig-gen writes nothing
+      # then: what it would infer is not what the author wrote.
+      def not_read?(path, class_name, method_name, kind)
+        return true if @not_read_classes[path.to_s]&.include?(class_name)
+
+        lookup(path, class_name, method_name, kind)&.not_read || false
       end
 
       # `{ class name => [type parameter names] }` for the classes and modules an inline declaration gives type
@@ -108,15 +123,20 @@ module Rigor
         nil
       end
 
-      def each_member(decls, prefix, &block)
+      def each_member(decls, prefix, not_read, &block)
         decls.each do |decl|
           next unless decl.is_a?(::RBS::AST::Declarations::Class) || decl.is_a?(::RBS::AST::Declarations::Module)
 
           inner = ::Rigor::Environment::RbsLoader.declared_class_path(decl, prefix)
           @generic_classes[inner.join("::")] ||= decl.type_params.map(&:name) unless decl.type_params.empty?
+          not_read << inner.join("::") if not_read_annotation?(decl.annotations)
           decl.members.each { |member| block.call(inner.join("::"), member) }
-          each_member(decl.members, inner, &block)
+          each_member(decl.members, inner, not_read, &block)
         end
+      end
+
+      def not_read_annotation?(annotations)
+        annotations.any? { |annotation| annotation.string.to_s.strip == RbsExtended::ANNOTATION_NOT_READ_DIRECTIVE }
       end
 
       def record(table, class_name, member)
@@ -176,7 +196,8 @@ module Rigor
           annotations: (strings - MARKERS).freeze,
           return_inferred: strings.include?(RbsExtended::INFERRED_RETURN_DIRECTIVE),
           signature_inferred: strings.include?(RbsExtended::INFERRED_SIGNATURE_DIRECTIVE),
-          attr_line: attr_line(member)
+          attr_line: attr_line(member),
+          not_read: strings.include?(RbsExtended::ANNOTATION_NOT_READ_DIRECTIVE)
         )
       end
     end

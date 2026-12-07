@@ -46,6 +46,11 @@ module InlineReaderDiff
   module Facts
     SIGNATURE_MARKER = "rigor:v1:inferred-signature"
     PROVENANCE_MARKERS = ["rigor:v1:inferred-return", SIGNATURE_MARKER].freeze
+    # ADR-141 WD3 — a class the built-in reader declares by name only. Its fact keeps the marker, which
+    # {.absent_or_equal?} reads; `rigor:v1:annotation-not-read` says what a tool may write, not what the type is,
+    # and is no fact.
+    OPAQUE_MARKER = "rigor:v1:opaque"
+    NOT_READ_MARKER = "rigor:v1:annotation-not-read"
     DEF_KINDS = { instance: "def", singleton: "def.self", singleton_instance: "def.self?" }.freeze
 
     module_function
@@ -75,15 +80,14 @@ module InlineReaderDiff
 
     def module_facts(decl, owner, skeleton, out)
       name = [owner, decl.name.to_s].reject(&:empty?).join("::")
-      if decl.is_a?(RBS::AST::Declarations::Class)
-        sup = decl.super_class
-        out << [owner, "class", name, sup ? "< #{sup.name}#{"[#{sup.args.join(', ')}]" unless sup.args.empty?}" : "",
-                "public", []]
-      elsif decl.is_a?(RBS::AST::Declarations::Interface)
-        out << [owner, "interface", name, decl.type_params.join(", "), "public", []]
-      else
-        out << [owner, "module", name, decl.self_types.empty? ? "" : ": #{decl.self_types.join(', ')}", "public", []]
-      end
+      out << if decl.is_a?(RBS::AST::Declarations::Class)
+               [owner, "class", name, super_spelling(decl.super_class), "public", opaque_marker(decl)]
+             elsif decl.is_a?(RBS::AST::Declarations::Interface)
+               [owner, "interface", name, decl.type_params.join(", "), "public", []]
+             else
+               [owner, "module", name, decl.self_types.empty? ? "" : ": #{decl.self_types.join(', ')}", "public",
+                opaque_marker(decl)]
+             end
       section = "public"
       decl.members.each do |member|
         case member
@@ -111,8 +115,18 @@ module InlineReaderDiff
       end
     end
 
+    def super_spelling(sup)
+      return "" if sup.nil?
+
+      "< #{sup.name}#{"[#{sup.args.join(', ')}]" unless sup.args.empty?}"
+    end
+
+    def opaque_marker(decl)
+      decl.annotations.map(&:string).include?(OPAQUE_MARKER) ? [OPAQUE_MARKER] : []
+    end
+
     def method_fact(member, owner, section, skeleton)
-      annotations = member.annotations.map(&:string).sort
+      annotations = (member.annotations.map(&:string) - [NOT_READ_MARKER]).sort
       type = skeleton && annotations.include?(SIGNATURE_MARKER) ? skeleton_type(member) : method_type(member)
       [owner, DEF_KINDS.fetch(member.kind), member.name.to_s, type, visibility(member, section), annotations]
     end
@@ -121,7 +135,7 @@ module InlineReaderDiff
       kind = "attr_#{member.class.name.split('::').last.delete_prefix('Attr').downcase}"
       kind += ".self" if member.kind == :singleton
       [owner, kind, member.name.to_s, member.type.to_s, visibility(member, section),
-       member.annotations.map(&:string).sort]
+       (member.annotations.map(&:string) - [NOT_READ_MARKER]).sort]
     end
 
     def method_type(member)
@@ -151,7 +165,16 @@ module InlineReaderDiff
       gem_facts.include?(fact) ||
         (fact[5].include?(SIGNATURE_MARKER) && gem_facts.any? { |other| skeleton_of?(fact, other) }) ||
         gem_facts.any? { |other| fewer_annotations?(fact, other) } ||
-        gem_facts.any? { |other| module_without_self_type?(fact, other) }
+        gem_facts.any? { |other| module_without_self_type?(fact, other) } ||
+        gem_facts.any? { |other| opaque_of?(fact, other) }
+    end
+
+    # A name the built-in reader declares and says nothing else of (`rigor:v1:opaque`, or a type alias of
+    # `untyped`), which the gem declares as a class, module or alias of the same name.
+    def opaque_of?(fact, other)
+      return false unless other[0, 3] == fact[0, 3] && other[4] == fact[4]
+
+      fact[1] == "type" ? fact[3] == "untyped" : fact[5] == [OPAQUE_MARKER] && %w[class module].include?(other[1])
     end
 
     # A built-in skeleton where the gem has a type: same member and visibility, and no provenance marker the gem

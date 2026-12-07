@@ -351,6 +351,33 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         Fields::Pair.new(1, 2)
       RUBY
     end
+    # Review of #3813: what a stood-down file cannot state exactly is declared by name only (`rigor:v1:opaque`), and
+    # a call on it reads as untyped, so no class that names it fails its build and no call on it is reported.
+    let(:shapes) do
+      <<~RUBY
+        class Base
+          def initialize(a, b) = nil
+          def hello = "hi"
+        end
+
+        # @rbs! type state = :on | :off
+        class Derived < Base
+          # @rbs!
+          #   class Entry
+          #   end
+          #   interface _Each
+          #     def each: () -> void
+          #   end
+
+          FIELDS = %i[a b].freeze
+          Pair = Data.define(*FIELDS)
+
+          def initialize(a, b, c)
+            super(a, b)
+          end
+        end
+      RUBY
+    end
 
     def rows(reader)
       result = run_plugin(source: source, files: stood_down, paths: ["demo.rb", *stood_down.keys],
@@ -373,11 +400,12 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
 
       expect(notices.keys).to contain_exactly("`@rbs inherits`", "`@rbs generic`", "`@rbs!`")
       expect(notices.values).to all(
-        include("so no other annotation in this file was read. Of the file it declares only its modules and classes " \
-                "that carry no `@rbs generic` tag, a class only when its superclass is unwritten or named by a " \
-                "matching `@rbs inherits` tag (whose type arguments it reads), and its `Data.define` / `Struct.new` " \
-                "classes whose members are all literal symbols, none inside one it leaves out, and with no member an " \
-                "annotation writes.",
+        include("so no other annotation in this file was read. Of the file it declares its modules and classes " \
+                "without their members, with the type parameters their `@rbs generic` tags write and the superclass " \
+                "a matching `@rbs inherits` tag names, its `Data.define` / `Struct.new` classes, and the classes, " \
+                "modules, interfaces and type aliases an `@rbs!` block declares; a class whose superclass the code " \
+                "writes without a matching tag, and those `@rbs!` names, by name only, so a call on one reads as " \
+                "untyped.",
                 "Unless that says otherwise, the file's other annotations are unaffected.")
       )
     end
@@ -412,7 +440,9 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       expect(failures(rows)).to eq([["call.undefined-method", 3, "undefined method `upcase' for Integer"]])
     end
 
-    it "leaves out a stood-down class whose superclass no matching `@rbs inherits` tag names" do
+    # `Names` is declared by name only (`rigor:v1:opaque`): a call on it reads as untyped, so `count`, whose top-level
+    # annotation no reader reads, infers nothing for line 4. `Widget`'s `sig/` superclass stands.
+    it "declares a stood-down class whose superclass no matching `@rbs inherits` tag names by name only" do
       rows = builtin_rows(<<~RUBY, files: superclass_files, signature_paths: ["sig"])
         Widget.new.size.upcase
         #: (Names) -> Integer
@@ -420,8 +450,60 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         count(Names.new).upcase
       RUBY
 
-      expect(failures(rows)).to eq([["call.undefined-method", 1, "undefined method `upcase' for Integer"],
-                                    ["call.undefined-method", 4, "undefined method `upcase' for Integer"]])
+      expect(failures(rows)).to eq([["call.undefined-method", 1, "undefined method `upcase' for Integer"]])
+    end
+
+    # Review of #3813: a stood-down generic class is declared with its tag's type parameters, so `Box[Integer]` in
+    # another file resolves and that class keeps its annotations.
+    it "declares a stood-down generic class with the type parameters its tag writes" do
+      box = "# @rbs generic T\nclass Box\n  # @rbs @v: T\n\n  #: (T) -> void\n  def initialize(v)\n    @v = v\n  " \
+            "end\n\n  #: () -> T\n  def get = @v\nend\n"
+      rows = builtin_rows(<<~RUBY, files: { "box.rb" => box })
+        class User
+          #: () -> Box[Integer]
+          def box = Box.new(1)
+
+          #: () -> Integer
+          def age = 3
+        end
+
+        User.new.age.upcase
+      RUBY
+
+      expect(failures(rows)).to eq([["call.undefined-method", 9, "undefined method `upcase' for Integer"]])
+    end
+
+    it "declares by name only what a stood-down file cannot state, so naming it fails no build, and a call passes" do
+      rows = builtin_rows(<<~RUBY, files: { "shapes.rb" => shapes })
+        class User
+          #: () -> Derived
+          def derived = Derived.new(1, 2, 3)
+
+          #: () -> Derived::Pair
+          def pair = Derived::Pair.new(1, 2)
+
+          #: () -> Derived::Entry
+          def entry = raise
+
+          #: (Derived::_Each) -> state
+          def each_state(x) = :on
+
+          #: () -> Integer
+          def age = 3
+
+          #: (Base) -> String
+          def greet(base) = base.hello
+        end
+
+        u = User.new
+        u.age.upcase
+        u.derived.hello
+        u.greet(u.derived)
+        u.pair.a
+        Derived.new(1, 2, 3)
+      RUBY
+
+      expect(failures(rows)).to eq([["call.undefined-method", 22, "undefined method `upcase' for Integer"]])
     end
 
     it "declares no `Data.define` / `Struct.new` whose members are not literal symbols, and says so" do
@@ -565,8 +647,6 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
     # and nothing else. Each source below is one spelling the parser or a Rigor-side reader acts on, and contributes;
     # narrowing the gate past any of them turns its outcome to nil.
     describe "before the parse" do
-      gate = Rigor::Plugin::RbsInline::Readers::BuiltinReader
-
       {
         "a leading `#:`" => "class A\n  #: () -> Integer\n  def a = 1\nend\n",
         "`# @rbs`" => "class A\n  # @rbs return: Integer\n  def a = 1\nend\n",
@@ -578,7 +658,7 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       }.each do |spelling, source|
         it "reads a file whose only annotation is #{spelling}, as it would without the gate" do
           gated = synthesize(source)
-          stub_const("#{gate}::ANNOTATION_CANDIDATE", /(?:)/)
+          stub_const("Rigor::Plugin::RbsInline::Readers::BuiltinReader::ANNOTATION_CANDIDATE", /(?:)/)
 
           expect(gated).not_to be_nil
           expect(gated).to eq(synthesize(source))
@@ -586,9 +666,11 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       end
 
       it "does not parse a file none of whose comments can be an annotation" do
-        expect(RBS::InlineParser).not_to receive(:parse)
+        allow(RBS::InlineParser).to receive(:parse).and_call_original
+        source = "# A plain comment.\n# @param x [Integer]\nclass A\n  def a(x) = x # rubric: none\nend\n"
 
-        expect(synthesize("# A plain comment.\n# @param x [Integer]\nclass A\n  def a(x) = x # rubric: none\nend\n")).to be_nil
+        expect(synthesize(source)).to be_nil
+        expect(RBS::InlineParser).not_to have_received(:parse)
       end
     end
   end
@@ -620,6 +702,40 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
   end
 
   describe "WD3 guards with no gem counterpart" do
+    let(:stood_down_shapes) do
+      <<~RBS
+        %a{rigor:v1:opaque}
+        %a{rigor:v1:annotation-not-read}
+        class Outer
+          class Item < Data
+            %a{rigor:v1:inferred-return}
+            %a{rigor:v1:inferred-signature}
+            attr_reader a(): untyped
+
+            def self.new: (untyped a) -> instance
+                        | (a: untyped) -> instance
+
+            def self.members: () -> [ :a ]
+
+            def members: () -> [ :a ]
+          end
+        end
+
+        %a{rigor:v1:annotation-not-read}
+        class Plain
+          %a{rigor:v1:opaque}
+          class Inner
+          end
+
+          %a{rigor:v1:annotation-not-read}
+          module G[T]
+          end
+        end
+
+        type t = untyped
+      RBS
+    end
+
     it "keeps a `class << self` member upstream already declares singleton, so the guard stands down by itself" do
       # What a fixed upstream would hand over: the same member, declared `:singleton`.
       original = RBS::InlineParser.method(:parse)
@@ -666,7 +782,7 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       expect(notices_of(outcome)).to contain_exactly(include("uses `@rbs inherits`"))
     end
 
-    it "declares no `Data.define` of a stood-down file that is inexact or nested in a class it leaves out" do
+    it "declares by name only what a stood-down file cannot state, and the names its `@rbs!` blocks declare" do
       outcome = synthesize(<<~RUBY)
         # @rbs!
         #   type t = Integer
@@ -682,8 +798,23 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         end
       RUBY
 
-      expect(text_of(outcome).strip).to eq("class Plain\nend")
-      expect(notices_of(outcome)).to contain_exactly(include("uses `@rbs!`", "none inside one it leaves out"))
+      expect(text_of(outcome)).to eq(stood_down_shapes)
+      expect(notices_of(outcome)).to contain_exactly(include("uses `@rbs!`", "by name only"))
+    end
+
+    # Review of #3813: a doc-style parameter named `use`, `generic` or `inherits` is no tag.
+    it "does not stand a file down for a parameter named like a guard-5 tag" do
+      outcome = synthesize(<<~RUBY)
+        class A
+          # @rbs use: Symbol
+          # @rbs generic: Integer
+          # @rbs inherits: String
+          # @rbs return: Integer
+          def m(use, generic, inherits) = 1
+        end
+      RUBY
+
+      expect(outcome).to eq("class A\n  def m: (Symbol use, Integer generic, String inherits) -> Integer\nend\n")
     end
 
     it "fails a file closed on a declaration it has no rule for (ADR-32 WD6)" do

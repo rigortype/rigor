@@ -1627,11 +1627,12 @@ module Rigor
         return nil if visibility_excludes?(def_node, class_name, kind, scope_index)
         return nil if initialize_excludes?(def_node, kind)
 
+        inline_skip = inline_skip_reason(path, class_name, def_node.name, kind)
+        return skipped(path, def_node, class_name, kind, inline_skip) if inline_skip
+
         inline = inline_declarations.lookup(path, class_name, def_node.name, kind)
-        if inline
-          return skipped(path, def_node, class_name, kind, :inline_declared) if skip_inline_declared?
-          return inline_def_candidate(path, def_node, class_name, kind, scope_index, inline) if inline.declared?
-        end
+        return inline_def_candidate(path, def_node, class_name, kind, scope_index, inline) if inline&.declared?
+
         if non_trivial_initialize?(def_node, kind)
           return initialize_stub_candidate(path, def_node, class_name, scope_index[def_node])
         end
@@ -1653,6 +1654,14 @@ module Rigor
       # {InlineDeclarations} for why the synthesized text rather than the environment.
       def inline_declarations
         @inline_declarations ||= InlineDeclarations.build(@environment)
+      end
+
+      # Why an inline-declared member is skipped, or nil: the inline reader dropped what the author wrote on it
+      # (ADR-141 WD3), or the project keeps every inline-declared member out of `sig/` (ADR-112 WD4).
+      def inline_skip_reason(path, class_name, method_name, kind)
+        return :inline_not_read if inline_declarations.not_read?(path, class_name, method_name, kind)
+
+        :inline_declared if skip_inline_declared? && inline_declarations.lookup(path, class_name, method_name, kind)
       end
 
       def skip_inline_declared?
@@ -2886,11 +2895,11 @@ module Rigor
       end
 
       def build_attr_candidate(class_name, method_name, variant, ivar_type, ctx)
+        inline_skip = inline_skip_reason(ctx.path, class_name, method_name, :instance)
+        return attr_skipped(ctx.path, class_name, method_name, inline_skip) if inline_skip
+
         inline = inline_declarations.lookup(ctx.path, class_name, method_name, :instance)
-        if inline
-          return attr_skipped(ctx.path, class_name, method_name, :inline_declared) if skip_inline_declared?
-          return inline_attr_candidate(class_name, method_name, inline, ctx) if inline.declared?
-        end
+        return inline_attr_candidate(class_name, method_name, inline, ctx) if inline&.declared?
 
         if ivar_type.nil? || dynamic_top?(ivar_type)
           return attr_skipped(ctx.path, class_name, method_name, :untyped_return)

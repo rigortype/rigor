@@ -42,7 +42,7 @@ module Rigor
           # not build, and without the tag the class would claim the superclass the code names, not the one written. So
           # does an import (`@rbs use Ledger::Entry`): without it a short name an annotation writes resolves to another
           # class or to none.
-          STAND_DOWN_GRAMMAR = /\A#\s*@rbs(?:!|\s+(?:generic|inherits|use)\b)/
+          STAND_DOWN_GRAMMAR = /\A#\s*@rbs(?:!|\s+(?:generic|inherits|use)\b(?!\s*:))/
 
           # Upstream diagnostics that describe the code, not an annotation: a top-level `def`, `include A, B`, a
           # superclass or name that is not a constant, `attr_reader "x"`. The gem path drops the same shapes without a
@@ -115,9 +115,11 @@ module Rigor
           def synthesize(path, source, prism)
             parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)
             extrbs = ExtrbsLines.new(prism, parsed.declarations)
-            converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments, extrbs)
+            reported = reported_diagnostics(parsed.diagnostics, prism.comments)
+            converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments, extrbs,
+                                      dropped_lines: reported.to_set { |line, _| line })
             declarations = converter.call
-            diagnostic_notices = diagnostic_notices(parsed.diagnostics, prism.comments)
+            diagnostic_notices = reported.map(&:last)
             # ADR-112's `@extrbs` lines opt a file in (ADR-93 WD1), by the gem reader's ruling ({ExtrbsLines#present?}).
             opted_in = @require_magic_comment || converter.annotated? || diagnostic_notices.any? || extrbs.present?
             return nil unless opted_in
@@ -131,7 +133,7 @@ module Rigor
 
           # WD3 guard 5: a stood-down file reads no annotation, but still declares its classes and modules, without
           # members ({Converter}'s `skeleton:`), so that an annotation in another file that names one of them resolves
-          # instead of failing the build of its own class.
+          # instead of failing the build of its own class. Each is marked not read, for `rigor sig-gen`.
           def skeleton(path, source, prism, stand_down)
             parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)
             converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments,
@@ -152,18 +154,19 @@ module Rigor
             "the file uses `#{comment.location.slice.strip[/@rbs!?\s*\w*/]}` (line #{comment.location.start_line}), " \
               "which the built-in inline-RBS reader does not read in full; a type parameter, superclass, declaration or " \
               "imported name it leaves out would fail or misstate the whole class, so no other annotation in this file " \
-              "was read. Of " \
-              "the file it declares only its modules and classes that carry no `@rbs generic` tag, a class only when " \
-              "its superclass is unwritten or named by a matching `@rbs inherits` tag (whose type arguments it reads), " \
-              "and its `Data.define` / `Struct.new` classes whose members are all literal symbols, none inside one it " \
-              "leaves out, and with no member an annotation writes. Set `reader: rbs-inline` in the rbs-inline " \
-              "plugin's config to honour them."
+              "was read. Of the file it declares its modules and classes without their members, with the type " \
+              "parameters their `@rbs generic` tags write and the superclass a matching `@rbs inherits` tag names, " \
+              "its `Data.define` / `Struct.new` classes, and the classes, modules, interfaces and type aliases an " \
+              "`@rbs!` block declares; a class whose superclass the code writes without a matching tag, and those " \
+              "`@rbs!` names, by name only, so a call on one reads as untyped. Set `reader: rbs-inline` in the " \
+              "rbs-inline plugin's config to honour them."
           end
 
           # ADR-32 WD12 / ADR-141 WD5 — one notice per upstream annotation diagnostic. An RDoc directive (`#:nodoc:`) is
           # rejected by the built-in parser, which leaves the method untyped, so its diagnostic is no notice; neither is
-          # a structural one ({STRUCTURAL_DIAGNOSTICS}).
-          def diagnostic_notices(diagnostics, comments)
+          # a structural one ({STRUCTURAL_DIAGNOSTICS}). `[line, notice]` each, so the converter marks the member the
+          # dropped annotation stood on as not read.
+          def reported_diagnostics(diagnostics, comments)
             by_line = comments.to_h { |comment| [comment.location.start_line, comment.location.slice] }
             diagnostics.filter_map do |diagnostic|
               kind = diagnostic.class.name.to_s.split("::").last
@@ -173,7 +176,7 @@ module Rigor
               text = by_line[line].to_s
               next if GemReader::RDOC_DIRECTIVE_COMMENT.match?(text)
 
-              diagnostic_notice(line, text, diagnostic.message)
+              [line, diagnostic_notice(line, text, diagnostic.message)]
             end
           end
 

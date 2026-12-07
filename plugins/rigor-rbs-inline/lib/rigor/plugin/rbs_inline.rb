@@ -65,6 +65,17 @@ module Rigor
         # `docs/type-specification/rbs-extended.md`. `Rigor::RbsExtended.inferred_signature?` is the reader.
         INFERRED_SIGNATURE_ANNOTATION = "rigor:v1:inferred-signature"
 
+        # ADR-141 WD3 — written by the built-in reader on a class or module it declares by name only, because it
+        # cannot state the rest without a wrong fact: a superclass the code writes with no matching `@rbs inherits`
+        # tag, `Data.define(*FIELDS)`, a name an `@rbs!` block declares. Normative in
+        # `docs/type-specification/rbs-extended.md`; `Rigor::RbsExtended::OPAQUE_DIRECTIVE` is the engine's name.
+        OPAQUE_ANNOTATION = "rigor:v1:opaque"
+
+        # ADR-141 WD3 — written by the built-in reader on a member, class or module carrying an annotation the
+        # reader did not read, so a tool that writes signatures from the code (`rigor sig-gen`) leaves it alone.
+        # Normative in `docs/type-specification/rbs-extended.md`.
+        ANNOTATION_NOT_READ_ANNOTATION = "rigor:v1:annotation-not-read"
+
         # @param require_magic_comment — see {Readers::GemReader#initialize}.
         # @param reader — ADR-141: which reader this synthesizer runs, `:builtin`, `:gem`, or nil (no reader
         #   available, so the file contributes nothing).

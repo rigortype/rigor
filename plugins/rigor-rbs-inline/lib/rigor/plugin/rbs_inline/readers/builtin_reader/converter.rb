@@ -44,22 +44,28 @@ module Rigor
             class UnknownNode < ::StandardError; end
 
             DECLARE_IN_RBS = "Declare it where it belongs in an `.rbs` file"
-            INHERITS_TAG = /\A#\s*@rbs\s+inherits\s+(.+?)\s*\z/
-            GENERIC_TAG = /\A#\s*@rbs\s+generic\s+(.+?)\s*\z/
-            private_constant :DECLARE_IN_RBS, :INHERITS_TAG, :GENERIC_TAG
+            INHERITS_TAG = /\A#\s*@rbs\s+inherits\s+(?!\s*:)(.+?)\s*\z/
+            GENERIC_TAG = /\A#\s*@rbs\s+generic\s+(?!\s*:)(.+?)\s*\z/
+            EMBEDDED_TAG = /\A#\s*@rbs!(.*)\z/
+            CONTINUATION = /\A#(?:\s{2,}\S|\s*\z)/
+            private_constant :DECLARE_IN_RBS, :INHERITS_TAG, :GENERIC_TAG, :EMBEDDED_TAG, :CONTINUATION
 
             # @param parsed — the `RBS::InlineParser::Result`.
             # @param scope_index — the {ScopeIndex} of the same Prism tree.
             # @param comments — the file's `Prism::Comment`s.
             # @param extrbs — the file's {ExtrbsLines}.
             # @param skeleton — declare classes and modules only, for a file guard 5 stands down.
-            def initialize(parsed, scope_index, comments, extrbs, skeleton: false)
+            # @param dropped_lines — the lines of the annotations upstream reported and dropped, which mark the member
+            #   they stand on or above as not read ({#dropped_on?}).
+            def initialize(parsed, scope_index, comments, extrbs, skeleton: false, dropped_lines: Set.new)
               @skeleton = skeleton
               @parsed = parsed
               @index = scope_index
               @comments = comments
               @extrbs = extrbs
+              @dropped_lines = dropped_lines
               @nesting = []
+              @dropped = []
               @notices = []
               @annotated = false
             end
@@ -75,6 +81,7 @@ module Rigor
             # The converted top-level declarations.
             def call
               declarations = @parsed.declarations.flat_map { |declaration| declaration(declaration) }
+              declarations += embedded_names(nil, @parsed.declarations) if @skeleton
               @index.unresolved.each do |line, spelling|
                 @notices << "`#{spelling}` on line #{line} names members the built-in inline-RBS reader cannot resolve, " \
                             "so their visibility was not read and they are declared as their section leaves them."
@@ -105,29 +112,45 @@ module Rigor
                 @annotated = true if sup.type_annotation
                 ::RBS::AST::Declarations::Class::Super.new(name: sup.type_name, args: sup.type_args, location: nil)
               end
+              type_params = []
+              opaque = false
               if @skeleton
+                type_params = skeleton_type_params(declaration.node)
                 super_class = skeleton_super(declaration.node, super_class)
-                return [] if super_class == :uncertain
+                opaque = type_params.nil? || super_class == :uncertain
+                super_class = nil if opaque
               end
+              members, dropped = nested_members(declaration)
               [::RBS::AST::Declarations::Class.new(
-                name: declaration.class_name, type_params: [], super_class: super_class,
-                members: nested_members(declaration), annotations: [], location: nil, comment: nil
+                name: declaration.class_name, type_params: type_params || [], super_class: super_class,
+                members: members, annotations: class_annotations(opaque, dropped), location: nil, comment: nil
               )]
             end
 
             def module_declaration(declaration)
               return drop_declaration(declaration, "module #{declaration.module_name}") if singleton?(declaration.node)
-              return [] if @skeleton && tag(declaration.node, GENERIC_TAG)
 
+              type_params = @skeleton ? skeleton_type_params(declaration.node) : []
               self_members = @skeleton ? [] : declaration.members.grep(ruby_ast::Members::ModuleSelfMember)
               self_types = self_members.map do |member|
                 @annotated = true
                 ::RBS::AST::Declarations::Module::Self.new(name: member.name, args: member.args, location: nil)
               end
+              members, dropped = nested_members(declaration)
               [::RBS::AST::Declarations::Module.new(
-                name: declaration.module_name, type_params: [], self_types: self_types,
-                members: nested_members(declaration), annotations: [], location: nil, comment: nil
+                name: declaration.module_name, type_params: type_params || [], self_types: self_types,
+                members: members, annotations: class_annotations(type_params.nil?, dropped), location: nil, comment: nil
               )]
+            end
+
+            # A stood-down file's classes and modules, and one whose member guard 1 dropped with its annotation, are
+            # marked so `rigor sig-gen` writes nothing over what the author wrote; one whose header the reader
+            # cannot state without a wrong fact is declared opaque.
+            def class_annotations(opaque, dropped)
+              strings = []
+              strings << Synthesizer::OPAQUE_ANNOTATION if opaque
+              strings << Synthesizer::ANNOTATION_NOT_READ_ANNOTATION if @skeleton || dropped
+              strings.map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) }
             end
 
             def constant_declaration(declaration)
@@ -168,11 +191,16 @@ module Rigor
             end
 
             # {#members} with the declaration's absolute name pushed, for the names an `@extrbs` payload resolves.
+            # Also answers whether guard 1 dropped an annotated member of the declaration itself ({#drop_notice}).
             def nested_members(declaration)
               @nesting.push(ExtrbsComments.declaration_name(declaration, @nesting))
-              members(declaration)
+              @dropped.push(false)
+              members = members(declaration)
+              members += embedded_names(declaration.node.location, declaration.members) if @skeleton
+              [members, @dropped.last]
             ensure
               @nesting.pop
+              @dropped.pop
             end
 
             def members(declaration)
@@ -203,6 +231,7 @@ module Rigor
               extrbs = tagged ? @extrbs.apply(member, @nesting.dup, neighbour_return: trailing) : nil
               annotations, overloads = provenance(member, extrbs&.method_type || member.method_type)
               annotations += extrbs.annotations if extrbs
+              annotations += [Synthesizer::ANNOTATION_NOT_READ_ANNOTATION] if trailing || dropped_on?(node)
               visibility = @index.visibility(node)
               [::RBS::AST::Members::MethodDefinition.new(
                 name: member.name, kind: kind, overloads: overloads,
@@ -349,6 +378,7 @@ module Rigor
                      else :instance
                      end
               annotations = typed ? [] : [Synthesizer::INFERRED_RETURN_ANNOTATION, Synthesizer::INFERRED_SIGNATURE_ANNOTATION]
+              annotations += [Synthesizer::ANNOTATION_NOT_READ_ANNOTATION] if dropped_on?(member.node)
               member.names.flat_map do |name|
                 attribute_nodes(member, name, kind, member.type || ::RBS::Types::Bases::Any.new(location: nil),
                                 annotations.map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) })
@@ -401,6 +431,7 @@ module Rigor
             # rebinding block inside one, the member is not the class's own singleton method, so `.rbs` is.
             def drop_notice(node, spelling)
               @annotated = true
+              @dropped[-1] = true unless @dropped.empty?
               where, move = case @index.context(node)
                             when :self then ["`class << self`", "Move it out of the singleton class (`def self.x`)"]
                             when :rebound
@@ -444,43 +475,152 @@ module Rigor
               [class_declaration]
             end
 
-            # A member list `DataLike` cannot read exactly (`Data.define(*FIELDS)`) is not declared: the gem's class
-            # would claim a `new` that takes no argument.
+            # A member list `DataLike` cannot read exactly (`Data.define(*FIELDS)`) is declared opaque: the gem's class
+            # would claim a `new` that takes no argument, and leaving the name out fails the build of a class whose
+            # annotation names it.
             def inexact_data_like(declaration, call)
               name = declaration.constant_name
               @notices << "`#{name} = #{call.receiver.name}.#{call.name}(…)` on line " \
                           "#{declaration.node.location.start_line} does not name its members as literal symbols, so " \
-                          "the built-in inline-RBS reader does not declare `#{name}`, and an annotation that names it " \
-                          "fails the build of the class it stands in. Declare `#{name}` in an `.rbs` file."
-              []
+                          "the built-in inline-RBS reader declares `#{name}` by name only, and its members and `new` " \
+                          "read as untyped. Declare `#{name}` in an `.rbs` file to type them."
+              [opaque_class(name, [])]
+            end
+
+            def opaque_class(name, type_params, not_read: false)
+              strings = [Synthesizer::OPAQUE_ANNOTATION]
+              strings << Synthesizer::ANNOTATION_NOT_READ_ANNOTATION if not_read
+              ::RBS::AST::Declarations::Class.new(
+                name: name, type_params: type_params, super_class: nil, members: [], location: nil, comment: nil,
+                annotations: strings.map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) }
+              )
+            end
+
+            # A member, attribute or constant carrying, on its own line or in the comment block right above it, an
+            # annotation upstream reported and dropped (`# @rbs override`, `#: (Integer -> String`).
+            def dropped_on?(node)
+              return false if @dropped_lines.empty?
+
+              line = node.location.start_line
+              return true if @dropped_lines.include?(line)
+
+              own_line = own_line_comments
+              line -= 1
+              while own_line.include?(line)
+                return true if @dropped_lines.include?(line)
+
+                line -= 1
+              end
+              false
+            end
+
+            def own_line_comments
+              @own_line_comments ||= @comments.filter_map do |comment|
+                comment.location.start_line if comment.location.start_line_slice.strip.empty?
+              end.to_set
             end
 
             # Guard 5's superclass for a skeleton class: none when the code writes none, the `@rbs inherits` tag's
-            # when it names the class the code names, and `:uncertain` otherwise, which leaves the class out. So is a
-            # generic one (`@rbs generic`): declared without its type parameters, it would conflict with the
-            # `class Box[T]` of an `.rbs` file. A superclass the code writes with no tag is not stated either: it may
-            # need type arguments only the tag gives (`< Array`), or disagree with an `.rbs` declaration of the class.
+            # when it names the class the code names, and `:uncertain` otherwise, which declares the class opaque. A
+            # superclass the code writes with no tag is not stated: it may need type arguments only the tag gives
+            # (`< Array`), or disagree with an `.rbs` declaration of the class.
             def skeleton_super(node, super_class)
-              return :uncertain if tag(node, GENERIC_TAG)
-
-              inherits = tag(node, INHERITS_TAG)
+              inherits = tags(node, INHERITS_TAG).first
               return super_class if inherits.nil? && super_class.nil?
               return :uncertain if inherits.nil?
 
               inherited_super(inherits, super_class) || :uncertain
             end
 
-            # What a `pattern` tag in the comment block directly above `node` writes, or nil.
-            def tag(node, pattern)
+            # Guard 5's type parameters for a skeleton class or module: the ones its `@rbs generic` tags write, in
+            # order (`[]` for none), so that `Box[Integer]` elsewhere names a class of the right arity; nil when a
+            # tag does not parse as an RBS type parameter, which declares the class opaque.
+            def skeleton_type_params(node)
+              written = tags(node, GENERIC_TAG)
+              return [] if written.empty?
+
+              _, _, decls = ::RBS::Parser.parse_signature("class Generic[#{written.join(', ')}]\nend\n")
+              decls.first.type_params
+            rescue ::RBS::BaseError
+              nil
+            end
+
+            # What each `pattern` tag in the comment block directly above `node` writes, top to bottom.
+            def tags(node, pattern)
               by_line = @comments.to_h { |comment| [comment.location.start_line, comment.location.slice] }
+              found = []
               line = node.location.start_line - 1
               while (text = by_line[line])
                 match = pattern.match(text)
-                return match[1] if match
-
+                found.unshift(match[1]) if match
                 line -= 1
               end
-              nil
+              found
+            end
+
+            # Guard 5 for the names an `@rbs!` block declares (`# @rbs!` then `#   class Entry …`, `#   type state =
+            # …`, `#   interface _Each …`), which the built-in parser does not read: each is declared by name, with its
+            # written type parameters, as an opaque class or module, an empty interface, or an alias of `untyped`, so an
+            # annotation elsewhere that names it resolves. `location` is the declaration whose body the block stands
+            # in directly (nil for the top level), `nested` its nested declarations, whose own blocks are theirs.
+            def embedded_names(location, nested)
+              inner = nested.grep(ruby_ast::Declarations::ClassDecl) + nested.grep(ruby_ast::Declarations::ModuleDecl)
+              embedded_blocks.flat_map do |line, text|
+                next [] if location && !(location.start_line..location.end_line).cover?(line)
+                if inner.any? { |decl| (decl.node.location.start_line..decl.node.location.end_line).cover?(line) }
+                  next []
+                end
+
+                embedded_declarations(text)
+              end
+            end
+
+            # `[line, RBS text]` per `@rbs!` block: the tag line's text after `@rbs!` and the own-line comment lines
+            # directly below it, up to the next tag.
+            def embedded_blocks
+              @embedded_blocks ||= begin
+                by_line = @comments.select { |comment| own_line_comments.include?(comment.location.start_line) }
+                                   .to_h { |comment| [comment.location.start_line, comment.location.slice] }
+                by_line.filter_map do |line, text|
+                  head = EMBEDDED_TAG.match(text) or next
+                  body = [head[1]]
+                  following = line + 1
+                  while (more = by_line[following]) && CONTINUATION.match?(more)
+                    body << more.delete_prefix("#")
+                    following += 1
+                  end
+                  [line, body.join("\n")]
+                end
+              end
+            end
+
+            def embedded_declarations(text)
+              _, _, decls = ::RBS::Parser.parse_signature("module Embedded\n#{text}\nend\n")
+              decls.first.members.filter_map { |decl| embedded_declaration(decl) }
+            rescue ::RBS::BaseError
+              []
+            end
+
+            def embedded_declaration(decl)
+              case decl
+              when ::RBS::AST::Declarations::Class then opaque_class(decl.name, decl.type_params, not_read: true)
+              when ::RBS::AST::Declarations::Module
+                ::RBS::AST::Declarations::Module.new(
+                  name: decl.name, type_params: decl.type_params, self_types: [], members: [], location: nil,
+                  comment: nil, annotations: [Synthesizer::OPAQUE_ANNOTATION, Synthesizer::ANNOTATION_NOT_READ_ANNOTATION]
+                                             .map { |string| ::RBS::AST::Annotation.new(string: string, location: nil) }
+                )
+              when ::RBS::AST::Declarations::Interface
+                ::RBS::AST::Declarations::Interface.new(
+                  name: decl.name, type_params: decl.type_params, members: [], annotations: [], location: nil,
+                  comment: nil
+                )
+              when ::RBS::AST::Declarations::TypeAlias
+                ::RBS::AST::Declarations::TypeAlias.new(
+                  name: decl.name, type_params: decl.type_params, type: ::RBS::Types::Bases::Any.new(location: nil),
+                  annotations: [], location: nil, comment: nil
+                )
+              end
             end
 
             # The superclass an `@rbs inherits` tag writes, when it names the class the code names; nil otherwise.

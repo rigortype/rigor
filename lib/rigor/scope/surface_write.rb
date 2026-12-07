@@ -27,6 +27,9 @@ module Rigor
 
       # The one row a classifier failure files for a whole file: fail-closed, and listed by `rigor doctor`.
       UNCLASSIFIED = [0, 0, "unclassified", :instance, :table, TOP, EVERY].freeze
+      # The verbs whose `Every` payload is code, not a name: a string evaluation or a passed block.
+      EVALUATOR_VERBS = %w[class_eval module_eval instance_eval class_exec module_exec instance_exec].freeze
+      STRING_EVALUATOR_VERBS = %w[class_eval module_eval instance_eval].freeze
 
       module_function
 
@@ -51,9 +54,11 @@ module Rigor
 
       def unclassified?(row) = verb(row) == "unclassified"
 
-      # A sentence for `rigor doctor`: `"define_method on a receiver no bound reaches, with a computed name"`.
+      # A sentence for `rigor doctor`: `"define_method on a receiver no bound reaches, with a computed name or
+      # module"`; an evaluator's row with code no literal fixes reads as an evaluation.
       def describe(row)
         return "a file the surface-write classifier could not read" if unclassified?(row)
+        return describe_evaluation(row) if every?(row) && EVALUATOR_VERBS.include?(verb(row))
 
         "#{verb(row)} on #{describe_target(target(row))}, #{describe_payload(payload(row))}"
       end
@@ -69,6 +74,14 @@ module Rigor
         end
       end
 
+      # `"string evaluation on a receiver no bound reaches (class_eval, or a block passed to it)"`.
+      def describe_evaluation(row)
+        written = verb(row)
+        what = STRING_EVALUATOR_VERBS.include?(written) ? "string evaluation" : "evaluation of a passed block"
+        how = STRING_EVALUATOR_VERBS.include?(written) ? "#{written}, or a block passed to it" : written
+        "#{what} on #{describe_target(target(row))} (#{how})"
+      end
+
       def describe_payload(payload)
         case payload.first
         when :names then "naming #{payload[1].join(', ')}"
@@ -77,7 +90,7 @@ module Rigor
         end
       end
 
-      private_class_method :describe_target, :describe_payload
+      private_class_method :describe_target, :describe_payload, :describe_evaluation
     end
   end
 end

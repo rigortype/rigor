@@ -84,7 +84,7 @@ module Rigor
         findings.concat(check_bundle_layout(configuration))
 
         # 10. The surface writes no bound reaches, with names no literal fixes (ADR-137 WD6), listed for information.
-        findings.concat(check_surface_writes(invocation.runner))
+        findings.concat(check_surface_writes(invocation.runner, configuration))
 
         report(findings, options.fetch(:format))
         findings.any? { |f| f[:status] == :fail } ? 1 : 0
@@ -424,15 +424,38 @@ module Rigor
       # define, remove or change the visibility of a method no literal names, on a receiver no bound reaches (`def
       # install(t, n) = t.define_method(n) { }`). Nothing acts on such a row yet, so the finding passes and carries no
       # hint; a project with none prints nothing.
-      def check_surface_writes(runner)
+      def check_surface_writes(runner, configuration)
         root = "#{File.realpath(Dir.pwd)}/"
-        (runner.surface_writes || {}).sort.flat_map do |path, rows|
+        test_roots = configuration.resolved_test_paths.map { |dir| "#{File.expand_path(dir)}/" }
+        skipped = 0
+        findings = (runner.surface_writes || {}).sort.flat_map do |path, rows|
+          unbounded = rows.select { |row| Scope::SurfaceWrite.unbounded?(row) }
+          next [] if unbounded.empty?
+          next (skipped += unbounded.size) && [] if test_file?(path, test_roots)
+
           shown = File.exist?(path) ? File.realpath(path).delete_prefix(root) : path
-          rows.select { |row| Scope::SurfaceWrite.unbounded?(row) }.map do |row|
+          unbounded.map do |row|
             { check: CHECK_SURFACE_WRITES, status: :pass, hint: nil,
               message: "#{shown}:#{Scope::SurfaceWrite.line(row)} — #{Scope::SurfaceWrite.describe(row)}" }
           end
         end
+        findings << surface_writes_skipped(skipped) if skipped.positive?
+        findings
+      end
+
+      # A spec helper's `include(matcher)` is no module mix-in, and a test file is not the code the listing is about.
+      TEST_FILE_NAME = /(?:_spec|_test)\.rb\z|\Atest_.*\.rb\z/
+      private_constant :TEST_FILE_NAME
+
+      def test_file?(path, test_roots)
+        absolute = File.expand_path(path)
+        TEST_FILE_NAME.match?(File.basename(absolute)) || test_roots.any? { |dir| absolute.start_with?(dir) }
+      end
+
+      def surface_writes_skipped(count)
+        { check: CHECK_SURFACE_WRITES, status: :pass, hint: nil,
+          message: "#{count} site(s) in test files not listed (under test_paths:, or named *_spec.rb, " \
+                   "*_test.rb or test_*.rb)" }
       end
 
       # ------------------------------------------------------------------

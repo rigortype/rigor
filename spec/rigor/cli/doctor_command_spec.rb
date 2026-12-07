@@ -492,6 +492,22 @@ RSpec.describe Rigor::CLI::DoctorCommand do
       expect(out).not_to include("unbounded_surface_write")
       expect(out).to eq(without)
     end
+
+    it "leaves out test files, by test_paths: and by name, and counts what it left out" do
+      FileUtils.mkdir_p(%w[lib spec/support])
+      File.write("lib/a.rb", "def install(t, n) = t.define_method(n) { :loud }\n")
+      File.write("lib/a_spec.rb", "def install(t, n) = t.define_method(n) { :loud }\n")
+      File.write("lib/test_a.rb", "def install(t, n) = t.class_eval(n)\n")
+      File.write("spec/support/helper.rb", "def install(t, n) = t.include(n)\n")
+      File.write(".rigor.yml", "paths:\n  - lib\n  - spec\ntest_paths:\n  - spec\n")
+
+      status, out, = run([])
+
+      expect(status).to eq(0)
+      expect(out.scan(/unbounded_surface_write: (\S+)/).flatten).to eq(%w[lib/a.rb:1 3])
+      expect(out).to include("3 site(s) in test files not listed (under test_paths:, or named *_spec.rb, " \
+                             "*_test.rb or test_*.rb)")
+    end
   end
 
   describe "bundle layout (ADR-25)" do

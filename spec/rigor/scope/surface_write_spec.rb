@@ -53,4 +53,12 @@ RSpec.describe Rigor::Scope::SurfaceWrite do
     expect(described_class.describe(row(target: [:inst, [:fresh, nil]])))
       .to eq("define_method on an instance of a class made at the site, naming a")
   end
+
+  it "describes an evaluator's row as an evaluation" do
+    expect(described_class.describe(row(verb: :class_eval, target: described_class::TOP,
+                                        payload: described_class::EVERY)))
+      .to eq("string evaluation on a receiver no bound reaches (class_eval, or a block passed to it)")
+    expect(described_class.describe(row(verb: :instance_exec, payload: described_class::EVERY)))
+      .to eq("evaluation of a passed block on Page (instance_exec)")
+  end
 end

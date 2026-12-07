@@ -11,9 +11,10 @@ Status: **measurement note.** A one-time record at the survey revisions in `rigo
 
 **Met.** The annotation-free corpora ADR-93 WD4 names (mail, kramdown, haml, liquid), and faraday,
 concurrent-ruby, mangrove and gitlab's `app/models`, produce byte-identical `rigor check` JSON under the current
-default and under a simulated flip, apart from `stats.wall_seconds` and `stats.peak_rss_bytes`. That holds both
-where the `rbs-inline` gem resolves (the flip changes the reader) and where it does not (the flip newly auto-wires
-the plugin, WD5's widened population). No reader contributes a declaration on any of them.
+default and under a simulated flip (`default → flip`), apart from `stats.wall_seconds` and `stats.peak_rss_bytes`.
+On all of them except gitlab `app/models` the same holds where the gem does not resolve (`nogem → nogem-flip`: the
+flip newly auto-wires the plugin, WD5's widened population); gitlab ran `default → flip` only. The reader-facts tool
+finds no contribution from either reader on any of them, gitlab `app/models` included.
 
 The flip does move the three annotated projects, as ADR-141 expects: notices, and on projects without a covering
 `sig/`, failed class builds (below, "Residual finding").
@@ -132,7 +133,9 @@ Catalog.new.size.upcase
 Under `reader: rbs-inline` the last line reports `undefined method 'upcase' for Integer`. Under `reader: builtin`
 it reports `… for 0`, beside the `Item = Data.define(…)` notice and `1 RBS class definition(s) failed to build:
 Catalog. First failure: RBS::NoTypeFoundError on 'Item'`: the declared `Integer` is gone and body inference
-answers instead, and a method whose body does not infer would read `Dynamic[top]`. The gem path never hit this
+answers instead, and a method whose body does not infer would read `Dynamic[top]`. The `Item = Data.define(…)` notice
+currently ends "The file's other annotations are unaffected", which is the opposite of what happens here; the lane
+fixing this finding covers that wording too. The gem path never hit this
 because it synthesizes `Item`. Candidate fixes, for the coordinator: declare an opaque `class Item < Data end` (or
 `< Struct[untyped]`) for a dropped constant, which is true if less precise, or let the missing-type stubbing cover
 virtual buffers. Neither is attempted here.

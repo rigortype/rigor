@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 # The pure parts of `tool/inline_reader_diff.rb` (ADR-141 WD6): reading the synthesizer's return contract, the
-# per-file comparison over rendered RBS, the notice kinds and the summary. The fact normalisation itself is gated by
-# `spec/integration/plugins/rbs_inline_reader_differential_spec.rb`, which shares it; nothing here runs a reader.
+# per-file comparison over rendered RBS and the folds it refuses, the notice kinds and the summary, and one small
+# project run over both readers. The fact normalisation is also gated by
+# `spec/integration/plugins/rbs_inline_reader_differential_spec.rb`, which shares it.
 
 require "fileutils"
 require "spec_helper"
+require "stringio"
 require "tmpdir"
 
 require_relative "../../tool/inline_reader_diff"
@@ -49,6 +51,44 @@ RSpec.describe "tool/inline_reader_diff.rb" do
 
       expect(row[:builtin_new]).to eq([])
       expect(row[:gem_only]).to eq([["A", "def", "size", "() -> Integer", "public", ["pure"]]])
+    end
+
+    # Each fold in `Facts.absent_or_equal?` lets a built-in fact stand for a gem fact with something left out. These are
+    # the facts that differ in the one way each fold must refuse, so they are new, never absent.
+    def builtin_new(gem, builtin)
+      InlineReaderDiff.compare("a.rb", gem: reading("class A\n#{gem}\nend\n"),
+                                       builtin: reading("class A\n#{builtin}\nend\n"))[:builtin_new]
+    end
+
+    it "counts a member that lost a provenance marker the gem wrote as new" do
+      expect(builtin_new("%a{rigor:v1:inferred-return} def size: () -> untyped", "def size: () -> untyped"))
+        .to eq([["A", "def", "size", "() -> untyped", "public", []]])
+    end
+
+    it "counts a skeleton whose gem twin carries a provenance marker the skeleton lacks as new" do
+      expect(builtin_new("%a{rigor:v1:inferred-return} def size: () -> untyped",
+                         "%a{rigor:v1:inferred-signature} def size: () -> untyped"))
+        .to eq([["A", "def", "size", "<skeleton>", "public", ["rigor:v1:inferred-signature"]]])
+    end
+
+    it "counts a skeleton at another visibility than the gem's member as new" do
+      expect(builtin_new("private def size: () -> Integer", "%a{rigor:v1:inferred-signature} def size: () -> untyped"))
+        .to eq([["A", "def", "size", "<skeleton>", "public", ["rigor:v1:inferred-signature"]]])
+    end
+
+    it "counts a member in a `private` section the gem declares public as new" do
+      expect(builtin_new("def size: () -> Integer", "private\ndef size: () -> Integer"))
+        .to eq([["A", "def", "size", "() -> Integer", "private", []]])
+    end
+
+    it "counts a class without the gem's superclass as new, where a module without its self-type is absent" do
+      class_row = InlineReaderDiff.compare("a.rb", gem: reading("class A < B\nend\n"),
+                                                   builtin: reading("class A\nend\n"))
+      module_row = InlineReaderDiff.compare("a.rb", gem: reading("module M : B\nend\n"),
+                                                    builtin: reading("module M\nend\n"))
+
+      expect(class_row[:builtin_new]).to eq([["", "class", "A", "", "public", []]])
+      expect(module_row[:builtin_new]).to eq([])
     end
 
     it "keeps each reader's error, and an unparseable rendering as one" do
@@ -95,10 +135,37 @@ RSpec.describe "tool/inline_reader_diff.rb" do
       ]
 
       expect(InlineReaderDiff.summary(rows, files: 10)).to include(
-        files: 10, gem_contributes: 2, builtin_contributes: 2, builtin_only: 1, gem_only: 1,
+        files: 10, gem_contributes: 2, builtin_contributes: 2, builtin_only_files: 1, gem_only_files: 1,
         files_with_builtin_new_facts: 1, builtin_new_facts: 1, files_with_gem_only_facts: 1, gem_only_facts: 1,
         builtin_notices: { "on line N x" => 2 }, builtin_errors: 1, gem_errors: 0
       )
+    end
+  end
+
+  describe ".project and .print_report" do
+    before do
+      $LOAD_PATH.unshift(InlineReaderDiff::PLUGIN_LIB) unless $LOAD_PATH.include?(InlineReaderDiff::PLUGIN_LIB)
+      require "rigor-rbs-inline"
+    end
+
+    def write(dir, rel, text)
+      File.write(File.join(dir, rel), text)
+    end
+
+    it "keeps a row only for a file a reader contributes or that differs, and prints only rows that differ" do
+      Dir.mktmpdir do |dir|
+        write(dir, "same.rb", "class Same\n  #: () -> Integer\n  def size = 0\nend\n")
+        write(dir, "plain.rb", "class Plain\n  def size = 0\nend\n")
+        write(dir, "dropped.rb", "# @rbs generic T\nclass Dropped\n  #: () -> T\n  def value = nil\nend\n")
+        result = InlineReaderDiff.project(dir)
+        out = StringIO.new
+        InlineReaderDiff.print_report(result, out)
+
+        expect(result[:rows].map { |row| row[:path] }).to eq(%w[dropped.rb same.rb])
+        expect(result[:summary]).to include(files: 3, gem_contributes: 2, builtin_contributes: 1, gem_only_files: 1)
+        expect(out.string).to include("dropped.rb: gem=yes builtin=no")
+        expect(out.string).not_to include("same.rb")
+      end
     end
   end
 

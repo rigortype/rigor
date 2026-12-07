@@ -229,8 +229,8 @@ module InlineReaderDiff
 
   def contribution_counts(rows)
     { gem_contributes: rows.count { |row| row[:gem] }, builtin_contributes: rows.count { |row| row[:builtin] },
-      builtin_only: rows.count { |row| row[:builtin] && !row[:gem] },
-      gem_only: rows.count { |row| row[:gem] && !row[:builtin] } }
+      builtin_only_files: rows.count { |row| row[:builtin] && !row[:gem] },
+      gem_only_files: rows.count { |row| row[:gem] && !row[:builtin] } }
   end
 
   def difference_counts(rows)

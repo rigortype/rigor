@@ -56,8 +56,9 @@ module Rigor
       ATTR_COMPOUND_NODES = [Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode].freeze
       INDEX_WRITE_NODES = [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode,
                            Prism::IndexTargetNode].freeze
-      NOT_ATTR_WRITES = %i[== != <= >= === []=].freeze
-      private_constant :ROOT_WRITE_NODES, :ATTR_COMPOUND_NODES, :INDEX_WRITE_NODES, :NOT_ATTR_WRITES
+      # An attribute writer's name: an identifier and `=`, which leaves out `==`, `<=`, `!=` and `[]=`.
+      ATTR_WRITER_NAME = /\A[A-Za-z_][A-Za-z0-9_]*=\z/
+      private_constant :ROOT_WRITE_NODES, :ATTR_COMPOUND_NODES, :INDEX_WRITE_NODES, :ATTR_WRITER_NAME
 
       # The sources one evaluation of a `begin` body records, in order: `scopes` and `views` are parallel, seeded with
       # the body's entry under a nil view.
@@ -172,7 +173,7 @@ module Rigor
       def call_write(node, root)
         name = node.name
         return [:index, *root] if name == :[]= || MutationWidening::SHAPE_MUTATORS.include?(name)
-        return nil if NOT_ATTR_WRITES.include?(name) || !name.end_with?("=")
+        return nil unless ATTR_WRITER_NAME.match?(name)
 
         [:attr, *root, name.to_s.chomp("=").to_sym]
       end

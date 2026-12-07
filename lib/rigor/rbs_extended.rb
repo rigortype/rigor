@@ -10,6 +10,7 @@ require_relative "effects/label_set"
 require_relative "effects/signature_sources"
 require_relative "rbs_extended/reporter"
 require_relative "rbs_extended/hkt_directives"
+require_relative "rbs_extended/payload_names"
 
 module Rigor
   # Reader for the `RBS::Extended` annotation surface described in `docs/type-specification/rbs-extended.md`.
@@ -183,7 +184,8 @@ module Rigor
           annotation.string,
           name_scope: name_scope,
           reporter: reporter,
-          source_location: annotation.location
+          source_location: annotation.location,
+          class_names: payload_names(method_def, annotation, environment)
         )
         effects << effect if effect
       end
@@ -213,7 +215,7 @@ module Rigor
     /x
     private_constant :PREDICATE_DIRECTIVE_PATTERN
 
-    def parse_predicate_annotation(string, name_scope: nil, reporter: nil, source_location: nil)
+    def parse_predicate_annotation(string, name_scope: nil, reporter: nil, source_location: nil, class_names: nil)
       match = PREDICATE_DIRECTIVE_PATTERN.match(string)
       return nil if match.nil?
 
@@ -225,7 +227,8 @@ module Rigor
         match,
         name_scope: name_scope,
         reporter: reporter,
-        source_location: source_location
+        source_location: source_location,
+        class_names: class_names
       )
       if class_name.nil? && refinement_type.nil?
         record_unresolved(reporter, string, source_location)
@@ -262,7 +265,8 @@ module Rigor
           annotation.string,
           name_scope: name_scope,
           reporter: reporter,
-          source_location: annotation.location
+          source_location: annotation.location,
+          class_names: payload_names(method_def, annotation, environment)
         )
         effects << effect if effect
       end
@@ -293,7 +297,7 @@ module Rigor
     }.freeze
     private_constant :ASSERT_CONDITIONS
 
-    def parse_assert_annotation(string, name_scope: nil, reporter: nil, source_location: nil)
+    def parse_assert_annotation(string, name_scope: nil, reporter: nil, source_location: nil, class_names: nil)
       match = ASSERT_DIRECTIVE_PATTERN.match(string)
       return nil if match.nil?
 
@@ -307,7 +311,8 @@ module Rigor
         match,
         name_scope: name_scope,
         reporter: reporter,
-        source_location: source_location
+        source_location: source_location,
+        class_names: class_names
       )
       if class_name.nil? && refinement_type.nil?
         record_unresolved(reporter, string, source_location)
@@ -342,10 +347,10 @@ module Rigor
     # - Refinement payload unparseable: returns
     #   `[nil, nil, false]` so callers can drop the directive
     #   silently (fail-soft policy).
-    def resolve_directive_rhs(match, name_scope: nil, reporter: nil, source_location: nil)
+    def resolve_directive_rhs(match, name_scope: nil, reporter: nil, source_location: nil, class_names: nil)
       negative = match[:negation].to_s == "~"
       class_capture = match[:class_name]
-      return [class_capture.to_s.sub(/\A::/, ""), nil, negative] if class_capture
+      return [directive_class_name(class_capture, class_names), nil, negative] if class_capture
 
       refinement_capture = match[:refinement]
       return [nil, nil, false] if refinement_capture.nil?
@@ -354,11 +359,26 @@ module Rigor
         refinement_capture,
         name_scope: name_scope,
         reporter: reporter,
-        source_location: source_location
+        source_location: source_location,
+        class_names: class_names
       )
       return [nil, nil, false] if type.nil?
 
       [nil, type, negative]
+    end
+
+    # The class a directive's class-name arm names: read where the member is declared when `class_names` is given
+    # (#3795), so `nil` when it names none there; as written, without its leading `::`, otherwise.
+    def directive_class_name(capture, class_names)
+      class_names ? class_names.resolve(capture.to_s) : capture.to_s.sub(/\A::/, "")
+    end
+
+    # Issue #3795 — the resolver a `rigor:v1:` annotation's class names are read through, where the member carrying
+    # it is declared; `nil` for any other annotation, and without an RBS environment ({PayloadNames.for}).
+    def payload_names(method_def, annotation, environment)
+      return nil unless annotation.string.start_with?(DIRECTIVE_PREFIX)
+
+      PayloadNames.for(method_def, annotation, environment)
     end
 
     def target_fields(target)
@@ -408,7 +428,8 @@ module Rigor
           name_scope: name_scope,
           reporter: reporter,
           source_location: annotation.location,
-          hkt_registry: hkt_registry
+          hkt_registry: hkt_registry,
+          class_names: payload_names(method_def, annotation, environment)
         )
         return type if type
       end
@@ -448,7 +469,8 @@ module Rigor
     /x
     private_constant :APP_PAYLOAD_PATTERN
 
-    def parse_return_type_override(string, name_scope: nil, reporter: nil, source_location: nil, hkt_registry: nil)
+    def parse_return_type_override(string, name_scope: nil, reporter: nil, source_location: nil, hkt_registry: nil,
+                                   class_names: nil)
       match = RETURN_DIRECTIVE_PATTERN.match(string)
       return nil if match.nil?
 
@@ -457,7 +479,8 @@ module Rigor
         name_scope: name_scope,
         reporter: reporter,
         source_location: source_location,
-        hkt_registry: hkt_registry
+        hkt_registry: hkt_registry,
+        class_names: class_names
       )
       return app_type if app_type
 
@@ -465,7 +488,8 @@ module Rigor
         match[:payload],
         name_scope: name_scope,
         reporter: reporter,
-        source_location: source_location
+        source_location: source_location,
+        class_names: class_names
       )
       record_unresolved(reporter, string, source_location) if type.nil?
       type
@@ -477,13 +501,14 @@ module Rigor
     # `Union[nil, true, false, ..., Array[App[json::value, String]], Hash[String, App[json::value, String]]]`)
     # rather than the opaque carrier. When the registry is absent or the URI is unregistered, the carrier with
     # its registry-supplied bound (or `untyped` as a last-resort fallback) is returned as-is.
-    def parse_app_payload(payload, name_scope: nil, reporter: nil, source_location: nil, hkt_registry: nil)
+    def parse_app_payload(payload, name_scope: nil, reporter: nil, source_location: nil, hkt_registry: nil,
+                          class_names: nil)
       match = APP_PAYLOAD_PATTERN.match(payload)
       return nil if match.nil?
 
       uri = match[:uri].to_sym
       arg_classes = match[:args].split(",").map(&:strip)
-      args = arg_classes.map { |name| resolve_app_arg(name, name_scope: name_scope) }
+      args = arg_classes.map { |name| resolve_app_arg(name, name_scope: name_scope, class_names: class_names) }
 
       if args.any?(&:nil?)
         record_unresolved(reporter, "App payload `#{payload}`: unresolved arg class name", source_location)
@@ -500,8 +525,13 @@ module Rigor
       reduced || app
     end
 
-    def resolve_app_arg(class_name, name_scope: nil)
+    def resolve_app_arg(class_name, name_scope: nil, class_names: nil)
       return nil unless /\A(?:::)?(?:[A-Z]\w*)(?:::[A-Z]\w*)*\z/.match?(class_name)
+
+      if class_names
+        resolved = class_names.resolve(class_name)
+        return resolved && Type::Nominal.new(resolved)
+      end
 
       normalized = class_name.sub(/\A::/, "")
       return Type::Nominal.new(normalized) if name_scope.nil?
@@ -548,7 +578,8 @@ module Rigor
           annotation.string,
           name_scope: name_scope,
           reporter: reporter,
-          source_location: annotation.location
+          source_location: annotation.location,
+          class_names: payload_names(method_def, annotation, environment)
         )
       end
     end
@@ -579,7 +610,7 @@ module Rigor
     /x
     private_constant :PARAM_DIRECTIVE_PATTERN
 
-    def parse_param_annotation(string, name_scope: nil, reporter: nil, source_location: nil)
+    def parse_param_annotation(string, name_scope: nil, reporter: nil, source_location: nil, class_names: nil)
       match = PARAM_DIRECTIVE_PATTERN.match(string)
       return nil if match.nil?
 
@@ -587,7 +618,8 @@ module Rigor
         match[:payload],
         name_scope: name_scope,
         reporter: reporter,
-        source_location: source_location
+        source_location: source_location,
+        class_names: class_names
       )
       if type.nil?
         record_unresolved(reporter, string, source_location)

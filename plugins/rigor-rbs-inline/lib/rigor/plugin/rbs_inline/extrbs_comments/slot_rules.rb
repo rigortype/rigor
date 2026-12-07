@@ -91,22 +91,15 @@ module Rigor
             end
           end
 
-          # A payload only the engine can resolve attaches as the annotation, unless it names a class by a relative
-          # name: the annotation would resolve it from the top level, not where the member is declared (#3795).
-          def apply_unknown(item, classified)
-            if classified.rbs && @names.relative_class?(classified.rbs)
-              return slot_notice(item, "names a class by a relative name in a type Rigor can only attach as an " \
-                                       "annotation, which would resolve it from the top level (#3795); write it " \
-                                       "fully qualified (`::A::B`)")
-            end
-
+          # A payload only the engine can resolve attaches as the annotation. The engine reads its class names where
+          # the member is declared, as RBS reads the `@rbs` line's (#3795).
+          def apply_unknown(item, _classified)
             annotate(item) || unrepresentable(item)
           end
 
           # A plain type is declared as the `@rbs` line it spells, so RBS resolves its names. Beside an `@rbs` / `#:`
           # that states the same slot it is not read, by either route: the neighbour binds. Until ADR-112 WD5's
-          # consistency check (#1075) compares the two, Rigor cannot tell which is right, and attaching it as the
-          # annotation would resolve its names from the top level (#3795).
+          # consistency check (#1075) compares the two, Rigor cannot tell which is right.
           def apply_plain(item, classified)
             return slot_notice(item, beside_neighbour_reason(item.key)) if declared?(item.key)
 

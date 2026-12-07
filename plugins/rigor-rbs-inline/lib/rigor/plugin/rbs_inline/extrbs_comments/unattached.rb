@@ -7,6 +7,11 @@ module Rigor
         # The notices for `@extrbs` lines no declaration's comment block holds, each saying why: the block carries
         # `@rbs skip`, it sits above a top-level `def` (rbs-inline declares neither), or above nothing at all.
         class Unattached
+          SKIP_REASON = "is in a comment block with `@rbs skip`, so the method is not declared and nothing reads it"
+          TOP_LEVEL_REASON = "is above a top-level `def`, which rbs-inline declares nothing for, so nothing reads it; " \
+                             "define the method in a `class` or `module`"
+          STRAY_REASON = "is not in the comment block of a method definition, so nothing reads it"
+
           def initialize(prism_result, read)
             @prism_result = prism_result
             @read = read
@@ -30,12 +35,11 @@ module Rigor
 
           def reason(block)
             if block&.each_annotation&.any?(::RBS::Inline::AST::Annotations::Skip)
-              "is in a comment block with `@rbs skip`, so the method is not declared and nothing reads it"
+              SKIP_REASON
             elsif block && top_level_def_lines.include?(block.line_range.last + 1)
-              "is above a top-level `def`, which rbs-inline declares nothing for, so nothing reads it; define the " \
-                "method in a `class` or `module`"
+              TOP_LEVEL_REASON
             else
-              "is not in the comment block of a method definition, so nothing reads it"
+              STRAY_REASON
             end
           end
 

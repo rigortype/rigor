@@ -4,6 +4,7 @@ require "prism"
 require "stringio"
 require_relative "builtin_reader/scope_index"
 require_relative "builtin_reader/converter"
+require_relative "builtin_reader/extrbs_lines"
 
 module Rigor
   module Plugin
@@ -47,9 +48,6 @@ module Rigor
             [/\A#:.*\s--(?:\s|\z)/, "a `#: … -- comment` note"]
           ].map(&:freeze).freeze
 
-          # The `@extrbs` tag ({ExtrbsComments::TAG}) in its normative one-space spelling.
-          EXTRBS_LINE = /\A# @extrbs(?=\s|\z)/
-
           def initialize(require_magic_comment:)
             @require_magic_comment = require_magic_comment
             freeze
@@ -81,14 +79,16 @@ module Rigor
 
           def synthesize(path, source, prism)
             parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)
-            converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments)
+            extrbs = ExtrbsLines.new(prism, parsed.declarations)
+            converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments, extrbs)
             declarations = converter.call
             diagnostic_notices = diagnostic_notices(parsed.diagnostics, prism.comments)
-            extrbs = extrbs_present?(prism)
-            return nil unless @require_magic_comment || converter.annotated? || diagnostic_notices.any? || extrbs
+            # ADR-112's `@extrbs` lines opt a file in (ADR-93 WD1), by the gem reader's ruling ({ExtrbsLines#present?}).
+            opted_in = @require_magic_comment || converter.annotated? || diagnostic_notices.any? || extrbs.present?
+            return nil unless opted_in
 
             rendered = render(declarations)
-            notices = (diagnostic_notices + converter.notices + (extrbs ? [extrbs_notice] : [])).uniq
+            notices = (diagnostic_notices + converter.notices + extrbs.notices).uniq
             return (notices.empty? ? nil : [:ok, "", notices]) if rendered.strip.empty?
 
             notices.empty? ? rendered : [:ok, rendered, notices]
@@ -137,20 +137,6 @@ module Rigor
                 "reader (#{message}) and was DROPPED. Fix the annotation, or set `reader: rbs-inline` in the " \
                 "rbs-inline plugin's config if it is grammar only the gem reads."
             end
-          end
-
-          # ADR-112's `@extrbs` lines opt a file in (ADR-93 WD1). The built-in reader does not read them yet, so it says
-          # so rather than half-read them. Without the gem, {ExtrbsComments.present?} cannot parse the line, and any
-          # normative `# @extrbs` line counts.
-          def extrbs_present?(prism)
-            return ExtrbsComments.present?(prism) if RBS_INLINE_AVAILABLE
-
-            prism.comments.any? { |comment| EXTRBS_LINE.match?(comment.location.slice) }
-          end
-
-          def extrbs_notice
-            "the file's `# @extrbs` lines were not read: the built-in inline-RBS reader does not read `@extrbs` yet. " \
-              "Set `reader: rbs-inline` in the rbs-inline plugin's config to honour them."
           end
         end
       end

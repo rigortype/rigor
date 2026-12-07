@@ -1,0 +1,3 @@
+- **[rbs-inline]** `reader: builtin` now reads `# @extrbs` lines with the same rulings as the `rbs-inline` gem reader, instead of dropping them with a notice. ([#3805](https://github.com/rigortype/rigor/pull/3805))
+  - A line either reader cannot attach is reported as `source-rbs-annotation-not-honoured` and declares nothing.
+  - Beside an endless `def`'s trailing `#: T`, which the built-in reader does not read, an `@extrbs` return refinement is attached and no return is declared.

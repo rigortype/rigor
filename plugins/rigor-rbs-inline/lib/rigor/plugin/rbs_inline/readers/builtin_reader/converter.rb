@@ -38,15 +38,19 @@ module Rigor
             class UnknownNode < ::StandardError; end
 
             DATA_LIKE_CONSTRUCTORS = { Data: :define, Struct: :new }.freeze
-            private_constant :DATA_LIKE_CONSTRUCTORS
+            DECLARE_IN_RBS = "Declare it where it belongs in an `.rbs` file"
+            private_constant :DATA_LIKE_CONSTRUCTORS, :DECLARE_IN_RBS
 
             # @param parsed — the `RBS::InlineParser::Result`.
             # @param scope_index — the {ScopeIndex} of the same Prism tree.
             # @param comments — the file's `Prism::Comment`s.
-            def initialize(parsed, scope_index, comments)
+            # @param extrbs — the file's {ExtrbsLines}.
+            def initialize(parsed, scope_index, comments, extrbs)
               @parsed = parsed
               @index = scope_index
               @comments = comments
+              @extrbs = extrbs
+              @nesting = []
               @notices = []
               @annotated = false
             end
@@ -94,7 +98,7 @@ module Rigor
               end
               [::RBS::AST::Declarations::Class.new(
                 name: declaration.class_name, type_params: [], super_class: super_class,
-                members: members(declaration), annotations: [], location: nil, comment: nil
+                members: nested_members(declaration), annotations: [], location: nil, comment: nil
               )]
             end
 
@@ -107,7 +111,7 @@ module Rigor
               end
               [::RBS::AST::Declarations::Module.new(
                 name: declaration.module_name, type_params: [], self_types: self_types,
-                members: members(declaration), annotations: [], location: nil, comment: nil
+                members: nested_members(declaration), annotations: [], location: nil, comment: nil
               )]
             end
 
@@ -146,6 +150,14 @@ module Rigor
                          annotations: [])]
             end
 
+            # {#members} with the declaration's absolute name pushed, for the names an `@extrbs` payload resolves.
+            def nested_members(declaration)
+              @nesting.push(ExtrbsComments.declaration_name(declaration, @nesting))
+              members(declaration)
+            ensure
+              @nesting.pop
+            end
+
             def members(declaration)
               declaration.members.flat_map do |member|
                 case member
@@ -162,13 +174,17 @@ module Rigor
 
             def def_member(member)
               node = member.node
-              endless_trailing_assertion(node)
+              trailing = endless_trailing_assertion?(node)
               written = !member.method_type.empty?
               @annotated ||= written
-              kind = def_kind(member, written)
+              tagged = @extrbs.tagged(member).any?
+              # An `@extrbs` line on a member guard 1 drops is an annotation dropped with it, and says so.
+              kind = def_kind(member, written || tagged)
               return [] if kind.nil?
 
-              annotations, overloads = provenance(member)
+              extrbs = tagged ? @extrbs.apply(member, @nesting.dup, neighbour_return: trailing) : nil
+              annotations, overloads = provenance(member, extrbs&.method_type || member.method_type)
+              annotations += extrbs.annotations if extrbs
               visibility = @index.visibility(node)
               [::RBS::AST::Members::MethodDefinition.new(
                 name: member.name, kind: kind, overloads: overloads,
@@ -210,25 +226,27 @@ module Rigor
             #   written, and inferred-signature too when no parameter type was either (a block type alone does not
             #   count, as on the gem path).
             # - A method type (`#: () -> T`, `# @rbs () -> T`): neither; a written `untyped` is a contract.
-            def provenance(member)
-              annotations = member.method_type.type_annotations
+            #
+            # `method_type` is the member's, or the one its `@extrbs` lines declared slots in ({ExtrbsLines}).
+            def provenance(member, method_type)
+              annotations = method_type.type_annotations
               case annotations
               when nil
-                [[Synthesizer::INFERRED_RETURN_ANNOTATION, Synthesizer::INFERRED_SIGNATURE_ANNOTATION], member.overloads]
+                [[Synthesizer::INFERRED_RETURN_ANNOTATION, Synthesizer::INFERRED_SIGNATURE_ANNOTATION], method_type.overloads]
               when ruby_ast::Members::MethodTypeAnnotation::DocStyle
-                doc_style_provenance(member, annotations)
+                doc_style_provenance(member, method_type, annotations)
               else
-                hoist_overload_annotations(member.overloads)
+                hoist_overload_annotations(method_type.overloads)
               end
             end
 
-            def doc_style_provenance(member, doc)
+            def doc_style_provenance(member, method_type, doc)
               markers = []
               if doc.return_type_annotation.nil?
                 markers << Synthesizer::INFERRED_RETURN_ANNOTATION
                 markers << Synthesizer::INFERRED_SIGNATURE_ANNOTATION if parameters_defaulted?(doc)
               end
-              overloads = member.overloads
+              overloads = method_type.overloads
               overloads = overloads.map { |overload| untyped_parameters(overload) } if unrepresentable?(member.node)
               [markers, overloads]
             end
@@ -268,22 +286,23 @@ module Rigor
               )
             end
 
-            # Guard 4.
-            def endless_trailing_assertion(node)
-              return unless node.end_keyword_loc.nil? && node.equal_loc
+            # Guard 4: reports an unread trailing `#:`. True when it did, which then states the return for an `@extrbs` line beside it.
+            def endless_trailing_assertion?(node)
+              return false unless node.end_keyword_loc.nil? && node.equal_loc
 
               comment = @comments.find do |candidate|
                 location = candidate.location
                 location.start_line == node.location.end_line && location.start_offset >= node.location.end_offset
               end
               text = comment&.location&.slice.to_s
-              return unless text.start_with?("#:") && !GemReader::RDOC_DIRECTIVE_COMMENT.match?(text)
+              return false unless text.start_with?("#:") && !GemReader::RDOC_DIRECTIVE_COMMENT.match?(text)
 
               @annotated = true
               @notices << "the trailing `#{text.strip}` on line #{node.location.end_line} annotates an endless `def`, " \
                           "which the built-in inline-RBS reader does not read, so `#{node.name}` was declared without " \
                           "it. Write the type above the `def` (`#: () -> T`), or set `reader: rbs-inline` in the " \
                           "rbs-inline plugin's config."
+              true
             end
 
             def mixin_member(member)
@@ -360,16 +379,18 @@ module Rigor
               []
             end
 
+            # `def self.x` is the way out of `class << self` only. Out of `class << obj`, a nested singleton class or a
+            # rebinding block inside one, the member is not the class's own singleton method, so `.rbs` is.
             def drop_notice(node, spelling)
               @annotated = true
               where, move = case @index.context(node)
                             when :self then ["`class << self`", "Move it out of the singleton class (`def self.x`)"]
                             when :rebound
                               ["a block that runs with another `self` (`instance_eval`, `class_eval` on a receiver, " \
-                               "`class_methods`, `refine`, `Class.new`, …)", "Declare it where it belongs in an `.rbs` file"]
+                               "`class_methods`, `refine`, `Class.new`, …)", DECLARE_IN_RBS]
                             else
                               ["a `class << <expression>` body or a block that runs with another `self` inside a " \
-                               "singleton class", "Move it out of the singleton class (`def self.x`)"]
+                               "singleton class", DECLARE_IN_RBS]
                             end
               @notices << "`#{spelling}` on line #{node.location.start_line} stands inside #{where}, which the built-in " \
                           "inline-RBS reader cannot attribute to the right receiver, so its annotation was not read. " \

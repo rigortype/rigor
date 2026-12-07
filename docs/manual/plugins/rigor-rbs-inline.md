@@ -332,6 +332,11 @@ indented further than its tag, so the second line above belongs to the
 `@rbs return:` annotation and would otherwise vanish. Write it as
 `# @extrbs …`, first in the block.
 
+Both readers (see [`reader`](#configuration)) read `@extrbs` lines with the
+same rulings. The built-in parser reads the absorbed line above as part of the
+`@rbs return:` type, which then fails to parse, so under `reader: builtin` that
+`@rbs` line is reported as dropped too.
+
 ## Configuration
 
 ```yaml
@@ -359,7 +364,8 @@ plugins:
     an `# @rbs @ivar: T` outside the class body.
   - A file that uses `@rbs generic`, `@rbs!` or `@rbs inherits` is not read at all, because a type parameter,
     declaration or superclass left out would break or misstate the whole class.
-  - `@extrbs` lines are not read yet.
+  - Beside a trailing `#: T` on an endless `def`, which it does not read (below), an `@extrbs` line for the
+    return is read as standing beside a neighbour: a refinement is attached, and no return is declared.
   - Inside `class << self`, a `def` and an `attr_*` are declared on the class; an `include`, a constant, a
     nested class or a `def self.x` there, and anything inside `class << obj`, is dropped.
   - A `def`, an `attr_*` or a mixin inside a block that runs with another `self` (`instance_eval`,

@@ -144,6 +144,38 @@ An inexact `Data.define` / `Struct.new` (`Data.define(*FIELDS)`), a generic or u
 stood-down file, and a name declared only inside `@rbs!` are still undeclared, and still fail the class that names
 them.
 
+## Addendum 2026-12-07: re-run on the flipped build (WD7)
+
+Engine at `origin/master` bc4bf1099 plus the WD7 branch (`@builtin_default = true`, the run-level warning and
+info line, `@rbs use` stand-down, the reader in the cache key); rbs 4.2.0, rbs-inline 0.14.0. Same clones and
+method as above, four arms each: `preflip` (a preload sets `@builtin_default` back to false), `flip` (the build as
+committed), and `nogem-preflip` / `nogem-flip` (the same with `InlineRbsReader.gem_available?` stubbed to false).
+Each run's `at_exit` line confirmed the arm: `preflip` resolved `:gem`, `flip` and `nogem-flip` `:builtin`,
+`nogem-preflip` none with `reader_available?` false.
+
+**The precondition still holds.** mail, kramdown, haml, liquid, faraday, concurrent-ruby, mangrove and gitlab
+`app/models` produce byte-identical normalised JSON on `preflip → flip` and on `nogem-preflip → nogem-flip`, and
+all four arms of each are identical to one another (diagnostics 31, 7, 4, 45, 3, 21, 2, 655; no notice). gitlab
+`app/models` now has the gem-unavailable pair too. `tool/inline_reader_diff.rb` finds no contribution from either
+reader on any of the eight.
+
+| Project | Non-notice, `preflip → flip` | File notices | Info line | Failed class builds | `nogem-flip` = `flip` |
+| --- | --- | --- | --- | --- | --- |
+| herb (with `sig/`) | 10 → 10, identical | 9 → 13 | 1: 4 files, `@rbs!` 3, `@rbs inherits` 1 | none → none | yes |
+| conference-app | 786 → 786, identical | 0 → 51 | 1: 25 files, `@ivar` outside the body 33 (11 files), `@rbs!` 12, `module-self` 6 | none → none | yes |
+| sponsor-app | 728 → 728, identical | 6 → 30 | none (no gem-only grammar) | 16 → 16 | yes |
+
+- The flip no longer costs sponsor-app the 4 rows and 2 class builds above: #3810 declares the `Data.define`
+  classes and the stood-down skeletons. herb without `sig/` was not re-run. sponsor-app's notices are all
+  syntax-error and unused-annotation notices, which the info line does not count.
+- `nogem-preflip → nogem-flip` remains "no plugin" against the built-in reader: herb 11 → 10, conference-app
+  787 → 786, sponsor-app 620 → 728 non-notice rows with 23 → 16 failed builds.
+- The info line prints in `nogem-flip` too: that arm stubs only the auto-wire gate, and the plugin still loaded
+  the gem from the bundle, which is the condition the line checks.
+- Reader facts: herb 145 gem / 140 built-in contributing files, 13 built-in-new facts (4 files); conference-app
+  106 / 102, 11 (6 files); sponsor-app 105 / 105, none. The built-in-new counts equal the table above, the
+  `private_class_method` and `class << self` writer gem defects; no wrong fact on the built-in side.
+
 ## Not measured
 
 - An rbs older than 4.1, or the CI rbs-compat matrix. Every arm ran rbs 4.2.0.

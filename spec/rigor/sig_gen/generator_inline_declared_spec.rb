@@ -475,7 +475,7 @@ RSpec.describe Rigor::SigGen::Generator do
       )
     end
 
-    it "matches a sig/ declaration of the imported class, and not one of the top-level class" do
+    def write_sig
       write_fixture("sig/book.rbs", <<~RBS)
         module Ledger
           class Entry
@@ -491,11 +491,22 @@ RSpec.describe Rigor::SigGen::Generator do
           attr_reader last: Entry?
         end
       RBS
+    end
+
+    it "matches a sig/ declaration of the imported class, and not one of the top-level class" do
+      write_sig
       candidates = run_generator(write_fixture("lib/book.rb", source), sig: true)
 
       expect(%i[first lines].map { |name| find(candidates, name).classification })
         .to all(eq(Rigor::SigGen::Classification::EQUIVALENT))
       expect(find(candidates, :last).skip_reason).to eq(:inline_differs)
+    end
+
+    it "replaces an attr_* declaration with the absolute name under --overwrite" do
+      write_sig
+      candidates = run_generator(write_fixture("lib/book.rb", source), sig: true, overwrite: true)
+
+      expect(find(candidates, :last).rbs).to eq("attr_reader last: ::Ledger::Entry?")
     end
   end
 

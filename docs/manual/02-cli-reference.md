@@ -1553,6 +1553,14 @@ Runs a scoped analysis and audits:
   `BUNDLE_PATH`, then an in-tree `vendor/bundle`, then the global
   Bundler config. A warning, not a failure: the default layout is
   correct, and most gems ship no `sig/`.
+- **Surface writes** — one `[PASS]` line per site in the analysed
+  files that may define, remove or change the visibility of a method
+  whose name no literal fixes, on a receiver nothing in the file
+  bounds (`def install(t, n) = t.define_method(n) { }`), with its
+  `path:line` (id `unbounded_surface_write`,
+  [ADR-137](../adr/137-surface-writes.md) WD6). It is informational:
+  nothing acts on such a site yet, it never fails the run, and a
+  project with none prints no line.
 
 Text output prints `[PASS]`, `[FAIL]`, or `[WARN]` per check plus a
 routed hint (e.g. "Run `rigor baseline regenerate`"). JSON output

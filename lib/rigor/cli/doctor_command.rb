@@ -13,6 +13,7 @@ require_relative "../plugin/loader"
 require_relative "../plugin/services"
 require_relative "../plugin_gap_advisory"
 require_relative "../reflection"
+require_relative "../scope/surface_write"
 require_relative "../type/combinator"
 require_relative "check_invocation"
 require_relative "command"
@@ -40,9 +41,10 @@ module Rigor
       CHECK_GEMFILE = "gemfile_install"
       CHECK_PLUGIN_SKEW = "plugin_skew"
       CHECK_BUNDLE_LAYOUT = "bundle_layout"
+      CHECK_SURFACE_WRITES = "unbounded_surface_write"
 
       # @return CLI exit status.
-      def run
+      def run # rubocop:disable Metrics/AbcSize -- one statement per check
         options = parse_options
         configuration = Configuration.load(options.fetch(:config))
         findings = []
@@ -53,10 +55,11 @@ module Rigor
         # 2. Run a scoped analysis to gather stats + diagnostics for the
         #    deeper checks, through the shared check-invocation entry point (#148).
         #    `READ_ONLY_OPTIONS` is no-cache so the probe doesn't churn disk.
-        result = CheckInvocation.run(
+        invocation = CheckInvocation.run(
           configuration: configuration,
           options: CheckInvocation::READ_ONLY_OPTIONS
-        ).result
+        )
+        result = invocation.result
 
         # 3. RBS environment check.
         findings.concat(check_rbs_environment(result))
@@ -79,6 +82,9 @@ module Rigor
 
         # 9. The project's gems are installed somewhere Rigor cannot see (ADR-25 carry-over).
         findings.concat(check_bundle_layout(configuration))
+
+        # 10. The surface writes no bound reaches, with names no literal fixes (ADR-137 WD6), listed for information.
+        findings.concat(check_surface_writes(invocation.runner))
 
         report(findings, options.fetch(:format))
         findings.any? { |f| f[:status] == :fail } ? 1 : 0
@@ -412,6 +418,21 @@ module Rigor
         false
       rescue StandardError
         false
+      end
+
+      # ADR-137 WD6 (#3774 slice S1) — one informational finding per `Top × Every` surface write: a site that may
+      # define, remove or change the visibility of a method no literal names, on a receiver no bound reaches (`def
+      # install(t, n) = t.define_method(n) { }`). Nothing acts on such a row yet, so the finding passes and carries no
+      # hint; a project with none prints nothing.
+      def check_surface_writes(runner)
+        root = "#{File.realpath(Dir.pwd)}/"
+        (runner.surface_writes || {}).sort.flat_map do |path, rows|
+          shown = File.exist?(path) ? File.realpath(path).delete_prefix(root) : path
+          rows.select { |row| Scope::SurfaceWrite.unbounded?(row) }.map do |row|
+            { check: CHECK_SURFACE_WRITES, status: :pass, hint: nil,
+              message: "#{shown}:#{Scope::SurfaceWrite.line(row)} — #{Scope::SurfaceWrite.describe(row)}" }
+          end
+        end
       end
 
       # ------------------------------------------------------------------

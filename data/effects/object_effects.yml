@@ -63,6 +63,7 @@ ancestry:
   Set: [Set, Enumerable, Object, Kernel, BasicObject]
   String: [String, Comparable, Object, Kernel, BasicObject]
   Enumerator: [Enumerator, Enumerable, Object, Kernel, BasicObject]
+  "Enumerator::Lazy": ["Enumerator::Lazy", Enumerator, Enumerable, Object, Kernel, BasicObject]
   Integer: [Integer, Numeric, Comparable, Object, Kernel, BasicObject]
   Range: [Range, Enumerable, Object, Kernel, BasicObject]
   IO: [IO, Enumerable, Object, Kernel, BasicObject]
@@ -410,6 +411,40 @@ rows:
     each: { receiver: [reads], result: [value, part, self], block: immediate, samples: [oracle] }
     each_with_index: { receiver: [reads], result: [part, holds_self], block: immediate, samples: [oracle] }
     with_index: { receiver: [reads], result: [part, holds_self], block: immediate, samples: [oracle] }
+  # Every method Enumerator::Lazy defines itself has a row here, so that no row of the eager method it replaces
+  # (Enumerable's, Enumerator's) answers for a lazy receiver through the ancestry. A chaining method keeps its block in
+  # the lazy enumerator it answers and runs it when that is forced (#3752); the rows claim nothing else.
+  "Enumerator::Lazy":
+    chunk: { block: deferred }
+    chunk_while: { block: deferred }
+    collect: { block: deferred }
+    collect_concat: { block: deferred }
+    compact: { why: "Takes no block that runs its elements; no facet is claimed." }
+    drop: { why: "Takes no block that runs its elements; no facet is claimed." }
+    drop_while: { block: deferred }
+    each_with_index: { block: immediate, samples: [oracle] }
+    eager: { why: "Takes no block that runs its elements; no facet is claimed." }
+    enum_for: { why: "Takes no block that runs its elements; no facet is claimed." }
+    filter: { block: deferred }
+    filter_map: { block: deferred }
+    find_all: { block: deferred }
+    flat_map: { block: deferred }
+    force: { why: "Takes no block that runs its elements; no facet is claimed." }
+    grep: { block: deferred }
+    grep_v: { block: deferred }
+    lazy: { why: "Takes no block that runs its elements; no facet is claimed." }
+    map: { block: deferred }
+    reject: { block: deferred }
+    select: { block: deferred }
+    slice_after: { block: deferred }
+    slice_before: { block: deferred }
+    slice_when: { block: deferred }
+    take: { why: "Takes no block that runs its elements; no facet is claimed." }
+    take_while: { block: deferred }
+    to_enum: { why: "Takes no block that runs its elements; no facet is claimed." }
+    uniq: { block: deferred }
+    with_index: { block: deferred }
+    zip: { block: immediate, samples: [oracle] }
   Kernel:
     Array: { receiver: [reads], result: [arg0, fresh, fresh_parts], samples: [hand], why: "Kernel#Array: the argument when it is an Array already (Array(a).equal?(a)), else a new one." }
     Hash: { receiver: [reads], result: [arg0, fresh, fresh_parts], samples: [hand], why: "Kernel#Hash: the argument when it is a Hash already, else a new one." }
@@ -882,6 +917,15 @@ projections:
     shape: array
     of: [Array, Hash, Set]
     names: [each, reverse_each, map, collect, flat_map, collect_concat, select, filter, reject, filter_map, find, detect, find_index, find_all, any?, all?, none?, one?, count, sum, inject, reduce, each_with_index, each_with_object, min_by, max_by, sort_by, minmax_by, partition, group_by, take_while, drop_while, zip]
+    where: { block: [immediate] }
+  lazy_non_escaping:
+    constant: Rigor::Inference::ClosureEscapeAnalyzer::LAZY_NON_ESCAPING
+    why: >-
+      The calls on a lazy enumerator that run their block from inside the call: enumerable_non_escaping less the
+      methods Enumerator::Lazy redefines to chain, whose block runs when the result is forced (#3752).
+    shape: array
+    of: ["Enumerator::Lazy"]
+    names: [each, reverse_each, find, detect, find_index, any?, all?, none?, one?, count, sum, inject, reduce, each_with_index, each_with_object, min_by, max_by, sort_by, minmax_by, partition, group_by, zip]
     where: { block: [immediate] }
   array_non_escaping:
     constant: Rigor::Inference::ClosureEscapeAnalyzer::ARRAY_EXTRA

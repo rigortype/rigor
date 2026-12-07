@@ -24,11 +24,8 @@ RSpec.describe "the non-escaping catalogue against the interpreter (ADR-138 G3)"
     expect(oracle::SAMPLES.keys).to match_array(analyzer::NON_ESCAPING.keys + analyzer::MIXIN_NON_ESCAPING.keys)
   end
 
-  # #3752: the Enumerator::Lazy entry reads ENUMERABLE_NON_ESCAPING whole, so the methods a lazy enumerator chains
-  # are rows the interpreter refutes. The fix empties this.
   it "finds no row whose block ran after the call returned, or that kept it" do
-    chaining = %w[collect collect_concat drop_while filter filter_map find_all flat_map map reject select take_while]
-    expect(answers.slice(:deferred, :kept)).to eq({ deferred: chaining.map { |name| "Enumerator::Lazy##{name}" } })
+    expect(answers.slice(:deferred, :kept)).to eq({})
   end
 
   # A row no sample ran proves nothing. The rows left uncalled take no block, and each is still a row.

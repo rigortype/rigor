@@ -36,7 +36,7 @@
 # receiver (`return unless @io; other.poke(self); @io`) stays narrowed by design, and a union restore there measured
 # as false positives; threads, signals and hooks are not read. #3124 is a slot and belongs to 135-M0's rows.
 harness: run-point-matrix
-required_sources: [3755, 3752, 3759, 1282, 3779]
+required_sources: [3755, 3759, 1282, 3779]
 classes: [local-content, ivar-content, global-binding, constant-binding, ivar-binding, captured-binding,
   captured-content, block-timing]
 preludes:
@@ -1128,8 +1128,8 @@ rows:
     from: [3752]
     class: block-timing
     route: "the block of Enumerator::Lazy#map, forced after a later write"
-    state: stale(#3752)
-    fires: ["flow.always-truthy-condition@7"]
+    state: withheld(escaping-closure-floor)
+    dumps: ["Dynamic[top]"]
     program: |
       def probe
         armed = false
@@ -1137,6 +1137,7 @@ rows:
         e = [1, 2, 3].lazy.map { |_l| hit = armed; 1 }
         armed = true
         e.to_a
+        dump_type(hit)
         hit ? :yes : :no
       end
       p probe
@@ -1144,8 +1145,8 @@ rows:
     from: [3752]
     class: block-timing
     route: "the block of Enumerator::Lazy#select, forced after a later write"
-    state: stale(#3752)
-    fires: ["flow.always-truthy-condition@7"]
+    state: withheld(escaping-closure-floor)
+    dumps: ["Dynamic[top]"]
     program: |
       def probe
         armed = false
@@ -1153,6 +1154,7 @@ rows:
         e = [1, 2, 3].lazy.select { |_l| hit = armed; true }
         armed = true
         e.to_a
+        dump_type(hit)
         hit ? :yes : :no
       end
       p probe

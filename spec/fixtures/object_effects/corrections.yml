@@ -70,3 +70,9 @@ Rigor::Inference::ClosureEscapeAnalyzer::ENUMERABLE_NON_ESCAPING:
   - issue: 1311
     removed: [":chunk", ":chunk_while", ":slice_when", ":slice_before", ":slice_after"]
     why: Each answers an Enumerator that holds its block and runs it only when consumed, after the call returns.
+Rigor::Inference::ClosureEscapeAnalyzer::LAZY_NON_ESCAPING:
+  - issue: 3752
+    new: { array: [":each", ":reverse_each", ":find", ":detect", ":find_index", ":any?", ":all?", ":none?", ":one?", ":count", ":sum", ":inject", ":reduce", ":each_with_index", ":each_with_object", ":min_by", ":max_by", ":sort_by", ":minmax_by", ":partition", ":group_by", ":zip"] }
+    why: >-
+      The Enumerator::Lazy entry of the non-escaping catalogue, which read ENUMERABLE_NON_ESCAPING whole: the eleven
+      methods a lazy enumerator chains (map, select, ...) run their block when the result is forced, not in the call.

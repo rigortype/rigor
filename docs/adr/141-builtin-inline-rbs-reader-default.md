@@ -30,10 +30,10 @@ The cost of following that position is in WD11 and unchanged on rbs 4.2.0: the b
 
 **WD3 — Guards: no wrong fact reaches the environment.** The converter indexes each node's enclosing scope with Prism, and applies:
 1. `class << self`: the built-in has no singleton-class visitor, so everything inside is attributed to the enclosing class. A `def` is flipped to a singleton member, an `attr_*` to a singleton attribute; `include`, constants, nested classes, `def self.x` and `class << obj` are dropped, with a notice when an annotation was attached. Dropping the `def` instead loses its declared return. The guard stands down by itself if upstream starts emitting `:singleton`, and an unknown declaration class fails the file closed (ADR-32 WD6).
-2. A constant with no annotation is never emitted as `untyped`. Upstream types `X = Data.define(...)` as `X: untyped`, which blocks stubbing `X` as a type name.
+2. A constant with no annotation is never emitted as `untyped`. Upstream types `X = Data.define(...)` as `X: untyped`, which blocks stubbing `X` as a type name. (Amended 2026-12-07, [§ Amendment 2026-12-07](#amendment-2026-12-07--a-dropped-name-is-still-declared): `Data.define` / `Struct.new` is declared as the gem declares it.)
 3. A doc-style parameter list upstream cannot represent (`def m((a, b), c)`, `def m(...)`) renders `(?) -> R`, never a wrong arity.
 4. A trailing `#: T` on an endless `def` is silently unread upstream, so it gets a notice.
-5. A file using `@rbs generic` or `@rbs!` is stood down whole: a leaked type parameter or alias name fails class builds.
+5. A file using `@rbs generic` or `@rbs!` is stood down whole: a leaked type parameter or alias name fails class builds. (Amended 2026-12-07, [§ Amendment 2026-12-07](#amendment-2026-12-07--a-dropped-name-is-still-declared): its classes and modules are still declared, without members.)
 6. Visibility: upstream declares a `private` section, `private def` and `private :name` as public, silently, and a bare `module_function` leaks into later classes. The converter copies visibility from the Prism scope index onto the member, and a form it cannot resolve gets a notice rather than a public member.
 
 **WD4 — What the gem path provided, rebuilt.** Provenance (defaulted versus written `untyped`) is read off the AST instead of through `default_type`, and a bare `def` renders `(?) -> untyped` with both `rigor:v1:inferred-*` annotations. The presence gate (ADR-93 WD1) contributes a file when any member carries an annotation, any non-RDoc diagnostic exists, or `@extrbs` is present. An RDoc directive is any `#:<word>:` comment, by the shape ADR-32's `RDOC_DIRECTIVE_COMMENT` matches (`#:nodoc:`, `#:stopdoc:`, `#:yields:`, `#:call-seq:`, ...), not a name list. `# rbs_inline: enabled/disabled` is two regexes copied from the gem. RDoc directives (`#:nodoc:`) need no source rewrite, because the built-in rejects them and leaves the method untyped; only their diagnostics are filtered out of the notices and the gate.
@@ -60,6 +60,16 @@ The cost of following that position is in WD11 and unchanged on rbs 4.2.0: the b
 - On three survey projects with annotations, a prototype showed no new error or warning against the gem reader. The costs it showed are false negatives, failed class builds where WD3 guard 2 or 5 was missing, and notice volume.
 - The reader depends on `RBS::InlineParser`, which upstream still labels experimental, so WD3's fail-closed rule is load-bearing.
 - #3796 (post-required parameters dropped) does not reproduce on the built-in reader. The destructure and `(...)` cases are its sibling (WD3 guard 3).
+
+## Amendment 2026-12-07 — a dropped name is still declared
+
+Guards 2 and 5 dropped names that an annotation elsewhere could use, and an annotation naming an undeclared type fails `RBS::DefinitionBuilder` for its whole class (`NoTypeFoundError`), losing every annotation in it. The survey before WD7 ([`20261207-inline-reader-flip-survey.md`](../notes/20261207-inline-reader-flip-survey.md)) measured this as the flip's largest cost. Both guards now declare the name ([#3810](https://github.com/rigortype/rigor/pull/3810)):
+
+- **Guard 2.** `X = Data.define(...)` and `X = Struct.new(...)` are declared as the class the `rbs-inline` gem synthesizes (`Readers::BuiltinReader::DataLike`): a reader or accessor per literal-symbol member, typed by a `#: T` on its line, and `new`. Both readers then declare the same facts (a WD6 `equal` row). Any other untyped constant is still not declared.
+- **Guard 5.** A stood-down file declares a skeleton: its classes and modules and its `Data.define` / `Struct.new` classes, with no member, constant, alias or self-type its annotations write. An `@rbs generic` class is declared without type parameters.
+- **`@rbs inherits` in a stood-down file.** The class keeps the tag's superclass, with its type arguments, only when the tag names the class the code names; otherwise the class is left out with what it nests. This does not widen WD5: the tag supplies only the type arguments of a superclass the code already states, and the file's annotations stay unread, with the same notice.
+- **Rejected: an opaque `class X < Data` with no members.** Core RBS declares `Data.new: () -> bot`, so `X.new(a, b)` reads as a wrong arity, and a `Struct` setter on a value typed `X` as an undefined method: false positives on correct code (measured on herb). Per-file alternatives (drop or `untyped` the naming members) miss a name from another file. The record is `approval-queue.d/fix-builtin-reader-dropped-constant-refs.md`.
+- **Still undeclared:** a name declared only inside an `@rbs!` block.
 
 ## Relationship to other ADRs
 

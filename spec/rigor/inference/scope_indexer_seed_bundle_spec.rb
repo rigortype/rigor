@@ -283,6 +283,13 @@ RSpec.describe Rigor::Inference::ScopeIndexer do
     end
   end
 
+  # ADR-137 S1 (#3774) — a cache written before the rows existed has no `surface_writes` member, so both formats moved:
+  # an older descriptor or snapshot is discarded rather than read back with the member missing.
+  it "bumps both cache formats past the ones that had no surface-write rows" do
+    expect(Rigor::Cache::Descriptor::SCHEMA_VERSION).to be >= 23
+    expect(Rigor::Cache::IncrementalSnapshot::SCHEMA).to be >= 58
+  end
+
   # Issue #724 Gate — removing any one of all plain tables from the fold must fail equivalence,
   # ensuring that no table is checked vacuously.
   describe "equivalence gate discrimination (#724)" do

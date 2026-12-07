@@ -189,7 +189,7 @@ choosing one contribution silently.
 Returns the canonical hex SHA-256 cache key for a producer +
 input + descriptor combination. The key incorporates:
 
-1. `Descriptor::SCHEMA_VERSION` (currently `20` — v2 added the
+1. `Descriptor::SCHEMA_VERSION` (currently `23` — v2 added the
    `dependencies` slot for the ADR-10 per-gem-version cache slice;
    v3 invalidates RBS envs marshalled before `build_env_for` began
    synthesizing missing `signature_paths:` namespaces; v4 added the
@@ -219,7 +219,9 @@ input + descriptor combination. The key incorporates:
    signature root (#1962, #1555), the v8 migration reason again; v20
    invalidates `--incremental` slot entries written while those rows
    were existence rows, which read a directory replaced by a file of the
-   same name as fresh (#1977)). Bumping this constant invalidates every cached value.
+   same name as fresh (#1977); v21 and v22 are recorded on the constant; v23
+   invalidates def-index seed bundles written before they carried the
+   `:surface_writes` rows (ADR-137 slice S1, #3774)). Bumping this constant invalidates every cached value.
 2. `producer_id` (a stable string that namespaces the cache
    slice).
 3. `params` (the producer's input hash). Recursively
@@ -1069,7 +1071,7 @@ never in. A session that cannot reuse an existing snapshot therefore
 declines rather than running a baseline — nothing it computed could warm
 the next keystroke anyway.
 
-### `Payload` (current `SCHEMA = 56`)
+### `Payload` (current `SCHEMA = 58`)
 
 ```
 Payload :: Data[
@@ -1335,7 +1337,11 @@ discovery-index pairs (ADR-119 WD1, [`inference-engine.md`](inference-engine.md)
 `53` replaced each `return_summaries` return's `describe(:short)` string with the exact key of its type ([#3536](https://github.com/rigortype/rigor/issues/3536), below);
 `54` added `pre_eval_publication` ([#3535](https://github.com/rigortype/rigor/issues/3535), below);
 `55` gave each seed bundle a `parse_contexts` row and took every def fingerprint and declaration signature under it ([#3537](https://github.com/rigortype/rigor/issues/3537), below);
-`56` added `header_anchors` ([#3538](https://github.com/rigortype/rigor/issues/3538), below).
+`56` added `header_anchors` ([#3538](https://github.com/rigortype/rigor/issues/3538), below);
+`57` is recorded on the constant;
+`58` gave each seed bundle a `surface_writes` table, the file's surface-write rows
+([ADR-137](../adr/137-surface-writes.md) slice S1, [#3774](https://github.com/rigortype/rigor/issues/3774);
+[`inference-engine.md`](inference-engine.md) § "Discovery Index").
 A blob from an older schema mismatches the `SCHEMA` gate and loads as `nil` — a
 clean cold rebuild, never a migration.
 

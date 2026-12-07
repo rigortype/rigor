@@ -1,0 +1,191 @@
+# frozen_string_literal: true
+
+require "prism"
+require_relative "../source/node_children"
+require_relative "control_flow_edges"
+require_relative "stored_block_call"
+require_relative "indexed_narrowing"
+require_relative "mutation_widening"
+require_relative "narrowing"
+
+module Rigor
+  module Inference
+    # ADR-139 slice E1 (#3789): the raise sources of a `begin` body — the scopes a rescue clause can be entered from.
+    #
+    # A source is the body's entry, the scope each node of the body's frame is entered with, each statement's
+    # post-scope, or the body's exit. No may-raise predicate exists yet (ADR-138's run-point predicate), so every
+    # evaluated node is treated as one; extra sources only floor. The statement post-scope is ADR-139 WD3's interim
+    # source: it covers a write and a raise inside one step that no node entry sees.
+    #
+    # The body's frame is its own statements and the bodies of the blocks its calls hold. A `def`, class or module
+    # body, a `->` literal, `BEGIN`/`END` and a stored block (`lambda { }`, `define_method`, `Thread.new`, …;
+    # {StoredBlockCall}) run nothing at their literal, so no node under them is a source.
+    #
+    # A source inside a block carries a view: the local names the enclosing blocks declare. Such a source abstains on
+    # a fact keyed on one of those names (the outer variable of that name cannot be written while it is shadowed),
+    # and on an instance-variable fact when the block runs on another `self` (`Class.new do … end`), whose entry
+    # empties the instance-variable state without any code touching it, or may (a block entered with an opaque
+    # `self`: `instance_exec`, `instance_eval`, or one handed to a method not proven to keep `self`).
+    #
+    # A source inside a block also abstains on an indexed or method-chain fact unless the outermost enclosing block
+    # writes that fact's chain syntactically ({View#writes}): an attribute or index write on its root, a reassignment
+    # of the root, or a shape mutator on it. A block that only reads the chain still loses the fact inside its own
+    # body (any call on the root invalidates it, #3807), and dropping it at the rescue entry would report on a
+    # correct program; abstaining keeps the answer the clause had before ADR-139 E1.
+    module RaiseSources
+      # The node classes {ControlFlowEdges::NODE_EDGES} gives only a `frame` or only a `deferred` edge.
+      BARRIER_CLASSES = ControlFlowEdges::NODE_EDGES.filter_map do |name, kinds|
+        Prism.const_get(name) if [%i[frame], %i[deferred]].include?(kinds)
+      end.to_set.freeze
+
+      ABSENT = Object.new.freeze
+      private_constant :ABSENT
+
+      # The view of a node inside a block: `locals`, the names the enclosing blocks declare, and `writes`, the chains
+      # the outermost enclosing block writes — `[:attr, kind, name, method]`, `[:index, kind, name]` and
+      # `[:root, kind, name]` for a root `kind` of `:local` or `:ivar`. An or-write (`o.r ||= v`, `h[k] ||= v`) is
+      # `:attr_or` / `:index_or`: it writes only when the slot reads `nil` or `false`.
+      View = Data.define(:locals, :writes)
+
+      ROOT_WRITE_NODES = {
+        Prism::LocalVariableWriteNode => :local, Prism::LocalVariableOperatorWriteNode => :local,
+        Prism::LocalVariableOrWriteNode => :local, Prism::LocalVariableAndWriteNode => :local,
+        Prism::LocalVariableTargetNode => :local,
+        Prism::InstanceVariableWriteNode => :ivar, Prism::InstanceVariableOperatorWriteNode => :ivar,
+        Prism::InstanceVariableOrWriteNode => :ivar, Prism::InstanceVariableAndWriteNode => :ivar,
+        Prism::InstanceVariableTargetNode => :ivar
+      }.freeze
+      ATTR_COMPOUND_NODES = [Prism::CallOperatorWriteNode, Prism::CallAndWriteNode].freeze
+      INDEX_WRITE_NODES = [Prism::IndexOperatorWriteNode, Prism::IndexAndWriteNode, Prism::IndexTargetNode].freeze
+      # An attribute writer's name: an identifier and `=`, which leaves out `==`, `<=`, `!=` and `[]=`.
+      ATTR_WRITER_NAME = /\A[A-Za-z_][A-Za-z0-9_]*=\z/
+      private_constant :ROOT_WRITE_NODES, :ATTR_COMPOUND_NODES, :INDEX_WRITE_NODES, :ATTR_WRITER_NAME
+
+      # The sources one evaluation of a `begin` body records, in order: `scopes` and `views` are parallel, seeded with
+      # the body's entry under a nil view.
+      Collector = Data.define(:frame, :entry, :scopes, :views) do
+        # Records `scope` as the source entered at `node` when `node` is in the frame and the last source is not the
+        # identical scope under the identical view. Returns whether it recorded.
+        def record(node, scope) # rubocop:disable Naming/PredicateMethod -- it records; the answer says whether it did
+          view = frame.fetch(node, ABSENT)
+          return false if view.equal?(ABSENT)
+          return false if scopes.last.equal?(scope) && views.last.equal?(view)
+
+          scopes << scope
+          views << view
+          true
+        end
+
+        # Records the body's exit, `scope`, under a nil view.
+        def push(scope)
+          return if scopes.last.equal?(scope) && views.last.nil?
+
+          scopes << scope
+          views << nil
+        end
+
+        # Whether every source that does not abstain on `key` yields the identical `object` from the block, which
+        # reads the fact table of the source it is given.
+        # `table` is `:indexed` or `:chain`, the fact table `key` belongs to.
+        def fact_identical?(key, object, table)
+          index = 0
+          while index < scopes.size
+            scope = scopes[index]
+            return false unless abstains?(scope, views[index], key, table, object) || yield(scope).equal?(object)
+
+            index += 1
+          end
+          true
+        end
+
+        private
+
+        def abstains?(scope, view, key, table, type)
+          return false if view.nil?
+
+          kind = key.receiver_kind
+          name = key.receiver_name
+          return true if kind == :local && view.locals.include?(name)
+          return true if kind == :ivar && (scope.opaque_block_self? || scope.self_type != entry.self_type)
+
+          writes = view.writes
+          return false if writes.include?([:root, kind, name])
+
+          chain = table == :chain
+          return false if writes.include?(chain ? [:attr, kind, name, key.method_name] : [:index, kind, name])
+
+          # An or-write cannot fire while the fact's type holds no `nil` or `false`.
+          !(writes.include?(chain ? [:attr_or, kind, name, key.method_name] : [:index_or, kind, name]) &&
+            !Narrowing.narrow_falsey(type).is_a?(Type::Bot))
+        end
+      end
+
+      module_function
+
+      # The frame of the body `statements`: a frozen identity Hash from each node in it to its view — nil in the
+      # body's own frame, else a {View}.
+      def frame(statements)
+        map = {}.compare_by_identity
+        walk(statements, nil, map)
+        map.freeze
+      end
+
+      def collector(statements, entry)
+        Collector.new(frame: frame(statements), entry: entry, scopes: [entry], views: [nil])
+      end
+
+      def walk(node, view, map)
+        return if BARRIER_CLASSES.include?(node.class)
+
+        if node.is_a?(Prism::BlockNode)
+          writes = view ? view.writes : block_writes(node, Set.new).freeze
+          view = View.new(locals: (view ? view.locals : []).union(node.locals).freeze, writes: writes)
+        end
+        map[node] = view
+        stored = node.block if node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode) &&
+                               StoredBlockCall.stores_block?(node)
+        node.rigor_each_child { |child| walk(child, view, map) unless child.equal?(stored) }
+      end
+      private_class_method :walk
+
+      # The chains `node` writes, at any depth short of a barrier or a stored block, into `writes`.
+      def block_writes(node, writes)
+        return writes if BARRIER_CLASSES.include?(node.class)
+
+        write = chain_write(node)
+        writes << write if write
+        stored = node.block if node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode) &&
+                               StoredBlockCall.stores_block?(node)
+        node.rigor_each_child { |child| block_writes(child, writes) unless child.equal?(stored) }
+        writes
+      end
+      private_class_method :block_writes
+
+      def chain_write(node)
+        kind = ROOT_WRITE_NODES[node.class]
+        return [:root, kind, node.name] if kind
+
+        root = IndexedNarrowing.stable_receiver(node.receiver) if node.respond_to?(:receiver)
+        return nil unless root
+
+        if node.is_a?(Prism::CallOrWriteNode) then [:attr_or, *root, node.read_name]
+        elsif node.is_a?(Prism::IndexOrWriteNode) then [:index_or, *root]
+        elsif ATTR_COMPOUND_NODES.include?(node.class) then [:attr, *root, node.read_name]
+        elsif INDEX_WRITE_NODES.include?(node.class) then [:index, *root]
+        elsif node.is_a?(Prism::CallTargetNode) then [:attr, *root, node.name.to_s.chomp("=").to_sym]
+        elsif node.is_a?(Prism::CallNode) then call_write(node, root)
+        end
+      end
+      private_class_method :chain_write
+
+      def call_write(node, root)
+        name = node.name
+        return [:index, *root] if name == :[]= || MutationWidening::SHAPE_MUTATORS.include?(name)
+        return nil unless ATTR_WRITER_NAME.match?(name)
+
+        [:attr, *root, name.to_s.chomp("=").to_sym]
+      end
+      private_class_method :call_write
+    end
+  end
+end

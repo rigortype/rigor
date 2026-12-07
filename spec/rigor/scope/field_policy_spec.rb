@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "open3"
 
 # ADR-139 gate EG1 (#3789): every field of Scope has a row in Scope::FieldPolicy, giving its class and the value it
 # takes when an edge cannot prove what it holds. A field added to Scope#initialize without a row fails here, and so
@@ -41,6 +42,30 @@ RSpec.describe Rigor::Scope::FieldPolicy do
     described_class::ROWS.each do |field, row|
       expect(row.keys).to eq(%i[class fail_closed]), field.to_s
       expect(row[:fail_closed]).to eq(described_class::FAIL_CLOSED.fetch(row[:class])), field.to_s
+    end
+  end
+
+  # EG1 at load: `scope.rb` calls `check!` with Scope#initialize's fields.
+  describe ".check!" do
+    it "passes for Scope's own fields" do
+      expect(described_class.check!(fields)).to be_nil
+    end
+
+    it "raises for a field without a row" do
+      expect { described_class.check!(fields + [:new_field]) }.to raise_error(ArgumentError, /new_field/)
+    end
+
+    it "raises for a row naming no field" do
+      expect { described_class.check!(fields - [:locals]) }.to raise_error(ArgumentError, /locals/)
+    end
+
+    it "runs when scope.rb loads" do
+      script = 'require "rigor/scope/field_policy"; m = Rigor::Scope::FieldPolicy; m.send(:remove_const, :ROWS); ' \
+               'm.const_set(:ROWS, {}.freeze); require "rigor/scope"'
+      lib = File.expand_path("../../../lib", __dir__)
+      _out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script, stdin_data: "")
+      expect(status.success?).to be(false)
+      expect(err).to include("fields without a row")
     end
   end
 end

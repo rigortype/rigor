@@ -3295,5 +3295,6 @@ module Rigor
       end
       filtered.size == @method_chain_narrowings.size ? @method_chain_narrowings : filtered.freeze
     end
+    FieldPolicy.check!(instance_method(:initialize).parameters.map(&:last)) # ADR-139 EG1: every field has a row
   end
 end

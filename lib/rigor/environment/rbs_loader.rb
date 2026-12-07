@@ -5,7 +5,6 @@ require "rbs"
 require_relative "../type"
 require_relative "../inference/rbs_type_translator"
 require_relative "../builtins/imported_refinements"
-require_relative "../rbs_extended/payload_names"
 require_relative "rbs_hierarchy"
 require_relative "rbs_descendants"
 require_relative "receiver_surface"
@@ -2929,28 +2928,10 @@ module Rigor
         end
       end
 
-      # Issue #3795 — the resolver {RbsExtended::PayloadNames} reads a `rigor:v1:` payload's class names through,
-      # built once per loader: a build walks every declared name, and the env is immutable for the loader's
-      # lifetime. `nil` when the environment did not build.
-      def payload_type_name_resolver
-        return @state[:payload_type_name_resolver] if @state.key?(:payload_type_name_resolver)
-
-        @state[:payload_type_name_resolver] = type_name_resolver
-      end
-
-      # Issue #3795 — {RbsExtended::PayloadNames} per annotation object, so the declaration holding a member is looked
-      # up once however often dispatch reads the member's annotations.
-      def payload_names_memo
-        @state[:payload_names] ||= {}.compare_by_identity
-      end
-
-      # Issue #3795 — `[context, declaration]` for each declaration of the class, module or interface `type_name`
-      # (an absolute `RBS::TypeName`), where `context` is the resolver context of the declaration's body. Empty for
-      # an unknown name and when the environment did not build.
-      def declaration_contexts(type_name)
-        environment = env
-        entry = environment && (environment.class_decls[type_name] || environment.interface_decls[type_name])
-        entry ? RbsExtended::PayloadNames.contexts_and_declarations(entry) : []
+      # Issue #3795 — what {RbsExtended::PayloadNames} reads, built on first use: the env, its type-name resolver (a
+      # build walks every declared name) and the per-annotation memo. The env is immutable for the loader's lifetime.
+      def payload_names_state
+        @state[:payload_names] ||= { env: env, resolver: type_name_resolver, memo: {}.compare_by_identity }
       end
 
       # The resolved alias declaration, without substituting type arguments or translating its AST.

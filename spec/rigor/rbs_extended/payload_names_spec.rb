@@ -125,9 +125,11 @@ RSpec.describe Rigor::RbsExtended::PayloadNames do
           "def hand: () -> Array[Inner]\n  end\nend\n"
     with_environment(rbs) do |environment, loader, reporter|
       method_def = loader.instance_method(class_name: "Outer::User", method_name: :hand)
-      (context, decl), = loader.declaration_contexts(RBS::TypeName.parse("::Outer::User"))
+      (context, decl), = described_class.contexts_and_declarations(
+        loader.payload_names_state[:env].class_decls[RBS::TypeName.parse("::Outer::User")]
+      )
       compact = [nil, context.last]
-      allow(loader).to receive(:declaration_contexts).and_return([[context, decl], [compact, decl]])
+      allow(described_class).to receive(:contexts_and_declarations).and_return([[context, decl], [compact, decl]])
 
       expect(Rigor::RbsExtended.read_return_type_override(method_def, environment: environment)).to be_nil
       expect(reporter.unresolved_payloads.map(&:payload)).to eq(["rigor:v1:return: non-empty-array[Inner]"])

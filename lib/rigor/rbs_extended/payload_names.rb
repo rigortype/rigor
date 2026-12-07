@@ -23,12 +23,12 @@ module Rigor
         loader = environment&.rbs_loader
         return nil if loader.nil? || !method_def.respond_to?(:defs)
 
-        memo = loader.payload_names_memo
-        memo.fetch(annotation) { memo[annotation] = new(loader, method_def, annotation) }
+        state = loader.payload_names_state
+        state[:memo].fetch(annotation) { state[:memo][annotation] = new(state, method_def, annotation) }
       end
 
-      def initialize(loader, method_def, annotation)
-        @loader = loader
+      def initialize(state, method_def, annotation)
+        @state = state
         @method_def = method_def
         @annotation = annotation
         @answers = {}
@@ -58,6 +58,14 @@ module Rigor
 
       private
 
+      # `[context, declaration]` for each declaration of the class, module or interface `type_name`; empty for an
+      # unknown name and when the environment did not build.
+      def declaration_contexts(type_name)
+        env = @state[:env]
+        entry = env && (env.class_decls[type_name] || env.interface_decls[type_name])
+        entry ? self.class.contexts_and_declarations(entry) : []
+      end
+
       def compute(name)
         type_name = parse(name)
         return nil if type_name.nil?
@@ -67,7 +75,7 @@ module Rigor
         return nil if !type_name.absolute? && type_name.namespace.empty? &&
                       declarations.any? { |_, type_params| type_params.include?(type_name.name) }
 
-        resolver = @loader.payload_type_name_resolver
+        resolver = @state[:resolver]
         readings = declarations.map { |context, _| resolver.resolve(type_name, context: context) }.uniq
         return nil unless readings.size == 1 && readings.first
 
@@ -92,7 +100,7 @@ module Rigor
           next [] unless member.respond_to?(:annotations) && member.annotations.any? { |a| a.equal?(@annotation) }
 
           method_params = type_def.type.respond_to?(:type_params) ? type_def.type.type_params.map(&:name) : []
-          @loader.declaration_contexts(type_def.defined_in).filter_map do |context, decl|
+          declaration_contexts(type_def.defined_in).filter_map do |context, decl|
             next unless decl.members.any? { |m| m.equal?(member) }
 
             [context, method_params + decl.type_params.map(&:name)]

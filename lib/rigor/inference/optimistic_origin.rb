@@ -613,6 +613,14 @@ module Rigor
         marks.any? { |mark| mark != false } ? marks : false
       end
 
+      # The `[miss, cause]` every slot a destructure marks records ({.destructuring_miss}, {.destructuring_cause});
+      # `marks` is {.destructuring_marks}'s answer, and when it marks nothing neither is read.
+      def destructuring_slot_mark(node, marks, scope)
+        return [nil, IMPLICITLY_RETURNS_NIL] if marks == false
+
+        [destructuring_miss(node, scope), destructuring_cause(node, scope)]
+      end
+
       # A right-hand side whose elements are the slots' values one for one: a literal array with no splat.
       def literal_destructure?(node) = node.is_a?(Prism::ArrayNode) && node.elements.none?(Prism::SplatNode)
 

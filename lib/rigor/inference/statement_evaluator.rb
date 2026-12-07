@@ -2270,17 +2270,9 @@ module Rigor
         rhs_type, post_rhs = sub_eval(node.value, scope)
         marks = Inference::OptimisticOrigin.destructuring_marks(node.value, post_rhs)
         bound = MultiTargetBinder.bind_marked(node, rhs_type, optimistic: marks, scope: post_rhs)
-        miss, cause = destructuring_mark_of(node.value, marks, post_rhs)
+        miss, cause = Inference::OptimisticOrigin.destructuring_slot_mark(node.value, marks, post_rhs)
         post = widen_index_targets(bound, bound.apply_to(post_rhs, miss: miss, cause: cause), type_scope: scope)
         [rhs_type, widen_attribute_targets(node, post)]
-      end
-
-      # The miss answer and the cause every slot a destructure marks records; none is read when nothing is marked.
-      def destructuring_mark_of(value, marks, post_rhs)
-        return [nil, Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL] if marks == false
-
-        [Inference::OptimisticOrigin.destructuring_miss(value, post_rhs),
-         Inference::OptimisticOrigin.destructuring_cause(value, post_rhs)]
       end
 
       # `recv.attr ||= v` / `&&=` / `op=` calls the writer `attr=` on `recv`, so a writer the mutation widening

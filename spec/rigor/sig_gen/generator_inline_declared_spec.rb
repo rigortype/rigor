@@ -442,6 +442,63 @@ RSpec.describe Rigor::SigGen::Generator do
     end
   end
 
+  # #2542: `sig/` has no `use` of its own, so an imported name is written as the absolute name the import resolves it
+  # to, which means there what it means in the source.
+  describe "a name a `# @rbs use` imports" do
+    let(:source) do
+      <<~RUBY
+        module Ledger
+          class Entry; end
+          class Line; end
+        end
+        class Entry; end
+
+        # @rbs use Ledger::Entry, Ledger::*
+        class Book
+          #: () -> Entry
+          def first = Ledger::Entry.new
+
+          #: (Line) -> Array[Line]
+          def lines(line) = [line]
+
+          attr_reader :last #: Entry?
+        end
+      RUBY
+    end
+
+    it "is written as the absolute name it resolves to" do
+      candidates = run_generator(write_fixture("lib/book.rb", source))
+
+      expect(%i[first lines last].map { |name| find(candidates, name).rbs }).to eq(
+        ["def first: () -> ::Ledger::Entry", "def lines: (::Ledger::Line) -> Array[::Ledger::Line]",
+         "def last: () -> ::Ledger::Entry?"]
+      )
+    end
+
+    it "matches a sig/ declaration of the imported class, and not one of the top-level class" do
+      write_fixture("sig/book.rbs", <<~RBS)
+        module Ledger
+          class Entry
+          end
+          class Line
+          end
+        end
+        class Entry
+        end
+        class Book
+          def first: () -> Ledger::Entry
+          def lines: (Ledger::Line) -> Array[Ledger::Line]
+          attr_reader last: Entry?
+        end
+      RBS
+      candidates = run_generator(write_fixture("lib/book.rb", source), sig: true)
+
+      expect(%i[first lines].map { |name| find(candidates, name).classification })
+        .to all(eq(Rigor::SigGen::Classification::EQUIVALENT))
+      expect(find(candidates, :last).skip_reason).to eq(:inline_differs)
+    end
+  end
+
   # #2583: `module A; class ::Box` is the top-level `Box`, so an inline member of `::Box` matches the sig/ member
   # declared there, and a stale copy keyed under `A::Box` would miss it.
   describe "an inline member of an absolute declaration nested in a module (#2583)" do

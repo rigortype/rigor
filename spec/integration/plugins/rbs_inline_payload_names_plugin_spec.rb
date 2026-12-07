@@ -146,6 +146,23 @@ RSpec.describe "plugins/rigor-rbs-inline: class names in a `rigor:v1:` payload (
           expect(diagnostics).to be_empty
         end
 
+        # #2542: the built-in reader reads `@rbs use` too, and writes the directive the payload resolves through.
+        it "names the class a `# @rbs use` imports" do
+          diagnostics = check(reader, <<~RUBY)
+            # @rbs use Ledger::Entry
+            class Entry; end
+            module Ledger
+              class Entry; def hi = "hi"; end
+            end
+            class Book
+            #{comment('non-empty-array[Entry]', 'Array[Entry]', 2)}  def hand = [Ledger::Entry.new]
+            end
+            Rigor.assert_type("non-empty-array[Ledger::Entry]", Book.new.hand)
+          RUBY
+
+          expect(diagnostics).to be_empty
+        end
+
         it "reports a name nothing declares and applies nothing, rather than naming a class" do
           diagnostics = check(reader, <<~RUBY)
             module Outer

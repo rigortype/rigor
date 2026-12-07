@@ -539,6 +539,7 @@ module Rigor
         def resolve_quarantining_virtual_collisions(env, virtual_rbs, project_files: [])
           virtual_names = virtual_rbs.to_set { |name, _content| name.to_s }
           project_names = Array(project_files).to_set(&:to_s)
+          drop_empty_wildcard_imports(env, virtual_names)
           # Bound by virtual + project culprit candidates: each pass removes at least one buffer.
           (virtual_names.size + project_names.size + 1).times do
             return [env, env.resolve_type_names]
@@ -548,6 +549,46 @@ module Rigor
             )
           end
           [env, env.resolve_type_names]
+        end
+
+        # ADR-141 (#2542) — an inline `# @rbs use Nope::*` reaches the env as a `use` directive, and
+        # `RBS::Environment#resolve_type_names` builds its import map with `Hash#fetch` on the namespace's known
+        # children (`UseMap#build_map`), so a namespace no declaration lives under raises `KeyError` and takes the
+        # whole environment down. Such a clause imports no name, so dropping it from an inline source changes no
+        # resolution. Only the inline sources are rewritten; a project `.rbs` keeps what it wrote.
+        def drop_empty_wildcard_imports(env, virtual_names)
+          return unless env.respond_to?(:sources) && defined?(::RBS::Source::RBS)
+
+          namespaces = nil
+          env.sources.map! do |source|
+            next source unless source.is_a?(::RBS::Source::RBS) && virtual_names.include?(source.buffer.name.to_s)
+            next source unless source.directives.any? { |directive| wildcard_use?(directive) }
+
+            namespaces ||= known_type_namespaces(env)
+            directives = source.directives.map { |directive| without_empty_wildcards(directive, namespaces) }
+            ::RBS::Source::RBS.new(source.buffer, directives, source.declarations)
+          end
+        end
+
+        def wildcard_use?(directive)
+          directive.is_a?(::RBS::AST::Directives::Use) &&
+            directive.clauses.any?(::RBS::AST::Directives::Use::WildcardClause)
+        end
+
+        # The namespaces `UseMap::Table#compute_children` gives children: those of every class, module, alias and
+        # interface name the env declares.
+        def known_type_namespaces(env)
+          [env.class_decls, env.class_alias_decls, env.type_alias_decls, env.interface_decls]
+            .flat_map(&:keys).filter_map { |name| name.namespace unless name.namespace.empty? }.to_set
+        end
+
+        def without_empty_wildcards(directive, namespaces)
+          return directive unless wildcard_use?(directive)
+
+          clauses = directive.clauses.reject do |clause|
+            clause.is_a?(::RBS::AST::Directives::Use::WildcardClause) && !namespaces.include?(clause.namespace.absolute!)
+          end
+          ::RBS::AST::Directives::Use.new(clauses: clauses, location: directive.location)
         end
 
         # Prefer dropping colliding VIRTUAL buffers (explicit `.rbs` wins), else PROJECT `signature_paths:`

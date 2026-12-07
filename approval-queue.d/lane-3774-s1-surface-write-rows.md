@@ -21,7 +21,8 @@ admission census and the spelling matrix.
 For each shape the choice was between filing a row and filing none. A row that is not needed costs a
 later reader some precision. A missing row leaves a write that no reader sees.
 
-1. A `def` directly in a `class << expr` body whose target is not a constant.
+1. A `def`, `alias` or `undef` directly in a `class << expr` body whose target is not a constant,
+   including `class << self` inside `def self.setup`.
 2. `def self.x` in a dynamic body (a method or a rebinding block).
 3. A `Struct.new` / `Data.define` value used as a receiver: `[:fresh, nil]`, or `[:inst, Struct]`.
 4. A `refine X do` block's frame: `[:fresh, nil]`, or X.
@@ -31,21 +32,46 @@ later reader some precision. A missing row leaves a write that no reader sees.
 6. `module_function` and the `*_class_method` setters: read their arguments like the other visibility
    verbs (a `def` argument or a nested naming call), or read only literal names.
 7. A local declared in a block: use the block's write set (by Prism depth), or the method's.
+8. A block passed to an evaluator (`X.class_eval(&blk)`, `class_exec`, `module_eval`, `module_exec`,
+   `instance_eval`, `instance_exec`). ADR-137 does not name this shape. The block's body is not at the
+   site, so nothing can be read from it: file one row with `[:every]`, or none.
+9. `self` in a definer's block: `define_method`'s block, or `define_singleton_method`'s.
+10. `self` at the top level, when a verb writes its singleton (`extend`, `define_singleton_method`,
+    `instance_eval`): Object, which the program frame uses for a `def`, or `main`, an instance of it.
+11. Which files `rigor doctor` lists. With specs in `paths:`, mastodon's listing was dominated by
+    RSpec's `include(matcher)`, which no syntax rule tells apart from a module mix-in.
 
 ## Decision
 
-1. Files a row (`object_singleton`, or a singleton `table` row).
+1. Files a row (`object_singleton`, or a singleton `table` row), for `alias` and `undef` as for `def`.
 2. Files a row.
 3. `[:fresh, nil]`.
 4. `[:fresh, nil]`. Parity with the census over the witness fixtures needs it.
 5. Read as a non-rebinder, as pin 21 requires.
 6. Read like the other visibility verbs.
 7. The block's write set.
+8. A `table` row with `[:every]` on the receiver, singleton side for the `instance_*` verbs, `[:top]`
+   when no bound reaches the receiver. `rigor doctor` describes it as an evaluation.
+9. `define_method`'s block runs on an instance of the definee when receiverless, and of a constant
+   receiver otherwise. `define_singleton_method`'s runs on its receiver: `self` when receiverless
+   (a constant read as itself or a subclass), a constant receiver or a subclass of it. Any other
+   receiver, and a receiverless one at the top level, is `[:top]`.
+10. `main`: `[:inst, Object]`, an `object_singleton` row.
+11. Leave out files under `test_paths:` and files named `*_spec.rb`, `*_test.rb` or `test_*.rb`,
+    with one closing line counting them. The rows are still filed for those files; only the listing
+    changes.
 
 Each choice files the row, or the wider target, wherever the plan left it open. That is the fail-closed
 side ADR-137 WD2 asks for. The gate rows follow #3771, which added rows of the same kind to the same
 ratchet files for its hook-escape spellings. They add the classifier's verb constants and its yielder
 and closure tables as reasons, and they lift no existing pin.
+
+One question stays open, for S5/S6. S1 files a row for `include(some_call)`, `extend(some_call)` and `prepend(some_call)` whose argument
+is a call result: `[:every]`, and `[:top]` too when the receiver is unbounded. On mastodon with specs
+in `paths:`, about 405 of the listed rows had this shape. In specs they are RSpec matchers, and
+elsewhere a module builder (`include Builder.new(:x)`) is a real idiom. Whether a call argument can be
+bounded (by the callee's return type, or by a plugin) is left to S5/S6. S1 keeps filing the rows,
+because a missing row is the dangerous direction.
 
 ## To undo
 

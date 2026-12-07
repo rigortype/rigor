@@ -1554,13 +1554,18 @@ Runs a scoped analysis and audits:
   Bundler config. A warning, not a failure: the default layout is
   correct, and most gems ship no `sig/`.
 - **Surface writes** — one `[PASS]` line per site in the analysed
-  files that may define, remove or change the visibility of a method
-  whose name no literal fixes, on a receiver nothing in the file
-  bounds (`def install(t, n) = t.define_method(n) { }`), with its
-  `path:line` (id `unbounded_surface_write`,
-  [ADR-137](../adr/137-surface-writes.md) WD6). It is informational:
-  nothing acts on such a site yet, it never fails the run, and a
-  project with none prints no line.
+  files that may change which method a call reaches, on a receiver
+  nothing in the file bounds, where no literal fixes what it writes:
+  a method defined, removed, aliased or made private under a computed
+  name (`def install(t, n) = t.define_method(n) { }`), a module mixed
+  in that is not a constant (`t.include(n)`), or code evaluated from a
+  string or a passed block (`t.class_eval(src)`, `t.class_exec(&blk)`).
+  Each line gives the site's `path:line` (id `unbounded_surface_write`,
+  [ADR-137](../adr/137-surface-writes.md) WD6). Test files are left out
+  — those under `test_paths:` and those named `*_spec.rb`, `*_test.rb`
+  or `test_*.rb` — and one closing line counts what was left out. It is
+  informational: nothing acts on such a site yet, it never fails the
+  run, and a project with none prints no line.
 
 Text output prints `[PASS]`, `[FAIL]`, or `[WARN]` per check plus a
 routed hint (e.g. "Run `rigor baseline regenerate`"). JSON output

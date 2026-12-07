@@ -42,6 +42,7 @@ module Rigor
       CHECK_PLUGIN_SKEW = "plugin_skew"
       CHECK_BUNDLE_LAYOUT = "bundle_layout"
       CHECK_SURFACE_WRITES = "unbounded_surface_write"
+      CHECK_SURFACE_WRITES_IN_TESTS = "unbounded_surface_write_in_tests"
 
       # @return CLI exit status.
       def run # rubocop:disable Metrics/AbcSize -- one statement per check
@@ -444,18 +445,16 @@ module Rigor
       end
 
       # A spec helper's `include(matcher)` is no module mix-in, and a test file is not the code the listing is about.
-      TEST_FILE_NAME = /(?:_spec|_test)\.rb\z|\Atest_.*\.rb\z/
-      private_constant :TEST_FILE_NAME
-
+      # Only `test_paths:` says what a test file is: a file name does not (`action_view/test_case.rb` ships).
       def test_file?(path, test_roots)
         absolute = File.expand_path(path)
-        TEST_FILE_NAME.match?(File.basename(absolute)) || test_roots.any? { |dir| absolute.start_with?(dir) }
+        test_roots.any? { |dir| absolute.start_with?(dir) }
       end
 
+      # The count of what the listing left out, under its own id so that no consumer reads it as a site.
       def surface_writes_skipped(count)
-        { check: CHECK_SURFACE_WRITES, status: :pass, hint: nil,
-          message: "#{count} site(s) in test files not listed (under test_paths:, or named *_spec.rb, " \
-                   "*_test.rb or test_*.rb)" }
+        { check: CHECK_SURFACE_WRITES_IN_TESTS, status: :pass, hint: nil,
+          message: "#{count} unbounded surface write site(s) under test_paths: not listed" }
       end
 
       # ------------------------------------------------------------------

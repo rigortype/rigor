@@ -1,5 +1,5 @@
 - **[cli]** `rigor doctor` lists the sites that may change which method a call reaches, on a receiver nothing bounds, where no literal fixes what they write. ([#3814](https://github.com/rigortype/rigor/pull/3814))
   - That covers a method defined, removed, aliased or made private under a computed name (`t.define_method(n) { }`), a module mixed in that is not a constant (`t.include(n)`), and code evaluated from a string or a passed block (`t.class_eval(src)`).
   - Each site prints as one `[PASS]` line (id `unbounded_surface_write`) giving its `path:line`.
-  - Test files (under `test_paths:`, or named `*_spec.rb`, `*_test.rb` or `test_*.rb`) are left out, and one line counts them.
+  - Files under `test_paths:` are left out, and one line with its own id (`unbounded_surface_write_in_tests`) counts the sites left out.
   - The lines are informational and never fail the run.

@@ -493,20 +493,23 @@ RSpec.describe Rigor::CLI::DoctorCommand do
       expect(out).to eq(without)
     end
 
-    it "leaves out test files, by test_paths: and by name, and counts what it left out" do
+    it "leaves out the files under test_paths: only, and counts them under their own id" do
       FileUtils.mkdir_p(%w[lib spec/support])
       File.write("lib/a.rb", "def install(t, n) = t.define_method(n) { :loud }\n")
-      File.write("lib/a_spec.rb", "def install(t, n) = t.define_method(n) { :loud }\n")
-      File.write("lib/test_a.rb", "def install(t, n) = t.class_eval(n)\n")
+      File.write("lib/test_case.rb", "def install(t, n) = t.class_eval(n)\n")
+      File.write("spec/a_spec.rb", "def install(t, n) = t.define_method(n) { :loud }\n")
       File.write("spec/support/helper.rb", "def install(t, n) = t.include(n)\n")
       File.write(".rigor.yml", "paths:\n  - lib\n  - spec\ntest_paths:\n  - spec\n")
 
-      status, out, = run([])
+      status, out, = run(["--format=json"])
+      checks = JSON.parse(out).fetch("checks")
+      sites = checks.select { |check| check.fetch("id") == "unbounded_surface_write" }
+      skipped = checks.select { |check| check.fetch("id") == "unbounded_surface_write_in_tests" }
 
       expect(status).to eq(0)
-      expect(out.scan(/unbounded_surface_write: (\S+)/).flatten).to eq(%w[lib/a.rb:1 3])
-      expect(out).to include("3 site(s) in test files not listed (under test_paths:, or named *_spec.rb, " \
-                             "*_test.rb or test_*.rb)")
+      expect(sites.map { |site| site.fetch("message")[/\A\S+/] }).to eq(%w[lib/a.rb:1 lib/test_case.rb:1])
+      expect(skipped.map { |check| [check.fetch("status"), check.fetch("message")] })
+        .to eq([["pass", "2 unbounded surface write site(s) under test_paths: not listed"]])
     end
   end
 

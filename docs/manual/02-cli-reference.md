@@ -1561,9 +1561,9 @@ Runs a scoped analysis and audits:
   in that is not a constant (`t.include(n)`), or code evaluated from a
   string or a passed block (`t.class_eval(src)`, `t.class_exec(&blk)`).
   Each line gives the site's `path:line` (id `unbounded_surface_write`,
-  [ADR-137](../adr/137-surface-writes.md) WD6). Test files are left out
-  — those under `test_paths:` and those named `*_spec.rb`, `*_test.rb`
-  or `test_*.rb` — and one closing line counts what was left out. It is
+  [ADR-137](../adr/137-surface-writes.md) WD6). Files under
+  `test_paths:` are left out, and one line with its own id
+  (`unbounded_surface_write_in_tests`) counts the sites left out. It is
   informational: nothing acts on such a site yet, it never fails the
   run, and a project with none prints no line.
 

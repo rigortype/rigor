@@ -22,7 +22,8 @@ For each shape the choice was between filing a row and filing none. A row that i
 later reader some precision. A missing row leaves a write that no reader sees.
 
 1. A `def`, `alias` or `undef` directly in a `class << expr` body whose target is not a constant,
-   including `class << self` inside `def self.setup`.
+   including `class << self` inside `def self.setup`, or in a `class << Const` body opened in a method
+   body or a rebinding block.
 2. `def self.x` in a dynamic body (a method or a rebinding block).
 3. A `Struct.new` / `Data.define` value used as a receiver: `[:fresh, nil]`, or `[:inst, Struct]`.
 4. A `refine X do` block's frame: `[:fresh, nil]`, or X.
@@ -33,13 +34,17 @@ later reader some precision. A missing row leaves a write that no reader sees.
    verbs (a `def` argument or a nested naming call), or read only literal names.
 7. A local declared in a block: use the block's write set (by Prism depth), or the method's.
 8. A block passed to an evaluator (`X.class_eval(&blk)`, `class_exec`, `module_eval`, `module_exec`,
-   `instance_eval`, `instance_exec`). ADR-137 does not name this shape. The block's body is not at the
+   `instance_eval`, `instance_exec`) or to a class factory (`K = Class.new(&blk)`, `Module.new`,
+   `Struct.new`, `Data.define`). ADR-137 does not name this shape. The block's body is not at the
    site, so nothing can be read from it: file one row with `[:every]`, or none.
 9. `self` in a definer's block: `define_method`'s block, or `define_singleton_method`'s.
-10. `self` at the top level, when a verb writes its singleton (`extend`, `define_singleton_method`,
-    `instance_eval`): Object, which the program frame uses for a `def`, or `main`, an instance of it.
+10. `self` at the top level, when a verb writes its singleton (`extend`, `singleton_class.include`,
+    `define_singleton_method`, `instance_eval`): Object, which the program frame uses for a `def`, or
+    `main`, an instance of it.
 11. Which files `rigor doctor` lists. With specs in `paths:`, mastodon's listing was dominated by
-    RSpec's `include(matcher)`, which no syntax rule tells apart from a module mix-in.
+    RSpec's `include(matcher)`, which no syntax rule tells apart from a module mix-in. A file-name rule
+    (`*_spec.rb`, `test_*.rb`) would also drop shipped code such as rails'
+    `action_view/test_case.rb`.
 
 ## Decision
 
@@ -51,14 +56,18 @@ later reader some precision. A missing row leaves a write that no reader sees.
 6. Read like the other visibility verbs.
 7. The block's write set.
 8. A `table` row with `[:every]` on the receiver, singleton side for the `instance_*` verbs, `[:top]`
-   when no bound reaches the receiver. `rigor doctor` describes it as an evaluation.
+   when no bound reaches the receiver. A factory's row lands on the constant its write names, or on
+   `[:top]`. `rigor doctor` describes it as an evaluation.
 9. `define_method`'s block runs on an instance of the definee when receiverless, and of a constant
-   receiver otherwise. `define_singleton_method`'s runs on its receiver: `self` when receiverless
+   receiver otherwise, and on the module or a subclass of it when it writes a singleton side
+   (`singleton_class.define_method`, a `class << self` body). `define_singleton_method`'s runs on its
+   receiver: `self` when receiverless
    (a constant read as itself or a subclass), a constant receiver or a subclass of it. Any other
    receiver, and a receiverless one at the top level, is `[:top]`.
-10. `main`: `[:inst, Object]`, an `object_singleton` row.
-11. Leave out files under `test_paths:` and files named `*_spec.rb`, `*_test.rb` or `test_*.rb`,
-    with one closing line counting them. The rows are still filed for those files; only the listing
+10. `main`: `[:inst, Object]`, an `object_singleton` row. Any singleton-side write on an instance or
+    on `[:top]` is an `object_singleton` row, a `def` in `instance_eval { }` included.
+11. Leave out files under `test_paths:` only, with one line under its own check id
+    (`unbounded_surface_write_in_tests`) counting the sites left out. The rows are still filed for those files; only the listing
     changes.
 
 Each choice files the row, or the wider target, wherever the plan left it open. That is the fail-closed

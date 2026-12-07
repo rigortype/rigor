@@ -3,7 +3,7 @@
 - **PR:** [#3701](https://github.com/rigortype/rigor/pull/3701)
 - **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
 - **Class:** gate-row
-- **Precedent:** [#1150](https://github.com/rigortype/rigor/issues/1150)
+- **Precedent:** [#2221](https://github.com/rigortype/rigor/pull/2221)
 - **Decided:** 2026-12-05
 
 ## Background
@@ -18,6 +18,9 @@ The typed lane reaches the typed buffer through `ProjectContext#with_scope_index
 ## Decision
 
 Carry the fold, and mark the row as its siblings are: the gap is the same one, and no row of the file becomes unmarked residue.
+
+The precedent is #2221, which declared `OptimisticOrigin::BoundMark`'s `Data.define` members in `sig/` behind
+`# sig-gen gap: #1150` markers. The fit is exact: the same gap, the same kind of member row, the same marker.
 
 ## To undo
 

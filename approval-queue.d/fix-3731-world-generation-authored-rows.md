@@ -3,7 +3,7 @@
 - **PR:** [#3743](https://github.com/rigortype/rigor/pull/3743)
 - **Issue:** [#3731](https://github.com/rigortype/rigor/issues/3731)
 - **Class:** gate-row
-- **Precedent:** [#3642](https://github.com/rigortype/rigor/pull/3642)
+- **Precedent:** [#2316](https://github.com/rigortype/rigor/pull/2316)
 - **Decided:** 2026-12-05
 
 ## Background
@@ -32,7 +32,10 @@ Where the parameter types come from:
 - `rigor type-of` reads `Rigor::Analysis::ProjectScan` at the `prepare_project_scan` call that builds the scan.
 - For the environment, `rigor type-of` reads `Rigor::Environment` at the `Environment.for_project` call that `ProjectEnvironment.for_scan` answers, and `rigor sig-gen` proposes that return for `for_scan`. At the `ProjectContext` call site, `type-of` reads `Dynamic[top]`, because `for_scan` has no signature of its own.
 
-#3642 is the precedent: hand-authored parameter types with `# authored:` markers, so sig-gen renders the readers built from them.
+#2316 is the precedent: it declared `Scope#initialize`'s keywords in `sig/`, typed as the readers they feed, so
+those readers became generated or parameter intent and the file's residue pin fell, with `# authored:` notes where
+sig-gen still proposed less. The fit is close: hand-authored parameter types that let sig-gen render the readers
+built from them. Here the rows belong to two private installers rather than `initialize`.
 
 ## To undo
 

@@ -3,7 +3,7 @@
 - **PR:** [#3698](https://github.com/rigortype/rigor/pull/3698)
 - **Issue:** [#3583](https://github.com/rigortype/rigor/issues/3583)
 - **Class:** gate-row
-- **Precedent:** [#3653](https://github.com/rigortype/rigor/pull/3653)
+- **Precedent:** [#3415](https://github.com/rigortype/rigor/pull/3415)
 - **Decided:** 2026-12-05
 
 ## Background
@@ -26,7 +26,10 @@ decline the review of #3698 asked for, names the `:include` side and is a fifth.
 
 Five rows under `lib/rigor/inference/scope_indexer/mixin_constant_arguments.rb`. #3653 recorded
 `Inference::UnmodelledUse` the same way, for a module that names declaration syntax to answer a question and derives
-no declaration context.
+no declaration context; its entries are still in the queue, so it is not the precedent. The ratified precedent is
+#3415, which recorded `ScopeIndexer::MixinEffects`'s module body for a node-class list that bounds a scan and
+derives no declaration context. The fit is close for the class body's `DECLARATIONS` and `BINDERS` lists; the
+function rows and `guard` are recorded on the same terms.
 
 The same PR bumps `Cache::IncrementalSnapshot::SCHEMA` from 56 to 57, as
 [#3621](https://github.com/rigortype/rigor/pull/3621) (56, a new payload slot) and

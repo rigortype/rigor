@@ -3,7 +3,7 @@
 - **PR:** [#3701](https://github.com/rigortype/rigor/pull/3701)
 - **Issue:** [#3564](https://github.com/rigortype/rigor/issues/3564)
 - **Class:** gate-row
-- **Precedent:** [#3647](https://github.com/rigortype/rigor/pull/3647)
+- **Precedent:** [#2307](https://github.com/rigortype/rigor/pull/2307)
 - **Decided:** 2026-12-05
 
 ## Background
@@ -22,6 +22,12 @@ Two gates list the code under `lib/` that reads a whole discovery table or names
 ## Decision
 
 Record the rows. Neither `discovered_classes` nor `discovered_global_write_census` has a `contested_*` sibling, so their rows carry no `justified` block; the producer rows carry the reason the cursor reader's rows carry (#3662): they read a tree, file no fact and compute no declaration context.
+
+The ratified precedent is #2307, which recorded a reader in both gates at once: an `admission_census.yml` read of
+`discovered_classes` and producers.yml rows for code that names declaration syntax to answer a question. The fit is
+close for the `discovered_classes` scan and the producer rows; the `discovered_global_write_census` read has no
+ratified row of its own kind, and is recorded on the same terms. #3647 and #3662, cited above for the shape, are
+still in the queue and are not precedents.
 
 ## To undo
 

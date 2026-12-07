@@ -104,6 +104,102 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
     expect(result.diagnostics.map(&:qualified_rule)).to include("call.argument-type-mismatch")
   end
 
+  # WD3 guards 2 and 5 drop a name an annotation elsewhere may use: `Item = Data.define(...)`, or a class in a file
+  # stood down for `@rbs inherits` / `@rbs generic` / `@rbs!`. Left undeclared, the name fails the build of every class
+  # whose annotation names it (`RBS::NoTypeFoundError`), and all of that class's annotations are lost with it.
+  describe "a name a WD3 guard drops, named by another annotation" do
+    let(:stood_down) do
+      {
+        "names.rb" => <<~RUBY,
+          module Herbish
+            # @rbs inherits Array[String]
+            class Names < Array
+              #: () -> Integer
+              def total = size
+            end
+          end
+        RUBY
+        "box.rb" => <<~RUBY,
+          # @rbs generic T
+          class Box
+            #: (T) -> void
+            def initialize(value) = @value = value
+          end
+        RUBY
+        "widget.rb" => <<~RUBY
+          class Widget
+            # @rbs!
+            #   def magic: () -> Integer
+            define_method(:magic) { 1 }
+          end
+        RUBY
+      }
+    end
+    let(:source) do
+      <<~RUBY
+        class Catalog
+          Item = Data.define(:name)
+          Row = Struct.new(:id, keyword_init: true)
+
+          #: () -> Array[Item]
+          def items = []
+
+          #: (Row, Integer) -> Hash[Item, Integer]
+          def index(row, count) = {}
+
+          #: () -> Herbish::Names
+          def names = Herbish::Names.new
+
+          #: () -> Box[Integer]
+          def box = Box.new(1)
+
+          #: () -> Widget
+          def widget = Widget.new
+
+          #: () -> Integer
+          def size = 0
+        end
+
+        catalog = Catalog.new
+        catalog.size.upcase
+        catalog.names.total
+        catalog.widget.magic
+        catalog.widget.nope
+        Catalog::Item.new("a").name
+        catalog.items.each { |item| item.name }
+        catalog.index(Catalog::Row.new(id: 1), 1).each_key { |item| item.name }
+        def renumber(row) = row.id = 2 #: (Catalog::Row) -> Integer
+      RUBY
+    end
+
+    def rows(reader)
+      result = run_plugin(source: source, files: stood_down, paths: ["demo.rb", *stood_down.keys],
+                          plugin_entry: { "gem" => "rigor-rbs-inline", "config" => { "reader" => reader } })
+      result.diagnostics.map { |d| [d.qualified_rule, d.line, d.message] }
+    end
+
+    it "declares the name, so the class that names it builds and keeps its other annotations" do
+      builtin = rows("builtin")
+
+      expect(builtin.map(&:first)).not_to include("rbs.coverage.definition-build-failed")
+      expect(builtin).to include(["call.undefined-method", 25, "undefined method `upcase' for Integer"])
+      expect(builtin.reject { |rule, _, _| rule == "source-rbs-annotation-not-honoured" })
+        .to eq(rows("rbs-inline"))
+    end
+
+    it "says what a stood-down file declares, and no more about the others" do
+      notices = rows("builtin").select { |rule, _, _| rule == "source-rbs-annotation-not-honoured" }
+                               .to_h { |_, _, message| [message[/`@rbs\S* *\w*`/], message] }
+
+      expect(notices.keys).to contain_exactly("`@rbs inherits`", "`@rbs generic`", "`@rbs!`")
+      expect(notices.values).to all(
+        include("declares only the file's classes and modules, and the members of its `Data.define` / " \
+                "`Struct.new` classes; no other annotation was read",
+                "Unless that says otherwise, the file's other annotations are unaffected.")
+      )
+    end
+  end
+
   describe "the presence gate (ADR-93 WD1)" do
     it "contributes nothing for a file with no annotation, structural diagnostics or not" do
       expect(synthesize(<<~RUBY)).to be_nil

@@ -362,8 +362,13 @@ plugins:
   - Grammar only the gem reads: `@rbs override`, `# @rbs module-self Foo` without the colon
     (the colon spelling `module-self: Foo` is read), an `# @rbs %a{…}` on its own line, a `#: T -- note`, and
     an `# @rbs @ivar: T` outside the class body.
-  - A file that uses `@rbs generic`, `@rbs!` or `@rbs inherits` is not read at all, because a type parameter,
-    declaration or superclass left out would break or misstate the whole class.
+  - A file that uses `@rbs generic`, `@rbs!` or `@rbs inherits` has its method, attribute and constant
+    annotations dropped, because a type parameter, declaration or superclass left out would break or misstate
+    the whole class. Its classes and modules, and its `Data.define` / `Struct.new` classes (below), are still
+    declared, so that an annotation in another file that names one of them resolves: a class with
+    `@rbs generic` without its type parameters, and a class with `@rbs inherits` with the tag's superclass when
+    the tag names the class the code names (`# @rbs inherits Array[String]` above `class Names < Array`), and
+    not at all otherwise.
   - Beside a trailing `#: T` on an endless `def`, which it does not read (below), an `@extrbs` line for the
     return is read as standing beside a neighbour: a refinement is attached, and no return is declared.
   - Inside `class << self`, a `def` and an `attr_*` are declared on the class; an `include`, a constant, a
@@ -372,8 +377,9 @@ plugins:
     `instance_exec`, `class_eval` on a receiver other than `self`, `class_methods`, `refine`, `Class.new`) is
     dropped; a nested `class` or constant there is still declared.
   - A trailing `#: T` on an endless `def` (`def x = 1 #: Integer`) is not read; write the type above the `def`.
-  - `X = Data.define(…)` and `X = Struct.new(…)` are not declared (the gem synthesizes their classes), and a
-    constant whose type is not written or a literal is not declared either.
+  - A constant whose type is not written or a literal is not declared. `X = Data.define(…)` and
+    `X = Struct.new(…)` are the exception: they are declared as the gem declares them, a class with a reader
+    (`Data`) or accessor (`Struct`) per literal-symbol member, typed by a `#: T` on its line, and `new`.
   - A doc-style (`# @rbs name: T`) method whose parameters include a destructuring pattern or `...` is
     declared with an unchecked parameter list, `(?) -> T`.
 

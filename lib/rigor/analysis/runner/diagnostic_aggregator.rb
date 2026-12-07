@@ -1232,7 +1232,8 @@ module Rigor
           Diagnostic.new(
             path: entry.path, line: 1, column: 1,
             message: "plugin `#{entry.plugin_id}` parsed an inline-RBS annotation in this file but did " \
-                     "not honour it: #{entry.message} The file's other annotations are unaffected.",
+                     "not honour it: #{entry.message} Unless that says otherwise, the file's other annotations " \
+                     "are unaffected.",
             severity: :info,
             rule: "source-rbs-annotation-not-honoured",
             source_family: :builtin

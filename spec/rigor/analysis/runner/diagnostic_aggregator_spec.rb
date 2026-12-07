@@ -912,7 +912,7 @@ RSpec.describe Rigor::Analysis::Runner::DiagnosticAggregator do
       expect(diagnostic.rule).to eq("source-rbs-annotation-not-honoured")
       expect(diagnostic.message).to include("rigor-rbs-inline")
       expect(diagnostic.message).to include("unknown directive @wat")
-      expect(diagnostic.message).to include("other annotations are unaffected")
+      expect(diagnostic.message).to include("Unless that says otherwise, the file's other annotations are unaffected.")
     end
 
     it "is silent when the reporter accumulated nothing" do

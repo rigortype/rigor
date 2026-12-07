@@ -88,6 +88,13 @@ RSpec.describe Rigor::RbsExtended::PayloadNames do
     expect(return_override(rbs, "Outer::User", :compact)).to eq(["non-empty-array[Inner]", []])
   end
 
+  it "resolves a generic class head as well as its arguments" do
+    rbs = "#{shadowed}module Outer\n  class Box[T]\n  end\n  class User\n    " \
+          "%a{rigor:v1:return: non-empty-array[Box[Inner]]}\n    def boxes: () -> Array[Box[Inner]]\n  end\nend\n"
+
+    expect(return_override(rbs, "Outer::User", :boxes)).to eq(["non-empty-array[Outer::Box[Outer::Inner]]", []])
+  end
+
   it "reads a member an interface declares in the interface's namespace" do
     rbs = "#{shadowed}module Outer\n  interface _Handing\n    %a{rigor:v1:return: non-empty-array[Inner]}\n    " \
           "def hand: () -> Array[Inner]\n  end\nend\nclass User\n  include Outer::_Handing\nend\n"

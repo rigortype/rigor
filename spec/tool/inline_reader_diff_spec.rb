@@ -59,6 +59,19 @@ RSpec.describe "tool/inline_reader_diff.rb" do
     end
   end
 
+  describe "InlineReaderDiff::Facts.facts" do
+    it "reads an alias and an interface, which a project renders and the fixture corpus does not" do
+      text = "interface _Named\n  def name: () -> String\nend\n" \
+             "class A\n  alias label name\n  alias self.make self.build\nend\n"
+
+      expect(InlineReaderDiff::Facts.facts(text)).to eq(
+        [["", "class", "A", "", "public", []], ["", "interface", "_Named", "", "public", []],
+         ["A", "alias", "label", "name", "public", []], ["A", "alias.self", "make", "build", "public", []],
+         ["_Named", "def", "name", "() -> String", "public", []]]
+      )
+    end
+  end
+
   describe ".notice_kind" do
     it "folds line numbers and quoted text, and keeps the first sentence" do
       one = "the inline-RBS annotation on line 3 (`#: Foo`) was not read by the built-in inline-RBS reader " \

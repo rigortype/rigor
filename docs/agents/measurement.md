@@ -113,6 +113,21 @@ not run: the two largest (gitlab, rails), the algorithm and benchmark collection
 ac-library-rb, algorithms), and hexlet-basics, mangrove, numo-narray, ox, protobufable and strap. Over all 48 the
 tool counts 38,073 sites, 27,922 of them gitlab's, so a figure quoted without its checkout list says little.
 
+## Inline-RBS reader differential
+
+`bundle exec ruby tool/inline_reader_diff.rb [--require-magic-comment] [--json FILE] PROJECT_DIR...` runs the
+`rbs-inline` plugin's synthesizer under both readers ([ADR-141](../adr/141-builtin-inline-rbs-reader-default.md)
+WD6), the gem and the built-in `RBS::InlineParser`, over every `.rb` file of a checkout, and prints per file which
+reader contributes, the built-in facts the gem does not declare (`builtin-new`, each a wrong fact on one side to
+adjudicate), the gem facts the built-in left out (`gem-only`), the built-in notices and either reader's error, then
+a summary with notices counted by kind. Facts are normalised by `InlineReaderDiff::Facts`, which the WD6 gate
+(`spec/integration/plugins/rbs_inline_reader_differential_spec.rb`) calls too. It runs no engine and writes nothing,
+so it reads a survey checkout in place; run it at an `rbs` or `rbs-inline` bump and at release prep. It does not say
+what the engine does with the text: a dropped annotation can still move a diagnostic, and a class can fail to build
+on text both readers render alike, so pair it with `rigor check --no-cache --no-baseline` on a private copy under
+each reader (`reader:` in the copy's configuration). The first run is
+[`docs/notes/20261207-inline-reader-flip-survey.md`](../notes/20261207-inline-reader-flip-survey.md).
+
 ## Probes that lie
 
 - **The run-result cache (ADR-45) serves an unanalyzed result.** A probe reads "No diagnostics" in

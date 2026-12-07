@@ -60,7 +60,7 @@ module InlineReaderDiff
 
     def declaration_facts(decl, owner, skeleton, out)
       case decl
-      when RBS::AST::Declarations::Class, RBS::AST::Declarations::Module
+      when RBS::AST::Declarations::Class, RBS::AST::Declarations::Module, RBS::AST::Declarations::Interface
         module_facts(decl, owner, skeleton, out)
       when RBS::AST::Declarations::Constant
         out << [owner, "constant", decl.name.to_s, decl.type.to_s, "public", []]
@@ -79,6 +79,8 @@ module InlineReaderDiff
         sup = decl.super_class
         out << [owner, "class", name, sup ? "< #{sup.name}#{"[#{sup.args.join(', ')}]" unless sup.args.empty?}" : "",
                 "public", []]
+      elsif decl.is_a?(RBS::AST::Declarations::Interface)
+        out << [owner, "interface", name, decl.type_params.join(", "), "public", []]
       else
         out << [owner, "module", name, decl.self_types.empty? ? "" : ": #{decl.self_types.join(', ')}", "public", []]
       end
@@ -101,6 +103,9 @@ module InlineReaderDiff
         [owner, member.class.name.split("::").last.downcase, member.name.to_s, member.args.join(", "), "public", []]
       when RBS::AST::Members::InstanceVariable
         [owner, "ivar", member.name.to_s, member.type.to_s, "public", []]
+      when RBS::AST::Members::Alias
+        [owner, member.kind == :singleton ? "alias.self" : "alias", member.new_name.to_s, member.old_name.to_s,
+         "public", []]
       else
         raise "the differential normaliser has no rule for #{member.class}"
       end

@@ -32,7 +32,10 @@ Option 2, as the issue's design note asked. The lookup mirrors RBS: the declarat
 clauses, then the lexical nesting of the declaration holding the member (an `alias` member included),
 innermost first. A candidate holds when RBS declares it or, where a scope is in reach, when the project's
 Ruby source declares it (review round 1 found that requiring an RBS declaration dropped payloads naming
-source-only classes, a regression). The nearest candidate that holds wins.
+source-only classes, a regression). The nearest candidate that holds wins. Each candidate asked of the
+source files its `class:` name edge, held or absent, so `--incremental` re-checks the reader when a
+candidate class appears or vanishes (review round 2). Only the RBS side is memoised on the loader; the
+source side is asked per call, so no per-file class table is retained.
 
 A name no candidate holds, and a bare name that is a type parameter of the method or of the declaration
 (RBS reads it as a variable, and a class of the same name would otherwise be named), drop the directive

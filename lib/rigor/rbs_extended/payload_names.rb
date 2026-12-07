@@ -12,7 +12,10 @@ module Rigor
     # qualified name resolves its first segment that way and then must exist under it, as Ruby's constant lookup does.
     #
     # A candidate holds when RBS declares it or, given a scope, when the project's Ruby source does (a class no
-    # signature declares). The nearest candidate that holds wins. The answer is `nil`, which makes the payload
+    # signature declares). The nearest candidate that holds wins. Each source-side check files the candidate's
+    # `class:` name edge (ADR-46), held or absent, so a reader is re-checked when a candidate class appears or
+    # disappears in another file. What is memoised is the RBS side only, the lookup plan per name: the source
+    # side is asked again on each call, so nothing per-file is retained. The answer is `nil`, which makes the payload
     # unresolved (`dynamic.rbs-extended.unresolved`), for a name no candidate holds and for a bare name that is a type
     # parameter of the method or the declaration. Without a scope a name no signature declares keeps its spelling,
     # as before #3795, since only the scope knows the project's source classes.
@@ -29,31 +32,40 @@ module Rigor
         state[:memo].fetch(annotation) { state[:memo][annotation] = new(state, method_def, annotation) }
       end
 
-      # A {PayloadNames} with the project's source classes in reach, answering `#resolve(name)`.
-      Bound = Data.define(:names, :classes) do
-        def resolve(name) = names.resolve(name, classes)
+      # A {PayloadNames} with a scope, and so the project's source classes, in reach, answering `#resolve(name)`.
+      Bound = Data.define(:names, :scope) do
+        def resolve(name) = names.resolve(name, scope)
       end
 
       def initialize(state, method_def, annotation)
         @state = state
         @method_def = method_def
         @annotation = annotation
-        @answers = {}
-        @answers_by_table = {}.compare_by_identity
+        @plans = {}
       end
 
-      # {Bound} to `scope`'s source classes, or `self` without a scope.
+      # {Bound} to `scope`, or `self` without a scope.
       def bind(scope)
-        classes = scope&.discovered_classes
-        classes ? Bound.new(self, classes) : self
+        scope ? Bound.new(self, scope) : self
       end
 
       # @param name — a class name as the payload spells it (`Inner`, `Outer::Inner`, `::Inner`).
-      # @param classes — the project's source-declared class and module names (`Scope#discovered_classes`), or nil.
+      # @param scope — the call site's scope, whose `#declared_class?` answers for the project's source classes, or
+      #   nil.
       # @return the absolute name without its leading `::`, or `nil` when no class answers to it.
-      def resolve(name, classes = nil)
-        memo = classes ? (@answers_by_table[classes] ||= {}) : @answers
-        memo.fetch(name) { memo[name] = compute(name, classes) }
+      def resolve(name, scope = nil)
+        plan = @plans.fetch(name) { @plans[name] = plan_for(name) }
+        return nil if plan.nil?
+
+        answers = plan.map { |steps| walk(steps, scope) }.uniq
+        # Defensive: the declarations holding one member read a name one way with real RBS (a member belongs to one
+        # declaration); should two readings ever differ, neither is taken.
+        return nil unless answers.size == 1
+
+        answer = answers.first
+        return answer unless answer == :miss
+
+        scope ? nil : name.delete_prefix("::")
       end
 
       # `[nesting, decl]` for each declaration of `entry`, across the supported RBS range, where `nesting` lists the
@@ -86,7 +98,10 @@ module Rigor
 
       private
 
-      def compute(name, classes)
+      # Per reading, the `[head, full]` candidate pairs `name` is looked up through, nearest first: `head` is the first
+      # segment under a prefix of the nesting, `full` the whole name under it. `nil` when the name is not a class
+      # name or is a bare type parameter.
+      def plan_for(name)
         type_name = parse(name)
         return nil if type_name.nil?
 
@@ -94,15 +109,7 @@ module Rigor
         return nil if !type_name.absolute? && type_name.namespace.empty? &&
                       readings.any? { |reading| reading[:type_params].include?(type_name.name) }
 
-        answers = readings.map { |reading| look_up(type_name, reading, classes) }.uniq
-        # Defensive: the declarations holding one member read a name one way with real RBS (a member belongs to one
-        # declaration); should two readings ever differ, neither is taken.
-        return nil unless answers.size == 1
-
-        answer = answers.first
-        return answer unless answer == :miss
-
-        classes ? nil : name.delete_prefix("::")
+        readings.map { |reading| steps_of(type_name, reading) }
       end
 
       def parse(name)
@@ -112,28 +119,47 @@ module Rigor
         nil
       end
 
-      # The class `type_name` names under one reading (`nesting` and `use` map), or `:miss`.
-      def look_up(type_name, reading, classes)
+      def steps_of(type_name, reading)
         type_name = reading[:use_map].resolve(type_name) if reading[:use_map]
         head, *tail = [*type_name.namespace.path, type_name.name].map(&:to_s)
         prefixes = type_name.absolute? ? [nil] : [*reading[:nesting].map { |n| n.delete_prefix("::") }, nil]
-        prefixes.each do |prefix|
+        prefixes.map do |prefix|
           head_name = prefix ? "#{prefix}::#{head}" : head
-          next unless known(head_name, classes)
+          [head_name, [head_name, *tail].join("::")]
+        end
+      end
 
-          return known([head_name, *tail].join("::"), classes) || :miss
+      # The class one reading's steps name: the first step whose head holds decides, and its whole name must hold.
+      # `:miss` when none does.
+      def walk(steps, scope)
+        steps.each do |head, full|
+          next unless known(head, scope)
+
+          return known(full, scope) || :miss
         end
         :miss
       end
 
       # The canonical name of `name` (absolute, without `::`) when RBS declares it, through a class alias too, or
-      # when the project's source does; nil otherwise.
-      def known(name, classes)
-        declared = @state[:resolver]&.resolve(::RBS::TypeName.parse("::#{name}"), context: nil)
-        return declared.to_s.delete_prefix("::") if declared
-        return name if classes&.key?(name)
+      # when the project's source does; nil otherwise. The source check files the name's `class:` edge.
+      def known(name, scope)
+        rbs = (@state[:rbs_names] ||= {})
+        declared = rbs.fetch(name) { rbs[name] = rbs_name(name) }
+        return declared if declared
+        return nil if scope.nil?
 
-        nil
+        Analysis::DependencyRecorder.read_last_segment(:class, name) if Analysis::DependencyRecorder.active?
+        scope.declared_class?(name) ? name : nil
+      end
+
+      def rbs_name(name)
+        resolver = @state[:resolver]
+        return nil if resolver.nil?
+
+        declared = resolver.resolve(::RBS::TypeName.parse("::#{name}"), context: nil)
+        return nil if declared.nil?
+
+        declared.to_s.delete_prefix("::")
       end
 
       # One reading per declaration holding the member the annotation is written on: `{ nesting:, type_params:,

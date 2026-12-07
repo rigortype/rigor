@@ -1105,7 +1105,12 @@ and a removed file's whole before-set vanished. The edge is deliberately
 name-keyed rather than a positive edge to the declaring file, so a body edit
 inside the declaration does not re-check the referent. `class_decls` already
 carries the per-file declared sets, so no row moves and `SCHEMA` is
-unchanged.
+unchanged. A `rigor:v1:` payload's class name
+([#3795](https://github.com/rigortype/rigor/issues/3795)) records the same
+key for every candidate it asks the project's source about, held or absent
+(`Outer::Checker::Inner`, `Outer::Inner`, `Inner` for `Inner` inside
+`module Outer; class Checker`), since a nearer candidate appearing or
+vanishing changes which class the payload names.
 
 The `defines:<method name>` key in `missing` is recorded by
 `Inference::BlockCallTiming.project_defines_anywhere?` whichever way it

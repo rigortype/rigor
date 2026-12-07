@@ -19,7 +19,7 @@ RSpec.describe Rigor::RbsExtended::PayloadNames do
 
   # A scope stand-in carrying only the project's source-declared classes, which is all {PayloadNames} reads off one.
   def source_scope(*names)
-    Struct.new(:discovered_classes).new(names.to_h { |name| [name, true] }.freeze)
+    Struct.new(:names) { def declared_class?(name) = names.include?(name) }.new(names.freeze)
   end
 
   def return_override(rbs, class_name, method_name, singleton: false, scope: source_scope)

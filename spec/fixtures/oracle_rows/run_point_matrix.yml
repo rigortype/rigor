@@ -1156,6 +1156,69 @@ rows:
         hit ? :yes : :no
       end
       p probe
+  - id: bt-lazy-terminal-control
+    from: [3752]
+    class: block-timing
+    route: "the block of each on a lazy chain, which runs before the later write"
+    control: must-report
+    state: sound
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe
+        armed = false
+        hit = false
+        [1, 2, 3].lazy.select { |l| l > 1 }.each { |_l| hit = armed }
+        armed = true
+        hit ? :yes : :no
+      end
+      p probe
+  - id: bt-lazy-typed-enumerator
+    from: [3752]
+    class: block-timing
+    route: "the block of map on a lazy enumerator a blockless each_slice answered, which is typed Enumerator"
+    state: stale(#3800)
+    fires: ["flow.always-truthy-condition@7"]
+    program: |
+      def probe
+        armed = false
+        hit = false
+        e = [1, 2, 3].lazy.each_slice(2).map { |_l| hit = armed; 1 }
+        armed = true
+        e.to_a
+        hit ? :yes : :no
+      end
+      p probe
+  - id: bt-lazy-later-read
+    from: [3752, 3759]
+    class: block-timing
+    route: "the block of Enumerator::Lazy#map calls a local assigned before it is forced"
+    state: stale(#3759)
+    fires: ["call.undefined-method@4"]
+    program: |
+      def probe
+        handler = nil
+        e = [1, 2].lazy.map do |l|
+          handler.call(l)
+        end
+        handler = ->(x) { x + 1 }
+        e.to_a
+      end
+      p probe
+  - id: bt-lazy-forced-after-rewrite
+    from: [3752, 1282]
+    class: block-timing
+    route: "the block of Enumerator::Lazy#map sets a flag the frame assigned after making it, then is forced"
+    state: stale(#1282)
+    fires: ["flow.always-truthy-condition@6"]
+    program: |
+      def probe
+        hit = nil
+        e = [1, 2, 3].lazy.map { |_l| hit = true; 1 }
+        hit = false
+        e.to_a
+        hit ? :yes : :no
+      end
+      p probe
   - id: bt-eager-map-control
     from: [3752]
     class: block-timing

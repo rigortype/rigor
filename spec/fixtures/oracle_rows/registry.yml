@@ -57,6 +57,7 @@ open_issues:
   3779: Make the run-point predicate total and conversion-aware; one deferred-body entry rule
   3789: Route control-flow edges from whole source scopes, not name lists (ADR-139)
   3794: A global written in a block reads stale or Dynamic depending on unrelated project code
+  3800: Type a lazy receiver's enumerator-returning calls as Enumerator::Lazy
 
 # Rules a `withheld(rule)` row may name: the floor that gave up the precise fact.
 withheld_rules:

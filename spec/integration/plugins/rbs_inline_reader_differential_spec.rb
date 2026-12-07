@@ -148,8 +148,8 @@ module InlineReaderDifferential
       # A stood-down file declares the classes and modules it can state exactly, and its `Data.define` classes, but not
       # `total`, the class alias, `Ranked`'s self-type or `LIMIT`. Each of these is left out with what it nests:
       # `OrderError` and `Counts`, whose superclass no matching `@rbs inherits` tag names (`Counts`'s tag names
-      # `Hash`, the code `Array`), so a signature's other superclass would conflict with it; the generic `Box`; and
-      # `Spread`, whose members are not literal symbols.
+      # `Hash`, the code `Array`), so a signature's other superclass would conflict with it; the generic `Box` and
+      # `Keyed`; and `Spread`, whose members are not literal symbols.
       class: :builtin_notice, notice: /uses `@rbs inherits` \(line 4\)/,
       expected: [
         ["", "module", "Herbish", "", "public", []],

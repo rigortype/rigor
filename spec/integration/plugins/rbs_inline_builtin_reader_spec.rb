@@ -272,6 +272,8 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
           Bag = Struct.new(*FIELDS)
           Tagged = Struct.new("Tagged")
           Keyed = Struct.new(keyword_init: true)
+          Flagged = Struct.new(:a, keyword_init: FIELDS.empty?)
+          Pair = Struct.new("Pair", :a, keyword_init: false)
 
           #: () -> Integer
           def count = 2
@@ -279,14 +281,19 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
 
         Fields::Spread.new(1, 2)
         Fields::Named.new(a: 1, b: 2)
+        Fields::Flagged.new(a: 1)
         Fields.new.count.upcase
+        Fields::Pair.new(1, 2)
       RUBY
 
-      expect(failures(rows)).to eq([["call.undefined-method", 15, "undefined method `upcase' for Integer"]])
+      # `Pair` is declared: its class name and `keyword_init: false` are read, and `new` takes one argument.
+      expect(failures(rows)).to eq([["call.undefined-method", 18, "undefined method `upcase' for Integer"],
+                                    ["call.wrong-arity", 19,
+                                     "wrong number of arguments to `new' on Fields::Pair (given 2, expected 0..1)"]])
       expect(rows.map { |_, _, message| message[/`(\w+) = \w+\.\w+\(…\)` on line (\d+)/] }.compact)
         .to eq(["`Spread = Data.define(…)` on line 3", "`Named = Data.define(…)` on line 4",
                 "`Bag = Struct.new(…)` on line 5", "`Tagged = Struct.new(…)` on line 6",
-                "`Keyed = Struct.new(…)` on line 7"])
+                "`Keyed = Struct.new(…)` on line 7", "`Flagged = Struct.new(…)` on line 8"])
     end
   end
 

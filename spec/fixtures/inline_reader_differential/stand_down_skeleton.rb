@@ -27,6 +27,11 @@ module Herbish
     class Lid; end
   end
 
+  # @rbs generic K
+  module Keyed
+    class Key; end
+  end
+
   Listing = Names #: class-alias
 
   # @rbs module-self: Comparable

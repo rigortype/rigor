@@ -140,14 +140,21 @@ module Rigor
             [:const, targets.flat_map { |target| target[1] }.uniq]
           end
 
-          # `[[write node, nested in a block?]]` of `name` in `scope`, not reading into a nested `def` / `class`.
-          def writes(scope, name, node = scope, out = [], nested: false)
-            return out if !node.equal?(scope) && SCOPE_GATES.any? { |gate| node.is_a?(gate) }
+          # `[[write node, nested in a block?]]` of `name` in `scope`, not reading into a nested `def` / `class`. One
+          # walk per scope indexes every name, so resolving the locals of a scope stays linear in its size.
+          def writes(scope, name)
+            key = [:writes, scope.node_id]
+            index = @memo[key] ||= index_writes(scope)
+            index.fetch(name, [])
+          end
 
-            out << [node, nested] if LOCAL_WRITES.any? { |kind| node.is_a?(kind) } && node.name == name
+          def index_writes(scope, node = scope, index = {}, nested: false)
+            return index if !node.equal?(scope) && SCOPE_GATES.any? { |gate| node.is_a?(gate) }
+
+            (index[node.name] ||= []) << [node, nested] if LOCAL_WRITES.any? { |kind| node.is_a?(kind) }
             inner = nested || (!node.equal?(scope) && CLOSURES.any? { |kind| node.is_a?(kind) })
-            node.compact_child_nodes.each { |child| writes(scope, name, child, out, nested: inner) }
-            out
+            node.compact_child_nodes.each { |child| index_writes(scope, child, index, nested: inner) }
+            index
           end
 
           # The literal names a local holds when a reflective call's name is that local: every write a plain

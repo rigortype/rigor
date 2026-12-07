@@ -40,7 +40,7 @@ module Rigor
         # The rows of one parsed file, in source order, deep-frozen.
         def rows(root, path)
           Walk.new(root, path).rows
-        rescue StandardError
+        rescue StandardError, SystemStackError # a nesting deep enough to exhaust the stack fails closed too
           [Scope::SurfaceWrite::UNCLASSIFIED].freeze
         end
 
@@ -93,6 +93,7 @@ module Rigor
             when Prism::DefNode then visit_def(node)
             when Prism::CallNode then visit_call(node)
             when Prism::LambdaNode then visit_lambda(node)
+            when Prism::SuperNode, Prism::ForwardingSuperNode then visit_super(node)
             when Prism::AliasMethodNode, Prism::UndefNode then visit_alias_or_undef(node)
             when Prism::ConstantWriteNode, Prism::ConstantPathWriteNode, Prism::ConstantOrWriteNode,
                  Prism::ConstantPathOrWriteNode
@@ -160,6 +161,19 @@ module Rigor
             end
           end
 
+          # A block passed to `super` runs wherever the overridden method yields or rebinds it: a frame of its own,
+          # so a local's `depth` counts it, with no bound on `self`.
+          def visit_super(node)
+            visit(node.arguments) if node.respond_to?(:arguments)
+            block = node.block
+            return visit(block) unless block.is_a?(Prism::BlockNode)
+
+            push(rebinding(block, TOP, frame.ctx, nil)) do
+              visit(block.parameters)
+              visit(block.body)
+            end
+          end
+
           def visit_lambda(node)
             current = frame
             push(Frame.new(node, :closure, current.self_target, current.self_side, current.definee, current.ctx,
@@ -202,12 +216,34 @@ module Rigor
             return rebinding(block, target, current.ctx, call) if target
 
             if DEFINERS.include?(name) || SINGLETON_DEFINERS.include?(name)
-              return Frame.new(block, :rebind, wrap(:inst, current.definee.first), :instance, current.definee,
+              return Frame.new(block, :rebind, definer_block_self(name, self_node), :instance, current.definee,
                                current.ctx, call)
             end
 
             rebinding(block, TOP, current.ctx, call)
           end
+
+          # `self` in a method body a definer's block becomes. `define_method`'s runs on an instance of the module it
+          # writes: the definee when receiverless, a constant receiver otherwise. `define_singleton_method`'s runs on
+          # its receiver: `self` when receiverless or `self`, a constant receiver or a subclass of it otherwise. Any
+          # other receiver, and `self` at the top level, is no bound.
+          def definer_block_self(name, self_node)
+            current = frame
+            implicit = self_node == :implicit || self_node.is_a?(Prism::SelfNode)
+            if SINGLETON_DEFINERS.include?(name)
+              return TOP if implicit && current.kind == :program
+              return singleton_self(current.self_target) if implicit
+            elsif self_node == :implicit
+              return wrap(:inst, current.definee.first)
+            end
+            explicit = implicit ? current.self_target : receiver_of(self_node).first
+            return TOP unless explicit.first == :const
+
+            SINGLETON_DEFINERS.include?(name) ? [:sub, explicit] : [:inst, explicit]
+          end
+
+          # A singleton method's `self`: the receiver itself, a constant read as it or a subclass.
+          def singleton_self(target) = target.first == :const ? [:sub, target] : target
 
           # `included do` / `prepended do` in a module: what mixes the module in; `class_methods do` in a module and
           # `refine X do`: a module made at the site. Nil for any other receiverless block.
@@ -225,10 +261,11 @@ module Rigor
           # `recv.class_eval { }` runs the block as the receiver's body; `recv.instance_eval { }` with `self` the
           # receiver and the receiver's singleton as the definee.
           def evaluator_frame(block, call, name, self_node)
-            target, side = receiver_of(self_node)
+            instance = INSTANCE_EVALUATORS.include?(name)
+            target, side = instance ? singleton_receiver_of(self_node) : receiver_of(self_node)
             split = frame.ctx.eval_split(call)
             context = frame.ctx.eval_body(split ? split[2] : [])
-            definee = INSTANCE_EVALUATORS.include?(name) ? [target, :singleton] : [target, side]
+            definee = instance ? [target, :singleton] : [target, side]
             Frame.new(block, :rebind, target, side, definee, context, call)
           end
 

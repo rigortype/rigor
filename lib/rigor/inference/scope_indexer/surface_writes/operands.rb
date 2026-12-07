@@ -29,7 +29,9 @@ module Rigor
           NOT_A_MODULE = [Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::IntegerNode,
                           Prism::FloatNode, Prism::ArrayNode, Prism::HashNode, Prism::RangeNode,
                           Prism::RegularExpressionNode, Prism::InterpolatedRegularExpressionNode, Prism::NilNode,
-                          Prism::TrueNode, Prism::FalseNode].freeze
+                          Prism::TrueNode, Prism::FalseNode, Prism::KeywordHashNode, Prism::InterpolatedSymbolNode,
+                          Prism::XStringNode, Prism::InterpolatedXStringNode, Prism::RationalNode,
+                          Prism::ImaginaryNode, Prism::LambdaNode, Prism::SourceFileNode].freeze
           LITERAL_NAMES = [Prism::SymbolNode, Prism::StringNode].freeze
 
           private
@@ -43,6 +45,20 @@ module Rigor
             return [frame.self_target, frame.self_side] if self_node == :implicit
 
             receiver(self_node)
+          end
+
+          # `[target, side]` of a receiver whose singleton a verb writes: `self` at the top level is `main`, an instance
+          # of Object, not Object itself.
+          def singleton_receiver_of(self_node)
+            return [[:inst, OBJECT], :instance] if top_level_self?(self_node)
+
+            receiver_of(self_node)
+          end
+
+          def top_level_self?(self_node)
+            return false unless self_node == :implicit || self_node.is_a?(Prism::SelfNode)
+
+            @frames.rfind { |each| each.kind != :closure }.kind == :program
           end
 
           # `[target, side]` a receiver expression bounds.

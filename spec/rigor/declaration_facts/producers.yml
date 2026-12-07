@@ -790,8 +790,8 @@ lib/rigor/inference/scope_indexer/surface_writes/locals.rb:
   computes: 'ADR-137 S1 (#3774), the bound a local gives a surface write''s receiver or verb name: its write set, a mixin hook''s parameter or a block parameter'
   producers:
     Rigor::Inference::ScopeIndexer::SurfaceWrites::Locals: 'ADR-137 S1 (#3774), lists the scope nodes a local''s writes are not read through and the calls that may rebind a local; it records no declaration'
+    Rigor::Inference::ScopeIndexer::SurfaceWrites::Locals#index_writes: 'ADR-137 S1 (#3774), indexes the writes of every local of one scope by name, not reading into a nested def, class or module; it records no declaration'
     Rigor::Inference::ScopeIndexer::SurfaceWrites::Locals#rebinder_in?: 'ADR-137 S1 (#3774), asks whether a scope holds a call that may rebind a local without spelling a write, not reading into a nested def, class or module; it records no declaration'
-    Rigor::Inference::ScopeIndexer::SurfaceWrites::Locals#writes: 'ADR-137 S1 (#3774), collects the writes of one local in its scope, not reading into a nested def, class or module; it records no declaration'
 lib/rigor/inference/scope_indexer/surface_writes/verbs.rb:
   computes: 'ADR-137 S1 (#3774), the surface-write row each verb files: mixins, definers, removers, attribute and visibility verbs, string evals, and defs, aliases and undefs outside a lexical body'
   producers:

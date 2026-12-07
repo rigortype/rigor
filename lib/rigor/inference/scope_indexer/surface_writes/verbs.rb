@@ -72,6 +72,8 @@ module Rigor
             elsif SINGLETON_DEFINERS.include?(verb) then file_singleton_definer(node, verb, self_node, arguments)
             elsif VISIBILITY_SETTERS.include?(verb) || CLASS_VISIBILITY_SETTERS.include?(verb)
               file_visibility(node, verb, self_node, arguments)
+            elsif BLOCK_EVALUATORS.include?(verb) && block.is_a?(Prism::BlockArgumentNode)
+              file_evaluated_block_pass(node, verb, self_node)
             elsif STRING_EVALUATORS.include?(verb) && !block.is_a?(Prism::BlockNode)
               file_string_eval(node, verb, self_node, arguments)
             end
@@ -80,7 +82,7 @@ module Rigor
           def file_mixin(node, verb, self_node, arguments)
             return if arguments && arguments.empty?
 
-            target, side = receiver_of(self_node)
+            target, side = verb == :extend ? singleton_receiver_of(self_node) : receiver_of(self_node)
             return if arguments&.all? { |argument| not_a_module?(argument, target) }
 
             if verb == :extend
@@ -105,7 +107,7 @@ module Rigor
           def file_singleton_definer(node, verb, self_node, arguments)
             return if arguments && arguments.empty?
 
-            target, = receiver_of(self_node)
+            target, = singleton_receiver_of(self_node)
             kind = inst_or_top?(target) ? :object_singleton : :table
             note(node, verb, :singleton, kind, target, names_payload(verb, arguments))
           end
@@ -122,8 +124,17 @@ module Rigor
           def file_string_eval(node, verb, self_node, arguments)
             return if arguments && arguments.empty?
 
-            target, side = receiver_of(self_node)
-            side = :singleton if INSTANCE_EVALUATORS.include?(verb)
+            instance = INSTANCE_EVALUATORS.include?(verb)
+            target, side = instance ? singleton_receiver_of(self_node) : receiver_of(self_node)
+            side = :singleton if instance
+            note(node, verb, side, :table, target, EVERY)
+          end
+
+          # `recv.class_eval(&blk)`: the passed block's body is not at the site, so whatever it writes is `Every`.
+          def file_evaluated_block_pass(node, verb, self_node)
+            instance = INSTANCE_EVALUATORS.include?(verb)
+            target, side = instance ? singleton_receiver_of(self_node) : receiver_of(self_node)
+            side = :singleton if instance
             note(node, verb, side, :table, target, EVERY)
           end
 
@@ -147,18 +158,20 @@ module Rigor
             end
           end
 
-          # `alias` / `undef` in a dynamic body, or with an interpolated name anywhere, on the definee.
+          # `alias` / `undef` in a dynamic body, in a `class << expr` body no table names (as {#file_def}), or with an
+          # interpolated name anywhere, on the definee.
           def file_alias_or_undef(node)
-            written = node.is_a?(Prism::AliasMethodNode) ? [node.new_name, node.old_name] : node.names
+            alias_node = node.is_a?(Prism::AliasMethodNode)
+            written = alias_node ? [node.new_name, node.old_name] : node.names
             interpolated = written.any? { |name| !name.is_a?(Prism::SymbolNode) }
-            return unless interpolated || dynamic_body?
+            named = alias_node ? [node.new_name] : written
+            unnamed_singleton = frame.kind == :sclass && frame.self_target.first != :const
+            return unless interpolated || unnamed_singleton || dynamic_body?
 
             target, side = frame.definee
-            payload = if interpolated then EVERY
-                      elsif node.is_a?(Prism::AliasMethodNode) then names_of([node.new_name])
-                      else names_of(written)
-                      end
-            note(node, node.is_a?(Prism::AliasMethodNode) ? "alias" : "undef", side, :table, target, payload)
+            kind = unnamed_singleton && inst_or_top?(target) ? :object_singleton : :table
+            payload = interpolated ? EVERY : names_of(named)
+            note(node, alias_node ? "alias" : "undef", side, kind, target, payload)
           end
         end
       end

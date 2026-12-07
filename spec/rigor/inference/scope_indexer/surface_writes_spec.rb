@@ -162,7 +162,46 @@ RSpec.describe Rigor::Inference::ScopeIndexer::SurfaceWrites do
     "module_function and the class visibility verbs write the singleton side" =>
       ["module L; module_function :greet; private_class_method def self.x = 1; end",
        [["module_function", :singleton, :table, const["L"], greet],
-        ["private_class_method", :singleton, :table, const["L"], [:names, [:x]]]]]
+        ["private_class_method", :singleton, :table, const["L"], [:names, [:x]]]]],
+    # Review round 1 of #3814.
+    "R1.1 FP: a block on super is a frame of its own, with no bound on self" =>
+      ["class Page; t = Loud; def setup; t = make; super { t.define_method(:a) { } }; end; end",
+       [["define_method", :instance, :table, top, [:names, [:a]]]]],
+    "R1.1 FP: a call block nested in a block on a bare super" =>
+      ["class Page; t = Loud; def setup(*); t = make; super { [1].each { t.define_method(:a) { } } }; end; end",
+       [["define_method", :instance, :table, top, [:names, [:a]]]]],
+    "R1.2 FP: alias and undef in a class << body on an object" =>
+      ["o = Object.new; class << o; alias greet2 greet; undef greet; end",
+       [["alias", :singleton, :object_singleton, [:inst, const["Object"]], [:names, [:greet2]]],
+        ["undef", :singleton, :object_singleton, [:inst, const["Object"]], greet]]],
+    "R1.2 FP: alias and undef in class << self inside def self.setup" =>
+      ["class Page; def self.setup; class << self; alias g2 greet; undef greet; end; end; end",
+       [["alias", :singleton, :table, [:sub, const["Page"]], [:names, [:g2]]],
+        ["undef", :singleton, :table, [:sub, const["Page"]], greet]]],
+    "R1.3 FP: define_singleton_method's block runs on the receiver, as a singleton" =>
+      ["class Page; define_singleton_method(:s) { private :greet }; end",
+       [["define_singleton_method", :singleton, :table, const["Page"], [:names, [:s]]],
+        private_greet[[:sub, const["Page"]]]]],
+    "R1.3 FP: define_method with a constant receiver runs on an instance of it" =>
+      ["class Page; Loud.define_method(:s) { define_method(:x) { } }; end",
+       [["define_method", :instance, :table, const["Page::Loud", "Loud"], [:names, [:s]]],
+        ["define_method", :instance, :table, [:inst, const["Page::Loud", "Loud"]], [:names, [:x]]]]],
+    "R1.3 FP: a definer's block on a receiver no bound reaches is no bound" =>
+      ["class Page; obj.define_singleton_method(:s) { private :greet }; end",
+       [["define_singleton_method", :singleton, :object_singleton, top, [:names, [:s]]], private_greet[top]]],
+    "R1.3 FP: at the top level, self is main" =>
+      ["define_singleton_method(:s) { private :greet }; extend Loud",
+       [["define_singleton_method", :singleton, :object_singleton, [:inst, const["Object"]], [:names, [:s]]],
+        private_greet[top],
+        ["extend", :singleton, :object_singleton, [:inst, const["Object"]], [:closure, [["Loud"]]]]]],
+    "R1.4 FP: a block passed to an evaluator writes anything" =>
+      ["Page.class_eval(&blk); x.instance_exec(&blk); module_exec(&blk)",
+       [["class_eval", :instance, :table, const["Page"], every],
+        ["instance_exec", :singleton, :table, top, every],
+        ["module_exec", :instance, :table, const["Object"], every]]],
+    "R1.5 P: WD6, more arguments that cannot be modules" =>
+      ["class Page; include(a: 1); include(:\"a\#{1}\"); include(`x`); include(1r); include(1i); include(-> {}); " \
+       "include(__FILE__); end", []]
   }
 
   pins.each do |label, (program, expected)|
@@ -252,5 +291,29 @@ RSpec.describe Rigor::Inference::ScopeIndexer::SurfaceWrites do
     allow(described_class::Walk).to receive(:new).and_raise(ArgumentError)
 
     expect(described_class.rows(root, "a.rb")).to eq([sw::UNCLASSIFIED])
+  end
+
+  it "fails closed on a stack overflow too" do
+    root = Prism.parse("module L; private :greet; end").value
+    allow(described_class::Walk).to receive(:new).and_raise(SystemStackError)
+
+    expect(described_class.rows(root, "a.rb")).to eq([sw::UNCLASSIFIED])
+  end
+
+  # Counter-based, so it pins linearity without a timing bound: every local of a scope resolves through one index walk.
+  it "walks a scope once for the writes of all its locals" do
+    source = (0...2000).map { |i| "l#{i} = L; l#{i}.send(:private, :greet)" }.join("\n")
+    root = Prism.parse(source).value
+    walks = 0
+    allow_any_instance_of(described_class::Walk).to receive(:index_writes).and_wrap_original do |original, *args, **kw| # rubocop:disable RSpec/AnyInstance
+      walks += 1 if kw.empty? && args.size == 1
+      original.call(*args, **kw)
+    end
+
+    rows = described_class.rows(root, "a.rb")
+
+    expect(rows.size).to eq(2000)
+    expect(rows.map { |row| sw.target(row) }.uniq).to eq([[:const, ["L"]]])
+    expect(walks).to eq(1)
   end
 end

@@ -1,4 +1,4 @@
-# The default-reader flip's run-level lines, cache key, `@rbs use` stand-down and playground
+# The default-reader flip's run-level lines, cache key, stand-down skeleton and playground
 
 - **PR:** [#3813](https://github.com/rigortype/rigor/pull/3813)
 - **Issue:** [#2542](https://github.com/rigortype/rigor/issues/2542)
@@ -56,11 +56,13 @@ class's build; and that `rigor sig-gen` wrote inferred types over annotations th
   synthesizer for, and says how to keep the built-in reader without it.
 - The warning covers every plugin left with no reader, as one `load-error` warning through `disclose_once`.
 - The cache key folds in the resolved reader.
-- A file using `@rbs use` is stood down (guard 5), with a WD6 differential row. No survey project uses it outside a
-  vendored gem, so the cost is unmeasured.
+- A file using `@rbs use` was stood down (guard 5) here. That was replaced before release: the maintainer approved
+  reading `@rbs use` on the built-in reader, and `approval-queue.d/feat-2542-rbs-use.md` records how it is read
+  ([#3826](https://github.com/rigortype/rigor/pull/3826)).
 - The playground follows the default: no `reader:`, and the `rbs-inline` gem stays in its Gemfiles, so pasted
   gem-only grammar gets the info line. Removing the gem is a dependency change left to the maintainer.
-- ADR-141 records the info line, the warning, `@rbs use` and the cache key in its WD7 amendment.
+- ADR-141 records the info line, the warning and the cache key in its WD7 amendment, and `@rbs use` in its
+  2026-12-08 amendment.
 - A generic class in a stood-down file is declared with its tag's type parameters. The other names are declared
   by name only, with a new `%a{rigor:v1:opaque}` directive the engine adds to the synthesized type names, so they
   read as a synthesized stub does (untyped calls, no overlap test); `@rbs!` interfaces are empty and its aliases

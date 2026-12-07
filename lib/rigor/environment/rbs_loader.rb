@@ -2534,22 +2534,13 @@ module Rigor
       # inline-RBS reader declares a name it cannot state more of that way, so an annotation that names it resolves.
       # They read like a stub. A name another declaration (a `sig/` file) states is not one.
       def opaque_types
-        return [] if @virtual_rbs.nil? || @virtual_rbs.empty?
-
-        e = env
+        e = env unless @virtual_rbs.nil? || @virtual_rbs.empty?
         return [] if e.nil?
 
         e.class_decls.filter_map do |type_name, entry|
           decls = self.class.entry_declarations(entry)
-          next if decls.empty? || !decls.all? { |decl| opaque_decl?(decl) }
-
-          type_name.to_s.sub(/\A::/, "")
+          type_name.to_s.delete_prefix("::") if !decls.empty? && decls.all? { |decl| RbsExtended.opaque?(decl) }
         end
-      end
-
-      def opaque_decl?(decl)
-        decl.respond_to?(:annotations) &&
-          decl.annotations.any? { |annotation| annotation.string.to_s.strip == RbsExtended::OPAQUE_DIRECTIVE }
       end
 
       # Returns true when an RBS class or module declaration with the given name is loaded. Accepts

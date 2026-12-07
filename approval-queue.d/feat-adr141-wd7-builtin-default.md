@@ -14,6 +14,10 @@ one info line totalling the gem-only grammar the built-in reader dropped. WD1 an
 conditions, channel and wording open, and the flip raised two questions no WD answers: what keys the cache, and
 which reader the browser playground runs.
 
+The review of the flip found that a stood-down file's skeleton left out a generic class, a class with an untagged
+superclass, an inexact `Data.define` and a name only an `@rbs!` block declares, so another file naming one failed that
+class's build; and that `rigor sig-gen` wrote inferred types over annotations the built-in reader had dropped.
+
 ## Options and trade-offs
 
 - **When the info line prints.** WD5 says "when the gem is resolvable and any such grammar was dropped". Read
@@ -39,6 +43,11 @@ which reader the browser playground runs.
 - **The playground.** It lists the plugin without `reader:`, so the flip moves it to the built-in reader. It could
   pin `reader: rbs-inline` to keep the gem's reading, or drop the gem from its two Gemfiles, which the built-in
   reader no longer needs.
+- **A name the stood-down file cannot state.** Leave it out (the build of every class naming it fails); declare it
+  with what the source shows (a wrong fact where `sig/` or the gem would say otherwise, which WD3 forbids); or
+  declare it by name only. `class X < Data` with no members was rejected earlier for its false positives on `new`.
+- **sig-gen and a dropped annotation.** A marker in the synthesized RBS, or reading the reader's notices, which
+  would tie sig-gen to the plugin's notice text.
 
 ## Decision
 
@@ -52,30 +61,16 @@ which reader the browser playground runs.
 - The playground follows the default: no `reader:`, and the `rbs-inline` gem stays in its Gemfiles, so pasted
   gem-only grammar gets the info line. Removing the gem is a dependency change left to the maintainer.
 - ADR-141 records the info line, the warning, `@rbs use` and the cache key in its WD7 amendment.
-
-## Review round (stood-down names, sig-gen)
-
-The review of the flip found that a stood-down file's skeleton left out a generic class, a class with an untagged
-superclass, an inexact `Data.define` and a name only an `@rbs!` block declares, so another file naming one failed that
-class's build; and that `rigor sig-gen` wrote inferred types over annotations the built-in reader had dropped.
-
-- **Options.** Leave such a name out (the build of every class naming it fails); declare it with what the source
-  shows (a wrong fact where `sig/` or the gem would say otherwise, which WD3 forbids); or declare it by name only.
-  `class X < Data` with no members was rejected earlier for its false positives on `new`.
-- **Decision.** A generic class is declared with its tag's type parameters, which the reader can state exactly. The
-  rest are declared by name only, with a new `%a{rigor:v1:opaque}` directive that the engine adds to the synthesized
-  type names, so they read as a synthesized stub does: untyped calls, no overlap test. `@rbs!` interfaces become
-  empty interfaces and its aliases `untyped`. The cost is precision: a call on such a class is no longer checked
-  against the source's inference (`count(Names.new).upcase`, a `Names < Array` with no tag, is no longer reported).
-- **sig-gen.** A new `%a{rigor:v1:annotation-not-read}` marks a member whose annotation the reader dropped, and every
-  member of a stood-down class; `rigor sig-gen` skips it as `sig.skipped.inline-not-read`. Reading the reader's
-  notices instead would tie sig-gen to the plugin's notice text.
-- **A prose trailing `#:`** (`def go(x) #: the go method`) keeps its notice, though the gem ignored it: the same text
-  is a malformed annotation. The changelog and ADR say the annotation-free survey's byte-identity is a property of
-  those corpora.
-- **To undo.** The opaque declarations are `Converter#opaque_class` and `#embedded_names` in
-  `plugins/rigor-rbs-inline/lib/rigor/plugin/rbs_inline/readers/builtin_reader/converter.rb`, read by
-  `RbsLoader#opaque_types`; the sig-gen skip is `Generator#inline_skip_reason`.
+- A generic class in a stood-down file is declared with its tag's type parameters. The other names are declared
+  by name only, with a new `%a{rigor:v1:opaque}` directive the engine adds to the synthesized type names, so they
+  read as a synthesized stub does (untyped calls, no overlap test); `@rbs!` interfaces are empty and its aliases
+  `untyped`. The cost is precision: a call on such a class is no longer checked (`count(Names.new).upcase`, a
+  `Names < Array` with no tag, is no longer reported).
+- `%a{rigor:v1:annotation-not-read}` marks a member whose annotation the reader dropped, and every member of a
+  stood-down class; `rigor sig-gen` skips it as `sig.skipped.inline-not-read`.
+- A prose trailing `#:` (`def go(x) #: the go method`) keeps its notice, though the gem ignored it, because the same
+  text is a malformed annotation. The changelog and ADR say the annotation-free survey's byte-identity is a
+  property of those corpora.
 
 ## To undo
 
@@ -83,3 +78,7 @@ Each is local to `plugins/rigor-rbs-inline/lib/rigor/plugin/rbs_inline.rb` or
 `DiagnosticAggregator#synthesis_summary_diagnostics` and has its own example in
 `spec/integration/plugins/rbs_inline_builtin_reader_spec.rb`. Reverting the flip alone is setting
 `InlineRbsReader`'s `@builtin_default` back to false.
+
+The opaque declarations are `Converter#opaque_class` and `#embedded_names` in
+`plugins/rigor-rbs-inline/lib/rigor/plugin/rbs_inline/readers/builtin_reader/converter.rb`, read by
+`RbsLoader#opaque_types`; the sig-gen skip is `Generator#inline_skip_reason`.

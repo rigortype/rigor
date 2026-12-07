@@ -168,6 +168,12 @@ module Rigor
       annotations.any? { |annotation| annotation.string.to_s.strip == INFERRED_SIGNATURE_DIRECTIVE }
     end
 
+    # ADR-141 WD3 — whether a class or module declaration carries {OPAQUE_DIRECTIVE}: it states the name only.
+    def opaque?(decl)
+      decl.respond_to?(:annotations) &&
+        decl.annotations.any? { |annotation| annotation.string.to_s.strip == OPAQUE_DIRECTIVE }
+    end
+
     # Reads RBS::Extended predicate effects off `RBS::Definition::Method#annotations`. Returns the effects in
     # source order; duplicates and unrecognised `rigor:v1:` directives are dropped. Returns an empty array (NEVER
     # `nil`) for a method with no recognised annotations so callers can iterate unconditionally.

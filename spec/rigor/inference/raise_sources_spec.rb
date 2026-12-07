@@ -154,6 +154,56 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
     end
   end
 
+  # Review round 1 of #3806: a block source drops a chain or indexed fact only when the block writes that fact's
+  # chain. A block that only reads or re-narrows `o.r` loses the fact inside its own body (any call on the root
+  # invalidates it, #3807), and dropping it at the rescue entry reported on correct programs. The guards run under
+  # `[1].each`, whose block keeps `self`, so the `@o` rows exercise this gate and not the opaque-`self` abstention.
+  describe "the write gate on a block source" do
+    ["[1].each { |y| Integer(y) if R }", "[1].each { |y| x = R; Integer(x) }",
+     "[1].each { |y| puts(R ? 1 : 2); Integer(y) }"].each do |shape|
+      it "W1 (FP guard): keeps the fact past a block that only reads it (#{shape.sub('R', 'o.r')})" do
+        expect(local_fact(shape.gsub("R", "o.r"))).to eq(string_nominal)
+      end
+
+      it "W1 (FP guard): keeps the `@o` fact past a block that only reads it (#{shape.sub('R', '@o.r')})" do
+        expect(ivar_fact(shape.gsub("R", "@o.r"))).to eq(string_nominal)
+      end
+    end
+
+    it "W2: drops the fact a block's attribute write invalidated" do
+      expect(local_fact("[1].each { |y| o.r = nil; Integer(y) }")).to be_nil
+      expect(ivar_fact("[1].each { |y| @o.r = nil; Integer(y) }")).to be_nil
+    end
+
+    it "W3: drops the fact when a block reassigns the root" do
+      expect(local_fact("[1].each { |y| o = q; Integer(y) }")).to be_nil
+    end
+
+    it "W3: drops the `@o` fact when a block reassigns `@o`" do
+      expect(ivar_fact("[1].each { |y| @o = q; Integer(y) }")).to be_nil
+    end
+
+    # The entry scope installs the indexed fact, as `method_chain_narrowing_spec.rb`'s rescue-entry rows do.
+    def indexed_fact(body)
+      base = Rigor::Scope.empty.with_ivar(:@h, Rigor::Type::Combinator.untyped)
+                         .with_indexed_narrowing(:ivar, :@h, :k, string_nominal)
+      seen = nil
+      on_enter = ->(node, s) { seen = s if node.is_a?(Prism::LocalVariableWriteNode) && node.name == :probe }
+      source = "begin\n#{body}\nrescue ArgumentError\n  probe = @h[:k]\nend\n"
+      Rigor::Inference::StatementEvaluator.new(scope: base, on_enter: on_enter, widen_clauses: true)
+                                          .evaluate(Prism.parse(source).value)
+      seen.indexed_narrowing(:ivar, :@h, :k)
+    end
+
+    it "W4 (FP guard): keeps an indexed fact past a block that only reads the slot" do
+      expect(indexed_fact("[1].each { |y| puts(@h[:k]); Integer(y) }")).to eq(string_nominal)
+    end
+
+    it "W4: drops an indexed fact a block's index write invalidated" do
+      expect(indexed_fact("[1].each { |y| @h[:k] = nil; Integer(y) }")).to be_nil
+    end
+  end
+
   # The sources one evaluation of a `begin` (the program's last statement) records. Assertions read the distinct
   # bindings of a name over the sources, never an exact list or a count: the evaluator may record a source twice.
   describe "the recorder" do
@@ -217,14 +267,14 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
       sources = sources_of(program("[1].each do\n  x = 2\n  raise ArgumentError\nend"))
       in_block = sources.select { |scope, view| view && scope.local(:x)&.describe == "2" }
       expect(in_block).not_to be_empty
-      expect(in_block.map(&:last)).to all(satisfy { |view| !view.include?(:x) })
+      expect(in_block.map(&:last)).to all(satisfy { |view| !view.locals.include?(:x) })
     end
 
     ["[1].each { |x| x = 2; work }", "[1].each { |i; x| x = 2; work }"].each do |body|
       it "R7: hides a block-declared local from its body's sources (#{body})" do
         rebound = sources_of(program(body, prelude: 'x = "a"')).reject { |scope, _| scope.local(:x)&.describe == '"a"' }
         expect(rebound).not_to be_empty
-        expect(rebound.map(&:last)).to all(satisfy { |view| view&.include?(:x) })
+        expect(rebound.map(&:last)).to all(satisfy { |view| view&.locals&.include?(:x) })
       end
     end
 
@@ -278,12 +328,12 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
 
     it "F2: maps a statement of a block to the block's parameters and the locals it first assigns" do
       body = body_of("[1].each { |i| z = 1; y }")
-      expect(raise_sources.frame(body).fetch(call_named(body, :y))).to contain_exactly(:i, :z)
+      expect(raise_sources.frame(body).fetch(call_named(body, :y)).locals).to contain_exactly(:i, :z)
     end
 
     it "F3: gives a nested block's statements both blocks' names" do
       body = body_of("[1].each { |i| [2].each { |j| y } }")
-      expect(raise_sources.frame(body).fetch(call_named(body, :y))).to contain_exactly(:i, :j)
+      expect(raise_sources.frame(body).fetch(call_named(body, :y)).locals).to contain_exactly(:i, :j)
     end
 
     Rigor::Inference::RaiseSources::BARRIER_CLASSES.each do |klass|

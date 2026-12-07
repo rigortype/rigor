@@ -3037,14 +3037,14 @@ module Rigor
         return entry_scope if entry_scope.indexed_narrowings.empty? && entry_scope.method_chain_narrowings.empty?
 
         indexed = entry_scope.indexed_narrowings.reduce(entry_scope) do |acc, (key, type)|
-          if sources.fact_identical?(key, type) { |point| point.indexed_narrowings[key] }
+          if sources.fact_identical?(key, type, :indexed) { |point| point.indexed_narrowings[key] }
             acc
           else
             acc.without_indexed_narrowing(key.receiver_kind, key.receiver_name, key.key)
           end
         end
         indexed.method_chain_narrowings.reduce(indexed) do |acc, (key, type)|
-          if sources.fact_identical?(key, type) { |point| point.method_chain_narrowings[key] }
+          if sources.fact_identical?(key, type, :chain) { |point| point.method_chain_narrowings[key] }
             acc
           else
             acc.without_method_chain_narrowing(key.receiver_kind, key.receiver_name, key.method_name)

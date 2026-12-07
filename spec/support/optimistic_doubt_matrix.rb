@@ -112,6 +112,15 @@ module OptimisticDoubtMatrix
   FORMS = OptimisticDoubtForms::FORMS
   UNCOVERED = OptimisticDoubtForms::UNCOVERED
 
+  # #3773 S2 — the forms whose value is the carrier's own, or holds it where a miss leaves `nil`: each must admit at
+  # least what the bare read admits (the metamorphic example in the matrix spec).
+  IDENTITY_FORMS = %i[
+    copy chain_assign write_value paren paren_multi begin_value begin_ensure and_value safe_navigation itself dup
+    then_block then_it then_numbered tap tuple_index tuple_first tuple_local tuple_last hash_slot hash_fetch hash_dig
+    hash_values struct_member range_end block_return block_then next_value while_break until_break parameter
+    keyword_parameter yield_value
+  ].freeze
+
   # What reads or carries the mark and no cell of the matrix senses, with where it is held instead.
   NOT_SENSED = {
     "OptimisticOrigin.resolve_or_write" =>

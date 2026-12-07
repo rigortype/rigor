@@ -74,7 +74,7 @@ module Rigor
 
           case key.receiver_kind
           when :local then view.include?(key.receiver_name)
-          when :ivar then scope.self_type != entry.self_type
+          when :ivar then scope.opaque_block_self? || scope.self_type != entry.self_type
           else false
           end
         end

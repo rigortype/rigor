@@ -94,6 +94,15 @@ RSpec.describe "Rigor::Inference::RaiseSources" do
       expect(ivar_fact("q.instance_eval { Integer('x') }")).to eq(string_nominal)
     end
 
+    # The engine marks a block whose `self` may be another object opaque (`Scope#entering_opaque_block`); a write to
+    # `@o` there may be the other object's, so the source abstains on the outer `@o` fact.
+    ['Holder.new.instance_exec { @o.r = nil; Integer("x") }', 'Holder.new.instance_eval { @o.r = nil; Integer("x") }',
+     'q.instance_exec { @o.r = nil; Integer("x") }'].each do |body|
+      it "G9b (FP guard): keeps an `@o` fact past a write inside a block that may run on another `self` (#{body})" do
+        expect(ivar_fact(body)).to eq(string_nominal)
+      end
+    end
+
     it "G10 (FP guard): keeps the fact past a re-narrowing in a condition" do
       expect(local_fact("x = o.r.is_a?(String) && o.r.empty? ? 1 : 2\nInteger('x')")).to eq(string_nominal)
     end

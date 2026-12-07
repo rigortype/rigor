@@ -50,8 +50,13 @@ module Rigor
       # lookup's own answer, so `rigor sig-gen` adds no `nil` for it (`DefReturnTyper#lookup_mark?`).
       DERIVED = :derived
 
+      # A copy through control flow: an `if` / `unless` / ternary arm, an `else`, a sequence's last statement, a
+      # `begin` body. The value may be the carrier itself, so a typing reader declines on it as on the carrier
+      # ({.typing_cause}), but `rigor sig-gen` adds no `nil` for it, as for {DERIVED}.
+      COPIED = :copied
+
       # The order {.stronger_cause} keeps a cause in: a lookup's over a plugin's over a derived one.
-      CAUSE_RANK = { IMPLICITLY_RETURNS_NIL => 2, PLUGIN_NIL_FREE => 1, DERIVED => 0 }.freeze
+      CAUSE_RANK = { IMPLICITLY_RETURNS_NIL => 3, PLUGIN_NIL_FREE => 2, COPIED => 1, DERIVED => 0 }.freeze
 
       # The argument-free unary predicates whose folded result is a statement about the receiver's
       # *nil-freeness* and nothing else, which is what makes the derivation sound rather than a general taint:
@@ -121,6 +126,20 @@ module Rigor
       # What a form that computes its value from parts answers when a part carries `cause`.
       def derived(cause) = cause && DERIVED
 
+      # What a copy through control flow answers when its part carries `cause`: {COPIED}, unless the part's value
+      # was itself computed ({DERIVED}).
+      def copied(cause) = cause && (cause == DERIVED ? DERIVED : COPIED)
+
+      # The doubt a reader that types the program declines on: a precise cause or a copied one. On a value computed
+      # from a carrier ({DERIVED}) the miss answer is unknown, so declining would itself be a verdict (the other arm
+      # typed into the program); such a reader keeps the type's verdict there until miss agreement (#3773 S8). A
+      # reader that reports ({.resolve}) declines on every doubt (docs/internal-spec/inference-engine.md § "Typing
+      # readers and reporting readers").
+      def typing_cause(node, scope)
+        cause = resolve(node, scope)
+        cause == DERIVED ? nil : cause
+      end
+
       # `rebound` — `scope` with the local `name` rebound to its type across a loop's iterations
       # (`CapturedLocals.bind`) — re-marked with the mark `scope` holds for `name` or `optimistic`, the one an
       # iteration's own rebind made. `scope`'s recorded miss answer is kept unless an iteration's mark joins it:
@@ -170,8 +189,8 @@ module Rigor
         when Prism::AndNode, Prism::OrNode then stronger_cause(resolve(node.left, scope), resolve(node.right, scope))
         when Prism::CallNode then resolve_call(node, scope)
         when Prism::ParenthesesNode then resolve_through_parentheses(node, scope)
-        when Prism::StatementsNode then derived(resolve_sequence(node, scope))
-        when Prism::IfNode, Prism::UnlessNode then derived(resolve_conditional(node, scope))
+        when Prism::StatementsNode, Prism::IfNode, Prism::UnlessNode, Prism::ElseNode, Prism::BeginNode
+          resolve_copy(node, scope)
         when Prism::DefNode, Prism::LambdaNode then nil
         when Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode then resolve_class_body(node)
         else derived(resolve_children(node, scope))
@@ -218,6 +237,17 @@ module Rigor
         cause
       end
 
+      # The copies through control flow: a sequence's last statement, an `if` / `unless` / ternary arm, an `else`, a
+      # `begin` body. Each answers {COPIED} for its kept part's precise or copied cause, {DERIVED} for a derived one.
+      def resolve_copy(node, scope)
+        case node
+        when Prism::StatementsNode then copied(resolve_sequence(node, scope))
+        when Prism::ElseNode then node.statements && resolve(node.statements, scope)
+        when Prism::BeginNode then resolve_begin(node, scope)
+        else copied(resolve_conditional(node, scope))
+        end
+      end
+
       # Launder row L2: an `if` / `unless` (a ternary included) is its arms' value, so the predicate's doubt is
       # dropped and an arm's is kept. A predicate that binds a name an arm reads is followed first (the binder guard,
       # {.bindings_after}).
@@ -227,11 +257,16 @@ module Rigor
 
         scope = with_pending(scope, pending)
         arms = node.is_a?(Prism::IfNode) ? [node.statements, node.subsequent] : [node.statements, node.else_clause]
-        arms.each do |arm|
-          cause = arm && operand(arm, scope)
-          return cause if cause
-        end
-        nil
+        arms.reduce(nil) { |cause, arm| stronger_cause(cause, arm && operand(arm, scope)) }
+      end
+
+      # A `begin` body with no `rescue`, `else` or `ensure` clause is a copy of its statements' value. A clause's
+      # value can follow a binding the body made before it raised, which the binder guard does not follow across a
+      # raise, so such a `begin` derives from all its parts (the default arm).
+      def resolve_begin(node, scope)
+        return derived(resolve_children(node, scope)) if node.rescue_clause || node.else_clause || node.ensure_clause
+
+        node.statements && resolve(node.statements, scope)
       end
 
       # Launder row L3: a statement sequence is its last statement's value, so an earlier statement's doubt is
@@ -467,7 +502,11 @@ module Rigor
       # verdict, when one folds, rests on the right-hand side's bet.
       def resolve_or_write(node, scope)
         binding_type, binding_mark = or_write_binding(node, scope)
-        return nil if always_truthy_type?(binding_type) && binding_mark.nil?
+        if always_truthy_type?(binding_type)
+          return nil if binding_mark.nil?
+          # A computed old binding: the right-hand side runs only on its unknown miss, so its doubt is derived too.
+          return DERIVED if binding_mark == DERIVED
+        end
 
         resolve(node.value, scope)
       end

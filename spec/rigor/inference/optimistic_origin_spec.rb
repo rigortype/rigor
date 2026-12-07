@@ -1276,6 +1276,7 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
            .with_optimistic_local(:v, described_class::IMPLICITLY_RETURNS_NIL, miss: nil)
     end
     let(:derived) { described_class::DERIVED }
+    let(:copied) { described_class::COPIED }
 
     def parse(source) = Prism.parse(source, scopes: [%i[v c w t h k]]).value.statements
 
@@ -1296,27 +1297,53 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
 
     # A predicate that binds other than by a plain write, and holds a doubt, fails closed.
     it "drops a conditional's predicate doubt and keeps an arm's (row L2), following a predicate that binds" do
-      table = { "c ? v : 1" => derived, "v ? 1 : 2" => nil, "if v then 1 end" => nil, "unless c then v end" => derived,
-                "(w = v) ? w : 1" => derived, "(w = v) ? 1 : 2" => nil,
+      table = { "c ? v : 1" => copied, "v ? 1 : 2" => nil, "if v then 1 end" => nil, "unless c then v end" => copied,
+                "(w = v) ? w : 1" => copied, "(w = v) ? 1 : 2" => nil,
                 "if (w = v) then w.upcase else \"n\" end" => nil, "(t += v) ? 1 : 2" => derived }
       expect_answers(table) { |source| expression(source) }
     end
 
     it "drops an earlier statement's doubt and keeps the last one's (row L3), past the binder guard" do
-      expect_answers({ "foo(v); 1" => nil, "1; v" => derived, "w = v; w" => derived, "w = v; w = \"x\"; w" => nil,
+      expect_answers({ "foo(v); 1" => nil, "1; v" => copied, "w = v; w" => copied, "w = v; w = \"x\"; w" => nil,
                        "w = v; w.upcase" => nil, "[1].each { t = v }; t" => derived,
                        "[1].each { |i| foo(v) }; 1" => nil, "[1].each { |i| t = 1 }; 1" => nil }) { parse(it) }
       expect(described_class.resolve(expression("(foo(v); 1)"), marked)).to be_nil
-      expect(described_class.resolve(expression("(w = v; w)"), marked)).to eq(derived)
+      expect(described_class.resolve(expression("(w = v; w)"), marked)).to eq(copied)
     end
 
     # Review round 1 of #3817 (finding 3): each term of the binder guard, pinned on its own.
     it "fails closed on a binding the guard does not follow, and only on one code after it can read" do
       expect_answers({ "w = (t = v).upcase; t" => derived, "[1].each { @a = v }; @a" => derived,
-                       "@a = v; @a" => derived, "[1].each { |i| x = v; foo(x) }; 1" => nil,
+                       "@a = v; @a" => copied, "[1].each { |i| x = v; foo(x) }; 1" => nil,
                        "-> { x = v; foo(x) }; 1" => nil, "def m(v); t = v; end; 1" => nil,
                        "class Foo; t = v; end; 1" => nil, "(i += 1; 5)" => nil,
                        "(t += v; 5)" => derived }) { parse(it) }
+    end
+
+    # Finding 1 of the review of #3817: a typing reader declines on a precise or copied cause and keeps the type's
+    # verdict on a derived one; a reporting reader (`.resolve`) declines on all three.
+    it "answers a copy through control flow the copied cause, which a typing reader declines on" do
+      table = { "c ? v : 1" => copied, "begin; v; end" => copied, "if c then 1 else v end" => copied,
+                "1; v" => copied, "c ? v.to_s : 1" => derived, "begin; v; rescue; 1; end" => derived,
+                "c ? v : v.to_s" => copied, "v.to_s" => derived }
+      table.each do |source, expected|
+        node = parse(source)
+        node = node.body.first if node.body.size == 1
+        expect(described_class.resolve(node, marked)).to eq(expected), "for #{source}"
+        expect(described_class.typing_cause(node, marked)).to eq(expected == derived ? nil : expected), "for #{source}"
+      end
+    end
+
+    # Parity with the base at a typing reader: an always-truthy old binding whose doubt is derived reaches the
+    # right-hand side only on its unknown miss, so the write's doubt is derived, not the right-hand side's.
+    it "derives an or-write's doubt from an always-truthy derived binding" do
+      scope = marked.with_local(:w, Rigor::Type::Combinator.nominal_of("String"))
+      node = expression("w ||= v")
+      expect(described_class.resolve(node, scope)).to be_nil
+      expect(described_class.resolve(node, scope.with_optimistic_local(:w, derived))).to eq(derived)
+      expect(described_class.typing_cause(node, scope.with_optimistic_local(:w, derived))).to be_nil
+      lookup = described_class::IMPLICITLY_RETURNS_NIL
+      expect(described_class.resolve(node, scope.with_optimistic_local(:w, lookup))).to eq(lookup)
     end
 
     it "answers no doubt for a def or a lambda literal (row L4)" do
@@ -1331,7 +1358,7 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
 
     it "derives every other form from its children (the default arm)" do
       table = { "[v, 1]" => derived, "{ k: v }" => derived, "(1..v)" => derived, "\"\#{v}\"" => derived,
-                "while c; break v; end" => derived, "begin; v; end" => derived, "v rescue 1" => derived,
+                "while c; break v; end" => derived, "begin; v; end" => copied, "v rescue 1" => derived,
                 "case c when 1 then v end" => derived, "[1, 2]" => nil, "{ k: 1 }" => nil }
       expect_answers(table) { |source| expression(source) }
     end

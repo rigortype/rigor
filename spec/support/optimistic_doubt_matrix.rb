@@ -121,13 +121,23 @@ module OptimisticDoubtMatrix
     keyword_parameter yield_value
   ].freeze
 
+  # The identity forms whose value a reader that types the program sees as computed from the carrier, not a copy of
+  # it: such a reader keeps the type's verdict there until #3773 slice S8 (docs/internal-spec/inference-engine.md
+  # § "Typing readers and reporting readers"), so the metamorphic gate holds them to the bare read in the rule
+  # columns only.
+  COMPUTED_IDENTITY_FORMS = (IDENTITY_FORMS - %i[
+    copy chain_assign write_value paren paren_multi begin_value and_value safe_navigation
+  ]).freeze
+  TYPING_CONSUMERS = %i[if_elision or_operand case_when nil_fold arm_edge].freeze
+
   # What reads or carries the mark and no cell of the matrix senses, with where it is held instead.
   NOT_SENSED = {
     "OptimisticOrigin.resolve_or_write" =>
       "`v = (w ||= c)` leaks through the binding (#2922), so the arm shows only in condition position: " \
       "spec/rigor/inference/optimistic_origin_spec.rb",
     "CheckRules::InferredParamGuard#predicate_certainty" =>
-      "needs the `parameter_inference:` gate and a call-site seed; this lane found no spec that pins its mark check",
+      "needs the `parameter_inference:` gate and a call-site seed: spec/rigor/analysis/" \
+      "parameter_inference_check_walk_spec.rb",
     "DefReturnTyper.lookup_mark?" => "read by `rigor sig-gen` only: spec/rigor/inference/def_return_typer_spec.rb",
     "OptimisticOrigin::PLUGIN_NIL_FREE" =>
       "needs a plugin's `dynamic_return`: spec/rigor/inference/optimistic_origin_spec.rb"

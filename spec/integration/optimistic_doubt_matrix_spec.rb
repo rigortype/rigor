@@ -30,7 +30,6 @@ require_relative "../support/optimistic_doubt_matrix"
 module S2Programs
   TRUTHY = "flow.always-truthy-condition"
   CLAUSE = "flow.unreachable-clause"
-  NIL_RECEIVER = ["call.possible-nil-receiver"].freeze
   STRING_DEF = "class String\n  def dlabel = :some\nend\n"
   DLABEL = "v = Src.new.strings.first.dlabel == :some\nRigor.dump_type(v ? :hit : :miss)\n"
 end
@@ -57,10 +56,10 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
   end
 
   # No issue: the mark holds, the conclusion is true on a miss, or the consumer is blind. The one `L` these rows
-  # hold is the `case`/`when` column. Flip these when #1177 is fixed: each third-letter `L` becomes `h`. The value
-  # forms of #3760, the container slots of #3767, the wrappers that return their argument and the calls `nil`
-  # answers hold since the resolver became total (#3773 slice S2); `singleton_class_body` declines on the control
-  # too, since a class body's marks cannot be read from outside it (arm K).
+  # hold is the `case`/`when` column. Flip these when #1177 is fixed: each third-letter `L` becomes `h`. The copies
+  # through control flow (a ternary, `if` / `unless`, a sequence, a `begin` body) hold since the resolver became
+  # total (#3773 slice S2); the value forms of #3760 and the container slots of #3767 hold in the two rule columns,
+  # and their typing columns are in the group of values computed from a carrier below.
   describe "forms no consumer leaks through" do
     it_behaves_like "pinned rows", nil, {
       direct: "hbbhhbh hhLhhhh hbbhhbh",
@@ -111,39 +110,49 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       ternary: "hbbhhbh hhLhhhh hbbhhbh",
       if_value: "hbbhhbh hhLhhhh hbbhhbh",
       unless_value: "hbbhhbh hhLhhhh hbbhhbh",
-      case_value: "hbbhhbh hhLhhhh hbbhhbh",
-      case_in: "hbbhhbh hhLhhhh hbbhhbh",
-      begin_value: "hbbhhbh hhLhhhh hbbhhbh",
-      begin_rescue: "hbbhhbh hhLhhhh hbbhhbh",
-      begin_ensure: "hbbhhbh hhLhhhh hbbhhbh",
-      rescue_modifier: "hbbhhbh hhLhhhh hbbhhbh",
-      tuple_destructure: "hbbhhbh hhLhhhh hbbhhbh",
-      tuple_index: "hbbhhbh hhLhhhh hbbhhbh",
-      tuple_first: "hbbhhbh hhLhhhh hbbhhbh",
-      tuple_local: "hbbhhbh hhLhhhh hbbhhbh",
-      tuple_last: "hbbhhbh hhLhhhh hbbhhbh",
-      hash_slot: "hbbhhbh hhLhhhh hbbhhbh",
-      hash_fetch: "hbbhhbh hhLhhhh hbbhhbh",
-      hash_dig: "hbbhhbh hhLhhhh hbbhhbh",
-      hash_values: "hbbhhbh hhLhhhh hbbhhbh",
-      yield_value: "hbbhhbh hhLhhhh hbbhhbh",
-      parameter: "hbbhhbh hhLhhhh hbbhhbh",
-      keyword_parameter: "hbbhhbh hhLhhhh hbbhhbh",
-      itself: "hbbhhbh hhLhhhh hbbhhbh",
-      dup: "hbbhhbh hhLhhhh hbbhhbh",
-      then_block: "hbbhhbh hbbhhbh bbbbbbb",
-      then_it: "hbbhhbh hbbhhbh bbbbbbb",
-      then_numbered: "hbbhhbh hbbhhbh bbbbbbb",
-      tap: "hbbhhbh hbbhhbh hbbhhbh",
-      block_return: "hbbhhbh hhLhhhh hbbhhbh",
-      block_pass: "hbbhhbh hhLhhhh hbbhhbh",
-      block_then: "hbbhhbh hhLhhhh hbbhhbh",
-      next_value: "hbbhhbh hhLhhhh hbbhhbh",
-      while_break: "hbbhhbh hhLhhhh hbbhhbh",
-      until_break: "hbbhhbh hhLhhhh hbbhhbh",
-      singleton_class_body: "bbbbbbb bbLbbbb bbbbbbb",
-      range_end: "hbbhhbh hhLhhhh hbbhhbh",
-      struct_member: "hbbhhbh hhLhhhh hbbhhbh"
+      begin_value: "hbbhhbh hhLhhhh hbbhhbh"
+    }
+  end
+
+  # A value computed from a carrier: a call's result, a slot read, a block's value, a parameter. A reader that types
+  # the program keeps the type's verdict on it, as before slice S2, since the miss answer is unknown and declining
+  # would itself be a verdict (docs/internal-spec/inference-engine.md § "Typing readers and reporting readers");
+  # the two rule columns decline. Flip these when #3773 slice S8 lands: each typing `L` becomes `h` where the miss
+  # refutes the verdict.
+  describe "values computed from a carrier, at a typing reader (#3773)" do
+    it_behaves_like "pinned rows", 3773, {
+      tuple_destructure: "LbbLLbh LLLLLhh LbbLLbh",
+      case_value: "LbbLLbh LLLLLhh LbbLLbh",
+      case_in: "LbbLLbh LLLLLhh LbbLLbh",
+      begin_rescue: "LbbLLbh LLLLLhh LbbLLbh",
+      begin_ensure: "LbbLLbh LLLLLhh LbbLLbh",
+      rescue_modifier: "LbbLLbh LLLLLhh LbbLLbh",
+      while_break: "LbbLLbh LLLLLhh LbbLLbh",
+      until_break: "LbbLLbh LLLLLhh LbbLLbh",
+      singleton_class_body: "LbbLLbb LLLLLbb LbbLLbb",
+      tuple_index: "LbbLLbh LLLLLhh LbbLLbh",
+      tuple_first: "LbbLLbh LLLLLhh LbbLLbh",
+      tuple_local: "LbbLLbh LLLLLhh LbbLLbh",
+      tuple_last: "LbbLLbh LLLLLhh LbbLLbh",
+      hash_slot: "LbbLLbh LLLLLhh LbbLLbh",
+      hash_fetch: "LbbLLbh LLLLLhh LbbLLbh",
+      hash_dig: "LbbLLbh LLLLLhh LbbLLbh",
+      hash_values: "LbbLLbh LLLLLhh LbbLLbh",
+      range_end: "LbbLLbh LLLLLhh LbbLLbh",
+      struct_member: "LbbLLbh LLLLLhh LbbLLbh",
+      itself: "LbbLLbh LLLLLhh LbbLLbh",
+      dup: "LbbLLbh LLLLLhh LbbLLbh",
+      then_block: "LbbLLbh LbbLLbh bbbbbbb",
+      then_it: "LbbLLbh LbbLLbh bbbbbbb",
+      then_numbered: "LbbLLbh LbbLLbh bbbbbbb",
+      tap: "LbbLLbh LbbLLbh LbbLLbh",
+      block_return: "LbbLLbh LLLLLhh LbbLLbh",
+      block_then: "LbbLLbh LLLLLhh LbbLLbh",
+      next_value: "LbbLLbh LLLLLhh LbbLLbh",
+      block_pass: "LbbLLbh LLLLLhh LbbLLbh",
+      parameter: "LbbLLbh LLLLLhh LbbLLbh",
+      keyword_parameter: "LbbLLbh LLLLLhh LbbLLbh",
+      yield_value: "LbbLLbh LLLLLhh LbbLLbh"
     }
   end
 
@@ -178,17 +187,18 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
     it_behaves_like "pinned rows", 1299, { or_default: "obboobo oopoooo obboobo" }
   end
 
-  # A verdict the resolver now declines because its expression carries a doubt, although the miss answers the
-  # same verdict (or raises). Flip these when #3773 slice S8 lands: each `o` becomes `p`.
+  # A verdict the resolver now declines in the rule columns because its expression carries a doubt, although the
+  # miss answers the same verdict (or raises); the typing columns keep the type's verdict, which the miss refutes
+  # where they read `L`. Flip these when #3773 slice S8 lands: each `o` becomes `p`, each `L` becomes `h`.
   describe "verdicts a miss agrees with (#3773)" do
     it_behaves_like "pinned rows", 3773, {
-      literal_comparison: "bbbobbo hhoohho bbbobbo",
-      to_s_comparison: "bbbobbo hhoohho bbbobbo",
-      argument_position: "bbbobbo hhoohho bbbobbo",
-      reopened_nil_class: "hhoohho bbbbbbb bbbbbbb",
-      class_predicate: "bbbobbo bbbobbo bbbobbo",
-      pattern_predicate: "bbbobbo bbbobbo bbbobbo",
-      interpolated_string: "obboobo obboobb obboobo"
+      literal_comparison: "bbbpbbo LLppLho bbbpbbo",
+      to_s_comparison: "bbbpbbo LLppLho bbbpbbo",
+      argument_position: "bbbpbbo LLppLho bbbpbbo",
+      reopened_nil_class: "LLppLho bbbbbbb bbbbbbb",
+      class_predicate: "bbbpbbo bbbpbbo bbbpbbo",
+      pattern_predicate: "bbbpbbo bbbpbbo bbbpbbo",
+      interpolated_string: "pbbppbo pbbppbb pbbppbo"
     }
   end
 
@@ -258,12 +268,15 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
 
     # #3773's second gate, metamorphic: a form that only passes the carrier's value on admits at least what the bare
     # read admits, for every consumer that consults the mark (`case`/`when` does not until slice S3). A form that
-    # lost the doubt would admit one answer where the bare read admits two.
+    # lost the doubt would admit one answer where the bare read admits two. A form that computes its value from the
+    # carrier is held in the two rule columns only, until slice S8 (`COMPUTED_IDENTITY_FORMS`).
     it "admits through an identity form at least what the bare read admits" do
       direct = matrix::FORMS.find { |form| form.name == :direct }
-      consumers = matrix::CONSUMERS.reject { |consumer| consumer.name == :case_when }
+      consulting = matrix::CONSUMERS.reject { |consumer| consumer.name == :case_when }
+      reporting = matrix::CONSUMERS.reject { |consumer| matrix::TYPING_CONSUMERS.include?(consumer.name) }
       narrower = matrix::IDENTITY_FORMS.flat_map do |name|
         form = matrix::FORMS.find { |candidate| candidate.name == name }
+        consumers = matrix::COMPUTED_IDENTITY_FORMS.include?(name) ? reporting : consulting
         matrix::CARRIERS.flat_map do |carrier|
           consumers.filter_map do |consumer|
             missing = admitted(carrier, :optimistic, direct, consumer) - admitted(carrier, :optimistic, form, consumer)
@@ -477,7 +490,9 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       }
     end
 
-    # Each concluded on the carrier before the default arm.
+    # Each concluded on the carrier before the default arm. The elision keeps the type's verdict on the derived
+    # comparison (`dump_type: :hit`); the always-truthy rule declines where `nil` may answer `dlabel`, and reports
+    # where nothing gives `nil` the method (the controls above).
     describe "forms the default arm holds" do
       {
         "NilClass" => "class NilClass\n  def dlabel = :none\nend\n",
@@ -496,7 +511,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       }.each do |owner, definer|
         it_behaves_like "pinned programs",
                         { "a second definer on #{owner}" => ["#{S2Programs::STRING_DEF}#{definer}#{S2Programs::DLABEL}",
-                                                             ["dump_type: :hit | :miss"]] }
+                                                             ["dump_type: :hit"]] }
       end
 
       it_behaves_like "pinned programs", {
@@ -510,7 +525,7 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           ["def m(c)\n  return :miss unless (c ? (w = Src.new.ones[Src.new.key]; w) : 1)\nend\n", []],
         "the control: a sequence over a declared boolean" =>
           ["def m\n  return :miss unless (w = Src.new.flag; 1)\nend\n", [S2Programs::TRUTHY, "flow.dead-assignment"]],
-        "a block body that returns the binding" => [<<~RUBY, ["dump_type: :hit | :miss"]],
+        "a block body that returns the binding" => [<<~RUBY, ["dump_type: :hit"]],
           r = [1].map { |i| row = Src.new.strings.first; row }.first
           Rigor.dump_type(r ? :hit : :miss)
         RUBY
@@ -522,17 +537,18 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       }
     end
 
-    # A truthiness or class test over a derived value whose miss agrees with the hit, declined since slice S2 (before
-    # it: `non-negative-int`, `:hit`, and the `when Integer` report; `Integer(nil)` raises, so that report was true).
-    # Flip these when #3773 slice S8 lands: each gets back its conclusion.
+    # A truthiness or class test over a derived value whose miss agrees with the hit. A typing reader keeps the
+    # type's verdict, as before slice S2 (`non-negative-int`, `:hit`); a reporting one declines since slice S2 (before
+    # it: the `when Integer` report; `Integer(nil)` raises, so that report was true). Flip the reports when #3773
+    # slice S8 lands.
     describe "verdicts a miss agrees with" do
       it_behaves_like "pinned programs", {
         "a to_s value tested" =>
           ["name = Src.new.strings.first.to_s\ny = name ? name.size : nil\nRigor.dump_type(y)\n",
-           ["dump_type: non-negative-int?"]],
+           ["dump_type: non-negative-int"]],
         "a block's derived value" =>
           ["r = Src.new.strings.map { |s| Src.new.ones[s.to_sym] }\nRigor.dump_type(r ? :hit : :miss)\n",
-           ["dump_type: :hit | :miss"]],
+           ["dump_type: :hit"]],
         "Integer(ARGV.first) under case/when" =>
           ["n = Integer(ARGV.first)\ncase n\nwhen Numeric then 1\nwhen Integer then 2\nend\n", []],
         # The shape the block-content fixtures of type_construction_spec.rb pinned as a genuine fold before slice S2
@@ -542,41 +558,72 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
       }
     end
 
-    # FALSE POSITIVES, pinned at the answer slice S2 gives them (review round 1 of #3817, finding 1): a derived
-    # mark keeps the `nil` arm of a test over a value that is never `nil` alive, so the unguarded call after it
-    # reports `call.possible-nil-receiver` on a correct program. Before slice S2 none of these reported. Flip these
-    # when the finding-1 rule lands: each expected list becomes empty.
-    describe "false positives a derived mark makes (the target to flip)" do
+    # Review round 1 of #3817, finding 1: before the typing readers kept the type's verdict on a derived value
+    # (docs/internal-spec/inference-engine.md § "Typing readers and reporting readers"), a derived mark kept the
+    # `nil` arm of a test over a value that is never `nil` alive, and the unguarded call after it reported
+    # `call.possible-nil-receiver` on these correct programs. Neither the base nor this branch reports them now.
+    # A copy through control flow may be the carrier itself, so a typing reader declines on it as on the carrier:
+    # the base elided the live `else` and reported `undefined method 'upcase' for 1` on each of the first four.
+    describe "a copy through control flow at a typing reader" do
+      it_behaves_like "pinned programs", {
+        "a ternary copy under type-divergent arms" =>
+          ["def m(c)\n  v = c ? Src.new.strings.first : Src.new.strings.last\n  n = if v then 1 else \"none\" end\n  " \
+           "n.upcase\nend\n", []],
+        "a begin copy under type-divergent arms" =>
+          ["def m\n  v = begin; Src.new.strings.first; end\n  n = if v then 1 else \"none\" end\n  n.upcase\nend\n",
+           []],
+        "a ternary copy with a derived other arm" =>
+          ["def m(c)\n  v = c ? Src.new.strings.first.to_s : Src.new.strings.last\n  " \
+           "n = if v then 1 else \"none\" end\n  n.upcase\nend\n", []],
+        # Parity with the per-slot destructure cause: the lookup slot keeps the lookup's cause, the derived slot
+        # its own, so neither the elision on `a` nor a report over `b` follows.
+        "a mixed literal destructure" =>
+          ["def m\n  a, b = Src.new.strings.first, Src.new.strings.first.to_s\n  " \
+           "n = if a then 1 else \"none\" end\n  m = b ? b.size : nil\n  [n.upcase, m + 1]\nend\n", []],
+        # True on a miss: `x` is `nil` when the lookup misses, as for a direct read.
+        "a copy under a nil guard, then an unguarded use" =>
+          ["def m(c)\n  x = c ? Src.new.strings.first : \"d\"\n  y = x ? x.size : nil\n  y + 1\nend\n",
+           ["call.possible-nil-receiver"]],
+        # A computed value whose miss is `nil` keeps the elision it had before slice S2. FALSE: flip at #3773 S8.
+        "a slot read back under type-divergent arms" =>
+          ["def m\n  pair = [Src.new.strings.first, 1]\n  v = pair[0]\n  n = if v then 1 else \"none\" end\n  " \
+           "n.upcase\nend\n", ["call.undefined-method"]]
+      }
+    end
+
+    describe "a derived value under a redundant test (no false positive)" do
       it_behaves_like "pinned programs", {
         "a to_s value under a redundant ternary" =>
-          ["def m\n  name = Src.new.strings.first.to_s\n  y = name ? name.size : nil\n  y + 1\nend\n", S2Programs::NIL_RECEIVER],
+          ["def m\n  name = Src.new.strings.first.to_s\n  y = name ? name.size : nil\n  y + 1\nend\n", []],
         "a hash literal's other slot" =>
           ["def m\n  cfg = { mode: :fast, v: Src.new.strings.first }\n  label = cfg[:mode] == :fast ? \"F\" : nil\n  " \
-           "label.upcase\nend\n", S2Programs::NIL_RECEIVER],
+           "label.upcase\nend\n", []],
         "a tuple's other slot" =>
           ["def m\n  pair = [Src.new.strings.first, 1]\n  n = pair[1] ? pair[1] + 1 : nil\n  n.succ\nend\n",
-           S2Programs::NIL_RECEIVER],
+           []],
         "Integer(ARGV.first) under a ternary" =>
-          ["def m\n  n = Integer(ARGV.first)\n  m = n ? n + 1 : nil\n  m.succ\nend\n", S2Programs::NIL_RECEIVER],
+          ["def m\n  n = Integer(ARGV.first)\n  m = n ? n + 1 : nil\n  m.succ\nend\n", []],
         "a to_s value under a nil? guard" =>
-          ["def m\n  y = Src.new.strings.first.to_s\n  z = y.nil? ? nil : y.size\n  z + 1\nend\n", S2Programs::NIL_RECEIVER],
-        "a to_s value or nil" =>
-          ["def m\n  s = Src.new.strings.first.to_s\n  t = s || nil\n  t.size\nend\n", S2Programs::NIL_RECEIVER],
+          ["def m\n  y = Src.new.strings.first.to_s\n  z = y.nil? ? nil : y.size\n  z + 1\nend\n", []],
+        # The base reports this one too: `||` is a precise rule, not a derived form, and its `nil` operand types `t`.
+        "a to_s value or nil (as on the base)" =>
+          ["def m\n  s = Src.new.strings.first.to_s\n  t = s || nil\n  t.size\nend\n", ["call.possible-nil-receiver"]],
         "an interpolation" =>
-          ["def m\n  s = \"x\#{Src.new.strings.first}\"\n  t = s ? s.size : nil\n  t + 1\nend\n", S2Programs::NIL_RECEIVER],
+          ["def m\n  s = \"x\#{Src.new.strings.first}\"\n  t = s ? s.size : nil\n  t + 1\nend\n", []],
         "an inspect value" =>
-          ["def m\n  v = Src.new.strings.first.inspect\n  w = v ? v.size : nil\n  w + 1\nend\n", S2Programs::NIL_RECEIVER],
-        "a case over a to_s value" =>
+          ["def m\n  v = Src.new.strings.first.inspect\n  w = v ? v.size : nil\n  w + 1\nend\n", []],
+        # The base reports this one too: the value-position `case`/`when` consults no mark (slice S3).
+        "a case over a to_s value (as on the base)" =>
           ["def m\n  s = Src.new.strings.first.to_s\n  y = case s when String then 1 else nil end\n  y + 1\nend\n",
-           S2Programs::NIL_RECEIVER],
+           ["call.possible-nil-receiver"]],
         "a class body's value (arm K)" =>
-          ["def m\n  v = class << self; 5; end\n  w = v ? v + 1 : nil\n  w + 1\nend\n", S2Programs::NIL_RECEIVER],
+          ["def m\n  v = class << self; 5; end\n  w = v ? v + 1 : nil\n  w + 1\nend\n", []],
         "a modifier-if over a to_s value" =>
           ["def m\n  name = Src.new.strings.first.to_s\n  short = name.strip if name\n  short.upcase\nend\n",
-           S2Programs::NIL_RECEIVER],
+           []],
         "an if without else over Integer(ARGV.first)" =>
           ["def m\n  port = Integer(ARGV.first)\n  host = if port then \"h:\#{port}\" end\n  host.size\nend\n",
-           S2Programs::NIL_RECEIVER]
+           []]
       }
     end
   end

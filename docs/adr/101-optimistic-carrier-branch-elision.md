@@ -157,7 +157,12 @@ and a value derived from it stands for its type or whatever it evaluates to on a
    open: `rigor sig-gen` output unchanged over Rigor's `lib` and three survey targets, the coverage ratchet within
    its pin, and no diagnostic row added or removed over 36 targets, Mastodon and Redmine among them.
 2. *Judgment.* One certainty gate: a verdict stands when there is no doubt, or when the miss answer is known and
-   gives the same verdict.
+   gives the same verdict. A reader that types the program (the branch elision and its siblings) is the exception
+   while the miss answer is unknown: it declines only where the value may be the carrier itself, a read or a copy
+   through control flow, and on a value computed from a carrier it keeps the type's verdict. Declining there is a
+   verdict too, the other arm typed into the program, and the review of PR #3817 measured it as 22 false
+   `call.possible-nil-receiver` reports on correct programs that the unamended engine did not make. A reader that
+   reports declines on every doubt, since withholding a report costs only recall.
 3. *Bindings.* A write binds the right-hand side's doubt through one binder with a required keyword. A narrowing
    is not a write: it keeps the mark unless the binding's miss answer is known and fails the same narrowing.
 4. *Stores.* The inferred-return memo entry carries the doubt and replays it onto the call node, and a callee
@@ -175,7 +180,8 @@ it does not recognise. `OptimisticOrigin.resolve_node` is a `case` with no `else
 `nil`, which a consumer reads as proof: 29 of 43 value forms passed a marked value on unmarked. `Scope#with_local`
 drops the mark and 6 of its 47 call sites re-stamp it. A user method's inferred return carries none. A lost mark
 lets a flow rule fold a predicate `nil` can still reach, which is a false positive on correct code. A default
-that declines turns a form nobody listed from a wrong verdict into a withheld one.
+that declines turns a form nobody listed from a wrong verdict into a withheld one. That holds for a reader that
+reports; for one that types the program it does not (layer 2).
 
 **Measured, on a prototype of layer 1.** 29 leaking forms became 5. `tool/engine_diag_diff.rb` showed 0 added
 and 0 removed rows over 34 survey targets (839 rows), Redmine (1,855 rows) and 11 targets with their generated

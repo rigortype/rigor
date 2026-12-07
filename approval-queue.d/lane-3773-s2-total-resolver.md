@@ -1,4 +1,4 @@
-# The total optimistic-origin resolver reads five launder rows more narrowly or widely than their text, and gives up three true reports until slice S8
+# The total optimistic-origin resolver reads five launder rows more narrowly or widely than their text, gives up three true reports until slice S8, and lets a typing reader keep the type's verdict on a derived value
 
 - **PR:** [#3817](https://github.com/rigortype/rigor/pull/3817)
 - **Issue:** [#3773](https://github.com/rigortype/rigor/issues/3773)
@@ -51,15 +51,35 @@ items. Each is recorded here because it reads the amendment more narrowly or mor
   weakest cause across a literal's slots dropped a lookup slot's `nil` from `rigor sig-gen`
   (`a, b = map[k], map[k].to_s`), so a literal records each slot's element's cause, at the offsets the binder
   reads; a non-literal right-hand side's one cause stands for every slot.
+- **D10, which readers decline on a derived doubt.** Every reader declines on every doubt, as the amendment's
+  layer 2 read until S8; or a reader that types the program (the `if`/`unless` elision, the `&&`/`||` dead
+  operand, an arm's edges, the predicate-fold widening, `InferredParamGuard`) declines only where the value may be
+  the carrier itself, a precise cause or a copy through control flow, and keeps the type's verdict on a value
+  computed from a carrier, while a reader that reports declines on every doubt. Review round 1 of #3817
+  (finding 1) measured the first: 22 new `call.possible-nil-receiver` reports on correct programs, each a redundant
+  test over a computed value (`name = h[k].to_s; y = name ? name.size : nil; y + 1`) whose dead `nil` arm the
+  elision kept alive. Declining at a typing reader is not a withheld verdict: it types the other arm into the
+  program, and for a derived value the miss answer is unknown, so it is a guess. The second keeps every reviewer
+  repro silent, keeps #3760 and #3767 fixed (their reports come from the reporting rules), and keeps the fix of the
+  base's copy false positive (`v = c ? xs.first : xs.last; n = if v then 1 else "none" end; n.upcase` reported
+  ``undefined method `upcase' for 1``) through a copied cause, `OptimisticOrigin::COPIED`.
+  **This reverses the earlier ruling** that the S2 plan's typing precision loss (25 `p`→`o` cells in the typing
+  columns) "suppresses findings": at a typing reader the loss added findings, false ones, and the ruling was made
+  without a measurement of that direction. A computed value whose miss is `nil` (a slot read back, `dup`,
+  `itself`, a block's value) keeps the elision it had before S2, so its typing cells read `L` again until S8.
 
 ## Decision
 
-All six as the plan wrote them: L2 for `if`, `unless` and a ternary only; rule O1 for a write read as a part of a
+D2 to D9 as the plan wrote them, and D10 as review round 1 measured it: L2 for `if`, `unless` and a ternary only; rule O1 for a write read as a part of a
 derived form; arm K failing closed; no sixth launder row; L1 counting an RBS method only when it is not private;
-a per-slot cause for a literal destructure. Each declines a verdict where the text is unclear, except D4 and D7, which drop
-a doubt only with the proof the row states. The coordinator accepted the 47 matrix cells that go from proof to
-over-declined until S8, the three lost reports of D6 and the seven fixture folds beside them, as the recall cost
-of failing closed.
+a per-slot cause for a literal destructure; a typing reader declining only on a precise or copied cause. Each
+declines a verdict where the text is unclear, except D4 and D7, which drop a doubt only with the proof the row
+states, and D10, which keeps the type's verdict where declining would itself be a verdict. The coordinator accepted
+the 18 matrix cells in the two rule columns that go from proof to over-declined until S8, the three lost reports of
+D6 and the seven fixture folds beside them, as the recall cost of failing closed. The 29 typing cells the plan also
+moved from proof to over-declined (25 in the four consulting columns, four in `case`/`when`) are proof again under
+D10, and 319 typing cells of 32 computed rows read `L` again, as at S1, pinned against S8; the five copy rows keep
+their typing `h`.
 
 ## To undo
 
@@ -70,3 +90,5 @@ of failing closed.
 - D6: S8's miss agreement restores the three reports; a launder row would restore them earlier.
 - D7: `OptimisticOrigin.nil_answers?`.
 - D9: `OptimisticOrigin.destructuring_cause`; S6's binder takes over the per-slot cause.
+- D10: `OptimisticOrigin.typing_cause` and its five callers; S8's miss agreement lets a typing reader decline on a
+  derived value whose miss answer it knows, and S3's single gate takes the reader's kind.

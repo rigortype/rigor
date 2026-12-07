@@ -354,7 +354,7 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       )
     end
 
-    it "says nothing of a stood-down file's `Data.define` member type beyond the stand-down notice" do
+    it "reports only the stand-down notice for a stood-down file, a member type that does not parse included" do
       outcome = synthesize("# @rbs generic T\nclass Box\n  Point = Data.define(\n    :x #: Array[\n  )\nend\n")
 
       expect(text_of(outcome)).to include("attr_reader x(): untyped")

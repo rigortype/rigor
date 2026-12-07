@@ -436,7 +436,7 @@ module Rigor
               data_like = DataLike.new(call, @comments)
               class_declaration = data_like.declaration(declaration.constant_name)
               @annotated ||= data_like.annotated?
-              @notices.concat(data_like.notices) unless @skeleton
+              @notices.concat(data_like.notices)
               [class_declaration]
             end
 

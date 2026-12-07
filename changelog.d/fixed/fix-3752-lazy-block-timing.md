@@ -1,0 +1,1 @@
+- **[inference]** A block given to a chaining method of a lazy enumerator (`lazy.map`, `lazy.select`, …) is no longer read as having run before the next statement. ([#3815](https://github.com/rigortype/rigor/pull/3815))

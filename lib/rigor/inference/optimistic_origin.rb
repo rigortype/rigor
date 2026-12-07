@@ -374,6 +374,11 @@ module Rigor
       # Each reader files its own dependency edge (ADR-46). `NilClass`'s chain alone misses `Kernel` and
       # `BasicObject`, hence the four owners.
       def source_nil_definer?(name, scope)
+        # Loaded on first use: `rigor check` has it already, but `rigor sig-gen` and `rigor coverage` load no check
+        # rule, and requiring it when this leaf file loads would make the file depend on the analysis layer.
+        unless defined?(Analysis::CheckRules::ReceiverPredicates)
+          require_relative "../analysis/check_rules/receiver_predicates"
+        end
         NIL_ANCESTORS.any? do |owner|
           scope.discovered_method_through_ancestors?(owner, name, :instance) ||
             !scope.user_def_through_ancestors(owner, name).first.nil?

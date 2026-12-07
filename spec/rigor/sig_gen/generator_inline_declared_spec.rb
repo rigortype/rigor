@@ -50,11 +50,14 @@ RSpec.describe Rigor::SigGen::Generator do
     full
   end
 
-  def run_generator(path, inline_declared: nil, sig: false, overwrite: false)
+  # `reader:` names the inline-RBS reader for an example that writes grammar only the `rbs-inline` gem reads (an
+  # own-line `# @rbs %a{…}`, `@rbs generic`); the built-in reader is the default since ADR-141.
+  def run_generator(path, inline_declared: nil, sig: false, overwrite: false, reader: nil)
+    plugin_config = { "require_magic_comment" => false }
+    plugin_config["reader"] = reader if reader
     data = Rigor::Configuration::DEFAULTS.merge(
       "paths" => [path],
-      "plugins" => [{ "gem" => "rigor-rbs-inline", "id" => "rbs-inline",
-                      "config" => { "require_magic_comment" => false } }]
+      "plugins" => [{ "gem" => "rigor-rbs-inline", "id" => "rbs-inline", "config" => plugin_config }]
     )
     data["signature_paths"] = [File.join(tmpdir, "sig")] if sig
     data["sig_gen"] = { "inline_declared" => inline_declared } if inline_declared
@@ -124,7 +127,7 @@ RSpec.describe Rigor::SigGen::Generator do
         end
       RUBY
 
-      candidates = run_generator(path)
+      candidates = run_generator(path, reader: "rbs-inline")
 
       expect(find(candidates, :label).rbs_lines).to eq(["%a{deprecated}", "def label: () -> String"])
       expect(find(candidates, :twice).rbs_lines).to eq(["def twice: (Integer n) -> Integer"])
@@ -180,7 +183,7 @@ RSpec.describe Rigor::SigGen::Generator do
         end
       RUBY
 
-      label = find(run_generator(path, sig: true), :label)
+      label = find(run_generator(path, sig: true, reader: "rbs-inline"), :label)
 
       expect(label.skip_reason).to eq(:inline_differs)
     end
@@ -580,7 +583,7 @@ RSpec.describe Rigor::SigGen::Generator do
     end
 
     it "writes nothing that would open it, nested classes included, and the rest as usual" do
-      candidates = run_generator(write_fixture("lib/box.rb", box))
+      candidates = run_generator(write_fixture("lib/box.rb", box), reader: "rbs-inline")
 
       skipped = candidates.select { |c| c.skip_reason == :inline_generic_class }.map(&:method_name)
       expect(skipped).to contain_exactly(:get, :n)
@@ -592,16 +595,40 @@ RSpec.describe Rigor::SigGen::Generator do
     it "writes nothing into a sig/ declaration that names the type parameters otherwise" do
       write_fixture("sig/box.rbs", "class Box[U]\nend\n")
 
-      get = find(run_generator(write_fixture("lib/box.rb", box), sig: true), :get)
+      get = find(run_generator(write_fixture("lib/box.rb", box), sig: true, reader: "rbs-inline"), :get)
 
       expect(get.skip_reason).to eq(:inline_generic_class)
+    end
+
+    # ADR-141 WD3: the default built-in reader stands the file down, declares `class Box[T]` from the tag, and marks
+    # it not read; the guard holds by both.
+    it "writes nothing that would open it under the default built-in reader either" do
+      candidates = run_generator(write_fixture("lib/box.rb", box))
+
+      expect(candidates.select { |c| c.class_name.to_s.start_with?("Box") }.map(&:skip_reason))
+        .to contain_exactly(:inline_not_read, :inline_not_read)
+      # `User` stands in the same file, so it is stood down too.
+      expect(find(candidates, :box).skip_reason).to eq(:inline_not_read)
+    end
+
+    it "knows the class is generic under the default built-in reader" do
+      path = write_fixture("lib/box.rb", box)
+      generator = described_class.new(configuration: Rigor::Configuration.new(
+        Rigor::Configuration::DEFAULTS.merge(
+          "paths" => [path],
+          "plugins" => [{ "gem" => "rigor-rbs-inline", "id" => "rbs-inline", "config" => {} }]
+        )
+      ), paths: [path])
+      generator.run
+
+      expect(generator.send(:inline_declarations).generic_classes).to eq("Box" => [:T])
     end
 
     it "writes the members into a declaration sig/ already carries" do
       write_fixture("sig/box.rbs", "class Box[T]\nend\n")
       path = write_fixture("lib/box.rb", box)
 
-      get = Dir.chdir(tmpdir) { find(run_generator(path, sig: true), :get) }
+      get = Dir.chdir(tmpdir) { find(run_generator(path, sig: true, reader: "rbs-inline"), :get) }
 
       expect([get.classification, get.rbs]).to eq([Rigor::SigGen::Classification::NEW_METHOD, "def get: () -> T"])
     end
@@ -620,7 +647,7 @@ RSpec.describe Rigor::SigGen::Generator do
         end
       RUBY
 
-      get = Dir.chdir(tmpdir) { find(run_generator(path, sig: true), :get) }
+      get = Dir.chdir(tmpdir) { find(run_generator(path, sig: true, reader: "rbs-inline"), :get) }
 
       expect([get.classification, get.rbs]).to eq([Rigor::SigGen::Classification::NEW_METHOD, "def get: () -> T"])
     end
@@ -635,6 +662,76 @@ RSpec.describe Rigor::SigGen::Generator do
       skipped = candidates.select { |c| c.skip_reason == :inline_declared }.map(&:method_name)
       expect(skipped).to contain_exactly(:greet, :count, :pair, :plain)
       expect(find(candidates, :n).classification).to eq(Rigor::SigGen::Classification::NEW_METHOD)
+    end
+  end
+
+  # ADR-141 WD3: what the default built-in reader dropped is skipped, never written from the body over what the author
+  # wrote: a stood-down file's classes, `@rbs override`, a trailing `#:` on an endless `def`.
+  describe "an annotation the default built-in reader did not read" do
+    let(:emb) do
+      <<~RUBY
+        class Emb
+          # @rbs!
+          #   def ghost: () -> Integer
+
+          #: (Integer) -> String
+          def s(x) = x.to_s
+
+          # @rbs return: Numeric
+          def num = 1
+        end
+
+        class Sub < Emb
+          #: () -> Float
+          def num = 2.5
+        end
+      RUBY
+    end
+    let(:plain) do
+      <<~RUBY
+        class Plain
+          # @rbs override
+          def to_s = "p"
+
+          def go(x) = x #: Integer
+
+          #: () -> Integer
+          def ok = 1
+
+          def bare = 2
+        end
+      RUBY
+    end
+
+    it "skips every member of a stood-down file's classes" do
+      candidates = run_generator(write_fixture("lib/emb.rb", emb))
+
+      expect(candidates.map { |c| [c.class_name, c.method_name, c.skip_reason] })
+        .to contain_exactly(["Emb", :s, :inline_not_read], ["Emb", :num, :inline_not_read],
+                            ["Sub", :num, :inline_not_read])
+    end
+
+    it "skips a member whose own annotation it dropped, and writes the others" do
+      candidates = run_generator(write_fixture("lib/plain.rb", plain))
+
+      expect(%i[to_s go].map { |name| find(candidates, name).skip_reason }).to eq(%i[inline_not_read inline_not_read])
+      expect(find(candidates, :ok).rbs).to eq("def ok: () -> Integer")
+      expect(find(candidates, :bare).rbs).to eq("def bare: () -> 2")
+    end
+
+    # Guard 1 drops an annotated `def` in `class << obj` with a notice; sig-gen reads that `def` as the class's own.
+    it "skips every member of a class one of whose annotations it dropped for where it stands" do
+      source = "class Host\n  class << OTHER\n    #: () -> Integer\n    def away = 1\n  end\n\n  def here = 2\nend\n"
+      candidates = run_generator(write_fixture("lib/host.rb", source))
+
+      expect(candidates.map { |c| [c.class_name, c.method_name, c.skip_reason] })
+        .to include(["Host", :here, :inline_not_read])
+    end
+
+    it "writes them from the gem's reading under `reader: rbs-inline`" do
+      candidates = run_generator(write_fixture("lib/emb.rb", emb), reader: "rbs-inline")
+
+      expect(find(candidates, :num).rbs).to eq("def num: () -> Numeric")
     end
   end
 end

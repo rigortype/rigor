@@ -23,23 +23,30 @@ references (WD2, WD5, WD6, WD9, WD10).
 | Surface | Used for |
 | --- | --- |
 | `manifest(... source_rbs_synthesizer:)` (ADR-32) | A callable receiving a source path and returning RBS source, `nil`, or `[:error, message]` for fail-soft. |
-| `manifest(... config_schema:)` | The `require_magic_comment` boolean (ADR-40 default `true`). |
+| `manifest(... config_schema:)` | The `require_magic_comment` boolean (default `false` since ADR-93) and the `reader` string (ADR-141). |
+| `#prepare` + `disclose_once` | The run-level warning when the plugin resolves to no reader (ADR-141 WD1). |
+| `Synthesizer#run_summary` | The one run-level `:info` line totalling the gem-only grammar the built-in reader dropped (ADR-141 WD5). |
 | Per-instance `#manifest` override | Returns an instance-specific manifest with the synthesizer bound after `initialize`. |
 | Fail-soft `Synthesizer` | Wraps upstream parser exceptions into `[:error, …]` tuples → the `source-rbs-synthesis-failed` `:info` diagnostic. |
 
 ## Caching
 
 The synthesised RBS is cached per file. The cache key composes the
-source file's content SHA, the plugin's id + version, and the plugin's
-config hash (so flipping `require_magic_comment:` invalidates). A second
-`rigor check` against unchanged sources skips the rbs-inline parse and
-Writer render. See ADR-32 WD5 + ADR-6 for the cache backend.
+source file's content SHA, the plugin's id + version, and a config hash
+that folds in the plugin's config, the `rbs` and `rbs-inline` versions,
+and the reader the plugin resolved to (so flipping `require_magic_comment:`,
+setting `reader:`, or a change of the default reader invalidates). A second
+`rigor check` against unchanged sources skips the parse and Writer render.
+See ADR-32 WD5, ADR-141 WD2 and ADR-6 for the cache backend.
 
 ## Dependencies
 
-This plugin gem declares `rbs-inline` as a runtime dependency. The core
-`rigortype` analyzer stays zero-runtime-dep per ADR-0 — only projects
-that opt into this plugin pay the cost.
+The default reader (ADR-141) is the `RBS::InlineParser` inside `rbs` 4.1
+and newer, which `rigortype` already depends on. The gem reader
+(`reader: rbs-inline`, and the fallback on an older `rbs`) needs the
+upstream `rbs-inline` gem in the project's bundle; `rigortype` lists it
+only as a development dependency, so the core analyzer stays
+zero-runtime-dep per ADR-0.
 
 ## License
 
@@ -47,9 +54,12 @@ that opt into this plugin pay the cost.
 
 ## Gotchas for anyone changing this plugin
 
-- The `# rbs_inline: enabled` magic comment is **mandatory** in the default mode (ADR-32 WD2):
-  without it the plugin contributes *nothing*, so a test omitting it measures the plugin being
-  absent, not failing.
+- Under `require_magic_comment: true` the `# rbs_inline: enabled` magic comment is **mandatory**
+  (ADR-32 WD2): without it the plugin contributes *nothing*, so a test omitting it measures the plugin
+  being absent, not failing. In the default mode (ADR-93 WD1) a file with no annotation contributes
+  nothing for the same reason.
+- Since ADR-141 WD7 an unset `reader:` runs the built-in reader on `rbs` 4.1 and newer. A spec that
+  means the gem's reading sets `reader: rbs-inline`.
 - Upstream emits **no declaration at all for a toplevel `def`** (ADR-32 WD9) — a "`#: void` does
   nothing" report that reproduces only at toplevel is this, not the annotation.
 - `Prism::Location#start_offset` counts **bytes**; `String#insert` indexes **characters**. A source

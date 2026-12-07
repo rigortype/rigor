@@ -23,6 +23,12 @@ RSpec.describe "plugins/rigor-rbs-inline" do
 
   let(:plugin_class) { Rigor::Plugin::RbsInline }
 
+  # ADR-141 WD7 made the built-in reader the default. An example about the `rbs-inline` gem's own reading (its
+  # dialect, its skeleton of unannotated members, its notices) names the gem reader; the rest run the default.
+  def gem_reader_entry(config = {})
+    { "gem" => "rigor-rbs-inline", "config" => { "reader" => "rbs-inline" }.merge(config) }
+  end
+
   it "declares the rbs-inline plugin id and config schema" do
     expect(plugin_class.manifest.id).to eq("rbs-inline")
     expect(plugin_class.manifest.config_schema).to eq("require_magic_comment" => :boolean, "reader" => :string)
@@ -40,9 +46,9 @@ RSpec.describe "plugins/rigor-rbs-inline" do
       )
     end
 
-    it "runs the gem reader when it is named and when nothing is" do
+    it "runs the gem reader when it is named, and the built-in reader when nothing is" do
       expect(build("reader" => "rbs-inline").synthesizer.reader).to eq(:gem)
-      expect(build({}).synthesizer.reader).to eq(:gem)
+      expect(build({}).synthesizer.reader).to eq(:builtin)
     end
 
     it "keys the per-file synthesizer cache on the parser versions, not only on the config" do
@@ -253,7 +259,7 @@ RSpec.describe "plugins/rigor-rbs-inline" do
   # declared class reads to RBS as a fully declared one, which is what PR #779's member-level drop got
   # wrong) and only its defaulted type slots are marked `%a{rigor:v1:inferred-return}`.
   describe "unannotated siblings in an annotated file (issue #823)" do
-    def synthesized_for(source)
+    def synthesized_for(source, config: {})
       Dir.mktmpdir("rigor-rbs-inline-siblings-") do |dir|
         path = File.join(dir, "subject.rb")
         File.write(path, source)
@@ -263,7 +269,7 @@ RSpec.describe "plugins/rigor-rbs-inline" do
             type: Rigor::Type::Combinator,
             configuration: Rigor::Configuration.new
           ),
-          config: { "require_magic_comment" => false }
+          config: { "require_magic_comment" => false }.merge(config)
         )
         plugin.manifest.source_rbs_synthesizer.call(path)
       end
@@ -338,9 +344,10 @@ RSpec.describe "plugins/rigor-rbs-inline" do
 
     # PR #779 dropped the skeleton members outright and a partially declared class cost 12
     # `call.wrong-arity` on `new` alone. The skeleton is what carries `initialize`'s arity, so keeping it is
-    # the fix's precondition, not a side effect.
+    # the fix's precondition, not a side effect. The gem's skeleton: the built-in reader declares an unannotated
+    # `def` as `(?) -> untyped` (ADR-141 WD4), which carries no arity.
     it "keeps new's arity from the unannotated initialize" do
-      result = run_plugin(source: <<~RUBY)
+      result = run_plugin(plugin_entry: gem_reader_entry, source: <<~RUBY)
         class Greeter
           # @rbs times: Integer
           def repeat(times)
@@ -406,7 +413,7 @@ RSpec.describe "plugins/rigor-rbs-inline" do
     # `RBS::DefinitionBuilder` raise for the whole class, which is exactly how `#:nodoc:` used to lose every
     # annotation in a file.
     it "never leaks the defaulted-type stand-in into the contributed RBS" do
-      synthesized = synthesized_for(<<~RUBY)
+      synthesized = synthesized_for(<<~RUBY, config: { "reader" => "rbs-inline" })
         class Greeter
           # @rbs times: Integer
           def repeat(times)
@@ -664,7 +671,10 @@ RSpec.describe "plugins/rigor-rbs-inline" do
   # ADR-32 WD12. The two inline-RBS dialects spell `module-self` differently, and the gem's response to the
   # other spelling is to build the annotation and then contribute nothing from it — invisible without a report,
   # since the annotation comment is echoed into the synthesised RBS either way.
+  # The gem reader's notices: the built-in reader's are pinned in `rbs_inline_builtin_reader_spec.rb`.
   describe "annotation parsed but not honoured (ADR-32 WD12)" do
+    def default_plugin_entry = gem_reader_entry
+
     def synthesizer_outcome(source)
       Dir.mktmpdir("rigor-rbs-inline-wd12-") do |dir|
         path = File.join(dir, "subject.rb")
@@ -675,7 +685,7 @@ RSpec.describe "plugins/rigor-rbs-inline" do
             type: Rigor::Type::Combinator,
             configuration: Rigor::Configuration.new
           ),
-          config: { "require_magic_comment" => false }
+          config: { "require_magic_comment" => false, "reader" => "rbs-inline" }
         )
         plugin.manifest.source_rbs_synthesizer.call(path)
       end
@@ -949,6 +959,8 @@ RSpec.describe "plugins/rigor-rbs-inline" do
   # "did not parse". Every "now accepted" example below is paired with one that is still reported when the
   # line really is malformed.
   describe "same-line `%a{…}` annotation forms (#998)" do
+    def default_plugin_entry = gem_reader_entry
+
     def synthesizer_outcome(source)
       Dir.mktmpdir("rigor-rbs-inline-same-line-") do |dir|
         path = File.join(dir, "subject.rb")
@@ -959,7 +971,7 @@ RSpec.describe "plugins/rigor-rbs-inline" do
             type: Rigor::Type::Combinator,
             configuration: Rigor::Configuration.new
           ),
-          config: { "require_magic_comment" => false }
+          config: { "require_magic_comment" => false, "reader" => "rbs-inline" }
         )
         plugin.manifest.source_rbs_synthesizer.call(path)
       end
@@ -1072,8 +1084,9 @@ RSpec.describe "plugins/rigor-rbs-inline" do
   # at 568138c2). This exercises the real `rigor-rbs-inline` synthesis path end to end, unlike
   # `spec/rigor/environment/rbs_loader_spec.rb`'s hand-built `virtual_rbs:` fixture for the same failure.
   describe "an unresolvable type name via the `# @rbs` tag form (#997)" do
+    # The gem's reading: the built-in reader drops the unparseable tag with a notice and declares no `finite`.
     it "names the token and points at the valid %a{rigor:v1:...} spelling instead of the duplicate-member advice" do
-      result = run_plugin(source: <<~RUBY)
+      result = run_plugin(plugin_entry: gem_reader_entry, source: <<~RUBY)
         # rbs_inline: enabled
         class ProbeZZ
           # @rbs g: finite-float
@@ -1352,8 +1365,10 @@ RSpec.describe "plugins/rigor-rbs-inline" do
         expect(rows.first.message).to include('`Greeter#@name`', "with a different type")
       end
 
+      # `# @rbs self.@count:` is the gem's spelling; the built-in reader drops it with a notice.
       it "labels a differing class instance variable `Class.@x`" do
         result = run_plugin(
+          plugin_entry: gem_reader_entry,
           source: "# rbs_inline: enabled\nclass Greeter\n  # @rbs self.@count: Integer\nend\n",
           files: { "sig/generated/demo.rbs" => "class Greeter\n  self.@count: String\nend\n" },
           signature_paths: ["sig"]

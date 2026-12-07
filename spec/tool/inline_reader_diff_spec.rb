@@ -162,8 +162,8 @@ RSpec.describe "tool/inline_reader_diff.rb" do
         InlineReaderDiff.print_report(result, out)
 
         expect(result[:rows].map { |row| row[:path] }).to eq(%w[dropped.rb same.rb])
-        expect(result[:summary]).to include(files: 3, gem_contributes: 2, builtin_contributes: 1, gem_only_files: 1)
-        expect(out.string).to include("dropped.rb: gem=yes builtin=no")
+        expect(result[:summary]).to include(files: 3, gem_contributes: 2, builtin_contributes: 2, gem_only_files: 0)
+        expect(out.string).to include("dropped.rb: gem=yes builtin=yes")
         expect(out.string).not_to include("same.rb")
       end
     end

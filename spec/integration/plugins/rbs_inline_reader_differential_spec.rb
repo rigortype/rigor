@@ -78,8 +78,9 @@ module InlineReaderDifferential
     "dropped_constant_refs.rb" => { class: :equal, no_notices: true },
     "inexact_data_like.rb" => {
       # The gem declares each with a `new` that takes no argument (`Data.define(*FIELDS)`, `Data.define("a")`);
-      # the built-in reader declares neither, and says so. (A `Struct.new` of the same shapes is a `Struct[]` the gem
-      # cannot parse, so it has no row here; `rbs_inline_builtin_reader_spec.rb` covers it.)
+      # the built-in reader declares each by name only (`rigor:v1:opaque`), and says so. (A `Struct.new` of the same
+      # shapes is a `Struct[]` the gem cannot parse, so it has no row here; `rbs_inline_builtin_reader_spec.rb`
+      # covers it.)
       class: :builtin_notice,
       notices: [
         /`Spread = Data\.define\(…\)` on line 5 does not name its members as literal symbols/,
@@ -87,6 +88,8 @@ module InlineReaderDifferential
       ],
       expected: [
         ["", "class", "Fields", "", "public", []],
+        ["Fields", "class", "Fields::Named", "", "public", ["rigor:v1:opaque"]],
+        ["Fields", "class", "Fields::Spread", "", "public", ["rigor:v1:opaque"]],
         ["Fields", "def", "count", "() -> Integer", "public", []]
       ]
     },
@@ -101,8 +104,10 @@ module InlineReaderDifferential
     },
     "endless_trailing.rb" => { class: :builtin_notice, notice: /trailing `#: Integer` on line 3 annotates an endless/ },
     "generic_stand_down.rb" => {
-      # Left out: declared without its type parameter, `Box` would conflict with a signature's `class Box[T]`.
-      class: :builtin_notice, notice: /uses `@rbs generic` \(line 2\)/, expected: []
+      # Declared with the type parameter its tag writes (`class Box[T]`, which the facts do not spell), so
+      # `Box[Integer]` in another file resolves; `rbs_inline_builtin_reader_spec.rb` pins the parameter.
+      class: :builtin_notice, notice: /uses `@rbs generic` \(line 2\)/,
+      expected: [["", "class", "Box", "", "public", []]]
     },
     "embedded_rbs_stand_down.rb" => { class: :builtin_notice, notice: /uses `@rbs!` \(line 3\)/ },
     "visibility.rb" => {
@@ -144,16 +149,25 @@ module InlineReaderDifferential
     "magic_comment_required.rb" => { class: :absent, require_magic_comment: true, control: :no_requirement },
     "magic_comment_enabled.rb" => { class: :equal, require_magic_comment: true },
     "gem_only_inherits.rb" => { class: :builtin_notice, notice: /uses `@rbs inherits` \(line 2\)/ },
+    "gem_only_use.rb" => { class: :builtin_notice, notice: /uses `@rbs use` \(line 3\)/ },
     "stand_down_skeleton.rb" => {
-      # A stood-down file declares the classes and modules it can state exactly, and its `Data.define` classes, but not
-      # `total`, the class alias, `Ranked`'s self-type or `LIMIT`. Each of these is left out with what it nests:
-      # `OrderError` and `Counts`, whose superclass no matching `@rbs inherits` tag names (`Counts`'s tag names
-      # `Hash`, the code `Array`), so a signature's other superclass would conflict with it; the generic `Box` and
-      # `Keyed`; and `Spread`, whose members are not literal symbols.
+      # A stood-down file declares its classes and modules, and its `Data.define` classes, but not `total`, the class
+      # alias, `Ranked`'s self-type or `LIMIT`. The generic `Box` and `Keyed` carry their tags' type parameters (which
+      # the facts do not spell). `OrderError` and `Counts`, whose superclass no matching `@rbs inherits` tag names
+      # (`Counts`'s tag names `Hash`, the code `Array`), and `Spread`, whose members are not literal symbols, are
+      # declared by name only (`rigor:v1:opaque`), with what they nest.
       class: :builtin_notice, notice: /uses `@rbs inherits` \(line 4\)/,
       expected: [
         ["", "module", "Herbish", "", "public", []],
+        ["Herbish", "class", "Herbish::Box", "", "public", []],
+        ["Herbish::Box", "class", "Herbish::Box::Lid", "", "public", []],
+        ["Herbish", "class", "Herbish::Counts", "", "public", ["rigor:v1:opaque"]],
+        ["Herbish::Counts", "class", "Herbish::Counts::Inside", "", "public", []],
+        ["Herbish", "module", "Herbish::Keyed", "", "public", []],
+        ["Herbish::Keyed", "class", "Herbish::Keyed::Key", "", "public", []],
         ["Herbish", "class", "Herbish::Names", "< Array[String]", "public", []],
+        ["Herbish::Names", "class", "Herbish::Names::OrderError", "", "public", ["rigor:v1:opaque"]],
+        ["Herbish::Names", "class", "Herbish::Names::Spread", "", "public", ["rigor:v1:opaque"]],
         ["Herbish::Names", "class", "Herbish::Names::Plain", "", "public", []],
         ["Herbish::Names", "class", "Herbish::Names::Entry", "< Data", "public", []],
         ["Herbish::Names::Entry", "attr_reader", "value", "untyped", "public",

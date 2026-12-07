@@ -9,12 +9,13 @@ that fires the same `argument-type-mismatch` diagnostics as a
 hand-written `.rbs` file. The design is recorded in
 [ADR-32](../../adr/32-rbs-inline-comment-ingestion.md).
 
-It ships bundled in `rigortype`. Activate it under `plugins:`:
-
-```yaml
-plugins:
-  - rigor-rbs-inline
-```
+It ships bundled in `rigortype` and is wired automatically whenever a
+reader is available — on `rbs` 4.1 and newer always, on an older `rbs` when
+the `rbs-inline` gem is installed
+([ADR-93](../../adr/93-default-rbs-inline-ingestion.md),
+[ADR-141](../../adr/141-builtin-inline-rbs-reader-default.md)). List it under
+`plugins:` only to configure it (below) or to turn it off with
+`enabled: false`.
 
 > **Full guide.** The worked walkthrough — every supported annotation
 > form, the magic-comment opt-in, the top-level-`def` caveat, and parse-
@@ -25,11 +26,9 @@ plugins:
 
 ## What it does
 
-Per file, opt in with the upstream magic comment:
+A file is read when it carries an annotation; no magic comment is needed:
 
 ```ruby
-# rbs_inline: enabled
-
 class AscDesc
   # @rbs asc_or_desc: :asc | :desc
   def ascdesc(asc_or_desc) = asc_or_desc
@@ -38,14 +37,16 @@ end
 AscDesc.new.ascdesc(:bad)   # error: argument type mismatch — expected :asc | :desc, got :bad
 ```
 
-Files without `# rbs_inline: enabled` are untouched (a top-of-file scan
-only). The synthesised RBS is cached per file (keyed on content SHA +
-plugin id/version + config), so an unchanged second run skips the parse.
+A file with no annotation, or with `# rbs_inline: disabled`, contributes
+nothing. The synthesised RBS is cached per file (keyed on content SHA,
+plugin id/version, config, the `rbs` and `rbs-inline` versions and the
+reader in use), so an unchanged second run skips the parse.
 
 | Rule | Severity | Fires when |
 | --- | --- | --- |
 | `plugin.rbs-inline.source-rbs-synthesis-failed` | info | rbs-inline could not parse a file; analysis falls back to no inline-RBS contribution and the diagnostic carries the upstream error |
 | `plugin.rbs-inline.source-rbs-annotation-not-honoured` | info | an annotation parsed successfully but contributed nothing — the file's other annotations still apply. Eight causes: a member your `sig/` also declares where Rigor cannot tell which of the two is more precise (see [Precedence](#precedence)), the `# @rbs module-self: Foo` spelling (see below), a `#:` line whose type does not parse (see [Unparseable `#:` types](#unparseable--types)), a same-line `# @rbs %a{…}` whose method type does not parse (see [Same-line annotations](#same-line-annotations)), a `# @rbs name: T` parameter type that does not parse (see [Unparseable `# @rbs name:` types](#unparseable--rbs-name-types)), an `@rbs`-prefixed tag the gem does not recognise (see [An unrecognised tag after `@rbs`](#an-unrecognised-tag-after-rbs)), a `# @extrbs` line Rigor could not read (see [`@extrbs` lines](#extrbs-lines)), and, under `reader: builtin`, a construct that reader drops (see [`reader`](#configuration)) |
+| `plugin.rbs-inline.load-error` | warning | the plugin has no reader, so it reads no annotation in the run: `reader: rbs-inline` without the `rbs-inline` gem, or an `rbs` older than 4.1 without it (see [`reader`](#configuration)). Once per run, at your configuration file |
 | `rbs.contradicting-signature` | error | an inline declaration contradicts the `sig/` declaration of the same method, or an inline `%a{rigor:v1:…}` refinement is outside its own declared type (see [Precedence](#precedence)). A core rule rather than the plugin's own, so it carries no `plugin.rbs-inline.` prefix |
 
 ## Precedence
@@ -147,26 +148,31 @@ nothing to prefer.
 
 ## Which inline-RBS dialect Rigor reads
 
-There are two implementations of inline RBS: the
-[`rbs-inline` gem](https://github.com/soutaro/rbs-inline), which this plugin
-runs by default, and the `RBS::InlineParser` built into `rbs` 4.x, which it
-runs under `reader: builtin` (see [Configuration](#configuration)). **By
-default Rigor reads the gem's dialect**
-([ADR-32](../../adr/32-rbs-inline-comment-ingestion.md) WD11).
+There are two implementations of inline RBS: the `RBS::InlineParser` built
+into `rbs` 4.1 and newer, which this plugin runs by default, and the
+[`rbs-inline` gem](https://github.com/soutaro/rbs-inline), which it runs under
+`reader: rbs-inline` (see [Configuration](#configuration)). **By default
+Rigor reads the built-in parser's dialect**
+([ADR-141](../../adr/141-builtin-inline-rbs-reader-default.md)); on an `rbs`
+older than 4.1 it reads the gem's, where the gem is installed.
 They overlap almost entirely — `#:`, `@rbs` method types, `def self.`,
 instance-variable annotations, `@rbs skip` all behave identically — but they
 are not the same grammar, and one difference bites in practice:
 
-| you write | Rigor honours it (default reader) |
-| --- | --- |
-| `# @rbs module-self Comparable` | yes |
-| `# @rbs module-self: Comparable` | **no** — this is the spelling in rbs's own `docs/inline.md` |
+| you write | built-in reader (default) | `reader: rbs-inline` |
+| --- | --- | --- |
+| `# @rbs module-self: Comparable` | yes — the spelling in rbs's own `docs/inline.md` | **no** |
+| `# @rbs module-self Comparable` | **no** | yes |
 
-`reader: builtin` reads the other way round. By default Rigor reports the second form as
+Rigor reports the form a reader drops as
 `plugin.rbs-inline.source-rbs-annotation-not-honoured` rather than dropping it
 in silence. Constructs the gem supports and the built-in parser does not —
-`@rbs generic T`, `@rbs!` embedded RBS blocks, `@rbs inherits`, method
-visibility — all work here.
+`@rbs generic T`, `@rbs!` embedded RBS blocks, `@rbs inherits`,
+`@rbs use`, `@rbs override`, an `# @rbs %a{…}` on its own line — are dropped with that
+notice by the default reader (the list is under [`reader`](#configuration));
+set `reader: rbs-inline` to read them with the gem. When the gem is installed
+and `reader:` is unset, a run that dropped any of them also reports one
+`:info` line at your configuration file with the counts.
 
 ## Same-line annotations
 
@@ -343,33 +349,37 @@ same rulings. The built-in parser reads the absorbed line above as part of the
 plugins:
   - gem: rigor-rbs-inline
     config:
-      require_magic_comment: true   # default
+      require_magic_comment: false  # default
+      reader: rbs-inline            # unset: the built-in reader on rbs 4.1 and newer
 ```
 
-- **`require_magic_comment`** (default `true`) — when `true`, only files
-  carrying `# rbs_inline: enabled` are processed. Set `false` to treat
-  every file as if it carried the magic comment — useful only when you
-  own the whole analysis scope (a single-file CI run or the hosted
-  [browser playground](../../adr/29-browser-playground.md), which sets
-  it so pasted snippets analyse without the magic line).
+- **`require_magic_comment`** (default `false`) — when `false`, a file is
+  processed when it carries an annotation
+  ([ADR-93](../../adr/93-default-rbs-inline-ingestion.md) WD1). Set `true`
+  to process only files carrying `# rbs_inline: enabled`.
 
-- **`reader`** (omit it for the default) — which reader turns the comments into declarations: `rbs-inline` (the
-  upstream gem) or `builtin` (the parser inside `rbs` 4.1 and newer). Unset, Rigor picks one
-  ([ADR-141](../../adr/141-builtin-inline-rbs-reader-default.md) WD1); in this build that is still the gem.
-  `reader: builtin` works on `rbs` 4.1.0 and newer, and on an older `rbs` fails the plugin's load with a
-  message naming the reason. The built-in reader declares nothing it cannot place correctly; what it drops, it
-  reports as a `plugin.rbs-inline.source-rbs-annotation-not-honoured` notice:
+- **`reader`** (omit it for the default) — which reader turns the comments into declarations: `builtin` (the
+  parser inside `rbs` 4.1 and newer) or `rbs-inline` (the upstream gem). Unset, Rigor picks the built-in reader
+  on `rbs` 4.1.0 and newer, else the gem when it is installed, else none
+  ([ADR-141](../../adr/141-builtin-inline-rbs-reader-default.md) WD1). `reader: builtin` on an older `rbs`
+  fails the plugin's load with a message naming the reason. A plugin left with no reader — `reader:
+  rbs-inline` without the gem, or an older `rbs` without it — reads nothing and reports one
+  `plugin.rbs-inline.load-error` warning at your configuration file. The built-in reader declares nothing it
+  cannot place correctly; what it drops, it reports as a
+  `plugin.rbs-inline.source-rbs-annotation-not-honoured` notice:
   - Grammar only the gem reads: `@rbs override`, `# @rbs module-self Foo` without the colon
     (the colon spelling `module-self: Foo` is read), an `# @rbs %a{…}` on its own line, a `#: T -- note`, and
     an `# @rbs @ivar: T` outside the class body.
-  - A file that uses `@rbs generic`, `@rbs!` or `@rbs inherits` has its method, attribute and constant
-    annotations dropped, because a type parameter, declaration or superclass left out would break or misstate
-    the whole class. Its modules, its classes and its `Data.define` / `Struct.new` classes (below) are still
-    declared, without members, so that an annotation in another file that names one of them resolves. Left
-    out, with what they nest, are a class or module with an `@rbs generic` tag, a class whose code writes a
-    superclass that no `@rbs inherits` tag above it names (the tag's type arguments are read when it names
-    the code's superclass: `# @rbs inherits Array[String]` above `class Names < Array`), and a
-    `Data.define` / `Struct.new` whose members are not all literal symbols, with no notice of their own.
+  - A file that uses `@rbs generic`, `@rbs!`, `@rbs inherits` or `@rbs use` has its method, attribute and
+    constant annotations dropped, because a type parameter, declaration, superclass or imported name left out
+    would break or misstate the whole class. Its modules and classes are still declared, without members, so
+    that an annotation in another file that names one of them resolves: a class with an `@rbs generic` tag
+    with the tag's type parameters (`class Box[T]`), a class whose superclass an `@rbs inherits` tag above it
+    names with the tag's type arguments (`# @rbs inherits Array[String]` above `class Names < Array`), and its
+    `Data.define` / `Struct.new` classes (below). A class whose code writes a superclass no such tag names,
+    and the classes, modules, interfaces and type aliases an `@rbs!` block declares, are declared by name
+    only, so a call on one reads as untyped. `rigor sig-gen` writes nothing for the file's methods
+    (`sig.skipped.inline-not-read`).
     Known limits, because the reader reads one file and not `sig/`: a class with no `@rbs generic` tag
     that `sig/` declares generic (`class Foo[T]`) is declared without type parameters, and the build of
     that class and of every class naming `Foo[…]` fails
@@ -382,18 +392,24 @@ plugins:
     `instance_exec`, `class_eval` on a receiver other than `self`, `class_methods`, `refine`, `Class.new`) is
     dropped; a nested `class` or constant there is still declared.
   - A trailing `#: T` on an endless `def` (`def x = 1 #: Integer`) is not read; write the type above the `def`.
+  - A trailing comment that starts `#:` but is prose (`def go(x) #: the go method`) does not parse and gets a
+    notice; the gem ignored it.
   - A constant whose type is not written or a literal is not declared. `X = Data.define(…)` and
     `X = Struct.new(…)` are the exception: they are declared as the gem declares them, a class with a reader
     (`Data`) or accessor (`Struct`) per literal-symbol member, typed by a `#: T` on its line, and `new`. One
     whose members are not all literal symbols (`Data.define(*FIELDS)`, `Struct.new("Name")`, a non-literal
-    `keyword_init:`) is not declared, and says so (outside a stood-down file): declare it in an `.rbs` file.
+    `keyword_init:`) is declared by name only, so its members and `new` read as untyped, and says so
+    (outside a stood-down file): declare it in an `.rbs` file to type them.
     Known limit: when `sig/` declares the same name as a constant (`Item: untyped`), the declared class
     conflicts with it and the whole file's inline RBS is dropped, every annotation in it lost, with no
     diagnostic, only a line on stderr ([#3811](https://github.com/rigortype/rigor/issues/3811)).
   - A doc-style (`# @rbs name: T`) method whose parameters include a destructuring pattern or `...` is
     declared with an unchecked parameter list, `(?) -> T`.
 
-  Set `reader: rbs-inline` to keep the gem's reading of a project that uses its grammar.
+  Set `reader: rbs-inline` to keep the gem's reading of a project that uses its grammar. With the gem
+  installed and `reader:` unset, a run that dropped any of the gem-only grammar above also reports one
+  `:info` line at your configuration file, counting each construct and the files it was dropped in; set
+  `reader: builtin` to keep the built-in reader without it.
 
 ## Limitations
 
@@ -407,8 +423,10 @@ plugins:
 - **`@extrbs` under `require_magic_comment: true`.** A file without
   `# rbs_inline: enabled` is skipped whole in that mode, its `@extrbs`
   lines included.
-- **Runtime dependency.** The plugin pulls in the `rbs-inline` gem; core
-  `rigortype` stays zero-runtime-dep, so only projects that opt in pay it.
+- **Runtime dependency.** The default reader needs only `rbs` 4.1 or newer,
+  which Rigor already depends on. `reader: rbs-inline`, and any reader on an
+  older `rbs`, needs the `rbs-inline` gem in your bundle; core `rigortype`
+  does not depend on it.
 
 ## Plugin internals
 

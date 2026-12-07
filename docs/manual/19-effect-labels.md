@@ -588,7 +588,8 @@ envelopes*; two things that surprise people belong here instead:
 - **Hanging an envelope on one method in `.rbs` costs you its whole signature.**
   RBS has no way to annotate a method without declaring it, so you end up
   writing `def init_path: () -> untyped` purely to carry the annotation. The
-  rbs-inline form (`# @rbs %a{pure}` above the `def`, in the `.rb` file) does
+  inline-RBS form in the `.rb` file (`#: %a{pure} () -> untyped` above the
+  `def`, or `# @rbs %a{pure}` on its own line under `reader: rbs-inline`) does
   not have that problem, and is the better lane when the bound is all you want.
 - **A declared label never makes a diagnostic fire.** A method whose report row
   reads `[] ≤ [global.read, rails.i18n.translate]` passes `%a{pure}` in silence,

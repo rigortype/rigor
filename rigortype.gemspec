@@ -101,12 +101,14 @@ Gem::Specification.new do |spec|
   # fails on an unknown command, but far from the cause.
   spec.add_development_dependency "binpacker", ">= 0.6.0", "< 1.0"
   spec.add_development_dependency "rake", ">= 13.0", "< 15.0"
-  # ADR-32 — the `rigor-rbs-inline` plugin under `plugins/`
-  # depends on the upstream `rbs-inline` gem at runtime. The
-  # production dependency lives on the plugin's own gemspec;
-  # listed here as a development dep so the repo's integration
-  # spec suite can exercise the plugin end-to-end without
-  # users of `rigortype` paying the cost (ADR-0 zero-runtime-dep).
+  # ADR-32 / ADR-141 — the `rigor-rbs-inline` plugin under `plugins/`
+  # reads with the parser inside `rbs` 4.1+ by default; its gem
+  # reader (`reader: rbs-inline`, and the fallback on an older
+  # `rbs`) needs the upstream `rbs-inline` gem, which a project
+  # adds to its own bundle. Listed here as a development dep so
+  # the repo's suite exercises the gem reader and the reader
+  # differential without users of `rigortype` paying the cost
+  # (ADR-0 zero-runtime-dep).
   spec.add_development_dependency "rbs-inline", ">= 0.5", "< 1.0"
   spec.add_development_dependency "rspec", ">= 3.13", "< 4.0"
   # Suite-performance instrumentation. The suite's runtime is concentrated in a

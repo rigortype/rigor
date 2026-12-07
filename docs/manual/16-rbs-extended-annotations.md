@@ -24,11 +24,10 @@ annotation tells Rigor the return is a non-empty string.
 You may also write any of them **in a `.rb` file**, as an
 inline-RBS comment — `%a{}` is RBS's own annotation grammar, and
 the annotation reaches Rigor on the same path the generated
-signature does. Rigor reads three spellings:
+signature does. Rigor reads three spellings, the first only under
+the `rbs-inline` gem's reader (`reader: rbs-inline`; see below):
 
 ```rb
-# rbs_inline: enabled
-
 class Reader
   # Own line: the annotation, then the type on its own tag.
   # @rbs %a{rigor:v1:return: non-empty-string}
@@ -54,15 +53,20 @@ The other inline-RBS readers do not accept all three:
 | own line | syntax error (`expected a token pARROW`), annotation lost | annotation kept |
 | same line | annotation and method type kept | annotation kept, method type **dropped** |
 
-Rigor keeps both halves of every row. If you also run Steep in
-inline mode, use the same-line spelling. The measurement is in
+Rigor's default reader is the built-in parser, so it reads the
+same-line spelling and drops the own-line one with a
+[`plugin.rbs-inline.source-rbs-annotation-not-honoured`](plugins/rigor-rbs-inline.md#configuration)
+notice; under `reader: rbs-inline` Rigor keeps both halves of
+every row. Use the same-line spelling. The measurement is in
 [ADR-111](../adr/111-inline-refinement-carrier.md). If the method type after a same-line annotation
 does not parse, the method is left untyped and Rigor reports it as
 [`plugin.rbs-inline.source-rbs-annotation-not-honoured`](plugins/rigor-rbs-inline.md#same-line-annotations).
 
-This needs the `rbs-inline` library installed; Rigor ingests
-inline annotations by default when it is
-([ADR-93](../adr/93-default-rbs-inline-ingestion.md)). `# rigor:`
+Rigor ingests inline annotations by default, with the parser
+built into `rbs` 4.1 and newer, or on an older `rbs` with the
+`rbs-inline` gem when it is installed
+([ADR-93](../adr/93-default-rbs-inline-ingestion.md),
+[ADR-141](../adr/141-builtin-inline-rbs-reader-default.md)). `# rigor:`
 comments remain suppression-only.
 
 ### The `@extrbs` comment: what RBS cannot spell, stated once
@@ -287,24 +291,23 @@ class UserRepository
 end
 ```
 
-The same two work as rbs-inline comments in a `.rb` file, in any of
-the three spellings shown above — the own-line
-one here:
+The same two work as inline-RBS comments in a `.rb` file, in the
+spellings shown above — the same-line one here, which the default
+reader reads:
 
 ```rb
-# rbs_inline: enabled
-
 class UserRepository
-  # @rbs %a{rigor:v1:effect io.db}
-  # @rbs id: Integer
-  # @rbs return: User
+  #: %a{rigor:v1:effect io.db} (Integer id) -> User
   def find(id) = User.find(id)
 
-  # @rbs %a{pure}
-  # @rbs return: String
+  #: %a{pure} (String s) -> String
   def slug(s) = s.strip.downcase
 end
 ```
+
+An annotation on the `class` or `module` line itself
+(`# @rbs %a{pure}` above `class UserRepository`) is the gem's
+spelling, read only under `reader: rbs-inline`.
 
 Two things follow while effect collection is on, which it is by
 default since v0.5.0; `effects: false` in `.rigor.yml` turns both

@@ -1908,6 +1908,12 @@ end
     let(:rbs_inline_entry) do
       { "gem" => "rigor-rbs-inline", "id" => "rbs-inline", "config" => { "require_magic_comment" => false } }
     end
+    # An example whose synthesized text moves through grammar only the `rbs-inline` gem reads (`@rbs!`, the comment
+    # it copies to the top of its RBS) names the gem reader; the built-in reader is the default since ADR-141.
+    let(:gem_reader_entry) do
+      { "gem" => "rigor-rbs-inline", "id" => "rbs-inline",
+        "config" => { "require_magic_comment" => false, "reader" => "rbs-inline" } }
+    end
 
     # `Configuration.new` never auto-wires the plugin (spec_helper pins the probe off), so it is listed here and
     # its class registered from source, as `spec/integration/arity_declared_source_method_spec.rb` does.
@@ -2123,7 +2129,7 @@ end
         File.write(ns, source.call("# resolve-type-names: true"))
         File.write(File.join(dir, "caller.rb"),
                    "class Caller\n  def go\n    Rigor.dump_type(Foo::Bar.new.x)\n  end\nend\n")
-        config = inline_config([dir])
+        config = inline_config([dir], entry: gem_reader_entry)
         session = inline_session(config, [dir])
         expect(messages_for(guarded_baseline(session), "caller.rb")).to eq(["dump_type: Foo::Baz"])
 
@@ -2150,7 +2156,7 @@ end
         write_types.call("String")
         user = File.join(dir, "user.rb")
         File.write(user, "class User\n  def go\n    Rigor.dump_type(Holder.new.label)\n  end\nend\n")
-        config = inline_config([dir])
+        config = inline_config([dir], entry: gem_reader_entry)
         session = inline_session(config, [dir])
         expect(messages_for(guarded_baseline(session), "user.rb")).to eq(["dump_type: String"])
         expect(session.instance_variable_get(:@dependents)[types].to_a).not_to include(user)
@@ -2182,7 +2188,7 @@ end
     end
 
     def expect_label_recheck(dir, app, before_type:, after_type:)
-      config = inline_config([app], extra: { "signature_paths" => [File.join(dir, "sig")] })
+      config = inline_config([app], entry: gem_reader_entry, extra: { "signature_paths" => [File.join(dir, "sig")] })
       session = inline_session(config, [app])
       expect(messages_for(guarded_baseline(session), "user.rb")).to eq(["dump_type: #{before_type}"])
       yield
@@ -3991,11 +3997,13 @@ end
 
     def requirer = ->(_name) { Rigor::Plugin.register(Rigor::Plugin::RbsInline) }
 
+    # `# @rbs module-self:` is the spelling the `rbs-inline` gem does not honour; the built-in reader, the default since
+    # ADR-141, reads it. The row under test is the gem reader's.
     def inline_config(dir)
       Rigor::Configuration.new(
         "paths" => [dir],
         "plugins" => [{ "gem" => "rigor-rbs-inline", "id" => "rbs-inline",
-                        "config" => { "require_magic_comment" => false } }]
+                        "config" => { "require_magic_comment" => false, "reader" => "rbs-inline" } }]
       )
     end
 
@@ -4292,11 +4300,12 @@ end
 
     def requirer = ->(_name) { Rigor::Plugin.register(Rigor::Plugin::RbsInline) }
 
+    # The own-line `# @rbs %a{…}` is the `rbs-inline` gem's grammar (ADR-141), so the gem reader is named.
     def envelope_config(dir)
       Rigor::Configuration.new(
         "paths" => [dir], "effects" => {},
         "plugins" => [{ "gem" => "rigor-rbs-inline", "id" => "rbs-inline",
-                        "config" => { "require_magic_comment" => false } }]
+                        "config" => { "require_magic_comment" => false, "reader" => "rbs-inline" } }]
       )
     end
 

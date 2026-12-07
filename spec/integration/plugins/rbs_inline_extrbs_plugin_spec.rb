@@ -241,7 +241,9 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
       RUBY
     }.each do |label, source|
       it "is not read, and the neighbour binds (#{label})" do
-        result = run_plugin(source: source)
+        # `@rbs generic` stands the file down on the built-in reader, the default (ADR-141 WD3 guard 5).
+        entry = { "gem" => "rigor-rbs-inline", "config" => { "reader" => "rbs-inline" } } if label == "a type variable"
+        result = run_plugin(source: source, plugin_entry: entry)
 
         rows = result.diagnostics.reject { |d| d.qualified_rule == "source-rbs-annotation-not-honoured" }
         expect(rows.map(&:message)).to be_empty
@@ -493,8 +495,10 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
 
   # ADR-112 WD2 and ADR-32 WD12: a line Rigor does not read is reported, never swallowed, and never becomes a type.
   describe "lines that are not read" do
+    # On the gem reader the `@rbs` line still binds; the built-in reader, the default, also reports it dropped.
     it "surfaces the absorbed line as `source-rbs-annotation-not-honoured` through a real run" do
-      result = run_plugin(source: <<~RUBY)
+      gem_reader = { "gem" => "rigor-rbs-inline", "config" => { "reader" => "rbs-inline" } }
+      result = run_plugin(plugin_entry: gem_reader, source: <<~RUBY)
         class Probe
           # @rbs return: String
           #  @extrbs return: non-empty-string

@@ -1,3 +1,9 @@
 target_ruby: "3.4"
 paths: [lib]
-plugins: [rigor-rbs-inline]
+# The document was written against the rbs-inline gem's reading (an `alias` keyword member, unannotated
+# constants' literal defaults, a block's `[self: …]` in `@rbs &block:`); ADR-141 made the built-in reader the
+# default, which does not declare those.
+plugins:
+  - gem: rigor-rbs-inline
+    config:
+      reader: rbs-inline

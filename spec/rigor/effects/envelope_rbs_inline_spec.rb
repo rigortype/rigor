@@ -18,7 +18,10 @@ RSpec.describe "effect envelopes written as rbs-inline comments" do
   before { Rigor::Plugin.unregister! }
   after { Rigor::Plugin.unregister! }
 
-  def run_in(source, signature: nil, plugins: ["rigor-rbs-inline"])
+  # The own-line `# @rbs %a{…}` these examples write is the `rbs-inline` gem's grammar, which the built-in reader, the
+  # default since ADR-141, drops with a notice: they name the gem reader.
+  def run_in(source, signature: nil,
+             plugins: [{ "gem" => "rigor-rbs-inline", "config" => { "reader" => "rbs-inline" } }])
     configuration = Rigor::Configuration.new(
       Rigor::Configuration::DEFAULTS.merge(
         "paths" => ["demo.rb"], "plugins" => plugins, "effects" => {}

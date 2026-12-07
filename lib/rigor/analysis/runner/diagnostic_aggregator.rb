@@ -351,13 +351,13 @@ module Rigor
         end
         private :project_own_gem_names
 
-        # ADR-93 WD3 — the standalone residual. A bare `gem install rigortype` has no `rbs-inline` library,
-        # so the spec's "annotations are official type sources whenever present" cannot be satisfied: the
-        # annotated code reads `Dynamic[top]`. When the library is absent AND the project actually carries
-        # annotation-shaped comments, emit one `:info` routing the user to install it. Rigor never bundles it
-        # (ADR-0 zero-dep). Suppressed whenever the library resolves (auto-wire or an explicit `plugins:`
-        # entry then handles it — including the deliberate `enabled: false` opt-out, which resolves and so is
-        # never nagged) or an `rbs-inline` plugin is already active for another reason.
+        # ADR-93 WD3 — the standalone residual, narrowed by ADR-141 WD5 to an `rbs` older than 4.1.0 without the
+        # `rbs-inline` gem: no inline-RBS reader is available, so the spec's "annotations are official type
+        # sources whenever present" cannot be satisfied and the annotated code reads `Dynamic[top]`. When no
+        # reader is available AND the project actually carries annotation-shaped comments, emit one `:info`
+        # routing the user to one. Suppressed whenever a reader is available (auto-wire or an explicit
+        # `plugins:` entry then handles it — including the deliberate `enabled: false` opt-out, which resolves
+        # and so is never nagged) or an `rbs-inline` plugin is already active for another reason.
         def rbs_inline_annotation_hint_diagnostics(expansion)
           return [] if Configuration.rbs_inline_library_resolvable?
           return [] if rbs_inline_plugin_active?
@@ -401,12 +401,11 @@ module Rigor
             line: 1,
             column: 1,
             message: "Inline rbs-inline annotations (`# @rbs …`, `#: <type>`) are present in your project " \
-                     "(e.g. #{relative_signature_path(sample_path)}), but the `rbs-inline` library is not " \
-                     "installed, so Rigor cannot read them and the annotated code stays `Dynamic[top]` — " \
-                     "this run is quieter than your annotations intend, not cleaner. Install the " \
-                     "`rbs-inline` gem (its dependency closure, `prism` + `rbs`, already ships with Rigor) " \
-                     "and Rigor honours the annotations automatically (ADR-93); it is not bundled, keeping " \
-                     "the core zero-dep (ADR-0).",
+                     "(e.g. #{relative_signature_path(sample_path)}), but no inline-RBS reader is available, " \
+                     "so Rigor cannot read them and the annotated code stays `Dynamic[top]` — this run is " \
+                     "quieter than your annotations intend, not cleaner. Use `rbs` 4.1.0 or newer, whose " \
+                     "built-in parser Rigor reads, or install the `rbs-inline` gem, and Rigor honours the " \
+                     "annotations automatically (ADR-93, ADR-141).",
             severity: :info,
             rule: "rbs.coverage.inline-annotations-unsynthesized",
             source_family: :builtin
@@ -1188,12 +1187,42 @@ module Rigor
         def source_rbs_synthesis_diagnostics
           return [] if @source_rbs_synthesis_reporter.empty?
 
-          @source_rbs_synthesis_reporter.entries.map do |entry|
+          entries = @source_rbs_synthesis_reporter.entries
+          rows = entries.map do |entry|
             case entry.kind
             when :not_honoured then not_honoured_diagnostic(entry)
             when :contradiction then contradicting_signature_diagnostic(entry)
             else synthesis_failed_diagnostic(entry)
             end
+          end
+          rows + synthesis_summary_diagnostics(entries)
+        end
+
+        # ADR-141 WD5 — a synthesizer that answers `#run_summary` totals its own notices in one run-level `:info`
+        # row at the configuration file (the `rigor-rbs-inline` plugin: the grammar only the `rbs-inline` gem
+        # reads that the built-in reader dropped). It reads the notices back from the reporter, so the row is
+        # the same whether a file's synthesis ran or was served from the cache.
+        def synthesis_summary_diagnostics(entries)
+          registry = plugin_registry
+          return [] if registry.nil?
+
+          registry.source_rbs_synthesizers.filter_map do |plugin, callable|
+            next unless callable.respond_to?(:run_summary)
+
+            id = plugin.manifest.id
+            notices = entries.filter_map do |entry|
+              [entry.path, entry.message] if entry.plugin_id == id && entry.kind == :not_honoured
+            end
+            summary = callable.run_summary(notices)
+            next if summary.nil?
+
+            Diagnostic.new(
+              path: @configuration.config_display_path, line: 1, column: 1,
+              message: "plugin `#{id}`: #{summary}",
+              severity: :info,
+              rule: "source-rbs-annotation-not-honoured",
+              source_family: :builtin
+            )
           end
         end
 

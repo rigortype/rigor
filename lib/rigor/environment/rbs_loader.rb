@@ -2527,7 +2527,20 @@ module Rigor
       # never mis-fires `call.undefined-method`. Memoised; empty (and cheap) for the common well-formed sig
       # set.
       def synthesized_type_names
-        @state[:synthesized_type_names] ||= (synthesized_namespaces + synthesized_stub_types).to_set
+        @state[:synthesized_type_names] ||= (synthesized_namespaces + synthesized_stub_types + opaque_types).to_set
+      end
+
+      # ADR-141 WD3 — the classes and modules every declaration of which is `%a{rigor:v1:opaque}`: the built-in
+      # inline-RBS reader declares a name it cannot state more of that way, so an annotation that names it resolves.
+      # They read like a stub. A name another declaration (a `sig/` file) states is not one.
+      def opaque_types
+        e = env unless @virtual_rbs.nil? || @virtual_rbs.empty?
+        return [] if e.nil?
+
+        e.class_decls.filter_map do |type_name, entry|
+          decls = self.class.entry_declarations(entry)
+          type_name.to_s.delete_prefix("::") if !decls.empty? && decls.all? { |decl| RbsExtended.opaque?(decl) }
+        end
       end
 
       # Returns true when an RBS class or module declaration with the given name is loaded. Accepts

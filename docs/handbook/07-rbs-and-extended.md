@@ -370,31 +370,33 @@ class Slug
 end
 ```
 
-You can also write them **in a `.rb` file**, as rbs-inline
-`# @rbs %a{…}` comments:
+You can also write them **in a `.rb` file**, in an inline-RBS
+comment, on the same line as the method type:
 
 ```rb
-# rbs_inline: enabled
-
 class Slug
-  # @rbs %a{rigor:v1:return: non-empty-string}
-  # @rbs id: String
-  # @rbs return: String
+  #: %a{rigor:v1:return: non-empty-string} (String id) -> String
   def normalise(id) = id.strip
 end
 ```
 
-`%a{}` is *rbs-inline's own* grammar, not a Rigor dialect, and
+An `# @rbs %a{…}` on a line of its own is the `rbs-inline` gem's
+spelling: the reader Rigor uses by default drops it with a notice,
+and `reader: rbs-inline` reads it (see below).
+
+`%a{}` is *inline RBS's own* grammar, not a Rigor dialect, and
 the annotation reaches Rigor through the ordinary path: the
-rbs-inline writer copies it verbatim onto the signature it
+inline-RBS reader copies it verbatim onto the signature it
 generates, and that signature joins the same RBS environment
 your `sig/` tree lands in. So this is not a per-directive
 feature — every `RBS::Extended` directive is read from the same
 annotation object whichever buffer it arrived in — the effect
 envelopes above (`%a{pure}`, `%a{rigor:v1:effect …}`) included.
-Reading them requires the rbs-inline library, which Rigor
-ingests by default when it is installed
-([ADR-93](../adr/93-default-rbs-inline-ingestion.md)).
+Rigor reads them by default with the inline-RBS parser built
+into `rbs` 4.1 and newer, or on an older `rbs` with the
+`rbs-inline` gem when it is installed
+([ADR-93](../adr/93-default-rbs-inline-ingestion.md),
+[ADR-141](../adr/141-builtin-inline-rbs-reader-default.md)).
 
 What Rigor does **not** offer is a Rigor-only comment dialect —
 there is no `# rigor:effect` directive and no file pragma. The
@@ -406,14 +408,11 @@ different thing from a requirement.
 
 ## Inline RBS in Ruby source — the `rigor-rbs-inline` plugin
 
-A separate, opt-in plugin lets you write method types directly
-above the `def` in your Ruby file, using the
-[rbs-inline](https://github.com/soutaro/rbs-inline) comment
-vocabulary upstream defines:
+A bundled plugin lets you write method types directly above the
+`def` in your Ruby file, using the inline-RBS comment vocabulary
+of `rbs` and [rbs-inline](https://github.com/soutaro/rbs-inline):
 
 ```rb
-# rbs_inline: enabled
-
 class AscDesc
   # @rbs asc_or_desc: :asc | :desc
   def ascdesc(asc_or_desc)
@@ -428,34 +427,43 @@ AscDesc.new.ascdesc(:bad)
 
 The `# @rbs name: T` doc-style annotation, the `#: () -> T`
 inline method-type comment, `# @rbs return: T`, attribute `#:`
-casts, `# @rbs @ivar: T`, `# @rbs override`, and `# @rbs!` raw
-RBS embedding all work — anything upstream rbs-inline accepts
-flows through to Rigor's RBS environment as if you had hand-
-written the equivalent `.rbs` file.
+casts and `# @rbs @ivar: T` all work, and flow through to Rigor's
+RBS environment as if you had hand-written the equivalent `.rbs`
+file.
 
-This is **not** RBS::Extended. The `# @rbs` comments are
-upstream rbs-inline's grammar; the plugin transcribes them to
-ordinary RBS at env build. RBS::Extended `%a{rigor:v1:…}`
-directives, by contrast, are Rigor-only annotations that live
-in `.rbs` files (see the rest of this chapter for those).
-
-To enable it, add the plugin gem to your bundle and list it:
+Rigor reads them by default with the parser built into `rbs` 4.1
+and newer. A few constructs only the
+[rbs-inline](https://github.com/soutaro/rbs-inline) gem reads —
+`# @rbs generic`, `# @rbs!` raw RBS embedding, `# @rbs inherits`,
+`# @rbs use`, `# @rbs override`, an own-line `# @rbs %a{…}` — are dropped with
+a `source-rbs-annotation-not-honoured` notice instead; to read
+them, install the gem and set the plugin's reader:
 
 ```yaml
 # .rigor.yml
 plugins:
-  - rigor-rbs-inline
+  - gem: rigor-rbs-inline
+    config:
+      reader: rbs-inline
 ```
 
-Per file, opt in with the upstream `# rbs_inline: enabled`
-magic comment at the top — files without it are unaffected.
+This is **not** RBS::Extended. The `# @rbs` comments are
+upstream inline-RBS grammar; the plugin transcribes them to
+ordinary RBS at env build. RBS::Extended `%a{rigor:v1:…}`
+directives, by contrast, are Rigor-only annotations that live
+in `.rbs` files (see the rest of this chapter for those).
+
+The plugin needs no setup: Rigor wires it whenever a reader is
+available, and reads a file when it carries an annotation — no
+`# rbs_inline: enabled` magic comment is needed, and
+`# rbs_inline: disabled` opts a file out.
 
 Notes:
 
 - The core `rigortype` analyzer stays zero-runtime-dependency
-  (ADR-0). The `rbs-inline` upstream library is a dependency
-  of the plugin gem, not of the core, so projects that don't
-  opt in pay nothing.
+  (ADR-0). The default reader is part of `rbs`, which Rigor
+  already depends on; the `rbs-inline` gem is needed only for
+  `reader: rbs-inline`, or on an `rbs` older than 4.1.
 - A bare top-level `def` produces no RBS output through
   upstream rbs-inline. Wrap method definitions in a class or
   module when you need the annotation to take effect.
@@ -481,10 +489,10 @@ Notes:
   they fail the class's definition build and every call on it
   — real methods and typos alike — reads `Dynamic[top]`.
 
-Full plugin documentation, configuration options (including
-the `require_magic_comment: false` host-context override the
-browser playground uses), and the caching contract:
-[`plugins/rigor-rbs-inline/README.md`](../../plugins/rigor-rbs-inline/README.md).
+Full plugin documentation, configuration options (the reader
+and what the default one drops, and `require_magic_comment`),
+and the caching contract:
+[`docs/manual/plugins/rigor-rbs-inline.md`](../manual/plugins/rigor-rbs-inline.md).
 
 ## Falling back to `untyped`
 

@@ -26,7 +26,12 @@ The cost of following that position is in WD11 and unchanged on rbs 4.2.0: the b
 
 **WD1 — Selection.** The plugin takes `config: { reader: builtin | rbs-inline }`. Unset, it resolves to `builtin` when the resolved rbs is 4.1.0 or newer (4.1 is where `def self.` support and the non-ASCII offset fix landed). The version is read from RubyGems, so the probe, which the auto-wire gate runs while the configuration loads, does not require `rbs`. This is "the built-in is available" everywhere below. Otherwise it resolves to the gem when that resolves, silently, which is today's behaviour, and to no reader (the plugin contributes nothing) when it does not. On rbs older than 4.1 the gem path therefore exists only where an `rbs-inline` release that accepts that rbs resolves (0.5–0.13 accept rbs 3.5 and later; 0.14 requires rbs 4); the CI rbs-compat matrix builds without `rbs-inline`, so that path is untested there. `reader: builtin` on an older rbs is a configuration error; `reader: rbs-inline` without the gem promotes today's load-time `warn` to a run-level warning. The manifest schema has no enum type, so the plugin validates the value in `initialize`.
 
+> **Amended 2026-12-07 ([§ Amendment 2026-12-07 (WD7)](#amendment-2026-12-07-wd7--the-flips-run-level-lines-and-cache-key)).** The run-level warning covers every plugin left with no reader, an unset
+> `reader:` on an older `rbs` without the gem included, and the load-time `warn` is gone.
+
 **WD2 — The seam stays text.** `Synthesizer#call` delegates to `Readers::GemReader` (today's body, moved without a behaviour change) or `Readers::BuiltinReader`. Each reader owns its file read, Prism parse and byte scrubbing for now, because the scrubbing and the RDoc rewrite exist to repair the gem; what the two readers turn out to share is lifted into `Synthesizer` once the second reader exists. Both return the existing `nil | String | [:ok, text, notices] | [:error, message]`. `Readers::BuiltinReader` runs `RBS::InlineParser`, converts its declarations to standard `RBS::AST::*` nodes, and renders them with `RBS::Writer`. No `RBS::Source::Ruby` hook is added: `DefMember#annotations` is a constant `[]` that `Environment#resolve_type_names` rebuilds, so the `rigor:v1:` provenance, refinement and `@extrbs` annotations would have nowhere to ride, and member consistency, the incremental digest, sig-gen and the environment cache all consume the text. The per-file synthesizer cache key gains the `rbs` version and the `rbs-inline` version the plugin loaded, folded into that plugin's own cache entry (once per plugin, not per file). Neither moves the manifest version or the engine source key today.
+
+> **Amended 2026-12-07 ([§ Amendment 2026-12-07 (WD7)](#amendment-2026-12-07-wd7--the-flips-run-level-lines-and-cache-key)).** The plugin's cache entry also folds in the reader it resolved to.
 
 **WD3 — Guards: no wrong fact reaches the environment.** The converter indexes each node's enclosing scope with Prism, and applies:
 1. `class << self`: the built-in has no singleton-class visitor, so everything inside is attributed to the enclosing class. A `def` is flipped to a singleton member, an `attr_*` to a singleton attribute; `include`, constants, nested classes, `def self.x` and `class << obj` are dropped, with a notice when an annotation was attached. Dropping the `def` instead loses its declared return. The guard stands down by itself if upstream starts emitting `:singleton`, and an unknown declaration class fails the file closed (ADR-32 WD6).
@@ -39,6 +44,9 @@ The cost of following that position is in WD11 and unchanged on rbs 4.2.0: the b
 **WD4 — What the gem path provided, rebuilt.** Provenance (defaulted versus written `untyped`) is read off the AST instead of through `default_type`, and a bare `def` renders `(?) -> untyped` with both `rigor:v1:inferred-*` annotations. The presence gate (ADR-93 WD1) contributes a file when any member carries an annotation, any non-RDoc diagnostic exists, or `@extrbs` is present. An RDoc directive is any `#:<word>:` comment, by the shape ADR-32's `RDOC_DIRECTIVE_COMMENT` matches (`#:nodoc:`, `#:stopdoc:`, `#:yields:`, `#:call-seq:`, ...), not a name list. `# rbs_inline: enabled/disabled` is two regexes copied from the gem. RDoc directives (`#:nodoc:`) need no source rewrite, because the built-in rejects them and leaves the method untyped; only their diagnostics are filtered out of the notices and the gate.
 
 **WD5 — Autowire and notices.** ADR-93's autowire condition becomes "the built-in is available (WD1), or the gem resolves", using the existing no-load probe; the old method name stays as a delegate. Grammar only the gem reads (`@rbs generic`, `@rbs!`, `@rbs inherits`, `@rbs override`, the space spelling of `module-self`, own-line `# @rbs %a{}`) is dropped with an ADR-32 WD12 notice that names `reader: rbs-inline`. When the gem is resolvable and any such grammar was dropped, the run also prints one info line with the counts.
+
+> **Amended 2026-12-07 ([§ Amendment 2026-12-07 (WD7)](#amendment-2026-12-07-wd7--the-flips-run-level-lines-and-cache-key)).** The info line prints only when `reader:` is unset, and "resolvable" means the
+> plugin loaded the gem.
 
 **WD6 — The gate.** A differential spec drives one fixture per construct from a table (the file count must equal the table), comparing normalized `(class, kind, member, type, visibility, rigor annotations)` tuples from both readers. Each row is `equal` (the tuples are identical, both non-empty), `builtin_notice` (the built-in's tuples are a subset of the gem's, so the construct is absent and never different, and the named notice was emitted) or `gem_defect` (the built-in's tuples equal an expected set written in the row, and the gem's differ). Rows cover every WD3 guard, parameter shapes (post-required, splat then required, keywords, block, destructure, `...`), nested relative names, and the `@extrbs` rows ([#3792](https://github.com/rigortype/rigor/pull/3792): opt-in file, the same-slot ruling, a misplaced line). Guards 1–3 also carry a mutation pin that asserts the raw upstream parser's tuples differ from the guarded output, so the guard is proven live and flips when upstream fixes it. A tool, `tool/inline_reader_diff.rb`, diffs the survey projects at rbs bumps and release prep; it is not CI.
 
@@ -68,10 +76,53 @@ Guards 2 and 5 dropped names that an annotation elsewhere could use, and an anno
 - **Guard 2.** `X = Data.define(...)` and `X = Struct.new(...)` are declared as the class the `rbs-inline` gem synthesizes (`Readers::BuiltinReader::DataLike`): a reader or accessor per literal-symbol member, typed by a `#: T` on its line, and `new`. Both readers then declare the same facts (a WD6 `equal` row). Any other untyped constant is still not declared.
 - **Guard 5.** A stood-down file declares a skeleton: its modules, the classes it can state exactly, and its `Data.define` / `Struct.new` classes, with no member, constant, alias or self-type its annotations write.
 - **`@rbs inherits` in a stood-down file.** A class whose code writes a superclass is declared only when an `@rbs inherits` tag above it names that class, and then with the tag's type arguments. The reader now reads that part of the tag, which narrows WD5's "dropped with a notice" for `@rbs inherits`: it reads only the type arguments of a superclass the code already states, the file's other annotations stay unread, and the stand-down notice says the tag is not read in full.
-- **Where the reader cannot state it exactly, it falls back to dropping it, with a notice.** A half-true declaration conflicts with a signature or misstates a call, where a missing one loses only the class that names it. So a stood-down file leaves out, with what they nest, a class or module with an `@rbs generic` tag (declared without its type parameters, it conflicts with an `.rbs` `class Box[T]`) and a class whose superclass the code writes with no matching tag (it may conflict with an `.rbs` superclass, or need type arguments: `< Array`). Guard 2 declares no `Data.define` / `Struct.new` whose members are not all literal symbols (`Data.define(*FIELDS)`, `Data.define("a")`, `Struct.new("Name")`, a non-literal `keyword_init:`), where the gem declares a `new` that takes no argument or a `Struct[]` RBS cannot parse. In a stood-down file such a constant, and any class or module nested in one it leaves out, gets no notice of its own: the stand-down notice says what was declared.
+- **Where the reader cannot state it exactly, it falls back to dropping it, with a notice.** (Superseded for the stood-down file by [§ Amendment 2026-12-07 (WD7)](#amendment-2026-12-07-wd7--the-flips-run-level-lines-and-cache-key): it declares those names, a generic one with its tag's parameters and the rest by name only.) A half-true declaration conflicts with a signature or misstates a call, where a missing one loses only the class that names it. So a stood-down file leaves out, with what they nest, a class or module with an `@rbs generic` tag (declared without its type parameters, it conflicts with an `.rbs` `class Box[T]`) and a class whose superclass the code writes with no matching tag (it may conflict with an `.rbs` superclass, or need type arguments: `< Array`). Guard 2 declares no `Data.define` / `Struct.new` whose members are not all literal symbols (`Data.define(*FIELDS)`, `Data.define("a")`, `Struct.new("Name")`, a non-literal `keyword_init:`), where the gem declares a `new` that takes no argument or a `Struct[]` RBS cannot parse. In a stood-down file such a constant, and any class or module nested in one it leaves out, gets no notice of its own: the stand-down notice says what was declared.
 - **Known limits against `sig/`, which a reader of one file cannot see.** Each costs more than the drop it replaces, and the engine-side issue is its pointer. (1) A generic class is left out only when the source tags it `@rbs generic`: a stood-down class with no tag that `sig/` declares generic (`class Foo[T]`) is declared without type parameters, and the build of `Foo` and of every class naming `Foo[…]` fails (`GenericParameterMismatchError`; [#3812](https://github.com/rigortype/rigor/issues/3812)). The same conflict already met an ordinary annotated non-generic class against a generic `sig/` class. (2) A `.rbs` file that declares the name as a constant (`Item: untyped`) conflicts with the declared class, and the engine drops the file's whole virtual buffer, so every annotation in that file is lost with no diagnostic, only a line on stderr ([#3811](https://github.com/rigortype/rigor/issues/3811)).
 - **Rejected: an opaque `class X < Data` with no members.** Core RBS declares `Data.new: () -> bot`, so `X.new(a, b)` reads as a wrong arity, and a `Struct` setter on a value typed `X` as an undefined method: false positives on correct code (measured on herb). Per-file alternatives (drop or `untyped` the naming members) miss a name from another file. The record is `approval-queue.d/fix-builtin-reader-dropped-constant-refs.md`.
-- **Still undeclared:** a name declared only inside an `@rbs!` block.
+- **Still undeclared:** a name declared only inside an `@rbs!` block. (Declared by name only since the WD7 amendment below.)
+
+## Amendment 2026-12-07 (WD7) — the flip's run-level lines and cache key
+
+The flip ([#2542](https://github.com/rigortype/rigor/issues/2542)) settled four points the working decisions left open.
+The records are `approval-queue.d/feat-adr141-wd7-builtin-default.md`.
+
+- **WD1 — the warning.** A plugin that resolves to no reader reports one `load-error` warning at the configuration file,
+  through the plugin's run-scoped disclosure: `reader: rbs-inline` without the gem, and an unset `reader:` on an `rbs`
+  older than 4.1.0 without it. The second is reachable only through an explicit `plugins:` entry, since the auto-wire
+  gate then finds no reader. The plugin no longer `warn`s at load time, which printed for every project without the gem,
+  the ones the built-in reader serves included.
+- **WD5 — the info line.** It prints only when `reader:` is unset and the plugin loaded the `rbs-inline` gem (from
+  RubyGems or the project's bundle), and the built-in reader dropped grammar only the gem reads: `@rbs override`, the
+  space `module-self`, an own-line `# @rbs %a{}`, a `#: … -- note`, an `# @rbs @ivar` outside the class body, or a file
+  stood down for `@rbs generic`, `@rbs!`, `@rbs inherits` or `@rbs use`. It is one `:info` row at the configuration file, counting
+  each construct and its files, read back from the run's synthesis notices so a cached synthesis counts. A project that
+  sets `reader: builtin` has chosen the reader and gets each file's notice without the line, which says so.
+- **WD3 guard 5 — `@rbs use`.** The built-in parser does not read the import (`# @rbs use Ledger::Entry`) and reports
+  only a syntax error, so a short name another annotation writes (`#: () -> Entry`) would resolve without it, to
+  another class or to none: a wrong fact or a failed class build. A file using `@rbs use` is stood down with guard 5's
+  skeleton, as a file using `@rbs!` is. No survey project uses it outside a vendored gem. A guard-5 tag is a tag only
+  when no `:` follows its keyword, so `# @rbs use: Symbol` is the parameter `use`, not the import.
+- **WD3 guard 5 — what the skeleton declares (review of [#3813](https://github.com/rigortype/rigor/pull/3813)).** A
+  class another file names must not fail that file's class build, so the stood-down file now declares every class and
+  module it holds. One with an `@rbs generic` tag gets the tag's type parameters (`class Box[T]`), which the reader can
+  state exactly. A class whose superclass the code writes with no matching `@rbs inherits` tag, a `Data.define` /
+  `Struct.new` whose members are not all literal symbols (in any file), and a class, module, interface or type alias
+  an `@rbs!` block declares, are declared by name only: a class or module with the `%a{rigor:v1:opaque}` directive,
+  which the engine reads as it reads a synthesized stub (a call on it is untyped and names it in no overlap test), an
+  empty interface, and an alias to `untyped`. That states no fact the code does not (WD3), at the cost of the
+  precision the source would have given the class: a call on an opaque class is no longer checked.
+- **sig-gen and a dropped annotation.** A member whose annotation the reader dropped (a reported diagnostic on it or
+  the comment above it, a trailing `#:` on an endless `def`), and every member of a class it marks not read (a
+  stood-down file, a class guard 1 dropped an annotation from), carries `%a{rigor:v1:annotation-not-read}`.
+  `rigor sig-gen` writes nothing for it and reports `sig.skipped.inline-not-read`, since a signature inferred from the
+  body would overwrite what the author wrote, where the gem would have read it.
+- **WD7's precondition is a property of the corpora measured.** The annotation-free corpora stayed byte-identical,
+  but a project without annotations can still write a trailing comment that starts `#:` in prose (`def go(x) #: the go
+  method`). The gem ignored it; the built-in reader reports it with a notice, which is kept because the same text is
+  also a malformed annotation.
+- **WD2 — the cache key.** The plugin's cache entry folds in the reader it resolved to. An unset `reader:` writes the
+  same configuration whichever reader the build's default selects, so without it a flip of the default, or its revert,
+  could serve the other reader's cached text wherever the engine source key does not move.
 
 ## Relationship to other ADRs
 

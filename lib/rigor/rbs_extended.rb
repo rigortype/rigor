@@ -113,6 +113,15 @@ module Rigor
     # parameter and no authored return. Normative in `docs/type-specification/rbs-extended.md`.
     INFERRED_SIGNATURE_DIRECTIVE = "rigor:v1:inferred-signature"
 
+    # `%a{rigor:v1:opaque}` on a class or module — the declaration states that the name exists and nothing else:
+    # a name every declaration of which carries it is one {Environment::RbsLoader#synthesized_type_names} answers,
+    # so a call on it reads `Dynamic[top]`, as on a stub. Normative in `docs/type-specification/rbs-extended.md`.
+    OPAQUE_DIRECTIVE = "rigor:v1:opaque"
+
+    # `%a{rigor:v1:annotation-not-read}` on a member, class or module — an annotation the author wrote on it was
+    # not read, so `rigor sig-gen` writes nothing for it. Normative in `docs/type-specification/rbs-extended.md`.
+    ANNOTATION_NOT_READ_DIRECTIVE = "rigor:v1:annotation-not-read"
+
     module_function
 
     # Whether `method_def` declares its return type inferred rather than contracted (issue #823).
@@ -157,6 +166,12 @@ module Rigor
       return false if annotations.nil? || annotations.empty?
 
       annotations.any? { |annotation| annotation.string.to_s.strip == INFERRED_SIGNATURE_DIRECTIVE }
+    end
+
+    # ADR-141 WD3 — whether a class or module declaration carries {OPAQUE_DIRECTIVE}: it states the name only.
+    def opaque?(decl)
+      decl.respond_to?(:annotations) &&
+        decl.annotations.any? { |annotation| annotation.string.to_s.strip == OPAQUE_DIRECTIVE }
     end
 
     # Reads RBS::Extended predicate effects off `RBS::Definition::Method#annotations`. Returns the effects in

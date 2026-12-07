@@ -3,6 +3,7 @@
 require "prism"
 require "stringio"
 require_relative "builtin_reader/scope_index"
+require_relative "builtin_reader/data_like"
 require_relative "builtin_reader/converter"
 require_relative "builtin_reader/extrbs_lines"
 
@@ -67,7 +68,7 @@ module Rigor
             return nil if @require_magic_comment && texts.none?(ENABLED_MAGIC_COMMENT)
 
             stand_down = stand_down_notice(comments)
-            return [:ok, "", [stand_down]] if stand_down
+            return skeleton(source_file_path, source, prism, stand_down) if stand_down
 
             synthesize(source_file_path, source, prism)
           rescue ::StandardError => e
@@ -94,6 +95,16 @@ module Rigor
             notices.empty? ? rendered : [:ok, rendered, notices]
           end
 
+          # WD3 guard 5: a stood-down file reads no annotation, but still declares its classes and modules, without
+          # members ({Converter}'s `skeleton:`), so that an annotation in another file that names one of them resolves
+          # instead of failing the build of its own class.
+          def skeleton(path, source, prism, stand_down)
+            parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)
+            converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments,
+                                      ExtrbsLines.new(prism, parsed.declarations), skeleton: true)
+            [:ok, render(converter.call), [stand_down]]
+          end
+
           def render(declarations)
             out = ::StringIO.new
             ::RBS::Writer.new(out: out).write(declarations)
@@ -105,9 +116,13 @@ module Rigor
             return nil if comment.nil?
 
             "the file uses `#{comment.location.slice.strip[/@rbs!?\s*\w*/]}` (line #{comment.location.start_line}), " \
-              "which the built-in inline-RBS reader does not read; a type parameter, superclass or declaration it leaves " \
-              "out would fail or misstate the whole class, so none of this file's annotations were read. Set `reader: rbs-inline` in the " \
-              "rbs-inline plugin's config to honour them."
+              "which the built-in inline-RBS reader does not read in full; a type parameter, superclass or declaration " \
+              "it leaves out would fail or misstate the whole class, so no other annotation in this file was read. Of " \
+              "the file it declares only its modules and classes that carry no `@rbs generic` tag, a class only when " \
+              "its superclass is unwritten or named by a matching `@rbs inherits` tag (whose type arguments it reads), " \
+              "and its `Data.define` / `Struct.new` classes whose members are all literal symbols, none inside one it " \
+              "leaves out, and with no member an annotation writes. Set `reader: rbs-inline` in the rbs-inline " \
+              "plugin's config to honour them."
           end
 
           # ADR-32 WD12 / ADR-141 WD5 — one notice per upstream annotation diagnostic. An RDoc directive (`#:nodoc:`) is

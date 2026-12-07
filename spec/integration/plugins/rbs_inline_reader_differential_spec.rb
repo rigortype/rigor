@@ -6,7 +6,8 @@
 #
 # - `equal`: both readers declare the same facts, and there is at least one.
 # - `builtin_notice`: the built-in reader declares a subset of the gem's facts — the construct is absent, never
-#   different — and says so with the named notice.
+#   different — and says so with the named notice. A row that also writes `expected` pins the built-in reader's
+#   facts exactly.
 # - `gem_defect`: the built-in reader declares exactly the facts the row writes out, and the gem declares others.
 # - `absent`: neither reader contributes, and a control (the same file without the comment, or without the
 #   magic-comment requirement) contributes on both, so the row cannot pass by reading nothing.
@@ -73,7 +74,22 @@ module InlineReaderDifferential
       class: :builtin_notice, raw_pin: true,
       notice: /`def meta` on line 7 stands inside a `class << <expression>` body or a block that runs with another/
     },
-    "untyped_constant.rb" => { class: :builtin_notice, raw_pin: true, notice: /`Point = Data\.define\(…\)`/ },
+    "untyped_constant.rb" => { class: :builtin_notice, raw_pin: true, no_notices: true },
+    "dropped_constant_refs.rb" => { class: :equal, no_notices: true },
+    "inexact_data_like.rb" => {
+      # The gem declares each with a `new` that takes no argument (`Data.define(*FIELDS)`, `Data.define("a")`);
+      # the built-in reader declares neither, and says so. (A `Struct.new` of the same shapes is a `Struct[]` the gem
+      # cannot parse, so it has no row here; `rbs_inline_builtin_reader_spec.rb` covers it.)
+      class: :builtin_notice,
+      notices: [
+        /`Spread = Data\.define\(…\)` on line 5 does not name its members as literal symbols/,
+        /`Named = Data\.define\(…\)` on line 6 does not name its members as literal symbols/
+      ],
+      expected: [
+        ["", "class", "Fields", "", "public", []],
+        ["Fields", "def", "count", "() -> Integer", "public", []]
+      ]
+    },
     "unrepresentable_params.rb" => {
       class: :gem_defect, raw_pin: true,
       expected: [
@@ -84,7 +100,10 @@ module InlineReaderDifferential
       ]
     },
     "endless_trailing.rb" => { class: :builtin_notice, notice: /trailing `#: Integer` on line 3 annotates an endless/ },
-    "generic_stand_down.rb" => { class: :builtin_notice, notice: /uses `@rbs generic` \(line 2\)/ },
+    "generic_stand_down.rb" => {
+      # Left out: declared without its type parameter, `Box` would conflict with a signature's `class Box[T]`.
+      class: :builtin_notice, notice: /uses `@rbs generic` \(line 2\)/, expected: []
+    },
     "embedded_rbs_stand_down.rb" => { class: :builtin_notice, notice: /uses `@rbs!` \(line 3\)/ },
     "visibility.rb" => {
       # The gem leaves `private :named` and `private :pin=` public, and leaks `module_function` into the next class.
@@ -125,6 +144,27 @@ module InlineReaderDifferential
     "magic_comment_required.rb" => { class: :absent, require_magic_comment: true, control: :no_requirement },
     "magic_comment_enabled.rb" => { class: :equal, require_magic_comment: true },
     "gem_only_inherits.rb" => { class: :builtin_notice, notice: /uses `@rbs inherits` \(line 2\)/ },
+    "stand_down_skeleton.rb" => {
+      # A stood-down file declares the classes and modules it can state exactly, and its `Data.define` classes, but not
+      # `total`, the class alias, `Ranked`'s self-type or `LIMIT`. Each of these is left out with what it nests:
+      # `OrderError` and `Counts`, whose superclass no matching `@rbs inherits` tag names (`Counts`'s tag names
+      # `Hash`, the code `Array`), so a signature's other superclass would conflict with it; the generic `Box` and
+      # `Keyed`; and `Spread`, whose members are not literal symbols.
+      class: :builtin_notice, notice: /uses `@rbs inherits` \(line 4\)/,
+      expected: [
+        ["", "module", "Herbish", "", "public", []],
+        ["Herbish", "class", "Herbish::Names", "< Array[String]", "public", []],
+        ["Herbish::Names", "class", "Herbish::Names::Plain", "", "public", []],
+        ["Herbish::Names", "class", "Herbish::Names::Entry", "< Data", "public", []],
+        ["Herbish::Names::Entry", "attr_reader", "value", "untyped", "public",
+         ["rigor:v1:inferred-return", "rigor:v1:inferred-signature"]],
+        ["Herbish::Names::Entry", "def.self", "new", "(untyped value) -> instance | (value: untyped) -> instance",
+         "public", []],
+        ["Herbish::Names::Entry", "def.self", "members", "() -> [ :value ]", "public", []],
+        ["Herbish::Names::Entry", "def", "members", "() -> [ :value ]", "public", []],
+        ["Herbish", "module", "Herbish::Ranked", "", "public", []]
+      ]
+    },
     "gem_only_override.rb" => { class: :builtin_notice, notice: /`@rbs override` on line 3 is grammar only/ },
     "gem_only_module_self_space.rb" => {
       class: :builtin_notice, notice: /`@rbs module-self Foo` \(without the colon\) on line 2/
@@ -277,6 +317,10 @@ RSpec.describe "plugins/rigor-rbs-inline: built-in reader against the gem (ADR-1
         it "declares on the built-in reader a subset of the gem's facts" do
           expect(gem).not_to be_empty
           expect(builtin.reject { |fact| InlineReaderDifferential.absent_or_equal?(fact, gem) }).to eq([])
+        end
+
+        if row[:expected]
+          it("declares exactly the row's facts on the built-in reader") { expect(builtin).to eq(row[:expected].sort) }
         end
       when :gem_defect
         it "declares the row's facts on the built-in reader, and others on the gem" do

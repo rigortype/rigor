@@ -23,13 +23,19 @@ module Rigor
           #    A `def obj.x` is not this guard's: upstream drops it with a diagnostic this reader treats as
           #    structural, so it surfaces only as an unused annotation.
           # 2. A constant with no annotation whose type upstream could not infer is not declared, rather than declared
-          #    `untyped`.
+          #    `untyped`. `X = Data.define(...)` and `X = Struct.new(...)` are declared as the class the gem reader
+          #    synthesizes ({DataLike}): an annotation that names `X` would otherwise fail the build of its whole class
+          #    with `RBS::NoTypeFoundError`, or bind to an unrelated `::X`.
           # 3. A doc-style (`# @rbs name: T`) parameter list upstream cannot represent renders `(?) -> R`.
           # 4. A trailing `#: T` on an endless `def`, which upstream does not read, gets a notice.
           # 6. Visibility is copied from {ScopeIndex}; a visibility call whose arguments it cannot resolve gets a notice.
           #
-          # Guard 5 (a file using `@rbs generic` or `@rbs!`) stands the whole file down before this runs; see
-          # {BuiltinReader#call}.
+          # Guard 5 (a file using `@rbs generic`, `@rbs inherits` or `@rbs!`) reads none of the file's annotations; see
+          # {BuiltinReader#call}. Such a file is converted with `skeleton: true`: its modules, the classes it can state
+          # exactly and guard 2's `Data.define` / `Struct.new` classes, with no other member, so that a name another
+          # file's annotation uses still resolves. A generic class, and a class whose superclass the code writes, are
+          # left out with what they nest ({#skeleton_super}), unless an `@rbs inherits` tag names that superclass
+          # (`# @rbs inherits Array[String]` above `class Names < Array`).
           #
           # A declaration or member class this does not know fails the file closed (ADR-32 WD6): {UnknownNode} reaches
           # {BuiltinReader#call}'s rescue, and the file contributes nothing.
@@ -37,15 +43,18 @@ module Rigor
             # Raised on an upstream node class the converter has no rule for.
             class UnknownNode < ::StandardError; end
 
-            DATA_LIKE_CONSTRUCTORS = { Data: :define, Struct: :new }.freeze
             DECLARE_IN_RBS = "Declare it where it belongs in an `.rbs` file"
-            private_constant :DATA_LIKE_CONSTRUCTORS, :DECLARE_IN_RBS
+            INHERITS_TAG = /\A#\s*@rbs\s+inherits\s+(.+?)\s*\z/
+            GENERIC_TAG = /\A#\s*@rbs\s+generic\s+(.+?)\s*\z/
+            private_constant :DECLARE_IN_RBS, :INHERITS_TAG, :GENERIC_TAG
 
             # @param parsed — the `RBS::InlineParser::Result`.
             # @param scope_index — the {ScopeIndex} of the same Prism tree.
             # @param comments — the file's `Prism::Comment`s.
             # @param extrbs — the file's {ExtrbsLines}.
-            def initialize(parsed, scope_index, comments, extrbs)
+            # @param skeleton — declare classes and modules only, for a file guard 5 stands down.
+            def initialize(parsed, scope_index, comments, extrbs, skeleton: false)
+              @skeleton = skeleton
               @parsed = parsed
               @index = scope_index
               @comments = comments
@@ -96,6 +105,10 @@ module Rigor
                 @annotated = true if sup.type_annotation
                 ::RBS::AST::Declarations::Class::Super.new(name: sup.type_name, args: sup.type_args, location: nil)
               end
+              if @skeleton
+                super_class = skeleton_super(declaration.node, super_class)
+                return [] if super_class == :uncertain
+              end
               [::RBS::AST::Declarations::Class.new(
                 name: declaration.class_name, type_params: [], super_class: super_class,
                 members: nested_members(declaration), annotations: [], location: nil, comment: nil
@@ -104,8 +117,10 @@ module Rigor
 
             def module_declaration(declaration)
               return drop_declaration(declaration, "module #{declaration.module_name}") if singleton?(declaration.node)
+              return [] if @skeleton && tag(declaration.node, GENERIC_TAG)
 
-              self_types = declaration.members.grep(ruby_ast::Members::ModuleSelfMember).map do |member|
+              self_members = @skeleton ? [] : declaration.members.grep(ruby_ast::Members::ModuleSelfMember)
+              self_types = self_members.map do |member|
                 @annotated = true
                 ::RBS::AST::Declarations::Module::Self.new(name: member.name, args: member.args, location: nil)
               end
@@ -125,9 +140,9 @@ module Rigor
               # Guard 2: upstream types every constant it cannot infer as `untyped`, `X = Data.define(:a)` included,
               # and an `untyped` constant blocks the class or type the name really stands for.
               if !annotated && declaration.type.is_a?(::RBS::Types::Bases::Any)
-                data_like_notice(declaration)
-                return []
+                return data_like_declaration(declaration)
               end
+              return [] if @skeleton
 
               [::RBS::AST::Declarations::Constant.new(
                 name: declaration.constant_name, type: declaration.type, location: nil, comment: nil, annotations: []
@@ -135,6 +150,8 @@ module Rigor
             end
 
             def alias_declaration(declaration)
+              return [] if @skeleton
+
               @annotated = true
               if singleton?(declaration.node)
                 drop_notice(declaration.node, "alias #{declaration.new_name}")
@@ -162,6 +179,7 @@ module Rigor
               declaration.members.flat_map do |member|
                 case member
                 when ruby_ast::Declarations::Base then declaration(member)
+                when ->(_) { @skeleton } then []
                 when ruby_ast::Members::DefMember then def_member(member)
                 when ruby_ast::Members::MixinMember then mixin_member(member)
                 when ruby_ast::Members::AttributeMember then attribute_member(member)
@@ -411,16 +429,70 @@ module Rigor
               end
             end
 
-            # `X = Data.define(...)` and `X = Struct.new(...)` are declared by the gem reader, which synthesizes their
-            # classes; the built-in one declares nothing for them.
-            def data_like_notice(declaration)
-              value = declaration.node.value
-              return unless value.is_a?(::Prism::CallNode) && value.receiver.is_a?(::Prism::ConstantReadNode)
-              return unless DATA_LIKE_CONSTRUCTORS[value.receiver.name] == value.name
+            # Guard 2 for `X = Data.define(...)` / `X = Struct.new(...)`: the class the gem reader synthesizes
+            # ({DataLike}). Any other untyped constant names no type and is left out silently.
+            def data_like_declaration(declaration)
+              call = DataLike.call_of(declaration.node)
+              return [] if call.nil?
 
-              @notices << "`#{declaration.constant_name} = #{value.receiver.name}.#{value.name}(…)` on line " \
-                          "#{declaration.node.location.start_line} is not declared by the built-in inline-RBS reader; " \
-                          "set `reader: rbs-inline` in the rbs-inline plugin's config to synthesize its class."
+              data_like = DataLike.new(call, @comments)
+              return inexact_data_like(declaration, call) unless data_like.exact?
+
+              class_declaration = data_like.declaration(declaration.constant_name)
+              @annotated ||= data_like.annotated?
+              @notices.concat(data_like.notices)
+              [class_declaration]
+            end
+
+            # A member list `DataLike` cannot read exactly (`Data.define(*FIELDS)`) is not declared: the gem's class
+            # would claim a `new` that takes no argument.
+            def inexact_data_like(declaration, call)
+              name = declaration.constant_name
+              @notices << "`#{name} = #{call.receiver.name}.#{call.name}(…)` on line " \
+                          "#{declaration.node.location.start_line} does not name its members as literal symbols, so " \
+                          "the built-in inline-RBS reader does not declare `#{name}`, and an annotation that names it " \
+                          "fails the build of the class it stands in. Declare `#{name}` in an `.rbs` file."
+              []
+            end
+
+            # Guard 5's superclass for a skeleton class: none when the code writes none, the `@rbs inherits` tag's
+            # when it names the class the code names, and `:uncertain` otherwise, which leaves the class out. So is a
+            # generic one (`@rbs generic`): declared without its type parameters, it would conflict with the
+            # `class Box[T]` of an `.rbs` file. A superclass the code writes with no tag is not stated either: it may
+            # need type arguments only the tag gives (`< Array`), or disagree with an `.rbs` declaration of the class.
+            def skeleton_super(node, super_class)
+              return :uncertain if tag(node, GENERIC_TAG)
+
+              inherits = tag(node, INHERITS_TAG)
+              return super_class if inherits.nil? && super_class.nil?
+              return :uncertain if inherits.nil?
+
+              inherited_super(inherits, super_class) || :uncertain
+            end
+
+            # What a `pattern` tag in the comment block directly above `node` writes, or nil.
+            def tag(node, pattern)
+              by_line = @comments.to_h { |comment| [comment.location.start_line, comment.location.slice] }
+              line = node.location.start_line - 1
+              while (text = by_line[line])
+                match = pattern.match(text)
+                return match[1] if match
+
+                line -= 1
+              end
+              nil
+            end
+
+            # The superclass an `@rbs inherits` tag writes, when it names the class the code names; nil otherwise.
+            def inherited_super(tag, super_class)
+              return nil if super_class.nil?
+
+              type = ::RBS::Parser.parse_type(tag)
+              return nil unless type.is_a?(::RBS::Types::ClassInstance) && type.name == super_class.name
+
+              ::RBS::AST::Declarations::Class::Super.new(name: type.name, args: type.args, location: nil)
+            rescue ::RBS::BaseError
+              nil
             end
           end
         end

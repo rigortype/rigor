@@ -41,10 +41,10 @@ module Rigor
           # does not read leaves a name some member uses undeclared, and that fails the build of the whole class. So
           # does a superclass (`@rbs inherits Array[String]`): without its type arguments `class Names < Array` does
           # not build, and without the tag the class would claim the superclass the code names, not the one written.
-          # An import (`@rbs use Ledger::Entry`) is read ({UseDirectives}); one it cannot read stands the file down
-          # with nothing declared ({#unreadable_use_notice}). `::` after the keyword is no colon: the gem reads
-          # `@rbs use::Foo` as an import.
-          STAND_DOWN_GRAMMAR = /\A#\s*@rbs(?:!|\s+(?:generic|inherits|use)\b(?!\s*:(?!:)))/
+          # An import (`@rbs use Ledger::Entry`) is read ({UseDirectives}), and one it cannot read declares nothing
+          # for the file ({#unreadable_use_notice}); a `use` line still matched here is one the gem reads as the
+          # continuation of the annotation above it, not as an import.
+          STAND_DOWN_GRAMMAR = /\A#\s*@rbs(?:!|\s+(?:generic|inherits|use)\b(?!\s*:))/
 
           # Upstream diagnostics that describe the code, not an annotation: a top-level `def`, `include A, B`, a
           # superclass or name that is not a constant, `attr_reader "x"`. The gem path drops the same shapes without a

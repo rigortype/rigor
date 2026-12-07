@@ -150,9 +150,6 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
           #: () -> Herbish::Names
           def names = Herbish::Names.new
 
-          #: () -> Box[Integer]
-          def box = Box.new(1)
-
           #: () -> Widget
           def widget = Widget.new
 
@@ -171,6 +168,29 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         def renumber(row) = row.id = 2 #: (Catalog::Row) -> Integer
       RUBY
     end
+    let(:superclass_files) do
+      {
+        "widget.rb" => <<~RUBY,
+          class Other; end
+
+          class Widget < Other
+            # @rbs!
+            #   def magic: () -> Integer
+            define_method(:magic) { 1 }
+          end
+        RUBY
+        "names.rb" => <<~RUBY,
+          # @rbs generic T
+          class Holder; end
+
+          class Names < Array
+            #: () -> Integer
+            def total = size
+          end
+        RUBY
+        "sig/widget.rbs" => "class Base\nend\n\nclass Widget < Base\n  def size: () -> Integer\nend\n"
+      }
+    end
 
     def rows(reader)
       result = run_plugin(source: source, files: stood_down, paths: ["demo.rb", *stood_down.keys],
@@ -182,7 +202,7 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       builtin = rows("builtin")
 
       expect(builtin.map(&:first)).not_to include("rbs.coverage.definition-build-failed")
-      expect(builtin).to include(["call.undefined-method", 25, "undefined method `upcase' for Integer"])
+      expect(builtin).to include(["call.undefined-method", 22, "undefined method `upcase' for Integer"])
       expect(builtin.reject { |rule, _, _| rule == "source-rbs-annotation-not-honoured" })
         .to eq(rows("rbs-inline"))
     end
@@ -193,10 +213,80 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
 
       expect(notices.keys).to contain_exactly("`@rbs inherits`", "`@rbs generic`", "`@rbs!`")
       expect(notices.values).to all(
-        include("declares only the file's classes and modules, and the members of its `Data.define` / " \
-                "`Struct.new` classes; no other annotation was read",
+        include("so no other annotation in this file was read. Of the file it declares only its classes and " \
+                "modules that are not generic, a class only when its superclass is unwritten or named by a matching " \
+                "`@rbs inherits` tag, and its `Data.define` / `Struct.new` classes, with no member an annotation " \
+                "writes.",
                 "Unless that says otherwise, the file's other annotations are unaffected.")
       )
+    end
+
+    # Where the reader cannot declare a name exactly, it declares nothing for it: a half-true declaration conflicts
+    # with a signature, or misstates a call, where a missing one only loses the class that names it.
+    def builtin_rows(source, files: {}, signature_paths: nil)
+      result = run_plugin(source: source, files: files, paths: ["demo.rb", *files.keys.grep(/\.rb\z/)],
+                          signature_paths: signature_paths,
+                          plugin_entry: { "gem" => "rigor-rbs-inline", "config" => { "reader" => "builtin" } })
+      result.diagnostics.map { |d| [d.qualified_rule, d.line, d.message] }
+    end
+
+    def failures(rows)
+      rows.reject { |rule, _, _| rule == "source-rbs-annotation-not-honoured" }
+    end
+
+    it "leaves a generic class out of a stood-down file, so a signature's `class Box[T]` stands" do
+      signature = <<~RBS
+        class Box[T]
+          def initialize: (T) -> void
+          def size: () -> Integer
+        end
+      RBS
+      rows = builtin_rows(<<~RUBY, files: { "box.rb" => stood_down.fetch("box.rb"), "sig/box.rbs" => signature },
+        #: (Box[Integer]) -> Integer
+        def unbox(box) = box.size
+        unbox(Box.new(1)).upcase
+      RUBY
+                                   signature_paths: ["sig"])
+
+      expect(failures(rows)).to eq([["call.undefined-method", 3, "undefined method `upcase' for Integer"]])
+    end
+
+    it "leaves out a stood-down class whose superclass no matching `@rbs inherits` tag names" do
+      rows = builtin_rows(<<~RUBY, files: superclass_files, signature_paths: ["sig"])
+        Widget.new.size.upcase
+        #: (Names) -> Integer
+        def count(names) = names.size
+        count(Names.new).upcase
+      RUBY
+
+      expect(failures(rows)).to eq([["call.undefined-method", 1, "undefined method `upcase' for Integer"],
+                                    ["call.undefined-method", 4, "undefined method `upcase' for Integer"]])
+    end
+
+    it "declares no `Data.define` / `Struct.new` whose members are not literal symbols, and says so" do
+      rows = builtin_rows(<<~RUBY)
+        class Fields
+          FIELDS = %i[a b].freeze
+          Spread = Data.define(*FIELDS)
+          Named = Data.define("a", "b")
+          Bag = Struct.new(*FIELDS)
+          Tagged = Struct.new("Tagged")
+          Keyed = Struct.new(keyword_init: true)
+
+          #: () -> Integer
+          def count = 2
+        end
+
+        Fields::Spread.new(1, 2)
+        Fields::Named.new(a: 1, b: 2)
+        Fields.new.count.upcase
+      RUBY
+
+      expect(failures(rows)).to eq([["call.undefined-method", 15, "undefined method `upcase' for Integer"]])
+      expect(rows.map { |_, _, message| message[/`(\w+) = \w+\.\w+\(…\)` on line (\d+)/] }.compact)
+        .to eq(["`Spread = Data.define(…)` on line 3", "`Named = Data.define(…)` on line 4",
+                "`Bag = Struct.new(…)` on line 5", "`Tagged = Struct.new(…)` on line 6",
+                "`Keyed = Struct.new(…)` on line 7"])
     end
   end
 
@@ -355,10 +445,12 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
     end
 
     it "reports only the stand-down notice for a stood-down file, a member type that does not parse included" do
-      outcome = synthesize("# @rbs generic T\nclass Box\n  Point = Data.define(\n    :x #: Array[\n  )\nend\n")
+      outcome = synthesize(
+        "# @rbs inherits Array[String]\nclass Box < Array\n  Point = Data.define(\n    :x #: Array[\n  )\nend\n"
+      )
 
       expect(text_of(outcome)).to include("attr_reader x(): untyped")
-      expect(notices_of(outcome)).to contain_exactly(include("uses `@rbs generic`"))
+      expect(notices_of(outcome)).to contain_exactly(include("uses `@rbs inherits`"))
     end
 
     it "fails a file closed on a declaration it has no rule for (ADR-32 WD6)" do

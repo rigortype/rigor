@@ -31,11 +31,11 @@ module Rigor
           # 6. Visibility is copied from {ScopeIndex}; a visibility call whose arguments it cannot resolve gets a notice.
           #
           # Guard 5 (a file using `@rbs generic`, `@rbs inherits` or `@rbs!`) reads none of the file's annotations; see
-          # {BuiltinReader#call}. Such a file is converted with `skeleton: true`: its classes, modules and guard 2's
-          # `Data.define` / `Struct.new` classes, with no other member, so that a name another file's annotation uses
-          # still resolves. A class with an `@rbs inherits` tag keeps the tag's superclass only when the tag names the
-          # class the code names (`# @rbs inherits Array[String]` above `class Names < Array`), and is left out, with
-          # what it nests, otherwise. A class with `@rbs generic` is declared without type parameters.
+          # {BuiltinReader#call}. Such a file is converted with `skeleton: true`: its modules, the classes it can state
+          # exactly and guard 2's `Data.define` / `Struct.new` classes, with no other member, so that a name another
+          # file's annotation uses still resolves. A generic class, and a class whose superclass the code writes, are
+          # left out with what they nest ({#skeleton_super}), unless an `@rbs inherits` tag names that superclass
+          # (`# @rbs inherits Array[String]` above `class Names < Array`).
           #
           # A declaration or member class this does not know fails the file closed (ADR-32 WD6): {UnknownNode} reaches
           # {BuiltinReader#call}'s rescue, and the file contributes nothing.
@@ -45,7 +45,8 @@ module Rigor
 
             DECLARE_IN_RBS = "Declare it where it belongs in an `.rbs` file"
             INHERITS_TAG = /\A#\s*@rbs\s+inherits\s+(.+?)\s*\z/
-            private_constant :DECLARE_IN_RBS, :INHERITS_TAG
+            GENERIC_TAG = /\A#\s*@rbs\s+generic\s+(.+?)\s*\z/
+            private_constant :DECLARE_IN_RBS, :INHERITS_TAG, :GENERIC_TAG
 
             # @param parsed — the `RBS::InlineParser::Result`.
             # @param scope_index — the {ScopeIndex} of the same Prism tree.
@@ -104,9 +105,9 @@ module Rigor
                 @annotated = true if sup.type_annotation
                 ::RBS::AST::Declarations::Class::Super.new(name: sup.type_name, args: sup.type_args, location: nil)
               end
-              if @skeleton && (tag = inherits_tag(declaration.node))
-                super_class = inherited_super(tag, super_class)
-                return [] if super_class.nil?
+              if @skeleton
+                super_class = skeleton_super(declaration.node, super_class)
+                return [] if super_class == :uncertain
               end
               [::RBS::AST::Declarations::Class.new(
                 name: declaration.class_name, type_params: [], super_class: super_class,
@@ -116,6 +117,7 @@ module Rigor
 
             def module_declaration(declaration)
               return drop_declaration(declaration, "module #{declaration.module_name}") if singleton?(declaration.node)
+              return [] if @skeleton && tag(declaration.node, GENERIC_TAG)
 
               self_members = @skeleton ? [] : declaration.members.grep(ruby_ast::Members::ModuleSelfMember)
               self_types = self_members.map do |member|
@@ -434,18 +436,46 @@ module Rigor
               return [] if call.nil?
 
               data_like = DataLike.new(call, @comments)
+              return inexact_data_like(declaration, call) unless data_like.exact?
+
               class_declaration = data_like.declaration(declaration.constant_name)
               @annotated ||= data_like.annotated?
               @notices.concat(data_like.notices)
               [class_declaration]
             end
 
-            # The type an `@rbs inherits` tag in the comment block directly above `node` writes, or nil.
-            def inherits_tag(node)
+            # A member list `DataLike` cannot read exactly (`Data.define(*FIELDS)`) is not declared: the gem's class
+            # would claim a `new` that takes no argument.
+            def inexact_data_like(declaration, call)
+              name = declaration.constant_name
+              @notices << "`#{name} = #{call.receiver.name}.#{call.name}(…)` on line " \
+                          "#{declaration.node.location.start_line} names its members other than as literal symbols, so " \
+                          "the built-in inline-RBS reader does not declare `#{name}`, and an annotation that names it " \
+                          "fails the build of the class it stands in. Declare `#{name}` in an `.rbs` file."
+              []
+            end
+
+            # Guard 5's superclass for a skeleton class: none when the code writes none, the `@rbs inherits` tag's
+            # when it names the class the code names, and `:uncertain` otherwise, which leaves the class out. So is a
+            # generic one (`@rbs generic`): declared without its type parameters, it would conflict with the
+            # `class Box[T]` of an `.rbs` file. A superclass the code writes with no tag is not stated either: it may
+            # need type arguments only the tag gives (`< Array`), or disagree with an `.rbs` declaration of the class.
+            def skeleton_super(node, super_class)
+              return :uncertain if tag(node, GENERIC_TAG)
+
+              inherits = tag(node, INHERITS_TAG)
+              return super_class if inherits.nil? && super_class.nil?
+              return :uncertain if inherits.nil?
+
+              inherited_super(inherits, super_class) || :uncertain
+            end
+
+            # What a `pattern` tag in the comment block directly above `node` writes, or nil.
+            def tag(node, pattern)
               by_line = @comments.to_h { |comment| [comment.location.start_line, comment.location.slice] }
               line = node.location.start_line - 1
               while (text = by_line[line])
-                match = INHERITS_TAG.match(text)
+                match = pattern.match(text)
                 return match[1] if match
 
                 line -= 1

@@ -52,6 +52,20 @@ module Rigor
               @call.receiver.name
             end
 
+            # True when every member argument is a literal symbol, so the declared readers and `new` are exact: for a
+            # `Struct`, after an optional leading class-name `String` and before an optional literal `keyword_init:`,
+            # and at least one. `Data.define(*FIELDS)`, `Data.define("a")` and `Struct.new("Name")` are not: the gem
+            # declares them with a `new` that takes no argument, or a `Struct[]` RBS cannot parse.
+            def exact?
+              members = arguments.dup
+              unless data?
+                members.shift if members.first.is_a?(::Prism::StringNode)
+                members.pop if members.last.is_a?(::Prism::KeywordHashNode) && literal_keyword_init?(members.last)
+                return false if members.empty?
+              end
+              members.all? { |arg| arg.is_a?(::Prism::SymbolNode) && !arg.value.nil? }
+            end
+
             def declaration(name)
               attributes = self.attributes
               members = data? ? data_members(attributes) : struct_members(attributes)
@@ -146,6 +160,13 @@ module Rigor
                 end
               end
               nil
+            end
+
+            # `keyword_init: true` / `false` and nothing else.
+            def literal_keyword_init?(hash)
+              hash.elements.size == 1 && (assoc = hash.elements.first).is_a?(::Prism::AssocNode) &&
+                assoc.key.is_a?(::Prism::SymbolNode) && assoc.key.value == "keyword_init" &&
+                (assoc.value.is_a?(::Prism::TrueNode) || assoc.value.is_a?(::Prism::FalseNode))
             end
 
             def attribute_members(attributes, klass)

@@ -255,7 +255,9 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
       it "is not read beside a trailing `#:` return either" do
         outcome = synthesize("class Probe\n  # @extrbs return: Symbol\n  def name = :a #: Symbol\nend\n")
 
-        expect(notices_of(outcome).join).to include("the neighbour binds")
+        # The built-in reader does not read an endless `def`'s trailing `#:` (ADR-141 WD3 guard 4), so nothing binds.
+        neighbour = reader == :gem ? "the neighbour binds" : "which the built-in inline-RBS reader does not read either"
+        expect(notices_of(outcome).join).to include(neighbour)
       end
 
       it "is not read beside a trailing `#:` return on a `def … end` either" do
@@ -444,6 +446,19 @@ RSpec.describe "plugins/rigor-rbs-inline: `# @extrbs` comments (#1073)" do
         RUBY
 
         expect(rbs_of(outcome)).to include("%a{pure}\n  def pp: () -> Integer")
+      end
+
+      it "carries every `%a{…}` of a line onto the member" do
+        outcome = synthesize(<<~RUBY)
+          class Probe
+            # @extrbs %a{pure} %a(memo)
+            # @rbs return: Integer
+            def pp = 1
+          end
+        RUBY
+
+        expect(rbs_of(outcome)).to match(/%a\{pure\}\n  %a\{memo\}\n  def pp: \(\) -> Integer/)
+        expect(notices_of(outcome)).to be_empty
       end
 
       it "drops an rbs-inline `-- comment` from the payload, but not a ` -- ` inside a string literal" do

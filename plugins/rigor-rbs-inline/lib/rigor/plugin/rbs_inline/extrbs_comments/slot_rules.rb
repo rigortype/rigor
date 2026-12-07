@@ -108,12 +108,15 @@ module Rigor
           # consistency check (#1075) compares the two, Rigor cannot tell which is right, and attaching it as the
           # annotation would resolve its names from the top level (#3795).
           def apply_plain(item, classified)
-            if declared?(item.key)
-              return slot_notice(item, "is plain RBS beside an `@rbs` / `#:` line that states it; the neighbour " \
-                                       "binds (the consistency check is #1075)")
-            end
+            return slot_notice(item, beside_neighbour_reason(item.key)) if declared?(item.key)
 
             declare(item, classified.erasure.to_s) || unrepresentable(item)
+          end
+
+          # Why a plain slot beside a neighbour was not read. A reader whose neighbour it could not read says so.
+          def beside_neighbour_reason(_key)
+            "is plain RBS beside an `@rbs` / `#:` line that states it; the neighbour binds (the consistency check is " \
+              "#1075)"
           end
 
           def apply_refined(item, classified)

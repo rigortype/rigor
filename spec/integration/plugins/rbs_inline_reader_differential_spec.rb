@@ -11,6 +11,8 @@
 # - `absent`: neither reader contributes, and a control (the same file without the comment, or without the
 #   magic-comment requirement) contributes on both, so the row cannot pass by reading nothing.
 #
+# A row's `notice` must be among the built-in reader's notices; `notices` must be all of them.
+#
 # A fact is `[owner, kind, member, type, visibility, annotations]`, read by `RBS::Parser` from the text each reader
 # renders, so formatting and echoed comments do not count. The parameter list of a member marked
 # `%a{rigor:v1:inferred-signature}` is not a fact: the engine reads such a member's arity off the `def` itself
@@ -147,7 +149,12 @@ module InlineReaderDifferential
     },
     # ADR-112 (#3792): both readers read `@extrbs` with the same rulings.
     "extrbs_opt_in.rb" => { class: :equal, no_notices: true },
-    "extrbs_same_slot.rb" => { class: :equal, notice: /line 8 .*`return` is plain RBS beside .* the neighbour binds/ },
+    "extrbs_same_slot.rb" => {
+      class: :equal,
+      notices: [/line 4 .*`n` is plain RBS beside .* the neighbour binds/,
+                /line 8 .*`return` is plain RBS beside .* the neighbour binds/]
+    },
+    "extrbs_mixed.rb" => { class: :equal, no_notices: true },
     "extrbs_misplaced.rb" => {
       class: :equal, notice: /line 8 .*is not spelled `# @extrbs` with one space after `#`, so it is not read/
     }
@@ -398,6 +405,11 @@ RSpec.describe "plugins/rigor-rbs-inline: built-in reader against the gem (ADR-1
       end
 
       it("emits the row's notice") { expect(builtin_read.last).to include(match(row[:notice])) } if row[:notice]
+      if row[:notices]
+        it("emits exactly the row's notices") do
+          expect(builtin_read.last).to match_array(row[:notices].map { |notice| match(notice) })
+        end
+      end
       it("emits no notice") { expect(builtin_read.last).to eq([]) } if row[:no_notices]
 
       if row[:raw_pin]

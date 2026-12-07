@@ -253,6 +253,15 @@ module Rigor
                   doc_params.any? { |param| param.is_a?(ruby_ast::Annotations::ParamTypeAnnotation) && param_name(param) == key }
               end
 
+              # The trailing `#:` of an endless `def` states the return, but the built-in parser does not read it, so
+              # nothing binds: neither line declares the return.
+              def beside_neighbour_reason(key)
+                return super unless key == :return && @neighbour_return && !doc_return && @return.nil?
+
+                "is plain RBS beside a trailing `#:` on an endless `def` that states it, which the built-in inline-RBS " \
+                  "reader does not read either, so the return is not declared"
+              end
+
               def doc_return
                 @doc.respond_to?(:return_type_annotation) && @doc.return_type_annotation
               end

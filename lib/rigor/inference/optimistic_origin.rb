@@ -30,7 +30,7 @@ module Rigor
     # own, `!x.nil?` inverts it, and `x.nil? || y.nil?` composes two of them; each step produced an unmarked
     # `Constant` that the gates then read as proof. {.resolve} therefore derives the mark through exactly
     # those shapes, so the exclusion survives composition instead of stopping at the read.
-    module OptimisticOrigin
+    module OptimisticOrigin # rubocop:disable Metrics/ModuleLength
       # The core-RBS annotation `RbsDispatch` reads the return type past.
       ANNOTATION = "implicitly-returns-nil"
 
@@ -43,6 +43,14 @@ module Rigor
       # omits a `nil` the value can hold, on the plugin's judgment that contributing it costs more false
       # positives than it finds (rigor-activerecord's nullable column readers).
       PLUGIN_NIL_FREE = :plugin_nil_free
+
+      # Issue #3773 S2 — a value computed from a marked one by a form no precise rule restates (a conditional's arm,
+      # a container slot, a call's argument). It stops the certainty consumers as the other two do, but it is not a
+      # lookup's own answer, so `rigor sig-gen` adds no `nil` for it (`DefReturnTyper#lookup_mark?`).
+      DERIVED = :derived
+
+      # The order {.stronger_cause} keeps a cause in: a lookup's over a plugin's over a derived one.
+      CAUSE_RANK = { IMPLICITLY_RETURNS_NIL => 2, PLUGIN_NIL_FREE => 1, DERIVED => 0 }.freeze
 
       # The argument-free unary predicates whose folded result is a statement about the receiver's
       # *nil-freeness* and nothing else, which is what makes the derivation sound rather than a general taint:
@@ -102,8 +110,15 @@ module Rigor
       # #3322 — the cause kept where two marks combine (a join, either operand of `&&` / `||`, a write's right-hand
       # side and old binding). A lookup's cause outranks a plugin's: both stop the certainty consumers, but only the
       # lookup's makes `rigor sig-gen` keep the `nil` a miss returns (`DefReturnTyper#lookup_mark?`), so letting the
-      # plugin's shadow it would drop that `nil` by arm order alone.
-      def stronger_cause(left, right) = left && right && left == PLUGIN_NIL_FREE ? right : left || right
+      # plugin's shadow it would drop that `nil` by arm order alone. A derived cause ranks below both ({CAUSE_RANK}).
+      def stronger_cause(left, right)
+        return left || right unless left && right
+
+        CAUSE_RANK.fetch(right) > CAUSE_RANK.fetch(left) ? right : left
+      end
+
+      # What a form that computes its value from parts answers when a part carries `cause`.
+      def derived(cause) = cause && DERIVED
 
       # `rebound` — `scope` with the local `name` rebound to its type across a loop's iterations
       # (`CapturedLocals.bind`) — re-marked with the mark `scope` holds for `name` or `optimistic`, the one an
@@ -377,11 +392,23 @@ module Rigor
       # element's own marks, nested for a nested literal — since each element is its slot's value; a splat
       # element makes the slot positions unknowable and declines. `false` when nothing is marked.
       def destructuring_marks(node, scope)
-        return true if resolve(node, scope)
-        return false unless node.is_a?(Prism::ArrayNode) && node.elements.none?(Prism::SplatNode)
+        return !resolve(node, scope).nil? unless literal_destructure?(node)
 
         marks = node.elements.map { |element| destructuring_marks(element, scope) }
         marks.any? { |mark| mark != false } ? marks : false
+      end
+
+      # A right-hand side whose elements are the slots' values one for one: a literal array with no splat.
+      def literal_destructure?(node) = node.is_a?(Prism::ArrayNode) && node.elements.none?(Prism::SplatNode)
+
+      # The one cause every slot {.destructuring_marks} marks records (a per-slot cause needs the binder: #3773 S6).
+      # A non-literal right-hand side records its own; a literal records the weakest among its marked elements,
+      # since the slots it marks are not told apart.
+      def destructuring_cause(node, scope)
+        return resolve(node, scope) || IMPLICITLY_RETURNS_NIL unless literal_destructure?(node)
+
+        causes = node.elements.filter_map { |element| resolve(element, scope) && destructuring_cause(element, scope) }
+        causes.min_by { |cause| CAUSE_RANK.fetch(cause) } || IMPLICITLY_RETURNS_NIL
       end
 
       # Issue #1302 — the miss answer every slot {.destructuring_marks} marks records: `nil` when each marked
@@ -389,8 +416,9 @@ module Rigor
       # {UNKNOWN_MISS} otherwise. A marked right-hand side a miss makes a boolean (`a, b = !h[k]`) binds it to
       # the first slot only, so its slots are not told apart and all of them record nothing.
       def destructuring_miss(node, scope)
-        return miss_answer(node, scope).nil? ? nil : UNKNOWN_MISS if resolve(node, scope)
-        return nil unless node.is_a?(Prism::ArrayNode)
+        unless literal_destructure?(node)
+          return resolve(node, scope) && !miss_answer(node, scope).nil? ? UNKNOWN_MISS : nil
+        end
 
         node.elements.all? { |element| destructuring_miss(element, scope).nil? } ? nil : UNKNOWN_MISS
       end

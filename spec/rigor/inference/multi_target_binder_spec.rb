@@ -232,6 +232,13 @@ RSpec.describe Rigor::Inference::MultiTargetBinder do
       expect(scope.optimistic_local(:a)).to eq(Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL)
       expect(scope.optimistic_local(:r)).to be_nil
     end
+
+    # Issue #3773 S2 — a destructure stamps the cause its right-hand side carries.
+    it "stamps the cause Result#apply_to is given" do
+      result = described_class.bind_marked(parse_multi_write("a, *r = ints"), array_of(integer))
+      scope = result.apply_to(Rigor::Scope.empty, cause: Rigor::Inference::OptimisticOrigin::DERIVED)
+      expect(scope.optimistic_local(:a)).to eq(Rigor::Inference::OptimisticOrigin::DERIVED)
+    end
   end
 
   # Issue #1094. As above, each decline is paired with a neighbour that still decomposes.

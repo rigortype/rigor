@@ -1184,4 +1184,46 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
       end
     end
   end
+
+  # Issue #3773 S2 — a lookup's cause outranks a plugin's, which outranks a derived one, whichever side holds it.
+  describe ".stronger_cause" do
+    it "keeps the higher-ranked cause of the pair, and the one present when the other is nil" do
+      lookup = described_class::IMPLICITLY_RETURNS_NIL
+      plugin = described_class::PLUGIN_NIL_FREE
+      derived = described_class::DERIVED
+      {
+        [lookup, lookup] => lookup, [lookup, plugin] => lookup, [lookup, derived] => lookup,
+        [plugin, lookup] => lookup, [plugin, plugin] => plugin, [plugin, derived] => plugin,
+        [derived, lookup] => lookup, [derived, plugin] => plugin, [derived, derived] => derived,
+        [nil, derived] => derived, [derived, nil] => derived, [nil, nil] => nil
+      }.each do |(left, right), expected|
+        expect(described_class.stronger_cause(left, right)).to eq(expected), "for #{[left, right]}"
+      end
+    end
+  end
+
+  describe ".destructuring_cause" do
+    # `v` carries the lookup's cause, `d` a derived one.
+    let(:marked) do
+      string = Rigor::Type::Combinator.nominal_of("String")
+      scope.with_local(:v, string).with_optimistic_local(:v, described_class::IMPLICITLY_RETURNS_NIL)
+           .with_local(:d, string).with_optimistic_local(:d, described_class::DERIVED)
+    end
+
+    def value_of(source)
+      Prism.parse(source, scopes: [%i[v d]]).value.statements.body.first.value
+    end
+
+    it "answers a non-literal right-hand side's own cause" do
+      expect(described_class.destructuring_cause(value_of("a, b = d"), marked)).to eq(described_class::DERIVED)
+      expect(described_class.destructuring_cause(value_of("a, b = v"), marked))
+        .to eq(described_class::IMPLICITLY_RETURNS_NIL)
+    end
+
+    it "answers the weakest cause among a literal's marked elements" do
+      expect(described_class.destructuring_cause(value_of("a, b = v, d"), marked)).to eq(described_class::DERIVED)
+      expect(described_class.destructuring_cause(value_of("a, b = v, 1"), marked))
+        .to eq(described_class::IMPLICITLY_RETURNS_NIL)
+    end
+  end
 end

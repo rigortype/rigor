@@ -130,8 +130,9 @@ module Rigor
       # (`OptimisticOrigin::PLUGIN_NIL_FREE`, rigor-activerecord's nullable column readers) is not one: the plugin
       # omits the `nil` precisely so that callers' ordinary calls do not report `possible-nil-receiver`, and a
       # `-> T?` written into `sig/` would put that cost back one call away. It still keeps the in-scope certainty
-      # consumers from folding a condition over the value.
-      def lookup_mark?(cause) = !cause.nil? && cause != OptimisticOrigin::PLUGIN_NIL_FREE
+      # consumers from folding a condition over the value. A derived mark (`OptimisticOrigin::DERIVED`, #3773 S2) is
+      # not one either: its value is computed from a lookup, not the lookup's own answer.
+      def lookup_mark?(cause) = cause == OptimisticOrigin::IMPLICITLY_RETURNS_NIL
 
       def optimistic_call?(node, scope, context)
         if lookup_mark?(scope.optimistic_origin(node))

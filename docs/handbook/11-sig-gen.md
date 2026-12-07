@@ -155,6 +155,12 @@ The `sig.skipped.*` reasons are:
   generic by an inline declaration and `sig/` does not declare
   it yet, or names its type parameters otherwise. See
   [Classes made generic inline](#classes-made-generic-inline).
+- `sig.skipped.inline-not-read` — the inline reader dropped an
+  annotation written on the method, or stood down the file its
+  class is in, and said why in a notice. A signature inferred
+  from the body would replace the one the author wrote; fix the
+  annotation, or set `reader: rbs-inline` in the plugin's
+  config.
 - `sig.skipped.generic-reopening` — the method's class, or one
   it is nested in, is declared generic by loaded RBS with a
   type parameter that has a bound or a default, and `sig/`

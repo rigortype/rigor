@@ -76,10 +76,10 @@ Guards 2 and 5 dropped names that an annotation elsewhere could use, and an anno
 - **Guard 2.** `X = Data.define(...)` and `X = Struct.new(...)` are declared as the class the `rbs-inline` gem synthesizes (`Readers::BuiltinReader::DataLike`): a reader or accessor per literal-symbol member, typed by a `#: T` on its line, and `new`. Both readers then declare the same facts (a WD6 `equal` row). Any other untyped constant is still not declared.
 - **Guard 5.** A stood-down file declares a skeleton: its modules, the classes it can state exactly, and its `Data.define` / `Struct.new` classes, with no member, constant, alias or self-type its annotations write.
 - **`@rbs inherits` in a stood-down file.** A class whose code writes a superclass is declared only when an `@rbs inherits` tag above it names that class, and then with the tag's type arguments. The reader now reads that part of the tag, which narrows WD5's "dropped with a notice" for `@rbs inherits`: it reads only the type arguments of a superclass the code already states, the file's other annotations stay unread, and the stand-down notice says the tag is not read in full.
-- **Where the reader cannot state it exactly, it falls back to dropping it, with a notice.** A half-true declaration conflicts with a signature or misstates a call, where a missing one loses only the class that names it. So a stood-down file leaves out, with what they nest, a class or module with an `@rbs generic` tag (declared without its type parameters, it conflicts with an `.rbs` `class Box[T]`) and a class whose superclass the code writes with no matching tag (it may conflict with an `.rbs` superclass, or need type arguments: `< Array`). Guard 2 declares no `Data.define` / `Struct.new` whose members are not all literal symbols (`Data.define(*FIELDS)`, `Data.define("a")`, `Struct.new("Name")`, a non-literal `keyword_init:`), where the gem declares a `new` that takes no argument or a `Struct[]` RBS cannot parse. In a stood-down file such a constant, and any class or module nested in one it leaves out, gets no notice of its own: the stand-down notice says what was declared.
+- **Where the reader cannot state it exactly, it falls back to dropping it, with a notice.** (Superseded for the stood-down file by [§ Amendment 2026-12-07 (WD7)](#amendment-2026-12-07-wd7--the-flips-run-level-lines-and-cache-key): it declares those names, a generic one with its tag's parameters and the rest by name only.) A half-true declaration conflicts with a signature or misstates a call, where a missing one loses only the class that names it. So a stood-down file leaves out, with what they nest, a class or module with an `@rbs generic` tag (declared without its type parameters, it conflicts with an `.rbs` `class Box[T]`) and a class whose superclass the code writes with no matching tag (it may conflict with an `.rbs` superclass, or need type arguments: `< Array`). Guard 2 declares no `Data.define` / `Struct.new` whose members are not all literal symbols (`Data.define(*FIELDS)`, `Data.define("a")`, `Struct.new("Name")`, a non-literal `keyword_init:`), where the gem declares a `new` that takes no argument or a `Struct[]` RBS cannot parse. In a stood-down file such a constant, and any class or module nested in one it leaves out, gets no notice of its own: the stand-down notice says what was declared.
 - **Known limits against `sig/`, which a reader of one file cannot see.** Each costs more than the drop it replaces, and the engine-side issue is its pointer. (1) A generic class is left out only when the source tags it `@rbs generic`: a stood-down class with no tag that `sig/` declares generic (`class Foo[T]`) is declared without type parameters, and the build of `Foo` and of every class naming `Foo[…]` fails (`GenericParameterMismatchError`; [#3812](https://github.com/rigortype/rigor/issues/3812)). The same conflict already met an ordinary annotated non-generic class against a generic `sig/` class. (2) A `.rbs` file that declares the name as a constant (`Item: untyped`) conflicts with the declared class, and the engine drops the file's whole virtual buffer, so every annotation in that file is lost with no diagnostic, only a line on stderr ([#3811](https://github.com/rigortype/rigor/issues/3811)).
 - **Rejected: an opaque `class X < Data` with no members.** Core RBS declares `Data.new: () -> bot`, so `X.new(a, b)` reads as a wrong arity, and a `Struct` setter on a value typed `X` as an undefined method: false positives on correct code (measured on herb). Per-file alternatives (drop or `untyped` the naming members) miss a name from another file. The record is `approval-queue.d/fix-builtin-reader-dropped-constant-refs.md`.
-- **Still undeclared:** a name declared only inside an `@rbs!` block.
+- **Still undeclared:** a name declared only inside an `@rbs!` block. (Declared by name only since the WD7 amendment below.)
 
 ## Amendment 2026-12-07 (WD7) — the flip's run-level lines and cache key
 
@@ -94,13 +94,32 @@ The records are `approval-queue.d/feat-adr141-wd7-builtin-default.md`.
 - **WD5 — the info line.** It prints only when `reader:` is unset and the plugin loaded the `rbs-inline` gem (from
   RubyGems or the project's bundle), and the built-in reader dropped grammar only the gem reads: `@rbs override`, the
   space `module-self`, an own-line `# @rbs %a{}`, a `#: … -- note`, an `# @rbs @ivar` outside the class body, or a file
-  stood down for `@rbs generic`, `@rbs!` or `@rbs inherits`. It is one `:info` row at the configuration file, counting
+  stood down for `@rbs generic`, `@rbs!`, `@rbs inherits` or `@rbs use`. It is one `:info` row at the configuration file, counting
   each construct and its files, read back from the run's synthesis notices so a cached synthesis counts. A project that
   sets `reader: builtin` has chosen the reader and gets each file's notice without the line, which says so.
 - **WD3 guard 5 — `@rbs use`.** The built-in parser does not read the import (`# @rbs use Ledger::Entry`) and reports
   only a syntax error, so a short name another annotation writes (`#: () -> Entry`) would resolve without it, to
   another class or to none: a wrong fact or a failed class build. A file using `@rbs use` is stood down with guard 5's
-  skeleton, as a file using `@rbs!` is. No survey project uses it outside a vendored gem.
+  skeleton, as a file using `@rbs!` is. No survey project uses it outside a vendored gem. A guard-5 tag is a tag only
+  when no `:` follows its keyword, so `# @rbs use: Symbol` is the parameter `use`, not the import.
+- **WD3 guard 5 — what the skeleton declares (review of [#3813](https://github.com/rigortype/rigor/pull/3813)).** A
+  class another file names must not fail that file's class build, so the stood-down file now declares every class and
+  module it holds. One with an `@rbs generic` tag gets the tag's type parameters (`class Box[T]`), which the reader can
+  state exactly. A class whose superclass the code writes with no matching `@rbs inherits` tag, a `Data.define` /
+  `Struct.new` whose members are not all literal symbols (in any file), and a class, module, interface or type alias
+  an `@rbs!` block declares, are declared by name only: a class or module with the `%a{rigor:v1:opaque}` directive,
+  which the engine reads as it reads a synthesized stub (a call on it is untyped and names it in no overlap test), an
+  empty interface, and an alias to `untyped`. That states no fact the code does not (WD3), at the cost of the
+  precision the source would have given the class: a call on an opaque class is no longer checked.
+- **sig-gen and a dropped annotation.** A member whose annotation the reader dropped (a reported diagnostic on it or
+  the comment above it, a trailing `#:` on an endless `def`), and every member of a class it marks not read (a
+  stood-down file, a class guard 1 dropped an annotation from), carries `%a{rigor:v1:annotation-not-read}`.
+  `rigor sig-gen` writes nothing for it and reports `sig.skipped.inline-not-read`, since a signature inferred from the
+  body would overwrite what the author wrote, where the gem would have read it.
+- **WD7's precondition is a property of the corpora measured.** The annotation-free corpora stayed byte-identical,
+  but a project without annotations can still write a trailing comment that starts `#:` in prose (`def go(x) #: the go
+  method`). The gem ignored it; the built-in reader reports it with a notice, which is kept because the same text is
+  also a malformed annotation.
 - **WD2 — the cache key.** The plugin's cache entry folds in the reader it resolved to. An unset `reader:` writes the
   same configuration whichever reader the build's default selects, so without it a flip of the default, or its revert,
   could serve the other reader's cached text wherever the engine source key does not move.

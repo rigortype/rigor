@@ -87,6 +87,8 @@ def valid_string?: (untyped value) -> bool
 | `rigor:v1:effect <label-list>` | Declares an **effect envelope** — an upper bound on the effect labels the method's code may perform. Also valid on a `class` / `module` declaration, where it distributes (§ "Effect envelopes"). |
 | `rigor:v1:inferred-return` | The declaration states the member's presence and its parameters and says **nothing** about what it returns; Rigor infers the return type from the implementation (§ "Declarations that do not state a return type"). |
 | `rigor:v1:inferred-signature` | The declaration states only that a member with this name and shape exists; **every** type on it — every parameter and the return alike — is a placeholder, so nothing about its contract was asserted (§ "Declarations with no authored type at all"). |
+| `rigor:v1:opaque` | On a `class` / `module` declaration: the declaration states only that the name exists (and its type parameters), not its superclass or members. Rigor reads the name as it reads a synthesized stub: a call on a value of it is untyped, and the name takes part in no overload-overlap test. The built-in inline-RBS reader writes it for a name it cannot state exactly (ADR-141, WD3 guard 5). |
+| `rigor:v1:annotation-not-read` | On a member, or a `class` / `module` declaration and so every member in it: the inline reader dropped an annotation the author wrote there, with a notice. `rigor sig-gen` writes no signature for it (`sig.skipped.inline-not-read`). |
 
 A true-branch-only predicate is sufficient for Python `TypeGuard`-like behavior. A predicate pair that describes both branches is sufficient for Python `TypeIs`-like behavior. The false branch MAY be written as an explicit negative type when that is clearer:
 

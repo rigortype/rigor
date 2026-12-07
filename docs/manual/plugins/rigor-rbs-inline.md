@@ -372,12 +372,14 @@ plugins:
     an `# @rbs @ivar: T` outside the class body.
   - A file that uses `@rbs generic`, `@rbs!`, `@rbs inherits` or `@rbs use` has its method, attribute and
     constant annotations dropped, because a type parameter, declaration, superclass or imported name left out
-    would break or misstate the whole class. Its modules, its classes and its `Data.define` / `Struct.new` classes (below) are still
-    declared, without members, so that an annotation in another file that names one of them resolves. Left
-    out, with what they nest, are a class or module with an `@rbs generic` tag, a class whose code writes a
-    superclass that no `@rbs inherits` tag above it names (the tag's type arguments are read when it names
-    the code's superclass: `# @rbs inherits Array[String]` above `class Names < Array`), and a
-    `Data.define` / `Struct.new` whose members are not all literal symbols, with no notice of their own.
+    would break or misstate the whole class. Its modules and classes are still declared, without members, so
+    that an annotation in another file that names one of them resolves: a class with an `@rbs generic` tag
+    with the tag's type parameters (`class Box[T]`), a class whose superclass an `@rbs inherits` tag above it
+    names with the tag's type arguments (`# @rbs inherits Array[String]` above `class Names < Array`), and its
+    `Data.define` / `Struct.new` classes (below). A class whose code writes a superclass no such tag names,
+    and the classes, modules, interfaces and type aliases an `@rbs!` block declares, are declared by name
+    only, so a call on one reads as untyped. `rigor sig-gen` writes nothing for the file's methods
+    (`sig.skipped.inline-not-read`).
     Known limits, because the reader reads one file and not `sig/`: a class with no `@rbs generic` tag
     that `sig/` declares generic (`class Foo[T]`) is declared without type parameters, and the build of
     that class and of every class naming `Foo[…]` fails
@@ -390,11 +392,14 @@ plugins:
     `instance_exec`, `class_eval` on a receiver other than `self`, `class_methods`, `refine`, `Class.new`) is
     dropped; a nested `class` or constant there is still declared.
   - A trailing `#: T` on an endless `def` (`def x = 1 #: Integer`) is not read; write the type above the `def`.
+  - A trailing comment that starts `#:` but is prose (`def go(x) #: the go method`) does not parse and gets a
+    notice; the gem ignored it.
   - A constant whose type is not written or a literal is not declared. `X = Data.define(…)` and
     `X = Struct.new(…)` are the exception: they are declared as the gem declares them, a class with a reader
     (`Data`) or accessor (`Struct`) per literal-symbol member, typed by a `#: T` on its line, and `new`. One
     whose members are not all literal symbols (`Data.define(*FIELDS)`, `Struct.new("Name")`, a non-literal
-    `keyword_init:`) is not declared, and says so (outside a stood-down file): declare it in an `.rbs` file.
+    `keyword_init:`) is declared by name only, so its members and `new` read as untyped, and says so
+    (outside a stood-down file): declare it in an `.rbs` file to type them.
     Known limit: when `sig/` declares the same name as a constant (`Item: untyped`), the declared class
     conflicts with it and the whole file's inline RBS is dropped, every annotation in it lost, with no
     diagnostic, only a line on stderr ([#3811](https://github.com/rigortype/rigor/issues/3811)).

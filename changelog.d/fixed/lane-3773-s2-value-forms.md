@@ -1,0 +1,4 @@
+- **[inference]** A lookup that can miss now keeps its doubt through a conditional, `begin` or `rescue` value, so correct programs no longer report an always-truthy condition or an unreachable `else` there. ([#3817](https://github.com/rigortype/rigor/pull/3817))
+  - `x = c ? $work.shift : :none` followed by `case x when Symbol then 1 else 4 end` reported the `else` as unreachable, and `x = begin; $w.shift; end; return :idle unless x` reported the guard as always truthy. Ruby reaches both on an empty array ([#3760](https://github.com/rigortype/rigor/issues/3760)).
+  - The same holds for a value computed from the lookup by any form Rigor has no rule for, such as a call's argument, a block's value or a loop's `break` value.
+  - Until a later release, a comparison over such a value that a missing key would answer the same way is also no longer reported. For example, `n = Integer(ARGV.first)` no longer reports a `when Integer` after `when Numeric`.

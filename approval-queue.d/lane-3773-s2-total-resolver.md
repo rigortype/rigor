@@ -1,6 +1,6 @@
 # The total optimistic-origin resolver reads five launder rows more narrowly or widely than their text, and gives up three true reports until slice S8
 
-- **PR:** none
+- **PR:** [#3817](https://github.com/rigortype/rigor/pull/3817)
 - **Issue:** [#3773](https://github.com/rigortype/rigor/issues/3773)
 - **Class:** open-choice
 - **Precedent:** [ADR-101](../docs/adr/101-optimistic-carrier-branch-elision.md)

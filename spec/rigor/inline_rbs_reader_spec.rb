@@ -2,15 +2,18 @@
 
 require "spec_helper"
 
-# ADR-141 WD1 — which inline-RBS reader a project resolves to. The built-in reader is implemented but not yet
-# the default, so the unstubbed implicit selection is the gem exactly as before; the table below drives the
-# resolution with both readers made available so the rules are pinned ahead of the default flip.
+# ADR-141 WD1 — which inline-RBS reader a project resolves to. Since WD7 the built-in reader is the default, so
+# the unstubbed implicit selection prefers it; the table below drives the resolution with each reader made
+# available or not. The pre-flip rules stay pinned under a stubbed switch, because setting the switch back is
+# how the flip is reverted.
 RSpec.describe Rigor::InlineRbsReader do
   def resolve(configured, builtin:, gem:)
     described_class.resolve(configured, builtin: builtin, gem: gem)
   end
 
-  describe ".resolve with the built-in reader not the default" do
+  describe ".resolve with the built-in reader not the default (the flip reverted)" do
+    before { allow(described_class).to receive(:builtin_default?).and_return(false) }
+
     it "resolves an unset reader to the gem when it resolves, and to nothing otherwise" do
       expect(resolve(nil, builtin: true, gem: true).reader).to eq(:gem)
       expect(resolve(nil, builtin: true, gem: false).reader).to be_nil
@@ -35,8 +38,10 @@ RSpec.describe Rigor::InlineRbsReader do
     end
   end
 
-  describe ".resolve once the built-in reader is the default" do
-    before { allow(described_class).to receive(:builtin_default?).and_return(true) }
+  describe ".resolve with the built-in reader the default (this build)" do
+    it "has the switch on" do
+      expect(described_class.builtin_default?).to be(true)
+    end
 
     it "prefers the built-in reader, falls back to the gem, and then to nothing" do
       expect(resolve(nil, builtin: true, gem: true).reader).to eq(:builtin)
@@ -81,5 +86,12 @@ RSpec.describe Rigor::InlineRbsReader do
 
     allow(described_class).to receive(:gem_available?).and_return(false)
     expect(described_class.reader_available?).to be(false)
+  end
+
+  # ADR-141 WD5 — the population the flip widens: a standalone install on rbs 4.1 or newer, without the gem.
+  it "auto-wires where the built-in reader is available even when the gem does not resolve" do
+    allow(described_class).to receive_messages(builtin_available?: true, gem_available?: false)
+
+    expect(described_class.reader_available?).to be(true)
   end
 end

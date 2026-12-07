@@ -6,11 +6,12 @@ module Rigor
   # answers it, so the auto-wire gate in `Configuration::Loader` and the `rigor-rbs-inline` plugin cannot
   # disagree about what is available.
   #
-  # Two switches stage the move (ADR-141 WD7):
+  # Two switches staged the move (ADR-141 WD7), and both are on:
   #
-  # - {builtin_implemented?} turns the built-in reader on for an explicit `reader: builtin`. It is on.
-  # - {builtin_default?} makes it the implicit default. It flips last, in its own change, so the flip can be
-  #   reverted alone (WD7); until then an unset `reader:` resolves to the gem exactly as before.
+  # - {builtin_implemented?} turns the built-in reader on for an explicit `reader: builtin`.
+  # - {builtin_default?} makes it the implicit default: an unset `reader:` resolves to the built-in reader where
+  #   it is available, else to the gem, else to none. It flipped last, in its own change, so setting it back to
+  #   false reverts the flip alone and an unset `reader:` resolves to the gem again.
   #
   # They are readers over module state, not constants, so the self-check does not fold the dormant branches
   # away as always-falsey and a spec can stub them.
@@ -22,7 +23,7 @@ module Rigor
     BUILTIN_MIN_RBS = "4.1.0"
 
     @builtin_implemented = true
-    @builtin_default = false
+    @builtin_default = true
 
     class << self
       attr_reader :builtin_implemented, :builtin_default

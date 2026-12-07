@@ -70,12 +70,13 @@ module Rigor
       end
 
       # ADR-93 WD2 — default-wire the bundled `rigor-rbs-inline` plugin, in WD1's annotation-gated,
-      # magic-comment-free mode, when the upstream `rbs-inline` library is resolvable and the user has not
-      # already listed the plugin. Runs from {load} only — the real-project route — never from a bare
-      # {Configuration.new}, so the suite's unit constructions do not auto-wire. The gate is presence-based
-      # (ADR-72's shape): an annotation-free project pays only a comment scan and contributes nothing, so
-      # wiring it on cannot regress the run. This partially reverses the ADR-27/ADR-31 auto-load deferral for
-      # this one bundled plugin (the executed code is already vendored, not arbitrary third-party plugin code).
+      # magic-comment-free mode, when an inline-RBS reader is available (ADR-141 WD5: the built-in parser of
+      # `rbs` 4.1.0 or newer, or the upstream `rbs-inline` gem) and the user has not already listed the plugin.
+      # Runs from {load} only — the real-project route — never from a bare {Configuration.new}, so the suite's
+      # unit constructions do not auto-wire. The gate is presence-based (ADR-72's shape): an annotation-free
+      # project pays only a comment scan and contributes nothing, so wiring it on cannot regress the run.
+      # This partially reverses the ADR-27/ADR-31 auto-load deferral for this one bundled plugin (the executed
+      # code is already vendored, not arbitrary third-party plugin code).
       # Opt out with a `plugins:` entry disabling it (`enabled: false`), or per-file `# rbs_inline: disabled`.
       def self.autowire_default_plugins(data)
         entries = Array(data["plugins"])
@@ -108,8 +109,8 @@ module Rigor
 
       # ADR-141 WD5 — true when an inline-RBS reader is available: the built-in parser or the `rbs-inline` gem,
       # as {Rigor::InlineRbsReader} resolves them. The method keeps its old name because specs stub it through
-      # `Configuration`; until the built-in reader ships it answers exactly "the gem resolves", the question
-      # ADR-93 WD2 asked.
+      # `Configuration`. With the built-in reader the default it is true on every `rbs` 4.1.0 or newer, gem or
+      # not; on an older `rbs` it answers "the gem resolves", the question ADR-93 WD2 asked.
       def self.rbs_inline_library_resolvable?
         InlineRbsReader.reader_available?
       end

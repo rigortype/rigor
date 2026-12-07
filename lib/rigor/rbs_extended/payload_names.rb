@@ -68,8 +68,6 @@ module Rigor
                       declarations.any? { |_, type_params| type_params.include?(type_name.name) }
 
         resolver = @loader.payload_type_name_resolver
-        return nil if resolver.nil?
-
         readings = declarations.map { |context, _| resolver.resolve(type_name, context: context) }.uniq
         return nil unless readings.size == 1 && readings.first
 
@@ -94,17 +92,12 @@ module Rigor
           next [] unless member.respond_to?(:annotations) && member.annotations.any? { |a| a.equal?(@annotation) }
 
           method_params = type_def.type.respond_to?(:type_params) ? type_def.type.type_params.map(&:name) : []
-          declarations_holding(type_def.defined_in, member).map do |context, decl|
+          @loader.declaration_contexts(type_def.defined_in).filter_map do |context, decl|
+            next unless decl.members.any? { |m| m.equal?(member) }
+
             [context, method_params + decl.type_params.map(&:name)]
           end
         end.uniq
-      end
-
-      def declarations_holding(owner, member)
-        candidates = @loader.declaration_contexts(owner)
-        same = candidates.select { |_, decl| decl.members.any? { |m| m.equal?(member) } }
-        same = candidates.select { |_, decl| decl.members.include?(member) } if same.empty?
-        same
       end
     end
   end

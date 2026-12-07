@@ -14,15 +14,11 @@ end
 $LOAD_PATH.unshift(RBS_INLINE_PLUGIN_LIB) unless $LOAD_PATH.include?(RBS_INLINE_PLUGIN_LIB)
 require "rigor-rbs-inline"
 
-RSpec.describe "plugins/rigor-rbs-inline: class names in a `rigor:v1:` payload (#3795)" do
-  before { Rigor::Plugin.unregister! }
-  after { Rigor::Plugin.unregister! }
-
-  let(:plugin_class) { Rigor::Plugin::RbsInline }
-
+# The spellings of a return refinement the issue's examples run under.
+module PayloadNameSpellings
   # The comment lines that state `payload` (a refinement) for a method's return, beside the plain RBS type `plain`.
   # The built-in reader does not read an own-line `# @rbs %a{…}` (it reports the line), so it is the gem's alone.
-  SPELLINGS = {
+  ALL = {
     "`# @rbs %a{…}`" => [%w[rbs-inline], lambda { |payload, plain|
       ["# @rbs %a{rigor:v1:return: #{payload}}", "# @rbs return: #{plain}"]
     }],
@@ -31,6 +27,13 @@ RSpec.describe "plugins/rigor-rbs-inline: class names in a `rigor:v1:` payload (
     }],
     "`# @extrbs`" => [%w[rbs-inline builtin], ->(payload, _plain) { ["# @extrbs return: #{payload}"] }]
   }.freeze
+end
+
+RSpec.describe "plugins/rigor-rbs-inline: class names in a `rigor:v1:` payload (#3795)" do
+  before { Rigor::Plugin.unregister! }
+  after { Rigor::Plugin.unregister! }
+
+  let(:plugin_class) { Rigor::Plugin::RbsInline }
 
   def check(reader, source)
     result = run_plugin(
@@ -40,7 +43,7 @@ RSpec.describe "plugins/rigor-rbs-inline: class names in a `rigor:v1:` payload (
     result.diagnostics.map { |d| "#{d.qualified_rule}: #{d.message}" }
   end
 
-  SPELLINGS.each do |spelling, (readers, lines_for)|
+  PayloadNameSpellings::ALL.each do |spelling, (readers, lines_for)|
     readers.each do |reader|
       context "with #{spelling} on the #{reader} reader" do
         define_method(:comment) do |payload, plain, indent|

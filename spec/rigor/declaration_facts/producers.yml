@@ -786,6 +786,7 @@ lib/rigor/inference/scope_indexer/surface_writes.rb:
   producers:
     Rigor::Inference::ScopeIndexer::SurfaceWrites::Walk#visit: 'ADR-137 S1 (#3774), dispatches each node of one file to the frame and row rules; it records no declaration. It takes the prefix from DeclarationWalk::Context and derives no declaration context'
     Rigor::Inference::ScopeIndexer::SurfaceWrites::Walk#visit_declaration: 'ADR-137 S1 (#3774), pushes the frame of a class or module body, whose self is the prefix Context#declaration_body gives; it records no declaration. It takes the prefix from DeclarationWalk::Context and derives no declaration context'
+    Rigor::Inference::ScopeIndexer::SurfaceWrites::Walk#visit_singleton_class: 'ADR-137 S1 (#3774), pushes the frame of a class << body, whose self is its expression''s bound; it records no declaration. It takes the context from DeclarationWalk::Context#singleton_class_body and derives no declaration context'
 lib/rigor/inference/scope_indexer/surface_writes/locals.rb:
   computes: 'ADR-137 S1 (#3774), the bound a local gives a surface write''s receiver or verb name: its write set, a mixin hook''s parameter or a block parameter'
   producers:
@@ -797,6 +798,7 @@ lib/rigor/inference/scope_indexer/surface_writes/verbs.rb:
   producers:
     Rigor::Inference::ScopeIndexer::SurfaceWrites::Verbs: 'ADR-137 S1 (#3774), names the verb sets as Source::ReflectiveCall::Spellings roles; it records no declaration'
     Rigor::Inference::ScopeIndexer::SurfaceWrites::Verbs#file_mixin: 'ADR-137 S1 (#3774), files an include, prepend or extend as a row on its receiver''s bound; it writes no mixin table. It takes the prefix from DeclarationWalk::Context and derives no declaration context'
+    Rigor::Inference::ScopeIndexer::SurfaceWrites::Verbs#file_verb: 'ADR-137 S1 (#3774), files one verb''s row by the Spellings role it belongs to; it records no declaration. It takes the prefix from DeclarationWalk::Context and derives no declaration context'
     Rigor::Inference::ScopeIndexer::SurfaceWrites::Verbs#file_visibility: 'ADR-137 S1 (#3774), files a visibility verb with arguments as a table row on its receiver''s bound; it records no visibility. It takes the prefix from DeclarationWalk::Context and derives no declaration context'
 lib/rigor/inference/scope_indexer/unseen_ivar_writers.rb:
   computes: whether code outside a class's own census may write one of its ivars

@@ -36,6 +36,8 @@ module Rigor
           # The target a local bounds: its write set, a hook's parameter, or a block parameter whose block says what
           # it yields. The frame that declares it is the one its `depth` names.
           def local_target(node)
+            return TOP unless node.is_a?(Prism::LocalVariableReadNode)
+
             index = @frames.size - 1 - node.depth
             return TOP if index.negative?
 
@@ -59,7 +61,9 @@ module Rigor
           end
 
           def parameter_names(scope)
-            return [] unless scope.respond_to?(:parameters)
+            unless scope.is_a?(Prism::DefNode) || scope.is_a?(Prism::BlockNode) || scope.is_a?(Prism::LambdaNode)
+              return []
+            end
 
             parameters = scope.parameters
             parameters = parameters.parameters if parameters.is_a?(Prism::BlockParametersNode)
@@ -71,6 +75,8 @@ module Rigor
           end
 
           def first_required(scope)
+            return nil unless scope.is_a?(Prism::DefNode) || scope.is_a?(Prism::BlockNode)
+
             parameters = scope.parameters
             parameters = parameters.parameters if parameters.is_a?(Prism::BlockParametersNode)
             first = parameters.requireds.first if parameters.is_a?(Prism::ParametersNode)
@@ -91,6 +97,8 @@ module Rigor
 
           # What `tap` / `then` yield (their receiver), and what `each` / `map` yield over an array literal.
           def yielded_target(call)
+            return TOP unless call.is_a?(Prism::CallNode)
+
             receiver_node = call.receiver
             if RECEIVER_YIELDERS.include?(call.name) && receiver_node then receiver(receiver_node).first
             elsif ELEMENT_YIELDERS.include?(call.name) && receiver_node.is_a?(Prism::ArrayNode)
@@ -108,6 +116,7 @@ module Rigor
           # subclass of it for `inherited`. Any other method parameter is no bound.
           def hook_parameter_target(declaring, name)
             scope = declaring.node
+            return TOP unless scope.is_a?(Prism::DefNode)
             unless Scope::DiscoveryIndex::MIXIN_HOOK_NAMES.include?(scope.name) && first_required(scope) == name
               return TOP
             end
@@ -135,7 +144,7 @@ module Rigor
               end
             end.uniq
             return targets.first if targets.size == 1
-            return TOP unless targets.all? { |target| target.first == :const }
+            return TOP unless targets.all? { |target| target in [:const, *] }
 
             [:const, targets.flat_map { |target| target[1] }.uniq]
           end
@@ -143,6 +152,8 @@ module Rigor
           # `[[write node, nested in a block?]]` of `name` in `scope`, not reading into a nested `def` / `class`. One
           # walk per scope indexes every name, so resolving the locals of a scope stays linear in its size.
           def writes(scope, name)
+            return [] unless scope.is_a?(Prism::Node)
+
             key = [:writes, scope.node_id]
             index = @memo[key] ||= index_writes(scope)
             index.fetch(name, [])
@@ -177,13 +188,17 @@ module Rigor
 
             names = found.map do |write, _|
               value = write.value if write.is_a?(Prism::LocalVariableWriteNode)
-              Operands::LITERAL_NAMES.any? { |kind| value.is_a?(kind) } ? Source::SymbolName.of(value.unescaped) : nil
+              case value
+              when Prism::SymbolNode, Prism::StringNode then Source::SymbolName.of(value.unescaped)
+              end
             end
             names.all? ? names.uniq : nil
           end
 
           # Whether `scope` holds a call that can rebind a local without spelling a write, nested blocks included.
           def rebinder?(scope)
+            return true unless scope.is_a?(Prism::Node)
+
             key = [:rebinder, scope.node_id]
             return @memo[key] if @memo.key?(key)
 
@@ -191,6 +206,7 @@ module Rigor
           end
 
           def rebinder_in?(scope, node)
+            return true unless node.is_a?(Prism::Node)
             return false if !node.equal?(scope) && SCOPE_GATES.any? { |gate| node.is_a?(gate) }
             return true if node.is_a?(Prism::CallNode) && rebinder_call?(scope, node)
 
@@ -201,6 +217,7 @@ module Rigor
           # name is one of those, or whose name no literal fixes, unless it is a local whose every write is a literal
           # that names none.
           def rebinder_call?(scope, node)
+            return true unless node.is_a?(Prism::CallNode)
             return true if node.name == :binding || (REBINDERS.include?(node.name) && node.arguments)
 
             invocation = Source::ReflectiveCall.invocation(node) || Source::ReflectiveCall.block_pass(node)

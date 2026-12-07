@@ -14,20 +14,19 @@ module Rigor
         # `method(:m).call`, `bind_call`) is unwrapped through {Source::ReflectiveCall} first, so no spelling of one is
         # written here (ADR-132's ratchet).
         module Verbs
-          Spellings = Source::ReflectiveCall::Spellings
-          MIXERS = Spellings::MIXERS
-          DEFINERS = Spellings::DEFINERS
-          SINGLETON_DEFINERS = Spellings::SINGLETON_DEFINERS
-          ALIASERS = Spellings::ALIASERS
-          REMOVERS = Spellings::REMOVERS
-          ATTRIBUTE_DEFINERS = Spellings::ATTRIBUTE_DEFINERS
-          ATTRIBUTE_WRITERS = Spellings::ATTRIBUTE_WRITERS
-          VISIBILITY_SETTERS = Spellings::VISIBILITY_SETTERS
-          CLASS_VISIBILITY_SETTERS = Spellings::CLASS_VISIBILITY_SETTERS
-          BLOCK_EVALUATORS = Spellings::BLOCK_EVALUATORS
-          INSTANCE_EVALUATORS = Spellings::INSTANCE_EVALUATORS
+          MIXERS = Source::ReflectiveCall::Spellings::MIXERS
+          DEFINERS = Source::ReflectiveCall::Spellings::DEFINERS
+          SINGLETON_DEFINERS = Source::ReflectiveCall::Spellings::SINGLETON_DEFINERS
+          ALIASERS = Source::ReflectiveCall::Spellings::ALIASERS
+          REMOVERS = Source::ReflectiveCall::Spellings::REMOVERS
+          ATTRIBUTE_DEFINERS = Source::ReflectiveCall::Spellings::ATTRIBUTE_DEFINERS
+          ATTRIBUTE_WRITERS = Source::ReflectiveCall::Spellings::ATTRIBUTE_WRITERS
+          VISIBILITY_SETTERS = Source::ReflectiveCall::Spellings::VISIBILITY_SETTERS
+          CLASS_VISIBILITY_SETTERS = Source::ReflectiveCall::Spellings::CLASS_VISIBILITY_SETTERS
+          BLOCK_EVALUATORS = Source::ReflectiveCall::Spellings::BLOCK_EVALUATORS
+          INSTANCE_EVALUATORS = Source::ReflectiveCall::Spellings::INSTANCE_EVALUATORS
           # The string forms that write a table: `eval` itself writes only its lexical cref (assumption NE).
-          STRING_EVALUATORS = (Spellings::STRING_EVALUATORS - Set[:eval]).freeze
+          STRING_EVALUATORS = (Source::ReflectiveCall::Spellings::STRING_EVALUATORS - Set[:eval]).freeze
           # The verbs whose first argument alone names the method they write.
           FIRST_NAME_ONLY = (DEFINERS | SINGLETON_DEFINERS | ALIASERS).freeze
           # The verbs a visibility call's argument may itself be, whose names it then changes.
@@ -43,14 +42,17 @@ module Rigor
           # `[name, self_node]` of a call, its reflective spelling unwrapped: `self_node` is a node, `:implicit`, or
           # nil where a splat hides it.
           def effective_call(call)
+            return [nil, nil] unless call.is_a?(Prism::CallNode)
+
             invocation = Source::ReflectiveCall.invocation(call)
             return [call.name, call.receiver || :implicit] unless invocation&.method_name
 
             self_node = invocation.self_node
-            [invocation.method_name, self_node == :yielded ? nil : self_node]
+            [invocation.method_name, self_node.equal?(:yielded) ? nil : self_node]
           end
 
           def file_call(node)
+            return unless node.is_a?(Prism::CallNode)
             return file_factory_block_pass(node) if factory?(node) && node.block.is_a?(Prism::BlockArgumentNode)
 
             invocation = Source::ReflectiveCall.invocation(node)
@@ -60,7 +62,7 @@ module Rigor
             end
 
             self_node = invocation.self_node
-            self_node = nil if self_node == :yielded
+            self_node = nil if self_node.equal?(:yielded)
             arguments = Source::ReflectiveCall.argument_nodes(invocation)
             names = invocation.method_name ? [invocation.method_name] : local_literal_names(invocation.name_node)
             # A name no literal and no local's literal write set fixes files nothing (assumption NV).
@@ -99,7 +101,7 @@ module Rigor
             return if arguments && arguments.empty?
 
             target, side = receiver_of(self_node)
-            explicit = !(self_node == :implicit || self_node.is_a?(Prism::SelfNode))
+            explicit = !(self_node.equal?(:implicit) || self_node.is_a?(Prism::SelfNode))
             return if verb == :attr && explicit && inst_or_top?(target) # `node.attr("x")` in HTML libraries
 
             note(node, verb, side, :table, target, names_payload(verb, arguments))
@@ -131,6 +133,16 @@ module Rigor
             note(node, verb, side, :table, target, EVERY)
           end
 
+          # `included do` / `prepended do` in a module: what mixes the module in; `class_methods do` in a module and
+          # `refine X do`: a module made at the site. Nil for any other receiverless block.
+          def receiverless_block_target(name)
+            current = frame
+            in_module = current.kind == :module
+            if in_module && HOOK_BLOCKS.include?(name) then [:mixers, current.self_target, name.to_s]
+            elsif (in_module && name == :class_methods) || name == :refine then Operands::FRESH
+            end
+          end
+
           # `recv.class_eval(&blk)`: the passed block's body is not at the site, so whatever it writes is `Every`.
           def file_evaluated_block_pass(node, verb, self_node)
             instance = INSTANCE_EVALUATORS.include?(verb)
@@ -143,6 +155,8 @@ module Rigor
           # holds where no table names it ({#singleton_body_row?}). A `def` in a lexical class body is a statement the
           # tables hold.
           def file_def(node)
+            return unless node.is_a?(Prism::DefNode)
+
             receiver = node.receiver
             names = [:names, [node.name]]
             if receiver && !(receiver.is_a?(Prism::SelfNode) && !dynamic_body?)
@@ -157,6 +171,8 @@ module Rigor
 
           # `alias` / `undef` where {#file_def} files a `def`, or with an interpolated name anywhere, on the definee.
           def file_alias_or_undef(node)
+            return unless node.is_a?(Prism::AliasMethodNode) || node.is_a?(Prism::UndefNode)
+
             alias_node = node.is_a?(Prism::AliasMethodNode)
             written = alias_node ? [node.new_name, node.old_name] : node.names
             interpolated = written.any? { |name| !name.is_a?(Prism::SymbolNode) }

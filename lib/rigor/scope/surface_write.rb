@@ -65,12 +65,12 @@ module Rigor
       end
 
       def describe_target(target)
-        case target.first
-        when :const then target[1].first
-        when :sub then "#{describe_target(target[1])} or a subclass"
-        when :inst then "an instance of #{describe_target(target[1])}"
-        when :fresh then "a class made at the site"
-        when :mixers then "what mixes in #{describe_target(target[1])} (#{target[2]})"
+        case target
+        in [:const, [name, *]] then name
+        in [:sub, inner] then "#{describe_target(inner)} or a subclass"
+        in [:inst, inner] then "an instance of #{describe_target(inner)}"
+        in [:fresh, *] then "a class made at the site"
+        in [:mixers, inner, hook] then "what mixes in #{describe_target(inner)} (#{hook})"
         else "a receiver no bound reaches"
         end
       end
@@ -84,9 +84,9 @@ module Rigor
       end
 
       def describe_payload(payload)
-        case payload.first
-        when :names then "naming #{payload[1].join(', ')}"
-        when :closure then "mixing in #{payload[1].map(&:first).join(', ')}"
+        case payload
+        in [:names, names] then "naming #{names.join(', ')}"
+        in [:closure, lists] then "mixing in #{lists.map(&:first).join(', ')}"
         else "with a computed name or module"
         end
       end

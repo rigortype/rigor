@@ -72,6 +72,7 @@ module Rigor
           def push(frame)
             @frames.push(frame)
             yield
+            nil
           ensure
             @frames.pop
           end
@@ -101,14 +102,18 @@ module Rigor
               visit_constant_write(node)
             else visit_children(node)
             end
+            nil
           end
 
-          def visit_children(node) = node.compact_child_nodes.each { |child| visit(child) }
+          def visit_children(node) = node.is_a?(Prism::Node) && node.compact_child_nodes.each { |child| visit(child) }
 
           def visit_declaration(node)
+            return unless node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+
             visit(node.constant_path) if node.constant_path.is_a?(Prism::ConstantPathNode)
             visit(node.superclass) if node.is_a?(Prism::ClassNode)
-            context = frame.ctx.declaration_body(node) || frame.ctx.lost_header_body
+            ctx = frame.ctx
+            context = ctx.declaration_body(node) || ctx.lost_header_body
             prefix = context.prefix
             target = context.singleton_cref || prefix.empty? ? TOP : [:const, [prefix.join("::")]]
             kind = node.is_a?(Prism::ClassNode) ? :class : :module
@@ -116,6 +121,8 @@ module Rigor
           end
 
           def visit_singleton_class(node)
+            return unless node.is_a?(Prism::SingletonClassNode)
+
             expression = node.expression
             visit(expression)
             target = expression.is_a?(Prism::SelfNode) ? frame.self_target : receiver(expression).first
@@ -125,6 +132,8 @@ module Rigor
           end
 
           def visit_def(node)
+            return unless node.is_a?(Prism::DefNode)
+
             file_def(node)
             visit(node.receiver)
             push(def_frame(node)) do
@@ -150,6 +159,8 @@ module Rigor
           end
 
           def visit_call(node)
+            return unless node.is_a?(Prism::CallNode)
+
             file_call(node)
             visit(node.receiver)
             visit(node.arguments)
@@ -165,7 +176,9 @@ module Rigor
           # A block passed to `super` runs wherever the overridden method yields or rebinds it: a frame of its own,
           # so a local's `depth` counts it, with no bound on `self`.
           def visit_super(node)
-            visit(node.arguments) if node.respond_to?(:arguments)
+            visit(node.arguments) if node.is_a?(Prism::SuperNode)
+            return unless node.is_a?(Prism::SuperNode) || node.is_a?(Prism::ForwardingSuperNode)
+
             block = node.block
             return visit(block) unless block.is_a?(Prism::BlockNode)
 
@@ -176,6 +189,8 @@ module Rigor
           end
 
           def visit_lambda(node)
+            return unless node.is_a?(Prism::LambdaNode)
+
             current = frame
             push(Frame.new(node, :closure, current.self_target, current.self_side, current.definee, current.ctx,
                            nil)) do
@@ -216,7 +231,7 @@ module Rigor
                                call)
             end
 
-            target = receiverless_block_target(name) if self_node == :implicit
+            target = receiverless_block_target(name) if self_node.equal?(:implicit)
             return rebinding(block, target, current.ctx, call) if target
 
             if DEFINERS.include?(name) || SINGLETON_DEFINERS.include?(name)
@@ -234,28 +249,16 @@ module Rigor
           # a subclass of it otherwise. Any other receiver, and `self` at the top level, is no bound.
           def definer_block_self(name, self_node)
             current = frame
-            implicit = self_node == :implicit || self_node.is_a?(Prism::SelfNode)
+            implicit = self_node.equal?(:implicit) || self_node.is_a?(Prism::SelfNode)
             if SINGLETON_DEFINERS.include?(name)
               return TOP if implicit && current.kind == :program
               return singleton_self(current.self_target) if implicit
             end
-            target, side = self_node == :implicit ? current.definee : receiver_of(self_node)
-            return TOP unless self_node == :implicit || target.first == :const
+            target, side = self_node.equal?(:implicit) ? current.definee : receiver_of(self_node)
+            return TOP unless self_node.equal?(:implicit) || (target in [:const, *])
             return singleton_self(target) if side == :singleton || SINGLETON_DEFINERS.include?(name)
 
             wrap(:inst, target)
-          end
-
-          # A singleton method's `self`: the receiver itself, a constant read as it or a subclass.
-          def singleton_self(target) = target.first == :const ? [:sub, target] : target
-
-          # `included do` / `prepended do` in a module: what mixes the module in; `class_methods do` in a module and
-          # `refine X do`: a module made at the site. Nil for any other receiverless block.
-          def receiverless_block_target(name)
-            in_module = frame.kind == :module
-            if in_module && HOOK_BLOCKS.include?(name) then [:mixers, frame.self_target, name.to_s]
-            elsif (in_module && name == :class_methods) || name == :refine then FRESH
-            end
           end
 
           def rebinding(block, target, context, call)
@@ -267,8 +270,9 @@ module Rigor
           def evaluator_frame(block, call, name, self_node)
             instance = INSTANCE_EVALUATORS.include?(name)
             target, side = instance ? singleton_receiver_of(self_node) : receiver_of(self_node)
-            split = frame.ctx.eval_split(call)
-            context = frame.ctx.eval_body(split ? split[2] : [])
+            ctx = frame.ctx
+            split = ctx.eval_split(call)
+            context = ctx.eval_body(split ? split[2] : [])
             definee = instance ? [target, :singleton] : [target, side]
             Frame.new(block, :rebind, target, side, definee, context, call)
           end
@@ -286,12 +290,14 @@ module Rigor
           # A `class << expr` body whose `def`, `alias` and `undef` the tables do not hold: on an object, or opened
           # where a method or a rebinding block runs, so it runs each time they do.
           def singleton_body_row?
-            frame.kind == :sclass && (frame.self_target.first != :const || dynamic_body?(@frames[0...-1]))
+            current = frame
+            current.kind == :sclass && (!(current.self_target in [:const, *]) || dynamic_body?(@frames[0...-1]))
           end
 
           def note(node, verb, side, kind, target, payload)
             @rows << Scope::SurfaceWrite.build(node, verb: verb, side: side, kind: kind, target: target,
                                                      payload: payload)
+            nil
           end
         end
       end

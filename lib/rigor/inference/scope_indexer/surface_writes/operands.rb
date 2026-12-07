@@ -32,17 +32,24 @@ module Rigor
                           Prism::TrueNode, Prism::FalseNode, Prism::KeywordHashNode, Prism::InterpolatedSymbolNode,
                           Prism::XStringNode, Prism::InterpolatedXStringNode, Prism::RationalNode,
                           Prism::ImaginaryNode, Prism::LambdaNode, Prism::SourceFileNode].freeze
-          LITERAL_NAMES = [Prism::SymbolNode, Prism::StringNode].freeze
 
           private
 
           def wrap(tag, target) = target == TOP ? TOP : [tag, target]
-          def inst_or_top?(target) = target == TOP || target.first == :inst
+          def inst_or_top?(target) = (target in [:top] | [:inst, *])
+          # A singleton method's `self`: the receiver itself, a constant read as it or a subclass.
+          def singleton_self(target) = (target in [:const, *]) ? [:sub, target] : target
+
+          # `[target, side]` of the frame's `self`.
+          def lexical_self
+            current = frame
+            [current.self_target, current.self_side]
+          end
 
           # `[target, side]` of a verb's receiver: nil (a splat hides it), `:implicit` or `self`, or a node.
           def receiver_of(self_node)
             return [TOP, :instance] if self_node.nil?
-            return [frame.self_target, frame.self_side] if self_node == :implicit
+            return lexical_self if self_node.equal?(:implicit)
 
             receiver(self_node)
           end
@@ -56,7 +63,7 @@ module Rigor
           end
 
           def top_level_self?(self_node)
-            return false unless self_node == :implicit || self_node.is_a?(Prism::SelfNode)
+            return false unless self_node.equal?(:implicit) || self_node.is_a?(Prism::SelfNode)
 
             @frames.rfind { |each| each.kind != :closure }.kind == :program
           end
@@ -64,7 +71,7 @@ module Rigor
           # `[target, side]` a receiver expression bounds.
           def receiver(node)
             case node
-            when Prism::SelfNode then [frame.self_target, frame.self_side]
+            when Prism::SelfNode then lexical_self
             when Prism::ConstantReadNode, Prism::ConstantPathNode then [constant_target(node), :instance]
             when Prism::ParenthesesNode
               body = node.body
@@ -86,6 +93,8 @@ module Rigor
           end
 
           def call_receiver(node)
+            return [TOP, :instance] unless node.is_a?(Prism::CallNode)
+
             receiver_node = node.receiver
             case node.name
             when :singleton_class
@@ -95,7 +104,7 @@ module Rigor
             when :class
               self_target = frame.self_target
               implicit = receiver_node.nil? || receiver_node.is_a?(Prism::SelfNode)
-              return [[:sub, self_target[1]], :instance] if implicit && self_target.first == :inst
+              return [[:sub, self_target[1]], :instance] if implicit && (self_target in [:inst, *])
             end
             return [factory_target(node), :instance] if factory?(node)
             if node.name == :new && constant?(receiver_node)
@@ -118,6 +127,7 @@ module Rigor
           end
 
           def factory_target(node)
+            return FRESH unless node.is_a?(Prism::CallNode)
             return FRESH unless node.name == :new && constant_name(node.receiver) == "Class"
 
             superclass = node.arguments&.arguments
@@ -142,7 +152,10 @@ module Rigor
                      when Prism::SelfNode then frame.self_target
                      when Prism::LocalVariableReadNode then local_target(argument)
                      end
-            target[1] if target && target.first == :const
+            case target
+            in [:const, candidates] then candidates
+            else nil
+            end
           end
 
           # WD6: an argument that cannot be a module by its syntax, or `X.new` on a constant other than `Module` or
@@ -168,7 +181,9 @@ module Rigor
 
           def literal_names(arguments)
             names = arguments.map do |argument|
-              Source::SymbolName.of(argument.unescaped) if LITERAL_NAMES.any? { |kind| argument.is_a?(kind) }
+              case argument
+              when Prism::SymbolNode, Prism::StringNode then Source::SymbolName.of(argument.unescaped)
+              end
             end
             names.all? ? names : nil
           end
@@ -194,7 +209,7 @@ module Rigor
               return nil unless Verbs::NAMING_CALLS.include?(argument.name) && argument.arguments
 
               payload = names_payload(argument.name, argument.arguments.arguments)
-              payload[1] if payload.first == :names
+              payload[1] if payload in [:names, *]
             end
           end
         end

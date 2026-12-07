@@ -117,7 +117,9 @@ RSpec.describe "effect.unknown-label" do
     def inline_diagnostics(source)
       config = Rigor::Configuration.new(
         Rigor::Configuration::DEFAULTS.merge(
-          "paths" => ["demo.rb"], "plugins" => ["rigor-rbs-inline"], "effects" => {}
+          # The own-line `# @rbs %a{…}` is the gem's grammar (ADR-141), so the gem reader is named.
+          "paths" => ["demo.rb"], "effects" => {},
+          "plugins" => [{ "gem" => "rigor-rbs-inline", "config" => { "reader" => "rbs-inline" } }]
         )
       )
       Dir.mktmpdir("rigor-inline-unknown-label-") do |dir|

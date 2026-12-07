@@ -13,6 +13,10 @@ gem "rigortype", path: "../.."
 # dependency is. `rigortype` lists `rbs-inline` as a *development* dependency
 # (ADR-0 zero-runtime-dep), so a consumer of the path gem must declare it
 # directly. Pinned to the same range the top-level gemspec declares.
+# Since ADR-141 the plugin reads with the parser inside `rbs` 4.1+ by
+# default, and the playground leaves `reader:` unset, so it runs that
+# reader. The gem now serves only `reader: rbs-inline`; installed, it
+# also makes a run that dropped gem-only grammar say so in one line.
 gem "rbs-inline", ">= 0.5", "< 1.0"
 
 group :development, :test do

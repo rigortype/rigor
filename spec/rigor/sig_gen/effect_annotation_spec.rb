@@ -36,10 +36,12 @@ RSpec.describe Rigor::SigGen::EffectAnnotation do
     data = { "paths" => ["lib"], "signature_paths" => ["sig"] }
     data["effects"] = effects unless effects == :absent
     # `Configuration.new` never auto-wires `rigor-rbs-inline` (only `Configuration.load` does), so the
-    # spec that exercises the inline `# @rbs %a{…}` spelling lists it the way autowiring would.
+    # spec that exercises the inline `# @rbs %a{…}` spelling lists it the way autowiring would. That spelling, on a
+    # line of its own, is the `rbs-inline` gem's grammar, which the default built-in reader drops (ADR-141), so the
+    # gem reader is named.
     if inline
       data["plugins"] = [{ "gem" => "rigor-rbs-inline", "id" => "rbs-inline",
-                           "config" => { "require_magic_comment" => false } }]
+                           "config" => { "require_magic_comment" => false, "reader" => "rbs-inline" } }]
     end
     Rigor::Configuration.new(Rigor::Configuration::DEFAULTS.merge(data))
   end

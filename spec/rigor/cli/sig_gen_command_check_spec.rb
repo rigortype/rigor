@@ -182,8 +182,7 @@ RSpec.describe Rigor::CLI::SigGenCommand do
         attr_reader :p #: String
         attr_accessor :r #: String
 
-        # @rbs %a{pure}
-        #: () -> Integer
+        #: %a{pure} () -> Integer
         def cm = 1
       end
     RUBY

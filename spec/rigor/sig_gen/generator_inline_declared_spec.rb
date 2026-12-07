@@ -50,11 +50,14 @@ RSpec.describe Rigor::SigGen::Generator do
     full
   end
 
-  def run_generator(path, inline_declared: nil, sig: false, overwrite: false)
+  # `reader:` names the inline-RBS reader for an example that writes grammar only the `rbs-inline` gem reads (an
+  # own-line `# @rbs %a{…}`, `@rbs generic`); the built-in reader is the default since ADR-141.
+  def run_generator(path, inline_declared: nil, sig: false, overwrite: false, reader: nil)
+    plugin_config = { "require_magic_comment" => false }
+    plugin_config["reader"] = reader if reader
     data = Rigor::Configuration::DEFAULTS.merge(
       "paths" => [path],
-      "plugins" => [{ "gem" => "rigor-rbs-inline", "id" => "rbs-inline",
-                      "config" => { "require_magic_comment" => false } }]
+      "plugins" => [{ "gem" => "rigor-rbs-inline", "id" => "rbs-inline", "config" => plugin_config }]
     )
     data["signature_paths"] = [File.join(tmpdir, "sig")] if sig
     data["sig_gen"] = { "inline_declared" => inline_declared } if inline_declared
@@ -124,7 +127,7 @@ RSpec.describe Rigor::SigGen::Generator do
         end
       RUBY
 
-      candidates = run_generator(path)
+      candidates = run_generator(path, reader: "rbs-inline")
 
       expect(find(candidates, :label).rbs_lines).to eq(["%a{deprecated}", "def label: () -> String"])
       expect(find(candidates, :twice).rbs_lines).to eq(["def twice: (Integer n) -> Integer"])
@@ -180,7 +183,7 @@ RSpec.describe Rigor::SigGen::Generator do
         end
       RUBY
 
-      label = find(run_generator(path, sig: true), :label)
+      label = find(run_generator(path, sig: true, reader: "rbs-inline"), :label)
 
       expect(label.skip_reason).to eq(:inline_differs)
     end
@@ -580,7 +583,7 @@ RSpec.describe Rigor::SigGen::Generator do
     end
 
     it "writes nothing that would open it, nested classes included, and the rest as usual" do
-      candidates = run_generator(write_fixture("lib/box.rb", box))
+      candidates = run_generator(write_fixture("lib/box.rb", box), reader: "rbs-inline")
 
       skipped = candidates.select { |c| c.skip_reason == :inline_generic_class }.map(&:method_name)
       expect(skipped).to contain_exactly(:get, :n)
@@ -592,7 +595,7 @@ RSpec.describe Rigor::SigGen::Generator do
     it "writes nothing into a sig/ declaration that names the type parameters otherwise" do
       write_fixture("sig/box.rbs", "class Box[U]\nend\n")
 
-      get = find(run_generator(write_fixture("lib/box.rb", box), sig: true), :get)
+      get = find(run_generator(write_fixture("lib/box.rb", box), sig: true, reader: "rbs-inline"), :get)
 
       expect(get.skip_reason).to eq(:inline_generic_class)
     end
@@ -601,7 +604,7 @@ RSpec.describe Rigor::SigGen::Generator do
       write_fixture("sig/box.rbs", "class Box[T]\nend\n")
       path = write_fixture("lib/box.rb", box)
 
-      get = Dir.chdir(tmpdir) { find(run_generator(path, sig: true), :get) }
+      get = Dir.chdir(tmpdir) { find(run_generator(path, sig: true, reader: "rbs-inline"), :get) }
 
       expect([get.classification, get.rbs]).to eq([Rigor::SigGen::Classification::NEW_METHOD, "def get: () -> T"])
     end
@@ -620,7 +623,7 @@ RSpec.describe Rigor::SigGen::Generator do
         end
       RUBY
 
-      get = Dir.chdir(tmpdir) { find(run_generator(path, sig: true), :get) }
+      get = Dir.chdir(tmpdir) { find(run_generator(path, sig: true, reader: "rbs-inline"), :get) }
 
       expect([get.classification, get.rbs]).to eq([Rigor::SigGen::Classification::NEW_METHOD, "def get: () -> T"])
     end

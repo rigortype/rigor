@@ -27,7 +27,10 @@ RSpec.describe "RBS::Extended directives written as rbs-inline comments" do
 
   def diagnostics_for(source)
     configuration = Rigor::Configuration.new(
-      Rigor::Configuration::DEFAULTS.merge("paths" => ["demo.rb"], "plugins" => ["rigor-rbs-inline"])
+      # The own-line `# @rbs %a{…}` is the gem's grammar (ADR-141), so the gem reader is named.
+      Rigor::Configuration::DEFAULTS.merge(
+        "paths" => ["demo.rb"], "plugins" => [{ "gem" => "rigor-rbs-inline", "config" => { "reader" => "rbs-inline" } }]
+      )
     )
     Dir.mktmpdir("rigor-inline-directive-") do |dir|
       File.write(File.join(dir, "demo.rb"), source)

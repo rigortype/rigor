@@ -22,6 +22,8 @@ RSpec.describe Rigor::CLI::SigGenCommand do
 
   def config_file(effects:, inline: false)
     body = +"paths:\n  - lib\nsignature_paths:\n  - sig\n"
+    # The fixture's own-line `# @rbs %a{…}` is the `rbs-inline` gem's grammar, which the default built-in reader drops
+    # (ADR-141), so the gem reader is named.
     if inline
       body << <<~YAML
         plugins:
@@ -29,6 +31,7 @@ RSpec.describe Rigor::CLI::SigGenCommand do
             id: rbs-inline
             config:
               require_magic_comment: false
+              reader: rbs-inline
       YAML
     end
     body << "effects:\n  tolerated:\n    - telemetry\n" if effects

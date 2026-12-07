@@ -67,23 +67,21 @@ The compatibility hierarchy is:
 
 When the three sources differ, Rigor follows the resolution order documented in [README.md](README.md).
 
-> **Status — conforming wherever the `rbs-inline` library is present; one residual for standalone
-> installs.** [ADR-93](../adr/93-default-rbs-inline-ingestion.md) resolved the earlier divergence.
-> The bundled `rigor-rbs-inline` plugin now defaults to the annotation-gated, magic-comment-free
+> **Status — conforming wherever an inline-RBS reader is available; one residual for an older `rbs`
+> without the gem.** [ADR-93](../adr/93-default-rbs-inline-ingestion.md) resolved the earlier divergence.
+> The bundled `rigor-rbs-inline` plugin defaults to the annotation-gated, magic-comment-free
 > mode (WD1: parse a file whenever it actually carries an annotation, with `# rbs_inline: disabled`
 > the per-file opt-out — upstream honours it unconditionally), and `Configuration.load` auto-wires
-> that plugin whenever the upstream `rbs-inline` library is resolvable in the project's bundle or
-> Rigor's own environment (WD2), so no `plugins:` entry is needed. The one residual (WD3) is the
-> standalone `gem install rigortype` with no `rbs-inline` library anywhere: "always parsed whenever
-> present" is then unsatisfiable, and — keeping the core zero-dep ([ADR-0](../adr/0-concept.md)) —
-> Rigor does not bundle the library but surfaces a `rbs.coverage.inline-annotations-unsynthesized`
-> `:info` routing hint when it sees annotation-shaped comments with no synthesizer available.
-> [ADR-92](../adr/92-normative-status-fidelity.md) records why the residual is marked rather than
-> silently kept.
-> On `rbs` 4.1 and newer the plugin can instead read the annotations with the parser inside `rbs`
-> (`reader: builtin`, [ADR-141](../adr/141-builtin-inline-rbs-reader-default.md)), which drops with a
-> notice whatever it cannot place correctly; it is not auto-wired yet, so the residual stands for a
-> standalone install that does not list the plugin.
+> that plugin whenever a reader is available (WD2, widened by
+> [ADR-141](../adr/141-builtin-inline-rbs-reader-default.md) WD5), so no `plugins:` entry is needed.
+> The default reader is the parser inside `rbs` 4.1 and newer (ADR-141 WD1), which drops with a notice
+> whatever it cannot place correctly, grammar only the `rbs-inline` gem reads included; `reader:
+> rbs-inline` selects the gem instead. On an older `rbs` the plugin reads with the gem where it
+> resolves. The one residual (ADR-93 WD3) is an `rbs` older than 4.1 with no `rbs-inline` library
+> anywhere: "always parsed whenever present" is then unsatisfiable, and Rigor surfaces a
+> `rbs.coverage.inline-annotations-unsynthesized` `:info` routing hint when it sees annotation-shaped
+> comments with no reader available. [ADR-92](../adr/92-normative-status-fidelity.md) records why the
+> residual is marked rather than silently kept.
 
 Inline annotation handling: Rigor MUST be 100% compatible with RBS and rbs-inline syntax, and SHOULD follow Steep 2.0 behavior for inline annotation interpretation and precedence. Existing rbs-inline and Steep-compatible annotations are official type sources. Rigor MUST NOT rewrite them, MUST NOT warn solely because they are complex, and MUST NOT require `# rbs_inline: enabled` to begin parsing them. Only the rbs-inline configuration directives such as `# rbs_inline: enabled` and `# rbs_inline: disabled` are interpreted; the rbs-inline annotation comments themselves (for example `#: String`, `# @rbs`, parameter annotations) are always parsed and used whenever present.
 

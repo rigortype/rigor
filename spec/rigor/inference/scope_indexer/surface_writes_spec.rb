@@ -230,6 +230,23 @@ RSpec.describe Rigor::Inference::ScopeIndexer::SurfaceWrites do
     end
   end
 
+  # Flip this when S2 lands the first reader of the rows. Until then only the discovery plumbing and the doctor
+  # listing may name the member.
+  it "is named by nothing in lib/ but the discovery plumbing (no reader yet)" do
+    lib = File.expand_path("../../../../lib", __dir__)
+    plumbing = %w[rigor/analysis/runner.rb rigor/analysis/runner/project_pre_passes.rb rigor/inference/scope_indexer.rb
+                  rigor/inference/project_seed_tables.rb rigor/scope/discovery_index.rb rigor/cli/doctor_command.rb]
+    naming = Dir.glob(File.join(lib, "**/*.rb")).select { |path| File.read(path).include?("discovered_surface_writes") }
+                .map { |path| path.delete_prefix("#{lib}/") }
+
+    expect(naming - plumbing).to be_empty, <<~MSG
+      #{(naming - plumbing).join(', ')} reads the surface-write rows. The first reader needs, in the same change, the
+      WD7 dependency keys, the rows' part in the declaration signature and the per-file merge in ScopeIndexer.index
+      (ADR-137 S2).
+    MSG
+    expect(naming).to include("rigor/scope/discovery_index.rb")
+  end
+
   it "fails closed on a raise: one unclassified row, not a dropped file" do
     root = Prism.parse("module L; private :greet; end").value
     allow(described_class::Walk).to receive(:new).and_raise(ArgumentError)

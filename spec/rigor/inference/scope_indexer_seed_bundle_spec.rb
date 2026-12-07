@@ -268,6 +268,21 @@ RSpec.describe Rigor::Inference::ScopeIndexer do
     end
   end
 
+  # ADR-137 S1 (#3774) — Marshal thaws what it loads, and the seed carries the surface-write rows to pool workers, so a
+  # warm fold re-freezes them as deeply as a cold walk files them.
+  it "keeps a round-tripped bundle's surface-write rows shareable" do
+    Dir.mktmpdir do |dir|
+      paths = write_project(dir)
+      cold = described_class.discovered_project_index_incremental(paths, seed_bundles: {})
+      round_tripped = Marshal.load(Marshal.dump(cold[:bundles]))
+      warm = described_class.discovered_project_index_incremental(paths, seed_bundles: round_tripped)
+      rows = warm[:def_index][:surface_writes]
+
+      expect(rows).not_to be_empty
+      expect(rows.values).to all(satisfy { |file_rows| Ractor.shareable?(file_rows) })
+    end
+  end
+
   # Issue #724 Gate — removing any one of all plain tables from the fold must fail equivalence,
   # ensuring that no table is checked vacuously.
   describe "equivalence gate discrimination (#724)" do

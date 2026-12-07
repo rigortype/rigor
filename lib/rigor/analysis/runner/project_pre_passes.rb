@@ -62,7 +62,8 @@ module Rigor
           :unpositioned_mixins, :discovered_class_sources, :constant_values, :constant_sources, :constant_writes,
           :discovered_method_visibilities, :discovered_methods, :discovered_parameter_envelopes, :data_member_layouts,
           :struct_member_layouts, :discovered_deferred_ranges, :discovered_refinements, :siblings,
-          :discovered_global_write_census, :singleton_class_sources, :parse_contexts, :header_anchors
+          :discovered_global_write_census, :singleton_class_sources, :parse_contexts, :header_anchors,
+          :discovered_surface_writes
         )
 
         # Internal: drives every EAGER project-wide pre-pass — the ones whose products feed the RBS
@@ -174,7 +175,7 @@ module Rigor
 
         # Builds the {Discovery} bundle from a `{ classes:, def_index: }` index hash (shared by the plain and
         # seed-bundle discovery paths).
-        def build_discovery(index)
+        def build_discovery(index) # rubocop:disable Metrics/AbcSize -- one fetch per Discovery slot
           def_index = index.fetch(:def_index)
           Discovery.new(
             discovered_classes: index.fetch(:classes),
@@ -213,7 +214,9 @@ module Rigor
             parse_contexts: def_index.fetch(:parse_contexts),
             discovered_refinements: def_index.fetch(:refinements), # Issue #1120
             # Issue #1367 — the census; ADR-119 WD1 — `{sibling name => table}` for `DiscoveryIndex::SIBLINGS`.
-            discovered_global_write_census: def_index.fetch(:global_write_census), siblings: def_index.fetch(:siblings)
+            discovered_global_write_census: def_index.fetch(:global_write_census), siblings: def_index.fetch(:siblings),
+            # ADR-137 S1 (#3774) — each file's surface-write rows; nothing reads them but `rigor doctor` yet.
+            discovered_surface_writes: def_index.fetch(:surface_writes)
           )
         end
 

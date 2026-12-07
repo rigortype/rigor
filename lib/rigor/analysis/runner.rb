@@ -475,6 +475,7 @@ module Rigor
         @project_discovered_refinements = {}.freeze
         # Issue #1367 — the project's `Inference::GlobalWriteCensus`, which the `global.*` write rules read.
         @project_discovered_global_write_census = Set.new.freeze
+        @project_discovered_surface_writes = {}.freeze # ADR-137 S1 (#3774) — `{path => [surface-write row]}`
         @project_discovered_class_sources = {}.freeze
         @project_singleton_class_sources = {}.freeze
         # Issue #644 — the cross-file VALUE-constant publication table (`{qualified name => Type::Constant}`,
@@ -805,6 +806,10 @@ module Rigor
       # cached files were analysed under ({Analysis::HeaderAnchors}). `{}` for a project with none, and nil for a run
       # whose discovery never ran, which the session reads as unknown.
       def header_anchors = @project_header_anchors
+
+      # ADR-137 slice S1 (#3774) — each analysed file's surface-write rows (`Scope::SurfaceWrite`), `{path => [row]}`,
+      # which `rigor doctor` lists the unbounded ones of. `{}` before discovery runs.
+      def surface_writes = @project_discovered_surface_writes
 
       # ADR-67 WD6c lift — computes the whole-project inferred-param table without running an analysis.
       # The incremental session calls this BEFORE deciding its re-analyse closure: the table's diff against
@@ -1858,6 +1863,7 @@ module Rigor
         @project_discovery_siblings = discovery.siblings
         @project_discovered_refinements = discovery.discovered_refinements
         @project_discovered_global_write_census = discovery.discovered_global_write_census
+        @project_discovered_surface_writes = discovery.discovered_surface_writes
       end
 
       # The three mixin tables the discovery pass carries — the ADR-24 `include` map, its issue #1123
@@ -2515,6 +2521,8 @@ module Rigor
       def seed_call_surface_tables(tables)
         refinements = seed_refinements(tables)
         tables[:discovered_refinements] = refinements unless refinements.nil? || refinements.empty?
+        surface_writes = @project_discovered_surface_writes # ADR-137 S1 — no reader yet
+        tables[:discovered_surface_writes] = surface_writes unless surface_writes.empty?
         # Issue #1367 — read by the `global.*` write rules.
         return if @project_discovered_global_write_census.empty?
 

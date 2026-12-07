@@ -433,8 +433,9 @@ module Rigor
               call = DataLike.call_of(declaration.node)
               return [] if call.nil?
 
-              data_like = DataLike.new(call, declaration.node, @comments)
+              data_like = DataLike.new(call, @comments)
               class_declaration = data_like.declaration(declaration.constant_name)
+              @annotated ||= data_like.annotated?
               @notices.concat(data_like.notices) unless @skeleton
               [class_declaration]
             end

@@ -338,6 +338,29 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       expect(text).to include("def self.size: () -> Integer")
     end
 
+    it "declares a `Data.define` member whose `#:` type does not parse `untyped`, and says so" do
+      outcome = synthesize(<<~RUBY)
+        class Shapes
+          Point = Data.define(
+            :x, #: Array[
+            :y  #: Integer
+          )
+        end
+      RUBY
+
+      expect(text_of(outcome)).to include("attr_reader x(): untyped", "attr_reader y(): Integer")
+      expect(notices_of(outcome)).to contain_exactly(
+        include("the member type `Array[` on line 3 does not parse", "so `x` was declared `untyped`")
+      )
+    end
+
+    it "says nothing of a stood-down file's `Data.define` member type beyond the stand-down notice" do
+      outcome = synthesize("# @rbs generic T\nclass Box\n  Point = Data.define(\n    :x #: Array[\n  )\nend\n")
+
+      expect(text_of(outcome)).to include("attr_reader x(): untyped")
+      expect(notices_of(outcome)).to contain_exactly(include("uses `@rbs generic`"))
+    end
+
     it "fails a file closed on a declaration it has no rule for (ADR-32 WD6)" do
       original = RBS::InlineParser.method(:parse)
       allow(RBS::InlineParser).to receive(:parse) do |*args|

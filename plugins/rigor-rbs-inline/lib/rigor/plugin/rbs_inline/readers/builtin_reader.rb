@@ -27,8 +27,10 @@ module Rigor
           # WD3 guard 5 — a type parameter (`@rbs generic`) or an embedded declaration (`@rbs!`) the built-in parser
           # does not read leaves a name some member uses undeclared, and that fails the build of the whole class. So
           # does a superclass (`@rbs inherits Array[String]`): without its type arguments `class Names < Array` does
-          # not build, and without the tag the class would claim the superclass the code names, not the one written.
-          STAND_DOWN_GRAMMAR = /\A#\s*@rbs(?:!|\s+(?:generic|inherits)\b)/
+          # not build, and without the tag the class would claim the superclass the code names, not the one written. So
+          # does an import (`@rbs use Ledger::Entry`): without it a short name an annotation writes resolves to another
+          # class or to none.
+          STAND_DOWN_GRAMMAR = /\A#\s*@rbs(?:!|\s+(?:generic|inherits|use)\b)/
 
           # Upstream diagnostics that describe the code, not an annotation: a top-level `def`, `include A, B`, a
           # superclass or name that is not a constant, `attr_reader "x"`. The gem path drops the same shapes without a
@@ -48,6 +50,23 @@ module Rigor
             [/\A#\s*@rbs\s+@\w+\s*:/, "an `# @rbs @ivar: T` in a position other than the class body"],
             [/\A#:.*\s--(?:\s|\z)/, "a `#: … -- comment` note"]
           ].map(&:freeze).freeze
+
+          # ADR-141 WD5 — the two notices that say grammar only the gem reads was dropped, recognised again where the
+          # run totals them ({Synthesizer#run_summary}). They match the text {#diagnostic_notice} and
+          # {#stand_down_notice} write, which a spec ties together.
+          GEM_ONLY_NOTICE = /\A(.+?) on line \d+ is grammar only the rbs-inline gem reads,/
+          STAND_DOWN_NOTICE = /\Athe file uses `@rbs(!|\s+\w+)[^`]*` \(line \d+\), which the built-in inline-RBS reader/
+
+          # The construct a notice says was dropped as grammar only the gem reads, or nil for any other notice. A
+          # stood-down file is named by the tag that stood it down.
+          def self.gem_only_construct(message)
+            if (match = GEM_ONLY_NOTICE.match(message))
+              match[1]
+            elsif (match = STAND_DOWN_NOTICE.match(message))
+              tag = match[1] == "!" ? "@rbs!" : "@rbs #{match[1].strip}"
+              "`#{tag}` (whole file)"
+            end
+          end
 
           def initialize(require_magic_comment:)
             @require_magic_comment = require_magic_comment
@@ -116,8 +135,9 @@ module Rigor
             return nil if comment.nil?
 
             "the file uses `#{comment.location.slice.strip[/@rbs!?\s*\w*/]}` (line #{comment.location.start_line}), " \
-              "which the built-in inline-RBS reader does not read in full; a type parameter, superclass or declaration " \
-              "it leaves out would fail or misstate the whole class, so no other annotation in this file was read. Of " \
+              "which the built-in inline-RBS reader does not read in full; a type parameter, superclass, declaration or " \
+              "imported name it leaves out would fail or misstate the whole class, so no other annotation in this file " \
+              "was read. Of " \
               "the file it declares only its modules and classes that carry no `@rbs generic` tag, a class only when " \
               "its superclass is unwritten or named by a matching `@rbs inherits` tag (whose type arguments it reads), " \
               "and its `Data.define` / `Struct.new` classes whose members are all literal symbols, none inside one it " \

@@ -918,6 +918,54 @@ RSpec.describe Rigor::Analysis::Runner::DiagnosticAggregator do
     it "is silent when the reporter accumulated nothing" do
       expect(build_aggregator.source_rbs_synthesis_diagnostics).to eq([])
     end
+
+    # ADR-141 WD5 — a synthesizer that answers `#run_summary` totals its own notices in one run-level row.
+    describe "a synthesizer's run summary" do
+      let(:reporter) do
+        Rigor::Plugin::SourceRbsSynthesisReporter.new.tap do |r|
+          r.record(plugin_id: "rbs-inline", path: "lib/a.rb", message: "dropped A", kind: :not_honoured)
+          r.record(plugin_id: "rbs-inline", path: "lib/b.rb", message: "failed B", kind: :failed)
+          r.record(plugin_id: "other", path: "lib/c.rb", message: "dropped C", kind: :not_honoured)
+        end
+      end
+      let(:summarizer) do
+        Class.new do
+          attr_reader :seen
+
+          def run_summary(notices)
+            @seen = notices
+            "2 things dropped"
+          end
+        end.new
+      end
+
+      def registry_with(callable)
+        plugin = Struct.new(:manifest).new(Struct.new(:id).new("rbs-inline"))
+        Struct.new(:source_rbs_synthesizers).new([[plugin, callable]])
+      end
+
+      it "emits the summary once at the configuration file, from the plugin's own not-honoured notices" do
+        rows = build_aggregator(source_rbs_synthesis_reporter: reporter, registry: registry_with(summarizer))
+               .source_rbs_synthesis_diagnostics
+
+        expect(rows.size).to eq(4)
+        expect(rows.last).to have_attributes(
+          path: Rigor::Configuration.new(Rigor::Configuration::DEFAULTS).config_display_path, line: 1, column: 1,
+          severity: :info, rule: "source-rbs-annotation-not-honoured", message: "plugin `rbs-inline`: 2 things dropped"
+        )
+        expect(summarizer.seen).to eq([["lib/a.rb", "dropped A"]])
+      end
+
+      it "emits nothing for a summary of nil, or for a synthesizer that does not summarise" do
+        silent = Class.new { def run_summary(_notices) = nil }.new
+
+        [silent, ->(_path) {}].each do |callable|
+          rows = build_aggregator(source_rbs_synthesis_reporter: reporter, registry: registry_with(callable))
+                 .source_rbs_synthesis_diagnostics
+          expect(rows.size).to eq(3)
+        end
+      end
+    end
   end
 
   describe "boundary_cross_diagnostics" do

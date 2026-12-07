@@ -6,6 +6,9 @@
 
 require "spec_helper"
 require "tmpdir"
+require "open3"
+require "fileutils"
+require "rbconfig"
 
 unless defined?(RBS_INLINE_PLUGIN_LIB)
   RBS_INLINE_PLUGIN_LIB = File.expand_path(
@@ -50,8 +53,15 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
   end
 
   describe "selection" do
-    it "runs the built-in reader when `reader: builtin` names it, and the gem otherwise" do
+    it "runs the built-in reader when `reader:` is unset or names it, and the gem when `reader: rbs-inline` does" do
+      expect(build({}).synthesizer.reader).to eq(:builtin)
       expect(build("reader" => "builtin").synthesizer.reader).to eq(:builtin)
+      expect(build("reader" => "rbs-inline").synthesizer.reader).to eq(:gem)
+    end
+
+    it "falls back to the gem when `reader:` is unset on an rbs older than 4.1.0" do
+      stub_const("RBS::VERSION", "4.0.2")
+
       expect(build({}).synthesizer.reader).to eq(:gem)
     end
 
@@ -66,6 +76,16 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
 
       expect(builtin).not_to eq(build("reader" => "rbs-inline").plugin_entry.config_hash)
       expect(builtin).to eq(build("reader" => "builtin").plugin_entry.config_hash)
+    end
+
+    # ADR-141 WD7 — an unset `reader:` writes the same plugin config whichever reader the build's default picks, so
+    # the key must carry the reader it resolved to, or a flip of the default would serve the other reader's text.
+    it "moves the per-file synthesizer cache key when the default the unset reader resolves by moves" do
+      flipped = build({}).plugin_entry.config_hash
+      allow(Rigor::InlineRbsReader).to receive(:builtin_default?).and_return(false)
+
+      expect(build({}).synthesizer.reader).to eq(:gem)
+      expect(build({}).plugin_entry.config_hash).not_to eq(flipped)
     end
 
     it "checks the rbs version without RubyGems, which a non-main Ractor may not touch" do
@@ -85,6 +105,122 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       end
 
       expect(Gem).not_to have_received(:loaded_specs)
+    end
+  end
+
+  # ADR-141 WD1 — a plugin left with no reader says so once, as a run-level warning, where it used to `warn` on stderr
+  # at load time, and the built-in reader needs no gem, so a missing one is no news on its own.
+  describe "a plugin with no reader" do
+    before do
+      stub_const("Rigor::Plugin::RBS_INLINE_AVAILABLE", false)
+      stub_const("Rigor::Plugin::RBS_INLINE_LOAD_ERROR", "cannot load such file -- rbs/inline")
+    end
+
+    def disclosures(config)
+      plugin = build(config)
+      plugin.prepare(plugin.services)
+      plugin.run_disclosure_records
+    end
+
+    it "warns once when `reader: rbs-inline` is set and the gem does not load" do
+      expect(disclosures("reader" => "rbs-inline")).to contain_exactly(
+        include(severity: :warning, message: include("`reader: rbs-inline` is set", "rbs/inline", "remove `reader:`"))
+      )
+    end
+
+    it "warns once when `reader:` is unset on an rbs older than 4.1.0 and the gem does not load" do
+      stub_const("RBS::VERSION", "4.0.2")
+
+      expect(disclosures({})).to contain_exactly(
+        include(severity: :warning, message: include("`rbs` 4.0.2 is older than 4.1.0", "install the `rbs-inline` gem"))
+      )
+    end
+
+    it "says nothing when the built-in reader runs without the gem" do
+      expect(disclosures({})).to be_empty
+    end
+
+    it "lands the warning at the configuration file, not on stderr" do
+      result = nil
+      expect do
+        result = run_plugin(
+          source: "class Quiet\n  #: () -> Integer\n  def x = 1\nend\n",
+          plugin_entry: { "gem" => "rigor-rbs-inline", "config" => { "reader" => "rbs-inline" } }
+        )
+      end.not_to output.to_stderr
+
+      expect(result.diagnostics.select { |d| d.severity == :warning && d.message.include?("`reader: rbs-inline`") })
+        .to contain_exactly(have_attributes(line: 1, column: 1))
+    end
+  end
+
+  it "loads without a word on stderr when the rbs-inline gem is absent" do
+    Dir.mktmpdir("rigor-no-rbs-inline-") do |dir|
+      FileUtils.mkdir_p(File.join(dir, "rbs"))
+      File.write(File.join(dir, "rbs", "inline.rb"), "raise LoadError, 'cannot load such file -- rbs/inline'\n")
+      lib = File.expand_path("../../../lib", __dir__)
+      script = "require 'rigor'; require 'rigor-rbs-inline'; print Rigor::Plugin::RBS_INLINE_AVAILABLE"
+      out, err, status = Open3.capture3(RbConfig.ruby, "-I", dir, "-I", lib, "-I", RBS_INLINE_PLUGIN_LIB, "-e", script,
+                                        stdin_data: "")
+
+      expect([out, err, status.success?]).to eq(["false", "", true])
+    end
+  end
+
+  # ADR-141 WD5 — where the gem is installed but the unset `reader:` chose the built-in reader, the run totals the
+  # gem-only grammar it dropped in one line, beside each file's own notice.
+  describe "the run's gem-only grammar line" do
+    let(:sources) do
+      {
+        "override.rb" => <<~RUBY,
+          class Child
+            # @rbs override
+            def name = "x"
+
+            # @rbs override
+            def size = 1
+          end
+        RUBY
+        "embedded.rb" => <<~RUBY
+          class Widget
+            # @rbs!
+            #   def magic: () -> Integer
+            define_method(:magic) { 1 }
+          end
+        RUBY
+      }
+    end
+
+    def summary_rows(config)
+      result = run_plugin(
+        source: "Child.new.name\n", files: sources, paths: ["."],
+        plugin_entry: { "gem" => "rigor-rbs-inline", "config" => config }
+      )
+      result.diagnostics.select { |d| d.message.include?("dropped grammar only the `rbs-inline` gem reads") }
+    end
+
+    it "prints one line with the counts at the configuration file" do
+      rows = summary_rows({})
+
+      expect(rows).to contain_exactly(have_attributes(severity: :info, line: 1, column: 1))
+      expect(rows.first.message).to include(
+        "in 2 files", "`@rbs override` 2 (1 file)", "`@rbs!` (whole file) 1 (1 file)", "set `reader: rbs-inline`"
+      )
+    end
+
+    it "prints none when `reader: builtin` chose the built-in reader" do
+      expect(summary_rows("reader" => "builtin")).to be_empty
+    end
+
+    it "prints none when the gem is not installed" do
+      stub_const("Rigor::Plugin::RBS_INLINE_AVAILABLE", false)
+
+      expect(summary_rows({})).to be_empty
+    end
+
+    it "prints none when nothing gem-only was dropped" do
+      expect(build({}).synthesizer.run_summary([["a.rb", "the inline-RBS annotation on line 2 (`#: (`) was not read"]]))
+        .to be_nil
     end
   end
 

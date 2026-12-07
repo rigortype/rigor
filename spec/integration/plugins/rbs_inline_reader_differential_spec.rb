@@ -144,6 +144,7 @@ module InlineReaderDifferential
     "magic_comment_required.rb" => { class: :absent, require_magic_comment: true, control: :no_requirement },
     "magic_comment_enabled.rb" => { class: :equal, require_magic_comment: true },
     "gem_only_inherits.rb" => { class: :builtin_notice, notice: /uses `@rbs inherits` \(line 2\)/ },
+    "gem_only_use.rb" => { class: :builtin_notice, notice: /uses `@rbs use` \(line 3\)/ },
     "stand_down_skeleton.rb" => {
       # A stood-down file declares the classes and modules it can state exactly, and its `Data.define` classes, but not
       # `total`, the class alias, `Ranked`'s self-type or `LIMIT`. Each of these is left out with what it nests:

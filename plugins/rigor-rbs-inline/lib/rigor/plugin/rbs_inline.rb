@@ -21,21 +21,19 @@ require_relative "rbs_inline/readers/builtin_reader"
 # processed only files opening with `# rbs_inline: enabled`.
 module Rigor
   module Plugin
-    # The plugin gem requires `rbs/inline` at load time; without the upstream library the synthesizer can't
-    # do its job. Wrapped in a begin/rescue so the analyzer still loads if the user activated this plugin
-    # without installing the `rbs-inline` gem (loud-on-activation, fail-soft to no contribution).
+    # The gem reader (`reader: rbs-inline`) needs the upstream `rbs-inline` library; the built-in reader, the
+    # default on `rbs` 4.1.0 and newer (ADR-141), does not. So the library is loaded when it resolves and its
+    # absence is silent here: when it leaves the project with no reader, {RbsInline#prepare} says so as a
+    # run-level warning (ADR-141 WD1), which reaches every output format where a load-time `warn` reached only
+    # stderr, and printed even when the built-in reader made the gem unnecessary.
+    require "prism"
     begin
-      require "prism"
       require "rbs/inline"
       RBS_INLINE_AVAILABLE = true
+      RBS_INLINE_LOAD_ERROR = nil
     rescue ::LoadError => e
-      warn(
-        "rigor-rbs-inline: failed to load `rbs/inline` " \
-        "(#{e.message}). The plugin will load but contribute no " \
-        "synthesised RBS. Install the `rbs-inline` gem to enable " \
-        "inline-RBS comment ingestion."
-      )
       RBS_INLINE_AVAILABLE = false
+      RBS_INLINE_LOAD_ERROR = e.message.dup.freeze
     end
 
     class RbsInline < Rigor::Plugin::Base
@@ -70,8 +68,12 @@ module Rigor
         # @param require_magic_comment — see {Readers::GemReader#initialize}.
         # @param reader — ADR-141: which reader this synthesizer runs, `:builtin`, `:gem`, or nil (no reader
         #   available, so the file contributes nothing).
-        def initialize(require_magic_comment:, reader: :gem)
+        # @param summarize_gem_only — ADR-141 WD5: whether {#run_summary} reports the grammar only the gem reads
+        #   that the built-in reader dropped. True only when the built-in reader was chosen implicitly and the gem
+        #   is loaded, so the user has a reader for it one setting away.
+        def initialize(require_magic_comment:, reader: :gem, summarize_gem_only: false)
           @reader = reader
+          @summarize_gem_only = summarize_gem_only
           @implementation =
             case reader
             when :builtin then Readers::BuiltinReader.new(require_magic_comment: require_magic_comment)
@@ -92,6 +94,41 @@ module Rigor
         def call(source_file_path)
           @implementation&.call(source_file_path)
         end
+
+        # ADR-141 WD5 — the one run-level line that totals what the built-in reader dropped as grammar only the
+        # gem reads, or nil. `notices` is every `[path, message]` notice this plugin's synthesis reported in the
+        # run, read back from the run's reporter so a cached synthesis counts as a fresh one. The engine asks any
+        # synthesizer that answers this method, and emits a non-nil answer once, at the configuration file.
+        def run_summary(notices)
+          return nil unless @summarize_gem_only
+
+          counts = Hash.new { |hash, name| hash[name] = [0, {}] }
+          notices.each do |path, message|
+            name = Readers::BuiltinReader.gem_only_construct(message)
+            next if name.nil?
+
+            counts[name][0] += 1
+            counts[name][1][path] = true
+          end
+          return nil if counts.empty?
+
+          gem_only_summary(counts)
+        end
+
+        private
+
+        def gem_only_summary(counts)
+          files = counts.values.flat_map { |_, paths| paths.keys }.uniq.size
+          listed = counts.sort_by { |name, (count, _)| [-count, name] }.map do |name, (count, paths)|
+            "#{name} #{count} (#{files_phrase(paths.size)})"
+          end
+          "the built-in inline-RBS reader, the default on `rbs` 4.1.0 and newer, dropped grammar only the " \
+            "`rbs-inline` gem reads in #{files_phrase(files)}: #{listed.join(', ')}. The gem is " \
+            "installed: set `reader: rbs-inline` in the rbs-inline plugin's config to read these with it, or " \
+            "`reader: builtin` to keep the built-in reader without this line. Each file's own notice names the line."
+        end
+
+        def files_phrase(count) = count == 1 ? "1 file" : "#{count} files"
       end
 
       manifest(
@@ -120,14 +157,20 @@ module Rigor
         @require_magic_comment = config.fetch("require_magic_comment", false) ? true : false
         # `rbs` is loaded by now, so its version is read from the constant rather than from RubyGems, whose state
         # a non-main Ractor (where a plugin may be built) cannot touch.
+        @configured_reader = config["reader"]
         resolution = Rigor::InlineRbsReader.resolve(
-          config["reader"],
+          @configured_reader,
           builtin: Rigor::InlineRbsReader.builtin_available?(rbs_version: ::RBS::VERSION),
           gem: RBS_INLINE_AVAILABLE
         )
         raise ArgumentError, resolution.error if resolution.error
 
-        @synthesizer = Synthesizer.new(require_magic_comment: @require_magic_comment, reader: resolution.reader)
+        @reader = resolution.reader
+        @synthesizer = Synthesizer.new(
+          require_magic_comment: @require_magic_comment,
+          reader: resolution.reader,
+          summarize_gem_only: @configured_reader.nil? && resolution.reader == :builtin && RBS_INLINE_AVAILABLE
+        )
         # Build the per-instance manifest eagerly (before `freeze`) so the registry's repeated reads
         # return the same object and we don't need to mutate a frozen instance later.
         base = self.class.manifest
@@ -136,6 +179,15 @@ module Rigor
       end
 
       attr_reader :synthesizer
+
+      # ADR-141 WD1 — a plugin with no reader contributes nothing, and says so once per run, as a warning at the
+      # configuration file: `reader: rbs-inline` without the gem, or, unset, an `rbs` older than 4.1.0 without it.
+      # (Unset, the plugin is auto-wired only when a reader is available, so this needs an explicit `plugins:`
+      # entry.)
+      def prepare(_services)
+        disclose_once(:no_reader, message: no_reader_message, severity: :warning) if @reader.nil?
+        nil
+      end
 
       # ADR-141 WD2 — the per-file synthesizer cache keys on this entry, and the text a file renders to is a
       # function of the parser that read its comments, whose version moves neither the manifest version nor
@@ -146,10 +198,15 @@ module Rigor
       def plugin_entry
         entry = super
         inline_version = RBS_INLINE_AVAILABLE ? ::RBS::Inline::VERSION : "none"
+        # The reader the plugin resolved to, not the `reader:` it was given: an unset `reader:` resolves by the
+        # build's default (ADR-141 WD7), which moves no input above, so a flip of that default must not serve the
+        # other reader's cached text.
         Rigor::Cache::Descriptor::PluginEntry.new(
           id: entry.id,
           version: entry.version,
-          config_hash: Digest::SHA256.hexdigest([entry.config_hash, ::RBS::VERSION, inline_version].join("\0"))
+          config_hash: Digest::SHA256.hexdigest(
+            [entry.config_hash, ::RBS::VERSION, inline_version, @reader.to_s].join("\0")
+          )
         )
       end
 
@@ -161,6 +218,20 @@ module Rigor
       end
 
       private
+
+      def no_reader_message
+        minimum = Rigor::InlineRbsReader::BUILTIN_MIN_RBS
+        unloaded = "the `rbs-inline` gem could not be loaded (#{RBS_INLINE_LOAD_ERROR})"
+        if @configured_reader == "rbs-inline"
+          "`reader: rbs-inline` is set, but #{unloaded}, so this plugin reads no inline-RBS annotation in this " \
+            "run. Install the `rbs-inline` gem, or remove `reader:` to use the built-in reader of `rbs` #{minimum} " \
+            "or newer."
+        else
+          "`rbs` #{::RBS::VERSION} is older than #{minimum}, so its built-in inline-RBS parser is not used, and " \
+            "#{unloaded}, so this plugin reads no inline-RBS annotation in this run. Use `rbs` #{minimum} or " \
+            "newer, or install the `rbs-inline` gem."
+        end
+      end
 
       def build_manifest_with_synthesizer(base)
         Rigor::Plugin::Manifest.new(

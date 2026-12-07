@@ -449,7 +449,7 @@ module Rigor
             def inexact_data_like(declaration, call)
               name = declaration.constant_name
               @notices << "`#{name} = #{call.receiver.name}.#{call.name}(…)` on line " \
-                          "#{declaration.node.location.start_line} names its members other than as literal symbols, so " \
+                          "#{declaration.node.location.start_line} does not name its members as literal symbols, so " \
                           "the built-in inline-RBS reader does not declare `#{name}`, and an annotation that names it " \
                           "fails the build of the class it stands in. Declare `#{name}` in an `.rbs` file."
               []

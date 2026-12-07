@@ -191,6 +191,30 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         "sig/widget.rbs" => "class Base\nend\n\nclass Widget < Base\n  def size: () -> Integer\nend\n"
       }
     end
+    let(:inexact_source) do
+      <<~RUBY
+        class Fields
+          FIELDS = %i[a b].freeze
+          Spread = Data.define(*FIELDS)
+          Named = Data.define("a", "b")
+          Bag = Struct.new(*FIELDS)
+          Tagged = Struct.new("Tagged")
+          Keyed = Struct.new(keyword_init: true)
+          Flagged = Struct.new(:a, keyword_init: FIELDS.empty?)
+          Pair = Struct.new("Pair", :a, keyword_init: false)
+          Mixed = Struct.new(:a, keyword_init: true, size: 1)
+
+          #: () -> Integer
+          def count = 2
+        end
+
+        Fields::Spread.new(1, 2)
+        Fields::Named.new(a: 1, b: 2)
+        Fields::Flagged.new(a: 1)
+        Fields.new.count.upcase
+        Fields::Pair.new(1, 2)
+      RUBY
+    end
 
     def rows(reader)
       result = run_plugin(source: source, files: stood_down, paths: ["demo.rb", *stood_down.keys],
@@ -213,10 +237,11 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
 
       expect(notices.keys).to contain_exactly("`@rbs inherits`", "`@rbs generic`", "`@rbs!`")
       expect(notices.values).to all(
-        include("so no other annotation in this file was read. Of the file it declares only its classes and " \
-                "modules that are not generic, a class only when its superclass is unwritten or named by a matching " \
-                "`@rbs inherits` tag, and its `Data.define` / `Struct.new` classes, with no member an annotation " \
-                "writes.",
+        include("so no other annotation in this file was read. Of the file it declares only its modules and classes " \
+                "that carry no `@rbs generic` tag, a class only when its superclass is unwritten or named by a " \
+                "matching `@rbs inherits` tag (whose type arguments it reads), and its `Data.define` / `Struct.new` " \
+                "classes whose members are all literal symbols, none inside one it leaves out, and with no member an " \
+                "annotation writes.",
                 "Unless that says otherwise, the file's other annotations are unaffected.")
       )
     end
@@ -264,36 +289,50 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
     end
 
     it "declares no `Data.define` / `Struct.new` whose members are not literal symbols, and says so" do
-      rows = builtin_rows(<<~RUBY)
-        class Fields
-          FIELDS = %i[a b].freeze
-          Spread = Data.define(*FIELDS)
-          Named = Data.define("a", "b")
-          Bag = Struct.new(*FIELDS)
-          Tagged = Struct.new("Tagged")
-          Keyed = Struct.new(keyword_init: true)
-          Flagged = Struct.new(:a, keyword_init: FIELDS.empty?)
-          Pair = Struct.new("Pair", :a, keyword_init: false)
-
-          #: () -> Integer
-          def count = 2
-        end
-
-        Fields::Spread.new(1, 2)
-        Fields::Named.new(a: 1, b: 2)
-        Fields::Flagged.new(a: 1)
-        Fields.new.count.upcase
-        Fields::Pair.new(1, 2)
-      RUBY
+      rows = builtin_rows(inexact_source)
 
       # `Pair` is declared: its class name and `keyword_init: false` are read, and `new` takes one argument.
-      expect(failures(rows)).to eq([["call.undefined-method", 18, "undefined method `upcase' for Integer"],
-                                    ["call.wrong-arity", 19,
+      expect(failures(rows)).to eq([["call.undefined-method", 19, "undefined method `upcase' for Integer"],
+                                    ["call.wrong-arity", 20,
                                      "wrong number of arguments to `new' on Fields::Pair (given 2, expected 0..1)"]])
       expect(rows.map { |_, _, message| message[/`(\w+) = \w+\.\w+\(…\)` on line (\d+)/] }.compact)
         .to eq(["`Spread = Data.define(…)` on line 3", "`Named = Data.define(…)` on line 4",
                 "`Bag = Struct.new(…)` on line 5", "`Tagged = Struct.new(…)` on line 6",
-                "`Keyed = Struct.new(…)` on line 7", "`Flagged = Struct.new(…)` on line 8"])
+                "`Keyed = Struct.new(…)` on line 7", "`Flagged = Struct.new(…)` on line 8",
+                "`Mixed = Struct.new(…)` on line 10"])
+    end
+  end
+
+  # Known limits of a reader that reads one file: a conflict with a declaration in `sig/` it cannot see. Each pins
+  # today's behaviour, and flips when the engine-side issue it names is fixed.
+  describe "known limits against `sig/`" do
+    def rows_with_sig(source, files)
+      result = run_plugin(source: source, files: files, paths: ["demo.rb", *files.keys.grep(/\.rb\z/)],
+                          signature_paths: ["sig"],
+                          plugin_entry: { "gem" => "rigor-rbs-inline", "config" => { "reader" => "builtin" } })
+      result.diagnostics.map { |d| [d.qualified_rule, d.line, d.message] }
+    end
+
+    it "known limit (#3812): a stood-down class with no `@rbs generic` tag conflicts with a generic `sig/` class" do
+      files = {
+        "foo.rb" => "class Foo\n  # @rbs!\n  #   def magic: () -> Integer\n  define_method(:magic) { 1 }\nend\n",
+        "sig/foo.rbs" => "class Foo[T]\n  def size: () -> Integer\nend\n"
+      }
+      rows = rows_with_sig("#: (Foo[Integer]) -> Integer\ndef unfoo(foo) = foo.size\n", files)
+
+      expect(rows).to include(["rbs.coverage.definition-build-failed", 1, start_with("1 RBS class definition(s) " \
+                                                                                     "failed to build: Foo.")])
+    end
+
+    it "known limit (#3811): a `sig/` constant of a declared name drops the file's annotations, with no diagnostic" do
+      files = {
+        "catalog.rb" => "class Catalog\n  Item = Data.define(:name)\n\n  #: () -> Integer\n  def size = 0\nend\n",
+        "sig/catalog.rbs" => "class Catalog\n  Item: untyped\nend\n"
+      }
+      rows = rows_with_sig("Catalog.new.size.upcase\n", files)
+
+      # The annotation `() -> Integer` is lost with the buffer: `size` is read off its body.
+      expect(rows).to eq([["call.undefined-method", 1, "undefined method `upcase' for 0"]])
     end
   end
 
@@ -458,6 +497,26 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
 
       expect(text_of(outcome)).to include("attr_reader x(): untyped")
       expect(notices_of(outcome)).to contain_exactly(include("uses `@rbs inherits`"))
+    end
+
+    it "declares no `Data.define` of a stood-down file that is inexact or nested in a class it leaves out" do
+      outcome = synthesize(<<~RUBY)
+        # @rbs!
+        #   type t = Integer
+        class Outer < Base
+          Item = Data.define(:a)
+        end
+
+        class Plain
+          Inner = Data.define(*X)
+
+          # @rbs generic T
+          module G; end
+        end
+      RUBY
+
+      expect(text_of(outcome).strip).to eq("class Plain\nend")
+      expect(notices_of(outcome)).to contain_exactly(include("uses `@rbs!`", "none inside one it leaves out"))
     end
 
     it "fails a file closed on a declaration it has no rule for (ADR-32 WD6)" do

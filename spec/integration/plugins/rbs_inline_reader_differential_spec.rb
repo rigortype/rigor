@@ -82,8 +82,8 @@ module InlineReaderDifferential
       # cannot parse, so it has no row here; `rbs_inline_builtin_reader_spec.rb` covers it.)
       class: :builtin_notice,
       notices: [
-        /`Spread = Data\.define\(…\)` on line 5 names its members other than as literal symbols/,
-        /`Named = Data\.define\(…\)` on line 6 names its members other than as literal symbols/
+        /`Spread = Data\.define\(…\)` on line 5 does not name its members as literal symbols/,
+        /`Named = Data\.define\(…\)` on line 6 does not name its members as literal symbols/
       ],
       expected: [
         ["", "class", "Fields", "", "public", []],

@@ -65,15 +65,20 @@ the class that names it (review round 1):
   state the superclass the code already names.
 - A generic class or module (`@rbs generic`) is left out with what it nests. Declared without type parameters it
   conflicts with an `.rbs` `class Box[T]` (`GenericParameterMismatchError`); reading the tag's parameters would be
-  more gem-only grammar. An annotation naming it still fails its class, as before.
+  more gem-only grammar. An annotation naming it still fails its class, as before. This holds only when the
+  source carries the tag: a stood-down class with no `@rbs generic` tag that `sig/` declares generic is declared
+  without type parameters and still conflicts, failing that class and every class naming `Foo[…]` (engine side,
+  [#3812](https://github.com/rigortype/rigor/issues/3812); the same conflict already met an ordinary annotated
+  non-generic class). The review ruled to keep the skeleton and document it; a `known limit (#3812)` example pins it.
 - A `Data.define` / `Struct.new` is declared only when every member argument is a literal symbol (for a
   `Struct`, after an optional class-name `String` and before an optional literal `keyword_init:`). The gem
   declares `Data.define(*FIELDS)` / `Data.define("a")` with a `new` that takes no argument, and
   `Struct.new(*FIELDS)` / `Struct.new("Name")` as a `Struct[]` that drops its whole file; the built-in reader
   declares neither and says so.
 - Not handled: a `.rbs` file that declares the name as a constant (`Item: untyped`) conflicts with the declared
-  class, and the engine drops the virtual buffer silently. The per-file reader cannot see `sig/`; surfacing the
-  dropped buffer is an engine change, routed separately.
+  class, and the engine drops the file's whole virtual buffer, every annotation in it lost, with no diagnostic
+  (only a line on stderr). The per-file reader cannot see `sig/`; surfacing the dropped buffer is
+  [#3811](https://github.com/rigortype/rigor/issues/3811). A `known limit (#3811)` example pins it.
 
 A name declared only inside an `@rbs!` block (herb's `interface _Compiler` in `lib/herb/dev.rb`) is still
 undeclared, and a class naming it still fails: reading `@rbs!` is the gem's grammar, which ADR-141 WD5 leaves to

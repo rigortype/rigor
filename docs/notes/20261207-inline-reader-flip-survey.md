@@ -140,6 +140,9 @@ because it synthesizes `Item`. Candidate fixes, for the coordinator: declare an 
 `< Struct[untyped]`) for a dropped constant, which is true if less precise, or let the missing-type stubbing cover
 virtual buffers. Neither is attempted here. Superseded by [#3810](https://github.com/rigortype/rigor/pull/3810):
 the built-in reader declares the class the gem synthesizes (`DataLike`), and a member-less skeleton of a stood-down file.
+An inexact `Data.define` / `Struct.new` (`Data.define(*FIELDS)`), a generic or untagged-superclass class of a
+stood-down file, and a name declared only inside `@rbs!` are still undeclared, and still fail the class that names
+them.
 
 ## Not measured
 

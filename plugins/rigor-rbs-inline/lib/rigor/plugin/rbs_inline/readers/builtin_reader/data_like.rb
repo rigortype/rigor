@@ -63,6 +63,7 @@ module Rigor
                 members.pop if members.last.is_a?(::Prism::KeywordHashNode) && literal_keyword_init?(members.last)
                 return false if members.empty?
               end
+              # `SymbolNode#value` is nil only where Prism could not read the symbol; kept for {#attributes}' sake.
               members.all? { |arg| arg.is_a?(::Prism::SymbolNode) && !arg.value.nil? }
             end
 

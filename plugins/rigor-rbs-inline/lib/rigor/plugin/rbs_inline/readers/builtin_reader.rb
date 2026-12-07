@@ -116,11 +116,13 @@ module Rigor
             return nil if comment.nil?
 
             "the file uses `#{comment.location.slice.strip[/@rbs!?\s*\w*/]}` (line #{comment.location.start_line}), " \
-              "which the built-in inline-RBS reader does not read; a type parameter, superclass or declaration it leaves " \
-              "out would fail or misstate the whole class, so no other annotation in this file was read. Of the file it " \
-              "declares only its classes and modules that are not generic, a class only when its superclass is " \
-              "unwritten or named by a matching `@rbs inherits` tag, and its `Data.define` / `Struct.new` classes, " \
-              "with no member an annotation writes. Set `reader: rbs-inline` in the rbs-inline plugin's config to honour them."
+              "which the built-in inline-RBS reader does not read in full; a type parameter, superclass or declaration " \
+              "it leaves out would fail or misstate the whole class, so no other annotation in this file was read. Of " \
+              "the file it declares only its modules and classes that carry no `@rbs generic` tag, a class only when " \
+              "its superclass is unwritten or named by a matching `@rbs inherits` tag (whose type arguments it reads), " \
+              "and its `Data.define` / `Struct.new` classes whose members are all literal symbols, none inside one it " \
+              "leaves out, and with no member an annotation writes. Set `reader: rbs-inline` in the rbs-inline " \
+              "plugin's config to honour them."
           end
 
           # ADR-32 WD12 / ADR-141 WD5 — one notice per upstream annotation diagnostic. An RDoc directive (`#:nodoc:`) is

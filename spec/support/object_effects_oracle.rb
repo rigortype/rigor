@@ -55,6 +55,11 @@ module ObjectEffectsOracle
       "empty" => -> { [].each },
       "held" => -> { HELD.dup.each }
     },
+    "Enumerator::Lazy" => {
+      "populated" => -> { [[1], [2]].lazy },
+      "empty" => -> { [].lazy },
+      "chained" => -> { [[1], [2]].lazy.map { it } }
+    },
     "Integer" => { "three" => -> { 3 }, "zero" => -> { 0 } },
     "Range" => { "populated" => -> { 1..3 }, "empty" => -> { 1...1 } },
     "IO" => { "file" => -> { File.open(__FILE__) } }

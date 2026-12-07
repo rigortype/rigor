@@ -35,13 +35,16 @@ module Rigor
     # therefore covers ONLY the core-and-stdlib surface where immediate invocation is part of the documented
     # contract:
     #
-    # - `Array`, `Hash`, `Range`, `Set`, `Enumerator`, `Enumerator::Lazy` iteration methods (`each`, `map`,
+    # - `Array`, `Hash`, `Range`, `Set`, `Enumerator` iteration methods (`each`, `map`,
     #   `select`, `reject`, `flat_map`, `find`/`detect`, `any?`, `all?`, `none?`, `one?`, `count`,
     #   `inject`/`reduce`, `each_with_index`, `each_with_object`, `min_by`, `max_by`, `sort_by`, `partition`,
     #   `group_by`, `sum`, `take_while`, `drop_while`, `zip`, `collect`, `collect_concat`, `filter`, `filter_map`).
     #   The {DEFERRED_ENUMERATOR_METHODS} (`chunk`, `chunk_while`, `slice_when`, `slice_before`, `slice_after`) are
     #   not: each answers an Enumerator that holds the block and runs it once consumed (#1311). Nor is `tally`,
     #   which takes no block.
+    # - `Enumerator::Lazy`'s eager methods only ({LAZY_NON_ESCAPING}: `each`, `find`, `inject`, `each_with_index`,
+    #   `zip`, ...). Its chaining methods (`map`, `select`, `filter_map`, `take_while`, ...) keep the block in the
+    #   lazy enumerator they answer and run it when that is forced, so they classify `:unknown` (#3752).
     # - `Hash`-only iteration: `each_pair`, `each_key`, `each_value`, `transform_keys`, `transform_values`.
     # - `Integer#times`, `Integer#upto`, `Integer#downto`, `Range#each`, `Range#step`.
     # - `IO` / `File` / `StringIO` line iteration (`each`, `each_line`, `each_byte`, `each_char`,
@@ -240,6 +243,8 @@ module Rigor
 
       ENUMERABLE_NON_ESCAPING = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:enumerable_non_escaping))
 
+      LAZY_NON_ESCAPING = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:lazy_non_escaping))
+
       ARRAY_EXTRA = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:array_non_escaping))
       HASH_EXTRA = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:hash_non_escaping))
       RANGE_EXTRA = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:range_non_escaping))
@@ -269,6 +274,8 @@ module Rigor
       # classifies `:unknown`. `spec/rigor/inference/closure_escape_analyzer_spec.rb` holds them out of every entry.
       DEFERRED_ENUMERATOR_METHODS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_list(:deferred_enumerators))
 
+      # A key speaks for instances of core subclasses too (a lazy enumerator is an `Enumerator`);
+      # spec/rigor/inference/closure_escape_timing_oracle_spec.rb checks every answer against the interpreter.
       NON_ESCAPING = {
         "Array" => (ENUMERABLE_NON_ESCAPING + ARRAY_EXTRA).freeze,
         "Hash" => (ENUMERABLE_NON_ESCAPING + HASH_EXTRA).freeze,
@@ -276,7 +283,7 @@ module Rigor
         "Set" => ENUMERABLE_NON_ESCAPING,
         "Integer" => INTEGER_EXTRA,
         "Enumerator" => ENUMERABLE_NON_ESCAPING,
-        "Enumerator::Lazy" => ENUMERABLE_NON_ESCAPING,
+        "Enumerator::Lazy" => LAZY_NON_ESCAPING,
         "IO" => (ENUMERABLE_NON_ESCAPING | IO_ITERATION | IO_SINGLETON_ITERATION).freeze,
         "File" => (ENUMERABLE_NON_ESCAPING | IO_ITERATION | IO_SINGLETON_ITERATION).freeze,
         "StringIO" => (ENUMERABLE_NON_ESCAPING | IO_ITERATION).freeze

@@ -76,6 +76,14 @@ RSpec.describe "the object-effects table against the interpreter (ADR-135 WD4)" 
     it "names only samples the oracle draws for a row it samples itself" do
       expect(every_row.select { |row| row.values("samples").include?("oracle") } - sampled).to eq([])
     end
+
+    # Through its ancestry a method Enumerator::Lazy redefines would read the eager row it replaces (#3752), so every
+    # method it defines itself has its own row, and no row names one it does not define.
+    it "rows every method Enumerator::Lazy defines itself, and no other" do
+      rowed = table.rows.fetch(:instance).fetch("Enumerator::Lazy").keys.map(&:to_sym)
+      own = Enumerator::Lazy.public_instance_methods(false)
+      expect([own - rowed, rowed - own]).to eq([[], []])
+    end
   end
 
   describe "the oracles" do

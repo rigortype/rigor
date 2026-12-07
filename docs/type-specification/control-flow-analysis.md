@@ -509,6 +509,10 @@ Block and higher-order method calls SHOULD be modeled through call-timing and mu
 - deferred or escaping block storage;
 - unknown block behavior.
 
+A block given to a chaining method of `Enumerator::Lazy` (`map`, `collect`, `flat_map`, `collect_concat`, `select`, `filter`, `find_all`, `reject`, `filter_map`, `take_while`, `drop_while`) is *deferred*: the lazy enumerator the call answers keeps it and runs it when that enumerator is forced, so it MUST NOT be read as having run when the call returns ([#3752](https://github.com/rigortype/rigor/issues/3752)). The eager methods of a lazy enumerator (`each`, `find`, `inject`, `count`, `each_with_index`, `zip`, …) run the block inside the call and are immediate.
+
+Every `(class, method)` the analysis reads as an immediate, non-escaping invocation MUST survive the CRuby timing oracle ([ADR-138](../adr/138-run-points-and-deferred-entry.md) G3): called under the interpreter, the block MUST NOT run after the call returns, and the call's result and receiver MUST NOT still reach it. One deviation is stated: a value typed as a plain `Enumerator` that is in fact a lazy enumerator (`lazy.each_slice(2)`) reads its chaining methods as immediate ([#3800](https://github.com/rigortype/rigor/issues/3800)).
+
 Known Ruby methods such as `tap`, `then`, `yield_self`, and `each_with_object` SHOULD eventually receive summaries for block timing, return behavior, and receiver or argument mutation. Without such a summary, Rigor MAY be conservative for object-content facts, but it SHOULD still preserve unrelated local-binding facts.
 
 The first summary shipped is the return-type one for **immediate, exactly-once** yielders: `Kernel#tap`, `Kernel#then`, and `Kernel#yield_self` call their block once, before returning, on every path ([#1095](https://github.com/rigortype/rigor/issues/1095)). When such a call carries a literal block whose normal completion is unreachable, the callee's own result is unreachable too, and the call's type MUST be the union of its `break` arms alone, or `bot` when there are none:

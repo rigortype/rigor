@@ -51,12 +51,12 @@ open_issues:
   3351: "Known limitation: the non-empty-array fact can be stale after a mutation through an unlinked alias"
   3630: "Unique-borrow floor: two call results, a callee default alias and a constant holder keep the argument precise"
   3646: "MUT floor (ADR-135 option 1b): key-set folds stay after a callee adds or removes a hash key"
-  3752: Enumerator::Lazy map/select blocks are treated as non-escaping
   3755: "Implicit argument conversions (*o, **o, &o, \"#{o}\") run project code the mutation floor misses"
   3759: A proc/lambda body reads a captured local at creation time, ignoring later reassignments
   3779: Make the run-point predicate total and conversion-aware; one deferred-body entry rule
   3789: Route control-flow edges from whole source scopes, not name lists (ADR-139)
   3794: A global written in a block reads stale or Dynamic depending on unrelated project code
+  3800: Type a lazy receiver's enumerator-returning calls as Enumerator::Lazy
 
 # Rules a `withheld(rule)` row may name: the floor that gave up the precise fact.
 withheld_rules:
@@ -67,7 +67,9 @@ withheld_rules:
   opaque-floor: >-
     A variable handed to code the engine cannot read (a computed send, instance_eval or instance_exec, a yield, a
     block-passed Symbol) takes the gradual floor of what it held (Inference::OpaqueMutation).
-  escaping-closure-floor: ADR-56. A capture a closure called later may mutate floors to its bare or gradual nominal.
+  escaping-closure-floor: >-
+    ADR-56. A capture a closure called later may mutate floors to its bare or gradual nominal, and one it may rebind
+    reads as Dynamic[top] in the frame (StatementEvaluator#escaping_closure_captures).
   callee-write-census: >-
     ADR-57. An argument a resolved callee may write floors at the call (the callee write census and the statement
     floor).

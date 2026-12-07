@@ -75,6 +75,22 @@ RSpec.describe Rigor::Inference::ClosureEscapeAnalyzer do
         end
       end
 
+      # A lazy enumerator's chaining methods keep the block in the enumerator they answer and run it when that is
+      # forced (#3752). Spelled out rather than read back from the catalogue's own constant.
+      it "leaves the chaining methods of Enumerator::Lazy unknown" do
+        lazy = Rigor::Type::Combinator.nominal_of("Enumerator::Lazy")
+        %i[map collect flat_map collect_concat select filter find_all reject filter_map take_while
+           drop_while].each { |m| expect(classify(lazy, m)).to eq(:unknown), "expected Enumerator::Lazy##{m}" }
+      end
+
+      it "recognises the eager methods of Enumerator::Lazy, which run the block in the call" do
+        lazy = Rigor::Type::Combinator.nominal_of("Enumerator::Lazy")
+        %i[each reverse_each find detect find_index any? all? none? one? count sum inject reduce each_with_index
+           each_with_object min_by max_by sort_by minmax_by partition group_by zip tap then yield_self].each do |m|
+          expect(classify(lazy, m)).to eq(:non_escaping), "expected Enumerator::Lazy##{m}"
+        end
+      end
+
       # `tally` takes no block, so the catalogue rows none for it (135-S2, #3719): one given to it reads as unknown.
       it "leaves tally unknown" do
         expect(classify(array_nominal, :tally)).to eq(:unknown)

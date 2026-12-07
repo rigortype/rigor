@@ -24,6 +24,18 @@ module Rigor
           ENABLED_MAGIC_COMMENT = /\A# rbs_inline: enabled\R?\z/
           DISABLED_MAGIC_COMMENT = /\A# rbs_inline: disabled\R?\z/
 
+          # The presence gate: a file none of whose comments matches this is not parsed, because nothing below can act
+          # on it. Each source of a declaration, notice or diagnostic starts at a comment of one of these shapes:
+          # - `RBS::InlineParser` (rbs 4.1.0 and 4.2.0, `RBS::AST::Ruby::CommentBlock`): a leading annotation is a
+          #   comment starting `#:` or whose text after a one- or two-byte `#`/`# ` prefix starts `@rbs`
+          #   (`#leading_annotation?`), and a trailing one starts `#:` or `#[` (`#trailing_annotation`). Every
+          #   diagnostic that is not {STRUCTURAL_DIAGNOSTICS} comes from one of them.
+          # - {Converter} and {DataLike} read `#:` comments, {ExtrbsLines} `#` + any spacing + `@extrbs`, and
+          #   {STAND_DOWN_GRAMMAR} `#` + any spacing + `@rbs`.
+          # It allows any spacing after `#` before each, so it is wider than every reader. Narrow it only with the
+          # parser's own triggers: a file it wrongly skips loses its annotations and notices without a word.
+          ANNOTATION_CANDIDATE = /\A#\s*(?::|\[|@(?:rbs|extrbs))/
+
           # WD3 guard 5 — a type parameter (`@rbs generic`) or an embedded declaration (`@rbs!`) the built-in parser
           # does not read leaves a name some member uses undeclared, and that fails the build of the whole class. So
           # does a superclass (`@rbs inherits Array[String]`): without its type arguments `class Names < Array` does
@@ -85,6 +97,9 @@ module Rigor
             texts = comments.map { |comment| comment.location.slice }
             return nil if texts.any?(DISABLED_MAGIC_COMMENT)
             return nil if @require_magic_comment && texts.none?(ENABLED_MAGIC_COMMENT)
+            # ADR-93 WD1's presence gate, before the parse: a file opted in by the magic comment is read whatever
+            # its comments say.
+            return nil unless @require_magic_comment || texts.any?(ANNOTATION_CANDIDATE)
 
             stand_down = stand_down_notice(comments)
             return skeleton(source_file_path, source, prism, stand_down) if stand_down

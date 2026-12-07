@@ -560,6 +560,37 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
 
       expect(text_of(outcome)).to include("def value: (?) -> untyped")
     end
+
+    # The gate before the parse (`BuiltinReader::ANNOTATION_CANDIDATE`): it costs an annotation-free file the parse
+    # and nothing else. Each source below is one spelling the parser or a Rigor-side reader acts on, and contributes;
+    # narrowing the gate past any of them turns its outcome to nil.
+    describe "before the parse" do
+      gate = Rigor::Plugin::RbsInline::Readers::BuiltinReader
+
+      {
+        "a leading `#:`" => "class A\n  #: () -> Integer\n  def a = 1\nend\n",
+        "`# @rbs`" => "class A\n  # @rbs return: Integer\n  def a = 1\nend\n",
+        "`@rbs` with no space after `#`" => "class A\n  \#@rbs return: Integer\n  def a = 1\nend\n",
+        "a trailing `#:`" => "class A\n  LIMIT = compute #: Integer\nend\n",
+        "a trailing `#[` that does not parse" => "class A\n  LIMIT = compute #[\nend\n",
+        "`#   @rbs!`, which stands the file down" => "class A\n  #   @rbs! def b: () -> void\n  def a = 1\nend\n",
+        "`# @extrbs`" => "class A\n  # @extrbs return: positive-int\n  def a = 1\nend\n"
+      }.each do |spelling, source|
+        it "reads a file whose only annotation is #{spelling}, as it would without the gate" do
+          gated = synthesize(source)
+          stub_const("#{gate}::ANNOTATION_CANDIDATE", /(?:)/)
+
+          expect(gated).not_to be_nil
+          expect(gated).to eq(synthesize(source))
+        end
+      end
+
+      it "does not parse a file none of whose comments can be an annotation" do
+        expect(RBS::InlineParser).not_to receive(:parse)
+
+        expect(synthesize("# A plain comment.\n# @param x [Integer]\nclass A\n  def a(x) = x # rubric: none\nend\n")).to be_nil
+      end
+    end
   end
 
   describe "provenance (ADR-141 WD4)" do

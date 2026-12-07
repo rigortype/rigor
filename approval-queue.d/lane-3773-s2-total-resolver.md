@@ -47,15 +47,16 @@ items. Each is recorded here because it reads the amendment more narrowly or mor
 - **D7, row L1 and visibility.** Count an RBS method of `NilClass` whatever its visibility, or only when it is not
   private. A private `Kernel` function (`select`, `format`, `open`) raises `NoMethodError` on an explicit
   receiver, which is L1's proof. A source definer counts at any visibility: reading it would only drop more doubt.
-- **D9, a destructure's cause.** A per-slot cause needs the binder (S6). Until then a destructure records one
-  cause for every slot: the right-hand side's, or for a literal array the weakest among its doubtful elements, so
-  a derived element does not make `rigor sig-gen` add a `nil`.
+- **D9, a destructure's cause.** One cause for every slot, or each slot its own. Review round 1 showed that the
+  weakest cause across a literal's slots dropped a lookup slot's `nil` from `rigor sig-gen`
+  (`a, b = map[k], map[k].to_s`), so a literal records each slot's element's cause, at the offsets the binder
+  reads; a non-literal right-hand side's one cause stands for every slot.
 
 ## Decision
 
 All six as the plan wrote them: L2 for `if`, `unless` and a ternary only; rule O1 for a write read as a part of a
 derived form; arm K failing closed; no sixth launder row; L1 counting an RBS method only when it is not private;
-one weakest cause per destructure. Each declines a verdict where the text is unclear, except D4 and D7, which drop
+a per-slot cause for a literal destructure. Each declines a verdict where the text is unclear, except D4 and D7, which drop
 a doubt only with the proof the row states. The coordinator accepted the 47 matrix cells that go from proof to
 over-declined until S8, the three lost reports of D6 and the seven fixture folds beside them, as the recall cost
 of failing closed.
@@ -68,4 +69,4 @@ of failing closed.
 - D5: `OptimisticOrigin.resolve_class_body`; S11 decides the constant store the body's value reaches.
 - D6: S8's miss agreement restores the three reports; a launder row would restore them earlier.
 - D7: `OptimisticOrigin.nil_answers?`.
-- D9: S6's binder records a per-slot cause.
+- D9: `OptimisticOrigin.destructuring_cause`; S6's binder takes over the per-slot cause.

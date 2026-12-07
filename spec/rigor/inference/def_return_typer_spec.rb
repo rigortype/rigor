@@ -269,6 +269,13 @@ RSpec.describe Rigor::Inference::DefReturnTyper do
       expect(signature_return("def m\n  x = ARGV.first\n  x\nend\n")).to eq("String?")
     end
 
+    # Review round 1 of #3817 (finding 2): a literal destructure marks each slot with its own element's cause.
+    it "keeps a lookup slot's nil and adds none to a derived slot of the same literal destructure" do
+      expect(signature_return("def m\n  a, b = ARGV.first, ARGV.first.to_s\n  a\nend\n")).to eq("String?")
+      expect(signature_return("def m\n  a, b = ARGV.first, ARGV.first.to_s\n  b\nend\n")).to eq("String")
+      expect(signature_return("def m\n  a, b = ARGV.first, [ARGV.first, 1].size\n  a\nend\n")).to eq("String?")
+    end
+
     {
       "a conditional's arm" => ["def m(c)\n  x = c ? ARGV.first : \"d\"\n  x\nend\n", "\"d\" | String"],
       "a tuple" => ["def m\n  pair = [ARGV.first, 1]\n  pair\nend\n", "[String, 1]"],

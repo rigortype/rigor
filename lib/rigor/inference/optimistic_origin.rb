@@ -180,26 +180,40 @@ module Rigor
 
       # A call: the precise rules first (an attribute write, `&.`, a nil-collapsing predicate), then the default arm
       # over its receiver (launder row L1), each argument and its block (docs/internal-spec/inference-engine.md
-      # § "The launder table").
+      # § "The launder table"). Each part is resolved once: a nil-collapsing predicate's answer is its operand's
+      # whole doubt (it takes no argument and no block), and a `&.` receiver that holds none has none for row L1
+      # to drop either, since {.resolve} answers whenever {.operand} does.
+      #
+      # `recv.nil?` / `!recv` / `recv == nil` is a statement about `recv`, so it is exactly as optimistic as `recv`.
+      # `recv&.m` is `nil` exactly when `recv` is (or when `m` answers `nil`), so it is as optimistic as `recv`.
+      # Only the call carrying the `&.` is so: Ruby skips that one call and no more, so `recv&.m.n` sends `n` to the
+      # `nil` and raises (or answers `NilClass#n`), which is row L1's question, not this one's.
       def resolve_call(node, scope)
-        precise = resolve_attribute_write(node, scope) || resolve_through_safe_navigation(node, scope) ||
-                  resolve_through_predicate(node, scope)
+        precise = resolve_attribute_write(node, scope)
         return precise if precise
 
-        cause = receiver_doubt(node, scope)
+        predicate = nil_question_operand(node, scope)
+        return resolve(predicate, scope) if predicate
+
+        if node.safe_navigation?
+          cause = resolve(node.receiver, scope)
+          return cause if cause
+        else
+          cause = receiver_doubt(node, scope)
+        end
         node.arguments&.arguments&.each { |argument| cause ||= operand(argument, scope) }
         cause ||= resolve(node.block, scope) if node.block
         derived(cause)
       end
 
       # Launder row L1: a plain call on a receiver whose miss is `nil` raises `NoMethodError` unless `nil` answers
-      # the method, so the call's value exists on a hit only and its own type is the proof. `&.` and a receiver
-      # whose recorded miss is not `nil` (`h[k].to_s`, a mark that recorded no answer) pass the doubt on.
+      # the method, so the call's value exists on a hit only and its own type is the proof. A receiver whose
+      # recorded miss is not `nil` (`h[k].to_s`, a mark that recorded no answer) passes the doubt on.
       def receiver_doubt(node, scope)
         receiver = node.receiver
         cause = operand(receiver, scope)
         return nil if cause.nil?
-        return nil if !node.safe_navigation? && miss_answer(receiver, scope).nil? && !nil_answers?(node.name, scope)
+        return nil if miss_answer(receiver, scope).nil? && !nil_answers?(node.name, scope, node)
 
         cause
       end
@@ -345,7 +359,7 @@ module Rigor
         case inner
         when Prism::IndexOrWriteNode, Prism::CallOrWriteNode then nil
         when Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode
-          return resolve(node, scope) if nil_answers?(inner.binary_operator, scope)
+          return resolve(node, scope) if nil_answers?(inner.binary_operator, scope, inner)
         else return resolve(node, scope)
         end
 
@@ -354,25 +368,42 @@ module Rigor
         derived(cause)
       end
 
-      # Whether `nil` answers `name` called with an explicit receiver, so a miss does not raise: a method `NilClass`
-      # declares that is not private (a private `Kernel` function such as `select` raises on an explicit receiver),
-      # a source definer on `NilClass` or one of its ancestors, a `method_missing` on one, or no RBS environment.
-      def nil_answers?(name, scope)
+      # Whether `nil` answers `name` called with an explicit receiver at `node`, so a miss does not raise: a method
+      # `NilClass` declares that is not private (a private `Kernel` function such as `select` raises on an explicit
+      # receiver), a source definer on `NilClass` or one of its ancestors, a `method_missing` on one, a refinement in
+      # effect that may give `nil` the method, or no RBS environment. Each unknown answers yes, which keeps the doubt.
+      def nil_answers?(name, scope, node)
         definition = Rigor::Reflection.instance_definition("NilClass", scope: scope)
         return true if definition.nil?
 
         declared = definition.methods[name]
         return true if declared && declared.accessibility != :private
 
-        source_nil_definer?(name, scope) || source_nil_definer?(:method_missing, scope)
+        source_nil_definer?(name, scope) || source_nil_definer?(:method_missing, scope) ||
+          nil_refined?(name, scope, node)
+      end
+
+      # ADR-121 WD7, the question `call.possible-nil-receiver` asks through
+      # `ReceiverPredicates.refined_method_in_effect?`, read off the scope's in-effect list (the resolver has no
+      # lexical sites): a refinement of `NilClass` or an ancestor that defines `name`, an unknown activation, or a
+      # module whose refinements Rigor cannot read, in effect at `node`.
+      def nil_refined?(name, scope, node)
+        list = scope.in_effect_refinements(node)
+        return false if list.empty?
+        return true if list.include?(InEffectRefinements::UNKNOWN) || InEffectRefinements.opaque_in?(scope, list)
+
+        modules = InEffectRefinements.refining_modules(scope, "NilClass", name, :instance)
+        !modules.nil? && modules.intersect?(list)
       end
 
       NIL_ANCESTORS = %w[NilClass Object Kernel BasicObject].freeze
       private_constant :NIL_ANCESTORS
 
-      # A source `def`, a discovered method, a `pre_eval:` patch or an `Object` mixin that gives `nil` the method.
-      # Each reader files its own dependency edge (ADR-46). `NilClass`'s chain alone misses `Kernel` and
-      # `BasicObject`, hence the four owners.
+      # A source `def` (`def nil.x` included, which the indexer files on `NilClass`), a discovered method, a
+      # `pre_eval:` patch or an `Object` mixin that may give `nil` the method. A mixin whose surface Rigor cannot read
+      # may (the `opaque` answer `call.undefined-method` skips counts here); a private or `module_function` one does
+      # not, on an explicit receiver. Each reader files its own dependency edge (ADR-46). `NilClass`'s chain alone
+      # misses `Kernel` and `BasicObject`, hence the four owners.
       def source_nil_definer?(name, scope)
         # Loaded on first use: `rigor check` has it already, but `rigor sig-gen` and `rigor coverage` load no check
         # rule, and requiring it when this leaf file loads would make the file depend on the analysis layer.
@@ -386,8 +417,11 @@ module Rigor
           Rigor::Analysis::CheckRules::ReceiverPredicates.project_patched_through_ancestors?(
             scope, "NilClass", name, :instance
           ) ||
-          Rigor::Inference::ObjectMixins.may_define?(scope, name, receiver: :explicit)
+          !ObjectMixins.answer(scope, name, skip: NIL_MIXIN_SKIP).nil?
       end
+
+      NIL_MIXIN_SKIP = %i[private_rbs singleton_function].freeze
+      private_constant :NIL_MIXIN_SKIP
 
       # The write forms in value position: the plain and multiple writes whose value is the
       # right-hand side, and the `||=` / `&&=` spellings whose old binding participates.
@@ -497,23 +531,6 @@ module Rigor
         end
       end
 
-      # `recv&.m` is `nil` exactly when `recv` is (or when `m` answers `nil`), so it restates `recv`'s presence
-      # and is as optimistic as `recv`. Only the call carrying the `&.` is derived: Ruby skips that one call and
-      # no more, so `recv&.m.n` sends `n` to the `nil` and raises (or answers `NilClass#n`), and neither it nor
-      # a plain read `recv.m` produces the `nil` a miss would — their own nil-freeness rests on the method's
-      # answer. A nil-collapsing predicate over the call (`recv&.m.nil?`) still resolves, through
-      # {.resolve_through_predicate} and back here.
-      def resolve_through_safe_navigation(node, scope)
-        resolve(node.receiver, scope) if node.safe_navigation?
-      end
-
-      # `recv.nil?` / `!recv` / `recv == nil` — the fold is a statement about `recv`, so it is exactly as
-      # optimistic as `recv` is.
-      def resolve_through_predicate(node, scope)
-        operand = nil_question_operand(node, scope)
-        operand && resolve(operand, scope)
-      end
-
       # The operand a nil-collapsing predicate restates the nil-ness of, or nil when `node` is not one. A block
       # or any argument means `nil?` / `!` is not the unary predicate it looks like (`x.!(y)` is a user-defined
       # operator). A comparison needs exactly one positional argument and exactly one `nil` literal side, and
@@ -618,25 +635,61 @@ module Rigor
         marks.any? { |mark| mark != false } ? marks : false
       end
 
-      # The `[miss, cause]` every slot a destructure marks records ({.destructuring_miss}, {.destructuring_cause});
-      # `marks` is {.destructuring_marks}'s answer, and when it marks nothing neither is read.
+      # The `[miss, cause]` the slots of the multiple write `node` mark record ({.destructuring_miss},
+      # {.destructuring_cause}); `marks` is {.destructuring_marks}'s answer, and when it marks nothing neither is read.
       def destructuring_slot_mark(node, marks, scope)
         return [nil, IMPLICITLY_RETURNS_NIL] if marks == false
 
-        [destructuring_miss(node, scope), destructuring_cause(node, scope)]
+        [destructuring_miss(node.value, scope), destructuring_cause(node, node.value, scope)]
       end
+
+      # The cause the binder records for the marked name `name`: `cause` itself, or from a {.destructuring_cause}
+      # map, the name's own, else the lookup's (a name marked for the binder's own short-array bet).
+      def slot_cause(cause, name) = cause.is_a?(Hash) ? cause.fetch(name, IMPLICITLY_RETURNS_NIL) : cause
 
       # A right-hand side whose elements are the slots' values one for one: a literal array with no splat.
       def literal_destructure?(node) = node.is_a?(Prism::ArrayNode) && node.elements.none?(Prism::SplatNode)
 
-      # The one cause every slot {.destructuring_marks} marks records (a per-slot cause needs the binder: #3773 S6).
-      # A non-literal right-hand side records its own; a literal records the weakest among its marked elements,
-      # since the slots it marks are not told apart.
-      def destructuring_cause(node, scope)
-        return resolve(node, scope) || IMPLICITLY_RETURNS_NIL unless literal_destructure?(node)
+      # The cause the slots of `target` (a multiple write or a nested target) record for `value`. A non-literal
+      # right-hand side is one value every slot shares, so its own cause stands for all of them. A literal's slots
+      # each take their own element's: `{ name => cause }`, by the offsets the binder reads (`lefts` from the front,
+      # `rights` from the back, a nested target through its own element), so `a, b = h[k], h[k].to_s` keeps the
+      # lookup's cause on `a` and a derived one on `b`. Only a marked element's slot is listed: a name the binder
+      # marks for its own bet (a short array) takes the lookup's ({MultiTargetBinder.apply_bindings}).
+      def destructuring_cause(target, value, scope)
+        return resolve(value, scope) || IMPLICITLY_RETURNS_NIL unless literal_destructure?(value)
 
-        causes = node.elements.filter_map { |element| resolve(element, scope) && destructuring_cause(element, scope) }
-        causes.min_by { |cause| CAUSE_RANK.fetch(cause) } || IMPLICITLY_RETURNS_NIL
+        causes = {}
+        slot_elements(target, value.elements).each do |slot, element|
+          if slot.is_a?(Prism::MultiTargetNode)
+            nested = destructuring_cause(slot, element, scope)
+            nested.is_a?(Hash) ? causes.merge!(nested) : slot_names(slot).each { |name| causes[name] = nested }
+          elsif (name = slot_name(slot)) && (cause = resolve(element, scope))
+            causes[name] = cause
+          end
+        end
+        causes
+      end
+
+      # Each fixed slot of `target` with the element it binds, at `MultiTargetBinder`'s `slot_offsets`: the `rights`
+      # after a rest start no earlier than the `lefts` end. A slot past the literal's end binds an exact `nil` that
+      # no mark qualifies, so it is left out.
+      def slot_elements(target, elements)
+        lefts = target.lefts
+        back_start = [elements.size - target.rights.size, lefts.size].max
+        pairs = lefts.each_with_index.map { |slot, i| [slot, elements[i]] }
+        pairs.concat(target.rights.each_with_index.map { |slot, i| [slot, elements[back_start + i]] })
+        pairs.select { |_, element| element }
+      end
+
+      def slot_name(slot)
+        slot.name if slot.is_a?(Prism::LocalVariableTargetNode) || slot.is_a?(Prism::InstanceVariableTargetNode)
+      end
+
+      def slot_names(target)
+        (target.lefts + target.rights).flat_map do |slot|
+          slot.is_a?(Prism::MultiTargetNode) ? slot_names(slot) : [slot_name(slot)].compact
+        end
       end
 
       # Issue #1302 — the miss answer every slot {.destructuring_marks} marks records: `nil` when each marked

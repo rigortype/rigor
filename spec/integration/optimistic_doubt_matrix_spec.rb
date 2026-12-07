@@ -30,6 +30,7 @@ require_relative "../support/optimistic_doubt_matrix"
 module S2Programs
   TRUTHY = "flow.always-truthy-condition"
   CLAUSE = "flow.unreachable-clause"
+  NIL_RECEIVER = ["call.possible-nil-receiver"].freeze
   STRING_DEF = "class String\n  def dlabel = :some\nend\n"
   DLABEL = "v = Src.new.strings.first.dlabel == :some\nRigor.dump_type(v ? :hit : :miss)\n"
 end
@@ -486,12 +487,23 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         "a module included into Object" =>
           "module DLbl\n  def dlabel = :none\nend\nclass Object\n  include DLbl\nend\n",
         "NilClass#method_missing" => "class NilClass\n  def method_missing(name, *args) = :none\n  " \
-                                     "def respond_to_missing?(name, priv = false) = true\nend\n"
+                                     "def respond_to_missing?(name, priv = false) = true\nend\n",
+        # Review round 1 of #3817 (finding 4): each failed open before.
+        "nil itself (`def nil.x`)" => "def nil.dlabel = :none\n",
+        "a refinement of NilClass in effect" =>
+          "module NilLbl\n  refine NilClass do\n    def dlabel = :none\n  end\nend\nusing NilLbl\n",
+        "an Object mixin Rigor cannot read" => "include UnknownGemMod\n"
       }.each do |owner, definer|
         it_behaves_like "pinned programs",
                         { "a second definer on #{owner}" => ["#{S2Programs::STRING_DEF}#{definer}#{S2Programs::DLABEL}",
                                                              ["dump_type: :hit | :miss"]] }
       end
+
+      it_behaves_like "pinned programs", {
+        "the control: a refinement of NilClass not in effect" =>
+          ["#{S2Programs::STRING_DEF}module NilLbl\n  refine NilClass do\n    def dlabel = :none\n  end\nend\n" \
+           "#{S2Programs::DLABEL}", ["dump_type: :hit", S2Programs::TRUTHY]]
+      }
 
       it_behaves_like "pinned programs", {
         "an arm that binds and returns the binding (premise 4)" =>
@@ -527,6 +539,44 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         # (they now read `fetch(-1)`): `nil == 6` is false too, so the always-falsey report was true.
         "an element read compared with a literal" =>
           ["caps = []\n[1, 2].each { |x| caps << 5 }\nputs \"six\" if caps.last == 6\n", []]
+      }
+    end
+
+    # FALSE POSITIVES, pinned at the answer slice S2 gives them (review round 1 of #3817, finding 1): a derived
+    # mark keeps the `nil` arm of a test over a value that is never `nil` alive, so the unguarded call after it
+    # reports `call.possible-nil-receiver` on a correct program. Before slice S2 none of these reported. Flip these
+    # when the finding-1 rule lands: each expected list becomes empty.
+    describe "false positives a derived mark makes (the target to flip)" do
+      it_behaves_like "pinned programs", {
+        "a to_s value under a redundant ternary" =>
+          ["def m\n  name = Src.new.strings.first.to_s\n  y = name ? name.size : nil\n  y + 1\nend\n", S2Programs::NIL_RECEIVER],
+        "a hash literal's other slot" =>
+          ["def m\n  cfg = { mode: :fast, v: Src.new.strings.first }\n  label = cfg[:mode] == :fast ? \"F\" : nil\n  " \
+           "label.upcase\nend\n", S2Programs::NIL_RECEIVER],
+        "a tuple's other slot" =>
+          ["def m\n  pair = [Src.new.strings.first, 1]\n  n = pair[1] ? pair[1] + 1 : nil\n  n.succ\nend\n",
+           S2Programs::NIL_RECEIVER],
+        "Integer(ARGV.first) under a ternary" =>
+          ["def m\n  n = Integer(ARGV.first)\n  m = n ? n + 1 : nil\n  m.succ\nend\n", S2Programs::NIL_RECEIVER],
+        "a to_s value under a nil? guard" =>
+          ["def m\n  y = Src.new.strings.first.to_s\n  z = y.nil? ? nil : y.size\n  z + 1\nend\n", S2Programs::NIL_RECEIVER],
+        "a to_s value or nil" =>
+          ["def m\n  s = Src.new.strings.first.to_s\n  t = s || nil\n  t.size\nend\n", S2Programs::NIL_RECEIVER],
+        "an interpolation" =>
+          ["def m\n  s = \"x\#{Src.new.strings.first}\"\n  t = s ? s.size : nil\n  t + 1\nend\n", S2Programs::NIL_RECEIVER],
+        "an inspect value" =>
+          ["def m\n  v = Src.new.strings.first.inspect\n  w = v ? v.size : nil\n  w + 1\nend\n", S2Programs::NIL_RECEIVER],
+        "a case over a to_s value" =>
+          ["def m\n  s = Src.new.strings.first.to_s\n  y = case s when String then 1 else nil end\n  y + 1\nend\n",
+           S2Programs::NIL_RECEIVER],
+        "a class body's value (arm K)" =>
+          ["def m\n  v = class << self; 5; end\n  w = v ? v + 1 : nil\n  w + 1\nend\n", S2Programs::NIL_RECEIVER],
+        "a modifier-if over a to_s value" =>
+          ["def m\n  name = Src.new.strings.first.to_s\n  short = name.strip if name\n  short.upcase\nend\n",
+           S2Programs::NIL_RECEIVER],
+        "an if without else over Integer(ARGV.first)" =>
+          ["def m\n  port = Integer(ARGV.first)\n  host = if port then \"h:\#{port}\" end\n  host.size\nend\n",
+           S2Programs::NIL_RECEIVER]
       }
     end
   end

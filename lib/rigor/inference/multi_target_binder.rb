@@ -127,15 +127,16 @@ module Rigor
       # #1302): `nil` for every mark the binder makes itself — a short array pads with `nil`, and a `nil`
       # destructures to `nil` — so only a caller whose right-hand side a miss can make something else passes
       # another answer ({OptimisticOrigin.destructuring_miss}), and `cause` is the mark's cause
-      # ({OptimisticOrigin.destructuring_cause}). It loops with `each`, since `reduce`
+      # ({OptimisticOrigin.destructuring_cause}): one for every name, or `{ name => cause }` with the lookup's for a
+      # name it does not list. It loops with `each`, since `reduce`
       # allocates even over the empty collections most of the four are
       # ([#1504](https://github.com/rigortype/rigor/issues/1504)).
       def apply_bindings(bound, types, optimistic, ivars: NO_BINDINGS, optimistic_ivars: NO_NAMES, miss: nil,
                          cause: OptimisticOrigin::IMPLICITLY_RETURNS_NIL)
         types.each { |name, type| bound = bound.with_local(name, type) }
         ivars.each { |name, type| bound = bound.with_ivar(name, type).without_ivar_guard(name) }
-        optimistic.each { |name| bound = bound.with_optimistic_local(name, cause, miss: miss) }
-        optimistic_ivars.each { |name| bound = bound.with_optimistic_ivar(name, cause, miss: miss) }
+        optimistic.each { bound = bound.with_optimistic_local(it, OptimisticOrigin.slot_cause(cause, it), miss:) }
+        optimistic_ivars.each { bound = bound.with_optimistic_ivar(it, OptimisticOrigin.slot_cause(cause, it), miss:) }
         bound
       end
 

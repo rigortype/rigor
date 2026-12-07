@@ -2270,7 +2270,7 @@ module Rigor
         rhs_type, post_rhs = sub_eval(node.value, scope)
         marks = Inference::OptimisticOrigin.destructuring_marks(node.value, post_rhs)
         bound = MultiTargetBinder.bind_marked(node, rhs_type, optimistic: marks, scope: post_rhs)
-        miss, cause = Inference::OptimisticOrigin.destructuring_slot_mark(node.value, marks, post_rhs)
+        miss, cause = Inference::OptimisticOrigin.destructuring_slot_mark(node, marks, post_rhs)
         post = widen_index_targets(bound, bound.apply_to(post_rhs, miss: miss, cause: cause), type_scope: scope)
         [rhs_type, widen_attribute_targets(node, post)]
       end

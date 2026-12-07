@@ -522,7 +522,11 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           ["r = Src.new.strings.map { |s| Src.new.ones[s.to_sym] }\nRigor.dump_type(r ? :hit : :miss)\n",
            ["dump_type: :hit | :miss"]],
         "Integer(ARGV.first) under case/when" =>
-          ["n = Integer(ARGV.first)\ncase n\nwhen Numeric then 1\nwhen Integer then 2\nend\n", []]
+          ["n = Integer(ARGV.first)\ncase n\nwhen Numeric then 1\nwhen Integer then 2\nend\n", []],
+        # The shape the block-content fixtures of type_construction_spec.rb pinned as a genuine fold before slice S2
+        # (they now read `fetch(-1)`): `nil == 6` is false too, so the always-falsey report was true.
+        "an element read compared with a literal" =>
+          ["caps = []\n[1, 2].each { |x| caps << 5 }\nputs \"six\" if caps.last == 6\n", []]
       }
     end
   end

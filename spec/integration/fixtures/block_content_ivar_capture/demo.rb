@@ -216,7 +216,7 @@ class IvarContentCapture
       caps << @limit
     end
     assert_type("Array[5]", caps)
-    puts "never" if caps.last == 6 # GENUINE-FALSEY
+    puts "never" if caps.fetch(-1) == 6 # GENUINE-FALSEY
   end
 end
 

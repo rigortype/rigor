@@ -147,7 +147,7 @@ assert_type("Array[Dynamic[top] | []]", nested)
 fixed = { a: 0 }
 %i[a a a].each { |k| fixed[k] = 1 }
 assert_type("Hash[:a | Symbol, 0 | 1]", fixed)
-puts "three" if fixed[:a] == 3 # GENUINE-FALSEY
+puts "three" if fixed.fetch(:a) == 3 # GENUINE-FALSEY
 
 # --- Paired control, mixed block: a store that reads nothing keeps its
 # one-pass evidence beside a self-reading store — only a moving slot is
@@ -161,7 +161,7 @@ tails = [0]
 end
 assert_type("Array[1]", ones)
 assert_type("Array[0 | Integer]", tails)
-puts "two" if ones.last == 2 # GENUINE-FALSEY
+puts "two" if ones.fetch(-1) == 2 # GENUINE-FALSEY
 
 # --- Issue #586 / WD2.9: an empty accumulator filled from the block's
 # element closes over the body's stores — no gradual arm. ---

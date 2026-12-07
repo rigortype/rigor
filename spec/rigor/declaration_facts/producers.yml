@@ -275,6 +275,13 @@ lib/rigor/inference/operand_effects.rb:
     Rigor::Inference::OperandEffects#collect_written: grandfathered
     Rigor::Inference::OperandEffects#effect?: grandfathered
     Rigor::Inference::OperandEffects#method_mutation?: 'issue #3163, whether a def under an operand''s block mutates an instance variable, class variable or global in place, so that the operand is threaded and the content floor reaches it; it stops at a class or module body by node class and derives no declaration context'
+lib/rigor/inference/optimistic_origin.rb:
+  computes: 'the optimistic-read doubt of an expression (ADR-101, #3773 slice S2)'
+  producers:
+    Rigor::Inference::OptimisticOrigin: 'issue #3773 S2, the NEW_SCOPES constant lists the def, class, module and singleton-class node classes binds? stops at; it names no class and derives no declaration context'
+    Rigor::Inference::OptimisticOrigin#binds?: 'issue #3773 S2, whether an expression can rebind a local or instance variable the code after it reads; it stops at a def, class, module or singleton-class body by node class, fails closed, and derives no declaration context'
+    Rigor::Inference::OptimisticOrigin#nil_answers?: 'issue #3773 S2, whether nil answers a method called with an explicit receiver; it compares the RBS NilClass method''s accessibility with :private and asks the source-definer readers, and derives no declaration context'
+    Rigor::Inference::OptimisticOrigin#resolve_node: 'issue #3773 S2, the resolver''s dispatch; a class, module or singleton-class node goes to arm K, which fails closed on the body''s value by node class, and it derives no declaration context'
 lib/rigor/inference/project_patched_methods.rb:
   computes: whether a call may reach a pre_eval patch, and the order of the modules the pre_eval files mix in (#1708)
   producers:

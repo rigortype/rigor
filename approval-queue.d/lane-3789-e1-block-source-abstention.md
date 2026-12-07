@@ -31,7 +31,7 @@ its block kept the caller's `self_type` and dropped the caller's `@o.r` narrowin
 
 The coordinator ruled the third option: false positives outrank the precision a read-invalidated drop would buy.
 The write set is read from the block's AST once per installed collector (attribute and index writes on the root,
-compound and multi-write targets, reassignment of the root, shape mutators on it). The opaque test reuses the mark
+compound and multi-write targets, reassignment of the root, shape mutators on it). An or-write (`o.r ||= v`, `h[k] ||= v`) counts only when the fact's type admits `nil` or `false`, since it cannot fire otherwise (review round 2). The opaque test reuses the mark
 `Scope#entering_opaque_block` sets.
 
 ## To undo

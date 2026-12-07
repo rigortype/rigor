@@ -17,6 +17,8 @@
 # renders, so formatting and echoed comments do not count. The parameter list of a member marked
 # `%a{rigor:v1:inferred-signature}` is not a fact: the engine reads such a member's arity off the `def` itself
 # (`Source::ParameterEnvelope`), and the readers spell the placeholder differently (`(untyped x)` against `(?)`).
+# The normalisation is `InlineReaderDiff::Facts` in `tool/inline_reader_diff.rb`, which measures whole projects the
+# same way.
 #
 # Rows marked `raw_pin` pin a WD3 guard: the raw upstream parser's facts must differ from the guarded output, so the
 # guard is live, and the pin goes red when upstream fixes the defect and the guard can go.
@@ -31,14 +33,12 @@ unless defined?(RBS_INLINE_PLUGIN_LIB)
 end
 $LOAD_PATH.unshift(RBS_INLINE_PLUGIN_LIB) unless $LOAD_PATH.include?(RBS_INLINE_PLUGIN_LIB)
 require "rigor-rbs-inline"
+require_relative "../../../tool/inline_reader_diff"
 
 # The gate's instruments: the facts each reader declares, and the raw upstream parser's.
 module InlineReaderDifferential
   ROOT = File.expand_path("../../..", __dir__)
   FIXTURE_DIR = "spec/fixtures/inline_reader_differential"
-  SIGNATURE_MARKER = "rigor:v1:inferred-signature"
-  PROVENANCE_MARKERS = ["rigor:v1:inferred-return", SIGNATURE_MARKER].freeze
-  DEF_KINDS = { instance: "def", singleton: "def.self", singleton_instance: "def.self?" }.freeze
 end
 
 # The table: one row per fixture.
@@ -177,121 +177,13 @@ module InlineReaderDifferential
     outcome.is_a?(Array) ? [outcome[1], outcome[2]] : [outcome, []]
   end
 
-  # The rendered RBS as sorted facts. `skeleton:` folds the parameter list of an inferred-signature member away.
+  # The rendered RBS as sorted facts, by the normalisation `tool/inline_reader_diff.rb` shares.
   def facts(text, skeleton: true)
-    return [] if text.nil? || text.empty?
-
-    _, _, declarations = RBS::Parser.parse_signature(RBS::Buffer.new(name: "(differential)", content: text))
-    [].tap { |out| declarations.each { |decl| declaration_facts(decl, "", skeleton, out) } }.sort
+    InlineReaderDiff::Facts.facts(text, skeleton: skeleton)
   end
 
-  def declaration_facts(decl, owner, skeleton, out)
-    case decl
-    when RBS::AST::Declarations::Class, RBS::AST::Declarations::Module
-      module_facts(decl, owner, skeleton, out)
-    when RBS::AST::Declarations::Constant
-      out << [owner, "constant", decl.name.to_s, decl.type.to_s, "public", []]
-    when RBS::AST::Declarations::ClassAlias, RBS::AST::Declarations::ModuleAlias
-      out << [owner, "class-alias", decl.new_name.to_s, decl.old_name.to_s, "public", []]
-    when RBS::AST::Declarations::TypeAlias
-      out << [owner, "type", decl.name.to_s, decl.type.to_s, "public", []]
-    else
-      raise "the differential normaliser has no rule for #{decl.class}"
-    end
-  end
-
-  def module_facts(decl, owner, skeleton, out)
-    name = [owner, decl.name.to_s].reject(&:empty?).join("::")
-    if decl.is_a?(RBS::AST::Declarations::Class)
-      sup = decl.super_class
-      out << [owner, "class", name, sup ? "< #{sup.name}#{"[#{sup.args.join(', ')}]" unless sup.args.empty?}" : "",
-              "public", []]
-    else
-      out << [owner, "module", name, decl.self_types.empty? ? "" : ": #{decl.self_types.join(', ')}", "public", []]
-    end
-    section = "public"
-    decl.members.each do |member|
-      case member
-      when RBS::AST::Members::Private then section = "private"
-      when RBS::AST::Members::Public then section = "public"
-      when RBS::AST::Declarations::Base then declaration_facts(member, name, skeleton, out)
-      else out << member_fact(member, name, section, skeleton)
-      end
-    end
-  end
-
-  def member_fact(member, owner, section, skeleton)
-    case member
-    when RBS::AST::Members::MethodDefinition then method_fact(member, owner, section, skeleton)
-    when RBS::AST::Members::Attribute then attribute_fact(member, owner, section)
-    when RBS::AST::Members::Mixin
-      [owner, member.class.name.split("::").last.downcase, member.name.to_s, member.args.join(", "), "public", []]
-    when RBS::AST::Members::InstanceVariable
-      [owner, "ivar", member.name.to_s, member.type.to_s, "public", []]
-    else
-      raise "the differential normaliser has no rule for #{member.class}"
-    end
-  end
-
-  def method_fact(member, owner, section, skeleton)
-    annotations = member.annotations.map(&:string).sort
-    type = skeleton && annotations.include?(SIGNATURE_MARKER) ? skeleton_type(member) : method_type(member)
-    [owner, DEF_KINDS.fetch(member.kind), member.name.to_s, type, visibility(member, section), annotations]
-  end
-
-  def attribute_fact(member, owner, section)
-    kind = "attr_#{member.class.name.split('::').last.delete_prefix('Attr').downcase}"
-    kind += ".self" if member.kind == :singleton
-    [owner, kind, member.name.to_s, member.type.to_s, visibility(member, section),
-     member.annotations.map(&:string).sort]
-  end
-
-  def method_type(member)
-    type = member.overloads.map do |overload|
-      [*overload.annotations.map { |a| "%a{#{a.string}}" }, overload.method_type.to_s].join(" ")
-    end.join(" | ")
-    member.overloading? ? "#{type} | ..." : type
-  end
-
-  # An inferred-signature member keeps only its block, which an annotation may have written.
-  def skeleton_type(member)
-    blocks = member.overloads.filter_map { |overload| overload.method_type.block }.map do |block|
-      function = RBS::MethodType.new(type_params: [], type: block.type, block: nil, location: nil)
-      "#{'?' unless block.required}{ #{function} }"
-    end
-    "<skeleton>#{blocks.join}"
-  end
-
-  def visibility(member, section)
-    (member.visibility || (member.kind == :instance ? section : "public")).to_s
-  end
-
-  # Whether the built-in `fact` is one the gem declares, or the gem's with something left out: an inferred-signature
-  # skeleton in place of a member's type (same visibility), fewer of its annotations (never a provenance marker), or
-  # a module without the self-types the gem read.
   def absent_or_equal?(fact, gem_facts)
-    gem_facts.include?(fact) ||
-      (fact[5].include?(SIGNATURE_MARKER) && gem_facts.any? { |other| skeleton_of?(fact, other) }) ||
-      gem_facts.any? { |other| fewer_annotations?(fact, other) } ||
-      gem_facts.any? { |other| module_without_self_type?(fact, other) }
-  end
-
-  # A built-in skeleton where the gem has a type: same member and visibility, and no provenance marker the gem
-  # carries is missing (a skeleton without `inferred-return` would claim a return the gem says was defaulted).
-  def skeleton_of?(fact, other)
-    other[0, 3] == fact[0, 3] && other[4] == fact[4] && !(other[5] - fact[5]).intersect?(PROVENANCE_MARKERS)
-  end
-
-  # The built-in reader dropped an annotation the gem read (`%a{pure}`, an `@extrbs` refinement), but neither
-  # provenance marker: a member missing one would claim a type the gem says was defaulted.
-  def fewer_annotations?(fact, other)
-    other[0, 5] == fact[0, 5] && (fact[5] - other[5]).empty? && !(other[5] - fact[5]).intersect?(PROVENANCE_MARKERS)
-  end
-
-  # A module whose self-type the built-in reader dropped (`@rbs module-self Foo`): fewer constraints, not other ones.
-  # A class has no such fold: a superclass left out is `Object`, a different claim.
-  def module_without_self_type?(fact, other)
-    fact[1] == "module" && fact[3] == "" && other[0, 3] == fact[0, 3] && other[4] == fact[4] && other[5] == fact[5]
+    InlineReaderDiff::Facts.absent_or_equal?(fact, gem_facts)
   end
 
   # The raw upstream parser's facts, before any guard, as `[owner, kind, member, type]` (`[owner, kind, name]` for

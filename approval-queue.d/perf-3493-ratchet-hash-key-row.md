@@ -3,7 +3,7 @@
 - **PR:** [#3728](https://github.com/rigortype/rigor/pull/3728)
 - **Issue:** [#3493](https://github.com/rigortype/rigor/issues/3493)
 - **Class:** gate-row
-- **Precedent:** [#3697](https://github.com/rigortype/rigor/pull/3697)
+- **Precedent:** [ADR-132](../docs/adr/132-reflective-call-view.md)
 - **Decided:** 2026-12-05
 
 ## Background
@@ -25,7 +25,9 @@ as one `reader` spelling. The PR's full CI run on `4c4155035` failed on the unpi
 
 ## Decision
 
-The `HASH_KEY` row, as #3697 did for the same key in the same directory.
+The `HASH_KEY` row, as #3697 did for the same key in the same directory. The precedent is ADR-132 WD5, which
+names `:method` as a Hash key among the unrelated uses that are rows of their own with a reason. The fit is exact;
+#3697's entries are still in the queue, so it is cited for the shape only.
 
 ## To undo
 

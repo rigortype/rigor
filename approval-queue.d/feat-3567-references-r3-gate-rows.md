@@ -3,7 +3,7 @@
 - **PR:** [#3697](https://github.com/rigortype/rigor/pull/3697)
 - **Issue:** [#3567](https://github.com/rigortype/rigor/issues/3567)
 - **Class:** gate-row
-- **Precedent:** [#3562](https://github.com/rigortype/rigor/pull/3562)
+- **Precedent:** [#2307](https://github.com/rigortype/rigor/pull/2307)
 - **Decided:** 2026-12-05
 
 ## Background
@@ -21,7 +21,7 @@ producer entry for its `:private` / `:protected` arms.
 
 ## Options and trade-offs
 
-- Record the rows, with a reason per producer entry, as `Reflection::DefinitionSites` (#3562), `LocalBinding`
+- Record the rows, with a reason per producer entry, as `Reflection::DefinitionSites` ([#3562](https://github.com/rigortype/rigor/issues/3562)), `LocalBinding`
   (#3561) and the definition `Target` (#3563) were recorded for the same editor features.
 - Route the reads through a `Scope` reader that lists the project's classes (none exists; adding one widens the
   pinned `Scope` surface for one consumer), and move the walks onto `DeclarationWalk` collectors (the mixin scan
@@ -35,7 +35,11 @@ producer entry for its `:private` / `:protected` arms.
 
 Record the four census rows (with the visibility read's `consults_contested` justification) and the seven producer
 entries with their reasons; neither entry computes a
-`Module.nesting` or files a fact. The precedent is the same gates' rows for `DefinitionSites` in #3562.
+`Module.nesting` or files a fact. The precedent is #2307, which recorded a reader in both gates at once: a census
+read of `discovered_classes`, a `discovered_method_visibilities` read justified as `consults_contested`, and
+producers.yml rows with reasons. The fit is close for the census rows and the visibility read; the producer
+entries here are walks rather than #2307's visibility readers, recorded on the same no-context terms. The
+`DefinitionSites` rows, from issue #3562, are still queued and are not a precedent.
 
 ## To undo
 

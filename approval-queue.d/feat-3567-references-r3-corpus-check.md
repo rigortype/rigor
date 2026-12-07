@@ -3,7 +3,7 @@
 - **PR:** [#3697](https://github.com/rigortype/rigor/pull/3697)
 - **Issue:** [#3567](https://github.com/rigortype/rigor/issues/3567)
 - **Class:** gate-row
-- **Precedent:** [#3687](https://github.com/rigortype/rigor/pull/3687)
+- **Precedent:** [ADR-136](../docs/adr/136-references-and-rename.md)
 - **Decided:** 2026-12-05
 
 ## Background
@@ -27,6 +27,10 @@ as code.
 `MustNotBreakCorpus::R3_CODES` selects the codes; a refusal fixture listing one must have it among R3's rows'
 reasons; `R5B_SHAPES` names A3 with its reason. The `rename` disposition stays skipped for R5b. Twenty fixtures are
 checked by reason and four by row.
+
+The precedent is ADR-136, whose gate table gives the corpus's reason checks (gates 1(b) and 2) to R5b. The fit is
+partial: the ADR does not say what R3 checks before then, and this entry fills that gap inside the ADR's split,
+checking only codes R3 computes. No ratified entry records an interim corpus check.
 
 ## To undo
 

@@ -3,7 +3,7 @@
 - **PR:** [#3662](https://github.com/rigortype/rigor/pull/3662)
 - **Issue:** [#3563](https://github.com/rigortype/rigor/issues/3563)
 - **Class:** gate-row
-- **Precedent:** [#3608](https://github.com/rigortype/rigor/pull/3608)
+- **Precedent:** [#3094](https://github.com/rigortype/rigor/pull/3094)
 - **Decided:** 2026-12-04
 
 ## Background
@@ -39,6 +39,12 @@ Record the rows. The five reads name no class and derive no declaration context,
 that needs to know where a class body starts. The collector's row carries the reason `HeaderCollector`'s does: it
 reads `DeclarationWalk::Context` and computes no context itself. The file count in the source-shape example
 rises with the files it scans, so it checks more text, not less.
+
+The ratified precedent is #3094, whose producers.yml row records `StatementEvaluator#under_scope_body?`, a helper
+that reads ancestor node classes to decide whose `self` a read sees and derives no declaration context. The fit is
+close for the five cursor reads, which ask the same kind of question of the same node kinds; the collector's row
+follows `HeaderCollector`'s in the same file rather than #3094. #3608's `LocalBinding` rows are cited for the
+shape, not as the precedent: their entries were still in the queue when this was written.
 
 ## To undo
 

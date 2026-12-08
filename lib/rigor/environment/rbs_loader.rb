@@ -2180,35 +2180,6 @@ module Rigor
       end
       private :build_project_authored_classes
 
-      # Issue #3597 — true when every declaration of the interface `interface_name` is the project's own: written in
-      # the user's configured `signature_paths:` or synthesized from the project's source
-      # ({#project_authored_entry?}, as {#project_authored_classes} reads a class). An interface core, stdlib, a
-      # gem, an rbs-collection directory or a plugin declares answers false.
-      def project_authored_interface?(interface_name)
-        project_authored_interfaces.include?(interface_name.to_s.delete_prefix("::"))
-      end
-
-      def project_authored_interfaces
-        @state[:project_authored_interfaces] ||= build_project_authored_interfaces
-      end
-      private :project_authored_interfaces
-
-      def build_project_authored_interfaces
-        environment = env
-        return Set.new.freeze if environment.nil?
-
-        project_files = self.class.project_sig_files(@project_signature_paths)
-        virtual_names = @virtual_rbs.to_set(&:first)
-        return Set.new.freeze if project_files.empty? && virtual_names.empty?
-
-        environment.interface_decls.each_with_object(Set.new) do |(rbs_name, entry), acc|
-          acc << rbs_name.to_s.delete_prefix("::") if project_authored_entry?(entry, virtual_names, project_files)
-        end.freeze
-      rescue ::RBS::BaseError
-        Set.new.freeze
-      end
-      private :build_project_authored_interfaces
-
       # Issue #527 — the class / module names whose PRIMARY declaration lives in the `rbs` gem's own
       # `core/` or `stdlib/` tree, top-level prefix stripped.
       #

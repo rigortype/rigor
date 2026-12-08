@@ -80,9 +80,6 @@ module Rigor
       def class_type_param_names: (String | Symbol class_name) -> Array[Symbol]
       def project_declared_classes: () -> Set[String]
       def project_declared_class?: (String | Symbol class_name) -> bool
-      # sig-gen gap: #2326 — the answer is `project_authored_interfaces.include?(...)`, a read of the loader's memo
-      # hash `@state`, which sig-gen skips as untyped.
-      def project_authored_interface?: (String | Symbol interface_name) -> bool
       def class_ordering: (String | Symbol lhs, String | Symbol rhs) -> ordering
       def ancestor_names_for: (String | Symbol class_name) -> Array[String]
       def singleton_extended_module_names: (String | Symbol class_name) -> Array[String]

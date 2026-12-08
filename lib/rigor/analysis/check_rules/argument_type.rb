@@ -8,6 +8,7 @@ require_relative "../../type"
 require_relative "../../inference/acceptance"
 require_relative "../../inference/rbs_type_translator"
 require_relative "../../inference/method_dispatcher/singleton_type_params"
+require_relative "../../environment/project_authored_interfaces"
 require_relative "../diagnostic"
 require_relative "declaration_sourced_guard"
 require_relative "nil_receiver"
@@ -607,14 +608,14 @@ module Rigor
         end
 
         # Whether the written parameter type names an interface, and every interface it names is one the project's
-        # own signatures declare (`RbsLoader#project_authored_interface?`): true then, false when it names one from
+        # own signatures declare (`Environment::ProjectAuthoredInterfaces`): true then, false when it names one from
         # core, stdlib, a gem or a plugin, nil when it names none. An alias is not expanded: a parameter written as
         # one (`string`, `int`) is issue #3591's. The bundled signatures omit methods their classes have at runtime
         # (`URI::Generic#to_str`), which `call.undefined-method` reports as written and a one-overload core
         # method (`URI.parse(uri)`) must not.
         def project_interfaces_only(rbs_type, loader)
           case rbs_type
-          when RBS::Types::Interface then loader.project_authored_interface?(rbs_type.name.to_s)
+          when RBS::Types::Interface then Environment::ProjectAuthoredInterfaces.include?(loader, rbs_type.name)
           when RBS::Types::Optional then project_interfaces_only(rbs_type.type, loader)
           when RBS::Types::Union
             rbs_type.types.reduce(nil) do |found, member|

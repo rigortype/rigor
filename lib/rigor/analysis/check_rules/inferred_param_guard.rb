@@ -143,7 +143,7 @@ module Rigor
         def predicate_certainty(predicate, scope)
           guard = Inference::VersionGuard.verdict(predicate)
           return guard if guard
-          return nil unless Inference::OptimisticOrigin.resolve(predicate, scope).nil?
+          return nil unless Inference::OptimisticOrigin.typing_cause(predicate, scope).nil?
 
           Inference::Narrowing.predicate_certainty(scope.type_of(predicate))
         end

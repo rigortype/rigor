@@ -153,9 +153,19 @@ stated proof. WD1, WD2 and WD3 are unchanged. The one statement is that a marked
 and a value derived from it stands for its type or whatever it evaluates to on a miss. It applies at four layers:
 
 1. *Forms.* The resolver gets a default arm: an expression is as doubtful as anything evaluated inside it. Every
-   other arm only drops a doubt, with a proof.
+   other arm only drops a doubt, with a proof. Landed in #3773 slice S2, which measured the gates the paragraph below leaves
+   open: `rigor sig-gen` output unchanged over Rigor's `lib` and three survey targets, the coverage ratchet within
+   its pin, and no diagnostic row added or removed over 36 targets, Mastodon and Redmine among them.
 2. *Judgment.* One certainty gate: a verdict stands when there is no doubt, or when the miss answer is known and
-   gives the same verdict.
+   gives the same verdict. A reader that types the program (the branch elision and its siblings) is the exception
+   while the miss answer is unknown: it declines only where the value may be the carrier itself, a read or a copy
+   through control flow, and on a value computed from a carrier it keeps the type's verdict. Declining there is a
+   verdict too, the other arm typed into the program, and the review of PR #3817 measured it as 22 false
+   `call.possible-nil-receiver` reports on correct programs that the unamended engine did not make. A copy's arm is
+   read under the edge it runs on, so a copy its own carrier guards (`w = v ? v : "d"`) is no copy: read after the
+   join, where the falsey edge keeps the mark, it kept a dead `nil` arm alive in eleven spellings the review's
+   second round measured. A reader that reports declines on every doubt, since withholding a report costs only
+   recall.
 3. *Bindings.* A write binds the right-hand side's doubt through one binder with a required keyword. A narrowing
    is not a write: it keeps the mark unless the binding's miss answer is known and fails the same narrowing.
 4. *Stores.* The inferred-return memo entry carries the doubt and replays it onto the call node, and a callee
@@ -173,7 +183,8 @@ it does not recognise. `OptimisticOrigin.resolve_node` is a `case` with no `else
 `nil`, which a consumer reads as proof: 29 of 43 value forms passed a marked value on unmarked. `Scope#with_local`
 drops the mark and 6 of its 47 call sites re-stamp it. A user method's inferred return carries none. A lost mark
 lets a flow rule fold a predicate `nil` can still reach, which is a false positive on correct code. A default
-that declines turns a form nobody listed from a wrong verdict into a withheld one.
+that declines turns a form nobody listed from a wrong verdict into a withheld one. That holds for a reader that
+reports; for one that types the program it does not (layer 2).
 
 **Measured, on a prototype of layer 1.** 29 leaking forms became 5. `tool/engine_diag_diff.rb` showed 0 added
 and 0 removed rows over 34 survey targets (839 rows), Redmine (1,855 rows) and 11 targets with their generated
@@ -198,3 +209,10 @@ through a derived value", which the unamended resolver does not deliver for a de
 mark, because the two need opposite rules at a narrowing. Doubt does not cross a declared return
 ([ADR-131](131-declarations-are-contracts.md)), `rigor sig-gen` output included, and default-propagated doubt
 takes a cause of its own that `rigor sig-gen` does not turn into a `nil`.
+
+**Known limits.** These copies through control flow still take the default arm, so a typing reader keeps the
+unamended engine's verdict on them (no regression, and no fix of its copy false positive): a `begin` with a
+`rescue` or an `ensure` clause, the `rescue` modifier, `case`/`when`, `case`/`in`, `||=` over a copy, and a copy
+carried round a loop. A copy guarded by a predicate the narrowing does not analyse keeps its copied cause and
+declines the elision as a carrier does; a guarding call is recognised in an arm only when the arm re-reads it by
+source.

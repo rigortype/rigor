@@ -487,10 +487,21 @@ RSpec.describe "Hash lookup mutation widening", type: :runner do
         [1].each { b.default = 0; b[:c] = 2 }
         puts "zero" if b[:zz] == 0
       RUBY
-      expect(rules(<<~RUBY)).to eq(["flow.always-truthy-condition"])
+      # flip at S8 (#3773 D6): the control's `c[:zz]` is an optimistic read, so the comparison is a derived doubt the
+      # reporting rule declines until miss agreement, although a miss (`nil == 0`) agrees. The read types below keep
+      # the example's claim.
+      expect(rules(<<~RUBY)).to eq([])
         c = { a: 1 }
         [1].each { c[:c] = 2 }
         puts "zero" if c[:zz] == 0
+      RUBY
+      expect(dumped_types(<<~RUBY)).to eq(["1 | 2 | Dynamic[top]", "1 | 2"])
+        b = { a: 1 }
+        [1].each { b.default = 0; b[:c] = 2 }
+        dump_type(b[:zz])
+        c = { a: 1 }
+        [1].each { c[:c] = 2 }
+        dump_type(c[:zz])
       RUBY
     end
 
@@ -521,7 +532,10 @@ RSpec.describe "Hash lookup mutation widening", type: :runner do
           puts "zero" if h[:zz] == 0
         end
       RUBY
-      expect(rules(<<~RUBY)).to eq(["flow.always-truthy-condition"])
+      # flip at S8 (#3773 D6): the control's `h[:zz]` is an optimistic read, so the comparison is a derived doubt the
+      # reporting rule declines until miss agreement, although a miss (`nil == 0`) agrees. The read types in the next
+      # example keep this one's claim.
+      expect(rules(<<~RUBY)).to eq([])
         def plain
           h = { a: 1 }
           i = 0
@@ -534,14 +548,48 @@ RSpec.describe "Hash lookup mutation widening", type: :runner do
       RUBY
     end
 
+    it "keeps the default in the read type of a hash a `while` body gives a default" do
+      expect(dumped_types(<<~RUBY)).to eq(["1 | 2 | Dynamic[top]", "1 | 2"])
+        def defaulted
+          h = { a: 1 }
+          i = 0
+          while i < 2
+            h.default = 0
+            h[:c] = 2
+            i += 1
+          end
+          dump_type(h[:zz])
+        end
+
+        def plain
+          h = { a: 1 }
+          i = 0
+          while i < 2
+            h[:c] = 2
+            i += 1
+          end
+          dump_type(h[:zz])
+        end
+      RUBY
+    end
+
     it "reopens an each_with_object memo the block gives a default" do
       expect(rules(<<~RUBY)).to be_empty
         r = %w[a b].each_with_object({}) { |w, acc| acc.default = 0; acc[w] = 1 }
         puts "zero" if r["zz"] == 0
       RUBY
-      expect(rules(<<~RUBY)).to eq(["flow.always-truthy-condition"])
+      # flip at S8 (#3773 D6): the control's `r["zz"]` is an optimistic read, so the comparison is a derived doubt the
+      # reporting rule declines until miss agreement, although a miss (`nil == 0`) agrees. The read types below keep
+      # the example's claim.
+      expect(rules(<<~RUBY)).to eq([])
         r = %w[a b].each_with_object({}) { |w, acc| acc[w] = 1 }
         puts "zero" if r["zz"] == 0
+      RUBY
+      expect(dumped_types(<<~RUBY)).to eq(["1 | Dynamic[top]", "1"])
+        d = %w[a b].each_with_object({}) { |w, acc| acc.default = 0; acc[w] = 1 }
+        dump_type(d["zz"])
+        r = %w[a b].each_with_object({}) { |w, acc| acc[w] = 1 }
+        dump_type(r["zz"])
       RUBY
     end
 

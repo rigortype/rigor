@@ -2270,8 +2270,8 @@ module Rigor
         rhs_type, post_rhs = sub_eval(node.value, scope)
         marks = Inference::OptimisticOrigin.destructuring_marks(node.value, post_rhs)
         bound = MultiTargetBinder.bind_marked(node, rhs_type, optimistic: marks, scope: post_rhs)
-        miss = marks == false ? nil : Inference::OptimisticOrigin.destructuring_miss(node.value, post_rhs)
-        post = widen_index_targets(bound, bound.apply_to(post_rhs, miss: miss), type_scope: scope)
+        miss, cause = Inference::OptimisticOrigin.destructuring_slot_mark(node, marks, post_rhs)
+        post = widen_index_targets(bound, bound.apply_to(post_rhs, miss: miss, cause: cause), type_scope: scope)
         [rhs_type, widen_attribute_targets(node, post)]
       end
 
@@ -2480,7 +2480,7 @@ module Rigor
       # `nil` into a bound local and buy `possible nil receiver` false positives — a soundness fix paid for
       # in FPs, which is the wrong trade.
       def optimistic_carrier?(predicate, scope)
-        !optimistic_origin_for(predicate, scope).nil?
+        !Inference::OptimisticOrigin.typing_cause(predicate, scope).nil?
       end
 
       def eval_else(node)
@@ -4588,7 +4588,7 @@ module Rigor
       # operand (`(v = MAP[key]) || key`) is judged by the binding it just made rather than by an older one.
       def right_operand_dead?(node, left_type, left_scope)
         return false unless left_type.is_a?(Type::Constant)
-        return false unless optimistic_origin_for(node.left, left_scope).nil?
+        return false unless Inference::OptimisticOrigin.typing_cause(node.left, left_scope).nil?
 
         truthy = left_type.value ? true : false
         node.is_a?(Prism::AndNode) ? !truthy : truthy

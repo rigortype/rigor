@@ -5451,9 +5451,11 @@ module Rigor
 
       # Issue #1752 — `def Const.x` whose receiver is not the lexical `self` (written at the top level or in another
       # class's body) defines `Const`'s singleton method, which no table files under `Const`: its singleton name's
-      # envelope turns opaque, the evidence the refinement typer reads as a rewritten singleton name.
+      # envelope turns opaque, the evidence the refinement typer reads as a rewritten singleton name. `def nil.x`
+      # defines an instance method of `NilClass`, `nil`'s singleton class, so it is filed there (#3773).
       def record_foreign_singleton_def(node, qualified_prefix, owner_prefix, tables)
         receiver = node.receiver
+        return record_method(tables, "NilClass", node.name, :instance) if receiver.is_a?(Prism::NilNode)
         return unless receiver.is_a?(Prism::ConstantReadNode) || receiver.is_a?(Prism::ConstantPathNode)
         return if def_receiver_targets_lexical_self?(receiver, owner_prefix)
 

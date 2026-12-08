@@ -129,6 +129,12 @@ RSpec.describe "RBS `-> self` keeps the receiver's type arguments", type: :runne
     # substitute's doing, not a silent rule.
     it "folds a comparison against a value-pinned local (positive control)" do
       expect(flow_rules(<<~RUBY)).to include("flow.always-truthy-condition")
+        x = [:a, :b].fetch(rand(2))
+        puts "c" if x == :c
+      RUBY
+      # flip at S8 (#3773 D6): over the optimistic `sample` the comparison is a derived doubt the reporting rule
+      # declines until miss agreement, although a miss (`nil == :c`) agrees.
+      expect(flow_rules(<<~RUBY)).to be_empty
         x = [:a, :b].sample
         puts "c" if x == :c
       RUBY

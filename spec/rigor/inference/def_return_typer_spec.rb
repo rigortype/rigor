@@ -248,4 +248,42 @@ RSpec.describe Rigor::Inference::DefReturnTyper do
       end
     end
   end
+
+  # Issue #3773 S2 — a signature keeps the `nil` of a lookup's own answer, not of a value computed from one.
+  describe "the marks a signature keeps the miss of" do
+    it "keeps a lookup's and no other cause" do
+      expect(described_class.lookup_mark?(Rigor::Inference::OptimisticOrigin::IMPLICITLY_RETURNS_NIL)).to be(true)
+      expect(described_class.lookup_mark?(Rigor::Inference::OptimisticOrigin::PLUGIN_NIL_FREE)).to be(false)
+      expect(described_class.lookup_mark?(Rigor::Inference::OptimisticOrigin::DERIVED)).to be(false)
+      expect(described_class.lookup_mark?(nil)).to be(false)
+    end
+
+    def signature_return(source)
+      root = Prism.parse(source).value
+      index = Rigor::Inference::ScopeIndexer.index(root, default_scope: empty_scope)
+      def_node = root.statements.body.find { |node| node.is_a?(Prism::DefNode) }
+      described_class.call(def_node, index, keep_lookup_nil: true).describe
+    end
+
+    it "adds the nil to a lookup returned through its binding (the control)" do
+      expect(signature_return("def m\n  x = ARGV.first\n  x\nend\n")).to eq("String?")
+    end
+
+    # Review round 1 of #3817 (finding 2): a literal destructure marks each slot with its own element's cause.
+    it "keeps a lookup slot's nil and adds none to a derived slot of the same literal destructure" do
+      expect(signature_return("def m\n  a, b = ARGV.first, ARGV.first.to_s\n  a\nend\n")).to eq("String?")
+      expect(signature_return("def m\n  a, b = ARGV.first, ARGV.first.to_s\n  b\nend\n")).to eq("String")
+      expect(signature_return("def m\n  a, b = ARGV.first, [ARGV.first, 1].size\n  a\nend\n")).to eq("String?")
+    end
+
+    {
+      "a conditional's arm" => ["def m(c)\n  x = c ? ARGV.first : \"d\"\n  x\nend\n", "\"d\" | String"],
+      "a tuple" => ["def m\n  pair = [ARGV.first, 1]\n  pair\nend\n", "[String, 1]"],
+      "a destructure of a call's answer" => ["def m\n  a, b = [ARGV.first, 1].freeze\n  a\nend\n", "String"]
+    }.each do |label, (source, expected)|
+      it "adds no nil to a value derived from a lookup through #{label}" do
+        expect(signature_return(source)).to eq(expected)
+      end
+    end
+  end
 end

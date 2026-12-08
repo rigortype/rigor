@@ -1482,7 +1482,7 @@ module Rigor
         # The carrier read itself keeps its declared answer even when that is a literal `true` /
         # `false` — the mark says its nil-freeness is a bet, not that the value's class widened.
         return type if scope.optimistic_origin(node)
-        return type if OptimisticOrigin.resolve(node, scope).nil?
+        return type if OptimisticOrigin.typing_cause(node, scope).nil?
 
         # Widen only toward what a miss really answers: a safe-navigation call answers `nil`, and
         # `!recv&.empty?` answers `true` either way, so widening either would invent the other boolean.

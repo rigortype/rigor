@@ -2327,7 +2327,7 @@ RSpec.describe Rigor::Analysis::Runner do
         "`when Array` after `when Enumerable`" =>
           ["list = ARGV\ncase list\nwhen Enumerable then 1\nwhen Array then 2\nend", "when Array"],
         "`when Integer` after `when Numeric`" =>
-          ["n = Integer(ARGV.first)\ncase n\nwhen Numeric then 1\nwhen Integer then 2\nend", "when Integer"],
+          ["n = Integer(\"1\")\ncase n\nwhen Numeric then 1\nwhen Integer then 2\nend", "when Integer"],
         "`when Child` after `when Base`" =>
           ["b = Base.new\ncase b\nwhen Base then 1\nwhen Child then 2\nend", "when Child"],
         "`when Third` after `when Other, Greet`" =>
@@ -2368,7 +2368,7 @@ RSpec.describe Rigor::Analysis::Runner do
       # typed, and clauses naming an ancestor of every stand-in match them.
       {
         "a String literal" => "lit = \"a\"\ncase lit\nwhen String then 1\nelse 2\nend",
-        "an Integer" => "n = Integer(ARGV.first)\ncase n\nwhen Integer then 1\nelse 2\nend",
+        "an Integer" => "n = Integer(\"1\")\ncase n\nwhen Integer then 1\nelse 2\nend",
         "`when IO, StringIO, Tempfile`" => "case io\nwhen IO, StringIO, Tempfile then 1\nelse 2\nend",
         "`when IO, Enumerable, Delegator`" => "case io\nwhen IO, Enumerable, Delegator then 1\nelse 2\nend",
         "`when IO, BasicObject`" => "case io\nwhen IO, BasicObject then 1\nelse 2\nend",

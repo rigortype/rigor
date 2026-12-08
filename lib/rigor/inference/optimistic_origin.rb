@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../type"
+require_relative "../source/node_children"
 
 module Rigor
   module Inference
@@ -30,7 +31,7 @@ module Rigor
     # own, `!x.nil?` inverts it, and `x.nil? || y.nil?` composes two of them; each step produced an unmarked
     # `Constant` that the gates then read as proof. {.resolve} therefore derives the mark through exactly
     # those shapes, so the exclusion survives composition instead of stopping at the read.
-    module OptimisticOrigin
+    module OptimisticOrigin # rubocop:disable Metrics/ModuleLength
       # The core-RBS annotation `RbsDispatch` reads the return type past.
       ANNOTATION = "implicitly-returns-nil"
 
@@ -43,6 +44,19 @@ module Rigor
       # omits a `nil` the value can hold, on the plugin's judgment that contributing it costs more false
       # positives than it finds (rigor-activerecord's nullable column readers).
       PLUGIN_NIL_FREE = :plugin_nil_free
+
+      # Issue #3773 S2 — a value computed from a marked one by a form no precise rule restates (a conditional's arm,
+      # a container slot, a call's argument). It stops the certainty consumers as the other two do, but it is not a
+      # lookup's own answer, so `rigor sig-gen` adds no `nil` for it (`DefReturnTyper#lookup_mark?`).
+      DERIVED = :derived
+
+      # A copy through control flow: an `if` / `unless` / ternary arm, an `else`, a sequence's last statement, a
+      # `begin` body. The value may be the carrier itself, so a typing reader declines on it as on the carrier
+      # ({.typing_cause}), but `rigor sig-gen` adds no `nil` for it, as for {DERIVED}.
+      COPIED = :copied
+
+      # The order {.stronger_cause} keeps a cause in: a lookup's over a plugin's over a derived one.
+      CAUSE_RANK = { IMPLICITLY_RETURNS_NIL => 3, PLUGIN_NIL_FREE => 2, COPIED => 1, DERIVED => 0 }.freeze
 
       # The argument-free unary predicates whose folded result is a statement about the receiver's
       # *nil-freeness* and nothing else, which is what makes the derivation sound rather than a general taint:
@@ -102,8 +116,29 @@ module Rigor
       # #3322 — the cause kept where two marks combine (a join, either operand of `&&` / `||`, a write's right-hand
       # side and old binding). A lookup's cause outranks a plugin's: both stop the certainty consumers, but only the
       # lookup's makes `rigor sig-gen` keep the `nil` a miss returns (`DefReturnTyper#lookup_mark?`), so letting the
-      # plugin's shadow it would drop that `nil` by arm order alone.
-      def stronger_cause(left, right) = left && right && left == PLUGIN_NIL_FREE ? right : left || right
+      # plugin's shadow it would drop that `nil` by arm order alone. A derived cause ranks below both ({CAUSE_RANK}).
+      def stronger_cause(left, right)
+        return left || right unless left && right
+
+        CAUSE_RANK.fetch(right) > CAUSE_RANK.fetch(left) ? right : left
+      end
+
+      # What a form that computes its value from parts answers when a part carries `cause`.
+      def derived(cause) = cause && DERIVED
+
+      # What a copy through control flow answers when its part carries `cause`: {COPIED}, unless the part's value
+      # was itself computed ({DERIVED}).
+      def copied(cause) = cause && (cause == DERIVED ? DERIVED : COPIED)
+
+      # The doubt a reader that types the program declines on: a precise cause or a copied one. On a value computed
+      # from a carrier ({DERIVED}) the miss answer is unknown, so declining would itself be a verdict (the other arm
+      # typed into the program); such a reader keeps the type's verdict there until miss agreement (#3773 S8). A
+      # reader that reports ({.resolve}) declines on every doubt (docs/internal-spec/inference-engine.md § "Typing
+      # readers and reporting readers").
+      def typing_cause(node, scope)
+        cause = resolve(node, scope)
+        cause == DERIVED ? nil : cause
+      end
 
       # `rebound` — `scope` with the local `name` rebound to its type across a loop's iterations
       # (`CapturedLocals.bind`) — re-marked with the mark `scope` holds for `name` or `optimistic`, the one an
@@ -137,7 +172,8 @@ module Rigor
         resolve_node(node, scope)
       end
 
-      # The shape dispatch {.resolve} applies once the node-level mark is ruled out.
+      # The shape dispatch {.resolve} applies once the node-level mark is ruled out. Total: a node no arm names
+      # takes the last one, which answers {DERIVED} when anything evaluated inside the node carries a doubt.
       def resolve_node(node, scope)
         case node
         when Prism::LocalVariableReadNode then scope.optimistic_local(node.name)
@@ -151,12 +187,313 @@ module Rigor
              Prism::GlobalVariableAndWriteNode
           resolve_write_form(node, scope)
         when Prism::AndNode, Prism::OrNode then stronger_cause(resolve(node.left, scope), resolve(node.right, scope))
-        when Prism::CallNode
-          resolve_attribute_write(node, scope) || resolve_through_safe_navigation(node, scope) ||
-            resolve_through_predicate(node, scope)
+        when Prism::CallNode then resolve_call(node, scope)
         when Prism::ParenthesesNode then resolve_through_parentheses(node, scope)
+        when Prism::StatementsNode, Prism::IfNode, Prism::UnlessNode, Prism::ElseNode, Prism::BeginNode
+          resolve_copy(node, scope)
+        when Prism::DefNode, Prism::LambdaNode then nil
+        when Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode then resolve_class_body(node)
+        else derived(resolve_children(node, scope))
         end
       end
+
+      # A call: the precise rules first (an attribute write, `&.`, a nil-collapsing predicate), then the default arm
+      # over its receiver (launder row L1), each argument and its block (docs/internal-spec/inference-engine.md
+      # § "The launder table"). Each part is resolved once: a nil-collapsing predicate's answer is its operand's
+      # whole doubt (it takes no argument and no block), and a `&.` receiver that holds none has none for row L1
+      # to drop either, since {.resolve} answers whenever {.operand} does.
+      #
+      # `recv.nil?` / `!recv` / `recv == nil` is a statement about `recv`, so it is exactly as optimistic as `recv`.
+      # `recv&.m` is `nil` exactly when `recv` is (or when `m` answers `nil`), so it is as optimistic as `recv`.
+      # Only the call carrying the `&.` is so: Ruby skips that one call and no more, so `recv&.m.n` sends `n` to the
+      # `nil` and raises (or answers `NilClass#n`), which is row L1's question, not this one's.
+      def resolve_call(node, scope)
+        precise = resolve_attribute_write(node, scope)
+        return precise if precise
+
+        predicate = nil_question_operand(node, scope)
+        return resolve(predicate, scope) if predicate
+
+        if node.safe_navigation?
+          cause = resolve(node.receiver, scope)
+          return cause if cause
+        else
+          cause = receiver_doubt(node, scope)
+        end
+        node.arguments&.arguments&.each { |argument| cause ||= operand(argument, scope) }
+        cause ||= resolve(node.block, scope) if node.block
+        derived(cause)
+      end
+
+      # Launder row L1: a plain call on a receiver whose miss is `nil` raises `NoMethodError` unless `nil` answers
+      # the method, so the call's value exists on a hit only and its own type is the proof. A receiver whose
+      # recorded miss is not `nil` (`h[k].to_s`, a mark that recorded no answer) passes the doubt on.
+      def receiver_doubt(node, scope)
+        receiver = node.receiver
+        cause = operand(receiver, scope)
+        return nil if cause.nil?
+        return nil if miss_answer(receiver, scope).nil? && !nil_answers?(node.name, scope, node)
+
+        cause
+      end
+
+      # The copies through control flow: a sequence's last statement, an `if` / `unless` / ternary arm, an `else`, a
+      # `begin` body. Each answers {COPIED} for its kept part's precise or copied cause, {DERIVED} for a derived one.
+      def resolve_copy(node, scope)
+        case node
+        when Prism::StatementsNode then copied(resolve_sequence(node, scope))
+        when Prism::ElseNode then node.statements && resolve(node.statements, scope)
+        when Prism::BeginNode then resolve_begin(node, scope)
+        else copied(resolve_conditional(node, scope))
+        end
+      end
+
+      # Launder row L2: an `if` / `unless` (a ternary included) is its arms' value, so the predicate's doubt is
+      # dropped and an arm's is kept. A predicate that binds a name an arm reads is followed first (the binder guard,
+      # {.bindings_after}). Each arm is read under the edge it runs on ({Narrowing.predicate_scopes}): the truthy
+      # edge drops the mark of a carrier the predicate proves non-nil, so `v ? v : d` copies no doubt, while the
+      # falsey edge keeps it.
+      def resolve_conditional(node, scope)
+        pending = bindings_after(node.predicate, scope, nil)
+        return DERIVED if pending == false
+
+        edges = Narrowing.predicate_scopes(node.predicate, with_pending(scope, pending))
+        arms = node.is_a?(Prism::IfNode) ? [node.statements, node.subsequent] : [node.else_clause, node.statements]
+        arms.each_with_index.reduce(nil) do |cause, (arm, index)|
+          next cause if arm.nil? || edge_reread?(arm, node.predicate, index.zero?)
+
+          stronger_cause(cause, operand(arm, edges[index]))
+        end
+      end
+
+      # Whether `arm` re-reads a call the predicate proves truthy on the edge `arm` runs on (`m[k] ? m[k] : d`,
+      # `!m[k] ? d : m[k]`, `m[k] && c ? m[k] : d`). A local or instance variable is the edge scope's to drop; a
+      # call's mark is recorded on its node, so the same reading is matched by its source. A call whose second answer
+      # differs from its first (`xs.shift ? xs.shift : d`) keeps the type's verdict there, as it did before slice S2.
+      def edge_reread?(arm, predicate, truthy)
+        arm = single_statement(arm.is_a?(Prism::ElseNode) ? arm.statements : arm)
+        arm = single_statement(arm.body) while arm.is_a?(Prism::ParenthesesNode)
+        return false unless arm.is_a?(Prism::CallNode)
+
+        proven_truthy(predicate, truthy).any? { it.slice == arm.slice }
+      end
+
+      # The calls `predicate` proves truthy on its truthy (`truthy`) or falsey edge: both operands of an `&&` on its
+      # truthy edge and of an `||` on its falsey one, a `!`'s operand on the other edge, a call on its truthy edge.
+      def proven_truthy(predicate, truthy)
+        case predicate
+        when Prism::ParenthesesNode then proven_truthy(single_statement(predicate.body), truthy)
+        when Prism::AndNode, Prism::OrNode
+          return [] unless truthy == predicate.is_a?(Prism::AndNode)
+
+          proven_truthy(predicate.left, truthy) + proven_truthy(predicate.right, truthy)
+        when Prism::CallNode
+          return proven_truthy(predicate.receiver, !truthy) if predicate.name == :! && predicate.receiver
+
+          truthy ? [predicate] : []
+        else []
+        end
+      end
+
+      def single_statement(node) = node.is_a?(Prism::StatementsNode) && node.body.size == 1 ? node.body.first : node
+
+      # A `begin` body with no `rescue`, `else` or `ensure` clause is a copy of its statements' value. A clause's
+      # value can follow a binding the body made before it raised, which the binder guard does not follow across a
+      # raise, so such a `begin` derives from all its parts (the default arm).
+      def resolve_begin(node, scope)
+        return derived(resolve_children(node, scope)) if node.rescue_clause || node.else_clause || node.ensure_clause
+
+        node.statements && resolve(node.statements, scope)
+      end
+
+      # Launder row L3: a statement sequence is its last statement's value, so an earlier statement's doubt is
+      # dropped past the binder guard, as in L2.
+      def resolve_sequence(node, scope)
+        pending = nil
+        statements = node.body
+        statements.each_with_index do |statement, index|
+          current = with_pending(scope, pending)
+          return operand(statement, current) if index == statements.size - 1
+
+          pending = bindings_after(statement, current, pending)
+          return DERIVED if pending == false
+        end
+        nil
+      end
+
+      # What `node` binds for the code after it, as far as the resolver follows a binding without the engine:
+      # `pending` with the name of a plain local or instance-variable write set to the `[cause, miss]` of its value
+      # (nil for a value with no doubt). False when `node` holds a doubt and binds in a way the resolver does not
+      # follow, so the caller fails closed.
+      def bindings_after(node, scope, pending)
+        write = plain_write(node)
+        return binds?(node) && any_doubt?(node, scope) ? false : pending if write.nil?
+        return false if binds?(write.value) && any_doubt?(write.value, scope)
+
+        cause = resolve(write.value, scope)
+        return pending if cause.nil? && pending.nil?
+
+        key = [write.is_a?(Prism::LocalVariableWriteNode) ? :local : :ivar, write.name]
+        (pending || {}).merge(key => cause && [cause, miss_answer(write.value, scope)])
+      end
+
+      # `scope` with every pending mark it does not already hold. A scope that postdates the bindings holds them
+      # already (the write sites); one that predates them (the collectors) gets them here.
+      def with_pending(scope, pending)
+        return scope if pending.nil?
+
+        pending.each do |(kind, name), mark|
+          next if mark.nil?
+
+          cause, miss = mark
+          if kind == :local
+            scope = scope.with_optimistic_local(name, cause, miss: miss) unless scope.optimistic_local(name)
+          else
+            scope = scope.with_optimistic_ivar(name, cause, miss: miss) unless scope.optimistic_ivar(name)
+          end
+        end
+        scope
+      end
+
+      # The plain local or instance-variable write `node` is, through single-statement parentheses, or nil.
+      def plain_write(node)
+        while node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1
+          node = node.body.body.first
+        end
+        node if node.is_a?(Prism::LocalVariableWriteNode) || node.is_a?(Prism::InstanceVariableWriteNode)
+      end
+
+      LOCAL_BINDERS = [
+        Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode,
+        Prism::LocalVariableAndWriteNode, Prism::LocalVariableTargetNode
+      ].freeze
+      IVAR_BINDERS = [
+        Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode,
+        Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode
+      ].freeze
+      NEW_SCOPES = [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
+      private_constant :LOCAL_BINDERS, :IVAR_BINDERS, :NEW_SCOPES
+
+      # Whether evaluating `node` can rebind a local or an instance variable that code after it reads. `nesting`
+      # counts the blocks and lambdas between `node`'s own scope and the write: a local write binds outside the
+      # node only when its Prism `depth` reaches that scope.
+      def binds?(node, nesting = 0)
+        return true if IVAR_BINDERS.any? { |klass| node.is_a?(klass) }
+        return true if LOCAL_BINDERS.any? { |klass| node.is_a?(klass) } && node.depth >= nesting
+        return false if NEW_SCOPES.any? { |klass| node.is_a?(klass) }
+
+        nesting += 1 if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
+        found = false
+        node.rigor_each_child { |child| found ||= binds?(child, nesting) }
+        found
+      end
+
+      # Whether any node inside `node` carries a mark, with no launder row applied.
+      def any_doubt?(node, scope)
+        return true if scope.optimistic_origin(node)
+        return true if node.is_a?(Prism::LocalVariableReadNode) && scope.optimistic_local(node.name)
+        return true if node.is_a?(Prism::InstanceVariableReadNode) && scope.optimistic_ivar(node.name)
+
+        found = false
+        node.rigor_each_child { |child| found ||= any_doubt?(child, scope) }
+        found
+      end
+
+      # Arm K. A `class` / `module` / `class << self` body is typed under a fresh scope with its own mark table, so
+      # no doubt inside it can be read from the scope the resolver is given. Its value is its last statement's: a
+      # `def` (a Symbol), `self` and an empty body (`nil`) are proof by form; anything else fails closed.
+      def resolve_class_body(node)
+        body = node.body
+        last = body.is_a?(Prism::StatementsNode) ? body.body.last : body
+        last.nil? || last.is_a?(Prism::DefNode) || last.is_a?(Prism::SelfNode) ? nil : DERIVED
+      end
+
+      # The default arm: the value of a form no other arm names is computed from its children, so it is doubtful
+      # when any child is. Totality is over the marks the typer records: a part it never types records none.
+      def resolve_children(node, scope)
+        cause = nil
+        node.rigor_each_child { |child| cause ||= operand(child, scope) }
+        cause
+      end
+
+      # Rule O1: the doubt an arm above reads for one of its inputs. An index or attribute `||=` records its implicit
+      # read's mark on itself, but a miss of that read is falsey and yields the right-hand side, so the write's value
+      # is as doubtful as its receiver, arguments and right-hand side and no more (the rule {.resolve_or_write}
+      # follows for a local). An operator write holds the same where `nil` does not answer the operator, since
+      # `nil + 1` raises (row L1 on the implicit read). The node's own answer, read as a whole predicate through
+      # {.resolve}, is unchanged.
+      def operand(node, scope)
+        inner = node
+        while inner.is_a?(Prism::ParenthesesNode) && inner.body.is_a?(Prism::StatementsNode) &&
+              inner.body.body.size == 1
+          inner = inner.body.body.first
+        end
+        case inner
+        when Prism::IndexOrWriteNode, Prism::CallOrWriteNode then nil
+        when Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode
+          return resolve(node, scope) if nil_answers?(inner.binary_operator, scope, inner)
+        else return resolve(node, scope)
+        end
+
+        cause = nil
+        inner.rigor_each_child { |child| cause ||= operand(child, scope) }
+        derived(cause)
+      end
+
+      # Whether `nil` answers `name` called with an explicit receiver at `node`, so a miss does not raise: a method
+      # `NilClass` declares that is not private (a private `Kernel` function such as `select` raises on an explicit
+      # receiver), a source definer on `NilClass` or one of its ancestors, a `method_missing` on one, a refinement in
+      # effect that may give `nil` the method, or no RBS environment. Each unknown answers yes, which keeps the doubt.
+      def nil_answers?(name, scope, node)
+        definition = Rigor::Reflection.instance_definition("NilClass", scope: scope)
+        return true if definition.nil?
+
+        declared = definition.methods[name]
+        return true if declared && declared.accessibility != :private
+
+        source_nil_definer?(name, scope) || source_nil_definer?(:method_missing, scope) ||
+          nil_refined?(name, scope, node)
+      end
+
+      # ADR-121 WD7, the question `call.possible-nil-receiver` asks through
+      # `ReceiverPredicates.refined_method_in_effect?`, read off the scope's in-effect list (the resolver has no
+      # lexical sites): a refinement of `NilClass` or an ancestor that defines `name`, an unknown activation, or a
+      # module whose refinements Rigor cannot read, in effect at `node`.
+      def nil_refined?(name, scope, node)
+        list = scope.in_effect_refinements(node)
+        return false if list.empty?
+        return true if list.include?(InEffectRefinements::UNKNOWN) || InEffectRefinements.opaque_in?(scope, list)
+
+        modules = InEffectRefinements.refining_modules(scope, "NilClass", name, :instance)
+        !modules.nil? && modules.intersect?(list)
+      end
+
+      NIL_ANCESTORS = %w[NilClass Object Kernel BasicObject].freeze
+      private_constant :NIL_ANCESTORS
+
+      # A source `def` (`def nil.x` included, which the indexer files on `NilClass`), a discovered method, a
+      # `pre_eval:` patch or an `Object` mixin that may give `nil` the method. A mixin whose surface Rigor cannot read
+      # may (the `opaque` answer `call.undefined-method` skips counts here); a private or `module_function` one does
+      # not, on an explicit receiver. Each reader files its own dependency edge (ADR-46). `NilClass`'s chain alone
+      # misses `Kernel` and `BasicObject`, hence the four owners.
+      def source_nil_definer?(name, scope)
+        # Loaded on first use: `rigor check` has it already, but `rigor sig-gen` and `rigor coverage` load no check
+        # rule, and requiring it when this leaf file loads would make the file depend on the analysis layer.
+        unless defined?(Analysis::CheckRules::ReceiverPredicates)
+          require_relative "../analysis/check_rules/receiver_predicates"
+        end
+        NIL_ANCESTORS.any? do |owner|
+          scope.discovered_method_through_ancestors?(owner, name, :instance) ||
+            !scope.user_def_through_ancestors(owner, name).first.nil?
+        end ||
+          Rigor::Analysis::CheckRules::ReceiverPredicates.project_patched_through_ancestors?(
+            scope, "NilClass", name, :instance
+          ) ||
+          !ObjectMixins.answer(scope, name, skip: NIL_MIXIN_SKIP).nil?
+      end
+
+      NIL_MIXIN_SKIP = %i[private_rbs singleton_function].freeze
+      private_constant :NIL_MIXIN_SKIP
 
       # The write forms in value position: the plain and multiple writes whose value is the
       # right-hand side, and the `||=` / `&&=` spellings whose old binding participates.
@@ -202,7 +539,11 @@ module Rigor
       # verdict, when one folds, rests on the right-hand side's bet.
       def resolve_or_write(node, scope)
         binding_type, binding_mark = or_write_binding(node, scope)
-        return nil if always_truthy_type?(binding_type) && binding_mark.nil?
+        if always_truthy_type?(binding_type)
+          return nil if binding_mark.nil?
+          # A computed old binding: the right-hand side runs only on its unknown miss, so its doubt is derived too.
+          return DERIVED if binding_mark == DERIVED
+        end
 
         resolve(node.value, scope)
       end
@@ -266,23 +607,6 @@ module Rigor
         end
       end
 
-      # `recv&.m` is `nil` exactly when `recv` is (or when `m` answers `nil`), so it restates `recv`'s presence
-      # and is as optimistic as `recv`. Only the call carrying the `&.` is derived: Ruby skips that one call and
-      # no more, so `recv&.m.n` sends `n` to the `nil` and raises (or answers `NilClass#n`), and neither it nor
-      # a plain read `recv.m` produces the `nil` a miss would — their own nil-freeness rests on the method's
-      # answer. A nil-collapsing predicate over the call (`recv&.m.nil?`) still resolves, through
-      # {.resolve_through_predicate} and back here.
-      def resolve_through_safe_navigation(node, scope)
-        resolve(node.receiver, scope) if node.safe_navigation?
-      end
-
-      # `recv.nil?` / `!recv` / `recv == nil` — the fold is a statement about `recv`, so it is exactly as
-      # optimistic as `recv` is.
-      def resolve_through_predicate(node, scope)
-        operand = nil_question_operand(node, scope)
-        operand && resolve(operand, scope)
-      end
-
       # The operand a nil-collapsing predicate restates the nil-ness of, or nil when `node` is not one. A block
       # or any argument means `nil?` / `!` is not the unary predicate it looks like (`x.!(y)` is a user-defined
       # operator). A comparison needs exactly one positional argument and exactly one `nil` literal side, and
@@ -330,7 +654,9 @@ module Rigor
       end
 
       def miss_answer_of_call(node, scope)
-        return nil if node.safe_navigation? && resolve(node.receiver, scope)
+        if node.safe_navigation? && resolve(node.receiver, scope)
+          return miss_answer(node.receiver, scope).nil? ? nil : UNKNOWN_MISS
+        end
 
         operand = nil_question_operand(node, scope)
         inner = operand ? miss_answer(operand, scope) : UNKNOWN_MISS
@@ -364,7 +690,7 @@ module Rigor
       # rebind, so only the single-statement form is derived.
       def resolve_through_parentheses(node, scope)
         body = node.body
-        return nil unless body.is_a?(Prism::StatementsNode) && body.body.size == 1
+        return resolve(body, scope) unless body.is_a?(Prism::StatementsNode) && body.body.size == 1
 
         resolve(body.body.first, scope)
       end
@@ -374,14 +700,72 @@ module Rigor
       # to a mark: a miss makes it `nil`, and `k, v = nil` binds `nil` to every fixed slot, so each slot's
       # nil-freeness is the same bet (the rule a nested target under an optimistic slot already follows). A
       # literal array right-hand side (`x, y = h[k], 1`) is judged element-wise instead — an Array of each
-      # element's own marks, nested for a nested literal — since each element is its slot's value; a splat
-      # element makes the slot positions unknowable and declines. `false` when nothing is marked.
+      # element's own marks, nested for a nested literal — since each element is its slot's value, and is judged so
+      # before the whole is resolved, which would mark every slot. A splat element makes the slot positions
+      # unknowable, so such a literal is resolved whole and marks every slot when any part is doubtful. `false`
+      # when nothing is marked.
       def destructuring_marks(node, scope)
-        return true if resolve(node, scope)
-        return false unless node.is_a?(Prism::ArrayNode) && node.elements.none?(Prism::SplatNode)
+        return !resolve(node, scope).nil? unless literal_destructure?(node)
 
         marks = node.elements.map { |element| destructuring_marks(element, scope) }
         marks.any? { |mark| mark != false } ? marks : false
+      end
+
+      # The `[miss, cause]` the slots of the multiple write `node` mark record ({.destructuring_miss},
+      # {.destructuring_cause}); `marks` is {.destructuring_marks}'s answer, and when it marks nothing neither is read.
+      def destructuring_slot_mark(node, marks, scope)
+        return [nil, IMPLICITLY_RETURNS_NIL] if marks == false
+
+        [destructuring_miss(node.value, scope), destructuring_cause(node, node.value, scope)]
+      end
+
+      # The cause the binder records for the marked name `name`: `cause` itself, or from a {.destructuring_cause}
+      # map, the name's own, else the lookup's (a name marked for the binder's own short-array bet).
+      def slot_cause(cause, name) = cause.is_a?(Hash) ? cause.fetch(name, IMPLICITLY_RETURNS_NIL) : cause
+
+      # A right-hand side whose elements are the slots' values one for one: a literal array with no splat.
+      def literal_destructure?(node) = node.is_a?(Prism::ArrayNode) && node.elements.none?(Prism::SplatNode)
+
+      # The cause the slots of `target` (a multiple write or a nested target) record for `value`. A non-literal
+      # right-hand side is one value every slot shares, so its own cause stands for all of them. A literal's slots
+      # each take their own element's: `{ name => cause }`, by the offsets the binder reads (`lefts` from the front,
+      # `rights` from the back, a nested target through its own element), so `a, b = h[k], h[k].to_s` keeps the
+      # lookup's cause on `a` and a derived one on `b`. Only a marked element's slot is listed: a name the binder
+      # marks for its own bet (a short array) takes the lookup's ({MultiTargetBinder.apply_bindings}).
+      def destructuring_cause(target, value, scope)
+        return resolve(value, scope) || IMPLICITLY_RETURNS_NIL unless literal_destructure?(value)
+
+        causes = {}
+        slot_elements(target, value.elements).each do |slot, element|
+          if slot.is_a?(Prism::MultiTargetNode)
+            nested = destructuring_cause(slot, element, scope)
+            nested.is_a?(Hash) ? causes.merge!(nested) : slot_names(slot).each { |name| causes[name] = nested }
+          elsif (name = slot_name(slot)) && (cause = resolve(element, scope))
+            causes[name] = cause
+          end
+        end
+        causes
+      end
+
+      # Each fixed slot of `target` with the element it binds, at `MultiTargetBinder`'s `slot_offsets`: the `rights`
+      # after a rest start no earlier than the `lefts` end. A slot past the literal's end binds an exact `nil` that
+      # no mark qualifies, so it is left out.
+      def slot_elements(target, elements)
+        lefts = target.lefts
+        back_start = [elements.size - target.rights.size, lefts.size].max
+        pairs = lefts.each_with_index.map { |slot, i| [slot, elements[i]] }
+        pairs.concat(target.rights.each_with_index.map { |slot, i| [slot, elements[back_start + i]] })
+        pairs.select { |_, element| element }
+      end
+
+      def slot_name(slot)
+        slot.name if slot.is_a?(Prism::LocalVariableTargetNode) || slot.is_a?(Prism::InstanceVariableTargetNode)
+      end
+
+      def slot_names(target)
+        (target.lefts + target.rights).flat_map do |slot|
+          slot.is_a?(Prism::MultiTargetNode) ? slot_names(slot) : [slot_name(slot)].compact
+        end
       end
 
       # Issue #1302 — the miss answer every slot {.destructuring_marks} marks records: `nil` when each marked
@@ -389,8 +773,9 @@ module Rigor
       # {UNKNOWN_MISS} otherwise. A marked right-hand side a miss makes a boolean (`a, b = !h[k]`) binds it to
       # the first slot only, so its slots are not told apart and all of them record nothing.
       def destructuring_miss(node, scope)
-        return miss_answer(node, scope).nil? ? nil : UNKNOWN_MISS if resolve(node, scope)
-        return nil unless node.is_a?(Prism::ArrayNode)
+        unless literal_destructure?(node)
+          return resolve(node, scope) && !miss_answer(node, scope).nil? ? UNKNOWN_MISS : nil
+        end
 
         node.elements.all? { |element| destructuring_miss(element, scope).nil? } ? nil : UNKNOWN_MISS
       end

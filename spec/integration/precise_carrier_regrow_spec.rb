@@ -221,8 +221,11 @@ RSpec.describe "Precise carrier re-grow (issue #2361)", type: :runner do
     it "keeps the carrier and its fold under a store of the same literal" do
       source = "s = ARGV.map(&:to_i).map { \"x\" }\ns << \"x\"\ndump_type(s)"
       expect(dumped(source)).to eq(['Array["x"]'])
-      expect(flow("s = ints.map { \"x\" }\ns << \"x\"\nputs 1 if s.last == \"x\"\n"))
+      expect(flow("s = ints.map { \"x\" }\ns << \"x\"\nputs 1 if s.fetch(-1) == \"x\"\n"))
         .to eq(["flow.always-truthy-condition"])
+      # flip at S8 (#3773 D6): over the optimistic `s.last` the comparison is a derived doubt the reporting rule
+      # declines until miss agreement.
+      expect(flow("s = ints.map { \"x\" }\ns << \"x\"\nputs 1 if s.last == \"x\"\n")).to eq([])
     end
   end
 

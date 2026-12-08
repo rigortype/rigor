@@ -201,7 +201,7 @@ caps = []
   caps << limit
 end
 assert_type("Array[5]", caps)
-puts "six" if caps.last == 6 # GENUINE-FALSEY
+puts "six" if caps.fetch(-1) == 6 # GENUINE-FALSEY
 
 picked = []
 [1, 2].each do |n|
@@ -209,7 +209,7 @@ picked = []
   picked << n
 end
 assert_type("Array[1 | 2]", picked)
-puts "three" if picked.last == 3 # GENUINE-FALSEY
+puts "three" if picked.fetch(-1) == 3 # GENUINE-FALSEY
 
 # An inner block's own parameter of the same name is a different variable:
 # the body does not write `width`.
@@ -220,7 +220,7 @@ widths = []
   [3].each { |width| width += 1 }
 end
 assert_type("Array[5]", widths)
-puts "six" if widths.last == 6 # GENUINE-FALSEY
+puts "six" if widths.fetch(-1) == 6 # GENUINE-FALSEY
 
 # A method body the block defines is a scope of its own: the body does
 # not write `limit_seen`.
@@ -234,4 +234,4 @@ limits = []
   end
 end
 assert_type("Array[5]", limits)
-puts "six" if limits.last == 6 # GENUINE-FALSEY
+puts "six" if limits.fetch(-1) == 6 # GENUINE-FALSEY

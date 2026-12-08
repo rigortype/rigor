@@ -3,6 +3,9 @@
 require "spec_helper"
 require "prism"
 require "rigor/inference/optimistic_origin"
+require "delegate"
+require "open3"
+require "rbconfig"
 
 # ADR-101. Every decline assertion here is paired with a case that MUST still elide: a decline is the
 # easiest expectation in this repo to pass by accident, because any construction error also widens the
@@ -312,8 +315,8 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
 
     # Issue #3322 — ActiveSupport's `present?` / `blank?` are value predicates on a hit, but a miss answers a
     # fixed boolean (`nil.present?` is false, `nil.blank?` true), so a fold over a marked carrier is a bet.
-    def nil_class_declaring(*names)
-      methods = names.to_h { |name| [name, :declared] }
+    def nil_class_declaring(*names, accessibility: :public)
+      methods = names.to_h { |name| [name, instance_double(RBS::Definition::Method, accessibility: accessibility)] }
       allow(Rigor::Reflection).to receive(:instance_definition).and_call_original
       allow(Rigor::Reflection).to receive(:instance_definition).with("NilClass", scope: anything)
                                                                .and_return(instance_double(RBS::Definition,
@@ -329,9 +332,23 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
         expect(described_class.resolve(parse.call(source), scope_with_mark)).to eq(described_class::PLUGIN_NIL_FREE)
         expect(described_class.miss_answer(parse.call(source), scope_with_mark)).to be(miss), source
       end
-      %w[v.present?(1) v.blank?{} v.empty?].each do |source|
-        expect(described_class.resolve(parse.call(source), scope_with_mark)).to be_nil, source
+      # #3773 S2 — with an argument or a block the call is no presence predicate, but `nil` still answers it, so
+      # the default arm passes the doubt on; `nil` does not answer `empty?`, so row L1 drops it.
+      %w[v.present?(1) v.blank?{}].each do |source|
+        expect(described_class.resolve(parse.call(source), scope_with_mark)).to eq(described_class::DERIVED), source
       end
+      expect(described_class.resolve(parse.call("v.empty?"), scope_with_mark)).to be_nil
+    end
+
+    # #3773 S2 — a private `NilClass` method (a `Kernel` function) raises on an explicit receiver: row L1 holds.
+    it "drops the doubt through a call NilClass declares only as private" do
+      nil_class_declaring(:select, accessibility: :private)
+      scope_with_mark = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+                             .with_optimistic_local(:v, described_class::IMPLICITLY_RETURNS_NIL, miss: nil)
+      node = Prism.parse("v.select { 1 }", scopes: [[:v]]).value.statements.body.first
+      expect(described_class.resolve(node, scope_with_mark)).to be_nil
+      nil_class_declaring(:select)
+      expect(described_class.resolve(node, scope_with_mark)).to eq(described_class::DERIVED)
     end
 
     # Without ActiveSupport's `NilClass#present?` a miss raises instead of answering, so the fold stands.
@@ -992,9 +1009,10 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
   end
 
   describe ".resolve through a safe-navigation call" do
+    # `v` records a `nil` miss, as `v = h[k]` does.
     let(:marked) do
       scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
-           .with_optimistic_local(:v, described_class::IMPLICITLY_RETURNS_NIL)
+           .with_optimistic_local(:v, described_class::IMPLICITLY_RETURNS_NIL, miss: nil)
     end
 
     def expression(source)
@@ -1008,10 +1026,24 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
       end
     end
 
-    it "does not resolve a plain read, a plain call chained after `&.`, or an argument's safe navigation" do
-      %w[v.upcase v&.upcase.size v&.upcase(1).size (v&.upcase).size foo(v&.upcase)].each do |source|
+    # Row L1: `nil` answers none of these, so a miss raises before the call answers.
+    it "does not resolve a plain call on the carrier or a plain call chained after `&.`" do
+      %w[v.upcase v&.upcase.size v&.upcase(1).size (v&.upcase).size].each do |source|
         expect(described_class.resolve(expression(source), marked)).to be_nil, "for #{source}"
       end
+    end
+
+    # #3773 S2 — an argument position passes the doubt on, whatever the callee (the default arm).
+    it "derives an argument's safe navigation" do
+      expect(described_class.resolve(expression("foo(v&.upcase)"), marked)).to eq(described_class::DERIVED)
+    end
+
+    # #3773 S2 (D10) — a mark that recorded no miss answer (a loop-carried mark, an arm-disagreeing join) cannot
+    # prove the receiver `nil` on a miss, so row L1 does not drop it.
+    it "derives a plain call on a carrier whose miss answer is unknown" do
+      unknown = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+                     .with_optimistic_local(:v, described_class::IMPLICITLY_RETURNS_NIL)
+      expect(described_class.resolve(expression("v.upcase"), unknown)).to eq(described_class::DERIVED)
     end
   end
 
@@ -1089,10 +1121,10 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
       end
     end
 
-    it "does not resolve a write whose value is not the right-hand side" do
-      # Operator writes yield `old + rhs`, and attribute / index `||=` / `&&=` yield the old slot
-      # on one edge — none of them is the right-hand side's value. Constant writes are out of
-      # the derivation's scope entirely.
+    it "derives a write whose value is not the right-hand side" do
+      # Operator writes yield `old + rhs`, and attribute / index `||=` / `&&=` yield the old slot on one edge —
+      # none of them is the right-hand side's value, so no write rule names them, and the default arm passes the
+      # right-hand side's doubt on under the derived cause (#3773 S2). A constant write likewise.
       ["v += h[k]", "self.x += h[k]", "self.x ||= h[k]", "self.x &&= h[k]",
        "arr[0] += h[k]", "arr[0] ||= h[k]", "arr[0] &&= h[k]", "C = h[k]"].each do |source|
         write = write_of(source)
@@ -1101,7 +1133,7 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
           described_class::IMPLICITLY_RETURNS_NIL
         )
 
-        expect(described_class.resolve(write, scope_with_mark)).to be_nil, "for #{source}"
+        expect(described_class.resolve(write, scope_with_mark)).to eq(described_class::DERIVED), "for #{source}"
       end
     end
 
@@ -1155,7 +1187,7 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
       expect(described_class.destructuring_marks(value_of("a, (b, c) = 1, [v, 2]"), marked))
         .to eq([false, [true, false]])
       expect(described_class.destructuring_marks(value_of("a, b = 1, 2"), marked)).to be(false)
-      expect(described_class.destructuring_marks(value_of("a, b = *v, v"), marked)).to be(false)
+      expect(described_class.destructuring_marks(value_of("a, b = *v, v"), marked)).to be(true)
     end
   end
 
@@ -1183,5 +1215,294 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
           .to be(described_class::UNKNOWN_MISS), "for #{source}"
       end
     end
+  end
+
+  # Issue #3773 S2 — a lookup's cause outranks a plugin's, which outranks a derived one, whichever side holds it.
+  describe ".stronger_cause" do
+    it "keeps the higher-ranked cause of the pair, and the one present when the other is nil" do
+      lookup = described_class::IMPLICITLY_RETURNS_NIL
+      plugin = described_class::PLUGIN_NIL_FREE
+      derived = described_class::DERIVED
+      {
+        [lookup, lookup] => lookup, [lookup, plugin] => lookup, [lookup, derived] => lookup,
+        [plugin, lookup] => lookup, [plugin, plugin] => plugin, [plugin, derived] => plugin,
+        [derived, lookup] => lookup, [derived, plugin] => plugin, [derived, derived] => derived,
+        [nil, derived] => derived, [derived, nil] => derived, [nil, nil] => nil
+      }.each do |(left, right), expected|
+        expect(described_class.stronger_cause(left, right)).to eq(expected), "for #{[left, right]}"
+      end
+    end
+  end
+
+  describe ".destructuring_cause" do
+    # `v` carries the lookup's cause, `d` a derived one.
+    let(:marked) do
+      string = Rigor::Type::Combinator.nominal_of("String")
+      scope.with_local(:v, string).with_optimistic_local(:v, described_class::IMPLICITLY_RETURNS_NIL)
+           .with_local(:d, string).with_optimistic_local(:d, described_class::DERIVED)
+    end
+
+    def cause_of(source)
+      write = Prism.parse(source, scopes: [%i[v d]]).value.statements.body.first
+      described_class.destructuring_cause(write, write.value, marked)
+    end
+
+    it "answers a non-literal right-hand side's own cause for every slot" do
+      expect(cause_of("a, b = d")).to eq(described_class::DERIVED)
+      expect(cause_of("a, b = v")).to eq(described_class::IMPLICITLY_RETURNS_NIL)
+    end
+
+    # Review round 1 of #3817 (finding 2): one cause for every slot dropped the lookup's `nil` from `a`'s signature
+    # in `a, b = h[k], h[k].to_s`.
+    it "answers each marked slot of a literal its own element's cause" do
+      lookup = described_class::IMPLICITLY_RETURNS_NIL
+      derived = described_class::DERIVED
+      { "a, b = v, d" => { a: lookup, b: derived }, "a, b = v, 1" => { a: lookup },
+        "a, *r, b = v, 1, d" => { a: lookup, b: derived }, "a, b, *r, c = v, d" => { a: lookup, b: derived },
+        "a, (b, c) = v, [1, d]" => { a: lookup, c: derived },
+        "a, (b, c) = d, v" => { a: derived, b: lookup, c: lookup },
+        "@a, b = v, d" => { :@a => lookup, b: derived }, "a, a = v, d" => { a: derived } }.each do |source, expected|
+        expect(cause_of(source)).to eq(expected), "for #{source}"
+      end
+    end
+  end
+
+  # Issue #3773 S2 — the resolver is total: each arm of docs/internal-spec/inference-engine.md § "The launder table"
+  # and the default arm. `v` is a marked binding that records a `nil` miss, as `v = h[k]` does; the scope predates
+  # every write the expressions make, as the collectors' entry scope does.
+  describe ".resolve over every form" do
+    let(:marked) do
+      scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+           .with_optimistic_local(:v, described_class::IMPLICITLY_RETURNS_NIL, miss: nil)
+    end
+    let(:derived) { described_class::DERIVED }
+    let(:copied) { described_class::COPIED }
+
+    def parse(source) = Prism.parse(source, scopes: [%i[v c w t h k]]).value.statements
+
+    def expression(source) = parse(source).body.first
+
+    def expect_answers(table, scope = marked)
+      table.each do |source, expected|
+        node = yield(source)
+        expect(described_class.resolve(node, scope)).to eq(expected), "for #{source}"
+      end
+    end
+
+    it "passes a call's argument, block and receiver doubt on (arm C), except where row L1 drops it" do
+      table = { "foo(v)" => derived, "[1].map { v }" => derived, "v.then { 1 }" => derived, "v.itself" => derived,
+                "foo(1)" => nil, "v.upcase" => nil, "v.upcase(1).size" => nil }
+      expect_answers(table) { |source| expression(source) }
+    end
+
+    # A predicate that binds other than by a plain write, and holds a doubt, fails closed.
+    it "drops a conditional's predicate doubt and keeps an arm's (row L2), following a predicate that binds" do
+      table = { "c ? v : 1" => copied, "v ? 1 : 2" => nil, "if v then 1 end" => nil, "unless c then v end" => copied,
+                "(w = v) ? 1 : 2" => nil,
+                "if (w = v) then w.upcase else \"n\" end" => nil, "(t += v) ? 1 : 2" => derived }
+      expect_answers(table) { |source| expression(source) }
+    end
+
+    # Review round 2 of #3817: an arm is read under the edge it runs on, so a carrier its predicate proves non-nil
+    # there is no copy, while the other edge, where a miss lands, keeps the carrier's doubt.
+    it "reads each arm under the edge it runs on" do
+      table = { "v ? v : 1" => nil, "v ? 1 : v" => copied, "!v ? 1 : v" => nil,
+                "!v ? v : 1" => copied, "unless v then 1 else v end" => nil, "unless v then v end" => copied,
+                "(v && c) ? v : 1" => nil, "(v || c) ? v : 1" => copied, "if c then 1 elsif v then v end" => nil,
+                "if v then foo(v); v else 1 end" => nil }
+      expect_answers(table) { |source| expression(source) }
+      # The engine's scope after the predicate's write holds `w`'s type, which the truthy edge narrows; a scope that
+      # predates the write (the collectors') has no type to narrow and keeps the copy, declining as before.
+      bound = marked.with_local(:w, Rigor::Type::Combinator.nominal_of("String"))
+      expect(described_class.resolve(expression("(w = v) ? w : 1"), bound)).to be_nil
+      expect(described_class.resolve(expression("(w = v) ? w : 1"), marked)).to eq(copied)
+    end
+
+    it "drops an earlier statement's doubt and keeps the last one's (row L3), past the binder guard" do
+      expect_answers({ "foo(v); 1" => nil, "1; v" => copied, "w = v; w" => copied, "w = v; w = \"x\"; w" => nil,
+                       "w = v; w.upcase" => nil, "[1].each { t = v }; t" => derived,
+                       "[1].each { |i| foo(v) }; 1" => nil, "[1].each { |i| t = 1 }; 1" => nil }) { parse(it) }
+      expect(described_class.resolve(expression("(foo(v); 1)"), marked)).to be_nil
+      expect(described_class.resolve(expression("(w = v; w)"), marked)).to eq(copied)
+    end
+
+    # Review round 1 of #3817 (finding 3): each term of the binder guard, pinned on its own.
+    it "fails closed on a binding the guard does not follow, and only on one code after it can read" do
+      expect_answers({ "w = (t = v).upcase; t" => derived, "[1].each { @a = v }; @a" => derived,
+                       "@a = v; @a" => copied, "[1].each { |i| x = v; foo(x) }; 1" => nil,
+                       "-> { x = v; foo(x) }; 1" => nil, "def m(v); t = v; end; 1" => nil,
+                       "class Foo; t = v; end; 1" => nil, "(i += 1; 5)" => nil,
+                       "(t += v; 5)" => derived }) { parse(it) }
+    end
+
+    # Finding 1 of the review of #3817: a typing reader declines on a precise or copied cause and keeps the type's
+    # verdict on a derived one; a reporting reader (`.resolve`) declines on all three.
+    it "answers a copy through control flow the copied cause, which a typing reader declines on" do
+      table = { "c ? v : 1" => copied, "begin; v; end" => copied, "if c then 1 else v end" => copied,
+                "1; v" => copied, "c ? v.to_s : 1" => derived, "begin; v; rescue; 1; end" => derived,
+                "c ? v : v.to_s" => copied, "v.to_s" => derived }
+      table.each do |source, expected|
+        node = parse(source)
+        node = node.body.first if node.body.size == 1
+        expect(described_class.resolve(node, marked)).to eq(expected), "for #{source}"
+        expect(described_class.typing_cause(node, marked)).to eq(expected == derived ? nil : expected), "for #{source}"
+      end
+    end
+
+    # Parity with the base at a typing reader: an always-truthy old binding whose doubt is derived reaches the
+    # right-hand side only on its unknown miss, so the write's doubt is derived, not the right-hand side's.
+    it "derives an or-write's doubt from an always-truthy derived binding" do
+      scope = marked.with_local(:w, Rigor::Type::Combinator.nominal_of("String"))
+      node = expression("w ||= v")
+      expect(described_class.resolve(node, scope)).to be_nil
+      expect(described_class.resolve(node, scope.with_optimistic_local(:w, derived))).to eq(derived)
+      expect(described_class.typing_cause(node, scope.with_optimistic_local(:w, derived))).to be_nil
+      lookup = described_class::IMPLICITLY_RETURNS_NIL
+      expect(described_class.resolve(node, scope.with_optimistic_local(:w, lookup))).to eq(lookup)
+    end
+
+    it "answers no doubt for a def or a lambda literal (row L4)" do
+      expect_answers({ "-> { v }" => nil, "def m = v" => nil, "lambda { v }" => derived }) { expression(it) }
+    end
+
+    it "fails closed on a class body unless its value is proof by form (arm K)" do
+      expect_answers({ "class Foo; v; end" => derived, "module Foo; 1; end" => derived,
+                       "class Foo; def m; end; end" => nil, "class Foo; end" => nil,
+                       "class << self; self; end" => nil }) { expression(it) }
+    end
+
+    it "derives every other form from its children (the default arm)" do
+      table = { "[v, 1]" => derived, "{ k: v }" => derived, "(1..v)" => derived, "\"\#{v}\"" => derived,
+                "while c; break v; end" => derived, "begin; v; end" => copied, "v rescue 1" => derived,
+                "case c when 1 then v end" => derived, "[1, 2]" => nil, "{ k: 1 }" => nil }
+      expect_answers(table) { |source| expression(source) }
+    end
+
+    # Rule O1: an index or attribute compound write records its implicit read's mark on itself, but a miss of that
+    # read yields the right-hand side, so an arm reading the write as an input derives from its parts.
+    it "reads a compound index write through its parts, unless nil answers its operator (rule O1)" do
+      lookup = described_class::IMPLICITLY_RETURNS_NIL
+      { "(h[k] ||= 1) == 2" => nil, "(h[k] += 1) == 2" => nil, "(h[k] |= 1) == 2" => derived,
+        "(h[k] ||= v) == 2" => derived }.each do |source, expected|
+        node = expression(source)
+        write = node.receiver.body.body.first
+        recorded = marked.record_optimistic_origin(write, lookup)
+        expect(described_class.resolve(node, recorded)).to eq(expected), "for #{source}"
+        expect(described_class.resolve(write, recorded)).to eq(lookup), "the write itself, for #{source}"
+      end
+    end
+
+    # Row L1 drops the doubt only where `nil` is known not to answer the call. Each term that says it may answer is
+    # pinned on its own (review round 1 of #3817, findings 3 and 4): `dlabel` is a method no signature gives `nil`.
+    describe "row L1's question whether nil answers the call" do
+      let(:call) { expression("v.dlabel") }
+      # A `Scope` is frozen, so the examples stub the readers on a delegator to the marked one.
+      let(:asked) { SimpleDelegator.new(marked) }
+
+      it "drops the doubt when nothing gives nil the method (the control)" do
+        expect(described_class.resolve(call, asked)).to be_nil
+      end
+
+      it "keeps it with no RBS environment to ask" do
+        allow(Rigor::Reflection).to receive(:instance_definition).and_return(nil)
+        expect(described_class.resolve(call, asked)).to eq(derived)
+      end
+
+      %w[NilClass Object Kernel BasicObject].each do |owner|
+        it "keeps it for a method discovered on #{owner}" do
+          allow(asked).to receive(:discovered_method_through_ancestors?).and_call_original
+          allow(asked).to receive(:discovered_method_through_ancestors?).with(owner, :dlabel, :instance)
+                                                                        .and_return(true)
+          expect(described_class.resolve(call, asked)).to eq(derived)
+        end
+
+        it "keeps it for a source def on #{owner}" do
+          allow(asked).to receive(:user_def_through_ancestors).and_call_original
+          allow(asked).to receive(:user_def_through_ancestors).with(owner, :dlabel).and_return([call])
+          expect(described_class.resolve(call, asked)).to eq(derived)
+        end
+      end
+
+      it "keeps it for a method_missing nil reaches" do
+        allow(asked).to receive(:discovered_method_through_ancestors?).and_call_original
+        allow(asked).to receive(:discovered_method_through_ancestors?).with("NilClass", :method_missing, :instance)
+                                                                      .and_return(true)
+        expect(described_class.resolve(call, asked)).to eq(derived)
+      end
+
+      it "keeps it for a pre_eval patch" do
+        allow(Rigor::Analysis::CheckRules::ReceiverPredicates).to receive(:project_patched_through_ancestors?)
+          .and_return(false)
+        allow(Rigor::Analysis::CheckRules::ReceiverPredicates).to receive(:project_patched_through_ancestors?)
+          .with(asked, "NilClass", :dlabel, :instance).and_return(true)
+        expect(described_class.resolve(call, asked)).to eq(derived)
+      end
+
+      # An opaque mixin is a module whose surface Rigor cannot read: it may define the method. A private or
+      # `module_function` definition is skipped, since an explicit receiver does not reach it.
+      { [:source, "M"] => true, [:opaque, "M"] => true, nil => false }.each do |answer, keeps|
+        it "#{keeps ? 'keeps' : 'drops'} it for an Object mixin answering #{answer.inspect}" do
+          allow(Rigor::Inference::ObjectMixins).to receive(:answer).and_call_original
+          allow(Rigor::Inference::ObjectMixins).to receive(:answer)
+            .with(asked, :dlabel, skip: %i[private_rbs singleton_function]).and_return(answer)
+          expect(described_class.resolve(call, asked)).to eq(keeps ? derived : nil)
+        end
+      end
+
+      { [Rigor::Inference::InEffectRefinements::UNKNOWN] => :derived, ["NilLbl"] => :derived, ["Other"] => nil,
+        [] => nil }.each do |list, expected|
+        it "answers #{expected.inspect} with #{list.inspect} in effect and NilLbl refining NilClass#dlabel" do
+          allow(asked).to receive(:in_effect_refinements).and_return(list)
+          allow(Rigor::Inference::InEffectRefinements).to receive_messages(opaque_in?: false,
+                                                                           refining_modules: ["NilLbl"])
+          expect(described_class.resolve(call, asked)).to eq(expected && derived)
+        end
+      end
+
+      it "keeps it for a module in effect whose refinements Rigor cannot read" do
+        allow(asked).to receive(:in_effect_refinements).and_return(["Gem::Refined"])
+        allow(Rigor::Inference::InEffectRefinements).to receive(:opaque_in?).and_return(true)
+        expect(described_class.resolve(call, asked)).to eq(derived)
+      end
+    end
+
+    it "answers nil on a miss for `&.` only when its receiver's miss is nil" do
+      unknown = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+                     .with_optimistic_local(:v, described_class::IMPLICITLY_RETURNS_NIL)
+      expect(described_class.miss_answer(expression("v&.size"), marked)).to be_nil
+      expect(described_class.miss_answer(expression("v&.size"), unknown)).to be(described_class::UNKNOWN_MISS)
+    end
+
+    it "records a nested literal element's own cause for its slot in a destructure" do
+      cause_of = lambda do |source|
+        described_class.destructuring_cause(expression(source), expression(source).value, marked)
+      end
+      lookup = described_class::IMPLICITLY_RETURNS_NIL
+      expect(cause_of.call("a, (b, c) = v, [1, foo(v)]")).to eq({ a: lookup, c: derived })
+      expect(cause_of.call("a, (b, c) = v, [1, v]")).to eq({ a: lookup, c: lookup })
+    end
+  end
+
+  # `rigor sig-gen` loads `rigor/cli` and `rigor/sig_gen`, neither of which loads a check rule, so row L1 loads the
+  # source-definer reader it shares with `call.undefined-method` on first use. A process of its own, since this one
+  # loaded every rule already.
+  it "loads the source-definer reader on first use where only the sig-gen path is loaded" do
+    probe = <<~RUBY
+      require "rigor/cli"
+      require "rigor/sig_gen"
+      before = defined?(Rigor::Analysis::CheckRules::ReceiverPredicates).inspect
+      origin = Rigor::Inference::OptimisticOrigin
+      scope = Rigor::Scope.empty.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+                          .with_optimistic_local(:v, origin::IMPLICITLY_RETURNS_NIL, miss: nil)
+      answers = %w[v.upcase v.to_s].map do |source|
+        origin.resolve(Prism.parse(source, scopes: [[:v]]).value.statements.body.first, scope).inspect
+      end
+      puts [before, *answers, defined?(Rigor::Analysis::CheckRules::ReceiverPredicates).inspect].join(" ")
+    RUBY
+    root = File.expand_path("../../..", __dir__)
+    stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-I", File.join(root, "lib"), "-e", probe,
+                                            chdir: root, stdin_data: "")
+    expect(status.success?).to be(true), "probe subprocess failed (#{status}):\n#{stderr.lines.first(5).join}"
+    expect(stdout.lines.last&.chomp).to eq('nil nil :derived "constant"')
   end
 end

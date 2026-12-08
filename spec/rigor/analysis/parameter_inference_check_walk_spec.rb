@@ -541,4 +541,35 @@ RSpec.describe "ADR-67 WD6 check-walk parameter inference" do
       expect(mismatch_lines).to include(98)
     end
   end
+
+  # #3773 S2, review round 1 of #3817 — the elision's mirror keeps the type's verdict on a value computed from an
+  # optimistic carrier, as the elision does: `table[k].to_s` is a String whatever the read answers, so only the
+  # parameter's branch runs, and the guard declines on it as on a predicate with no carrier at all.
+  describe "a predicate computed from an optimistic carrier" do
+    let(:diagnostics) do
+      Dir.mktmpdir("rigor-3817") do |dir|
+        Dir.mkdir(File.join(dir, "sig"))
+        File.write(File.join(dir, "sig", "computed.rbs"),
+                   "class Computed\n  def table: () -> Hash[Symbol, String]\nend\n")
+        path = File.join(dir, "probe.rb")
+        File.write(path, <<~RUBY)
+          class Computed
+            def table = {a: "x"}
+
+            def computed_predicate(name, k) = (table[k].to_s ? name : 1).upcase
+          end
+
+          Computed.new.computed_predicate(2, :zz)
+        RUBY
+        config = Rigor::Configuration.new(
+          "paths" => [], "parameter_inference" => true, "signature_paths" => [File.join(dir, "sig")]
+        )
+        guarded_run(Rigor::Analysis::Runner.new(configuration: config, cache_store: nil), [path]).diagnostics
+      end
+    end
+
+    it "declines on the parameter's branch the type folds to" do
+      expect(diagnostics.select { |d| d.rule == "call.undefined-method" }.map(&:line)).to eq([])
+    end
+  end
 end

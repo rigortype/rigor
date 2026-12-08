@@ -2963,7 +2963,7 @@ module Rigor
 
         def optimistic_operand?(node, scope)
           node = node.body.last while node.is_a?(Prism::StatementsNode) && !node.body.empty?
-          !OptimisticOrigin.resolve(node, scope).nil?
+          !OptimisticOrigin.typing_cause(node, scope).nil?
         end
 
         def join_live_edges(left, right)

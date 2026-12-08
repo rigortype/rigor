@@ -46,6 +46,7 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     "send" => ["f(o.send(:r=, 2))", union],
     "public_send" => ["f(o.public_send(:r=, 2))", union],
     "underscore_send" => ["f(o.__send__(:r=, 2))", union],
+    "send_of_a_string" => ["f(o.send(\"r=\", 2))", union],
     "rescue_modifier" => ["x = (f(o.r = 2) rescue 0)", union],
     # Guards: forms the statement evaluator already threaded, which must keep dropping.
     "statement" => ["o.r = 2", union],
@@ -311,6 +312,7 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       ["o = 0; f(o.r = 1)", "o = 0; f(o&.r = 1)", "o = 0; f(o[0] = 1)", "o = 0; f(o.r += 1)", "o = 0; f(o.r ||= 1)",
        "o = 0; f(o.r &&= 1)", "o = 0; f((o.r, o.s = 1, 2))", "o = 0; f((o[0], o[1] = 1, 2))",
        "o = 0; f(o.send(:r=, 1))", "o = 0; f(o.public_send(:[]=, 0, 1))", "o = 0; f(o.__send__(:r=, 1))",
+       "o = 0; f(o.send('r=', 1))", "o = 0; f(o.public_send('r=', 1))", "o = 0; f(o.__send__('r=', 1))",
        "o = 0; f(c ? [o.r = 1] : 0)"].each do |source|
         expect(described_class.drops_chain_fact?(operand(source), narrowed)).to be(true), source
       end
@@ -318,7 +320,7 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
 
     it "is false for a call that is not written as a write" do
       ["o = 0; f(o.reset)", "o = 0; f(o.r)", "o = 0; f(o.push(1))", "o = 0; f(o.send(:r))", "o = 0; f(o.send(:==, 1))",
-       "o = 0; f(o.send(name, 1))", "o = 0; f(o.send('r=', 1))", "o = 0; f(o.send)", "o = 0; f(o.tap(:r=))",
+       "o = 0; f(o.send(name, 1))", "o = 0; f(o.send(\"r\#{x}=\", 1))", "o = 0; f(o.send)", "o = 0; f(o.tap(:r=))",
        "o = 0; f(o, 1)"].each do |source|
         expect(described_class.drops_chain_fact?(operand(source), narrowed)).to be(false), source
       end

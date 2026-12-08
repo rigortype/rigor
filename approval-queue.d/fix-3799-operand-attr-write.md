@@ -29,7 +29,7 @@ undefined method on `Prism::Node`. `pair.value` is a reader no proof covers, as 
   did.
 - **Only a call written as a write drops.** An attribute or index write, a compound attribute
   write, an attribute or index target, and a `send` / `public_send` / `__send__` of a literal
-  writer name. Every other call in operand position keeps the answer it had before the change. The
+  writer name, Symbol or String. Every other call in operand position keeps the answer it had before the change. The
   two positions disagree: `o.reset` as a statement drops the fact and `f(o.reset)` does not, so a
   mutator passed as an argument leaves a stale fact (pinned as a known limit in the spec).
 

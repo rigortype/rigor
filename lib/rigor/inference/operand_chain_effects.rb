@@ -22,12 +22,12 @@ module Rigor
     #
     # Only a call written as a write counts ({.write?}): an attribute or index write (`o.r = v`, `o&.r = v`,
     # `o[k] = v`), a compound attribute write, an attribute or index target, and a `send` / `public_send` /
-    # `__send__` whose first argument is a literal Symbol naming a writer (`o.send(:r=, v)`). Any other call on the
-    # root keeps the operand a pure value and the fact with it, although the same call as a statement drops it: a
-    # reader no proof covers ({ChainReadStability.stable_read?}) is such a call, and after a guard on one reader,
-    # passing another reader of the same root as an argument and reading the guarded one again is code people write
-    # (`return unless pair.key.is_a?(Sym); f(pair.value); pair.key.unescaped`). Counting it reported that code, and
-    # a false positive outranks agreeing with the statement form (ADR-5).
+    # `__send__` whose first argument is a literal Symbol or String naming a writer (`o.send(:r=, v)`). Any other
+    # call on the root keeps the operand a pure value and the fact with it, although the same call as a statement
+    # drops it: a reader no proof covers ({ChainReadStability.stable_read?}) is such a call, and after a guard on
+    # one reader, passing another reader of the same root as an argument and reading the guarded one again is code
+    # people write (`return unless pair.key.is_a?(Sym); f(pair.value); pair.key.unescaped`). Counting it reported
+    # that code, and a false positive outranks agreeing with the statement form (ADR-5).
     #
     # The answer reads the scope, so it costs nothing where the scope holds no chain fact, and it is a yes only for a
     # write through a root that holds one. `scope` is the scope the expression is entered from.
@@ -106,7 +106,7 @@ module Rigor
 
       def writer_selector?(arguments)
         selector = arguments&.arguments&.first
-        selector.is_a?(Prism::SymbolNode) && selector.unescaped.end_with?("=") &&
+        (selector.is_a?(Prism::SymbolNode) || selector.is_a?(Prism::StringNode)) && selector.unescaped.end_with?("=") &&
           !%w[== != <= >= ===].include?(selector.unescaped)
       end
       private_class_method :writer_selector?

@@ -132,6 +132,19 @@ module Rigor
         nil
       end
 
+      # Issue #3807 — the one `def` of `name` an instance of the project class `class_type` runs, whichever project
+      # subclass it is an instance of, or nil when that is not proven. The proof is {Proof#proven_def}'s with the
+      # whole-chain walk {.effects} makes ({Proof#sole_def}), asked of a receiver other than `self`; a
+      # refinement of the name is the caller's to rule out. A name the owner defines with no `def` (an `attr_*`, a
+      # `define_method`, an alias, a delegator) proves nothing: the tables cannot tell one from another.
+      def sole_def(class_type, name, scope)
+        return nil unless class_type.is_a?(Type::Nominal)
+
+        Proof.new(class_type, scope).sole_def(name)
+      rescue StandardError # an `Unprovable`, or a lookup that raised: either proves nothing
+        nil
+      end
+
       # ADR-129 WD1 — a run-scoped Memo: the `[deferred_ranges, counts]` pair is one table and the counts computed
       # from it alone, so the counts are a function of the table identity the pair is keyed on.
       DEFINITION_COUNTS = TypingState.memo(
@@ -201,21 +214,26 @@ module Rigor
           end
         end
 
+        # Issue #3807 — {SelfCallIvarWrites.sole_def}: {#proven_def} behind {#no_protocol_override}'s walk without its
+        # protocol-name test, for a proof about the one name `name`. It gives up when the chain of the class or of a
+        # project subclass is cut, unsettled, holds an external ancestor or an entry that rewrites its methods beyond
+        # the names it spells (a mixin hook, a computed definer), or holds an entry that records `name` with no `def`
+        # of it (a class-body macro handed the name, `consume_once :r`, which may redefine it).
+        def sole_def(name)
+          each_chain_entry do |entry|
+            unprovable! if entry.external? || rewritten?(entry.name) || macro_names?(entry.name, name)
+          end
+          proven_def(name)
+        end
+
         # Issue #1596 — gives up when `self`'s class, a project subclass, or a project ancestor or module on either's
         # chain defines a {PROTOCOL_NAMES} method (a `def`, `define_method`, `attr_*` or alias), rewrites its methods
         # beyond the names it spells, or is refined on one; or when either chain holds an external ancestor, whose
         # own definitions the read cannot see. Issue #1979 — a class built on a core constructor call
         # (`class Fact < Data.define(:a)`) cannot be `self`'s class or a subclass of it, so the walk leaves it out.
         def no_protocol_override
-          classes = [@class_name]
-          RefinedDispatch::OwnMethod.each_subclass(@scope, @class_name, possible_only: true) { |subclass| classes << subclass }
-          classes.each do |class_name|
-            chain = Scope::ResolutionChain.for(@scope, class_name.to_s, :instance, :methods)
-            unprovable! if chain.truncated? || chain.wildcard_mixin? || !settled?(chain)
-            chain.search(@scope) do |entry|
-              unprovable! if entry.external? || rewritten?(entry.name) || protocol_defined?(entry.name)
-              nil
-            end
+          each_chain_entry do |entry|
+            unprovable! if entry.external? || rewritten?(entry.name) || protocol_defined?(entry.name)
           end
         end
 
@@ -351,13 +369,37 @@ module Rigor
           def_node = @scope.user_def_for(owner, name)
           unprovable! unless def_node.is_a?(Prism::DefNode) && def_node.receiver.nil?
           single_definition(owner, name)
+          same_owner_in_subclasses(owner, name)
+          def_node
+        end
 
-          # A subclass whose superclass the tables do not know is enumerated too, and its chain ends short of the
-          # owner; one that reaches no definer of its own leaves the call to its superclass.
+        # Yields every entry of the settled instance chain of `self`'s class and of each project subclass, or is
+        # unprovable where a chain is cut or unsettled.
+        def each_chain_entry
+          classes = [@class_name]
+          RefinedDispatch::OwnMethod.each_subclass(@scope, @class_name, possible_only: true) { |subclass| classes << subclass }
+          classes.each do |class_name|
+            chain = Scope::ResolutionChain.for(@scope, class_name.to_s, :instance, :methods)
+            unprovable! if chain.truncated? || chain.wildcard_mixin? || !settled?(chain)
+            chain.search(@scope) do |entry|
+              yield entry
+              nil
+            end
+          end
+        end
+
+        # Whether `class_name` records `name` with no `def` of it: a class-body call handed the name, an `attr_*`, a
+        # `define_method` or an alias, each an opaque entry of the class's envelope bucket.
+        def macro_names?(owner, name)
+          @scope.def_node_slot(owner, name).nil? && @scope.parameter_envelopes_of(owner).key?([:instance, name])
+        end
+
+        # A subclass whose superclass the tables do not know is enumerated too, and its chain ends short of the
+        # owner; one that reaches no definer of its own leaves the call to its superclass.
+        def same_owner_in_subclasses(owner, name)
           RefinedDispatch::OwnMethod.each_subclass(@scope, @class_name, possible_only: true) do |subclass|
             unprovable! unless [owner, nil].include?(definer_ahead(subclass, name, owner))
           end
-          def_node
         end
 
         # Issue #1596 — the `def` the table holds must be the owner's only definition of `name`: the owner declared in

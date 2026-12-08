@@ -48,26 +48,60 @@ module Rigor
         # `side` with the {.mark} among its marks: on an instance chain, with the modules mixed into the singleton
         # class of a `root` object alone ({DiscoveryIndex.class_mixed_on_mark}) listed too.
         def marked(lin, scope, bucket, root, side)
-          mixed = side == :instance ? rooted_mark(scope, bucket, root) : mark(scope, bucket)
+          mixed = side == :instance ? rooted_mark(scope, bucket, root) : mark(scope)
           return lin if mixed.nil?
 
           lin.dup.tap { |copy| copy[4] = (copy[4] | [mixed]).freeze }
         end
 
-        # The {Mark}, one per discovery index and flavor, or nil when nothing is listed.
-        def mark(scope, bucket) = bucket.fetch(:class_mixed) { bucket[:class_mixed] = build(scope) }
+        # The {Mark}, one per discovery index, or nil when nothing is listed.
+        def mark(scope) = view(scope).first
 
         # The {.mark} with the modules mixed into a `root` object's singleton class listed beside it.
         def rooted_mark(scope, bucket, root)
-          extra = bucket.fetch(:class_mixed_on) { bucket[:class_mixed_on] = build_on(scope) }[root]
-          return mark(scope, bucket) if extra.nil?
+          extra = view(scope).last[root]
+          return mark(scope) if extra.nil?
 
           memo = (bucket[:class_mixed_rooted] ||= {})
           memo.fetch(root) do
-            listed = ((mark(scope, bucket)&.listed || []) | extra).sort.freeze
+            listed = ((mark(scope)&.listed || []) | extra).sort.freeze
             memo[root] = Mark.new(node: nil, kind: KIND, listed: listed, multi_file: false)
           end
         end
+
+        # Issue #3831 — `[mark, on]`: the {.build} and {.build_on} of one discovery index, held per index for the run.
+        # Both scan the whole envelope table, and a chain reads them on every build. In a flavor bucket they were
+        # rebuilt for every chain an audit recomputation builds (it reads a fresh bucket), about four million scans on
+        # `rigor check lib`, which doubled the memo-audit job.
+        #
+        # A hit outside a recomputation is checked against a fresh {.build} and {.build_on} under `RIGOR_MEMO_AUDIT=1`
+        # (ADR-129 G2). A recomputation reads the stored pair rather than bypassing it, unlike the other memos: the pair
+        # is a function of the frozen index and the run's RBS environment alone, keyed on the index, so the value a
+        # recomputation reads is the one every checked hit re-derives. It neither stores nor checks one there.
+        def view(scope)
+          table = TypingState.current.weak_key_map(VIEW)
+          discovery = scope.discovery
+          stored = table[discovery]
+          if stored.nil?
+            return compute_view(scope) if Inference::MemoAudit.enabled? && Inference::MemoAudit.suspended?
+
+            return table[discovery] = Inference::MemoAudit.key_audit("class-mixed view") { compute_view(scope) }
+          end
+
+          # In a recomputation `check` answers `stored` unchecked.
+          Inference::MemoAudit.check("class-mixed view", stored, :discovery) { compute_view(scope) }
+        end
+
+        def compute_view(scope) = [build(scope), build_on(scope)].freeze
+
+        # ADR-129 WD1 — a run-scoped Memo keyed on the discovery index ({.view}).
+        VIEW = TypingState.memo(
+          :class_mixed_view,
+          run_scoped: true, audit: "class-mixed view",
+          reason: "a WeakKeyMap keyed on the discovery index; the pair reads only its envelope table and the " \
+                  "run's RBS environment"
+        )
+        private_constant :VIEW
 
         # `root => modules` for each listed module a `root` object's singleton class mixes in.
         def build_on(scope)
@@ -151,7 +185,7 @@ module Rigor
         # tables answer it or, for a hook defined from outside the module's body, as its own bucket's `[:singleton,
         # hook]` or object-singleton entry records it. Memoised per entry in the flavor's bucket.
         def every_name?(scope, flavor, owner)
-          memo = (ResolutionChain.send(:flavor_bucket, scope.discovery, flavor)[:class_mixed_every] ||= {})
+          memo = ResolutionChain.class_mixed_every_memo(scope, flavor)
           memo.fetch(owner) { memo[owner] = read_every(scope, owner, scope.discovered_parameter_envelopes[owner]) }
         end
 

@@ -184,6 +184,7 @@ RSpec.describe "ADR-129 G3: typing state outside a declared slot" do
       lib/rigor/reflection/constant_ancestors.rb
       lib/rigor/scope.rb
       lib/rigor/scope/resolution_chain.rb
+      lib/rigor/scope/resolution_chain/class_mixed.rb
       lib/rigor/type_of_memo.rb
       lib/rigor/typing_state.rb
     ]

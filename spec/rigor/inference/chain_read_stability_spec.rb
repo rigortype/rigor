@@ -25,6 +25,8 @@ RSpec.describe Rigor::Inference::ChainReadStability, type: :runner do
     class Decl
       %a{pure} def r: () -> String?
       def over: %a{pure} () -> String?
+      def half: %a{pure} () -> String?
+              | (Integer) -> String?
       def plain: () -> String?
       attr_reader a: String?
     end
@@ -168,6 +170,10 @@ RSpec.describe Rigor::Inference::ChainReadStability, type: :runner do
     it "drops on an attribute a second file of the class may redefine" do
       files = { "more.rb" => "class Box\n  define_method(:r) { [nil, 'x'].sample }\nend\n" }
       expect(dumped(:box, "o.r", "x = o.r", files: files)).to eq(["String?"])
+    end
+
+    it "drops on a method one overload of which is not declared `%a{pure}`" do
+      expect(dumped(:decl, "o.half", "x = o.half")).to eq(["String?"])
     end
 
     it "drops on a name a refinement defines" do

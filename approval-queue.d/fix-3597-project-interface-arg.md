@@ -21,6 +21,8 @@ The coordinator had already ruled, in the lane brief, that an argument is refuse
 
 The one-overload channel runs only for a parameter whose written type is an interface, an optional one, or a union with an interface member (`ArgumentType.project_interfaces_only`). In fix round 1 of #3844 the coordinator narrowed it further, to interfaces the project's own signatures declare, after the review found `URI.parse(uri)` reported because the bundled RBS omits `URI::Generic#to_str`; that narrowing is the coordinator's ruling, not this entry's decision. ADR-64 gated its channel on a corpus pass with zero new false positives; the 15-target pass for this PR measured the interface shape, and the alias shape keeps its own issue and its own pass. The handbook and the type specification state the limit and name #3591.
 
+Fix round 2 added one public instance method to `Rigor::Plugin::Base`, `dynamic_return_admits?(call_node:, scope:, receiver_type:)`: whether one of the plugin's `dynamic_return` rules admits a call by its gate alone, with no rule body run. The engine calls it (`MethodDispatcher::PluginContribution.rule_admits?`); a plugin does not override it. It follows `dynamic_return_answer`, the engine-facing reader #3322 added beside `dynamic_return_type`, and the public-API drift snapshot gains its row.
+
 ## To undo
 
 #3591 is the follow-up: it has to lift both limits in `ArgumentType.project_interfaces_only` (expand aliases, and admit interfaces the project does not declare), with its own corpus pass and an answer for the methods the bundled RBS omits (`URI::Generic#to_str`). The examples "is silent for a parameter written as an alias of an interface (issue #3591)" and "is silent for an interface the project does not declare" then flip.

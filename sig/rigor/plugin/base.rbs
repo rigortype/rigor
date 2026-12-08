@@ -100,6 +100,7 @@ class Rigor::Plugin::Base
   # is not folded into the return join. The rule body's answer before `dynamic_return_type` unwraps an
   # `OptimisticReturn`; the engine's contribution tier reads it so the optimistic flag reaches `OptimisticOrigin`.
   def dynamic_return_answer: (call_node: ::Prism::CallNode | ::Prism::CallOperatorWriteNode | ::Prism::CallOrWriteNode | ::Prism::CallAndWriteNode | ::Prism::IndexOperatorWriteNode | ::Prism::IndexOrWriteNode | ::Prism::IndexAndWriteNode | ::Prism::BlockArgumentNode, scope: Rigor::Plugin::_Scope, receiver_type: Rigor::Type::t) -> (Rigor::Type::t | Rigor::Plugin::OptimisticReturn)?
+  def dynamic_return_admits?: (call_node: untyped, scope: untyped, receiver_type: untyped) -> bool
   def narrowing_facts_for: (call_node: ::Prism::CallNode, scope: Rigor::Plugin::_Scope) -> Array[untyped]
 
   # Authoring helpers.

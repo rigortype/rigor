@@ -410,6 +410,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     diagnostics_for(req:violations,keyreq:path,key:node)
     diagnostics_for_file(keyreq:path,keyreq:scope,keyreq:root)
     disclose_once(req:key,keyreq:message,key:severity,key:rule)
+    dynamic_return_admits?(keyreq:call_node,keyreq:scope,keyreq:receiver_type)
     dynamic_return_answer(keyreq:call_node,keyreq:scope,keyreq:receiver_type)
     dynamic_return_type(keyreq:call_node,keyreq:scope,keyreq:receiver_type)
     effect_ancestry()

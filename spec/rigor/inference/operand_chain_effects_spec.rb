@@ -402,7 +402,8 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     end
 
     it "drops the fact from both edges for a write in the last operand of the chain" do
-      ["o = 0; a && (o.r = 1)", "o = 0; a || f(o.r = 1)", "o = 0; a && (b || (o.r = 1))"].each do |source|
+      ["o = 0; a && (o.r = 1)", "o = 0; a || f(o.r = 1)", "o = 0; a && (b || (o.r = 1))",
+       "o = 0; a && (b; o.r = 1)"].each do |source|
         edges = described_class.edges(operand(source), [narrowed, narrowed])
         expect(edges.map { |scope| scope.method_chain_narrowings.size }).to eq([0, 0]), source
       end

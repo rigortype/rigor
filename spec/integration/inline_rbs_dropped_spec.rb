@@ -27,9 +27,14 @@ RSpec.describe "inline-RBS drop reporting (issue #3811)" do
     "class S\n  F = %i[a]\n  SS = Struct.new(*F)\n  #: () -> Integer\n  def size = 0\nend\nS.new.size\n"
   end
   let(:clean_source) { "class S\n  #: () -> Integer\n  def size = 0\nend\nS.new.size\n" }
-  # `Item` is a constant the `sig/` declares, and the lib file's inline RBS declares too: the explicit `.rbs` wins.
+  # `Item` is a constant the `sig/` declares, and the lib file's inline RBS declares it as a class: a kind mismatch.
   let(:sig_source) { "module M\n  Item: untyped\nend\n" }
   let(:collision_source) { "module M\n  Item = Data.define(:name)\n  #: () -> Integer\n  def self.f = 0\nend\nM.f\n" }
+
+  # The RBS::Inline layout: the constant and the method are declared by the `sig/` too, so nothing is lost.
+  def mirrored_lib = "module M\n  ITEM = 1 #: Integer\n  #: () -> Integer\n  def self.f = 0\nend\nM.f\n"
+  def mirrored_sig = "module M\n  ITEM: Integer\n  def self.f: () -> Integer\nend\n"
+  def partial_sig = "module M\n  ITEM: Integer\nend\n"
 
   # A warm run is a second PROCESS in production, so each run gets a fresh store.
   def store_for(dir)
@@ -79,7 +84,9 @@ RSpec.describe "inline-RBS drop reporting (issue #3811)" do
       expect(rows.first.severity).to eq(:warning)
       expect(rows.first.path).to eq(".rigor.yml")
       expect(rows.first.message).to include("lib/s.rb")
-      expect(rows.first.message).to include("lib/s.rb: the RBS rendered from its annotations does not parse:")
+      expect(rows.first.message).to include(
+        "lib/s.rb: the RBS rendered from its annotations does not parse (the position is in that rendered RBS):"
+      )
     end
 
     it "reports it on a warm incremental run, where the environment comes back from the cache" do
@@ -109,14 +116,26 @@ RSpec.describe "inline-RBS drop reporting (issue #3811)" do
     end
   end
 
-  context "when a name the explicit sig/ already declares collides (route 2)" do
-    it "reports the dropped file, naming it and the collision" do
+  def write_mirror_project(sig_text)
+    FileUtils.mkdir_p(%w[sig lib])
+    File.write(File.join("sig", "m.rbs"), sig_text)
+    File.write(File.join("lib", "m.rb"), mirrored_lib)
+    Rigor::Configuration.new(
+      Rigor::Configuration::DEFAULTS.merge(
+        "paths" => %w[lib/m.rb], "signature_paths" => %w[sig], "plugins" => [{ "gem" => "rigor-rbs-inline" }]
+      )
+    )
+  end
+
+  context "when a collision loses a declaration (route 2)" do
+    it "reports the dropped file with the declarations it lost, relative to the project, and the source that won" do
       config = write_collision_project
       rows = dropped(run_diagnostics(config, %w[lib/m.rb]))
 
       expect(rows.size).to eq(1)
-      expect(rows.first.message).to include("lib/m.rb")
-      expect(rows.first.message).to include("declares a name another signature source already declares")
+      expect(rows.first.message).to include("lib/m.rb: method M.f, class M::Item lost to sig/item.rbs.")
+      expect(rows.first.message).not_to include(Dir.pwd)
+      expect(rows.first.message).not_to include("the explicit `.rbs` wins")
     end
 
     it "reports it on a warm incremental run, where the environment comes back from the cache" do
@@ -132,8 +151,23 @@ RSpec.describe "inline-RBS drop reporting (issue #3811)" do
       cold, = incremental.call
       warm, reused = incremental.call
       expect(reused).to be(true)
-      expect(dropped(cold).map { |d| d.message.include?("lib/m.rb") }).to eq([true])
-      expect(dropped(warm).map { |d| d.message.include?("lib/m.rb") }).to eq([true])
+      expect(dropped(cold).map { |d| d.message.include?("lib/m.rb: method M.f") }).to eq([true])
+      expect(dropped(warm).map { |d| d.message.include?("lib/m.rb: method M.f") }).to eq([true])
+    end
+
+    it "names only the declaration the sig/ does not declare, when it declares the rest (a partial cover)" do
+      config = write_mirror_project(partial_sig)
+      rows = dropped(run_diagnostics(config, %w[lib/m.rb]))
+
+      expect(rows.size).to eq(1)
+      expect(rows.first.message).to include("lib/m.rb: method M.f lost to sig/m.rbs")
+    end
+  end
+
+  context "when sig/ mirrors the inline source declaration for declaration (the RBS::Inline layout)" do
+    it "reports nothing, because the dropped source loses nothing" do
+      config = write_mirror_project(mirrored_sig)
+      expect(dropped(run_diagnostics(config, %w[lib/m.rb]))).to be_empty
     end
   end
 end

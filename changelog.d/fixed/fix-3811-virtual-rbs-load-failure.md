@@ -1,4 +1,5 @@
-- **[rbs]** An inline-RBS source the loader drops is now reported as the `rbs.coverage.inline-rbs-dropped` warning, naming the source file and the RBS error. ([#3843](https://github.com/rigortype/rigor/pull/3843))
-  - Before, the drop was silent and every annotation in the file vanished with no sign of it. Two drops are reported: a source whose rendered RBS does not parse (for example a `Struct` constant under `reader: rbs-inline`), and a source that declares a name another signature source already declares.
-  - The type answers do not change: a dropped source's names read as they did before.
+- **[rbs]** An inline-RBS source the loader drops is now reported as the `rbs.coverage.inline-rbs-dropped` warning, which names the source file and what was lost. ([#3843](https://github.com/rigortype/rigor/pull/3843))
+  - Before, the drop was silent and every annotation in the file vanished with no sign of it. A source whose rendered RBS does not parse is reported with the RBS error. A source that collides is reported only when it loses a declaration no other source declares, and the entry names that declaration and the source that holds the name.
+  - A source that `sig/` mirrors declaration for declaration loses nothing and is not reported.
+  - The type answers do not change: a dropped source's names read as they did before. `rigor doctor` reports the drop as a warning.
   - The diagnostic is the same on cold and warm runs, including an incremental recheck that changed nothing.

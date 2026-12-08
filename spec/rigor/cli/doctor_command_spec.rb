@@ -66,6 +66,20 @@ RSpec.describe Rigor::CLI::DoctorCommand do
       expect(out).to include("1 warning(s) found")
     end
 
+    # Issue #3811 — a dropped inline-RBS source is a WARN too: the annotations it carried do not bind.
+    it "warns when an inline-RBS source was dropped" do
+      allow_any_instance_of(Rigor::Environment::RbsLoader).to receive(:warn) # rubocop:disable RSpec/AnyInstance
+      FileUtils.mkdir_p("lib")
+      File.write(File.join("lib", "s.rb"),
+                 "class S\n  F = %i[a]\n  SS = Struct.new(*F)\n  #: () -> Integer\n  def size = 0\nend\n")
+      File.write(".rigor.yml",
+                 "paths:\n  - lib/s.rb\nplugins:\n  - gem: rigor-rbs-inline\n    config:\n      reader: rbs-inline\n")
+
+      _status, out, = run([])
+      expect(out).to include("[WARN] rbs_environment")
+      expect(out).to include("1 inline-RBS source(s) dropped")
+    end
+
     it "reports clean JSON" do
       File.write("clean.rb", "x = 1\n")
       File.write(".rigor.yml", "paths:\n  - .\n")

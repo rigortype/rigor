@@ -137,13 +137,34 @@ module Rigor
         return [] unless stats
 
         quarantined = quarantined_signature_diagnostics(result)
+        dropped = inline_rbs_dropped_diagnostics(result)
+        [rbs_environment_status_finding(stats, quarantined), *inline_rbs_dropped_finding(dropped)]
+      end
+
+      def rbs_environment_status_finding(stats, quarantined)
         if stats.rbs_classes_total.zero?
-          [empty_rbs_env_finding(stats)]
+          empty_rbs_env_finding(stats)
         elsif quarantined.any?
-          [degraded_rbs_env_finding(stats, quarantined)]
+          degraded_rbs_env_finding(stats, quarantined)
         else
-          [healthy_rbs_env_finding(stats)]
+          healthy_rbs_env_finding(stats)
         end
+      end
+
+      # Issue #3811 — an inline-RBS source the loader dropped, reported as `rbs.coverage.inline-rbs-dropped`. A WARN,
+      # as the quarantine is: the annotations in the named files do not bind, so the run is quieter than it should be.
+      def inline_rbs_dropped_finding(dropped)
+        return [] if dropped.empty?
+
+        [
+          {
+            check: CHECK_RBS,
+            status: :warn,
+            message: "#{dropped.size} inline-RBS source(s) dropped, so their annotations do not bind",
+            hint: "Each dropped source is named by `rbs.coverage.inline-rbs-dropped` in the run. Fix the annotation " \
+                  "the reader could not render, or remove the duplicate declaration."
+          }
+        ]
       end
 
       def empty_rbs_env_finding(stats)
@@ -184,6 +205,10 @@ module Rigor
 
       def quarantined_signature_diagnostics(result)
         result.diagnostics.select { |diagnostic| diagnostic.rule == "rbs.coverage.quarantined-signature" }
+      end
+
+      def inline_rbs_dropped_diagnostics(result)
+        result.diagnostics.select { |diagnostic| diagnostic.rule == "rbs.coverage.inline-rbs-dropped" }
       end
 
       def load_plugin_registry(configuration)

@@ -658,19 +658,20 @@ module Rigor
 
         def build_rbs_inline_dropped_diagnostic(dropped)
           files = dropped.map { |name, _reason, _detail| name }.uniq.size
-          sample = dropped.first(5).map { |name, reason, detail| Environment::InlineRbsDrops.line_for(name, reason, detail) }
+          sample = dropped.first(5).map do |name, reason, detail|
+            Environment::InlineRbsDrops.line_for(name, reason, detail)
+          end
           suffix = dropped.size > 5 ? ", and #{dropped.size - 5} more" : ""
           Diagnostic.new(
             path: @configuration.config_display_path,
             line: 1,
             column: 1,
-            message: "#{files} inline-RBS source(s) were DROPPED, so the annotations in them do not bind: " \
-                     "#{sample.join('; ')}#{suffix}. A source whose rendered RBS does " \
-                     "not parse is skipped whole; a source that declares a name another signature source " \
-                     "already declares loses to that source (the explicit `.rbs` wins). The rest of your RBS " \
-                     "environment still loaded, but calls that depend on these annotations read " \
-                     "`Dynamic[top]`, so this run is quieter than it should be, not cleaner. Fix the " \
-                     "annotation the reader could not render, or remove the duplicate declaration, to restore them.",
+            message: "#{files} inline-RBS source(s) were DROPPED, so the annotations they carried do not bind: " \
+                     "#{sample.join('; ')}#{suffix}. A source whose rendered RBS does not parse is skipped " \
+                     "whole; a source that collides loses only the declarations listed, and the other " \
+                     "declaration wins. Calls that depend on a lost declaration read `Dynamic[top]`, so this " \
+                     "run is quieter than it should be, not cleaner. Fix the annotation the reader could not " \
+                     "render, or remove the duplicate declaration, to restore them.",
             severity: :warning,
             rule: "rbs.coverage.inline-rbs-dropped",
             source_family: :builtin

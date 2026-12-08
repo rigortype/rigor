@@ -27,7 +27,7 @@ RunLevelFactsSpecLoader = Struct.new(:answers) do
   def virtual_rbs = answers.fetch(:virtual_rbs)
 
   %i[signature_standdowns vendored_standdowns synthesized_namespaces quarantined_signatures env_build_failure
-     definition_build_failures class_decl_paths signature_paths virtual_rbs_dropped].each do |name|
+     definition_build_failures class_decl_paths signature_paths virtual_rbs_reported].each do |name|
     define_method(name) { answers.fetch(name) }
   end
 end
@@ -59,7 +59,8 @@ RSpec.describe Rigor::Analysis::Runner::RunLevelFacts do
       vendored_standdowns: [["prime", [["Integer#prime?", nil, "member"]], false]],
       synthesized_namespaces: ["Acme"],
       quarantined_signatures: [["sig/broken.rbs", 2]],
-      inline_rbs_dropped: [["virtual:synth:memo.rb", Rigor::Environment::InlineRbsDrops::COLLISION, nil]],
+      inline_rbs_dropped: [["virtual:synth:memo.rb", Rigor::Environment::InlineRbsDrops::COLLISION,
+                            { losses: ["method Memo#size"], winner: "sig/memo.rbs" }]],
       env_build_failure: ["RBS::DuplicatedDeclarationError", "dup", ["sig/a.rbs"]],
       conformance_results: [conformance],
       definition_build_failures: [["Acme", "RBS::DuplicatedMethodDefinitionError", "::Acme#label", ["sig/acme.rbs"]]],
@@ -72,7 +73,7 @@ RSpec.describe Rigor::Analysis::Runner::RunLevelFacts do
   let(:environment) do
     loader = RunLevelFactsSpecLoader.new(
       fact_values.except(:hkt_scan_failure, :conformance_results)
-                 .merge(virtual_rbs_dropped: fact_values.fetch(:inline_rbs_dropped),
+                 .merge(virtual_rbs_reported: fact_values.fetch(:inline_rbs_dropped),
                         virtual_rbs: [["virtual:synth:plain.rb", "class Plain\nend\n"],
                                       ["virtual:synth:memo.rb", annotated]])
     )

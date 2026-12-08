@@ -2472,6 +2472,12 @@ module Rigor
         @state[:virtual_rbs_dropped] ||= InlineRbsDrops.derive(@state[:env], @virtual_rbs)
       end
 
+      # The drops a run REPORTS ({InlineRbsDrops.reportable}): every unparseable source, and each collision that lost a
+      # declaration. A collision that lost nothing is still a drop ({#virtual_rbs_dropped}), but it is not news.
+      def virtual_rbs_reported
+        @state[:virtual_rbs_reported] ||= InlineRbsDrops.reportable(virtual_rbs_dropped)
+      end
+
       # The collision drops only ({#virtual_rbs_dropped}): buffer names absent from the built env whose text parses.
       # An unparseable buffer is {#virtual_rbs_dropped}'s, not a collision.
       #
@@ -3474,11 +3480,11 @@ module Rigor
       # The stderr twin of {#rbs_inline_dropped_diagnostics}: name, once per run, the inline-synthesized sources
       # whose RBS the loader dropped — unparseable, or colliding with a declaration another signature source already
       # made (the explicit `.rbs` wins). Without this the drop is silent, and "my `#:` annotation does nothing" has no
-      # visible cause. Reads the derived {#virtual_rbs_dropped}, so a cache HIT warns identically.
+      # visible cause. Reads the derived {#virtual_rbs_reported}, so a cache HIT warns identically.
       def warn_about_virtual_rbs_collisions
         return if @state[:virtual_collision_warned]
 
-        dropped = virtual_rbs_dropped
+        dropped = virtual_rbs_reported
         return if dropped.empty?
 
         @state[:virtual_collision_warned] = true

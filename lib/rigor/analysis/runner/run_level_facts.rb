@@ -117,7 +117,7 @@ module Rigor
           # `signature_paths:` at all. Its environment gate opens on an inline synthesizer instead ({PoolCoordinator}).
           def inline_rbs_dropped(environment, _context)
             loader = environment&.rbs_loader
-            loader.respond_to?(:virtual_rbs_dropped) ? loader.virtual_rbs_dropped : EMPTY_LIST
+            loader.respond_to?(:virtual_rbs_reported) ? loader.virtual_rbs_reported : EMPTY_LIST
           end
 
           def env_build_failure(environment, context)

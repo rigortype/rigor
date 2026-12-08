@@ -1063,7 +1063,10 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       "# @rbs use Ledger Entry",
       "# @rbs use Ledger:: Entry",
       "# @rbs use Ledger::Entry as entry",
-      "# @rbs use Ledger::* as L"
+      "# @rbs use Ledger::* as L",
+      # Known limit (review of #3826): the gem reads these two as `use Ledger::Entry, Ledger::Line` / `use Ledger::Entry`.
+      "# @rbs use Ledger::Entry Ledger::Line",
+      "# @rbs use Ledger::Entry?"
     ].each do |tag|
       it "declares nothing for a file whose `#{tag}` it cannot read, and says so" do
         outcome = synthesize("# @rbs inherits Object\n#{tag}\n#{book}")

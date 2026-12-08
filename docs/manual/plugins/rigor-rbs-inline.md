@@ -384,10 +384,11 @@ plugins:
     that `sig/` declares generic (`class Foo[T]`) is declared without type parameters, and the build of
     that class and of every class naming `Foo[…]` fails
     ([#3812](https://github.com/rigortype/rigor/issues/3812)).
-  - `# @rbs use Ledger::Entry` is read, as the gem reads it, and the file's names resolve through it; a stood-down
-    file keeps its imports. A tag whose clauses are not `Name`, `Name as Alias` or `Namespace::*`, comma-separated
-    (a trailing comma, a space inside a name), declares nothing for its file, since which names it imports is
-    unknown; what follows the last clause after a space (`-- note`, `# remark`) is ignored, as the gem ignores
+  - `# @rbs use Ledger::Entry` is read where the gem finds it, and the file's names resolve through it; a
+    stood-down file keeps its imports. A tag whose clauses are not `Name`, `Name as Alias` or `Namespace::*`,
+    comma-separated (a trailing comma, a space inside a name), declares nothing for its file, with a notice, since
+    which names it imports is unknown. Some such tags the gem does read: clauses with no comma between them (`Ledger::Entry Ledger::Line`, or a continuation line without one), a trailing `.` or `?`, `, -- note`. Write
+    them in the form above, or set `reader: rbs-inline`; what follows the last clause after a space (`-- note`, `# remark`) is ignored, as the gem ignores
     it. As on the gem path, an import of a name nothing declares fails the build of the class whose annotation
     writes it, like a misspelled type.
   - New with this reading, and the same under either reader: `rigor sig-gen` writes an imported name, in a type

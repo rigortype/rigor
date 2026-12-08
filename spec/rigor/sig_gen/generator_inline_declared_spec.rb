@@ -469,6 +469,9 @@ RSpec.describe Rigor::SigGen::Generator do
           #: [T < Entry] (T) -> T
           def pick(entry) = entry
 
+          #: %a{rigor:v1:return: :Entry} () -> Symbol
+          def tag = :Entry
+
           #: %a{rigor:v1:return: "Entry"} () -> String
           def quoted = "Entry"
         end
@@ -491,6 +494,7 @@ RSpec.describe Rigor::SigGen::Generator do
       expect(find(candidates, :entries).rbs_lines).to eq(
         ["%a{rigor:v1:return: non-empty-array[::Ledger::Entry]}", "def entries: () -> Array[::Ledger::Entry]"]
       )
+      expect(find(candidates, :tag).rbs_lines).to eq(["%a{rigor:v1:return: :Entry}", "def tag: () -> Symbol"])
       expect(find(candidates, :quoted).skip_reason).to eq(:inline_import_unresolved)
     end
 
@@ -552,9 +556,9 @@ RSpec.describe Rigor::SigGen::Generator do
         RUBY
       end
 
-      def generate(paths)
+      def generate(paths, configured: [File.join(tmpdir, "lib")])
         data = Rigor::Configuration::DEFAULTS.merge(
-          "paths" => [File.join(tmpdir, "lib")],
+          "paths" => configured,
           "plugins" => [{ "gem" => "rigor-rbs-inline", "id" => "rbs-inline",
                           "config" => { "require_magic_comment" => false } }]
         )
@@ -570,6 +574,20 @@ RSpec.describe Rigor::SigGen::Generator do
         expect(find(partial, :item).skip_reason).to eq(:inline_import_unresolved)
         expect(%i[first count].map { |name| find(partial, name).rbs })
           .to eq(["def first: () -> ::Ledger::Entry", "def count: () -> ::Integer"])
+      end
+
+      # Review of #3826: a run that reads every configured file is not whole when those paths name none, or when it
+      # also reads a file outside them.
+      it "skips such a name when the configured paths name no file, or the run reads a file outside them" do
+        app = File.join(tmpdir, "app", "book.rb")
+        FileUtils.mkdir_p(File.dirname(app))
+        FileUtils.mv(book, app)
+        outside = nil
+        expect { outside = generate([kinds, app]) }.not_to output.to_stderr
+        unconfigured = generate([kinds, app], configured: [File.join(tmpdir, "nope")])
+
+        expect([outside, unconfigured].map { |candidates| find(candidates, :item).skip_reason })
+          .to eq(%i[inline_import_unresolved inline_import_unresolved])
       end
     end
 

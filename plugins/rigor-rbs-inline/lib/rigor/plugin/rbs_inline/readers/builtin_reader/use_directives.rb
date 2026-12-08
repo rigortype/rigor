@@ -6,7 +6,7 @@ module Rigor
       module Readers
         class BuiltinReader
           # ADR-141 WD7 amendment (#2542) — `# @rbs use …`, RBS's file-scoped `use` directive written in a comment,
-          # read the way the `rbs-inline` gem 0.14.0 reads it, with none of the gem's code. `RBS::InlineParser`
+          # found where the `rbs-inline` gem 0.14.0 finds it, with none of the gem's code. `RBS::InlineParser`
           # reports the tag as a syntax error and drops it; this reads it from the comment text and gives the
           # equivalent `RBS::AST::Directives::Use`, which {BuiltinReader} writes at the top of the file's RBS as the
           # gem's `Writer#write` does, so a short name an annotation writes resolves through it.

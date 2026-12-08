@@ -3,7 +3,9 @@
 require "prism"
 
 require_relative "../source/node_children"
+require_relative "../type"
 require_relative "indexed_narrowing"
+require_relative "method_dispatcher"
 require_relative "operand_effects"
 
 module Rigor
@@ -31,6 +33,12 @@ module Rigor
     # included: the join of the path that ran it with the one that did not holds no fact either. Any other call on
     # the root leaves the scope as it was, and so does an index write (`o[k] = v`), which {OperandEffects} counts
     # and the evaluator threads.
+    #
+    # A fact that admits the value written stays ({.admits?}): after `return unless o.key.is_a?(Integer)`,
+    # `f(o.key = 7)` leaves `o.key` an `Integer`. Nothing proves the reader answers what the writer was given, so
+    # the fact is not narrowed to `7`; keeping it is the answer the engine gave before, and dropping it reported
+    # `o.key.bit_length` on the declared `Numeric`. A value the fact does not admit, a value with a gradual part and
+    # a target's value drop it.
     #
     # {.edges} does the same for the two edges of a condition. `Narrowing.predicate_scopes` narrows them afresh from
     # the whole condition, which put the fact a left operand narrows back past a write in the right one:
@@ -95,14 +103,53 @@ module Rigor
         return scope if SKIPPED_NODES.include?(klass)
 
         attribute = written(node, klass)
-        if attribute
-          root = IndexedNarrowing.stable_receiver(node.receiver)
-          scope = scope.without_method_chain_narrowing(*root, attribute) if root
-        end
+        scope = without_fact(node, attribute, scope) if attribute
         node.rigor_each_child { |child| scope = drop(child, scope) }
         scope
       end
       private_class_method :drop
+
+      # `scope` without the fact of `attribute`, which `node` writes, unless the fact admits the value written.
+      def without_fact(node, attribute, scope)
+        root = IndexedNarrowing.stable_receiver(node.receiver)
+        fact = root && scope.method_chain_narrowing(*root, attribute)
+        return scope if fact.nil? || admits?(fact, node, scope)
+
+        scope.without_method_chain_narrowing(*root, attribute)
+      end
+      private_class_method :without_fact
+
+      # Whether every value `node` may write is one `fact` already describes. A value with a gradual part may be
+      # anything, and one the scope cannot type proves nothing.
+      def admits?(fact, node, scope)
+        type = written_type(node, fact, scope)
+        return false if type.nil? || type.is_a?(Type::Dynamic)
+        return false if type.is_a?(Type::Union) && type.members.any?(Type::Dynamic)
+
+        fact.accepts(type).yes?
+      rescue StandardError
+        false
+      end
+      private_class_method :admits?
+
+      # The type of the value `node` leaves in the attribute: the right-hand side of a plain, `||=` or `&&=` write
+      # (the value the attribute held before is one the fact describes), a sent writer's one argument, and for an
+      # operator write what the operator answers on a receiver the fact describes. A target's value is not read:
+      # nil.
+      def written_type(node, fact, scope)
+        case node
+        when Prism::CallOrWriteNode, Prism::CallAndWriteNode then scope.type_of(node.value)
+        when Prism::CallOperatorWriteNode
+          MethodDispatcher.dispatch(
+            receiver_type: fact, method_name: node.binary_operator, arg_types: [scope.type_of(node.value)],
+            environment: scope.environment, call_node: node, scope: scope
+          )
+        when Prism::CallNode
+          arguments = node.arguments&.arguments || []
+          scope.type_of(arguments.last) if node.attribute_write? || arguments.size == 2
+        end
+      end
+      private_class_method :written_type
 
       # The attribute `node` writes through its receiver, when it is written as a write; nil otherwise.
       def written(node, klass = node.class)

@@ -52,8 +52,11 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     "statement" => ["o.r = 2", union],
     "assigned" => ["x = (o.r = 2)", union],
     "index_write" => ["f(o[1] = 2)", union],
-    # A write of a value the fact admits drops the fact too: nothing proves the reader answers what was written.
-    "known_value" => ['f(o.r = "b")', union],
+    # A write of a value the fact admits keeps the fact, not narrowed to the value: the answer before the write.
+    "known_value" => ['f(o.r = "b")', "String"],
+    "known_value_sent" => ['f(o.send(:r=, "b"))', "String"],
+    "known_value_or_write" => ['f(o.r ||= "b")', "String"],
+    "known_value_operator_write" => ['f(o.r += "b")', "String"],
     "targets_with_local" => ["f((o.r, y = 2, 3))", union],
     # A proven read in operand position, and a write through another root, drop nothing.
     "pure_read" => ["f(o.q, [o.q])", "String"],
@@ -305,6 +308,12 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       end
     end
 
+    it "keeps the fact of the attribute written, and reports nothing, where the fact admits the value" do
+      ["f(pair.key = Sym.new)", "f(pair.send(:key=, Sym.new))", "f(pair.key ||= Sym.new)"].each do |line|
+        expect(reported(line)).to eq(["dump_type: Sym"]), line
+      end
+    end
+
     it "drops the fact of the attribute written, in each of those positions" do
       ["f(pair.key = Node.new)", "xs << (pair.key = Node.new)", "\"\#{pair.key = Node.new}\"",
        "f(pair&.key = Node.new)", "f(pair.send(:key=, Node.new))", "f((pair.seen, pair.key = true, Node.new))",
@@ -371,7 +380,7 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     def facts(scope) = scope.method_chain_narrowings.keys.map(&:method_name)
 
     it "drops the fact of the attribute written through the root, and keeps its sibling's" do
-      ["o = 0; f(o.r = 1)", "o = 0; f(o&.r = 1)", "o = 0; f(o.r += 1)", "o = 0; f(o.r ||= 1)", "o = 0; f(o.r &&= 1)",
+      ["o = 0; f(o.r = 1)", "o = 0; f(o&.r = 1)", "o = 0; f(o.r /= 1)", "o = 0; f(o.r ||= 1)", "o = 0; f(o.r &&= 1)",
        "o = 0; f((o.r, o.s = 1, 2))", "o = 0; f(o.send(:r=, 1))", "o = 0; f(o.public_send('r=', 1))",
        "o = 0; f(o.__send__(:r=, 1))", "o = 0; f(c ? [o.r = 1] : 0)"].each do |source|
         expect(facts(described_class.after(operand(source), narrowed))).to eq([:q]), source
@@ -384,6 +393,29 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
        "o = 0; f(o.send(\"r\#{x}=\", 1))", "o = 0; f(o.tap(:r=))", "other = 0; f(other.r = 1)", "f(g.r = 1)",
        "o = 0; f([1].each { o.r = 2 })", "o = 0; f(-> { o.r = 2 })", "o = 0; f(defined?(o.r = 2))"].each do |source|
         expect(described_class.after(operand(source), narrowed)).to equal(narrowed), source
+      end
+    end
+
+    it "keeps the fact where it admits the value written, and drops it for any other value" do
+      typed = ->(type) { narrowed.with_local(:v, type) }
+      source = operand("o = 0; v = 0; f(o.r = v)")
+      sent = operand("o = 0; v = 0; f(o.send(:r=, v))")
+      [string, Rigor::Type::Combinator.constant_of("b")].each do |type|
+        expect(facts(described_class.after(source, typed.call(type)))).to eq(%i[r q])
+        expect(facts(described_class.after(sent, typed.call(type)))).to eq(%i[r q])
+      end
+      integer = Rigor::Type::Combinator.nominal_of("Integer")
+      [integer, Rigor::Type::Combinator.untyped, Rigor::Type::Combinator.union(string, integer),
+       Rigor::Type::Combinator.union(string, Rigor::Type::Combinator.untyped)].each do |type|
+        expect(facts(described_class.after(source, typed.call(type)))).to eq([:q]), type.describe
+      end
+    end
+
+    it "drops the fact for a target, and for a send that does not pass exactly one value" do
+      scope = narrowed.with_local(:v, string)
+      ["o = 0; v = 0; f((o.r, x = v, v))", "o = 0; v = 0; f(o.send(:r=, v, v))",
+       "o = 0; f(o.send(:r=))"].each do |source|
+        expect(facts(described_class.after(operand(source), scope))).to eq([:q]), source
       end
     end
 

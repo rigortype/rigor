@@ -1657,14 +1657,14 @@ module Rigor
       end
 
       # The environment this run built reads exactly the project's files, every file of the configured paths and no
-      # other, so it holds each inline declaration a wildcard `use` can import. Not when the configured paths name no
-      # file (the project lives where `paths:` does not look), nor when the run reads a file outside them (its
-      # neighbours there are unread), nor for a prebuilt environment.
+      # other, so it holds each inline declaration a wildcard `use` can import. Not when the run reads a file outside
+      # them (its neighbours there are unread), which includes every file when the configured paths name none (the
+      # project lives where `paths:` does not look), nor for a prebuilt environment.
       def whole_project_environment?
         return false if @prebuilt_environment
 
         configured = resolve_paths(Array(@configuration.paths)).to_set { |path| File.expand_path(path) }
-        !configured.empty? && (@resolved_paths || []).to_set { |path| File.expand_path(path) } == configured
+        (@resolved_paths || []).to_set { |path| File.expand_path(path) } == configured
       end
 
       # Why an inline-declared member is skipped, or nil: the inline reader dropped what the author wrote on it

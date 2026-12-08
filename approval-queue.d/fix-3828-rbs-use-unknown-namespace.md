@@ -17,7 +17,7 @@ A `use Nope::*` in a `signature_paths:` file, where no declaration lives under `
 
 ## Decision
 
-Quarantine the whole file through the existing quarantined-signature path, as an unparseable file is. This follows ADR-5: a fact that cannot be trusted is withheld rather than guessed, which costs coverage and never adds a false positive. The coordinator ruled this in fix round 1 of #3837. The precedent is the parse-error quarantine. The inline `# @rbs use` path (ADR-141, #3826) still drops the clause from inline sources; this entry does not change it, and the same rebinding concern applies there, which the coordinator should weigh.
+Quarantine the whole file through the existing quarantined-signature path, as an unparseable file is, for every `signature_paths:` entry (project, gem, plugin, collection or overlay). The quarantine cascades: a reader whose namespace only a quarantined file declared is quarantined too, and a narrow backstop recovers any use-map `KeyError` the pass missed. This follows ADR-5: a fact that cannot be trusted is withheld rather than guessed, which costs coverage and never adds a false positive. The coordinator ruled this in fix round 1 of #3837. The precedent is the parse-error quarantine. The inline `# @rbs use` path (ADR-141, #3826) still drops the clause from inline sources; this entry does not change it, and the same rebinding concern applies there, which the coordinator should weigh.
 
 ## To undo
 

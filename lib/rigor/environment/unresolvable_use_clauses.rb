@@ -4,43 +4,58 @@ require "rbs"
 
 module Rigor
   class Environment
-    # #3828 — a `use Nope::*` in a project `sig/` file whose namespace no declaration lives under. The clause is
-    # dropped from the file's source before `resolve_type_names` ({InlineUseImports.drop_empty_wildcards}), so the
-    # file's other declarations and every other file still load. This module finds the dropped clauses again from the
-    # built env and the files, so the loader names them once per run. Being derived from the env, a cache HIT warns
-    # with the same list.
+    # #3828 — a project `sig/` file holding a `use Nope::*` whose namespace no declaration lives under. RBS raises
+    # `KeyError` for it in `resolve_type_names`, which took the whole environment down. The file is quarantined
+    # whole, as an unparseable file is: its names fall back to `Dynamic` and the rest of the env still loads (ADR-5).
+    # Dropping only the clause was refused: with it gone, the file's bare names bind to same-named top-level types
+    # (`def q: () -> Queue` reads as `Thread::Queue`), which is a false positive.
     module UnresolvableUseClauses
       module_function
 
-      # Warns once, through Kernel#warn, naming each clause the build dropped from a project file. Called once per
-      # loader, from {RbsLoader#env}, after the env is built or read from the cache.
-      def warn_dropped(env, signature_paths, collection_paths)
-        dropped = dropped_clauses(env, RbsLoader.project_sig_files(signature_paths, collection_paths))
-        return if dropped.empty?
+      # Returns `env`, without each project file whose `use` clauses name an undeclared namespace: `unload` builds a
+      # new environment, so the caller takes the result. Called before `resolve_type_names` and before the stub
+      # synthesis, so the namespaces it checks are the declared ones.
+      def prepare(env, virtual_names, project_names)
+        InlineUseImports.drop_empty_wildcards(env, virtual_names)
+        return env unless env.respond_to?(:sources) && env.respond_to?(:unload)
 
-        warn(
-          "rigor: ignored #{dropped.size} `use` clause(s) under `signature_paths:` whose namespace no declaration " \
-          "defines, so each imports nothing (the rest of the file loads). Remove the clause, or declare the " \
-          "namespace, to restore name resolution:\n#{WarningLines.bullets(dropped).join("\n")}"
-        )
+        namespaces = InlineUseImports.known_type_namespaces(env)
+        culprits = env.sources.filter_map do |source|
+          name = source.buffer.name.to_s
+          next unless source.is_a?(::RBS::Source::RBS) && project_names.include?(name)
+          next unless source.directives.any? { |directive| unresolvable?(directive, namespaces) }
+
+          name
+        end
+        culprits.empty? ? env : env.unload(culprits)
       end
 
-      # Returns one `path:line: use Namespace::*` note per dropped clause, sorted by file.
-      def dropped_clauses(env, project_files)
+      # The note the quarantine banner prints for an absent project file that holds an unresolvable `use`, or nil. It
+      # reads the built env, so a cache HIT names the same reason. A `use` whose namespace a later stub makes known
+      # gets no reason here and keeps the generic note.
+      def note(env, file)
+        parsed = RbsLoader.parse_signature_file(file)
+        return unless parsed
+
         namespaces = InlineUseImports.known_type_namespaces(env)
-        project_files.sort.flat_map do |file|
-          parsed = RbsLoader.parse_signature_file(file)
-          next [] unless parsed
+        clauses = parsed[1].flat_map do |directive|
+          next [] unless InlineUseImports.wildcard_use?(directive)
 
-          parsed[1].select { |directive| InlineUseImports.wildcard_use?(directive) }.flat_map do |directive|
-            directive.clauses.filter_map do |clause|
-              next unless clause.is_a?(::RBS::AST::Directives::Use::WildcardClause)
-              next if namespaces.include?(clause.namespace.absolute!)
-
-              "#{file}:#{directive.location.start_line}: use #{clause.namespace}*"
-            end
-          end
+          directive.clauses.select { |clause| unresolvable_clause?(clause, namespaces) }
         end
+        return if clauses.empty?
+
+        "use #{clauses.map { |clause| "#{clause.namespace}*" }.join(", ")} names a namespace no declaration " \
+          "lives under; RBS cannot resolve it, so the file is quarantined whole"
+      end
+
+      def unresolvable?(directive, namespaces)
+        InlineUseImports.wildcard_use?(directive) &&
+          directive.clauses.any? { |clause| unresolvable_clause?(clause, namespaces) }
+      end
+
+      def unresolvable_clause?(clause, namespaces)
+        clause.is_a?(::RBS::AST::Directives::Use::WildcardClause) && !namespaces.include?(clause.namespace.absolute!)
       end
     end
   end

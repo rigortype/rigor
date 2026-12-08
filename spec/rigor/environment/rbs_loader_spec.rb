@@ -2776,9 +2776,9 @@ RSpec.describe Rigor::Environment::RbsLoader do
     end
   end
 
-  # #3828 — a `use Nope::*` in a project `sig/` file whose namespace no declaration lives under took the whole RBS
-  # environment down with `KeyError` (`UseMap#build_map`). The clause imports nothing, so it is dropped from that
-  # file's source and reported, and the file's declarations and every other file still load.
+  # #3828 — a `use Nope::*` in a project `sig/` file whose namespace no declaration lives under. RBS raised `KeyError`
+  # resolving it and took the whole environment down. The file is quarantined whole, as an unparseable one is (ADR-5):
+  # dropping only the clause was refused, since it rebinds the file's bare names to same-named top-level types.
   describe "unresolvable `use` clause in a project sig file (issue #3828)" do
     let(:tmpdir) { Dir.mktmpdir("rigor-rbs-use-clause-spec-") }
 
@@ -2788,68 +2788,60 @@ RSpec.describe Rigor::Environment::RbsLoader do
       skip "requires the sources-based RBS::Environment (rbs 4.x)" unless RBS::Environment.new.respond_to?(:sources)
     end
 
-    def write_book_with_use(clause)
-      File.write(File.join(tmpdir, "book.rbs"), "#{clause}\n\nclass Book\n  def title: () -> String\nend\n")
+    def write_book(body)
+      File.write(File.join(tmpdir, "book.rbs"), body)
       File.write(File.join(tmpdir, "greeter.rbs"), "class Greeter\n  def greet: () -> String\nend\n")
     end
 
-    # Every stderr line the block writes; the loader's warning goes through Kernel#warn.
-    def stderr_of
-      original = $stderr
-      $stderr = StringIO.new
-      yield
-      $stderr.string
-    ensure
-      $stderr = original
+    def build_loader(cache_store: nil)
+      described_class.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [tmpdir],
+                          cache_store: cache_store)
     end
 
-    it "builds the env, keeps the file's declarations and the other files, and names the dropped clause" do
-      write_book_with_use("use Nope::*")
-      loader = described_class.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [tmpdir])
+    it "quarantines the file whole, keeps the other files, and names the clause" do
+      # The reviewer's fixture: `Queue` is `Nope::Queue` (Ruby-only), which must not bind to `::Queue`.
+      write_book("use Nope::*\n\nclass Book\n  def q: () -> Queue\nend\n")
+      loader = build_loader
 
-      stderr = stderr_of { expect(loader.send(:env)).not_to be_nil }
-
+      expect(loader.send(:env)).not_to be_nil
       expect(loader.env_build_failure).to be_nil
-      expect(loader.class_known?("Book")).to be(true)
+      expect(loader.class_known?("Book")).to be(false)
       expect(loader.class_known?("Greeter")).to be(true)
-      expect(loader.quarantined_signatures).to be_empty
-      expect(stderr).to include("rigor: ignored 1 `use` clause(s)")
-      expect(stderr).to include("book.rbs:1: use Nope::*")
+      quarantined = loader.quarantined_signatures.to_h
+      expect(quarantined.keys).to eq([File.join(tmpdir, "book.rbs")])
+      expect(quarantined.values.first).to include("use Nope::* names a namespace no declaration lives under")
     end
 
-    it "names the dropped clause once per run" do
-      write_book_with_use("use Nope::*")
-      loader = described_class.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [tmpdir])
-
-      stderr = stderr_of { 3.times { loader.send(:env) } }
-
-      expect(stderr.scan("rigor: ignored").size).to eq(1)
-    end
-
-    it "names the same clause on a warm cache HIT, where the build never ran" do
-      write_book_with_use("use Nope::*")
+    it "keeps the quarantine on a warm cache HIT, where the build never ran" do
+      write_book("use Nope::*\n\nclass Book\n  def q: () -> Queue\nend\n")
       cache_store = Rigor::Cache::Store.new(root: File.join(tmpdir, ".rigor", "cache"))
-      cold = described_class.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [tmpdir],
-                                 cache_store: cache_store)
-      stderr_of { cold.send(:env) }
+      build_loader(cache_store: cache_store).send(:env)
 
-      warm = described_class.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [tmpdir],
-                                 cache_store: cache_store)
-      stderr = stderr_of { expect(warm.send(:env)).not_to be_nil }
-
-      expect(warm.class_known?("Book")).to be(true)
-      expect(stderr).to include("book.rbs:1: use Nope::*")
+      warm = build_loader(cache_store: cache_store)
+      expect(warm.send(:env)).not_to be_nil
+      expect(warm.class_known?("Book")).to be(false)
+      expect(warm.quarantined_signatures.to_h.values.first).to include("use Nope::*")
     end
 
-    it "keeps a wildcard whose namespace a declaration defines, with no warning" do
+    it "quarantines a file whose undeclared namespace is referenced by an explicit name in another file" do
+      write_book("use Ref::*\n\nclass Book\n  def f: () -> Ref::Foo\nend\n")
+      loader = build_loader
+
+      expect(loader.send(:env)).not_to be_nil
+      expect(loader.quarantined_signatures.map(&:first)).to include(File.join(tmpdir, "book.rbs"))
+      expect(loader.class_known?("Book")).to be(false)
+    end
+
+    it "keeps a wildcard whose namespace a declaration defines, and it still resolves" do
       File.write(File.join(tmpdir, "ledger.rbs"), "module Ledger\n  class Entry\n  end\nend\n")
-      write_book_with_use("use Ledger::*")
-      loader = described_class.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [tmpdir])
+      write_book("use Ledger::*\n\nclass Book\n  def e: () -> Entry\nend\n")
+      loader = build_loader
 
-      stderr = stderr_of { expect(loader.send(:env)).not_to be_nil }
-
-      expect(stderr).not_to include("rigor: ignored")
+      expect(loader.send(:env)).not_to be_nil
+      expect(loader.quarantined_signatures).to be_empty
       expect(loader.class_known?("Book")).to be(true)
+      return_type = loader.instance_definition("Book").methods[:e].method_types.first.type.return_type
+      expect(return_type.to_s).to eq("::Ledger::Entry")
     end
   end
 end

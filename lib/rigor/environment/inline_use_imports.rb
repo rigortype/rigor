@@ -2,18 +2,20 @@
 
 require "rbs"
 
+require_relative "unresolvable_use_clauses"
+
 module Rigor
   class Environment
     # ADR-141 (#2542) — an inline `# @rbs use Nope::*` reaches the RBS environment as a `use` directive, and
     # `RBS::Environment#resolve_type_names` builds its import map with `Hash#fetch` on the namespace's known children
     # (`UseMap#build_map`), so a namespace no declaration lives under raises `KeyError` and takes the whole environment
-    # down. Such a clause imports no name, so dropping it from a source changes no resolution. The inline sources and
-    # the project's own `signature_paths:` files are rewritten; a file keeps every other directive it wrote.
+    # down. Such a clause imports no name, so dropping it from an inline source changes no resolution. Only the inline
+    # sources are rewritten; a project `.rbs` keeps what it wrote.
     module InlineUseImports
       module_function
 
-      # Rewrites, in place, the `sources` of `env` (rbs 4.x) whose buffer is one of `virtual_names` (the inline and
-      # project buffer names). Before `resolve_type_names`, which rebuilds the environment from `sources`.
+      # Rewrites, in place, the `sources` of `env` (rbs 4.x) whose buffer is one of `virtual_names`. Before
+      # `resolve_type_names`, which rebuilds the environment from `sources`.
       def drop_empty_wildcards(env, virtual_names)
         return unless env.respond_to?(:sources) && defined?(::RBS::Source::RBS)
 

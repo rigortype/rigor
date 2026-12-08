@@ -8,8 +8,8 @@ module Rigor
     module WarningLines
       module_function
 
-      # @param texts [Array<String>] one already-formatted entry per listed item
-      # @return [Array<String>] the indented bullet lines, with the "… and N more" tail when the list is capped
+      # Takes one already-formatted entry per listed item, and returns the indented bullet lines, with the
+      # "… and N more" tail when the list is capped.
       def bullets(texts)
         listed = texts.first(RbsLoader::QUARANTINE_WARN_LIMIT)
         lines = listed.map { |text| "    - #{text}" }

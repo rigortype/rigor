@@ -25,7 +25,7 @@ module Rigor
         )
       end
 
-      # @return [Array<String>] one `path:line: use Namespace::*` note per dropped clause, sorted by file.
+      # Returns one `path:line: use Namespace::*` note per dropped clause, sorted by file.
       def dropped_clauses(env, project_files)
         namespaces = InlineUseImports.known_type_namespaces(env)
         project_files.sort.flat_map do |file|

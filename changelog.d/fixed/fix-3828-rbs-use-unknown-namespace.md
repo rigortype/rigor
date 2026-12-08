@@ -1,2 +1,3 @@
-- **[rbs]** A `use Nope::*` in a `sig/` file naming a namespace nothing declares no longer aborts the run. ([#3837](https://github.com/rigortype/rigor/pull/3837))
-  - RBS raised `KeyError` resolving the import, which took the whole RBS environment down. The clause imports no name, so Rigor now drops it from that file and names it once per run; the file's other declarations and every other file still load.
+- **[rbs]** A `use Nope::*` naming a namespace nothing declares no longer aborts the run: the RBS file holding it is quarantined whole, as an unparseable file is, and the rest of the RBS environment still loads. ([#3837](https://github.com/rigortype/rigor/pull/3837))
+  - RBS raised `KeyError` resolving the import, which took the whole RBS environment down, for any `signature_paths:` file (project, gem, plugin, collection or overlay), not only the project's `sig/`.
+  - The quarantined file's names read as `Dynamic`, so calls into them are not checked. `rbs.coverage.quarantined-signature` names the file and the clause on both cold and warm runs.

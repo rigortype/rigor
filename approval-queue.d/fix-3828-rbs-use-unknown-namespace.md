@@ -1,24 +1,24 @@
-# A project sig file's unresolvable wildcard `use` is dropped and named, not quarantined with the file
+# A signature file whose wildcard `use` names no declared namespace is quarantined whole, not stripped of the clause
 
 - **PR:** [#3837](https://github.com/rigortype/rigor/pull/3837)
 - **Issue:** [#3828](https://github.com/rigortype/rigor/issues/3828)
 - **Class:** open-choice
-- **Precedent:** [ADR-141](../docs/adr/141-builtin-inline-rbs-reader-default.md)
+- **Precedent:** [ADR-5](../docs/adr/5-robustness-principle.md)
 - **Decided:** 2026-12-08
 
 ## Background
 
-A `use Nope::*` in a project `sig/` file, where no declaration lives under `Nope`, made RBS raise `KeyError` while resolving the environment, and the CLI exited. The issue left open how a project file should be treated: quarantine the whole file, or drop only the clause.
+A `use Nope::*` in a `signature_paths:` file, where no declaration lives under `Nope`, made RBS raise `KeyError` while resolving the environment, and the CLI exited. The first fix dropped only the clause. Review report 1 on the PR showed that this rebinds the file's bare names to same-named top-level types: `def q: () -> Queue` meant `Nope::Queue`, a Ruby-only class, and read as `Thread::Queue`, which gave a false `call.undefined-method` on `b.q.latency`.
 
 ## Options and trade-offs
 
-- **Quarantine the whole file.** The file's declarations disappear, which the `use` clause alone does not justify.
-- **Drop the clause and name it (taken).** The clause imports no name, so dropping it changes no resolution. The file's other declarations load. The dropped clause is reported once per run, derived from the env so a cache hit reports it too.
+- **Drop the clause (rejected).** It keeps every declaration, but a name the clause was meant to import binds to an unrelated top-level type and reports a false positive. It is silent, and a cache hit replays the false positive.
+- **Quarantine the whole file (taken).** The file's declarations are absent, so its names fall back to `Dynamic` and nothing is reported against them. The rest of the environment loads, and `rbs.coverage.quarantined-signature` names the file and the clause on cold and warm runs. It costs coverage of the file, which the diagnostic states.
 
 ## Decision
 
-Drop the clause and name it. This extends the inline-source rule from ADR-141 to project `signature_paths:` files, which previously kept what they wrote. The precedent covers inline sources only; this decision extends it to project files.
+Quarantine the whole file through the existing quarantined-signature path, as an unparseable file is. This follows ADR-5: a fact that cannot be trusted is withheld rather than guessed, which costs coverage and never adds a false positive. The coordinator ruled this in fix round 1 of #3837. The precedent is the parse-error quarantine. The inline `# @rbs use` path (ADR-141, #3826) still drops the clause from inline sources; this entry does not change it, and the same rebinding concern applies there, which the coordinator should weigh.
 
 ## To undo
 
-Revert the PR. Projects that adopt the dropped-clause behaviour would then see the crash again, so a fallback to whole-file quarantine would be the replacement to pick.
+Revert the PR. Projects that adopt quarantine would then see the crash again. The replacement would be a clause drop, which needs the rebinding false positive fixed first.

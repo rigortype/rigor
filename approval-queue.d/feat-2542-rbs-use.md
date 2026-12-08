@@ -50,7 +50,7 @@ approval left open which spellings to read, what to do with a tag the reader can
 - A tag opts a file in, as the gem counts it.
 - A stood-down file's skeleton is headed by the file's imports.
 - The loader drops a wildcard clause over a namespace nothing declares from inline sources only, before resolving
-  (`Environment::InlineUseImports`). A project `.rbs` with the same clause still fails the environment, as before.
+  (`Environment::InlineUseImports`). A project `.rbs` with the same clause still fails the environment, as before ([#3828](https://github.com/rigortype/rigor/issues/3828)).
 - A missing single-clause target keeps RBS's behaviour, and the PR lists it as a known limit.
 - sig-gen writes each imported name absolute, in types, bounds and `rigor:v1:` payloads; a wildcard resolves against
   the built environment. Where that environment may lack a wildcard's target (a run over part of the project), or a

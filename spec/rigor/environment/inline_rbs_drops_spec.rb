@@ -162,11 +162,13 @@ RSpec.describe Rigor::Environment::InlineRbsDrops do
         expect(described_class.reportable(rows)).to be_empty
       end
 
-      it "loses a class whose built definition fails to build, and says so" do
+      # A class whose definition fails to build for a reason unrelated to the drop is the environment's own diagnostic
+      # (rbs.coverage.definition-build-failed): no loss row is raised on top of it.
+      it "raises no loss for a class whose definition fails to build for an unrelated sig/ reason" do
         sig = "class Bad < Nope\nend\n"
         inline = ["virtual:rbs-inline:/app/lib/bad.rb", "class Bad\n  def f: () -> Integer\nend\n"]
         rows = derive(env_with(["sig/bad.rbs", sig]), inline)
-        expect(rows.first[2][:losses]).to include("definitions of Bad (instance)")
+        expect(rows.first[2][:losses]).to be_empty
       end
 
       it "keeps the method kind: an instance method is lost when the environment declares only the singleton one" do
@@ -192,6 +194,37 @@ RSpec.describe Rigor::Environment::InlineRbsDrops do
         rows = derive(env_with(["sig/s.rbs", "class S\n  def sym: () -> Integer\nend\n"]),
                       ["virtual:rbs-inline:/app/lib/s.rb", "class S\n  def self?.sym: () -> Integer\nend\n"])
         expect(rows.first[2][:losses]).to eq(["method S.sym"])
+      end
+
+      # The herb shape: the environment declares the same include, but its name is absolute and the dropped source's is
+      # relative. Only the prepend the environment lacks is a loss.
+      it "does not report a mixin the environment declares, and still reports one it lacks" do
+        rows = derive(env_with(["sig/box.rbs", "class Box\n  include Comparable\nend\n"]),
+                      ["virtual:rbs-inline:/app/lib/box.rb",
+                       "class Box\n  include Comparable\n  prepend Kernel\nend\n"])
+        expect(rows.first[2][:losses]).to eq(["prepend Kernel in Box"])
+      end
+
+      it "resolves a relative mixin name against the absolute one the environment declares" do
+        sig = "module N\n  module Colors\n  end\n  class Box\n    include ::N::Colors\n  end\nend\n"
+        inline = ["virtual:rbs-inline:/app/lib/n.rb", "module N\n  class Box\n    include Colors\n  end\nend\n"]
+        rows = derive(env_with(["sig/n.rbs", sig]), inline)
+        expect(rows.first[2][:losses]).to be_empty
+      end
+
+      it "does not report an ivar that an attr_* of the environment declares" do
+        rows = derive(env_with(["sig/box.rbs", "class Box\n  attr_reader v: Integer\nend\n"]),
+                      ["virtual:rbs-inline:/app/lib/box.rb",
+                       "class Box\n  @v: Integer\n  attr_reader v: Integer\nend\n"])
+        expect(rows.first[2][:losses]).to be_empty
+      end
+
+      it "names the inline source that owns the colliding name when the lost class has no owner" do
+        tool_a = ["virtual:rbs-inline:/app/lib/tool_a.rb", "ROOT: String\nVERSION: String\nclass ToolA\nend\n"]
+        tool_b = ["virtual:rbs-inline:/app/lib/tool_b.rb", "ROOT: String\nVERSION: String\nclass ToolB\nend\n"]
+        rows = derive(env_with(tool_b), tool_a, tool_b)
+        expect(rows.first[2][:losses]).to eq(["class ToolA"])
+        expect(rows.first[2][:winner]).to eq(tool_b.first)
       end
 
       it "names the colliding constant and the other inline source that declares it" do

@@ -75,6 +75,52 @@ module Rigor
           end
         end
 
+        ATTRIBUTE_MEMBERS = [::RBS::AST::Members::AttrReader, ::RBS::AST::Members::AttrWriter,
+                             ::RBS::AST::Members::AttrAccessor].freeze
+
+        # Whether the environment declares the same member as the dropped source does, on any declaration of the class.
+        def declares_member?(env, full, entry, member)
+          entry.each_decl.any? do |decl|
+            decl.members.any? { |candidate| same_member?(env, full, candidate, member) }
+          end
+        end
+
+        def same_member?(env, full, candidate, member)
+          case member
+          when ::RBS::AST::Members::Include, ::RBS::AST::Members::Extend, ::RBS::AST::Members::Prepend
+            candidate.instance_of?(member.class) &&
+              resolved_name(env, full, candidate.name) == resolved_name(env, full, member.name)
+          when ::RBS::AST::Members::InstanceVariable
+            (candidate.instance_of?(member.class) && candidate.name == member.name) ||
+              attr_ivar(candidate) == member.name
+          else
+            candidate.instance_of?(member.class) && candidate.name == member.name
+          end
+        end
+
+        # The instance variable an attr_* member declares: RBS names `@name` unless the member says otherwise. A member
+        # whose ivar name is `false` declares none.
+        def attr_ivar(candidate)
+          return nil unless ATTRIBUTE_MEMBERS.any? { |klass| candidate.is_a?(klass) }
+          return nil if candidate.ivar_name == false
+
+          candidate.ivar_name || :"@#{candidate.name}"
+        end
+
+        # A type name as the class `full` sees it. A relative name resolves to the innermost enclosing namespace that
+        # declares it; an absolute one is already the name. The dropped source's names are relative as parsed, the built
+        # environment's are absolute, so both sides resolve before they are compared.
+        def resolved_name(env, full, name)
+          return name.to_s.delete_prefix("::") if name.absolute?
+
+          parts = full.split("::")
+          parts.size.downto(0) do |size|
+            candidate = [*parts.first(size), name.to_s].join("::")
+            return candidate if env.class_decls.key?(::RBS::TypeName.parse("::#{candidate}"))
+          end
+          name.to_s
+        end
+
         def qualify(prefix, name)
           [prefix, name.delete_prefix("::")].reject(&:empty?).join("::")
         end

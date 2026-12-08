@@ -132,7 +132,14 @@ module Rigor
         losses = []
         winners = []
         walk(decls, "", lookup, losses, winners)
-        { losses: losses.freeze, winner: winners.compact.first }.freeze
+        winner = winners.compact.first || colliding_owner(decls, lookup)
+        { losses: losses.freeze, winner: winner }.freeze
+      end
+
+      # The inline source that owns a name this source declares and the environment already holds. It is named as the
+      # winner when no lost declaration has an owner of its own: the collision is the duplicated name, not the loss.
+      def colliding_owner(decls, lookup)
+        Members.declared_names(decls).lazy.filter_map { |key| other_owner(lookup, key) }.first
       end
 
       def walk(nodes, prefix, lookup, losses, winners)
@@ -180,7 +187,7 @@ module Rigor
         winner = buffer_name(entry.primary_decl)
         node.members.each do |member|
           label = MIXIN_AND_IVAR_LABELS[member.class]
-          next if label.nil? || declares_member?(entry, member)
+          next if label.nil? || Members.declares_member?(lookup.env, full, entry, member)
 
           record(losses, winners, "#{label} #{member.name} in #{full}", winner)
         end
@@ -189,7 +196,7 @@ module Rigor
 
       # Methods are compared by the built definition, per side: each `def`, `attr_*` and `alias` name the source
       # declares is looked up in the instance (`#`) or singleton (`.`) definition the environment builds. A definition
-      # that fails to build counts as a loss: the source's methods on that side cannot be shown to bind.
+      # that fails to build is not a loss: the environment's own diagnostic names that failure, and no row is raised.
       def walk_methods(node, full, entry, lookup, losses, winners)
         declared = Members.declared_methods(node.members)
         winner = buffer_name(entry.primary_decl)
@@ -198,10 +205,8 @@ module Rigor
           next if names.empty?
 
           definition = definition_for(lookup.builder, side, type_name(full))
-          if definition.nil?
-            record(losses, winners, "definitions of #{full} (#{side})", winner)
-            next
-          end
+          next if definition.nil?
+
           names.each do |name|
             next if definition.methods.key?(name)
 
@@ -230,15 +235,9 @@ module Rigor
       def definition_for(builder, side, type)
         side == :instance ? builder.build_instance(type) : builder.build_singleton(type)
       rescue StandardError
-        # A definition the built environment cannot produce is a loss (see {#walk_methods}).
+        # A definition the built environment cannot produce is reported by the environment, not here (see
+        # {#walk_methods}).
         nil
-      end
-
-      # Whether the environment declares the same mixin or ivar, on any declaration of the class.
-      def declares_member?(entry, member)
-        entry.each_decl.any? do |decl|
-          decl.members.any? { |candidate| candidate.instance_of?(member.class) && candidate.name == member.name }
-        end
       end
 
       # One line per dropped file, for the stderr banner. `limit` bounds the list.

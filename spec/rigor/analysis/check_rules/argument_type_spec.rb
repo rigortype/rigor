@@ -1398,17 +1398,33 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
       describe "a method a plugin answers" do
         # As `spec/integration/composite_receiver_plugin_typed_suppression_spec.rb`: the plugin answers
         # `Ledger#settle`, which no RBS and no source declares. `Ledger.new.settle` is exempt from
-        # `call.undefined-method` by the call node's plugin-typed record; an argument has no such record, so the
-        # plugin tiers are asked by class and method name.
+        # `call.undefined-method` by the call node's plugin-typed record. An interface method has no call node, and
+        # the rule body here declines anything else, as the bundled plugins' bodies do. So the body is not asked:
+        # the rule's gate admits `settle` on `Ledger`, and that is "cannot tell".
         let(:plugin_class) do
           klass = Class.new(Rigor::Plugin::Base) do
             manifest(id: "settlesink", version: "0.1.0")
 
             dynamic_return receivers: ["Ledger"], methods: [:settle] do |call_node, _scope|
-              Rigor::Type::Combinator.nominal_of("Receipt") if call_node.arguments.nil? && call_node.block.nil?
+              next nil unless call_node.is_a?(Prism::CallNode)
+
+              Rigor::Type::Combinator.nominal_of("Receipt") if call_node.message_loc
             end
           end
           stub_const("FakeSettleSinkPlugin", klass)
+          klass
+        end
+
+        # A gate that cannot be evaluated: its `methods:` callable raises once the rule is asked about a call.
+        let(:raising_plugin_class) do
+          klass = Class.new(Rigor::Plugin::Base) do
+            manifest(id: "settlesink", version: "0.1.0")
+
+            dynamic_return receivers: ["Ledger"], methods: -> { raise "no index" } do |_call_node, _scope|
+              nil
+            end
+          end
+          stub_const("FakeRaisingSinkPlugin", klass)
           klass
         end
 
@@ -1439,7 +1455,7 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
             "Bank.new.close2(Invoice.new)\n"
         end
 
-        def mismatch_lines(plugins:)
+        def mismatch_lines(plugins:, klass: plugin_class)
           Rigor::Plugin.unregister!
           Dir.mktmpdir do |dir|
             FileUtils.mkdir_p(File.join(dir, "sig"))
@@ -1451,7 +1467,6 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
                 "plugins" => plugins
               )
             )
-            klass = plugin_class
             requirer = lambda do |_name|
               Rigor::Plugin.register(klass)
               true
@@ -1474,6 +1489,11 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
 
         it "reports all four without the plugin" do
           expect(mismatch_lines(plugins: [])).to eq([1, 2, 3, 4])
+        end
+
+        it "is silent for every class where the plugin's gate raises" do
+          # The receiver gate is not reached, so `Invoice` is undecided too.
+          expect(mismatch_lines(plugins: ["settlesink"], klass: raising_plugin_class)).to eq([])
         end
       end
 

@@ -419,6 +419,17 @@ module Rigor
         SyntheticMethodDispatch.synthetic_method_member?(receiver_type, method_name, scope&.environment)
       end
 
+      # Issue #3597 — {.plugin_member_answers?} for a call the source does not write. `site` answers `name` and
+      # `receiver` but is no `Prism::CallNode`, so no rule body is run on it: a `dynamic_return` rule whose gate
+      # admits the call counts (`PluginContribution.rule_admits?`), as does a synthetic method. True means a plugin
+      # may answer the method, not that one does; the caller must read it as "cannot tell", never as "absent".
+      def plugin_member_possible?(site:, scope:, receiver_type:)
+        return false if receiver_type.nil?
+        return true if PluginContribution.rule_admits?(site, scope, receiver_type)
+
+        SyntheticMethodDispatch.synthetic_method_member?(receiver_type, site.name, scope&.environment)
+      end
+
       # ADR-10 slice 5c — record a `dynamic.dependency-source.boundary-cross` event when RBS
       # dispatch resolves a call AND the receiver class belongs to a `mode: :full` opt-in gem
       # whose Walker also catalogued the same `(class_name, method_name)`. The dispatcher still

@@ -96,11 +96,10 @@ module Rigor
         private_constant :ArgumentSite
 
         # The call `<argument>.<name>` an interface parameter requires of its argument, in the part of
-        # `Prism::CallNode` that {UndefinedMethod.reports_call?} and a plugin's `dynamic_return` rule read: no
-        # arguments, no block, not `&.`, at the argument.
+        # `Prism::CallNode` that {UndefinedMethod.reports_call?} and the gate of a plugin's `dynamic_return` rule
+        # read: no arguments, not `&.`, at the argument. It is not a node a rule body can read, so none is run on it.
         RequiredCall = Data.define(:receiver, :name) do
           def arguments = nil
-          def block = nil
           def safe_navigation? = false
           def location = receiver.location
         end

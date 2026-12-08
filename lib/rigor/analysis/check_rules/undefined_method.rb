@@ -60,15 +60,14 @@ module Rigor
         # the caller asks about one concrete class (ADR-64 WD3).
         #
         # A call the source writes is exempt where a plugin typed it (`Scope#plugin_typed_call?`, a record keyed by
-        # the call node). No dispatch ran for `site`, so the same two plugin tiers are asked by receiver class and
-        # method name instead ({Inference::MethodDispatcher.plugin_member_answers?}), and only once the rule would
-        # otherwise report.
+        # the call node). No dispatch ran for `site`, and `site` is not a node a plugin's rule body can read, so the
+        # two plugin tiers are asked whether one may answer the method on this receiver
+        # ({Inference::MethodDispatcher.plugin_member_possible?}), and only once the rule would otherwise report.
+        # "May answer" is "cannot tell", which is not a report.
         def reports_call?(site, receiver_type, scope, lexical_sites = nil)
           return false if finding_for(site, receiver_type, scope, lexical_sites) { return false }.nil?
 
-          !Inference::MethodDispatcher.plugin_member_answers?(
-            call_node: site, scope: scope, receiver_type: receiver_type, method_name: site.name
-          )
+          !Inference::MethodDispatcher.plugin_member_possible?(site: site, scope: scope, receiver_type: receiver_type)
         end
 
         # The `[rendered receiver, definition site, class name]` of the call the scalar rule reports, or nil where

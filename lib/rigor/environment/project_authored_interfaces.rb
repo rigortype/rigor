@@ -6,12 +6,21 @@ require_relative "rbs_loader"
 
 module Rigor
   class Environment
-    # Issue #3597 — whether an RBS interface is the project's own: every declaration of it is written in a file
-    # under the user's configured `signature_paths:` or synthesized from the project's source (an inline `#:`
-    # buffer). An interface core, stdlib, a gem, an rbs-collection directory or a plugin declares answers false.
-    # It is the question `RbsLoader#project_authored_entry?` asks of a class, asked of one interface at a time
-    # through the loader's public readers, so it needs no memo and no line in the loader (ADR-116 C3).
+    # Issue #3597 — whether an RBS interface is the project's own: every declaration of it is synthesized from the
+    # project's source (an inline `#:` / `@rbs!` buffer) or written in a file the loader reads from one of the
+    # user's configured `signature_paths:`. An interface core, stdlib, a gem, an rbs-collection directory or a
+    # plugin declares answers false. It is the question `RbsLoader#project_authored_entry?` asks of a class, asked
+    # of one interface at a time through the loader's public readers, so it needs no memo and no line in the loader
+    # (ADR-116 C3).
+    #
+    # A file is one the loader reads from a signature path when `Dir.glob("<path>/**/*.rbs")` lists it
+    # (`RbsLoader.project_sig_files`), which no path through a dot-directory does: with `signature_paths: [.]` the
+    # `.gem_rbs_collection/` tree is under the root and is not the project's. {PATTERN} is matched against the path
+    # below the root, by the same rules. A file under an rbs-collection install directory is a library's wherever
+    # the directory is.
     module ProjectAuthoredInterfaces
+      PATTERN = "**/*.rbs"
+
       module_function
 
       # `interface_name` is read through `to_s`, with or without the leading `::`.
@@ -22,20 +31,27 @@ module Rigor
         buffers = RbsLoader.entry_declarations(entry).map { |decl| RbsLoader.declaration_buffer_name(decl) }
         return false if buffers.empty? || buffers.any?(&:nil?)
 
-        roots = project_roots(loader)
-        buffers.all? { |name| virtual?(loader, name) || under_any?(roots, File.absolute_path(name)) }
+        roots = directories(loader.project_signature_paths)
+        collections = directories(loader.collection_signature_paths)
+        buffers.all? do |name|
+          virtual?(loader, name) || project_file?(File.absolute_path(name), roots, collections)
+        end
       end
 
-      def project_roots(loader)
-        loader.project_signature_paths.map { |path| "#{File.expand_path(path.to_s)}/" }
+      def directories(paths)
+        paths.map { |path| "#{File.expand_path(path.to_s)}/" }
       end
 
       def virtual?(loader, buffer_name)
         loader.virtual_rbs.any? { |name, _content| name == buffer_name }
       end
 
-      def under_any?(roots, path)
-        roots.any? { |root| path.start_with?(root) }
+      def project_file?(path, roots, collections)
+        return false if collections.any? { |directory| path.start_with?(directory) }
+
+        roots.any? do |root|
+          path.start_with?(root) && File.fnmatch?(PATTERN, path.delete_prefix(root), File::FNM_PATHNAME)
+        end
       end
     end
   end

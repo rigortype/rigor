@@ -108,6 +108,25 @@ module Rigor
           collect_gated_contributions(index, relevant, name, call_node, scope, receiver_type)
         end
 
+        # Issue #3597 — whether any loaded plugin has a `dynamic_return` rule whose gate admits a call of
+        # `call_node.name` on `receiver_type` (`Plugin::Base#dynamic_return_admits?`), pruned by the same registry
+        # gates as {.collect_plugin_answers}. It is the question for a caller with no `Prism::CallNode` to offer:
+        # a rule body given a stand-in declines or raises, which says nothing about the method. So a gate that
+        # admits the call means "cannot tell", and the caller does not treat the method as absent.
+        def rule_admits?(call_node, scope, receiver_type)
+          registry = scope&.environment&.plugin_registry
+          return false if registry.nil? || registry.empty? || receiver_type.nil?
+
+          index = registry.contribution_index
+          name = call_node.name
+          return false unless index.dispatch_candidate?(name)
+
+          index.for_method_dispatch.any? do |plugin|
+            index.dynamic_candidate_for?(plugin, name) &&
+              plugin.dynamic_return_admits?(call_node: call_node, scope: scope, receiver_type: receiver_type)
+          end
+        end
+
         # The post-gate walk, in registry order — the same order the ungated walk used.
         # Answers `[contributions, optimistic]`, the second true when any plugin's answer was a
         # `Plugin::OptimisticReturn`.

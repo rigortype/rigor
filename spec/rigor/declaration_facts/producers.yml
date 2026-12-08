@@ -781,6 +781,25 @@ lib/rigor/inference/scope_indexer/superclasses_collector.rb:
   computes: each class's superclass and header nesting, as a collector on the shared declaration walk
   producers:
     Rigor::Inference::ScopeIndexer::SuperclassesCollector: grandfathered
+lib/rigor/inference/scope_indexer/surface_writes.rb:
+  computes: 'ADR-137 S1 (#3774), the surface-write rows of one file: each site that may write a method table or an ancestor list, with its target, side, kind and payload; nothing reads them yet'
+  producers:
+    Rigor::Inference::ScopeIndexer::SurfaceWrites::Walk#visit: 'ADR-137 S1 (#3774), dispatches each node of one file to the frame and row rules; it records no declaration. It takes the prefix from DeclarationWalk::Context and derives no declaration context'
+    Rigor::Inference::ScopeIndexer::SurfaceWrites::Walk#visit_declaration: 'ADR-137 S1 (#3774), pushes the frame of a class or module body, whose self is the prefix Context#declaration_body gives; it records no declaration. It takes the prefix from DeclarationWalk::Context and derives no declaration context'
+    Rigor::Inference::ScopeIndexer::SurfaceWrites::Walk#visit_singleton_class: 'ADR-137 S1 (#3774), pushes the frame of a class << body, whose self is its expression''s bound; it records no declaration. It takes the context from DeclarationWalk::Context#singleton_class_body and derives no declaration context'
+lib/rigor/inference/scope_indexer/surface_writes/locals.rb:
+  computes: 'ADR-137 S1 (#3774), the bound a local gives a surface write''s receiver or verb name: its write set, a mixin hook''s parameter or a block parameter'
+  producers:
+    Rigor::Inference::ScopeIndexer::SurfaceWrites::Locals: 'ADR-137 S1 (#3774), lists the scope nodes a local''s writes are not read through and the calls that may rebind a local; it records no declaration'
+    Rigor::Inference::ScopeIndexer::SurfaceWrites::Locals#index_writes: 'ADR-137 S1 (#3774), indexes the writes of every local of one scope by name, not reading into a nested def, class or module; it records no declaration'
+    Rigor::Inference::ScopeIndexer::SurfaceWrites::Locals#rebinder_in?: 'ADR-137 S1 (#3774), asks whether a scope holds a call that may rebind a local without spelling a write, not reading into a nested def, class or module; it records no declaration'
+lib/rigor/inference/scope_indexer/surface_writes/verbs.rb:
+  computes: 'ADR-137 S1 (#3774), the surface-write row each verb files: mixins, definers, removers, attribute and visibility verbs, string evals, and defs, aliases and undefs outside a lexical body'
+  producers:
+    Rigor::Inference::ScopeIndexer::SurfaceWrites::Verbs: 'ADR-137 S1 (#3774), names the verb sets as Source::ReflectiveCall::Spellings roles; it records no declaration'
+    Rigor::Inference::ScopeIndexer::SurfaceWrites::Verbs#file_mixin: 'ADR-137 S1 (#3774), files an include, prepend or extend as a row on its receiver''s bound; it writes no mixin table. It takes the prefix from DeclarationWalk::Context and derives no declaration context'
+    Rigor::Inference::ScopeIndexer::SurfaceWrites::Verbs#file_verb: 'ADR-137 S1 (#3774), files one verb''s row by the Spellings role it belongs to; it records no declaration. It takes the prefix from DeclarationWalk::Context and derives no declaration context'
+    Rigor::Inference::ScopeIndexer::SurfaceWrites::Verbs#file_visibility: 'ADR-137 S1 (#3774), files a visibility verb with arguments as a table row on its receiver''s bound; it records no visibility. It takes the prefix from DeclarationWalk::Context and derives no declaration context'
 lib/rigor/inference/scope_indexer/unseen_ivar_writers.rb:
   computes: whether code outside a class's own census may write one of its ivars
   producers:
@@ -990,6 +1009,10 @@ lib/rigor/scope/resolution_chain/relevance.rb:
   producers:
     Rigor::Scope::ResolutionChain::Relevance::Context#edge_names: a consumer, not a declaration producer; it reads the marked node's own edges on the side the mark covers and writes no table
     Rigor::Scope::ResolutionChain::Relevance::Context#wildcard_listed?: a consumer, not a declaration producer; it reads whether a closure entry lists `"*"` on the instance side or the mark's, and writes no table
+lib/rigor/scope/surface_write.rb:
+  computes: 'ADR-137 S1 (#3774), the plain-data surface-write row and its readers'
+  producers:
+    Rigor::Scope::SurfaceWrite: 'ADR-137 S1 (#3774), names the row''s kinds and sides as constants; it records no declaration'
 lib/rigor/source/reflective_call.rb:
   computes: the syntax-only reading of a reflective call (`send`, a method handle, a block-pass) and the selector roles consumers check after unwrapping it (ADR-132 WD1, WD4)
   producers:

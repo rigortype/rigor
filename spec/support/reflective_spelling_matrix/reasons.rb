@@ -15,6 +15,8 @@ module ReflectiveSpellingMatrix
   # Site-specific reasons.
   REFERENCES_NO_CODE_ARGUMENT = "#3566: the row hands the word to no string evaluator (no String argument, or a " \
                                 "literal name that is not an evaluator), so the occurrence scan rightly reads no code"
+  SURFACE_WRITE_NV = "ADR-137 WD5 NV (#3774): a verb reached through a name no literal fixes, or through a " \
+                     "block-pass, files no surface-write row; the stated residual"
 
   CATEGORY_REASONS = {
     sender: :SENDER, public_send: :PUBLIC_SEND, string_name: :STRING_NAME, no_literal_name: :NO_LITERAL_NAME,

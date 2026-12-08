@@ -30,6 +30,7 @@ module Rigor
       :discovered_deferred_ranges,
       :discovered_refinements,
       :discovered_global_write_census,
+      :discovered_surface_writes,
       :discovered_header_nestings,
       :header_anchors,
       :discovered_includes,
@@ -125,6 +126,7 @@ module Rigor
           discovered_methods: "which names each class answers, and on which side",
           discovered_refinements: "the methods a refine block adds, keyed by the refined class",
           discovered_global_write_census: "the names any file aliases, defines or mixes in at the top level",
+          discovered_surface_writes: "each file's surface-write rows (ADR-137)",
           discovered_includes: "the modules each class includes, prepends among them",
           discovered_prepends: "the modules each class prepends",
           discovered_extends: "the modules each singleton mixes in; the module itself for module_function",
@@ -578,6 +580,10 @@ module Rigor
         # read it. The project pre-pass seeds the whole project's census and `Inference::ScopeIndexer.index` adds the
         # analysed file's own. Plain data, so the ADR-85 seed bundle round-trips it unchanged.
         discovered_global_write_census: EMPTY_NAME_SET,
+        # ADR-137 slice S1 (#3774) — `{file path => [Scope::SurfaceWrite row]}`, every site of the file that may write a
+        # method table or an ancestor list (`Inference::ScopeIndexer::SurfaceWrites`). No reader reads it yet: S2 adds
+        # the first, with its dependency keys. Deep-frozen plain data, so the seed bundle round-trips it.
+        discovered_surface_writes: EMPTY_TABLE,
         # Issue #682 — `{qualified class name => Module.nesting where its declaration HEADER is written}`,
         # innermost first and EXCLUDING the declaration's own entry. Read by `Scope#ancestor_name_candidates`,
         # which resolves a superclass / include name in that cref instead of peeling the subclass's qualified
@@ -891,9 +897,10 @@ module Rigor
                members: %i[header_anchors], by: "Rigor::Analysis::HeaderAnchors#moved?"),
           part(:layouts, :fold, "the Data and Struct member layouts",
                members: %i[data_member_layouts struct_member_layouts]),
-          part(:censuses, :fold, "the per-file def and block ranges, the refinements and the global-write census",
+          part(:censuses, :fold, "the per-file def and block ranges, the refinements, the global-write census and " \
+                                 "the surface-write rows",
                members: %i[discovered_deferred_ranges possible_discovered_deferred_ranges discovered_refinements
-                           discovered_global_write_census]),
+                           discovered_global_write_census discovered_surface_writes]),
           part(:literal_constants, :fold, "the literal constant table and the write census's projections of it",
                members: %i[in_source_constants published_constant_names constant_sources constant_writers
                            constant_shadowers]),

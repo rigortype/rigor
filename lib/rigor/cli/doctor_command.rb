@@ -13,6 +13,7 @@ require_relative "../plugin/loader"
 require_relative "../plugin/services"
 require_relative "../plugin_gap_advisory"
 require_relative "../reflection"
+require_relative "../scope/surface_write"
 require_relative "../type/combinator"
 require_relative "check_invocation"
 require_relative "command"
@@ -40,9 +41,11 @@ module Rigor
       CHECK_GEMFILE = "gemfile_install"
       CHECK_PLUGIN_SKEW = "plugin_skew"
       CHECK_BUNDLE_LAYOUT = "bundle_layout"
+      CHECK_SURFACE_WRITES = "unbounded_surface_write"
+      CHECK_SURFACE_WRITES_IN_TESTS = "unbounded_surface_write_in_tests"
 
       # @return CLI exit status.
-      def run
+      def run # rubocop:disable Metrics/AbcSize -- one statement per check
         options = parse_options
         configuration = Configuration.load(options.fetch(:config))
         findings = []
@@ -53,10 +56,11 @@ module Rigor
         # 2. Run a scoped analysis to gather stats + diagnostics for the
         #    deeper checks, through the shared check-invocation entry point (#148).
         #    `READ_ONLY_OPTIONS` is no-cache so the probe doesn't churn disk.
-        result = CheckInvocation.run(
+        invocation = CheckInvocation.run(
           configuration: configuration,
           options: CheckInvocation::READ_ONLY_OPTIONS
-        ).result
+        )
+        result = invocation.result
 
         # 3. RBS environment check.
         findings.concat(check_rbs_environment(result))
@@ -79,6 +83,9 @@ module Rigor
 
         # 9. The project's gems are installed somewhere Rigor cannot see (ADR-25 carry-over).
         findings.concat(check_bundle_layout(configuration))
+
+        # 10. The surface writes no bound reaches, with names no literal fixes (ADR-137 WD6), listed for information.
+        findings.concat(check_surface_writes(invocation.runner, configuration))
 
         report(findings, options.fetch(:format))
         findings.any? { |f| f[:status] == :fail } ? 1 : 0
@@ -412,6 +419,42 @@ module Rigor
         false
       rescue StandardError
         false
+      end
+
+      # ADR-137 WD6 (#3774 slice S1) — one informational finding per `Top × Every` surface write: a site that may
+      # define, remove or change the visibility of a method no literal names, on a receiver no bound reaches (`def
+      # install(t, n) = t.define_method(n) { }`). Nothing acts on such a row yet, so the finding passes and carries no
+      # hint; a project with none prints nothing.
+      def check_surface_writes(runner, configuration)
+        root = "#{File.realpath(Dir.pwd)}/"
+        test_roots = configuration.resolved_test_paths.map { |dir| "#{File.expand_path(dir)}/" }
+        skipped = 0
+        findings = (runner.surface_writes || {}).sort.flat_map do |path, rows|
+          unbounded = rows.select { |row| Scope::SurfaceWrite.unbounded?(row) }
+          next [] if unbounded.empty?
+          next (skipped += unbounded.size) && [] if test_file?(path, test_roots)
+
+          shown = File.exist?(path) ? File.realpath(path).delete_prefix(root) : path
+          unbounded.map do |row|
+            { check: CHECK_SURFACE_WRITES, status: :pass, hint: nil,
+              message: "#{shown}:#{Scope::SurfaceWrite.line(row)} — #{Scope::SurfaceWrite.describe(row)}" }
+          end
+        end
+        findings << surface_writes_skipped(skipped) if skipped.positive?
+        findings
+      end
+
+      # A spec helper's `include(matcher)` is no module mix-in, and a test file is not the code the listing is about.
+      # Only `test_paths:` says what a test file is: a file name does not (`action_view/test_case.rb` ships).
+      def test_file?(path, test_roots)
+        absolute = File.expand_path(path)
+        test_roots.any? { |dir| absolute.start_with?(dir) }
+      end
+
+      # The count of what the listing left out, under its own id so that no consumer reads it as a site.
+      def surface_writes_skipped(count)
+        { check: CHECK_SURFACE_WRITES_IN_TESTS, status: :pass, hint: nil,
+          message: "#{count} unbounded surface write site(s) under test_paths: not listed" }
       end
 
       # ------------------------------------------------------------------

@@ -1,0 +1,15 @@
+module Rigor
+  module Inference
+    module ScopeIndexer
+      module SurfaceWrites
+        class Frame
+          def initialize: (Prism::Node node, Symbol kind, untyped self_target, Symbol self_side, untyped definee, untyped ctx, untyped extra) -> void
+        end
+
+        class Walk
+          @frames: Array[Frame]
+        end
+      end
+    end
+  end
+end

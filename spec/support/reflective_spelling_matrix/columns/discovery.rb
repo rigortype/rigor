@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "prism"
+require "rigor/inference/scope_indexer"
+require "rigor/inference/scope_indexer/surface_writes"
 require_relative "../../reflective_spelling_matrix"
 
 # Spelling-matrix columns for the typer, the frame globals, refinements and the discovery walk.
@@ -285,6 +287,17 @@ module ReflectiveSpellingMatrix
     root = Prism.parse(source).value
     hook = DiscoveryReading.nodes(root) { it.is_a?(Prism::DefNode) && it.name == :included }.first
     Rigor::Inference::SingletonHookDefiners.may_define_singleton?(hook)
+  end
+
+  # The surface-write rows (ADR-137, #3774 S1) a visibility call in a method body files, as
+  # `verb side kind target payload` without the site.
+  column "rigor/inference/scope_indexer/surface_writes/verbs.rb#VISIBILITY_SETTERS",
+         target: :private, args: ":greet",
+         program: "class K\n%<prelude>sdef greet = 1\ndef run(o, name, names, prefix, items)\n%<call>s\nend\nend\n" \
+         do |source, _node|
+    Rigor::Inference::ScopeIndexer::SurfaceWrites.rows(Prism.parse(source).value, "matrix.rb").map do |row|
+      row.drop(2).inspect
+    end
   end
 
   # The modules an `extend` on a module's own `self` names, or nil.

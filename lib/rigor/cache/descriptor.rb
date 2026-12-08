@@ -98,7 +98,10 @@ module Rigor
       # v22: #3567 — an `include`, `prepend` or `extend` outside a method body on a receiver that is no constant and no
       # lexical `self` (`obj.extend(M)`, `[K].each { |k| k.prepend(M) }`) now marks `M` object-extended, and one whose
       # argument names no constant marks `?`. A pre-22 bundle carries neither for an unchanged file.
-      SCHEMA_VERSION = 22
+      # v23: ADR-137 slice S1, issue #3774 — the def-index seed bundles gain `:surface_writes`, each file's
+      # surface-write rows. A pre-23 bundle carries none for an unchanged file, so cached bundles must read as misses
+      # once and rebuild carrying them.
+      SCHEMA_VERSION = 23
 
       # Per-slot entry value objects. Constructors validate enums / required fields and freeze the resulting
       # struct so no caller can mutate after the entry is in a Descriptor.

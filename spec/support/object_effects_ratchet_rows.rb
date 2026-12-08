@@ -22,6 +22,8 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
   PROTOCOL = "conversion and protocol names a project class answers for itself"
   SYNTAX = "the methods a syntax form calls implicitly (`a[0]` calls `[]`), for references"
   TYPING = "a typing rule for what a block-taking call answers, not an effect"
+  BLOCK_SELF = "the callees whose block keeps the caller's `self` (ADR-137 WD2), not an effects list"
+  BLOCK_YIELD = "the callees whose block parameter is their receiver or its element (ADR-137 WD2), not an effects list"
 
   # `"path#site" => [lists, reason]`, generated from the scan when 135-S1 landed. A `when` clause counts as a list:
   # 24 of them name two or more of the table's selectors.
@@ -199,6 +201,9 @@ module ObjectEffectsRatchet # rubocop:disable Metrics/ModuleLength -- a generate
     "rigor/inference/scope_indexer/declared_param_writes.rb#OPAQUE_EVAL_CALLS" => [1, EVAL],
     "rigor/inference/scope_indexer/mixin_effects.rb#MIXIN_EVAL_CALLS" => [1, EVAL],
     "rigor/inference/scope_indexer/mutated_element_census.rb#call_steps" => [1, nil],
+    "rigor/inference/scope_indexer/surface_writes/locals.rb#ELEMENT_YIELDERS" => [1, BLOCK_YIELD],
+    "rigor/inference/scope_indexer/surface_writes/locals.rb#RECEIVER_YIELDERS" => [1, BLOCK_YIELD],
+    "rigor/inference/scope_indexer/surface_writes/operands.rb#CLOSURE_CALLS" => [1, BLOCK_SELF],
     "rigor/inference/self_call_ivar_writes.rb#PROTOCOL_NAMES" => [1, PROTOCOL],
     "rigor/inference/self_call_ivar_writes.rb#SELF_SAFE_NAMES" => [1, PREDICATE],
     "rigor/inference/set_mutation.rb#added_elements" => [1, nil],

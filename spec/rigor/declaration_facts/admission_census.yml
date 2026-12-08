@@ -367,6 +367,12 @@ members:
     copies:
     - lib/rigor/analysis/runner.rb
     - lib/rigor/inference/project_seed_tables.rb
+  discovered_surface_writes:
+    reads:
+    - lib/rigor/analysis/runner.rb
+    copies:
+    - lib/rigor/analysis/runner.rb
+    - lib/rigor/inference/project_seed_tables.rb
   discovered_header_nestings:
     reads:
     - lib/rigor/analysis/runner.rb

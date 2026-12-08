@@ -81,6 +81,7 @@ require_relative "scope_indexer/value_uses"
 require_relative "scope_indexer/mixin_tables"
 require_relative "scope_indexer/census_scope"
 require_relative "scope_indexer/class_ivar_index"
+require_relative "scope_indexer/surface_writes"
 
 module Rigor
   module Inference
@@ -2968,6 +2969,8 @@ module Rigor
         record_class_sources(acc[:class_sources], path, root, superclasses, includes, file_def_nodes,
                              acc[:compact_headers])
         SingletonClassSources.record_singleton_class_sources(acc[:singleton_class_sources], path, root)
+        rows = SurfaceWrites.rows(root, path) # ADR-137 S1 (#3774): no reader yet
+        acc[:surface_writes][path] = rows unless rows.empty?
       end
 
       # `{name => Set[path]}` for a bundle's name list (a bundle written before the list existed has none).
@@ -6260,6 +6263,7 @@ module Rigor
         fold_refinements(acc, file_index[:refinements])
         # Issue #1367 — a union, so the fold is order-independent; a pre-29 bundle carries no key.
         acc[:global_write_census].merge(file_index[:global_write_census] || GlobalWriteCensus::EMPTY)
+        acc[:surface_writes].merge!(file_index[:surface_writes] || {}) # ADR-137 S1 — keyed by path, a plain union
         fold_ancestry_tables(acc, file_index)
         fold_constant_tables(acc, file_index)
       end
@@ -6618,6 +6622,7 @@ module Rigor
           refinements: file_index[:refinements],
           # Issue #1367 — the file's {GlobalWriteCensus}, a Set of frozen Arrays, which Marshal round-trips.
           global_write_census: file_index[:global_write_census],
+          surface_writes: file_index[:surface_writes], # ADR-137 S1 — frozen rows of scalars, Marshal-clean
           # ADR-119 WD1 — `{sibling name => table}`, plain Hashes, Sets and rows, so the bundle stays Marshal-clean.
           siblings: file_index[:siblings]
         }
@@ -6664,6 +6669,7 @@ module Rigor
           refinements: bundle[:refinements],
           # Issue #1367 — absent from a pre-29 bundle, which the SCHEMA bump rebuilds cold.
           global_write_census: bundle[:global_write_census] || GlobalWriteCensus::EMPTY,
+          surface_writes: Ractor.make_shareable(bundle[:surface_writes]), # ADR-137 S1: Marshal thaws the rows
           # ADR-119 WD1 — absent from a pre-35 bundle, which the SCHEMA bump rebuilds cold.
           siblings: bundle[:siblings] || Scope::DiscoveryIndex::EMPTY_SIBLINGS
         }
@@ -6720,7 +6726,7 @@ module Rigor
           constant_writes: {},
           data_member_layouts: {}, struct_member_layouts: {},
           # Issue #1367 — the project's {GlobalWriteCensus}.
-          global_write_census: Set.new,
+          global_write_census: Set.new, surface_writes: {}, # ADR-137 S1 — `{path => [surface-write row]}`
           # ADR-119 WD1 — the pair siblings, `{sibling name => table}` (see {#fold_siblings}).
           siblings: Scope::DiscoveryIndex::EMPTY_SIBLINGS.dup }
       end

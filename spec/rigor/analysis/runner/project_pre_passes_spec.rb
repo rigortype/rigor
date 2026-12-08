@@ -253,6 +253,7 @@ RSpec.describe Rigor::Analysis::Runner::ProjectPrePasses do
           compact_header_renames: :compact_header_renames_marker,
           refinements: :refinements_marker,
           global_write_census: :global_write_census_marker,
+          surface_writes: :surface_writes_marker,
           siblings: :siblings_marker
         }
       }
@@ -287,6 +288,7 @@ RSpec.describe Rigor::Analysis::Runner::ProjectPrePasses do
       expect(discovery.discovered_deferred_ranges).to eq(:deferred_ranges_marker)
       expect(discovery.discovered_refinements).to eq(:refinements_marker)
       expect(discovery.discovered_global_write_census).to eq(:global_write_census_marker)
+      expect(discovery.discovered_surface_writes).to eq(:surface_writes_marker)
     end
 
     it "#discover walks the real project once and returns a Discovery whose class table finds a cross-file class" do

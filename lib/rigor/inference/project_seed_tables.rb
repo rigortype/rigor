@@ -31,7 +31,7 @@ module Rigor
         methods: :discovered_methods, parameter_envelopes: :discovered_parameter_envelopes,
         data_member_layouts: :data_member_layouts, struct_member_layouts: :struct_member_layouts,
         deferred_ranges: :discovered_deferred_ranges, refinements: :discovered_refinements,
-        global_write_census: :discovered_global_write_census
+        global_write_census: :discovered_global_write_census, surface_writes: :discovered_surface_writes
       }.freeze
 
       # The tables `Runner#project_scope_seed_tables` can seed that {.from_index} leaves out, and why. Parity is over

@@ -243,7 +243,10 @@ module Rigor
       # the first segments of those references, which the project fold reads to decline one another file redirects. A
       # pre-57 bundle holds the alias name and no `:bound` side for an unchanged file, so a warm run would fold it as
       # the old walk read it; the bump rebuilds it cold instead.
-      SCHEMA = 57
+      # 58: ADR-137 slice S1, issue #3774 — each seed bundle gains `surface_writes`, the file's surface-write rows. A
+      # pre-58 bundle carries none for an unchanged file, so a warm run would fold the project without them; the bump
+      # rebuilds it cold instead.
+      SCHEMA = 58
 
       # The persisted per-file state.
       # `cache` maps an analyzed file to its diagnostics.

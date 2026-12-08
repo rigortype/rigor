@@ -78,6 +78,26 @@ RSpec.describe Rigor::CLI::DoctorCommand do
       _status, out, = run([])
       expect(out).to include("[WARN] rbs_environment")
       expect(out).to include("1 inline-RBS source(s) dropped")
+      # A PASS beside the WARN would contradict it, so the healthy line is withheld while a source is dropped.
+      expect(out).not_to include("RBS environment healthy")
+    end
+
+    # Issue #3811 — doctor counts the SOURCES the run names, as `check` does, not the diagnostics that name them.
+    it "counts the inline-RBS sources it names, not the diagnostics" do
+      allow_any_instance_of(Rigor::Environment::RbsLoader).to receive(:warn) # rubocop:disable RSpec/AnyInstance
+      FileUtils.mkdir_p("lib")
+      FileUtils.mkdir_p("sig")
+      File.write(File.join("sig", "tools.rbs"), "ROOT: String\nVERSION: String\n")
+      tool = "ROOT = __dir__ #: String\nVERSION = \"1\" #: String\nclass %<name>s\n  #: () -> Integer\n  def run = 0\nend\n"
+      File.write(File.join("lib", "tool_a.rb"), format(tool, name: "ToolA"))
+      File.write(File.join("lib", "tool_b.rb"), format(tool, name: "ToolB"))
+      File.write(".rigor.yml",
+                 "paths:\n  - lib\nsignature_paths:\n  - sig\n" \
+                 "plugins:\n  - gem: rigor-rbs-inline\n    config:\n      reader: rbs-inline\n")
+
+      _status, out, = run([])
+      expect(out).to include("[WARN] rbs_environment")
+      expect(out).to match(/\b2 inline-RBS source\(s\) dropped/)
     end
 
     it "reports clean JSON" do

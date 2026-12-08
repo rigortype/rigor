@@ -8,7 +8,7 @@ module Rigor
       DEFAULT_SOURCE_FAMILY = :builtin
 
       attr_reader :path, :line, :column, :message, :severity, :rule, :source_family,
-                  :receiver_type, :method_name, :project_definition_site
+                  :receiver_type, :method_name, :project_definition_site, :source_count
 
       # `rule:` is the stable identifier (a kebab-case string) of the diagnostic's source rule. It is used by
       # the configuration and the in-source `# rigor:disable <rule>` suppression comment system to identify
@@ -33,7 +33,7 @@ module Rigor
       # on to recommend `pre_eval:`. Nil for every other diagnostic.
       def initialize(path:, line:, column:, message:, severity: :error, rule: nil, # rubocop:disable Metrics/ParameterLists
                      source_family: DEFAULT_SOURCE_FAMILY,
-                     receiver_type: nil, method_name: nil, project_definition_site: nil)
+                     receiver_type: nil, method_name: nil, project_definition_site: nil, source_count: nil)
         raise ArgumentError, "line must be >= 1, got #{line}" if line < 1
         raise ArgumentError, "column must be >= 1, got #{column}" if column < 1
 
@@ -47,6 +47,7 @@ module Rigor
         @receiver_type = receiver_type
         @method_name = method_name
         @project_definition_site = project_definition_site
+        @source_count = source_count
       end
 
       # Builds a Diagnostic positioned at a Prism node. Internalises the load-bearing convention every caller

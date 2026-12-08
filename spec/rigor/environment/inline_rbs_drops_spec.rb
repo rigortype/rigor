@@ -11,14 +11,15 @@ RSpec.describe Rigor::Environment::InlineRbsDrops do
   let(:clean) { ["virtual:rbs-inline:/app/lib/ok.rb", "module Ok\nend\n"] }
 
   # `sources` is `[[buffer_name, rbs_text], ...]`: the signature sources the environment was built from.
+  # The core and stdlib signatures are loaded, so the definitions a loss check asks for build as they do in a run.
   def env_with(*sources)
-    RBS::Environment.new.tap do |env|
-      sources.each do |name, text|
-        buffer = RBS::Buffer.new(name: name, content: text)
-        _buffer, directives, decls = RBS::Parser.parse_signature(buffer)
-        env.add_source(RBS::Source::RBS.new(buffer, directives, decls))
-      end
+    env = RBS::Environment.from_loader(RBS::EnvironmentLoader.new)
+    sources.each do |name, text|
+      buffer = RBS::Buffer.new(name: name, content: text)
+      _buffer, directives, decls = RBS::Parser.parse_signature(buffer)
+      env.add_source(RBS::Source::RBS.new(buffer, directives, decls))
     end
+    env.resolve_type_names
   end
 
   def derive(env, *virtuals)
@@ -34,6 +35,8 @@ RSpec.describe Rigor::Environment::InlineRbsDrops do
       expect([name, reason]).to eq([unparseable.first, described_class::UNPARSEABLE])
       expect(detail).to include("Syntax error")
       expect(detail).not_to include("\n")
+      # The parser's internal buffer name is not shown to the user.
+      expect(detail).not_to include("rigor: inline check")
     end
 
     it "reports nothing for a text the environment holds, parseable or not" do
@@ -114,6 +117,74 @@ RSpec.describe Rigor::Environment::InlineRbsDrops do
         rows = derive(env_with(["sig/m.rbs", "module M\nend\n"]),
                       ["virtual:rbs-inline:/app/lib/m.rb", "module M\n  ITEM: Integer\nend\n"])
         expect(rows.first[2][:losses]).to eq(["constant M::ITEM"])
+      end
+
+      it "loses the attr_reader and attr_accessor methods the environment does not declare (p_attr)" do
+        sig = "module A\n  DUP: Integer\n  class R\n  end\nend\n"
+        inline = ["virtual:rbs-inline:/app/lib/a.rb",
+                  "module A\n  DUP: Integer\n  class R\n    attr_reader x: Integer\n    attr_accessor y: String\n  end\nend\n"]
+        rows = derive(env_with(["sig/a.rbs", sig]), inline)
+        expect(rows.first[2][:losses]).to eq(["method A::R#x", "method A::R#y", "method A::R#y="])
+        expect(rows.first[2][:winner]).to eq("sig/a.rbs")
+      end
+
+      it "counts every lost member of a mixed collision: mixins, ivars and methods" do
+        inline = ["virtual:rbs-inline:/app/lib/m.rb",
+                  "class M\n  include Enumerable\n  @iv: Integer\n  def f: () -> Integer\nend\n"]
+        rows = derive(env_with(["sig/m.rbs", "class M\nend\n"]), inline)
+        expect(rows.first[2][:losses]).to eq(["include Enumerable in M", "ivar @iv in M", "method M#f"])
+      end
+
+      it "loses nothing when sig/ spells every member differently and the built definitions agree (the mirror)" do
+        sig = <<~RBS
+          class Mir
+            def v: () -> Integer
+            def get: () -> Integer
+            def fetch: () -> Integer
+            def self.sym: () -> Integer
+            def sym: () -> Integer
+            def age: () -> Integer
+            def age=: (Integer) -> Integer
+          end
+        RBS
+        inline = ["virtual:rbs-inline:/app/lib/mir.rb", <<~RBS]
+          class Mir
+            attr_reader v: Integer
+            def get: () -> Integer
+            alias fetch get
+            def self?.sym: () -> Integer
+            attr_accessor age: Integer
+          end
+        RBS
+        rows = derive(env_with(["sig/mir.rbs", sig]), inline)
+        expect(rows.first[2][:losses]).to be_empty
+        expect(described_class.reportable(rows)).to be_empty
+      end
+
+      it "loses a class whose built definition fails to build, and says so" do
+        sig = "class Bad < Nope\nend\n"
+        inline = ["virtual:rbs-inline:/app/lib/bad.rb", "class Bad\n  def f: () -> Integer\nend\n"]
+        rows = derive(env_with(["sig/bad.rbs", sig]), inline)
+        expect(rows.first[2][:losses]).to include("definitions of Bad (instance)")
+      end
+
+      it "keeps the method kind: an instance method is lost when the environment declares only the singleton one" do
+        rows = derive(env_with(["sig/m.rbs", "module M\n  def self.f: () -> Integer\nend\n"]),
+                      ["virtual:rbs-inline:/app/lib/m.rb", "module M\n  def f: () -> Integer\nend\n"])
+        expect(rows.first[2][:losses]).to eq(["method M#f"])
+      end
+
+      it "names the colliding constant and the other inline source that declares it" do
+        tool_a = ["virtual:rbs-inline:/app/lib/tool_a.rb",
+                  "ROOT: String\nVERSION: String\nclass ToolA\n  def go: () -> Integer\nend\n"]
+        tool_b = ["virtual:rbs-inline:/app/lib/tool_b.rb",
+                  "ROOT: String\nVERSION: String\nclass ToolB\n  def go: () -> Integer\nend\n"]
+        rows = derive(env_with, tool_a, tool_b)
+        a_row = rows.find { |name, _reason, _detail| name == tool_a.first }
+        expect(a_row[2][:losses]).to eq(["constant ROOT", "constant VERSION", "class ToolA"])
+        expect(a_row[2][:winner]).to eq(tool_b.first)
+        expect(described_class.line_for(*a_row))
+          .to eq("/app/lib/tool_a.rb: constant ROOT, constant VERSION, class ToolA lost to /app/lib/tool_b.rb (inline)")
       end
     end
   end

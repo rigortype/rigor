@@ -674,7 +674,8 @@ module Rigor
                      "render, or remove the duplicate declaration, to restore them.",
             severity: :warning,
             rule: "rbs.coverage.inline-rbs-dropped",
-            source_family: :builtin
+            source_family: :builtin,
+            source_count: files
           )
         end
 

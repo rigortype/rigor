@@ -138,29 +138,35 @@ module Rigor
 
         quarantined = quarantined_signature_diagnostics(result)
         dropped = inline_rbs_dropped_diagnostics(result)
-        [rbs_environment_status_finding(stats, quarantined), *inline_rbs_dropped_finding(dropped)]
+        [*rbs_environment_status_finding(stats, quarantined, dropped), *inline_rbs_dropped_finding(dropped)]
       end
 
-      def rbs_environment_status_finding(stats, quarantined)
+      # A healthy PASS is withheld while an inline source is dropped: the WARN below says the environment is not whole,
+      # and a PASS beside it would contradict it.
+      def rbs_environment_status_finding(stats, quarantined, dropped)
         if stats.rbs_classes_total.zero?
-          empty_rbs_env_finding(stats)
+          [empty_rbs_env_finding(stats)]
         elsif quarantined.any?
-          degraded_rbs_env_finding(stats, quarantined)
+          [degraded_rbs_env_finding(stats, quarantined)]
+        elsif dropped.any?
+          []
         else
-          healthy_rbs_env_finding(stats)
+          [healthy_rbs_env_finding(stats)]
         end
       end
 
       # Issue #3811 — an inline-RBS source the loader dropped, reported as `rbs.coverage.inline-rbs-dropped`. A WARN,
       # as the quarantine is: the annotations in the named files do not bind, so the run is quieter than it should be.
+      # The count is of SOURCES the run names (the diagnostic's `source_count`), not of diagnostics.
       def inline_rbs_dropped_finding(dropped)
         return [] if dropped.empty?
 
+        sources = dropped.sum { |diagnostic| diagnostic.source_count || 1 }
         [
           {
             check: CHECK_RBS,
             status: :warn,
-            message: "#{dropped.size} inline-RBS source(s) dropped, so their annotations do not bind",
+            message: "#{sources} inline-RBS source(s) dropped, so their annotations do not bind",
             hint: "Each dropped source is named by `rbs.coverage.inline-rbs-dropped` in the run. Fix the annotation " \
                   "the reader could not render, or remove the duplicate declaration."
           }

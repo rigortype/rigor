@@ -2469,7 +2469,10 @@ module Rigor
       # rather than recorded during build — the {#quarantined_signatures} trick — so a cache HIT, which never runs
       # the build, reports the same drops: the marshalled env simply lacks the dropped buffers.
       def virtual_rbs_dropped
-        @state[:virtual_rbs_dropped] ||= InlineRbsDrops.derive(@state[:env], @virtual_rbs)
+        @state[:virtual_rbs_dropped] ||= begin
+          built = @state[:env]
+          InlineRbsDrops.derive(built, @virtual_rbs, builder: built && builder)
+        end
       end
 
       # The drops a run REPORTS ({InlineRbsDrops.reportable}): every unparseable source, and each collision that lost a

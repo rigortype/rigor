@@ -82,14 +82,13 @@ module Rigor
           table = TypingState.current.weak_key_map(VIEW)
           discovery = scope.discovery
           stored = table[discovery]
-          suspended = Inference::MemoAudit.enabled? && Inference::MemoAudit.suspended?
           if stored.nil?
-            return compute_view(scope) if suspended
+            return compute_view(scope) if Inference::MemoAudit.enabled? && Inference::MemoAudit.suspended?
 
             return table[discovery] = Inference::MemoAudit.key_audit("class-mixed view") { compute_view(scope) }
           end
-          return stored if suspended
 
+          # In a recomputation `check` answers `stored` unchecked.
           Inference::MemoAudit.check("class-mixed view", stored, :discovery) { compute_view(scope) }
         end
 

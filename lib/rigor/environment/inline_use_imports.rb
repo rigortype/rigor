@@ -2,6 +2,8 @@
 
 require "rbs"
 
+require_relative "unresolvable_use_clauses"
+
 module Rigor
   class Environment
     # ADR-141 (#2542) — an inline `# @rbs use Nope::*` reaches the RBS environment as a `use` directive, and

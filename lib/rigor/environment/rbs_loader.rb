@@ -540,14 +540,12 @@ module Rigor
         def resolve_quarantining_virtual_collisions(env, virtual_rbs, project_files: [])
           virtual_names = virtual_rbs.to_set { |name, _content| name.to_s }
           project_names = Array(project_files).to_set(&:to_s)
-          InlineUseImports.drop_empty_wildcards(env, virtual_names)
+          env = UnresolvableUseClauses.prepare(env, virtual_names, project_names)
           # Bound by virtual + project culprit candidates: each pass removes at least one buffer.
           (virtual_names.size + project_names.size + 1).times do
             return [env, env.resolve_type_names]
-          rescue ::RBS::DuplicatedDeclarationError => e
-            env = unload_duplicated_declaration_culprits(
-              env, e, virtual_names: virtual_names, project_names: project_names
-            )
+          rescue ::RBS::DuplicatedDeclarationError, KeyError => e
+            env = UnresolvableUseClauses.recover(env, e, virtual_names: virtual_names, project_names: project_names)
           end
           [env, env.resolve_type_names]
         end
@@ -950,7 +948,7 @@ module Rigor
             next if parse_signature_file(file).nil? # parse / encoding quarantine owns these
             next if project_signature_loaded_under_other_path?(file, buffers_by_basename)
 
-            [file, "#{file}: #{COLLISION_QUARANTINE_NOTE}"]
+            [file, "#{file}: #{UnresolvableUseClauses.note(env, file) || COLLISION_QUARANTINE_NOTE}"]
           end
         end
 

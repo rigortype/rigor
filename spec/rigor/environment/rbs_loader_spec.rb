@@ -2775,4 +2775,161 @@ RSpec.describe Rigor::Environment::RbsLoader do
       expect(loader.instance_variable_get(:@state)[:env_loaded]).to be_nil
     end
   end
+
+  # #3828 — a `use Nope::*` in a project `sig/` file whose namespace no declaration lives under. RBS raised `KeyError`
+  # resolving it and took the whole environment down. The file is quarantined whole, as an unparseable one is (ADR-5):
+  # dropping only the clause was refused, since it rebinds the file's bare names to same-named top-level types.
+  describe "unresolvable `use` clause in a project sig file (issue #3828)" do
+    let(:tmpdir) { Dir.mktmpdir("rigor-rbs-use-clause-spec-") }
+
+    after { FileUtils.rm_rf(tmpdir) }
+
+    before do
+      skip "requires the sources-based RBS::Environment (rbs 4.x)" unless RBS::Environment.new.respond_to?(:sources)
+    end
+
+    def write_book(body)
+      File.write(File.join(tmpdir, "book.rbs"), body)
+      File.write(File.join(tmpdir, "greeter.rbs"), "class Greeter\n  def greet: () -> String\nend\n")
+    end
+
+    def build_loader(cache_store: nil)
+      described_class.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [tmpdir],
+                          cache_store: cache_store)
+    end
+
+    it "quarantines the file whole, keeps the other files, and names the clause" do
+      # The reviewer's fixture: `Queue` is `Nope::Queue` (Ruby-only), which must not bind to `::Queue`.
+      write_book("use Nope::*\n\nclass Book\n  def q: () -> Queue\nend\n")
+      loader = build_loader
+
+      expect(loader.send(:env)).not_to be_nil
+      expect(loader.env_build_failure).to be_nil
+      expect(loader.class_known?("Book")).to be(false)
+      expect(loader.class_known?("Greeter")).to be(true)
+      quarantined = loader.quarantined_signatures.to_h
+      expect(quarantined.keys).to eq([File.join(tmpdir, "book.rbs")])
+      expect(quarantined.values.first).to include("use Nope::* names a namespace no declaration lives under")
+    end
+
+    it "keeps the quarantine on a warm cache HIT, where the build never ran" do
+      write_book("use Nope::*\n\nclass Book\n  def q: () -> Queue\nend\n")
+      cache_store = Rigor::Cache::Store.new(root: File.join(tmpdir, ".rigor", "cache"))
+      build_loader(cache_store: cache_store).send(:env)
+
+      warm = build_loader(cache_store: cache_store)
+      expect(warm.send(:env)).not_to be_nil
+      expect(warm.class_known?("Book")).to be(false)
+      expect(warm.quarantined_signatures.to_h.values.first).to include("use Nope::*")
+    end
+
+    it "quarantines a file whose undeclared namespace is referenced by an explicit name in another file" do
+      write_book("use Ref::*\n\nclass Book\n  def f: () -> Ref::Foo\nend\n")
+      loader = build_loader
+
+      expect(loader.send(:env)).not_to be_nil
+      expect(loader.quarantined_signatures.map(&:first)).to include(File.join(tmpdir, "book.rbs"))
+      expect(loader.class_known?("Book")).to be(false)
+    end
+
+    it "keeps a wildcard whose namespace a declaration defines, and it still resolves" do
+      File.write(File.join(tmpdir, "ledger.rbs"), "module Ledger\n  class Entry\n  end\nend\n")
+      write_book("use Ledger::*\n\nclass Book\n  def e: () -> Entry\nend\n")
+      loader = build_loader
+
+      expect(loader.send(:env)).not_to be_nil
+      expect(loader.quarantined_signatures).to be_empty
+      expect(loader.class_known?("Book")).to be(true)
+      return_type = loader.instance_definition("Book").methods[:e].method_types.first.type.return_type
+      expect(return_type.to_s).to eq("::Ledger::Entry")
+    end
+
+    # A reader of a namespace that only a quarantined file declares is orphaned by that quarantine: RBS would raise
+    # `KeyError` on it, so the quarantine cascades until nothing is orphaned.
+    it "quarantines a second-order reader whose namespace only a quarantined file declared" do
+      File.write(File.join(tmpdir, "a.rbs"),
+                 "use Nope::*\nmodule Alpha\n  class K\n    def k: () -> Integer\n  end\nend\n")
+      File.write(File.join(tmpdir, "b.rbs"), "use Alpha::*\nclass B\n  def k: () -> K\nend\n")
+      allow(Rigor::Environment::UnresolvableUseClauses).to receive(:recover).and_call_original
+      loader = build_loader
+
+      expect(loader.send(:env)).not_to be_nil
+      # The prepare fixpoint caught the cascade, not the backstop.
+      expect(Rigor::Environment::UnresolvableUseClauses).not_to have_received(:recover)
+      expect(loader.class_known?("B")).to be(false)
+      expect(loader.class_known?("String")).to be(true)
+      expect(loader.quarantined_signatures.map(&:first)).to contain_exactly(
+        File.join(tmpdir, "a.rbs"), File.join(tmpdir, "b.rbs")
+      )
+    end
+
+    it "quarantines a third-order reader in a chain of orphaned namespaces" do
+      File.write(File.join(tmpdir, "a.rbs"),
+                 "use Nope::*\nmodule Alpha\n  class K\n    def k: () -> Integer\n  end\nend\n")
+      File.write(File.join(tmpdir, "b.rbs"), "use Alpha::*\nmodule Beta\n  class M\n    def m: () -> K\n  end\nend\n")
+      File.write(File.join(tmpdir, "c.rbs"), "use Beta::*\nclass C\n  def c: () -> M\nend\n")
+      allow(Rigor::Environment::UnresolvableUseClauses).to receive(:recover).and_call_original
+      loader = build_loader
+
+      expect(loader.send(:env)).not_to be_nil
+      expect(Rigor::Environment::UnresolvableUseClauses).not_to have_received(:recover)
+      expect(loader.class_known?("C")).to be(false)
+      expect(loader.quarantined_signatures.map(&:first)).to contain_exactly(
+        File.join(tmpdir, "a.rbs"), File.join(tmpdir, "b.rbs"), File.join(tmpdir, "c.rbs")
+      )
+    end
+
+    it "quarantines an inline reader of a namespace only a quarantined project file declared" do
+      File.write(File.join(tmpdir, "a.rbs"),
+                 "use Nope::*\nmodule Alpha\n  class K\n    def k: () -> Integer\n  end\nend\n")
+      inline = ["virtual:rbs-inline:v.rb", "use Alpha::*\nclass V\n  def k: () -> K\nend\n"]
+      loader = described_class.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [tmpdir],
+                                   virtual_rbs: [inline])
+
+      expect(loader.send(:env)).not_to be_nil
+      expect(loader.class_known?("String")).to be(true)
+      # The precise path drops the inline clause, so V stays known. A backstop recovery would unload V instead.
+      expect(loader.class_known?("V")).to be(true)
+      expect(loader.quarantined_signatures.map(&:first)).to include(File.join(tmpdir, "a.rbs"))
+    end
+
+    # A buffer named by a Pathname is never matched by name, so an unload by name removes nothing and a fixpoint that
+    # collects names spins forever. The loop unloads by buffer and stops when a pass removes nothing.
+    it "terminates on a Pathname-named project buffer and quarantines it" do
+      path = File.join(tmpdir, "lib.rbs")
+      File.write(path, "use LibNope::*\nclass LibThing\nend\n")
+      buffer = RBS::Buffer.new(name: Pathname(path), content: File.read(path))
+      _buffer, directives, decls = RBS::Parser.parse_signature(buffer)
+      env = RBS::Environment.new
+      env.add_source(RBS::Source::RBS.new(buffer, directives, decls))
+
+      result = Timeout.timeout(10) do
+        Rigor::Environment::UnresolvableUseClauses.prepare(env, Set.new, Set[path])
+      end
+
+      expect(result.sources.map { |source| source.buffer.name.to_s }).not_to include(path)
+    end
+
+    # The backstop: a `KeyError` from RBS's use map that the prepare pass did not catch must not end the run.
+    it "recovers a use-map KeyError the prepare pass missed, quarantining the wildcard sources" do
+      File.write(File.join(tmpdir, "a.rbs"), "use Nope::*\nclass A\nend\n")
+      allow(Rigor::Environment::UnresolvableUseClauses).to receive(:prepare) { |env, *| env }
+      loader = build_loader
+
+      expect(loader.send(:env)).not_to be_nil
+      expect(loader.class_known?("String")).to be(true)
+      expect(loader.quarantined_signatures.map(&:first)).to include(File.join(tmpdir, "a.rbs"))
+    end
+
+    # The backstop is narrow: a `KeyError` raised outside RBS's use map propagates instead of being swallowed.
+    it "does not swallow a KeyError that is not raised by RBS's use map" do
+      write_book("class Book\nend\n")
+      allow(Rigor::Environment::UnresolvableUseClauses).to receive(:prepare) do |env, *|
+        allow(env).to receive(:resolve_type_names).and_raise(KeyError, "unrelated")
+        env
+      end
+
+      expect { build_loader.send(:env) }.to raise_error(KeyError, "unrelated")
+    end
+  end
 end

@@ -1,0 +1,2 @@
+- **[rbs-inline]** The built-in reader no longer drops a file's inline RBS when a method that degrades to `(?) -> R` also has a block. ([#3840](https://github.com/rigortype/rigor/pull/3840))
+  - RBS rejects a block on an untyped parameter list, so the degraded method's block is now omitted and the file's other declarations stay. Issue [#3842](https://github.com/rigortype/rigor/issues/3842).

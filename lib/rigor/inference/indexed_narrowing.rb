@@ -5,6 +5,7 @@ require "prism"
 require_relative "../type"
 require_relative "mutation_widening"
 require_relative "unknown_store_widening"
+require_relative "chain_read_stability"
 
 module Rigor
   module Inference
@@ -260,13 +261,20 @@ module Rigor
       # stable root) does NOT drop narrowings keyed on `x`, so the worked-site `x.last << y`
       # pattern correctly preserves the chain narrowing for any further `x.last` read in the same
       # body. Always-safe (only forgets; never invents).
+      #
+      # Issue #3807 — a call proven to read the root without writing it, and to answer the same value when repeated
+      # ({ChainReadStability.stable_read?}), drops nothing: re-reading `o.r` is not evidence that it changed. The
+      # proof is asked only where the root holds a fact to lose.
       def invalidate_chain_after_call(call_node:, current_scope:)
         return current_scope unless call_node.is_a?(Prism::CallNode)
 
         receiver = stable_receiver(call_node.receiver)
         return current_scope if receiver.nil?
 
-        current_scope.without_method_chain_narrowings_for(*receiver)
+        dropped = current_scope.without_method_chain_narrowings_for(*receiver)
+        return dropped if dropped.equal?(current_scope) || !ChainReadStability.stable_read?(call_node, current_scope)
+
+        current_scope
       end
     end
   end

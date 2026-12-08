@@ -1825,8 +1825,8 @@ module Rigor
         # Heuristic-by-design: a second call to `x.last` could in
         # principle return a different value than the first. The chain is dropped on (1)
         # receiver variable rebind (handled inside `Scope#with_local` / `#with_ivar`), and (2)
-        # any intervening call against the same root receiver (handled by
-        # `StatementEvaluator#eval_call`'s invalidation step). The Law of Demeter justifies the
+        # any intervening call against the same root receiver that is not a proven repeatable read
+        # (`StatementEvaluator#eval_call`'s invalidation step, #3807). The Law of Demeter justifies the
         # single-hop restriction: a single-hop chain is the idiomatic Ruby shape where
         # re-evaluation soundness is the strongest.
         def analyse_class_predicate_on_chain(node, scope, class_name, exact)

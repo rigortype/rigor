@@ -132,6 +132,19 @@ module Rigor
         nil
       end
 
+      # Issue #3807 — `[owner, def_node]` for the one definition of `name` an instance of the project class
+      # `class_type` runs, whichever project subclass it is an instance of, or nil when that is not proven.
+      # `def_node` is the owner's only `def` of the name, or nil when the owner defines it with no `def` at all (an
+      # `attr_*`, a `define_method`, an alias, a delegator). The proof is {Proof#proven_def}'s, asked of a receiver
+      # other than `self`.
+      def sole_definition(class_type, name, scope)
+        return nil unless class_type.is_a?(Type::Nominal)
+
+        Proof.new(class_type, scope).sole_definition(name)
+      rescue StandardError # an `Unprovable`, or a lookup that raised: either proves nothing
+        nil
+      end
+
       # ADR-129 WD1 — a run-scoped Memo: the `[deferred_ranges, counts]` pair is one table and the counts computed
       # from it alone, so the counts are a function of the table identity the pair is keyed on.
       DEFINITION_COUNTS = TypingState.memo(
@@ -199,6 +212,18 @@ module Rigor
           elsif !SELF_SAFE_NAMES.include?(name) || GuardRebinding.type_method_foreign?(@self_type, name, @scope)
             unprovable!
           end
+        end
+
+        # Issue #3807 — {SelfCallIvarWrites.sole_definition}: the owner {#proven_owner} answers and its only `def` of
+        # `name`, or nil for the `def` when the owner records the name and no `def` of it, certain or possible.
+        def sole_definition(name)
+          unprovable! if GuardRebinding.code_running_name?(name) || refined?(name, on_self: true)
+          owner = proven_owner(name)
+          return [owner, proven_def(name)] unless @scope.def_node_slot(owner, name).nil?
+
+          unprovable! if possible_definition?(owner, name) || definition_count(owner, name).positive?
+          unprovable! if (@scope.discovered_class_sources[owner]&.size || 0) > 1
+          [owner, nil]
         end
 
         # Issue #1596 — gives up when `self`'s class, a project subclass, or a project ancestor or module on either's
@@ -344,20 +369,31 @@ module Rigor
 
         # The `def` the name resolves to on the class and on every project subclass, or unprovable.
         def proven_def(name)
-          unprovable! if RefinedDispatch::OwnMethod.module_name?(@scope, @class_name)
-
-          owner = definer_ahead(@class_name, name, nil)
-          unprovable! if owner.nil?
+          owner = nearest_definer(name)
           def_node = @scope.user_def_for(owner, name)
           unprovable! unless def_node.is_a?(Prism::DefNode) && def_node.receiver.nil?
           single_definition(owner, name)
+          same_owner_in_subclasses(owner, name)
+          def_node
+        end
 
-          # A subclass whose superclass the tables do not know is enumerated too, and its chain ends short of the
-          # owner; one that reaches no definer of its own leaves the call to its superclass.
+        # The project class or module whose definition of `name` the class and every project subclass resolve to, or
+        # unprovable.
+        def proven_owner(name) = nearest_definer(name).tap { |owner| same_owner_in_subclasses(owner, name) }
+
+        # The first project definer of `name` on the class's own chain ({#definer_ahead}), or unprovable.
+        def nearest_definer(name)
+          unprovable! if RefinedDispatch::OwnMethod.module_name?(@scope, @class_name)
+
+          definer_ahead(@class_name, name, nil) || unprovable!
+        end
+
+        # A subclass whose superclass the tables do not know is enumerated too, and its chain ends short of the
+        # owner; one that reaches no definer of its own leaves the call to its superclass.
+        def same_owner_in_subclasses(owner, name)
           RefinedDispatch::OwnMethod.each_subclass(@scope, @class_name, possible_only: true) do |subclass|
             unprovable! unless [owner, nil].include?(definer_ahead(subclass, name, owner))
           end
-          def_node
         end
 
         # Issue #1596 — the `def` the table holds must be the owner's only definition of `name`: the owner declared in

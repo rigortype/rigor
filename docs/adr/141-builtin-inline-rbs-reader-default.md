@@ -84,7 +84,7 @@ Guards 2 and 5 dropped names that an annotation elsewhere could use, and an anno
 ## Amendment 2026-12-07 (WD7) — the flip's run-level lines and cache key
 
 The flip ([#2542](https://github.com/rigortype/rigor/issues/2542)) settled four points the working decisions left open.
-The records are `approval-queue.d/feat-adr141-wd7-builtin-default.md`.
+The record is [#3813](https://github.com/rigortype/rigor/pull/3813).
 
 - **WD1 — the warning.** A plugin that resolves to no reader reports one `load-error` warning at the configuration file,
   through the plugin's run-scoped disclosure: `reader: rbs-inline` without the gem, and an unset `reader:` on an `rbs`
@@ -131,7 +131,7 @@ The records are `approval-queue.d/feat-adr141-wd7-builtin-default.md`.
 The maintainer approved reading `@rbs use` on the built-in reader ([#2542](https://github.com/rigortype/rigor/issues/2542)),
 an exception to WD5's rule that grammar only the gem reads is left to `reader: rbs-inline`. The tag only changes how
 names resolve, so standing the file down cost every other annotation in it for nothing the reader could not state. The
-record is `approval-queue.d/feat-2542-rbs-use.md`.
+record is [#3826](https://github.com/rigortype/rigor/pull/3826).
 
 - **What is read.** The tag where the `rbs-inline` gem 0.14.0's `AnnotationParser` finds one: any comment, own-line or
   trailing, at the head of an annotation paragraph, with the deeper-indented lines below it continuing the clause list.

@@ -53,9 +53,16 @@ RSpec.describe "unknown-store mutator widening", type: :runner do
       expect(rules(<<~RUBY, "flow.")).to be_empty
         a = [1]
         a.map!(&:succ)
-        puts "two" if a[0] == 2
+        puts "two" if a.fetch(0) == 2
       RUBY
       expect(rules(<<~RUBY, "flow.")).to eq(["flow.always-truthy-condition"]) # the rule id names both polarities
+        a = [1]
+        a.sort!
+        puts "two" if a.fetch(0) == 2
+      RUBY
+      # flip at S8 (#3773 D6): over the optimistic `a[0]` the comparison is a derived doubt the reporting rule
+      # declines until miss agreement, although a miss (`nil == 2`) agrees.
+      expect(rules(<<~RUBY, "flow.")).to be_empty
         a = [1]
         a.sort!
         puts "two" if a[0] == 2

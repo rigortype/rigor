@@ -44,6 +44,20 @@ items. Each is recorded here because it reads the amendment more narrowly or mor
   `spec/integration/fixtures/block_content_ivar_capture/demo.rb:219`. Those fixtures test block-content capture,
   so they read the element through `fetch` now, and the matrix spec pins the declined `xs.last == 6` shape to flip
   at S8.
+  Full CI at `5542584b2` found eleven more examples of the same class, which `make verify-changed` had not
+  selected. The loss arrives with the default arm in `40d9163cd` (a bisect over `lib` and `data`: 0 failures at
+  the base and at `9f0772fc1`, 11 from `40d9163cd` on). Each compares an optimistic element read with a literal,
+  and a miss agrees with every verdict: `spec/rigor/inference/mixed_collection_content_join_spec.rb`'s "still
+  reports the Array member's element" and "joins an append" examples under the block and the loop seam (4),
+  `spec/integration/precise_carrier_regrow_spec.rb`'s "keeps the carrier and its fold under a store of the same
+  literal", `spec/rigor/inference/hash_lookup_mutation_spec.rb`'s three "reopens …" content-join controls,
+  `spec/rigor/inference/unknown_store_mutator_widening_spec.rb`'s "still folds one after `sort!`",
+  `spec/rigor/inference/mutated_constant_census_spec.rb`'s value-pinned nominal seed, and
+  `spec/rigor/inference/self_return_type_args_spec.rb`'s positive control. The Array reads go through `fetch` (and
+  the control's subject through `fetch(rand(2))`), and each original program stays beside it pinned silent with a
+  `# flip at S8 (#3773 D6)` comment. The three `Hash#[]` controls test a default, which `fetch` would bypass, so
+  their programs are pinned silent the same way and each example's claim moves to the read types (`dump_type`),
+  which the mark does not touch.
 - **D7, row L1 and visibility.** Count an RBS method of `NilClass` whatever its visibility, or only when it is not
   private. A private `Kernel` function (`select`, `format`, `open`) raises `NoMethodError` on an explicit
   receiver, which is L1's proof. A source definer counts at any visibility: reading it would only drop more doubt.
@@ -89,7 +103,7 @@ under the edge it runs on. Each
 declines a verdict where the text is unclear, except D4 and D7, which drop a doubt only with the proof the row
 states, and D10, which keeps the type's verdict where declining would itself be a verdict. The coordinator accepted
 the 18 matrix cells in the two rule columns that go from proof to over-declined until S8, the three lost reports of
-D6 and the seven fixture folds beside them, as the recall cost of failing closed. The 29 typing cells the plan also
+D6, the seven fixture folds and the eleven examples beside them, as the recall cost of failing closed. The 29 typing cells the plan also
 moved from proof to over-declined (25 in the four consulting columns, four in `case`/`when`) are proof again under
 D10, and 319 typing cells of 32 computed rows read `L` again, as at S1, pinned against S8; the five copy rows keep
 their typing `h`. D11 reads each arm under its edge; the copy rows are unchanged by it.

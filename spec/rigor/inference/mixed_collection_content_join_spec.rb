@@ -52,7 +52,7 @@ RSpec.describe "content join over a mixed Array | Hash seed", type: :runner do
         RUBY
         expect(rules("x = gets ? [1] : { a: 1 }\n#{body}x.first.upcase if x.is_a?(Array)\n",
                      "call.undefined-method")).to be_empty
-        expect(rules("x = gets ? [1] : { a: 1 }\n#{body}puts \"s\" if x.is_a?(Array) && x[0] == \"1\"\n",
+        expect(rules("x = gets ? [1] : { a: 1 }\n#{body}puts \"s\" if x.is_a?(Array) && x.fetch(0) == \"1\"\n",
                      "flow.")).to be_empty
       end
 
@@ -61,8 +61,14 @@ RSpec.describe "content join over a mixed Array | Hash seed", type: :runner do
           x.sort! if x.is_a?(Array)
           x[:k] = 2 if x.is_a?(Hash)
         RUBY
-        expect(rules("x = gets ? [1] : { a: 1 }\n#{body}puts \"s\" if x.is_a?(Array) && x[0] == \"1\"\n",
+        # The element is read through `fetch`, whose value is not an optimistic read, so the fold rests on the
+        # mutator's join alone.
+        expect(rules("x = gets ? [1] : { a: 1 }\n#{body}puts \"s\" if x.is_a?(Array) && x.fetch(0) == \"1\"\n",
                      "flow.")).to eq(["flow.always-truthy-condition"]) # the rule id names both polarities
+        # flip at S8 (#3773 D6): `x[0]` is an optimistic read, and a comparison over it is a derived doubt the
+        # reporting rule declines until miss agreement, although a miss (`nil == "1"`) agrees.
+        expect(rules("x = gets ? [1] : { a: 1 }\n#{body}puts \"s\" if x.is_a?(Array) && x[0] == \"1\"\n",
+                     "flow.")).to be_empty
       end
 
       it "joins an append into the Array member beside a rewrite of the Hash member" do
@@ -72,11 +78,14 @@ RSpec.describe "content join over a mixed Array | Hash seed", type: :runner do
         RUBY
         expect(rules("y = gets ? [1] : { a: 1 }\n#{body}puts \"one\" if y.is_a?(Array) && y.size == 1\n",
                      "flow.")).to be_empty
-        expect(rules("y = gets ? [1] : { a: 1 }\n#{body}puts \"two\" if y.is_a?(Array) && y.last == 2\n",
+        expect(rules("y = gets ? [1] : { a: 1 }\n#{body}puts \"two\" if y.is_a?(Array) && y.fetch(-1) == 2\n",
                      "flow.")).to be_empty
         # The control: the append is joined, not floored, so a value neither arm holds still folds.
-        expect(rules("y = gets ? [1] : { a: 1 }\n#{body}puts \"three\" if y.is_a?(Array) && y.last == 3\n",
+        expect(rules("y = gets ? [1] : { a: 1 }\n#{body}puts \"three\" if y.is_a?(Array) && y.fetch(-1) == 3\n",
                      "flow.")).to eq(["flow.always-truthy-condition"])
+        # flip at S8 (#3773 D6): the same control over the optimistic `y.last`.
+        expect(rules("y = gets ? [1] : { a: 1 }\n#{body}puts \"three\" if y.is_a?(Array) && y.last == 3\n",
+                     "flow.")).to be_empty
       end
 
       it "joins each member with its own class's evidence" do

@@ -185,8 +185,14 @@ RSpec.describe "Mutated constant census widening", type: :runner do
       expect(rules(<<~RUBY)).to eq([[6, "flow.always-truthy-condition"]])
         P = [1, 2].shuffle
         P << 3
-        puts "three" if P.last == 3
+        puts "three" if P.fetch(-1) == 3
 
+        K = [1, 2].shuffle
+        puts "three" if K.fetch(-1) == 3
+      RUBY
+      # flip at S8 (#3773 D6): over the optimistic `K.last` the comparison is a derived doubt the reporting rule
+      # declines until miss agreement, although a miss (`nil == 3`) agrees.
+      expect(rules(<<~RUBY)).to eq([])
         K = [1, 2].shuffle
         puts "three" if K.last == 3
       RUBY

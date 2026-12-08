@@ -52,8 +52,8 @@ on the syntactic evidence that its own attribute was written. The re-narrowing i
 of the proof. In its place, on a further ruling, a fact that admits every value the write may store
 is kept as it was (`f(o.key = 7)` on an `Integer` fact keeps `Integer`): the write cannot
 contradict it, keeping it is master's answer and adds no narrowing, so it needs no proof that the
-accessor is plain. An untyped value is admitted by the gradual rule, as at any other boundary, on a
-third ruling: master keeps the fact past `f(o.key = params[:k])`, and this PR must not report where
+accessor is plain. An untyped value, or a union with an untyped member, is admitted, as an untyped value is at any
+other boundary, on a third ruling: master keeps the fact past `f(o.key = params[:k])`, and this PR must not report where
 master was silent. A value the fact does not admit and a target's value drop the fact.
 
 ## To undo

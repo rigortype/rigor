@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../source/node_children"
+require_relative "../type"
 require_relative "indexed_narrowing"
 require_relative "method_dispatcher"
 require_relative "operand_effects"
@@ -120,11 +121,14 @@ module Rigor
       private_class_method :without_fact
 
       # Whether `fact` admits the value `node` writes, by the gradual rule: an untyped value passes, as it passes
-      # any other boundary, so the fact stays as it did before this module. A value the scope cannot type proves
-      # nothing.
+      # any other boundary, and so does a union with an untyped member, so the fact stays as it did before this
+      # module. A value the scope cannot type proves nothing.
       def admits?(fact, node, scope)
         type = written_type(node, fact, scope)
-        !type.nil? && fact.accepts(type).yes?
+        return false if type.nil?
+        return true if type.is_a?(Type::Union) && type.members.any?(Type::Dynamic)
+
+        fact.accepts(type).yes?
       rescue StandardError
         false
       end

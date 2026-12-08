@@ -412,10 +412,13 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       end
     end
 
-    it "keeps the fact where the value written is untyped" do
-      scope = narrowed.with_local(:v, Rigor::Type::Combinator.untyped)
-      ["o = 0; v = 0; f(o.r = v)", "o = 0; v = 0; f(o.send(:r=, v))", "o = 0; v = 0; f(o.r ||= v)"].each do |source|
-        expect(described_class.after(operand(source), scope)).to equal(scope), source
+    it "keeps the fact where the value written is untyped, or has an untyped member" do
+      untyped = Rigor::Type::Combinator.untyped
+      [untyped, Rigor::Type::Combinator.union(Rigor::Type::Combinator.nominal_of("Integer"), untyped)].each do |type|
+        scope = narrowed.with_local(:v, type)
+        ["o = 0; v = 0; f(o.r = v)", "o = 0; v = 0; f(o.send(:r=, v))", "o = 0; v = 0; f(o.r ||= v)"].each do |source|
+          expect(described_class.after(operand(source), scope)).to equal(scope), "#{source} #{type.describe}"
+        end
       end
     end
 

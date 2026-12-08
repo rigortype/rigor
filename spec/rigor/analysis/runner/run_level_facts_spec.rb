@@ -27,7 +27,7 @@ RunLevelFactsSpecLoader = Struct.new(:answers) do
   def virtual_rbs = answers.fetch(:virtual_rbs)
 
   %i[signature_standdowns vendored_standdowns synthesized_namespaces quarantined_signatures env_build_failure
-     definition_build_failures class_decl_paths signature_paths].each do |name|
+     definition_build_failures class_decl_paths signature_paths virtual_rbs_dropped].each do |name|
     define_method(name) { answers.fetch(name) }
   end
 end
@@ -59,6 +59,7 @@ RSpec.describe Rigor::Analysis::Runner::RunLevelFacts do
       vendored_standdowns: [["prime", [["Integer#prime?", nil, "member"]], false]],
       synthesized_namespaces: ["Acme"],
       quarantined_signatures: [["sig/broken.rbs", 2]],
+      inline_rbs_dropped: [["virtual:synth:memo.rb", Rigor::Environment::InlineRbsDrops::COLLISION, nil]],
       env_build_failure: ["RBS::DuplicatedDeclarationError", "dup", ["sig/a.rbs"]],
       conformance_results: [conformance],
       definition_build_failures: [["Acme", "RBS::DuplicatedMethodDefinitionError", "::Acme#label", ["sig/acme.rbs"]]],
@@ -71,7 +72,8 @@ RSpec.describe Rigor::Analysis::Runner::RunLevelFacts do
   let(:environment) do
     loader = RunLevelFactsSpecLoader.new(
       fact_values.except(:hkt_scan_failure, :conformance_results)
-                 .merge(virtual_rbs: [["virtual:synth:plain.rb", "class Plain\nend\n"],
+                 .merge(virtual_rbs_dropped: fact_values.fetch(:inline_rbs_dropped),
+                        virtual_rbs: [["virtual:synth:plain.rb", "class Plain\nend\n"],
                                       ["virtual:synth:memo.rb", annotated]])
     )
     RunLevelFactsSpecEnvironment.new(loader, fact_values.fetch(:hkt_scan_failure))
@@ -235,7 +237,8 @@ RSpec.describe Rigor::Analysis::Runner::RunLevelFacts do
   describe ".row_builders" do
     it "orders the rows by declared position, the rbs.coverage ladder widest consequence first" do
       expect(described_class.row_builders).to eq(
-        %i[rbs_quarantined_signature_diagnostics rbs_environment_build_failed_diagnostics
+        %i[rbs_quarantined_signature_diagnostics rbs_inline_dropped_diagnostics
+           rbs_environment_build_failed_diagnostics
            rbs_definition_build_failed_diagnostics rbs_hkt_scan_failed_diagnostics
            rbs_synthesized_namespace_diagnostics rbs_plugin_signature_stood_down_diagnostics
            rbs_vendored_signature_stood_down_diagnostics conforms_to_diagnostics
@@ -259,7 +262,7 @@ RSpec.describe Rigor::Analysis::Runner::RunLevelFacts do
       described_class.harvest(:environment, context) { nil }
 
       expect(read).to eq(%i[signature_standdowns vendored_standdowns synthesized_namespaces
-                            quarantined_signatures env_build_failure conformance_results])
+                            quarantined_signatures inline_rbs_dropped env_build_failure conformance_results])
     end
   end
 

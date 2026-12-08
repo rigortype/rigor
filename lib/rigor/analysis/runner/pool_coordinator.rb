@@ -326,8 +326,16 @@ module Rigor
         # scan), and with no gate open the `:signature_state` collectors write the same empty state a nil
         # environment gives them.
         def signature_state_environment(resolve, project_files)
-          gated = plugin_signature_paths? || project_signature_paths? || vendored_features_requested?(project_files)
+          gated = plugin_signature_paths? || project_signature_paths? || vendored_features_requested?(project_files) ||
+                  inline_rbs_synthesized?
           gated ? resolve.call : nil
+        end
+
+        # Issue #3811 — whether an inline-RBS synthesizer is registered, so a run may drop one of its sources: the
+        # `rbs.coverage.inline-rbs-dropped` read needs the built environment. Loader-free, like the other gates.
+        def inline_rbs_synthesized?
+          registry = plugin_registry
+          !registry.nil? && registry.source_rbs_synthesizers.any?
         end
 
         # Issue #1713 — whether this run activates a required-feature-gated vendored directory, whose stand-down

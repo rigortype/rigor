@@ -10,6 +10,7 @@ require_relative "rbs_descendants"
 require_relative "receiver_surface"
 require_relative "member_consistency"
 require_relative "inline_use_imports"
+require_relative "inline_rbs_drops"
 require_relative "required_features"
 require_relative "gated_signature_guard"
 require_relative "gated_signature_plan"
@@ -2462,26 +2463,21 @@ module Rigor
         definition_build_failures.find { |failure| failure.first == key }
       end
 
-      # Virtual (inline-synthesized) contributions dropped by the collision quarantine
-      # ({.resolve_quarantining_virtual_collisions}): buffer names absent from the built env even though the
-      # entry's content is non-empty and parses (a parse failure is the synthesizer's own WD6 skip, reported
-      # through the synthesis reporter instead). Derived from the env rather than recorded during build —
-      # the {#quarantined_signatures} trick — so a cache HIT, which never runs the build, reports the same
-      # condition: the marshalled env simply lacks the dropped buffers.
+      # Issue #3811 — every virtual (inline-synthesized) contribution the run dropped, as `[name, reason, detail]`
+      # triples ({InlineRbsDrops.derive}): one whose text does not parse, and one that parses but is absent from
+      # the built env because it collides with another source. Derived from the env and the loader's inputs
+      # rather than recorded during build — the {#quarantined_signatures} trick — so a cache HIT, which never runs
+      # the build, reports the same drops: the marshalled env simply lacks the dropped buffers.
+      def virtual_rbs_dropped
+        @state[:virtual_rbs_dropped] ||= InlineRbsDrops.derive(@state[:env], @virtual_rbs)
+      end
+
+      # The collision drops only ({#virtual_rbs_dropped}): buffer names absent from the built env whose text parses.
+      # An unparseable buffer is {#virtual_rbs_dropped}'s, not a collision.
       #
-      # @return virtual buffer names (source-file paths) whose contribution was dropped.
+      # @return virtual buffer names (source-file paths) whose contribution was dropped for a collision.
       def virtual_rbs_collision_quarantined
-        @state[:virtual_rbs_collisions] ||= begin
-          built = @state[:env]
-          if built.nil? || @virtual_rbs.empty?
-            [].freeze
-          else
-            present = built.buffers.to_set(&:name)
-            @virtual_rbs.filter_map do |name, content|
-              name if !content.empty? && !present.include?(name) && self.class.parseable_rbs?(content)
-            end.freeze
-          end
-        end
+        virtual_rbs_dropped.filter_map { |name, reason, _detail| name if reason == InlineRbsDrops::COLLISION }
       end
 
       # Issue #1075 / ADR-112 WD5 — one {MemberConsistency::Record} per `(class, method, kind)` the project's
@@ -3475,32 +3471,20 @@ module Rigor
         )
       end
 
-      # The collision twin of {#warn_about_quarantined_signatures}: name, once per run, the source files
-      # whose inline-synthesized RBS was dropped because it collides with a declaration another signature
-      # source already made ({.resolve_quarantining_virtual_collisions} — the explicit `.rbs` wins). Without
-      # this the drop is silent, and "my `#:` annotation does nothing" has no visible cause. Reads the
-      # derived {#virtual_rbs_collision_quarantined}, so a cache HIT warns identically.
+      # The stderr twin of {#rbs_inline_dropped_diagnostics}: name, once per run, the inline-synthesized sources
+      # whose RBS the loader dropped — unparseable, or colliding with a declaration another signature source already
+      # made (the explicit `.rbs` wins). Without this the drop is silent, and "my `#:` annotation does nothing" has no
+      # visible cause. Reads the derived {#virtual_rbs_dropped}, so a cache HIT warns identically.
       def warn_about_virtual_rbs_collisions
         return if @state[:virtual_collision_warned]
 
-        dropped = virtual_rbs_collision_quarantined
+        dropped = virtual_rbs_dropped
         return if dropped.empty?
 
         @state[:virtual_collision_warned] = true
-        listed = dropped.first(QUARANTINE_WARN_LIMIT)
-        more = dropped.size - listed.size
-        lines = listed.map { |name| "    - #{name}" }
-        lines << "    … and #{more} more" if more.positive?
         warn(
-          "rigor: dropped inline-RBS contribution(s) from #{dropped.size} file(s): they declare a
-  " \
-          "constant, alias, or global that another signature source (typically the project's own
-  " \
-          "`sig/`) already declares. The explicit `.rbs` declaration wins, so inline annotations in
-  " \
-          "these files do not bind. Remove the duplication from either side to restore them:
-" \
-          "#{lines.join("\n")}"
+          "rigor: dropped inline-RBS contribution(s) from #{dropped.size} file(s); their annotations do not bind:\n" \
+          "#{InlineRbsDrops.describe(dropped, limit: QUARANTINE_WARN_LIMIT)}"
         )
       end
 

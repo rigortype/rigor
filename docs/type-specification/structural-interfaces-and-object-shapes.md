@@ -127,6 +127,32 @@ takes the scope as the keyword `scope: Scope`, a position `call.argument-type-mi
 it does, the same untyped reading keeps those calls passing. The question of an interface value meeting its
 backing class returns with structural assignability, which ADR-130 defers.
 
+### An argument passed to an interface parameter
+
+`call.argument-type-mismatch` checks an argument against an interface an RBS parameter names
+([ADR-64](../adr/64-non-nil-argument-type-mismatch.md), [#3597](https://github.com/rigortype/rigor/issues/3597)).
+It checks that each method the interface requires exists, and no more:
+
+- The argument MUST type to one concrete class (ADR-64 WD3). A union, a `Dynamic` value and a class object are not
+  reported.
+- The interface refuses the argument only where `call.undefined-method` reports one of the interface's methods called
+  on that argument at the same point. One predicate answers both rules, so this one MUST NOT report where that one is
+  silent: a class no RBS declares, a method the project's source defines on the class (`def`, `attr_*`, `alias`,
+  `define_method`, a mixin, a reopening in another file), a `method_missing`, a mixin or superclass the environment
+  does not know, a singleton method or `extend` on the argument's local.
+- The interface's methods are read from its RBS definition, with those of the interfaces it includes; a generic
+  interface is read without its type arguments. A method's arity, parameter types and return type are not compared.
+- The check applies to a parameter written as an interface, alone or as a member of a union, of a method with one
+  overload, and to any parameter position of a method with several overloads that every overload refuses. A
+  one-overload parameter written as a type alias of an interface is not checked
+  ([#3591](https://github.com/rigortype/rigor/issues/3591)).
+- A `nil` argument is the nil channel's: it is reported when `NilClass` lacks a required method.
+- The coerce-dispatched operators are excluded (ADR-64 WD1).
+
+With several overloads, an overload whose parameter is a class takes the argument unless acceptance proves it does
+not, and acceptance answers `maybe` for a class the analyzer process has not loaded (a project class). So a project
+class passed to `(_Quacker) | (Integer)` is not reported.
+
 ## Assignability rules
 
 - A concrete nominal type is assignable to an interface when its instance method shape satisfies every interface member.

@@ -14,46 +14,46 @@ require_relative "../../support/edge_matrix"
 # and once under the engine. A cell pins the engine's answer, and that the answer admits the value Ruby saw
 # (`EdgeMatrix.kind`, as the edge matrix judges a dump).
 RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
-  declared = "Float | Integer | String | nil"
+  union = "Float | Integer | String | nil"
 
   # `{ cell => [the line between the guard and the read, the engine's answer for o.r after it] }`. A cell whose
   # line starts with `Integer:` narrows `o.r` to `Integer` from `4` instead of to `String` from `"a"`.
   cells = {
     # The setter runs as an argument, an element, a value, an interpolation or a receiver.
-    "argument" => ["f(o.r = 2)", declared],
-    "later_argument" => ["f(1, o.r = 2)", declared],
-    "array" => ["[o.r = 2]", declared],
-    "array_argument" => ["f([o.r = 2])", declared],
-    "hash_value" => ["h = { k: (o.r = 2) }", declared],
-    "keyword_argument" => ["f(k: (o.r = 2))", declared],
-    "interpolation" => ['"#{o.r = 2}"', declared],
-    "interpolation_value" => ['s = "#{o.r = 2}"', declared],
-    "interpolation_argument" => ['f("#{o.r = 2}")', declared],
-    "receiver" => ["(o.r = 2).to_s", declared],
-    "block_pass" => ["f(&(o.r = nil))", declared],
-    "safe_navigation" => ["f(o&.r = 2)", declared],
+    "argument" => ["f(o.r = 2)", union],
+    "later_argument" => ["f(1, o.r = 2)", union],
+    "array" => ["[o.r = 2]", union],
+    "array_argument" => ["f([o.r = 2])", union],
+    "hash_value" => ["h = { k: (o.r = 2) }", union],
+    "keyword_argument" => ["f(k: (o.r = 2))", union],
+    "interpolation" => ["\"\#{o.r = 2}\"", union],
+    "interpolation_value" => ["s = \"\#{o.r = 2}\"", union],
+    "interpolation_argument" => ["f(\"\#{o.r = 2}\")", union],
+    "receiver" => ["(o.r = 2).to_s", union],
+    "block_pass" => ["f(&(o.r = nil))", union],
+    "safe_navigation" => ["f(o&.r = 2)", union],
     # The setter runs on one branch: the join holds no fact.
-    "and_right" => ["f(c && (o.r = 2))", declared],
-    "ternary" => ["f(c ? (o.r = 2) : 0)", declared],
-    "modifier_if" => ["f((o.r = 2 if c))", declared],
-    "predicate" => ["f(1) if c && f(o.r = 2).nil?", declared],
+    "and_right" => ["f(c && (o.r = 2))", union],
+    "ternary" => ["f(c ? (o.r = 2) : 0)", union],
+    "modifier_if" => ["f((o.r = 2 if c))", union],
+    "predicate" => ["f(1) if c && f(o.r = 2).nil?", union],
     # A compound attribute write and an attribute target call the setter with no `CallNode`.
-    "operator_write" => ["Integer: f(o.r /= 2.0)", declared],
-    "or_write" => ["f(o.r ||= 2)", declared],
-    "and_write" => ["f(o.r &&= 2)", declared],
-    "attribute_targets" => ['f((o.r, o.s = 2, "b"))', declared],
+    "operator_write" => ["Integer: f(o.r /= 2.0)", union],
+    "or_write" => ["f(o.r ||= 2)", union],
+    "and_write" => ["f(o.r &&= 2)", union],
+    "attribute_targets" => ['f((o.r, o.s = 2, "b"))', union],
     # Any other call on the root that is not a proven read.
-    "send" => ["f(o.send(:r=, 2))", declared],
-    "public_send" => ["f(o.public_send(:r=, 2))", declared],
-    "mutator" => ["f(o.reset)", declared],
-    "mutator_receiver" => ["f(o.reset.to_s)", declared],
-    "mutator_interpolated" => ['s = "a#{o.reset}"', declared],
-    "mutator_rescue_modifier" => ["x = (f(o.reset) rescue 0)", declared],
+    "send" => ["f(o.send(:r=, 2))", union],
+    "public_send" => ["f(o.public_send(:r=, 2))", union],
+    "mutator" => ["f(o.reset)", union],
+    "mutator_receiver" => ["f(o.reset.to_s)", union],
+    "mutator_interpolated" => ["s = \"a\#{o.reset}\"", union],
+    "mutator_rescue_modifier" => ["x = (f(o.reset) rescue 0)", union],
     # Guards: forms the statement evaluator already threaded, which must keep dropping.
-    "statement" => ["o.r = 2", declared],
-    "assigned" => ["x = (o.r = 2)", declared],
-    "index_write" => ["f(o[1] = 2)", declared],
-    "targets_with_local" => ["f((o.r, y = 2, 3))", declared],
+    "statement" => ["o.r = 2", union],
+    "assigned" => ["x = (o.r = 2)", union],
+    "index_write" => ["f(o[1] = 2)", union],
+    "targets_with_local" => ["f((o.r, y = 2, 3))", union],
     # A proven read in operand position, and a call on another root, drop nothing.
     "pure_read" => ["f(o.q, [o.q])", "String"],
     "other_root" => ["f(other.reset)", "String"]
@@ -132,7 +132,7 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
   program = begin
     lines = header.lines(chomp: true)
     cells.each do |name, (line, _)|
-      guard, start = line.start_with?("Integer: ") ? %w[Integer 4] : %w[String "a"]
+      guard, start = line.start_with?("Integer: ") ? %w[Integer 4] : ["String", '"a"']
       lines << "  def c_#{name}(o = Box.new(#{start}), c = true, other = Box.new(nil))"
       lines << "    return unless o.r.is_a?(#{guard})" << "    #{line.delete_prefix('Integer: ')}" << "    z = o.q"
       lines << "    dump_type(o.r)" << "  end" << ""
@@ -152,6 +152,8 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
   end
 
   memo = {}
+
+  define_method(:declared) { union }
 
   define_method(:engine) do
     memo[:engine] ||= EdgeMatrix.engine_answers(

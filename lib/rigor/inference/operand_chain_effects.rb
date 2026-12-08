@@ -69,9 +69,8 @@ module Rigor
         klass = node.class
         return false if SKIPPED_NODES.include?(klass)
 
-        if WRITER_NODES.include?(klass) || (klass == Prism::CallNode && node.attribute_write?)
-          return true if IndexedNarrowing.stable_receiver(node.receiver)
-        end
+        written = WRITER_NODES.include?(klass) || (klass == Prism::CallNode && node.attribute_write?)
+        return true if written && IndexedNarrowing.stable_receiver(node.receiver)
 
         found = false
         node.rigor_each_child { |child| found ||= writer?(child) }

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rbs"
+require_relative "inline_rbs_drops/members"
 
 module Rigor
   class Environment
@@ -38,12 +39,24 @@ module Rigor
         ::RBS::AST::Members::ClassVariable => "class variable"
       }.freeze
 
+      # The labels of the top-level declarations that are not classes: constants, aliases, interfaces and globals.
+      NAMED_LABELS = {
+        ::RBS::AST::Declarations::Constant => "constant",
+        ::RBS::AST::Declarations::TypeAlias => "type",
+        ::RBS::AST::Declarations::Interface => "interface",
+        ::RBS::AST::Declarations::Global => "global"
+      }.freeze
+
       # What a dropped source needs from the build: the built env, the definition builder over it, the other virtual
       # sources (for a winner the built env does not hold), and the dropped source's own buffer name.
-      Lookup = Struct.new(:env, :builder, :owners, :name)
+      Lookup = Struct.new(:env, :builder, :owners, :name) do
+        def named(name)
+          Lookup.new(env, builder, owners, name)
+        end
+      end
 
-      # Which virtual sources declare a given class, module, constant, alias, interface or global name. Built on first
-      # use, so a run with no collision never parses the other sources.
+      # Which virtual sources declare a given name. Built on first use, so a run with no collision never parses the
+      # other sources.
       class Owners
         def initialize(sources)
           @sources = sources
@@ -62,7 +75,7 @@ module Rigor
             decls, error = InlineRbsDrops.parse(content)
             next if error
 
-            InlineRbsDrops.declared_names(decls).uniq.each { |key| (index[key] ||= []) << name }
+            Members.declared_names(decls).uniq.each { |key| (index[key] ||= []) << name }
           end
         end
       end
@@ -80,17 +93,19 @@ module Rigor
         present = built&.buffers&.to_set(&:name)
         builder ||= ::RBS::DefinitionBuilder.new(env: built) if built
         sources = virtual_rbs.sort_by(&:first)
-        owners = Owners.new(sources)
-        sources.filter_map do |name, content|
-          next if content.nil? || content.empty? || present&.include?(name)
+        context = Lookup.new(built, builder, Owners.new(sources), nil)
+        sources.filter_map { |name, content| drop_of(name, content, present, context) }.freeze
+      end
 
-          decls, error = parse(content)
-          if error
-            [name, UNPARSEABLE, error]
-          elsif present
-            [name, COLLISION, collision_detail(decls, Lookup.new(built, builder, owners, name))]
-          end
-        end.freeze
+      # The drop a virtual source is, or nil when the source is kept or empty.
+      def drop_of(name, content, present, context)
+        return if content.nil? || content.empty? || present&.include?(name)
+
+        decls, error = parse(content)
+        return [name, UNPARSEABLE, error] if error
+        return unless present
+
+        [name, COLLISION, collision_detail(decls, context.named(name))]
       end
 
       # The drops a run reports: every unparseable one, and each collision that lost a declaration.
@@ -111,8 +126,8 @@ module Rigor
       end
 
       # What a collision lost, and the source that holds the name. `losses` are labels such as `class M::N`,
-      # `constant M::ITEM`, `method M#f` or `include Enumerable into M`, in declaration order; `winner` is the buffer
-      # name of the first source that holds a lost declaration, or nil when none does.
+      # `constant M::ITEM`, `method M#f` or `include Enumerable in M`, in declaration order; `winner` is the buffer name
+      # of the first source that holds a lost declaration, or nil when none does.
       def collision_detail(decls, lookup)
         losses = []
         winners = []
@@ -120,41 +135,32 @@ module Rigor
         { losses: losses.freeze, winner: winners.compact.first }.freeze
       end
 
-      # Every class, module, constant, alias, interface and global name a source declares, qualified by its namespace:
-      # the key space {Owners} indexes, so a lost name can be traced to another inline source.
-      def declared_names(nodes, prefix = "")
-        nodes.flat_map do |node|
-          key = declared_key(node, prefix)
-          next [] unless key
+      def walk(nodes, prefix, lookup, losses, winners)
+        nodes.each { |node| walk_node(node, prefix, lookup, losses, winners) }
+      end
 
-          [key, *declared_names(nested_declarations(node), key)]
+      def walk_node(node, prefix, lookup, losses, winners)
+        case node
+        when ::RBS::AST::Declarations::Class, ::RBS::AST::Declarations::Module
+          walk_type(node, prefix, lookup, losses, winners)
+        when *NAMED_LABELS.keys
+          key = Members.declared_key(node, prefix)
+          label = "#{NAMED_LABELS.fetch(node.class)} #{key}"
+          walk_named(key, label, declared_in_env(lookup.env, node, key), lookup, losses, winners)
         end
       end
 
-      def walk(nodes, prefix, lookup, losses, winners)
-        nodes.each do |node|
-          case node
-          when ::RBS::AST::Declarations::Class, ::RBS::AST::Declarations::Module
-            walk_type(node, prefix, lookup, losses, winners)
-          when ::RBS::AST::Declarations::Constant
-            full = qualify(prefix, node.name.name.to_s)
-            walk_named(full, "constant #{full}", lookup.env.constant_decls[type_name(full)], lookup, losses, winners)
-          when ::RBS::AST::Declarations::TypeAlias
-            full = qualify(prefix, node.name.name.to_s)
-            walk_named(full, "type #{full}", lookup.env.type_alias_decls[type_name(full)], lookup, losses, winners)
-          when ::RBS::AST::Declarations::Interface
-            full = qualify(prefix, node.name.name.to_s)
-            walk_named(full, "interface #{full}", lookup.env.interface_decls[type_name(full)], lookup, losses,
-                       winners)
-          when ::RBS::AST::Declarations::Global
-            walk_named(node.name.to_s, "global #{node.name}", lookup.env.global_decls[node.name], lookup, losses,
-                       winners)
-          end
+      def declared_in_env(env, node, key)
+        case node
+        when ::RBS::AST::Declarations::Constant then env.constant_decls[type_name(key)]
+        when ::RBS::AST::Declarations::TypeAlias then env.type_alias_decls[type_name(key)]
+        when ::RBS::AST::Declarations::Interface then env.interface_decls[type_name(key)]
+        when ::RBS::AST::Declarations::Global then env.global_decls[node.name]
         end
       end
 
       def walk_type(node, prefix, lookup, losses, winners)
-        full = qualify(prefix, node.name.to_s)
+        full = Members.qualify(prefix, node.name.to_s)
         module_node = node.is_a?(::RBS::AST::Declarations::Module)
         entry = lookup.env.class_decls[type_name(full)]
         if entry.nil? || !kind_matches?(entry, module_node)
@@ -165,7 +171,7 @@ module Rigor
         else
           walk_members(node, full, entry, lookup, losses, winners)
         end
-        walk(nested_declarations(node), full, lookup, losses, winners)
+        walk(Members.nested_declarations(node), full, lookup, losses, winners)
       end
 
       # The members of a class the environment holds as the same kind: mixins and ivars by declaration, methods by
@@ -185,7 +191,7 @@ module Rigor
       # declares is looked up in the instance (`#`) or singleton (`.`) definition the environment builds. A definition
       # that fails to build counts as a loss: the source's methods on that side cannot be shown to bind.
       def walk_methods(node, full, entry, lookup, losses, winners)
-        declared = declared_methods(node.members)
+        declared = Members.declared_methods(node.members)
         winner = buffer_name(entry.primary_decl)
         [[:instance, "#"], [:singleton, "."]].each do |side, separator|
           names = declared[side].uniq
@@ -221,60 +227,6 @@ module Rigor
         lookup.owners.other_than(key, lookup.name).first
       end
 
-      def declared_key(node, prefix)
-        case node
-        when ::RBS::AST::Declarations::Class, ::RBS::AST::Declarations::Module
-          qualify(prefix, node.name.to_s)
-        when ::RBS::AST::Declarations::Constant, ::RBS::AST::Declarations::TypeAlias,
-             ::RBS::AST::Declarations::Interface
-          qualify(prefix, node.name.name.to_s)
-        when ::RBS::AST::Declarations::Global
-          node.name.to_s
-        end
-      end
-
-      def nested_declarations(node)
-        return [] unless node.is_a?(::RBS::AST::Declarations::Class) || node.is_a?(::RBS::AST::Declarations::Module)
-
-        node.members.select do |member|
-          [::RBS::AST::Declarations::Class, ::RBS::AST::Declarations::Module, ::RBS::AST::Declarations::Constant]
-            .any? { |klass| member.is_a?(klass) }
-        end
-      end
-
-      # The method names a class body declares, per side. A `self?.` member (or `module_function`) names both sides.
-      def declared_methods(members)
-        members.each_with_object({ instance: [], singleton: [] }) do |member, acc|
-          names = method_member_names(member)
-          next if names.empty?
-
-          method_sides(member).each { |side| acc[side].concat(names) }
-        end
-      end
-
-      def method_member_names(member)
-        case member
-        when ::RBS::AST::Members::MethodDefinition, ::RBS::AST::Members::AttrReader
-          [member.name]
-        when ::RBS::AST::Members::AttrWriter
-          [:"#{member.name}="]
-        when ::RBS::AST::Members::AttrAccessor
-          [member.name, :"#{member.name}="]
-        when ::RBS::AST::Members::Alias
-          [member.new_name]
-        else
-          []
-        end
-      end
-
-      def method_sides(member)
-        case member.kind
-        when :instance then [:instance]
-        when :singleton then [:singleton]
-        else [:instance, :singleton]
-        end
-      end
-
       def definition_for(builder, side, type)
         side == :instance ? builder.build_instance(type) : builder.build_singleton(type)
       rescue StandardError
@@ -285,7 +237,7 @@ module Rigor
       # Whether the environment declares the same mixin or ivar, on any declaration of the class.
       def declares_member?(entry, member)
         entry.each_decl.any? do |decl|
-          decl.members.any? { |candidate| candidate.class == member.class && candidate.name == member.name }
+          decl.members.any? { |candidate| candidate.instance_of?(member.class) && candidate.name == member.name }
         end
       end
 
@@ -340,10 +292,6 @@ module Rigor
 
       def constant_owner(env, full)
         buffer_name(env.constant_decls[type_name(full)]&.decl)
-      end
-
-      def qualify(prefix, name)
-        [prefix, name.delete_prefix("::")].reject(&:empty?).join("::")
       end
 
       def type_name(full)

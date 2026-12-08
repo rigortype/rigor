@@ -88,7 +88,8 @@ RSpec.describe Rigor::CLI::DoctorCommand do
       FileUtils.mkdir_p("lib")
       FileUtils.mkdir_p("sig")
       File.write(File.join("sig", "tools.rbs"), "ROOT: String\nVERSION: String\n")
-      tool = "ROOT = __dir__ #: String\nVERSION = \"1\" #: String\nclass %<name>s\n  #: () -> Integer\n  def run = 0\nend\n"
+      tool = "ROOT = __dir__ #: String\nVERSION = \"1\" #: String\n" \
+             "class %<name>s\n  #: () -> Integer\n  def run = 0\nend\n"
       File.write(File.join("lib", "tool_a.rb"), format(tool, name: "ToolA"))
       File.write(File.join("lib", "tool_b.rb"), format(tool, name: "ToolB"))
       File.write(".rigor.yml",

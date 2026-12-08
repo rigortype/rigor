@@ -122,7 +122,8 @@ RSpec.describe Rigor::Environment::InlineRbsDrops do
       it "loses the attr_reader and attr_accessor methods the environment does not declare (p_attr)" do
         sig = "module A\n  DUP: Integer\n  class R\n  end\nend\n"
         inline = ["virtual:rbs-inline:/app/lib/a.rb",
-                  "module A\n  DUP: Integer\n  class R\n    attr_reader x: Integer\n    attr_accessor y: String\n  end\nend\n"]
+                  "module A\n  DUP: Integer\n  class R\n    attr_reader x: Integer\n    " \
+                  "attr_accessor y: String\n  end\nend\n"]
         rows = derive(env_with(["sig/a.rbs", sig]), inline)
         expect(rows.first[2][:losses]).to eq(["method A::R#x", "method A::R#y", "method A::R#y="])
         expect(rows.first[2][:winner]).to eq("sig/a.rbs")

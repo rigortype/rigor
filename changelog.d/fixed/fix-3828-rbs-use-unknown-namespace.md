@@ -1,0 +1,2 @@
+- **[rbs]** A `use Nope::*` in a `sig/` file naming a namespace nothing declares no longer aborts the run. ([#3837](https://github.com/rigortype/rigor/pull/3837))
+  - RBS raised `KeyError` resolving the import, which took the whole RBS environment down. The clause imports no name, so Rigor now drops it from that file and names it once per run; the file's other declarations and every other file still load.

@@ -24,19 +24,18 @@ empty (`approval-queue.d/` holds only its README; the last batch was ratified on
 - **The v0.5.0 design programme (#3547) has landed.** Every wave slice is closed, including #409
   (effects on by default, the last engine landing), definition (143-S0 to S4) and references R0 to R3
   (#3567). What is left on the milestone from it is bookkeeping and release prep:
-  - #2730 can close (its v0.5.0 part, R0 to R3, is done; the rest moved to #3568).
   - #1651: the maintainer accepted the loss on 2026-12-05. It closes at release prep after the re-run
     its last comment names.
   - #3726: `docs/UPGRADE.md` and `skills/rigor-upgrade` for a pinned bundle, written at release prep.
   - #2732 and #376 are umbrellas; move what is left of them to v0.6.0 at release prep.
-- **Four campaigns opened after the plan are part-landed.** None is on a milestone, and each slice
-  changes answers:
+- **Four campaigns opened after the plan are part-landed; their rest is on v0.5.x** (the cut below).
+  Each remaining slice changes answers:
   - ADR-101 fail-closed doubt (#3773): S0 (#3780) and S2 (#3817) landed. S3, S5 to S8 and S10 are left.
     Eleven element-read folds S2 declined are pinned `[]` with "flip at S8".
   - ADR-137 surface writes (#3774): S0 (#3782) and S1 (#3814) landed; S2 to S8 are left. #3829 holds the
     `dynamic_call_share` margin S1 left.
-  - ADR-139 edges from source scopes (#3789, on v0.5.0): E1 landed (#3806); E2 is left.
-  - ADR-140 overloads by reach (#3790, on v0.5.0): S0 (#3791) and S1 (#3802, the oracle with no
+  - ADR-139 edges from source scopes (#3789): E1 landed (#3806); E2 is left.
+  - ADR-140 overloads by reach (#3790): S0 (#3791) and S1 (#3802, the oracle with no
     caller) landed; the slices that give it a caller are left.
 - **ADR-141 makes the built-in `RBS::InlineParser` reader the default in v0.5.0** (#2542, #3834 requires
   `rbs` in the rbs-inline plugin). Its open follow-ups are the release's main stability risk:
@@ -45,21 +44,29 @@ empty (`approval-queue.d/` holds only its README; the last batch was ratified on
   - #3812 and #3827: the generic mismatch, and member consistency without `@rbs use`.
   - #3796: synthesis drops post-required parameters, so correct calls get an arity report.
   - #3819 and #3820: sig-gen and reader gaps.
-- **Open v0.5.0 engine bugs:** #3807, #3800, #3799 and #3794. The two class-mixed precision items,
-  #3761 and #3763, are enhancements.
+- **Open v0.5.0 engine bugs:** #3807, #3800, #3799 and #3794. The class-mixed precision items #3761 and
+  #3763 moved to v0.5.x with the campaigns.
 - **Gates.** The memo audit runs in about 15 minutes and has a 40-minute timeout (#3835). Open
   problems:
   - #3836: 17 `--incremental` examples raise KeyMismatch under the audit.
   - #3816: `engine_diag_diff` runs with the target's baseline, so it hides rows.
   - #3787: verify-changed selects no dispatcher specs for `contested_overloads.rb`.
 
+## The v0.5.0 cut (maintainer, 2026-12-08)
+
+v0.5.0 is a stabilisation release.
+
+- **In:** the open v0.5.0 engine bugs, and the ADR-141 follow-ups that crash, drop input silently or
+  report on correct code: #3828, #3811, #3796, #3827 and #3812, all on the milestone.
+- **Out:** the four campaigns' remaining slices and #3761/#3763 are on v0.5.x, each with a comment
+  saying so. A slice that closes a false positive on its own may come back.
+- **Not on the milestone:** #3819 and #3820 lose facts without declaring wrong ones, and #3819's
+  overwrite case predates ADR-141.
+
 ## Next
 
-1. **Fix the v0.5.0 cut before starting more lanes.** For stabilisation, the proposed rule is:
-   - Land the open v0.5.0 bugs and the ADR-141 follow-ups that crash, drop input silently or report on
-     correct code (#3828, #3811, #3796, #3827, #3812).
-   - Leave the four campaigns' remaining behaviour slices for v0.5.x or v0.6.0, unless a slice closes a
-     false positive on its own.
-   - Milestone what is kept. Read `docs/agents/parallel-lanes.md` before fanning out.
+1. Run lanes on the "In" list (`docs/agents/parallel-lanes.md` first). The files the lanes share decide
+   the order: the inline-RBS reader and plugin for #3828, #3811, #3796, #3827 and #3812; the engine's
+   fact invalidation for #3807, #3799 and #3794.
 2. Only an explicit `/rigor-release-prep` starts the release. Its owed items: the #1651 re-run, #3726,
    and withholding `definitionProvider` per #3547 if a definition lane regressed.

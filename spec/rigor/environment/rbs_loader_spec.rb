@@ -2854,7 +2854,8 @@ RSpec.describe Rigor::Environment::RbsLoader do
       loader = build_loader
 
       expect(loader.send(:env)).not_to be_nil
-      expect(Rigor::Environment::UnresolvableUseClauses).not_to have_received(:recover) # the prepare fixpoint caught it, not the backstop
+      # The prepare fixpoint caught the cascade, not the backstop.
+      expect(Rigor::Environment::UnresolvableUseClauses).not_to have_received(:recover)
       expect(loader.class_known?("B")).to be(false)
       expect(loader.class_known?("String")).to be(true)
       expect(loader.quarantined_signatures.map(&:first)).to contain_exactly(

@@ -174,6 +174,25 @@ RSpec.describe Rigor::Environment::InlineRbsDrops do
         expect(rows.first[2][:losses]).to eq(["method M#f"])
       end
 
+      it "loses an attr_writer method the environment does not declare" do
+        rows = derive(env_with(["sig/w.rbs", "class W\nend\n"]),
+                      ["virtual:rbs-inline:/app/lib/w.rb", "class W\n  attr_writer w: Integer\nend\n"])
+        expect(rows.first[2][:losses]).to eq(["method W#w="])
+      end
+
+      it "loses an alias name the environment does not declare, even when its target is declared" do
+        rows = derive(env_with(["sig/x.rbs", "class X\n  def get: () -> Integer\nend\n"]),
+                      ["virtual:rbs-inline:/app/lib/x.rb",
+                       "class X\n  def get: () -> Integer\n  alias fetch get\nend\n"])
+        expect(rows.first[2][:losses]).to eq(["method X#fetch"])
+      end
+
+      it "compares the singleton side of a self?. member: a singleton method the environment lacks is lost" do
+        rows = derive(env_with(["sig/s.rbs", "class S\n  def sym: () -> Integer\nend\n"]),
+                      ["virtual:rbs-inline:/app/lib/s.rb", "class S\n  def self?.sym: () -> Integer\nend\n"])
+        expect(rows.first[2][:losses]).to eq(["method S.sym"])
+      end
+
       it "names the colliding constant and the other inline source that declares it" do
         tool_a = ["virtual:rbs-inline:/app/lib/tool_a.rb",
                   "ROOT: String\nVERSION: String\nclass ToolA\n  def go: () -> Integer\nend\n"]

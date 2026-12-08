@@ -27,15 +27,15 @@ module Rigor
     # - **a core reader**: the receiver's class has a row for the selector in the object-effects table that says the
     #   call only reads its receiver (ADR-135), the effect catalogue answers the call with no label and no receiver
     #   mutation (ADR-103: `Array#sample` is `nondet.random`, `IO#gets` is `io`), and the project defines the name
-    #   neither on the class nor on a subclass of it;
+    #   neither on the class nor on a subclass of it, nor `each` where the row is `Enumerable`'s;
     # - **a declared reader**: every overload of the receiver's RBS method carries `%a{pure}` (ADR-103), whose
     #   overrides the Liskov check holds to the same bound;
-    # - **a project reader**: the one definition every instance of the class runs
-    #   ({SelfCallIvarWrites.sole_definition}) is a `def` whose whole body is one instance-variable read, or is no
-    #   `def` at all while the owner's RBS declares the name an `attr_reader` or `attr_accessor`.
+    # - **a project reader**: the one definition every instance of the class runs ({SelfCallIvarWrites.sole_def})
+    #   is a `def` with no parameter whose whole body is one instance-variable read.
     #
-    # An attribute macro the project writes with no RBS attribute member is not proven: the discovery tables record
-    # an `attr_reader`, a `define_method` and an alias alike, as a name with no body.
+    # An attribute macro the project writes is not proven, whatever its RBS says: the discovery tables record an
+    # `attr_reader`, a `define_method` and an alias alike, as a name with no body, and a macro or a mixin hook may
+    # redefine the name after it. Declaring the reader `%a{pure}` is how a project keeps the fact across it.
     module ChainReadStability
       READS = ["reads"].freeze
       private_constant :READS
@@ -59,7 +59,7 @@ module Rigor
         if ProjectMethodOwnership.defines?(class_name, name, :instance, scope)
           project_reader?(receiver_type, name, scope)
         else
-          core_reader?(class_name, name) && !subclass_defines?(class_name, name, scope)
+          core_reader?(class_name, name) && !project_answers?(class_name, name, scope)
         end
       rescue StandardError # a lookup that raised proves nothing
         false
@@ -92,10 +92,7 @@ module Rigor
       end
 
       def pure_annotations?(type_def)
-        member = type_def.member
-        annotations = type_def.each_annotation.to_a
-        annotations += member.annotations if annotations.empty? && member.respond_to?(:annotations)
-        annotations.any? { |annotation| RbsExtended.pure_annotation?(annotation.string) }
+        type_def.each_annotation.any? { |annotation| RbsExtended.pure_annotation?(annotation.string) }
       end
 
       # Whether the object-effects table and the effect catalogue both say `class_name#name` reads its receiver and
@@ -115,42 +112,30 @@ module Rigor
         !entry.nil? && entry.labels.empty? && !entry.mutates_receiver?
       end
 
-      # Whether a project subclass of `class_name`, or a project class whose superclass the tables do not know,
-      # answers `name` with a definition of the project's.
-      def subclass_defines?(class_name, name, scope)
+      # Whether the project answers the core reader `class_name#name` itself: a project subclass, or a project class
+      # whose superclass the tables do not know, defines the name; or the row is `Enumerable`'s, which answers
+      # through `each`, and the class, a reopening of it or such a subclass defines `each` (`class DrainSet < Set`
+      # with an `each` that deletes as it yields makes `s.first` answer another element each time).
+      def project_answers?(class_name, name, scope)
+        names = [name]
+        names << :each if Effects::ObjectEffects::TABLE.row(class_name, name)&.owner == "Enumerable"
+        return true if names.include?(:each) && ProjectMethodOwnership.defines?(class_name, :each, :instance, scope)
+
         RefinedDispatch::OwnMethod.each_subclass(scope, class_name, possible_only: true) do |subclass|
-          return true if ProjectMethodOwnership.defines?(subclass, name, :instance, scope)
+          return true if names.any? { |each| ProjectMethodOwnership.defines?(subclass, each, :instance, scope) }
         end
         false
       end
 
+      # Whether the one `def` every instance of the class runs for `name` ({SelfCallIvarWrites.sole_def}) takes no
+      # parameter and has a body that is one instance-variable read: `def r = @r`, `def r; @r; end`.
       def project_reader?(receiver_type, name, scope)
-        owner, def_node = SelfCallIvarWrites.sole_definition(receiver_type, name, scope)
-        return false if owner.nil?
-        return ivar_reader_def?(def_node) unless def_node.nil?
-
-        scope.discovered_method?(owner, name, :instance) && declared_attribute?(owner, name, scope)
-      end
-
-      # `def r = @r` and `def r; @r; end`: no parameter, and a body that is one instance-variable read.
-      def ivar_reader_def?(def_node)
-        return false unless def_node.is_a?(Prism::DefNode) && def_node.receiver.nil? && def_node.parameters.nil?
+        def_node = SelfCallIvarWrites.sole_def(receiver_type, name, scope)
+        return false if def_node.nil? || !def_node.parameters.nil?
 
         body = def_node.body
         body = body.body.first if body.is_a?(Prism::StatementsNode) && body.body.size == 1
         body.is_a?(Prism::InstanceVariableReadNode)
-      end
-
-      # Whether `owner`'s own RBS declares `name` with an `attr_reader` or `attr_accessor` member.
-      def declared_attribute?(owner, name, scope)
-        definition = ExternalAncestorResolution.method_definition(owner, name, :instance, scope: scope)
-        return false if definition.nil? || !ExternalAncestorResolution.declared_on_class?(definition, owner)
-
-        defs = definition.defs
-        !defs.empty? && defs.all? do |type_def|
-          member = type_def.member
-          member.is_a?(::RBS::AST::Members::AttrReader) || member.is_a?(::RBS::AST::Members::AttrAccessor)
-        end
       end
     end
   end

@@ -132,15 +132,15 @@ module Rigor
         nil
       end
 
-      # Issue #3807 — `[owner, def_node]` for the one definition of `name` an instance of the project class
-      # `class_type` runs, whichever project subclass it is an instance of, or nil when that is not proven.
-      # `def_node` is the owner's only `def` of the name, or nil when the owner defines it with no `def` at all (an
-      # `attr_*`, a `define_method`, an alias, a delegator). The proof is {Proof#proven_def}'s, asked of a receiver
-      # other than `self`; a refinement of the name is the caller's to rule out.
-      def sole_definition(class_type, name, scope)
+      # Issue #3807 — the one `def` of `name` an instance of the project class `class_type` runs, whichever project
+      # subclass it is an instance of, or nil when that is not proven. The proof is {Proof#proven_def}'s with the
+      # whole-chain walk {.effects} makes ({Proof#sole_def}), asked of a receiver other than `self`; a
+      # refinement of the name is the caller's to rule out. A name the owner defines with no `def` (an `attr_*`, a
+      # `define_method`, an alias, a delegator) proves nothing: the tables cannot tell one from another.
+      def sole_def(class_type, name, scope)
         return nil unless class_type.is_a?(Type::Nominal)
 
-        Proof.new(class_type, scope).sole_definition(name)
+        Proof.new(class_type, scope).sole_def(name)
       rescue StandardError # an `Unprovable`, or a lookup that raised: either proves nothing
         nil
       end
@@ -214,15 +214,16 @@ module Rigor
           end
         end
 
-        # Issue #3807 — {SelfCallIvarWrites.sole_definition}: the owner {#proven_owner} answers and its only `def` of
-        # `name`, or nil for the `def` when the owner records the name and no `def` of it, certain or possible.
-        def sole_definition(name)
-          owner = proven_owner(name)
-          return [owner, proven_def(name)] unless @scope.def_node_slot(owner, name).nil?
-
-          unprovable! if possible_definition?(owner, name) || definition_count(owner, name).positive?
-          unprovable! if (@scope.discovered_class_sources[owner]&.size || 0) > 1
-          [owner, nil]
+        # Issue #3807 — {SelfCallIvarWrites.sole_def}: {#proven_def} behind {#no_protocol_override}'s walk without its
+        # protocol-name test, for a proof about the one name `name`. It gives up when the chain of the class or of a
+        # project subclass is cut, unsettled, holds an external ancestor or an entry that rewrites its methods beyond
+        # the names it spells (a mixin hook, a computed definer), or holds an entry that records `name` with no `def`
+        # of it (a class-body macro handed the name, `consume_once :r`, which may redefine it).
+        def sole_def(name)
+          each_chain_entry do |entry|
+            unprovable! if entry.external? || rewritten?(entry.name) || macro_names?(entry.name, name)
+          end
+          proven_def(name)
         end
 
         # Issue #1596 — gives up when `self`'s class, a project subclass, or a project ancestor or module on either's
@@ -231,15 +232,8 @@ module Rigor
         # own definitions the read cannot see. Issue #1979 — a class built on a core constructor call
         # (`class Fact < Data.define(:a)`) cannot be `self`'s class or a subclass of it, so the walk leaves it out.
         def no_protocol_override
-          classes = [@class_name]
-          RefinedDispatch::OwnMethod.each_subclass(@scope, @class_name, possible_only: true) { |subclass| classes << subclass }
-          classes.each do |class_name|
-            chain = Scope::ResolutionChain.for(@scope, class_name.to_s, :instance, :methods)
-            unprovable! if chain.truncated? || chain.wildcard_mixin? || !settled?(chain)
-            chain.search(@scope) do |entry|
-              unprovable! if entry.external? || rewritten?(entry.name) || protocol_defined?(entry.name)
-              nil
-            end
+          each_chain_entry do |entry|
+            unprovable! if entry.external? || rewritten?(entry.name) || protocol_defined?(entry.name)
           end
         end
 
@@ -368,7 +362,10 @@ module Rigor
 
         # The `def` the name resolves to on the class and on every project subclass, or unprovable.
         def proven_def(name)
-          owner = nearest_definer(name)
+          unprovable! if RefinedDispatch::OwnMethod.module_name?(@scope, @class_name)
+
+          owner = definer_ahead(@class_name, name, nil)
+          unprovable! if owner.nil?
           def_node = @scope.user_def_for(owner, name)
           unprovable! unless def_node.is_a?(Prism::DefNode) && def_node.receiver.nil?
           single_definition(owner, name)
@@ -376,15 +373,25 @@ module Rigor
           def_node
         end
 
-        # The project class or module whose definition of `name` the class and every project subclass resolve to, or
-        # unprovable.
-        def proven_owner(name) = nearest_definer(name).tap { |owner| same_owner_in_subclasses(owner, name) }
+        # Yields every entry of the settled instance chain of `self`'s class and of each project subclass, or is
+        # unprovable where a chain is cut or unsettled.
+        def each_chain_entry
+          classes = [@class_name]
+          RefinedDispatch::OwnMethod.each_subclass(@scope, @class_name, possible_only: true) { |subclass| classes << subclass }
+          classes.each do |class_name|
+            chain = Scope::ResolutionChain.for(@scope, class_name.to_s, :instance, :methods)
+            unprovable! if chain.truncated? || chain.wildcard_mixin? || !settled?(chain)
+            chain.search(@scope) do |entry|
+              yield entry
+              nil
+            end
+          end
+        end
 
-        # The first project definer of `name` on the class's own chain ({#definer_ahead}), or unprovable.
-        def nearest_definer(name)
-          unprovable! if RefinedDispatch::OwnMethod.module_name?(@scope, @class_name)
-
-          definer_ahead(@class_name, name, nil) || unprovable!
+        # Whether `class_name` records `name` with no `def` of it: a class-body call handed the name, an `attr_*`, a
+        # `define_method` or an alias, each an opaque entry of the class's envelope bucket.
+        def macro_names?(owner, name)
+          @scope.def_node_slot(owner, name).nil? && @scope.parameter_envelopes_of(owner).key?([:instance, name])
         end
 
         # A subclass whose superclass the tables do not know is enumerated too, and its chain ends short of the

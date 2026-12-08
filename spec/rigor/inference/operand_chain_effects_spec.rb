@@ -318,7 +318,8 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
 
     it "is false for a call that is not written as a write" do
       ["o = 0; f(o.reset)", "o = 0; f(o.r)", "o = 0; f(o.push(1))", "o = 0; f(o.send(:r))", "o = 0; f(o.send(:==, 1))",
-       "o = 0; f(o.send(name, 1))", "o = 0; f(o.send(\"r=\", 1))", "o = 0; f(o.send)", "o = 0; f(o.tap(:r=))", "o = 0; f(o, 1)"].each do |source|
+       "o = 0; f(o.send(name, 1))", "o = 0; f(o.send('r=', 1))", "o = 0; f(o.send)", "o = 0; f(o.tap(:r=))",
+       "o = 0; f(o, 1)"].each do |source|
         expect(described_class.drops_chain_fact?(operand(source), narrowed)).to be(false), source
       end
     end

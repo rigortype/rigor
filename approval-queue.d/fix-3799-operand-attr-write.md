@@ -1,4 +1,4 @@
-# In operand position only a call written as a write drops a method-chain fact
+# In operand position an attribute write drops only the written attribute's method-chain fact
 
 - **PR:** [#3848](https://github.com/rigortype/rigor/pull/3848)
 - **Issue:** [#3799](https://github.com/rigortype/rigor/issues/3799)
@@ -8,45 +8,55 @@
 
 ## Background
 
-A statement-position call on a narrowed root drops the root's method-chain facts unless it is a
-proven read (#3838). Issue #3799 asked for the same drop where an attribute write is another
-expression's operand (`puts(o.r = 4)`), which the evaluator typed as a pure value. The issue names
-attribute writes; it does not say what a call that is not a write should do in that position
-(`f(o.reset)`, `f(o.value)`). The first version of the change dropped the fact for every call there
-that is not a proven read, as the statement form does.
+A statement-position call on a narrowed root drops every method-chain fact of the root unless it
+is a proven read (#3838). Issue #3799 asked for a drop where an attribute write is another
+expression's operand (`puts(o.r = 4)`), which the evaluator typed as a pure value, so `o.r` kept a
+stale fact. The issue does not say how much such a write should drop, nor what a call that is not a
+write should do in that position (`f(o.reset)`, `f(o.value)`).
 
-That version reported one false positive on Rigor's own source,
-`lib/rigor/sig_gen/observation_collector.rb`: after `pair.key.is_a?(Prism::SymbolNode)`,
-`safe_type_of(scope, pair.value)` dropped the fact and `pair.key.unescaped` was reported as an
-undefined method on `Prism::Node`. `pair.value` is a reader no proof covers, as most readers are.
+Two wider versions of the change were built and measured before this one:
+
+- Dropping every fact of the root for every call there that is not a proven read reported Rigor's
+  own `lib/rigor/sig_gen/observation_collector.rb`: after `pair.key.is_a?(Prism::SymbolNode)`,
+  `safe_type_of(scope, pair.value)` dropped the fact and `pair.key.unescaped` was reported.
+- Dropping every fact of the root for a write only still reported correct code that master leaves
+  alone: after `return unless o.key.is_a?(Integer)`, `f(o.seen = true)` made `o.key.bit_length`
+  an undefined method on `Numeric` (the review of PR #3848).
 
 ## Options and trade-offs
 
-- **Every unproven call drops, as in a statement.** One rule for both positions, and
-  `f(o.reset); o.r.upcase` is no longer typed from a stale fact. It reports the shape above, which
-  people write: a guard on one reader, another reader of the same root passed as an argument, the
-  guarded reader again. The five survey targets measured showed no new row, but Rigor's own tree
-  did.
-- **Only a call written as a write drops.** An attribute or index write, a compound attribute
-  write, an attribute or index target, and a `send` / `public_send` / `__send__` of a literal
-  writer name, Symbol or String. Every other call in operand position keeps the answer it had before the change. The
-  two positions disagree: `o.reset` as a statement drops the fact and `f(o.reset)` does not, so a
-  mutator passed as an argument leaves a stale fact (pinned as a known limit in the spec).
+- **Every unproven call drops every fact of the root, as in a statement.** One rule for both
+  positions. It reports both shapes above.
+- **A write drops every fact of the root.** Agrees with the statement form for writes. It reports
+  the second shape: a guard on one attribute, a write of another as an argument, the guarded one
+  again.
+- **A write drops the fact of the attribute it writes, and nothing else.** The issue's own case is
+  fixed, and no fact about another attribute moves, so the answers that change are the ones that
+  were stale. The two positions disagree: `o.seen = true` as a statement drops `o.key`'s fact and
+  `f(o.seen = true)` does not, and a mutator passed as an argument (`f(o.reset)`) leaves every
+  fact in place.
+- **Re-narrow the written attribute to the written value's type** when the accessor pair is proven
+  plain. It would keep `f(o.key = 7); o.key.bit_length` silent. Nothing proves an `attr_accessor`
+  today: the discovery tables record it as a name with no body, as #3838 found for readers, so
+  this needs a proof that does not exist yet.
 
 ## Decision
 
-Only a call written as a write drops, on the coordinator's ruling during the v0.5.0 stabilisation
-batch. A false positive on correct code outranks agreement with the statement form (ADR-5), and
-the kept answers are the ones the engine already gave, so the change moves only the shapes the
-issue names. The precedent fits in direction: #3838 kept a fact across a call on positive proof
-that it is a read; this keeps it in operand position unless the call is written as a write. The
-`&&` / `||` right-operand rule of the same PR counts write syntax only, for the same reason.
+A write drops the fact of the attribute it writes, and nothing else, on the coordinator's rulings
+during the v0.5.0 stabilisation batch: a false positive on correct code outranks agreement with
+the statement form (ADR-5), and the PR must not report where master was silent. A write is an
+attribute write, a compound attribute write, an attribute target, or a `send` / `public_send` /
+`__send__` of a literal writer name, Symbol or String. The precedent fits in direction: #3838 kept
+a fact across a call on positive proof that it is a read; this ends a fact in operand position only
+on the syntactic evidence that its own attribute was written. The re-narrowing is left out for want
+of the proof, so a write of a value the fact admits still drops it; the one shape that reports
+where master did not is `f(o.key = 7); o.key.bit_length` with `key` declared wider than the guard.
 
 ## To undo
 
-Count every call on a narrowed root that `ChainReadStability.stable_read?` does not prove, by
-asking `IndexedNarrowing.invalidate_chain_after_call` in `OperandChainEffects.drop?` (the first
-version of PR #3848 did). The `mutator` and `unproven_read` examples of
+`OperandChainEffects.after` drops one `(root, attribute)` fact per write; dropping the root's
+whole table there, or threading the operand so that it reaches
+`IndexedNarrowing.invalidate_chain_after_call`, restores the wider rules (the first two heads of PR
+#3848 did the second). The sibling, `mutator`, `unproven_read` and `known_value` examples of
 `spec/rigor/inference/operand_chain_effects_spec.rb` and the paragraph in
-`docs/internal-spec/inference-engine.md` pin the current reading, and
-`lib/rigor/sig_gen/observation_collector.rb` would need its key bound to a local again.
+`docs/internal-spec/inference-engine.md` pin the current reading.

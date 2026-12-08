@@ -5,8 +5,8 @@ require "spec_helper"
 require "rigor/inference/operand_chain_effects"
 require_relative "../../support/edge_matrix"
 
-# Issue #3799 — a write through a root that is another expression's operand drops the root's method-chain facts as
-# the statement form does. Every cell narrows the reader `o.r` with `is_a?`, runs one line that holds a call on `o` in
+# Issue #3799 — an attribute write that is another expression's operand ends the method-chain fact of the attribute
+# it writes, and no other. Every cell narrows the reader `o.r` with `is_a?`, runs one line that holds a call on `o` in
 # operand position, reads the `%a{pure}` reader `o.q` (a proven read keeps a fact since #3807, so a missed write stays
 # visible past it), and dumps `o.r`.
 #
@@ -52,6 +52,8 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     "statement" => ["o.r = 2", union],
     "assigned" => ["x = (o.r = 2)", union],
     "index_write" => ["f(o[1] = 2)", union],
+    # A write of a value the fact admits drops the fact too: nothing proves the reader answers what was written.
+    "known_value" => ['f(o.r = "b")', union],
     "targets_with_local" => ["f((o.r, y = 2, 3))", union],
     # A proven read in operand position, and a write through another root, drop nothing.
     "pure_read" => ["f(o.q, [o.q])", "String"],
@@ -100,6 +102,10 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       def mutator: (Box o) -> void
       def and_edge: (Box o) -> void
       def or_edge: (Box o) -> void
+      def send_edge: (Box o) -> void
+      def block_edge: (Box o) -> void
+      def other_edge: (Box o, Box other) -> void
+      def earlier_edge: (Box o) -> void
       #{cells.keys.map { |name| "def c_#{name}: (Box o, ?boolish c, ?Box other) -> void" }.join("\n  ")}
     end
   RBS
@@ -128,6 +134,26 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       dump_type(o.r)
     end
 
+    def send_edge(o)
+      return unless o.r.is_a?(String) && f(o.send(:r=, 2)).nil?
+      dump_type(o.r)
+    end
+
+    def block_edge(o)
+      return unless o.r.is_a?(String) && [1].each { o.r = 2 }
+      dump_type(o.r)
+    end
+
+    def other_edge(o, other)
+      return unless o.r.is_a?(String) && (other.r = 2)
+      dump_type(o.r)
+    end
+
+    def earlier_edge(o)
+      return unless (o.r = "b") && o.r.is_a?(String)
+      dump_type(o.r)
+    end
+
     def and_edge(o)
       return unless o.r.is_a?(String) && f(o.r = 2).nil?
       dump_type(o.r)
@@ -152,7 +178,8 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     cells.each_key { |name| lines << "cells.c_#{name}" }
     lines << 'cells.value(Box.new("a"))' << 'cells.later(Box.new("a"))' << 'cells.nilable(Box.new("a"))'
     lines << "cells.nilable(nil)" << 'cells.mutator(Box.new("a"))' << 'cells.and_edge(Box.new("a"))'
-    lines << 'cells.or_edge(Box.new("a"))' << "puts #{EdgeMatrix::DONE.inspect}"
+    lines << 'cells.or_edge(Box.new("a"))' << 'cells.send_edge(Box.new("a"))' << 'cells.block_edge(Box.new("a"))'
+    lines << 'cells.other_edge(Box.new("a"), Box.new(nil))' << 'cells.earlier_edge(Box.new("a"))' << "puts #{EdgeMatrix::DONE.inspect}"
     # `{ method name without its c_ => the line of its dump_type }`.
     at = {}
     lines.each_with_index.reduce(nil) do |name, (line, index)|
@@ -162,9 +189,9 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     { source: "#{lines.join("\n")}\n", at: at }
   end
 
-  # The shape the write-only rule exists for: a guard on one reader, another reader of the same root passed as an
-  # argument, then the guarded reader again. `passed` is that argument.
-  reuse = lambda do |passed|
+  # The shapes the attribute-only rule exists for: a guard on one reader, a line that passes or writes another
+  # attribute of the same root, then the guarded reader again. `line` is that line.
+  reuse = lambda do |line|
     <<~RUBY
       require "rigor/testing"
       include Rigor::Testing
@@ -176,16 +203,19 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       end
 
       class Pair
-        attr_accessor :key, :value
+        attr_accessor :key, :value, :seen, :count, :memo
+
+        def g(value) = value
       end
 
       class Reader
         def f(*) = nil
 
-        def read(pair)
+        def read(pair, other, xs)
+          return unless other.key.is_a?(Sym)
           return unless pair.key.is_a?(Sym)
 
-          f(#{passed})
+          #{line}
           dump_type(pair.key).name
         end
       end
@@ -201,10 +231,14 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     class Pair
       attr_accessor key: Node
       attr_accessor value: Node
+      attr_accessor seen: bool
+      attr_accessor count: Integer
+      attr_accessor memo: untyped
+      def g: (untyped) -> untyped
     end
     class Reader
       def f: (*untyped) -> nil
-      def read: (Pair pair) -> String?
+      def read: (Pair pair, Pair other, Array[untyped] xs) -> String?
     end
   RBS
 
@@ -251,14 +285,36 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       expect(seen("value")).to eq(["4"])
     end
 
-    it "types an operand after the write from the scope the write left" do
-      expect(answers("later")).to eq([declared])
+    # A known limit: the arguments are not threaded one by one, so an argument after the write is typed from the
+    # scope the call started in.
+    it "types a later argument of the same call from the scope before the write" do
+      expect(answers("later")).to eq(["String"])
       expect(seen("later")).to eq(["2"])
     end
 
     it "keeps a guarded reader's fact, and reports nothing, past another reader passed as an argument" do
-      expect(reported("pair.value")).to eq(["dump_type: Sym"])
-      expect(reported("pair.value = Node.new")).to eq(["dump_type: Node"])
+      expect(reported("f(pair.value)")).to eq(["dump_type: Sym"])
+    end
+
+    it "keeps a guarded reader's fact, and reports nothing, past a write of another attribute of the root" do
+      ["f(pair.seen = true)", "xs << (pair.seen = true)", "(pair.memo ||= {})[:k] = 1", "\"\#{pair.count += 1}\"",
+       "f(pair&.seen = true)", "f(pair.send(:seen=, true))", "f(pair.seen = true, pair.key.name)",
+       "f((pair.seen, pair.count = true, 1))", "f(xs.empty? ? (pair.seen = true) : 0)",
+       "return unless pair.key.is_a?(Sym) && (pair.seen = true)"].each do |line|
+        expect(reported(line)).to eq(["dump_type: Sym"]), line
+      end
+    end
+
+    it "drops the fact of the attribute written, in each of those positions" do
+      ["f(pair.key = Node.new)", "xs << (pair.key = Node.new)", "\"\#{pair.key = Node.new}\"",
+       "f(pair&.key = Node.new)", "f(pair.send(:key=, Node.new))", "f((pair.seen, pair.key = true, Node.new))",
+       "return unless f(pair.key = Node.new).nil?"].each do |line|
+        expect(reported(line)).to eq(["dump_type: Node"]), line
+      end
+    end
+
+    it "keeps the facts of a root whose call takes a write through another root as its argument" do
+      expect(reported("f(other.g(pair.seen = true))\ndump_type(other.key)")).to eq(["dump_type: Sym"] * 2)
     end
 
     # The known limit of counting only writes: Ruby reads nil here, and the statement form `o.reset` drops the fact.
@@ -274,78 +330,90 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     end
   end
 
-  describe "an attribute write in the right operand of `&&` / `||`" do
+  describe "an attribute write in the last operand of `&&` / `||`" do
     it "holds no fact the left operand narrowed on the edge where the write ran" do
       expect(answers("and_edge")).to eq([declared])
       expect(seen("and_edge")).to eq(["2"])
       expect(answers("or_edge")).to eq([declared])
       expect(seen("or_edge")).to eq(["nil"])
     end
-  end
 
-  describe ".right_operand?" do
-    def operand(source) = Prism.parse(source).value.statements.body.last
-
-    it "is true for an attribute write on a stable root, and for an effect OperandEffects counts" do
-      ["o = 0; (o.r = 2)", "o = 0; f(o.r += 1)", "o = 0; [o.r ||= 1]", "o = 0; o&.r = 1", "(@o.r, @o.s = 1, 2)",
-       "f(x = 1)"].each { |source| expect(described_class.right_operand?(operand(source))).to be(true), source }
+    it "counts a send of a writer name" do
+      expect(answers("send_edge")).to eq([declared])
+      expect(seen("send_edge")).to eq(["2"])
     end
 
-    it "is false for a call that is not written as a write, and for a write on anything but a stable root" do
-      ["o = 0; f(o.reset)", "o = 0; o.r.size > 1", "f.r = 2", "o = 0; f { o.r = 2 }"].each do |source|
-        expect(described_class.right_operand?(operand(source))).to be(false), source
-      end
+    it "keeps the fact past a write through another root, and past a guard that follows the write" do
+      expect(answers("other_edge")).to eq(["String"])
+      expect(seen("other_edge")).to eq(['"a"'])
+      expect(answers("earlier_edge")).to eq(["String"])
+      expect(seen("earlier_edge")).to eq(['"b"'])
+    end
+
+    # Stale as the statement form is (#2915): a block body is not looked into.
+    it "does not look into a block" do
+      expect(answers("block_edge")).to eq(["String"])
+      expect(seen("block_edge")).to eq(["2"])
     end
   end
 
-  describe ".drops_chain_fact?" do
+  describe ".after" do
     def operand(source) = Prism.parse(source).value.statements.body.last
 
+    let(:string) { Rigor::Type::Combinator.nominal_of("String") }
     let(:narrowed) do
-      string = Rigor::Type::Combinator.nominal_of("String")
       Rigor::Scope.empty.with_local(:o, Rigor::Type::Combinator.untyped)
                   .with_local(:other, Rigor::Type::Combinator.untyped)
                   .with_method_chain_narrowing(:local, :o, :r, string)
+                  .with_method_chain_narrowing(:local, :o, :q, string)
     end
 
-    it "is true for a write through a root that holds a fact" do
-      ["o = 0; f(o.r = 1)", "o = 0; f(o&.r = 1)", "o = 0; f(o[0] = 1)", "o = 0; f(o.r += 1)", "o = 0; f(o.r ||= 1)",
-       "o = 0; f(o.r &&= 1)", "o = 0; f((o.r, o.s = 1, 2))", "o = 0; f((o[0], o[1] = 1, 2))",
-       "o = 0; f(o.send(:r=, 1))", "o = 0; f(o.public_send(:[]=, 0, 1))", "o = 0; f(o.__send__(:r=, 1))",
-       "o = 0; f(o.send('r=', 1))", "o = 0; f(o.public_send('r=', 1))", "o = 0; f(o.__send__('r=', 1))",
-       "o = 0; f(c ? [o.r = 1] : 0)"].each do |source|
-        expect(described_class.drops_chain_fact?(operand(source), narrowed)).to be(true), source
+    def facts(scope) = scope.method_chain_narrowings.keys.map(&:method_name)
+
+    it "drops the fact of the attribute written through the root, and keeps its sibling's" do
+      ["o = 0; f(o.r = 1)", "o = 0; f(o&.r = 1)", "o = 0; f(o.r += 1)", "o = 0; f(o.r ||= 1)", "o = 0; f(o.r &&= 1)",
+       "o = 0; f((o.r, o.s = 1, 2))", "o = 0; f(o.send(:r=, 1))", "o = 0; f(o.public_send('r=', 1))",
+       "o = 0; f(o.__send__(:r=, 1))", "o = 0; f(c ? [o.r = 1] : 0)"].each do |source|
+        expect(facts(described_class.after(operand(source), narrowed))).to eq([:q]), source
       end
     end
 
-    it "is false for a call that is not written as a write" do
-      ["o = 0; f(o.reset)", "o = 0; f(o.r)", "o = 0; f(o.push(1))", "o = 0; f(o.send(:r))", "o = 0; f(o.send(:==, 1))",
-       "o = 0; f(o.send(name, 1))", "o = 0; f(o.send(\"r\#{x}=\", 1))", "o = 0; f(o.send)", "o = 0; f(o.tap(:r=))",
-       "o = 0; f(o, 1)"].each do |source|
-        expect(described_class.drops_chain_fact?(operand(source), narrowed)).to be(false), source
+    it "returns the scope itself where nothing writes an attribute that holds a fact" do
+      ["o = 0; f(o.reset)", "o = 0; f(o.r)", "o = 0; f(o.s = 1)", "o = 0; f(o[0] = 1)", "o = 0; f(o.send(:r))",
+       "o = 0; f(o.send(:==, 1))", "o = 0; f(o.send(:[]=, 0, 1))", "o = 0; f(o.send(name, 1))", "o = 0; f(o.send)",
+       "o = 0; f(o.send(\"r\#{x}=\", 1))", "o = 0; f(o.tap(:r=))", "other = 0; f(other.r = 1)", "f(g.r = 1)",
+       "o = 0; f([1].each { o.r = 2 })", "o = 0; f(-> { o.r = 2 })", "o = 0; f(defined?(o.r = 2))"].each do |source|
+        expect(described_class.after(operand(source), narrowed)).to equal(narrowed), source
       end
     end
 
-    it "is false for a write through a root that holds no fact" do
-      ["other = 0; f(other.r = 1)", "other = 0; f(other.r += 1)", "other = 0; f((other.r, other.s = 1, 2))",
-       "other = 0; f(other.send(:r=, 1))", "f(g.r = 1)"].each do |source|
-        expect(described_class.drops_chain_fact?(operand(source), narrowed)).to be(false), source
+    it "returns a scope that holds no chain fact as it is" do
+      empty = Rigor::Scope.empty
+      expect(described_class.after(operand("o = 0; f(o.r = 1)"), empty)).to equal(empty)
+    end
+  end
+
+  describe ".edges" do
+    def operand(source) = Prism.parse(source).value.statements.body.last
+
+    let(:narrowed) do
+      Rigor::Scope.empty.with_local(:o, Rigor::Type::Combinator.untyped)
+                  .with_method_chain_narrowing(:local, :o, :r, Rigor::Type::Combinator.nominal_of("String"))
+    end
+
+    it "drops the fact from both edges for a write in the last operand of the chain" do
+      ["o = 0; a && (o.r = 1)", "o = 0; a || f(o.r = 1)", "o = 0; a && (b || (o.r = 1))"].each do |source|
+        edges = described_class.edges(operand(source), [narrowed, narrowed])
+        expect(edges.map { |scope| scope.method_chain_narrowings.size }).to eq([0, 0]), source
       end
     end
 
-    it "is false in a scope that holds no chain fact" do
-      expect(described_class.drops_chain_fact?(operand("o = 0; f(o.r = 1)"), Rigor::Scope.empty)).to be(false)
-    end
-
-    it "does not look into a block, a lambda, a def or `defined?`" do
-      ["o = 0; f([1].each { o.r = 2 })", "o = 0; f(-> { o.r = 2 })", "o = 0; f(defined?(o.r = 2))"].each do |source|
-        expect(described_class.drops_chain_fact?(operand(source), narrowed)).to be(false), source
+    it "returns the edges themselves for a write anywhere else, and for a condition that is not an `&&` / `||`" do
+      scopes = [narrowed, narrowed]
+      ["o = 0; (o.r = 1) && a", "o = 0; a && (o.r = 1) && b", "o = 0; (o.r = 1)",
+       "o = 0; a && o.reset"].each do |source|
+        expect(described_class.edges(operand(source), scopes)).to equal(scopes), source
       end
-    end
-
-    it "answers for an effect OperandEffects counts whatever the scope holds" do
-      expect(described_class.any?(operand("f(x = 1)"), Rigor::Scope.empty)).to be(true)
-      expect(described_class.any?(operand("f(1)"), narrowed)).to be(false)
     end
   end
 end

@@ -3,7 +3,6 @@
 require "prism"
 
 require_relative "../source/node_children"
-require_relative "../type"
 require_relative "indexed_narrowing"
 require_relative "method_dispatcher"
 require_relative "operand_effects"
@@ -37,8 +36,9 @@ module Rigor
     # A fact that admits the value written stays ({.admits?}): after `return unless o.key.is_a?(Integer)`,
     # `f(o.key = 7)` leaves `o.key` an `Integer`. Nothing proves the reader answers what the writer was given, so
     # the fact is not narrowed to `7`; keeping it is the answer the engine gave before, and dropping it reported
-    # `o.key.bit_length` on the declared `Numeric`. A value the fact does not admit, a value with a gradual part and
-    # a target's value drop it.
+    # `o.key.bit_length` on the declared `Numeric`. An untyped value is admitted as it is at any other boundary
+    # (`f(o.key = params[:k])`), which again is the answer before. A value the fact does not admit and a target's
+    # value drop it.
     #
     # {.edges} does the same for the two edges of a condition. `Narrowing.predicate_scopes` narrows them afresh from
     # the whole condition, which put the fact a left operand narrows back past a write in the right one:
@@ -119,14 +119,12 @@ module Rigor
       end
       private_class_method :without_fact
 
-      # Whether every value `node` may write is one `fact` already describes. A value with a gradual part may be
-      # anything, and one the scope cannot type proves nothing.
+      # Whether `fact` admits the value `node` writes, by the gradual rule: an untyped value passes, as it passes
+      # any other boundary, so the fact stays as it did before this module. A value the scope cannot type proves
+      # nothing.
       def admits?(fact, node, scope)
         type = written_type(node, fact, scope)
-        return false if type.nil? || type.is_a?(Type::Dynamic)
-        return false if type.is_a?(Type::Union) && type.members.any?(Type::Dynamic)
-
-        fact.accepts(type).yes?
+        !type.nil? && fact.accepts(type).yes?
       rescue StandardError
         false
       end

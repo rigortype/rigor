@@ -308,8 +308,10 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       end
     end
 
+    # An untyped value (`xs[0]` of an `Array[untyped]`, as `params[:k]` is) is admitted as at any other boundary.
     it "keeps the fact of the attribute written, and reports nothing, where the fact admits the value" do
-      ["f(pair.key = Sym.new)", "f(pair.send(:key=, Sym.new))", "f(pair.key ||= Sym.new)"].each do |line|
+      ["f(pair.key = Sym.new)", "f(pair.send(:key=, Sym.new))", "f(pair.key ||= Sym.new)",
+       "f(pair.key = xs[0])", "f(pair.send(:key=, xs[0]))", "f(pair.key ||= xs[0])"].each do |line|
         expect(reported(line)).to eq(["dump_type: Sym"]), line
       end
     end
@@ -405,9 +407,15 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
         expect(facts(described_class.after(sent, typed.call(type)))).to eq(%i[r q])
       end
       integer = Rigor::Type::Combinator.nominal_of("Integer")
-      [integer, Rigor::Type::Combinator.untyped, Rigor::Type::Combinator.union(string, integer),
-       Rigor::Type::Combinator.union(string, Rigor::Type::Combinator.untyped)].each do |type|
+      [integer, Rigor::Type::Combinator.union(string, integer)].each do |type|
         expect(facts(described_class.after(source, typed.call(type)))).to eq([:q]), type.describe
+      end
+    end
+
+    it "keeps the fact where the value written is untyped" do
+      scope = narrowed.with_local(:v, Rigor::Type::Combinator.untyped)
+      ["o = 0; v = 0; f(o.r = v)", "o = 0; v = 0; f(o.send(:r=, v))", "o = 0; v = 0; f(o.r ||= v)"].each do |source|
+        expect(described_class.after(operand(source), scope)).to equal(scope), source
       end
     end
 

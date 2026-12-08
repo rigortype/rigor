@@ -205,6 +205,12 @@ RSpec.describe Rigor::Environment::InlineRbsDrops do
         expect(rows.first[2][:losses]).to eq(["prepend Kernel in Box"])
       end
 
+      it "reports a mixin of the same kind that the environment declares under a different name" do
+        rows = derive(env_with(["sig/box.rbs", "class Box\n  include Enumerable\nend\n"]),
+                      ["virtual:rbs-inline:/app/lib/box.rb", "class Box\n  include Comparable\nend\n"])
+        expect(rows.first[2][:losses]).to eq(["include Comparable in Box"])
+      end
+
       it "resolves a relative mixin name against the absolute one the environment declares" do
         sig = "module N\n  module Colors\n  end\n  class Box\n    include ::N::Colors\n  end\nend\n"
         inline = ["virtual:rbs-inline:/app/lib/n.rb", "module N\n  class Box\n    include Colors\n  end\nend\n"]

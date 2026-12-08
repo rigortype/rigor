@@ -632,6 +632,16 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         "an index read twice under an && predicate" =>
           ["def m(c)\n  m = Src.new.map\n  w = (c && m[:a]) ? m[:a] : \"d\"\n  t = w ? w.size : nil\n  t + 1\nend\n",
            []],
+        "an index read twice, parenthesised in the arm" =>
+          ["def m(c)\n  m = Src.new.map\n  w = m[:a] ? (m[:a]) : \"d\"\n  t = w ? w.size : nil\n  t + 1\nend\n", []],
+        # True on a miss: the falsey edge, where the arm re-reads the index, is where a miss lands.
+        "an index re-read on the falsey edge" =>
+          ["def m(c)\n  m = Src.new.map\n  w = m[:a] ? \"d\" : m[:a]\n  t = w ? w.size : nil\n  t + 1\nend\n",
+           ["call.possible-nil-receiver"]],
+        # True on a miss: an `||` predicate's truthy edge proves neither operand.
+        "an index re-read under an || predicate" =>
+          ["def m(c)\n  m = Src.new.map\n  w = (m[:a] || c) ? m[:a] : \"d\"\n  t = w ? w.size : nil\n  t + 1\nend\n",
+           ["call.possible-nil-receiver"]],
         # True on a miss: the arm reads another key than the predicate proves.
         "an index arm another key than the predicate's" =>
           ["def m(c)\n  m = Src.new.map\n  w = m[:a] ? m[:b] : \"d\"\n  t = w ? w.size : nil\n  t + 1\nend\n",

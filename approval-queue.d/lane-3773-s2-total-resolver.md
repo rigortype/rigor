@@ -67,19 +67,40 @@ items. Each is recorded here because it reads the amendment more narrowly or mor
   columns) "suppresses findings": at a typing reader the loss added findings, false ones, and the ruling was made
   without a measurement of that direction. A computed value whose miss is `nil` (a slot read back, `dup`,
   `itself`, a block's value) keeps the elision it had before S2, so its typing cells read `L` again until S8.
+- **D11, the scope an arm is read under.** The scope after the conditional, or the edge each arm runs on. Review
+  round 2 of #3817 showed that the first keeps a dead `nil` arm: the falsey edge keeps the carrier's mark, so in
+  `w = v ? v : "d"` the arm `v`, read after the join, answered `COPIED`, `w` was marked, and a later redundant test
+  (`t = w ? w.size : nil; t + 1`) reported `call.possible-nil-receiver` on a correct program the base left silent.
+  Eleven spellings reported (a ternary, `if`/`else`, `unless`/`else`, `elsif`, `(v = e) ? v : d`,
+  `(m = h[k]) ? m : d`, `m[k] ? m[k] : d` and its `if`/`else` form, `!v ? d : v`, `(v && c) ? v : d`, a sequence
+  arm), plus a true `nil?` fold over such a copy becoming a false report one line down. Each arm is now read under
+  its edge (`Narrowing.predicate_scopes`), where the truthy edge has dropped the mark of a carrier the predicate
+  proves non-nil; a call's mark is recorded on its node, so an arm that re-reads, by source, a call the predicate
+  proves truthy on that edge (`m[k] ? m[k] : d`, `!m[k] ? d : m[k]`, `(c && m[k]) ? m[k] : d`) holds no doubt.
+  The statement form of the same program (`if v then w = v else w = "d" end`) already wrote under the narrowed
+  scope and was silent on both engines.
 
 ## Decision
 
-D2 to D9 as the plan wrote them, and D10 as review round 1 measured it: L2 for `if`, `unless` and a ternary only; rule O1 for a write read as a part of a
+D2 to D9 as the plan wrote them, D10 as review round 1 measured it, and D11 as review round 2 measured it: L2 for `if`, `unless` and a ternary only; rule O1 for a write read as a part of a
 derived form; arm K failing closed; no sixth launder row; L1 counting an RBS method only when it is not private;
-a per-slot cause for a literal destructure; a typing reader declining only on a precise or copied cause. Each
+a per-slot cause for a literal destructure; a typing reader declining only on a precise or copied cause; an arm read
+under the edge it runs on. Each
 declines a verdict where the text is unclear, except D4 and D7, which drop a doubt only with the proof the row
 states, and D10, which keeps the type's verdict where declining would itself be a verdict. The coordinator accepted
 the 18 matrix cells in the two rule columns that go from proof to over-declined until S8, the three lost reports of
 D6 and the seven fixture folds beside them, as the recall cost of failing closed. The 29 typing cells the plan also
 moved from proof to over-declined (25 in the four consulting columns, four in `case`/`when`) are proof again under
 D10, and 319 typing cells of 32 computed rows read `L` again, as at S1, pinned against S8; the five copy rows keep
-their typing `h`.
+their typing `h`. D11 reads each arm under its edge; the copy rows are unchanged by it.
+
+Known limits, each a form the resolver still derives, so it keeps the base's copy false positive rather than gaining
+the fix, and none a regression: a `begin` with a `rescue` clause, a `begin` with an `ensure` clause (whose value is
+never the result, so it is a pure copy), the `rescue` modifier, `case`/`when`, `case`/`in`, `||=` over a copy, and a
+copy carried round a loop. A copy guarded by a predicate the narrowing does not analyse (a call the predicate proves
+truthy under another spelling than the arm's, a predicate behind a method of the user's) keeps `COPIED`, which
+declines the elision as a carrier does. A call re-read by source is taken as the value the predicate proved, so a
+call whose second answer differs (`xs.shift ? xs.shift : d`) keeps the type's verdict, as before S2.
 
 ## To undo
 
@@ -92,3 +113,6 @@ their typing `h`.
 - D9: `OptimisticOrigin.destructuring_cause`; S6's binder takes over the per-slot cause.
 - D10: `OptimisticOrigin.typing_cause` and its five callers; S8's miss agreement lets a typing reader decline on a
   derived value whose miss answer it knows, and S3's single gate takes the reader's kind.
+- D11: `OptimisticOrigin.resolve_conditional` reading every arm under the conditional's scope, and
+  `OptimisticOrigin.edge_reread?`; the "a copy its own carrier guards (no false positive)" group in
+  `spec/integration/optimistic_doubt_matrix_spec.rb` pins the false positives that brings back.

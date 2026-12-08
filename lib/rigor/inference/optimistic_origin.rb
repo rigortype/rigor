@@ -268,11 +268,12 @@ module Rigor
 
       # Whether `arm` re-reads a call the predicate proves truthy on the edge `arm` runs on (`m[k] ? m[k] : d`,
       # `!m[k] ? d : m[k]`, `m[k] && c ? m[k] : d`). A local or instance variable is the edge scope's to drop; a
-      # call's mark is recorded on its node, so the same reading, binding nothing, is matched by its source.
+      # call's mark is recorded on its node, so the same reading is matched by its source. A call whose second answer
+      # differs from its first (`xs.shift ? xs.shift : d`) keeps the type's verdict there, as it did before slice S2.
       def edge_reread?(arm, predicate, truthy)
         arm = single_statement(arm.is_a?(Prism::ElseNode) ? arm.statements : arm)
         arm = single_statement(arm.body) while arm.is_a?(Prism::ParenthesesNode)
-        return false unless arm.is_a?(Prism::CallNode) && !binds?(arm)
+        return false unless arm.is_a?(Prism::CallNode)
 
         proven_truthy(predicate, truthy).any? { it.slice == arm.slice }
       end

@@ -161,8 +161,11 @@ and a value derived from it stands for its type or whatever it evaluates to on a
    while the miss answer is unknown: it declines only where the value may be the carrier itself, a read or a copy
    through control flow, and on a value computed from a carrier it keeps the type's verdict. Declining there is a
    verdict too, the other arm typed into the program, and the review of PR #3817 measured it as 22 false
-   `call.possible-nil-receiver` reports on correct programs that the unamended engine did not make. A reader that
-   reports declines on every doubt, since withholding a report costs only recall.
+   `call.possible-nil-receiver` reports on correct programs that the unamended engine did not make. A copy's arm is
+   read under the edge it runs on, so a copy its own carrier guards (`w = v ? v : "d"`) is no copy: read after the
+   join, where the falsey edge keeps the mark, it kept a dead `nil` arm alive in eleven spellings the review's
+   second round measured. A reader that reports declines on every doubt, since withholding a report costs only
+   recall.
 3. *Bindings.* A write binds the right-hand side's doubt through one binder with a required keyword. A narrowing
    is not a write: it keeps the mark unless the binding's miss answer is known and fails the same narrowing.
 4. *Stores.* The inferred-return memo entry carries the doubt and replays it onto the call node, and a callee
@@ -206,3 +209,10 @@ through a derived value", which the unamended resolver does not deliver for a de
 mark, because the two need opposite rules at a narrowing. Doubt does not cross a declared return
 ([ADR-131](131-declarations-are-contracts.md)), `rigor sig-gen` output included, and default-propagated doubt
 takes a cause of its own that `rigor sig-gen` does not turn into a `nil`.
+
+**Known limits.** These copies through control flow still take the default arm, so a typing reader keeps the
+unamended engine's verdict on them (no regression, and no fix of its copy false positive): a `begin` with a
+`rescue` or an `ensure` clause, the `rescue` modifier, `case`/`when`, `case`/`in`, `||=` over a copy, and a copy
+carried round a loop. A copy guarded by a predicate the narrowing does not analyse keeps its copied cause and
+declines the elision as a carrier does; a guarding call is recognised in an arm only when the arm re-reads it by
+source.

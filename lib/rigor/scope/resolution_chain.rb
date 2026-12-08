@@ -1066,6 +1066,11 @@ module Rigor
         flavor_bucket(scope.discovery, flavor)[:relevance] ||= {}
       end
 
+      # {ClassMixed.every_name?}'s memo, one table per flavor bucket.
+      def self.class_mixed_every_memo(scope, flavor)
+        flavor_bucket(scope.discovery, flavor)[:class_mixed_every] ||= {}
+      end
+
       # The singleton-side hook verdicts' memo (`Inference::DefinerResolution`'s positional decline, ADR-119 WD3),
       # one table per flavor bucket.
       def self.hook_memo(scope, flavor)

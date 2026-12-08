@@ -185,7 +185,7 @@ module Rigor
         # tables answer it or, for a hook defined from outside the module's body, as its own bucket's `[:singleton,
         # hook]` or object-singleton entry records it. Memoised per entry in the flavor's bucket.
         def every_name?(scope, flavor, owner)
-          memo = (ResolutionChain.send(:flavor_bucket, scope.discovery, flavor)[:class_mixed_every] ||= {})
+          memo = ResolutionChain.class_mixed_every_memo(scope, flavor)
           memo.fetch(owner) { memo[owner] = read_every(scope, owner, scope.discovered_parameter_envelopes[owner]) }
         end
 

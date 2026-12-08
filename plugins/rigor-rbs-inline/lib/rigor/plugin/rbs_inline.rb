@@ -27,6 +27,9 @@ module Rigor
     # run-level warning (ADR-141 WD1), which reaches every output format where a load-time `warn` reached only
     # stderr, and printed even when the built-in reader made the gem unnecessary.
     require "prism"
+    # The built-in reader needs `rbs` with or without the gem, and `rigor plugins` builds the plugin before
+    # anything else has required it.
+    require "rbs"
     begin
       require "rbs/inline"
       RBS_INLINE_AVAILABLE = true

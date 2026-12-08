@@ -167,6 +167,23 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
     end
   end
 
+  # The built-in reader is picked without the gem that used to bring `rbs` in, and `rigor plugins` builds the
+  # plugin before anything else has required it (the Nix package, 2026-12-08).
+  it "builds the plugin where nothing has required rbs and the gem is absent" do
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "rbs"))
+      File.write(File.join(dir, "rbs", "inline.rb"), "raise LoadError, 'cannot load such file -- rbs/inline'\n")
+      lib = File.expand_path("../../../lib", __dir__)
+      # `require "rigor"` loads `rbs` itself; the `plugins` command's own requires do not.
+      script = "require 'rigor/cli'; require 'rigor/cli/plugins_command'; require 'rigor-rbs-inline'; " \
+               "Rigor::Plugin::RbsInline.new(services: nil, config: {}); print 'built'"
+      out, err, status = Open3.capture3(RbConfig.ruby, "-I", dir, "-I", lib, "-I", RBS_INLINE_PLUGIN_LIB, "-e",
+                                        script, stdin_data: "")
+
+      expect([out, err, status.success?]).to eq(["built", "", true])
+    end
+  end
+
   # ADR-141 WD5 — where the gem is installed but the unset `reader:` chose the built-in reader, the run totals the
   # gem-only grammar it dropped in one line, beside each file's own notice.
   describe "the run's gem-only grammar line" do

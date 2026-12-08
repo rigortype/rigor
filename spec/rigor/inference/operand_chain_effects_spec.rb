@@ -410,8 +410,8 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
 
     it "returns the edges themselves for a write anywhere else, and for a condition that is not an `&&` / `||`" do
       scopes = [narrowed, narrowed]
-      ["o = 0; (o.r = 1) && a", "o = 0; a && (o.r = 1) && b", "o = 0; (o.r = 1)",
-       "o = 0; a && o.reset"].each do |source|
+      ["o = 0; (o.r = 1) && a", "o = 0; a && (o.r = 1) && b", "o = 0; a || (o.r = 1) && b",
+       "o = 0; a && ((o.r = 1) && b)", "o = 0; (o.r = 1)", "o = 0; a && o.reset"].each do |source|
         expect(described_class.edges(operand(source), scopes)).to equal(scopes), source
       end
     end

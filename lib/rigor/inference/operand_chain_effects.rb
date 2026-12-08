@@ -51,8 +51,7 @@ module Rigor
         Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode,
         Prism::SingletonClassNode, Prism::DefinedNode
       ].freeze
-      OPERATOR_SELECTORS = Set["==", "!=", "<=", ">=", "===", "[]="].freeze
-      private_constant :WRITER_NODES, :SEND_NAMES, :SKIPPED_NODES, :OPERATOR_SELECTORS
+      private_constant :WRITER_NODES, :SEND_NAMES, :SKIPPED_NODES
 
       module_function
 
@@ -68,13 +67,28 @@ module Rigor
       def edges(node, scopes)
         return scopes unless node.is_a?(Prism::AndNode) || node.is_a?(Prism::OrNode)
 
-        last = node.right
-        last = last.right while last.is_a?(Prism::AndNode) || last.is_a?(Prism::OrNode)
+        last = last_operand(node.right)
         truthy, falsey = scopes
         after_truthy = after(last, truthy)
         after_falsey = after(last, falsey)
         after_truthy.equal?(truthy) && after_falsey.equal?(falsey) ? scopes : [after_truthy, after_falsey]
       end
+
+      # The operand of the `&&` / `||` chain `node` that runs last, through a `(…)` that holds one expression.
+      def last_operand(node)
+        loop do
+          case node
+          when Prism::AndNode, Prism::OrNode then node = node.right
+          when Prism::ParenthesesNode
+            body = node.body
+            return node unless body.is_a?(Prism::StatementsNode) && body.body.size == 1
+
+            node = body.body.first
+          else return node
+          end
+        end
+      end
+      private_class_method :last_operand
 
       def drop(node, scope)
         klass = node.class
@@ -109,10 +123,11 @@ module Rigor
       end
       private_class_method :sent_writer
 
-      # `:r` for the writer name `r=`; nil for a name that is not a writer's (`==`, `[]=`, `r`).
+      # `:r` for the writer name `r=`; nil for a name with no `=` at its end. An operator that ends in one (`==`,
+      # `[]=`) answers a name no chain fact is recorded under.
       def reader_name(name)
         text = name.to_s
-        text.end_with?("=") && !OPERATOR_SELECTORS.include?(text) ? text.delete_suffix("=").to_sym : nil
+        text.end_with?("=") ? text.delete_suffix("=").to_sym : nil
       end
       private_class_method :reader_name
     end

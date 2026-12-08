@@ -127,20 +127,10 @@ module InlineReaderDifferential
         ["AfterHelpers", "def", "plain", "() -> Integer", "public", []]
       ]
     },
-    "parameter_shapes.rb" => {
-      # #3796: the gem drops a required parameter after an optional or a splat one.
-      class: :gem_defect,
-      expected: [
-        ["", "class", "Shapes", "", "public", []],
-        ["Shapes", "def", "post_required", "(Integer x, ?untyped y, untyped z) -> untyped", "public",
-         ["rigor:v1:inferred-return"]],
-        ["Shapes", "def", "splat_then_required", "(*String rest, untyped last) -> untyped", "public",
-         ["rigor:v1:inferred-return"]],
-        ["Shapes", "def", "keywords", "(key: Symbol, ?opt: Integer, **String others) -> untyped", "public",
-         ["rigor:v1:inferred-return"]],
-        ["Shapes", "def", "block", "() { (Integer) -> void } -> void", "public", []]
-      ]
-    },
+    # #3796: upstream drops a required parameter after an optional or a splat one. The plugin's
+    # `SynthesizedParameters` completes it on the gem path, so both readers declare the same facts; removing that
+    # repair makes this row a `gem_defect` again and fails it.
+    "parameter_shapes.rb" => { class: :equal },
     "nested_names.rb" => { class: :equal },
     "provenance.rb" => { class: :equal },
     "rdoc_directives.rb" => { class: :equal, no_notices: true },

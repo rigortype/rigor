@@ -95,6 +95,8 @@ module Rigor
             # ADR-112 WD1–WD2 (issue #1073) — `# @extrbs` lines attach to their member as the `%a{rigor:v1:…}`
             # annotations they mean, after the #998 repair so they see the method types it restored.
             extrbs_notices = ExtrbsComments.apply!(decls, result)
+            # #3796 — after the `@extrbs` pass, before the writer reads each member's overloads.
+            SynthesizedParameters.apply!(decls)
             rendered = mark_inferred_returns(render_with_defaulted_marker(uses, decls, rbs_decls))
             rendered = reattach_declaration_annotations(rendered)
             return nil if rendered.nil? || rendered.strip.empty?

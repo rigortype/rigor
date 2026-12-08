@@ -6,6 +6,7 @@ require "rigor/inline_rbs_reader"
 require_relative "rbs_inline/same_line_annotations"
 require_relative "rbs_inline/extrbs_comments"
 require_relative "rbs_inline/readers/stray_comment_bytes"
+require_relative "rbs_inline/readers/synthesized_parameters"
 require_relative "rbs_inline/readers/gem_reader"
 require_relative "rbs_inline/readers/builtin_reader"
 

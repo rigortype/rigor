@@ -55,12 +55,28 @@ module InlineReaderDiff
 
     module_function
 
-    # `skeleton:` folds the parameter list of an inferred-signature member away.
+    # `skeleton:` folds the parameter list of an inferred-signature member away. Each `use` clause is a fact
+    # (`["", "use", "Ledger::Entry as E", …]`) beside a declaration, since it decides what the names in it mean; a
+    # file that renders imports and nothing else declares nothing.
     def facts(text, skeleton: true)
       return [] if text.nil? || text.empty?
 
-      _, _, declarations = RBS::Parser.parse_signature(RBS::Buffer.new(name: "(differential)", content: text))
-      [].tap { |out| declarations.each { |decl| declaration_facts(decl, "", skeleton, out) } }.sort
+      _, directives, declarations = RBS::Parser.parse_signature(RBS::Buffer.new(name: "(differential)", content: text))
+      out = []
+      declarations.each { |decl| declaration_facts(decl, "", skeleton, out) }
+      out.concat(use_facts(directives)) unless out.empty?
+      out.sort
+    end
+
+    def use_facts(directives)
+      directives.grep(RBS::AST::Directives::Use).flat_map(&:clauses).map do |clause|
+        spelling = if clause.is_a?(RBS::AST::Directives::Use::WildcardClause)
+                     "#{clause.namespace}*"
+                   else
+                     [clause.type_name, clause.new_name].compact.join(" as ")
+                   end
+        ["", "use", spelling, "", "public", []]
+      end
     end
 
     def declaration_facts(decl, owner, skeleton, out)

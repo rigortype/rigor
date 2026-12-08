@@ -149,7 +149,20 @@ module InlineReaderDifferential
     "magic_comment_required.rb" => { class: :absent, require_magic_comment: true, control: :no_requirement },
     "magic_comment_enabled.rb" => { class: :equal, require_magic_comment: true },
     "gem_only_inherits.rb" => { class: :builtin_notice, notice: /uses `@rbs inherits` \(line 2\)/ },
-    "gem_only_use.rb" => { class: :builtin_notice, notice: /uses `@rbs use` \(line 3\)/ },
+    "rbs_use.rb" => { class: :equal, no_notices: true },
+    "rbs_use_stand_down.rb" => {
+      class: :builtin_notice, notice: /uses `@rbs inherits` \(line 6\)/,
+      expected: [
+        ["", "use", "Ledger::Entry", "", "public", []],
+        ["", "module", "Shelf", "", "public", []],
+        ["Shelf", "class", "Shelf::Names", "< Array[Entry]", "public", []],
+        ["Shelf", "class", "Shelf::Row", "< Data", "public", []],
+        ["Shelf::Row", "attr_reader", "entry", "Entry", "public", []],
+        ["Shelf::Row", "def.self", "new", "(Entry entry) -> instance | (entry: Entry) -> instance", "public", []],
+        ["Shelf::Row", "def.self", "members", "() -> [ :entry ]", "public", []],
+        ["Shelf::Row", "def", "members", "() -> [ :entry ]", "public", []]
+      ]
+    },
     "stand_down_skeleton.rb" => {
       # A stood-down file declares its classes and modules, and its `Data.define` classes, but not `total`, the class
       # alias, `Ranked`'s self-type or `LIMIT`. The generic `Box` and `Keyed` carry their tags' type parameters (which

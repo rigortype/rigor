@@ -168,7 +168,7 @@ Rigor reports the form a reader drops as
 `plugin.rbs-inline.source-rbs-annotation-not-honoured` rather than dropping it
 in silence. Constructs the gem supports and the built-in parser does not —
 `@rbs generic T`, `@rbs!` embedded RBS blocks, `@rbs inherits`,
-`@rbs use`, `@rbs override`, an `# @rbs %a{…}` on its own line — are dropped with that
+`@rbs override`, an `# @rbs %a{…}` on its own line — are dropped with that
 notice by the default reader (the list is under [`reader`](#configuration));
 set `reader: rbs-inline` to read them with the gem. When the gem is installed
 and `reader:` is unset, a run that dropped any of them also reports one
@@ -370,8 +370,8 @@ plugins:
   - Grammar only the gem reads: `@rbs override`, `# @rbs module-self Foo` without the colon
     (the colon spelling `module-self: Foo` is read), an `# @rbs %a{…}` on its own line, a `#: T -- note`, and
     an `# @rbs @ivar: T` outside the class body.
-  - A file that uses `@rbs generic`, `@rbs!`, `@rbs inherits` or `@rbs use` has its method, attribute and
-    constant annotations dropped, because a type parameter, declaration, superclass or imported name left out
+  - A file that uses `@rbs generic`, `@rbs!` or `@rbs inherits` has its method, attribute and
+    constant annotations dropped, because a type parameter, declaration or superclass left out
     would break or misstate the whole class. Its modules and classes are still declared, without members, so
     that an annotation in another file that names one of them resolves: a class with an `@rbs generic` tag
     with the tag's type parameters (`class Box[T]`), a class whose superclass an `@rbs inherits` tag above it
@@ -384,6 +384,18 @@ plugins:
     that `sig/` declares generic (`class Foo[T]`) is declared without type parameters, and the build of
     that class and of every class naming `Foo[…]` fails
     ([#3812](https://github.com/rigortype/rigor/issues/3812)).
+  - `# @rbs use Ledger::Entry` is read where the gem finds it, and the file's names resolve through it; a
+    stood-down file keeps its imports. A tag whose clauses are not `Name`, `Name as Alias` or `Namespace::*`,
+    comma-separated, declares nothing for its file, with a notice, since
+    which names it imports is unknown. Some such tags the gem does read: clauses with no comma between them (`Ledger::Entry Ledger::Line`, or a continuation line without one), a trailing `,`, `.` or `?`, `, -- note`, a space inside a name. Write
+    them in the form above, or set `reader: rbs-inline`; what follows the last clause after a space (`-- note`, `# remark`) is ignored, as the gem ignores
+    it. As on the gem path, an import of a name nothing declares fails the build of the class whose annotation
+    writes it, like a misspelled type.
+  - New with this reading, and the same under either reader: `rigor sig-gen` writes an imported name, in a type
+    and in a `rigor:v1:` payload, as the absolute name it resolves to (`::Ledger::Entry`), since `sig/` has no
+    import of its own. Where it cannot resolve one, it writes nothing for the member and reports
+    `sig.skipped.inline-import-unresolved`: under a wildcard (`# @rbs use Ledger::*`) in a run over only some
+    of the project's files, which may not see what the wildcard imports, and in a payload that quotes a literal.
   - Beside a trailing `#: T` on an endless `def`, which it does not read (below), an `@extrbs` line for the
     return is read as standing beside a neighbour: a refinement is attached, and no return is declared.
   - Inside `class << self`, a `def` and an `attr_*` are declared on the class; an `include`, a constant, a

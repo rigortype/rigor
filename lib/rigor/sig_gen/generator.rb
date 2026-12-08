@@ -1653,13 +1653,25 @@ module Rigor
       # ADR-112 WD4 — the inline declarations of every analysed file, read once per run. See
       # {InlineDeclarations} for why the synthesized text rather than the environment.
       def inline_declarations
-        @inline_declarations ||= InlineDeclarations.build(@environment)
+        @inline_declarations ||= InlineDeclarations.build(@environment, whole_project: whole_project_environment?)
+      end
+
+      # The environment this run built reads exactly the project's files, every file of the configured paths and no
+      # other, so it holds each inline declaration a wildcard `use` can import. Not when the run reads a file outside
+      # them (its neighbours there are unread), which includes every file when the configured paths name none (the
+      # project lives where `paths:` does not look), nor for a prebuilt environment.
+      def whole_project_environment?
+        return false if @prebuilt_environment
+
+        configured = resolve_paths(Array(@configuration.paths)).to_set { |path| File.expand_path(path) }
+        (@resolved_paths || []).to_set { |path| File.expand_path(path) } == configured
       end
 
       # Why an inline-declared member is skipped, or nil: the inline reader dropped what the author wrote on it
       # (ADR-141 WD3), or the project keeps every inline-declared member out of `sig/` (ADR-112 WD4).
       def inline_skip_reason(path, class_name, method_name, kind)
         return :inline_not_read if inline_declarations.not_read?(path, class_name, method_name, kind)
+        return :inline_import_unresolved if inline_declarations.import_unresolved?(path, class_name, method_name, kind)
 
         :inline_declared if skip_inline_declared? && inline_declarations.lookup(path, class_name, method_name, kind)
       end

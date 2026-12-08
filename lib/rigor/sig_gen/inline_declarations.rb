@@ -4,6 +4,7 @@ require "rbs"
 
 require_relative "../configuration"
 require_relative "../rbs_extended"
+require_relative "inline_imports"
 
 module Rigor
   module SigGen
@@ -32,8 +33,13 @@ module Rigor
       # - `attr_line` — for an attribute, the member in RBS's own `attr_*` spelling (`attr_reader name: String`),
       #   which is what replaces an `attr_*` declaration in `sig/` under `--overwrite`; nil for a `def`.
       # - `not_read` — the reader dropped an annotation the author wrote on it (`rigor:v1:annotation-not-read`).
+      # - `import_unresolved` — the file's `use` directives may import a name the member writes, and which name is
+      #   not known here ({InlineImports}), so the declaration cannot be copied into `sig/` with its meaning.
+      #
+      # `method_types`, `annotations` and `attr_line` spell each name a `use` directive of the file imports as the
+      # absolute name it resolves to ({InlineImports}), since `sig/` has no import of its own.
       Member = Data.define(:method_types, :annotations, :return_inferred, :signature_inferred, :attr_line,
-                           :not_read) do
+                           :not_read, :import_unresolved) do
         def declared?
           !signature_inferred
         end
@@ -64,27 +70,38 @@ module Rigor
 
       # Fail-soft: an environment with no loader, or a loader this index cannot read, declares nothing inline,
       # which is the answer for a project without the plugin.
-      def self.build(environment)
+      # @param whole_project — the run reads every file of the project, so the environment holds every declaration a
+      #   wildcard import (`use Ledger::*`) can bring in ({InlineImports}).
+      def self.build(environment, whole_project: false)
         loader = environment&.rbs_loader
-        new(loader.respond_to?(:virtual_rbs) ? loader.virtual_rbs : [])
+        return new([]) unless loader.respond_to?(:virtual_rbs)
+
+        # The built env, which {RbsExtended::PayloadNames} reads for the same purpose: the names a wildcard
+        # import brings in.
+        rbs_env = whole_project ? -> { loader.payload_names_state[:env] } : nil
+        new(loader.virtual_rbs, rbs_env: rbs_env)
       rescue StandardError
         new([])
       end
 
-      def initialize(virtual_rbs)
+      # @param rbs_env — a callable answering the built `RBS::Environment` when it holds every declaration of the
+      #   project, or nil; called only for a file whose `use` directives include a wildcard.
+      def initialize(virtual_rbs, rbs_env: nil)
         @by_path = {}
         @generic_classes = {}
         @not_read_classes = {}
+        @rbs_env = rbs_env
         virtual_rbs.each do |name, content|
           prefix, plugin_id, path = name.to_s.split(":", 3)
           next unless prefix == "virtual" && plugin_id == SYNTHESIZER_ID && path
 
-          decls = parse(content.to_s)
+          directives, decls = parse(content.to_s)
           next if decls.nil?
 
+          imports = InlineImports.new(directives, -> { use_table })
           table = (@by_path[path] ||= {})
           not_read = (@not_read_classes[path] ||= Set.new)
-          each_member(decls, [], not_read) { |class_name, member| record(table, class_name, member) }
+          each_member(decls, [], not_read) { |class_name, member| record(table, class_name, member, imports) }
         end
         @by_path.freeze
         @generic_classes.freeze
@@ -98,6 +115,13 @@ module Rigor
         return true if @not_read_classes[path.to_s]&.include?(class_name)
 
         lookup(path, class_name, method_name, kind)&.not_read || false
+      end
+
+      # ADR-141 (#2542) — whether the member names something a wildcard `use` of its file may import, which this
+      # run cannot resolve ({InlineImports}). sig-gen writes nothing then: the short name would mean another class in
+      # `sig/`.
+      def import_unresolved?(path, class_name, method_name, kind)
+        lookup(path, class_name, method_name, kind)&.import_unresolved || false
       end
 
       # `{ class name => [type parameter names] }` for the classes and modules an inline declaration gives type
@@ -117,10 +141,28 @@ module Rigor
       def parse(content)
         return nil if content.empty? || !content.valid_encoding?
 
-        _buffer, _directives, decls = ::RBS::Parser.parse_signature(content)
-        decls
+        _buffer, directives, decls = ::RBS::Parser.parse_signature(content)
+        [directives, decls]
       rescue ::RBS::BaseError
         nil
+      end
+
+      # The `UseMap::Table` of the names the built env declares, for a wildcard import, or nil when this run's
+      # environment does not hold the whole project ({InlineImports}).
+      def use_table
+        return @use_table if defined?(@use_table)
+
+        env = begin
+          @rbs_env&.call
+        rescue StandardError
+          nil
+        end
+        @use_table = env && ::RBS::Environment::UseMap::Table.new.tap do |table|
+          [env.class_decls, env.class_alias_decls, env.type_alias_decls, env.interface_decls].each do |decls|
+            table.known_types.merge(decls.keys)
+          end
+          table.compute_children
+        end
       end
 
       def each_member(decls, prefix, not_read, &block)
@@ -139,9 +181,9 @@ module Rigor
         annotations.any? { |annotation| annotation.string.to_s.strip == RbsExtended::ANNOTATION_NOT_READ_DIRECTIVE }
       end
 
-      def record(table, class_name, member)
+      def record(table, class_name, member, imports)
         method_entries(member).each do |method_name, kind, method_types|
-          table[[class_name, method_name, kind]] ||= build_member(member, method_types)
+          table[[class_name, method_name, kind]] ||= build_member(member, method_types, imports)
         end
       end
 
@@ -182,22 +224,29 @@ module Rigor
       }.freeze
       private_constant :ATTR_KEYWORDS
 
-      def attr_line(member)
+      def attr_line(member, type)
         keyword = ATTR_KEYWORDS[member.class]
         return nil if keyword.nil?
 
-        "#{keyword} #{'self.' if member.kind == :singleton}#{member.name}: #{member.type}"
+        "#{keyword} #{'self.' if member.kind == :singleton}#{member.name}: #{type}"
       end
 
-      def build_member(member, method_types)
+      def build_member(member, method_types, imports)
         strings = member.annotations.map { |annotation| annotation.string.to_s.strip }
+        authored = strings - MARKERS
+        resolved = imports.resolve do
+          [method_types.map { |method_type| imports.method_type(method_type) },
+           authored.map { |string| imports.annotation(string) },
+           member.respond_to?(:type) ? imports.type(member.type) : nil]
+        end
         Member.new(
-          method_types: method_types.freeze,
-          annotations: (strings - MARKERS).freeze,
+          method_types: (resolved ? resolved[0] : method_types).freeze,
+          annotations: (resolved ? resolved[1] : authored).freeze,
           return_inferred: strings.include?(RbsExtended::INFERRED_RETURN_DIRECTIVE),
           signature_inferred: strings.include?(RbsExtended::INFERRED_SIGNATURE_DIRECTIVE),
-          attr_line: attr_line(member),
-          not_read: strings.include?(RbsExtended::ANNOTATION_NOT_READ_DIRECTIVE)
+          attr_line: attr_line(member, resolved ? resolved[2] : (member.type if member.respond_to?(:type))),
+          not_read: strings.include?(RbsExtended::ANNOTATION_NOT_READ_DIRECTIVE),
+          import_unresolved: resolved.nil?
         )
       end
     end

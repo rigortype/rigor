@@ -94,14 +94,16 @@ The records are `approval-queue.d/feat-adr141-wd7-builtin-default.md`.
 - **WD5 — the info line.** It prints only when `reader:` is unset and the plugin loaded the `rbs-inline` gem (from
   RubyGems or the project's bundle), and the built-in reader dropped grammar only the gem reads: `@rbs override`, the
   space `module-self`, an own-line `# @rbs %a{}`, a `#: … -- note`, an `# @rbs @ivar` outside the class body, or a file
-  stood down for `@rbs generic`, `@rbs!`, `@rbs inherits` or `@rbs use`. It is one `:info` row at the configuration file, counting
+  stood down for `@rbs generic`, `@rbs!`, `@rbs inherits` or `@rbs use` (`@rbs use` is read since the amendment of
+  2026-12-08 below). It is one `:info` row at the configuration file, counting
   each construct and its files, read back from the run's synthesis notices so a cached synthesis counts. A project that
   sets `reader: builtin` has chosen the reader and gets each file's notice without the line, which says so.
 - **WD3 guard 5 — `@rbs use`.** The built-in parser does not read the import (`# @rbs use Ledger::Entry`) and reports
   only a syntax error, so a short name another annotation writes (`#: () -> Entry`) would resolve without it, to
   another class or to none: a wrong fact or a failed class build. A file using `@rbs use` is stood down with guard 5's
   skeleton, as a file using `@rbs!` is. No survey project uses it outside a vendored gem. A guard-5 tag is a tag only
-  when no `:` follows its keyword, so `# @rbs use: Symbol` is the parameter `use`, not the import.
+  when no `:` follows its keyword, so `# @rbs use: Symbol` is the parameter `use`, not the import. (Superseded by the
+  amendment of 2026-12-08 below: the reader reads the tag.)
 - **WD3 guard 5 — what the skeleton declares (review of [#3813](https://github.com/rigortype/rigor/pull/3813)).** A
   class another file names must not fail that file's class build, so the stood-down file now declares every class and
   module it holds. One with an `@rbs generic` tag gets the tag's type parameters (`class Box[T]`), which the reader can
@@ -123,6 +125,47 @@ The records are `approval-queue.d/feat-adr141-wd7-builtin-default.md`.
 - **WD2 — the cache key.** The plugin's cache entry folds in the reader it resolved to. An unset `reader:` writes the
   same configuration whichever reader the build's default selects, so without it a flip of the default, or its revert,
   could serve the other reader's cached text wherever the engine source key does not move.
+
+## Amendment 2026-12-08 — `@rbs use` is read
+
+The maintainer approved reading `@rbs use` on the built-in reader ([#2542](https://github.com/rigortype/rigor/issues/2542)),
+an exception to WD5's rule that grammar only the gem reads is left to `reader: rbs-inline`. The tag only changes how
+names resolve, so standing the file down cost every other annotation in it for nothing the reader could not state. The
+record is `approval-queue.d/feat-2542-rbs-use.md`.
+
+- **What is read.** The tag where the `rbs-inline` gem 0.14.0's `AnnotationParser` finds one: any comment, own-line or
+  trailing, at the head of an annotation paragraph, with the deeper-indented lines below it continuing the clause list.
+  A tag line the gem reads as the continuation of an annotation above it (`#: () -> T` then `# @rbs use Foo`) is no tag
+  there, and still stands the file down here. The clauses are a strict subset of the gem's grammar: `Name`,
+  `Name as Alias` (both of one kind: class, type alias or interface name) and `Namespace::*`, with an optional leading
+  `::`, comma-separated; what follows the last clause after a space and a character no clause holds (` -- note`,
+  `--note`, ` # remark`) is ignored, as the gem's parser stops there. The reader writes them as one `use` directive per tag at the head
+  of the file's RBS, as the gem's writer does, and drops the parser's syntax error on those lines, so the member the tag
+  stands above is read. A tag opts a file in, as the gem's presence test counts it.
+- **A tag it cannot read declares nothing for the file**, with a notice. Which names such a tag imports is unknown, so
+  any short name in the file could bind elsewhere, the stand-down skeleton's included (an `@rbs inherits` type
+  argument, a generic bound, a `Data.define` member's `#:` type): dropping only the tag, or keeping the skeleton, could
+  each state a wrong fact. The gem writes some such tags as a `use` line RBS cannot parse, and the loader then drops
+  the file's whole contribution too; others it reads as a valid `use` (clauses with no comma between them (`Ledger::Entry Ledger::Line`, or a continuation line without one), a trailing `,`, `.` or `?`, `, -- note`, a space inside a name),
+  where this reader declares nothing. That difference is a known limit, not a grammar to widen: the notice names the
+  tag, and RBS's own spelling reads on both readers. The notice is not counted in WD5's info line: it asks for a fix, not the gem.
+- **A stood-down file keeps its imports** at the head of its skeleton, so the short names the skeleton writes resolve
+  as in the source.
+- **Resolution is RBS's.** A later clause importing the same short name wins, an import wins over a constant of the
+  enclosing class, and a single clause naming a type nothing declares fails the build of the class whose annotation
+  writes the name (`NoTypeFoundError`), as a misspelled type does; all three as on the gem path. A wildcard over a
+  namespace nothing declares makes `RBS::Environment#resolve_type_names` raise `KeyError` (`UseMap#build_map` fetches
+  the namespace's children), which took the whole environment down on either reader. The loader drops such a clause
+  from inline sources before resolving: it imports no name, so no resolution changes.
+- **`rigor sig-gen`** copies an inline declaration into `sig/`, where the file's imports do not reach, so it writes
+  each name an import resolves as the absolute name RBS resolves it to (`Entry` under `use Ledger::Entry` is
+  `::Ledger::Entry`), in member types, type-parameter bounds and the class names of a `rigor:v1:` payload alike. A
+  wildcard resolves against the built environment, which holds every inline declaration only in a run over the whole
+  project; in a run over some files, a relative name no clause resolves may still be one the wildcard imports, so
+  the member is skipped as `sig.skipped.inline-import-unresolved` rather than written short. So is a member whose
+  payload quotes a literal, which the rewrite does not tokenize. New for both readers: before, sig-gen copied the
+  short name.
+- **WD6.** A `use` clause is a fact of a file that declares something, and the `@rbs use` row is now `equal`.
 
 ## Relationship to other ADRs
 

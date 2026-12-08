@@ -656,7 +656,8 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
         "a trailing `#:`" => "class A\n  LIMIT = compute #: Integer\nend\n",
         "a trailing `#[` that does not parse" => "class A\n  LIMIT = compute #[\nend\n",
         "`#   @rbs!`, which stands the file down" => "class A\n  #   @rbs! def b: () -> void\n  def a = 1\nend\n",
-        "`# @extrbs`" => "class A\n  # @extrbs return: positive-int\n  def a = 1\nend\n"
+        "`# @extrbs`" => "class A\n  # @extrbs return: positive-int\n  def a = 1\nend\n",
+        "`# @rbs use`" => "# @rbs use Ledger::Entry\nclass A\n  def a = 1\nend\n"
       }.each do |spelling, source|
         it "reads a file whose only annotation is #{spelling}, as it would without the gate" do
           gated = synthesize(source)
@@ -985,6 +986,207 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
 
       expect(text).to include("def visible: () -> Integer")
       expect(text).not_to include("private def visible")
+    end
+  end
+
+  # ADR-141 WD7 amendment (#2542): `@rbs use` is read, and heads the file's RBS as the `use` directive the gem writes.
+  describe "`@rbs use`" do
+    let(:book) { "class Book\n  #: () -> Entry\n  def first = nil\nend\n" }
+
+    def gem_text(source)
+      Dir.mktmpdir("rigor-rbs-inline-gem-") do |dir|
+        path = File.join(dir, "subject.rb")
+        File.binwrite(path, source)
+        text_of(Rigor::Plugin::RbsInline::Synthesizer.new(require_magic_comment: false, reader: :gem).call(path))
+      end
+    end
+
+    {
+      "# @rbs use Ledger::Entry" => "use Ledger::Entry",
+      "# @rbs use Ledger::Entry as E, Ledger::*" => "use Ledger::Entry as E, Ledger::*",
+      "# @rbs use ::Ledger::_Each as _E, Ledger::alias_t as t2" => "use ::Ledger::_Each as _E, Ledger::alias_t as t2",
+      "# @rbs use Ledger::Entry,\n#   Ledger::Line" => "use Ledger::Entry, Ledger::Line",
+      "# @rbs use Ledger::Entry,\n#\n#   Ledger::Line" => "use Ledger::Entry, Ledger::Line",
+      "# @rbs use Ledger::Entry\n  #   Ledger::Line" => "use Ledger::Entry",
+      "# @rbs use Ledger::Entry -- the ledger's" => "use Ledger::Entry",
+      "# @rbs use Ledger::Entry --note" => "use Ledger::Entry",
+      "# @rbs use Ledger::Entry, Ledger::Line # trailing, Ledger::Kind" => "use Ledger::Entry, Ledger::Line",
+      "# @rbs use::Ledger::Entry" => "use ::Ledger::Entry",
+      "\#@rbs use Ledger::Entry" => "use Ledger::Entry",
+      "require \"set\" # @rbs use Ledger::Entry" => "use Ledger::Entry"
+    }.each do |tag, directive|
+      it "writes `#{tag.tr("\n", ' ')}` as `#{directive}` heading the RBS, as the gem does, with no notice" do
+        source = "#{tag}\n#{book}"
+
+        expect(synthesize(source)).to eq("#{directive}\n\nclass Book\n  def first: () -> Entry\nend\n")
+        expect(gem_text(source)).to start_with("#{directive}\n")
+      end
+    end
+
+    it "reads a tag in a method's comment block, and the block's other annotations, with no notice" do
+      outcome = synthesize(<<~RUBY)
+        class Book
+          # @rbs use Ledger::Entry
+          # @rbs index: Integer
+          # @rbs return: Entry
+          def at(index) = nil
+        end
+      RUBY
+
+      expect(outcome).to eq("use Ledger::Entry\n\nclass Book\n  def at: (Integer index) -> Entry\nend\n")
+    end
+
+    it "keeps a parameter named `use` a parameter, beside a tag" do
+      outcome = synthesize(<<~RUBY)
+        # @rbs use Ledger::Entry
+        class Book
+          # @rbs use: Symbol
+          # @rbs return: Entry
+          def find(use) = nil
+        end
+      RUBY
+
+      expect(outcome).to eq("use Ledger::Entry\n\nclass Book\n  def find: (Symbol use) -> Entry\nend\n")
+    end
+
+    it "reads a file whose only annotation is a tag as the gem does: it declares its classes, or nothing" do
+      expect(synthesize("# @rbs use Ledger::Entry\n")).to be_nil
+      expect(synthesize("# @rbs use Ledger::Entry\nclass Book\n  def first = nil\nend\n")).to eq(
+        "use Ledger::Entry\n\nclass Book\n  %a{rigor:v1:inferred-return}\n  %a{rigor:v1:inferred-signature}\n  " \
+        "def first: (?) -> untyped\nend\n"
+      )
+    end
+
+    [
+      "# @rbs use",
+      "# @rbs use Ledger::Entry,",
+      "# @rbs use Ledger Entry",
+      "# @rbs use Ledger:: Entry",
+      "# @rbs use Ledger::Entry as entry",
+      "# @rbs use Ledger::* as L",
+      # Known limit (review of #3826): the gem reads these two as `use Ledger::Entry, Ledger::Line` / `use Ledger::Entry`.
+      "# @rbs use Ledger::Entry Ledger::Line",
+      "# @rbs use Ledger::Entry?"
+    ].each do |tag|
+      it "declares nothing for a file whose `#{tag}` it cannot read, and says so" do
+        outcome = synthesize("# @rbs inherits Object\n#{tag}\n#{book}")
+
+        expect(outcome).to match([:ok, "", [start_with("the `@rbs use` on line 2 (`#{tag}`) is not a list of")]])
+        expect(notices_of(outcome).first).to include("so nothing in this file was read or declared")
+      end
+    end
+
+    it "does not read a tag that continues the `#:` annotation above it, as the gem does not, and stands down" do
+      outcome = synthesize("#: () -> Integer\n# @rbs use Ledger::Entry\ndef x = 1\n#{book}")
+
+      expect(outcome).to match([:ok, "%a{rigor:v1:annotation-not-read}\nclass Book\nend\n",
+                                [start_with("the file uses `@rbs use` (line 2)")]])
+    end
+
+    it "heads a stood-down file's skeleton with the imports, which resolve the short names it writes" do
+      outcome = synthesize(<<~RUBY)
+        # @rbs use Ledger::Entry
+        # @rbs generic T < Entry
+        class Box
+        end
+      RUBY
+
+      expect(text_of(outcome)).to eq(
+        "use Ledger::Entry\n\n%a{rigor:v1:annotation-not-read}\nclass Box[T < Entry]\nend\n"
+      )
+    end
+
+    it "does not count a tag it read, or one it could not, in the run's gem-only line" do
+      readable = notices_of(synthesize("# @rbs use Ledger::Entry\n#{book}"))
+      unreadable = notices_of(synthesize("# @rbs use Ledger::\n#{book}"))
+
+      expect(readable).to eq([])
+      expect(build({}).synthesizer.run_summary(unreadable.map { |notice| ["a.rb", notice] })).to be_nil
+    end
+
+    describe "in a run" do
+      let(:ledger) do
+        <<~RUBY
+          module Ledger
+            class Entry
+              #: () -> Integer
+              def amount = 1
+            end
+          end
+
+          module Other
+            class Entry
+              #: () -> Float
+              def amount = 1.0
+            end
+          end
+
+          class Entry
+            #: () -> String
+            def amount = "x"
+          end
+        RUBY
+      end
+
+      def rows(tag, reader, body: "")
+        files = { "ledger.rb" => ledger, "book.rb" => <<~RUBY }
+          #{tag}
+          class Book
+          #{body}  #: () -> Entry
+            def first = Ledger::Entry.new
+
+            #: () -> Integer
+            def count = 1
+          end
+        RUBY
+        result = run_plugin(source: "Book.new.first.amount.upcase\nBook.new.count.upcase\n", files: files,
+                            paths: ["demo.rb", *files.keys],
+                            plugin_entry: { "gem" => "rigor-rbs-inline", "config" => { "reader" => reader } })
+        result.diagnostics.map { |d| [File.basename(d.path), d.qualified_rule, d.line, d.message] }
+      end
+
+      def upcase(receiver, line)
+        ["demo.rb", "call.undefined-method", line, "undefined method `upcase' for #{receiver}"]
+      end
+
+      it "resolves an annotation's name through the import, as the gem reader does" do
+        builtin = rows("# @rbs use Ledger::Entry", "builtin")
+
+        expect(builtin).to contain_exactly(upcase("Integer", 1), upcase("Integer", 2))
+        expect(builtin).to eq(rows("# @rbs use Ledger::Entry", "rbs-inline"))
+      end
+
+      it "binds a short name two clauses import to the later one, as RBS does" do
+        builtin = rows("# @rbs use Ledger::Entry, Other::Entry", "builtin")
+
+        expect(builtin).to contain_exactly(upcase("Float", 1), upcase("Integer", 2))
+        expect(builtin).to eq(rows("# @rbs use Ledger::Entry, Other::Entry", "rbs-inline"))
+      end
+
+      it "binds an imported name over a constant of the class, as RBS does" do
+        builtin = rows("# @rbs use Ledger::Entry", "builtin", body: "  class Entry; end\n")
+
+        expect(builtin).to contain_exactly(upcase("Integer", 1), upcase("Integer", 2))
+        expect(builtin).to eq(rows("# @rbs use Ledger::Entry", "rbs-inline", body: "  class Entry; end\n"))
+      end
+
+      it "imports nothing through a wildcard over a namespace nothing declares, where RBS fails the environment" do
+        builtin = rows("# @rbs use Nope::*", "builtin")
+
+        expect(builtin).to contain_exactly(upcase("Integer", 2))
+        expect(builtin).to eq(rows("# @rbs use Nope::*", "rbs-inline"))
+      end
+
+      it "known limit: an import of a name nothing declares fails its class's build, as a misspelled type does" do
+        builtin = nil
+        expect { builtin = rows("# @rbs use Nope::Entry", "builtin") }
+          .to output(/Could not find ::Nope::Entry/).to_stderr
+
+        expect(builtin).to include(
+          ["demo.rb", "call.undefined-method", 2, "undefined method `upcase' for 1"],
+          [".rigor.yml", "rbs.coverage.definition-build-failed", 1, include("RBS::NoTypeFoundError on `::Nope::Entry`")]
+        )
+      end
     end
   end
 

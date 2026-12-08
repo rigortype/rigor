@@ -442,6 +442,163 @@ RSpec.describe Rigor::SigGen::Generator do
     end
   end
 
+  # #2542: `sig/` has no `use` of its own, so an imported name is written as the absolute name the import resolves it
+  # to, which means there what it means in the source.
+  describe "a name a `# @rbs use` imports" do
+    let(:source) do
+      <<~RUBY
+        module Ledger
+          class Entry; end
+          class Line; end
+        end
+        class Entry; end
+
+        # @rbs use Ledger::Entry, Ledger::*
+        class Book
+          #: () -> Entry
+          def first = Ledger::Entry.new
+
+          #: (Line) -> Array[Line]
+          def lines(line) = [line]
+
+          attr_reader :last #: Entry?
+
+          #: %a{rigor:v1:return: non-empty-array[Entry]} () -> Array[Entry]
+          def entries = [Ledger::Entry.new]
+
+          #: [T < Entry] (T) -> T
+          def pick(entry) = entry
+
+          #: %a{rigor:v1:return: :Entry} () -> Symbol
+          def tag = :Entry
+
+          #: %a{rigor:v1:return: "Entry"} () -> String
+          def quoted = "Entry"
+        end
+      RUBY
+    end
+
+    it "is written as the absolute name it resolves to" do
+      candidates = run_generator(write_fixture("lib/book.rb", source))
+
+      expect(%i[first lines last pick].map { |name| find(candidates, name).rbs }).to eq(
+        ["def first: () -> ::Ledger::Entry", "def lines: (::Ledger::Line) -> Array[::Ledger::Line]",
+         "def last: () -> ::Ledger::Entry?", "def pick: [T < ::Ledger::Entry] (T) -> T"]
+      )
+    end
+
+    # Review of #3826: a payload is copied too, and `Entry` in `sig/` is the top-level class.
+    it "writes the class names of a `rigor:v1:` payload absolute, and skips one that quotes a literal" do
+      candidates = run_generator(write_fixture("lib/book.rb", source))
+
+      expect(find(candidates, :entries).rbs_lines).to eq(
+        ["%a{rigor:v1:return: non-empty-array[::Ledger::Entry]}", "def entries: () -> Array[::Ledger::Entry]"]
+      )
+      expect(find(candidates, :tag).rbs_lines).to eq(["%a{rigor:v1:return: :Entry}", "def tag: () -> Symbol"])
+      expect(find(candidates, :quoted).skip_reason).to eq(:inline_import_unresolved)
+    end
+
+    def write_sig
+      write_fixture("sig/book.rbs", <<~RBS)
+        module Ledger
+          class Entry
+          end
+          class Line
+          end
+        end
+        class Entry
+        end
+        class Book
+          def first: () -> Ledger::Entry
+          def lines: (Ledger::Line) -> Array[Ledger::Line]
+          attr_reader last: Entry?
+        end
+      RBS
+    end
+
+    it "matches a sig/ declaration of the imported class, and not one of the top-level class" do
+      write_sig
+      candidates = run_generator(write_fixture("lib/book.rb", source), sig: true)
+
+      expect(%i[first lines].map { |name| find(candidates, name).classification })
+        .to all(eq(Rigor::SigGen::Classification::EQUIVALENT))
+      expect(find(candidates, :last).skip_reason).to eq(:inline_differs)
+    end
+
+    # Review of #3826: a run over one file does not see what another file declares under a wildcard's namespace.
+    describe "under a wildcard, in a run over part of the project" do
+      let(:kinds) do
+        write_fixture("lib/kinds.rb", <<~RUBY)
+          module Ledger
+            class Entry; end
+            module Kinds
+              class Item
+                #: () -> Integer
+                def n = 1
+              end
+            end
+          end
+        RUBY
+      end
+      let(:book) do
+        write_fixture("lib/book.rb", <<~RUBY)
+          # @rbs use Ledger::Entry, Ledger::Kinds::*
+          class Book
+            #: () -> Item
+            def item = Ledger::Kinds::Item.new
+
+            #: () -> Entry
+            def first = Ledger::Entry.new
+
+            #: () -> ::Integer
+            def count = 1
+          end
+        RUBY
+      end
+
+      def generate(paths, configured: [File.join(tmpdir, "lib")])
+        data = Rigor::Configuration::DEFAULTS.merge(
+          "paths" => configured,
+          "plugins" => [{ "gem" => "rigor-rbs-inline", "id" => "rbs-inline",
+                          "config" => { "require_magic_comment" => false } }]
+        )
+        described_class.new(configuration: Rigor::Configuration.new(data), paths: paths).run
+      end
+
+      it "skips a name no clause resolves, and writes what a single clause or `::` settles" do
+        candidates = generate([kinds, book])
+        partial = nil
+        expect { partial = generate([book]) }.to output(/Could not find Item/).to_stderr
+
+        expect(find(candidates, :item).rbs).to eq("def item: () -> ::Ledger::Kinds::Item")
+        expect(find(partial, :item).skip_reason).to eq(:inline_import_unresolved)
+        expect(%i[first count].map { |name| find(partial, name).rbs })
+          .to eq(["def first: () -> ::Ledger::Entry", "def count: () -> ::Integer"])
+      end
+
+      # Review of #3826: a run that reads every configured file is not whole when those paths name none, or when it
+      # also reads a file outside them.
+      it "skips such a name when the configured paths name no file, or the run reads a file outside them" do
+        app = File.join(tmpdir, "app", "book.rb")
+        FileUtils.mkdir_p(File.dirname(app))
+        FileUtils.mv(book, app)
+        outside = nil
+        expect { outside = generate([kinds, app]) }.not_to output.to_stderr
+        unconfigured = generate([kinds, app], configured: [File.join(tmpdir, "nope")])
+
+        expect([outside, unconfigured].map { |candidates| find(candidates, :item).skip_reason })
+          .to eq(%i[inline_import_unresolved inline_import_unresolved])
+      end
+    end
+
+    it "replaces an attr_* declaration with the absolute name under --overwrite" do
+      write_sig
+      candidates = run_generator(write_fixture("lib/book.rb", source), sig: true, overwrite: true)
+
+      expect(find(candidates, :last).rbs).to eq("attr_reader last: ::Ledger::Entry?")
+    end
+  end
+
   # #2583: `module A; class ::Box` is the top-level `Box`, so an inline member of `::Box` matches the sig/ member
   # declared there, and a stale copy keyed under `A::Box` would miss it.
   describe "an inline member of an absolute declaration nested in a module (#2583)" do

@@ -9,6 +9,7 @@ require_relative "rbs_hierarchy"
 require_relative "rbs_descendants"
 require_relative "receiver_surface"
 require_relative "member_consistency"
+require_relative "inline_use_imports"
 require_relative "required_features"
 require_relative "gated_signature_guard"
 require_relative "gated_signature_plan"
@@ -539,6 +540,7 @@ module Rigor
         def resolve_quarantining_virtual_collisions(env, virtual_rbs, project_files: [])
           virtual_names = virtual_rbs.to_set { |name, _content| name.to_s }
           project_names = Array(project_files).to_set(&:to_s)
+          InlineUseImports.drop_empty_wildcards(env, virtual_names)
           # Bound by virtual + project culprit candidates: each pass removes at least one buffer.
           (virtual_names.size + project_names.size + 1).times do
             return [env, env.resolve_type_names]

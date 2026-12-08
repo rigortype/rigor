@@ -6,6 +6,7 @@ require_relative "builtin_reader/scope_index"
 require_relative "builtin_reader/data_like"
 require_relative "builtin_reader/converter"
 require_relative "builtin_reader/extrbs_lines"
+require_relative "builtin_reader/use_directives"
 
 module Rigor
   module Plugin
@@ -39,9 +40,10 @@ module Rigor
           # WD3 guard 5 — a type parameter (`@rbs generic`) or an embedded declaration (`@rbs!`) the built-in parser
           # does not read leaves a name some member uses undeclared, and that fails the build of the whole class. So
           # does a superclass (`@rbs inherits Array[String]`): without its type arguments `class Names < Array` does
-          # not build, and without the tag the class would claim the superclass the code names, not the one written. So
-          # does an import (`@rbs use Ledger::Entry`): without it a short name an annotation writes resolves to another
-          # class or to none.
+          # not build, and without the tag the class would claim the superclass the code names, not the one written.
+          # An import (`@rbs use Ledger::Entry`) is read ({UseDirectives}), and one it cannot read declares nothing
+          # for the file ({#unreadable_use_notice}); a `use` line still matched here is one the gem reads as the
+          # continuation of the annotation above it, not as an import.
           STAND_DOWN_GRAMMAR = /\A#\s*@rbs(?:!|\s+(?:generic|inherits|use)\b(?!\s*:))/
 
           # Upstream diagnostics that describe the code, not an annotation: a top-level `def`, `include A, B`, a
@@ -101,10 +103,13 @@ module Rigor
             # its comments say.
             return nil unless @require_magic_comment || texts.any?(ANNOTATION_CANDIDATE)
 
-            stand_down = stand_down_notice(comments)
-            return skeleton(source_file_path, source, prism, stand_down) if stand_down
+            uses = UseDirectives.new(comments)
+            return [:ok, "", [unreadable_use_notice(*uses.unreadable)]] if uses.unreadable
 
-            synthesize(source_file_path, source, prism)
+            stand_down = stand_down_notice(comments, uses)
+            return skeleton(source_file_path, source, prism, stand_down, uses) if stand_down
+
+            synthesize(source_file_path, source, prism, uses)
           rescue ::StandardError => e
             # ADR-32 WD6 fail-soft, as on the gem path: an unknown upstream node ({Converter::UnknownNode}) lands here too.
             [:error, "#{e.class}: #{e.message.to_s.lines.first.to_s.strip}"]
@@ -112,33 +117,39 @@ module Rigor
 
           private
 
-          def synthesize(path, source, prism)
+          def synthesize(path, source, prism, uses)
             parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)
             extrbs = ExtrbsLines.new(prism, parsed.declarations)
-            reported = reported_diagnostics(parsed.diagnostics, prism.comments)
+            reported = reported_diagnostics(parsed.diagnostics, prism.comments, uses.lines)
             converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments, extrbs,
                                       dropped_lines: reported.to_set { |line, _| line })
             declarations = converter.call
             diagnostic_notices = reported.map(&:last)
-            # ADR-112's `@extrbs` lines opt a file in (ADR-93 WD1), by the gem reader's ruling ({ExtrbsLines#present?}).
-            opted_in = @require_magic_comment || converter.annotated? || diagnostic_notices.any? || extrbs.present?
+            # ADR-112's `@extrbs` lines opt a file in (ADR-93 WD1), by the gem reader's ruling ({ExtrbsLines#present?}),
+            # and so does a `@rbs use`, which the gem counts as an annotation.
+            opted_in = @require_magic_comment || converter.annotated? || diagnostic_notices.any? || extrbs.present? ||
+                       uses.directives.any?
             return nil unless opted_in
 
             rendered = render(declarations)
             notices = (diagnostic_notices + converter.notices + extrbs.notices).uniq
             return (notices.empty? ? nil : [:ok, "", notices]) if rendered.strip.empty?
 
+            rendered = render(uses.directives + declarations)
             notices.empty? ? rendered : [:ok, rendered, notices]
           end
 
           # WD3 guard 5: a stood-down file reads no annotation, but still declares its classes and modules, without
           # members ({Converter}'s `skeleton:`), so that an annotation in another file that names one of them resolves
-          # instead of failing the build of its own class. Each is marked not read, for `rigor sig-gen`.
-          def skeleton(path, source, prism, stand_down)
+          # instead of failing the build of its own class. Each is marked not read, for `rigor sig-gen`. The file's
+          # imports head it, so a short name the skeleton writes (an `@rbs inherits` type argument, a generic bound, a
+          # `Data.define` member's `#:` type) resolves as it does in the file.
+          def skeleton(path, source, prism, stand_down, uses)
             parsed = ::RBS::InlineParser.parse(::RBS::Buffer.new(name: path, content: source), prism)
             converter = Converter.new(parsed, ScopeIndex.new(prism.value), prism.comments,
                                       ExtrbsLines.new(prism, parsed.declarations), skeleton: true)
-            [:ok, render(converter.call), [stand_down]]
+            declarations = converter.call
+            [:ok, render(declarations.empty? ? [] : uses.directives + declarations), [stand_down]]
           end
 
           def render(declarations)
@@ -147,8 +158,10 @@ module Rigor
             out.string
           end
 
-          def stand_down_notice(comments)
-            comment = comments.find { |candidate| STAND_DOWN_GRAMMAR.match?(candidate.location.slice) }
+          def stand_down_notice(comments, uses)
+            comment = comments.find do |candidate|
+              STAND_DOWN_GRAMMAR.match?(candidate.location.slice) && !uses.lines.include?(candidate.location.start_line)
+            end
             return nil if comment.nil?
 
             "the file uses `#{comment.location.slice.strip[/@rbs!?\s*\w*/]}` (line #{comment.location.start_line}), " \
@@ -162,17 +175,29 @@ module Rigor
               "rbs-inline plugin's config to honour them."
           end
 
+          # A `@rbs use` the reader cannot read ({UseDirectives#unreadable}) leaves unknown which names it imports, so
+          # any short name in the file, a skeleton's included, could bind to another class: nothing is declared.
+          def unreadable_use_notice(line, text)
+            "the `@rbs use` on line #{line} (`#{text}`) is not a list of `Name`, `Name as Alias` or `Namespace::*` " \
+              "clauses the built-in inline-RBS reader reads; a short name it imports could bind to another class, so " \
+              "nothing in this file was read or declared. Fix the clauses, or set `reader: rbs-inline` in the " \
+              "rbs-inline plugin's config if the rbs-inline gem reads them."
+          end
+
           # ADR-32 WD12 / ADR-141 WD5 — one notice per upstream annotation diagnostic. An RDoc directive (`#:nodoc:`) is
           # rejected by the built-in parser, which leaves the method untyped, so its diagnostic is no notice; neither is
           # a structural one ({STRUCTURAL_DIAGNOSTICS}). `[line, notice]` each, so the converter marks the member the
           # dropped annotation stood on as not read.
-          def reported_diagnostics(diagnostics, comments)
+          def reported_diagnostics(diagnostics, comments, use_lines)
             by_line = comments.to_h { |comment| [comment.location.start_line, comment.location.slice] }
             diagnostics.filter_map do |diagnostic|
               kind = diagnostic.class.name.to_s.split("::").last
               next if STRUCTURAL_DIAGNOSTICS.include?(kind)
 
               line = diagnostic.location.start_line
+              # A `@rbs use` this reader read: upstream's syntax error on it is no dropped annotation.
+              next if use_lines.include?(line)
+
               text = by_line[line].to_s
               next if GemReader::RDOC_DIRECTIVE_COMMENT.match?(text)
 

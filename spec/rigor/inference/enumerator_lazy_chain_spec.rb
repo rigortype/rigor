@@ -104,6 +104,82 @@ RSpec.describe "Enumerator::Lazy chained calls", type: :runner do
     end
   end
 
+  # Issue #3800 — CRuby hands a lazy receiver an `Enumerator::Lazy` wherever a method builds its enumerator
+  # (`rb_enumeratorize`), while `Enumerable`, `Enumerator` and `Kernel` declare `Enumerator[X, R]`. Every expected
+  # class below is what CRuby 4.0.10 answers for the same call.
+  describe "a call that answers an enumerator" do
+    it "answers Enumerator::Lazy for the blockless Enumerable, Enumerator and Kernel methods" do
+      {
+        "[1, 2, 3].lazy.each_slice(2)" => "Enumerator::Lazy[Array[1 | 2 | 3]]",
+        "[1, 2, 3].lazy.each_cons(2)" => "Enumerator::Lazy[Array[1 | 2 | 3]]",
+        "[1, 2, 3].lazy.each_with_index" => "Enumerator::Lazy[[1 | 2 | 3, Integer]]",
+        "[1, 2, 3].lazy.each_entry" => "Enumerator::Lazy[1 | 2 | 3]",
+        "[1, 2, 3].lazy.each_with_object([])" => "Enumerator::Lazy[[1 | 2 | 3, []]]",
+        "[1, 2, 3].lazy.to_enum" => "Enumerator::Lazy[1 | 2 | 3]",
+        "[1, 2, 3].lazy.enum_for" => "Enumerator::Lazy[1 | 2 | 3]",
+        "[1, 2, 3].lazy.group_by" => "Enumerator::Lazy[1 | 2 | 3]"
+      }.each do |expression, expected|
+        expect(dumped_type(expression)).to eq(expected), expression
+      end
+    end
+
+    it "answers Enumerator::Lazy for a block-taking method whose eager form answers an Enumerator" do
+      expect(dumped_type("[1, 2, 3].lazy.chunk_while { |a, b| b == a + 1 }"))
+        .to eq("Enumerator::Lazy[Array[1 | 2 | 3]]")
+    end
+
+    it "keeps each answering the receiver" do
+      expect(dumped_type("[1, 2, 3].lazy.each")).to start_with("Enumerator::Lazy[")
+    end
+
+    it "answers Enumerator::Lazy for with_index, with a block and without" do
+      expect(dumped_type("[1, 2, 3].lazy.with_index")).to eq("Enumerator::Lazy[[1 | 2 | 3, Integer]]")
+      expect(dumped_type("[1, 2, 3].lazy.with_index(1)")).to eq("Enumerator::Lazy[[1 | 2 | 3, Integer]]")
+      expect(dumped_type("[1, 2, 3].lazy.with_index { |x, i| x * i }")).to eq("Enumerator::Lazy[1 | 2 | 3]")
+      expect(dumped_type("[1, 2, 3].lazy.with_index.map { |x, i| i }")).to eq("Enumerator::Lazy[Integer]")
+    end
+
+    it "answers Enumerator::Lazy for a blockless zip and nil for a zip with a block" do
+      expect(dumped_type("[1, 2, 3].lazy.zip([4, 5, 6])")).to eq("Enumerator::Lazy[[1 | 2 | 3, Dynamic[top]?]]")
+      expect(dumped_type("[1, 2, 3].lazy.zip([4, 5, 6]) { |pair| pair }")).to eq("nil")
+    end
+
+    # An untyped argument selects both `zip` overloads, and their returns come back joined under `Dynamic` (#521).
+    it "answers Enumerator::Lazy in each arm of a zip whose argument is untyped" do
+      dumped = analyzed("def probe(other) = dump_type([1, 2, 3].lazy.zip(other))").diagnostics.map(&:message)
+      expect(dumped).to include(
+        "dump_type: Dynamic[Enumerator::Lazy[Array[Dynamic[top]]] | Enumerator::Lazy[[1 | 2 | 3, Dynamic[top]?]]]"
+      )
+    end
+
+    it "keeps the chain lazy through the call, so the terminal call answers an Array" do
+      expect(dumped_type("[1, 2, 3].lazy.each_slice(2).map { |pair| pair }"))
+        .to eq("Enumerator::Lazy[Array[1 | 2 | 3]]")
+      expect(dumped_type("[1, 2, 3].lazy.each_slice(2).map { |pair| pair }.force")).to eq("Array[Array[1 | 2 | 3]]")
+    end
+
+    it "reports no diagnostic for a correct chain through such a call" do
+      expect(rules(<<~RUBY)).to be_empty
+        [1, 2, 3].lazy.each_slice(2).map { |pair| pair.sum }.force
+        [1, 2, 3].lazy.each_with_index.map { |x, i| x * i }.force
+        [1, 2, 3].lazy.with_index { |x, i| x * i }.force
+        [1, 2, 3].lazy.zip([4, 5, 6]).map { |a, b| a + b.to_i }.force
+        [1, 2, 3].lazy.to_enum.eager.each_slice(2).to_a
+      RUBY
+    end
+
+    # `eager` is `Enumerator::Lazy`'s own declaration, and it says a plain `Enumerator`: the call after it is eager.
+    it "leaves eager's Enumerator, and the calls on it, eager" do
+      expect(dumped_type("[1, 2, 3].lazy.eager")).to start_with("Enumerator[1 | 2 | 3")
+      expect(dumped_type("[1, 2, 3].lazy.eager.each_slice(2)")).to start_with("Enumerator[Array[1 | 2 | 3]")
+    end
+
+    it "leaves a non-lazy receiver's enumerator and zip eager" do
+      expect(dumped_type("[1, 2, 3].each.each_slice(2)")).to start_with("Enumerator[Array[1 | 2 | 3]")
+      expect(dumped_type("[1, 2, 3].each.zip([4, 5, 6])")).to start_with("Array[")
+    end
+  end
+
   describe "an unbounded source" do
     # The element type is the pre-existing floor: a `Constant<Range>` whose endpoint is an infinity has no
     # static element to project. What this pins is that the chain neither hangs (the fold must not walk an

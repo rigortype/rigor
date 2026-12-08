@@ -35,9 +35,11 @@
 #   the inherited `Enumerable` arm is a wrong answer for a lazy receiver
 #   rather than a harmless fallback.
 #
-# `zip` is left to `Enumerable` for now: its lazy form yields
-# `[elem, other_elem]` pairs through `_Each`, and the pair shape upstream
-# declares for the eager form is not what the lazy chain hands downstream.
+# `zip` and the methods that answer an enumerator when given no block
+# (`each_slice`, `each_with_index`, `to_enum`, ...) are not declared here: the
+# RBS tier rewrites the eager result on a lazy receiver
+# (`MethodDispatcher::LazyEnumeratorResult`, #3800), so one rule covers every such method
+# of `Enumerable`, `Enumerator` and `Kernel`.
 # `compact`, `eager` and `force` are upstream already and MUST NOT be
 # duplicated here — a second declaration of a method `rbs` core already
 # declares in this class is a `DuplicatedMethodDefinitionError`, which
@@ -81,4 +83,10 @@ class Enumerator::Lazy[out E, out R = void]
 
   def grep_v: (untyped pattern) -> Enumerator::Lazy[E]
             | [U] (untyped pattern) { (E) -> U } -> Enumerator::Lazy[U]
+
+  # Issue #3800. With a block, `Enumerator#with_index` runs it from inside the
+  # call and answers the receiver's `each` result; the lazy form keeps the
+  # block, calls it per element when forced, and passes the element on.
+  def with_index: (?Integer offset) { (E, Integer) -> untyped } -> Enumerator::Lazy[E]
+                | (?Integer offset) -> Enumerator::Lazy[[ E, Integer ]]
 end

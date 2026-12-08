@@ -1177,9 +1177,9 @@ rows:
   - id: bt-lazy-typed-enumerator
     from: [3752]
     class: block-timing
-    route: "the block of map on a lazy enumerator a blockless each_slice answered, which is typed Enumerator"
-    state: stale(#3800)
-    fires: ["flow.always-truthy-condition@7"]
+    route: "the block of map on the lazy enumerator a blockless each_slice answered"
+    state: withheld(escaping-closure-floor)
+    dumps: ["Dynamic[top]"]
     program: |
       def probe
         armed = false
@@ -1187,6 +1187,7 @@ rows:
         e = [1, 2, 3].lazy.each_slice(2).map { |_l| hit = armed; 1 }
         armed = true
         e.to_a
+        dump_type(hit)
         hit ? :yes : :no
       end
       p probe

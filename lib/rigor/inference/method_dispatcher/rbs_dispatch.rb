@@ -13,6 +13,7 @@ require_relative "interface_shape"
 require_relative "class_keyed_block_params"
 require_relative "overload_selector"
 require_relative "self_substitute"
+require_relative "lazy_enumerator_result"
 require_relative "../../typing_state"
 require_relative "rbs_dispatch/method_lookup"
 require_relative "rbs_dispatch/type_var_binding"
@@ -286,7 +287,8 @@ module Rigor
 
             resolved = Resolved.for_return(method_definition, descriptor, receiver, type_vars, context, args,
                                            self_type_override)
-            ReturnTranslation.translate_return_type(resolved, args, context.block_type)
+            result = ReturnTranslation.translate_return_type(resolved, args, context.block_type)
+            LazyEnumeratorResult.lift(result, class_name, kind, method_definition, context)
           rescue StandardError
             # Defensive: if RBS' definition builder raises on a broken hierarchy (e.g., partially loaded
             # user signatures), the dispatcher MUST stay fail-soft.

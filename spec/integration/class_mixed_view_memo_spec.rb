@@ -70,4 +70,23 @@ RSpec.describe "the class-mixed view under the memo audit (#3831)", type: :runne
     expect(checks).to be_positive
     expect(builds[:view_check]).to eq(checks)
   end
+
+  # A recomputation that meets the view before any miss stored it computes the pair without storing it: the next read
+  # outside a recomputation is still a miss, which the key audit judges.
+  it "stores no view a recomputation computes" do
+    audit = Rigor::Inference::MemoAudit
+    class_mixed = Rigor::Scope::ResolutionChain::ClassMixed
+    base = Rigor::Scope.empty
+    scope = base.with_discovery(
+      base.discovery.with(discovered_parameter_envelopes: {}, contested_discovered_parameter_envelopes: {})
+    )
+    misses = 0
+    allow(audit).to receive(:key_audit).and_wrap_original do |original, label, *rest, &block|
+      misses += 1 if label == "class-mixed view"
+      original.call(label, *rest, &block)
+    end
+    audit.suspended { class_mixed.view(scope) }
+    class_mixed.view(scope)
+    expect(misses).to eq(1)
+  end
 end

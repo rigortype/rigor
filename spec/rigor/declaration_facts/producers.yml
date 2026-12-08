@@ -268,10 +268,10 @@ lib/rigor/inference/module_function_state.rb:
     Rigor::Inference::ModuleFunctionState#visibility_call_defs: 'names the `def` nodes a receiverless visibility call takes as arguments (`private def x`, #2254), which run whenever the call''s statement does, so sig-gen ranks them certain; it lives in ModuleFunctionState, the home this census routes module_function readings to, and derives no owner or side'
     Rigor::Inference::ModuleFunctionState#visibility_reset?: names the bare `public`, `private` and `protected` calls that end the module_function mode (#1968), which the singleton, deferred and sig-gen readings read through `prescan_deferred`; it lives in ModuleFunctionState, the home this census routes module_function readings to
 lib/rigor/inference/operand_chain_effects.rb:
-  computes: whether an operand holds a call that drops a method-chain fact the scope after it must not keep
+  computes: whether an operand holds a write through a root whose method-chain facts the scope after it must not keep
   producers:
-    Rigor::Inference::OperandChainEffects: 'issue #3799, whether an operand holds a call that drops a method-chain fact, so that the operand is threaded and reaches the drop; it stops at a block, a lambda, a def and a class or module body by node class and derives no declaration context'
-    Rigor::Inference::OperandChainEffects#drop?: 'issue #3799, whether an operand holds a call that drops a method-chain fact, so that the operand is threaded and reaches the drop; it stops at a block, a lambda, a def and a class or module body by node class and derives no declaration context'
+    Rigor::Inference::OperandChainEffects: 'issue #3799, whether an operand holds a write through a root that holds a method-chain fact, so that the operand is threaded and reaches the drop; it stops at a block, a lambda, a def and a class or module body by node class and derives no declaration context'
+    Rigor::Inference::OperandChainEffects#drop?: 'issue #3799, whether an operand holds a write through a root that holds a method-chain fact, so that the operand is threaded and reaches the drop; it stops at a block, a lambda, a def and a class or module body by node class and derives no declaration context'
     Rigor::Inference::OperandChainEffects#writer?: 'issue #3799, whether the right operand of an && / || holds an attribute write on a local or instance-variable root, so that the edges are built from the scopes the operands left; it stops at a block, a lambda, a def and a class or module body by node class and derives no declaration context'
 lib/rigor/inference/operand_effects.rb:
   computes: whether an operand holds a write or a jump the scope after it must see

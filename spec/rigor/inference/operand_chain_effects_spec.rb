@@ -5,9 +5,9 @@ require "spec_helper"
 require "rigor/inference/operand_chain_effects"
 require_relative "../../support/edge_matrix"
 
-# Issue #3799 — a call that is another expression's operand drops the method-chain facts of its root as the statement
-# form does. Every cell narrows the reader `o.r` with `is_a?`, runs one line that holds a call on `o` in operand
-# position, reads the `%a{pure}` reader `o.q` (a proven read keeps a fact since #3807, so a missed write stays
+# Issue #3799 — a write through a root that is another expression's operand drops the root's method-chain facts as
+# the statement form does. Every cell narrows the reader `o.r` with `is_a?`, runs one line that holds a call on `o` in
+# operand position, reads the `%a{pure}` reader `o.q` (a proven read keeps a fact since #3807, so a missed write stays
 # visible past it), and dumps `o.r`.
 #
 # All cells are one program, run once under CRuby (the witness: `dump_type` prints its line and the value it saw)
@@ -42,21 +42,23 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     "or_write" => ["f(o.r ||= 2)", union],
     "and_write" => ["f(o.r &&= 2)", union],
     "attribute_targets" => ['f((o.r, o.s = 2, "b"))', union],
-    # Any other call on the root that is not a proven read.
+    # A `send` of a literal writer name, and a write under a rescue modifier.
     "send" => ["f(o.send(:r=, 2))", union],
     "public_send" => ["f(o.public_send(:r=, 2))", union],
-    "mutator" => ["f(o.reset)", union],
-    "mutator_receiver" => ["f(o.reset.to_s)", union],
-    "mutator_interpolated" => ["s = \"a\#{o.reset}\"", union],
-    "mutator_rescue_modifier" => ["x = (f(o.reset) rescue 0)", union],
+    "underscore_send" => ["f(o.__send__(:r=, 2))", union],
+    "rescue_modifier" => ["x = (f(o.r = 2) rescue 0)", union],
     # Guards: forms the statement evaluator already threaded, which must keep dropping.
     "statement" => ["o.r = 2", union],
     "assigned" => ["x = (o.r = 2)", union],
     "index_write" => ["f(o[1] = 2)", union],
     "targets_with_local" => ["f((o.r, y = 2, 3))", union],
-    # A proven read in operand position, and a call on another root, drop nothing.
+    # A proven read in operand position, and a write through another root, drop nothing.
     "pure_read" => ["f(o.q, [o.q])", "String"],
-    "other_root" => ["f(other.reset)", "String"]
+    "other_root" => ["f(other.r = 2)", "String"],
+    # A call that is not written as a write keeps the fact in operand position, proven or not: after a guard on one
+    # reader, passing another reader of the same root and reading the guarded one again reports nothing.
+    "unproven_read" => ["f(o.s, [o.s])", "String"],
+    "send_of_a_reader" => ["f(o.send(:s))", "String"]
   }.freeze
 
   header = <<~RUBY
@@ -94,6 +96,7 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       def value: (Box o) -> void
       def later: (Box o) -> void
       def nilable: (Box? o) -> void
+      def mutator: (Box o) -> void
       def and_edge: (Box o) -> void
       def or_edge: (Box o) -> void
       #{cells.keys.map { |name| "def c_#{name}: (Box o, ?boolish c, ?Box other) -> void" }.join("\n  ")}
@@ -116,6 +119,12 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       return unless o.nil? || o.r.is_a?(String)
       f(o&.r = 2)
       dump_type(o&.r)
+    end
+
+    def mutator(o)
+      return unless o.r.is_a?(String)
+      f(o.reset)
+      dump_type(o.r)
     end
 
     def and_edge(o)
@@ -141,7 +150,8 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     lines << "end" << "" << "cells = Cells.new"
     cells.each_key { |name| lines << "cells.c_#{name}" }
     lines << 'cells.value(Box.new("a"))' << 'cells.later(Box.new("a"))' << 'cells.nilable(Box.new("a"))'
-    lines << "cells.nilable(nil)" << 'cells.and_edge(Box.new("a"))' << 'cells.or_edge(Box.new("a"))' << "puts #{EdgeMatrix::DONE.inspect}"
+    lines << "cells.nilable(nil)" << 'cells.mutator(Box.new("a"))' << 'cells.and_edge(Box.new("a"))'
+    lines << 'cells.or_edge(Box.new("a"))' << "puts #{EdgeMatrix::DONE.inspect}"
     # `{ method name without its c_ => the line of its dump_type }`.
     at = {}
     lines.each_with_index.reduce(nil) do |name, (line, index)|
@@ -151,7 +161,57 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     { source: "#{lines.join("\n")}\n", at: at }
   end
 
+  # The shape the write-only rule exists for: a guard on one reader, another reader of the same root passed as an
+  # argument, then the guarded reader again. `passed` is that argument.
+  reuse = lambda do |passed|
+    <<~RUBY
+      require "rigor/testing"
+      include Rigor::Testing
+
+      class Node; end
+
+      class Sym < Node
+        def name = "a"
+      end
+
+      class Pair
+        attr_accessor :key, :value
+      end
+
+      class Reader
+        def f(*) = nil
+
+        def read(pair)
+          return unless pair.key.is_a?(Sym)
+
+          f(#{passed})
+          dump_type(pair.key).name
+        end
+      end
+    RUBY
+  end
+
+  reuse_sig = <<~RBS
+    class Node
+    end
+    class Sym < Node
+      def name: () -> String
+    end
+    class Pair
+      attr_accessor key: Node
+      attr_accessor value: Node
+    end
+    class Reader
+      def f: (*untyped) -> nil
+      def read: (Pair pair) -> String?
+    end
+  RBS
+
   memo = {}
+
+  define_method(:reported) do |read|
+    analyze(reuse.call(read), sig: { "reuse.rbs" => reuse_sig }).diagnostics.map(&:message)
+  end
 
   define_method(:declared) { union }
 
@@ -176,7 +236,7 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
   define_method(:answers) { |name| engine[program[:at].fetch(name)] }
   define_method(:seen) { |name| witness[program[:at].fetch(name)] }
 
-  describe "a call on a narrowed root in operand position" do
+  describe "a write through a narrowed root in operand position" do
     cells.each do |name, (line, answer)|
       it "answers #{answer} for o.r after `#{line}` (#{name}), which admits what Ruby read" do
         expect(answers(name)).to eq([answer])
@@ -193,6 +253,17 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     it "types an operand after the write from the scope the write left" do
       expect(answers("later")).to eq([declared])
       expect(seen("later")).to eq(["2"])
+    end
+
+    it "keeps a guarded reader's fact, and reports nothing, past another reader passed as an argument" do
+      expect(reported("pair.value")).to eq(["dump_type: Sym"])
+      expect(reported("pair.value = Node.new")).to eq(["dump_type: Node"])
+    end
+
+    # The known limit of counting only writes: Ruby reads nil here, and the statement form `o.reset` drops the fact.
+    it "keeps the fact past a call that is not written as a write, mutator or not" do
+      expect(answers("mutator")).to eq(["String"])
+      expect(seen("mutator")).to eq(["nil"])
     end
 
     it "holds no fact of a safe-navigation write's root on the path where the setter ran" do
@@ -236,26 +307,35 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
                   .with_method_chain_narrowing(:local, :o, :r, string)
     end
 
-    it "is true for a call, a compound attribute write or an attribute target on a root that holds a fact" do
-      ["o = 0; f(o.reset)", "o = 0; f(o.r += 1)", "o = 0; f(o.r ||= 1)", "o = 0; f(o.r &&= 1)",
-       "o = 0; f((o.r, o.s = 1, 2))", "o = 0; f(c ? [o.reset] : 0)"].each do |source|
+    it "is true for a write through a root that holds a fact" do
+      ["o = 0; f(o.r = 1)", "o = 0; f(o&.r = 1)", "o = 0; f(o[0] = 1)", "o = 0; f(o.r += 1)", "o = 0; f(o.r ||= 1)",
+       "o = 0; f(o.r &&= 1)", "o = 0; f((o.r, o.s = 1, 2))", "o = 0; f((o[0], o[1] = 1, 2))",
+       "o = 0; f(o.send(:r=, 1))", "o = 0; f(o.public_send(:[]=, 0, 1))", "o = 0; f(o.__send__(:r=, 1))",
+       "o = 0; f(c ? [o.r = 1] : 0)"].each do |source|
         expect(described_class.drops_chain_fact?(operand(source), narrowed)).to be(true), source
       end
     end
 
-    it "is false for a call or a write on a root that holds no fact" do
-      ["other = 0; f(other.reset)", "other = 0; f(other.r += 1)", "other = 0; f((other.r, other.s = 1, 2))",
-       "o = 0; f(o, 1)"].each do |source|
+    it "is false for a call that is not written as a write" do
+      ["o = 0; f(o.reset)", "o = 0; f(o.r)", "o = 0; f(o.push(1))", "o = 0; f(o.send(:r))", "o = 0; f(o.send(:==, 1))",
+       "o = 0; f(o.send(name, 1))", "o = 0; f(o.send)", "o = 0; f(o.tap(:r=))", "o = 0; f(o, 1)"].each do |source|
+        expect(described_class.drops_chain_fact?(operand(source), narrowed)).to be(false), source
+      end
+    end
+
+    it "is false for a write through a root that holds no fact" do
+      ["other = 0; f(other.r = 1)", "other = 0; f(other.r += 1)", "other = 0; f((other.r, other.s = 1, 2))",
+       "other = 0; f(other.send(:r=, 1))", "f(g.r = 1)"].each do |source|
         expect(described_class.drops_chain_fact?(operand(source), narrowed)).to be(false), source
       end
     end
 
     it "is false in a scope that holds no chain fact" do
-      expect(described_class.drops_chain_fact?(operand("o = 0; f(o.reset)"), Rigor::Scope.empty)).to be(false)
+      expect(described_class.drops_chain_fact?(operand("o = 0; f(o.r = 1)"), Rigor::Scope.empty)).to be(false)
     end
 
     it "does not look into a block, a lambda, a def or `defined?`" do
-      ["o = 0; f([1].each { o.reset })", "o = 0; f(-> { o.reset })", "o = 0; f(defined?(o.reset))"].each do |source|
+      ["o = 0; f([1].each { o.r = 2 })", "o = 0; f(-> { o.r = 2 })", "o = 0; f(defined?(o.r = 2))"].each do |source|
         expect(described_class.drops_chain_fact?(operand(source), narrowed)).to be(false), source
       end
     end

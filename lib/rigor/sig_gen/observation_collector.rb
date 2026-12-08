@@ -478,15 +478,12 @@ module Rigor
       def read_keyword_pairs(hash_node, scope)
         out = {}
         hash_node.elements.each do |pair|
-          return nil unless pair.is_a?(Prism::AssocNode)
-
-          key = pair.key
-          return nil unless key.is_a?(Prism::SymbolNode)
+          return nil unless pair.is_a?(Prism::AssocNode) && pair.key.is_a?(Prism::SymbolNode)
 
           type = safe_type_of(scope, pair.value)
           return nil if type.nil?
 
-          out[key.unescaped.to_sym] = type
+          out[pair.key.unescaped.to_sym] = type
         end
         out
       end

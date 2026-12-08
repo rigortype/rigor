@@ -1,0 +1,5 @@
+- **[check]** `call.argument-type-mismatch` reports an argument whose class lacks a method that a one-overload method's RBS interface parameter requires, such as `shut(1)` against `def shut: (_Closable x) -> void`. ([#3844](https://github.com/rigortype/rigor/pull/3844))
+  - It reports only where `call.undefined-method` would report that method called on the argument, so a class no RBS declares, a class with `method_missing`, and a method the project's source defines are not reported.
+  - Only the method's presence is checked, not its arity or types.
+  - A parameter written as a type alias of an interface, and a project class passed where another overload takes a class, are not checked.
+  - The existing multi-overload interface check now uses the same test, so it reports in no more places than before.

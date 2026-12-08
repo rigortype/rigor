@@ -19,7 +19,7 @@ The coordinator had already ruled, in the lane brief, that an argument is refuse
 
 ## Decision
 
-The one-overload channel runs only for a parameter whose written type is an interface, an optional one, or a union with an interface member (`ArgumentType.project_interfaces_only`). In fix round 1 of #3844 the coordinator narrowed it further, to interfaces the project's own signatures declare, after the review found `URI.parse(uri)` reported because the bundled RBS omits `URI::Generic#to_str`; that narrowing is the coordinator's ruling, not this entry's decision. ADR-64 gated its channel on a corpus pass with zero new false positives; the 13-target pass for this PR measured the interface shape, and the alias shape keeps its own issue and its own pass. The handbook and the type specification state the limit and name #3591.
+The one-overload channel runs only for a parameter whose written type is an interface, an optional one, or a union with an interface member (`ArgumentType.project_interfaces_only`). In fix round 1 of #3844 the coordinator narrowed it further, to interfaces the project's own signatures declare, after the review found `URI.parse(uri)` reported because the bundled RBS omits `URI::Generic#to_str`; that narrowing is the coordinator's ruling, not this entry's decision. ADR-64 gated its channel on a corpus pass with zero new false positives; the 15-target pass for this PR measured the interface shape, and the alias shape keeps its own issue and its own pass. The handbook and the type specification state the limit and name #3591.
 
 ## To undo
 

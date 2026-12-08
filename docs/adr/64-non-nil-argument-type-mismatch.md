@@ -94,15 +94,22 @@ for a method with several overloads. Two things change; the criterion above does
   parameter only where `call.undefined-method` would report `m` called on that argument at the same
   point (`UndefinedMethod.reports_call?`). The channel no longer reads a method table of its own, so
   every exemption that rule has applies here, and this channel cannot report a class that rule
-  treats as open. A method a plugin answers for the class counts as present, asked by class and
-  method name because an argument has no call node to carry that rule's plugin-typed record. The
+  treats as open. A method a plugin may answer is "cannot tell", which is silence: an interface
+  method has no call node for a plugin's rule body to read, so no body is run, and a
+  `dynamic_return` rule whose gate (method names, file, receiver classes) admits the method, or a
+  synthetic method of that name, is enough (`MethodDispatcher.plugin_member_possible?`). The first
+  two builds handed the rule bodies a stand-in node, which every bundled plugin declines, and
+  reported a column reader of an ActiveRecord model as missing. The
   binding statement is
   [structural-interfaces-and-object-shapes.md](../type-specification/structural-interfaces-and-object-shapes.md)
   § "An argument passed to an interface parameter".
 - **One overload, project interfaces.** A one-overload parameter written as an interface the
-  project's own signatures declare (`(_Closable x)`), alone, optional or in a union, runs the
-  channel after the translated acceptance, which reads an interface as `untyped`. An interface
-  from core, stdlib, a gem or a plugin does not: the bundled RBS omits methods its classes have
+  project itself declares (`(_Closable x)`), alone, optional or in a union, runs the
+  channel after the translated acceptance, which reads an interface as `untyped`. "The project
+  declares" means every declaration is an inline RBS buffer or a file `<path>/**/*.rbs` lists for a
+  configured `signature_paths:` entry, outside any `rbs collection` install directory
+  (`Environment::ProjectAuthoredInterfaces`). An interface from core, stdlib, a gem, an
+  rbs-collection entry or a plugin does not: the bundled RBS omits methods its classes have
   (`URI::Generic#to_str`), and the first build reported `URI.parse(uri)` for it. A parameter
   written as an alias of an interface (`string`, `int`) does not yet either:
   [#3591](https://github.com/rigortype/rigor/issues/3591).

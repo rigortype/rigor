@@ -14,8 +14,7 @@ module Rigor
     module ProjectAuthoredInterfaces
       module_function
 
-      # @param loader [RbsLoader]
-      # @param interface_name [#to_s] with or without the leading `::`
+      # `interface_name` is read through `to_s`, with or without the leading `::`.
       def include?(loader, interface_name)
         entry = loader.interface_definition(interface_name.to_s)&.entry
         return false if entry.nil?

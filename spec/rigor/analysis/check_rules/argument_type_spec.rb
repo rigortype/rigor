@@ -592,9 +592,6 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
     #   arguments).
     # - the `nil_member?` line of `plain_argument_rejects?`: a written nil reaches the same verdict through the
     #   translated parameter (`$VERBOSE = nil` read against `Integer`, `Integer?` and an overload set, tried).
-    # - `return true if class_name.nil?` and `return true if definition.nil?` in
-    #   `interface_accepts_arg?` / `arg_class_has_method?`: `single_concrete_arg_class?` has already
-    #   required a concrete RBS-known class.
     # - `return false unless DeclarationSourcedGuard.gradual_narrowed?`, `return true if rest.empty?`
     #   and `return true if rest.size == members.size`: widening a parameter keeps its classes, so an
     #   argument that is not a narrowed `Dynamic` is rejected before and after; an empty `rest` is the
@@ -1017,6 +1014,342 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
         expect([fired("x = 5\nx * nil\n").size, fired(%(x = 5\nx * "y"\n)), fired(%(x = 5\nx + :a\n))]).to eq(
           [1, [], []]
         )
+      end
+    end
+
+    # Issue #3597 — an argument whose class lacks a method an interface parameter requires. The rule reports it only
+    # where `call.undefined-method` reports that method called on the argument at the same point
+    # ({UndefinedMethod.reports_call?}); the examples under "agrees with" hold the two rules to each other. Each
+    # comment gives what CRuby 4.0 does with the line.
+    describe "an interface parameter (issue #3597)" do
+      def pond_rbs
+        <<~RBS
+          interface _Quacker
+            def quack: () -> String
+          end
+          interface _Closable
+            def close: () -> void
+          end
+          interface _Describable
+            def to_s: () -> String
+            def inspect: () -> String
+            def hash: () -> Integer
+          end
+          interface _Walkable[T]
+            def each: () { (T) -> void } -> void
+          end
+          interface _LoudQuacker
+            include _Quacker
+            def shout: () -> String
+          end
+          type quacker = _Quacker
+          class Pond
+            def talk: (_Quacker q) -> String
+            def talk_or_shut: (_Quacker q) -> String
+                            | (_Closable c) -> String
+            def talk_or_name: (_Quacker q) -> String
+                            | (Symbol s) -> String
+            def shut: (_Closable x) -> void
+            def describe: (_Describable d) -> String
+            def walk: (_Walkable[Integer] e) -> void
+            def loud: (_LoudQuacker q) -> String
+            def aliased: (quacker q) -> String
+            def either: (_Quacker | Missing::Thing q) -> String
+            def talk_or_close: (_Quacker | _Closable q) -> String
+            %a{rigor:v1:param: q is String}
+            def overridden: (_Quacker q) -> String
+            def +: (_Quacker q) -> String
+          end
+          class Shutter
+            def shut: (_Closable x) -> void
+          end
+          class Duck
+          end
+          class Dog
+            def bark: () -> String
+          end
+          class Goose
+            def quack: () -> String
+            def shout: () -> String
+          end
+          class Ghost
+          end
+          class GhostChild < Ghost
+          end
+          class Responder
+          end
+          class Definer
+          end
+          class AttrC
+          end
+          class AliasC
+            def bark: () -> String
+          end
+          module QuackMixin
+          end
+          class IncC
+          end
+          class PrepC
+          end
+          module HookMixin
+          end
+          class HookC
+          end
+          class MacroC
+          end
+          class Outsider
+          end
+          class Stranger
+          end
+          class Loud
+          end
+        RBS
+      end
+
+      # The classes above as the project's source writes them. `Goose` has no source: its methods are RBS's alone.
+      let(:classes) do
+        <<~RUBY
+          class Duck
+            def quack = "Quack!"
+          end
+          class Dog
+            def bark = "Woof!"
+          end
+          class Ghost
+            def method_missing(name, *args) = name == :quack ? "Boo" : super
+            def respond_to_missing?(name, include_private = false) = name == :quack || super
+          end
+          class GhostChild < Ghost
+          end
+          class Responder
+            def respond_to_missing?(name, include_private = false) = name == :quack || super
+          end
+          class Definer
+            define_method(:quack) { "defined" }
+          end
+          class AttrC
+            attr_reader :quack
+          end
+          class AliasC
+            def bark = "Woof!"
+            alias quack bark
+          end
+          module QuackMixin
+            def quack = "mixin"
+          end
+          class IncC
+            include QuackMixin
+          end
+          class PrepC
+            prepend QuackMixin
+          end
+          module HookMixin
+            def self.included(base)
+              base.define_method(:quack) { "hook" }
+            end
+          end
+          class HookC
+            include HookMixin
+          end
+          class MacroC
+            def self.quacks! = define_method(:quack) { "macro" }
+            quacks!
+          end
+          class Outsider < Some::Gem::Base
+          end
+          class Stranger
+            include Some::Gem::Quacking
+          end
+          class Loud
+            def quack(volume, pitch) = "\#{volume}\#{pitch}"
+          end
+          pond = Pond.new
+        RUBY
+      end
+
+      # The lines `source` writes after {#classes}, numbered from 1.
+      def lines_of(rows)
+        offset = classes.lines.size
+        rows.map { |line, _message| line - offset }
+      end
+
+      def reported(body) = lines_of(fired(classes + body, pond_rbs))
+
+      def undefined_reported(body)
+        program = Prism.parse(classes + body).value
+        scope_index = indexed(program, pond_rbs)
+        sites = Rigor::Analysis::CheckRules::LexicalMethodSites.new(program)
+        rows = calls_in(program).filter_map do |call|
+          facts = Rigor::Analysis::CheckRules::CallFacts.new(call, scope_index)
+          [call.location.start_line, nil] if Rigor::Analysis::CheckRules::UndefinedMethod.diagnostic(
+            "mem.rb", call, facts, sites
+          )
+        end
+        lines_of(rows)
+      end
+
+      def messages(body) = fired(classes + body, pond_rbs).map(&:last)
+
+      describe "a method with one overload" do
+        it "reports a class that lacks the interface's method, and not one that defines it" do
+          # `pond.talk(Dog.new)`: NoMethodError (undefined method 'quack' for an instance of Dog). `Duck.new`: ok.
+          expect(messages("pond.talk(Duck.new)\npond.talk(Dog.new)\n")).to eq(
+            ["argument type mismatch at parameter `q' of `talk' on Pond: expected _Quacker, got Dog"]
+          )
+        end
+
+        it "reports a core class's literal, as the issue's `Shutter.new.shut(1)`" do
+          # NoMethodError (undefined method 'close' for an instance of Integer). `File.open(File::NULL)`: ok.
+          expect(messages("Shutter.new.shut(File.open(File::NULL))\nShutter.new.shut(1)\n")).to eq(
+            ["argument type mismatch at parameter `x' of `shut' on Shutter: expected _Closable, got 1"]
+          )
+        end
+
+        it "reports each core class that lacks the method" do
+          # Each: NoMethodError (undefined method 'quack').
+          expect(reported(%(pond.talk("s")\npond.talk(:sym)\npond.talk([1])\npond.talk(1.5)\n))).to eq([1, 2, 3, 4])
+        end
+
+        it "reports a nil once, through the nil channel" do
+          # NoMethodError (undefined method 'quack' for nil).
+          expect(messages("pond.talk(nil)\n")).to eq(
+            ["argument type mismatch at parameter `q' of `talk' on Pond: expected _Quacker, got nil"]
+          )
+        end
+
+        it "leaves a nil the nil channel excuses (ADR-58) excused" do
+          holder = "class Holder\n  def initialize = @q = nil\n  def go = Pond.new.talk(@q)\nend\n"
+
+          expect(reported(holder)).to eq([])
+        end
+
+        it "leaves a `rigor:v1:param` override to decide alone" do
+          # The override replaces the interface: a String is accepted, an Integer is refused as a String.
+          expect(messages(%(pond.overridden("s")\npond.overridden(1)\n))).to eq(
+            ["argument type mismatch at parameter `q' of `overridden' on Pond: expected String, got 1"]
+          )
+        end
+
+        it "reports a class every member of a union of interfaces refuses" do
+          # `Dog.new`: NoMethodError for `quack` and for `close`. `Duck.new` answers `quack`.
+          expect(reported("pond.talk_or_close(Duck.new)\npond.talk_or_close(Dog.new)\n")).to eq([2])
+        end
+
+        it "is silent where a union member names a class nothing declares" do
+          expect(reported("pond.either(1)\n")).to eq([])
+        end
+
+        it "is silent on a coerce-dispatched operator (ADR-64 WD1)" do
+          # NoMethodError at runtime; the operator set is excluded whatever the parameter.
+          expect(reported("pond + Dog.new\npond + 1\n")).to eq([])
+        end
+      end
+
+      describe "agrees with `call.undefined-method`" do
+        # One class per way a method may come to exist. `pond.talk(C.new)` is reported exactly where `C.new.quack`
+        # is, so a shape that rule declines is declined here, and one it reports is reported here. CRuby answers
+        # `quack` for every class but `Dog` and `Responder` (`Outsider` and `Stranger` name constants this snippet
+        # does not define). `HookC` and `MacroC` are in the list for the agreement alone: no example names their
+        # verdict.
+        let(:shapes) do
+          %w[Duck Dog Goose Ghost GhostChild Responder Definer AttrC AliasC IncC PrepC HookC MacroC Outsider Stranger]
+        end
+
+        it "reports an argument exactly where the method called on it is reported" do
+          as_argument = reported(shapes.map { |name| "pond.talk(#{name}.new)\n" }.join)
+          as_receiver = undefined_reported(shapes.map { |name| "#{name}.new.quack\n" }.join)
+
+          expect(as_argument).to eq(as_receiver)
+          expect(as_argument).to include(shapes.index("Dog") + 1)
+        end
+
+        it "is silent for a method only RBS declares, `method_missing`, and each way source adds the method" do
+          silent = %w[Goose Ghost GhostChild Definer AttrC AliasC IncC PrepC Outsider Stranger]
+
+          expect(reported(silent.map { |name| "pond.talk(#{name}.new)\n" }.join)).to eq([])
+        end
+
+        it "reports a class with `respond_to_missing?` and no `method_missing`" do
+          # NoMethodError: `respond_to_missing?` answers `respond_to?`, not the call.
+          expect([reported("pond.talk(Responder.new)\n"), undefined_reported("Responder.new.quack\n")])
+            .to eq([[1], [1]])
+        end
+
+        it "is silent for a class no RBS declares, with one overload and with two" do
+          # NoMethodError at runtime. `call.undefined-method` does not report `Stray.new.quack` either: no RBS
+          # declares `Stray`, so neither rule reads its method set.
+          stray = "class Stray\n  def bark = 1\nend\n"
+          body = "#{stray}pond.talk(Stray.new)\npond.talk_or_shut(Stray.new)\n"
+
+          expect([reported(body), undefined_reported("#{stray}Stray.new.quack\n")]).to eq([[], []])
+        end
+
+        it "is silent for a singleton method or an `extend` on the argument's local" do
+          # `d.quack` and `e.quack` answer; a fresh `Dog.new` raises NoMethodError.
+          body = "d = Dog.new\ndef d.quack = 1\npond.talk(d)\ne = Dog.new\ne.extend(QuackMixin)\npond.talk(e)\n" \
+                 "pond.talk(Dog.new)\n"
+
+          expect(reported(body)).to eq([7])
+        end
+      end
+
+      describe "a method with two overloads" do
+        it "reports a class every overload's interface refuses" do
+          # NoMethodError: `Dog` has neither `quack` nor `close`.
+          expect(messages("pond.talk_or_shut(Dog.new)\npond.talk_or_shut(Duck.new)\n")).to eq(
+            ["argument type mismatch at `talk_or_shut' on Pond: expected _Quacker | _Closable, got Dog"]
+          )
+        end
+
+        it "reports a core class, and is silent for a project class beside a class overload" do
+          # Both raise NoMethodError. `Symbol` against `Dog` is a `maybe`: acceptance reads the analyzer's own
+          # class hierarchy, which does not hold a project class.
+          expect(reported("pond.talk_or_name(1)\npond.talk_or_name(Dog.new)\n")).to eq([1])
+        end
+      end
+
+      describe "what the interface requires" do
+        it "checks that the method exists, not its arity" do
+          # ArgumentError at runtime, which is `quack`'s own contract, not the argument's.
+          expect(reported("pond.talk(Loud.new)\n")).to eq([])
+        end
+
+        it "is silent for methods every object has" do
+          expect(reported("pond.describe(Dog.new)\npond.describe(1)\npond.describe(nil)\n")).to eq([])
+        end
+
+        it "reads a generic interface's methods" do
+          # `[1, 2].each` answers; `1.each` raises NoMethodError.
+          expect(reported("pond.walk([1, 2])\npond.walk(1)\n")).to eq([2])
+        end
+
+        it "reads the methods of an interface the interface includes" do
+          # `Duck` has `quack` and no `shout`: NoMethodError. `Goose` has both.
+          expect(reported("pond.loud(Goose.new)\npond.loud(Duck.new)\npond.loud(Dog.new)\n")).to eq([2, 3])
+        end
+
+        it "is silent for a parameter written as an alias of an interface (issue #3591)" do
+          expect(reported("pond.aliased(Dog.new)\n")).to eq([])
+        end
+      end
+
+      describe "the arguments it declines (ADR-64 WD3)" do
+        it "is silent for a union, a `Dynamic` value and a class object" do
+          # `pond.talk(Dog)` raises NoMethodError (undefined method 'quack' for class Dog); the class object's
+          # method set is not asked.
+          body = "def t(c, x)\n  Pond.new.talk(c ? Dog.new : 1)\n  Pond.new.talk(x)\nend\npond.talk(Dog)\n"
+
+          expect(reported(body)).to eq([])
+        end
+      end
+
+      it "is silent for a method another file of the project adds to the class", type: :runner do
+        files = { "a.rb" => "class Dog\n  def bark = 1\nend\nPond.new.talk(Dog.new)\n",
+                  "b.rb" => "class Dog\n  def quack = 2\nend\n" }
+        rows = ->(result) { result.diagnostics.select { |d| d.rule == "call.argument-type-mismatch" }.map(&:line) }
+
+        expect([rows.call(analyze(files: files, sig: { "pond.rbs" => pond_rbs })),
+                rows.call(analyze(files: files.slice("a.rb"), sig: { "pond.rbs" => pond_rbs }))]).to eq([[], [4]])
       end
     end
   end

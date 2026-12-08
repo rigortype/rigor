@@ -13,6 +13,7 @@ require_relative "declaration_sourced_guard"
 require_relative "nil_receiver"
 require_relative "receiver_predicates"
 require_relative "rule_ids"
+require_relative "undefined_method"
 require_relative "wrong_arity"
 
 module Rigor
@@ -88,6 +89,20 @@ module Rigor
         COERCE_DISPATCH_METHODS = %i[+ - * / % ** & | ^ << >> < > <= >=].to_set.freeze
         private_constant :COERCE_DISPATCH_METHODS
 
+        # One argument the non-nil channel judges: its node, its type, the scope it is read from and the file's
+        # lexical method sites, which {UndefinedMethod.reports_call?} reads.
+        ArgumentSite = Data.define(:node, :type, :scope, :lexical_sites)
+        private_constant :ArgumentSite
+
+        # The call `<argument>.<name>` an interface parameter requires of its argument, in the part of
+        # `Prism::CallNode` that {UndefinedMethod.reports_call?} reads: no arguments, not `&.`, at the argument.
+        RequiredCall = Data.define(:receiver, :name) do
+          def arguments = nil
+          def safe_navigation? = false
+          def location = receiver.location
+        end
+        private_constant :RequiredCall
+
         def diagnostic(path, call_node, facts, lexical_sites = nil)
           return nil if call_node.receiver.nil?
           return nil if UNIVERSAL_EQUALITY_METHODS.include?(call_node.name)
@@ -114,7 +129,8 @@ module Rigor
 
           param_overrides = Rigor::RbsExtended.param_type_override_map(method_def, environment: scope.environment,
                                                                                    scope: scope)
-          mismatch = argument_mismatch(method_def.method_types, call_node, scope, param_overrides, facts.scope_index)
+          mismatch = argument_mismatch(method_def.method_types, call_node, scope, param_overrides, facts.scope_index,
+                                       lexical_sites)
           return nil if mismatch.nil?
           return nil if argument_report_withheld?(receiver_type, class_name, call_node, mismatch, scope, lexical_sites)
 
@@ -144,7 +160,8 @@ module Rigor
             ReceiverPredicates.inferred_param_receiver?(call_node, scope)
         end
 
-        # Single overload → the exact per-argument acceptance (unchanged).
+        # Single overload → the exact per-argument acceptance, then the non-nil
+        # channel for a parameter written as an interface ({#interface_param_mismatch}).
         # Multiple overloads → the nil channel (a pure-`nil` argument every
         # overload rejects) plus, on non-coerce methods, the non-nil channel
         # (a single-concrete-class argument every overload rejects). See
@@ -152,12 +169,14 @@ module Rigor
         #
         # Each argument is typed from its own index entry, which is the call's unless an earlier operand moved
         # the scope it was entered from (issue #1256): `(k = 0; 5)[k]` checks `k` as the `0` it holds there.
-        def argument_mismatch(method_types, call_node, scope, param_overrides, scope_index)
+        def argument_mismatch(method_types, call_node, scope, param_overrides, scope_index, lexical_sites)
           mismatch =
             if method_types.size == 1
-              first_argument_mismatch(method_types.first, call_node, scope, param_overrides, scope_index)
+              first_argument_mismatch(method_types.first, call_node, scope, param_overrides, scope_index,
+                                      lexical_sites)
             else
-              multi_overload_argument_mismatch(method_types, call_node, scope, param_overrides, scope_index)
+              multi_overload_argument_mismatch(method_types, call_node, scope, param_overrides, scope_index,
+                                               lexical_sites)
             end
           return nil if mismatch && keyword_bearing?(method_types) && nil_tainted?(mismatch[:actual])
 
@@ -210,7 +229,8 @@ module Rigor
         #   stays deferred), and decides acceptance on the RBS param type
         #   ({#param_accepts_arg_class?}) so it sees through the `int` / `string`
         #   interface-aliases the translator degrades.
-        def multi_overload_argument_mismatch(method_types, call_node, scope, param_overrides, scope_index)
+        def multi_overload_argument_mismatch(method_types, call_node, scope, param_overrides, scope_index,
+                                             lexical_sites)
           functions = method_types.map(&:type)
           return nil unless functions.all? { |function| argument_check_eligible?(function) }
 
@@ -221,7 +241,7 @@ module Rigor
             next if params.nil?
 
             mismatch = overload_argument_mismatch(arg, params, param_overrides,
-                                                  argument_scope(arg, scope, scope_index), coerce_method)
+                                                  argument_scope(arg, scope, scope_index), coerce_method, lexical_sites)
             return mismatch if mismatch
           end
           nil
@@ -229,13 +249,13 @@ module Rigor
 
         # The mismatch (or nil) for one argument against the parameter every overload has at its position. Issue
         # #1362 — a builtin global's seed, or its copy, is judged by the file's writes to the global.
-        def overload_argument_mismatch(arg, params, param_overrides, arg_scope, coerce_method)
+        def overload_argument_mismatch(arg, params, param_overrides, arg_scope, coerce_method, lexical_sites)
           written = DeclarationSourcedGuard.written_type(arg, arg_scope)
           arg_type = written || arg_scope.type_of(arg)
           if ReceiverPredicates.nil_member?(arg_type) # pure nil only — not a `T | nil` union
             nil_arg_overload_mismatch(arg, arg_type, params, param_overrides, arg_scope, written: !written.nil?)
           elsif !coerce_method
-            non_nil_arg_overload_mismatch(arg, arg_type, params, param_overrides, arg_scope)
+            non_nil_arg_overload_mismatch(arg, arg_type, params, param_overrides, arg_scope, lexical_sites)
           end
         end
 
@@ -263,11 +283,13 @@ module Rigor
 
         # The non-nil channel (ADR-64 WD2/WD3): a single-concrete-class
         # argument no overload admits, on a non-coerce method.
-        def non_nil_arg_overload_mismatch(arg, arg_type, params, param_overrides, scope)
+        def non_nil_arg_overload_mismatch(arg, arg_type, params, param_overrides, scope, lexical_sites)
           return class_object_overload_mismatch(arg, arg_type, params, param_overrides, scope) if
             arg_type.is_a?(Type::Singleton)
           return nil unless single_concrete_arg_class?(arg_type, scope)
-          return nil if params.any? { |param| param_accepts_arg_class?(param, arg_type, param_overrides, scope) }
+
+          site = ArgumentSite.new(arg, arg_type, scope, lexical_sites)
+          return nil if params.any? { |param| param_accepts_arg_class?(param, site, param_overrides) }
 
           { node: arg, name: nil, expected: overload_param_expected_label(params), actual: arg_type }
         end
@@ -436,9 +458,9 @@ module Rigor
         # to a single concrete, RBS-known class. A union arg mirrors the
         # union-receiver story and stays deferred; a class/module object
         # (`Singleton`) has a special acceptance surface and is skipped; a
-        # non-RBS project class is skipped because its conversion protocol (a
-        # duck-typed `to_int` / `to_str`) is invisible to us, so we cannot
-        # refute acceptance.
+        # class no RBS declares is skipped because `call.undefined-method`
+        # reports no call on one either ({#interface_accepts_arg?}), so
+        # nothing can refute that it answers the interface's methods.
         def single_concrete_arg_class?(arg_type, scope)
           return false if arg_type.is_a?(Type::Union)
           return false if arg_type.is_a?(Type::Singleton)
@@ -455,11 +477,11 @@ module Rigor
         # sees through the `int` / `string` interface-aliases the translator
         # degrades to gradual. Conservative throughout — any case we cannot
         # decide returns true (accepts → do not fire).
-        def param_accepts_arg_class?(param, arg_type, param_overrides, scope)
+        def param_accepts_arg_class?(param, site, param_overrides)
           override = param_overrides[param.name]
-          return rigor_type_accepts_arg?(override, arg_type) if override
+          return rigor_type_accepts_arg?(override, site.type) if override
 
-          rbs_type_accepts_arg?(param.type, arg_type, scope)
+          rbs_type_accepts_arg?(param.type, site)
         end
 
         # The `rigor:v1:param` override variant — a Rigor `Type`, so the
@@ -476,14 +498,14 @@ module Rigor
         # _ToInt`), which the translator degrades to gradual — resolving them
         # here recovers the rejection. A faithfully-translated `ClassInstance`
         # is handed to the acceptance engine; everything undecidable admits.
-        def rbs_type_accepts_arg?(rbs_type, arg_type, scope)
+        def rbs_type_accepts_arg?(rbs_type, site)
           case rbs_type
-          when RBS::Types::Union then rbs_type.types.any? { |member| rbs_type_accepts_arg?(member, arg_type, scope) }
+          when RBS::Types::Union then rbs_type.types.any? { |member| rbs_type_accepts_arg?(member, site) }
           when RBS::Types::Alias
-            expanded = scope.environment&.rbs_loader&.expand_type_alias(rbs_type)
-            expanded.nil? || rbs_type_accepts_arg?(expanded, arg_type, scope)
-          when RBS::Types::ClassInstance then class_instance_accepts_arg?(rbs_type, arg_type, scope)
-          when RBS::Types::Interface then interface_accepts_arg?(rbs_type, arg_type, scope)
+            expanded = site.scope.environment&.rbs_loader&.expand_type_alias(rbs_type)
+            expanded.nil? || rbs_type_accepts_arg?(expanded, site)
+          when RBS::Types::ClassInstance then class_instance_accepts_arg?(rbs_type, site.type, site.scope)
+          when RBS::Types::Interface then interface_accepts_arg?(rbs_type, site)
           else true # bases / variable / tuple / record / proc / literal / intersection / optional → conservative admit
           end
         end
@@ -500,32 +522,26 @@ module Rigor
           !Inference::Acceptance.accepts(translated, arg_type, mode: :gradual).no?
         end
 
-        # An interface param (`_ToInt`) accepts the arg only when the arg's
-        # class implements every method it requires (`to_int`, …). The non-nil
-        # mirror of {#interface_admits_nil?}: ask the arg class, not NilClass.
-        # Unresolvable anywhere → conservative true (admit).
-        def interface_accepts_arg?(rbs_type, arg_type, scope)
-          loader = scope.environment&.rbs_loader
+        # An interface param (`_ToInt`, a project's `_Quacker`) refuses the argument only when
+        # `call.undefined-method` would itself report one of the interface's methods called on it at this point
+        # ({UndefinedMethod.reports_call?}, issue #3597). That rule's reading of a class's method set decides
+        # both, so each of its exemptions holds here: a `def` or `define_method` the project adds to the class, a
+        # `method_missing`, a mixin the environment does not know, a project subclass that defines the method, a
+        # `def o.m` or `o.extend(M)` on the argument's local, a refinement in effect. A class no RBS declares is
+        # never reported by that rule, so {#single_concrete_arg_class?} has declined it already. Presence only:
+        # the method's arity and types are not compared with the interface's. Unresolvable anywhere →
+        # conservative true (admit).
+        def interface_accepts_arg?(rbs_type, site)
+          loader = site.scope.environment&.rbs_loader
           return true if loader.nil?
 
           methods = loader.interface_method_names(rbs_type.name.to_s)
           return true if methods.nil? || methods.empty?
 
-          class_name = ReceiverPredicates.concrete_class_name(arg_type)
-          return true if class_name.nil?
-
-          methods.all? { |method_name| arg_class_has_method?(class_name, method_name, scope) }
-        end
-
-        # The non-nil mirror of {NilReceiver.nil_class_has_method?}, but conservative on
-        # the unknown side: an unresolvable definition returns true (the class
-        # *might* implement the method — e.g. a metaprogrammed conversion), so
-        # the channel never fires on uncertainty.
-        def arg_class_has_method?(class_name, method_name, scope)
-          definition = Rigor::Reflection.instance_definition(class_name, scope: scope)
-          return true if definition.nil?
-
-          !definition.methods[method_name.to_sym].nil?
+          methods.none? do |method_name|
+            UndefinedMethod.reports_call?(RequiredCall.new(site.node, method_name), site.type, site.scope,
+                                          site.lexical_sites)
+          end
         end
 
         # A readable "expected" label for a multi-overload mismatch — the RBS
@@ -548,20 +564,49 @@ module Rigor
           DeclarationSourcedGuard.marked?(arg, scope)
         end
 
-        def first_argument_mismatch(method_type, call_node, scope, param_overrides, scope_index)
+        def first_argument_mismatch(method_type, call_node, scope, param_overrides, scope_index, lexical_sites)
           function = method_type.type
           return nil unless argument_check_eligible?(function)
 
           params = function.required_positionals + function.optional_positionals
+          coerce_method = COERCE_DISPATCH_METHODS.include?(call_node.name)
           arguments = call_node.arguments&.arguments || []
           arguments.each_with_index do |arg, index|
             param = params[index]
             next if param.nil? # arity mismatch is the wrong-arity rule's concern.
 
-            mismatch = single_argument_mismatch(param, arg, argument_scope(arg, scope, scope_index), param_overrides)
+            arg_scope = argument_scope(arg, scope, scope_index)
+            mismatch = single_argument_mismatch(param, arg, arg_scope, param_overrides)
+            mismatch ||= interface_param_mismatch(param, arg, arg_scope, param_overrides, lexical_sites) unless
+              coerce_method
             return mismatch if mismatch
           end
           nil
+        end
+
+        # Issue #3597 — the non-nil channel (ADR-64) for a one-overload parameter written as an interface
+        # (`(_Closable x)`), alone or as a member of a union. {Inference::RbsTypeTranslator} degrades the interface
+        # to gradual, so {#read_argument_mismatch} accepts every argument there. Asked after it, and only for such
+        # a parameter: one written as an alias (`string`, `int`) is issue #3591's, and stays with the translated
+        # acceptance. A `rigor:v1:param` override decides in place of the interface, here as there
+        # ({#param_accepts_arg_class?}). `nil` is the nil channel's, which has answered, with its ADR-58 excusal.
+        def interface_param_mismatch(param, arg, scope, param_overrides, lexical_sites)
+          return nil unless interface_bearing?(param.type)
+          return nil if stub_typed_param?(param, param_overrides, scope)
+
+          arg_type = scope.type_of(arg)
+          return nil if ReceiverPredicates.nil_member?(arg_type)
+
+          mismatch = non_nil_arg_overload_mismatch(arg, arg_type, [param], param_overrides, scope, lexical_sites)
+          mismatch&.merge(name: param.name)
+        end
+
+        def interface_bearing?(rbs_type)
+          case rbs_type
+          when RBS::Types::Interface then true
+          when RBS::Types::Union then rbs_type.types.any? { |member| interface_bearing?(member) }
+          else false
+          end
         end
 
         # The scope `arg` is checked from: its own index entry ({#argument_mismatch}), else the call's.
@@ -789,7 +834,8 @@ module Rigor
                              :stub_typed_param?, :undefined_param_class?, :param_admits_nil?, :rigor_type_admits_nil?,
                              :rbs_type_admits_nil?, :interface_admits_nil?, :single_concrete_arg_class?,
                              :param_accepts_arg_class?, :rigor_type_accepts_arg?, :rbs_type_accepts_arg?,
-                             :class_instance_accepts_arg?, :interface_accepts_arg?, :arg_class_has_method?,
+                             :class_instance_accepts_arg?, :interface_accepts_arg?, :interface_param_mismatch,
+                             :interface_bearing?,
                              :overload_param_expected_label, :declaration_sourced_nil_argument?,
                              :first_argument_mismatch, :argument_scope, :single_argument_mismatch,
                              :read_argument_mismatch, :written_argument_mismatch, :plain_argument_rejects?,

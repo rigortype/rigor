@@ -1298,9 +1298,24 @@ RSpec.describe Rigor::Inference::OptimisticOrigin do
     # A predicate that binds other than by a plain write, and holds a doubt, fails closed.
     it "drops a conditional's predicate doubt and keeps an arm's (row L2), following a predicate that binds" do
       table = { "c ? v : 1" => copied, "v ? 1 : 2" => nil, "if v then 1 end" => nil, "unless c then v end" => copied,
-                "(w = v) ? w : 1" => copied, "(w = v) ? 1 : 2" => nil,
+                "(w = v) ? 1 : 2" => nil,
                 "if (w = v) then w.upcase else \"n\" end" => nil, "(t += v) ? 1 : 2" => derived }
       expect_answers(table) { |source| expression(source) }
+    end
+
+    # Review round 2 of #3817: an arm is read under the edge it runs on, so a carrier its predicate proves non-nil
+    # there is no copy, while the other edge, where a miss lands, keeps the carrier's doubt.
+    it "reads each arm under the edge it runs on" do
+      table = { "v ? v : 1" => nil, "v ? 1 : v" => copied, "!v ? 1 : v" => nil,
+                "!v ? v : 1" => copied, "unless v then 1 else v end" => nil, "unless v then v end" => copied,
+                "(v && c) ? v : 1" => nil, "(v || c) ? v : 1" => copied, "if c then 1 elsif v then v end" => nil,
+                "if v then foo(v); v else 1 end" => nil }
+      expect_answers(table) { |source| expression(source) }
+      # The engine's scope after the predicate's write holds `w`'s type, which the truthy edge narrows; a scope that
+      # predates the write (the collectors') has no type to narrow and keeps the copy, declining as before.
+      bound = marked.with_local(:w, Rigor::Type::Combinator.nominal_of("String"))
+      expect(described_class.resolve(expression("(w = v) ? w : 1"), bound)).to be_nil
+      expect(described_class.resolve(expression("(w = v) ? w : 1"), marked)).to eq(copied)
     end
 
     it "drops an earlier statement's doubt and keeps the last one's (row L3), past the binder guard" do

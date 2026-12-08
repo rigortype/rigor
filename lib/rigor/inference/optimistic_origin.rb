@@ -250,15 +250,51 @@ module Rigor
 
       # Launder row L2: an `if` / `unless` (a ternary included) is its arms' value, so the predicate's doubt is
       # dropped and an arm's is kept. A predicate that binds a name an arm reads is followed first (the binder guard,
-      # {.bindings_after}).
+      # {.bindings_after}). Each arm is read under the edge it runs on ({Narrowing.predicate_scopes}): the truthy
+      # edge drops the mark of a carrier the predicate proves non-nil, so `v ? v : d` copies no doubt, while the
+      # falsey edge keeps it.
       def resolve_conditional(node, scope)
         pending = bindings_after(node.predicate, scope, nil)
         return DERIVED if pending == false
 
-        scope = with_pending(scope, pending)
-        arms = node.is_a?(Prism::IfNode) ? [node.statements, node.subsequent] : [node.statements, node.else_clause]
-        arms.reduce(nil) { |cause, arm| stronger_cause(cause, arm && operand(arm, scope)) }
+        edges = Narrowing.predicate_scopes(node.predicate, with_pending(scope, pending))
+        arms = node.is_a?(Prism::IfNode) ? [node.statements, node.subsequent] : [node.else_clause, node.statements]
+        arms.each_with_index.reduce(nil) do |cause, (arm, index)|
+          next cause if arm.nil? || edge_reread?(arm, node.predicate, index.zero?)
+
+          stronger_cause(cause, operand(arm, edges[index]))
+        end
       end
+
+      # Whether `arm` re-reads a call the predicate proves truthy on the edge `arm` runs on (`m[k] ? m[k] : d`,
+      # `!m[k] ? d : m[k]`, `m[k] && c ? m[k] : d`). A local or instance variable is the edge scope's to drop; a
+      # call's mark is recorded on its node, so the same reading, binding nothing, is matched by its source.
+      def edge_reread?(arm, predicate, truthy)
+        arm = single_statement(arm.is_a?(Prism::ElseNode) ? arm.statements : arm)
+        arm = single_statement(arm.body) while arm.is_a?(Prism::ParenthesesNode)
+        return false unless arm.is_a?(Prism::CallNode) && !binds?(arm)
+
+        proven_truthy(predicate, truthy).any? { it.slice == arm.slice }
+      end
+
+      # The calls `predicate` proves truthy on its truthy (`truthy`) or falsey edge: both operands of an `&&` on its
+      # truthy edge and of an `||` on its falsey one, a `!`'s operand on the other edge, a call on its truthy edge.
+      def proven_truthy(predicate, truthy)
+        case predicate
+        when Prism::ParenthesesNode then proven_truthy(single_statement(predicate.body), truthy)
+        when Prism::AndNode, Prism::OrNode
+          return [] unless truthy == predicate.is_a?(Prism::AndNode)
+
+          proven_truthy(predicate.left, truthy) + proven_truthy(predicate.right, truthy)
+        when Prism::CallNode
+          return proven_truthy(predicate.receiver, !truthy) if predicate.name == :! && predicate.receiver
+
+          truthy ? [predicate] : []
+        else []
+        end
+      end
+
+      def single_statement(node) = node.is_a?(Prism::StatementsNode) && node.body.size == 1 ? node.body.first : node
 
       # A `begin` body with no `rescue`, `else` or `ensure` clause is a copy of its statements' value. A clause's
       # value can follow a binding the body made before it raised, which the binder guard does not follow across a

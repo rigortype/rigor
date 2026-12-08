@@ -373,7 +373,9 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
           def strings: () -> Array[String]
           def rows: () -> Array[Array[Integer]]
           def ones: () -> Hash[Symbol, 1]
+          def map: () -> Hash[Symbol, String]
           def key: () -> Symbol
+          def str: () -> String
           def flag: () -> bool
           def note: (untyped) -> void
         end
@@ -588,6 +590,66 @@ RSpec.describe "the optimistic-read doubt matrix (#3773 S1)", type: :runner do
         "a slot read back under type-divergent arms" =>
           ["def m\n  pair = [Src.new.strings.first, 1]\n  v = pair[0]\n  n = if v then 1 else \"none\" end\n  " \
            "n.upcase\nend\n", ["call.undefined-method"]]
+      }
+    end
+
+    # Review round 2 of #3817: each arm is read under the edge it runs on, so a copy its own carrier guards holds no
+    # doubt (Ruby takes the default arm on a miss) and a later redundant test keeps no dead `nil` arm.
+    describe "a copy its own carrier guards (no false positive)" do
+      it_behaves_like "pinned programs", {
+        "a ternary" =>
+          ["def m(c)\n  v = Src.new.strings.first\n  w = v ? v : \"d\"\n  t = w ? w.size : nil\n  t + 1\nend\n",
+           []],
+        "an if/else, then a modifier-if" =>
+          ["def m(c)\n  v = Src.new.strings.first\n  w = if v then v else \"d\" end\n  t = w.strip if w\n  " \
+           "t.upcase\nend\n",
+           []],
+        "an unless/else" =>
+          ["def m(c)\n  v = Src.new.strings.first\n  w = unless v then \"d\" else v end\n  t = w ? w.size : nil\n  " \
+           "t + 1\nend\n",
+           []],
+        "an elsif chain" =>
+          ["def m(c)\n  v = Src.new.strings.first\n  u = Src.new.strings.last\n  " \
+           "w = if v then v elsif u then u else \"d\" end\n  t = w ? w.size : nil\n  t + 1\nend\n",
+           []],
+        "a predicate that binds the carrier" =>
+          ["def m(c)\n  w = (v = Src.new.strings.first) ? v : \"d\"\n  t = w ? w.size : nil\n  t + 1\nend\n",
+           []],
+        "a predicate that binds the carrier from an index" =>
+          ["def m(c)\n  cache = Src.new.map\n  val = (m = cache[Src.new.key]) ? m : Src.new.str\n  " \
+           "len = val.size if val\n  len + 1\nend\n",
+           []],
+        "an index read twice" =>
+          ["def m(c)\n  m = Src.new.map\n  k = Src.new.key\n  w = m[k] ? m[k] : \"d\"\n  t = w ? w.size : nil\n  " \
+           "t + 1\nend\n",
+           []],
+        "an index read twice in an if/else" =>
+          ["def m(c)\n  opts = Src.new.map\n  name = if opts[:name] then opts[:name] else \"anon\" end\n  " \
+           "short = name.strip if name\n  short.upcase\nend\n",
+           []],
+        "an index read twice under a negated predicate" =>
+          ["def m(c)\n  m = Src.new.map\n  w = !m[:a] ? \"d\" : m[:a]\n  t = w ? w.size : nil\n  t + 1\nend\n", []],
+        "an index read twice under an && predicate" =>
+          ["def m(c)\n  m = Src.new.map\n  w = (c && m[:a]) ? m[:a] : \"d\"\n  t = w ? w.size : nil\n  t + 1\nend\n",
+           []],
+        # True on a miss: the arm reads another key than the predicate proves.
+        "an index arm another key than the predicate's" =>
+          ["def m(c)\n  m = Src.new.map\n  w = m[:a] ? m[:b] : \"d\"\n  t = w ? w.size : nil\n  t + 1\nend\n",
+           ["call.possible-nil-receiver"]],
+        "a negated predicate" =>
+          ["def m(c)\n  v = Src.new.strings.first\n  w = !v ? \"d\" : v\n  t = w ? w.size : nil\n  t + 1\nend\n",
+           []],
+        "an && predicate" =>
+          ["def m(c)\n  v = Src.new.strings.first\n  w = (v && c) ? v : \"d\"\n  t = w ? w.size : nil\n  t + 1\nend\n",
+           []],
+        "a sequence arm" =>
+          ["def m(c)\n  v = Src.new.strings.first\n  w = if v\n    Src.new.note(v)\n    v\n  else\n    \"d\"\n  " \
+           "end\n  t = w.strip if w\n  t.upcase\nend\n",
+           []],
+        # The base reports this one too, and it is true: `s` is never `nil`, so `b` is always false.
+        "a nil? fold over the copy (as on the base)" =>
+          ["def m\n  v = Src.new.strings.first\n  s = v ? v : \"d\"\n  b = s.nil?\n  r = b ? nil : s.size\n  " \
+           "r + 1\nend\n", ["flow.always-truthy-condition"]]
       }
     end
 

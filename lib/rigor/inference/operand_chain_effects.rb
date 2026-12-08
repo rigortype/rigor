@@ -25,6 +25,13 @@ module Rigor
     # ({ChainReadStability.stable_read?}), leave the operand a pure value as before. `scope` is the scope the
     # expression is entered from; a fact the expression itself narrows does not outlive it.
     #
+    # {.right_operand?} answers for the right operand of an `&&` / `||`, whose edges the evaluator otherwise narrows
+    # afresh from the whole condition: `if o.r.is_a?(String) && (o.r = 2)` read `o.r` as `String` in the body, the
+    # fact the left operand narrows put back past the write. That fact is not in the entry scope, so the answer does
+    # not read one: it is a yes for an attribute write on any stable root. A call that is not written as a write
+    # (`o.r.is_a?(String) && o.reset`) is not counted, since a reader no proof covers is such a call too, and
+    # counting it would drop the fact `if o.r && o.r.size > 1` narrows for its body.
+    #
     # A block or lambda body is not looked into: the evaluator runs it as statements of its own, and the call that
     # holds it does not drop a fact for what its block does, in statement position either. A `def`, class or module
     # body is a scope of its own, and `defined?` evaluates nothing.
@@ -52,6 +59,25 @@ module Rigor
 
         drop?(node, scope)
       end
+
+      # Whether `node`, the right operand of an `&&` / `||`, holds an effect or an attribute write on a stable root.
+      def right_operand?(node)
+        OperandEffects.any?(node) || (node.is_a?(Prism::Node) && writer?(node))
+      end
+
+      def writer?(node)
+        klass = node.class
+        return false if SKIPPED_NODES.include?(klass)
+
+        if WRITER_NODES.include?(klass) || (klass == Prism::CallNode && node.attribute_write?)
+          return true if IndexedNarrowing.stable_receiver(node.receiver)
+        end
+
+        found = false
+        node.rigor_each_child { |child| found ||= writer?(child) }
+        found
+      end
+      private_class_method :writer?
 
       def drop?(node, scope)
         klass = node.class

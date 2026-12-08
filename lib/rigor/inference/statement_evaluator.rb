@@ -4563,7 +4563,7 @@ module Rigor
       # the right operand's edge under the left operand's, and the join where either path reaches the edge. Issue
       # #1223 threads such a write for every operand, not only for a statement-position one.
       def eval_with_edges(node, entry)
-        unless and_or_right_effects?(node, entry)
+        unless and_or_right_effects?(node)
           type, post = sub_eval(node, entry)
           return [type, post, *Narrowing.predicate_scopes(node, post)]
         end
@@ -4572,10 +4572,10 @@ module Rigor
         evaluator_at(entry).send(:and_or_with_edges, node, edges: true)
       end
 
-      def and_or_right_effects?(node, from = scope)
+      def and_or_right_effects?(node)
         return false unless node.is_a?(Prism::AndNode) || node.is_a?(Prism::OrNode)
 
-        OperandChainEffects.any?(node.right, from) || and_or_right_effects?(node.left, from)
+        OperandChainEffects.right_operand?(node.right) || and_or_right_effects?(node.left)
       end
 
       # Whether a genuine `Constant` left operand proves the RHS never supplies the value: `false && b` and

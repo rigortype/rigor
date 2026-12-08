@@ -94,6 +94,8 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       def value: (Box o) -> void
       def later: (Box o) -> void
       def nilable: (Box? o) -> void
+      def and_edge: (Box o) -> void
+      def or_edge: (Box o) -> void
       #{cells.keys.map { |name| "def c_#{name}: (Box o, ?boolish c, ?Box other) -> void" }.join("\n  ")}
     end
   RBS
@@ -115,6 +117,16 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       f(o&.r = 2)
       dump_type(o&.r)
     end
+
+    def and_edge(o)
+      return unless o.r.is_a?(String) && f(o.r = 2).nil?
+      dump_type(o.r)
+    end
+
+    def or_edge(o)
+      return if !o.r.is_a?(String) || (o.r &&= nil)
+      dump_type(o.r)
+    end
   RUBY
 
   program = begin
@@ -129,7 +141,7 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     lines << "end" << "" << "cells = Cells.new"
     cells.each_key { |name| lines << "cells.c_#{name}" }
     lines << 'cells.value(Box.new("a"))' << 'cells.later(Box.new("a"))' << 'cells.nilable(Box.new("a"))'
-    lines << "cells.nilable(nil)" << "puts #{EdgeMatrix::DONE.inspect}"
+    lines << "cells.nilable(nil)" << 'cells.and_edge(Box.new("a"))' << 'cells.or_edge(Box.new("a"))' << "puts #{EdgeMatrix::DONE.inspect}"
     # `{ method name without its c_ => the line of its dump_type }`.
     at = {}
     lines.each_with_index.reduce(nil) do |name, (line, index)|
@@ -185,6 +197,30 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       expect(answers("nilable")).to eq([declared])
       expect(seen("nilable")).to eq(%w[2 nil])
       expect(EdgeMatrix.kind(answers("nilable"), seen("nilable"))).to eq(:sound)
+    end
+  end
+
+  describe "an attribute write in the right operand of `&&` / `||`" do
+    it "holds no fact the left operand narrowed on the edge where the write ran" do
+      expect(answers("and_edge")).to eq([declared])
+      expect(seen("and_edge")).to eq(["2"])
+      expect(answers("or_edge")).to eq([declared])
+      expect(seen("or_edge")).to eq(["nil"])
+    end
+  end
+
+  describe ".right_operand?" do
+    def operand(source) = Prism.parse(source).value.statements.body.last
+
+    it "is true for an attribute write on a stable root, and for an effect OperandEffects counts" do
+      ["o = 0; (o.r = 2)", "o = 0; f(o.r += 1)", "o = 0; [o.r ||= 1]", "o = 0; o&.r = 1", "(@o.r, @o.s = 1, 2)",
+       "f(x = 1)"].each { |source| expect(described_class.right_operand?(operand(source))).to be(true), source }
+    end
+
+    it "is false for a call that is not written as a write, and for a write on anything but a stable root" do
+      ["o = 0; f(o.reset)", "o = 0; o.r.size > 1", "f.r = 2", "o = 0; f { o.r = 2 }"].each do |source|
+        expect(described_class.right_operand?(operand(source))).to be(false), source
+      end
     end
   end
 

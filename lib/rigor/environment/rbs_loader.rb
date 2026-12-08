@@ -10,6 +10,8 @@ require_relative "rbs_descendants"
 require_relative "receiver_surface"
 require_relative "member_consistency"
 require_relative "inline_use_imports"
+require_relative "warning_lines"
+require_relative "unresolvable_use_clauses"
 require_relative "required_features"
 require_relative "gated_signature_guard"
 require_relative "gated_signature_plan"
@@ -540,7 +542,7 @@ module Rigor
         def resolve_quarantining_virtual_collisions(env, virtual_rbs, project_files: [])
           virtual_names = virtual_rbs.to_set { |name, _content| name.to_s }
           project_names = Array(project_files).to_set(&:to_s)
-          InlineUseImports.drop_empty_wildcards(env, virtual_names)
+          InlineUseImports.drop_empty_wildcards(env, virtual_names | project_names)
           # Bound by virtual + project culprit candidates: each pass removes at least one buffer.
           (virtual_names.size + project_names.size + 1).times do
             return [env, env.resolve_type_names]
@@ -3425,6 +3427,7 @@ module Rigor
         @state[:env] = cache_store ? cached_env : build_env
         warn_about_quarantined_signatures
         warn_about_virtual_rbs_collisions
+        UnresolvableUseClauses.warn_dropped(@state[:env], @signature_paths, @collection_signature_paths)
         @state[:env]
       rescue ::RBS::BaseError => e
         # Issue #2517 — an environment that does not build from an explicitly selected core is not analysed
@@ -3463,10 +3466,7 @@ module Rigor
         return if quarantined.empty?
 
         @state[:quarantine_warned] = true
-        listed = quarantined.first(QUARANTINE_WARN_LIMIT)
-        more = quarantined.size - listed.size
-        lines = listed.map { |_path, first_line| "    - #{first_line}" }
-        lines << "    … and #{more} more" if more.positive?
+        lines = WarningLines.bullets(quarantined.map(&:last))
         warn(
           "rigor: skipped #{quarantined.size} RBS file(s) under `signature_paths:` (unparseable or\n  " \
           "duplicated against bundled RBS). They were QUARANTINED so the rest of your RBS env\n  " \
@@ -3489,10 +3489,7 @@ module Rigor
         return if dropped.empty?
 
         @state[:virtual_collision_warned] = true
-        listed = dropped.first(QUARANTINE_WARN_LIMIT)
-        more = dropped.size - listed.size
-        lines = listed.map { |name| "    - #{name}" }
-        lines << "    … and #{more} more" if more.positive?
+        lines = WarningLines.bullets(dropped)
         warn(
           "rigor: dropped inline-RBS contribution(s) from #{dropped.size} file(s): they declare a
   " \

@@ -2775,4 +2775,81 @@ RSpec.describe Rigor::Environment::RbsLoader do
       expect(loader.instance_variable_get(:@state)[:env_loaded]).to be_nil
     end
   end
+
+  # #3828 — a `use Nope::*` in a project `sig/` file whose namespace no declaration lives under took the whole RBS
+  # environment down with `KeyError` (`UseMap#build_map`). The clause imports nothing, so it is dropped from that
+  # file's source and reported, and the file's declarations and every other file still load.
+  describe "unresolvable `use` clause in a project sig file (issue #3828)" do
+    let(:tmpdir) { Dir.mktmpdir("rigor-rbs-use-clause-spec-") }
+
+    after { FileUtils.rm_rf(tmpdir) }
+
+    before do
+      skip "requires the sources-based RBS::Environment (rbs 4.x)" unless RBS::Environment.new.respond_to?(:sources)
+    end
+
+    def write_book_with_use(clause)
+      File.write(File.join(tmpdir, "book.rbs"), "#{clause}\n\nclass Book\n  def title: () -> String\nend\n")
+      File.write(File.join(tmpdir, "greeter.rbs"), "class Greeter\n  def greet: () -> String\nend\n")
+    end
+
+    # Every stderr line the block writes; the loader's warning goes through Kernel#warn.
+    def stderr_of
+      original = $stderr
+      $stderr = StringIO.new
+      yield
+      $stderr.string
+    ensure
+      $stderr = original
+    end
+
+    it "builds the env, keeps the file's declarations and the other files, and names the dropped clause" do
+      write_book_with_use("use Nope::*")
+      loader = described_class.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [tmpdir])
+
+      stderr = stderr_of { expect(loader.send(:env)).not_to be_nil }
+
+      expect(loader.env_build_failure).to be_nil
+      expect(loader.class_known?("Book")).to be(true)
+      expect(loader.class_known?("Greeter")).to be(true)
+      expect(loader.quarantined_signatures).to be_empty
+      expect(stderr).to include("rigor: ignored 1 `use` clause(s)")
+      expect(stderr).to include("book.rbs:1: use Nope::*")
+    end
+
+    it "names the dropped clause once per run" do
+      write_book_with_use("use Nope::*")
+      loader = described_class.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [tmpdir])
+
+      stderr = stderr_of { 3.times { loader.send(:env) } }
+
+      expect(stderr.scan("rigor: ignored").size).to eq(1)
+    end
+
+    it "names the same clause on a warm cache HIT, where the build never ran" do
+      write_book_with_use("use Nope::*")
+      cache_store = Rigor::Cache::Store.new(root: File.join(tmpdir, ".rigor", "cache"))
+      cold = described_class.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [tmpdir],
+                                 cache_store: cache_store)
+      stderr_of { cold.send(:env) }
+
+      warm = described_class.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [tmpdir],
+                                 cache_store: cache_store)
+      stderr = stderr_of { expect(warm.send(:env)).not_to be_nil }
+
+      expect(warm.class_known?("Book")).to be(true)
+      expect(stderr).to include("book.rbs:1: use Nope::*")
+    end
+
+    it "keeps a wildcard whose namespace a declaration defines, with no warning" do
+      File.write(File.join(tmpdir, "ledger.rbs"), "module Ledger\n  class Entry\n  end\nend\n")
+      write_book_with_use("use Ledger::*")
+      loader = described_class.new(libraries: Rigor::Environment::DEFAULT_LIBRARIES, signature_paths: [tmpdir])
+
+      stderr = stderr_of { expect(loader.send(:env)).not_to be_nil }
+
+      expect(stderr).not_to include("rigor: ignored")
+      expect(loader.class_known?("Book")).to be(true)
+    end
+  end
 end

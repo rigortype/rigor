@@ -934,7 +934,7 @@ jobs:
   # step 1.6-1.9x slower, the runner and not the change), the workflow's
   # critical path against Tests shards of 740-820s. Runner speed cannot be
   # chosen, so the lever is how much one job does in series: split by the
-  # fast-runner step times, the longest job is the memo audit's 428s alone.
+  # fast-runner step times, the longest job is the memo audit alone (428s then).
   # Each job costs ~15s of checkout and Ruby setup.
   #
   # spec/rigor/self_check_gates_config_spec.rb reads the steps of every
@@ -995,13 +995,20 @@ jobs:
             exit 1
           fi
 
-  # The callee-floor memo audit alone, 428s: the longest gate, so the floor
-  # under the other two jobs.
+  # The callee-floor memo audit alone: the longest gate, so the floor under
+  # the other two jobs. 428s when the split was made; 13-18 min on CI by
+  # 2026-12-05, then 20-52 min from #3732 until #3831 held the class-mixed
+  # mark per discovery index (an audit recomputation rebuilt it, a scan of the
+  # whole envelope table, for every chain it built). Measured 2026-12-08 on a
+  # loaded local host: 573s before #3732, 1204s after, 642s with the fix on
+  # master. The timeout is about twice the restored CI duration, so a hang or
+  # a regression of this kind fails the job instead of running for six hours.
   acceptance-memo-audit:
     name: Acceptance gates (memo audit)
     needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1

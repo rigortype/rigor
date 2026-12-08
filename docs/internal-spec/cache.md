@@ -1809,7 +1809,10 @@ other file it serves, and a run-scoped memo is hit from other files directly. AD
   dependency reads withheld when the thread records, and each read the consumer's accumulator or the innermost
   open window lacks once the hit is served is a `MemoAudit::CarryMismatch` on the thread's list, named by the
   memo's label. A hit site therefore files before it checks. The recomputation bypasses every memo, so its reads
-  are those of a computation from nothing. It compares edges and name-keyed entries, not plugin boundary rows: a
+  are those of a computation from nothing. The one exception is the `class-mixed view` ([#3831](https://github.com/rigortype/rigor/issues/3831)),
+  the `:class_mixed` mark's two whole-envelope scans, held per discovery index: it files no read, every hit outside
+  a recomputation is checked against a fresh scan, and a recomputation reads the stored pair. Rebuilt in every chain
+  a recomputation builds, the scans doubled the memo audit's cost on `lib`. It compares edges and name-keyed entries, not plugin boundary rows: a
   withheld window hands its rows on, so the recomputation files them itself. The audit sees a memo only at a
   `MemoAudit.check` site: a memo with no audit label, a memo field and a memo a Frame holds are outside it.
 

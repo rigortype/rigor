@@ -12,22 +12,58 @@ module Rigor
     module UnresolvableUseClauses
       module_function
 
-      # Returns `env`, without each project file whose `use` clauses name an undeclared namespace: `unload` builds a
-      # new environment, so the caller takes the result. Called before `resolve_type_names` and before the stub
-      # synthesis, so the namespaces it checks are the declared ones.
+      # Returns `env` without each project file whose `use` clauses name an undeclared namespace. Quarantining a file
+      # can orphan a reader of its namespace (`use Alpha::*` where `Alpha` lived only in the quarantined file), so the
+      # namespaces are recomputed after each unload until nothing is orphaned. Virtual (inline) sources are dropped
+      # after the last unload. `RBS::Environment#unload` builds a new environment, so the caller takes the result.
+      # Called before `resolve_type_names` and before the stub synthesis.
       def prepare(env, virtual_names, project_names)
+        loop do
+          culprits = orphaned_project_names(env, project_names)
+          break if culprits.empty? || !env.respond_to?(:unload)
+
+          env = env.unload(culprits)
+        end
         InlineUseImports.drop_empty_wildcards(env, virtual_names)
-        return env unless env.respond_to?(:sources) && env.respond_to?(:unload)
+        env
+      end
+
+      # The resolve-time backstop (ADR-5). A `KeyError` from RBS's `UseMap` that the prepare pass did not catch is
+      # recovered by unloading every virtual or project source that still holds a wildcard `use`, which leaves no
+      # wildcard to resolve, so the run continues. Any other error, and a `KeyError` raised elsewhere, propagates.
+      # Only the `UseMap` failure is narrowed on: a blanket rescue would hide an unrelated bug.
+      def recover(env, error, virtual_names:, project_names:)
+        unless error.is_a?(KeyError)
+          return RbsLoader.unload_duplicated_declaration_culprits(env, error, virtual_names: virtual_names,
+                                                                              project_names: project_names)
+        end
+        raise error unless use_map_failure?(error)
+
+        names = env.sources.filter_map do |source|
+          name = source.buffer.name.to_s
+          name if source.is_a?(::RBS::Source::RBS) && (virtual_names.include?(name) || project_names.include?(name)) &&
+                  source.directives.any? { |directive| InlineUseImports.wildcard_use?(directive) }
+        end
+        raise ::RBS::BaseError, "RBS use map failed with no wildcard source to quarantine" if names.empty?
+
+        env.unload(names)
+      end
+
+      def use_map_failure?(error)
+        error.backtrace_locations&.first&.path.to_s.end_with?("rbs/environment/use_map.rb")
+      end
+
+      def orphaned_project_names(env, project_names)
+        return [] unless env.respond_to?(:sources)
 
         namespaces = InlineUseImports.known_type_namespaces(env)
-        culprits = env.sources.filter_map do |source|
+        env.sources.filter_map do |source|
           name = source.buffer.name.to_s
           next unless source.is_a?(::RBS::Source::RBS) && project_names.include?(name)
           next unless source.directives.any? { |directive| unresolvable?(directive, namespaces) }
 
           name
         end
-        culprits.empty? ? env : env.unload(culprits)
       end
 
       # The note the quarantine banner prints for an absent project file that holds an unresolvable `use`, or nil. It

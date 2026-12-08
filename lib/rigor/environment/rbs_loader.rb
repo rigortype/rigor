@@ -544,10 +544,8 @@ module Rigor
           # Bound by virtual + project culprit candidates: each pass removes at least one buffer.
           (virtual_names.size + project_names.size + 1).times do
             return [env, env.resolve_type_names]
-          rescue ::RBS::DuplicatedDeclarationError => e
-            env = unload_duplicated_declaration_culprits(
-              env, e, virtual_names: virtual_names, project_names: project_names
-            )
+          rescue ::RBS::DuplicatedDeclarationError, KeyError => e
+            env = UnresolvableUseClauses.recover(env, e, virtual_names: virtual_names, project_names: project_names)
           end
           [env, env.resolve_type_names]
         end

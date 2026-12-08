@@ -16,23 +16,25 @@ module Rigor
     # A file is one the loader reads from a signature path when `Dir.glob("<path>/**/*.rbs")` lists it
     # (`RbsLoader.project_sig_files`), which no path through a dot-directory does: with `signature_paths: [.]` the
     # `.gem_rbs_collection/` tree is under the root and is not the project's. {PATTERN} is matched against the path
-    # below the root, by the same rules. A file under an rbs-collection install directory is a library's wherever
-    # the directory is.
+    # below the root, by the same rules. A file under an rbs-collection directory is a library's wherever the
+    # directory is: a gem directory the loader reads as a collection path, and anything under the lockfile's install
+    # `path:` (`Environment#rbs_collection_root`), which also holds the gems the lockfile does not name.
     module ProjectAuthoredInterfaces
       PATTERN = "**/*.rbs"
 
       module_function
 
       # `interface_name` is read through `to_s`, with or without the leading `::`.
-      def include?(loader, interface_name)
-        entry = loader.interface_definition(interface_name.to_s)&.entry
+      def include?(environment, interface_name)
+        loader = environment.rbs_loader
+        entry = loader&.interface_definition(interface_name.to_s)&.entry
         return false if entry.nil?
 
         buffers = RbsLoader.entry_declarations(entry).map { |decl| RbsLoader.declaration_buffer_name(decl) }
         return false if buffers.empty? || buffers.any?(&:nil?)
 
         roots = directories(loader.project_signature_paths)
-        collections = directories(loader.collection_signature_paths)
+        collections = directories(loader.collection_signature_paths + [environment.rbs_collection_root].compact)
         buffers.all? do |name|
           virtual?(loader, name) || project_file?(File.absolute_path(name), roots, collections)
         end

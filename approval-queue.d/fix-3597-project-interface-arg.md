@@ -23,6 +23,8 @@ The one-overload channel runs only for a parameter whose written type is an inte
 
 Fix round 2 added one public instance method to `Rigor::Plugin::Base`, `dynamic_return_admits?(call_node:, scope:, receiver_type:)`: whether one of the plugin's `dynamic_return` rules admits a call by its gate alone, with no rule body run. The engine calls it (`MethodDispatcher::PluginContribution.rule_admits?`); a plugin does not override it. It follows `dynamic_return_answer`, the engine-facing reader #3322 added beside `dynamic_return_type`, and the public-API drift snapshot gains its row.
 
+The closing round added one public reader to `Rigor::Environment`, `rbs_collection_root`: the directory the project's `rbs_collection.lock.yaml` installs into, or nil. `Environment::ProjectAuthoredInterfaces` reads it so that a gem directory under the install path which the lockfile does not name is not taken for the project's signatures. It is held on the environment because the loader's line budget is closed to this PR; the drift snapshot gains its row too.
+
 ## To undo
 
 #3591 is the follow-up: it has to lift both limits in `ArgumentType.project_interfaces_only` (expand aliases, and admit interfaces the project does not declare), with its own corpus pass and an answer for the methods the bundled RBS omits (`URI::Generic#to_str`). The examples "is silent for a parameter written as an alias of an interface (issue #3591)" and "is silent for an interface the project does not declare" then flip.

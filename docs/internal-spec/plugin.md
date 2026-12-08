@@ -590,6 +590,18 @@ the block carries logic and runs through `instance_exec`:
   First non-`nil` wins. The engine invokes it through
   `#dynamic_return_answer(call_node:, scope:, receiver_type:)`;
   `#dynamic_return_type` is the same answer unwrapped to a type.
+  - **The gate alone** (issue #3597). The engine also asks
+    `#dynamic_return_admits?(call_node:, scope:, receiver_type:)`:
+    whether any rule's gate (`methods:`, `file_methods:`, `receivers:`)
+    admits the call. No block runs, and a gate that raises admits the
+    call. `call.argument-type-mismatch` asks it about a method an
+    interface parameter requires of an argument, for which there is no
+    call node a block could read; an admitting gate means the plugin
+    may answer the method, so the argument is not reported as lacking
+    it. It is an engine-facing reader: a plugin MUST NOT override it. A
+    rule with no `receivers:` therefore withholds that check for its
+    method names on every class, so declare `receivers:` where the
+    rule has one.
   - **An optimistically nil-free answer** (issue #3322). A block MAY
     return `optimistic_nil_free(type)` (a `Plugin::OptimisticReturn`)
     when the honest type is `type | nil` but contributing the `nil`

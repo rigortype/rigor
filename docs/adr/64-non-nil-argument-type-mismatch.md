@@ -107,7 +107,8 @@ for a method with several overloads. Two things change; the criterion above does
   project itself declares (`(_Closable x)`), alone, optional or in a union, runs the
   channel after the translated acceptance, which reads an interface as `untyped`. "The project
   declares" means every declaration is an inline RBS buffer or a file `<path>/**/*.rbs` lists for a
-  configured `signature_paths:` entry, outside any `rbs collection` install directory
+  configured `signature_paths:` entry, outside the `rbs collection` install directory the lockfile's
+  `path:` names
   (`Environment::ProjectAuthoredInterfaces`). An interface from core, stdlib, a gem, an
   rbs-collection entry or a plugin does not: the bundled RBS omits methods its classes have
   (`URI::Generic#to_str`), and the first build reported `URI.parse(uri)` for it. A parameter

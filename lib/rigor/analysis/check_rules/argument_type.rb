@@ -594,8 +594,8 @@ module Rigor
         # `nil` is the nil channel's, which has answered, with its ADR-58 excusal; a non-nil argument is judged
         # against the parameter with its `nil` taken out ({#without_nil}).
         def interface_param_mismatch(param, arg, scope, param_overrides, lexical_sites)
-          loader = scope.environment&.rbs_loader
-          return nil if loader.nil? || !project_interfaces_only(param.type, loader)
+          environment = scope.environment
+          return nil if environment.nil? || !project_interfaces_only(param.type, environment)
           return nil if stub_typed_param?(param, param_overrides, scope)
 
           arg_type = scope.type_of(arg)
@@ -612,13 +612,13 @@ module Rigor
         # one (`string`, `int`) is issue #3591's. The bundled signatures omit methods their classes have at runtime
         # (`URI::Generic#to_str`), which `call.undefined-method` reports as written and a one-overload core
         # method (`URI.parse(uri)`) must not.
-        def project_interfaces_only(rbs_type, loader)
+        def project_interfaces_only(rbs_type, environment)
           case rbs_type
-          when RBS::Types::Interface then Environment::ProjectAuthoredInterfaces.include?(loader, rbs_type.name)
-          when RBS::Types::Optional then project_interfaces_only(rbs_type.type, loader)
+          when RBS::Types::Interface then Environment::ProjectAuthoredInterfaces.include?(environment, rbs_type.name)
+          when RBS::Types::Optional then project_interfaces_only(rbs_type.type, environment)
           when RBS::Types::Union
             rbs_type.types.reduce(nil) do |found, member|
-              answer = project_interfaces_only(member, loader)
+              answer = project_interfaces_only(member, environment)
               return false if answer == false
 
               found || answer

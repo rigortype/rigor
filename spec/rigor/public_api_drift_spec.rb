@@ -285,6 +285,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     plugin_registry()
     prepare_for_typing!()
     project_patched_methods()
+    rbs_collection_root()
     rbs_extended_reporter()
     rbs_loader()
     rbs_module?(req:name)

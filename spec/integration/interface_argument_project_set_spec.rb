@@ -14,12 +14,12 @@ require "rigor/analysis/runner"
 require "rigor/configuration"
 
 RSpec.describe "an interface parameter of a collection gem under a root signature path (#3597)" do
-  def collection_lock(path)
+  def collection_lock(path, locked_gem)
     <<~YAML
       ---
       path: "#{path}"
       gems:
-      - name: quack_gem
+      - name: #{locked_gem}
         version: '1.0'
         source:
           type: git
@@ -82,10 +82,10 @@ RSpec.describe "an interface parameter of a collection gem under a root signatur
     RUBY
   end
 
-  def write_project(collection_dir)
+  def write_project(collection_dir, locked_gem: "quack_gem")
     FileUtils.mkdir_p(["#{collection_dir}/quack_gem/1.0", "sig", "lib"])
     File.write("#{collection_dir}/quack_gem/1.0/quack.rbs", gem_rbs)
-    File.write("rbs_collection.lock.yaml", collection_lock(collection_dir))
+    File.write("rbs_collection.lock.yaml", collection_lock(collection_dir, locked_gem))
     File.write("Gemfile.lock", gem_lock)
     File.write("sig/app.rbs", project_rbs)
     File.write("lib/app.rb", source)
@@ -115,5 +115,14 @@ RSpec.describe "an interface parameter of a collection gem under a root signatur
   it "is silent for the gem's interface where the collection is installed in a directory without a dot" do
     write_project("gem_rbs")
     expect(mismatches(["."])).to eq([[2, "expected _Mine,"]])
+  end
+
+  # The lockfile names another gem, so no collection path covers `quack_gem/1.0/`: the signature path's own glob
+  # loads it. It is still under the lockfile's install `path:`, which is a library's directory.
+  { "vendor/rbs" => ".", "sig/collection" => "sig" }.each do |install_path, signature_path|
+    it "is silent for a gem directory the lockfile does not name, under path: #{install_path}" do
+      write_project(install_path, locked_gem: "other_gem")
+      expect(mismatches([signature_path])).to eq([[2, "expected _Mine,"]])
+    end
   end
 end

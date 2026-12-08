@@ -5,9 +5,9 @@ require "rbs"
 
 require "rigor/environment/project_authored_interfaces"
 
-# Issue #3597 — which interfaces are the project's own. The loader is a stand-in answering the four readers the
-# module uses; the declarations are real RBS ASTs parsed from a buffer of the given name, so the buffer name is
-# read the way the loader's own declarations give it. The end-to-end halves are
+# Issue #3597 — which interfaces are the project's own. The environment and its loader are stand-ins answering the
+# readers the module uses; the declarations are real RBS ASTs parsed from a buffer of the given name, so the buffer
+# name is read the way the loader's own declarations give it. The end-to-end halves are
 # `spec/integration/interface_argument_project_set_spec.rb` (a collection under a root signature path) and
 # `spec/integration/plugins/rbs_inline_interface_argument_plugin_spec.rb` (an inline `@rbs!` interface).
 RSpec.describe Rigor::Environment::ProjectAuthoredInterfaces do
@@ -16,6 +16,8 @@ RSpec.describe Rigor::Environment::ProjectAuthoredInterfaces do
       def interface_definition(_name) = entry && Struct.new(:entry).new(entry)
     end
   end
+
+  let(:environment_class) { Struct.new(:rbs_loader, :rbs_collection_root) }
 
   let(:entry_class) do
     Struct.new(:declarations) do
@@ -29,11 +31,12 @@ RSpec.describe Rigor::Environment::ProjectAuthoredInterfaces do
   end
 
   # Whether `_Quacker`, declared once in each of `buffer_names`, is the project's.
-  def project?(*buffer_names, signature_paths: ["/proj/sig"], virtual: [], collections: [])
+  def project?(*buffer_names, signature_paths: ["/proj/sig"], virtual: [], collections: [], install_root: nil)
     entry = entry_class.new(buffer_names.map { |name| declaration(name) })
     loader = loader_class.new(entry, signature_paths.map { |p| Pathname(p) }, virtual.map { |name| [name, ""] },
                               collections.map { |p| Pathname(p) })
-    described_class.include?(loader, "::_Quacker")
+    environment = environment_class.new(loader, install_root && Pathname(install_root))
+    described_class.include?(environment, "::_Quacker")
   end
 
   it "takes a file under a configured signature path, at any depth" do
@@ -61,6 +64,13 @@ RSpec.describe Rigor::Environment::ProjectAuthoredInterfaces do
                                                         collections: ["/proj/gem_rbs/quack/1.0"])).to be(false)
   end
 
+  it "refuses a file under the lockfile's install directory that no collection path names" do
+    file = "/proj/sig/collection/quack/1.0/pond.rbs"
+    expect(project?(file)).to be(true)
+    expect(project?(file, install_root: "/proj/sig/collection")).to be(false)
+    expect(project?("/proj/sig/collection_notes/pond.rbs", install_root: "/proj/sig/collection")).to be(true)
+  end
+
   it "takes an inline buffer of the project's source" do
     name = "virtual:rbs-inline:lib/pond.rb"
     expect(project?(name, virtual: [name])).to be(true)
@@ -84,6 +94,7 @@ RSpec.describe Rigor::Environment::ProjectAuthoredInterfaces do
 
   it "refuses a name no interface declares" do
     loader = loader_class.new(nil, [Pathname("/proj/sig")], [], [])
-    expect(described_class.include?(loader, "_Nope")).to be(false)
+    expect(described_class.include?(environment_class.new(loader, nil), "_Nope")).to be(false)
+    expect(described_class.include?(environment_class.new(nil, nil), "_Nope")).to be(false)
   end
 end

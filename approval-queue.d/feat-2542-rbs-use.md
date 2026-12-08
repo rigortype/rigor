@@ -21,7 +21,7 @@ approval left open which spellings to read, what to do with a tag the reader can
   kind, `Namespace::*`, an optional leading `::`, comma-separated, ignoring what follows the last clause from a space
   before a character no clause holds (` -- note`, ` # remark`, where the gem's parser stops too), with RBS's own
   parser confirming the result. The subset reads every tag written in RBS's own `use` syntax. Some it refuses the gem
-  reads as a valid `use` (clauses with no comma between them (`Ledger::Entry Ledger::Line`, or a continuation line without one), a trailing `.` or `?`, `, -- note`); others the gem turns into a `use` line RBS rejects.
+  reads as a valid `use` (clauses with no comma between them (`Ledger::Entry Ledger::Line`, or a continuation line without one), a trailing `,`, `.` or `?`, `, -- note`, a space inside a name); others the gem turns into a `use` line RBS rejects.
 - **Where a tag is.** Every comment matching `@rbs use` is simple, but a line the gem reads as the continuation of an
   annotation above it is no import there. The other choice is the gem's paragraph rule: runs of comments at one
   column, split where an annotation opens, with continuation lines indented past the tag's `@`.

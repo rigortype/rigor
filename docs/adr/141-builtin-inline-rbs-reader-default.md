@@ -146,7 +146,7 @@ record is `approval-queue.d/feat-2542-rbs-use.md`.
   any short name in the file could bind elsewhere, the stand-down skeleton's included (an `@rbs inherits` type
   argument, a generic bound, a `Data.define` member's `#:` type): dropping only the tag, or keeping the skeleton, could
   each state a wrong fact. The gem writes some such tags as a `use` line RBS cannot parse, and the loader then drops
-  the file's whole contribution too; others it reads as a valid `use` (clauses with no comma between them (`Ledger::Entry Ledger::Line`, or a continuation line without one), a trailing `.` or `?`, `, -- note`),
+  the file's whole contribution too; others it reads as a valid `use` (clauses with no comma between them (`Ledger::Entry Ledger::Line`, or a continuation line without one), a trailing `,`, `.` or `?`, `, -- note`, a space inside a name),
   where this reader declares nothing. That difference is a known limit, not a grammar to widen: the notice names the
   tag, and RBS's own spelling reads on both readers. The notice is not counted in WD5's info line: it asks for a fix, not the gem.
 - **A stood-down file keeps its imports** at the head of its skeleton, so the short names the skeleton writes resolve

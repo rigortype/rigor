@@ -138,7 +138,8 @@ record is `approval-queue.d/feat-2542-rbs-use.md`.
   A tag line the gem reads as the continuation of an annotation above it (`#: () -> T` then `# @rbs use Foo`) is no tag
   there, and still stands the file down here. The clauses are a strict subset of the gem's grammar: `Name`,
   `Name as Alias` (both of one kind: class, type alias or interface name) and `Namespace::*`, with an optional leading
-  `::` and a trailing ` -- note`, comma-separated. The reader writes them as one `use` directive per tag at the head
+  `::`, comma-separated; what follows the last clause after a space and a character no clause holds (` -- note`,
+  `--note`, ` # remark`) is ignored, as the gem's parser stops there. The reader writes them as one `use` directive per tag at the head
   of the file's RBS, as the gem's writer does, and drops the parser's syntax error on those lines, so the member the tag
   stands above is read. A tag opts a file in, as the gem's presence test counts it.
 - **A tag it cannot read declares nothing for the file**, with a notice. Which names such a tag imports is unknown, so
@@ -156,7 +157,12 @@ record is `approval-queue.d/feat-2542-rbs-use.md`.
   from inline sources before resolving: it imports no name, so no resolution changes.
 - **`rigor sig-gen`** copies an inline declaration into `sig/`, where the file's imports do not reach, so it writes
   each name an import resolves as the absolute name RBS resolves it to (`Entry` under `use Ledger::Entry` is
-  `::Ledger::Entry`), a wildcard's against the built environment.
+  `::Ledger::Entry`), in member types, type-parameter bounds and the class names of a `rigor:v1:` payload alike. A
+  wildcard resolves against the built environment, which holds every inline declaration only in a run over the whole
+  project; in a run over some files, a relative name no clause resolves may still be one the wildcard imports, so
+  the member is skipped as `sig.skipped.inline-import-unresolved` rather than written short. So is a member whose
+  payload quotes a literal, which the rewrite does not tokenize. New for both readers: before, sig-gen copied the
+  short name.
 - **WD6.** A `use` clause is a fact of a file that declares something, and the `@rbs use` row is now `equal`.
 
 ## Relationship to other ADRs

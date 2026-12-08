@@ -45,6 +45,24 @@ module Rigor
       end
     end
 
+    # The entries the `# @rbs use` support of ADR-141 (#2542) added, merged into {ENTRIES} after the others.
+    module SkipReasonCatalog
+      IMPORT_ENTRIES = {
+        "sig.skipped.inline-import-unresolved" => Entry.new(
+          id: "sig.skipped.inline-import-unresolved",
+          summary: "The member names something a `# @rbs use` of its file may import, which sig-gen cannot resolve.",
+          explanation: "`sig/` has no import of its own, so sig-gen writes a name the file's `# @rbs use` imports " \
+                       "as the absolute name it resolves to. A wildcard (`# @rbs use Ledger::*`) imports what the " \
+                       "project declares under its namespace, and a run over some of the project's files does not " \
+                       "see every such declaration, so a name it does not resolve may still be imported; written " \
+                       "short, it would name another class in `sig/`. A `rigor:v1:` payload that quotes a literal " \
+                       "under a `use` is not rewritten either.",
+          next_step: "Run `rigor sig-gen` over the whole project, or write the name absolute " \
+                     "(`::Ledger::Kinds::Item`) in the annotation, then re-run."
+        )
+      }.freeze
+    end
+
     # The entries, one per skip reason, in a body of their own so the table alone meets the module-length budget.
     module SkipReasonCatalog
       ENTRIES = {
@@ -243,7 +261,7 @@ module Rigor
                      "entry, or cover the file that defines it on this platform in the `sig-gen` paths — " \
                      "rather than taking the guarded file's stub as the contract."
         )
-      }.freeze
+      }.merge(IMPORT_ENTRIES).freeze
     end
   end
 end

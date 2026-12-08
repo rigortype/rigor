@@ -387,9 +387,14 @@ plugins:
   - `# @rbs use Ledger::Entry` is read, as the gem reads it, and the file's names resolve through it; a stood-down
     file keeps its imports. A tag whose clauses are not `Name`, `Name as Alias` or `Namespace::*`, comma-separated
     (a trailing comma, a space inside a name), declares nothing for its file, since which names it imports is
-    unknown. As on the gem path, an import of a name nothing declares fails the build of the class whose
-    annotation writes it, like a misspelled type, and `rigor sig-gen` writes an imported name as the absolute
-    name it resolves to (`::Ledger::Entry`), since `sig/` has no import of its own.
+    unknown; what follows the last clause after a space (`-- note`, `# remark`) is ignored, as the gem ignores
+    it. As on the gem path, an import of a name nothing declares fails the build of the class whose annotation
+    writes it, like a misspelled type.
+  - New with this reading, and the same under either reader: `rigor sig-gen` writes an imported name, in a type
+    and in a `rigor:v1:` payload, as the absolute name it resolves to (`::Ledger::Entry`), since `sig/` has no
+    import of its own. Where it cannot resolve one, it writes nothing for the member and reports
+    `sig.skipped.inline-import-unresolved`: under a wildcard (`# @rbs use Ledger::*`) in a run over only some
+    of the project's files, which may not see what the wildcard imports, and in a payload that quotes a literal.
   - Beside a trailing `#: T` on an endless `def`, which it does not read (below), an `@extrbs` line for the
     return is read as standing beside a neighbour: a refinement is attached, and no return is declared.
   - Inside `class << self`, a `def` and an `attr_*` are declared on the class; an `include`, a constant, a

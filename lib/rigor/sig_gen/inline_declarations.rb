@@ -4,6 +4,7 @@ require "rbs"
 
 require_relative "../configuration"
 require_relative "../rbs_extended"
+require_relative "inline_imports"
 
 module Rigor
   module SigGen
@@ -32,8 +33,13 @@ module Rigor
       # - `attr_line` — for an attribute, the member in RBS's own `attr_*` spelling (`attr_reader name: String`),
       #   which is what replaces an `attr_*` declaration in `sig/` under `--overwrite`; nil for a `def`.
       # - `not_read` — the reader dropped an annotation the author wrote on it (`rigor:v1:annotation-not-read`).
+      # - `import_unresolved` — the file's `use` directives may import a name the member writes, and which name is
+      #   not known here ({InlineImports}), so the declaration cannot be copied into `sig/` with its meaning.
+      #
+      # `method_types`, `annotations` and `attr_line` spell each name a `use` directive of the file imports as the
+      # absolute name it resolves to ({InlineImports}), since `sig/` has no import of its own.
       Member = Data.define(:method_types, :annotations, :return_inferred, :signature_inferred, :attr_line,
-                           :not_read) do
+                           :not_read, :import_unresolved) do
         def declared?
           !signature_inferred
         end
@@ -64,19 +70,22 @@ module Rigor
 
       # Fail-soft: an environment with no loader, or a loader this index cannot read, declares nothing inline,
       # which is the answer for a project without the plugin.
-      def self.build(environment)
+      # @param whole_project — the run reads every file of the project, so the environment holds every declaration a
+      #   wildcard import (`use Ledger::*`) can bring in ({InlineImports}).
+      def self.build(environment, whole_project: false)
         loader = environment&.rbs_loader
         return new([]) unless loader.respond_to?(:virtual_rbs)
 
         # The built env, which {RbsExtended::PayloadNames} reads for the same purpose: the names a wildcard
-        # import (`use Ledger::*`) brings in.
-        new(loader.virtual_rbs, rbs_env: -> { loader.payload_names_state[:env] })
+        # import brings in.
+        rbs_env = whole_project ? -> { loader.payload_names_state[:env] } : nil
+        new(loader.virtual_rbs, rbs_env: rbs_env)
       rescue StandardError
         new([])
       end
 
-      # @param rbs_env — a callable answering the built `RBS::Environment`, called only for a file whose `use`
-      #   directives include a wildcard, whose imports depend on the names the env declares.
+      # @param rbs_env — a callable answering the built `RBS::Environment` when it holds every declaration of the
+      #   project, or nil; called only for a file whose `use` directives include a wildcard.
       def initialize(virtual_rbs, rbs_env: nil)
         @by_path = {}
         @generic_classes = {}
@@ -89,7 +98,7 @@ module Rigor
           directives, decls = parse(content.to_s)
           next if decls.nil?
 
-          imports = Imports.new(directives, -> { use_table })
+          imports = InlineImports.new(directives, -> { use_table })
           table = (@by_path[path] ||= {})
           not_read = (@not_read_classes[path] ||= Set.new)
           each_member(decls, [], not_read) { |class_name, member| record(table, class_name, member, imports) }
@@ -106,6 +115,13 @@ module Rigor
         return true if @not_read_classes[path.to_s]&.include?(class_name)
 
         lookup(path, class_name, method_name, kind)&.not_read || false
+      end
+
+      # ADR-141 (#2542) — whether the member names something a wildcard `use` of its file may import, which this
+      # run cannot resolve ({InlineImports}). sig-gen writes nothing then: the short name would mean another class in
+      # `sig/`.
+      def import_unresolved?(path, class_name, method_name, kind)
+        lookup(path, class_name, method_name, kind)&.import_unresolved || false
       end
 
       # `{ class name => [type parameter names] }` for the classes and modules an inline declaration gives type
@@ -131,19 +147,19 @@ module Rigor
         nil
       end
 
-      # The `UseMap::Table` of the names the built env declares, for a wildcard import; empty without an env, so a
-      # wildcard then imports nothing and its names are written as the file wrote them.
+      # The `UseMap::Table` of the names the built env declares, for a wildcard import, or nil when this run's
+      # environment does not hold the whole project ({InlineImports}).
       def use_table
-        @use_table ||= ::RBS::Environment::UseMap::Table.new.tap do |table|
-          env = begin
-            @rbs_env&.call
-          rescue StandardError
-            nil
-          end
-          if env
-            [env.class_decls, env.class_alias_decls, env.type_alias_decls, env.interface_decls].each do |decls|
-              table.known_types.merge(decls.keys)
-            end
+        return @use_table if defined?(@use_table)
+
+        env = begin
+          @rbs_env&.call
+        rescue StandardError
+          nil
+        end
+        @use_table = env && ::RBS::Environment::UseMap::Table.new.tap do |table|
+          [env.class_decls, env.class_alias_decls, env.type_alias_decls, env.interface_decls].each do |decls|
+            table.known_types.merge(decls.keys)
           end
           table.compute_children
         end
@@ -208,59 +224,30 @@ module Rigor
       }.freeze
       private_constant :ATTR_KEYWORDS
 
-      def attr_line(member, imports)
+      def attr_line(member, type)
         keyword = ATTR_KEYWORDS[member.class]
         return nil if keyword.nil?
 
-        "#{keyword} #{'self.' if member.kind == :singleton}#{member.name}: #{imports.type(member.type)}"
+        "#{keyword} #{'self.' if member.kind == :singleton}#{member.name}: #{type}"
       end
 
       def build_member(member, method_types, imports)
         strings = member.annotations.map { |annotation| annotation.string.to_s.strip }
+        authored = strings - MARKERS
+        resolved = imports.resolve do
+          [method_types.map { |method_type| imports.method_type(method_type) },
+           authored.map { |string| imports.annotation(string) },
+           member.respond_to?(:type) ? imports.type(member.type) : nil]
+        end
         Member.new(
-          method_types: method_types.map { |method_type| imports.method_type(method_type) }.freeze,
-          annotations: (strings - MARKERS).freeze,
+          method_types: (resolved ? resolved[0] : method_types).freeze,
+          annotations: (resolved ? resolved[1] : authored).freeze,
           return_inferred: strings.include?(RbsExtended::INFERRED_RETURN_DIRECTIVE),
           signature_inferred: strings.include?(RbsExtended::INFERRED_SIGNATURE_DIRECTIVE),
-          attr_line: attr_line(member, imports),
-          not_read: strings.include?(RbsExtended::ANNOTATION_NOT_READ_DIRECTIVE)
+          attr_line: attr_line(member, resolved ? resolved[2] : (member.type if member.respond_to?(:type))),
+          not_read: strings.include?(RbsExtended::ANNOTATION_NOT_READ_DIRECTIVE),
+          import_unresolved: resolved.nil?
         )
-      end
-
-      # ADR-141 (#2542) — the `use` directives heading one file's inline RBS (`# @rbs use Ledger::Entry`). A
-      # declaration is copied into `sig/`, where the file's imports do not reach, so each name an import resolves
-      # is written as the absolute name RBS resolves it to (`Entry` -> `::Ledger::Entry`), and every other name as
-      # written. A wildcard over a namespace nothing declares imports nothing, as the loader reads it.
-      class Imports
-        def initialize(directives, table)
-          clauses = directives.grep(::RBS::AST::Directives::Use).flat_map(&:clauses)
-          @map = clauses.empty? ? nil : build(clauses, table)
-        end
-
-        def method_type(method_type)
-          return method_type if @map.nil?
-
-          method_type.map_type_bound { |bound| type(bound) }.map_type { |inner| type(inner) }
-        end
-
-        def type(type)
-          return type if @map.nil?
-
-          type.map_type_name { |name, _location, _type| @map.resolve(name) }
-        end
-
-        private
-
-        def build(clauses, table)
-          wildcard = clauses.any?(::RBS::AST::Directives::Use::WildcardClause)
-          map = ::RBS::Environment::UseMap.new(table: wildcard ? table.call : ::RBS::Environment::UseMap::Table.new)
-          clauses.each do |clause|
-            map.build_map(clause)
-          rescue ::KeyError
-            next
-          end
-          map
-        end
       end
     end
   end

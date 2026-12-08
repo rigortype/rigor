@@ -1006,7 +1006,11 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       "# @rbs use Ledger::Entry as E, Ledger::*" => "use Ledger::Entry as E, Ledger::*",
       "# @rbs use ::Ledger::_Each as _E, Ledger::alias_t as t2" => "use ::Ledger::_Each as _E, Ledger::alias_t as t2",
       "# @rbs use Ledger::Entry,\n#   Ledger::Line" => "use Ledger::Entry, Ledger::Line",
+      "# @rbs use Ledger::Entry,\n#\n#   Ledger::Line" => "use Ledger::Entry, Ledger::Line",
+      "# @rbs use Ledger::Entry\n  #   Ledger::Line" => "use Ledger::Entry",
       "# @rbs use Ledger::Entry -- the ledger's" => "use Ledger::Entry",
+      "# @rbs use Ledger::Entry --note" => "use Ledger::Entry",
+      "# @rbs use Ledger::Entry, Ledger::Line # trailing, Ledger::Kind" => "use Ledger::Entry, Ledger::Line",
       "# @rbs use::Ledger::Entry" => "use ::Ledger::Entry",
       "\#@rbs use Ledger::Entry" => "use Ledger::Entry",
       "require \"set\" # @rbs use Ledger::Entry" => "use Ledger::Entry"

@@ -19,9 +19,11 @@ module Rigor
           #
           # What it reads is a strict subset of the gem's grammar: comma-separated clauses, each `Name`, `Name as
           # Alias` (the two names of one kind: a class or constant name, a type alias name, or an interface name),
-          # or `Namespace::*`, with an optional leading `::`, and an optional ` -- note` after the last one. A
-          # paragraph that is not that (a trailing comma, spacing inside a name, a clause the gem reads as something
-          # RBS does not parse) is {#unreadable}: which names it would import is unknown.
+          # or `Namespace::*`, with an optional leading `::`. The gem stops at the first token after a clause that
+          # cannot continue the list and ignores the rest (` -- note`, `--note`, ` # remark`); so does this, at the
+          # first space followed by a character no clause or separator holds. A paragraph that is not that (a trailing
+          # comma, spacing inside a name, a clause the gem reads as something RBS does not parse) is {#unreadable}:
+          # which names it would import is unknown.
           class UseDirectives
             # The tag: `@rbs use` with no `:` after the keyword, which makes it the parameter `use` (`# @rbs use:
             # Symbol`). `::` is no colon: the gem reads `@rbs use::Foo` as the clause `::Foo`.
@@ -43,8 +45,9 @@ module Rigor
                 (?:::|(?:::)?(?:[A-Z]\w*::)+)\*
               )\z
             /x
-            NOTE = /\s+--(?:\s.*)?\z/m
-            private_constant :OPENER, :NAMESPACE, :CLASS_NAME, :ALIAS_NAME, :INTERFACE_NAME, :CLAUSE, :NOTE
+            # What the gem ignores after the clause list: from a space before a character no clause holds.
+            TAIL = /\s[^\w:,*\s].*\z/m
+            private_constant :OPENER, :NAMESPACE, :CLASS_NAME, :ALIAS_NAME, :INTERFACE_NAME, :CLAUSE, :TAIL
 
             # @param comments — the file's `Prism::Comment`s.
             def initialize(comments)
@@ -86,12 +89,11 @@ module Rigor
             def directive_of(paragraph)
               text = ([TAG.match(paragraph.first.location.slice)[:rest]] +
                       paragraph.drop(1).map { |comment| comment.location.slice.delete_prefix("#") }).join(" ")
-              clauses = text.sub(NOTE, "").split(",", -1).map(&:strip)
+              clauses = text.sub(TAIL, "").split(",", -1).map(&:strip)
               return nil if clauses.empty? || !clauses.all? { |clause| CLAUSE.match?(clause) }
 
               _, directives, = ::RBS::Parser.parse_signature("use #{clauses.join(', ')}\n")
-              use = directives.first
-              use if directives.size == 1 && use.clauses.size == clauses.size
+              directives.first
             rescue ::RBS::BaseError
               nil
             end

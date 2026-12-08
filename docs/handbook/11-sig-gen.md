@@ -161,6 +161,13 @@ The `sig.skipped.*` reasons are:
   from the body would replace the one the author wrote; fix the
   annotation, or set `reader: rbs-inline` in the plugin's
   config.
+- `sig.skipped.inline-import-unresolved` — the method's inline
+  annotation names something a `# @rbs use` of its file may
+  import, and sig-gen cannot resolve it to the absolute name
+  `sig/` needs: under a wildcard `use` in a run over part of
+  the project, or in a `rigor:v1:` payload that quotes a
+  literal. Run over the whole project, or write the name
+  absolute.
 - `sig.skipped.generic-reopening` — the method's class, or one
   it is nested in, is declared generic by loaded RBS with a
   type parameter that has a bound or a default, and `sig/`

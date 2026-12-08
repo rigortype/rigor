@@ -67,6 +67,10 @@ module Rigor
         # ADR-141 WD3 — the inline reader dropped an annotation the author wrote on the member, or on its class
         # (a file the built-in reader stood down), so what sig-gen would infer is not what the author wrote.
         inline_not_read: "sig.skipped.inline-not-read",
+        # ADR-141 (#2542) — the member names something a wildcard `# @rbs use` of its file may import, and this run
+        # does not read the whole project, so which class the name means is unknown and the short name would mean
+        # another one in `sig/`; or a `rigor:v1:` payload under a `use` quotes a literal.
+        inline_import_unresolved: "sig.skipped.inline-import-unresolved",
         # #2436 — the member's class, or one it is nested in, is declared generic by loaded RBS with a parameter
         # that has a bound or a default, and `sig/` does not declare it. A header copied from that declaration
         # could resolve the bound differently, and one without parameters fails the class's definition build.

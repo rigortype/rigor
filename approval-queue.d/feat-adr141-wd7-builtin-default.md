@@ -79,7 +79,9 @@ class's build; and that `rigor sig-gen` wrote inferred types over annotations th
 Each is local to `plugins/rigor-rbs-inline/lib/rigor/plugin/rbs_inline.rb` or
 `DiagnosticAggregator#synthesis_summary_diagnostics` and has its own example in
 `spec/integration/plugins/rbs_inline_builtin_reader_spec.rb`. Reverting the flip alone is setting
-`InlineRbsReader`'s `@builtin_default` back to false.
+`InlineRbsReader`'s `@builtin_default` back to false. Reading `@rbs use` instead of standing the file down
+came later ([#3826](https://github.com/rigortype/rigor/pull/3826)); [`feat-2542-rbs-use.md`](feat-2542-rbs-use.md)
+says how to undo it.
 
 The opaque declarations are `Converter#opaque_class` and `#embedded_names` in
 `plugins/rigor-rbs-inline/lib/rigor/plugin/rbs_inline/readers/builtin_reader/converter.rb`, read by

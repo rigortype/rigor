@@ -18,8 +18,9 @@ approval left open which spellings to read, what to do with a tag the reader can
 
 - **Grammar.** Port the `rbs-inline` gem's tokenizer, which accepts input RBS then cannot parse (`# @rbs use` with
   no clause writes `use `; `Foo bar` writes `use Foobar`). Or read a strict subset: `Name`, `Name as Alias` of one
-  kind, `Namespace::*`, an optional leading `::` and ` -- note`, comma-separated, with RBS's own parser confirming the
-  result. The subset reads every well-formed tag. What it refuses, the gem mostly turns into a `use` line RBS rejects.
+  kind, `Namespace::*`, an optional leading `::`, comma-separated, ignoring what follows the last clause from a space
+  before a character no clause holds (` -- note`, ` # remark`, where the gem's parser stops too), with RBS's own
+  parser confirming the result. The subset reads every well-formed tag. What it refuses, the gem mostly turns into a `use` line RBS rejects.
 - **Where a tag is.** Every comment matching `@rbs use` is simple, but a line the gem reads as the continuation of an
   annotation above it is no import there. The other choice is the gem's paragraph rule: runs of comments at one
   column, split where an annotation opens, with continuation lines indented past the tag's `@`.
@@ -51,7 +52,9 @@ approval left open which spellings to read, what to do with a tag the reader can
 - The loader drops a wildcard clause over a namespace nothing declares from inline sources only, before resolving
   (`Environment::InlineUseImports`). A project `.rbs` with the same clause still fails the environment, as before.
 - A missing single-clause target keeps RBS's behaviour, and the PR lists it as a known limit.
-- sig-gen writes each imported name absolute; a wildcard resolves against the built environment.
+- sig-gen writes each imported name absolute, in types, bounds and `rigor:v1:` payloads; a wildcard resolves against
+  the built environment. Where that environment may lack a wildcard's target (a run over part of the project), or a
+  payload quotes a literal, the member is skipped as `sig.skipped.inline-import-unresolved`, never written short.
 - The differential gate counts a `use` clause as a fact of a file that declares something, so the `@rbs use` row is
   `equal`, and a stood-down row pins the skeleton's import.
 
@@ -60,5 +63,6 @@ approval left open which spellings to read, what to do with a tag the reader can
 The reading is `Readers::BuiltinReader::UseDirectives` and its call sites in `BuiltinReader#call`, `#synthesize` and
 `#skeleton`. Restoring `use` to the stand-down means deleting those and the `uses.lines` filter in
 `#stand_down_notice`. The wildcard drop is `Environment::InlineUseImports`, and the sig-gen rewrite is
-`SigGen::InlineDeclarations::Imports`. Each has examples in `rbs_inline_builtin_reader_spec.rb` and
+`SigGen::InlineImports`, with its skip in `Generator#inline_skip_reason` and the
+`sig.skipped.inline-import-unresolved` entry in `Classification` and `SkipReasonCatalog`. Each has examples in `rbs_inline_builtin_reader_spec.rb` and
 `generator_inline_declared_spec.rb`.

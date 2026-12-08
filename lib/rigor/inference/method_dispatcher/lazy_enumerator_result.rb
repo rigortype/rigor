@@ -17,7 +17,8 @@ module Rigor
       # - `Enumerator[X, …]` becomes `Enumerator::Lazy[X]`, unless `Enumerator::Lazy` declares the method itself.
       #   Its own declarations say what they mean: `eager` answers a plain `Enumerator`.
       # - `Enumerable#zip` without a block answers `Enumerator::Lazy[T]` for the eager form's `Array[T]`. With a
-      #   block it runs the block from inside the call and answers `nil`, as declared.
+      #   block it runs the block from inside the call and answers `nil`, which is what its block overloads declare,
+      #   so an `Array` is always the blockless form's.
       #
       # Both are read through a `Dynamic` wrapper and a union too, which is how the overloads an untyped argument
       # could not tell apart come back (`lazy.zip(untyped)`).
@@ -40,37 +41,33 @@ module Rigor
             return result if result.nil? || owner(definition) == LAZY
 
             if result.is_a?(Type::Dynamic)
-              lifted = lift_static(result.static_facet, definition, context)
+              lifted = lift_static(result.static_facet, context)
               return lifted.equal?(result.static_facet) ? result : Type::Combinator.dynamic(lifted)
             end
-            lift_static(result, definition, context)
+            lift_static(result, context)
           end
 
           private
 
-          def lift_static(type, definition, context)
-            return lift_members(type, definition, context) if type.is_a?(Type::Union)
+          def lift_static(type, context)
+            return lift_members(type, context) if type.is_a?(Type::Union)
             return type unless type.is_a?(Type::Nominal)
 
             case type.class_name
             when "Enumerator" then lazy_of(type)
-            when "Array" then blockless_zip?(definition, context) ? lazy_of(type) : type
+            when "Array" then context.method_name == :zip ? lazy_of(type) : type
             else type
             end
           end
 
           # The overloads an untyped argument could not tell apart, joined (#521): each answers as it would alone.
-          def lift_members(union, definition, context)
-            members = union.members.map { |member| lift_static(member, definition, context) }
+          def lift_members(union, context)
+            members = union.members.map { |member| lift_static(member, context) }
             members == union.members ? union : Type::Combinator.union(*members)
           end
 
           def lazy_of(type)
             Type::Combinator.nominal_of(LAZY, type_args: type.type_args.first(1))
-          end
-
-          def blockless_zip?(definition, context)
-            context.method_name == :zip && context.block_type.nil? && owner(definition) == "Enumerable"
           end
 
           def owner(definition)

@@ -999,10 +999,11 @@ jobs:
   # the other two jobs. 428s when the split was made; 13-18 min on CI by
   # 2026-12-05, then 20-52 min from #3732 until #3831 held the class-mixed
   # mark per discovery index (an audit recomputation rebuilt it, a scan of the
-  # whole envelope table, for every chain it built). Measured 2026-12-08 on a
-  # loaded local host: 573s before #3732, 1204s after, 642s with the fix on
-  # master. The timeout is about twice the restored CI duration, so a hang or
-  # a regression of this kind fails the job instead of running for six hours.
+  # whole envelope table, for every chain it built). CPU time on one local
+  # host, 2026-12-08: 516s before #3732, 1096s after it, 1444s on master
+  # before the fix, 598s with it (642s wall). The timeout is about twice the
+  # restored CI duration, so a hang or a regression of this kind fails the job
+  # instead of running for six hours.
   acceptance-memo-audit:
     name: Acceptance gates (memo audit)
     needs: changes

@@ -50,7 +50,8 @@ RSpec.describe "the class-mixed view under the memo audit (#3831)", type: :runne
     checks = 0
     in_view_check = false
     allow(Rigor::Scope::ResolutionChain::ClassMixed).to receive(:build).and_wrap_original do |original, *args|
-      builds[in_view_check ? :view_check : (audit.suspended? ? :recomputation : :miss)] += 1
+      kind = :view_check if in_view_check
+      builds[kind || (audit.suspended? ? :recomputation : :miss)] += 1
       original.call(*args)
     end
     allow(audit).to receive(:check).and_wrap_original do |original, label, *rest, &block|

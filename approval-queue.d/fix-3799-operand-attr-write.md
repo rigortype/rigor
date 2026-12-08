@@ -49,14 +49,18 @@ attribute write, a compound attribute write, an attribute target, or a `send` / 
 `__send__` of a literal writer name, Symbol or String. The precedent fits in direction: #3838 kept
 a fact across a call on positive proof that it is a read; this ends a fact in operand position only
 on the syntactic evidence that its own attribute was written. The re-narrowing is left out for want
-of the proof, so a write of a value the fact admits still drops it; the one shape that reports
-where master did not is `f(o.key = 7); o.key.bit_length` with `key` declared wider than the guard.
+of the proof. In its place, on a further ruling, a fact that admits every value the write may store
+is kept as it was (`f(o.key = 7)` on an `Integer` fact keeps `Integer`): the write cannot
+contradict it, keeping it is master's answer and adds no narrowing, so it needs no proof that the
+accessor is plain. A value the fact does not admit, a value with a gradual part and a target's value
+drop the fact.
 
 ## To undo
 
 `OperandChainEffects.after` drops one `(root, attribute)` fact per write; dropping the root's
 whole table there, or threading the operand so that it reaches
 `IndexedNarrowing.invalidate_chain_after_call`, restores the wider rules (the first two heads of PR
-#3848 did the second). The sibling, `mutator`, `unproven_read` and `known_value` examples of
+#3848 did the second). Dropping the fact whatever the value is `OperandChainEffects.admits?` answering false. The sibling,
+`mutator`, `unproven_read` and `known_value*` examples of
 `spec/rigor/inference/operand_chain_effects_spec.rb` and the paragraph in
 `docs/internal-spec/inference-engine.md` pin the current reading.

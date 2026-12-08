@@ -31,11 +31,11 @@ module Rigor
         class << self
           # `result` as the call on a lazy receiver answers it, or `result` itself for any other call.
           #
-          # @param result [Rigor::Type, nil] what the return path translated.
-          # @param class_name [String, Symbol] the class the receiver dispatched as.
-          # @param kind [Symbol] `:instance` or `:singleton`.
-          # @param definition the RBS method definition the call reached.
-          # @param context [CallContext]
+          # @param result — what the return path translated.
+          # @param class_name — the class the receiver dispatched as.
+          # @param kind — `:instance` or `:singleton`.
+          # @param definition — the RBS method definition the call reached.
+          # @param context — the call, for its method name.
           def lift(result, class_name, kind, definition, context)
             return result unless kind == :instance && class_name.to_s == LAZY
             return result if result.nil? || owner(definition) == LAZY

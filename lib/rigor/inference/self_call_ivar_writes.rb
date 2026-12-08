@@ -136,7 +136,7 @@ module Rigor
       # `class_type` runs, whichever project subclass it is an instance of, or nil when that is not proven.
       # `def_node` is the owner's only `def` of the name, or nil when the owner defines it with no `def` at all (an
       # `attr_*`, a `define_method`, an alias, a delegator). The proof is {Proof#proven_def}'s, asked of a receiver
-      # other than `self`.
+      # other than `self`; a refinement of the name is the caller's to rule out.
       def sole_definition(class_type, name, scope)
         return nil unless class_type.is_a?(Type::Nominal)
 
@@ -217,7 +217,6 @@ module Rigor
         # Issue #3807 — {SelfCallIvarWrites.sole_definition}: the owner {#proven_owner} answers and its only `def` of
         # `name`, or nil for the `def` when the owner records the name and no `def` of it, certain or possible.
         def sole_definition(name)
-          unprovable! if GuardRebinding.code_running_name?(name) || refined?(name, on_self: true)
           owner = proven_owner(name)
           return [owner, proven_def(name)] unless @scope.def_node_slot(owner, name).nil?
 

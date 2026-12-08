@@ -18,6 +18,12 @@ RSpec.describe Rigor::Inference::ChainReadStability, type: :runner do
       def dm: () -> String?
       def reset: () -> void
       def one: (?Integer) ?{ () -> void } -> String?
+      def dflt: (?nil) -> String?
+    end
+    class Base
+      attr_reader r: String?
+    end
+    class Kid < Base
     end
     class Over
       attr_reader r: String?
@@ -35,6 +41,7 @@ RSpec.describe Rigor::Inference::ChainReadStability, type: :runner do
     end
     class Cells
       def box: (Box o) -> void
+      def kid: (Kid o) -> void
       def over: (Over o) -> void
       def decl: (Decl o) -> void
       def missing: (Missing o) -> void
@@ -59,6 +66,14 @@ RSpec.describe Rigor::Inference::ChainReadStability, type: :runner do
       define_method(:dm) { @r }
       def reset = (@r = nil)
       def one(_n = 0) = @r
+      def dflt(_x = (@q = nil)) = @r
+    end
+
+    class Base
+    end
+
+    class Kid < Base
+      define_method(:r) { [nil, "x"].sample }
     end
 
     class Over
@@ -147,6 +162,22 @@ RSpec.describe Rigor::Inference::ChainReadStability, type: :runner do
       expect(dumped(:box, "o.one", "x = o.one { 1 }")).to eq(["String?"])
     end
 
+    it "drops on a core reader called with an argument" do
+      expect(dumped(:core, "xs.last", "x = xs.first(1)")).to eq(["String?"])
+    end
+
+    it "drops on a core reader called with a block" do
+      expect(dumped(:core, "xs.last", "x = xs.map { 1 }")).to eq(["String?"])
+    end
+
+    it "drops on a `def` whose parameter default may run code" do
+      expect(dumped(:box, "o.q", "x = o.dflt")).to eq(["String?"])
+    end
+
+    it "drops on a name the owner defines with no `def` while only an ancestor's RBS declares the attribute" do
+      expect(dumped(:kid, "o.r", "x = o.r")).to eq(["String?"])
+    end
+
     it "drops on another method of the root" do
       expect(dumped(:box, "o.r", "o.reset")).to eq(["String?"])
     end
@@ -181,6 +212,11 @@ RSpec.describe Rigor::Inference::ChainReadStability, type: :runner do
       expect(dumped(:box, "o.r", "x = o.r", extra: extra)).to eq(["String?"])
     end
 
+    it "drops on a core reader a refinement defines" do
+      extra = "module Patch\n  refine(Array) { def last = pop }\nend\n"
+      expect(dumped(:core, "xs.last", "x = xs.last", extra: extra)).to eq(["String?"])
+    end
+
     it "drops on a core reader a project subclass redefines" do
       extra = "class Stack < Array\n  def last = pop\nend\n"
       expect(dumped(:core, "xs.last", "x = xs.last", extra: extra)).to eq(["String?"])
@@ -195,7 +231,7 @@ RSpec.describe Rigor::Inference::ChainReadStability, type: :runner do
   end
 
   describe ".core_reader?" do
-    it "answers for a selector whose row only reads and whose catalogue entry is empty" do
+    it "answers for a selector whose row only reads and whose catalogue entry is empty (control)" do
       expect(described_class.core_reader?("Array", :last)).to be(true)
       expect(described_class.core_reader?("Hash", :keys)).to be(true)
     end

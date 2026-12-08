@@ -1,0 +1,22 @@
+module Rigor
+  class Scope
+    module SurfaceWrite
+      # [start_offset, line, verb, side, kind, target, payload]: the row `build` makes. A target and a payload are
+      # tagged arrays (`[:const, [...]]`, `[:top]`, `[:names, [...]]`, `[:every]`, ...).
+      type row = [Integer, Integer, String, Symbol, Symbol, Array[untyped], Array[untyped]]
+
+      def self?.start_offset: (row row) -> Integer
+      def self?.line: (row row) -> Integer
+      def self?.verb: (row row) -> String
+      def self?.side: (row row) -> Symbol
+      def self?.kind: (row row) -> Symbol
+      def self?.target: (row row) -> Array[untyped]
+      def self?.payload: (row row) -> Array[untyped]
+      def self?.top?: (row row) -> bool
+      def self?.every?: (row row) -> bool
+      def self?.unbounded?: (row row) -> bool
+      def self?.unclassified?: (row row) -> bool
+      def self?.describe: (row row) -> ("a file the surface-write classifier could not read" | String)
+    end
+  end
+end

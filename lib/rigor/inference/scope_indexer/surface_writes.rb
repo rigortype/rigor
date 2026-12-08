@@ -25,7 +25,20 @@ module Rigor
       #
       # The rows have no reader yet (S2 adds the first); `rigor doctor` lists the unbounded ones.
       module SurfaceWrites
-        Frame = Struct.new(:node, :kind, :self_target, :self_side, :definee, :ctx, :extra)
+        # One frame of the walk's stack. A plain class rather than a `Struct`, so `Frame.new` reads as a `Frame`.
+        class Frame
+          attr_reader :node, :kind, :self_target, :self_side, :definee, :ctx, :extra
+
+          def initialize(node, kind, self_target, self_side, definee, ctx, extra)
+            @node = node
+            @kind = kind
+            @self_target = self_target
+            @self_side = self_side
+            @definee = definee
+            @ctx = ctx
+            @extra = extra
+          end
+        end
 
         # The frame kinds that end a "dynamic body": a `def` or `alias` directly in one is a statement the declaration
         # tables already hold.

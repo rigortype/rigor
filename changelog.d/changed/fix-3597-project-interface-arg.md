@@ -1,5 +1,7 @@
-- **[check]** `call.argument-type-mismatch` reports an argument whose class lacks a method that a one-overload method's RBS interface parameter requires, such as `shut(1)` against `def shut: (_Closable x) -> void`. ([#3844](https://github.com/rigortype/rigor/pull/3844))
+- **[check]** `call.argument-type-mismatch` reports an argument whose class lacks a method that a one-overload method's interface parameter requires, for an interface the project's own signatures declare, such as `shut(1)` against `def shut: (_Closable x) -> void`. ([#3844](https://github.com/rigortype/rigor/pull/3844))
   - It reports only where `call.undefined-method` would report that method called on the argument, so a class no RBS declares, a class with `method_missing`, and a method the project's source defines are not reported.
+  - A method a plugin answers for the argument's class counts as present, on this check and on the existing multi-overload one.
+  - An optional interface (`_Closable?`) and a union with `nil` are checked against a non-nil argument.
   - Only the method's presence is checked, not its arity or types.
-  - A parameter written as a type alias of an interface, and a project class passed where another overload takes a class, are not checked.
+  - An interface from core, stdlib or a gem, a parameter written as a type alias of an interface, and a project class passed where another overload takes a class, are not checked.
   - The existing multi-overload interface check now uses the same test, so it reports in no more places than before.

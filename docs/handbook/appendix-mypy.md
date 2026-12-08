@@ -260,6 +260,9 @@ mypy / Pyright run against a `Protocol`:
   on the argument directly (`call.undefined-method`). A class with
   `method_missing`, or whose source defines the method in a way
   its RBS omits, is not reported.
+- The interface has to be one your own `sig/` (or inline RBS)
+  declares. A one-overload core or gem method whose parameter is
+  one of their interfaces (`_ToStr`) is not checked this way.
 - With several overloads, a project class passed where another
   overload takes a class (`(_SupportsClose) | (Integer)`) is not
   reported.

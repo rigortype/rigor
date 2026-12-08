@@ -140,13 +140,23 @@ It checks that each method the interface requires exists, and no more:
   silent: a class no RBS declares, a method the project's source defines on the class (`def`, `attr_*`, `alias`,
   `define_method`, a mixin, a reopening in another file), a `method_missing`, a mixin or superclass the environment
   does not know, a singleton method or `extend` on the argument's local.
+- A method a plugin answers for the argument's class (a `dynamic_return` rule, a synthetic method) MUST count as
+  present. `call.undefined-method` exempts such a call by the record its dispatch left on the call node; an argument
+  has no call node, so the same plugin tiers are asked by receiver class and method name.
 - The interface's methods are read from its RBS definition, with those of the interfaces it includes; a generic
   interface is read without its type arguments. A method's arity, parameter types and return type are not compared.
-- The check applies to a parameter written as an interface, alone or as a member of a union, of a method with one
-  overload, and to any parameter position of a method with several overloads that every overload refuses. A
-  one-overload parameter written as a type alias of an interface is not checked
+- On a method with one overload, the check applies to a parameter written as an interface, alone (`_Closable`),
+  optional (`_Closable?`) or as a member of a union (`_Closable | Integer`, `_Closable | nil`), and only when every
+  interface the parameter names is declared by the project's own signatures (its `signature_paths:` or inline RBS).
+  An interface that core, stdlib, a gem or a plugin declares is not checked there: the bundled signatures omit methods
+  their classes have at runtime (`URI::Generic#to_str`), so `URI.parse(uri)` would be reported on correct code. A
+  parameter written as a type alias of an interface is not checked either
   ([#3591](https://github.com/rigortype/rigor/issues/3591)).
-- A `nil` argument is the nil channel's: it is reported when `NilClass` lacks a required method.
+- On a method with several overloads, the check applies to any parameter position that every overload refuses,
+  whoever declares the interface. There an optional parameter admits every argument.
+- A `nil` argument is the nil channel's: an optional parameter and a union with `nil` admit it, and an interface
+  alone refuses it when `NilClass` lacks a required method. A non-nil argument is judged against the parameter with
+  its `nil` taken out.
 - The coerce-dispatched operators are excluded (ADR-64 WD1).
 
 With several overloads, an overload whose parameter is a class takes the argument unless acceptance proves it does

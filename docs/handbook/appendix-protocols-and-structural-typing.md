@@ -89,6 +89,9 @@ passed to an interface parameter":
   RBS omits, is not reported.
 - A union argument, an `untyped` one and a class object are not
   checked.
+- The interface has to be one your own `sig/` (or inline RBS)
+  declares; an interface from core, stdlib or a gem is checked only
+  on a method with several overloads.
 
 Where does Rigor apply structural matching? Deliberately at the
 **boundaries**, not class-to-class by default:

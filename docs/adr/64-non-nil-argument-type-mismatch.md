@@ -94,12 +94,17 @@ for a method with several overloads. Two things change; the criterion above does
   parameter only where `call.undefined-method` would report `m` called on that argument at the same
   point (`UndefinedMethod.reports_call?`). The channel no longer reads a method table of its own, so
   every exemption that rule has applies here, and this channel cannot report a class that rule
-  treats as open. The binding statement is
+  treats as open. A method a plugin answers for the class counts as present, asked by class and
+  method name because an argument has no call node to carry that rule's plugin-typed record. The
+  binding statement is
   [structural-interfaces-and-object-shapes.md](../type-specification/structural-interfaces-and-object-shapes.md)
   § "An argument passed to an interface parameter".
-- **One overload.** A one-overload parameter written as an interface (`(_Closable x)`), alone or in
-  a union, runs the channel after the translated acceptance, which reads an interface as `untyped`.
-  A parameter written as an alias of one (`string`, `int`) does not yet:
+- **One overload, project interfaces.** A one-overload parameter written as an interface the
+  project's own signatures declare (`(_Closable x)`), alone, optional or in a union, runs the
+  channel after the translated acceptance, which reads an interface as `untyped`. An interface
+  from core, stdlib, a gem or a plugin does not: the bundled RBS omits methods its classes have
+  (`URI::Generic#to_str`), and the first build reported `URI.parse(uri)` for it. A parameter
+  written as an alias of an interface (`string`, `int`) does not yet either:
   [#3591](https://github.com/rigortype/rigor/issues/3591).
 
 WD3 holds as written. Its "RBS-known" half is now a consequence of the first point, because

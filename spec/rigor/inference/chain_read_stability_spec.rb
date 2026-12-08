@@ -255,6 +255,7 @@ RSpec.describe Rigor::Inference::ChainReadStability, type: :runner do
     it "refuses a selector with no row (guard)" do
       expect(described_class.core_reader?("Array", :sample)).to be(false)
       expect(described_class.core_reader?("Enumerator", :next)).to be(false)
+      expect(described_class.core_reader?("IO", :gets)).to be(false)
     end
   end
 end

@@ -144,7 +144,7 @@ module Rigor
       # Whether `owner`'s own RBS declares `name` with an `attr_reader` or `attr_accessor` member.
       def declared_attribute?(owner, name, scope)
         definition = ExternalAncestorResolution.method_definition(owner, name, :instance, scope: scope)
-        return false unless ExternalAncestorResolution.declared_on_class?(definition, owner)
+        return false if definition.nil? || !ExternalAncestorResolution.declared_on_class?(definition, owner)
 
         defs = definition.defs
         !defs.empty? && defs.all? do |type_def|

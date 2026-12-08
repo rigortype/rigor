@@ -1,0 +1,80 @@
+# frozen_string_literal: true
+
+require "prism"
+
+require_relative "../source/node_children"
+require_relative "indexed_narrowing"
+require_relative "operand_effects"
+
+module Rigor
+  module Inference
+    # Issue #3799 — whether an expression `StatementEvaluator` would otherwise type as a pure value holds an effect
+    # ({OperandEffects}), or a call that drops a method-chain fact `scope` holds.
+    #
+    # A statement-position call on a stable root drops every `(root, *)` chain fact
+    # ({IndexedNarrowing.invalidate_chain_after_call}), and so does a compound attribute write or an attribute target
+    # (`StatementEvaluator#widen_attribute_write`). A call that is another expression's operand is typed through
+    # `ExpressionTyper` and reaches neither, unless the operand holds a write {OperandEffects} counts: after
+    # `return unless o.r.is_a?(String)`, `puts(o.r = 4)` left `o.r` read as `String`. Answering yes here makes the
+    # evaluator thread the operand as it threads one that writes a local, so the call reaches the same drop the
+    # statement form reaches, a write on one branch joins with the branch that skipped it, and an operand after it is
+    # typed from the scope it left.
+    #
+    # The answer reads the scope, so it costs nothing where the scope holds no chain fact, and it is a yes only for a
+    # call that would drop one: a call on a root with no fact, and a read proven repeatable
+    # ({ChainReadStability.stable_read?}), leave the operand a pure value as before. `scope` is the scope the
+    # expression is entered from; a fact the expression itself narrows does not outlive it.
+    #
+    # A block or lambda body is not looked into: the evaluator runs it as statements of its own, and the call that
+    # holds it does not drop a fact for what its block does, in statement position either. A `def`, class or module
+    # body is a scope of its own, and `defined?` evaluates nothing.
+    module OperandChainEffects
+      # The writer calls that are not a `CallNode`: `o.r += 1`, `o.r ||= v`, `o.r &&= v`, and the target `o.r` of a
+      # multiple assignment.
+      WRITER_NODES = Set[
+        Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode, Prism::CallTargetNode
+      ].freeze
+      SKIPPED_NODES = Set[
+        Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode,
+        Prism::SingletonClassNode, Prism::DefinedNode
+      ].freeze
+      private_constant :WRITER_NODES, :SKIPPED_NODES
+
+      module_function
+
+      def any?(node, scope)
+        OperandEffects.any?(node) || drops_chain_fact?(node, scope)
+      end
+
+      # Whether `node` holds a call that drops a chain fact of `scope`.
+      def drops_chain_fact?(node, scope)
+        return false if scope.method_chain_narrowings.empty? || !node.is_a?(Prism::Node)
+
+        drop?(node, scope)
+      end
+
+      def drop?(node, scope)
+        klass = node.class
+        return false if SKIPPED_NODES.include?(klass)
+
+        if klass == Prism::CallNode
+          return true unless IndexedNarrowing.invalidate_chain_after_call(call_node: node, current_scope: scope)
+                                             .equal?(scope)
+        elsif WRITER_NODES.include?(klass)
+          return true if narrowed_root?(node.receiver, scope)
+        end
+
+        found = false
+        node.rigor_each_child { |child| found ||= drop?(child, scope) }
+        found
+      end
+      private_class_method :drop?
+
+      def narrowed_root?(receiver, scope)
+        root = IndexedNarrowing.stable_receiver(receiver)
+        !root.nil? && !scope.without_method_chain_narrowings_for(*root).equal?(scope)
+      end
+      private_class_method :narrowed_root?
+    end
+  end
+end

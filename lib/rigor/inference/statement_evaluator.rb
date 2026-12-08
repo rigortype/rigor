@@ -57,7 +57,7 @@ require_relative "for_yield_slots"
 require_relative "mutation_widening"
 require_relative "out_buffer_mutation"
 require_relative "narrowing"
-require_relative "operand_effects"
+require_relative "operand_chain_effects"
 require_relative "popped_element"
 require_relative "operand_walk"
 require_relative "optimistic_origin"
@@ -4563,7 +4563,7 @@ module Rigor
       # the right operand's edge under the left operand's, and the join where either path reaches the edge. Issue
       # #1223 threads such a write for every operand, not only for a statement-position one.
       def eval_with_edges(node, entry)
-        unless and_or_right_effects?(node)
+        unless and_or_right_effects?(node, entry)
           type, post = sub_eval(node, entry)
           return [type, post, *Narrowing.predicate_scopes(node, post)]
         end
@@ -4572,10 +4572,10 @@ module Rigor
         evaluator_at(entry).send(:and_or_with_edges, node, edges: true)
       end
 
-      def and_or_right_effects?(node)
+      def and_or_right_effects?(node, from = scope)
         return false unless node.is_a?(Prism::AndNode) || node.is_a?(Prism::OrNode)
 
-        OperandEffects.any?(node.right) || and_or_right_effects?(node.left)
+        OperandChainEffects.any?(node.right, from) || and_or_right_effects?(node.left, from)
       end
 
       # Whether a genuine `Constant` left operand proves the RHS never supplies the value: `false && b` and
@@ -4607,7 +4607,7 @@ module Rigor
       # scope and costs one scan. Issue #1256 — an element after one that wrote is typed from the scope the elements
       # before it left ({OperandWalk}), so `[n += 1, n += 1]` is `[1, 2]`.
       def eval_value_container(node)
-        unless OperandEffects.any?(node)
+        unless OperandChainEffects.any?(node, scope)
           return [scope.type_of(node, tracer: tracer), forget_rebound_specials(scope, node)]
         end
 
@@ -4639,7 +4639,7 @@ module Rigor
       # and `$@` restored to what it found. `$?` is unbound past a modifier whose arm may fall through: `expr` may have
       # raised while a subprocess waited, which leaves it nil. The threaded path gets that from the join with the arm.
       def eval_rescue_modifier(node)
-        unless OperandEffects.any?(node)
+        unless OperandChainEffects.any?(node, scope)
           return [scope.type_of(node, tracer: tracer), forget_rebound_specials(scope, node)]
         end
 
@@ -4886,7 +4886,7 @@ module Rigor
           slot = walk.later(node, entry)
         end
         typed_from = entry if slot
-        unless OperandEffects.any?(node)
+        unless OperandChainEffects.any?(node, entry)
           # A taken position with no value of its own leaves its children to be taken: nothing types it whole.
           thread_operand_children(node, entry, walk, typed_from) if taken && slot.nil?
           return entry

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "rbs"
 require_relative "../../type"
 
 module Rigor
@@ -12,66 +13,67 @@ module Rigor
       # declared, the block of a following `.map { }` runs inside the call and answers an `Array`, so a flow rule
       # reads the block's writes too early and `.force` reports on a correct program.
       #
-      # {.lift} rewrites the two eager results a lazy receiver does not answer, for {RbsDispatch}:
+      # {.lift} rewrites the two eager returns a lazy receiver does not answer, for one overload the return path of
+      # {RbsDispatch} reached:
       #
-      # - `Enumerator[X, …]` becomes `Enumerator::Lazy[X]`, unless `Enumerator::Lazy` declares the method itself.
-      #   Its own declarations say what they mean: `eager` answers a plain `Enumerator`.
-      # - `Enumerable#zip` without a block answers `Enumerator::Lazy[T]` for the eager form's `Array[T]`. With a
-      #   block it runs the block from inside the call and answers `nil`, which is what its block overloads declare,
-      #   so an `Array` is always the blockless form's.
+      # - a return declared `Enumerator[X, R]` answers `Enumerator::Lazy[X, R]`;
+      # - `zip`'s return declared `Array[T]` answers `Enumerator::Lazy[T]`. With a block `zip` runs it from inside the
+      #   call and answers `nil`, which is what its block overloads declare, so an `Array` is the blockless form's.
       #
-      # Both are read through a `Dynamic` wrapper and a union too, which is how the overloads an untyped argument
-      # could not tell apart come back (`lazy.zip(untyped)`).
+      # The test is the return the overload spells, before any type variable is bound. An `Enumerator` that reaches
+      # the answer through one is a value the program made, and stays what it is: a block's result
+      # (`lazy.then { |l| l.eager }`), the receiver's element (`[[1].each].lazy.first`) or an argument
+      # (`lazy.each_with_object([1].each) { }`).
       #
-      # Only a receiver that dispatches as `Enumerator::Lazy` itself is read: a subclass may define any of these.
+      # Three calls are left as declared:
+      #
+      # - on a receiver that does not dispatch as an instance of `Enumerator::Lazy` itself: a subclass may define
+      #   any of these, and the class object is no enumerator;
+      # - of a method `Enumerator::Lazy` declares itself, whose declaration says what it means: `eager` answers a
+      #   plain `Enumerator`;
+      # - of a method a project, gem or collection signature wrote whole
+      #   ({Environment::ReceiverSurface#instance_method_declared_outside_core?}). Only CRuby's own methods are known
+      #   to build their enumerator through `rb_enumeratorize`; `def snapshot = to_a.each` answers a plain one.
       module LazyEnumeratorResult
         LAZY = "Enumerator::Lazy"
         private_constant :LAZY
 
         class << self
-          # `result` as the call on a lazy receiver answers it, or `result` itself for any other call.
+          # `returned` as the call on a lazy receiver answers it, or `returned` itself for any other call.
           #
-          # @param result — what the return path translated.
-          # @param class_name — the class the receiver dispatched as.
-          # @param kind — `:instance` or `:singleton`.
-          # @param definition — the RBS method definition the call reached.
-          # @param context — the call, for its method name.
-          def lift(result, class_name, kind, definition, context)
-            return result unless kind == :instance && class_name.to_s == LAZY
-            return result if result.nil? || owner(definition) == LAZY
+          # @param returned — what `method_type`'s return translated to.
+          # @param method_type — the overload the call reached.
+          # @param resolved — the return path's `RbsDispatch::Resolved`.
+          def lift(returned, method_type, resolved)
+            return returned unless resolved.kind == :instance && resolved.class_name.to_s == LAZY
+            return returned unless returned.is_a?(Type::Nominal)
 
-            if result.is_a?(Type::Dynamic)
-              lifted = lift_static(result.static_facet, context)
-              return lifted.equal?(result.static_facet) ? result : Type::Combinator.dynamic(lifted)
+            case declared_class(method_type)
+            when "Enumerator" then core_method?(resolved) ? lazy_of(returned.type_args) : returned
+            when "Array"
+              resolved.method_name == :zip && core_method?(resolved) ? lazy_of(returned.type_args.first(1)) : returned
+            else returned
             end
-            lift_static(result, context)
           end
 
           private
 
-          def lift_static(type, context)
-            return lift_members(type, context) if type.is_a?(Type::Union)
-            return type unless type.is_a?(Type::Nominal)
-
-            case type.class_name
-            when "Enumerator" then lazy_of(type)
-            when "Array" then context.method_name == :zip ? lazy_of(type) : type
-            else type
-            end
+          # The class the overload spells as its return, or nil for any other spelling: a type variable, `self`, a
+          # union, an alias.
+          def declared_class(method_type)
+            declared = method_type.type.return_type
+            declared.is_a?(RBS::Types::ClassInstance) ? declared.name.to_s.delete_prefix("::") : nil
           end
 
-          # The overloads an untyped argument could not tell apart, joined (#521): each answers as it would alone.
-          def lift_members(union, context)
-            members = union.members.map { |member| lift_static(member, context) }
-            members == union.members ? union : Type::Combinator.union(*members)
+          def core_method?(resolved)
+            definition = resolved.definition
+            return false if definition.defined_in.to_s.delete_prefix("::") == LAZY
+
+            !resolved.environment.rbs_loader.instance_method_declared_outside_core?(LAZY, resolved.method_name)
           end
 
-          def lazy_of(type)
-            Type::Combinator.nominal_of(LAZY, type_args: type.type_args.first(1))
-          end
-
-          def owner(definition)
-            definition.respond_to?(:defined_in) ? definition.defined_in.to_s.delete_prefix("::") : nil
+          def lazy_of(type_args)
+            Type::Combinator.nominal_of(LAZY, type_args: type_args)
           end
         end
       end

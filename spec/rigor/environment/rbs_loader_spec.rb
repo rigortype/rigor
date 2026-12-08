@@ -2850,9 +2850,11 @@ RSpec.describe Rigor::Environment::RbsLoader do
       File.write(File.join(tmpdir, "a.rbs"),
                  "use Nope::*\nmodule Alpha\n  class K\n    def k: () -> Integer\n  end\nend\n")
       File.write(File.join(tmpdir, "b.rbs"), "use Alpha::*\nclass B\n  def k: () -> K\nend\n")
+      allow(Rigor::Environment::UnresolvableUseClauses).to receive(:recover).and_call_original
       loader = build_loader
 
       expect(loader.send(:env)).not_to be_nil
+      expect(Rigor::Environment::UnresolvableUseClauses).not_to have_received(:recover) # the prepare fixpoint caught it, not the backstop
       expect(loader.class_known?("B")).to be(false)
       expect(loader.class_known?("String")).to be(true)
       expect(loader.quarantined_signatures.map(&:first)).to contain_exactly(
@@ -2865,9 +2867,11 @@ RSpec.describe Rigor::Environment::RbsLoader do
                  "use Nope::*\nmodule Alpha\n  class K\n    def k: () -> Integer\n  end\nend\n")
       File.write(File.join(tmpdir, "b.rbs"), "use Alpha::*\nmodule Beta\n  class M\n    def m: () -> K\n  end\nend\n")
       File.write(File.join(tmpdir, "c.rbs"), "use Beta::*\nclass C\n  def c: () -> M\nend\n")
+      allow(Rigor::Environment::UnresolvableUseClauses).to receive(:recover).and_call_original
       loader = build_loader
 
       expect(loader.send(:env)).not_to be_nil
+      expect(Rigor::Environment::UnresolvableUseClauses).not_to have_received(:recover)
       expect(loader.class_known?("C")).to be(false)
       expect(loader.quarantined_signatures.map(&:first)).to contain_exactly(
         File.join(tmpdir, "a.rbs"), File.join(tmpdir, "b.rbs"), File.join(tmpdir, "c.rbs")

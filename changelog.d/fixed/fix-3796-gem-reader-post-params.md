@@ -1,0 +1,3 @@
+- **[rbs-inline]** The `reader: rbs-inline` gem reader no longer reports `call.wrong-arity` on a correct call to a method with a parameter after its optional or splat parameter, or to a destructuring or `(...)` method. ([#3840](https://github.com/rigortype/rigor/pull/3840))
+  - The gem dropped those parameters from the synthesized signature. A post-required parameter is now completed with its `# @rbs` type or `untyped`, and a destructuring or `(...)` method degrades to `(?) -> R`.
+  - A method with a post-required parameter gets neither arity nor argument types checked, so a wrong call to one goes unreported for now.

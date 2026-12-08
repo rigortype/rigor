@@ -4,6 +4,7 @@ require "prism"
 require_relative "../../reflection"
 require_relative "../../scope"
 require_relative "../../type"
+require_relative "../../inference/method_dispatcher"
 require_relative "../../inference/object_mixins"
 require_relative "../diagnostic"
 require_relative "receiver_predicates"
@@ -57,8 +58,17 @@ module Rigor
         # class lacks a method an interface parameter requires, so that rule reports only where this one would report
         # the call itself, under every exemption below. A receiver with no single class (a union) is not reported:
         # the caller asks about one concrete class (ADR-64 WD3).
+        #
+        # A call the source writes is exempt where a plugin typed it (`Scope#plugin_typed_call?`, a record keyed by
+        # the call node). No dispatch ran for `site`, so the same two plugin tiers are asked by receiver class and
+        # method name instead ({Inference::MethodDispatcher.plugin_member_answers?}), and only once the rule would
+        # otherwise report.
         def reports_call?(site, receiver_type, scope, lexical_sites = nil)
-          !finding_for(site, receiver_type, scope, lexical_sites) { return false }.nil?
+          return false if finding_for(site, receiver_type, scope, lexical_sites) { return false }.nil?
+
+          !Inference::MethodDispatcher.plugin_member_answers?(
+            call_node: site, scope: scope, receiver_type: receiver_type, method_name: site.name
+          )
         end
 
         # The `[rendered receiver, definition site, class name]` of the call the scalar rule reports, or nil where

@@ -1056,6 +1056,11 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
             def aliased: (quacker q) -> String
             def either: (_Quacker | Missing::Thing q) -> String
             def talk_or_close: (_Quacker | _Closable q) -> String
+            def talk_opt: (_Quacker? q) -> String
+            def talk_nilable: (_Quacker | nil q) -> String
+            def stringish: (_ToStr s) -> String
+            def talk_or_str: (_Quacker | _ToStr q) -> String
+            def pair: (Integer n, _Quacker q) -> String
             %a{rigor:v1:param: q is String}
             def overridden: (_Quacker q) -> String
             def +: (_Quacker q) -> String
@@ -1235,6 +1240,28 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           expect(reported("pond.talk_or_close(Duck.new)\npond.talk_or_close(Dog.new)\n")).to eq([2])
         end
 
+        it "checks an optional interface and a union with nil against a non-nil argument, and admits nil" do
+          # `Dog.new`: NoMethodError. `Duck.new` answers; a method written to take nil takes it.
+          body = "pond.talk_opt(Dog.new)\npond.talk_opt(Duck.new)\npond.talk_opt(nil)\n" \
+                 "pond.talk_nilable(Dog.new)\npond.talk_nilable(Duck.new)\npond.talk_nilable(nil)\n"
+
+          expect(messages(body)).to eq(
+            ["argument type mismatch at parameter `q' of `talk_opt' on Pond: expected _Quacker?, got Dog",
+             "argument type mismatch at parameter `q' of `talk_nilable' on Pond: expected _Quacker | nil, got Dog"]
+          )
+        end
+
+        it "is silent for an interface the project does not declare, alone or beside one it declares" do
+          # `1.to_str` raises NoMethodError, but the bundled signatures omit methods their classes have
+          # (`URI::Generic#to_str`), so a core interface is left to the translated acceptance (issue #3591).
+          expect(reported("pond.stringish(1)\npond.talk_or_str(1)\npond.talk(1)\n")).to eq([3])
+        end
+
+        it "types each argument from its own scope" do
+          # `d` is bound by the first argument: NoMethodError for `quack` on the `Dog` it holds.
+          expect(reported("pond.pair((d = Dog.new; 1), d)\npond.pair((k = Duck.new; 1), k)\n")).to eq([1])
+        end
+
         it "is silent where a union member names a class nothing declares" do
           expect(reported("pond.either(1)\n")).to eq([])
         end
@@ -1301,6 +1328,13 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           )
         end
 
+        it "is silent for a singleton method on the argument's local" do
+          # `d.quack` answers, so the `_Quacker` overload takes `d`; a fresh `Dog.new` raises NoMethodError.
+          body = "d = Dog.new\ndef d.quack = 1\npond.talk_or_shut(d)\npond.talk_or_shut(Dog.new)\n"
+
+          expect(reported(body)).to eq([4])
+        end
+
         it "reports a core class, and is silent for a project class beside a class overload" do
           # Both raise NoMethodError. `Symbol` against `Dog` is a `maybe`: acceptance reads the analyzer's own
           # class hierarchy, which does not hold a project class.
@@ -1340,6 +1374,106 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
           body = "def t(c, x)\n  Pond.new.talk(c ? Dog.new : 1)\n  Pond.new.talk(x)\nend\npond.talk(Dog)\n"
 
           expect(reported(body)).to eq([])
+        end
+      end
+
+      it "is silent for a library class passed to a core method's interface parameter", type: :runner do
+        # Each call works: `URI::Generic#to_str` exists in CRuby and is missing from the bundled RBS. The last line
+        # is the control, a project interface.
+        source = <<~RUBY
+          require "uri"
+          require "pathname"
+          u = URI("http://example.com/a")
+          URI.parse(u)
+          URI.split(u)
+          Pathname("a").basename(u)
+          Pathname("a").basename(URI("http://example.com/b"))
+          Pond.new.talk(u)
+        RUBY
+        result = analyze(files: { "a.rb" => source }, sig: { "pond.rbs" => pond_rbs })
+
+        expect(result.diagnostics.select { |d| d.rule == "call.argument-type-mismatch" }.map(&:line)).to eq([8])
+      end
+
+      describe "a method a plugin answers" do
+        # As `spec/integration/composite_receiver_plugin_typed_suppression_spec.rb`: the plugin answers
+        # `Ledger#settle`, which no RBS and no source declares. `Ledger.new.settle` is exempt from
+        # `call.undefined-method` by the call node's plugin-typed record; an argument has no such record, so the
+        # plugin tiers are asked by class and method name.
+        let(:plugin_class) do
+          klass = Class.new(Rigor::Plugin::Base) do
+            manifest(id: "settlesink", version: "0.1.0")
+
+            dynamic_return receivers: ["Ledger"], methods: [:settle] do |call_node, _scope|
+              Rigor::Type::Combinator.nominal_of("Receipt") if call_node.arguments.nil? && call_node.block.nil?
+            end
+          end
+          stub_const("FakeSettleSinkPlugin", klass)
+          klass
+        end
+
+        let(:bank_rbs) do
+          <<~RBS
+            interface _Settleable
+              def settle: () -> untyped
+            end
+            interface _Auditable
+              def audit: () -> untyped
+            end
+            class Ledger
+              def balance: () -> Integer
+            end
+            class Invoice
+              def balance: () -> Integer
+            end
+            class Bank
+              def close: (_Settleable s) -> void
+              def close2: (_Settleable s) -> void
+                        | (_Auditable a) -> void
+            end
+          RBS
+        end
+
+        let(:bank_source) do
+          "Bank.new.close(Ledger.new)\nBank.new.close2(Ledger.new)\nBank.new.close(Invoice.new)\n" \
+            "Bank.new.close2(Invoice.new)\n"
+        end
+
+        def mismatch_lines(plugins:)
+          Rigor::Plugin.unregister!
+          Dir.mktmpdir do |dir|
+            FileUtils.mkdir_p(File.join(dir, "sig"))
+            File.write(File.join(dir, "sig", "bank.rbs"), bank_rbs)
+            File.write(File.join(dir, "demo.rb"), bank_source)
+            configuration = Rigor::Configuration.new(
+              Rigor::Configuration::DEFAULTS.merge(
+                "paths" => [File.join(dir, "demo.rb")], "signature_paths" => [File.join(dir, "sig")],
+                "plugins" => plugins
+              )
+            )
+            klass = plugin_class
+            requirer = lambda do |_name|
+              Rigor::Plugin.register(klass)
+              true
+            end
+            result = Dir.chdir(dir) do
+              guarded_run(
+                Rigor::Analysis::Runner.new(configuration: configuration, cache_store: nil, plugin_requirer: requirer)
+              )
+            end
+            result.diagnostics.select { |d| d.rule == "call.argument-type-mismatch" }.map(&:line)
+          end
+        ensure
+          Rigor::Plugin.unregister!
+        end
+
+        it "is silent for the class the plugin answers, with one overload and with two" do
+          # `Invoice` is not the plugin's: lines 3 and 4 are the control.
+          expect(mismatch_lines(plugins: ["settlesink"])).to eq([3, 4])
+        end
+
+        it "reports all four without the plugin" do
+          expect(mismatch_lines(plugins: [])).to eq([1, 2, 3, 4])
         end
       end
 

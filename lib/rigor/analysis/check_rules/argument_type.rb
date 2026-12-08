@@ -95,9 +95,11 @@ module Rigor
         private_constant :ArgumentSite
 
         # The call `<argument>.<name>` an interface parameter requires of its argument, in the part of
-        # `Prism::CallNode` that {UndefinedMethod.reports_call?} reads: no arguments, not `&.`, at the argument.
+        # `Prism::CallNode` that {UndefinedMethod.reports_call?} and a plugin's `dynamic_return` rule read: no
+        # arguments, no block, not `&.`, at the argument.
         RequiredCall = Data.define(:receiver, :name) do
           def arguments = nil
+          def block = nil
           def safe_navigation? = false
           def location = receiver.location
         end
@@ -584,28 +586,54 @@ module Rigor
           nil
         end
 
-        # Issue #3597 — the non-nil channel (ADR-64) for a one-overload parameter written as an interface
-        # (`(_Closable x)`), alone or as a member of a union. {Inference::RbsTypeTranslator} degrades the interface
-        # to gradual, so {#read_argument_mismatch} accepts every argument there. Asked after it, and only for such
-        # a parameter: one written as an alias (`string`, `int`) is issue #3591's, and stays with the translated
-        # acceptance. A `rigor:v1:param` override decides in place of the interface, here as there
-        # ({#param_accepts_arg_class?}). `nil` is the nil channel's, which has answered, with its ADR-58 excusal.
+        # Issue #3597 — the non-nil channel (ADR-64) for a one-overload parameter written as an interface the project
+        # declares (`(_Closable x)`), alone, optional (`_Closable?`) or as a member of a union.
+        # {Inference::RbsTypeTranslator} degrades the interface to gradual, so {#read_argument_mismatch} accepts every
+        # argument there. Asked after it, and only for such a parameter ({#project_interfaces_only}). A
+        # `rigor:v1:param` override decides in place of the interface, here as there ({#param_accepts_arg_class?}).
+        # `nil` is the nil channel's, which has answered, with its ADR-58 excusal; a non-nil argument is judged
+        # against the parameter with its `nil` taken out ({#without_nil}).
         def interface_param_mismatch(param, arg, scope, param_overrides, lexical_sites)
-          return nil unless interface_bearing?(param.type)
+          loader = scope.environment&.rbs_loader
+          return nil if loader.nil? || !project_interfaces_only(param.type, loader)
           return nil if stub_typed_param?(param, param_overrides, scope)
 
           arg_type = scope.type_of(arg)
           return nil if ReceiverPredicates.nil_member?(arg_type)
 
-          mismatch = non_nil_arg_overload_mismatch(arg, arg_type, [param], param_overrides, scope, lexical_sites)
-          mismatch&.merge(name: param.name)
+          checked = param.map_type { |type| without_nil(type) }
+          mismatch = non_nil_arg_overload_mismatch(arg, arg_type, [checked], param_overrides, scope, lexical_sites)
+          mismatch&.merge(name: param.name, expected: overload_param_expected_label([param]))
         end
 
-        def interface_bearing?(rbs_type)
+        # Whether the written parameter type names an interface, and every interface it names is one the project's
+        # own signatures declare (`RbsLoader#project_authored_interface?`): true then, false when it names one from
+        # core, stdlib, a gem or a plugin, nil when it names none. An alias is not expanded: a parameter written as
+        # one (`string`, `int`) is issue #3591's. The bundled signatures omit methods their classes have at runtime
+        # (`URI::Generic#to_str`), which `call.undefined-method` reports as written and a one-overload core
+        # method (`URI.parse(uri)`) must not.
+        def project_interfaces_only(rbs_type, loader)
           case rbs_type
-          when RBS::Types::Interface then true
-          when RBS::Types::Union then rbs_type.types.any? { |member| interface_bearing?(member) }
-          else false
+          when RBS::Types::Interface then loader.project_authored_interface?(rbs_type.name.to_s)
+          when RBS::Types::Optional then project_interfaces_only(rbs_type.type, loader)
+          when RBS::Types::Union
+            rbs_type.types.reduce(nil) do |found, member|
+              answer = project_interfaces_only(member, loader)
+              return false if answer == false
+
+              found || answer
+            end
+          end
+        end
+
+        # `rbs_type` as a non-nil argument meets it: `T?` as `T`, and a union without its `nil` member.
+        def without_nil(rbs_type)
+          case rbs_type
+          when RBS::Types::Optional then without_nil(rbs_type.type)
+          when RBS::Types::Union
+            members = rbs_type.types.grep_v(RBS::Types::Bases::Nil)
+            RBS::Types::Union.new(types: members.map { |member| without_nil(member) }, location: nil)
+          else rbs_type
           end
         end
 
@@ -835,7 +863,7 @@ module Rigor
                              :rbs_type_admits_nil?, :interface_admits_nil?, :single_concrete_arg_class?,
                              :param_accepts_arg_class?, :rigor_type_accepts_arg?, :rbs_type_accepts_arg?,
                              :class_instance_accepts_arg?, :interface_accepts_arg?, :interface_param_mismatch,
-                             :interface_bearing?,
+                             :project_interfaces_only, :without_nil,
                              :overload_param_expected_label, :declaration_sourced_nil_argument?,
                              :first_argument_mismatch, :argument_scope, :single_argument_mismatch,
                              :read_argument_mismatch, :written_argument_mismatch, :plain_argument_rejects?,

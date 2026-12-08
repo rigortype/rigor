@@ -45,8 +45,9 @@ module Rigor
         end
         return if clauses.empty?
 
-        "use #{clauses.map { |clause| "#{clause.namespace}*" }.join(%q(, ))} names a namespace no declaration " \
-          "lives under; RBS cannot resolve it, so the file is quarantined whole"
+        names = clauses.map { |clause| "#{clause.namespace}*" }.join(", ")
+        "use #{names} names a namespace no declaration lives under; RBS cannot resolve it, so the file is " \
+          "quarantined whole"
       end
 
       def unresolvable?(directive, namespaces)

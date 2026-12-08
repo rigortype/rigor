@@ -73,6 +73,9 @@ RSpec.describe "plugins/rigor-rbs-inline: post-required parameters on the gem re
       "a destructuring post-required positional" => [
         ["def post_destructure((a, b), z) = 1"], "(?) -> String"
       ],
+      "a destructured parameter placed in posts, after a splat" => [
+        ["def post_destructure_splat(x, *r, (a, b)) = 1"], "(?) -> String"
+      ],
       "(...) forwarding" => [
         ["def fwd(...) = 1"], "(?) -> String"
       ],
@@ -162,6 +165,69 @@ RSpec.describe "plugins/rigor-rbs-inline: post-required parameters on the gem re
       RUBY
 
       expect(rules).not_to include("call.wrong-arity")
+    end
+  end
+
+  # #3842 (the built-in reader had the same defect, and both are fixed here): a `(?)` degrade kept the method's
+  # block, and RBS rejects an untyped parameter list with a block ("A method type with untyped method parameter
+  # cannot have block"), so the whole file's inline RBS was dropped. Each shape runs through both readers. Each
+  # example pins the file's own neighbour (`Holder#size`, typed `Integer`), so a dropped file shows as a lost
+  # `call.undefined-method` on `upcase`, and a cross-file example pins that no class another file names fails.
+  describe "a degraded method's block, through both readers (#3842)" do
+    block_shapes = {
+      "a destructured parameter and a block" => ["def m((a, b), &blk) = 1"],
+      "a rest, a destructured post-required parameter and a block" => ["def m(x, *r, (a, b), &blk) = 1"],
+      "a destructured parameter and an anonymous block" => ["def m((a, b), &) = 1"],
+      "a destructured parameter, a block typed by `@rbs &blk:`" => [
+        "# @rbs &blk: (Integer) -> void", "def m((a, b), &blk) = 1"
+      ],
+      "a destructured parameter, a block typed by `@rbs &block:`" => [
+        "# @rbs &block: (Integer) -> void", "def m((a, b)) = 1"
+      ],
+      "a `(...)` forward, a block typed by `@rbs &block:`" => [
+        "# @rbs &block: (Integer) -> void", "def m(...) = 1"
+      ],
+      "a destructured parameter after a splat, and a block" => ["def m(x, *r, (a, b), &blk) = 1"]
+    }
+
+    readers = {
+      "the gem reader" => { "gem" => "rigor-rbs-inline", "config" => { "reader" => "rbs-inline" } },
+      "the built-in reader" => { "gem" => "rigor-rbs-inline", "config" => { "reader" => "builtin" } }
+    }
+
+    # A `Holder` whose `size` is typed `Integer`, followed by the method under test; a call on the typed neighbour
+    # is the probe. Dropped RBS for the file loses the neighbour too.
+    def holder_source(def_lines)
+      ["class Holder", "  # @rbs return: Integer", "  def size = 1", *def_lines.map { |line| "  #{line}" },
+       "end", "Holder.new.size.upcase", ""].join("\n")
+    end
+
+    readers.each do |reader, entry|
+      context "with #{reader}" do
+        block_shapes.each do |shape, def_lines|
+          it "keeps the file's inline RBS for #{shape}" do
+            result = run_plugin(plugin_entry: entry, source: holder_source(def_lines))
+            undefined = result.diagnostics.select { |d| d.qualified_rule == "call.undefined-method" }
+
+            expect(undefined.map(&:message).join).to include("upcase' for Integer")
+            expect(result.diagnostics.map(&:qualified_rule)).not_to include("rbs.coverage.definition-build-failed")
+          end
+        end
+
+        it "does not fail the definition of a class another file names, when its method's block degrades" do
+          result = run_plugin(
+            plugin_entry: entry,
+            paths: ["demo.rb", "lib/a.rb", "lib/b.rb"],
+            files: {
+              "lib/a.rb" => "class Pairs\n  # @rbs return: Integer\n  def m((a, b), &blk) = 1\nend\n",
+              "lib/b.rb" => "class Use\n  # @rbs pr: Pairs\n  # @rbs return: Integer\n  def go(pr) = 1\nend\n"
+            },
+            source: "Pairs.new.m(1)\n"
+          )
+
+          expect(result.diagnostics.map(&:qualified_rule)).not_to include("rbs.coverage.definition-build-failed")
+        end
+      end
     end
   end
 end

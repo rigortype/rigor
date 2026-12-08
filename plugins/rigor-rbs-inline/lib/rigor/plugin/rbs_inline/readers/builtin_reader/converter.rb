@@ -329,7 +329,7 @@ module Rigor
               method_type = overload.method_type
               function = ::RBS::Types::UntypedFunction.new(return_type: method_type.type.return_type)
               ::RBS::AST::Members::MethodDefinition::Overload.new(
-                annotations: overload.annotations, method_type: method_type.update(type: function)
+                annotations: overload.annotations, method_type: method_type.update(type: function, block: nil)
               )
             end
 

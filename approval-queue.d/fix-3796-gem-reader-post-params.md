@@ -18,7 +18,7 @@ The `rbs-inline` gem's synthesized signature drops parameters Ruby still takes. 
 
 ## Decision
 
-Complete post-required parameters, and degrade only destructuring and `(...)` methods, which is what the built-in reader does for the same shapes. The completion keeps the author's `@rbs` types on those parameters, and the destructuring and (...) degrade follows ADR-141 WD3 guard 3, and both choices fail open (no arity narrower than Ruby's).
+Complete post-required parameters, and degrade only destructuring and `(...)` methods, which is what the built-in reader does for the same shapes. The completion keeps the author's `@rbs` types on those parameters. The destructuring and `(...)` degrade follows ADR-141 WD3 guard 3, and it drops the method's block, since RBS rejects a block on an untyped parameter list (#3842). Both choices fail open: no arity narrower than Ruby's is produced, and nothing is reported on a method with a post-required parameter, so its arity and argument types go unchecked.
 
 ## To undo
 

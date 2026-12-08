@@ -19,10 +19,13 @@ module Rigor
       # Called before `resolve_type_names` and before the stub synthesis.
       def prepare(env, virtual_names, project_names)
         loop do
-          culprits = orphaned_project_names(env, project_names)
+          culprits = orphaned_project_buffers(env, project_names)
           break if culprits.empty? || !env.respond_to?(:unload)
 
-          env = env.unload(culprits)
+          unloaded = unload_progress(env, culprits)
+          break if unloaded.nil?
+
+          env = unloaded
         end
         InlineUseImports.drop_empty_wildcards(env, virtual_names)
         env
@@ -39,30 +42,45 @@ module Rigor
         end
         raise error unless use_map_failure?(error)
 
-        names = env.sources.filter_map do |source|
+        buffers = env.sources.filter_map do |source|
           name = source.buffer.name.to_s
-          name if source.is_a?(::RBS::Source::RBS) && (virtual_names.include?(name) || project_names.include?(name)) &&
-                  source.directives.any? { |directive| InlineUseImports.wildcard_use?(directive) }
-        end
-        raise ::RBS::BaseError, "RBS use map failed with no wildcard source to quarantine" if names.empty?
+          next unless source.is_a?(::RBS::Source::RBS) && (virtual_names.include?(name) || project_names.include?(name))
+          next unless source.directives.any? { |directive| InlineUseImports.wildcard_use?(directive) }
 
-        env.unload(names)
+          source.buffer
+        end
+        raise ::RBS::BaseError, "RBS use map failed with no wildcard source to quarantine" if buffers.empty?
+
+        unloaded = unload_progress(env, buffers)
+        raise ::RBS::BaseError, "RBS use map failed and unloading its wildcard sources removed nothing" if unloaded.nil?
+
+        unloaded
+      end
+
+      # `env` without `buffers`, or nil when the unload removes no source. Unloading by the `Buffer` (not its name)
+      # matches the source whatever its name's type (a Pathname name is never matched by a String), and the nil
+      # return bounds the loops that call it: a pass that removes nothing ends them.
+      def unload_progress(env, buffers)
+        before = env.sources.size
+        unloaded = env.unload(buffers)
+        unloaded.sources.size < before ? unloaded : nil
       end
 
       def use_map_failure?(error)
         error.backtrace_locations&.first&.path.to_s.end_with?("rbs/environment/use_map.rb")
       end
 
-      def orphaned_project_names(env, project_names)
+      # The `Buffer`s of the project sources that hold an unresolvable wildcard `use`. Returned as buffers, not names,
+      # because {RBS::Environment#unload} matches by exact name.
+      def orphaned_project_buffers(env, project_names)
         return [] unless env.respond_to?(:sources)
 
         namespaces = InlineUseImports.known_type_namespaces(env)
         env.sources.filter_map do |source|
-          name = source.buffer.name.to_s
-          next unless source.is_a?(::RBS::Source::RBS) && project_names.include?(name)
+          next unless source.is_a?(::RBS::Source::RBS) && project_names.include?(source.buffer.name.to_s)
           next unless source.directives.any? { |directive| unresolvable?(directive, namespaces) }
 
-          name
+          source.buffer
         end
       end
 

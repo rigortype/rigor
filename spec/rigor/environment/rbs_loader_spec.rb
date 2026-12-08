@@ -2888,7 +2888,26 @@ RSpec.describe Rigor::Environment::RbsLoader do
 
       expect(loader.send(:env)).not_to be_nil
       expect(loader.class_known?("String")).to be(true)
+      # The precise path drops the inline clause, so V stays known. A backstop recovery would unload V instead.
+      expect(loader.class_known?("V")).to be(true)
       expect(loader.quarantined_signatures.map(&:first)).to include(File.join(tmpdir, "a.rbs"))
+    end
+
+    # A buffer named by a Pathname is never matched by name, so an unload by name removes nothing and a fixpoint that
+    # collects names spins forever. The loop unloads by buffer and stops when a pass removes nothing.
+    it "terminates on a Pathname-named project buffer and quarantines it" do
+      path = File.join(tmpdir, "lib.rbs")
+      File.write(path, "use LibNope::*\nclass LibThing\nend\n")
+      buffer = RBS::Buffer.new(name: Pathname(path), content: File.read(path))
+      _buffer, directives, decls = RBS::Parser.parse_signature(buffer)
+      env = RBS::Environment.new
+      env.add_source(RBS::Source::RBS.new(buffer, directives, decls))
+
+      result = Timeout.timeout(10) do
+        Rigor::Environment::UnresolvableUseClauses.prepare(env, Set.new, Set[path])
+      end
+
+      expect(result.sources.map { |source| source.buffer.name.to_s }).not_to include(path)
     end
 
     # The backstop: a `KeyError` from RBS's use map that the prepare pass did not catch must not end the run.

@@ -36,8 +36,9 @@ profiles:
 
   # The plugin and example integration specs the default profile excludes, which `make test-integration-plugins` runs
   # under the ADR-128 plugin-boundary gate. Their own profile rather than an `extends:` of default, whose
-  # `test_exclude` names them. Their own timing file: no CI job restores one, so a sharded run cuts by file size and
-  # every shard cuts the same partition; work stealing evens out what file size mispredicts within a job.
+  # `test_exclude` names them. Their own timing file, which a sharded `make test-integration-plugins` deletes first, so
+  # every shard cuts the same file-size partition (nothing checks the shards agree, as shards-check does for the
+  # default suite); work stealing evens out what file size mispredicts within a job.
   plugins:
     test_runner: rspec
     workers: auto

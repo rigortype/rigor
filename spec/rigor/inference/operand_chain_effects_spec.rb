@@ -470,7 +470,16 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
         [nilable, "o = 0; f(o.r &&= 'b')"] => [:r], [nilable, "o = 0; f(o.r &&= 1)"] => [],
         [string, "o = 0; f(o.r = 1, o.r ||= 'b')"] => [], [string, "o = 0; f(o.r = 1, o.r = 'b')"] => [:r],
         [string, "o = 0; f(o.r = 1, o.r += 'b')"] => [],
-        [string, "o = 0; f(o.r = nil, o.r &&= 'b')"] => []
+        [string, "o = 0; f(o.r = nil, o.r &&= 'b')"] => [],
+        # A later write that may not run: in a loop, a `case` branch, an `unless`, or a `begin` with a `rescue`.
+        [string, "o = 0; f(o.r = 1, (o.r = 'b' while c))"] => [],
+        [string, "o = 0; f(o.r = 1, (o.r = 'b' until c))"] => [],
+        [string, "o = 0; f(o.r = 1, (for y in z do o.r = 'b' end))"] => [],
+        [string, "o = 0; f(o.r = 1, case c when 1 then o.r = 'b' end)"] => [],
+        [string, "o = 0; f(o.r = 1, case c\nin 1 then o.r = 'b'\nend)"] => [],
+        [string, "o = 0; f(o.r = 1, (o.r = 'b' unless c))"] => [],
+        [string, "o = 0; f(o.r = 1, begin; o.r = 'b'; rescue; end)"] => [],
+        [string, "o = 0; f(o.r = 1, begin; o.r = 'b'; ensure; end)"] => [:r]
       }.each do |(fact, source), kept|
         expect(facts(described_class.after(operand(source), at.call(fact)))).to eq(kept), "#{source} #{fact.describe}"
       end

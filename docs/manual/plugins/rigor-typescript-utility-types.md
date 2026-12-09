@@ -43,7 +43,10 @@ end
 
 Once the plugin is active, the `Pick[…]` head resolves through the full
 resolution pass (built-ins → plugin chain → RBS Nominal fallback), so
-the sub-arguments may use any of Rigor's existing type vocabulary.
+the sub-arguments may use the type vocabulary that directive payloads
+resolve. A `sig/` record type alias or a method type variable is not
+resolved in v0.5.0 (see [#3865](https://github.com/rigortype/rigor/issues/3865)),
+so `Pick[Alias, …]` or `Pick[T, K]` reports `dynamic.rbs-extended.unresolved`.
 
 ## No configuration
 

@@ -303,22 +303,14 @@ end
 def pick: [K, V] (Hash[K, V] obj, Array[K] keys) -> Hash[K, V]
 ```
 
-The RBS sig stays generic. If you want `Pick<T, K>`'s exact-
-key-set tracking back, opt into the
+The RBS sig stays generic. Annotating the return type with the `Pick`
+spelling from the
 [`rigor-typescript-utility-types`](../../plugins/rigor-typescript-utility-types)
-plugin and annotate the return type with the `Pick` spelling:
-
-```rbs
-# sig/utils.rbs
-%a{rigor:v1:return: Pick[T, K]}
-def pick: [K, V] (Hash[K, V] obj, Array[K] keys) -> Hash[K, V]
-```
-
-The plugin's `TypeNodeResolver` translates `Pick[T, K]` into
-the canonical `pick_of[T, K]` projection. Either way the call
-site stays precise where it matters: a Hash literal at the
-call site is a `HashShape` regardless of the signature, and
-the per-key types survive through `obj.key?(k)` narrowing.
+plugin does not restore `Pick<T, K>`'s key-set tracking in v0.5.0. A
+payload with method type variables (`Pick[T, K]`) reports
+`dynamic.rbs-extended.unresolved`, and the sig's `Hash[K, V]` result
+is kept. Type-variable and record-alias arguments are not resolved yet
+(tracked in [#3865](https://github.com/rigortype/rigor/issues/3865)).
 
 ## What's next
 

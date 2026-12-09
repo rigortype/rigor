@@ -266,17 +266,25 @@ the type-arg position, so you can author the key set inline:
 
 ```rbs
 class UserView
-  # The runtime returns the full user hash; the view exposes
-  # only :name and :email to its caller. The directive narrows
-  # the return-side HashShape to those two entries.
   %a{rigor:v1:return: pick_of[UserHash, :name | :email]}
   def public_attrs: () -> ::Hash[::Symbol, ::String]
 end
 ```
 
-Inside an analysed file, the call site's result type is the
-projected HashShape rather than the raw `Hash[Symbol, String]`
-the underlying RBS sig advertises.
+The first argument must name a `HashShape` carrier, and v0.5.0 gives
+a `sig/` declaration no way to name one:
+
+- A record type alias in `sig/` (`type UserHash = { id: Integer, … }`)
+  is not resolved in a directive payload. The directive reports
+  `dynamic.rbs-extended.unresolved`, and the call site keeps the
+  declared `Hash[Symbol, String]`. Resolving record aliases is tracked
+  in [#3865](https://github.com/rigortype/rigor/issues/3865).
+- An inline record literal does not parse: the comma inside the
+  payload ends the `%a{…}` annotation.
+
+So in v0.5.0 a `pick_of` payload does not change the call-site type.
+A class name in that position degrades instead (see "Lossy projection"
+below).
 
 ### Through the opt-in TypeScript-utility-types plugin
 
@@ -297,9 +305,10 @@ plugins:
 ```
 
 The plugin chain resolves `Pick[…]` to `pick_of[…]` before the
-analyzer sees it — the inferred result is identical to the
-direct `pick_of` spelling. The plugin is purely a naming
-convenience.
+analyzer sees it, so the two spellings give the same result. The
+plugin is purely a naming convenience. The record-alias limit above
+applies to both: with `UserHash` declared in `sig/`, this payload
+also reports `dynamic.rbs-extended.unresolved` in v0.5.0.
 
 ### Lossy projection
 

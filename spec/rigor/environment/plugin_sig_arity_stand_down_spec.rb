@@ -168,11 +168,11 @@ RSpec.describe "issue #610 plugin signature arity stand-down" do
 
   # rbs 4.x's `ClassEntry#type_params` VALIDATES before answering and raises `GenericParameterMismatchError`
   # on an entry whose declarations already disagree; rbs 3.x validates one step earlier, in
-  # `MultiEntry#primary`, which the env RESOLVE reaches. The stand-down's arity read used to go through
-  # both, so a collision between two of the user's OWN sources made the loader raise the very error the
-  # class's build reports — at read time on 4.x, inside the env build on 3.x. The read now takes the
-  # entry's first declaration, which neither line validates, and the two lines keep their own (different)
-  # accounts of the user's collision.
+  # `MultiEntry#primary`. The stand-down's arity read used to go through both, so a collision between two
+  # of the user's OWN sources made the loader raise the very error the class's build reports. The read now
+  # takes the entry's first declaration, which neither line validates. Since #3858 the env build's own
+  # representative-declaration read (`RbsLoader.primary_decl_for`) does not call rbs 3.x's `#primary`
+  # either, so both lines give the same account: the class's own definition build fails, nothing else.
   describe "an environment two NON-deferred sources already collided" do
     def collided_loader(dir)
       user_dir, plugin_dir = write_sigs(non_generic_rbs, dir)
@@ -194,8 +194,7 @@ RSpec.describe "issue #610 plugin signature arity stand-down" do
       end
     end
 
-    it "keeps the user's collision where it belongs — the class's own definition build — when the env builds",
-       if: RBS::VERSION.start_with?("4.") do
+    it "keeps the user's collision where it belongs — the class's own definition build — on either rbs line" do
       Dir.mktmpdir do |dir|
         loader = collided_loader(dir)
         expect(loader.class_known?("Store::Relation")).to be(true)
@@ -205,16 +204,6 @@ RSpec.describe "issue #610 plugin signature arity stand-down" do
         loader.instance_method(class_name: "Store::Relation", method_name: :collection_only)
         expect(loader.definition_build_failures.map { |failure| failure[1].to_s })
           .to include("RBS::GenericParameterMismatchError")
-      end
-    end
-
-    it "reports the total env-build failure rbs 3.x raises at resolve, with nothing stood down",
-       if: RBS::VERSION.start_with?("3.") do
-      Dir.mktmpdir do |dir|
-        loader = collided_loader(dir)
-        expect(loader.class_known?("Store::Relation")).to be(false)
-        expect(loader.env_build_failure&.first.to_s).to eq("RBS::GenericParameterMismatchError")
-        expect(loader.signature_standdowns).to be_empty
       end
     end
   end

@@ -127,6 +127,24 @@ RSpec.describe Rigor::TypeOfMemo do
     expect(counts).to include(mismatch: 1, mismatch_table: 1)
   end
 
+  # `inspect` of a scope renders its environment, megabytes once RBS is loaded: this sample took five minutes in a
+  # spec worker that had loaded much of it.
+  it "names a recorded scope in a mismatch sample instead of inspecting it" do
+    write = lambda do |recorded|
+      state.log_bound_write(origins, store, node, [recorded, int, 0].freeze)
+      store[node] = [recorded, int, 0].freeze
+      int
+    end
+    shadow { write.call(scope) }
+    shadow { write.call(Rigor::Scope.empty) }
+
+    samples = described_class.samples
+    expect(samples.size).to eq(1)
+    expect(samples.first.fetch(:diffs).size).to eq(1)
+    _slot, _key, want, now = samples.first.fetch(:diffs).first
+    expect([want, now]).to all(eq("[#<Rigor::Scope>, Integer, 0]"))
+  end
+
   it "compares types by their rendering too, which shows a hash shape's order that == ignores" do
     shape = ->(pairs) { Rigor::Type::Combinator.hash_shape_of(pairs) }
     forward = shape.call(a: int, b: str)

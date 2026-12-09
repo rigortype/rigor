@@ -61,9 +61,10 @@ master was silent. An `||=` writes only where the attribute is falsey: on a fact
 falsey it keeps the fact (`f(o.key ||= "default")` after `o.key.is_a?(Integer)` keeps `Integer`,
 which is what Ruby reads), and elsewhere its value is the union of the fact's truthy part and the
 right-hand side, run through the same admission; `&&=` is the mirror image. Two writes of one
-attribute in one operand are weighed in the order Ruby runs them against the fact the scope held
-before it, so the last decides (`f(o.key = 1.5, o.key = 7)` keeps the fact, as Ruby holds `7`); a
-write that may not run cannot restore a fact an earlier write ended.
+attribute in one operand are weighed in the order Ruby runs them from the fact the scope held
+before it: each moves the type the attribute holds, a write that may not run joins its type with
+the one before, and the fact stays where it admits the type the last write leaves
+(`f(o.key = 1.5, o.key = 7)` and `f(o.key = nil, o.key ||= 7)` keep it, as Ruby holds `7`).
 
 ## To undo
 
@@ -73,7 +74,7 @@ whole table there, or threading the operand so that it reaches
 #3848 did the second). Dropping the fact whatever the value is `OperandChainEffects.admits?`
 answering false. Typing an `||=` / `&&=` as its right-hand side alone is
 `OperandChainEffects.kept_part` answering the value; weighing each write alone is
-`OperandChainEffects.drop` setting `kept` from the write's own admission. The sibling, `mutator`,
+`OperandChainEffects.drop` starting each write from the fact rather than from `held`. The sibling, `mutator`,
 `unproven_read`, `known_value*`, `or_write` and `two_writes*` examples, the `||=` and two-writes
 examples of `spec/rigor/inference/operand_chain_effects_spec.rb` and the paragraph in
 `docs/internal-spec/inference-engine.md` pin the current reading.

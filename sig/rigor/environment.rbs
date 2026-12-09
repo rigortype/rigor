@@ -6,6 +6,7 @@ module Rigor
 
     attr_reader class_registry: ClassRegistry
     attr_reader rbs_loader: RbsLoader?
+    # sig-gen gap: #160 — sig-gen emits no `attr_reader`; typed as `RbsCollectionDiscovery.install_root` returns.
     attr_reader rbs_collection_root: Pathname?
     attr_reader plugin_registry: untyped?
     attr_reader dependency_source_index: untyped?

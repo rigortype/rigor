@@ -16,8 +16,11 @@ tier1:
     - [2, def, null, null]
     - [6, def, null, null]
     - [13, call, null, null]
+# Since #3847 `x.extend(Loud)` answers `Dynamic[C]`, so `wrap`'s value is untyped to References and line 13 is
+# unresolved (it was unsure under surface.incomplete-hierarchy before): the call still has no target, and the rename
+# still refuses.
 tier2:
   rename: refuse
-  reasons: [surface.incomplete-hierarchy]
+  reasons: [site.untyped-receiver]
   rows:
-    main.rb:13: surface.incomplete-hierarchy
+    main.rb:13: site.untyped-receiver

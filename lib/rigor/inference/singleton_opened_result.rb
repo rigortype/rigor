@@ -5,6 +5,7 @@ require "prism"
 require_relative "../source/node_children"
 require_relative "../source/reflective_call"
 require_relative "../type"
+require_relative "dynamic_origin"
 require_relative "external_ancestor_resolution"
 
 module Rigor
@@ -53,7 +54,9 @@ module Rigor
         return result unless answers_receiver?(result, scope.type_of(node.receiver))
         return result if own_extend?(result, node, scope)
 
-        Type::Combinator.dynamic(result)
+        # Withheld, not unknown: the receiver's type is precise, but a singleton mutation Rigor does not follow may have
+        # added methods to it.
+        DynamicOrigin.dynamic(result, DynamicOrigin::WITHHELD_MUTATION_FLOOR, scope: scope, node: node)
       end
 
       # `Kernel#extend` and `Kernel#tap` answer their receiver, which dispatch may widen to its class (`"lit"` to

@@ -9,7 +9,8 @@ RSpec.describe "the value of an expression that extends its receiver (#3847)", t
   let(:sig) do
     {
       "dog.rbs" => "class Dog\n  def bark: () -> String\nend\nmodule QuackMixin\n  def quack: () -> String\nend\n" \
-                   "class Builder\nend\nclass Stamp\n  def extend: (untyped) -> Integer\nend\n"
+                   "class Builder\nend\nclass Stamp\n  def extend: (untyped) -> Integer\nend\n" \
+                   "class Gem3847\n  def extend: (untyped) -> self\nend\n"
     }
   end
 
@@ -106,6 +107,11 @@ RSpec.describe "the value of an expression that extends its receiver (#3847)", t
     it "keeps the report where its signature answers something else" do
       # NoMethodError: undefined method 'qqq' for an instance of Integer.
       expect(lines("Stamp.new.extend(1).qqq\n")).to eq([1])
+    end
+
+    # A gem class whose signature gives it its own `extend` (no source here): its `extend` need not add methods.
+    it "keeps the report where an RBS owner other than Kernel declares it" do
+      expect(lines("Gem3847.new.extend(1).qqq\n")).to eq([1])
     end
   end
 end

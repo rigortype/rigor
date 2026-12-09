@@ -77,7 +77,14 @@ RSpec.describe "the value of an expression that extends its receiver (#3847)", t
       "class << x" => "Dog.new.tap { |x| class << x; def quack = 1; end }.quack",
       "define_singleton_method" => "Dog.new.tap { |x| x.define_singleton_method(:quack) { 1 } }.quack",
       "singleton_class.include" => "Dog.new.tap { |x| x.singleton_class.include(QuackMixin) }.quack",
-      "an instance_eval that defines" => "Dog.new.tap { |x| x.instance_eval { def quack = 1 } }.quack"
+      "an instance_eval that defines" => "Dog.new.tap { |x| x.instance_eval { def quack = 1 } }.quack",
+      "an instance_eval given code" => "Dog.new.tap { |x| x.instance_eval(\"def quack = 1\") }.quack",
+      "an instance_eval that includes on its singleton class" =>
+        "Dog.new.tap { |x| x.instance_eval { singleton_class.include(QuackMixin) } }.quack",
+      "singleton_class.send(:include)" => "Dog.new.tap { |x| x.singleton_class.send(:include, QuackMixin) }.quack",
+      "a singleton_class.class_eval that defines" =>
+        "Dog.new.tap { |x| x.singleton_class.class_eval { def quack = 1 } }.quack",
+      "a class with its own extend" => "Builder.new.tap { |x| def x.qqq = 1 }.qqq"
     }.each do |label, line|
       it "is silent when the block opens its parameter with #{label}" do
         expect(lines("#{line}\n")).to eq([])
@@ -89,11 +96,44 @@ RSpec.describe "the value of an expression that extends its receiver (#3847)", t
       "a shadowing inner parameter" => "Dog.new.tap { |x| [Object.new].each { |x| x.extend(QuackMixin) } }.quack",
       "a read of singleton_class" => "Dog.new.tap { |x| x.singleton_class.include?(QuackMixin) }.quack",
       "a bare singleton_class" => "Dog.new.tap { |x| x.singleton_class }.quack",
-      "an instance_eval that only reads" => "Dog.new.tap { |x| x.instance_eval { @a } }.quack"
+      "an instance_eval that only reads" => "Dog.new.tap { |x| x.instance_eval { @a } }.quack",
+      # The review's qack shapes: each block defines nothing on `x`'s singleton.
+      "a bare singleton_class read in an instance_eval" =>
+        "Dog.new.tap { |x| x.instance_eval { singleton_class } }.quack",
+      "a define_method in a Class.new body" =>
+        "Dog.new.tap { |x| x.instance_eval { Class.new { define_method(:z) { 1 } } } }.quack",
+      "an include in a Module.new body" =>
+        "Dog.new.tap { |x| x.instance_eval { Module.new { include Comparable } } }.quack",
+      "a def in a Struct.new body" => "Dog.new.tap { |x| x.instance_eval { Struct.new(:a) { def z = 1 } } }.quack",
+      "an extend after a reassignment" => "Dog.new.tap { |x| x = Object.new; x.extend(QuackMixin) }.quack",
+      "a singleton_class.send that defines nothing" => "Dog.new.tap { |x| x.singleton_class.send(:name) }.quack",
+      "a singleton_class.instance_eval that only reads" =>
+        "Dog.new.tap { |x| x.singleton_class.instance_eval { @a } }.quack",
+      "an instance_exec with arguments only" => "Dog.new.tap { |x| x.instance_exec(1) { |a| a } }.quack",
+      "an extend in a def's own parameter" => "Dog.new.tap { |x| def helper(x) = x.extend(QuackMixin) }.quack"
     }.each do |label, line|
       it "still reports when the block has only #{label}" do
         expect(lines("#{line}\n")).to eq([line.lines.size])
       end
+    end
+  end
+
+  describe "a receiver dispatch widens to its class" do
+    # Each answers `quack`.
+    {
+      "a String literal" => "\"lit\".extend(QuackMixin).quack",
+      "a duplicated String" => "\"abc\".dup.extend(QuackMixin).quack",
+      "an Array literal" => "[1, 2].extend(QuackMixin).quack",
+      "a Hash literal" => "{ a: 1 }.extend(QuackMixin).quack",
+      "a String in a tap" => "\"x\".dup.tap { |s| s.extend(QuackMixin) }.quack"
+    }.each do |label, line|
+      it "is silent on #{label}" do
+        expect(lines("#{line}\n")).to eq([])
+      end
+    end
+
+    it "is silent on an Array extended with MonitorMixin" do
+      expect(lines("require \"monitor\"\nq = [].extend(MonitorMixin)\nq.synchronize { 1 }\n")).to eq([])
     end
   end
 

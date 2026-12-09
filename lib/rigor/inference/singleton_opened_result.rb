@@ -26,17 +26,23 @@ module Rigor
     module SingletonOpenedResult
       # What a `tap` block calls on its parameter to open the parameter's singleton.
       PARAMETER_OPENERS = %i[extend define_singleton_method].freeze
-      EVAL_CALLS = %i[instance_eval instance_exec].freeze
-      # What a call on `x.singleton_class` does that defines or mixes in on it.
-      SINGLETON_CLASS_OPENERS = %i[
+      # The evaluators: a String argument or a block that defines on its `self` opens it. `*_exec` takes no code.
+      EVALS = %i[instance_eval instance_exec class_eval class_exec module_eval module_exec].freeze
+      CODE_EVALS = %i[instance_eval class_eval module_eval].freeze
+      # What a call on a singleton class does that defines on it or mixes into it.
+      SINGLETON_CLASS_DEFINERS = %i[
         include prepend extend define_method alias_method attr_accessor attr_reader attr_writer attr
-        class_eval class_exec module_eval module_exec instance_eval instance_exec send public_send __send__
       ].freeze
-      # What an `instance_eval` block runs on its `self` to define on it.
-      EVAL_BLOCK_OPENERS = %i[extend define_singleton_method include prepend define_method singleton_class].freeze
+      # What an evaluated block runs on its `self` to define on it.
+      SELF_DEFINERS = %i[extend define_singleton_method include prepend define_method].freeze
+      # The calls whose block runs with another `self`: a new class or module body, or another receiver's evaluator.
+      NEW_SELF_CONSTANTS = { new: %w[Class Module Struct], define: %w[Data] }.freeze
       KERNEL_OWNERS = %w[Kernel Object BasicObject].freeze
-      private_constant :PARAMETER_OPENERS, :EVAL_CALLS, :SINGLETON_CLASS_OPENERS, :EVAL_BLOCK_OPENERS,
-                       :KERNEL_OWNERS
+      LOCAL_WRITES = [Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode,
+                      Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
+                      Prism::LocalVariableTargetNode].freeze
+      private_constant :PARAMETER_OPENERS, :EVALS, :CODE_EVALS, :SINGLETON_CLASS_DEFINERS, :SELF_DEFINERS,
+                       :NEW_SELF_CONSTANTS, :KERNEL_OWNERS, :LOCAL_WRITES
 
       module_function
 
@@ -44,10 +50,17 @@ module Rigor
       def apply(node, result, scope)
         return result if result.is_a?(Type::Dynamic) || result.is_a?(Type::Bot) || node.receiver.nil?
         return result unless opens?(node)
-        return result unless result == scope.type_of(node.receiver)
+        return result unless answers_receiver?(result, scope.type_of(node.receiver))
         return result if own_extend?(result, node, scope)
 
         Type::Combinator.dynamic(result)
+      end
+
+      # `Kernel#extend` and `Kernel#tap` answer their receiver, which dispatch may widen to its class (`"lit"` to
+      # `String`, `[1, 2]` to `Array[Integer]`): the answer accepts the receiver. An `extend` of the class's own that
+      # answers something else (`-> Integer`) does not.
+      def answers_receiver?(result, receiver)
+        result == receiver || result.accepts(receiver).yes?
       end
 
       def opens?(node)
@@ -76,7 +89,7 @@ module Rigor
         return false unless block.is_a?(Prism::BlockNode)
 
         name = block_parameter(block.parameters)
-        !name.nil? && opens_local?(block.body, name)
+        !name.nil? && opens_local?(block.body, name, { rebound: false })
       end
 
       # The name the block's first parameter binds, `:it` for an `it` block, `:_1` for a numbered one.
@@ -90,13 +103,16 @@ module Rigor
         end
       end
 
-      def opens_local?(node, name)
+      # Walks in source order. A write to the parameter (`x = Object.new`) rebinds it, so an opening after it is on
+      # another object.
+      def opens_local?(node, name, state)
         return false if node.nil?
-        return true if opening_of?(node, name)
+        return true if !state[:rebound] && opening_of?(node, name)
         return false if node.is_a?(Prism::DefNode) || shadows?(node, name)
 
         found = false
-        node.rigor_each_child { |child| found ||= opens_local?(child, name) }
+        node.rigor_each_child { |child| found ||= opens_local?(child, name, state) }
+        state[:rebound] = true if LOCAL_WRITES.any? { |kind| node.is_a?(kind) } && node.name == name
         found
       end
 
@@ -123,9 +139,11 @@ module Rigor
       def call_opens?(node, name)
         receiver = node.receiver
         if local_named?(receiver, name)
-          names_any?(node, PARAMETER_OPENERS) || (names_any?(node, EVAL_CALLS) && eval_defines?(node))
+          names_any?(node, PARAMETER_OPENERS) || (names_any?(node, EVALS) && eval_defines?(node))
+        elsif singleton_class_of?(receiver) && local_named?(receiver.receiver, name)
+          names_any?(node, SINGLETON_CLASS_DEFINERS) || (names_any?(node, EVALS) && eval_defines?(node))
         else
-          singleton_class_of?(receiver, name) && names_any?(node, SINGLETON_CLASS_OPENERS)
+          false
         end
       end
 
@@ -137,15 +155,16 @@ module Rigor
         !invocation.nil? && names.any? { |name| Source::ReflectiveCall.may_name?(invocation, name) }
       end
 
-      def singleton_class_of?(node, name)
-        node.is_a?(Prism::CallNode) && node.name == :singleton_class && node.arguments.nil? &&
-          local_named?(node.receiver, name)
+      # A bare `singleton_class` read, on whatever receiver.
+      def singleton_class_of?(node)
+        node.is_a?(Prism::CallNode) && node.name == :singleton_class && node.arguments.nil? && node.block.nil?
       end
 
-      # An `instance_eval` given code as a String or a block it cannot read, or whose block defines a method, extends,
-      # or mixes in on its `self`. One that only reads (`x.instance_eval { @a }`) opens nothing.
+      # An evaluator given code as a String (`instance_eval` / `class_eval` / `module_eval`, or a `send` that may name
+      # one), a block it cannot read, or a block that defines, extends or mixes in on its `self`. One that only reads
+      # (`x.instance_eval { @a }`), and an `instance_exec` whose arguments are only handed to its block, open nothing.
       def eval_defines?(node)
-        return true unless node.arguments.nil?
+        return true if !node.arguments.nil? && (CODE_EVALS.include?(node.name) || !EVALS.include?(node.name))
 
         block = node.block
         return !block.nil? unless block.is_a?(Prism::BlockNode)
@@ -156,14 +175,40 @@ module Rigor
       def defines_on_self?(node)
         return false if node.nil?
         return true if node.is_a?(Prism::DefNode) || node.is_a?(Prism::SingletonClassNode)
-        if node.is_a?(Prism::CallNode) && (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)) &&
-           names_any?(node, EVAL_BLOCK_OPENERS)
-          return true
-        end
+        return false if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+        return true if node.is_a?(Prism::CallNode) && self_definer?(node)
 
         found = false
-        node.rigor_each_child { |child| found ||= defines_on_self?(child) }
+        node.rigor_each_child do |child|
+          next if node.is_a?(Prism::CallNode) && child.equal?(node.block) && new_self_block?(node)
+
+          found ||= defines_on_self?(child)
+        end
         found
+      end
+
+      # A call on the evaluated `self` (or its singleton class) that defines or mixes in.
+      def self_definer?(node)
+        receiver = node.receiver
+        if receiver.nil? || receiver.is_a?(Prism::SelfNode)
+          names_any?(node, SELF_DEFINERS)
+        else
+          singleton_class_of?(receiver) && (receiver.receiver.nil? || receiver.receiver.is_a?(Prism::SelfNode)) &&
+            names_any?(node, SINGLETON_CLASS_DEFINERS)
+        end
+      end
+
+      # `Class.new { }`, `Module.new { }`, `Struct.new { }`, `Data.define { }`, or an evaluator on another receiver:
+      # its block runs with another `self`.
+      def new_self_block?(node)
+        return false unless node.block.is_a?(Prism::BlockNode)
+
+        receiver = node.receiver
+        return false if receiver.nil? || receiver.is_a?(Prism::SelfNode)
+        return true if EVALS.include?(node.name)
+
+        constants = NEW_SELF_CONSTANTS[node.name]
+        !constants.nil? && receiver.is_a?(Prism::ConstantReadNode) && constants.include?(receiver.name.to_s)
       end
 
       def local_named?(node, name)

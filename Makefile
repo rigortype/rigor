@@ -54,8 +54,10 @@ test-ractor-pool:
 # TracePoint that fails the run when a bundled plugin calls past the plugin-facing interfaces. It roughly doubles the
 # run. spec/integration/examples/ is excluded from the default suite the same way, because the gate covers examples/
 # as well as plugins/. The files run in binpacker's worker processes (binpacker.yml's `plugins` profile), each batch
-# its own rspec process. CI also splits them across jobs: PLUGIN_SHARD=I/N runs one deterministic slice (binpacker's
-# `--shard`, cut by file size, since no timing file is restored there); unset, it runs them all.
+# its own rspec process. CI also splits them across jobs: PLUGIN_SHARD=I/N runs one slice (binpacker's `--shard`);
+# unset, it runs them all. A sharded run first deletes the profile's timing file, which a run rewrites: a shard cut
+# from timings and one cut from file size would cut different partitions, and a file in neither would run nowhere
+# with every shard green. Cut by file size alone, every shard cuts the same partition.
 #
 # The gate also fails a run that recorded no plugin->engine call, because a run that recorded nothing would otherwise
 # pass for want of anything to judge. One batch can hold only engine-silent specs and legitimately record none, so the
@@ -64,12 +66,11 @@ test-ractor-pool:
 # spec file through rspec directly sets neither variable; RIGOR_PLUGIN_BOUNDARY_REQUIRE_CALLS=1 asks it of one process.
 PLUGIN_SHARD ?=
 test-integration-plugins:
-	@calls="$$(mktemp -d)"; \
+	@calls="$$(mktemp -d)"; trap 'rm -rf "$$calls"' EXIT; \
+	$(if $(PLUGIN_SHARD),rm -f tmp/binpacker-plugins.timings;) \
 	RIGOR_PLUGIN_BOUNDARY=1 RIGOR_PLUGIN_BOUNDARY_CALLS_DIR="$$calls" RIGOR_INCLUDE_INTEGRATION_PLUGINS=1 \
-	  bundle exec binpacker run --profile plugins $(if $(PLUGIN_SHARD),--shard $(PLUGIN_SHARD)) </dev/null \
-	  || { rm -rf "$$calls"; exit 1; }; \
+	  bundle exec binpacker run --profile plugins $(if $(PLUGIN_SHARD),--shard $(PLUGIN_SHARD)) </dev/null || exit 1; \
 	runs=$$(ls "$$calls" | wc -l | tr -d ' '); total=$$(cat "$$calls"/*.count 2>/dev/null | awk '{ s += $$1 } END { print s + 0 }'); \
-	rm -rf "$$calls"; \
 	echo "plugin-boundary gate: $$runs rspec run(s) recorded $$total plugin->engine call(s), each run's distinct calls summed"; \
 	[ "$$total" -gt 0 ] || { echo "plugin-boundary gate: no rspec run recorded a plugin->engine call: it checked nothing" >&2; exit 1; }
 

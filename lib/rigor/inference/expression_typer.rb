@@ -50,6 +50,7 @@ require_relative "repeated_or_writes"
 require_relative "singleton_object_constant"
 require_relative "refined_dispatch"
 require_relative "singleton_external_ahead"
+require_relative "singleton_opened_result"
 require_relative "stored_block_call"
 require_relative "struct_fold_safety"
 require_relative "unknown_store_widening"
@@ -1177,7 +1178,7 @@ module Rigor
       def call_type_for(node)
         return safe_navigation_call_type(node) if node.safe_navigation?
 
-        memo_object_value(node, class_test_find_value(node, attribute_write_value(node, call_dispatch_type_for(node))))
+        memo_object_value(node, class_test_find_value(node, attribute_write_value(node, SingletonOpenedResult.apply(node, call_dispatch_type_for(node)))))
       end
 
       CLASS_TEST_FINDERS = Set[:find, :detect, :rfind].freeze

@@ -150,13 +150,12 @@ module Rigor
         end
       end
 
-      # Whether a member of `decl` (or its superclass) names a bare type spelled like one of `names` that resolves to
-      # no declared type. A bare `T` naming a real class `T` resolves to it whatever the parameters are, so it is not
-      # captured.
+      # Whether a member of `decl` names a bare type spelled like one of `names` that resolves to no declared type. A
+      # bare `T` naming a real class `T` resolves to it whatever the parameters are, so it is not captured. Superclass
+      # arguments are not read: RBS resolves them outside the class's parameters, so a bare `T` there stays a missing
+      # type, and the build that fails on it names it (`NoTypeFoundError`), adopted or not.
       def captures?(decl, names, lookup)
-        types = decl.members.flat_map { |member| member_types(member) }
-        types.concat(decl.super_class.args) if decl.is_a?(::RBS::AST::Declarations::Class) && decl.super_class
-        types.any? { |type| mentions?(type, names, lookup) }
+        decl.members.flat_map { |member| member_types(member) }.any? { |type| mentions?(type, names, lookup) }
       end
 
       def member_types(member)

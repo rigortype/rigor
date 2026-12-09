@@ -130,13 +130,33 @@ RSpec.describe Rigor::Environment::InlineGenericParams do
     expect(definition.methods.fetch(:get).method_types.first.type.return_type.to_s).to eq("::T")
   end
 
-  # The superclass half of the capture check: `Parent[T]` with no type `T` keeps the declaration from adopting.
-  it "does not adopt for a declaration whose superclass argument names a bare type spelled like the parameter" do
+  # A superclass argument is resolved outside the class's parameters, so adopting cannot capture a bare `T` there: the
+  # declaration adopts, and the build fails on the missing type, naming it, rather than on the parameter mismatch.
+  it "adopts past a superclass argument spelled like the parameter, which stays a missing type" do
     require_rbs4
-    loader = loader_with("class Parent[A]\nend\nclass Box[T] < Parent[T]\nend\n", "class Box < Parent[T]\nend\n")
+    loader = loader_with("class Parent[A]\nend\nclass Box[T]\nend\n", "class Box < Parent[T]\nend\n")
 
     expect(loader.instance_definition("Box")).to be_nil
-    expect(loader.definition_build_failures).not_to be_empty
+    expect(loader.definition_build_failures.map { |row| row[1..2] }).to include(["RBS::NoTypeFoundError", "T"])
+  end
+
+  # The lexical scope a bare name resolves through starts at the class itself (`Foo::T`)...
+  it "resolves a bare name through the class's own namespace" do
+    loader = loader_with("class Foo[T]\nend\nclass Foo::T\nend\n", "class Foo\n  def get: () -> T\nend\n")
+
+    get = loader.instance_definition("Foo").methods.fetch(:get)
+
+    expect(get.method_types.map(&:to_s)).to eq(["() -> ::Foo::T"])
+  end
+
+  # ...and continues through the modules that enclose it (`Outer::T`).
+  it "resolves a bare name through the enclosing namespaces" do
+    loader = loader_with("module Outer\n  class T\n  end\n  class Foo[T]\n  end\nend\n",
+                         "module Outer\n  class Foo\n    def get: () -> T\n  end\nend\n")
+
+    get = loader.instance_definition("Outer::Foo").methods.fetch(:get)
+
+    expect(get.method_types.map(&:to_s)).to eq(["() -> ::Outer::T"])
   end
 
   # Review round 2 of #3857: the rebuild re-added the adopting source after every other one, which reordered the

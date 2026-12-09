@@ -43,6 +43,22 @@ RSpec.describe "a deferred closure's captured locals written after it", type: :r
     expect(reported("h = nil\nf = -> { dump_type(h) }\nh = 1\nf.call\n")).to eq(["dump_type: Dynamic[top]"])
   end
 
+  it "counts a multiple assignment and a rescue reference as later writes" do
+    expect(reported("def m\n  cb = nil\n  run = proc { dump_type(cb) }\n  cb, other = 1, 2\n  [run, other]\nend\n"))
+      .to eq(["dump_type: Dynamic[top]"])
+    expect(reported(<<~RUBY)).to eq(["dump_type: Dynamic[top]"])
+      def m
+        e = nil
+        show = -> { dump_type(e) }
+        begin
+          raise "x"
+        rescue => e
+          show
+        end
+      end
+    RUBY
+  end
+
   it "widens the block of a call that may keep it" do
     expect(reported(<<~RUBY)).to eq(["dump_type: Dynamic[top]"])
       def register(&blk) = blk

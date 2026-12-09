@@ -59,6 +59,7 @@
 0.03	spec/rigor/analysis/dependency_source_inference/walker_walk_census_parity_spec.rb
 2.24	spec/rigor/analysis/incremental_run_slot/write_guard_spec.rb
 88.28	spec/rigor/analysis/incremental_run_slot_spec.rb
+40.91	spec/rigor/analysis/incremental_session_spec.rb
 1.26	spec/rigor/analysis/runner/buffer_pool_dispatcher_spec.rb
 0.04	spec/rigor/analysis/runner/dependency_rows_spec.rb
 0.01	spec/rigor/analysis/runner/descriptor_composition_spec.rb
@@ -70,6 +71,7 @@
 0.17	spec/rigor/analysis/runner/run_level_facts_spec.rb
 0.01	spec/rigor/analysis/runner/scan_environment_spec.rb
 0.01	spec/rigor/analysis/runner/scope_seed_spec.rb
+58.53	spec/rigor/analysis/runner_check_rules_spec.rb
 33.43	spec/rigor/analysis/runner_spec.rb
 0.02	spec/rigor/ast/type_node_spec.rb
 24.91	spec/rigor/cli/baseline_command_spec.rb
@@ -121,7 +123,7 @@
 3.15	spec/rigor/cli/type_of_template_probe_spec.rb
 11.42	spec/rigor/cli/unused_command_spec.rb
 0.01	spec/rigor/cli/upgrade_command_spec.rb
-214.69	spec/rigor/cli_spec.rb
+32.44	spec/rigor/cli_spec.rb
 0.03	spec/rigor/configuration/coercion_spec.rb
 0.01	spec/rigor/configuration/defaults_spec.rb
 0.01	spec/rigor/configuration/dependencies_spec.rb
@@ -130,7 +132,6 @@
 0.11	spec/rigor/configuration_spec.rb
 3.41	spec/rigor/effects/allocation_witness_spec.rb
 0.01	spec/rigor/effects/ancestry_side_spec.rb
-2.01	spec/rigor/effects/annotations_unchecked_lanes_spec.rb
 0.98	spec/rigor/effects/annotations_unchecked_spec.rb
 0.03	spec/rigor/effects/catalog_data_spec.rb
 0.07	spec/rigor/effects/collector_journal_spec.rb
@@ -153,7 +154,6 @@
 0.01	spec/rigor/effects/label_spec.rb
 0.33	spec/rigor/effects/named_constant_posture_spec.rb
 0.01	spec/rigor/effects/narrowing_spec.rb
-2.01	spec/rigor/effects/on_by_default_feature_spec.rb
 0.20	spec/rigor/effects/optional_receiver_spec.rb
 0.01	spec/rigor/effects/path_finder_spec.rb
 31.04	spec/rigor/effects/persistence_spec.rb
@@ -222,6 +222,7 @@
 0.01	spec/rigor/flow_contribution/merger_spec.rb
 0.01	spec/rigor/flow_contribution/to_element_list_spec.rb
 0.03	spec/rigor/flow_contribution_spec.rb
+48.20	spec/rigor/inference/block_return_scope_threading_spec.rb
 0.18	spec/rigor/inference/call_ladder/literal_send_spec.rb
 1.94	spec/rigor/inference/call_ladder/overriding_def_spec.rb
 0.17	spec/rigor/inference/call_ladder/port_spec.rb
@@ -316,6 +317,7 @@
 0.60	spec/rigor/language_server/config_warnings_spec.rb
 1.10	spec/rigor/language_server/cross_file_seed_spec.rb
 0.12	spec/rigor/language_server/debouncer_spec.rb
+27.25	spec/rigor/language_server/definition_provider/typed_lane_spec.rb
 6.87	spec/rigor/language_server/diagnostic_publisher_spec.rb
 0.01	spec/rigor/language_server/document_symbol_provider_spec.rb
 3.95	spec/rigor/language_server/end_to_end_spec.rb
@@ -392,7 +394,7 @@
 1.64	spec/rigor/sig_gen/generator_plugin_interface_dispatch_off_spec.rb
 0.99	spec/rigor/sig_gen/generator_project_seed_spec.rb
 0.48	spec/rigor/sig_gen/generator_run_memo_spec.rb
-122.78	spec/rigor/sig_gen/generator_spec.rb
+44.96	spec/rigor/sig_gen/generator_spec.rb
 3.20	spec/rigor/sig_gen/generator_written_superclass_spec.rb
 0.01	spec/rigor/sig_gen/generic_header_scan_spec.rb
 0.64	spec/rigor/sig_gen/key_presence_guard_spec.rb

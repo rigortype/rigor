@@ -5,7 +5,8 @@ require "spec_helper"
 # Issue #3723 — the seconds a loader spends in first-time RBS definition builds, which a request's typing deadline does
 # not count.
 RSpec.describe Rigor::Environment::DefinitionBuildClock do
-  # A loader stand-in: its `@state` and its two cache-miss builders, the second of which nests the first.
+  # A loader stand-in: its `@state` and its two cache-miss builders. The singleton builder of `Sub` nests an instance
+  # build, as a real singleton build walks the instance side first.
   let(:host) do
     Class.new do
       prepend Rigor::Environment::DefinitionBuildClock
@@ -20,7 +21,7 @@ RSpec.describe Rigor::Environment::DefinitionBuildClock do
 
       def build_instance_definition(name) = "#{name}#"
 
-      def build_singleton_definition(name) = "#{build_instance_definition(name)}."
+      def build_singleton_definition(name) = name == "Sub" ? "#{build_instance_definition(name)}." : "#{name}."
     end
   end
 
@@ -33,12 +34,12 @@ RSpec.describe Rigor::Environment::DefinitionBuildClock do
     loader = host.new
     answers = with_clock(1.0, 2.0, 5.0, 9.0) { [loader.instance("Item"), loader.singleton("Item")] }
 
-    expect([answers, loader.definition_build_seconds]).to eq([["Item#", "Item#."], 5.0])
+    expect([answers, loader.definition_build_seconds]).to eq([["Item#", "Item."], 5.0])
   end
 
   it "counts a build nested in another once" do
     loader = host.new
-    with_clock(10.0, 13.0, 100.0, 200.0) { loader.singleton("Item") }
+    with_clock(10.0, 13.0, 100.0, 200.0) { loader.singleton("Sub") }
 
     expect(loader.definition_build_seconds).to eq(3.0)
   end

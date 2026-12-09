@@ -122,13 +122,15 @@ module Rigor
         end
 
         # The representative declaration of a `class_decls` entry, across the supported RBS range (`rbs >= 3.0, < 5.0`):
-        # RBS 4 exposes `primary_decl` (the AST declaration); RBS 3 exposes `primary`, a wrapper whose `decl` is it.
-        # The same split as RbsLoader#primary_decl_for, which this module cannot call.
+        # RBS 4 exposes `primary_decl` (the AST declaration). RBS 3's `primary` validates every declaration's type
+        # parameters first and raises on a disagreement (#3858), so its choice is repeated without that: the first
+        # declaration naming a superclass, else the first. The same split as RbsLoader#primary_decl_for, which this
+        # module cannot call.
         def primary_decl(entry)
           return entry.primary_decl if entry.respond_to?(:primary_decl)
 
-          primary = entry.primary
-          primary.respond_to?(:decl) ? primary.decl : primary
+          decls = entry_declarations(entry)
+          decls.find { |decl| decl.respond_to?(:super_class) && decl.super_class } || decls.first
         end
 
         # Every AST declaration behind a `class_decls` entry: RBS 4's `each_decl`, or RBS 3's `decls`, an array of

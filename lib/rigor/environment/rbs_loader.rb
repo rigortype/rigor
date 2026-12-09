@@ -1089,16 +1089,15 @@ module Rigor
 
         # Normalises a `class_decls` entry's representative declaration across the gemspec's supported RBS
         # range (`rbs >= 3.0, < 5.0`). RBS 4.x exposes it as `entry.primary_decl` (the AST declaration
-        # directly); RBS 3.x exposes `entry.primary` (a wrapper whose `#decl` is the AST declaration).
-        # Returns the AST declaration, or nil when neither accessor is present. Without this guard,
-        # `class_decl_paths` crashed under RBS 3.x with `undefined method 'primary_decl'`.
+        # directly). RBS 3.x's `entry.primary` validates the type parameters of every declaration first and
+        # raises `GenericParameterMismatchError` on a disagreement, which took the whole environment down
+        # (#3858), so the same choice is made here without it: the first declaration naming a superclass,
+        # else the first. Returns nil for an entry with no declaration.
         def primary_decl_for(entry)
-          if entry.respond_to?(:primary_decl)
-            entry.primary_decl
-          elsif entry.respond_to?(:primary)
-            primary = entry.primary
-            primary.respond_to?(:decl) ? primary.decl : primary
-          end
+          return entry.primary_decl if entry.respond_to?(:primary_decl)
+
+          decls = entry_declarations(entry)
+          decls.find { |decl| decl.respond_to?(:super_class) && decl.super_class } || decls.first
         end
 
         # Collects the AST declaration nodes behind a `class_decls` entry across the supported RBS range (`rbs

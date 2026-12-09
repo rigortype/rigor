@@ -26,9 +26,7 @@ RSpec.describe Rigor::Environment::InlineGenericParams do
     loader
   end
 
-  # The declining examples need RBS 4: on RBS 3 a class whose declarations still disagree takes the whole environment
-  # down before any definition is built (`RbsLoader.project_entry?` reads `ClassEntry#primary`, which validates the
-  # parameters), and a sources-less environment cannot quarantine a file at resolution.
+  # The quarantine examples need RBS 4: a sources-less environment cannot quarantine a file at resolution.
   def require_rbs4
     skip "requires the sources-based RBS::Environment (rbs 4.x)" unless RBS::Environment.new.respond_to?(:sources)
   end
@@ -110,7 +108,6 @@ RSpec.describe Rigor::Environment::InlineGenericParams do
   # A member naming a bare `T` that nothing declares stays a missing type, reported by the definition build, rather
   # than being captured by the adopted parameter.
   it "does not adopt for a declaration whose member names a bare type spelled like the parameter" do
-    require_rbs4
     loader = loader_with("class Foo[T]\nend\n", "class Foo\n  def get: () -> T\nend\n")
 
     expect(loader.instance_definition("Foo")).to be_nil
@@ -202,7 +199,6 @@ RSpec.describe Rigor::Environment::InlineGenericParams do
   # A labelled guard: an inline declaration that spells parameters of its own is a genuine conflict and is not
   # rewritten; the definition-build diagnostic names it, as it did before #3812.
   it "leaves an inline declaration with conflicting parameters of its own to the definition-build diagnostic" do
-    require_rbs4
     loader = loader_with("class Foo[T]\nend\n", "class Foo[A, B]\nend\n")
 
     expect(loader.instance_definition("Foo")).to be_nil

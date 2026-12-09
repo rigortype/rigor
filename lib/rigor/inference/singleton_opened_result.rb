@@ -15,10 +15,10 @@ module Rigor
     # `o.extend(M)` on a local is `CheckRules::LexicalMethodSites`'s lexical exemption; this covers the forms whose
     # value is used.
     #
-    # A plain nominal answer becomes `Type::OpenedNominal` of the same class, which dispatches, checks arity and
-    # argument types, and accepts exactly as the class does; only the rules that would prove a name absent withhold
-    # on it. A union of nominals (and `nil`) has its nominal arms opened. Any other answer (a class object, a literal,
-    # a shape) becomes `Dynamic` over itself, as it cannot carry the mark.
+    # The answer becomes `Dynamic` over the dispatched type, so a name the receiver's class lacks is not reported on it
+    # wherever the value flows. The cost is that the class's own methods are read through `Dynamic` too: their return
+    # types, arity and argument types are not checked on such a value. A precise reading has to keep the names the
+    # opening may define (which override the class's, and which the class's own bodies reach through `self`) apart.
     #
     # The call counts only where it answers its receiver's own type: a project or gem `extend` or `tap` that returns
     # something else (`def extend(o) = 42`) is left alone, and so is a receiver whose class the project, or an RBS
@@ -40,36 +40,14 @@ module Rigor
 
       module_function
 
-      # `result`, opened when `node` answers a receiver whose singleton it may have opened.
+      # `result` as a `Dynamic` over itself when `node` answers a receiver whose singleton it may have opened.
       def apply(node, result, scope)
         return result if result.is_a?(Type::Dynamic) || result.is_a?(Type::Bot) || node.receiver.nil?
         return result unless opens?(node)
+        return result unless result == scope.type_of(node.receiver)
+        return result if own_extend?(result, node, scope)
 
-        receiver = scope.type_of(node.receiver)
-        return result unless result == receiver || opened_form(receiver) == result
-        return result if own_extend?(receiver, node, scope)
-
-        opened_form(result)
-      end
-
-      def opened_form(type)
-        case type
-        when Type::Nominal then Type::Combinator.singleton_opened(type)
-        when Type::Union then opened_union(type)
-        else Type::Combinator.dynamic(type)
-        end
-      end
-
-      def opened_union(type)
-        return Type::Combinator.dynamic(type) unless type.members.all? { |member| nominal_or_nil?(member) }
-
-        Type::Combinator.union(*type.members.map do |member|
-          member.is_a?(Type::Nominal) ? opened_form(member) : member
-        end)
-      end
-
-      def nominal_or_nil?(member)
-        member.is_a?(Type::Nominal) || (member.is_a?(Type::Constant) && member.value.nil?)
+        Type::Combinator.dynamic(result)
       end
 
       def opens?(node)

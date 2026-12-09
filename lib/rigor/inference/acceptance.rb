@@ -62,7 +62,6 @@ module Rigor
         Type::Union => :accepts_union_self,
         Type::Singleton => :accepts_singleton,
         Type::Nominal => :accepts_nominal,
-        Type::OpenedNominal => :accepts_nominal,
         Type::Constant => :accepts_constant,
         Type::IntegerRange => :accepts_integer_range,
         Type::FloatRange => :accepts_float_range,

@@ -86,11 +86,6 @@ module Rigor
         Nominal.new(resolve_class_name(class_name_or_object), type_args)
       end
 
-      # Issue #3847 — `nominal` as a value whose singleton may hold methods its class does not declare.
-      def singleton_opened(nominal)
-        OpenedNominal.new(nominal.class_name, nominal.type_args)
-      end
-
       def singleton_of(class_name_or_object)
         Singleton.new(resolve_class_name(class_name_or_object))
       end
@@ -1205,7 +1200,7 @@ module Rigor
         {
           Top => [], Bot => [], Constant => [], IntegerRange => [], FloatRange => [], Singleton => [],
           DataClass => [], StructClass => [],
-          Dynamic => %i[static_facet], Nominal => %i[type_args], OpenedNominal => %i[type_args], Tuple => %i[elements], HashShape => %i[pairs],
+          Dynamic => %i[static_facet], Nominal => %i[type_args], Tuple => %i[elements], HashShape => %i[pairs],
           Union => %i[members], Intersection => %i[members], Difference => %i[base removed], Refined => %i[base],
           Maybe => %i[value_type], Result => %i[ok_type err_type], App => %i[args bound],
           BoundMethod => %i[receiver_type], DataInstance => %i[members], StructInstance => %i[members],

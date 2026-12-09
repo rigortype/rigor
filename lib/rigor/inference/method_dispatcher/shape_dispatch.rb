@@ -204,7 +204,6 @@ module Rigor
           Type::Tuple => :dispatch_tuple,
           Type::HashShape => :dispatch_hash_shape,
           Type::Nominal => :dispatch_nominal_size,
-          Type::OpenedNominal => :dispatch_nominal_size,
           Type::Constant => :dispatch_constant_set,
           Type::Difference => :dispatch_difference,
           Type::Refined => :dispatch_refined,

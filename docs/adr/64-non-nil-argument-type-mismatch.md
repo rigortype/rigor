@@ -85,6 +85,40 @@ under mutation.
   class (not a union, not gradual); a union arg mirrors the union-receiver
   story and stays deferred.
 
+## Amendment, 2026-12-09 — interface parameters follow `call.undefined-method` ([#3597](https://github.com/rigortype/rigor/issues/3597))
+
+WD2 had the channel read the argument class's RBS method table itself, and the build reached it only
+for a method with several overloads. Two things change; the criterion above does not.
+
+- **One predicate for "class `C` lacks method `m`".** An argument is refused by an interface
+  parameter only where `call.undefined-method` would report `m` called on that argument at the same
+  point (`UndefinedMethod.reports_call?`). The channel no longer reads a method table of its own, so
+  every exemption that rule has applies here, and this channel cannot report a class that rule
+  treats as open. A method a plugin may answer is "cannot tell", which is silence: an interface
+  method has no call node for a plugin's rule body to read, so no body is run, and a
+  `dynamic_return` rule whose gate (method names, file, receiver classes) admits the method, or a
+  synthetic method of that name, is enough (`MethodDispatcher.plugin_member_possible?`). The first
+  two builds handed the rule bodies a stand-in node, which every bundled plugin declines, and
+  reported a column reader of an ActiveRecord model as missing. The
+  binding statement is
+  [structural-interfaces-and-object-shapes.md](../type-specification/structural-interfaces-and-object-shapes.md)
+  § "An argument passed to an interface parameter".
+- **One overload, project interfaces.** A one-overload parameter written as an interface the
+  project itself declares (`(_Closable x)`), alone, optional or in a union, runs the
+  channel after the translated acceptance, which reads an interface as `untyped`. "The project
+  declares" means every declaration is an inline RBS buffer or a file `<path>/**/*.rbs` lists for a
+  configured `signature_paths:` entry, outside the `rbs collection` install directory the lockfile's
+  `path:` names
+  (`Environment::ProjectAuthoredInterfaces`). An interface from core, stdlib, a gem, an
+  rbs-collection entry or a plugin does not: the bundled RBS omits methods its classes have
+  (`URI::Generic#to_str`), and the first build reported `URI.parse(uri)` for it. A parameter
+  written as an alias of an interface (`string`, `int`) does not yet either:
+  [#3591](https://github.com/rigortype/rigor/issues/3591).
+
+WD3 holds as written. Its "RBS-known" half is now a consequence of the first point, because
+`call.undefined-method` reports no call on a class no RBS declares: an argument whose class is
+defined only in source is not reported.
+
 ## Rejected / deferred alternatives
 
 | Alternative | Verdict |

@@ -4,6 +4,7 @@ require "prism"
 require_relative "../../reflection"
 require_relative "../../scope"
 require_relative "../../type"
+require_relative "../../inference/method_dispatcher"
 require_relative "../../inference/object_mixins"
 require_relative "../diagnostic"
 require_relative "receiver_predicates"
@@ -38,12 +39,41 @@ module Rigor
       module UndefinedMethod
         module_function
 
-        def diagnostic(path, call_node, facts, lexical_sites = nil) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+        def diagnostic(path, call_node, facts, lexical_sites = nil)
           return nil if call_node.receiver.nil?
 
           scope = facts.scope
           return nil if scope.nil?
 
+          finding = finding_for(call_node, facts.receiver_type, scope, lexical_sites) do |union_type|
+            return union_undefined_method_diagnostic(path, call_node, union_type, scope, lexical_sites)
+          end
+          finding && build_undefined_method_diagnostic(path, call_node, *finding)
+        end
+
+        # Whether the rule reports a call of `site.name` on `site.receiver`, typed `receiver_type`, read from `scope`:
+        # the question {.diagnostic} answers for a call the source writes, asked of one it does not. `site` answers
+        # `receiver`, `name`, `arguments`, `location` and `safe_navigation?` as a `Prism::CallNode` does
+        # (`ArgumentType::RequiredCall`). Issue #3597 — `call.argument-type-mismatch` asks it whether an argument's
+        # class lacks a method an interface parameter requires, so that rule reports only where this one would report
+        # the call itself, under every exemption below. A receiver with no single class (a union) is not reported:
+        # the caller asks about one concrete class (ADR-64 WD3).
+        #
+        # A call the source writes is exempt where a plugin typed it (`Scope#plugin_typed_call?`, a record keyed by
+        # the call node). No dispatch ran for `site`, and `site` is not a node a plugin's rule body can read, so the
+        # two plugin tiers are asked whether one may answer the method on this receiver
+        # ({Inference::MethodDispatcher.plugin_member_possible?}), and only once the rule would otherwise report.
+        # "May answer" is "cannot tell", which is not a report.
+        def reports_call?(site, receiver_type, scope, lexical_sites = nil)
+          return false if finding_for(site, receiver_type, scope, lexical_sites) { return false }.nil?
+
+          !Inference::MethodDispatcher.plugin_member_possible?(site: site, scope: scope, receiver_type: receiver_type)
+        end
+
+        # The `[rendered receiver, definition site, class name]` of the call the scalar rule reports, or nil where
+        # it reports nothing. Yields the receiver type where it has no single concrete class, for the caller's
+        # union reading.
+        def finding_for(call_node, receiver_type, scope, lexical_sites) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
           # The exemptions that hold whatever shape the receiver has. Ahead of the receiver-shape
           # branch below because a plugin is consulted ONCE for the whole receiver, union included, so the
           # gate belongs where that one consult is rather than duplicated into each shape's path.
@@ -74,7 +104,7 @@ module Rigor
           # below — preserving that keeps `&.` from newly firing on the
           # non-nil constituent (which, for a cross-file project def, would
           # be a working-code false positive).
-          receiver_type = safe_navigation_receiver(call_node, facts.receiver_type)
+          receiver_type = safe_navigation_receiver(call_node, receiver_type)
 
           # #320 — the private-singleton-object idiom (`class << Merger = Object.new`). The body's methods
           # are recorded on the constant's own name, but the receiver reads back as `Object`, so the
@@ -91,9 +121,7 @@ module Rigor
           # below cannot reason about it, but the call is still definitely
           # undefined when EVERY arm lacks the method — see
           # `union_undefined_method_diagnostic`.
-          if class_name.nil?
-            return union_undefined_method_diagnostic(path, call_node, receiver_type, scope, lexical_sites)
-          end
+          return yield(receiver_type) if class_name.nil?
 
           # An unbounded receiver surface: either a plugin-declared
           # open receiver (ADR-26 — e.g. `ActiveRecord::Relation`), or
@@ -140,7 +168,7 @@ module Rigor
           # monkey-patch; see {#project_sidecar_owns_method?}.
           return nil if project_sidecar_owns_method?(scope, class_name, call_node.name, kind)
 
-          build_undefined_method_diagnostic(path, call_node, rendered_receiver, definition_site, class_name)
+          [rendered_receiver, definition_site, class_name]
         end
 
         # Issue #1717 — an explicit `self.m` / `self.m = v` inside a block whose `self` the engine does not know
@@ -862,7 +890,8 @@ module Rigor
           )
         end
 
-        private_class_method :unknown_block_self_receiver?, :lexically_defined_method?, :last_resort_surface_answers?,
+        private_class_method :finding_for,
+                             :unknown_block_self_receiver?, :lexically_defined_method?, :last_resort_surface_answers?,
                              :open_names_through_ancestors?, :foreign_singleton_through_ancestors?,
                              :computed_definer_called?, :hook_extended_macro_defines?, :hook_block_macro_defines?,
                              :macro_definers, :direct_hook_mixins, :own_mixin_edges, :deferred_dependencies,

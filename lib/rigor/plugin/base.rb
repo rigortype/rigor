@@ -656,6 +656,21 @@ module Rigor
         nil
       end
 
+      # Issue #3597 — whether one of this plugin's {.dynamic_return} rules admits the call by its gate alone: the
+      # method name, the file, and the receiver class and kind. No rule body runs, so the answer does not depend on
+      # what a body reads off the node. A caller that holds no `Prism::CallNode` for the call (an interface member
+      # `call.argument-type-mismatch` asks about) reads true as "this plugin may answer the method", because most
+      # bodies decline any other node. A gate that raises admits the call.
+      def dynamic_return_admits?(call_node:, scope:, receiver_type:)
+        rules = self.class.dynamic_returns
+        return false if rules.empty? || receiver_type.nil?
+
+        environment = scope&.environment
+        rules.any? { |rule| dynamic_return_rule_applies?(rule, call_node, receiver_type, environment, scope) }
+      rescue StandardError
+        true
+      end
+
       # ADR-37 slice 2 — the post-return narrowing facts contributed by this plugin's {.narrowing_facts}
       # rules for a call. The engine calls this from `StatementEvaluator`; a rule fires only when
       # `call_node.name` is one of its declared `methods:`. Failures isolate to [].

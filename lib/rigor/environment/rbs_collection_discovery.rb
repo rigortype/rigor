@@ -74,6 +74,17 @@ module Rigor
         gem_paths_from(collection_root, data, skip_gem_names.to_set)
       end
 
+      # Issue #3597 — the directory `rbs collection install` writes into: the lockfile's `path:`, read as {.discover}
+      # reads it, whether or not it exists and whatever gems the lockfile lists. A gem directory under it that the
+      # lockfile no longer names is still a library's signatures, not the project's. `nil` when no lockfile
+      # resolves or it does not parse.
+      def self.install_root(lockfile_path:, project_root: Dir.pwd, auto_detect: true)
+        resolved = resolve_lockfile_path(lockfile_path: lockfile_path, project_root: project_root,
+                                         auto_detect: auto_detect)
+        data = resolved && read_lockfile_yaml(resolved)
+        data && resolve_collection_root(resolved, data)
+      end
+
       # The absolute path a configured `lockfile:` names, whether or not the file exists. The one place the
       # setting is expanded (a leading `~/` is the home directory), shared by `resolve_lockfile_path` and
       # by `WriteGuard`, which must watch the very path the run reads.

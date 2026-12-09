@@ -127,6 +127,50 @@ takes the scope as the keyword `scope: Scope`, a position `call.argument-type-mi
 it does, the same untyped reading keeps those calls passing. The question of an interface value meeting its
 backing class returns with structural assignability, which ADR-130 defers.
 
+### An argument passed to an interface parameter
+
+`call.argument-type-mismatch` checks an argument against an interface an RBS parameter names
+([ADR-64](../adr/64-non-nil-argument-type-mismatch.md), [#3597](https://github.com/rigortype/rigor/issues/3597)).
+It checks that each method the interface requires exists, and no more:
+
+- The argument MUST type to one concrete class (ADR-64 WD3). A union, a `Dynamic` value and a class object are not
+  reported.
+- The interface refuses the argument only where `call.undefined-method` reports one of the interface's methods called
+  on that argument at the same point. One predicate answers both rules, so this one MUST NOT report where that one is
+  silent: a class no RBS declares, a method the project's source defines on the class (`def`, `attr_*`, `alias`,
+  `define_method`, a mixin, a reopening in another file), a `method_missing`, a mixin or superclass the environment
+  does not know, a singleton method or `extend` on the argument's local.
+- A method a plugin may answer for the argument's class MUST NOT be reported as missing. `call.undefined-method`
+  exempts a call by the record its dispatch left on the call node. An interface method has no call node, and a
+  plugin's rule body reads one, so no body is run. Instead the method counts as "cannot tell", which is silence, when
+  a loaded plugin has a `dynamic_return` rule whose gate admits it (the rule's `methods:`, `file_methods:` and
+  `receivers:`, each one the rule declares), or a synthetic method of that name on the class. A rule with no
+  `receivers:` admits its method names on every class, so a project that loads such a plugin gets no report for an
+  interface method of one of those names.
+- The interface's methods are read from its RBS definition, with those of the interfaces it includes; a generic
+  interface is read without its type arguments. A method's arity, parameter types and return type are not compared.
+- On a method with one overload, the check applies to a parameter written as an interface, alone (`_Closable`),
+  optional (`_Closable?`) or as a member of a union (`_Closable | Integer`, `_Closable | nil`), and only when every
+  interface the parameter names is the project's own. An interface is the project's own when each of its
+  declarations is in an inline RBS buffer of the project's source, or in a file that `<path>/**/*.rbs` lists for a
+  configured `signature_paths:` entry and that is not under the `rbs collection` install directory (the lockfile's
+  `path:`, whichever gems the lockfile names). A path through a
+  dot-directory is not listed, so with `signature_paths: [.]` the `.gem_rbs_collection/` tree is not the project's.
+  An interface that core, stdlib, a gem, an rbs-collection entry or a plugin declares is not checked there: the bundled signatures omit methods
+  their classes have at runtime (`URI::Generic#to_str`), so `URI.parse(uri)` would be reported on correct code. A
+  parameter written as a type alias of an interface is not checked either
+  ([#3591](https://github.com/rigortype/rigor/issues/3591)).
+- On a method with several overloads, the check applies to any parameter position that every overload refuses,
+  whoever declares the interface. There an optional parameter admits every argument.
+- A `nil` argument is the nil channel's: an optional parameter and a union with `nil` admit it, and an interface
+  alone refuses it when `NilClass` lacks a required method. A non-nil argument is judged against the parameter with
+  its `nil` taken out.
+- The coerce-dispatched operators are excluded (ADR-64 WD1).
+
+With several overloads, an overload whose parameter is a class takes the argument unless acceptance proves it does
+not, and acceptance answers `maybe` for a class the analyzer process has not loaded (a project class). So a project
+class passed to `(_Quacker) | (Integer)` is not reported.
+
 ## Assignability rules
 
 - A concrete nominal type is assignable to an interface when its instance method shape satisfies every interface member.

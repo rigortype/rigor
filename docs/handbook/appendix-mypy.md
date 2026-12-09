@@ -246,9 +246,26 @@ satisfies both. Neither system requires the class to declare
 inheritance — the structural match is implicit.
 
 Rigor reads RBS interfaces from `sig/`. When an RBS-declared
-parameter is `_SupportsClose`, Rigor checks the call site's
-argument structurally, the same way mypy / Pyright check
-against a `Protocol`.
+parameter is `_SupportsClose`, Rigor checks that the call site's
+argument has the interface's methods: passing an `Integer` reports
+`call.argument-type-mismatch`. The check is narrower than the one
+mypy / Pyright run against a `Protocol`:
+
+- It compares method names, not signatures. A `close` that takes
+  two arguments still satisfies `_SupportsClose`.
+- The argument's class has to be declared in RBS. An instance of a
+  class defined only in Ruby source is not checked;
+  `rigor sig-gen --write` gives the class a declaration.
+- It reports only where Rigor would also report the method called
+  on the argument directly (`call.undefined-method`). A class with
+  `method_missing`, or whose source defines the method in a way
+  its RBS omits, is not reported.
+- The interface has to be one your own `sig/` (or inline RBS)
+  declares. A one-overload core or gem method whose parameter is
+  one of their interfaces (`_ToStr`) is not checked this way.
+- With several overloads, a project class passed where another
+  overload takes a class (`(_SupportsClose) | (Integer)`) is not
+  reported.
 
 One word of warning carried over from Python: in Rigor "protocol"
 does **not** mean this. The structural-type concept is the RBS

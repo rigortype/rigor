@@ -153,8 +153,12 @@ pins instance and singleton method sets for:
   positioned sibling `#emit_once(key, diagnostics)` (#1060), and the
   `dynamic_return` answer helper `#optimistic_nil_free(type)` with the
   engine-facing `#dynamic_return_answer` beside `#dynamic_return_type`
-  (#3322; the contract is [`plugin.md`](plugin.md) § `dynamic_return`).
-  v0.1.0 slice 1 + ADR-37 + ADR-30 (#727) + #392 + #1051 + #1060 + #3322.
+  (#3322; the contract is [`plugin.md`](plugin.md) § `dynamic_return`),
+  and the engine-facing gate reader
+  `#dynamic_return_admits?(call_node:, scope:, receiver_type:)` (#3597),
+  which a plugin MUST NOT override.
+  v0.1.0 slice 1 + ADR-37 + ADR-30 (#727) + #392 + #1051 + #1060 + #3322
+  + #3597.
 - `Rigor::Plugin::OptimisticReturn` — the value `#optimistic_nil_free`
   returns: `type`, and `OptimisticReturn.unwrap(answer)`. A plugin
   returns it from a `dynamic_return` block; it never reaches a type

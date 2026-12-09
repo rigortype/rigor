@@ -36,7 +36,7 @@ apart. The one-line discriminator:
 
 - An **interface** is a *type* you name in a signature. The check
   happens *where the interface is mentioned* (`def f: (_Closable)
-  -> void` checks `f`'s argument).
+  -> void` checks that `f`'s argument has a `close` method).
 - A **protocol contract** is *never mentioned by the conforming
   class or any signature*. A plugin says "the classes under this
   directory carry this contract," and the engine provisions and
@@ -46,7 +46,8 @@ apart. The one-line discriminator:
 
 This is the direct analogue of Python's `Protocol`. RBS has had
 structural `interface _Foo` since its first release; Rigor reads
-them from `sig/` and checks conformance structurally.
+them from `sig/` and checks an argument passed to an interface
+parameter structurally, by the methods it has.
 
 ```python
 # Python (PEP 544)
@@ -70,6 +71,27 @@ marker** — the match is structural. From the normative spec
 > nominal type or object shape is assignable to an interface when
 > Rigor can prove that it provides all required members with
 > compatible types.
+
+What Rigor checks today is the first half of that sentence: that the
+members exist. Given `def shut: (_SupportsClose x) -> void`,
+`shut(1)` reports `call.argument-type-mismatch`, because `Integer`
+has no `close`. The limits, from the same spec's § "An argument
+passed to an interface parameter":
+
+- Method names are compared, not signatures: a `close` with another
+  arity or return type still satisfies the interface.
+- The argument's class has to be declared in RBS. An instance of a
+  class defined only in Ruby source is not checked;
+  `rigor sig-gen --write` gives the class a declaration.
+- Rigor reports only where it would also report the method called on
+  the argument directly (`call.undefined-method`). A class with
+  `method_missing`, or whose source defines the method in a way its
+  RBS omits, is not reported.
+- A union argument, an `untyped` one and a class object are not
+  checked.
+- The interface has to be one your own `sig/` (or inline RBS)
+  declares; an interface from core, stdlib or a gem is checked only
+  on a method with several overloads.
 
 Where does Rigor apply structural matching? Deliberately at the
 **boundaries**, not class-to-class by default:
@@ -163,7 +185,8 @@ So a reader's intuition depends entirely on where they came from:
   `implements` clause (Ruby has none).
 - **From Python or Go:** you are already home. RBS `interface` is your
   `Protocol` / `interface` — structural, implicit, checked where it is
-  named.
+  named. Rigor's check is by method name, within
+  [these limits](#structural-typing-rbs-interfaces).
 
 And the Smalltalk sense — "a named set of messages a conforming type
 must provide" — is exactly what Rigor revives under the name **protocol
@@ -240,10 +263,10 @@ author):
 | **Cross-language analogue** | Python `Protocol`, Go `interface` | the Smalltalk "required message set" sense — but bound by **file path**, a mechanism no mainstream `protocol`/`interface` has |
 | **How a class opts in** | Structurally — just have the methods | Implicitly — be defined under the path glob |
 | **Where it's referenced** | Named in a signature (`(_Closable) -> void`) | Named *nowhere*; bound by file path |
-| **Where the check fires** | At the use site that names the interface | At the contracted `def` (provide) + per class (check) |
+| **Where the check fires** | At a call that passes an argument to a parameter naming the interface | At the contracted `def` (provide) + per class (check) |
 | **Who declares it** | Whoever writes the `.rbs` | A framework plugin's manifest |
 | **Provides parameter types?** | No (it's a type, used where named) | **Yes** — into an un-annotated `def` |
-| **Diagnostics** | Core type errors at the use site | `missing-protocol-method`, `protocol-return-mismatch` (plugin) |
+| **Diagnostics** | `call.argument-type-mismatch` at the argument | `missing-protocol-method`, `protocol-return-mismatch` (plugin) |
 
 The naming overlap is historical (see [the cross-language
 detour](#the-word-vs-the-semantics-across-languages) above): the

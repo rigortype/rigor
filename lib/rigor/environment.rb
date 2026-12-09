@@ -67,6 +67,10 @@ module Rigor
                 :reporters, :name_scope,
                 :synthetic_method_index, :project_patched_methods
 
+    # Issue #3597 — the directory the project's `rbs_collection.lock.yaml` installs into
+    # (`RbsCollectionDiscovery.install_root`), or nil without a lockfile. Signatures under it are a library's.
+    attr_reader :rbs_collection_root
+
     # @param rbs_loader — when nil the environment is "RBS-blind"; useful
     #   in tests that want to assert how the engine behaves without RBS data. The default Environment wires
     #   the shared core loader, which is itself lazy: requesting an environment instance does NOT load RBS
@@ -83,7 +87,8 @@ module Rigor
                    rbs_extended_reporter: nil, boundary_cross_reporter: nil,
                    source_rbs_synthesis_reporter: nil,
                    synthetic_method_index: nil, project_patched_methods: nil,
-                   hkt_registry: nil, missing_rbs_gems: [], missing_rbs_bundle_path: nil)
+                   hkt_registry: nil, missing_rbs_gems: [], missing_rbs_bundle_path: nil,
+                   rbs_collection_root: nil)
       @class_registry = class_registry
       @rbs_loader = rbs_loader
       @plugin_registry = plugin_registry
@@ -117,6 +122,7 @@ module Rigor
       # whose constants all resolve never pay the entry-file scan.
       @missing_rbs_gems = missing_rbs_gems.freeze
       @missing_rbs_bundle_path = missing_rbs_bundle_path
+      @rbs_collection_root = rbs_collection_root
       @missing_rbs_gem_constants_holder = HktRegistryHolder.new
       @name_scope = build_name_scope
       freeze
@@ -457,7 +463,10 @@ module Rigor
           project_patched_methods: project_patched_methods,
           hkt_registry: Builtins::HktBuiltins.registry,
           missing_rbs_gems: missing_gems,
-          missing_rbs_bundle_path: bundle_root
+          missing_rbs_bundle_path: bundle_root,
+          rbs_collection_root: RbsCollectionDiscovery.install_root(
+            lockfile_path: rbs_collection_lockfile, project_root: root, auto_detect: rbs_collection_auto_detect
+          )
         )
       end
 

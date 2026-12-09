@@ -60,6 +60,7 @@ module Rigor
         signatures(env).each do |buffer, directives, decls|
           RbsLoader.add_parsed_decls(rebuilt, buffer, directives, replaced.fetch(buffer.name.to_s, decls))
         end
+        # Defensive, mirroring RBS::Environment#unload: Rigor adds no RBS::Source::Ruby, so no spec reaches this line.
         env.each_ruby_source { |source| rebuilt.add_source(source) } if env.respond_to?(:each_ruby_source)
         [rebuilt, rebuilt.resolve_type_names]
       rescue ::RBS::BaseError, KeyError

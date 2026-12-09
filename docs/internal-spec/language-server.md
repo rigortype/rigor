@@ -1035,9 +1035,11 @@ than a missing one, and a missing one is counted.
   `world.unsaved`.
 - A location MUST be converted with a line index over the bytes its row came from.
 - **The typing deadline.** A request types no file but the cursor's once 2 s have passed since it started
-  (`ReferencesProvider::TYPING_DEADLINE`); the cursor's file is always typed, and the others in path order. A call
-  row of a file left untyped is `world.incomplete`. Every other row of such a file is decided as usual. The answer
-  then depends on the machine's speed, and the message says the deadline cut it short.
+  (`ReferencesProvider::TYPING_DEADLINE`); the cursor's file is always typed, and the others in path order. The
+  time the request spends resolving its fold view is not counted: a cold or reset world builds its environment
+  there, and the first request after it MUST NOT lose its budget to that build (#3723). A call row of a file left
+  untyped is `world.incomplete`. Every other row of such a file is decided as usual. The answer then depends on the
+  machine's speed, and the message says the deadline cut it short.
 
 ### The ledger's tier 2
 

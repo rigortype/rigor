@@ -467,7 +467,8 @@ The server's output log lists each one with its reason, as
 `lib/use.rb:2:17 call site.untyped-receiver`. A file you have edited
 but not saved, other than the one you asked from, is read as it is on
 disk, so its calls are left out with the reason `world.unsaved`. A
-request stops typing other files about two seconds after it starts (the
+request stops typing other files about two seconds after it starts, not
+counting the one-time load of the project's signatures (the
 file you asked from is always typed); a name spelled in very many files (`to_s`, `call`) leaves the
 calls in the files it did not reach out, with the reason
 `world.incomplete`, and the message says so. Where Rigor gives no

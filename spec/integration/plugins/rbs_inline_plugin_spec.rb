@@ -1220,6 +1220,30 @@ RSpec.describe "plugins/rigor-rbs-inline" do
         .not_to include("rbs.contradicting-signature", "source-rbs-annotation-not-honoured")
     end
 
+    # Review of #3861 (#3827): `rbs-inline --output` copies the file's `use` lines, wildcards included, into the
+    # `.rbs` it writes, so the committed output and the annotations compare as written and stay quiet.
+    it "stays quiet for committed rbs-inline output that carries the file's wildcard `use`" do
+      result = run_plugin(
+        source: <<~RUBY,
+          # rbs_inline: enabled
+          # @rbs use Ledger::*
+          class Book
+            # @rbs @entry: Entry
+
+            #: () -> Entry
+            def first = Ledger::Entry.new
+          end
+        RUBY
+        files: {
+          "sig/ledger.rbs" => "module Ledger\n  class Entry\n  end\nend\n",
+          "sig/generated/book.rbs" => "use Ledger::*\n\nclass Book\n  @entry: Entry\n\n  def first: () -> Entry\nend\n"
+        },
+        signature_paths: ["sig"]
+      )
+      expect(result.diagnostics.map(&:qualified_rule))
+        .not_to include("rbs.contradicting-signature", "source-rbs-annotation-not-honoured")
+    end
+
     # The rest of the file is unaffected — the same promise WD12's `module-self` row makes.
     it "keeps an inline member that sig/ does not declare" do
       result = run_plugin(

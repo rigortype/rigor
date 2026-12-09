@@ -1303,7 +1303,7 @@ module Rigor
         end
 
         # `[owners, shadowable]`. `owners` is `{[class_name, method_name, kind] => [signature_path, member,
-        # visibility]}` for every method-shaped or instance-variable member the project's own
+        # visibility, imports]}` for every method-shaped or instance-variable member the project's own
         # `signature_paths:` files declare and the inline sources also name; the first file in sorted order
         # owns a key two `.rbs` files declare (that pair fails the definition build anyway). `shadowable` is
         # every `::` segment of every class / module name the inline sources and the signature files declare
@@ -1326,17 +1326,17 @@ module Rigor
             merge_declared_segments(content, shadowable)
             next if names.none? { |name| content.include?(name) }
 
-            index_signature_members(index, file, parse_signature_source(file, content))
+            index_signature_members(index, file, MemberConsistency.parse_source(file, content))
           end
           [owners, shadowable]
         end
 
-        def index_signature_members(index, file, decls)
-          return if decls.nil?
+        def index_signature_members(index, file, parsed)
+          return if parsed.nil?
 
-          each_declared_member(decls) do |class_name, member, visibility, nesting|
+          each_declared_member(parsed[0]) do |class_name, member, visibility, nesting|
             member_keys(member, nesting).each do |method_name, kind|
-              index[[class_name, method_name, kind]] ||= [file, member, visibility].freeze
+              index[[class_name, method_name, kind]] ||= [file, member, visibility, parsed[1]].freeze
             end
           end
         end
@@ -1348,21 +1348,21 @@ module Rigor
         REFINEMENT_DIRECTIVE_MARKS = ["rigor:v1:return:", "rigor:v1:param:"].freeze
         private_constant :REFINEMENT_DIRECTIVE_MARKS
 
-        # `[[virtual_name, class_name, member], ...]` for the inline members {MemberConsistency.resolve}
-        # reads: every member when a `.rbs` file may overlap them (`all:`), otherwise only the members of a
-        # source that carries a `rigor:v1:return:` / `rigor:v1:param:` refinement, which is checked against
-        # its own declared type. Entries {.add_virtual_rbs} would skip are skipped here too.
+        # `[[virtual_name, class_name, member, visibility, nesting, imports], ...]` for the inline members
+        # {MemberConsistency.resolve} reads: every member when a `.rbs` file may overlap them (`all:`), otherwise
+        # only the members of a source that carries a `rigor:v1:return:` / `rigor:v1:param:` refinement, which
+        # is checked against its own declared type. Entries {.add_virtual_rbs} would skip are skipped here too.
         def inline_member_entries(virtual_rbs, all:)
           virtual_rbs.each_with_object([]) do |(name, content), entries|
             content = content.to_s
             next if content.empty? || invalid_encoding?(content)
             next unless all || REFINEMENT_DIRECTIVE_MARKS.any? { |mark| content.include?(mark) }
 
-            decls = parse_signature_source(name, content)
+            decls, imports = MemberConsistency.parse_source(name, content)
             next if decls.nil?
 
             each_declared_member(decls) do |class_name, member, visibility, nesting|
-              entries << [name.to_s, class_name, member, visibility, nesting]
+              entries << [name.to_s, class_name, member, visibility, nesting, imports]
             end
           end
         end

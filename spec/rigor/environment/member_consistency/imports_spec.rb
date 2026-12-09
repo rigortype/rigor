@@ -1,0 +1,192 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "tmpdir"
+require "fileutils"
+require "rigor/environment/member_consistency/imports"
+
+# Issue #3827 — member consistency compares a `sig/` member and an inline one as each file's `use` directives read
+# it: `Entry` under `use Ledger::Entry` is `::Ledger::Entry`, and the same spelling without the import is not.
+RSpec.describe Rigor::Environment::MemberConsistency::Imports do
+  def parse(source)
+    _buffer, directives, decls = RBS::Parser.parse_signature(RBS::Buffer.new(name: "a.rbs", content: source))
+    [described_class.of(directives), decls.first.members.first]
+  end
+
+  def read(source)
+    imports, member = parse(source)
+    described_class.member(imports, member)
+  end
+
+  describe ".member" do
+    it "writes a name a single clause imports absolutely, in a method's types and its bounds" do
+      member = read("use Ledger::Entry, Ledger::Line as L\nclass A\n  def x: [T < Entry] (L) -> Entry?\nend\n")
+
+      expect(member.overloads.map { |overload| overload.method_type.to_s })
+        .to eq(["[T < ::Ledger::Entry] (::Ledger::Line) -> ::Ledger::Entry?"])
+    end
+
+    it "writes a qualified name through its imported head, and leaves an unimported one as written" do
+      member = read("use Ledger::Entry\nclass A\n  def x: (Entry::Kind, Other) -> ::Entry\nend\n")
+
+      expect(member.overloads.first.method_type.to_s).to eq("(::Ledger::Entry::Kind, Other) -> ::Entry")
+    end
+
+    it "reads an attribute's and an instance variable's type through the imports" do
+      imports, = parse("use Ledger::Entry\nclass A\nend\n")
+      _, attribute = parse("class A\n  attr_reader e: Entry\nend\n")
+      _, variable = parse("class A\n  @e: Entry\nend\n")
+
+      expect(described_class.member(imports, attribute).type.to_s).to eq("::Ledger::Entry")
+      expect(described_class.member(imports, variable).type.to_s).to eq("::Ledger::Entry")
+    end
+
+    it "writes the class names of a `rigor:v1:` payload absolutely, and leaves other annotations alone" do
+      member = read(<<~RBS)
+        use Ledger::Entry
+        class A
+          %a{rigor:v1:return: Entry} %a{note Entry}
+          def x: () -> untyped
+        end
+      RBS
+
+      expect(member.annotations.map(&:string)).to eq(["rigor:v1:return: ::Ledger::Entry", "note Entry"])
+    end
+
+    it "returns the member itself for a source without a `use`" do
+      imports, member = parse("class A\n  def x: () -> Entry\nend\n")
+
+      expect(imports).to be_nil
+      expect(described_class.member(imports, member)).to equal(member)
+    end
+
+    it "is uncertain of any relative name in a source with a wildcard, a single clause's included" do
+      expect(read("use Ledger::*\nclass A\n  def x: () -> Entry\nend\n")).to be_nil
+      expect(read("use Ledger::Entry, Other::*\nclass A\n  def x: () -> Entry\nend\n")).to be_nil
+      expect(read("use Ledger::*\nclass A\n  %a{rigor:v1:return: Entry}\n  def x: () -> ::Entry\nend\n")).to be_nil
+    end
+
+    it "reads an absolute name under a wildcard as written" do
+      expect(read("use Ledger::*\nclass A\n  def x: () -> ::Entry\nend\n").overloads.first.method_type.to_s)
+        .to eq("() -> ::Entry")
+    end
+
+    it "is uncertain of a payload that quotes a literal beside a class name" do
+      expect(read("use Ledger::Entry\nclass A\n  %a{rigor:v1:return: \"x\" | Entry}\n  def x: () -> untyped\nend\n"))
+        .to be_nil
+    end
+  end
+
+  describe "in the consistency rule" do
+    let(:tmpdir) { Dir.mktmpdir("rigor-member-consistency-imports-spec-") }
+    let(:virtual_name) { "virtual:rbs-inline:/app/lib/book.rb" }
+
+    after { FileUtils.rm_rf(tmpdir) }
+
+    def resolution(signature, inline, proof: false)
+      File.write(File.join(tmpdir, "book.rbs"), signature)
+      files = Rigor::Environment::RbsLoader.project_sig_files([tmpdir])
+      virtual = [[virtual_name, inline]]
+      checker = nil
+      if proof
+        loader = Rigor::Environment::RbsLoader.new(signature_paths: [tmpdir], virtual_rbs: virtual)
+        allow(loader).to receive(:warn)
+        checker = Rigor::Environment::MemberConsistency::RbsProof.new(loader)
+      end
+      Rigor::Environment::RbsLoader.member_consistency_for(files, virtual, proof: checker)
+    end
+
+    def outcome(signature, inline, proof: false)
+      resolution(signature, inline, proof: proof).records.map { |record| [record.outcome, record.detail] }
+    end
+
+    # The issue's reproduction: the two spell `Entry`, and name `::Entry` and `::Ledger::Entry`.
+    it "does not judge one spelling under two different imports the same class" do
+      expect(outcome("class Book\n  def first: () -> Entry\nend\n",
+                     "use Ledger::Entry\n\nclass Book\n  def first: () -> Entry\nend\n"))
+        .to eq([[:undecided, "Rigor cannot rank or separate the two return types"]])
+    end
+
+    it "reads a `sig/` file's own imports, so the same class under both is equal" do
+      expect(outcome("use Ledger::Entry\n\nclass Book\n  def first: () -> Entry\nend\n",
+                     "class Book\n  def first: () -> ::Ledger::Entry\nend\n")).to eq([[:equal, nil]])
+      expect(outcome("use Ledger::Entry\n\nclass Book\n  def first: () -> Entry\nend\n",
+                     "class Book\n  def first: () -> Entry\nend\n"))
+        .to eq([[:undecided, "Rigor cannot rank or separate the two return types"]])
+    end
+
+    it "binds the inline member that is more precise once its import is read" do
+      result = resolution("class Book\n  def first: () -> ::Ledger::Entry?\nend\n",
+                          "use Ledger::Entry\n\nclass Book\n  def first: () -> Entry\nend\n")
+
+      expect(result.records.map(&:outcome)).to eq([:inline])
+      expect(result.signature_standdowns.values.map(&:to_a)).to eq([[["Book", :first, :instance]]])
+      expect(result.inline_standdowns).to be_empty
+    end
+
+    it "keeps `sig/` where the inline member read as spelled looked more precise" do
+      result = resolution("class Book\n  def first: () -> Entry?\nend\n",
+                          "use Ledger::Entry\n\nclass Book\n  def first: () -> Entry\nend\n")
+
+      expect(result.records.map(&:outcome)).to eq([:undecided])
+      expect(result.inline_standdowns.to_a).to eq([["Book", :first, :instance]])
+      expect(result.signature_standdowns).to be_empty
+    end
+
+    it "reads an inline payload through the import before weighing it against `sig/`'s" do
+      result = resolution(
+        "class Book\n  %a{rigor:v1:assert: x is ::Ledger::Entry}\n  def first: (untyped x) -> untyped\nend\n",
+        "use Ledger::Entry\n\nclass Book\n  %a{rigor:v1:assert: x is Entry}\n  " \
+        "def first: (::Integer x) -> untyped\nend\n"
+      )
+
+      expect(result.records.map(&:outcome)).to eq([:inline])
+    end
+
+    it "leaves a member undecided when a wildcard may import one of its names" do
+      expect(outcome("class Book\n  def first: () -> Entry\nend\n",
+                     "use Ledger::*\n\nclass Book\n  def first: () -> Entry\nend\n"))
+        .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
+      expect(outcome("use Ledger::*\n\nclass Book\n  def first: () -> Entry\nend\n",
+                     "class Book\n  def first: () -> Entry\nend\n"))
+        .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
+    end
+
+    # Review of #3861: `rbs-inline --output` copies a file's `use` lines, wildcards included, into the `.rbs` it writes.
+    it "compares the two as written when both sources carry the same clauses, a wildcard's included" do
+      inline = "use Ledger::*\n\nclass Book\n  @entry: Entry\n  def first: () -> Entry\nend\n"
+
+      expect(outcome(inline, inline)).to eq([[:equal, nil], [:equal, nil]])
+      expect(outcome("use Ledger::*, Other::Line\n\nclass Book\n  def first: () -> Entry\nend\n",
+                     "use Other::Line, Ledger::*\n\nclass Book\n  def first: () -> Entry\nend\n"))
+        .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
+    end
+
+    # Known limit (review of #3861): `sig/`'s `Entry` reaches `Ledger::Entry` through its nesting, which would take the
+    # environment to see, so the pair the base read as equal by spelling is undecided.
+    it "known limit: leaves undecided a name one side imports and the other reaches through its nesting" do
+      expect(outcome("module Ledger\n  class Book\n    def first: () -> Entry\n  end\nend\n",
+                     "use Ledger::Entry\n\nmodule Ledger\n  class Book\n    def first: () -> Entry\n  end\nend\n"))
+        .to eq([[:undecided, "Rigor cannot rank or separate the two return types"]])
+    end
+
+    it "checks a refinement against its own declared type as the imports read it, on either side" do
+      inline_only = resolution("class Other\nend\n",
+                               "use String as Text\n\nclass Book\n  %a{rigor:v1:return: positive-int}\n  " \
+                               "def label: () -> Text\nend\n", proof: true)
+      in_signature = resolution("use String as Text\n\nclass Book\n  %a{rigor:v1:return: positive-int}\n  " \
+                                "def label: () -> Text\nend\n",
+                                "class Book\n  def label: () -> ::String\nend\n", proof: true)
+
+      expect(inline_only.records.map { |record| [record.outcome, record.signature_path.nil?] })
+        .to eq([[:refinement, true]])
+      expect(in_signature.records.map(&:outcome)).to include(:refinement)
+    end
+
+    it "proves a contradiction from a core class an import names exactly" do
+      expect(outcome("class Book\n  def count: () -> ::String\nend\n",
+                     "use Integer as Count\n\nclass Book\n  def count: () -> Count\nend\n", proof: true))
+        .to eq([[:contradiction, "return type is `::String` in `sig/` and `::Integer` inline, and no value is both"]])
+    end
+  end
+end

@@ -267,6 +267,11 @@ lib/rigor/inference/module_function_state.rb:
     Rigor::Inference::ModuleFunctionState#prescan_deferred: grandfathered
     Rigor::Inference::ModuleFunctionState#visibility_call_defs: 'names the `def` nodes a receiverless visibility call takes as arguments (`private def x`, #2254), which run whenever the call''s statement does, so sig-gen ranks them certain; it lives in ModuleFunctionState, the home this census routes module_function readings to, and derives no owner or side'
     Rigor::Inference::ModuleFunctionState#visibility_reset?: names the bare `public`, `private` and `protected` calls that end the module_function mode (#1968), which the singleton, deferred and sig-gen readings read through `prescan_deferred`; it lives in ModuleFunctionState, the home this census routes module_function readings to
+lib/rigor/inference/operand_chain_effects.rb:
+  computes: the scope past an operand without the method-chain fact of each attribute the operand writes
+  producers:
+    Rigor::Inference::OperandChainEffects: 'issue #3799, the method-chain facts an attribute write in an operand ends; its walk stops at a block, a lambda, a def and a class or module body by node class and derives no declaration context'
+    Rigor::Inference::OperandChainEffects#collect: 'issue #3799, collects in evaluation order each attribute an operand writes through a stable root that holds a method-chain fact; it stops at a block, a lambda, a def and a class or module body by node class and derives no declaration context'
 lib/rigor/inference/operand_effects.rb:
   computes: whether an operand holds a write or a jump the scope after it must see
   producers:

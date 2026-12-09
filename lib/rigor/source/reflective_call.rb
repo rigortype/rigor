@@ -101,6 +101,16 @@ module Rigor
         end
       end
 
+      # The name the first argument of a `send`-family call spells as a literal Symbol or String (`o.send(:r=, v)`
+      # is `:r=`), or nil for any other node. Unlike {.called_name} it does not follow a sender that literal names
+      # in turn (`o.send(:send, :r=, v)` is `:send`): the caller weighs the value the named method receives, which
+      # is the call's own second argument only here.
+      def sent_literal_name(node)
+        return nil unless node.is_a?(Prism::CallNode) && SENDERS.include?(node.name)
+
+        literal_name(node.arguments&.arguments&.first)
+      end
+
       # The tree's own argument nodes the target receives, or nil when `argument_offset` is not an Integer.
       def argument_nodes(inv)
         offset = inv.argument_offset

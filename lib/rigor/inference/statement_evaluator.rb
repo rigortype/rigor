@@ -57,7 +57,7 @@ require_relative "for_yield_slots"
 require_relative "mutation_widening"
 require_relative "out_buffer_mutation"
 require_relative "narrowing"
-require_relative "operand_effects"
+require_relative "operand_chain_effects"
 require_relative "popped_element"
 require_relative "operand_walk"
 require_relative "optimistic_origin"
@@ -4565,7 +4565,7 @@ module Rigor
       def eval_with_edges(node, entry)
         unless and_or_right_effects?(node)
           type, post = sub_eval(node, entry)
-          return [type, post, *Narrowing.predicate_scopes(node, post)]
+          return [type, post, *OperandChainEffects.edges(node, Narrowing.predicate_scopes(node, post))]
         end
 
         @on_enter&.call(node, entry)
@@ -4607,13 +4607,15 @@ module Rigor
       # scope and costs one scan. Issue #1256 — an element after one that wrote is typed from the scope the elements
       # before it left ({OperandWalk}), so `[n += 1, n += 1]` is `[1, 2]`.
       def eval_value_container(node)
-        unless OperandEffects.any?(node)
-          return [scope.type_of(node, tracer: tracer), forget_rebound_specials(scope, node)]
-        end
+        return pure_value(node) unless OperandEffects.any?(node)
 
         walk = OperandWalk.new(walk_recorder)
         after = thread_operand_children(node, scope, walk, scope)
         [OperandWalk.type_of(scope, node, tracer, walk.types(tracer)), forget_rebound_specials(after, node)]
+      end
+
+      def pure_value(node)
+        [scope.type_of(node, tracer: tracer), forget_rebound_specials(OperandChainEffects.after(node, scope), node)]
       end
 
       # Issue #1360 — a backtick or `%x` command runs its interpolations, then the subprocess, which leaves `$?` a
@@ -4639,9 +4641,7 @@ module Rigor
       # and `$@` restored to what it found. `$?` is unbound past a modifier whose arm may fall through: `expr` may have
       # raised while a subprocess waited, which leaves it nil. The threaded path gets that from the join with the arm.
       def eval_rescue_modifier(node)
-        unless OperandEffects.any?(node)
-          return [scope.type_of(node, tracer: tracer), forget_rebound_specials(scope, node)]
-        end
+        return pure_value(node) unless OperandEffects.any?(node)
 
         type, after = restoring_error_info { thread_rescue_modifier(node) }
         [type, forget_rebound_specials(after, node)]
@@ -4803,7 +4803,7 @@ module Rigor
       # after, with those later operands' values in hand, so no operand is typed twice.
       def eval_call(node)
         walk = OperandWalk.new(walk_recorder)
-        invoked = call_operand_scope(node, walk, scope)
+        invoked = OperandChainEffects.rewritten(node, scope, call_operand_scope(node, walk, scope))
         invoked = forget_operand_specials(node, invoked)
         operand_types = walk.types(tracer)
         # The `each_with_object` memo widening (ADR-56 slice C, B3) is part of the call's type, applied by
@@ -4889,7 +4889,7 @@ module Rigor
         unless OperandEffects.any?(node)
           # A taken position with no value of its own leaves its children to be taken: nothing types it whole.
           thread_operand_children(node, entry, walk, typed_from) if taken && slot.nil?
-          return entry
+          return OperandChainEffects.after(node, entry)
         end
 
         operand = evaluator_at(entry, on_enter: nil, in_operand: true, operand_recorder: walk.recorder)
@@ -4911,7 +4911,7 @@ module Rigor
       def thread_operand_children(node, entry, walk, typed_from)
         threaded = entry
         node.rigor_each_child { |child| threaded = thread_operand(child, threaded, walk, typed_from) }
-        threaded
+        OperandChainEffects.rewritten(node, entry, threaded)
       end
 
       # The recorder an {OperandWalk} rooted here records later operands with: the per-node scope index's, whether

@@ -33,6 +33,7 @@ module Rigor
         Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode
       ].freeze
       NO_WRITES = {}.freeze
+      NO_NAMES = [].freeze
       # ADR-129 WD1 — a run-scoped Memo keyed by the frame body node; the last write end per local is a pure function
       # of the body.
       LAST_WRITES = TypingState.memo(
@@ -40,7 +41,7 @@ module Rigor
         run_scoped: true, audit: "deferred capture last writes",
         reason: "keyed by the frame body node; each local's last write end offset is a pure function of the body"
       )
-      private_constant :WRITE_NODES, :FRAME_NODES, :NO_WRITES, :LAST_WRITES
+      private_constant :WRITE_NODES, :FRAME_NODES, :NO_WRITES, :NO_NAMES, :LAST_WRITES
 
       module_function
 
@@ -50,21 +51,26 @@ module Rigor
         return scope unless closure.is_a?(Prism::LambdaNode) ||
                             (closure.is_a?(Prism::BlockNode) && call_node.is_a?(Prism::CallNode))
 
-        body = scope.match_frame&.body
-        return scope if body.nil?
-
-        last_writes = memoised_last_writes(body)
-        return scope if last_writes.empty?
-
-        closure_end = closure.location.end_offset
-        later = last_writes.filter_map { |name, offset| name if offset >= closure_end && !scope.local(name).nil? }
-        return scope if later.empty?
-
-        read = read_names(closure, Set.new)
-        later.select! { |name| read.include?(name) }
+        later = later_read_names(scope, closure)
         return scope if later.empty? || !deferred?(closure, call_node, scope)
 
         later.reduce(scope) { |acc, name| acc.with_local(name, Type::Combinator.untyped) }
+      end
+
+      # The locals `scope` binds that `closure` reads and its frame body writes in a write ending at or after it.
+      def later_read_names(scope, closure)
+        body = scope.match_frame&.body
+        return NO_NAMES if body.nil?
+
+        last_writes = memoised_last_writes(body)
+        return NO_NAMES if last_writes.empty?
+
+        closure_end = closure.location.end_offset
+        later = last_writes.filter_map { |name, offset| name if offset >= closure_end && !scope.local(name).nil? }
+        return NO_NAMES if later.empty?
+
+        read = read_names(closure, Set.new)
+        later.select { |name| read.include?(name) }
       end
 
       # True for a lambda literal and for the block of a call that may keep it to run later: one

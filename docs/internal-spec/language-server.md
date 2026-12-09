@@ -1035,9 +1035,17 @@ than a missing one, and a missing one is counted.
   `world.unsaved`.
 - A location MUST be converted with a line index over the bytes its row came from.
 - **The typing deadline.** A request types no file but the cursor's once 2 s have passed since it started
-  (`ReferencesProvider::TYPING_DEADLINE`); the cursor's file is always typed, and the others in path order. A call
-  row of a file left untyped is `world.incomplete`. Every other row of such a file is decided as usual. The answer
-  then depends on the machine's speed, and the message says the deadline cut it short.
+  (`ReferencesProvider::TYPING_DEADLINE`); the cursor's file is always typed, and the others in path order. The
+  one-time costs of a cold or reset world are not counted, so its first request MUST NOT lose its budget to them
+  (#3723):
+  - the build of the request's context, measured: its fold view, where a cold world builds its RBS environment
+    and walks every project file for discovery, and the mixin scan of every Ruby file, which a cold memo runs once;
+  - the RBS definitions (with their ancestors) that typing builds for the first time, measured per loader by
+    `Environment::DefinitionBuildClock` around `RbsLoader`'s cache-miss builders.
+
+  A warm request builds its context in hundredths of a second and builds no definition, so its deadline stays
+  real. A call row of a file left untyped is `world.incomplete`. Every other row of such a file is decided as usual.
+  The answer then depends on the machine's speed, and the message says the deadline cut it short.
 
 ### The ledger's tier 2
 

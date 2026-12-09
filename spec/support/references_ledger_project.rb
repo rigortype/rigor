@@ -15,7 +15,7 @@ class ReferencesLedgerProject
   def self.at(dir, **) = new(nil, dir: dir, **)
 
   # Files come as a Hash or as String-keyed keywords (`new("a.rb" => source)`); the Symbol-keyed ones are the
-  # context's `unsaved` (paths), `typing_deadline`, `typing_started_at` and `cursor_rel`.
+  # context's `unsaved` (paths), `typing_deadline`, `typing_started_at`, `cursor_rel` and `untimed`.
   def initialize(files = nil, dir: nil, fold: nil, tables: {}, environment: nil, **named)
     @dir = dir || File.realpath(Dir.mktmpdir("rigor-references-ledger-"))
     @owned = dir.nil?
@@ -30,7 +30,7 @@ class ReferencesLedgerProject
     @fold_rels = fold || @ruby.map(&:first).select { |rel| rel.end_with?(".rb") }
     build_fold(tables, environment)
     @unsaved = settings.fetch(:unsaved, []).to_set
-    @typing = settings.slice(:typing_deadline, :typing_started_at, :cursor_rel)
+    @typing = settings.slice(:typing_deadline, :typing_started_at, :cursor_rel, :untimed)
   end
 
   def path(name) = File.join(dir, name)

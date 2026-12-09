@@ -34,7 +34,9 @@ module Rigor
 
       # Seconds from the request's start past which it types no file but the cursor's: the files left untyped keep their
       # call rows out as `world.incomplete`, so a name every file spells (`to_s`) answers in seconds rather than
-      # minutes.
+      # minutes. Building the request's context (its fold view, where a cold or reset world builds its RBS environment
+      # and walks the project's files, and its mixin scan) is not counted, and neither is building an RBS definition
+      # the loader had not built before (#3723).
       TYPING_DEADLINE = 2.0
 
       # @param log — receives one line per `null` answer, as the definition provider's does.
@@ -156,7 +158,7 @@ module Rigor
           @uri = uri
           @root = real(provider.project_context.configuration.exclude_base)
           @rel = relative(@path)
-          @started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          @started = clock
         end
 
         def scanner
@@ -174,12 +176,23 @@ module Rigor
           end
         end
 
+        # Issue #3723 — the typing clock skips what the context's parts take to build: the fold view, where a cold or
+        # reset world builds its RBS environment and walks every project file once, and the mixin scan of every Ruby
+        # file, which a cold memo runs once. A warm request builds them in hundredths of a second. The definition
+        # builds the clock skips after that are counted from here, so none is subtracted twice.
         def context
-          @context ||= References::Ledger::Context.new(
-            scope: view.scope, sites: sites, fold_path: ->(rel) { fold_paths[rel] }, bytes_of: method(:bytes_of),
-            ruby_version: ruby_version, mixins: mixins, unsaved: unsaved, typing_deadline: TYPING_DEADLINE,
-            typing_started_at: @started, cursor_rel: @rel
-          )
+          @context ||= begin
+            began = clock
+            parts = { scope: view.scope, sites: sites, mixins: mixins, unsaved: unsaved }
+            @started += clock - began
+            loader = parts[:scope].environment.rbs_loader
+            builds_before = loader&.definition_build_seconds || 0.0
+            untimed = -> { (loader&.definition_build_seconds || 0.0) - builds_before }
+            timing = { typing_deadline: TYPING_DEADLINE, typing_started_at: @started, untimed: untimed }
+            References::Ledger::Context.new(**parts, **timing, fold_path: ->(rel) { fold_paths[rel] },
+                                                               bytes_of: method(:bytes_of), ruby_version: ruby_version,
+                                                               cursor_rel: @rel)
+          end
         end
 
         def location(row)
@@ -218,6 +231,8 @@ module Rigor
         def ruby_version = @provider.project_context.configuration.target_ruby
 
         def view = (@view ||= @provider.project_context.fold_view_for(path: @path, bytes: @entry.bytes))
+
+        def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
         def sites = (@sites ||= Reflection::DefinitionSites.for_fold(view.fold, source: method(:fold_bytes)))
 

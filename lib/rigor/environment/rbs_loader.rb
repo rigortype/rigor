@@ -19,6 +19,7 @@ require_relative "deferred_signature_plan"
 require_relative "vendored_signature_plan"
 require_relative "ruby_library_roots"
 require_relative "core_root"
+require_relative "definition_build_clock"
 require_relative "unreadable_signature"
 require_relative "../rooted_glob"
 require_relative "../typing_state"
@@ -43,6 +44,7 @@ module Rigor
     # rubocop:disable-next Metrics/ClassLength
     class RbsLoader
       include ReceiverSurface
+      prepend DefinitionBuildClock
 
       # ADR-129 G4 — keyed on the class name, answered from the loader's RBS environment (or, for `class_known?`, the
       # known-name set cached for it), fixed for the loader's lifetime. `@state` is not declared: beside its lazy

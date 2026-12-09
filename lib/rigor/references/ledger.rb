@@ -49,9 +49,11 @@ module Rigor
       #   past which the ledger types no file but `cursor_rel` (the cursor's file, always typed), or nil for no limit.
       #   A call row of a file left untyped is `world.incomplete` (WD4: a budget stopped). Files are typed in the
       #   order rows are decided, by path.
+      # - `untimed` — `untimed.call` answers the seconds since `typing_started_at` that the deadline does not count
+      #   (one-time builds), or nil when every second counts.
       Context = Data.define(:scope, :sites, :fold_path, :bytes_of, :ruby_version, :mixins, :unsaved,
-                            :typing_deadline, :typing_started_at, :cursor_rel) do
-        def initialize(typing_deadline: nil, typing_started_at: nil, cursor_rel: nil, **) = super
+                            :typing_deadline, :typing_started_at, :cursor_rel, :untimed) do
+        def initialize(typing_deadline: nil, typing_started_at: nil, cursor_rel: nil, untimed: nil, **) = super
       end
 
       # The ledger of one name: every row with its verdict, the family, and the facts the surface reports.
@@ -118,7 +120,7 @@ module Rigor
         return entry[2] if entry[2]
 
         deadline = @context.typing_deadline
-        return nil if deadline && rel != @context.cursor_rel && clock - @typing_started >= deadline
+        return nil if deadline && rel != @context.cursor_rel && typing_elapsed >= deadline
 
         entry[2] = Inference::ScopeIndexer.index(entry[0], default_scope: @context.scope)
       end
@@ -144,6 +146,8 @@ module Rigor
       private
 
       def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+      def typing_elapsed = clock - @typing_started - (@context.untimed&.call || 0.0)
 
       def prepare(seeds, keys)
         @ancestry ||= ReverseAncestry.new(@context.scope, @context.mixins)

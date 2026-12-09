@@ -18,8 +18,8 @@ module Rigor
           Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode, Prism::StringNode,
           Prism::SymbolNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode
         ].freeze
-        # The value of a slot past the end of the list: Ruby stores `nil`.
-        NIL_SLOT = Prism.parse("nil").value.statements.body.first
+        # The value of a slot past the end of the list, where Ruby stores `nil`.
+        NIL_SLOT = :nil
         private_constant :LITERAL_NODES, :NIL_SLOT
 
         module_function
@@ -71,6 +71,8 @@ module Rigor
         private_class_method :literal_values
 
         def value_type(value, key, scope)
+          return Type::Combinator.constant_of(nil) if value == NIL_SLOT
+
           scope.type_of(value) if value && !reads?(value, key)
         end
         private_class_method :value_type

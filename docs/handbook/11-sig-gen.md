@@ -631,7 +631,14 @@ widened, nested or not, is not proposed at all and the
 only the inline reader synthesizes for a `def` you did not
 annotate keeps the literal, as does a method no `.rbs`
 declares — the literal is still the strictest thing the body
-proves, and that is what gets written.
+proves, and that is what gets written. The exception is a
+method a subclass, or a class including its module,
+defines again (rgl's `Graph#directed?` returns `false` and
+`DirectedAdjacencyGraph` overrides it with `true`): the
+literal is only the default, Rigor does not fold a call to
+it, and a declaration spelling it would. Its literal is
+widened the same way, with or without a declaration;
+`-> nil` has nothing wider and is written as it is.
 
 A comment rather than a `%a{…}` annotation, for three
 reasons: it stays out of the `rigor:v1:` directive namespace

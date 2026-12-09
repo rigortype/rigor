@@ -522,6 +522,17 @@ module Rigor
         Reflection.resolve_constant_type(name, scope: scope, rooted: rooted, caller_derived: caller_derived)
       end
 
+      # The predicate {#degrade_if_overridable} acts on: `result` is value-pinned and a project class or module
+      # related to `owner` redefines the method. Not a re-entry point — it reads the scope's discovery tables and
+      # nothing of a `type_of` walk — so any holder of a typer may ask it; sig-gen does (#3777), to keep a `sig/`
+      # line from spelling the literal this gate declines to fold.
+      def overridden_value_return?(result, owner, method_name, kind)
+        return false if owner.nil?
+        return false unless fully_value_pinned?(result)
+
+        overridden_in_project?(owner.to_s, method_name, kind)
+      end
+
       # @api private — the scope this typer reads. Public only so a rung module of the call ladder can read it from
       # the typer it is given ({CallLadder::PORT}, with the methods made public at the end of this class).
       attr_reader :scope
@@ -2116,11 +2127,7 @@ module Rigor
       # left untouched — this keeps the override-relation walk off the hot path for the overwhelming
       # majority of self-calls (whose return is not a bare constant).
       def degrade_if_overridable(result, owner, method_name, kind)
-        return result if owner.nil?
-        return result unless fully_value_pinned?(result)
-        return result unless overridden_in_project?(owner.to_s, method_name, kind)
-
-        dynamic_top
+        overridden_value_return?(result, owner, method_name, kind) ? dynamic_top : result
       end
 
       OVERRIDE_GATE_CACHE = TypingState.memo(

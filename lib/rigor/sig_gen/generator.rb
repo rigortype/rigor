@@ -1640,6 +1640,7 @@ module Rigor
         inferred = infer_return_type(def_node, scope_index)
         return skipped(path, def_node, class_name, kind, :untyped_return) if inferred.nil? || dynamic_top?(inferred)
 
+        inferred = widen_if_overridden(inferred, def_node, class_name, kind, scope_index)
         environment = scope_index[def_node]&.environment
         method_def = lookup_existing_method(class_name, def_node.name, kind, environment, scope_index[def_node])
 
@@ -1648,6 +1649,22 @@ module Rigor
         else
           compare_against_declared(path, def_node, class_name, kind, inferred, method_def)
         end
+      end
+
+      # #3777 — a value-pinned return (`-> false`, `-> 1`, `-> [1, :a]`) of a method a related project class or module
+      # redefines is only the default the overrides replace. The engine declines to fold it at a self-call
+      # ({Inference::ExpressionTyper#degrade_if_overridable}; its predicate is asked here so the two cannot drift),
+      # and a `sig/` line spelling the literal would restore that fold for every receiver, so each literal is
+      # widened to its class ({#widen_value_literals}: `false` to `bool`, `1` to `Integer`). A literal with no RBS
+      # literal spelling (a `Float`, a `Regexp`) already erases to its class; `nil` has none to widen to and stays.
+      def widen_if_overridden(inferred, def_node, class_name, kind, scope_index)
+        scope = scope_index[def_node]
+        return inferred if scope.nil?
+
+        typer = Inference::ExpressionTyper.new(scope: scope)
+        return inferred unless typer.overridden_value_return?(inferred, class_name, def_node.name, kind)
+
+        widen_value_literals(inferred)
       end
 
       # ADR-112 WD4 — the inline declarations of every analysed file, read once per run. See

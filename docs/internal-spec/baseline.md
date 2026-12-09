@@ -13,6 +13,11 @@ Baseline filtering is the **last suppression layer**, applied after inline
 `# rigor:disable` markers and after severity resolution
 ([diagnostic-policy.md](../type-specification/diagnostic-policy.md#severity-resolution)).
 
+The cross-commit diagnostic differential (`tool/engine_diag_diff.rb`) MUST disable baseline filtering
+in both engine arms with `--no-baseline`, so a corpus baseline cannot hide the rows being compared.
+Its report shows each arm's diagnostic count before the tool's optional rule filter and warns on an
+empty arm; this warning is informational, while the existing row floors determine failure.
+
 ## Bucket key
 
 A baseline row (`Baseline::Bucket`) is keyed by a tuple:

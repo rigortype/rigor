@@ -17,8 +17,8 @@
 # As `tool/engine_alloc_ab.rb`: `git archive` each engine revision into its own directory and the corpus (a revision,
 # default the head's, or `--corpus-dir DIR` in place, for a survey checkout) into another, and run each engine in a
 # FRESH child process (`--measure`) that puts the engine's `lib` first on the load path, changes into the corpus and
-# runs one in-process `rigor check --no-cache --format json`. Afterwards it proves no Rigor file loaded from this
-# checkout instead of the engine. Rows are keyed by [path, line, column, rule, message], the normalisation
+# runs one in-process `rigor check --no-cache --no-baseline --format json`. Afterwards it proves no Rigor file
+# loaded from this checkout instead of the engine. Rows are keyed by [path, line, column, rule, message], the normalisation
 # `rigor check --verify-incremental` compares by.
 #
 # ## Verdict
@@ -93,7 +93,8 @@ module EngineDiagDiff
   end
 
   def run_check(targets, out, err)
-    Rigor::CLI.new(["check", "--no-cache", "--no-stats", "--format", "json", *targets], out: out, err: err).run
+    argv = ["check", "--no-cache", "--no-baseline", "--no-stats", "--format", "json", *targets]
+    Rigor::CLI.new(argv, out: out, err: err).run
   rescue SystemExit => e
     e.status
   end
@@ -209,7 +210,9 @@ module EngineDiagDiff
     problems = problems_for(base, head, verdicts, rule, require_base_rows, floors)
     floored = entries.select { |entry| floors.any? { |path, _| entry["path"].to_s.start_with?(path) } }
     problems << "#{floored.size} adjudication entr(ies) under a floored path, which cannot be adjudicated away" unless floored.empty?
-    { text: render(base, head, changes, verdicts, rule, problems, base_sha: base_sha, ignored: ignored), ok: problems.empty? }
+    { text: render(base, head, changes, verdicts, rule, problems, base_sha: base_sha, ignored: ignored,
+                   reach: { base: base_rows.size, head: head_rows.size }),
+      ok: problems.empty? }
   end
 
   def problems_for(base, head, verdicts, rule, require_base_rows, floors)
@@ -232,10 +235,16 @@ module EngineDiagDiff
     problems
   end
 
-  def render(base, head, changes, verdicts, rule, problems, base_sha:, ignored:)
+  def render(base, head, changes, verdicts, rule, problems, base_sha:, ignored:, reach:)
     lines = ["### Diagnostic differential#{" (`#{rule}`)" if rule}", "",
              "Base #{base.size} row(s), head #{head.size}: #{changes[:removed].size} removed, " \
              "#{changes[:added].size} added.", "Merge base (the `base:` of an adjudication entry): `#{base_sha}`.", ""]
+    lines << "Reach before --rule filtering: base #{reach.fetch(:base)} row(s), head #{reach.fetch(:head)}." << ""
+    reach.each do |side, count|
+      next unless count.zero?
+
+      lines << "**WARNING:** the #{side} yielded no diagnostic rows before --rule filtering; check corpus reach."
+    end
     adjudicated = lambda { |pairs| pairs.map { |row, e| "#{format_row(row)} — #{e['verdict']}: #{e['reason']}" } }
     section(lines, "Removed, adjudicated", adjudicated.call(verdicts[:removed]))
     section(lines, "Removed, NOT adjudicated", verdicts[:unadjudicated_removed].map { |row| format_row(row) })

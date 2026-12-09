@@ -105,6 +105,7 @@ RSpec.describe "the value of an expression that extends its receiver (#3847)", t
       "an include in a Module.new body" =>
         "Dog.new.tap { |x| x.instance_eval { Module.new { include Comparable } } }.quack",
       "a def in a Struct.new body" => "Dog.new.tap { |x| x.instance_eval { Struct.new(:a) { def z = 1 } } }.quack",
+      "a def in a class body" => "Dog.new.tap { |x| x.instance_eval { class Inner3847; def z = 1; end } }.quack",
       "an extend after a reassignment" => "Dog.new.tap { |x| x = Object.new; x.extend(QuackMixin) }.quack",
       "a singleton_class.send that defines nothing" => "Dog.new.tap { |x| x.singleton_class.send(:name) }.quack",
       "a singleton_class.instance_eval that only reads" =>

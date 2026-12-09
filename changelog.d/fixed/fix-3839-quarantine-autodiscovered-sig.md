@@ -1,0 +1,2 @@
+- **[rigor check]** A quarantined signature file under an auto-discovered `sig/` is now reported as `rbs.coverage.quarantined-signature` on every run, warm and `--incremental` runs included. ([#3860](https://github.com/rigortype/rigor/pull/3860))
+  - With no `signature_paths:` in `.rigor.yml`, only the cold run's stderr banner named the file, and later runs served results computed without it while printing nothing. A project that declares `signature_paths:` was already reported on every run.

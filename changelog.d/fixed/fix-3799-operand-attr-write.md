@@ -1,5 +1,6 @@
 - **[inference]** An attribute write that is an argument, a literal element, an interpolation or a receiver now ends the method-chain narrowing of the attribute it writes. ([#3848](https://github.com/rigortype/rigor/pull/3848))
-  - After `return unless o.r.is_a?(String)`, `puts(o.r = 4)` left `o.r` read as `String` (#3799). The same held for `[o.r = 4]`, `"#{o.r = 4}"`, `f(c && (o.r = 4))`, `f(o.r ||= 4)`, `f((o.r, o.s = 4, 5))` and `f(o.send(:r=, 4))`.
+  - After `return unless o.r.is_a?(String)`, `puts(o.r = 4)` left `o.r` read as `String` (#3799). The same held for `[o.r = 4]`, `"#{o.r = 4}"`, `f(c && (o.r = 4))`, `f(o.r &&= 4)`, `f((o.r, o.s = 4, 5))` and `f(o.send(:r=, 4))`.
   - `if o.r.is_a?(String) && (o.r = 2)` no longer reads `o.r` as `String` in its body.
   - A narrowing that already admits the value written stays as it was (`f(o.key = 7)` after `o.key.is_a?(Integer)`).
+  - An `||=` on a narrowing that is never falsey writes nothing and keeps it (`f(o.key ||= "default")` after `o.key.is_a?(Integer)`); when one attribute is written twice in one expression, the last write decides.
   - Only the written attribute is affected in these positions: a narrowing of another attribute of the same receiver stays, and so does every narrowing past a call that is not written as a write, such as `f(o.reset)`.

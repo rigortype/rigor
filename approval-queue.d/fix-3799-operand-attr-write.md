@@ -56,12 +56,24 @@ accessor is plain. An untyped value, or a union with an untyped member, is admit
 other boundary, on a third ruling: master keeps the fact past `f(o.key = params[:k])`, and this PR must not report where
 master was silent. A value the fact does not admit and a target's value drop the fact.
 
+On the round-2 review, two further rulings follow the same rule, that the PR must not report where
+master was silent. An `||=` writes only where the attribute is falsey: on a fact that is never
+falsey it keeps the fact (`f(o.key ||= "default")` after `o.key.is_a?(Integer)` keeps `Integer`,
+which is what Ruby reads), and elsewhere its value is the union of the fact's truthy part and the
+right-hand side, run through the same admission; `&&=` is the mirror image. Two writes of one
+attribute in one operand are weighed in the order Ruby runs them against the fact the scope held
+before it, so the last decides (`f(o.key = 1.5, o.key = 7)` keeps the fact, as Ruby holds `7`); a
+write that may not run cannot restore a fact an earlier write ended.
+
 ## To undo
 
 `OperandChainEffects.after` drops one `(root, attribute)` fact per write; dropping the root's
 whole table there, or threading the operand so that it reaches
 `IndexedNarrowing.invalidate_chain_after_call`, restores the wider rules (the first two heads of PR
-#3848 did the second). Dropping the fact whatever the value is `OperandChainEffects.admits?` answering false. The sibling,
-`mutator`, `unproven_read` and `known_value*` examples of
-`spec/rigor/inference/operand_chain_effects_spec.rb` and the paragraph in
+#3848 did the second). Dropping the fact whatever the value is `OperandChainEffects.admits?`
+answering false. Typing an `||=` / `&&=` as its right-hand side alone is
+`OperandChainEffects.kept_part` answering the value; weighing each write alone is
+`OperandChainEffects.drop` setting `kept` from the write's own admission. The sibling, `mutator`,
+`unproven_read`, `known_value*`, `or_write` and `two_writes*` examples, the `||=` and two-writes
+examples of `spec/rigor/inference/operand_chain_effects_spec.rb` and the paragraph in
 `docs/internal-spec/inference-engine.md` pin the current reading.

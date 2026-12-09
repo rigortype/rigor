@@ -1,0 +1,38 @@
+module Rigor
+  class Environment
+    module InlineRbsDrops
+      module Members
+        type decl = ::RBS::AST::Declarations::Class | ::RBS::AST::Declarations::Module | ::RBS::AST::Declarations::Constant | ::RBS::AST::Declarations::TypeAlias | ::RBS::AST::Declarations::Interface | ::RBS::AST::Declarations::Global | ::RBS::AST::Declarations::ClassAlias
+
+        type member = ::RBS::AST::Members::Include | ::RBS::AST::Members::Extend | ::RBS::AST::Members::Prepend | ::RBS::AST::Members::InstanceVariable | ::RBS::AST::Members::ClassInstanceVariable | ::RBS::AST::Members::ClassVariable | ::RBS::AST::Members::MethodDefinition | ::RBS::AST::Members::AttrReader | ::RBS::AST::Members::AttrWriter | ::RBS::AST::Members::AttrAccessor | ::RBS::AST::Members::Alias | ::RBS::AST::Declarations::Class | ::RBS::AST::Declarations::Module | ::RBS::AST::Declarations::Constant
+
+        # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def self?.declared_names: (Array[decl] nodes, ?String prefix) -> Array[String]
+        # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def self?.declared_key: (decl node, String prefix) -> String?
+        # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def self?.nested_declarations: (decl node) -> Array[decl]
+        # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def self?.declared_methods: (Array[untyped] members) -> { instance: Array[Symbol], singleton: Array[Symbol] }
+        # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def self?.method_member_names: (member member) -> Array[Symbol]
+        # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def self?.method_sides: (member member) -> Array[Symbol]
+        # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def self?.declares_member?: (::RBS::Environment env, String full, untyped entry, untyped member) -> bool
+        # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def self?.same_member?: (::RBS::Environment env, String full, untyped candidate, untyped member) -> bool
+        # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def self?.attr_ivar: (member candidate) -> Symbol?
+        # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def self?.resolved_name: (::RBS::Environment env, String full, ::RBS::TypeName name) -> String
+        # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def self?.primary_decl: (untyped entry) -> untyped
+        # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def self?.entry_declarations: (untyped entry) -> Array[untyped]
+        # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def self?.qualify: (String prefix, String name) -> String
+      end
+    end
+  end
+end

@@ -12,12 +12,19 @@ RSpec.describe Rigor::Environment::InlineRbsDrops do
 
   # `sources` is `[[buffer_name, rbs_text], ...]`: the signature sources the environment was built from.
   # The core and stdlib signatures are loaded, so the definitions a loss check asks for build as they do in a run.
+  # RBS 4.x registers a parsed source with `add_source`; RBS 3.x has neither `RBS::Source` nor `add_source` and takes
+  # `add_signature` (the same branch as RbsLoader.add_parsed_decls), so the helper runs under both lines of the
+  # gemspec's supported range (the rbs-compat CI job).
   def env_with(*sources)
     env = RBS::Environment.from_loader(RBS::EnvironmentLoader.new)
     sources.each do |name, text|
       buffer = RBS::Buffer.new(name: name, content: text)
       _buffer, directives, decls = RBS::Parser.parse_signature(buffer)
-      env.add_source(RBS::Source::RBS.new(buffer, directives, decls))
+      if env.respond_to?(:add_source)
+        env.add_source(RBS::Source::RBS.new(buffer, directives, decls))
+      else
+        env.add_signature(buffer: buffer, directives: directives, decls: decls)
+      end
     end
     env.resolve_type_names
   end

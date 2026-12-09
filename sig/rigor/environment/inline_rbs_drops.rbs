@@ -1,0 +1,92 @@
+module Rigor
+  class Environment
+    module InlineRbsDrops
+      type decl = ::RBS::AST::Declarations::Class | ::RBS::AST::Declarations::Module | ::RBS::AST::Declarations::Constant | ::RBS::AST::Declarations::TypeAlias | ::RBS::AST::Declarations::Interface | ::RBS::AST::Declarations::Global | ::RBS::AST::Declarations::ClassAlias
+
+      type collision_detail = { losses: Array[String], winner: String? }
+
+      type drop = [String, Symbol, String] | [String, Symbol, collision_detail]
+
+      class Lookup < ::Struct[untyped]
+        # authored: the Lookup and Owners methods of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def env: () -> ::RBS::Environment
+        # authored: the Lookup and Owners methods of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def builder: () -> ::RBS::DefinitionBuilder?
+        # authored: the Lookup and Owners methods of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def owners: () -> Owners
+        # authored: the Lookup and Owners methods of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def name: () -> String?
+        # authored: the Lookup and Owners methods of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def named: (String name) -> Lookup
+      end
+
+      class Owners
+        @sources: Array[[String, String?]]
+        @index: Hash[String, Array[String]]?
+
+        # authored: the Lookup and Owners methods of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def initialize: (Array[[String, String?]] sources) -> void
+        # authored: the Lookup and Owners methods of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def other_than: (String key, String? except) -> Array[String]
+
+        private
+
+        # authored: the Lookup and Owners methods of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+        def build_index: () -> Hash[String, Array[String]]
+      end
+
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.derive: (::RBS::Environment? built, Array[[String, String?]] virtual_rbs, ?builder: ::RBS::DefinitionBuilder?) -> Array[drop]
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.drop_of: (String name, String? content, Set[String]? present, Lookup context) -> drop?
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.reportable: (Array[drop] dropped) -> Array[drop]
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.parse: (String content) -> [Array[decl]?, String?]
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.collision_detail: (Array[decl] decls, Lookup lookup) -> collision_detail
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.colliding_owner: (Array[decl] decls, Lookup lookup) -> String?
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.walk: (Array[decl] nodes, String prefix, Lookup lookup, Array[String] losses, Array[String?] winners) -> void
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.walk_node: (decl node, String prefix, Lookup lookup, Array[String] losses, Array[String?] winners) -> void
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.declared_in_env: (::RBS::Environment env, decl node, String key) -> untyped
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.walk_type: (::RBS::AST::Declarations::Class | ::RBS::AST::Declarations::Module node, String prefix, Lookup lookup, Array[String] losses, Array[String?] winners) -> void
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.walk_members: (::RBS::AST::Declarations::Class | ::RBS::AST::Declarations::Module node, String full, untyped entry, Lookup lookup, Array[String] losses, Array[String?] winners) -> void
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.walk_methods: (::RBS::AST::Declarations::Class | ::RBS::AST::Declarations::Module node, String full, untyped entry, Lookup lookup, Array[String] losses, Array[String?] winners) -> void
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.walk_named: (String key, String label, untyped present, Lookup lookup, Array[String] losses, Array[String?] winners) -> void
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.record: (Array[String] losses, Array[String?] winners, String label, String? winner) -> void
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.other_owner: (Lookup lookup, String key) -> String?
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.definition_for: (::RBS::DefinitionBuilder builder, Symbol side, ::RBS::TypeName type) -> untyped
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.describe: (Array[drop] dropped, limit: Integer) -> String
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.line_for: (String name, Symbol reason, String | collision_detail detail) -> String
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.loss_text: (collision_detail detail) -> String
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.display_source: (String name) -> String
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.source_path: (String name) -> String
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.display_path: (String path) -> String
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.kind_matches?: (untyped entry, bool module_node) -> bool
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.constant_owner: (::RBS::Environment env, String full) -> String?
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.type_name: (String full) -> ::RBS::TypeName
+      # authored: the module_function helpers of the #3811 drop derivation; sig-gen renders their parameters untyped (no engine answer for the RBS environment they take), so the contract is written by hand.
+      def self?.buffer_name: (untyped decl) -> String?
+    end
+  end
+end

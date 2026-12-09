@@ -80,7 +80,7 @@ module Rigor
 
         # Whether the environment declares the same member as the dropped source does, on any declaration of the class.
         def declares_member?(env, full, entry, member)
-          entry.each_decl.any? do |decl|
+          entry_declarations(entry).any? do |decl|
             decl.members.any? { |candidate| same_member?(env, full, candidate, member) }
           end
         end
@@ -119,6 +119,24 @@ module Rigor
             return candidate if env.class_decls.key?(::RBS::TypeName.parse("::#{candidate}"))
           end
           name.to_s
+        end
+
+        # The representative declaration of a `class_decls` entry, across the supported RBS range (`rbs >= 3.0, < 5.0`):
+        # RBS 4 exposes `primary_decl` (the AST declaration); RBS 3 exposes `primary`, a wrapper whose `decl` is it.
+        # The same split as RbsLoader#primary_decl_for, which this module cannot call.
+        def primary_decl(entry)
+          return entry.primary_decl if entry.respond_to?(:primary_decl)
+
+          primary = entry.primary
+          primary.respond_to?(:decl) ? primary.decl : primary
+        end
+
+        # Every AST declaration behind a `class_decls` entry: RBS 4's `each_decl`, or RBS 3's `decls`, an array of
+        # wrappers whose `decl` is the AST declaration. The same split as RbsLoader#entry_declarations.
+        def entry_declarations(entry)
+          return entry.each_decl.to_a if entry.respond_to?(:each_decl)
+
+          entry.decls.map { |decl| decl.respond_to?(:decl) ? decl.decl : decl }
         end
 
         def qualify(prefix, name)

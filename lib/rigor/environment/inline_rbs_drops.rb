@@ -172,7 +172,7 @@ module Rigor
         entry = lookup.env.class_decls[type_name(full)]
         if entry.nil? || !kind_matches?(entry, module_node)
           # A class the environment does not hold as this kind loses its members with it, so they are not listed.
-          env_buffer = entry ? buffer_name(entry.primary_decl) : constant_owner(lookup.env, full)
+          env_buffer = entry ? buffer_name(Members.primary_decl(entry)) : constant_owner(lookup.env, full)
           record(losses, winners, "#{module_node ? 'module' : 'class'} #{full}",
                  env_buffer || other_owner(lookup, full))
         else
@@ -184,7 +184,7 @@ module Rigor
       # The members of a class the environment holds as the same kind: mixins and ivars by declaration, methods by
       # their built definitions.
       def walk_members(node, full, entry, lookup, losses, winners)
-        winner = buffer_name(entry.primary_decl)
+        winner = buffer_name(Members.primary_decl(entry))
         node.members.each do |member|
           label = MIXIN_AND_IVAR_LABELS[member.class]
           next if label.nil? || Members.declares_member?(lookup.env, full, entry, member)
@@ -199,7 +199,7 @@ module Rigor
       # that fails to build is not a loss: the environment's own diagnostic names that failure, and no row is raised.
       def walk_methods(node, full, entry, lookup, losses, winners)
         declared = Members.declared_methods(node.members)
-        winner = buffer_name(entry.primary_decl)
+        winner = buffer_name(Members.primary_decl(entry))
         [[:instance, "#"], [:singleton, "."]].each do |side, separator|
           names = declared[side].uniq
           next if names.empty?
@@ -286,7 +286,7 @@ module Rigor
       end
 
       def kind_matches?(entry, module_node)
-        entry.primary_decl.is_a?(::RBS::AST::Declarations::Module) == module_node
+        Members.primary_decl(entry).is_a?(::RBS::AST::Declarations::Module) == module_node
       end
 
       def constant_owner(env, full)

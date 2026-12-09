@@ -561,15 +561,17 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
                                                                                      "failed to build: Foo.")])
     end
 
-    it "known limit (#3811): a `sig/` constant of a declared name drops the file's annotations, with no diagnostic" do
+    it "reports the dropped annotations when a `sig/` constant of a declared name wins the collision (#3811)" do
       files = {
         "catalog.rb" => "class Catalog\n  Item = Data.define(:name)\n\n  #: () -> Integer\n  def size = 0\nend\n",
         "sig/catalog.rbs" => "class Catalog\n  Item: untyped\nend\n"
       }
       rows = rows_with_sig("Catalog.new.size.upcase\n", files)
 
-      # The annotation `() -> Integer` is lost with the buffer: `size` is read off its body.
-      expect(rows).to eq([["call.undefined-method", 1, "undefined method `upcase' for 0"]])
+      # The `sig/` constant `Item` wins, so the inline file is dropped: the annotation `() -> Integer` is lost with it
+      # (`size` is read off its body), and `rbs.coverage.inline-rbs-dropped` reports the drop.
+      expect(rows).to include(["rbs.coverage.inline-rbs-dropped", 1, a_string_including("catalog.rb")])
+      expect(rows).to include(["call.undefined-method", 1, "undefined method `upcase' for 0"])
     end
   end
 

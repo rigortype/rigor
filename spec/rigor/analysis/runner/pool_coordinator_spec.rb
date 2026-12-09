@@ -34,6 +34,12 @@ require "tmpdir"
 # before returning) — never a background thread, and never left running past the example. `fork` copies only
 # the calling thread, so nothing here arms work off-thread before forking.
 RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
+  # The working directory is this repository, whose own `sig/` the coordinator would auto-discover (#3839). Model
+  # a project without one unless an example says otherwise: a declared `signature_paths:` is its own answer.
+  before do
+    allow(Rigor::Environment).to receive(:project_signature_roots) { |paths, **| paths || [] }
+  end
+
   # Every reader defaults to an inert value; a test overrides only the collaborator its example actually
   # exercises. Mirrors `diagnostic_aggregator_spec.rb`'s `build_aggregator` helper (same subtree, same
   # sweep) — real accumulator instances rather than doubles, so a merge test that reads its target reporter
@@ -1592,7 +1598,7 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
     end
 
     it "leaves quarantined signatures and the env-build failure at their inert defaults " \
-       "when the project declares no signature_paths" do
+       "when the project declares no signature_paths and has no sig/" do
       snapshots = Rigor::Analysis::Runner::RunSnapshots.new
       coordinator = build_coordinator(snapshots: snapshots, analyze_file: ->(_p, _e) { [] })
       loader = instance_double(Rigor::Environment::RbsLoader, class_decl_paths: {}, signature_paths: [],
@@ -1603,6 +1609,24 @@ RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
       coordinator.send(:analyze_files_sequentially_fallback, ["a.rb"], reason: "x")
 
       expect(snapshots.quarantined_signatures).to eq([])
+      expect(snapshots.env_build_failure).to be_nil
+    end
+
+    # Issue #3839 — an auto-discovered `sig/` quarantines a file as a configured one does, so that row is
+    # snapshotted; the other project-signature rows stay gated on declaring `signature_paths:`.
+    it "snapshots the quarantined signatures, and only those, when sig/ is auto-discovered" do
+      snapshots = Rigor::Analysis::Runner::RunSnapshots.new
+      coordinator = build_coordinator(snapshots: snapshots, analyze_file: ->(_p, _e) { [] })
+      allow(Rigor::Environment).to receive(:project_signature_roots).with(nil).and_return([Pathname("sig")])
+      loader = instance_double(Rigor::Environment::RbsLoader, class_decl_paths: {}, signature_paths: [],
+                                                              virtual_rbs: [], quarantined_signatures: ["bad.rbs"],
+                                                              definition_build_failures: [])
+      built = instance_double(Rigor::Environment, rbs_loader: loader, hkt_registry: nil, hkt_scan_failure: nil)
+      allow(coordinator).to receive(:build_runner_environment).and_return(built)
+
+      coordinator.send(:analyze_files_sequentially_fallback, ["a.rb"], reason: "x")
+
+      expect(snapshots.quarantined_signatures).to eq(["bad.rbs"])
       expect(snapshots.env_build_failure).to be_nil
     end
 

@@ -5,9 +5,8 @@ require "prism"
 require_relative "../source/node_children"
 require_relative "../type"
 require_relative "indexed_narrowing"
-require_relative "method_dispatcher"
-require_relative "narrowing"
 require_relative "operand_effects"
+require_relative "operand_chain_effects/written_value"
 
 module Rigor
   module Inference
@@ -111,52 +110,152 @@ module Rigor
       end
       private_class_method :last_operand
 
+      # The scope a threaded call or container leaves (`after`, from `entry`), with the fact of each attribute its
+      # operands write more than once, or also write in a block, put back where the writes weighed together keep it.
+      # The evaluator applies {.after} one operand at a time there, so a later write that restores the value an
+      # earlier one ended was weighed against no fact: `f(o.key = 1.5, y = 2, o.key = 7)`.
+      def rewritten(node, entry, after)
+        facts = entry.method_chain_narrowings
+        return after if facts.empty? || after.equal?(entry)
+
+        left = after.method_chain_narrowings
+        return after if facts.each_key.all? { |key| left.key?(key) }
+
+        walk = nil
+        each_operand(node) { |operand| walk = collect(operand, entry, false, walk) }
+        return after unless walk
+
+        restore(walk, weigh(walk, entry), after)
+      end
+
+      # `after` with each fact `walk`'s writes leave and that is missing there put back, where the attribute is
+      # written more than once or also in a block.
+      def restore(walk, ended, after)
+        left = after.method_chain_narrowings
+        walk.writes.group_by { |write| write[1] }.each do |key, writes|
+          next if ended.include?(key) || left.key?(chain_key(key))
+
+          after = after.with_method_chain_narrowing(*key, writes.first[2]) if writes.size > 1 || walk.blocked?(key.last)
+        end
+        after
+      end
+      private_class_method :restore
+
+      # The operands a threaded `node` runs in order: a call's receiver, arguments and block-pass argument, any other
+      # node's children.
+      def each_operand(node, &)
+        return node.rigor_each_child(&) unless node.is_a?(Prism::CallNode)
+
+        yield node.receiver if node.receiver
+        yield node.arguments if node.arguments
+        yield node.block if node.block.is_a?(Prism::BlockArgumentNode)
+      end
+      private_class_method :each_operand
+
+      def chain_key((kind, name, attribute)) = Scope::ChainKey.new(kind, name, attribute)
+      private_class_method :chain_key
+
+      # The writes under one expression, in the order Ruby runs them (`writes`: `[write node, [root kind, root name,
+      # attribute], fact, conditional]`), the attribute names a block, lambda, `def` or class body under it writes
+      # (`blocked`), and the value each attribute target of a multiple assignment stores (`slots`).
+      Walk = Struct.new(:writes, :blocked, :slots) do
+        def blocked?(name) = blocked&.include?(name)
+      end
+      private_constant :Walk
+
       # The writes are weighed per attribute in the order Ruby runs them, from the fact the scope held before the
       # expression, so the last write decides: `f(o.key = 1.5, o.key = 7)` leaves the value `7`, which an `Integer`
       # fact admits. Each write moves the type the attribute holds; one that may not run ({.collect}'s
-      # `conditional`) joins it with the type before. The fact stays where it admits the type the last write leaves.
+      # `conditional`) joins it with the type before. A fact is dropped only where the weighing is exact and the
+      # fact does not admit the type the last write leaves; a write whose value is not known, or a write of the same
+      # attribute name in a block, keeps it, as the engine did before.
       def drop(node, scope)
-        writes = collect(node, scope, false, nil)
-        return scope unless writes
+        walk = collect(node, scope, false, nil)
+        return scope unless walk
 
-        held = {}
-        writes.each do |write, key, fact, conditional|
-          before = held.fetch(key, [fact, fact]).last
-          after = written_type(write, before, scope)
-          held[key] = [fact, conditional ? join(before, after) : after]
-        end
-        held.each { |key, (fact, type)| scope = scope.without_method_chain_narrowing(*key) unless admits?(fact, type) }
+        weigh(walk, scope).each { |key| scope = scope.without_method_chain_narrowing(*key) }
         scope
       end
       private_class_method :drop
 
-      # `writes`, with each write under `node` of an attribute that holds a fact appended in the order Ruby runs
-      # it: `[write node, [root kind, root name, attribute], fact, conditional]`. `conditional` says the write may
-      # not run when the expression completes: it sits in a branch, the right operand of `&&` / `||`, the value of
-      # an `||=` / `&&=`, a loop body, an argument of a safe-navigation call, or under a `rescue`.
-      def collect(node, scope, conditional, writes)
+      # The keys of the facts `walk`'s writes end.
+      def weigh(walk, scope)
+        held = {}
+        walk.writes.each do |write, key, fact, conditional|
+          before = held.fetch(key, [fact, fact]).last
+          after = WrittenValue.type(write, key, before, scope, walk.slots)
+          held[key] = [fact, conditional ? join(before, after) : after]
+        end
+        held.filter_map do |key, (fact, type)|
+          key unless type.nil? || walk.blocked?(key.last) || admits?(fact, type)
+        end
+      end
+      private_class_method :weigh
+
+      # `walk` (a new one when nil and something is found), with each write under `node` of an attribute that holds a
+      # fact appended in the order Ruby runs it. `conditional` says the write may not run when the expression
+      # completes: it sits in a branch, the right operand of `&&` / `||`, the value of an `||=` / `&&=`, a loop body,
+      # an argument of a safe-navigation call, or under a `rescue`.
+      def collect(node, scope, conditional, walk)
         klass = node.class
-        return writes if SKIPPED_NODES.include?(klass)
+        return blocked(node, walk) if SKIPPED_NODES.include?(klass)
 
         if klass == Prism::MultiWriteNode
           # The value runs before the targets are written.
-          writes = collect(node.value, scope, conditional, writes)
+          walk = collect(node.value, scope, conditional, walk)
           node.rigor_each_child do |child|
-            writes = collect(child, scope, conditional, writes) unless child.equal?(node.value)
+            walk = collect(child, scope, conditional, walk) unless child.equal?(node.value)
           end
+          walk = target_slots(node, walk)
         else
           node.rigor_each_child do |child|
-            writes = collect(child, scope, conditional || conditional_child?(node, klass, child), writes)
+            walk = collect(child, scope, conditional || conditional_child?(node, klass, child), walk)
           end
         end
         attribute = written(node, klass)
-        return writes unless attribute
+        return walk unless attribute
 
         root = IndexedNarrowing.stable_receiver(node.receiver)
         fact = root && scope.method_chain_narrowing(*root, attribute)
-        fact ? (writes || []) << [node, [*root, attribute], fact, conditional] : writes
+        return walk unless fact
+
+        walk ||= Walk.new([], nil, nil)
+        walk.writes << [node, [*root, attribute], fact, conditional]
+        walk
       end
       private_class_method :collect
+
+      # `walk` with the attribute names written anywhere under `node`, a body the evaluator runs on its own, recorded
+      # as blocked: Ruby may run it before the expression completes, and its writes are not weighed here. `defined?`
+      # evaluates nothing.
+      def blocked(node, walk)
+        return walk if node.is_a?(Prism::DefinedNode)
+
+        each_written_name(node) do |name|
+          walk ||= Walk.new([], nil, nil)
+          (walk.blocked ||= Set.new) << name
+        end
+        walk
+      end
+      private_class_method :blocked
+
+      def each_written_name(node, &)
+        name = written(node)
+        yield name if name
+        node.rigor_each_child { |child| each_written_name(child, &) }
+      end
+      private_class_method :each_written_name
+
+      # `walk` with the value node each flat attribute target of the multiple assignment `node` stores
+      # ({WrittenValue.target_slots}), where a write it holds is one.
+      def target_slots(node, walk)
+        return walk unless walk&.writes&.any? { |write, *| write.is_a?(Prism::CallTargetNode) }
+
+        slots = WrittenValue.target_slots(node)
+        (walk.slots ||= {}).merge!(slots) if slots
+        walk
+      end
+      private_class_method :target_slots
 
       # Whether `child` of `node` may not run when `node` completes. A write's own `&.` is not a condition here: it
       # skips the write only where the root is nil, and then every write through the root is skipped alike.
@@ -184,46 +283,13 @@ module Rigor
 
       # Whether `fact` admits `type`, the type the attribute holds after the writes, by the gradual rule: an untyped
       # value passes, as it passes any other boundary, and so does a union with an untyped member, so the fact stays
-      # as it did before this module. A type that is not known (nil) proves nothing.
+      # as it did before this module.
       def admits?(fact, type)
-        return false if type.nil?
         return true if type.is_a?(Type::Union) && type.members.any?(Type::Dynamic)
 
         fact.accepts(type).yes?
       end
       private_class_method :admits?
-
-      # The type the attribute holds after `node`, which writes it when it held `before` (nil when not known): the
-      # right-hand side of a plain write and a sent writer's one argument; for `||=` `before` itself where it is
-      # never falsey (nothing is written), else its truthy part or the value; for `&&=` `before` itself where it is
-      # never truthy, else its falsey part or the value; for an operator write what the operator answers on
-      # `before`. A target's value is not read: nil.
-      def written_type(node, before, scope)
-        case node
-        when Prism::CallOrWriteNode
-          before && kept_part(before, Narrowing.narrow_truthy(before), Narrowing.narrow_falsey(before), node, scope)
-        when Prism::CallAndWriteNode
-          before && kept_part(before, Narrowing.narrow_falsey(before), Narrowing.narrow_truthy(before), node, scope)
-        when Prism::CallOperatorWriteNode
-          before && MethodDispatcher.dispatch(
-            receiver_type: before, method_name: node.binary_operator, arg_types: [scope.type_of(node.value)],
-            environment: scope.environment, call_node: node, scope: scope
-          )
-        when Prism::CallNode
-          arguments = node.arguments&.arguments || []
-          scope.type_of(arguments.last) if node.attribute_write? || arguments.size == 2
-        end
-      end
-      private_class_method :written_type
-
-      # `before` where the part of it that makes the conditional write run (`replaced`) is empty, else the union of
-      # the part that stays (`stays`) and the value written.
-      def kept_part(before, stays, replaced, node, scope)
-        return before if replaced.is_a?(Type::Bot)
-
-        Type::Combinator.union(stays, scope.type_of(node.value))
-      end
-      private_class_method :kept_part
 
       # The attribute `node` writes through its receiver, when it is written as a write; nil otherwise.
       def written(node, klass = node.class)

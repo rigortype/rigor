@@ -334,14 +334,14 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     it "weighs two writes of one attribute in the order Ruby runs them" do
       ["f(pair.key = Node.new, pair.key = Sym.new)", "f(pair.key = (pair.key = Node.new; Sym.new))",
        "f((pair.key, pair.seen = Node.new, true), pair.key = Sym.new)",
-       "f(pair.key = Node.new, pair&.key = Sym.new)", "f(pair.key = Node.new, ((pair.key = Sym.new) ? 1 : 2))",
+       "f(pair.key = Node.new, pair&.key = Sym.new)", "f((pair.key, pair.seen = (pair.key = Sym.new), true))",
+       "f(pair.key = Node.new, ((pair.key = Sym.new) ? 1 : 2))",
        "f(pair.key = Node.new, (pair.key = Sym.new) && xs)",
        "f(pair.key = Node.new, (pair.key = Sym.new)&.name)"].each do |line|
         expect(reported(line)).to eq(["dump_type: Sym"]), line
       end
       ["f(pair.key = Sym.new, pair.key = Node.new)", "f(pair.key = Node.new, (pair.key = Sym.new if xs.empty?))",
        "f(pair.key = Node.new, pair.key ||= Sym.new)", "f(pair.key = Node.new, xs.empty? && (pair.key = Sym.new))",
-       "f((pair.key, pair.seen = (pair.key = Sym.new), true))",
        "f(pair.key = Node.new, ((pair.key = Sym.new) rescue nil))",
        "f(pair.key = Node.new, xs.first&.g(pair.key = Sym.new))",
        "f(pair.key = Node.new, pair.memo ||= (pair.key = Sym.new))",
@@ -349,6 +349,23 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
        "f(pair.key = Node.new, case xs.first when 1 then pair.key = Sym.new end)",
        "f(pair.key = Node.new, (for y in xs do pair.key = Sym.new end))",
        "f(pair.key = Node.new, begin; pair.key = Sym.new; rescue StandardError; end)"].each do |line|
+        expect(reported(line)).to eq(["dump_type: Node"]), line
+      end
+    end
+
+    # A multiple assignment's attribute targets store the slots of a literal list; a threaded call or literal (one
+    # operand writes an index) weighs its operands together; a block that writes the attribute keeps the fact.
+    it "keeps the fact past targets, threaded operands and blocks whose last write it admits" do
+      ["f((pair.key, pair.value = Sym.new, Node.new))", "f((pair.key, = Sym.new))",
+       "f((pair.key, pair.key = Node.new, Sym.new))", "f(pair.key = Node.new, xs[0] = 2, pair.key = Sym.new)",
+       "[pair.key = Node.new, xs[0] = 2, pair.key = Sym.new]", "f(pair.key = Node.new, &(pair.key = Sym.new; nil))",
+       "(pair.key = Node.new; pair).g(pair.key = Sym.new)", "f(pair.key = Node.new, xs.map { pair.key = Sym.new })",
+       "f(pair.key = Node.new, xs[0] = 2, xs.map { pair.key = Sym.new })"].each do |line|
+        expect(reported(line)).to eq(["dump_type: Sym"]), line
+      end
+      ["f((pair.key, pair.value = Node.new, Sym.new))", "f(pair.key = Sym.new, xs[0] = 2, pair.key = Node.new)",
+       "[pair.key = Sym.new, xs[0] = 2, pair.key = Node.new]",
+       "f(pair.key = Sym.new, &(pair.key = Node.new; nil))"].each do |line|
         expect(reported(line)).to eq(["dump_type: Node"]), line
       end
     end
@@ -409,6 +426,7 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     def operand(source) = Prism.parse(source).value.statements.body.last
 
     let(:string) { Rigor::Type::Combinator.nominal_of("String") }
+    let(:integer) { Rigor::Type::Combinator.nominal_of("Integer") }
     let(:narrowed) do
       Rigor::Scope.empty.with_local(:o, Rigor::Type::Combinator.untyped)
                   .with_local(:other, Rigor::Type::Combinator.untyped)
@@ -419,7 +437,7 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     def facts(scope) = scope.method_chain_narrowings.keys.map(&:method_name)
 
     it "drops the fact of the attribute written through the root, and keeps its sibling's" do
-      ["o = 0; f(o.r = 1)", "o = 0; f(o&.r = 1)", "o = 0; f(o.r /= 1)", "o = 0; f(o.r &&= 1)",
+      ["o = 0; f(o.r = 1)", "o = 0; f(o&.r = 1)", "o = 0; f(o.r &&= 1)",
        "o = 0; f((o.r, o.s = 1, 2))", "o = 0; f(o.send(:r=, 1))", "o = 0; f(o.public_send('r=', 1))",
        "o = 0; f(o.__send__(:r=, 1))", "o = 0; f(c ? [o.r = 1] : 0)"].each do |source|
         expect(facts(described_class.after(operand(source), narrowed))).to eq([:q]), source
@@ -471,13 +489,17 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       {
         [string, "o = 0; f(o.r ||= 1)"] => [:r], [nilable, "o = 0; f(o.r ||= 'b')"] => [:r],
         [nilable, "o = 0; f(o.r ||= 1)"] => [], [none, "o = 0; f(o.r &&= 1)"] => [:r],
-        [nilable, "o = 0; f(o.r &&= 'b')"] => [:r], [nilable, "o = 0; f(o.r &&= 1)"] => []
+        [nilable, "o = 0; f(o.r &&= 'b')"] => [:r], [nilable, "o = 0; f(o.r &&= 1)"] => [],
+        # A partly falsey fact: the value an `||=` leaves is its truthy part or the value written, so after `o.r = 1`
+        # the `nil` an `||=` writes is never stored, and the `1` that stays is not a `String?`.
+        [nilable, "o = 0; f(o.r = 1, o.r ||= nil)"] => [], [nilable, "o = 0; f(o.r = 'a', o.r ||= 1)"] => [:r],
+        [nilable, "o = 0; f(o.r = nil, o.r &&= 1)"] => [:r]
       }.each do |(fact, source), kept|
         expect(kept_after(fact, source)).to eq(kept), "#{source} #{fact.describe}"
       end
     end
 
-    # Each write starts from the type the one before it left: a target's, which is not read, is not known.
+    # Each write starts from the type the one before it left.
     it "weighs a write against the type the write before it left" do
       {
         "o = 0; f(o.r = 1, o.r ||= 'b')" => [], "o = 0; f(o.r = 1, o.r = 'b')" => [:r],
@@ -485,7 +507,7 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
         "o = 0; f(o.r = nil, o.r ||= 'b')" => [:r], "o = 0; f(o.r = 'a', o.r &&= 1)" => [],
         "o = 0; f(o.r = 1, o.r = o.r.to_s)" => [:r], "o = 0; f(o.r = 1, o.r ||= nil)" => [],
         "o = 0; f((o.r, x = 1, 2), o.r ||= 'b')" => [], "o = 0; f((o.r, x = 1, 2), o.r += 'b')" => [],
-        "o = 0; f((o.r, x = 1, 2), o.r &&= 'b')" => [], "o = 0; f((o.r, x = 1, 2), o.r = 'b')" => [:r],
+        "o = 0; f((o.r, x = 1, 2), o.r &&= 'b')" => [:r], "o = 0; f((o.r, x = 1, 2), o.r = 'b')" => [:r],
         "o = 0; f((o.r, x = 1, 2), (o.r = 'b' if c))" => []
       }.each { |source, kept| expect(kept_after(string, source)).to eq(kept), source }
     end
@@ -499,15 +521,51 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
         "o = 0; f(o.r = 1, case c\nin 1 then o.r = 'b'\nend)" => [],
         "o = 0; f(o.r = 1, (o.r = 'b' unless c))" => [],
         "o = 0; f(o.r = 1, begin; o.r = 'b'; rescue; end)" => [],
-        "o = 0; f(o.r = 1, begin; o.r = 'b'; ensure; end)" => [:r]
+        "o = 0; f(o.r = 1, begin; o.r = 'b'; ensure; end)" => [:r],
+        "o = 0; f(o.r = 1, (for y in (o.r = 'b'; z) do end))" => [:r]
       }.each { |source, kept| expect(kept_after(string, source)).to eq(kept), source }
     end
 
-    it "drops the fact for a target, and for a send that does not pass exactly one value" do
-      scope = narrowed.with_local(:v, string)
-      ["o = 0; v = 0; f((o.r, x = v, v))", "o = 0; v = 0; f(o.send(:r=, v, v))",
-       "o = 0; f(o.send(:r=))"].each do |source|
-        expect(facts(described_class.after(operand(source), scope))).to eq([:q]), source
+    it "joins a write in the value of every `||=` and `&&=` with the type before it" do
+      ["h[0]", "x", "@x", "@@x", "$x", "X", "A::X", "o.s"].product(%w[||= &&=]).each do |target, operator|
+        source = "o = 0; x = 0; f(o.r = 1, #{target} #{operator} (o.r = 'b'))"
+        expect(kept_after(string, source)).to eq([]), source
+      end
+    end
+
+    # A fixed slot of a literal list, or of one literal value Ruby wraps as a list, past the end of which Ruby stores
+    # nil; a splat or nested target, or another right side, has no slot here and keeps the fact.
+    it "types an attribute target's slot from a literal right side, and keeps the fact where it has none" do
+      {
+        "o = 0; f((o.r, o.s = 'b', 1))" => %i[r q], "o = 0; f((o.r, = 'b'))" => %i[r q],
+        "o = 0; f((o.r, o.r = 1, 'b'))" => %i[r q], "o = 0; f((o.r, o.r = 'b', 1))" => [:q],
+        "o = 0; f((o.r, o.s = 1, 'b'))" => [:q], "o = 0; f((o.s, o.r = 'b'))" => [:q], "o = 0; f((o.r, = 1))" => [:q],
+        "o = 0; f((x, *y, o.r = 1, 'b'))" => %i[r q], "o = 0; f((x, *y, o.r = 1))" => [:q],
+        "o = 0; f((*o.r, x = 1, 2))" => %i[r q], "o = 0; v = 0; f((o.r, x = v))" => %i[r q],
+        "o = 0; v = 0; f((o.r, x = *v, 1))" => %i[r q], "o = 0; f(((o.r, x), y = 1, 2))" => %i[r q],
+        "o = 0; f((o.r, x = (o.r || 1), 2))" => %i[r q]
+      }.each do |source, kept|
+        expect(facts(described_class.after(operand(source), narrowed.with_local(:v, integer)))).to eq(kept), source
+      end
+    end
+
+    # The engine kept the fact before; a value it cannot weigh exactly leaves it so.
+    it "keeps the fact where the value written is not known, or reads the attribute itself" do
+      ["o = 0; v = 0; f(o.send(:r=, v, v))", "o = 0; f(o.send(:r=))", "o = 0; f(o.r /= 1)",
+       "o = 0; f(o.r = (o.r || 1))", "o = 0; f(o.r = 1, o.r = (o.r ||= 1))", "o = 0; f(o.r ||= o.r.size)",
+       "o = 0; f(o.r = o.send(:r=, 1))"].each do |source|
+        expect(facts(described_class.after(operand(source), narrowed.with_local(:v, integer)))).to eq(%i[r q]), source
+      end
+    end
+
+    # A block, lambda or `def` body under the expression may run before it completes, and its writes are not weighed.
+    it "keeps the fact where a body under the expression writes an attribute of the same name" do
+      ["o = 0; f(o.r = 1, xs.map { o.r = 'b' })", "o = 0; f(o.r = 1, xs.map { other.r = 'b' })",
+       "o = 0; f(o.r = 1, -> { o.send(:r=, 2) })", "o = 0; f(o.r = 1, xs.each { |x| x.r += 1 })"].each do |source|
+        expect(facts(described_class.after(operand(source), narrowed))).to eq(%i[r q]), source
+      end
+      ["o = 0; f(o.r = 1, xs.map { o.s = 'b' })", "o = 0; f(o.r = 1, defined?(o.r = 'b'))"].each do |source|
+        expect(facts(described_class.after(operand(source), narrowed))).to eq([:q]), source
       end
     end
 

@@ -4803,7 +4803,7 @@ module Rigor
       # after, with those later operands' values in hand, so no operand is typed twice.
       def eval_call(node)
         walk = OperandWalk.new(walk_recorder)
-        invoked = call_operand_scope(node, walk, scope)
+        invoked = OperandChainEffects.rewritten(node, scope, call_operand_scope(node, walk, scope))
         invoked = forget_operand_specials(node, invoked)
         operand_types = walk.types(tracer)
         # The `each_with_object` memo widening (ADR-56 slice C, B3) is part of the call's type, applied by
@@ -4822,7 +4822,7 @@ module Rigor
       # invocation reads them ({#type_operand}) and the enclosing root does not type them again.
       def call_effects(node, walk, typed_from)
         mark = walk.mark
-        invoked = call_operand_scope(node, walk, typed_from)
+        invoked = OperandChainEffects.rewritten(node, scope, call_operand_scope(node, walk, typed_from))
         invoke_from(node, invoked, nil, walk.types(tracer, since: mark))
       end
 
@@ -4911,7 +4911,7 @@ module Rigor
       def thread_operand_children(node, entry, walk, typed_from)
         threaded = entry
         node.rigor_each_child { |child| threaded = thread_operand(child, threaded, walk, typed_from) }
-        threaded
+        OperandChainEffects.rewritten(node, entry, threaded)
       end
 
       # The recorder an {OperandWalk} rooted here records later operands with: the per-node scope index's, whether

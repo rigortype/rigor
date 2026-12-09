@@ -885,6 +885,15 @@ RSpec.describe Rigor::References::Ledger do
       expect(call_at("a.rb", 1)).to eq([:call, :unresolved, "world.incomplete"])
     end
 
+    # Issue #3723 — the seconds `untimed` answers (one-time builds) are not counted against the deadline.
+    it "does not count the seconds untimed answers" do
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      timing = { typing_deadline: 60, typing_started_at: started - 61, untimed: -> { 30 } }
+      project({ "a.rb" => "Item.new.label\n" }, **timing)
+
+      expect(call_at("a.rb", 1)).to eq([:call, :bound, nil])
+    end
+
     it "reads an unsaved buffer's open rows as world.unsaved" do
       project({ "main.rb" => "Item.new.label\n" }, unsaved: ["main.rb"])
 

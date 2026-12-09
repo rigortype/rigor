@@ -5,6 +5,7 @@ require "digest"
 require_relative "uri"
 require_relative "buffer_resolution"
 require_relative "line_index"
+require_relative "../environment/definition_build_clock"
 require_relative "../references/ledger"
 require_relative "../reflection/definition_sites"
 
@@ -34,8 +35,9 @@ module Rigor
 
       # Seconds from the request's start past which it types no file but the cursor's: the files left untyped keep their
       # call rows out as `world.incomplete`, so a name every file spells (`to_s`) answers in seconds rather than
-      # minutes. The time the request spends resolving its fold view, where a cold or reset world builds its RBS
-      # environment, is not counted (#3723).
+      # minutes. Building the request's context (its fold view, where a cold or reset world builds its RBS environment
+      # and walks the project's files, and its mixin scan) is not counted, and neither is building an RBS definition
+      # the loader had not built before (#3723).
       TYPING_DEADLINE = 2.0
 
       # @param log — receives one line per `null` answer, as the definition provider's does.
@@ -175,15 +177,22 @@ module Rigor
           end
         end
 
+        # Issue #3723 — the typing clock skips what the context's parts take to build: the fold view, where a cold or
+        # reset world builds its RBS environment and walks every project file once, and the mixin scan of every Ruby
+        # file, which a cold memo runs once. A warm request builds them in hundredths of a second. The definition
+        # builds the clock skips after that are counted from here, so none is subtracted twice.
         def context
-          return @context if @context
-
-          scope = view.scope
-          @context = References::Ledger::Context.new(
-            scope: scope, sites: sites, fold_path: ->(rel) { fold_paths[rel] }, bytes_of: method(:bytes_of),
-            ruby_version: ruby_version, mixins: mixins, unsaved: unsaved, typing_deadline: TYPING_DEADLINE,
-            typing_started_at: @started, cursor_rel: @rel
-          )
+          @context ||= begin
+            began = clock
+            parts = { scope: view.scope, sites: sites, mixins: mixins, unsaved: unsaved }
+            @started += clock - began
+            builds_before = Environment::DefinitionBuildClock.seconds
+            untimed = -> { Environment::DefinitionBuildClock.seconds - builds_before }
+            timing = { typing_deadline: TYPING_DEADLINE, typing_started_at: @started, untimed: untimed }
+            References::Ledger::Context.new(**parts, **timing, fold_path: ->(rel) { fold_paths[rel] },
+                                                               bytes_of: method(:bytes_of), ruby_version: ruby_version,
+                                                               cursor_rel: @rel)
+          end
         end
 
         def location(row)
@@ -221,14 +230,7 @@ module Rigor
 
         def ruby_version = @provider.project_context.configuration.target_ruby
 
-        # Issue #3723 — the typing clock skips the fold view's resolution: a cold or reset world builds its RBS
-        # environment here, once, and that build is no part of the budget for typing the corpus.
-        def view
-          @view ||= begin
-            began = clock
-            @provider.project_context.fold_view_for(path: @path, bytes: @entry.bytes).tap { @started += clock - began }
-          end
-        end
+        def view = (@view ||= @provider.project_context.fold_view_for(path: @path, bytes: @entry.bytes))
 
         def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 

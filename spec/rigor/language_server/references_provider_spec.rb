@@ -176,14 +176,43 @@ RSpec.describe Rigor::LanguageServer::ReferencesProvider do
 
   # Issue #3723 — a cold world builds its RBS environment inside the first request; the build is not typing time.
   it "does not count the environment's build against the typing deadline" do
-    stub_const("#{described_class}::TYPING_DEADLINE", 0.3)
+    stub_const("#{described_class}::TYPING_DEADLINE", 1.0)
     write("lib/item.rb" => item, "lib/a.rb" => "Item.new.label\n", "lib/b.rb" => "Item.new.label\n")
     built = false
     allow(context).to receive(:environment).and_wrap_original do |original|
-      original.call.tap { sleep 0.4 unless built }.tap { built = true }
+      original.call.tap { sleep 1.5 unless built }.tap { built = true }
     end
 
     expect(references("lib/b.rb", "label")).to eq(["lib/a.rb:0:9", "lib/b.rb:0:9"])
+  end
+
+  # Issue #3723 — a cold mixin memo scans every Ruby file once; that scan is the context's build, not typing time.
+  it "does not count a cold mixin scan against the typing deadline" do
+    stub_const("#{described_class}::TYPING_DEADLINE", 1.0)
+    write("lib/item.rb" => item, "lib/a.rb" => "Item.new.label\n", "lib/b.rb" => "Item.new.label\n")
+    slow = true
+    allow(Rigor::References::MixinScan).to receive(:scan).and_wrap_original do |original, *args, **options|
+      sleep 1.5 if slow
+      slow = false
+      original.call(*args, **options)
+    end
+
+    expect(references("lib/b.rb", "label")).to eq(["lib/a.rb:0:9", "lib/b.rb:0:9"])
+  end
+
+  # Issue #3723 — the first typing builds the RBS definitions it reads, once per loader; those builds are not typing
+  # time either. The stub stands for one slow first build inside the cursor's file, typed first.
+  it "does not count a first-time definition build during typing against the typing deadline" do
+    stub_const("#{described_class}::TYPING_DEADLINE", 1.0)
+    write("lib/item.rb" => item, "lib/a.rb" => "Item.new.label\n", "lib/b.rb" => "Item.new.label\n")
+    slow = true
+    allow(Rigor::Inference::ScopeIndexer).to receive(:index).and_wrap_original do |original, *args, **options|
+      Rigor::Environment::DefinitionBuildClock.measure { sleep 1.5 } if slow
+      slow = false
+      original.call(*args, **options)
+    end
+
+    expect(references("lib/a.rb", "label")).to eq(["lib/a.rb:0:9", "lib/b.rb:0:9"])
   end
 
   it "answers null for a cursor on no method name, and for a buffer that does not parse" do

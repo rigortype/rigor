@@ -20,7 +20,7 @@
 
 ## Decision
 
-Both sides are read, and a wildcard makes every member that spells a relative name undecided. A member with only absolute names in such a file is still compared. This follows #3826's rule for sig-gen in a partial run (an unresolvable name is not copied) and the false-positive ordering in AGENTS.md.
+Both sides are read, and a wildcard makes every member that spells a relative name undecided. A member with only absolute names in such a file is still compared, and when both files carry the same clauses in the same order (the shape `rbs-inline --output` writes) the two members are compared as written, since their names resolve alike; that exception came from the round-1 review of the PR. This follows #3826's rule for sig-gen in a partial run (an unresolvable name is not copied) and the false-positive ordering in AGENTS.md.
 
 ## To undo
 

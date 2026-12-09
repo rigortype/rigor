@@ -21,10 +21,6 @@ RSpec.describe Rigor::LanguageServer::ReferencesProvider do
   end
   let(:item) { "class Item\n  def label = \"item\"\nend\n" }
 
-  # The deadline examples set their own. Elsewhere a request's first typing builds the environment, which on a loaded
-  # machine takes longer than the 2.0 s deadline and leaves every other file's rows `world.incomplete`.
-  before { stub_const("#{described_class}::TYPING_DEADLINE", 600.0) }
-
   after { FileUtils.rm_rf(dir) }
 
   def write(files)
@@ -176,6 +172,17 @@ RSpec.describe Rigor::LanguageServer::ReferencesProvider do
     end
 
     expect(references("lib/b.rb", "label")).to eq(["lib/b.rb:0:9"])
+  end
+
+  # Issue #3723 — a cold world builds its RBS environment inside the first request; the build is not typing time.
+  it "does not count the environment's build against the typing deadline" do
+    stub_const("#{described_class}::TYPING_DEADLINE", 0.3)
+    write("lib/item.rb" => item, "lib/a.rb" => "Item.new.label\n", "lib/b.rb" => "Item.new.label\n")
+    allow(context).to receive(:environment).and_wrap_original do |original|
+      original.call.tap { sleep 0.4 unless @built }.tap { @built = true }
+    end
+
+    expect(references("lib/b.rb", "label")).to eq(["lib/a.rb:0:9", "lib/b.rb:0:9"])
   end
 
   it "answers null for a cursor on no method name, and for a buffer that does not parse" do

@@ -34,7 +34,8 @@ module Rigor
 
       # Seconds from the request's start past which it types no file but the cursor's: the files left untyped keep their
       # call rows out as `world.incomplete`, so a name every file spells (`to_s`) answers in seconds rather than
-      # minutes.
+      # minutes. The time the request spends resolving its fold view, where a cold or reset world builds its RBS
+      # environment, is not counted (#3723).
       TYPING_DEADLINE = 2.0
 
       # @param log — receives one line per `null` answer, as the definition provider's does.
@@ -156,7 +157,7 @@ module Rigor
           @uri = uri
           @root = real(provider.project_context.configuration.exclude_base)
           @rel = relative(@path)
-          @started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          @started = clock
         end
 
         def scanner
@@ -175,8 +176,11 @@ module Rigor
         end
 
         def context
-          @context ||= References::Ledger::Context.new(
-            scope: view.scope, sites: sites, fold_path: ->(rel) { fold_paths[rel] }, bytes_of: method(:bytes_of),
+          return @context if @context
+
+          scope = view.scope
+          @context = References::Ledger::Context.new(
+            scope: scope, sites: sites, fold_path: ->(rel) { fold_paths[rel] }, bytes_of: method(:bytes_of),
             ruby_version: ruby_version, mixins: mixins, unsaved: unsaved, typing_deadline: TYPING_DEADLINE,
             typing_started_at: @started, cursor_rel: @rel
           )
@@ -217,7 +221,16 @@ module Rigor
 
         def ruby_version = @provider.project_context.configuration.target_ruby
 
-        def view = (@view ||= @provider.project_context.fold_view_for(path: @path, bytes: @entry.bytes))
+        # Issue #3723 — the typing clock skips the fold view's resolution: a cold or reset world builds its RBS
+        # environment here, once, and that build is no part of the budget for typing the corpus.
+        def view
+          @view ||= begin
+            began = clock
+            @provider.project_context.fold_view_for(path: @path, bytes: @entry.bytes).tap { @started += clock - began }
+          end
+        end
+
+        def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
         def sites = (@sites ||= Reflection::DefinitionSites.for_fold(view.fold, source: method(:fold_bytes)))
 

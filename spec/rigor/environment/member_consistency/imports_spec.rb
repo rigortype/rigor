@@ -136,7 +136,8 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
     it "reads an inline payload through the import before weighing it against `sig/`'s" do
       result = resolution(
         "class Book\n  %a{rigor:v1:assert: x is ::Ledger::Entry}\n  def first: (untyped x) -> untyped\nend\n",
-        "use Ledger::Entry\n\nclass Book\n  %a{rigor:v1:assert: x is Entry}\n  def first: (::Integer x) -> untyped\nend\n"
+        "use Ledger::Entry\n\nclass Book\n  %a{rigor:v1:assert: x is Entry}\n  " \
+        "def first: (::Integer x) -> untyped\nend\n"
       )
 
       expect(result.records.map(&:outcome)).to eq([:inline])

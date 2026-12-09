@@ -1,0 +1,25 @@
+# Rigor core overlay — supplemental core signatures.
+#
+# --- IO#to_path (issue #3846) ---
+#
+# rbs declares `IO#path` (`core/io.rbs`) but not its alias `to_path`: CRuby's
+# io.c defines both on IO, so `$stdin.to_path` and `IO.pipe.first.to_path` ran
+# correctly yet reported `call.undefined-method`. `File` declares its own
+# `alias to_path path` (`core/file.rbs`), which this module does not touch.
+# Verified on CRuby 4.0.10: arity 0, returns `"<STDIN>"` for `$stdin`, `nil`
+# for a pipe; the return type mirrors `IO#path`'s `String?`.
+#
+# TEMPORARY: delete this file once the rbs release Rigor bundles declares the
+# method upstream.
+#
+# The declaration sits on a module the class includes, so a later direct
+# declaration overrides it instead of raising `DuplicatedMethodDefinitionError`.
+module RigorCoreOverlay
+  module IOToPath
+    def to_path: () -> String?
+  end
+end
+
+class IO
+  include RigorCoreOverlay::IOToPath
+end

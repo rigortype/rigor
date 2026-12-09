@@ -1596,7 +1596,9 @@ module Rigor
         LIBRARY_SUPPLEMENT_CORE_OVERLAYS = {
           "resolv.rbs" => "resolv",
           "string_scanner.rbs" => "strscan",
-          "bigdecimal.rbs" => "bigdecimal"
+          "bigdecimal.rbs" => "bigdecimal",
+          "uri.rbs" => "uri",
+          "json.rbs" => "json"
         }.freeze
         private_constant :LIBRARY_SUPPLEMENT_CORE_OVERLAYS
 

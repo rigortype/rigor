@@ -1,0 +1,32 @@
+# Rigor core overlay — supplemental `json` signatures.
+#
+# --- JSON::State#to_h / #to_hash (issue #3846) ---
+#
+# rbs declares `JSON::State` and `JSON::Ext::Generator::State` as empty classes (`stdlib/json/0/json.rbs`),
+# but json's `json/ext/generator/state.rb` defines `to_h` and aliases `to_hash` on the generator state, which
+# `JSON::State` is an alias of at runtime. `JSON::State.new.to_h` ran correctly yet reported `call.undefined-method`.
+# Verified on CRuby 4.0.10 / json: arity 0, returns a Hash whose keys are all
+# Symbols and whose values are mixed (String, boolean, Integer), so the return is
+# `Hash[Symbol, untyped]`.
+#
+# TEMPORARY: delete this file once the rbs release Rigor bundles declares the
+# methods upstream.
+#
+# The declarations sit on a module the class includes, so a later direct
+# declaration overrides them instead of raising `DuplicatedMethodDefinitionError`.
+# Loaded only when the `json` library resolved (`LIBRARY_SUPPLEMENT_CORE_OVERLAYS`),
+# because the class is declared by that library.
+module RigorCoreOverlay
+  module JSONStateHash
+    def to_h: () -> Hash[Symbol, untyped]
+    def to_hash: () -> Hash[Symbol, untyped]
+  end
+end
+
+class JSON::State
+  include RigorCoreOverlay::JSONStateHash
+end
+
+class JSON::Ext::Generator::State
+  include RigorCoreOverlay::JSONStateHash
+end

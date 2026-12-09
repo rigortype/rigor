@@ -1040,7 +1040,7 @@ than a missing one, and a missing one is counted.
   (#3723):
   - the build of the request's context, measured: its fold view, where a cold world builds its RBS environment
     and walks every project file for discovery, and the mixin scan of every Ruby file, which a cold memo runs once;
-  - the RBS definitions (with their ancestors) that typing builds for the first time, measured per thread by
+  - the RBS definitions (with their ancestors) that typing builds for the first time, measured per loader by
     `Environment::DefinitionBuildClock` around `RbsLoader`'s cache-miss builders.
 
   A warm request builds its context in hundredths of a second and builds no definition, so its deadline stays

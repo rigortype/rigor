@@ -111,20 +111,21 @@ module Rigor
       end
       private_class_method :last_operand
 
-      # The writes are weighed per attribute in the order Ruby runs them, each against the fact the scope held
-      # before the expression, so the last write decides: `f(o.key = 1.5, o.key = 7)` leaves the value `7`, which an
-      # `Integer` fact admits. A write that may not run ({.collect}'s `conditional`) cannot restore a fact an earlier
-      # write ended, and one the fact does not admit ends it wherever it sits.
+      # The writes are weighed per attribute in the order Ruby runs them, from the fact the scope held before the
+      # expression, so the last write decides: `f(o.key = 1.5, o.key = 7)` leaves the value `7`, which an `Integer`
+      # fact admits. Each write moves the type the attribute holds; one that may not run ({.collect}'s
+      # `conditional`) joins it with the type before. The fact stays where it admits the type the last write leaves.
       def drop(node, scope)
         writes = collect(node, scope, false, nil)
         return scope unless writes
 
-        kept = {}
+        held = {}
         writes.each do |write, key, fact, conditional|
-          state = kept.fetch(key, true)
-          kept[key] = admits?(fact, write, scope, state) && (state || !conditional)
+          before = held.fetch(key, [fact, fact]).last
+          after = written_type(write, before, scope)
+          held[key] = [fact, conditional ? join(before, after) : after]
         end
-        kept.each { |key, state| scope = scope.without_method_chain_narrowing(*key) unless state }
+        held.each { |key, (fact, type)| scope = scope.without_method_chain_narrowing(*key) unless admits?(fact, type) }
         scope
       end
       private_class_method :drop
@@ -175,12 +176,16 @@ module Rigor
       end
       private_class_method :conditional_child?
 
-      # Whether `fact` admits the value `node` writes, by the gradual rule: an untyped value passes, as it passes
-      # any other boundary, and so does a union with an untyped member, so the fact stays as it did before this
-      # module. A value the scope cannot type proves nothing. `kept` says the fact still holds before this write; a
-      # write whose value depends on the value before it (`||=`, `&&=`, `+=`) is not admitted when it does not.
-      def admits?(fact, node, scope, kept)
-        type = written_type(node, fact, scope, kept)
+      # The join of the types an attribute may hold, or nil when either is not known.
+      def join(before, after)
+        before && after && Type::Combinator.union(before, after)
+      end
+      private_class_method :join
+
+      # Whether `fact` admits `type`, the type the attribute holds after the writes, by the gradual rule: an untyped
+      # value passes, as it passes any other boundary, and so does a union with an untyped member, so the fact stays
+      # as it did before this module. A type that is not known (nil) proves nothing.
+      def admits?(fact, type)
         return false if type.nil?
         return true if type.is_a?(Type::Union) && type.members.any?(Type::Dynamic)
 
@@ -188,26 +193,20 @@ module Rigor
       end
       private_class_method :admits?
 
-      # The type of the value the attribute holds after `node`: the right-hand side of a plain write and a sent
-      # writer's one argument; for `||=` the fact itself where it is never falsey (nothing is written), else its
-      # truthy part or the value; for `&&=` the fact itself where it is never truthy, else its falsey part or the
-      # value; for an operator write what the operator answers on a receiver the fact describes. A target's value
-      # is not read: nil.
-      def written_type(node, fact, scope, kept)
+      # The type the attribute holds after `node`, which writes it when it held `before` (nil when not known): the
+      # right-hand side of a plain write and a sent writer's one argument; for `||=` `before` itself where it is
+      # never falsey (nothing is written), else its truthy part or the value; for `&&=` `before` itself where it is
+      # never truthy, else its falsey part or the value; for an operator write what the operator answers on
+      # `before`. A target's value is not read: nil.
+      def written_type(node, before, scope)
         case node
         when Prism::CallOrWriteNode
-          return nil unless kept
-
-          kept_part(fact, Narrowing.narrow_truthy(fact), Narrowing.narrow_falsey(fact), node, scope)
+          before && kept_part(before, Narrowing.narrow_truthy(before), Narrowing.narrow_falsey(before), node, scope)
         when Prism::CallAndWriteNode
-          return nil unless kept
-
-          kept_part(fact, Narrowing.narrow_falsey(fact), Narrowing.narrow_truthy(fact), node, scope)
+          before && kept_part(before, Narrowing.narrow_falsey(before), Narrowing.narrow_truthy(before), node, scope)
         when Prism::CallOperatorWriteNode
-          return nil unless kept
-
-          MethodDispatcher.dispatch(
-            receiver_type: fact, method_name: node.binary_operator, arg_types: [scope.type_of(node.value)],
+          before && MethodDispatcher.dispatch(
+            receiver_type: before, method_name: node.binary_operator, arg_types: [scope.type_of(node.value)],
             environment: scope.environment, call_node: node, scope: scope
           )
         when Prism::CallNode
@@ -217,10 +216,10 @@ module Rigor
       end
       private_class_method :written_type
 
-      # `fact` where the part of it that makes the conditional write run (`replaced`) is empty, else the union of
+      # `before` where the part of it that makes the conditional write run (`replaced`) is empty, else the union of
       # the part that stays (`stays`) and the value written.
-      def kept_part(fact, stays, replaced, node, scope)
-        return fact if replaced.is_a?(Type::Bot)
+      def kept_part(before, stays, replaced, node, scope)
+        return before if replaced.is_a?(Type::Bot)
 
         Type::Combinator.union(stays, scope.type_of(node.value))
       end

@@ -459,30 +459,48 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       end
     end
 
-    it "keeps the fact past `||=` where it is never falsey and `&&=` where it is never truthy, and weighs the rest" do
+    def kept_after(fact, source)
       string = Rigor::Type::Combinator.nominal_of("String")
+      scope = Rigor::Scope.empty.with_local(:o, string).with_method_chain_narrowing(:local, :o, :r, fact)
+      facts(described_class.after(operand(source), scope))
+    end
+
+    it "keeps the fact past `||=` where it is never falsey and `&&=` where it is never truthy, and weighs the rest" do
       nilable = Rigor::Type::Combinator.union(string, Rigor::Type::Combinator.constant_of(nil))
       none = Rigor::Type::Combinator.constant_of(nil)
-      at = ->(fact) { Rigor::Scope.empty.with_local(:o, string).with_method_chain_narrowing(:local, :o, :r, fact) }
       {
         [string, "o = 0; f(o.r ||= 1)"] => [:r], [nilable, "o = 0; f(o.r ||= 'b')"] => [:r],
         [nilable, "o = 0; f(o.r ||= 1)"] => [], [none, "o = 0; f(o.r &&= 1)"] => [:r],
-        [nilable, "o = 0; f(o.r &&= 'b')"] => [:r], [nilable, "o = 0; f(o.r &&= 1)"] => [],
-        [string, "o = 0; f(o.r = 1, o.r ||= 'b')"] => [], [string, "o = 0; f(o.r = 1, o.r = 'b')"] => [:r],
-        [string, "o = 0; f(o.r = 1, o.r += 'b')"] => [],
-        [string, "o = 0; f(o.r = nil, o.r &&= 'b')"] => [],
-        # A later write that may not run: in a loop, a `case` branch, an `unless`, or a `begin` with a `rescue`.
-        [string, "o = 0; f(o.r = 1, (o.r = 'b' while c))"] => [],
-        [string, "o = 0; f(o.r = 1, (o.r = 'b' until c))"] => [],
-        [string, "o = 0; f(o.r = 1, (for y in z do o.r = 'b' end))"] => [],
-        [string, "o = 0; f(o.r = 1, case c when 1 then o.r = 'b' end)"] => [],
-        [string, "o = 0; f(o.r = 1, case c\nin 1 then o.r = 'b'\nend)"] => [],
-        [string, "o = 0; f(o.r = 1, (o.r = 'b' unless c))"] => [],
-        [string, "o = 0; f(o.r = 1, begin; o.r = 'b'; rescue; end)"] => [],
-        [string, "o = 0; f(o.r = 1, begin; o.r = 'b'; ensure; end)"] => [:r]
+        [nilable, "o = 0; f(o.r &&= 'b')"] => [:r], [nilable, "o = 0; f(o.r &&= 1)"] => []
       }.each do |(fact, source), kept|
-        expect(facts(described_class.after(operand(source), at.call(fact)))).to eq(kept), "#{source} #{fact.describe}"
+        expect(kept_after(fact, source)).to eq(kept), "#{source} #{fact.describe}"
       end
+    end
+
+    # Each write starts from the type the one before it left: a target's, which is not read, is not known.
+    it "weighs a write against the type the write before it left" do
+      {
+        "o = 0; f(o.r = 1, o.r ||= 'b')" => [], "o = 0; f(o.r = 1, o.r = 'b')" => [:r],
+        "o = 0; f(o.r = 1, o.r += 'b')" => [], "o = 0; f(o.r = nil, o.r &&= 'b')" => [],
+        "o = 0; f(o.r = nil, o.r ||= 'b')" => [:r], "o = 0; f(o.r = 'a', o.r &&= 1)" => [],
+        "o = 0; f(o.r = 1, o.r = o.r.to_s)" => [:r], "o = 0; f(o.r = 1, o.r ||= nil)" => [],
+        "o = 0; f((o.r, x = 1, 2), o.r ||= 'b')" => [], "o = 0; f((o.r, x = 1, 2), o.r += 'b')" => [],
+        "o = 0; f((o.r, x = 1, 2), o.r &&= 'b')" => [], "o = 0; f((o.r, x = 1, 2), o.r = 'b')" => [:r],
+        "o = 0; f((o.r, x = 1, 2), (o.r = 'b' if c))" => []
+      }.each { |source, kept| expect(kept_after(string, source)).to eq(kept), source }
+    end
+
+    # A later write that may not run: in a loop, a `case` branch, an `unless`, or a `begin` with a `rescue`.
+    it "joins a write that may not run with the type before it" do
+      {
+        "o = 0; f(o.r = 1, (o.r = 'b' while c))" => [], "o = 0; f(o.r = 1, (o.r = 'b' until c))" => [],
+        "o = 0; f(o.r = 1, (for y in z do o.r = 'b' end))" => [],
+        "o = 0; f(o.r = 1, case c when 1 then o.r = 'b' end)" => [],
+        "o = 0; f(o.r = 1, case c\nin 1 then o.r = 'b'\nend)" => [],
+        "o = 0; f(o.r = 1, (o.r = 'b' unless c))" => [],
+        "o = 0; f(o.r = 1, begin; o.r = 'b'; rescue; end)" => [],
+        "o = 0; f(o.r = 1, begin; o.r = 'b'; ensure; end)" => [:r]
+      }.each { |source, kept| expect(kept_after(string, source)).to eq(kept), source }
     end
 
     it "drops the fact for a target, and for a send that does not pass exactly one value" do

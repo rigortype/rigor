@@ -6,6 +6,7 @@ require_relative "typing_state"
 require_relative "memo_audit"
 require_relative "type_of_memo/stats"
 require_relative "type_of_memo/serving"
+require_relative "type_of_memo/sample_text"
 
 module Rigor
   # ADR-129 stage 3 — the `ExpressionTyper#type_of` result memo in **shadow** form (WD5's G1, stage-3 form). It keys a
@@ -302,14 +303,7 @@ module Rigor
         end
       end
 
-      def describe(value)
-        return "ABSENT" if TypingState::ABSENT.equal?(value)
-        return value.describe(:short).to_s[0, 160] if value.respond_to?(:describe)
-
-        value.inspect[0, 160]
-      rescue StandardError => e
-        "<describe failed: #{e.class}>"
-      end
+      def describe(value) = SampleText.call(value)
 
       public
 

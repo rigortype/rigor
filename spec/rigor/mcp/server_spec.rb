@@ -452,14 +452,26 @@ RSpec.describe Rigor::MCP::Server do
       expect(tool_call("rigor_lens", { "files" => { "a" => "b" } }).dig("error", "code")).to eq(-32_602)
     end
 
+    # Every lens call runs in a project of its own: lens baselines every file under the configuration's `paths:`,
+    # not only the ones it is asked about, and from this repository's root that is Rigor's whole lib/ — 21 minutes
+    # on a CI worker, paid by whichever example ran first with the snapshot cold.
+    def in_small_project(&)
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, ".rigor.yml"), "paths:\n  - lib\n")
+        FileUtils.mkdir_p(File.join(dir, "lib"))
+        File.write(File.join(dir, "lib", "calc.rb"), "class Calc\n  def m(x) = 1\nend\n")
+        Dir.chdir(dir, &)
+      end
+    end
+
     it "returns the lens/v0 document for a known file" do
-      resp = tool_call("rigor_lens", { "files" => ["lib/rigor/version.rb"] })
+      resp = in_small_project { tool_call("rigor_lens", { "files" => ["lib/calc.rb"] }) }
 
       expect(resp["error"]).to be_nil
       expect(resp.dig("result", "isError")).to be(false)
       document = JSON.parse(resp.dig("result", "content", 0, "text"))
       expect(document["schema"]).to eq("lens/v0")
-      expect(document["files"].first["status"]).to eq("ok")
+      expect(document["files"].first).to include("path" => "lib/calc.rb", "status" => "ok")
     end
 
     it "keeps a command's SystemExit off the JSON-RPC channel and stays up" do
@@ -484,7 +496,7 @@ RSpec.describe Rigor::MCP::Server do
     end
 
     it "reads a file named like a flag as a file, and stays up" do
-      resp = tool_call("rigor_lens", { "files" => ["--version"] })
+      resp = in_small_project { tool_call("rigor_lens", { "files" => ["--version"] }) }
 
       expect(resp.dig("result", "isError")).to be(false)
       expect(JSON.parse(resp.dig("result", "content", 0, "text"))["files"].first["status"]).to eq("not_found")
@@ -583,10 +595,20 @@ RSpec.describe Rigor::MCP::Server do
       end
     end
 
+    # The previous example's project without `params`: a test root is there to observe, so the report's
+    # absence is the policy's doing, not a missing root's.
     it "omits the observation report under the default params policy" do
-      resp = tool_call("rigor_sig_gen", { "paths" => ["lib"] })
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, ".rigor.yml"), "paths:\n  - lib\n")
+        FileUtils.mkdir_p([File.join(dir, "lib"), File.join(dir, "spec")])
+        File.write(File.join(dir, "lib", "calc.rb"), "class Calc\n  def m(x) = 1\nend\n")
+        File.write(File.join(dir, "spec", "calc_spec.rb"), "Calc.new.m(42)\n")
 
-      expect(JSON.parse(text_of(resp))).not_to have_key("observation")
+        payload = JSON.parse(text_of(tool_call("rigor_sig_gen", { "config" => File.join(dir, ".rigor.yml") })))
+
+        expect(payload).not_to have_key("observation")
+        expect(payload.fetch("candidates")).not_to be_empty
+      end
     end
 
     # #1991 — sig-gen read a missing path as empty and returned `{"candidates": []}` with nothing to say why.

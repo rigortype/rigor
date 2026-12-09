@@ -12,7 +12,7 @@ require_relative "../../../support/definition_position_witness"
 # Issue #3564 (#143 S4) — the typed lane of `textDocument/definition`: a call with a receiver, an implicit-self call
 # in a block or outside a `def`, and a self call in a `def` discovery files under no owner, answered from the
 # receiver's type or the typed `self`.
-RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane do
+RSpec.describe Rigor::LanguageServer::DefinitionProvider::TypedLane, :neutral_cwd do
   def ask(...) = DefinitionPositionWitness.ask(...)
 
   describe "a call with a receiver" do

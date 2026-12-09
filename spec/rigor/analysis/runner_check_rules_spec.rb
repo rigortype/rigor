@@ -9,7 +9,7 @@ require "rigor/analysis/baseline"
 #
 # The `describe` wrapper is kept verbatim rather than flattened into this file's top level, so every
 # example's full name is unchanged — `--example` filters and binpacker's timing history keep matching.
-RSpec.describe Rigor::Analysis::Runner do
+RSpec.describe Rigor::Analysis::Runner, :neutral_cwd do
   describe "CheckRules diagnostics (Slice 7 phase 8)" do
     it "flags an undefined method on a typed Constant receiver" do
       result = analyze("\"hello\".no_such_method\n")

@@ -3,7 +3,7 @@
 require "fileutils"
 require "tmpdir"
 
-RSpec.describe Rigor::SigGen::Generator do
+RSpec.describe Rigor::SigGen::Generator, :neutral_cwd do
   let(:tmpdir) { Dir.mktmpdir }
 
   after { FileUtils.remove_entry(tmpdir) }

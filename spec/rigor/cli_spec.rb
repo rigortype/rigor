@@ -5,7 +5,7 @@ require "json"
 require "stringio"
 require "tmpdir"
 
-RSpec.describe Rigor::CLI do
+RSpec.describe Rigor::CLI, :neutral_cwd do
   def run_cli(*argv)
     out = StringIO.new
     err = StringIO.new

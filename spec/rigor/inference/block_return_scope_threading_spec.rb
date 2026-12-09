@@ -12,7 +12,7 @@ require "spec_helper"
 # single-statement block, a tail that reads an outer local or a def parameter, or the non-block sequencing
 # path (`x = begin … end`), which shares `statements_type_for` with every control-flow body handler and is
 # deliberately left alone.
-RSpec.describe "block-return scope threading", type: :runner do
+RSpec.describe "block-return scope threading", :neutral_cwd, type: :runner do
   def dumped_types(source)
     result = analyze(%(require "rigor/testing"\ninclude Rigor::Testing\n#{source}))
     result.diagnostics.filter_map do |diagnostic|

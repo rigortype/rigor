@@ -140,7 +140,7 @@ end
 # here without disk persistence or CLI wiring): after a real on-disk edit, `#recheck` re-analyzes only the affected
 # closure and serves the rest from cache, yet its merged diagnostics are byte-identical — as a sorted set — to a full
 # re-analysis of the edited tree.
-RSpec.describe Rigor::Analysis::IncrementalSession do
+RSpec.describe Rigor::Analysis::IncrementalSession, :neutral_cwd do
   def configuration(dir)
     Rigor::Configuration.new("paths" => [dir])
   end

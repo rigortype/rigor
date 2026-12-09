@@ -847,7 +847,7 @@ lib/rigor/inference/singleton_opened_result.rb:
     Rigor::Inference::SingletonOpenedResult#defines_on_self?: 'issue #3847, finds the calls whose answer is a receiver that may have gained singleton methods (o.extend, a send that may name extend, a tap block that opens its parameter) so the expression typer answers Dynamic over it; it derives no declaration context'
     Rigor::Inference::SingletonOpenedResult#opening_of?: 'issue #3847, finds the calls whose answer is a receiver that may have gained singleton methods (o.extend, a send that may name extend, a tap block that opens its parameter) so the expression typer answers Dynamic over it; it derives no declaration context'
     Rigor::Inference::SingletonOpenedResult#opens?: 'issue #3847, finds the calls whose answer is a receiver that may have gained singleton methods (o.extend, a send that may name extend, a tap block that opens its parameter) so the expression typer answers Dynamic over it; it derives no declaration context'
-    Rigor::Inference::SingletonOpenedResult#own_extend?: 'issue #3847, whether the receiver's class has an extend of its own (a project def, or an RBS owner other than Kernel, Object or BasicObject), which keeps an extend call from counting as opening its receiver; it derives no declaration context'
+    Rigor::Inference::SingletonOpenedResult#own_extend?: 'issue #3847, whether the receiver''s class has an extend of its own (a project def, or an RBS owner other than Kernel, Object or BasicObject), which keeps an extend call from counting as opening its receiver; it derives no declaration context'
 lib/rigor/inference/statement_evaluator.rb:
   computes: the scope a class, module or class << self body is evaluated in
   producers:

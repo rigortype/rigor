@@ -107,6 +107,17 @@ RSpec.describe Rigor::Environment::InlineGenericParams do
     expect(loader.definition_build_failures).not_to be_empty
   end
 
+  # An inline declaration that spells its own parameters keeps them: RBS aligns `Foo[U]` with `Foo[T]` by position,
+  # renaming the member's `U` to `T`; replacing the parameters would leave that `U` unbound.
+  it "keeps an inline declaration's own parameters when they agree in number" do
+    loader = loader_with("class Foo[T]\n  def get: () -> T\nend\n", "class Foo[U]\n  def put: (U) -> void\nend\n")
+
+    put = loader.instance_definition("Foo")&.methods&.fetch(:put)
+    param = put&.method_types&.first&.type&.required_positionals&.first&.type
+
+    expect(param.to_s).to eq("T")
+  end
+
   # A labelled guard: an inline declaration that spells parameters of its own is a genuine conflict and is not
   # rewritten; the definition-build diagnostic names it, as it did before #3812.
   it "leaves an inline declaration with conflicting parameters of its own to the definition-build diagnostic" do

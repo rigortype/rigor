@@ -1,0 +1,3 @@
+- **[rbs]** A method declared both in `sig/` and inline is now compared as each file's `use` imports read it, so `Entry` under `use Ledger::Entry` is no longer taken for the same class as an unimported `Entry`. ([#3861](https://github.com/rigortype/rigor/pull/3861))
+  - A name a single clause imports is compared as its absolute name, in the member's types and its `rigor:v1:` payloads, on both the inline side and a `sig/` file's own `use`. This can change which declaration binds.
+  - In a file with a wildcard `use`, a member that spells a relative name is undecided: `sig/` binds and the inline declaration is reported at `:info`.

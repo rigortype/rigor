@@ -26,6 +26,10 @@ module Rigor
       def infer_user_method_return: (untyped def_node, Type::t receiver, Array[Type::t] arg_types, ?self_fold_safe: bool, ?yield_type: Type::t?, ?refinements: untyped, ?positionals_unknown: bool) -> Type::t?
       def degrade_if_overridable: (Type::t result, untyped owner, Symbol method_name, Symbol kind) -> Type::t
 
+      # The predicate behind `degrade_if_overridable`, which sig-gen asks too (#3777); not a re-entry point.
+      # sig-gen gap: #160 — sig-gen renders the parameters of this predicate untyped.
+      def overridden_value_return?: (Type::t result, untyped owner, Symbol method_name, Symbol kind) -> bool
+
       # The entries of the node-typer modules under `expression_typer/` that sig-gen renders a return for, and the
       # private helpers that receive `typer` and that sig-gen renders a return for (without a declaration `typer`
       # reads `Dynamic[top]` inside them). The rest is undeclared (#3315): a row there would be residue.

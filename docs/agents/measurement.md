@@ -57,9 +57,14 @@ family before blaming the lever.
 
 **Know what the sweep does not exercise.** `signature_paths` defaults to `nil`, which means
 auto-discovery: a target's `sig/` loads whether or not the config names it, so adding
-`signature_paths: [sig]` changes nothing. Only a handful of the survey targets ship a `sig/` at all,
-so "zero new diagnostics across the corpus" is close to vacuous for any change gated on a
-*project-declared* ancestor. Such a change needs a targeted fixture that forces the condition.
+`signature_paths: [sig]` changes nothing. Of the 34 checkouts the 2026-12-06 consult ran (listed under
+"Surface-write census" below), 33 have a `sig/` on this machine (recounted 2026-12-09; kaminari has none),
+but only 4 track it upstream (alba, conference-app, herb, textbringer). The other 29 hold an untracked
+`sig/` an earlier `rigor sig-gen --write` produced, so a sweep over them reads Rigor's own past proposals:
+a sig-gen change moves their diagnostics only after `sig/` is regenerated, on a private copy, by both
+engines. "Zero new diagnostics across the corpus" is still close to vacuous for any change gated on a
+*project-declared* ancestor the generated `sig/` does not happen to declare. Such a change needs a
+targeted fixture that forces the condition.
 
 A spec that cannot reproduce a corpus fold is a pin, not a regression catcher — some folds need the
 target's full class context. Say so, and let the corpus run with its exact command and counts be the

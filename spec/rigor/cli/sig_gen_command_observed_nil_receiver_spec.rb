@@ -92,7 +92,8 @@ RSpec.describe Rigor::CLI::SigGenCommand do
       end
     RUBY
 
-    expect(run_observed).to include("def bar: (Integer) -> 1")
+    # #3777: `Sub` overrides `Foo#bar`, so its literal return is widened.
+    expect(run_observed).to include("def bar: (Integer) -> Integer")
   end
 
   it "observes an RSpec before-block ivar receiver read in an example" do
@@ -103,7 +104,8 @@ RSpec.describe Rigor::CLI::SigGenCommand do
       end
     RUBY
 
-    expect(run_observed).to include("def bar: (Integer) -> 1")
+    # #3777: `Sub` overrides `Foo#bar`, so its literal return is widened.
+    expect(run_observed).to include("def bar: (Integer) -> Integer")
   end
 
   it "keeps the scope's own receiver type over a same-name before-block ivar" do
@@ -118,7 +120,8 @@ RSpec.describe Rigor::CLI::SigGenCommand do
     RUBY
 
     out = run_observed
-    expect(out[/^class Foo\n.*?^end/m]).to include("def bar: (Integer) -> 1")
+    # #3777: `Sub` overrides `Foo#bar`, so its literal return is widened.
+    expect(out[/^class Foo\n.*?^end/m]).to include("def bar: (Integer) -> Integer")
     expect(out[/^class Bar\n.*?^end/m]).to include("def bar: (untyped) -> 1")
   end
 
@@ -288,7 +291,8 @@ RSpec.describe Rigor::CLI::SigGenCommand do
       end
     RUBY
 
-    expect(run_observed).to include("def bar: (Integer) -> 1")
+    # #3777: `Sub` overrides `Foo#bar`, so its literal return is widened.
+    expect(run_observed).to include("def bar: (Integer) -> Integer")
   end
 
   it "routes a singleton(Foo) | nil receiver's .new to initialize and leaves .build to the singleton rule" do

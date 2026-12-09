@@ -427,14 +427,12 @@ module Rigor
       # ({BotProposalGuard}). It runs before {#demote_overridden_base_methods}, so a subclass's `bot` override this
       # skips counts there as an override that is not emitted, and its parent's declaration is held back too.
       def demote_bot_proposals(candidates)
-        guard = nil
         candidates.map do |candidate|
           next candidate unless Classification::EMITTABLE.include?(candidate.classification)
           next candidate if candidate.classification == Classification::INLINE_OVERWRITE
           next candidate unless candidate.inferred_return.is_a?(Type::Bot)
 
-          guard ||= BotProposalGuard.new(project_tables)
-          reason = guard.reason_for(candidate)
+          reason = bot_proposal_guard.reason_for(candidate)
           reason ? demoted_candidate(candidate, reason) : candidate
         end
       end
@@ -1640,6 +1638,7 @@ module Rigor
         inferred = infer_return_type(def_node, scope_index)
         return skipped(path, def_node, class_name, kind, :untyped_return) if inferred.nil? || dynamic_top?(inferred)
 
+        inferred = widen_if_overridden(inferred, def_node, class_name, kind, scope_index)
         environment = scope_index[def_node]&.environment
         method_def = lookup_existing_method(class_name, def_node.name, kind, environment, scope_index[def_node])
 
@@ -1648,6 +1647,27 @@ module Rigor
         else
           compare_against_declared(path, def_node, class_name, kind, inferred, method_def)
         end
+      end
+
+      # #3777 — a literal return (`-> false`, `-> 1`, `-> [1, :a]`) of an overridden method is only the default the
+      # overrides replace, and a `sig/` line spelling it would make every call fold to it, so each literal is widened
+      # to its class ({#widen_value_literals}: `false` to `bool`, `1` to `Integer`). Overridden is either reading:
+      # the engine's, which declines the same fold at a self-call ({Inference::ExpressionTyper#degrade_if_overridable},
+      # its predicate asked here so the two cannot drift) and counts a related class's or module's own `def`; or
+      # {BotProposalGuard#overridden?}, #3029's, which also counts `define_method`, a prepended module, a module
+      # included later and an extending class's singleton method. Widening more is the safe direction (ADR-5). A
+      # literal with no RBS literal spelling (a `Float`, a `Regexp`) already erases to its class; `nil` has none to
+      # widen to and stays.
+      def widen_if_overridden(inferred, def_node, class_name, kind, scope_index)
+        typer = Inference::ExpressionTyper.new(scope: scope_index[def_node] || scope_index.each_value.first)
+        overridden = typer.overridden_value_return?(inferred, class_name, def_node.name, kind) ||
+                     bot_proposal_guard.overridden?(class_name, def_node.name, kind)
+        overridden ? widen_value_literals(inferred) : inferred
+      end
+
+      # #3029's reading of which methods the analysed code overrides, built once per run over {#project_tables}.
+      def bot_proposal_guard
+        @bot_proposal_guard ||= BotProposalGuard.new(project_tables)
       end
 
       # ADR-112 WD4 — the inline declarations of every analysed file, read once per run. See

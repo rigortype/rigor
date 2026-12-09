@@ -11,7 +11,7 @@ require "tmpdir"
 require "fileutils"
 require "rigor/environment"
 
-RSpec.describe Rigor::Environment::RbsLoader, "with a generic-parameter mismatch between declarations" do
+RSpec.describe Rigor::Environment::RbsLoader, ".primary_decl_for" do
   around do |example|
     Dir.mktmpdir("rigor-generic-mismatch-") { |dir| Dir.chdir(dir) { example.run } }
   end

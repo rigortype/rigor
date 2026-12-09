@@ -30,13 +30,16 @@
 #               carrier the engine holds gradually computes `withheld` and cannot be pinned `sound`.
 #   body_line   the one exemption: a silent row whose carrier is a Proc, which no dump can compare. It names the
 #               program line of the closure body, which Ruby must have run and no closure may open on.
+#               A row whose carrier is a Proc the engine reads as `Dynamic[top]` (#3759) dumps `carrier.lambda?`
+#               instead, which both sides answer and which shows the gradual read; `body_line` stays for a row
+#               whose answer no call on the carrier can show.
 #   program     correct Ruby: CRuby runs it to the end.
 #
 # Not rows: ADR-138 § Limits are axioms. An instance variable's binding narrowing across a call on a foreign
 # receiver (`return unless @io; other.poke(self); @io`) stays narrowed by design, and a union restore there measured
 # as false positives; threads, signals and hooks are not read. #3124 is a slot and belongs to 135-M0's rows.
 harness: run-point-matrix
-required_sources: [3755, 3759, 1282, 3779]
+required_sources: [3755, 1282, 3779]
 classes: [local-content, ivar-content, global-binding, constant-binding, ivar-binding, captured-binding,
   captured-content, block-timing]
 preludes:
@@ -1195,12 +1198,13 @@ rows:
     from: [3752, 3759]
     class: block-timing
     route: "the block of Enumerator::Lazy#map calls a local assigned before it is forced"
-    state: stale(#3759)
-    fires: ["call.undefined-method@4"]
+    state: withheld(later-write-capture)
+    dumps: ["Dynamic[top]"]
     program: |
       def probe
         handler = nil
-        e = [1, 2].lazy.map do |l|
+        e = [1].lazy.map do |l|
+          dump_type(handler.lambda?)
           handler.call(l)
         end
         handler = ->(x) { x + 1 }
@@ -1244,12 +1248,13 @@ rows:
     from: [3759]
     class: captured-binding
     route: "a proc calls a local assigned after the proc is made"
-    state: stale(#3759)
-    fires: ["call.undefined-method@4"]
+    state: withheld(later-write-capture)
+    dumps: ["Dynamic[top]"]
     program: |
       def probe
         cb = nil
         run = proc do
+          dump_type(cb.lambda?)
           cb.call
         end
         cb = -> { :ok }
@@ -1260,12 +1265,13 @@ rows:
     from: [3759]
     class: captured-binding
     route: "a proc dereferences a local assigned after it is made"
-    state: stale(#3759)
-    fires: ["call.undefined-method@4"]
+    state: withheld(later-write-capture)
+    dumps: ["Dynamic[top]"]
     program: |
       def probe
         handler = nil
         hook = proc do
+          dump_type(handler)
           handler.upcase
         end
         handler = "ok"
@@ -1276,12 +1282,13 @@ rows:
     from: [3759]
     class: captured-binding
     route: "a lambda dereferences a local assigned after it is made"
-    state: stale(#3759)
-    fires: ["call.undefined-method@4"]
+    state: withheld(later-write-capture)
+    dumps: ["Dynamic[top]"]
     program: |
       def probe
         handler = nil
         hook = lambda do
+          dump_type(handler)
           handler.upcase
         end
         handler = "ok"
@@ -1292,8 +1299,8 @@ rows:
     from: [3759]
     class: captured-binding
     route: "a lambda tests a local assigned after it is made"
-    state: stale(#3759)
-    dumps: ["false"]
+    state: withheld(later-write-capture)
+    dumps: ["Dynamic[top]"]
     program: |
       def probe
         flag = false
@@ -1327,12 +1334,13 @@ rows:
     from: [3779]
     class: captured-binding
     route: "a define_method block reads a class-body local written after it"
-    state: stale(#3759)
-    fires: ["call.undefined-method@4"]
+    state: withheld(later-write-capture)
+    dumps: ["Dynamic[top]"]
     program: |
       class Late
         flag = nil
         define_method(:shout) do
+          dump_type(flag)
           flag.upcase
         end
         flag = "f"
@@ -1379,19 +1387,42 @@ rows:
       rescue NoMethodError => e
         puts "MATRIX_RAISED #{e.class}"
       end
+  - id: cb-project-yield-later-write
+    from: [3759]
+    class: captured-binding
+    route: "the block of a project method that yields at once dereferences a nil local written after the call"
+    note: "an uncatalogued block counts as deferred, so the later write widens its body and withholds this true finding;
+      ADR-138 R8's immediate-block rows would flip it back to must-report"
+    state: withheld(later-write-capture)
+    dumps: ["Dynamic[top]"]
+    program: |
+      def run_now = yield
+      def probe
+        handler = nil
+        run_now do
+          dump_type(handler)
+          handler.upcase
+        end
+        handler = "x"
+      end
+      begin
+        probe
+      rescue NoMethodError => e
+        puts "MATRIX_RAISED #{e.class}"
+      end
   - id: cb-called-before-later-write
     from: [3779]
     class: captured-binding
     route: "a lambda dereferences a nil local, and is called before the later write"
-    note: "ADR-138 § Limits (a closure invoked before the later write): slice R2a re-pins this row silent"
-    control: must-report
-    raises: NoMethodError
-    state: sound
-    fires: ["call.undefined-method@4"]
+    note: "ADR-138 § Limits (a closure invoked before the later write): the later write widens the body (#3759), which
+      withholds this true finding"
+    state: withheld(later-write-capture)
+    dumps: ["Dynamic[top]"]
     program: |
       def probe
         handler = nil
         hook = lambda do
+          dump_type(handler)
           handler.upcase
         end
         hook.call

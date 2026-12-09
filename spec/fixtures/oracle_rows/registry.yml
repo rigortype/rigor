@@ -52,7 +52,6 @@ open_issues:
   3630: "Unique-borrow floor: two call results, a callee default alias and a constant holder keep the argument precise"
   3646: "MUT floor (ADR-135 option 1b): key-set folds stay after a callee adds or removes a hash key"
   3755: "Implicit argument conversions (*o, **o, &o, \"#{o}\") run project code the mutation floor misses"
-  3759: A proc/lambda body reads a captured local at creation time, ignoring later reassignments
   3779: Make the run-point predicate total and conversion-aware; one deferred-body entry rule
   3789: Route control-flow edges from whole source scopes, not name lists (ADR-139)
   3794: A global written in a block reads stale or Dynamic depending on unrelated project code
@@ -86,6 +85,9 @@ withheld_rules:
   closure-written-local: >-
     A local that a loop body or another closure writes is read as Dynamic[top] inside a lambda body, so the body
     claims nothing about the value it holds when it runs.
+  later-write-capture: >-
+    #3759, ADR-138 WD3 item 2. A captured local that a deferred closure reads and its frame writes after the closure
+    reads as Dynamic[top] in the body (Inference::DeferredCaptureWrites).
   grown-floor: "#2555. A synthesised carrier under a remover nothing narrows takes the :grown floor."
   clause-entry-floor: >-
     #1231, #1839. A local or instance variable the protected body writes enters a rescue or ensure clause as

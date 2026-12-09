@@ -70,6 +70,14 @@ module Rigor
 
       value_fields :class_name, :type_args
 
+      # Issue #3847 — {OpenedNominal} is a subclass, so equality is exact-class: a plain and an opened nominal of one
+      # class never compare equal, in either order, and their hashes differ already (`ValueSemantics` keys on the
+      # class).
+      def ==(other)
+        other.instance_of?(self.class) && class_name == other.class_name && type_args == other.type_args
+      end
+      alias eql? ==
+
       def inspect
         "#<Rigor::Type::Nominal #{describe(:short)}>"
       end

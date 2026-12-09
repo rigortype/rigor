@@ -157,6 +157,8 @@ module Rigor
 
           method_def = ReceiverPredicates.lookup_method(receiver_type, class_name, call_node.name, scope)
           return nil if method_def
+          # Issue #3847 — an `extend` (or a `tap` that extends) may have given this one object the name.
+          return nil if receiver_type.is_a?(Type::OpenedNominal)
 
           return nil if last_resort_surface_answers?(receiver_type, class_name, call_node, scope, kind, lexical_sites)
           return nil if open_project_singleton?(receiver_type, class_name, call_node, scope)
@@ -804,6 +806,8 @@ module Rigor
           return true if members.any? { |member| arm_surface_may_answer?(member, call_node.name, scope) }
           # Issue #1722 — `def o.m`, `o.extend(M)` and their kin give the one object the method, whatever its class.
           return true if lexical_sites&.singleton_local_def?(call_node)
+          # Issue #3847 — and so does an arm an `extend` opened.
+          return true if members.any? { |member| member.is_a?(Type::OpenedNominal) }
 
           refined_on_some_arm?(members, call_node, scope, lexical_sites)
         end

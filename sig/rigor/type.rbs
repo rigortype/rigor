@@ -154,6 +154,9 @@ module Rigor
       def inspect: () -> String
     end
 
+    class OpenedNominal < Nominal
+    end
+
     class Singleton
       attr_reader class_name: String
       def initialize: (String class_name) -> void
@@ -454,6 +457,7 @@ module Rigor
       def self?.untyped?: (Type::t? type) -> bool
       def self?.dynamic: (Type::t | Interface static_facet) -> Dynamic
       def self?.nominal_of: (Module | String class_name_or_object, ?type_args: Array[Type::t]) -> Nominal
+      def self?.singleton_opened: (Nominal nominal) -> OpenedNominal
       def self?.singleton_of: (Module | String class_name_or_object) -> Singleton
       def self?.constant_of: (untyped value) -> Constant
       def self?.bound_method_of: (Type::t receiver_type, Symbol method_name) -> BoundMethod

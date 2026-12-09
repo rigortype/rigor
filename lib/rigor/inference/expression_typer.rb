@@ -1175,12 +1175,12 @@ module Rigor
       # `Hash#[]=`'s declared V made `h[k] = true` read Dynamic on an untyped hash, ~300 sites across the
       # 2026-09-01 corpus sweep. Safe-navigation writes stay on the dispatch result: `x&.attr = v` is
       # `v | nil`, which is #518's (safe-navigation) territory, not plain value semantics.
-      # Issue #3847 — an `extend`, or a `tap` whose block opens its parameter's singleton, answers `Dynamic` over its
-      # receiver ({SingletonOpenedResult}).
+      # Issue #3847 — an `extend`, or a `tap` whose block opens its parameter's singleton, answers its receiver's type
+      # opened ({SingletonOpenedResult}).
       def call_type_for(node)
         return safe_navigation_call_type(node) if node.safe_navigation?
 
-        result = SingletonOpenedResult.apply(node, call_dispatch_type_for(node))
+        result = SingletonOpenedResult.apply(node, call_dispatch_type_for(node), scope)
         memo_object_value(node, class_test_find_value(node, attribute_write_value(node, result)))
       end
 

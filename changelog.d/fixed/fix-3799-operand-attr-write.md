@@ -3,4 +3,5 @@
   - `if o.r.is_a?(String) && (o.r = 2)` no longer reads `o.r` as `String` in its body.
   - A narrowing that already admits the value written stays as it was (`f(o.key = 7)` after `o.key.is_a?(Integer)`).
   - An `||=` on a narrowing that is never falsey writes nothing and keeps it (`f(o.key ||= "default")` after `o.key.is_a?(Integer)`); when one attribute is written twice in one expression, the last write decides.
+  - A write the engine cannot weigh exactly (a value that reads the attribute itself, a write of the same attribute in a block, an attribute target whose right side is not a literal list) leaves the narrowing in place, as before.
   - Only the written attribute is affected in these positions: a narrowing of another attribute of the same receiver stays, and so does every narrowing past a call that is not written as a write, such as `f(o.reset)`.

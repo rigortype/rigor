@@ -360,12 +360,14 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
        "f((pair.key, pair.key = Node.new, Sym.new))", "f(pair.key = Node.new, xs[0] = 2, pair.key = Sym.new)",
        "[pair.key = Node.new, xs[0] = 2, pair.key = Sym.new]", "f(pair.key = Node.new, &(pair.key = Sym.new; nil))",
        "(pair.key = Node.new; pair).g(pair.key = Sym.new)", "f(pair.key = Node.new, xs.map { pair.key = Sym.new })",
-       "f(pair.key = Node.new, xs[0] = 2, xs.map { pair.key = Sym.new })"].each do |line|
+       "f(pair.key = Node.new, xs[0] = 2, xs.map { pair.key = Sym.new })",
+       "f(f(pair.key = Node.new, xs[0] = 2, pair.key = Sym.new))", "f(pair.key = (pair.key ||= Node.new))"].each do |line|
         expect(reported(line)).to eq(["dump_type: Sym"]), line
       end
       ["f((pair.key, pair.value = Node.new, Sym.new))", "f(pair.key = Sym.new, xs[0] = 2, pair.key = Node.new)",
        "[pair.key = Sym.new, xs[0] = 2, pair.key = Node.new]",
-       "f(pair.key = Sym.new, &(pair.key = Node.new; nil))"].each do |line|
+       "f(pair.key = Sym.new, &(pair.key = Node.new; nil))",
+       "f(pair.key = (other.key; Node.new))"].each do |line|
         expect(reported(line)).to eq(["dump_type: Node"]), line
       end
     end
@@ -493,7 +495,9 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
         # A partly falsey fact: the value an `||=` leaves is its truthy part or the value written, so after `o.r = 1`
         # the `nil` an `||=` writes is never stored, and the `1` that stays is not a `String?`.
         [nilable, "o = 0; f(o.r = 1, o.r ||= nil)"] => [], [nilable, "o = 0; f(o.r = 'a', o.r ||= 1)"] => [:r],
-        [nilable, "o = 0; f(o.r = nil, o.r &&= 1)"] => [:r]
+        [nilable, "o = 0; f(o.r = nil, o.r &&= 1)"] => [:r],
+        # A value that reads the attribute is typed from the scope before the write: not weighed.
+        [nilable, "o = 0; f(o.r &&= (o.r || 1))"] => [:r]
       }.each do |(fact, source), kept|
         expect(kept_after(fact, source)).to eq(kept), "#{source} #{fact.describe}"
       end
@@ -541,6 +545,7 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
         "o = 0; f((o.r, o.r = 1, 'b'))" => %i[r q], "o = 0; f((o.r, o.r = 'b', 1))" => [:q],
         "o = 0; f((o.r, o.s = 1, 'b'))" => [:q], "o = 0; f((o.s, o.r = 'b'))" => [:q], "o = 0; f((o.r, = 1))" => [:q],
         "o = 0; f((x, *y, o.r = 1, 'b'))" => %i[r q], "o = 0; f((x, *y, o.r = 1))" => [:q],
+        "o = 0; f((x, *y, o.r = 1, 2, 'b'))" => %i[r q], "o = 0; v = 0; f((x, o.r = *v, 1))" => %i[r q],
         "o = 0; f((*o.r, x = 1, 2))" => %i[r q], "o = 0; v = 0; f((o.r, x = v))" => %i[r q],
         "o = 0; v = 0; f((o.r, x = *v, 1))" => %i[r q], "o = 0; f(((o.r, x), y = 1, 2))" => %i[r q],
         "o = 0; f((o.r, x = (o.r || 1), 2))" => %i[r q]

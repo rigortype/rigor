@@ -66,6 +66,16 @@ before it: each moves the type the attribute holds, a write that may not run joi
 the one before, and the fact stays where it admits the type the last write leaves
 (`f(o.key = 1.5, o.key = 7)` and `f(o.key = nil, o.key ||= 7)` keep it, as Ruby holds `7`).
 
+On the round-3 review the default was inverted, on the same ruling: a fact is dropped only where
+the PR weighs the writes of its attribute exactly, and any write it cannot weigh keeps the fact,
+master's answer. An attribute target stores its slot of a literal right side (`(o.key, = 7)`); a
+splat or nested target, another right side, a value that reads or writes the attribute itself
+(`o.key = (o.key || "x")`), a `send` that does not pass one value and an operator write with no
+answer cannot be weighed. A block, lambda or `def` body that writes an attribute of the same name
+keeps its fact. Where the evaluator threads a call or literal one operand at a time, the facts of an
+attribute written more than once, or also in a block, are put back where the operands weighed
+together keep them.
+
 ## To undo
 
 `OperandChainEffects.after` drops one `(root, attribute)` fact per write; dropping the root's
@@ -74,7 +84,9 @@ whole table there, or threading the operand so that it reaches
 #3848 did the second). Dropping the fact whatever the value is `OperandChainEffects.admits?`
 answering false. Typing an `||=` / `&&=` as its right-hand side alone is
 `OperandChainEffects.kept_part` answering the value; weighing each write alone is
-`OperandChainEffects.drop` starting each write from the fact rather than from `held`. The sibling, `mutator`,
+`OperandChainEffects.drop` starting each write from the fact rather than from `held`. Dropping where a write cannot be weighed is `OperandChainEffects.weigh` not
+skipping a nil type; the threaded-path repair is the three `OperandChainEffects.rewritten` calls in
+`StatementEvaluator`. The sibling, `mutator`,
 `unproven_read`, `known_value*`, `or_write` and `two_writes*` examples, the `||=` and two-writes
 examples of `spec/rigor/inference/operand_chain_effects_spec.rb` and the paragraph in
 `docs/internal-spec/inference-engine.md` pin the current reading.

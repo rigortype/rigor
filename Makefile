@@ -60,7 +60,7 @@ test-ractor-pool:
 # The gate also fails a run that recorded no plugin->engine call, because a run that recorded nothing would otherwise
 # pass for want of anything to judge. One batch can hold only engine-silent specs and legitimately record none, so the
 # check is over the whole target: every rspec process writes its count into RIGOR_PLUGIN_BOUNDARY_CALLS_DIR, and the
-# counts must sum above zero. The single-process run's per-shard counts were 25, 42 and 58 calls. A narrow run of one
+# counts must sum above zero. The single-process shards recorded 38, 28 and 38 calls (run 48321705754). A narrow run of one
 # spec file through rspec directly sets neither variable; RIGOR_PLUGIN_BOUNDARY_REQUIRE_CALLS=1 asks it of one process.
 PLUGIN_SHARD ?=
 test-integration-plugins:

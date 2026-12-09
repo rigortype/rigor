@@ -1,0 +1,27 @@
+# Rigor core overlay — supplemental `uri` signatures.
+#
+# --- URI::Generic#to_str (issue #3846) ---
+#
+# `uri` ships `URI::Generic#to_s` (rbs `stdlib/uri/0/generic.rbs`) but not its
+# alias `to_str`: CRuby's uri/generic.rb declares `alias to_str to_s`, so
+# `URI("http://example.com/b").to_str` ran correctly yet reported
+# `call.undefined-method`. Declared with the 0-arity signature CRuby 4.0.10 /
+# uri 1.1.1 gives (`URI::Generic.instance_method(:to_str).arity == 0`), and
+# returning a String.
+#
+# TEMPORARY: delete this file once the rbs release Rigor bundles declares the
+# method upstream.
+#
+# The declaration sits on a module the class includes, so a later direct
+# declaration overrides it instead of raising `DuplicatedMethodDefinitionError`.
+# Loaded only when the `uri` library resolved (`LIBRARY_SUPPLEMENT_CORE_OVERLAYS`),
+# because the class is declared by that library, not by Ruby core.
+module RigorCoreOverlay
+  module UriGenericToStr
+    def to_str: () -> String
+  end
+end
+
+class URI::Generic
+  include RigorCoreOverlay::UriGenericToStr
+end

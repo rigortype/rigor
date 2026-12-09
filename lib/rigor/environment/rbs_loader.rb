@@ -292,6 +292,7 @@ module Rigor
           # Issue #777 — resolve-time backstop: also unload colliding PROJECT buffers (class-vs-module /
           # constant redeclarations against bundled RBS). Virtual culprits are preferred when both appear.
           env, resolved = resolve_quarantining_virtual_collisions(env, virtual_rbs, project_files: project_files)
+          env, resolved = InlineGenericParams.reconcile(env, resolved, virtual_rbs) # #3812, after the quarantines
           [stub_missing_referenced_types(env, resolved, project_files), gated_dirs, vendored_plan]
         end
 
@@ -1252,7 +1253,6 @@ module Rigor
             buffer = ::RBS::Buffer.new(name: filename.to_s, content: content.to_s)
             _, directives, decls = ::RBS::Parser.parse_signature(buffer)
             strip_members!(decls, inline_standdowns) unless inline_standdowns.empty?
-            decls = InlineGenericParams.adopt(env, decls) # #3812: a parameterless inline class joins a generic one
             add_parsed_decls(env, buffer, directives, decls)
           rescue ::RBS::BaseError
             # WD6 fail-soft: a single broken virtual RBS contribution does not pull the whole env down — for

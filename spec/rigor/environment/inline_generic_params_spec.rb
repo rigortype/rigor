@@ -10,17 +10,18 @@ require "rigor/environment"
 # definition build and took the class, and every class naming `Foo[...]`, down. The inline declaration now adopts the
 # generic declaration's parameters and the two merge.
 #
-# Every example asserts that a definition BUILDS and carries a member, never only that no failure was recorded: a
-# class whose definition fails records nothing until it is asked for.
+# Every adopting example asserts that a definition BUILDS and carries a member, never only that no failure was
+# recorded: a class whose definition fails records nothing until it is asked for. Every declining example asserts the
+# failure is recorded, so it fails if the class silently built.
 RSpec.describe Rigor::Environment::InlineGenericParams do
   let(:sig_dir) { Dir.mktmpdir("rigor-3812") }
 
   after { FileUtils.rm_rf(sig_dir) }
 
-  def loader_with(sig, inline)
+  def loader_with(sig, *inline)
     File.write(File.join(sig_dir, "foo.rbs"), sig)
-    loader = Rigor::Environment::RbsLoader.new(signature_paths: [sig_dir],
-                                               virtual_rbs: [["virtual:rbs-inline:/app/lib/foo.rb", inline]])
+    virtual = inline.each_with_index.map { |text, index| ["virtual:rbs-inline:/app/lib/f#{index}.rb", text] }
+    loader = Rigor::Environment::RbsLoader.new(signature_paths: [sig_dir], virtual_rbs: virtual)
     allow(loader).to receive(:warn)
     loader
   end
@@ -52,6 +53,58 @@ RSpec.describe Rigor::Environment::InlineGenericParams do
 
     expect(definition&.type_params).to eq(%i[E F])
     expect(definition.methods.keys).to include(:x)
+  end
+
+  it "merges a parameterless inline module into its generic declaration" do
+    loader = loader_with("module Mod[T]\n  def get: () -> T\nend\n", "module Mod\n  def size: () -> Integer\nend\n")
+
+    definition = loader.instance_definition("Mod")
+
+    expect(definition&.type_params).to eq([:T])
+    expect(definition.methods.keys).to include(:get, :size)
+  end
+
+  # The parameters are copied as resolved: the variance, the default, and a bound written relative to the generic
+  # declaration's namespace, which the inline declaration (written at the top level) could not resolve on its own.
+  it "carries the variance, the default and a namespace-relative bound over" do
+    loader = loader_with("module M\n  class Num\n  end\n  class Box[out E < Num = Num]\n  end\nend\n",
+                         "class M::Box\n  def x: () -> Integer\nend\n")
+
+    definition = loader.instance_definition("M::Box")
+    param = definition&.type_params_decl&.first
+
+    expect(definition.methods.keys).to include(:x)
+    expect([param.variance, param.upper_bound.to_s, param.default_type.to_s]).to eq([:covariant, "::M::Num", "::M::Num"])
+  end
+
+  # Review of #3857: a `sig/` file quarantined at resolution (here for an interface that collides with bundled RBS)
+  # must not lend its parameters. Adopting from it left the inline declaration generic with no other declaration,
+  # so `class Bar < Foo` failed with `InvalidTypeApplicationError`.
+  it "does not adopt from a sig/ declaration whose file is quarantined" do
+    loader = loader_with("class Foo[T]\n  def get: () -> T\nend\ninterface _Each[T]\nend\n",
+                         "class Foo\n  def size: () -> Integer\nend\nclass Bar < Foo\n  def n: () -> Integer\nend\n")
+
+    expect(loader.instance_definition("Bar")&.methods&.keys).to include(:n, :size)
+    expect(loader.instance_definition("Foo")&.type_params).to eq([])
+  end
+
+  # The same for an earlier inline source dropped whole for a collision (`FOO` is also declared in `sig/`): the
+  # loader removes its source, but its declarations stayed in the unresolved environment's class table.
+  it "does not adopt from an inline source dropped for a collision" do
+    loader = loader_with("FOO: Integer\n", "class Foo[T]\n  def get: () -> T\nend\nFOO: Integer\n",
+                         "class Foo\n  def size: () -> Integer\nend\nclass Bar < Foo\nend\n")
+
+    expect(loader.instance_definition("Bar")&.methods&.keys).to include(:size)
+    expect(loader.instance_definition("Foo")&.type_params).to eq([])
+  end
+
+  # A member naming a bare `T` that nothing declares stays a missing type, reported by the definition build, rather
+  # than being captured by the adopted parameter.
+  it "does not adopt for a declaration whose member names a bare type spelled like the parameter" do
+    loader = loader_with("class Foo[T]\nend\n", "class Foo\n  def get: () -> T\nend\n")
+
+    expect(loader.instance_definition("Foo")).to be_nil
+    expect(loader.definition_build_failures).not_to be_empty
   end
 
   # A labelled guard: an inline declaration that spells parameters of its own is a genuine conflict and is not

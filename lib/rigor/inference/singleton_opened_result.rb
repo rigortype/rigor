@@ -36,7 +36,7 @@ module Rigor
       # What an evaluated block runs on its `self` to define on it.
       SELF_DEFINERS = %i[extend define_singleton_method include prepend define_method].freeze
       # The calls whose block runs with another `self`: a new class or module body, or another receiver's evaluator.
-      NEW_SELF_CONSTANTS = { new: %w[Class Module Struct], define: %w[Data] }.freeze
+      NEW_SELF_CONSTANTS = { new: %w[Class Module Struct].freeze, define: %w[Data].freeze }.freeze
       KERNEL_OWNERS = %w[Kernel Object BasicObject].freeze
       LOCAL_WRITES = [Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode,
                       Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,

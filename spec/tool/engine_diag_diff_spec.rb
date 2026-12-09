@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 # The diff and adjudication logic of `tool/engine_diag_diff.rb` (ADR-119 WD2). Unit test over rows, plus the
-# corpus configuration read (a child process over a tmp corpus, no engine check). Nothing here archives a
-# revision: the materialise step is stubbed, and run_child is stubbed for the run example.
+# corpus configuration read and a real two-arm engine run over a corpus with an active baseline.
 
 require "fileutils"
 require "spec_helper"
@@ -52,6 +51,37 @@ RSpec.describe "tool/engine_diag_diff.rb" do
       result = EngineDiagDiff.report(base_rows: rows, head_rows: rows, rule: "call.wrong-arity", entries: [],
                                      base_sha: "abc1234def5678", floors: [["app/", 1]])
       expect(result[:ok]).to be(true)
+    end
+  end
+
+  describe "a corpus with an active baseline" do
+    it "compares the suppressed diagnostic in both real engine children" do
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p(File.join(dir, "lib"))
+        File.write(File.join(dir, "lib", "a.rb"), "1.no_such_method\n")
+        File.write(File.join(dir, ".rigor.yml"), "baseline: .rigor-baseline.yml\n")
+        File.write(File.join(dir, ".rigor-baseline.yml"), <<~YAML)
+          version: 1
+          ignored:
+            - file: lib/a.rb
+              rule: call.undefined-method
+              count: 1
+        YAML
+        out, err, status = Open3.capture3(RbConfig.ruby, File.join(EngineDiagDiff::ROOT, "exe/rigor"),
+                                          "check", "--no-cache", "--no-stats", "--format", "json", "lib", chdir: dir)
+        expect(status.exitstatus).to eq(0), err
+        expect(JSON.parse(out).fetch("diagnostics")).to eq([])
+
+        summary = File.join(dir, "summary.md")
+        out, err, status = Open3.capture3(RbConfig.ruby, File.join(EngineDiagDiff::ROOT, "tool/engine_diag_diff.rb"),
+                                          "--base", "HEAD", "--head", "HEAD", "--corpus-dir", dir,
+                                          "--target", "lib", "--rule", "call.undefined-method",
+                                          "--require-base-rows", "1",
+                                          "--require-rows-in", "lib/:1", "--summary", summary)
+        expect(status.exitstatus).to eq(0), "#{out}\n#{err}"
+        expect(out).to include("Base 1 row(s), head 1: 0 removed, 0 added.")
+        expect(File.read(summary)).to include("Reach before --rule filtering: base 1 row(s), head 1.")
+      end
     end
   end
 
@@ -269,6 +299,26 @@ RSpec.describe "tool/engine_diag_diff.rb" do
 
     it "passes an unchanged corpus" do
       expect(report([row(1)], [row(1)])).to include(ok: true)
+    end
+
+    it "reports reach before rule filtering, separately from the compared rows" do
+      base = [row(1), row(2, rule: "call.undefined-method")]
+      head = [*base, row(3, rule: "call.undefined-method")]
+      result = report(base, head)
+      expect(result[:ok]).to be(true)
+      expect(result[:text]).to include("Reach before --rule filtering: base 2 row(s), head 3.",
+                                       "Base 1 row(s), head 1: 0 removed, 0 added.")
+      unfiltered = EngineDiagDiff.report(base_rows: base, head_rows: head, rule: nil, entries: [], base_sha: "abc")
+      expect(unfiltered[:text]).not_to include("Reach before --rule filtering")
+    end
+
+    it "warns on empty reach without changing the verdict or mistaking a rule filter for empty reach" do
+      result = report([], [])
+      expect(result[:ok]).to be(true)
+      expect(result[:text]).to include("the base yielded no diagnostic rows before --rule filtering",
+                                       "the head yielded no diagnostic rows before --rule filtering")
+      other = row(1, rule: "call.undefined-method")
+      expect(report([other], [other])[:text]).not_to include("**WARNING:**")
     end
 
     it "fails a removed row nobody adjudicated, and passes it once adjudicated" do

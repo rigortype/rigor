@@ -79,6 +79,7 @@ dormant), when an entry sits under a floored path, or when a floor (`--require-b
 run fail loudly rather than compare. Use it, rather than a flag or an in-tree copy of the old rule, for any "no new firings,
 every removal adjudicated" claim: a frozen copy still reads the live scope and tables a change moves, and would
 agree with the change by construction. Pass the merge base as `--base`; a survey checkout goes in as `--corpus-dir`.
+Both arms use `--no-baseline`: a corpus baseline would otherwise hide the rows being compared; with `--rule`, the summary also reports each arm's reach before that filter, and it warns when either arm has no diagnostic rows.
 CI's `Arity differential` job runs it over `spec/integration/fixtures/arity_differential/` and
 `spec/integration/fixtures/declaration_witness/` for the `call.wrong-arity` rule (ADR-119 WD2, `SourceArity`'s
 decision point) on every PR that changes code, with the floor held by the `survivors/` shapes; the lane-2 corpus run

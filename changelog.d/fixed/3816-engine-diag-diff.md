@@ -1,1 +1,0 @@
-- **[tooling]** Diagnostic comparisons across engine revisions ignore corpus baselines and report diagnostic reach before rule filtering, warning on empty arms. ([#3870](https://github.com/rigortype/rigor/pull/3870))

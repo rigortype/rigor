@@ -308,6 +308,8 @@ RSpec.describe "tool/engine_diag_diff.rb" do
       expect(result[:ok]).to be(true)
       expect(result[:text]).to include("Reach before --rule filtering: base 2 row(s), head 3.",
                                        "Base 1 row(s), head 1: 0 removed, 0 added.")
+      unfiltered = EngineDiagDiff.report(base_rows: base, head_rows: head, rule: nil, entries: [], base_sha: "abc")
+      expect(unfiltered[:text]).not_to include("Reach before --rule filtering")
     end
 
     it "warns on empty reach without changing the verdict or mistaking a rule filter for empty reach" do

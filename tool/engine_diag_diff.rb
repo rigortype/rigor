@@ -239,7 +239,7 @@ module EngineDiagDiff
     lines = ["### Diagnostic differential#{" (`#{rule}`)" if rule}", "",
              "Base #{base.size} row(s), head #{head.size}: #{changes[:removed].size} removed, " \
              "#{changes[:added].size} added.", "Merge base (the `base:` of an adjudication entry): `#{base_sha}`.", ""]
-    lines << "Reach before --rule filtering: base #{reach.fetch(:base)} row(s), head #{reach.fetch(:head)}." << ""
+    lines << "Reach before --rule filtering: base #{reach.fetch(:base)} row(s), head #{reach.fetch(:head)}." << "" if rule
     reach.each do |side, count|
       next unless count.zero?
 

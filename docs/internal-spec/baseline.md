@@ -15,8 +15,9 @@ Baseline filtering is the **last suppression layer**, applied after inline
 
 The cross-commit diagnostic differential (`tool/engine_diag_diff.rb`) MUST disable baseline filtering
 in both engine arms with `--no-baseline`, so a corpus baseline cannot hide the rows being compared.
-Its report shows each arm's diagnostic count before the tool's optional rule filter and warns on an
-empty arm; this warning is informational, while the existing row floors determine failure.
+When the tool's optional rule filter is set, its report also shows each arm's diagnostic count
+before that filter. It warns on an empty arm either way; the warning is informational, while the
+existing row floors determine failure.
 
 ## Bucket key
 

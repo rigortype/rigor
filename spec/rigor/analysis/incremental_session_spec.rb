@@ -4798,20 +4798,24 @@ end
       # which is not the #794 saving this pins.
       it "replays the cold run's hkt-scan-failed row on a warm nothing-changed run, resolving no environment" do
         Dir.mktmpdir do |dir|
-          File.write(File.join(dir, "app.rb"), "JSON.parse(\"{}\")\n")
-          config = Rigor::Configuration.new("paths" => [dir], "effects" => false)
-          cache_root = File.join(dir, ".rigor", "cache")
-          snapshot = Rigor::Cache::IncrementalSnapshot.new(root: cache_root)
-          run = incremental_runner(config, dir, cache_root, snapshot, fingerprint(config, dir))
+          # From inside the project: a `sig/` in the working directory (this repository's own) is auto-discovered,
+          # and opens the signature-state gate that re-reads the quarantined files (#3839).
+          Dir.chdir(dir) do
+            File.write(File.join(dir, "app.rb"), "JSON.parse(\"{}\")\n")
+            config = Rigor::Configuration.new("paths" => [dir], "effects" => false)
+            cache_root = File.join(dir, ".rigor", "cache")
+            snapshot = Rigor::Cache::IncrementalSnapshot.new(root: cache_root)
+            run = incremental_runner(config, dir, cache_root, snapshot, fingerprint(config, dir))
 
-          cold, = run.call
-          allow(Rigor::Environment).to receive(:for_project).and_call_original
-          warm, warm_warm = run.call
+            cold, = run.call
+            allow(Rigor::Environment).to receive(:for_project).and_call_original
+            warm, warm_warm = run.call
 
-          expect(warm_warm).to be(true)
-          expect(hkt_messages(cold).size).to eq(1)
-          expect(hkt_messages(warm)).to eq(hkt_messages(cold))
-          expect(Rigor::Environment).not_to have_received(:for_project)
+            expect(warm_warm).to be(true)
+            expect(hkt_messages(cold).size).to eq(1)
+            expect(hkt_messages(warm)).to eq(hkt_messages(cold))
+            expect(Rigor::Environment).not_to have_received(:for_project)
+          end
         end
       end
     end

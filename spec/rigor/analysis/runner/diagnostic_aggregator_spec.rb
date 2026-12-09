@@ -488,7 +488,8 @@ RSpec.describe Rigor::Analysis::Runner::DiagnosticAggregator do
 
       expect(diagnostic.rule).to eq("rbs.coverage.quarantined-signature")
       expect(diagnostic.severity).to eq(:warning)
-      expect(diagnostic.message).to include("1 RBS file(s)")
+      expect(diagnostic.message)
+        .to include("1 project RBS file(s) (under `signature_paths:` or the auto-discovered `sig/`)")
       expect(diagnostic.message).to include("sig/broken.rbs")
       expect(diagnostic.message).not_to include(Dir.pwd)
     end
@@ -503,7 +504,7 @@ RSpec.describe Rigor::Analysis::Runner::DiagnosticAggregator do
         quarantined_signatures_snapshot: quarantined
       ).rbs_quarantined_signature_diagnostics.first
 
-      expect(diagnostic.message).to include("7 RBS file(s)")
+      expect(diagnostic.message).to include("7 project RBS file(s)")
       expect(diagnostic.message).to include(
         "sig/broken_1.rbs, sig/broken_2.rbs, sig/broken_3.rbs, sig/broken_4.rbs, sig/broken_5.rbs, " \
         "and 2 more"

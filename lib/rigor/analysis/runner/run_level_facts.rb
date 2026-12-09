@@ -113,6 +113,13 @@ module Rigor
             environment&.rbs_loader&.quarantined_signatures || []
           end
 
+          # Issue #3811 — NOT behind the `signature_paths:` gate: an inline annotation is dropped in a project with no
+          # `signature_paths:` at all. Its environment gate opens on an inline synthesizer instead ({PoolCoordinator}).
+          def inline_rbs_dropped(environment, _context)
+            loader = environment&.rbs_loader
+            loader.respond_to?(:virtual_rbs_reported) ? loader.virtual_rbs_reported : EMPTY_LIST
+          end
+
           def env_build_failure(environment, context)
             return nil unless context.project_signature_paths
 
@@ -171,6 +178,9 @@ module Rigor
           Fact.new(name: :quarantined_signatures, empty: EMPTY_LIST, merge: :assign, source: :environment,
                    gate: :signature_state, demand: false, replay: false,
                    row: :rbs_quarantined_signature_diagnostics, position: 10),
+          Fact.new(name: :inline_rbs_dropped, empty: EMPTY_LIST, merge: :assign, source: :environment,
+                   gate: :signature_state, demand: false, replay: false,
+                   row: :rbs_inline_dropped_diagnostics, position: 15),
           Fact.new(name: :env_build_failure, empty: nil, merge: :assign, source: :environment,
                    gate: :signature_state, demand: false, replay: false,
                    row: :rbs_environment_build_failed_diagnostics, position: 20),

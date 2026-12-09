@@ -2149,7 +2149,7 @@ marking another fact `replay` changes the snapshot's shape and MUST bump `SCHEMA
 
 Every other `.rigor.yml`-level row stays uncached and is regenerated per run:
 `synthesized-namespace`, `quarantined-signature`, `environment-build-failed`,
-`signature-standdown`, the `conforms-to` results, the plugin `prepare` /
+`inline-rbs-dropped`, `signature-standdown`, the `conforms-to` results, the plugin `prepare` /
 pool-degraded rows. Each is read off state the run's own environment already
 carries when it builds one, and none of them depends on which files were analysed
 — so there is nothing for a replay to add, and caching one would be caching a

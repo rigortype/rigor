@@ -262,8 +262,8 @@ module Rigor
         #
         # #788 rounds 6 and 9 — everything the run owes from its environment that no per-file analysis
         # produces is taken here, the way `analyze_files_sequentially` takes it: the project-signature state
-        # (`synthesized-namespace`, `quarantined-signature`, `environment-build-failed`, the conformance
-        # results) and the HKT-scan outcome. Leaving
+        # (`synthesized-namespace`, `quarantined-signature`, `inline-rbs-dropped`,
+        # `environment-build-failed`, the conformance results) and the HKT-scan outcome. Leaving
         # any of them out turned a red project green on its second `--incremental` run. Same ORDER as the
         # sequential path, because the order is the contract: the conformance scan inside the
         # signature-state snapshot demands the definition of every `rigor:v1:conforms-to` class — a
@@ -326,8 +326,16 @@ module Rigor
         # scan), and with no gate open the `:signature_state` collectors write the same empty state a nil
         # environment gives them.
         def signature_state_environment(resolve, project_files)
-          gated = plugin_signature_paths? || project_signature_paths? || vendored_features_requested?(project_files)
+          gated = plugin_signature_paths? || project_signature_paths? || vendored_features_requested?(project_files) ||
+                  inline_rbs_synthesized?
           gated ? resolve.call : nil
+        end
+
+        # Issue #3811 — whether an inline-RBS synthesizer is registered, so a run may drop one of its sources: the
+        # `rbs.coverage.inline-rbs-dropped` read needs the built environment. Loader-free, like the other gates.
+        def inline_rbs_synthesized?
+          registry = plugin_registry
+          !registry.nil? && registry.source_rbs_synthesizers.any?
         end
 
         # Issue #1713 — whether this run activates a required-feature-gated vendored directory, whose stand-down
@@ -640,7 +648,8 @@ module Rigor
           end
           # Issue #798 — the SAME gap the fork pool had: this coordinator never analyses a file itself, so
           # without an explicit read the project-signature state (`synthesized-namespace`,
-          # `quarantined-signature`, `environment-build-failed`, the conformance results) has no producer.
+          # `quarantined-signature`, `inline-rbs-dropped`, `environment-build-failed`, the conformance
+          # results) has no producer.
           # Unlike the fork pool's copy-on-write children, a Ractor worker builds its OWN Environment
           # inside its own isolated Ractor, so nothing here inherits what the coordinator's environment
           # finds. `#prewarm_rbs_cache_for_pool` already builds and fully loads exactly this
@@ -840,7 +849,7 @@ module Rigor
           session.environment.rbs_loader&.prewarm
           # Issue #798 — same set, same ORDER as the sequential path (docs/type-specification/
           # diagnostic-policy.md § `rbs.coverage.*`): the project-signature state
-          # (`synthesized-namespace`, `quarantined-signature`, `environment-build-failed`, the
+          # (`synthesized-namespace`, `quarantined-signature`, `inline-rbs-dropped`, `environment-build-failed`, the
           # conformance results) has no per-file producer, so this coordinator-side environment is the
           # only place a pooled run can take it from — exactly as the empty-closure branch above is the
           # only place an empty run can (#788). Taken BEFORE the fork below: the conformance scan this

@@ -34,6 +34,7 @@ module Rigor
         #   shapes, as the rows below read them:
         #   - `quarantined_signatures` — the `signature_paths:` files skipped because they do not parse
         #     (`[path, first_error_line]` pairs);
+        #   - `inline_rbs_dropped` (#3811) — `Environment::InlineRbsDrops.derive` triples `[name, reason, detail]`;
         #   - `signature_standdowns` (#610) — `[path, class_name, existing_arity, incoming_arity,
         #     existing_file]` tuples, then (#2422) `[path, declaration, nil, nil, cause_file, :member]` ones;
         #   - `vendored_standdowns` (#1713) — `Environment::RbsLoader#vendored_standdowns`;
@@ -433,6 +434,20 @@ module Rigor
           [build_rbs_quarantined_signature_diagnostic(quarantined)]
         end
 
+        # Issue #3811 — the inline-RBS twin of {#rbs_quarantined_signature_diagnostics}. An annotation the loader
+        # dropped (its rendered RBS does not parse, or it collides with a declaration another source already made)
+        # reads as an annotation that never existed; the stderr banner is not a diagnostic, so this puts it where
+        # every channel sees it. Its own rule, not `rbs.coverage.quarantined-signature`: that one names files under
+        # `signature_paths:`, and these are virtual sources a `reader:` rendered from a `.rb` file.
+        #
+        # Authored `:warning`, for the quarantine's reason: a green build must not turn red on upgrade.
+        def rbs_inline_dropped_diagnostics
+          dropped = @snapshots[:inline_rbs_dropped]
+          return [] if dropped.empty?
+
+          [build_rbs_inline_dropped_diagnostic(dropped)]
+        end
+
         # The twin of {#rbs_quarantined_signature_diagnostics}, one tier louder in consequence. Quarantine
         # drops ONE unparseable file and keeps the rest of the env; a total build failure — typically a
         # `signature_paths:` entry redeclaring a constant/class Rigor's bundled RBS already ships, which raises
@@ -638,6 +653,29 @@ module Rigor
             severity: :warning,
             rule: "rbs.coverage.quarantined-signature",
             source_family: :builtin
+          )
+        end
+
+        def build_rbs_inline_dropped_diagnostic(dropped)
+          files = dropped.map { |name, _reason, _detail| name }.uniq.size
+          sample = dropped.first(5).map do |name, reason, detail|
+            Environment::InlineRbsDrops.line_for(name, reason, detail)
+          end
+          suffix = dropped.size > 5 ? ", and #{dropped.size - 5} more" : ""
+          Diagnostic.new(
+            path: @configuration.config_display_path,
+            line: 1,
+            column: 1,
+            message: "#{files} inline-RBS source(s) were DROPPED, so the annotations they carried do not bind: " \
+                     "#{sample.join('; ')}#{suffix}. A source whose rendered RBS does not parse is skipped " \
+                     "whole; a source that collides loses only the declarations listed, and the other " \
+                     "declaration wins. Calls that depend on a lost declaration read `Dynamic[top]`, so this " \
+                     "run is quieter than it should be, not cleaner. Fix the annotation the reader could not " \
+                     "render, or remove the duplicate declaration, to restore them.",
+            severity: :warning,
+            rule: "rbs.coverage.inline-rbs-dropped",
+            source_family: :builtin,
+            source_count: files
           )
         end
 

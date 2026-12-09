@@ -1863,6 +1863,23 @@ RSpec.describe Rigor::Environment::RbsLoader do
       loader = build_loader([["virtual:rbs-inline:/app/lib/broken.rb", "module {{{ not rbs"]])
       expect(loader.send(:env)).not_to be_nil
       expect(loader.virtual_rbs_collision_quarantined).to be_empty
+      expect(loader.virtual_rbs_dropped.map { |name, reason, _| [name, reason] })
+        .to eq([["virtual:rbs-inline:/app/lib/broken.rb", Rigor::Environment::InlineRbsDrops::UNPARSEABLE]])
+    end
+
+    # The banner reads the REPORTED drops ({#virtual_rbs_reported}), not every drop: a source that collides but loses
+    # nothing is still dropped, and is not news.
+    it "warns about the reported drops only, not a collision that lost nothing" do
+      File.write(File.join(tmpdir, "mir.rbs"), "module M\n  FOO: ::Integer\nend\n")
+      loader = described_class.new(signature_paths: [tmpdir],
+                                   virtual_rbs: [["virtual:rbs-inline:/app/lib/b.rb",
+                                                  "module M\n  FOO: ::Integer\nend\n"]])
+      messages = []
+      allow(loader).to receive(:warn) { |msg| messages << msg }
+      loader.send(:env)
+      expect(loader.virtual_rbs_dropped.map(&:first)).to eq(["virtual:rbs-inline:/app/lib/b.rb"])
+      expect(loader.virtual_rbs_reported).to be_empty
+      expect(messages.join).not_to include("b.rb")
     end
 
     it "warns once, naming the dropped source file" do
@@ -1872,8 +1889,8 @@ RSpec.describe Rigor::Environment::RbsLoader do
       3.times { loader.send(:env) }
       collision_warnings = messages.select { |m| m.include?("dropped inline-RBS") }
       expect(collision_warnings.size).to eq(1)
-      expect(collision_warnings.first).to include(colliding_virtual.first)
-      expect(collision_warnings.first).not_to include(clean_virtual.first)
+      expect(collision_warnings.first).to include(Rigor::Environment::InlineRbsDrops.source_path(colliding_virtual.first))
+      expect(collision_warnings.first).not_to include(Rigor::Environment::InlineRbsDrops.source_path(clean_virtual.first))
     end
   end
 

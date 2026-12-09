@@ -1,0 +1,15 @@
+module Rigor
+  class Environment
+    module InlineGenericParams
+      type declaration = ::RBS::AST::Declarations::Class | ::RBS::AST::Declarations::Module
+
+      # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
+      def self?.adopt: (::RBS::Environment env, Array[untyped] decls) -> Array[untyped]
+      # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
+      def self?.adopt_decl: (::RBS::Environment env, untyped decl, ::RBS::Namespace namespace) -> untyped
+      # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
+      def self?.declared_params: (::RBS::Environment env, ::RBS::TypeName name, declaration decl) -> Array[::RBS::AST::TypeParam]?
+      def self?.declaration?: (untyped decl) -> bool
+    end
+  end
+end

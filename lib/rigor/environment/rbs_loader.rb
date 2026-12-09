@@ -11,6 +11,7 @@ require_relative "receiver_surface"
 require_relative "member_consistency"
 require_relative "inline_use_imports"
 require_relative "inline_rbs_drops"
+require_relative "inline_generic_params"
 require_relative "required_features"
 require_relative "gated_signature_guard"
 require_relative "gated_signature_plan"
@@ -1251,6 +1252,7 @@ module Rigor
             buffer = ::RBS::Buffer.new(name: filename.to_s, content: content.to_s)
             _, directives, decls = ::RBS::Parser.parse_signature(buffer)
             strip_members!(decls, inline_standdowns) unless inline_standdowns.empty?
+            decls = InlineGenericParams.adopt(env, decls) # #3812: a parameterless inline class joins a generic one
             add_parsed_decls(env, buffer, directives, decls)
           rescue ::RBS::BaseError
             # WD6 fail-soft: a single broken virtual RBS contribution does not pull the whole env down — for

@@ -178,8 +178,9 @@ RSpec.describe Rigor::LanguageServer::ReferencesProvider do
   it "does not count the environment's build against the typing deadline" do
     stub_const("#{described_class}::TYPING_DEADLINE", 0.3)
     write("lib/item.rb" => item, "lib/a.rb" => "Item.new.label\n", "lib/b.rb" => "Item.new.label\n")
+    built = false
     allow(context).to receive(:environment).and_wrap_original do |original|
-      original.call.tap { sleep 0.4 unless @built }.tap { @built = true }
+      original.call.tap { sleep 0.4 unless built }.tap { built = true }
     end
 
     expect(references("lib/b.rb", "label")).to eq(["lib/a.rb:0:9", "lib/b.rb:0:9"])

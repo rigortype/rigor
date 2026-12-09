@@ -5,6 +5,15 @@ module Rigor
 
       type node = ::RBS::AST::Declarations::t | ::RBS::AST::Members::t
 
+      class Lookup < ::Struct[untyped]
+        # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
+        def env: () -> ::RBS::Environment
+        # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
+        def scope: () -> Array[::RBS::Namespace]
+        # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
+        def declared?: (Symbol name) -> bool
+      end
+
       type signature = [::RBS::Buffer, Array[::RBS::AST::Directives::t], Array[::RBS::AST::Declarations::t]]
 
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
@@ -16,7 +25,7 @@ module Rigor
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
       def self?.adopt: (::RBS::Environment resolved, Array[untyped] decls) -> Array[untyped]
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
-      def self?.adopt_decl: (::RBS::Environment resolved, node decl, ::RBS::Namespace namespace) -> node
+      def self?.adopt_decl: (::RBS::Environment resolved, node decl, ::RBS::Namespace namespace, Array[::RBS::Namespace] contexts) -> node
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
       def self?.same?: (Array[untyped] list, Array[untyped] original) -> bool
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
@@ -24,11 +33,13 @@ module Rigor
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
       def self?.declared_params: (::RBS::Environment resolved, ::RBS::TypeName name, declaration decl) -> Array[::RBS::AST::TypeParam]?
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
-      def self?.captures?: (declaration decl, Set[Symbol] names) -> bool
+      def self?.captures?: (declaration decl, Set[Symbol] names, Lookup lookup) -> bool
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
       def self?.member_types: (node member) -> Array[untyped]
       # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
-      def self?.mentions?: (untyped type, Set[Symbol] names) -> bool
+      def self?.mentions?: (untyped type, Set[Symbol] names, Lookup lookup) -> bool
+      # sig-gen gap: #160 — sig-gen renders the parameters of this helper untyped, so the RBS environment it takes is not typed.
+      def self?.bare_reference?: (untyped type, Set[Symbol] names) -> bool
       def self?.declaration?: (untyped decl) -> bool
     end
   end

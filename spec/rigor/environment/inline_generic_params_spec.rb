@@ -119,6 +119,57 @@ RSpec.describe Rigor::Environment::InlineGenericParams do
 
   # An inline declaration that spells its own parameters keeps them: RBS aligns `Foo[U]` with `Foo[T]` by position,
   # renaming the member's `U` to `T`; replacing the parameters would leave that `U` unbound.
+  # A real class `T` is what a bare `T` resolves to, parameters or not, so the declaration adopts and the member keeps
+  # naming `::T`.
+  it "adopts when a member's bare type spelled like the parameter names a declared class" do
+    loader = loader_with("class Foo[T]\nend\n", "class T\nend\n", "class Foo\n  def get: () -> T\nend\n")
+
+    definition = loader.instance_definition("Foo")
+
+    expect(definition&.type_params).to eq([:T])
+    expect(definition.methods.fetch(:get).method_types.first.type.return_type.to_s).to eq("::T")
+  end
+
+  # The superclass half of the capture check: `Parent[T]` with no type `T` keeps the declaration from adopting.
+  it "does not adopt for a declaration whose superclass argument names a bare type spelled like the parameter" do
+    require_rbs4
+    loader = loader_with("class Parent[A]\nend\nclass Box[T] < Parent[T]\nend\n", "class Box < Parent[T]\nend\n")
+
+    expect(loader.instance_definition("Box")).to be_nil
+    expect(loader.definition_build_failures).not_to be_empty
+  end
+
+  # Review round 2 of #3857: the rebuild re-added the adopting source after every other one, which reordered the
+  # declarations of `Baz` the same file reopens, and with them its mixins. `M2`, included by the later source, must
+  # stay the nearer ancestor, as in Ruby.
+  it "keeps every source at its position, so a later source's mixin stays the nearer ancestor" do
+    loader = loader_with("class Foo[T]\n  def get: () -> T\nend\n",
+                         "module M1\n  def x: () -> Integer\nend\nmodule M2\n  def x: () -> String\nend\n",
+                         "class Foo\n  def size: () -> Integer\nend\nclass Baz\n  include M1\nend\n",
+                         "class Baz\n  include M2\n  def y: () -> Integer\nend\n")
+
+    expect(loader.instance_definition("Foo")&.type_params).to eq([:T])
+    expect(loader.instance_definition("Baz").methods.fetch(:x).method_types.map(&:to_s)).to eq(["() -> ::String"])
+  end
+
+  # The same at `reconcile` itself, with a later source that is not inline (a plugin's or a synthesized file): the
+  # rebuilt environment lists every source in its original order.
+  it "rebuilds with every source, inline or not, in its original order" do
+    env = RBS::Environment.new
+    sources = [["sig/foo.rbs", "class Foo[T]\nend\n"], ["virtual:a", "class Foo\nend\nclass Baz\n  include M1\nend\n"],
+               ["plugin/z.rbs", "module M1\nend\nclass Baz\nend\n"]]
+    sources.each do |name, text|
+      buffer = RBS::Buffer.new(name: name, content: text)
+      Rigor::Environment::RbsLoader.add_parsed_decls(env, buffer, *RBS::Parser.parse_signature(buffer).drop(1))
+    end
+
+    rebuilt, resolved = described_class.reconcile(env, env.resolve_type_names, [sources[1]])
+
+    expect(described_class.signatures(rebuilt).map { |buffer, _, _| buffer.name.to_s }).to eq(sources.map(&:first))
+    expect(resolved.class_decls[RBS::TypeName.parse("::Foo")]).not_to be_nil
+    expect(described_class.signatures(rebuilt)[1][2].first.type_params.map(&:name)).to eq([:T])
+  end
+
   it "keeps an inline declaration's own parameters when they agree in number" do
     loader = loader_with("class Foo[T]\n  def get: () -> T\nend\n", "class Foo[U]\n  def put: (U) -> void\nend\n")
 

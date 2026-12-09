@@ -17,14 +17,16 @@ module Rigor
     # Adoption reads the RESOLVED environment, after every quarantine has run, so a parameter list is only ever taken
     # from a declaration that survives the build: a `sig/` file quarantined at resolution, or an inline source dropped
     # whole, gives none. The parameters it copies are the resolved ones, so a bound written relative to the generic
-    # declaration's namespace keeps naming the same class. The adopting sources are re-added to the unresolved
-    # environment, which is resolved again; the stub pass that follows builds on that environment.
+    # declaration's namespace keeps naming the same class. The unresolved environment is rebuilt with the
+    # adopting declarations in place, every source at its original position, and resolved again; the stub pass that
+    # follows builds on that environment.
     #
     # Only a parameterless inline declaration adopts. One that declares parameters of its own which disagree with
     # the other source is a genuine conflict, left to the definition-build diagnostic, as is a class whose other
     # declarations already disagree among themselves. A declaration one of whose members names a bare type spelled
-    # like an adopted parameter (`#: () -> T` with no class `T`) does not adopt either: the parameter would capture
-    # the name, and a misspelled type would read as the parameter instead of failing the build that names it.
+    # like an adopted parameter (`#: () -> T`, and no type `T` it resolves to) does not adopt either: the parameter
+    # would capture the name, and a misspelled type would read as the parameter instead of failing the build that
+    # names it.
     module InlineGenericParams
       module_function
 
@@ -33,7 +35,7 @@ module Rigor
       # @param virtual_rbs — `[[name, content], ...]`, the loader's inline sources.
       # @return `[env, resolved]`, rebuilt when an inline declaration adopted parameters, else the arguments.
       def reconcile(env, resolved, virtual_rbs)
-        return [env, resolved] if virtual_rbs.nil? || virtual_rbs.empty? || !env.respond_to?(:unload)
+        return [env, resolved] if virtual_rbs.nil? || virtual_rbs.empty?
 
         names = virtual_rbs.to_set { |name, _content| name.to_s }
         changed = signatures(env).filter_map do |buffer, directives, decls|
@@ -47,10 +49,18 @@ module Rigor
         rebuild(env, changed) || [env, resolved]
       end
 
-      # The environment with each changed source replaced, and its resolution; nil when it does not resolve.
+      # The environment with each changed source's declarations replaced, and its resolution; nil when it does not
+      # resolve. Every source keeps its position: the order of the declarations of a class is the order its mixins
+      # take in the ancestor chain, so re-adding a changed source after the others would reorder `include`s that a
+      # later source also makes. The rebuild mirrors `RBS::Environment#unload`, which re-adds the RBS sources, then
+      # (on RBS 4) the Ruby ones, into a fresh environment.
       def rebuild(env, changed)
-        rebuilt = env.unload(changed.to_set(&:first))
-        changed.each { |buffer, directives, decls| RbsLoader.add_parsed_decls(rebuilt, buffer, directives, decls) }
+        replaced = changed.to_h { |buffer, _directives, decls| [buffer.name.to_s, decls] }
+        rebuilt = ::RBS::Environment.new
+        signatures(env).each do |buffer, directives, decls|
+          RbsLoader.add_parsed_decls(rebuilt, buffer, directives, replaced.fetch(buffer.name.to_s, decls))
+        end
+        env.each_ruby_source { |source| rebuilt.add_source(source) } if env.respond_to?(:each_ruby_source)
         [rebuilt, rebuilt.resolve_type_names]
       rescue ::RBS::BaseError, KeyError
         nil
@@ -74,16 +84,20 @@ module Rigor
       #   included) replaced by a copy carrying the resolved type parameters. An unchanged declaration is returned as
       #   the same object.
       def adopt(resolved, decls)
-        decls.map { |decl| adopt_decl(resolved, decl, ::RBS::Namespace.root) }
+        root = ::RBS::Namespace.root
+        decls.map { |decl| adopt_decl(resolved, decl, root, [root]) }
       end
 
-      def adopt_decl(resolved, decl, namespace)
+      # @param contexts — the namespaces a bare type name in `decl`'s enclosing scope resolves through, innermost
+      #   first, ending at the root; `decl`'s own namespace is put in front for its members.
+      def adopt_decl(resolved, decl, namespace, contexts)
         return decl unless declaration?(decl)
 
         name = decl.name.with_prefix(namespace)
-        members = decl.members.map { |member| adopt_decl(resolved, member, name.to_namespace) }
+        scope = [name.to_namespace, *contexts]
+        members = decl.members.map { |member| adopt_decl(resolved, member, name.to_namespace, scope) }
         params = decl.type_params.empty? ? declared_params(resolved, name, decl) : nil
-        params = nil if params && captures?(decl, params.to_set(&:name))
+        params = nil if params && captures?(decl, params.to_set(&:name), Lookup.new(resolved, scope))
         return decl if params.nil? && same?(members, decl.members)
 
         copy(decl, params || decl.type_params, members)
@@ -123,11 +137,26 @@ module Rigor
         first
       end
 
-      # Whether a member of `decl` (or its superclass) names a bare type spelled like one of `names`.
-      def captures?(decl, names)
+      # Where a bare type name in a declaration resolves: the resolved environment and the lexical scope, innermost
+      # first.
+      Lookup = Struct.new(:env, :scope) do
+        # Whether `name` (a bare type name) resolves to a type `env` declares, through the scope as RBS resolves it.
+        def declared?(name)
+          scope.any? do |namespace|
+            type_name = ::RBS::TypeName.new(name: name, namespace: namespace)
+            env.class_decls.key?(type_name) || env.class_alias_decls.key?(type_name) ||
+              env.interface_decls.key?(type_name) || env.type_alias_decls.key?(type_name)
+          end
+        end
+      end
+
+      # Whether a member of `decl` (or its superclass) names a bare type spelled like one of `names` that resolves to
+      # no declared type. A bare `T` naming a real class `T` resolves to it whatever the parameters are, so it is not
+      # captured.
+      def captures?(decl, names, lookup)
         types = decl.members.flat_map { |member| member_types(member) }
         types.concat(decl.super_class.args) if decl.is_a?(::RBS::AST::Declarations::Class) && decl.super_class
-        types.any? { |type| mentions?(type, names) }
+        types.any? { |type| mentions?(type, names, lookup) }
       end
 
       def member_types(member)
@@ -138,14 +167,16 @@ module Rigor
         end
       end
 
-      def mentions?(type, names)
-        if (type.is_a?(::RBS::Types::ClassInstance) || type.is_a?(::RBS::Types::Alias) ||
-           type.is_a?(::RBS::Types::Interface)) && type.name.namespace.empty? && names.include?(type.name.name)
-          return true
-        end
+      def mentions?(type, names, lookup)
+        return true if bare_reference?(type, names) && !lookup.declared?(type.name.name)
         return false unless type.respond_to?(:each_type)
 
-        type.each_type.any? { |inner| mentions?(inner, names) }
+        type.each_type.any? { |inner| mentions?(inner, names, lookup) }
+      end
+
+      def bare_reference?(type, names)
+        (type.is_a?(::RBS::Types::ClassInstance) || type.is_a?(::RBS::Types::Alias) ||
+          type.is_a?(::RBS::Types::Interface)) && type.name.namespace.empty? && names.include?(type.name.name)
       end
 
       def declaration?(decl)

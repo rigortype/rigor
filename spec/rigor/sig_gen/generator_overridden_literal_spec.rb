@@ -117,6 +117,24 @@ RSpec.describe Rigor::SigGen::Generator do
     expect(outcome(candidates, "Base", :via_prepend)).to eq("def via_prepend: () -> (false | true)")
   end
 
+  # The engine's reading alone: a class that prepends the module and defines the method itself counts as an override
+  # of the module's method there, while #3029's reading sees the prepended module's `def` shadowing the class's.
+  it "widens a module default a prepending class redefines, by the engine's reading" do
+    path = write_fixture("lib/config.rb", <<~RUBY)
+      module Defaults
+        def level = 0
+      end
+      class Config
+        prepend Defaults
+        def level = 1
+      end
+    RUBY
+
+    candidates = run_over([path])
+
+    expect(outcome(candidates, "Defaults", :level)).to eq("def level: () -> Integer")
+  end
+
   # Not a fix but the line drawn: `nil` has no class to widen to, so an overridden `nil` default is still proposed as
   # it is (the #744 guard withholds it when the override is not emitted).
   it "keeps an overridden `nil` default, which has no class to widen to" do

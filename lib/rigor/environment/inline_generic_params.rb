@@ -106,9 +106,13 @@ module Rigor
 
       # The type parameters the other declarations of `name` agree on, or nil when there are none, when they
       # disagree among themselves, or when `resolved` holds `name` as the other kind (a class against a module).
+      # The kind is read off the entry's class, not its primary declaration: RBS 3 validates the parameters to pick
+      # that one, and raises the very mismatch this module resolves.
       def declared_params(resolved, name, decl)
         entry = resolved.class_decls[name]
-        return nil if entry.nil? || !InlineRbsDrops::Members.primary_decl(entry).instance_of?(decl.class)
+        if entry.nil? || entry.is_a?(::RBS::Environment::ModuleEntry) != decl.is_a?(::RBS::AST::Declarations::Module)
+          return nil
+        end
 
         lists = InlineRbsDrops::Members.entry_declarations(entry).filter_map do |other|
           other.type_params if other.respond_to?(:type_params) && !other.type_params.empty?

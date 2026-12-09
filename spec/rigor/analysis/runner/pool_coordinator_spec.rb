@@ -34,8 +34,10 @@ require "tmpdir"
 # before returning) — never a background thread, and never left running past the example. `fork` copies only
 # the calling thread, so nothing here arms work off-thread before forking.
 RSpec.describe Rigor::Analysis::Runner::PoolCoordinator do
-  # The working directory is this repository, whose own `sig/` the coordinator would auto-discover (#3839). Model
-  # a project without one unless an example says otherwise: a declared `signature_paths:` is its own answer.
+  # File-wide on purpose. The working directory is this repository, whose own `sig/` would be auto-discovered
+  # (#3839): by the coordinator's signature-state gate, and by `Environment.for_project` in every
+  # `real_coordinator` example, which would then load all of this repository's signatures. Every example
+  # models a project with no `sig/` unless it says otherwise; a declared `signature_paths:` is returned as is.
   before do
     allow(Rigor::Environment).to receive(:project_signature_roots) { |paths, **| paths || [] }
   end

@@ -644,8 +644,9 @@ module Rigor
             path: @configuration.config_display_path,
             line: 1,
             column: 1,
-            message: "#{quarantined.size} RBS file(s) under `signature_paths:` were SKIPPED " \
-                     "(unparseable, or duplicated against bundled RBS): #{sample.join(', ')}#{suffix}. " \
+            message: "#{quarantined.size} project RBS file(s) (under `signature_paths:` or the auto-discovered " \
+                     "`sig/`) were SKIPPED (unparseable, or duplicated against bundled RBS): " \
+                     "#{sample.join(', ')}#{suffix}. " \
                      "The rest of your RBS environment still loaded, but the types those files declare " \
                      "are absent — calls into them read `Dynamic[top]`, so this run is quieter than it " \
                      "should be, not cleaner. Fix the parse error(s) or remove the conflicting " \

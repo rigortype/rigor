@@ -68,7 +68,7 @@ module Rigor
         return nil if candidate.class_name.nil?
 
         kind = candidate.kind == :singleton ? :singleton : :instance
-        return :overridden_bot if overridden.include?([candidate.class_name, candidate.method_name, kind])
+        return :overridden_bot if overridden?(candidate.class_name, candidate.method_name, kind)
 
         node = defs_for(kind).dig(candidate.class_name, candidate.method_name)
         return nil unless node.is_a?(Prism::DefNode)
@@ -76,6 +76,12 @@ module Rigor
         return :template_method if !ends_in_terminator?(node) && calls_dispatch_open?(node)
 
         nil
+      end
+
+      # Whether the analysed code overrides `class_name`'s `method_name` on `kind`'s side, by the reading above. Also
+      # asked by the generator for a literal return (#3777).
+      def overridden?(class_name, method_name, kind)
+        overridden.include?([class_name, method_name, kind == :singleton ? :singleton : :instance])
       end
 
       private

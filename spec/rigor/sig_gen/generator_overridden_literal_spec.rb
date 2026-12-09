@@ -92,6 +92,31 @@ RSpec.describe Rigor::SigGen::Generator do
     expect(outcome(candidates, "Loader", :remote?, :singleton)).to eq("def self.remote?: () -> (false | true)")
   end
 
+  # The engine's gate counts only a related class's or module's own `def`; #3029's reading also counts a
+  # `define_method` and a module the class prepends, and the generated line would fold either just the same.
+  it "widens a default a subclass overrides with `define_method`, or a prepended module overrides" do
+    path = write_fixture("lib/base.rb", <<~RUBY)
+      class Base
+        def via_define = false
+        def via_prepend = false
+      end
+      module PreMod
+        def via_prepend = true
+      end
+      class Base
+        prepend PreMod
+      end
+      class Sub < Base
+        define_method(:via_define) { true }
+      end
+    RUBY
+
+    candidates = run_over([path])
+
+    expect(outcome(candidates, "Base", :via_define)).to eq("def via_define: () -> (false | true)")
+    expect(outcome(candidates, "Base", :via_prepend)).to eq("def via_prepend: () -> (false | true)")
+  end
+
   # Not a fix but the line drawn: `nil` has no class to widen to, so an overridden `nil` default is still proposed as
   # it is (the #744 guard withholds it when the override is not emitted).
   it "keeps an overridden `nil` default, which has no class to widen to" do

@@ -381,9 +381,8 @@ plugins:
     and the classes, modules, interfaces and type aliases an `@rbs!` block declares, are declared by name
     only, so a call on one reads as untyped. `rigor sig-gen` writes nothing for the file's methods
     (`sig.skipped.inline-not-read`).
-    Known limits, because the reader reads one file and not `sig/`: a class with no `@rbs generic` tag
-    that `sig/` declares generic (`class Foo[T]`) is declared without type parameters, and the build of
-    that class and of every class naming `Foo[…]` fails
+    A class with no `@rbs generic` tag that `sig/` declares generic (`class Foo[T]`) takes its type parameters
+    from the `sig/` declaration when the two are merged, under either reader
     ([#3812](https://github.com/rigortype/rigor/issues/3812)).
   - `# @rbs use Ledger::Entry` is read where the gem finds it, and the file's names resolve through it; a
     stood-down file keeps its imports. A tag whose clauses are not `Name`, `Name as Alias` or `Namespace::*`,

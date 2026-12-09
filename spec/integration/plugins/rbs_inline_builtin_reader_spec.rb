@@ -550,15 +550,17 @@ RSpec.describe "plugins/rigor-rbs-inline: the built-in reader (ADR-141)", type: 
       result.diagnostics.map { |d| [d.qualified_rule, d.line, d.message] }
     end
 
-    it "known limit (#3812): a stood-down class with no `@rbs generic` tag conflicts with a generic `sig/` class" do
+    it "merges a stood-down class with no `@rbs generic` tag into the generic `sig/` class (#3812)" do
       files = {
         "foo.rb" => "class Foo\n  # @rbs!\n  #   def magic: () -> Integer\n  define_method(:magic) { 1 }\nend\n",
         "sig/foo.rbs" => "class Foo[T]\n  def size: () -> Integer\nend\n"
       }
-      rows = rows_with_sig("#: (Foo[Integer]) -> Integer\ndef unfoo(foo) = foo.size\n", files)
+      rows = rows_with_sig("#: (Foo[Integer]) -> Integer\ndef unfoo(foo) = foo.size\nFoo.new.size.upcase\n", files)
 
-      expect(rows).to include(["rbs.coverage.definition-build-failed", 1, start_with("1 RBS class definition(s) " \
-                                                                                     "failed to build: Foo.")])
+      # The skeleton takes `Foo[T]`'s parameters, so `Foo` builds and its `sig/` method resolves precisely. Before
+      # #3812 the class failed to build, `rbs.coverage.definition-build-failed` named it, and the call read untyped.
+      expect(rows.map(&:first)).not_to include("rbs.coverage.definition-build-failed")
+      expect(rows).to include(["call.undefined-method", 3, "undefined method `upcase' for Integer"])
     end
 
     it "reports the dropped annotations when a `sig/` constant of a declared name wins the collision (#3811)" do

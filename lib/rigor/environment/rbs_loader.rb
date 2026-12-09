@@ -11,6 +11,7 @@ require_relative "receiver_surface"
 require_relative "member_consistency"
 require_relative "inline_use_imports"
 require_relative "inline_rbs_drops"
+require_relative "inline_generic_params"
 require_relative "required_features"
 require_relative "gated_signature_guard"
 require_relative "gated_signature_plan"
@@ -291,6 +292,7 @@ module Rigor
           # Issue #777 — resolve-time backstop: also unload colliding PROJECT buffers (class-vs-module /
           # constant redeclarations against bundled RBS). Virtual culprits are preferred when both appear.
           env, resolved = resolve_quarantining_virtual_collisions(env, virtual_rbs, project_files: project_files)
+          env, resolved = InlineGenericParams.reconcile(env, resolved, virtual_rbs) # #3812, after the quarantines
           [stub_missing_referenced_types(env, resolved, project_files), gated_dirs, vendored_plan]
         end
 

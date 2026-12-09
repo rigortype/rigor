@@ -208,7 +208,9 @@ SIG_PROVENANCE_RESIDUE = {
   # then dropped on review: the method is `private` (runner.rb's `private :…` list) and private
   # API is not declared in this sig.
   # -16 (#1154): an ivar a declared parameter assigns now reads that type, so 16 rows over it render.
-  "sig/rigor.rbs" => 31,
+  # +1 (#3847): `ValueSemantics.included` is `base.extend(ClassMethods)`, which now types `Dynamic[Module]`, so
+  # sig-gen skips it as untyped-return; the declared `void` is the hook's contract and the RBS is unchanged.
+  "sig/rigor.rbs" => 32,
   # -4 (#1181 slice): Bucket/DriftRow member rows are marked under #1183 and `buckets` under #1154;
   # `audit`/`without`/`initialize` tightened to generated/intent, leaving `filter`'s honest
   # `[Array[untyped], Integer]` divergence as the sole unmarked row.

@@ -1318,6 +1318,31 @@ RSpec.describe Rigor::Analysis::CheckRules::ArgumentType do
 
           expect(reported(body)).to eq([7])
         end
+
+        # Issue #3847 — `extend` answers its receiver with the module's methods on its singleton, and `tap` answers
+        # its receiver after the block ran. Each line below answers `quack` under CRuby but the last.
+        context "with an object an expression extends (issue #3847)" do
+          let(:extended) do
+            "def made = Dog.new.extend(QuackMixin)\n" \
+              "d = Dog.new.extend(QuackMixin)\n" \
+              "e = Dog.new.send(:extend, QuackMixin)\n"
+          end
+
+          it "is silent for the result of `extend`, `send(:extend)` and a `tap` block that extends" do
+            body = "#{extended}pond.talk(Dog.new.extend(QuackMixin))\npond.talk(d)\npond.talk(e)\n" \
+                   "pond.talk(Dog.new.tap { |x| x.extend(QuackMixin) })\npond.talk(made)\npond.talk(Dog.new)\n"
+
+            expect(reported(body)).to eq([9])
+          end
+
+          it "keeps call.undefined-method silent on the same receivers" do
+            body = "#{extended}Dog.new.extend(QuackMixin).quack\nd.quack\ne.quack\n" \
+                   "Dog.new.tap { |x| x.extend(QuackMixin) }.quack\nmade.quack\nDog.new.tap { |x| x.bark }.quack\n" \
+                   "Dog.new.quack\n"
+
+            expect(undefined_reported(body)).to eq([9, 10])
+          end
+        end
       end
 
       describe "a method with two overloads" do

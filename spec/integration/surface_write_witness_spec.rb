@@ -91,8 +91,8 @@ RSpec.describe "surface-write witness (ADR-137)", type: :runner do
       end
     end
 
-    it "is wrong on 55 of the consult's 85 programs" do
-      expect(consult.count(&:wrong_today?)).to eq(55)
+    it "is wrong on 54 of the consult's 85 programs" do
+      expect(consult.count(&:wrong_today?)).to eq(54)
     end
   end
 end

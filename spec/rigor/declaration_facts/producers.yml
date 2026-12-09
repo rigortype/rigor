@@ -839,6 +839,16 @@ lib/rigor/inference/singleton_hook_definers.rb:
     Rigor::Inference::SingletonHookDefiners: a consumer, not a declaration producer; `MIXIN_CALLS` names the mixin calls a hook may make on its includer, and it writes no table
     Rigor::Inference::SingletonHookDefiners#call_opaque?: a consumer, not a declaration producer; it reads a hook body's calls against `MIXIN_CALLS` and writes no table
     Rigor::Inference::SingletonHookDefiners#opaque?: a consumer, not a declaration producer; it reads a hook body against `OPAQUE_NODES` and writes no table
+lib/rigor/inference/singleton_opened_result.rb:
+  computes: the calls whose result is a receiver whose singleton they may have opened
+  producers:
+    Rigor::Inference::SingletonOpenedResult: 'issue #3847, finds the calls whose answer is a receiver that may have gained singleton methods (o.extend, a send that may name extend, a tap block that opens its parameter) so the expression typer answers Dynamic over it; it derives no declaration context'
+    Rigor::Inference::SingletonOpenedResult#call_opens?: 'issue #3847, finds the calls whose answer is a receiver that may have gained singleton methods (o.extend, a send that may name extend, a tap block that opens its parameter) so the expression typer answers Dynamic over it; it derives no declaration context'
+    Rigor::Inference::SingletonOpenedResult#defines_on_self?: 'issue #3847, finds the calls whose answer is a receiver that may have gained singleton methods (o.extend, a send that may name extend, a tap block that opens its parameter) so the expression typer answers Dynamic over it; it derives no declaration context'
+    Rigor::Inference::SingletonOpenedResult#opening_of?: 'issue #3847, finds the calls whose answer is a receiver that may have gained singleton methods (o.extend, a send that may name extend, a tap block that opens its parameter) so the expression typer answers Dynamic over it; it derives no declaration context'
+    Rigor::Inference::SingletonOpenedResult#opens?: 'issue #3847, finds the calls whose answer is a receiver that may have gained singleton methods (o.extend, a send that may name extend, a tap block that opens its parameter) so the expression typer answers Dynamic over it; it derives no declaration context'
+    Rigor::Inference::SingletonOpenedResult#own_extend?: 'issue #3847, whether the receiver''s class has an extend of its own (a project def, or an RBS owner other than Kernel, Object or BasicObject), which keeps an extend call from counting as opening its receiver; it derives no declaration context'
+    Rigor::Inference::SingletonOpenedResult#self_definer?: 'issue #3847, whether a call in an evaluated block defines on or mixes into its own self (or that self''s singleton class), for the tap reading that answers Dynamic over its receiver; it derives no declaration context'
 lib/rigor/inference/statement_evaluator.rb:
   computes: the scope a class, module or class << self body is evaluated in
   producers:

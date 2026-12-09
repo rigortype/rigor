@@ -1,0 +1,2 @@
+- **[rbs]** On RBS 3.x, a class whose signature declarations disagree on their type parameters now fails only its own definition build, as on RBS 4.x, instead of taking the whole RBS environment down. ([#3880](https://github.com/rigortype/rigor/pull/3880))
+  - The class is reported as `rbs.coverage.definition-build-failed` with `RBS::GenericParameterMismatchError`, and every other class keeps its signatures.

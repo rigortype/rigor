@@ -53,19 +53,25 @@ test-ractor-pool:
 # The run also carries the ADR-128 WD4 plugin-boundary gate (RIGOR_PLUGIN_BOUNDARY, spec/support/plugin_boundary.rb): a
 # TracePoint that fails the run when a bundled plugin calls past the plugin-facing interfaces. It roughly doubles the
 # run. spec/integration/examples/ is excluded from the default suite the same way, because the gate covers examples/
-# as well as plugins/. CI splits the run across jobs: PLUGIN_SHARD=I/N runs one deterministic slice of the files
-# (tool/plugin_integration_shard.rb); unset, it runs them all.
+# as well as plugins/. The files run in binpacker's worker processes (binpacker.yml's `plugins` profile), each batch
+# its own rspec process. CI also splits them across jobs: PLUGIN_SHARD=I/N runs one deterministic slice (binpacker's
+# `--shard`, cut by file size, since no timing file is restored there); unset, it runs them all.
 #
-# RIGOR_PLUGIN_BOUNDARY_REQUIRE_CALLS=1 makes the gate also fail a run that recorded no plugin->engine call. It is set
-# here, for the whole run and each CI shard, because a run that recorded nothing would otherwise pass for want of
-# anything to judge; the shard counts (25, 42, 58 calls) say a full run always records some, and that holds for CI's
-# 3-way split. A much finer PLUGIN_SHARD can isolate an engine-silent spec, which then fails. A narrow run of one spec
-# file, run through rspec directly, leaves the variable unset: an engine-silent plugin spec legitimately records no call.
+# The gate also fails a run that recorded no plugin->engine call, because a run that recorded nothing would otherwise
+# pass for want of anything to judge. One batch can hold only engine-silent specs and legitimately record none, so the
+# check is over the whole target: every rspec process writes its count into RIGOR_PLUGIN_BOUNDARY_CALLS_DIR, and the
+# counts must sum above zero. The single-process run's per-shard counts were 25, 42 and 58 calls. A narrow run of one
+# spec file through rspec directly sets neither variable; RIGOR_PLUGIN_BOUNDARY_REQUIRE_CALLS=1 asks it of one process.
 PLUGIN_SHARD ?=
 test-integration-plugins:
-	@files="$$(bundle exec ruby tool/plugin_integration_shard.rb $(PLUGIN_SHARD))" || exit 1; \
-	[ -n "$$files" ] || { echo "tool/plugin_integration_shard.rb listed no spec files for PLUGIN_SHARD='$(PLUGIN_SHARD)'" >&2; exit 1; }; \
-	RIGOR_PLUGIN_BOUNDARY=1 RIGOR_PLUGIN_BOUNDARY_REQUIRE_CALLS=1 RIGOR_INCLUDE_INTEGRATION_PLUGINS=1 bundle exec rspec $$files
+	@calls="$$(mktemp -d)"; \
+	RIGOR_PLUGIN_BOUNDARY=1 RIGOR_PLUGIN_BOUNDARY_CALLS_DIR="$$calls" RIGOR_INCLUDE_INTEGRATION_PLUGINS=1 \
+	  bundle exec binpacker run --profile plugins $(if $(PLUGIN_SHARD),--shard $(PLUGIN_SHARD)) </dev/null \
+	  || { rm -rf "$$calls"; exit 1; }; \
+	runs=$$(ls "$$calls" | wc -l | tr -d ' '); total=$$(cat "$$calls"/*.count 2>/dev/null | awk '{ s += $$1 } END { print s + 0 }'); \
+	rm -rf "$$calls"; \
+	echo "plugin-boundary gate: $$runs rspec run(s) recorded $$total plugin->engine call(s), each run's distinct calls summed"; \
+	[ "$$total" -gt 0 ] || { echo "plugin-boundary gate: no rspec run recorded a plugin->engine call: it checked nothing" >&2; exit 1; }
 
 # Spec suite via `binpacker`, distributing files across worker
 # processes using LPT scheduling driven by measured per-file

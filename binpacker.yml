@@ -33,3 +33,17 @@ profiles:
     normalize_speed: true
     scheduler:
       steal_enabled: true
+
+  # The plugin and example integration specs the default profile excludes, which `make test-integration-plugins` runs
+  # under the ADR-128 plugin-boundary gate. Their own profile rather than an `extends:` of default, whose
+  # `test_exclude` names them. Their own timing file: no CI job restores one, so a sharded run cuts by file size and
+  # every shard cuts the same partition; work stealing evens out what file size mispredicts within a job.
+  plugins:
+    test_runner: rspec
+    workers: auto
+    timing_file: tmp/binpacker-plugins.timings
+    test_pattern: spec/integration/{plugins,examples}/*_spec.rb
+    test_exclude: []
+    scheduler:
+      algorithm: lpt
+      steal_enabled: true

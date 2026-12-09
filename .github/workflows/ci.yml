@@ -498,8 +498,9 @@ jobs:
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # The plugin integration specs run under the ADR-128 plugin-boundary gate, a TracePoint that roughly doubles
-    # them. Three shards (tool/plugin_integration_shard.rb partitions the files by size, with no timing cache to
-    # agree on) keep the longest below the default suite's slowest shard; the pool-runner spec rides shard 1.
+    # them. They ran in one rspec process per job until a shard took 20 minutes on one of the runner's four cores
+    # (run 48321705754); binpacker's `plugins` profile now runs them on every core. Its `--shard` cuts by file size,
+    # with no timing cache to agree on, and work stealing evens out each job; the pool-runner spec rides shard 1.
     strategy:
       fail-fast: false
       matrix:

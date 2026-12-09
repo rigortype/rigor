@@ -1,0 +1,3 @@
+- **[engine]** An inline-RBS class with no type parameters now merges with the generic declaration of the same class in `sig/`. ([#3857](https://github.com/rigortype/rigor/pull/3857))
+  - The inline declaration (rbs-inline's `class Foo`, or the built-in reader's skeleton of a stood-down file) takes the type parameters of `sig/`'s `class Foo[T]`.
+  - Before this fix the pair failed the definition build, so `Foo` and every class naming `Foo[...]` read `Dynamic[top]` and missed errors.

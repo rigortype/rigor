@@ -30,6 +30,9 @@
 #               carrier the engine holds gradually computes `withheld` and cannot be pinned `sound`.
 #   body_line   the one exemption: a silent row whose carrier is a Proc, which no dump can compare. It names the
 #               program line of the closure body, which Ruby must have run and no closure may open on.
+#               A row whose carrier is a Proc the engine reads as `Dynamic[top]` (#3759) dumps `carrier.lambda?`
+#               instead, which both sides answer and which shows the gradual read; `body_line` stays for a row
+#               whose answer no call on the carrier can show.
 #   program     correct Ruby: CRuby runs it to the end.
 #
 # Not rows: ADR-138 § Limits are axioms. An instance variable's binding narrowing across a call on a foreign
@@ -1378,6 +1381,29 @@ rows:
         [1].each do
           x.foo
         end
+      end
+      begin
+        probe
+      rescue NoMethodError => e
+        puts "MATRIX_RAISED #{e.class}"
+      end
+  - id: cb-project-yield-later-write
+    from: [3759]
+    class: captured-binding
+    route: "the block of a project method that yields at once dereferences a nil local written after the call"
+    note: "an uncatalogued block counts as deferred, so the later write widens its body and withholds this true finding;
+      ADR-138 R8's immediate-block rows would flip it back to must-report"
+    state: withheld(later-write-capture)
+    dumps: ["Dynamic[top]"]
+    program: |
+      def run_now = yield
+      def probe
+        handler = nil
+        run_now do
+          dump_type(handler)
+          handler.upcase
+        end
+        handler = "x"
       end
       begin
         probe

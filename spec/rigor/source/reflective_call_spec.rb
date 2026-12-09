@@ -157,6 +157,18 @@ RSpec.describe Rigor::Source::ReflectiveCall do
     end
   end
 
+  describe ".sent_literal_name" do
+    {
+      "o.send(:r=, 1)" => :r=, 'o.public_send("r=", 1)' => :r=, "o.__send__(:r)" => :r,
+      "o.send(:send, :r=, 1)" => :send, "o.send(name, 1)" => nil, "o.send" => nil, "o.r = 1" => nil,
+      "o.tap(:r=)" => nil
+    }.each do |source, expected|
+      it "names #{source} #{expected.inspect}" do
+        expect(described_class.sent_literal_name(last_node(source))).to eq(expected)
+      end
+    end
+  end
+
   describe ".called_name" do
     {
       "o.push(1)" => :push, "o.send(:push, 1)" => :push, 'send("x")' => :x, "o.send(:public_send, :y)" => :y,

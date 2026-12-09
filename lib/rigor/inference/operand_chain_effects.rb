@@ -3,6 +3,7 @@
 require "prism"
 
 require_relative "../source/node_children"
+require_relative "../source/reflective_call"
 require_relative "../type"
 require_relative "indexed_narrowing"
 require_relative "operand_effects"
@@ -58,7 +59,6 @@ module Rigor
       WRITER_NODES = Set[
         Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode, Prism::CallTargetNode
       ].freeze
-      SEND_NAMES = Set[:send, :public_send, :__send__].freeze
       SKIPPED_NODES = Set[
         Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode,
         Prism::SingletonClassNode, Prism::DefinedNode
@@ -71,7 +71,7 @@ module Rigor
         Prism::GlobalVariableOrWriteNode, Prism::GlobalVariableAndWriteNode, Prism::ConstantOrWriteNode,
         Prism::ConstantAndWriteNode, Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode
       ].freeze
-      private_constant :WRITER_NODES, :SEND_NAMES, :SKIPPED_NODES, :CONDITIONAL_VALUE_NODES
+      private_constant :WRITER_NODES, :SKIPPED_NODES, :CONDITIONAL_VALUE_NODES
 
       module_function
 
@@ -296,19 +296,12 @@ module Rigor
         if klass == Prism::CallNode
           return reader_name(node.name) if node.attribute_write?
 
-          SEND_NAMES.include?(node.name) ? sent_writer(node.arguments) : nil
+          sent = Source::ReflectiveCall.sent_literal_name(node)
+          sent && reader_name(sent)
         elsif WRITER_NODES.include?(klass)
           klass == Prism::CallTargetNode ? reader_name(node.name) : node.read_name
         end
       end
-
-      def sent_writer(arguments)
-        selector = arguments&.arguments&.first
-        return nil unless selector.is_a?(Prism::SymbolNode) || selector.is_a?(Prism::StringNode)
-
-        reader_name(selector.unescaped)
-      end
-      private_class_method :sent_writer
 
       # `:r` for the writer name `r=`; nil for a name with no `=` at its end. An operator that ends in one (`==`,
       # `[]=`) answers a name no chain fact is recorded under.

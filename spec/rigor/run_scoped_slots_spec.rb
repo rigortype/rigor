@@ -57,6 +57,10 @@ RSpec.describe Rigor::RunScopedSlots do
       __rigor_project_round__: "a Debouncer key in the language server, not a thread-local",
       __rigor_typing_state__: "ADR-129 TypingState, whose own run-scoped slots release empties",
       rigor_io_boundary_attribution: "thread-variable frame, installed and restored around a block",
+      rigor_definition_build_depth: "thread-variable frame, set around the outermost definition build and cleared " \
+                                    "on the way out (#3723)",
+      rigor_definition_build_seconds: "thread-variable stopwatch total, a Float a request reads as a difference " \
+                                      "around its own frame; it holds no object to release (#3723)",
       rigor_run_disclosure_attribution: "thread-variable frame, installed and restored around a block"
     }
   end

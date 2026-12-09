@@ -39,7 +39,8 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     "predicate" => ["f(1) if c && f(o.r = 2).nil?", union],
     # A compound attribute write and an attribute target call the setter with no `CallNode`.
     "operator_write" => ["Integer: f(o.r /= 2.0)", union],
-    "or_write" => ["f(o.r ||= 2)", union],
+    # `||=` writes nothing on a fact that is never falsey: Ruby reads the value the guard established.
+    "or_write" => ["f(o.r ||= 2)", "String"],
     "and_write" => ["f(o.r &&= 2)", union],
     "attribute_targets" => ['f((o.r, o.s = 2, "b"))', union],
     # A `send` of a literal writer name, and a write under a rescue modifier.
@@ -58,6 +59,10 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     "known_value_or_write" => ['f(o.r ||= "b")', "String"],
     "known_value_operator_write" => ['f(o.r += "b")', "String"],
     "targets_with_local" => ["f((o.r, y = 2, 3))", union],
+    # Two writes of one attribute: the last one Ruby runs decides, unless it may not run.
+    "two_writes" => ['f(o.r = 2, o.r = "b")', "String"],
+    "two_writes_last_dropped" => ['f(o.r = "b", o.r = 2)', union],
+    "two_writes_last_conditional" => ['f(o.r = 2, (o.r = "b" if c))', union],
     # A proven read in operand position, and a write through another root, drop nothing.
     "pure_read" => ["f(o.q, [o.q])", "String"],
     "other_root" => ["f(other.r = 2)", "String"],
@@ -316,6 +321,31 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
       end
     end
 
+    # `||=` writes only where the attribute is falsey, and a `Sym` fact never is, so Ruby reads the guarded value.
+    it "keeps the fact past an `||=` on a fact that is never falsey, in each position, and reports nothing" do
+      ["f(pair.key ||= Node.new)", "f(pair.key ||= nil)", "f(pair&.key ||= Node.new)", "[pair.key ||= Node.new]",
+       "\"\#{pair.key ||= Node.new}\"", "(pair.key ||= Node.new) rescue nil",
+       "return unless pair.key.is_a?(Sym) && (pair.key ||= Node.new)", "f(pair.key &&= Sym.new)"].each do |line|
+        expect(reported(line)).to eq(["dump_type: Sym"]), line
+      end
+    end
+
+    # Ruby runs the writes left to right; the last one decides when it always runs.
+    it "weighs two writes of one attribute in the order Ruby runs them" do
+      ["f(pair.key = Node.new, pair.key = Sym.new)", "f(pair.key = (pair.key = Node.new; Sym.new))",
+       "f((pair.key, pair.seen = Node.new, true), pair.key = Sym.new)",
+       "f(pair.key = Node.new, pair&.key = Sym.new)"].each do |line|
+        expect(reported(line)).to eq(["dump_type: Sym"]), line
+      end
+      ["f(pair.key = Sym.new, pair.key = Node.new)", "f(pair.key = Node.new, (pair.key = Sym.new if xs.empty?))",
+       "f(pair.key = Node.new, pair.key ||= Sym.new)", "f(pair.key = Node.new, xs.empty? && (pair.key = Sym.new))",
+       "f((pair.key, pair.seen = (pair.key = Sym.new), true))",
+       "f(pair.key = Node.new, ((pair.key = Sym.new) rescue nil))",
+       "f(pair.key = Node.new, xs.first&.g(pair.key = Sym.new))"].each do |line|
+        expect(reported(line)).to eq(["dump_type: Node"]), line
+      end
+    end
+
     it "drops the fact of the attribute written, in each of those positions" do
       ["f(pair.key = Node.new)", "xs << (pair.key = Node.new)", "\"\#{pair.key = Node.new}\"",
        "f(pair&.key = Node.new)", "f(pair.send(:key=, Node.new))", "f((pair.seen, pair.key = true, Node.new))",
@@ -382,7 +412,7 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     def facts(scope) = scope.method_chain_narrowings.keys.map(&:method_name)
 
     it "drops the fact of the attribute written through the root, and keeps its sibling's" do
-      ["o = 0; f(o.r = 1)", "o = 0; f(o&.r = 1)", "o = 0; f(o.r /= 1)", "o = 0; f(o.r ||= 1)", "o = 0; f(o.r &&= 1)",
+      ["o = 0; f(o.r = 1)", "o = 0; f(o&.r = 1)", "o = 0; f(o.r /= 1)", "o = 0; f(o.r &&= 1)",
        "o = 0; f((o.r, o.s = 1, 2))", "o = 0; f(o.send(:r=, 1))", "o = 0; f(o.public_send('r=', 1))",
        "o = 0; f(o.__send__(:r=, 1))", "o = 0; f(c ? [o.r = 1] : 0)"].each do |source|
         expect(facts(described_class.after(operand(source), narrowed))).to eq([:q]), source
@@ -419,6 +449,22 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
         ["o = 0; v = 0; f(o.r = v)", "o = 0; v = 0; f(o.send(:r=, v))", "o = 0; v = 0; f(o.r ||= v)"].each do |source|
           expect(described_class.after(operand(source), scope)).to equal(scope), "#{source} #{type.describe}"
         end
+      end
+    end
+
+    it "keeps the fact past `||=` where it is never falsey and `&&=` where it is never truthy, and weighs the rest" do
+      string = Rigor::Type::Combinator.nominal_of("String")
+      nilable = Rigor::Type::Combinator.union(string, Rigor::Type::Combinator.constant_of(nil))
+      none = Rigor::Type::Combinator.constant_of(nil)
+      at = ->(fact) { Rigor::Scope.empty.with_local(:o, string).with_method_chain_narrowing(:local, :o, :r, fact) }
+      {
+        [string, "o = 0; f(o.r ||= 1)"] => [:r], [nilable, "o = 0; f(o.r ||= 'b')"] => [:r],
+        [nilable, "o = 0; f(o.r ||= 1)"] => [], [none, "o = 0; f(o.r &&= 1)"] => [:r],
+        [nilable, "o = 0; f(o.r &&= 'b')"] => [:r], [nilable, "o = 0; f(o.r &&= 1)"] => [],
+        [string, "o = 0; f(o.r = 1, o.r ||= 'b')"] => [], [string, "o = 0; f(o.r = 1, o.r = 'b')"] => [:r],
+        [string, "o = 0; f(o.r = 1, o.r += 'b')"] => []
+      }.each do |(fact, source), kept|
+        expect(facts(described_class.after(operand(source), at.call(fact)))).to eq(kept), "#{source} #{fact.describe}"
       end
     end
 

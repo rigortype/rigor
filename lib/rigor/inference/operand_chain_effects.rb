@@ -6,6 +6,7 @@ require_relative "../source/node_children"
 require_relative "../type"
 require_relative "indexed_narrowing"
 require_relative "method_dispatcher"
+require_relative "narrowing"
 require_relative "operand_effects"
 
 module Rigor
@@ -39,7 +40,10 @@ module Rigor
     # the fact is not narrowed to `7`; keeping it is the answer the engine gave before, and dropping it reported
     # `o.key.bit_length` on the declared `Numeric`. An untyped value is admitted as it is at any other boundary
     # (`f(o.key = params[:k])`), which again is the answer before. A value the fact does not admit and a target's
-    # value drop it.
+    # value drop it. An `||=` writes nothing on a fact that is never falsey, nor an `&&=` on one that is never truthy,
+    # so each keeps the fact there; elsewhere the value it leaves is the part of the fact it keeps or the value
+    # written. Two writes of one attribute are weighed in the order Ruby runs them, so the last one decides
+    # (`f(o.key = 1.5, o.key = 7)` keeps the `Integer` fact), unless it may not run.
     #
     # {.edges} does the same for the two edges of a condition. `Narrowing.predicate_scopes` narrows them afresh from
     # the whole condition, which put the fact a left operand narrows back past a write in the right one:
@@ -60,7 +64,15 @@ module Rigor
         Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode,
         Prism::SingletonClassNode, Prism::DefinedNode
       ].freeze
-      private_constant :WRITER_NODES, :SEND_NAMES, :SKIPPED_NODES
+      # The writes whose value runs only when the target is falsey (`||=`) or truthy (`&&=`).
+      CONDITIONAL_VALUE_NODES = Set[
+        Prism::CallOrWriteNode, Prism::CallAndWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode,
+        Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode, Prism::InstanceVariableOrWriteNode,
+        Prism::InstanceVariableAndWriteNode, Prism::ClassVariableOrWriteNode, Prism::ClassVariableAndWriteNode,
+        Prism::GlobalVariableOrWriteNode, Prism::GlobalVariableAndWriteNode, Prism::ConstantOrWriteNode,
+        Prism::ConstantAndWriteNode, Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode
+      ].freeze
+      private_constant :WRITER_NODES, :SEND_NAMES, :SKIPPED_NODES, :CONDITIONAL_VALUE_NODES
 
       module_function
 
@@ -99,49 +111,101 @@ module Rigor
       end
       private_class_method :last_operand
 
+      # The writes are weighed per attribute in the order Ruby runs them, each against the fact the scope held
+      # before the expression, so the last write decides: `f(o.key = 1.5, o.key = 7)` leaves the value `7`, which an
+      # `Integer` fact admits. A write that may not run ({.collect}'s `conditional`) cannot restore a fact an earlier
+      # write ended, and one the fact does not admit ends it wherever it sits.
       def drop(node, scope)
-        klass = node.class
-        return scope if SKIPPED_NODES.include?(klass)
+        writes = collect(node, scope, false, nil)
+        return scope unless writes
 
-        attribute = written(node, klass)
-        scope = without_fact(node, attribute, scope) if attribute
-        node.rigor_each_child { |child| scope = drop(child, scope) }
+        kept = {}
+        writes.each do |write, key, fact, conditional|
+          state = kept.fetch(key, true)
+          kept[key] = admits?(fact, write, scope, state) && (state || !conditional)
+        end
+        kept.each { |key, state| scope = scope.without_method_chain_narrowing(*key) unless state }
         scope
       end
       private_class_method :drop
 
-      # `scope` without the fact of `attribute`, which `node` writes, unless the fact admits the value written.
-      def without_fact(node, attribute, scope)
+      # `writes`, with each write under `node` of an attribute that holds a fact appended in the order Ruby runs
+      # it: `[write node, [root kind, root name, attribute], fact, conditional]`. `conditional` says the write may
+      # not run when the expression completes: it sits in a branch, the right operand of `&&` / `||`, the value of
+      # an `||=` / `&&=`, a loop body, an argument of a safe-navigation call, or under a `rescue`.
+      def collect(node, scope, conditional, writes)
+        klass = node.class
+        return writes if SKIPPED_NODES.include?(klass)
+
+        if klass == Prism::MultiWriteNode
+          # The value runs before the targets are written.
+          writes = collect(node.value, scope, conditional, writes)
+          node.rigor_each_child do |child|
+            writes = collect(child, scope, conditional, writes) unless child.equal?(node.value)
+          end
+        else
+          node.rigor_each_child do |child|
+            writes = collect(child, scope, conditional || conditional_child?(node, klass, child), writes)
+          end
+        end
+        attribute = written(node, klass)
+        return writes unless attribute
+
         root = IndexedNarrowing.stable_receiver(node.receiver)
         fact = root && scope.method_chain_narrowing(*root, attribute)
-        return scope if fact.nil? || admits?(fact, node, scope)
-
-        scope.without_method_chain_narrowing(*root, attribute)
+        fact ? (writes || []) << [node, [*root, attribute], fact, conditional] : writes
       end
-      private_class_method :without_fact
+      private_class_method :collect
+
+      # Whether `child` of `node` may not run when `node` completes. A write's own `&.` is not a condition here: it
+      # skips the write only where the root is nil, and then every write through the root is skipped alike.
+      def conditional_child?(node, klass, child)
+        case node
+        when Prism::AndNode, Prism::OrNode then child.equal?(node.right)
+        when Prism::IfNode, Prism::UnlessNode, Prism::CaseNode, Prism::CaseMatchNode, Prism::WhileNode,
+             Prism::UntilNode
+          !child.equal?(node.predicate)
+        when Prism::ForNode then !child.equal?(node.collection)
+        when Prism::RescueModifierNode then true
+        when Prism::BeginNode then !node.rescue_clause.nil?
+        else
+          (CONDITIONAL_VALUE_NODES.include?(klass) && child.equal?(node.value)) ||
+            (node.respond_to?(:safe_navigation?) && node.safe_navigation? && !child.equal?(node.receiver))
+        end
+      end
+      private_class_method :conditional_child?
 
       # Whether `fact` admits the value `node` writes, by the gradual rule: an untyped value passes, as it passes
       # any other boundary, and so does a union with an untyped member, so the fact stays as it did before this
-      # module. A value the scope cannot type proves nothing.
-      def admits?(fact, node, scope)
-        type = written_type(node, fact, scope)
+      # module. A value the scope cannot type proves nothing. `kept` says the fact still holds before this write; a
+      # write whose value depends on the value before it (`||=`, `&&=`, `+=`) is not admitted when it does not.
+      def admits?(fact, node, scope, kept)
+        type = written_type(node, fact, scope, kept)
         return false if type.nil?
         return true if type.is_a?(Type::Union) && type.members.any?(Type::Dynamic)
 
         fact.accepts(type).yes?
-      rescue StandardError
-        false
       end
       private_class_method :admits?
 
-      # The type of the value `node` leaves in the attribute: the right-hand side of a plain, `||=` or `&&=` write
-      # (the value the attribute held before is one the fact describes), a sent writer's one argument, and for an
-      # operator write what the operator answers on a receiver the fact describes. A target's value is not read:
-      # nil.
-      def written_type(node, fact, scope)
+      # The type of the value the attribute holds after `node`: the right-hand side of a plain write and a sent
+      # writer's one argument; for `||=` the fact itself where it is never falsey (nothing is written), else its
+      # truthy part or the value; for `&&=` the fact itself where it is never truthy, else its falsey part or the
+      # value; for an operator write what the operator answers on a receiver the fact describes. A target's value
+      # is not read: nil.
+      def written_type(node, fact, scope, kept)
         case node
-        when Prism::CallOrWriteNode, Prism::CallAndWriteNode then scope.type_of(node.value)
+        when Prism::CallOrWriteNode
+          return nil unless kept
+
+          kept_part(fact, Narrowing.narrow_truthy(fact), Narrowing.narrow_falsey(fact), node, scope)
+        when Prism::CallAndWriteNode
+          return nil unless kept
+
+          kept_part(fact, Narrowing.narrow_falsey(fact), Narrowing.narrow_truthy(fact), node, scope)
         when Prism::CallOperatorWriteNode
+          return nil unless kept
+
           MethodDispatcher.dispatch(
             receiver_type: fact, method_name: node.binary_operator, arg_types: [scope.type_of(node.value)],
             environment: scope.environment, call_node: node, scope: scope
@@ -152,6 +216,15 @@ module Rigor
         end
       end
       private_class_method :written_type
+
+      # `fact` where the part of it that makes the conditional write run (`replaced`) is empty, else the union of
+      # the part that stays (`stays`) and the value written.
+      def kept_part(fact, stays, replaced, node, scope)
+        return fact if replaced.is_a?(Type::Bot)
+
+        Type::Combinator.union(stays, scope.type_of(node.value))
+      end
+      private_class_method :kept_part
 
       # The attribute `node` writes through its receiver, when it is written as a write; nil otherwise.
       def written(node, klass = node.class)

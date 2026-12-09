@@ -271,7 +271,7 @@ lib/rigor/inference/operand_chain_effects.rb:
   computes: the scope past an operand without the method-chain fact of each attribute the operand writes
   producers:
     Rigor::Inference::OperandChainEffects: 'issue #3799, the method-chain facts an attribute write in an operand ends; its walk stops at a block, a lambda, a def and a class or module body by node class and derives no declaration context'
-    Rigor::Inference::OperandChainEffects#drop: 'issue #3799, drops the method-chain fact of each attribute an operand writes through a stable root; it stops at a block, a lambda, a def and a class or module body by node class and derives no declaration context'
+    Rigor::Inference::OperandChainEffects#collect: 'issue #3799, collects in evaluation order each attribute an operand writes through a stable root that holds a method-chain fact; it stops at a block, a lambda, a def and a class or module body by node class and derives no declaration context'
 lib/rigor/inference/operand_effects.rb:
   computes: whether an operand holds a write or a jump the scope after it must see
   producers:

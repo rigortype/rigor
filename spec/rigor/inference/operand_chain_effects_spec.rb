@@ -361,7 +361,8 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
        "[pair.key = Node.new, xs[0] = 2, pair.key = Sym.new]", "f(pair.key = Node.new, &(pair.key = Sym.new; nil))",
        "(pair.key = Node.new; pair).g(pair.key = Sym.new)", "f(pair.key = Node.new, xs.map { pair.key = Sym.new })",
        "f(pair.key = Node.new, xs[0] = 2, xs.map { pair.key = Sym.new })",
-       "f(f(pair.key = Node.new, xs[0] = 2, pair.key = Sym.new))", "f(pair.key = (pair.key ||= Node.new))"].each do |line|
+       "f(f(pair.key = Node.new, xs[0] = 2, pair.key = Sym.new))",
+       "f(pair.key = (pair.key ||= Node.new))"].each do |line|
         expect(reported(line)).to eq(["dump_type: Sym"]), line
       end
       ["f((pair.key, pair.value = Node.new, Sym.new))", "f(pair.key = Sym.new, xs[0] = 2, pair.key = Node.new)",

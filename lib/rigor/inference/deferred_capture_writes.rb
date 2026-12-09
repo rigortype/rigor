@@ -7,6 +7,7 @@ require_relative "../type"
 require_relative "../typing_state"
 require_relative "../memo_audit"
 require_relative "closure_escape_analyzer"
+require_relative "dynamic_origin"
 require_relative "remover_holder_scan"
 
 module Rigor
@@ -54,7 +55,9 @@ module Rigor
         later = later_read_names(scope, closure)
         return scope if later.empty? || !deferred?(closure, call_node, scope)
 
-        later.reduce(scope) { |acc, name| acc.with_local(name, Type::Combinator.untyped) }
+        # Withheld by rule (#3553): the creation-time binding is precise, but a later rebind may replace it.
+        widened = DynamicOrigin.untyped(DynamicOrigin::WITHHELD_MUTATION_FLOOR)
+        later.reduce(scope) { |acc, name| acc.with_local(name, widened) }
       end
 
       # The locals `scope` binds that `closure` reads and its frame body writes in a write ending at or after it.

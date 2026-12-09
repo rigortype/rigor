@@ -6,6 +6,7 @@ require_relative "../../rbs_type_translator"
 require_relative "../../dynamic_origin"
 require_relative "../../void_origin"
 require_relative "../../optimistic_origin"
+require_relative "../lazy_enumerator_result"
 require_relative "reach"
 require_relative "type_var_binding"
 require_relative "enumerable_sum"
@@ -162,6 +163,7 @@ module Rigor
                   type_vars: full_type_vars,
                   alias_expander: resolved.environment.rbs_loader
                 )
+                returned = LazyEnumeratorResult.lift(returned, method_type, resolved)
                 next returned unless EnumerableSum.combining_overload?(resolved.definition, method_type, call_site)
 
                 EnumerableSum.class_level_sum(returned, method_type, positional)

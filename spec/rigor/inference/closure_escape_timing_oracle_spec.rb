@@ -46,8 +46,9 @@ RSpec.describe "the non-escaping catalogue against the interpreter (ADR-138 G3)"
   end
 
   # A value typed as a class may be an instance of a core subclass. `Enumerator::Lazy` is an `Enumerator`, and a
-  # blockless `each_slice` on a lazy enumerator is typed `Enumerator` (#3800): these are the selectors the
-  # `Enumerator` rows get wrong for it.
+  # value declared `Enumerator` may hold one (a core method declared to return an `Enumerator` no longer answers a
+  # plain one on a receiver typed `Enumerator::Lazy`, #3800): these are the selectors the `Enumerator` rows get
+  # wrong for it.
   it "pins the rows a core subclass instance refutes" do
     rows = oracle.rows.select { |name, side, _| side == :instance && oracle::SUBCLASS_SAMPLES.key?(name) }
     refuted = verdicts(samples: oracle::SUBCLASS_SAMPLES, rows: rows).slice(:deferred, :kept).values.flatten.sort

@@ -85,8 +85,8 @@ whole table there, or threading the operand so that it reaches
 answering false. Typing an `||=` / `&&=` as its right-hand side alone is
 `OperandChainEffects.kept_part` answering the value; weighing each write alone is
 `OperandChainEffects.drop` starting each write from the fact rather than from `held`. Dropping where a write cannot be weighed is `OperandChainEffects.weigh` not
-skipping a nil type; the threaded-path repair is the three `OperandChainEffects.rewritten` calls in
-`StatementEvaluator`. The sibling, `mutator`,
+skipping a nil type; the threaded-path repair is the two `OperandChainEffects.rewritten` calls in
+`StatementEvaluator` (`eval_call`, `thread_operand_children`). The sibling, `mutator`,
 `unproven_read`, `known_value*`, `or_write` and `two_writes*` examples, the `||=` and two-writes
 examples of `spec/rigor/inference/operand_chain_effects_spec.rb` and the paragraph in
 `docs/internal-spec/inference-engine.md` pin the current reading.

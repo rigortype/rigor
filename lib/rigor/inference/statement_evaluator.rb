@@ -4822,7 +4822,7 @@ module Rigor
       # invocation reads them ({#type_operand}) and the enclosing root does not type them again.
       def call_effects(node, walk, typed_from)
         mark = walk.mark
-        invoked = OperandChainEffects.rewritten(node, scope, call_operand_scope(node, walk, typed_from))
+        invoked = call_operand_scope(node, walk, typed_from)
         invoke_from(node, invoked, nil, walk.types(tracer, since: mark))
       end
 

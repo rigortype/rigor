@@ -497,7 +497,23 @@ Not covered: what implicit `self`, explicit `self` or a constant receiver holds 
 
 Closure-captured locals need explicit handling. When a block, proc, or lambda writes an outer local, Rigor MUST record a captured-local write effect. If the closure is invoked immediately and its body is available, Rigor applies the write at the call edge. If the closure escapes or may be invoked later, facts about locals it can write become unstable after the escape point and before any unknown invocation of that closure.
 
-The flow rules `flow.always-truthy-condition` and `flow.unreachable-clause` do not report a conditional inside a `while`, `until`, `for`, block or `->` lambda body: the body runs again, and a captured local keeps its mutations between runs, so a verdict folded from the facts at capture time can be false ([#3751](https://github.com/rigortype/rigor/issues/3751)). A conditional outside the lambda keeps its verdict. Typing a lambda body from facts that hold when it runs is a separate matter ([#3759](https://github.com/rigortype/rigor/issues/3759)).
+The flow rules `flow.always-truthy-condition` and `flow.unreachable-clause` do not report a conditional inside a `while`, `until`, `for`, block or `->` lambda body: the body runs again, and a captured local keeps its mutations between runs, so a verdict folded from the facts at capture time can be false ([#3751](https://github.com/rigortype/rigor/issues/3751)). A conditional outside the lambda keeps its verdict.
+
+A closure that may run later reads a captured local as it stands when the closure runs, not when it is made ([#3759](https://github.com/rigortype/rigor/issues/3759)). The body of a `->` lambda, and the block of a call that may keep it (`proc`, `lambda`, `define_method`, any call but a catalogued iterator's or `tap`'s, `then`'s or `yield_self`'s), MUST read as `Dynamic[top]` each captured local it reads that the enclosing method, class or file body writes in a write that ends at or after the closure ends, outside it. A write in a nested `def`, class or module body is another frame's local and does not count. A local with no such write keeps its binding at creation, and so does every local an iterator's block reads:
+
+```ruby
+cb = nil
+run = proc { cb.call }      # cb: Dynamic[top] in the body — no report
+cb = -> { :ok }
+
+cb = nil
+proc { cb.call }.call       # cb: nil — reported
+h = nil
+[1].map { h.upcase }        # h: nil — the block runs before the write below
+h = "x"
+```
+
+Not covered: a write that precedes the closure in the text but runs after it on a loop's next pass, and a rebind through another closure's call or `binding` ([#1282](https://github.com/rigortype/rigor/issues/1282)).
 
 ### Block call timing
 

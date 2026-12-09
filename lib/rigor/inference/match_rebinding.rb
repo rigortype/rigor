@@ -5,6 +5,7 @@ require "prism"
 require_relative "../source/node_children"
 require_relative "../type"
 require_relative "block_call_timing"
+require_relative "deferred_capture_writes"
 require_relative "fresh_frame_blocks"
 require_relative "guard_rebinding"
 require_relative "project_method_ownership"
@@ -380,9 +381,13 @@ module Rigor
       # or untyped receiver, `grep` and `grep_v` with a regex literal) enters with that call's own match edge in place
       # of the entry above ({YieldingMatch}); a match its body runs still rebinds them through the statement-level
       # rules.
+      #
+      # Issue #3759 — a deferred body also reads a captured local its frame writes after the closure as `Dynamic[top]`
+      # ({DeferredCaptureWrites.entry}).
       def block_entry(scope, block_node, call_node = nil)
         operand_scope = scope
-        scope = GuardRebinding.block_entry(scope, block_node, call_node)
+        scope = GuardRebinding.block_entry(DeferredCaptureWrites.entry(scope, block_node, call_node), block_node,
+                                           call_node)
         return FreshFrameBlocks.entry(scope, call_node) if FreshFrameBlocks.fresh_entry?(call_node, scope)
 
         scope = FreshFrameBlocks.closure_entry(scope, block_node, call_node)

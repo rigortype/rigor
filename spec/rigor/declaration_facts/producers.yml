@@ -163,6 +163,12 @@ lib/rigor/inference/declaration_walk/traversal.rb:
   computes: the shared declaration walk that hands each ScopeIndexer collector its self, cref and nesting
   producers:
     Rigor::Inference::DeclarationWalk::Traversal#walk: grandfathered
+lib/rigor/inference/deferred_capture_writes.rb:
+  computes: the captured locals a deferred closure reads that its frame writes after it
+  producers:
+    Rigor::Inference::DeferredCaptureWrites: 'issue #3759, stops at a def, class, module or singleton-class body because its locals are another frame''s, when it collects the local writes and reads that decide a deferred closure''s entry; it derives no declaration context'
+    Rigor::Inference::DeferredCaptureWrites#last_writes: 'issue #3759, stops at a def, class, module or singleton-class body because its locals are another frame''s, when it collects the local writes and reads that decide a deferred closure''s entry; it derives no declaration context'
+    Rigor::Inference::DeferredCaptureWrites#read_names: 'issue #3759, stops at a def, class, module or singleton-class body because its locals are another frame''s, when it collects the local writes and reads that decide a deferred closure''s entry; it derives no declaration context'
 lib/rigor/inference/definer_answers.rb:
   computes: the per-chain answer functions of the candidate-set read's questions (ADR-119 WD2)
   producers:

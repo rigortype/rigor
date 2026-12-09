@@ -334,14 +334,21 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
     it "weighs two writes of one attribute in the order Ruby runs them" do
       ["f(pair.key = Node.new, pair.key = Sym.new)", "f(pair.key = (pair.key = Node.new; Sym.new))",
        "f((pair.key, pair.seen = Node.new, true), pair.key = Sym.new)",
-       "f(pair.key = Node.new, pair&.key = Sym.new)"].each do |line|
+       "f(pair.key = Node.new, pair&.key = Sym.new)", "f(pair.key = Node.new, ((pair.key = Sym.new) ? 1 : 2))",
+       "f(pair.key = Node.new, (pair.key = Sym.new) && xs)", "f(pair.key = Node.new, (pair.key = Sym.new)&.name)"
+      ].each do |line|
         expect(reported(line)).to eq(["dump_type: Sym"]), line
       end
       ["f(pair.key = Sym.new, pair.key = Node.new)", "f(pair.key = Node.new, (pair.key = Sym.new if xs.empty?))",
        "f(pair.key = Node.new, pair.key ||= Sym.new)", "f(pair.key = Node.new, xs.empty? && (pair.key = Sym.new))",
        "f((pair.key, pair.seen = (pair.key = Sym.new), true))",
        "f(pair.key = Node.new, ((pair.key = Sym.new) rescue nil))",
-       "f(pair.key = Node.new, xs.first&.g(pair.key = Sym.new))"].each do |line|
+       "f(pair.key = Node.new, xs.first&.g(pair.key = Sym.new))",
+       "f(pair.key = Node.new, pair.memo ||= (pair.key = Sym.new))",
+       "f(pair.key = Node.new, (pair.key = Sym.new while xs.empty?))",
+       "f(pair.key = Node.new, case xs.first when 1 then pair.key = Sym.new end)",
+       "f(pair.key = Node.new, (for y in xs do pair.key = Sym.new end))",
+       "f(pair.key = Node.new, begin; pair.key = Sym.new; rescue StandardError; end)"].each do |line|
         expect(reported(line)).to eq(["dump_type: Node"]), line
       end
     end
@@ -462,7 +469,8 @@ RSpec.describe Rigor::Inference::OperandChainEffects, type: :runner do
         [nilable, "o = 0; f(o.r ||= 1)"] => [], [none, "o = 0; f(o.r &&= 1)"] => [:r],
         [nilable, "o = 0; f(o.r &&= 'b')"] => [:r], [nilable, "o = 0; f(o.r &&= 1)"] => [],
         [string, "o = 0; f(o.r = 1, o.r ||= 'b')"] => [], [string, "o = 0; f(o.r = 1, o.r = 'b')"] => [:r],
-        [string, "o = 0; f(o.r = 1, o.r += 'b')"] => []
+        [string, "o = 0; f(o.r = 1, o.r += 'b')"] => [],
+        [string, "o = 0; f(o.r = nil, o.r &&= 'b')"] => []
       }.each do |(fact, source), kept|
         expect(facts(described_class.after(operand(source), at.call(fact)))).to eq(kept), "#{source} #{fact.describe}"
       end

@@ -44,7 +44,7 @@ module Rigor
     # rubocop:disable-next Metrics/ClassLength
     class RbsLoader
       include ReceiverSurface
-      prepend DefinitionBuildClock::Measured
+      prepend DefinitionBuildClock
 
       # ADR-129 G4 — keyed on the class name, answered from the loader's RBS environment (or, for `class_known?`, the
       # known-name set cached for it), fixed for the loader's lifetime. `@state` is not declared: beside its lazy

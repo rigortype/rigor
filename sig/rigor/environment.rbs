@@ -64,6 +64,9 @@ module Rigor
       # it.
       attr_reader deferred_signature_paths: Array[Pathname]
 
+      # sig-gen gap: #160 — sig-gen emits nothing for a method a prepended module (`DefinitionBuildClock`) defines.
+      def definition_build_seconds: () -> Float
+
       def self.default: () -> RbsLoader
       def self.reset_default!: () -> void
       def self.build_env_for: (libraries: Array[String], signature_paths: Array[String | _ToPath]) -> ::RBS::Environment

@@ -5,7 +5,6 @@ require "digest"
 require_relative "uri"
 require_relative "buffer_resolution"
 require_relative "line_index"
-require_relative "../environment/definition_build_clock"
 require_relative "../references/ledger"
 require_relative "../reflection/definition_sites"
 
@@ -186,8 +185,9 @@ module Rigor
             began = clock
             parts = { scope: view.scope, sites: sites, mixins: mixins, unsaved: unsaved }
             @started += clock - began
-            builds_before = Environment::DefinitionBuildClock.seconds
-            untimed = -> { Environment::DefinitionBuildClock.seconds - builds_before }
+            loader = parts[:scope].environment.rbs_loader
+            builds_before = loader&.definition_build_seconds || 0.0
+            untimed = -> { (loader&.definition_build_seconds || 0.0) - builds_before }
             timing = { typing_deadline: TYPING_DEADLINE, typing_started_at: @started, untimed: untimed }
             References::Ledger::Context.new(**parts, **timing, fold_path: ->(rel) { fold_paths[rel] },
                                                                bytes_of: method(:bytes_of), ruby_version: ruby_version,

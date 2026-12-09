@@ -207,7 +207,8 @@ RSpec.describe Rigor::LanguageServer::ReferencesProvider do
     write("lib/item.rb" => item, "lib/a.rb" => "Item.new.label\n", "lib/b.rb" => "Item.new.label\n")
     slow = true
     allow(Rigor::Inference::ScopeIndexer).to receive(:index).and_wrap_original do |original, *args, **options|
-      Rigor::Environment::DefinitionBuildClock.measure { sleep 1.5 } if slow
+      loader = options.fetch(:default_scope).environment.rbs_loader
+      loader.send(:measure_definition_build) { sleep 1.5 } if slow
       slow = false
       original.call(*args, **options)
     end

@@ -326,7 +326,7 @@ module Rigor
         # scan), and with no gate open the `:signature_state` collectors write the same empty state a nil
         # environment gives them.
         def signature_state_environment(resolve, project_files)
-          gated = plugin_signature_paths? || project_signature_paths? || vendored_features_requested?(project_files) ||
+          gated = plugin_signature_paths? || project_signature_roots? || vendored_features_requested?(project_files) ||
                   inline_rbs_synthesized?
           gated ? resolve.call : nil
         end
@@ -467,6 +467,7 @@ module Rigor
         def harvest_context
           RunLevelFacts::Context.new(
             project_signature_paths: project_signature_paths?,
+            project_signature_roots: project_signature_roots?,
             plugin_signature_paths: plugin_signature_paths?
           )
         end
@@ -1127,6 +1128,13 @@ module Rigor
         def project_signature_paths?
           paths = @configuration.signature_paths
           !(paths.nil? || paths.empty?)
+        end
+
+        # Issue #3839 — true when the loader reads a project signature root: the declared `signature_paths:`, or the
+        # conventional `sig/` when none is declared and the directory exists. Resolved as {Environment.for_project}
+        # resolves it, against the working directory.
+        def project_signature_roots?
+          !Environment.project_signature_roots(@configuration.signature_paths).empty?
         end
 
         # Issue #610 — see {RunLevelFacts::Collect.signature_standdowns}. The registry's `signature_paths` is what

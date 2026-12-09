@@ -255,7 +255,8 @@ RSpec.describe Rigor::Analysis::Runner::RunLevelFacts do
     # conformance scan — which demands definitions the `:analysis` drain then reads — comes last.
     it "collects the :environment facts in declaration order" do
       read = []
-      context = described_class::Context.new(project_signature_paths: true, plugin_signature_paths: true)
+      context = described_class::Context.new(project_signature_paths: true, project_signature_roots: true,
+                                                  plugin_signature_paths: true)
       facts.select { |fact| fact.source == :environment }.each do |fact|
         allow(described_class::Collect).to receive(fact.name) { read << fact.name }
       end

@@ -46,7 +46,9 @@ module Rigor
         Row = Data.define(:builder, :position)
 
         # The predicates an `:environment` collector consults, taken by the coordinator when it harvests.
-        Context = Data.define(:project_signature_paths, :plugin_signature_paths)
+        # `project_signature_paths` is the declared `signature_paths:`; `project_signature_roots` is the roots the
+        # loader actually reads, the auto-discovered `sig/` included (#3839).
+        Context = Data.define(:project_signature_paths, :project_signature_roots, :plugin_signature_paths)
 
         # How a recorded value folds into its slot.
         module Merge
@@ -107,8 +109,11 @@ module Rigor
           end
 
           # Read after the env-forcing read above: the collision derivation reads the BUILT env.
+          # Issue #3839 — gated on the roots the loader reads, not on the `signature_paths:` declaration: an
+          # auto-discovered `sig/` quarantines a file exactly as a configured one does, and the cold run's stderr
+          # banner is all a warm run-result hit would otherwise have left of it.
           def quarantined_signatures(environment, context)
-            return [] unless context.project_signature_paths
+            return [] unless context.project_signature_roots
 
             environment&.rbs_loader&.quarantined_signatures || []
           end

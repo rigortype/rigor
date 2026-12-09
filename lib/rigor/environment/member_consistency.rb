@@ -152,7 +152,8 @@ module Rigor
           inline_members.each do |virtual_name, class_name, member, visibility, nesting, imports|
             resolved = Imports.member(imports, member)
             state[:records].concat(refinement_records(state, class_name, resolved || member, nil, virtual_name))
-            resolve_member(state, signature_members, [virtual_name, class_name, member, visibility, nesting, resolved])
+            resolve_member(state, signature_members,
+                           [virtual_name, class_name, member, visibility, nesting, imports, resolved])
           end
           Resolution.new(
             records: state[:records].uniq.sort_by { |r| record_sort_key(r) }.freeze,
@@ -239,10 +240,10 @@ module Rigor
           :"#{nesting}|#{member.name}#{args}"
         end
 
-        # `inline` carries, last, the inline member as its source's imports read it ({Imports.member}): nil when a
-        # wildcard leaves a name uncertain, and every key it shares is then undecided (`sig/` binds).
+        # `inline` carries, last, its source's {Imports} and the inline member as they read it ({Imports.member}): nil
+        # when a wildcard leaves a name uncertain, and every key it shares is then undecided (`sig/` binds).
         def resolve_member(state, signature_members, inline)
-          _virtual_name, class_name, member, _visibility, nesting, resolved = inline
+          _virtual_name, class_name, member, _visibility, nesting, = inline
           overlapping = member_keys(member, nesting).filter_map do |method_name, kind|
             key = [class_name, method_name, kind]
             owner = signature_members[key]
@@ -253,14 +254,22 @@ module Rigor
           verdicts = overlapping.map do |key, path, sig_member, sig_visibility, sig_imports|
             sig_resolved = Imports.member(sig_imports, sig_member)
             record_signature_refinements(state, class_name, sig_member, sig_resolved, path)
-            [key, path, sig_member, compare_resolved(state[:comparator], sig_resolved, resolved, key[1]),
-             sig_visibility, sig_resolved]
+            pair = compared_pair(sig_member, sig_imports, sig_resolved, inline)
+            [key, path, sig_member, compare_resolved(state[:comparator], *pair, key[1]), sig_visibility, *pair]
           end
           binds = inline_binds?(state[:comparator], verdicts, overlapping.map(&:first), inline)
           apply_verdicts(state, verdicts, binds, inline[0])
         end
 
-        # Issue #3827 — the two members compared as their own files' `use` directives read them.
+        # Issue #3827 — `[sig_side, inline_side]`, the two members as compared: as written when both sources carry
+        # the same `use` clauses ({Imports.same?}), else each as its own file's imports read it.
+        def compared_pair(sig_member, sig_imports, sig_resolved, inline)
+          return [sig_member, inline[2]] if Imports.same?(sig_imports, inline[5])
+
+          [sig_resolved, inline[6]]
+        end
+
+        # The two members compared as {.compared_pair} gives them; a nil side is uncertain.
         def compare_resolved(comparator, sig_member, inline_member, method_name)
           return UNCERTAIN_IMPORT if sig_member.nil? || inline_member.nil?
 
@@ -297,10 +306,10 @@ module Rigor
           return false unless outcomes.include?(:inline)
 
           shared = shared_keys.to_set
-          verdicts.all? do |_, _, sig_member, _, sig_visibility, sig_resolved|
+          verdicts.all? do |_, _, sig_member, _, sig_visibility, sig_side, inline_side|
             full_keys(inline[1], sig_member).all? { |key| shared.include?(key) } &&
               sig_visibility == inline[3] &&
-              annotations_kept?(comparator, sig_resolved, inline[5])
+              annotations_kept?(comparator, sig_side, inline_side)
           end
         end
 

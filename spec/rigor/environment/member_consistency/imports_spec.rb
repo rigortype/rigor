@@ -152,6 +152,37 @@ RSpec.describe Rigor::Environment::MemberConsistency::Imports do
         .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
     end
 
+    # Review of #3861: `rbs-inline --output` copies a file's `use` lines, wildcards included, into the `.rbs` it writes.
+    it "compares the two as written when both sources carry the same clauses, a wildcard's included" do
+      inline = "use Ledger::*\n\nclass Book\n  @entry: Entry\n  def first: () -> Entry\nend\n"
+
+      expect(outcome(inline, inline)).to eq([[:equal, nil], [:equal, nil]])
+      expect(outcome("use Ledger::*, Other::Line\n\nclass Book\n  def first: () -> Entry\nend\n",
+                     "use Other::Line, Ledger::*\n\nclass Book\n  def first: () -> Entry\nend\n"))
+        .to eq([[:undecided, "a type name may be one a wildcard `use` imports"]])
+    end
+
+    # Known limit (review of #3861): `sig/`'s `Entry` reaches `Ledger::Entry` through its nesting, which would take the
+    # environment to see, so the pair the base read as equal by spelling is undecided.
+    it "known limit: leaves undecided a name one side imports and the other reaches through its nesting" do
+      expect(outcome("module Ledger\n  class Book\n    def first: () -> Entry\n  end\nend\n",
+                     "use Ledger::Entry\n\nmodule Ledger\n  class Book\n    def first: () -> Entry\n  end\nend\n"))
+        .to eq([[:undecided, "Rigor cannot rank or separate the two return types"]])
+    end
+
+    it "checks a refinement against its own declared type as the imports read it, on either side" do
+      inline_only = resolution("class Other\nend\n",
+                               "use String as Text\n\nclass Book\n  %a{rigor:v1:return: positive-int}\n  " \
+                               "def label: () -> Text\nend\n", proof: true)
+      in_signature = resolution("use String as Text\n\nclass Book\n  %a{rigor:v1:return: positive-int}\n  " \
+                                "def label: () -> Text\nend\n",
+                                "class Book\n  def label: () -> ::String\nend\n", proof: true)
+
+      expect(inline_only.records.map { |record| [record.outcome, record.signature_path.nil?] })
+        .to eq([[:refinement, true]])
+      expect(in_signature.records.map(&:outcome)).to include(:refinement)
+    end
+
     it "proves a contradiction from a core class an import names exactly" do
       expect(outcome("class Book\n  def count: () -> ::String\nend\n",
                      "use Integer as Count\n\nclass Book\n  def count: () -> Count\nend\n", proof: true))

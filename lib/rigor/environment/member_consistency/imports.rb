@@ -38,7 +38,18 @@ module Rigor
           imports.nil? ? member : imports.member(member)
         end
 
+        # Whether two sources carry the same `use` clauses, in the same order. Their names then resolve alike, so the
+        # two members are compared as written: `rbs-inline --output` copies a file's `use` lines into the `.rbs` it
+        # writes, wildcards included, and reading those through a wildcard would leave every such pair undecided.
+        def self.same?(left, right)
+          !left.nil? && !right.nil? && left.key == right.key
+        end
+
+        # The clauses as written, in order.
+        attr_reader :key
+
         def initialize(clauses)
+          @key = clauses.map { |clause| clause_key(clause) }.freeze
           @wildcard = clauses.any?(::RBS::AST::Directives::Use::WildcardClause)
           @map = ::RBS::Environment::UseMap.new(table: ::RBS::Environment::UseMap::Table.new)
           clauses.each { |clause| @map.build_map(clause) unless @wildcard }
@@ -49,6 +60,13 @@ module Rigor
         end
 
         private
+
+        def clause_key(clause)
+          case clause
+          when ::RBS::AST::Directives::Use::WildcardClause then "#{clause.namespace}*"
+          else "#{clause.type_name} as #{clause.new_name || clause.type_name.name}"
+          end
+        end
 
         # Only the members {Comparator} reads types or annotations from are rewritten. An alias compares by its
         # old name, and a mixin pair never ranks, so neither is read through the imports.

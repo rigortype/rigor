@@ -112,8 +112,8 @@ RSpec.describe Rigor::Environment::InlineGenericParams do
   it "keeps an inline declaration's own parameters when they agree in number" do
     loader = loader_with("class Foo[T]\n  def get: () -> T\nend\n", "class Foo[U]\n  def put: (U) -> void\nend\n")
 
-    put = loader.instance_definition("Foo")&.methods&.fetch(:put)
-    param = put&.method_types&.first&.type&.required_positionals&.first&.type
+    put = loader.instance_definition("Foo").methods.fetch(:put)
+    param = put.method_types.first.type.required_positionals.first.type
 
     expect(param.to_s).to eq("T")
   end

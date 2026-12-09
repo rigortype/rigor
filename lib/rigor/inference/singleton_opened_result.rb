@@ -25,9 +25,6 @@ module Rigor
       module_function
 
       # `result` as a `Dynamic` over itself when `node` answers a receiver whose singleton it may have opened.
-      # @param node [Prism::CallNode]
-      # @param result [Rigor::Type]
-      # @return [Rigor::Type]
       def apply(node, result)
         return result if result.is_a?(Type::Dynamic) || result.is_a?(Type::Bot)
         return result unless opens?(node)
@@ -35,8 +32,6 @@ module Rigor
         Type::Combinator.dynamic(result)
       end
 
-      # @param node [Prism::CallNode]
-      # @return [Boolean]
       def opens?(node)
         case node.name
         when :extend then true
@@ -47,8 +42,6 @@ module Rigor
         end
       end
 
-      # @param block [Prism::Node, nil]
-      # @return [Boolean]
       def tap_opens?(block)
         return false unless block.is_a?(Prism::BlockNode)
 
@@ -57,8 +50,6 @@ module Rigor
       end
 
       # The name the block's first parameter binds, `:it` for an `it` block, `:_1` for a numbered one.
-      # @param params [Prism::Node, nil]
-      # @return [Symbol, nil]
       def block_parameter(params)
         case params
         when Prism::ItParametersNode then :it
@@ -69,9 +60,6 @@ module Rigor
         end
       end
 
-      # @param node [Prism::Node, nil]
-      # @param name [Symbol]
-      # @return [Boolean]
       def opens_local?(node, name)
         return false if node.nil?
         return true if opening_of?(node, name)
@@ -81,9 +69,6 @@ module Rigor
         found
       end
 
-      # @param node [Prism::Node]
-      # @param name [Symbol]
-      # @return [Boolean]
       def opening_of?(node, name)
         case node
         when Prism::CallNode then OPENERS.include?(node.name) && local_named?(node.receiver, name)
@@ -93,9 +78,6 @@ module Rigor
         end
       end
 
-      # @param node [Prism::Node, nil]
-      # @param name [Symbol]
-      # @return [Boolean]
       def local_named?(node, name)
         case node
         when Prism::LocalVariableReadNode then node.name == name

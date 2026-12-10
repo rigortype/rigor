@@ -758,7 +758,7 @@ module Rigor
       # uncatalogued reading, which is what an explicit ∅ row is for.
       #
       # A **row** is authoritative: it states everything that call does, and `mutates: receiver` is how it
-      # asks for the ownership judgment on top (`ENV["k"] = v` is `writes-global` and deliberately not a
+      # asks for the ownership judgment on top (`ENV["k"] = v` is `writes-global.env` and deliberately not a
       # receiver mutation; `Time#localtime` is both). A **posture** states nothing about this selector,
       # so the uncatalogued path's own mutation rule applies to it unchanged.
       def claimed_by_catalogue?(node, record)
@@ -839,7 +839,7 @@ module Rigor
         #
         # Unless a discharging plugin row already stated it. `session[:user_id] = id` is an index write on
         # an object no Rails app declares a type for, so the ownership judgment can only answer "unknown"
-        # and taint; the row answers `writes-this` + `rails.session.write`, which is both more precise and
+        # and taint; the row answers `writes-global.session` + `rails.session.write`, which is both more precise and
         # already trusted.
         classify_mutation(node.receiver) if !plugin_bound?(bound) && @mutation.mutating?(node, record&.receiver_class)
 

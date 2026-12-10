@@ -202,7 +202,7 @@ Ruby's core surface is far larger than any catalogue will finish, so a class car
 | Class | Reading of an uncatalogued method |
 | --- | --- |
 | listed, `posture: value` | ∅ |
-| listed, any world-facing posture (`world` → `io`, and the narrower `fs` / `net` / `http` / `ipc` / `process` / `signal` / `global` / `nondet` / the three standard streams; `global` reads as `[reads-global, writes-global]` and `nondet` as `[nondeterministic]`) | that posture's labels |
+| listed, any world-facing posture (`world` → `io`, and the narrower `fs` / `net` / `http` / `ipc` / `process` / `signal` / `global` / `env` / `nondet` / the three standard streams; `global` reads as `[reads-global, writes-global]`, `env` as `[reads-global.env, writes-global.env]` and `nondet` as `[nondeterministic]`) | that posture's labels |
 | **not listed at all** | nothing, and no taint — the reading for every project and gem class |
 
 The posture set is wider than "value ∅ / world `io`" because `io` is not an upper bound of `nondeterministic.random`: a class whose unlisted methods are non-deterministic gets a `nondet` posture (`nondeterministic`) rather than a wrong `io` one. A class with a genuinely mixed surface (`Time`, `Pathname`, `Random`, `Logger`) is `value` with its world-facing rows spelt out, because a blanket `io` over its path algebra and accessors would be a wrong label, and a wrong label is worse than a missing one ([ADR-5](../adr/5-robustness-principle.md)).
@@ -220,7 +220,7 @@ A posture MUST NOT answer in three places, each of which would swallow a more sp
 
 ### Rows, postures and the project edge
 
-A **row** is authoritative about what its call does; `mutates: receiver` is how it asks for the ownership judgment (§ Ownership) on top. So `ENV["k"] = v` is `writes-global` and deliberately not a receiver mutation, while `Time#localtime` is both. A **posture** states nothing about the selector, so the uncatalogued path's own mutation rule applies to it unchanged.
+A **row** is authoritative about what its call does; `mutates: receiver` is how it asks for the ownership judgment (§ Ownership) on top. So `ENV["k"] = v` is `writes-global.env` and deliberately not a receiver mutation, while `Time#localtime` is both. A **posture** states nothing about the selector, so the uncatalogued path's own mutation rule applies to it unchanged.
 
 Two claimed shapes still contribute their **project edge**, and the summary is then the union of the catalogue's reading and the project definition's:
 

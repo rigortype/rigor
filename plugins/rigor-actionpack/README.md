@@ -81,7 +81,7 @@ Inert unless the project has an `effects:` block.
 | `redirect_to`, `redirect_back`, `head` | `writes-global.headers` + `rails.response.write` |
 | `send_data` | `io.output.buffer` + `writes-global.headers` + `rails.response.write` |
 | `render` | the same as `send_data`, **plus a `template-not-analysed` taint** |
-| `render_to_string`, `render_to_body` | `writes-global.headers` + `rails.response.write`, plus the taint |
+| `render_to_string`, `render_to_body` | `rails.response.write`, plus the taint |
 | `send_file` | the same as `send_data`, plus `io.files.read` |
 | `session[]=`, `session.delete`, `reset_session` | `writes-global.session` + `rails.session.write` |
 | `session[]` | `reads-global.session` + `rails.session.read` |
@@ -95,14 +95,17 @@ PHP shares nothing between requests, so its request state is "global":
 `http_response_code()` are `writes-global.headers`. A Rails controller
 is one instance per request, so the session, the flash, cookies and the
 response status carry the same labels here
-([ADR-103](../../docs/adr/103-effect-labels.md) WD22). One policy, say
-"a presenter writes no `writes-global`", then catches a session write
-in both languages.
+([ADR-103](../../docs/adr/103-effect-labels.md) WD22). A snapshot gate
+watching `writes-global` then flags a session write in both languages.
 
 A response body is buffered on the response object and Rack sends it
 later, outside any project method, as PHP's `echo` is under output
-buffering: `io.output.buffer`. An envelope that allows `io` admits it;
-one that allows only `io.files` or `io.db` does not.
+buffering: `io.output.buffer`. `render_to_string` builds a string and
+answers nothing, so it carries `rails.response.write` alone.
+
+These rows discharge, so their labels are the declared lane (`≤` in
+`rigor effects`). An envelope judges the proven lane and does not read
+them; the snapshot and `rigor effects check` do.
 
 ### Why `render` keeps a taint
 

@@ -348,8 +348,8 @@ classes:
       atime: { effects: [io.files.read], why: "stats a path" }
       birthtime: { effects: [io.files.read], why: "stats a path" }
       ftype: { effects: [io.files.read], why: "stats a path" }
-      realpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, which reads the filesystem" }
-      realdirpath: { effects: [io.files.read], why: "resolves symlinks, which reads the filesystem" }
+      realpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, which reads the filesystem, against the process CWD when the path is relative" }
+      realdirpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, which reads the filesystem, against the process CWD when the path is relative" }
       identical?: { effects: [io.files.read], why: "stats both paths" }
       write: { effects: [io.files.write], why: "writes a path whole" }
       binwrite: { effects: [io.files.write], why: "writes a path whole" }
@@ -433,6 +433,7 @@ classes:
       identical?: { effects: [io.files.read], why: "reads both paths" }
       pwd: { effects: [reads-global.cwd], why: "reads the process CWD" }
       cd: { effects: [writes-global.cwd], why: "writes the process CWD" }
+      chdir: { effects: [writes-global.cwd], why: "alias of cd" }
 
   Tempfile:
     posture: fs
@@ -464,8 +465,8 @@ classes:
       entries: { effects: [io.files.read], why: "reads the directory" }
       glob: { effects: [io.files.read], why: "walks the filesystem" }
       find: { effects: [io.files.read], why: "walks the filesystem; the block joins by containment" }
-      realpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks" }
-      realdirpath: { effects: [io.files.read], why: "resolves symlinks" }
+      realpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, against the process CWD when the path is relative" }
+      realdirpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, against the process CWD when the path is relative" }
       open: { narrow: pathname_open, effects: [io.files], why: "Pathname#open forwards to File.open, with the path as the receiver — so the mode is the FIRST argument" }
       write: { effects: [io.files.write], why: "writes the path whole" }
       binwrite: { effects: [io.files.write], why: "writes the path whole" }
@@ -478,7 +479,7 @@ classes:
       rename: { effects: [io.files.write], why: "renames the path" }
       chmod: { effects: [io.files.write], why: "changes the path's mode" }
       touch: { effects: [io.files.write], why: "creates or restamps the path" }
-      expand_path: { effects: [reads-global.cwd], why: "resolves against the process CWD when the path is relative" }
+      expand_path: { effects: [reads-global.cwd, reads-global.env], why: "resolves against the process CWD when the path is relative, and `~` against $HOME" }
     singleton_methods:
       pwd: { effects: [reads-global.cwd], why: "reads the process CWD" }
       getwd: { effects: [reads-global.cwd], why: "reads the process CWD" }

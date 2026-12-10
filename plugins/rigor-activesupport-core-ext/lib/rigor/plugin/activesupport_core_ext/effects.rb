@@ -109,8 +109,8 @@ module Rigor
         # `#in_time_zone` — a gap the #388 `%a{pure}` sweep over `sig/active_support/core_ext.rbs`
         # surfaced: `in_time_zone(zone = ::Time.zone)` reads `Time.zone` through its own default argument
         # whenever the caller doesn't pass one explicitly, so it cannot be annotated `%a{pure}` there. It
-        # belongs here rather than in the RBS because the label is `reads-global` alone (not the
-        # `nondeterministic.time` + `reads-global` pair `CLOCK` carries) — `in_time_zone` converts an already-fixed
+        # belongs here rather than in the RBS because the label is `reads-global.timezone` alone (not the
+        # `nondeterministic.time` + `reads-global.timezone` pair `CLOCK` carries) — `in_time_zone` converts an already-fixed
         # instant into a zone, it does not read the clock itself.
         #
         # `DateAndTime::Zones` is included into `Time` as well as `Date` and `DateTime`, so all three take

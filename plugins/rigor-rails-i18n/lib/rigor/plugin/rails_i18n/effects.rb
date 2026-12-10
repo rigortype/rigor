@@ -20,13 +20,14 @@ module Rigor
         I18N = "I18n"
         # The locale is Steins' `locale` cell (ADR-103 WD22): a lookup reads it, and the three locale setters
         # write it. Replacing the backend or the load path changes every lookup and stays a bare
-        # `writes-global`, which forgets every global read, the locale's included.
+        # `writes-global`: global state no cell names.
         READ = ["reads-global.locale", "rails.i18n.translate"].freeze
         LOCALE_READ = ["reads-global.locale"].freeze
         LOCALE_WRITE = ["writes-global.locale"].freeze
         WRITE = ["writes-global"].freeze
 
         LOOKUPS = %w[t t! translate translate! l localize].freeze
+        LOCALE_READERS = %w[locale default_locale].freeze
         LOCALE_WRITERS = %w[locale= default_locale= with_locale].freeze
         WRITERS = %w[backend= load_path=].freeze
 
@@ -40,10 +41,12 @@ module Rigor
                    "translations; `rails.i18n.translate` is the meaning a presenter envelope permits"
             )
           end +
-            [EffectAttribution.new(
-              receiver: I18N, method: :locale, labels: LOCALE_READ, singleton: true, discharge: true,
-              why: "reads the per-fiber locale"
-            )] +
+            LOCALE_READERS.map do |selector|
+              EffectAttribution.new(
+                receiver: I18N, method: selector, labels: LOCALE_READ, singleton: true, discharge: true,
+                why: "reads the per-fiber or default locale"
+              )
+            end +
             LOCALE_WRITERS.map do |selector|
               EffectAttribution.new(
                 receiver: I18N, method: selector, labels: LOCALE_WRITE, singleton: true, discharge: true,

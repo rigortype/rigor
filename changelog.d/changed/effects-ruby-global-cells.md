@@ -1,6 +1,7 @@
 - **[effects]** Effect labels name global-state cells, and Rails' request state carries the labels PHP's request state carries (ADR-103 WD22). ([#3903](https://github.com/rigortype/rigor/pull/3903))
-  - rigor-actionpack: session and flash writes are `writes-global.session` and a session read `reads-global.session`; cookies and the response status are `writes-global.headers`; a response body (`render`, `send_data`, `send_file`) is `io.output.buffer`.
-  - None of those rows is `writes-this` any longer, so a controller envelope that allowed only `writes-this` reports them now, and one that allows `io` admits a response body.
-  - New cells under `reads-global` / `writes-global`: `env` (`ENV`, and the process zone `Time#localtime` reads), `cwd` (`Dir.chdir`, `Dir.pwd`, `File.expand_path`, `realpath`), `encoding` (`Encoding.default_*`), `locale` (`I18n.locale`), `timezone` (ActiveSupport's `Time.zone`) and `session`.
+  - rigor-actionpack: session and flash writes are `writes-global.session`, and a session read is `reads-global.session` instead of `io`; cookies and the response status are `writes-global.headers`; a response body (`render`, `send_data`, `send_file`) is `io.output.buffer`; `render_to_string` is `rails.response.write` alone. None of those rows is `writes-this` any longer.
+  - Those rows sit in the declared lane, so a committed `.rigor-effects.yml` shows them as a `≤` diff once; no envelope verdict moves.
+  - New cells under `reads-global` / `writes-global`: `env` (`ENV`, `Dir.home`, `File.expand_path`'s `~`, and the process zone `Time#localtime` reads), `cwd` (`Dir.chdir`, `Dir.pwd`, `File.expand_path`, `File.absolute_path`, `realpath`), `encoding` (`Encoding.default_*`), `locale` (`I18n.locale`), `timezone` (ActiveSupport's `Time.zone`) and `session`.
   - The cells sit under the existing roots, so a bound naming `reads-global` or `writes-global` admits them and the vocabulary stays 2.
+  - A `realpath` or `File.absolute_path` call now carries `reads-global.cwd` whatever its argument, so an envelope that names only `io.files` reports it.
   - `Mutex#sleep` is `sleep`, as `Kernel#sleep` is.

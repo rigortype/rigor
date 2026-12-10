@@ -89,8 +89,10 @@ Inert unless the project has an `effects:` block.
 
 | Call | Labels |
 | --- | --- |
-| `I18n.t` / `t!` / `translate` / `l` / `localize` | `reads-global` + `rails.i18n.translate` |
-| `I18n.locale=`, `default_locale=`, `backend=`, `load_path=`, `with_locale` | `writes-global` |
+| `I18n.t` / `t!` / `translate` / `l` / `localize` | `reads-global.locale` + `rails.i18n.translate` |
+| `I18n.locale`, `default_locale` | `reads-global.locale` |
+| `I18n.locale=`, `default_locale=`, `with_locale` | `writes-global.locale` |
+| `I18n.backend=`, `load_path=` | `writes-global` |
 
 `I18n.t` looks pure and is not: it reads `I18n.locale`, which is
 per-fiber mutable process state, and on first use it loads the

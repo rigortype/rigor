@@ -179,8 +179,8 @@ RSpec.describe "documentation executable snippets", :aggregate_failures do
       end
 
       # The examples above are generated at load time from a glob, so a scan that matches nothing produces NO
-      # example and this file reports green having checked nothing — moving `docs/handbook` aside took it from
-      # 20 examples to 0 with no failure, and no one asserts the count (CI's shard-coverage job compares the
+      # example and this file reports green having checked nothing — moving a directory aside took it from
+      # its snippet count to 0 with no failure, and no one asserts the count (CI's shard-coverage job compares the
       # shards to each other, and `binpacker`'s "discovered" figure is a count of FILES, not examples).
       #
       # Exact, not a floor. The count is not static — it moved eight times between 2026-05-07 and 2026-06-11
@@ -195,7 +195,7 @@ RSpec.describe "documentation executable snippets", :aggregate_failures do
       end
 
       # The pin above catches a snippet that STOPS being counted. It cannot catch one that was never counted:
-      # a newly written block fenced ```irb leaves the total at 20 while going unverified. That is the case
+      # a newly written block fenced ```irb leaves the total unchanged while going unverified. That is the case
       # this guard exists for, and why it is an allow-list — see `OUTPUT_FENCES`.
       it "fences every executable snippet ```ruby, so none is silently left unverified" do
         expect(corpus[:misspelled_fences]).to be_empty,

@@ -125,7 +125,7 @@ Future versions MAY extend targets to instance variables, record keys, shape pat
 
 A `# @extrbs` comment in a `.rb` file carries `RBS::Extended` facts for the method below it ([ADR-112](../adr/112-extrbs-comment-channel.md) WD1–WD2). Rigor reads it through its rbs-inline ingestion; a file needs no `# rbs_inline:` magic comment for it, and a file whose only annotation is an `@extrbs` line is ingested as an annotated file.
 
-```rb
+```ruby
 class Reader
   # @extrbs return: non-empty-string
   def read_name = "x"
@@ -134,6 +134,8 @@ class Reader
   def lookup(id, depth = 1) = 1
 end
 ```
+
+(Executable checking of `# @extrbs` snippets via `handbook_snippets_spec.rb` is tracked in [#3927](https://github.com/rigortype/rigor/issues/3927).)
 
 - **Forms.** An `@extrbs` line has the forms of an `@rbs` line: `name: T`, `return: T`, a method type `(T) -> U`, and `%a{…}`. The rbs-inline reader decides where an item starts and ends, continuation lines included, as for the `@rbs` line it would be with the tag renamed ([ADR-32](../adr/32-rbs-inline-comment-ingestion.md) WD3). A type position is read with the payload grammar above, which is the one place Rigor reads inline grammar itself.
 - **Meaning.** Each line means what the matching annotation means on the synthesized member, and the engine reads it through `RBS::Definition::Method#annotations` with nothing else changed: `return: T` is `%a{rigor:v1:return: T}`, `name: T` is `%a{rigor:v1:param: name is T}`, `%a{…}` is that annotation. A method type is read slot by slot: its positionals pair with the `def`'s required and optional positional parameters by position, its keywords with the `def`'s keywords by name, and its return is the `return:` slot.

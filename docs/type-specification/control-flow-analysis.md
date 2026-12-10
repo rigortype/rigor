@@ -62,6 +62,8 @@ def impossible_after_or(foo)
 end
 ```
 
+These two blocks remain prose examples because `foo` is an unannotated `def` parameter (`Dynamic[top]`) and `handbook_snippets_spec.rb` does not yet run inline-annotated snippets ([#3927](https://github.com/rigortype/rigor/issues/3927)).
+
 ## Non-local exits
 
 A `return`, `next`, or `break` produces no value at its own position; its type is `bot`, which absorbs under union so a branch join collapses to the arms that can complete. The value it carries out belongs to the construct it leaves, and the inferred value of that construct MUST be the union of its fall-through result with every such arm the analysis reaches:

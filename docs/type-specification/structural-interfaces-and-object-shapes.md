@@ -48,6 +48,8 @@ end
 # structurally. No Ruby inheritance or runtime marker is required.
 ```
 
+(Generic-container interface argument checks such as `Array[_Closable]` are tracked in [#929](https://github.com/rigortype/rigor/issues/929).)
+
 ## Interface-typed values
 
 A value an RBS signature types with an interface is `untyped` (`Dynamic[top]`), with one exception
@@ -334,6 +336,8 @@ end
 # Inferred requirement: _RewindableStream
 # `IO` and `StringIO` can both satisfy that requirement if their signatures match.
 ```
+
+(Capability-role requirement inference from method bodies is deferred; tracked in [#930](https://github.com/rigortype/rigor/issues/930).)
 
 This avoids comparing total method sets. Structural subtyping asks whether a value provides the target role's required members; it does not require the source object and target object to expose the same complete surface.
 

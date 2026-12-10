@@ -193,7 +193,7 @@ module Rigor
 
         def read_every(scope, flavor, owner, bucket)
           concern = concern?(scope, flavor, bucket)
-          return true if bucket&.each_key&.any? { |key| every_kind?(scope, key, concern) }
+          return true if bucket&.each_key&.any? { |key| every_kind?(scope, flavor, key, concern) }
           return true if !bucket.nil? && open_surface?(bucket)
 
           DiscoveryIndex::MIXIN_HOOK_NAMES.any? do |hook|

@@ -187,6 +187,18 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     expect(concern_rows("after_save :other", prelude: prelude).first).to be_empty
   end
 
+  it "declines a name when a project module's macro matching the callback pattern is called in `included`" do
+    prelude = "module Hooks\n  def after_commit(n) = define_method(n) { :x }\nend\nPage.extend(Hooks)\n"
+
+    expect(concern_rows("after_commit :other", prelude: prelude).first).to be_empty
+  end
+
+  it "keeps the fold when only an unrelated class's instance method has the callback's name" do
+    rows, line = concern_rows("after :store, :zzz", prelude: "class Finder\n  def after = 1\nend\n")
+
+    expect(rows).to eq([line])
+  end
+
   it "declines a name the concern's body macro defines though `included` calls the same macro" do
     prelude = "module Mac\n  def mac(n) = define_method(n) { :mac }\nend\n"
     mix = "Page.extend(Mac)\nk = Page\nk.prepend(Conc)\n"

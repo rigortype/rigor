@@ -1,0 +1,70 @@
+# frozen_string_literal: true
+
+# CI's split memo audit (`tool/memo_audit_split.rb`). These pin what keeps the split a gate. Every file
+# lands in exactly one part, the parts stay balanced, and a part that fails fails the whole run with its
+# output kept. A regression in the first would print a green audit that skipped files.
+#
+# Unit test only: requiring the script defines {MemoAuditSplit} without running it.
+require "rbconfig"
+require "stringio"
+require "tmpdir"
+require "spec_helper"
+
+require_relative "../../tool/memo_audit_split"
+
+RSpec.describe "tool/memo_audit_split.rb" do
+  describe ".parts" do
+    let(:sizes) { { "a.rb" => 50, "b.rb" => 40, "c.rb" => 30, "d.rb" => 20, "e.rb" => 10, "f.rb" => 10 } }
+
+    def parts(count) = MemoAuditSplit.parts(sizes.keys.shuffle(random: Random.new(1)), count, size: sizes.to_proc)
+
+    it "puts every file in exactly one part" do
+      expect(parts(3).flatten).to match_array(sizes.keys)
+    end
+
+    it "deals the largest files first to the lightest part" do
+      expect(parts(3)).to eq([%w[a.rb f.rb], %w[b.rb e.rb], %w[c.rb d.rb]])
+    end
+
+    it "makes no empty part when there are fewer files than parts" do
+      expect(parts(10).size).to eq(sizes.size)
+    end
+  end
+
+  describe ".main" do
+    let(:root) { Dir.mktmpdir("memo-audit-split") }
+
+    after { FileUtils.rm_rf(root) }
+
+    # Each part runs a one-line Ruby program instead of the audit. It prints its files' names and exits 1
+    # when it holds `bad.rb`.
+    def run_with(names, count)
+      names.each { |name| File.write(File.join(root, name), "x = 1\n") }
+      program = "n = ARGV.map { File.basename(_1) }; puts n.join(' '); exit(n.include?('bad.rb') ? 1 : 0)"
+      fake = ->(part) { [RbConfig.ruby, "-e", program, *part] }
+      allow(MemoAuditSplit).to receive(:audit_command) { |part| fake.call(part) }
+      out = StringIO.new
+      status = MemoAuditSplit.main(["--parts", count.to_s, root], out: out)
+      [status, out.string]
+    end
+
+    it "passes when every part passes and prints each part's output under its header" do
+      status, output = run_with(%w[a.rb b.rb], 2)
+
+      expect(status).to eq(0)
+      expect(output).to match(%r{\A== memo audit part 1/2: 1 files, \d+s, exit 0\na\.rb\n})
+      expect(output).to include("== memo audit part 2/2: 1 files, ")
+    end
+
+    it "fails when one part fails and keeps the other parts' output" do
+      status, output = run_with(%w[bad.rb good.rb], 2)
+
+      expect(status).to eq(1)
+      expect(output).to include("exit 1\nbad.rb\n", "exit 0\ngood.rb\n")
+    end
+
+    it "refuses to run over no files" do
+      expect { expect(run_with([], 2).first).to eq(2) }.to output(/no \.rb files/).to_stderr
+    end
+  end
+end

@@ -1006,15 +1006,17 @@ jobs:
   # mark per discovery index (an audit recomputation rebuilt it, a scan of the
   # whole envelope table, for every chain it built). CPU time on one local
   # host, 2026-12-08: 516s before #3732, 1096s after it, 1444s on master
-  # before the fix, 598s with it (642s wall). The timeout is about twice the
-  # restored CI duration, so a hang or a regression of this kind fails the job
-  # instead of running for six hours.
+  # before the fix, 598s with it (642s wall). 15-22 min on CI again by
+  # 2026-12-10, so tool/memo_audit_split.rb now runs it as one sequential
+  # process per vCPU over a share of lib/ each (609s to 255s locally). The
+  # timeout is about twice the split duration, so a hang or a regression of
+  # this kind fails the job instead of running for six hours.
   acceptance-memo-audit:
     name: Acceptance gates (memo audit)
     needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -1032,9 +1034,10 @@ jobs:
       # compared (`MemoAudit`), and a key that misses an input raises. A raise surfaces as an `internal analyzer
       # error` diagnostic, so the output is kept; the exit status is the gate. `.rigor.gates.yml` keeps
       # `parameter_inference:` off here, as for the type_of shadow in acceptance-gates: with it on, this step would
-      # take ~2.4x as long (#3324).
+      # take ~2.4x as long (#3324). The split tool runs one `--workers 0` process per vCPU, each over a share of
+      # `lib/` checked against the whole project, prints each part's output and fails when any part does.
       - name: Run the callee-floor memo audit
-        run: RIGOR_MEMO_AUDIT=1 bundle exec exe/rigor check --config .rigor.gates.yml --no-cache --workers 0 lib
+        run: bundle exec ruby tool/memo_audit_split.rb lib
 
   # Precision coverage, plugin contract and mutation cache, 101s + 22s + 42s.
   acceptance-ratchets:

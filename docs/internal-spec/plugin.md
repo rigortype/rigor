@@ -16,10 +16,12 @@ When this spec disagrees with ADR-2, the ADR binds.
 
 ## Public namespaces (drift-pinned)
 
-Every namespace below is locked by
+The public namespaces below (except `Plugin::Inflector` /
+`Plugin::Isolation` / `Plugin::Box` / `Plugin::BoxProbe` and
+`Rigor::Plugin::LoadError`) are locked by
 [`spec/rigor/public_api_drift_spec.rb`](../../spec/rigor/public_api_drift_spec.rb).
-Signature changes update the matching `PublicApiDriftSnapshots::*`
-constant in the same commit.
+Signature changes to a pinned namespace update the matching
+`PublicApiDriftSnapshots::*` constant in the same commit.
 
 ### `Rigor::Plugin`
 
@@ -1022,8 +1024,9 @@ would not survive the fork-pool boundary the collection window crosses either.
 
 Zero beyond the manifest allocation. `Plugin::Registry#effect_contributions` is **lazy** — the one
 aggregate that is, because a plugin MAY compute its rows from project facts (rigor-activejob reads
-`config.active_job.queue_adapter`, which is an `IoBoundary` read) — and nothing calls it unless the
-project has an `effects:` block. `rigor check` without one is byte-identical and opens no extra file.
+`config.active_job.queue_adapter`, which is an `IoBoundary` read) — and nothing calls it when effects
+are disabled (`effects: false`). `rigor check` under `effects: false` is byte-identical and opens no
+extra file.
 
 ##### Which channel a row belongs in
 
@@ -1229,7 +1232,7 @@ would otherwise produce:
 
 ##### Discharge and first-party standing
 
-ADR-103 WD6 grants two things to a **first-party bundled** plugin and to nothing else:
+ADR-103 WD6 (and [#465](https://github.com/rigortype/rigor/issues/465) for ancestry) grants three things to a **first-party bundled** plugin and to nothing else:
 
 - it may open the effect-label root of the framework it models (`rails.*`, not `activerecord.*`);
 - its attributions may carry `discharge: true`, which makes the call site **exhaustive** rather than

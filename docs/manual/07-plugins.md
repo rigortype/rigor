@@ -38,8 +38,8 @@ Rigor ships a catalogue of production plugins under
 releases — consult that directory for the current list and
 each plugin's options — but the families today are:
 
-- **Rails** — `rigor-activerecord`, `rigor-actionpack`,
-  `rigor-rails-routes`, `rigor-rails-i18n`,
+- **Rails** — `rigor-rails`, `rigor-railties`, `rigor-activerecord`,
+  `rigor-actionpack`, `rigor-rails-routes`, `rigor-rails-i18n`,
   `rigor-actionmailer`, `rigor-activejob`,
   `rigor-activestorage`, `rigor-actioncable`. Enumerate the ones
   you want under `plugins:` — there is no umbrella entry that
@@ -49,16 +49,17 @@ each plugin's options — but the families today are:
   `rigor-minitest`, `rigor-shoulda-matchers`,
   `rigor-factorybot`.
 - **dry-rb** — `rigor-dry-types`, `rigor-dry-schema`,
-  `rigor-dry-struct`, `rigor-dry-validation`.
+  `rigor-dry-struct`, `rigor-dry-validation`, `rigor-dry-monads`.
 - **FFI** — `rigor-ffi` and sub-plugins (`rigor-ffi-rzmq`,
   `rigor-rbnacl`, `rigor-sassc`, `rigor-ethon`). For plugin authors,
   `rigor-ffi` provides the `ffi_binding_recognizer` class DSL on
   `Rigor::Plugin::Base` to recognize custom binding definitions.
-- **Other ecosystems** — `rigor-sinatra`, `rigor-hanami`,
-  `rigor-devise`, `rigor-pundit`, `rigor-alba`, `rigor-typelizer`, `rigor-sidekiq`,
+- **Other ecosystems** — `rigor-sinatra`, `rigor-hanami`, `rigor-grape`,
+  `rigor-devise`, `rigor-pundit`, `rigor-alba`,
+  `rigor-active-model-serializers`, `rigor-typelizer`, `rigor-sidekiq`,
   `rigor-graphql`, `rigor-statesman`, `rigor-sorbet`,
-  `rigor-typescript-utility-types`,
-  `rigor-activesupport-core-ext`.
+  `rigor-rbs-inline`, `rigor-typescript-utility-types`,
+  `rigor-activesupport-core-ext`, `rigor-ac-library-rb`.
 
 ## `plugins/` versus `examples/`
 
@@ -96,7 +97,7 @@ with the `plugins_isolation:` configuration key or the
 | --- | --- |
 | `process` (default) | Run the call in a forked, crash-contained worker, so the target library's monkey-patches and any crash never contaminate Rigor. Falls back to `none` where `fork` is unavailable (Windows / JRuby). |
 | `none` | Load the library into Rigor's own process and call it directly. |
-| `ruby_box` | Run inside an experimental `Ruby::Box` sandbox. This needs the `RUBY_BOX=1` start flag, so the `rigor` launcher re-execs itself with it set when you select this strategy. It also needs a Ruby that fixes [Ruby Bug #22260](https://bugs.ruby-lang.org/issues/22260), which no release up to 4.0.7 does. The launcher checks for the fix first, and without it prints a warning and uses the configured strategy instead. The same check runs when `RUBY_BOX=1` is already in your environment: without the fix, the launcher prints a notice and restarts itself without `RUBY_BOX`, so the run completes but plugins are not boxed. The check result is cached per Ruby build under `$XDG_CACHE_HOME/rigor` (or `~/.cache/rigor`) and never expires, so if you rebuild a Ruby in place with the fix, delete `$XDG_CACHE_HOME/rigor/ruby-box-probe` (or `~/.cache/rigor/ruby-box-probe`). A check that times out is not cached, so it costs up to ten seconds on every run. **Environment variable only** — the configuration file is read long after Ruby has booted, so `plugins_isolation: ruby_box` is reported as a configuration error instead. |
+| `ruby_box` | Run inside an experimental `Ruby::Box` sandbox. This needs the `RUBY_BOX=1` start flag, so the `rigor` launcher re-execs itself with it set when you select this strategy. It also needs a Ruby that fixes [Ruby Bug #22260](https://bugs.ruby-lang.org/issues/22260) (not backported to Ruby 4.0.x). The launcher checks for the fix first, and without it prints a warning and uses the configured strategy instead. The same check runs when `RUBY_BOX=1` is already in your environment: without the fix, the launcher prints a notice and restarts itself without `RUBY_BOX`, so the run completes but plugins are not boxed. The check result is cached per Ruby build under `$XDG_CACHE_HOME/rigor` (or `~/.cache/rigor`) and never expires, so if you rebuild a Ruby in place with the fix, delete `$XDG_CACHE_HOME/rigor/ruby-box-probe` (or `~/.cache/rigor/ruby-box-probe`). A check that times out is not cached, so it costs up to ten seconds on every run. **Environment variable only** — the configuration file is read long after Ruby has booted, so `plugins_isolation: ruby_box` is reported as a configuration error instead. |
 
 The environment variable wins over `plugins_isolation:`, so you can
 override a project's committed choice for one invocation. The legacy

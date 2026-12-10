@@ -52,7 +52,8 @@ brief that contradicts this skill wins for that lane.
 - **Honest gates.** When a provenance pin, residue count or other gate moves, stop and report the row
   and what `rigor sig-gen --print` proposes. A `# sig-gen gap:` or `# authored:` marker, a
   `gap_issues.yml` row or a moved pin needs the brief's authorisation; the rules are ADR-107 and
-  `docs/agents/type-authoring.md`. Copy no type into a declaration without checking it against every
+  `docs/agents/type-authoring.md`. A move the brief authorises by name does not stop the lane: make
+  it and list the row in the PR body. Any other move still stops it. Copy no type into a declaration without checking it against every
   write site. Code keeps the shape it would have without the gate. Keep each rewritten spec's
   original assertion.
 - **Engine cost.** For an engine change, run `tool/engine_alloc_ab.rb` against the merge base. A rise

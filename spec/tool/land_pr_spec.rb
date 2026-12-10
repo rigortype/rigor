@@ -9,6 +9,7 @@
 
 require "spec_helper"
 require "fileutils"
+require "json"
 require "open3"
 require "tmpdir"
 
@@ -19,9 +20,10 @@ RSpec.describe "bin/land-pr" do
 
   after { FileUtils.rm_rf(root) }
 
-  # The PR as the first query reads it: id, draft, state, queue on master, queued, base, head, head branch.
-  def info(draft: false, state: "OPEN", queue: true, queued: false, head: sha, branch: "topic")
-    ["PR_id", draft, state, queue, queued, "master", head, branch].join("\t")
+  # The PR as the first query reads it: id, draft, state, queue on master, queued, base, head, head branch, then
+  # `reviews`: the count of `Review report k` comments, and how many of them are the escalated review.
+  def info(draft: false, state: "OPEN", queue: true, queued: false, head: sha, branch: "topic", reviews: [1, 0])
+    ["PR_id", draft, state, queue, queued, "master", head, branch, *reviews].join("\t")
   end
 
   # The head's "CI required" check runs as bin/ci-required lists them: <id> <conclusion> <check suite>, one per
@@ -53,6 +55,7 @@ RSpec.describe "bin/land-pr" do
       n=$(cat "#{root}/count" 2>/dev/null || echo 0)
       echo $((n + 1)) > "#{root}/count"
       printf '%s\\n' "$*" >> "#{root}/calls"
+      prev=""; for a in "$@"; do [[ "$prev" == --jq ]] && printf '%s' "$a" > "#{root}/jq-$n"; prev="$a"; done
       [[ -f "#{root}/reply-$n" ]] || exit 1
       if [[ "$(cat "#{root}/status-$n")" == 0 ]]; then cat "#{root}/reply-$n"; else cat "#{root}/reply-$n" >&2; fi
       exit "$(cat "#{root}/status-$n")"
@@ -309,6 +312,51 @@ RSpec.describe "bin/land-pr" do
     expect([code, enqueued?]).to eq([0, true])
   end
 
+  it "queues up to four review reports, and more than four only with an escalated review among them" do
+    [[0, 0, 0], [4, 0, 0], [5, 0, 1], [5, 1, 0], [6, 1, 0]].each do |reports, escalated, want|
+      FileUtils.rm_f(Dir.glob(File.join(root, "*")))
+      replies = [[info(reviews: [reports, escalated]), 0], [checks, 0], ["queued", 0]]
+      out, code = run_land_pr("42", sha, "--no-wait", replies:)
+      expect([reports, escalated, code, enqueued?]).to eq([reports, escalated, want, want.zero?])
+      expect(out).to include("no escalated review") unless want.zero?
+    end
+  end
+
+  # The stand-in `gh` returns replies already in the `--jq` shape, so the filter that counts the reports is run
+  # here on its own, through `jq`, over comment bodies in the shapes coordinators post. CI's runner image ships jq;
+  # a local run without it skips, and CI fails rather than skips.
+  it "counts review reports past the disclosure line, by the highest k, and only `(escalated` as escalated" do
+    jq = ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { |d| File.join(d, "jq") }.find { |p| File.executable?(p) }
+    raise "jq is not on PATH" if jq.nil? && ENV["CI"]
+
+    skip "jq is not on PATH" if jq.nil?
+
+    run_land_pr("42", sha, replies: [[info(state: "CLOSED"), 0]])
+    filter = File.read(File.join(root, "jq-0"))
+    count = lambda do |*bodies|
+      nodes = bodies.map { |body| { "body" => body } }
+      json = JSON.generate("data" => { "repository" => { "pullRequest" => { "comments" => { "nodes" => nodes } } } })
+      out, status = Open3.capture2(jq, "-r", filter, stdin_data: json)
+      raise "jq failed: #{out}" unless status.success?
+
+      out.chomp.split("\t").last(2).map(&:to_i)
+    end
+    disclosure = "_An AI agent (Claude Code) wrote this comment._\n\n"
+    expect(count.call(*(1..5).map { |k| "#{disclosure}Review report #{k} (head abc)\nSevere 0" })).to eq([5, 0])
+    expect(count.call("## Review report 1\r\nSevere 0", "#{disclosure}Review report 5 (delta, head a)")).to eq([5, 0])
+    expect(count.call("#{disclosure}**Review report 4 (escalated, head a)**", "Review report 5 (not escalated)"))
+      .to eq([5, 1])
+    expect(count.call("Two reports so far.\n\n**Review report 1**\nSevere 1\n\n**Review report 2**")).to eq([1, 0])
+    expect(count.call("Review report 2026 notes", "LGTM", "> Review report 3")).to eq([0, 0])
+    expect(count.call("#{disclosure}Review report 12 (head a)")).to eq([12, 0])
+  end
+
+  it "does not count review reports on a release PR, which the user reviews" do
+    replies = [[info(branch: "release/0.5.0", reviews: [6, 0]), 0], [checks, 0], ["queued", 0]]
+    _, code = run_land_pr("42", sha, "--no-wait", env: { "RIGOR_RELEASE_APPROVED" => "1" }, replies: replies)
+    expect([code, enqueued?]).to eq([0, true])
+  end
+
   it "refuses when master has no merge queue, a draft, or a closed PR, before queueing" do
     [{ queue: false }, { draft: true }, { state: "CLOSED" }].each do |shape|
       FileUtils.rm_f(Dir.glob(File.join(root, "*")))
@@ -317,8 +365,8 @@ RSpec.describe "bin/land-pr" do
     end
   end
 
-  it "only waits when the PR is already queued" do
-    out, code = run_land_pr("42", sha, replies: [[info(queued: true), 0],
+  it "only waits when the PR is already queued, whatever its review reports" do
+    out, code = run_land_pr("42", sha, replies: [[info(queued: true, reviews: [6, 0]), 0],
                                                  [poll("MERGED", oid: "b" * 40), 0]])
     expect([code, enqueued?]).to eq([0, false])
     expect(out).to include("already queued")

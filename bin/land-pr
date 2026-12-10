@@ -22,7 +22,14 @@
 #   5. a release PR (head branch release/**) is marked ready as soon as it is
 #      opened, so readiness no longer records the user's go-ahead: it is
 #      refused unless RIGOR_RELEASE_APPROVED=1 is set, which rigor-release-prep
-#      sets only on the user's explicit word to land it.
+#      sets only on the user's explicit word to land it;
+#   6. the coordinator records each reviewer report in a `Review report k` PR
+#      comment (contribution-flow.md § "Landing a pull request", step 5), so it
+#      refuses a PR with more than four of them unless one is the escalated
+#      review (`Review report k (escalated, …)`). In the v0.5.0 window one of
+#      three PRs past four reports landed with no escalated review (#3912). A PR
+#      with no report comment is not refused: the unattended harnesses and the
+#      dependency-update flow land without one. A release PR is not checked.
 #
 # Running it again on a PR that is already queued only waits. A wait outlasts
 # an agent's foreground command limit (the queue batches for up to five
@@ -106,10 +113,18 @@ pr_fields() {
     --jq ".data.repository.pullRequest | [$2] | @tsv"
 }
 
-info="$(pr_fields 'id isDraft state isMergeQueueEnabled isInMergeQueue baseRefName headRefOid headRefName' \
-  '.id, .isDraft, .state, .isMergeQueueEnabled, .isInMergeQueue, .baseRefName, .headRefOid, .headRefName')" ||
+# A review report is a comment with a `Review report <k>` line among its first six,
+# optionally behind Markdown heading or bold marks: an agent's comment opens with its
+# AI-disclosure line and a blank line, and older comments put a sentence first. <k> has
+# one or two digits, so a line such as `Review report 2026 notes` is not one. The count is the larger of the number of such
+# comments and the highest <k>, since an early report may never have been posted. The
+# escalated review's line reads `Review report <k> (escalated…`. Only the last 100
+# comments are read, so a PR with more can undercount.
+report_heads='[.comments.nodes[].body | [split("\n")[0:6][] | select(test("^[#* ]*Review report [0-9]{1,2}([^0-9]|$)"))][0] | select(. != null)]'
+info="$(pr_fields 'id isDraft state isMergeQueueEnabled isInMergeQueue baseRefName headRefOid headRefName comments(last:100){nodes{body}}' \
+  '.id, .isDraft, .state, .isMergeQueueEnabled, .isInMergeQueue, .baseRefName, .headRefOid, .headRefName, ('"$report_heads"' | [length, (map(capture("Review report (?<k>[0-9]+)").k | tonumber) | max // 0)] | max), ('"$report_heads"' | map(select(test("^[#* ]*Review report [0-9]+ *\\(escalated"; "i"))) | length)')" ||
   die "cannot read PR #$number"
-IFS=$'\t' read -r id draft state queue queued base head branch <<<"$info"
+IFS=$'\t' read -r id draft state queue queued base head branch reports escalated <<<"$info"
 [[ "$state" == OPEN ]] || die "PR #$number is $state, not open"
 [[ "$base" == master ]] ||
   die "PR #$number targets $base, not master; land the bottom PR of its stack first"
@@ -120,6 +135,10 @@ IFS=$'\t' read -r id draft state queue queued base head branch <<<"$info"
   die "master has no merge queue, so nothing would test the merged result; stop and tell the user"
 [[ "$head" == "$sha" ]] ||
   die "PR #$number's head is $head, not the reviewed $sha; review the new commits first"
+# A PR already queued only waits, as before this check existed.
+if [[ "$queued" != true && "$branch" != release/* ]] && ((reports > 4 && escalated == 0)); then
+  die "PR #$number has $reports review reports and no escalated review; past four, contribution-flow.md step 5 asks for one fresh escalated review (\"Review report k (escalated, …)\") or leaves the PR to the user"
+fi
 
 if [[ "$queued" == true ]]; then
   echo "land-pr: #$number is already queued at $head; waiting"

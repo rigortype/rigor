@@ -29,10 +29,13 @@ module ReceiverResultOracle
   # writes to standard output.
   SKIPPED = %i[cycle display].freeze
 
+  # The first `Ractor.new` in a process prepends Ruby's `<RactorRequire>` to `Kernel`, whose `require` is public and
+  # lives in `<internal:ractor>`. A Ractor spec that ran earlier in the same rspec process would otherwise hand the
+  # oracle `require`, and `["a"]` would raise `LoadError`, which no rescue below catches.
   def core_methods(klass)
     klass.public_instance_methods.select do |name|
       location = klass.instance_method(name).source_location
-      location.nil? || location.first.start_with?("<internal:")
+      location.nil? || (location.first.start_with?("<internal:") && location.first != "<internal:ractor>")
     end - SKIPPED
   end
 

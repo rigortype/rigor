@@ -12,8 +12,8 @@ module Rigor
     #
     # The shared layer is hand-written in `data/effects/registry.yml` — PHPStan 2.4's names and the
     # finer children under them (ADR-103 WD21), the extension roots, the proposed shared core leaves
-    # and the application-meaning roots — so a later slice or a plugin extends the data, not this Ruby. Extensions arrive through
-    # {#with}, which is the one place root ownership is enforced.
+    # and the application-meaning roots — so a later slice or a plugin extends the data, not this Ruby.
+    # Extensions arrive through {#with}, which is the one place root ownership is enforced.
     #
     # A Registry is a frozen value object; {#with} returns a new one rather than mutating.
     class Registry

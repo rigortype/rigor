@@ -62,6 +62,8 @@ def impossible_after_or(foo)
 end
 ```
 
+These two blocks remain prose examples because `foo` is an unannotated `def` parameter (`Dynamic[top]`) and `handbook_snippets_spec.rb` does not yet run inline-annotated snippets ([#3927](https://github.com/rigortype/rigor/issues/3927)).
+
 ## Non-local exits
 
 A `return`, `next`, or `break` produces no value at its own position; its type is `bot`, which absorbs under union so a branch join collapses to the arms that can complete. The value it carries out belongs to the construct it leaves, and the inferred value of that construct MUST be the union of its fall-through result with every such arm the analysis reaches:
@@ -503,13 +505,13 @@ A closure that may run later reads a captured local as it stands when the closur
 
 ```ruby
 cb = nil
-run = proc { cb.call }      # cb: Dynamic[top] in the body — no report
+run = proc { assert_type("Dynamic[top]", cb); cb.call } # cb: Dynamic[top] in the body — no report
 cb = -> { :ok }
 
 cb = nil
-proc { cb.call }.call       # cb: nil — reported
+proc { assert_type("nil", cb); cb.call }.call          # cb: nil — reported
 h = nil
-[1].map { h.upcase }        # h: nil — the block runs before the write below
+[1].map { assert_type("nil", h); h.upcase }            # h: nil — the block runs before the write below
 h = "x"
 ```
 
@@ -534,11 +536,12 @@ Known Ruby methods such as `tap`, `then`, `yield_self`, and `each_with_object` S
 The first summary shipped is the return-type one for **immediate, exactly-once** yielders: `Kernel#tap`, `Kernel#then`, and `Kernel#yield_self` call their block once, before returning, on every path ([#1095](https://github.com/rigortype/rigor/issues/1095)). When such a call carries a literal block whose normal completion is unreachable, the callee's own result is unreachable too, and the call's type MUST be the union of its `break` arms alone, or `bot` when there are none:
 
 ```ruby
-[1, 2].tap { break "s" }         # "s"            (not "s" | Array)
-[1, 2].tap { raise "x" }         # bot            (not Array)
-[1, 2].tap { break "s" if cond } # "s" | Array    (the block can complete)
-[1, 2].tap { next "s" }          # Array          (`next` completes the block)
-[1, 2].each { break "s" }        # "s" | Array    (`each` may never yield)
+cond = rand < 0.5
+assert_type('"s"', ([1, 2].tap { break "s" }))                          # "s"            (not "s" | Array)
+assert_type("bot", ([1, 2].tap { raise "x" }))                          # bot            (not Array)
+assert_type('"s" | Array[Integer]', ([1, 2].tap { break "s" if cond })) # "s" | Array    (the block can complete)
+assert_type("Array[Integer]", ([1, 2].tap { next "s" }))                # Array          (`next` completes the block)
+assert_type('"s" | Array[Integer]', ([1, 2].each { break "s" }))        # "s" | Array    (`each` may never yield)
 ```
 
 Unreachable normal completion MUST be established by two proofs that both hold. The first is syntactic: every path through the block body ends in a block-level `break`, `return`, `redo`, or `retry`, or in a receiver-less, `self.`, or `Kernel.` call to `raise`, `fail`, `throw`, `exit`, `exit!`, or `abort` that no project code defines under that name (a top-level `def`, a method on any class or module on either side, or a `pre_eval:` patch all disqualify it), or in an expression that must evaluate one of those first. Only unconditionally evaluated positions count: a nested block, lambda, `def`, or loop is not entered, `&&` / `||` count only their left operand, an `if` / ternary needs both arms, a `begin` with `rescue` needs its body and every rescue clause to exit, and an `ensure` that must exit qualifies on its own. The second is the block-return pass typing the block as exactly `bot`, so a reachable `next` (which completes the block) keeps the union. A `bot` from the block-return pass is not enough alone: it also arises when the block's last call merely declares a `bot` return, which a project signature can do, and which `Kernel#loop` did before the widening below. A shape the syntactic walk does not recognise keeps the union.
@@ -550,11 +553,13 @@ The rule is gated on the declaration the call resolves to, not on the method nam
 `Kernel#loop` is declared `() { () -> void } -> bot` in core RBS, but it rescues a `StopIteration` its block raises and returns that exception's `result`, so the enumerator-draining idiom `loop { out << e.next }` returns normally (with `e`'s own `each` value) once `e` is drained ([#1107](https://github.com/rigortype/rigor/issues/1107)). A receiver-less, `self.`, `Kernel.`, or `::Kernel.` call of `loop` whose dispatch answers `bot` MUST therefore be typed `untyped` (`StopIteration#result`'s declared type) for its normal completion, and `break` arms MUST be unioned with it as usual. The declared `bot` MUST be kept only when the block declares no parameters and its body provably cannot raise. Every node in the body must then be one of: an integer, float, rational, or imaginary literal; a string or symbol literal without interpolation; `nil`, `true`, `false`, or `self`; a local or instance-variable read or plain write; an array literal without a splat; `if` / `unless` / `else` / `&&` / `||`; parentheses; or `break` / `next` / `redo` / `return` with such arguments. Everything else widens, including regexp, range, and hash literals, `__FILE__` and friends, constant reads, operator-assignments (`x += 1`), any call (operators and `[]` included), `yield`, `super`, splats, interpolation, and `rescue`. `raise` is a call too, and the walk does not tell `raise "x"` apart from `raise StopIteration`. A declared block parameter widens because its default (`|v = e.next|`) runs on every iteration. A block-pass (`loop(&blk)`) has no body to inspect and widens too.
 
 ```ruby
-loop { e.next }                 # untyped         (not bot)
-loop { break 1 if e.next == 2 } # 1 | untyped     (the drain ends it too)
-loop { break 5 }                # 5               (the body cannot raise)
-loop {}                         # bot
-def drain(e) = loop { e.next }  # returns untyped (not bot)
+e = [1, 2].each
+assert_type("Dynamic[top]", (loop { e.next }))                     # untyped         (not bot)
+assert_type("1 | Dynamic[top]", (loop { break 1 if e.next == 2 })) # 1 | untyped     (the drain ends it too)
+assert_type("5", (loop { break 5 }))                               # 5               (the body cannot raise)
+assert_type("bot", (loop {}))                                      # bot
+def drain(e) = loop { e.next }
+assert_type("Dynamic[top]", drain(e))                              # returns untyped (not bot)
 ```
 
 An explicit receiver (`obj.loop { ... }`) cannot reach the private `Kernel#loop`, so its declared type is kept. The blockless `loop` is an `Enumerator` and is not affected. The `tap` rule's syntactic walk above does not treat `loop` as non-returning either, so it stays a second guard for the same idiom.

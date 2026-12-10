@@ -105,6 +105,8 @@ result = puts("hello")
 # `puts` returns void; assigning or sending methods to the value is suspicious.
 ```
 
+(Core RBS currently declares `puts` as `-> nil` rather than `-> void`; see [#3926](https://github.com/rigortype/rigor/issues/3926).)
+
 ### Rules
 
 - `void` is valid in method and proc return positions.

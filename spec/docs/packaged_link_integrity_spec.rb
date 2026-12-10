@@ -87,7 +87,8 @@ RSpec.describe "packaged documentation links" do
       "docs/manual/README.md" => "one pointer saying where the unpackaged documents live",
       "docs/handbook/README.md" => "the same pointer for the handbook",
       "docs/manual/03-configuration.md" => "a `$schema` URL an editor fetches, not a citation",
-      "docs/manual/08-skills.md" => "the argument of an `npx skills add` command the reader runs"
+      "docs/manual/08-skills.md" => "the argument of an `npx skills add` command the reader runs",
+      "docs/install.md" => "an agent fetches it by its raw URL before Rigor exists, so a relative link cannot resolve"
     }
   end
 

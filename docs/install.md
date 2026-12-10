@@ -11,7 +11,7 @@ skill (`rigor-project-init` for a project that has never run Rigor).
 standalone tool, not a library.
 
 If the project or the machine already uses Rigor, read
-[UPGRADE.md](UPGRADE.md)
+[UPGRADE.md](https://github.com/rigortype/rigor/blob/master/docs/UPGRADE.md)
 first: it lists what to change in an existing setup.
 
 **Install the latest release, not whatever is already on the

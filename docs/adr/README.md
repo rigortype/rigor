@@ -70,7 +70,7 @@ This directory contains the Architecture Decision Records (ADRs) for Rigor. Each
 | ADR-53 | [Scope discovery-index separation + check-rule walk consolidation](53-scope-discovery-index-separation.md) | Accepted, 2026-06-11; partially superseded by ADR-116 |
 | ADR-54 | [Cache slimming: definitions-blob retirement, payload compression, default eviction](54-cache-slimming.md) | Accepted, 2026-06-10; partially supersedes ADR-6 and ADR-7 |
 | ADR-55 | [Recursive-method return-type precision](55-recursive-return-precision.md) | Accepted, 2026-06-11; partially supersedes ADR-41 |
-| ADR-56 | [Block-captured local write-back and loop-body fixpoint](56-block-captured-local-mutation.md) | Accepted, 2026-06-11 |
+| ADR-56 | [Block-captured local write-back and loop-body fixpoint](56-block-captured-local-mutation.md) | Accepted, 2026-06-11; partially superseded by [`docs/internal-spec/inference-engine.md`](../internal-spec/inference-engine.md) |
 | ADR-57 | [Opening the implicit-self call return-adoption gate](57-self-call-return-adoption.md) | Accepted, 2026-06-12 |
 | ADR-58 | [Instance-variable field typing](58-ivar-field-typing.md) | Accepted, 2026-06-12; partially superseded by [`docs/internal-spec/inference-engine.md`](../internal-spec/inference-engine.md) |
 | ADR-59 | [Spec assertions are not implementation signatures](59-spec-assertions-are-not-signatures.md) | Accepted, 2026-06-12 |

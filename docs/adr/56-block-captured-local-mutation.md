@@ -1001,13 +1001,28 @@ now take one on the terms the slice-A rebind write-back already uses
 (#1210). The ivar must be bound at the call site, off its ADR-58
 declaration seed, outside a method or class body the block defines,
 and not under a block that provably runs on another object. A store
-that reads a joined ivar moves as one reading a joined local does. > **Partially superseded by [`docs/internal-spec/inference-engine.md`](../internal-spec/inference-engine.md) (issue #3095).** The escaping floor no longer skips a nil-able or mixed-union ivar seed; it floors every such ivar member by member (see the 2026-11-12 #3095 amendment below). Only the join still requires every member of the seed to be a collection (#1219; #1251 covers the local spelling's floor).
+that reads a joined ivar moves as one reading a joined local does.
+
+> **Partially superseded by [`docs/internal-spec/inference-engine.md`](../internal-spec/inference-engine.md) (issue #3095).**
+> The escaping floor no longer skips a nil-able or mixed-union ivar
+> seed; it floors every such ivar member by member (see the 2026-11-12
+> #3095 amendment below).
 
 The join takes an ivar only when every member of its seed is a
 collection. A guarded mutation would otherwise drop a nil-able seed's
 `nil` (#1219). Lazily initialised ivars are the common spelling of that
 seed, so they keep their pre-call binding on the join until #1219
 closes. The `block_content_ivar_capture` fixture is the gate.
+
+*(Amended 2026-11-12, issue #3095.)* The escaping floor takes every
+such ivar — nil-able and mixed-union seeds included — and floors it
+member by member: a member `#content_floor_for` recognises reads its bare
+carrier and every other member stays, without dropping a member or
+narrowing the binding (`@buf = flag ? [1] : nil; button.on_click {
+@buf&.push(2) }` reads `Array[Dynamic[top]]?`, and `@x = flag ? [1] : 3;
+button.on_click { @x << 1 }` reads `3 | Array[Dynamic[top]]`). The
+local spelling still takes a union with a collection member and no
+String member whole (#1251).
 
 *(Amended 2026-11-12, issue #3096.)* A class variable and a global
 are captures on the same terms, read and bound through the accessor of
@@ -1022,16 +1037,6 @@ global counts inside every class, module and singleton-class body,
 because each one runs at once. A global Ruby's own signatures declare
 (`$;`, `$_`, `$~`, `$stdout`, …) is left out, because the interpreter
 owns it. The `block_content_cvar_global_capture` fixture is the gate.
-
-*(Amended 2026-11-12, issue #3095.)* The escaping floor takes every
-such ivar — nil-able and mixed-union seeds included — and floors it
-member by member: a member `#content_floor_for` recognises reads its bare
-carrier and every other member stays, without dropping a member or
-narrowing the binding (`@buf = flag ? [1] : nil; button.on_click {
-@buf&.push(2) }` reads `Array[Dynamic[top]]?`, and `@x = flag ? [1] : 3;
-button.on_click { @x << 1 }` reads `3 | Array[Dynamic[top]]`). Only
-the join still leaves out a nil-able or mixed-union seed (#1219), and
-the local spelling still keeps its floor gap (#1251).
 
 *(Amended 2026-11-13, issue #3163.)* A `def` the block defines runs
 only when called, but the block may call it:

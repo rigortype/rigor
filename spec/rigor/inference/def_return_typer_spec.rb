@@ -88,7 +88,7 @@ RSpec.describe Rigor::Inference::DefReturnTyper do
     # which a plain `def foo; end` never does: the nil primary unions with the arm types.
     it "types an empty primary path beside rescue and ensure arms" do
       expect(indexed_returns("def m\nrescue\n  1\nend\n", "m")).to eq("1?")
-      expect(indexed_returns("def m\n  begin\n  else\n  end\nrescue\n  2\nend\n", "m")).to eq("2?")
+      expect(indexed_returns("def m\nrescue\n  2\nelse\nend\n", "m")).to eq("2?")
       expect(indexed_returns("def m\nrescue\nend\n", "m")).to eq("nil")
       expect(indexed_returns("def m\nensure\nend\n", "m")).to eq("nil")
     end

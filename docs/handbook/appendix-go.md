@@ -198,8 +198,8 @@ Two notes for a Go reader:
 - **`Data` is immutable.** Unlike a Go `struct`, `Data.define`
   produces frozen values; you get a new one via `Data#with`. If
   you need Go's mutable struct, Ruby's `Struct` is the closer
-  fit — but Rigor does not yet value-fold `Struct`, because its
-  mutability breaks the soundness story (see
+  fit — Rigor folds `Struct` member reads when fold-safe and widens
+  past aliasing or non-straight-line mutation (see
   [Chapter 6](06-classes.md)).
 
 ## Sum types Go doesn't have

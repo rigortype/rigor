@@ -92,7 +92,10 @@ a checker plugin — it has no page here; see the
 [CLI reference](../02-cli-reference.md) and
 [ADR-29](../../adr/29-browser-playground.md).
 
-_Every bundled checker plugin has a page above; each plugin's in-tree
-[`README.md`](../../../plugins/README.md) now covers its internals
+_Most bundled checker plugins have a page above (`rigor-ac-library-rb`,
+`rigor-dry-monads`, `rigor-ethon`, `rigor-ffi`, `rigor-ffi-rzmq`,
+`rigor-railties`, `rigor-rbnacl`, and `rigor-sassc` do not have
+dedicated pages here yet); each plugin's in-tree
+[`README.md`](../../../plugins/README.md) covers its internals
 (layout, architecture, the contract surfaces it exercises) and links
-back up to its page here._
+back up to its page here when one exists._

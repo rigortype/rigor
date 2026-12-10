@@ -137,9 +137,11 @@ rigor triage lib                # summarise diagnostics: distribution, hotspots
 rigor sig-gen --diff lib/foo.rb # emit RBS from inference (--write to save)
 ```
 
-In CI, `rigor check` auto-detects the platform and emits native output
-(GitHub annotations, GitLab Code Quality, SARIF, Checkstyle, JUnit,
-TeamCity).
+In CI, `rigor check` supports native formats for GitHub annotations,
+GitLab Code Quality, SARIF, Checkstyle, JUnit, and TeamCity — and
+auto-detects the platform in `text` mode (emitting inline annotations on
+GitHub Actions and TeamCity, or printing a `--format` hint on GitLab
+and other CIs).
 
 ## Three design commitments
 

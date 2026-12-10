@@ -136,7 +136,7 @@ severity controls, and includes.
 | `phpstan.neon.dist` | `.rigor.dist.yml` |
 | `paths:` | `paths:` |
 | `level:` | `severity_profile:` |
-| `excludePaths:` | (no analogue today — paths are explicitly listed) |
+| `excludePaths:` | `exclude:` |
 | `ignoreErrors:` (regex / pattern) | `disable:` (rule identifier or wildcard) |
 | `parameters: ignoreErrors:` per-path | `# rigor:disable-file <rule>` at the file head |
 | `includes:` | `includes:` |
@@ -194,7 +194,7 @@ PHPStan's levels are a numeric ladder (0 = "shapes only," 10 =
 | --- | --- | --- |
 | 0 – 2 | `lenient` | Most rules → `:warning`; uncertain rules drop to `:info`. |
 | 3 – 6 | `balanced` (default) | Most rules → `:error`. |
-| 7 – 10 | `strict` | Everything → `:error`, including `:warning` rules in `balanced`. |
+| 7 – 10 | `strict` | Nearly every rule → `:error` (with opt-in rules still `:off`, `flow.unreachable-clause` / `suppression.*` / `effect.unknown-label` at `:warning`, and retired `effect.annotations-unchecked` at `:info`). |
 
 The mapping is approximate (the rule sets are not 1:1), but
 the practical advice is the same: start with the default,

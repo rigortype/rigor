@@ -182,9 +182,9 @@ Two things go further than either language:
   result with the overridden member folded in. (Java has no
   built-in wither.)
 
-`Struct` — Ruby's *mutable* sibling — is deliberately not folded
-the same way yet; its mutability breaks the value-folding
-soundness story. See [Chapter 6](06-classes.md).
+`Struct` — Ruby's *mutable* sibling — also folds member reads when
+fold-safe and widens past aliasing or non-straight-line mutation. See
+[Chapter 6](06-classes.md).
 
 ## Nullability
 

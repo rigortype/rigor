@@ -40,7 +40,7 @@ specification](../type-specification/README.md), the spec binds.
 | **Signature rule** — parameters contravariant, returns covariant | "Accept the widest thing you can use; return the most specific thing you can promise" | The **robustness principle** ([ADR-5](../adr/5-robustness-principle.md)) — lenient parameters (clause 2), strict returns (clause 1) |
 | **Preconditions may not be strengthened** in a subtype | An override should not reject inputs the parent accepted | Clause 2: parameters widened to the largest correctness-preserving carrier |
 | **Postconditions may not be weakened** in a subtype | An override should not return something less specific than the parent promised | Clause 1: returns tightened to the smallest correctness-preserving carrier; `def.return-type-mismatch` |
-| **Invariants must be preserved**; **history constraint** | Don't add state transitions that break the parent's invariants; respect `freeze` | Mutation-effect model + fact stability + `frozen?` narrowing (partial; see § "Invariants") |
+| **Invariants must be preserved**; **history constraint** | Don't add state transitions that break the parent's invariants; respect `freeze` | Mutation-effect model + fact stability + immutable `Data.define` folding (see § "Invariants") |
 | Exception compatibility — no surprising new exceptions | Rescue what the contract documents | Internal exception/non-local-exit effect (not checked across overrides; see § "What Rigor does NOT check") |
 
 ## What LSP actually says
@@ -359,12 +359,10 @@ user-visible consequences relevant to invariants:
   on. This is the *local, within-a-method* analogue of "an
   invariant must survive every operation" — Rigor refuses to keep
   trusting a fact a mutation could have falsified.
-- **`frozen?` narrowing.** Rigor narrows on `frozen?`, and a frozen
-  object is one whose state-history is closed — the strongest form
-  of the history constraint Ruby offers. Immutable value objects
-  (`Data.define`, frozen literals) are the idiom that satisfies the
-  history constraint by construction, and Rigor types them
-  precisely.
+- **Immutable value objects.** `Data.define` and frozen literals are
+  the idiom that satisfies the history constraint by construction, and
+  Rigor types them precisely. (Rigor does not yet narrow on `frozen?`
+  as a guard; see [Chapter 3](03-narrowing.md#whats-not-narrowed-yet).)
 
 What Rigor does **not** do: it does not verify, across a class
 hierarchy, that a subtype's added methods preserve a supertype's
@@ -373,7 +371,7 @@ constraint as a subtyping check (the rule that forbids a mutable
 `Point` from subtyping an immutable `Point`). Ruby has no surface
 for declaring such invariants, and inferring them is well outside
 the AST-walking, no-false-positives envelope. The history-constraint
-*spirit* is honoured operationally (fact stability, `frozen?`); the
+*spirit* is honoured operationally (fact stability); the
 *subtyping check* is not implemented.
 
 ## Behavioral vs nominal subtyping in Ruby
@@ -527,7 +525,7 @@ enforce in v0.1.x — named here so you can stop looking:
   the *type* level and `RBS::Extended` predicate directives — neither
   is a general contract formula.
 - **The history constraint as a subtyping check.** Honoured
-  operationally via fact stability + `frozen?` (§ "Invariants"); not
+  operationally via fact stability (§ "Invariants"); not
   enforced as a hierarchy-level rule.
 - **Invariant inference across a class hierarchy.** No declaration
   surface, outside the AST-walking envelope.

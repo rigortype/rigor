@@ -192,8 +192,8 @@ deliberately short on theory.
   / ad-hoc), variance, refinement / predicate subtyping,
   occurrence typing, gradual typing, effect systems, the
   soundness vs completeness trade-off, and a short list of
-  features Rigor deliberately does not model (HKT,
-  higher-rank, full dependent types, …) — each with the
+  features Rigor deliberately does not model (unrestricted HKT
+  inference, higher-rank, full dependent types, …) — each with the
   matching Rigor surface and a pointer into the spec corpus.
 - [**The Liskov Substitution Principle**](appendix-liskov.md) —
   why LSP is a *behavioural* discipline that applies to Ruby

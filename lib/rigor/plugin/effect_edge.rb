@@ -10,10 +10,12 @@ module Rigor
     # analyzer can see, and all three are ordinary synchronous in-process control flow — so a plugin that
     # models the framework contributes **edges**, not only labels.
     #
-    # What a plugin must NOT contribute is the deferred half: `perform_later` never edges to `perform`,
+    # What a plugin must NOT contribute is the deferred half: `perform_later` does not edge to `perform`,
     # because the body runs in another process on another stack and the caller's code does not contain it
     # (ADR-103 WD4, "attribution follows the code, not the clock"). The enum below has no spelling for it,
-    # which is the enforcement.
+    # which is the enforcement. The one exception is a project-declared `queue_adapter = :inline`, where
+    # Rails runs the job on the caller's stack and `rigor-activejob` emits `target: :perform_now,
+    # method: :perform_later`.
     #
     # ## Why a fixed enum rather than a callback
     #

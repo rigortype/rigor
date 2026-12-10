@@ -11,10 +11,12 @@
 #
 # Splitting does not narrow what a file is checked against. `rigor check FILE` widens discovery to the
 # configured `paths:`, so each part analyses its files against the whole project, as the single run did.
-# Splitting does not narrow the audit either. The callee floor's memos are keyed per file's
-# `DiscoveryIndex` (ADR-127), so most hits never crossed a file. Measured over `lib/` (2026-12-10), four
-# parts audited more hits than one run, 3.94M against 3.23M, because each part rebuilds the run-level
-# memos it shares. No label audited fewer.
+# Splitting barely narrows the audit. The callee floor's memos are keyed per file's `DiscoveryIndex`
+# (ADR-127), so most hits never crossed a file. Measured over `lib/` (2026-12-10), four parts audited
+# more hits than one run, because each part rebuilds the run-level memos it shares. All 52 labels were
+# hit in both. Seven labels lost a few hits that crossed into another part's files: at most 0.2% of
+# their hits, except `definers index seed alt` (129 to 121) and `method definers index alt` (3 to 2). Such
+# a hit becomes a miss in the other part, and the key audit covers a miss.
 #
 # The parts are dealt largest file first to the part with the fewest bytes so far. A file's size stands
 # in for its cost. Each part's output is printed whole, in part order, after every part has finished,

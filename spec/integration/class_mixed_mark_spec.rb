@@ -141,6 +141,31 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     end
   end
 
+  # A concern's own `class_methods` / `included` / `prepended` statements put no instance name on the includer by
+  # themselves (ActiveSupport files the first on `ClassMethods` and keeps the others' blocks), and a callback macro in
+  # its `included` block is read as the engine reads it in a known includer's body. Ruby prints nothing for the first
+  # two (with ActiveSupport loaded and an `after` on the class); the third prints `fold`.
+  it "keeps an unrelated name's fold when a concern mixed in through a local has only a `class_methods` block" do
+    source = "module Conc\n  extend ActiveSupport::Concern\n  class_methods do\n    def cm = 1\n  end\nend\n" \
+             "k = Page\nk.include(Conc)\nputs 'fold' if Page.new.run == :loud\n"
+
+    expect(check(source)).to eq([19])
+  end
+
+  it "keeps an unrelated name's fold when a concern mixed in through a local calls a callback in `included`" do
+    source = "module Conc\n  extend ActiveSupport::Concern\n  included do\n    after :store, :zzz\n  end\n  " \
+             "def zzz = 1\nend\nk = Page\nk.include(Conc)\nputs 'fold' if Page.new.run == :loud\n"
+
+    expect(check(source)).to eq([20])
+  end
+
+  it "declines an unrelated name when a concern mixed in through a local runs a `class_eval` in `included`" do
+    source = "module Conc\n  extend ActiveSupport::Concern\n  included do\n    class_eval(SRC)\n  end\nend\n" \
+             "k = Page\nk.include(Conc)\nputs 'fold' if Page.new.run2 == :page\n"
+
+    expect(check(source)).to be_empty
+  end
+
   it "keeps folding a name the mixed-in module does not define" do
     expect(check("k = Page\nk.prepend(Loud)\nputs 'fold' if Page.new.run2 == :loud\n")).to eq([13])
   end

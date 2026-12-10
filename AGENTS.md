@@ -19,6 +19,11 @@ Read the pointer that matches the task; a typo fix does not require a repository
 request, finish at the observable outcome requested, including its matching validation and handoff,
 rather than stopping at the first plausible edit.
 
+When a request's framing departs from Rigor's concept ([ADR-0](docs/adr/0-concept.md),
+[ADR-5](docs/adr/5-robustness-principle.md), the false-positive discipline, [`CONTEXT.md`](CONTEXT.md)'s
+vocabulary), as asking a gradual, false-positive-first checker for soundness does, say so and argue
+the concept's side with an aligned alternative before designing around the request.
+
 ## Development Environment
 
 Run every development command through the Nix Flake:

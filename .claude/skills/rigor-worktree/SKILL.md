@@ -1,8 +1,9 @@
 ---
 name: rigor-worktree
 description: >-
-  Create an isolated Rigor worktree with its copy-on-write gem bundle. Use for parallel work, a
-  subagent checkout, or a dependency-bump branch; not for ordinary branch work that needs no isolation.
+  Create an isolated Rigor worktree with its copy-on-write gem bundle, in place of `gw` or a bare
+  `git worktree add`, which leave the bundle out. Use for parallel work, a subagent checkout, or a
+  dependency-bump branch; not for ordinary branch work that needs no isolation.
 metadata:
   internal: true
 ---

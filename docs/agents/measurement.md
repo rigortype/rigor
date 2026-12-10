@@ -27,6 +27,25 @@ nix develop --command bash -c '
 
 From a worktree, substitute the worktree in all three places once its `vendor/bundle` exists.
 
+**Choosing a target.** Few targets ship their own RBS (9 of 53 had a `sig/` when counted on
+2026-10-15), so a change gated on project-declared RBS is barely exercised by a default sweep; pick
+for it deliberately.
+
+- `dependabot-core`, `mangrove` and `strap` are real Sorbet/Tapioca apps, the best ground for
+  `rigor-sorbet` false positives. Harden the mainstream idioms (sigils, `T::*` generics, `attr_*`
+  sigs, generated DSL modules) before exotic ones. `dependabot-core` carries 13 MB of RBI, so analyse
+  subsets with `rbi_paths: []`.
+- `textbringer` ships 52 handwritten RBS files. Once a project's own types are typed, its coverage
+  ceiling is its RBS completeness: pushing past it surfaces RBS-gap false positives, not precision.
+- `redmine` needs `RUBYOPT=-I<dir>/rigor-ext` for its private plugin. `mastodon` ships
+  `db/schema.rb`, so it never reached the ActiveRecord string-retention cliff `redmine` did.
+- The serializer targets (`alba`, `typelizer`, `protobufable`, and the alba-using apps
+  `conference-app`, `pages`, `swapmyvote`, `sponsor-app`, `spree`) ship no `.rigor.yml`: pass a config
+  from a scratch directory with `--config` and a scratch `cache.path`.
+- `gitlab` is a blobless partial clone. A pull that the remote aborts can leave tracked files deleted
+  with `HEAD` unmoved; `git restore --worktree --source=HEAD` on those paths repairs it, and
+  `git status` after every pull shows whether it happened.
+
 **A target under measurement is exclusive state.** Its `.rigor.yml`, `.rigor/cache` and
 `.rigor-effects.yml` live in the target's directory, and `rigor effects update` writes into cwd. Two
 agents on one target corrupt each other silently: in August 2026 an agent writing a manual chapter

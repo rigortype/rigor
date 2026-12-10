@@ -135,6 +135,8 @@ number. The script's header has the design and its limits, including why claims 
    both fixes to fail open, every model met every addendum bullet, no two shipped the same remaining
    defect, and two shipped none severe. Naming the failure modes in the brief bought more than
    changing the model, at a cost: each rerun took two to four times as long and touched more files.
+   The per-model figures are in
+   [`20261113-outsourced-implementer-eval.md`](../notes/20261113-outsourced-implementer-eval.md).
 3. **Map overlap, then batch.** List the modules each issue will touch, and include open PRs from
    other sessions (`gh pr list --state open`, then their files): an issue whose mechanism one of
    them changes waits for it to land or for its owner to hand over the lane. Two issues that change
@@ -239,6 +241,11 @@ number. The script's header has the design and its limits, including why claims 
      conclusion. WD12's critique overturned four calls: an adapter phase of thin delegators, rung
      reads that added `untyped` call sites, slice order, and two slices that recreated a rejected
      shape. Land the synthesis as an ADR amendment with an approval-queue entry, as its own PR.
+   - A redesign asked for because review and implementation rounds keep circling wants one mechanism
+     that removes those failure modes, not a rebuild from zero, which tends to move the same failures
+     elsewhere. Brief the consult with the recurring failure modes as its target, ask for the smallest
+     mechanism that removes most of them (a code-derived list gated by a spec, divergences found
+     mechanically, a per-table policy, a landing criterion) and which failure each part removes.
    - Order the slices so that stateless pure moves come first. They carry no design risk, and the
      budget they free makes the seam slices small: WD12's dispatcher moves took `method_dispatcher.rb`
      from 1,880 to 603 lines before the first seam slice.

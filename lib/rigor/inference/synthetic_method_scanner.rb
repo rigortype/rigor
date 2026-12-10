@@ -37,8 +37,10 @@ module Rigor
     #
     # Per WD13 floor — {#resolve_emit_return_type} resolves `returns_from_arg` (ADR-18) from `fact_store`
     # when present and otherwise records `Macro::HeredocTemplate::Emit#returns` strings (or `"untyped"`)
-    # through {SyntheticMethod#return_type} verbatim; the dispatcher's slice-2b tier translates every match
-    # to `Dynamic[T]`. Precise resolution via the ADR-13 resolver chain is the ceiling, deferred.
+    # through {SyntheticMethod#return_type} verbatim. {MethodDispatcher::SyntheticMethodDispatch} promotes
+    # Tier B (`origin_module`) via `RbsDispatch` and Tier C (`return_type`) via
+    # `environment.nominal_for_name` to `Nominal[...]` when known in RBS, falling back to `Dynamic[Top]` for
+    # `"untyped"` / `"void"` / `nil` or unknown/parameterized names.
     module SyntheticMethodScanner # rubocop:disable Metrics/ModuleLength
       module_function
 

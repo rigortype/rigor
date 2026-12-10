@@ -371,6 +371,22 @@ RSpec.describe Rigor::SigGen::Generator, :neutral_cwd do
       expect(candidate.rbs).to eq(%(def greet: (?String, ?punct: String) -> "hi"))
     end
 
+    # Issue #3906 — Ruby returns nil from an empty body, so it proposes the same `-> nil` as a literal nil body.
+    it "proposes -> nil for an empty body, as for a literal nil body" do
+      path = write_fixture("lib/empty_body.rb", <<~RUBY)
+        class A
+          def a; end
+          def b; nil; end
+        end
+      RUBY
+
+      candidates = generator(paths: [path]).run
+
+      expect(candidates.map { |c| [c.method_name, c.rbs] }).to contain_exactly(
+        [:a, "def a: () -> nil"], [:b, "def b: () -> nil"]
+      )
+    end
+
     it "skips defs whose inferred return collapses to untyped via sig.skipped.untyped-return" do
       path = write_fixture("lib/untyped.rb", <<~RUBY)
         class Untyped

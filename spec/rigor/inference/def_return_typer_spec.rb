@@ -20,9 +20,9 @@ RSpec.describe Rigor::Inference::DefReturnTyper do
   end
 
   describe ".call" do
-    it "returns nil for an empty body" do
+    it "returns the nil type for an empty body (#3906)" do
       def_node = parse_def("def foo; end")
-      expect(described_class.call(def_node, scope_index)).to be_nil
+      expect(described_class.call(def_node, scope_index)).to eq(Rigor::Type::Combinator.constant_of(nil))
     end
 
     it "returns nil when no scope is found for the last expression" do

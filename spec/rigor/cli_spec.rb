@@ -2896,13 +2896,14 @@ RSpec.describe Rigor::CLI, :neutral_cwd do
       expect(out.lines[0]).to include("def f(x)").and include("#=> :even | :odd")
     end
 
-    it "omits the annotation on a `def` whose return type cannot be inferred (empty body)" do
+    # Issue #3906 — an empty body returns nil, so the def header annotates nil like a literal nil body does.
+    it "annotates an empty-body `def` header with nil" do
       path = write_fixture("a.rb", "def empty\nend\n")
 
       _status, out, _err = run_cli("annotate", "--no-color", path)
 
       expect(out.lines[0]).to include("def empty")
-      expect(out.lines[0]).not_to include("#=>")
+      expect(out.lines[0]).to include("#=> nil")
     end
 
     it "reads UTF-8 source even when `Encoding.default_external` is US-ASCII" do

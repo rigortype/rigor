@@ -74,7 +74,7 @@ Rigor. The vocabulary is different; the behaviour is the same.
 | `x instanceof Foo` | `x.is_a?(Foo)` |
 | `x === null` | `x.nil?` (and `x == nil`) |
 | `if (x !== null && x !== undefined)` | `if x` (Ruby has only `nil`, no `undefined`) |
-| Discriminated union `switch (x.kind)` | `case x; in {kind: :foo}` or `case x.kind; when :foo` |
+| Discriminated union `switch (x.kind)` | `case x; when :foo` (symbol union) or `case x; when String` (class union) — narrowing a union of hash shapes on a literal key (`case x; in {kind: :foo}`) is not yet supported ([#3596](https://github.com/rigortype/rigor/issues/3596)), and no missing-arm diagnostic is planned |
 | User-defined type guard `function isFoo(x): x is Foo` | `%a{rigor:v1:predicate-if-true x is Foo}` directive |
 | `as` cast | (no equivalent in code) — Rigor has `T.cast` via `rigor-sorbet`, or `param:` directives |
 | `x!` (non-null assertion) | (no equivalent in code) — `T.must` via `rigor-sorbet`, or `unless x.nil?` narrowing |
@@ -91,6 +91,34 @@ not have an in-source cast. The equivalents are:
 3. **Use the `rigor-sorbet` plugin.** Adopt `T.let` /
    `T.cast` / `T.must` if you want in-source assertions; see
    Chapter 10.
+
+Today, `case`/`when` narrows a union of literal symbols or a union of
+built-in classes (`rigor annotate` output):
+
+```ruby
+sym = rand < 0.5 ? :circle : :square        #=> :circle | :square
+case sym                                    #=> :circle | :square
+when :circle                                #=> :circle
+  a = sym                                   #=> :circle
+when :square                                #=> :square
+  b = sym                                   #=> :square
+end                                         #=> :circle | :square
+
+val = rand < 0.5 ? "hi" : 42                #=> "hi" | 42
+case val                                    #=> "hi" | 42
+when String                                 #=> singleton(String)
+  s = val                                   #=> "hi"
+when Integer                                #=> singleton(Integer)
+  n = val                                   #=> 42
+end                                         #=> "hi" | 42
+```
+
+Narrowing a union of hash shapes by a literal discriminant key via
+`case`/`in`, `case x[:kind]; when ...`, or `if x[:kind] == ...` is
+not supported today (bound pattern variables come out `Dynamic[top]`).
+Pattern-matching narrowing for `case`/`in` on a literal key is
+tracked in [#3596](https://github.com/rigortype/rigor/issues/3596).
+A missing-arm exhaustiveness diagnostic is not planned.
 
 ## Refinement carriers — the part that does not exist in TypeScript
 

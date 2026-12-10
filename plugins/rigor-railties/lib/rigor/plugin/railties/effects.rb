@@ -36,7 +36,7 @@ module Rigor
         TELEMETRY = %w[io telemetry].freeze
         CONFIG_READ = ["reads-global", "rails.config.read"].freeze
         CREDENTIALS = ["io.files.read", "reads-global", "rails.credentials.read"].freeze
-        STATIC_WRITE = ["writes-global", "writes-global"].freeze
+        STATIC_WRITE = %w[writes-global writes-global].freeze
 
         CACHE_READERS = %w[read read_multi exist? fetch fetch_multi].freeze
         CACHE_WRITERS = %w[write write_multi delete delete_matched delete_multi increment decrement

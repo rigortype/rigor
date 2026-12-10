@@ -177,7 +177,8 @@ RSpec.describe Rigor::Effects::SnapshotDiff do
 
     it "never tolerates an exhaustiveness transition, which carries no label to discharge" do
       diff = compare(snapshot(methods: { "A#m" => entry("A#m", effects: ["nondeterministic.time"]) }),
-                     snapshot(methods: { "A#m" => entry("A#m", effects: ["nondeterministic.time"], exhaustive: false) }),
+                     snapshot(methods: { "A#m" => entry("A#m", effects: ["nondeterministic.time"],
+                                                               exhaustive: false) }),
                      tolerated: ["nondeterministic"])
 
       expect(diff).to be_drift

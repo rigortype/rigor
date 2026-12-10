@@ -150,7 +150,9 @@ RSpec.describe Rigor::Effects::EnvelopeCheck do
   end
 
   describe "positioning" do
-    let(:graph) { table(entry("Repo#find", proven: ["io.network.http"]), entry("Repo.build", proven: ["io.network.http"])) }
+    let(:graph) do
+      table(entry("Repo#find", proven: ["io.network.http"]), entry("Repo.build", proven: ["io.network.http"]))
+    end
     let(:envelopes) { { "Repo#find" => envelope("Repo#find"), "Repo.build" => envelope("Repo.build") } }
 
     it "reads the instance and singleton discovery tables by key shape" do

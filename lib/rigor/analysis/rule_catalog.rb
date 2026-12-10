@@ -990,7 +990,8 @@ module Rigor
             "The relation is a module include rather than a subclass. An includer's own `def` sits " \
             "AHEAD of the module's in Ruby's ancestry rather than under it, so the substitutability " \
             "argument that licenses this check does not apply.",
-            "The override only mutates what its own frame allocated (no label), or the label is only suspected rather than " \
+            "The override only mutates what its own frame allocated (no label), or the label is only " \
+            "suspected rather than " \
             "proven: an unresolved or dynamic call taints exhaustiveness and contributes nothing to " \
             "the proven lane.",
             "The ancestor's envelope names a label the registry does not recognise: the whole tag " \

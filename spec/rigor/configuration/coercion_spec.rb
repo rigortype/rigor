@@ -272,7 +272,8 @@ RSpec.describe Rigor::Configuration::Coercion do
     end
 
     it "sorts and de-duplicates `tolerated` and `labels`, and rejects a malformed label" do
-      expect(described_class.coerce_effects_tolerated(%w[io.network.http io.file io.file])).to eq(%w[io.file io.network.http])
+      expect(described_class.coerce_effects_tolerated(%w[io.network.http io.file
+                                                         io.file])).to eq(%w[io.file io.network.http])
       expect(described_class.coerce_effects_labels(%w[b.x a.x])).to eq(%w[a.x b.x])
       expect(error_message { described_class.coerce_effects_tolerated(["BAD LABEL"]) })
         .to eq('effects.tolerated is not a well-formed effect label: "BAD LABEL"')

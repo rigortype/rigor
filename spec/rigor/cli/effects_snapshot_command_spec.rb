@@ -76,7 +76,8 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
 
       expect(status).to eq(0)
       expect(err).to include("wrote .rigor-effects.yml")
-      expect(snapshot_text).to include('"Tracer::Reporter#report":', 'effects: ["io.output.stdout", "nondeterministic.time"]')
+      expect(snapshot_text).to include('"Tracer::Reporter#report":',
+                                       'effects: ["io.output.stdout", "nondeterministic.time"]')
     end
 
     # `db/schema.rb`'s property: the file is a function of the code, so regenerating it twice is a no-op

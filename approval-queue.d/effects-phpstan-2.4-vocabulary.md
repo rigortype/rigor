@@ -3,14 +3,14 @@
 - **PR:** none
 - **Issue:** none
 - **Class:** open-choice
-- **Precedent:** [Steins ADR-0107](https://github.com/rigortype/steins/blob/master/docs/adr/0107-effect-labels-are-spelled-as-phpstan-spells-them.md)
+- **Precedent:** [ADR-103](../docs/adr/103-effect-labels.md)
 - **Decided:** 2026-12-10
 
 ## Background
 
 The owner ruled that Rigor 0.5.0's effect vocabulary follows PHPStan 2.4.x. That ruling is the
 core of ADR-103 WD21 and is not what this entry asks about. Steins made the same move the same
-day in its ADR-0107, and its old → new table carries over for every spelling the two share. Five
+day in its [ADR-0107](https://github.com/rigortype/steins/blob/master/docs/adr/0107-effect-labels-are-spelled-as-phpstan-spells-them.md), and its old → new table carries over for every spelling the two share. Five
 placements had no Steins row, or a Steins row that does not fit Ruby, and were decided here.
 
 ## Options and trade-offs

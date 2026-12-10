@@ -176,7 +176,7 @@ module Rigor
         replacement = @retired[node]
         hint = replacement.empty? ? "it names nothing now" : "write under #{replacement.join(' or ')} instead"
         raise OwnershipError,
-              "#{owner ? owner.inspect : "the project"} may not open #{label.inspect}: #{node.inspect} is a retired " \
+              "#{owner ? owner.inspect : 'the project'} may not open #{label.inspect}: #{node.inspect} is a retired " \
               "effect-label spelling (#{hint})"
       end
 

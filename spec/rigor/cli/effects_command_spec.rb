@@ -223,7 +223,8 @@ RSpec.describe Rigor::CLI::EffectsCommand do
       "declared" => [],
       "exhaustive" => true,
       "causes" => [],
-      "direct" => { "catalogue:Kernel#puts" => ["io.output.stdout"], "catalogue:Time.now" => ["nondeterministic.time"] },
+      "direct" => { "catalogue:Kernel#puts" => ["io.output.stdout"],
+                    "catalogue:Time.now" => ["nondeterministic.time"] },
       "attribution" => {}
     )
   end

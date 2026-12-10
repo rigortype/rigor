@@ -41,7 +41,6 @@ module Rigor
           exhaustive && declared.empty? && effects.empty?
         end
 
-
         def carries_label?(labels)
           labels.any? { |label| (effects + declared).any? { |own| own == label || own.start_with?("#{label}.") } }
         end

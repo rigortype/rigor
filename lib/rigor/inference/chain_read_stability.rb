@@ -26,8 +26,8 @@ module Rigor
     # - **the receiver**: one nominal class, with no `refine` block defining the name anywhere in the project;
     # - **a core reader**: the receiver's class has a row for the selector in the object-effects table that says the
     #   call only reads its receiver (ADR-135), the effect catalogue answers the call with no label and no receiver
-    #   mutation (ADR-103: `Array#sample` is `nondeterministic.random`, `IO#gets` is `io`), and the project defines the name
-    #   neither on the class nor on a subclass of it, nor `each` where the row is `Enumerable`'s;
+    #   mutation (ADR-103: `Array#sample` is `nondeterministic.random`, `IO#gets` is `io`), and the project defines
+    #   the name neither on the class nor on a subclass of it, nor `each` where the row is `Enumerable`'s;
     # - **a declared reader**: every overload of the receiver's RBS method carries `%a{pure}` (ADR-103), whose
     #   overrides the Liskov check holds to the same bound;
     # - **a project reader**: the one definition every instance of the class runs ({SelfCallIvarWrites.sole_def})

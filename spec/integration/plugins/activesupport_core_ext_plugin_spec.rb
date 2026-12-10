@@ -702,7 +702,7 @@ RSpec.describe "plugins/rigor-activesupport-core-ext" do
 
       expect(rows.to_h { |a| [a.receiver, a.labels.sort] }).to eq(
         "Time" => ["reads-global"], "Date" => ["reads-global"], "DateTime" => ["reads-global"],
-        "String" => ["reads-global", "nondeterministic.time"]
+        "String" => ["nondeterministic.time", "reads-global"]
       )
     end
 

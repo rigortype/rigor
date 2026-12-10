@@ -26,7 +26,7 @@ jobs:
   # Named for the workflow: a ruleset requires a check by its context name, and
   # a bare `verify` would also be satisfied by any later job of that name.
   verify-lockfile:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     env:
       GH_TOKEN: ${{ github.token }}
     steps:

@@ -87,7 +87,7 @@ jobs:
   # a skipped suite that should have run is worse than a redundant run).
   changes:
     name: Detect code changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     # attestations: read lets a merge_group run, or a push to master, find
     # the attestation of the tree it is about to test (the reuse blocks below).
     permissions:
@@ -318,7 +318,7 @@ jobs:
     name: Resolve the shards' timing cache
     needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     outputs:
       key: ${{ steps.lookup.outputs.cache-matched-key }}
     steps:
@@ -1089,7 +1089,7 @@ jobs:
   self-check-diff:
     name: Self-check diff (warm == cold)
     needs: [changes, self-check]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     # Skip on a no-code PR (self-check was skipped, so there are no
     # artifacts to diff). Otherwise run whenever self-check was not
     # outright cancelled, so a discrepancy still surfaces when one variant
@@ -1389,7 +1389,7 @@ jobs:
   required:
     name: CI required
     needs: [changes, timing-cache, test, shard-coverage, excluded-specs, rbs-compat, lint, docs-check, self-check, self-check-diff, self-check-bleeding-edge, acceptance-gates, acceptance-memo-audit, acceptance-ratchets, arity-differential, nix-package]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     if: always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     steps:
       - name: All checks passed
@@ -1468,7 +1468,7 @@ jobs:
     # attestation and a push never takes a pull_request one. Only GitHub's
     # merge queue starts a merge_group run, on its own gh-readonly-queue ref.
     if: always() && needs.required.result == 'success' && needs.changes.outputs.tree != '' && ((github.event_name == 'pull_request' && github.base_ref == 'master' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/master'))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     permissions:
       contents: read
       id-token: write

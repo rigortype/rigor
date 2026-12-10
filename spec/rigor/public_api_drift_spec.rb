@@ -53,6 +53,7 @@ module PublicApiDriftSnapshots # rubocop:disable Metrics/ModuleLength
     bot_guard_classes()
     bot_guard_classes_for(req:kind,req:name)
     bound_constant_names(req:name)
+    class_body_method_names()
     class_cvars()
     class_cvars_for(req:class_name)
     class_ivars()

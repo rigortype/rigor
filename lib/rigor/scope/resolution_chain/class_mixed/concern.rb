@@ -33,12 +33,10 @@ module Rigor
         CONCERN = "ActiveSupport::Concern"
         CONCERN_GUARD_MEMO = :"<concern-patched>"
         MACRO_NAMES_MEMO = :"<macro-names>"
-        # The classes whose instance methods every class object answers.
-        CLASS_OBJECT_ANCESTORS = %w[Class Module Object Kernel BasicObject].to_set.freeze
         CONCERN_KEY = [DiscoveryIndex::ENVELOPE_HOOK_EXTEND_KIND, "ClassMethods", :const_get].freeze
         private_constant :CONCERN_DSL_CALLS, :CONCERN_PATCH_NAMES, :INERT_CALL, :PATCH_DEFINERS, :PATCH_EVALS,
                          :PATCH_SENDS, :CONCERN, :CONCERN_GUARD_MEMO, :MACRO_NAMES_MEMO,
-                         :CLASS_OBJECT_ANCESTORS, :CONCERN_KEY
+                         :CONCERN_KEY
 
         module_function
 
@@ -48,24 +46,22 @@ module Rigor
           return false unless bucket&.key?(CONCERN_KEY)
 
           memo = ResolutionChain.class_mixed_every_memo(scope, flavor)
-          memo.fetch(CONCERN_GUARD_MEMO) { memo[CONCERN_GUARD_MEMO] = concern_patched?(scope, flavor) } == false
+          memo[CONCERN_GUARD_MEMO] = concern_patched?(scope) unless memo.key?(CONCERN_GUARD_MEMO)
+          memo[CONCERN_GUARD_MEMO] == false
         end
 
         # Whether the project may have changed what the concern DSL does: it defines one of {CONCERN_PATCH_NAMES} on
-        # `ActiveSupport::Concern` itself, which may then do anything, or mixes a module into it that defines one
-        # whose body calls a definer ({.definer_body?}), or defines one without a `def` the walk can read. A patch
-        # that keeps the DSL's own work (GitLab's `Gitlab::Patch::Prependable`: `super`, a `bind_call`, a
-        # `singleton_class.prepend` and a `class_eval` of the kept block) leaves the narrowed read.
-        def concern_patched?(scope, flavor)
+        # `ActiveSupport::Concern` itself, which may then do anything, or includes or prepends a module into it that
+        # defines one whose body calls a definer ({.definer_body?}), or defines one without a `def` the walk can read.
+        # A patch that keeps the DSL's own work (GitLab's `Gitlab::Patch::Prependable`: `super`, a `bind_call`, a
+        # `singleton_class.prepend` and a `class_eval` of the kept block) leaves the narrowed read. An `extend` of
+        # `ActiveSupport::Concern` reaches only its own singleton, whose `self.extended` stands ahead of it, and no
+        # DSL method a concern calls.
+        def concern_patched?(scope)
           return true if CONCERN_PATCH_NAMES.any? { |name| redefines?(scope, CONCERN, name) }
 
-          resolver = ResolutionChain.resolver_for(scope, flavor)
-          discovery = scope.discovery
-          raws = [discovery.discovered_includes, discovery.discovered_prepends, discovery.discovered_extends]
-                 .flat_map { |table| table[CONCERN] || [] }
-          raws.uniq.any? do |raw|
-            owner = resolver.resolve_one(CONCERN, raw)
-            !owner.nil? && CONCERN_PATCH_NAMES.any? { |name| patch_defines?(scope, owner, name) }
+          ResolutionChain.direct_ancestors(scope, CONCERN, true).any? do |owner|
+            CONCERN_PATCH_NAMES.any? { |name| patch_defines?(scope, owner, name) }
           end
         end
 
@@ -122,42 +118,19 @@ module Rigor
         end
 
         # Whether the call `name` is read as putting no name on the includer: it matches {INERT_CALL} and the project
-        # defines no method of that name a class body can call ({.macro_names}). {Scope#project_method_name?} files the
-        # name's `defines:` edge first, so a file that starts defining it re-checks the reader.
+        # defines no method of that name a class body can call ({Scope#class_body_method_names}, so an unrelated
+        # class's instance method `after` does not count). {Scope#project_method_name?} files the name's `defines:`
+        # edge first, so a file that starts defining it re-checks the reader.
         def inert_call?(scope, flavor, name)
           return false unless INERT_CALL.match?(name.to_s)
           return true unless scope.project_method_name?(name)
 
           memo = ResolutionChain.class_mixed_every_memo(scope, flavor)
-          !memo.fetch(MACRO_NAMES_MEMO) { memo[MACRO_NAMES_MEMO] = macro_names(scope) }.include?(name.to_sym)
-        end
-
-        # The names the project defines where a class body's receiverless call may reach them: a singleton method of
-        # any owner, an instance method of a module (which an `extend` puts on a class object) or of a class every
-        # class object descends from ({CLASS_OBJECT_ANCESTORS}), and any method of a `refine` block. An instance
-        # method of any other class is not called by a class body (`Packages::BuildInfosFinder#after`).
-        def macro_names(scope)
-          names = Set.new
-          singleton = DiscoveryIndex::METHOD_KIND_BOTH
-          scope.discovered_methods.each do |owner, methods|
-            reach = macro_owner?(scope, owner)
-            methods.each { |name, kind| names << name.to_sym if reach || kind == :singleton || kind == singleton }
-          end
-          scope.discovered_def_nodes.each do |owner, methods|
-            methods.each_key { |name| names << name.to_sym } if macro_owner?(scope, owner)
-          end
-          [scope.discovered_singleton_def_nodes, scope.discovered_refinements].each do |table|
-            table.each_value { |methods| methods.each_key { |name| names << name.to_sym } }
-          end
-          names.freeze
-        end
-
-        def macro_owner?(scope, owner)
-          CLASS_OBJECT_ANCESTORS.include?(owner) || declared_module?(scope, owner)
+          !memo.fetch(MACRO_NAMES_MEMO) { memo[MACRO_NAMES_MEMO] = scope.class_body_method_names }.include?(name.to_sym)
         end
 
         private_class_method :concern?, :concern_patched?, :redefines?, :patch_defines?, :definer_body?, :definer_call?,
-                             :every_kind?, :inert_call?, :macro_names, :macro_owner?
+                             :every_kind?, :inert_call?
       end
     end
   end

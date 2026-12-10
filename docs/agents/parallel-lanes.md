@@ -98,6 +98,16 @@ number. The script's header has the design and its limits, including why claims 
 - **An unattended harness has no session id.** takt worktrees share this `.git`, but a lane on
   another provider has no `CLAUDE_CODE_SESSION_ID`; it must pass `RIGOR_CLAIM_SESSION` with an id a
   human can trace back to a run, or not claim at all. A claim nobody can look up is worse than none.
+- **A Muse Code lane is one process per worktree.** `bin/muse-lane <branch> <brief-file>` takes the
+  claims (`--issue`, `--pr`) under a `muse-<slug>-<epoch>` id, creates the worktree with
+  `bin/rigor-worktree`, and opens a Rex tab running `muse` there with the lane preamble and the brief.
+  Muse Code's own subagents share the parent's checkout unless they ask for a managed worktree, and a
+  session cannot use a working directory outside the workspace it started in, so a worktree is never
+  handed to a subagent. Two things the script leaves to the user: the workspace-trust prompt of each
+  new worktree path, and the sandbox. A sandboxed Muse Code shell cannot reach the Nix daemon socket
+  (`nix develop` fails) or the network (an SSH push or `git ls-remote` fails on DNS), so a lane there
+  needs approved unsandboxed runs or a deliberately loosened sandbox. Measured 2026-12-10 against Muse
+  Code 1.4.28.
 - **Re-read the head before briefing a reviewer**, claim or no claim. A claim stops a second session
   from starting; it does not freeze a branch the holder is still rebasing.
 

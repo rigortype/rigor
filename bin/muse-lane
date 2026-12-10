@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# Start one Rigor lane as a Muse Code session in its own Rex tab and its own worktree.
+#
+# Muse Code can spawn subagents, but a subagent shares its parent's checkout unless it asks for a
+# managed worktree, and a Muse Code session cannot use a working directory outside the workspace it
+# started in ("workdir escapes workspace", measured 2026-12-10 against 1.4.28). So the unit of
+# parallelism here is the process: one `muse` per worktree, started with that worktree as its
+# workspace. A session in a worktree reaches the shared `.git`: `bin/rigor-claim check` and a
+# `git update-ref` into refs/rigor/* both succeeded from inside one.
+#
+# What this does, in order, and stops at the first failure:
+#
+#   1. take the claim for each --issue / --pr number under one session id (bin/rigor-claim), so a
+#      sibling session finds the number HELD before it spends anything on it. The id is
+#      `muse-<slug>-<epoch>`, the kind of id an unattended harness has to pass by hand;
+#   2. create the worktree with its copy-on-write gem bundle (bin/rigor-worktree, through the Flake),
+#      or reuse one that already exists for this branch;
+#   3. open a Rex tab running `muse` there, with the lane preamble and the brief file as its first
+#      prompt and RIGOR_CLAIM_SESSION in its environment.
+#
+# It does not answer Muse Code's "Do you trust this workspace?" prompt: trusting a workspace loads that
+# workspace's skills, rules and hooks before the model runs, which is the user's decision, once per new
+# worktree path. The script reports the prompt when it sees it; the user picks "Trust and continue" in
+# the tab.
+#
+# A Muse Code sandbox that blocks the network (the default is proxy-only) cannot run an SSH push or
+# `git ls-remote`; pass `-- --sandbox-network <mode>` to loosen that for one lane, knowingly.
+#
+# Usage:
+#   bin/muse-lane [options] <branch> <brief-file> [-- <muse args>...]
+#
+#   --issue <n>         claim issue <n> (repeatable)
+#   --pr <n>            claim PR <n> and the issues it closes (repeatable)
+#   --start-point <ref> where a new branch starts (default origin/master)
+#   --model <id>        Muse Code model id (default $RIGOR_MUSE_MODEL, else muse-ember-1.1)
+#   --effort <level>    pass --reasoning-effort <level> (default: Muse Code's own)
+#   --dry-run           print the plan and the first prompt; claim, create and start nothing
+#
+# Environment: REX_BIN overrides the rex binary (default: `rex` on PATH, else the one inside
+# /Applications/Rex.app). RIGOR_WT_ROOT is bin/rigor-worktree's own variable.
+#
+# Exit codes: 0 started (or planned, with --dry-run), 10 a number is held by another session,
+# 2 usage or environment error.
+
+set -euo pipefail
+
+prog=${0##*/}
+die() {
+  printf '%s: %s\n' "$prog" "$*" >&2
+  exit 2
+}
+
+usage() {
+  sed -n '/^# Usage:/,/^# Environment:/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2
+  exit 2
+}
+
+issues=()
+prs=()
+start_point=origin/master
+model=${RIGOR_MUSE_MODEL:-muse-ember-1.1}
+effort=''
+dry_run=0
+positional=()
+muse_args=()
+
+while (($#)); do
+  case $1 in
+    --issue) (($# >= 2)) || usage; issues+=("$2"); shift 2 ;;
+    --pr) (($# >= 2)) || usage; prs+=("$2"); shift 2 ;;
+    --start-point) (($# >= 2)) || usage; start_point=$2; shift 2 ;;
+    --model) (($# >= 2)) || usage; model=$2; shift 2 ;;
+    --effort) (($# >= 2)) || usage; effort=$2; shift 2 ;;
+    --dry-run) dry_run=1; shift ;;
+    -h | --help) usage ;;
+    --)
+      shift
+      muse_args=("$@")
+      break
+      ;;
+    -*) die "unknown option: $1" ;;
+    *) positional+=("$1"); shift ;;
+  esac
+done
+
+((${#positional[@]} == 2)) || usage
+branch=${positional[0]}
+brief=${positional[1]}
+
+[[ -f $brief && -r $brief ]] || die "brief file not readable: $brief"
+[[ -s $brief ]] || die "brief file is empty: $brief"
+[[ $branch =~ ^[A-Za-z0-9._/-]+$ && $branch != -* ]] || die "unusable branch name: $branch"
+for n in ${issues[@]+"${issues[@]}"} ${prs[@]+"${prs[@]}"}; do
+  [[ $n =~ ^[1-9][0-9]{0,9}$ ]] || die "not a ticket number: $n"
+done
+
+# The repository this runs in; worktrees of one clone share the common dir.
+common_dir=$(git rev-parse --git-common-dir 2>/dev/null) || die "not a git repository: $PWD"
+main_root=$(cd "$common_dir/.." && pwd -P)
+slug=${branch#codex/}
+slug=${slug//\//-}
+wt_root=${RIGOR_WT_ROOT:-$(cd "$main_root/.." && pwd -P)/rigor-wt}
+# git lists worktrees by their real path, so compare and launch with the real path.
+[[ -d $wt_root ]] && wt_root=$(cd "$wt_root" && pwd -P)
+worktree=$wt_root/$slug
+
+session_id="muse-${slug}-$(date +%s)"
+
+rex_bin=${REX_BIN:-}
+if [[ -z $rex_bin ]]; then
+  if command -v rex >/dev/null 2>&1; then
+    rex_bin=$(command -v rex)
+  elif [[ -x '/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex' ]]; then
+    rex_bin='/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex'
+  fi
+fi
+[[ -n $rex_bin && -x $rex_bin ]] || die 'rex not found: put it on PATH or set REX_BIN'
+command -v muse >/dev/null 2>&1 || die 'muse not found on PATH'
+
+# The lane floor lives in the repository docs; this names where, instead of copying rules that would
+# drift from AGENTS.md and parallel-lanes.md.
+prompt=$(
+  cat <<EOF
+You are a Rigor lane. Your workspace is this git worktree (branch ${branch}); work only here. Read AGENTS.md and docs/agents/parallel-lanes.md (the floor a lane brief carries, step 5) before you act.
+
+Rules that bind you: run every development command as \`nix develop --command <cmd>\` with stdin from /dev/null; do not run make verify, make check or the whole suite (use make verify-quick between edits and make verify-changed before pushing); never edit references/; push only with bin/lane-push and open a Draft PR; never merge. The ticket numbers below were claimed for session ${session_id}; do not take, drop or steal any other number. If a network command fails with a DNS or sandbox error, report it and stop instead of working around it.
+
+Claimed: ${issues[*]+issues ${issues[*]}} ${prs[*]+PRs ${prs[*]}}
+
+Your task:
+
+$(cat "$brief")
+EOF
+)
+
+launch=(muse --model "$model")
+[[ -z $effort ]] || launch+=(--reasoning-effort "$effort")
+launch+=(${muse_args[@]+"${muse_args[@]}"} "$prompt")
+
+if ((dry_run)); then
+  printf 'session id : %s\n' "$session_id"
+  printf 'worktree   : %s\n' "$worktree"
+  printf 'start from : %s\n' "$start_point"
+  printf 'claims     : issues [%s] prs [%s]\n' "${issues[*]-}" "${prs[*]-}"
+  printf 'rex        : %s\n' "$rex_bin"
+  printf 'launch     : muse --model %s%s%s (+ prompt of %d bytes)\n' "$model" \
+    "${effort:+ --reasoning-effort $effort}" "${muse_args[*]+ ${muse_args[*]}}" "${#prompt}"
+  printf -- '--- prompt ---\n%s\n' "$prompt"
+  exit 0
+fi
+
+claimed=0
+cleanup() {
+  local status=$?
+  if ((status != 0 && claimed)); then
+    RIGOR_CLAIM_SESSION=$session_id "$main_root/bin/rigor-claim" drop --mine >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+
+claim() {
+  local status=0
+  RIGOR_CLAIM_SESSION=$session_id "$main_root/bin/rigor-claim" take "$@" \
+    --note "muse-lane ${branch}" || status=$?
+  claimed=1
+  ((status == 0)) || exit "$status"
+}
+
+for n in ${issues[@]+"${issues[@]}"}; do claim "$n"; done
+for n in ${prs[@]+"${prs[@]}"}; do claim --pr "$n"; done
+
+if grep -Fxq "worktree $worktree" <<<"$(git worktree list --porcelain)"; then
+  printf '%s: reusing worktree %s\n' "$prog" "$worktree" >&2
+else
+  nix develop --command "$main_root/bin/rigor-worktree" "$branch" "$start_point" </dev/null >&2 ||
+    die "bin/rigor-worktree failed for $branch"
+fi
+[[ -d $worktree ]] || die "worktree not found after creation: $worktree"
+
+started=$(
+  "$rex_bin" window new "$slug" -c "$worktree" --focus=false --json \
+    --env "RIGOR_CLAIM_SESSION=$session_id" -- "${launch[@]}"
+) || die 'rex could not open the tab'
+# `rex --json` prints indented JSON: the window id on its own line, then the block ids as a list. Plain
+# text parsing keeps jq out of this script's requirements.
+window_id=$(grep -o '"window:[^"]*"' <<<"$started" | head -n 1 | tr -d '"') || true
+block_id=$(grep -o '"block:[^"]*"' <<<"$started" | head -n 1 | tr -d '"') || true
+[[ -n $window_id && -n $block_id ]] || die "could not read the window and block ids from: $started"
+
+# Give the TUI a moment, then say so if it is waiting on the workspace-trust question.
+sleep "${RIGOR_MUSE_SETTLE:-5}"
+screen=$("$rex_bin" capture -b "$block_id" --trim 2>/dev/null || true)
+if grep -q 'Do you trust this workspace' <<<"$screen"; then
+  printf '%s: %s waits for "Trust and continue" in its tab; answer it there.\n' "$prog" "$slug" >&2
+fi
+
+printf 'session %s\nworktree %s\nwindow  %s\nblock   %s\n' "$session_id" "$worktree" "$window_id" "$block_id"
+printf 'read it : %s capture -b %s --trim\n' "$rex_bin" "$block_id"
+printf 'release : RIGOR_CLAIM_SESSION=%s bin/rigor-claim drop --mine\n' "$session_id"

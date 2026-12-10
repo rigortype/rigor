@@ -1,0 +1,101 @@
+# frozen_string_literal: true
+
+# Gates `bin/muse-lane`, which starts one Rigor lane as a Muse Code session in its own worktree and Rex tab.
+#
+# Each example runs the shipped script in a scratch clone with a stand-in `rex` and `muse` on the path. The
+# stand-in `rex` logs its arguments and prints the JSON a real `rex window new --json` prints; nothing
+# touches a real Rex server or Muse Code. A worktree for the branch is made with plain git first, so the
+# script reuses it instead of calling `nix develop --command bin/rigor-worktree`.
+
+require "spec_helper"
+require "fileutils"
+require "open3"
+require "tmpdir"
+
+RSpec.describe "bin/muse-lane" do
+  let(:script) { File.expand_path("../../bin/muse-lane", __dir__) }
+  let(:root) { Dir.mktmpdir("muse-lane") }
+  let(:work) { File.join(root, "work") }
+  let(:stubs) { File.join(root, "stubs") }
+  let(:rex_log) { File.join(root, "rex.log") }
+  let(:brief) { File.join(root, "brief.md") }
+
+  after { FileUtils.rm_rf(root) }
+
+  def git(dir, *args)
+    out, status = Bundler.with_unbundled_env { Open3.capture2e("git", *args, chdir: dir) }
+    raise "git #{args.join(' ')} failed in #{dir}:\n#{out}" unless status.success?
+
+    out.strip
+  end
+
+  def stand_in(name, body)
+    path = File.join(stubs, name)
+    File.write(path, "#!/usr/bin/env bash\n#{body}")
+    FileUtils.chmod(0o755, path)
+  end
+
+  def set_up
+    FileUtils.mkdir_p([work, stubs])
+    git(work, "init", "--quiet", "-b", "master")
+    git(work, "config", "user.name", "Muse Lane Spec")
+    git(work, "config", "user.email", "muse-lane@example.invalid")
+    File.write(File.join(work, "f"), "x")
+    git(work, "add", "f")
+    git(work, "commit", "--quiet", "-m", "Seed")
+    File.write(brief, "Do the thing.\n")
+    stand_in("muse", "exit 0\n")
+    stand_in("rex", <<~SH)
+      printf '%s\\n' "$*" >> #{rex_log}
+      case $1 in
+        window) printf '{\\n  "window_id": "window:w1",\\n  "block_ids": [\\n    "block:b1"\\n  ]\\n}\\n' ;;
+        capture) printf 'Do you trust this workspace?\\n' ;;
+      esac
+    SH
+  end
+
+  def add_worktree(slug)
+    wt_root = File.join(root, "wt")
+    FileUtils.mkdir_p(wt_root)
+    git(work, "worktree", "add", "--quiet", "-b", slug, File.join(wt_root, slug))
+    File.join(wt_root, slug)
+  end
+
+  def run_script(*)
+    env = { "PATH" => "#{stubs}:#{ENV.fetch('PATH')}", "REX_BIN" => File.join(stubs, "rex"),
+            "RIGOR_WT_ROOT" => File.join(root, "wt"), "RIGOR_MUSE_SETTLE" => "0" }
+    Bundler.with_unbundled_env { Open3.capture3(env, script, *, chdir: work, stdin_data: "") }
+  end
+
+  before { set_up }
+
+  it "plans without claiming, creating or starting anything under --dry-run" do
+    out, _err, status = run_script("--dry-run", "--issue", "7", "--pr", "9", "feature/x", brief)
+
+    expect(status.exitstatus).to eq(0)
+    expect(out).to include("worktree   : ", "/wt/feature-x", "Do the thing.", "issues 7 PRs 9")
+    expect(File.exist?(rex_log)).to be(false)
+    expect(File.exist?(File.join(root, "wt", "feature-x"))).to be(false)
+  end
+
+  it "opens a tab in the worktree with the session id in its environment and reports the trust prompt" do
+    worktree = File.realpath(add_worktree("feature-x"))
+    out, err, status = run_script("--model", "muse-test", "--effort", "low", "feature-x", brief,
+                                  "--", "--sandbox-network", "restricted")
+
+    expect(status.exitstatus).to eq(0)
+    line = File.readlines(rex_log).grep(/\Awindow new/).first
+    expect(line).to include("window new feature-x -c #{worktree}", "--env RIGOR_CLAIM_SESSION=muse-feature-x-",
+                            "muse --model muse-test --reasoning-effort low --sandbox-network restricted")
+    expect(out).to include("window  window:w1", "block   block:b1")
+    expect(err).to include("waits for \"Trust and continue\"")
+  end
+
+  it "refuses what it cannot run" do
+    [[], ["-bad", brief], ["feature", File.join(root, "missing.md")], ["--issue", "007", "feature", brief],
+     ["--bogus", "feature", brief]].each do |args|
+      _out, _err, status = run_script(*args)
+      expect(status.exitstatus).to eq(2), "expected exit 2 for #{args.inspect}"
+    end
+  end
+end

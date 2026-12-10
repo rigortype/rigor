@@ -235,8 +235,8 @@ rigor effects --pure
 436 methods on Redmine, and they are your `%a{pure}` candidates — the on-ramp to
 the last section of this chapter.
 
-You do not have to write them all out by hand. With the `effects:` block in
-place, `rigor sig-gen` annotates the methods in this set whose signature it is
+You do not have to write them all out by hand. With an `effects:` block explicitly
+written in `.rigor.yml`, `rigor sig-gen` annotates the methods in this set whose signature it is
 proposing anyway: `%a{pure}` above every method that is exhaustive, undischarged,
 free of surviving `≤` labels, not already carrying a bound you wrote, and calling
 nothing the analyzer had no description for; and, under `--effect-envelopes`, the labelled spelling for the methods that

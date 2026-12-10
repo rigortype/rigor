@@ -67,7 +67,7 @@ fires on, its evidence tier — is in
 [manual — Diagnostics](../manual/04-diagnostics.md#catalogue).
 What follows is what the five core families are *about* (alongside
 `global.*`, `suppression.*`, `static.*`, `effect.*`, `rbs.*`,
-and `plugin.*`).
+`rbs_extended.*`, `pre-eval.*`, and `plugin.*`).
 
 **`call.*` — the call site's shape is wrong.** An undefined
 method, an arity no signature accepts, an argument whose type

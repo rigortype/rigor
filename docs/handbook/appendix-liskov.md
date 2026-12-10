@@ -371,7 +371,7 @@ constraint as a subtyping check (the rule that forbids a mutable
 `Point` from subtyping an immutable `Point`). Ruby has no surface
 for declaring such invariants, and inferring them is well outside
 the AST-walking, no-false-positives envelope. The history-constraint
-*spirit* is honoured operationally (fact stability, `frozen?`); the
+*spirit* is honoured operationally (fact stability); the
 *subtyping check* is not implemented.
 
 ## Behavioral vs nominal subtyping in Ruby

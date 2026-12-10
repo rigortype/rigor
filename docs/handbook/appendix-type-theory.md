@@ -477,7 +477,7 @@ join discards.
 
 The temptation to surface row variables for users who want them
 is real, and the question is open at the ADR level. The reasons
-it has not landed at the user surface in v0.1.x:
+it has not landed at the user surface:
 
 - **Inference cost.** Garrigue-kinded inference is decidable but
   more expensive than Rigor's local walker; the analyser's
@@ -642,7 +642,8 @@ language behaviour:
 
 - Occurrence-typing narrowing through `case/in` is implemented
   and load-bearing for downstream precision.
-- Exhaustiveness checking is **NOT** implemented in v0.1.x.
+- Full exhaustiveness checking is **NOT** implemented today (though
+  `flow.unreachable-clause` flags dead clauses).
 
 The choice is consistent with Rigor's no-false-positives stance.
 A `pattern.non-exhaustive` diagnostic would fire on:

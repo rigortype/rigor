@@ -4,12 +4,12 @@ module Rigor
   module Plugin
     # Which plugin ids the engine itself ships (ADR-103 WD6).
     #
-    # WD6's trust ladder grants two things to a **first-party bundled** plugin and to nothing else: it may
-    # open the effect-label root of the framework it models rather than one named after itself
-    # (`rails.*`, not `activerecord.*`), and its `effect_attributions:` may carry `discharge: true`. Both
-    # rest on the same fact — a bundled plugin's framework knowledge is versioned with the engine, reviewed
-    # in this repository, and gated by `make check-plugins`, which is exactly the standing a gem's shipped
-    # RBS has.
+    # WD6's trust ladder (extended by #465) grants three things to a **first-party bundled** plugin and to
+    # nothing else: it may open the effect-label root of the framework it models rather than one named after
+    # itself (`rails.*`, not `activerecord.*`), its `effect_attributions:` may carry `discharge: true`, and
+    # its `effect_ancestry:` claims are honoured. All three rest on the same fact — a bundled plugin's
+    # framework knowledge is versioned with the engine, reviewed in this repository, and gated by
+    # `make check-plugins`, which is exactly the standing a gem's shipped RBS has.
     #
     # The answer is **derived, never listed**: a plugin is first-party when the engine bundles the gem that
     # would register it, which is the same question {Loader.bundled_plugin_path} already answers when it

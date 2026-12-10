@@ -30,8 +30,9 @@ gate skip a refused agent could reach for.
 ## Decision
 
 The second. It enforces the cap wherever the record exists without stopping landings that have no
-review loop of their own. As in #3273, the recorded ruling went further than the decision and is
-corrected on #3912 rather than implemented as written.
+review loop of their own. The precedent fits loosely: #3273's correction also narrowed a recorded
+ruling to what the decision asked, but toward more maintainer control, while this one checks less
+than the ruling as written. That is why it waits here for ratification.
 
 ## To undo
 

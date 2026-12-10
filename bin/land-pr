@@ -113,13 +113,14 @@ pr_fields() {
     --jq ".data.repository.pullRequest | [$2] | @tsv"
 }
 
-# A review report is a comment with a `Review report <k>` line among its first three,
+# A review report is a comment with a `Review report <k>` line among its first six,
 # optionally behind Markdown heading or bold marks: an agent's comment opens with its
-# AI-disclosure line and a blank line. The count is the larger of the number of such
+# AI-disclosure line and a blank line, and older comments put a sentence first. <k> has
+# one or two digits, so a line such as `Review report 2026 notes` is not one. The count is the larger of the number of such
 # comments and the highest <k>, since an early report may never have been posted. The
 # escalated review's line reads `Review report <k> (escalated…`. Only the last 100
 # comments are read, so a PR with more can undercount.
-report_heads='[.comments.nodes[].body | [split("\n")[0:3][] | select(test("^[#* ]*Review report [0-9]+([^0-9]|$)"))][0] | select(. != null)]'
+report_heads='[.comments.nodes[].body | [split("\n")[0:6][] | select(test("^[#* ]*Review report [0-9]{1,2}([^0-9]|$)"))][0] | select(. != null)]'
 info="$(pr_fields 'id isDraft state isMergeQueueEnabled isInMergeQueue baseRefName headRefOid headRefName comments(last:100){nodes{body}}' \
   '.id, .isDraft, .state, .isMergeQueueEnabled, .isInMergeQueue, .baseRefName, .headRefOid, .headRefName, ('"$report_heads"' | [length, (map(capture("Review report (?<k>[0-9]+)").k | tonumber) | max // 0)] | max), ('"$report_heads"' | map(select(test("^[#* ]*Review report [0-9]+ *\\(escalated"; "i"))) | length)')" ||
   die "cannot read PR #$number"

@@ -40,8 +40,9 @@ module Rigor
     #
     # ## Cost when effects are off
     #
-    # The manifest's effect fields are frozen arrays; nothing reads them unless the project has an
-    # `effects:` block ({Rigor::Plugin::Registry#effect_contributions} is lazy). The reader typing costs one
+    # The manifest's effect fields are frozen arrays; nothing reads them on a run with collection off
+    # (`effects: false` — effects are on by default since v0.5.0; {Rigor::Plugin::Registry#effect_contributions}
+    # is lazy). The reader typing costs one
     # `ContributionIndex` name-gate probe per dispatch of a method actually named `logger` / `cache` /
     # `configuration` / `application` (ADR-52 WD1 compiles the `methods:` gate into the registry), and the
     # block declines on the first check for anything whose receiver is not the `Rails` constant. The reader

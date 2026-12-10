@@ -10,8 +10,9 @@ require_relative "../effects/object_effects"
 
 module Rigor
   module Inference
-    # Returns the inferred return type of a `Prism::DefNode`, or nil when no type can be derived (empty body,
-    # scope-lookup miss, or any failure during inference — caller surfaces "no annotation" on a nil).
+    # Returns the inferred return type of a `Prism::DefNode`, or nil when no type can be derived
+    # (scope-lookup miss, or any failure during inference — caller surfaces "no annotation" on a nil).
+    # An empty body is not one of those: it returns `nil`, as an empty rescue arm does (#3906).
     #
     # The inferred type is the union of:
     #
@@ -34,10 +35,11 @@ module Rigor
 
       def call(def_node, scope_index, keep_lookup_nil: false)
         body = def_node.body
-        return nil if body.nil?
+        # Prism spells an empty body as no body at all (`def foo; end`): it returns nil (#3906).
+        return Type::Combinator.constant_of(nil) if body.nil?
 
         last = primary_value_expression(body)
-        return nil if last.nil?
+        return empty_primary_type(body, def_node, scope_index, keep_lookup_nil) if last.nil?
 
         inner_scope = scope_index[last] || scope_index[body] || scope_index[def_node]
         return nil if inner_scope.nil?
@@ -54,6 +56,21 @@ module Rigor
                                     lookup_context: lookup_context)
       rescue StandardError
         nil
+      end
+
+      # The return type of a body whose primary path holds no expression (#3906): an empty primary path
+      # returns `nil`, as an empty rescue arm does (#2410), unioned with rescue-arm types and explicit
+      # returns exactly as for a typed last expression. Nil when a rescue arm cannot be typed or the
+      # scope its arms need is missing.
+      def empty_primary_type(body, def_node, scope_index, keep_lookup_nil)
+        inner_scope = scope_index[body] || scope_index[def_node]
+
+        lookup_context = keep_lookup_nil ? LookupContext.new(scope_index, truthy_guards(body)) : nil
+        arm_types = rescue_arm_types(body, inner_scope, scope_index, lookup_context)
+        return nil if arm_types.nil?
+
+        union_with_explicit_returns(body, Type::Combinator.union(Type::Combinator.constant_of(nil), *arm_types),
+                                    scope_index, lookup_context: lookup_context)
       end
 
       # Issue #2410 — the value a def body ends on when no exception escapes its primary path. A def-level

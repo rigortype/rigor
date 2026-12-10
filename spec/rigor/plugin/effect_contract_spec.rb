@@ -39,6 +39,17 @@ RSpec.describe "the plugin effect contract" do
       expect(manifest(id: "acme-widgets", effect_root: "rails").effect_owner).to eq("acme-widgets")
     end
 
+    # ADR-103 WD21 (#3897) — a root is one label segment, hyphenated, never underscored.
+    it "lets a bundled plugin open a hyphenated root" do
+      expect(manifest(id: "activerecord", effect_root: "rails-core").effect_owner).to eq("rails-core")
+    end
+
+    it "rejects an underscored root at construction" do
+      expect do
+        manifest(id: "acme-widgets", effect_root: "acme_widgets")
+      end.to raise_error(ArgumentError, /effect_root/)
+    end
+
     it "says so rather than renaming silently" do
       facts = facts_for(manifest(id: "acme-widgets", effect_root: "rails", effect_labels: ["acme-widgets.x"]))
 

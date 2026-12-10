@@ -500,6 +500,24 @@ RSpec.describe Rigor::Plugin::Manifest do
       expect(m.to_h["source_rbs_synthesizer"]).to be_nil
     end
 
+    # ADR-103 WD21 (#3897) — `effect_root:` is one effect-label segment: hyphens inside, no underscores.
+    it "accepts a hyphenated effect_root" do
+      m = described_class.new(id: "acme-widgets", version: "0.1.0", effect_root: "acme-widgets")
+      expect(m.effect_root).to eq("acme-widgets")
+    end
+
+    it "rejects an effect_root with an underscore" do
+      expect do
+        described_class.new(id: "acme-widgets", version: "0.1.0", effect_root: "acme_widgets")
+      end.to raise_error(ArgumentError, /effect_root/)
+    end
+
+    it "rejects an effect_root with a trailing hyphen" do
+      expect do
+        described_class.new(id: "acme-widgets", version: "0.1.0", effect_root: "acme-")
+      end.to raise_error(ArgumentError, /effect_root/)
+    end
+
     it "coerces consumes hashes into Consumption value objects" do
       m = described_class.new(
         id: "ap",

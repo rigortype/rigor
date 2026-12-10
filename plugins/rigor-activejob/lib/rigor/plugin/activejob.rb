@@ -68,7 +68,7 @@ module Rigor
       # ADR-103 WD10 — the enqueue's transport, read off the project's own configuration. Overridden rather
       # than declared on the manifest because the answer is per project; memoised because
       # `Plugin::Registry#effect_contributions` is lazy and asks once per process, and only on a run with
-      # collection on — a `rigor check` with no `effects:` block never opens `config/application.rb` for this.
+      # collection on — a `rigor check` under `effects: false` never opens `config/application.rb` for this.
       def effect_attributions
         Effects.attributions(detected_queue_adapter)
       end

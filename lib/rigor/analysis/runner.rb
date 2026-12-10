@@ -2657,8 +2657,9 @@ module Rigor
       end
 
       # ADR-103 WD13 — the effect-collection window, in the same shape as the dependency one and nested
-      # inside it so a recording incremental run collects both. Off by default: `effects_enabled?` false
-      # calls the body directly, {Effects::Collector.active?} stays false, and the recorder's sites on the
+      # inside it so a recording incremental run collects both. Off under `effects: false` (effects are on
+      # by default since v0.5.0): `effects_enabled?` false calls the body directly, {Effects::Collector.active?}
+      # stays false, and the recorder's sites on the
       # dispatch path short-circuit on one integer read.
       def analyze_with_effects(path, environment)
         return analyze_file_body(path, environment) unless @record_effects

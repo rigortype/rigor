@@ -1145,7 +1145,8 @@ module Rigor
 
       # ADR-103 WD13 / issue #382 — the per-file effect collections the session serves unchanged files
       # from, and the effects identity they were collected under. Empty / nil when collection is off, which
-      # is every run that does not carry an `effects:` block. The PROPAGATED table is never kept here:
+      # is every run under `effects: false` (collection is on by default since v0.5.0). The PROPAGATED table
+      # is never kept here:
       # {#effect_table} re-runs the fixpoint over the merged whole on every ask, because a leaf's summary
       # reaches every caller and there is no per-file invalidation for a whole-graph closure.
       def reset_effect_state

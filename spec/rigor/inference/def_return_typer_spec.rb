@@ -20,9 +20,9 @@ RSpec.describe Rigor::Inference::DefReturnTyper do
   end
 
   describe ".call" do
-    it "returns nil for an empty body" do
+    it "returns the nil type for an empty body (#3906)" do
       def_node = parse_def("def foo; end")
-      expect(described_class.call(def_node, scope_index)).to be_nil
+      expect(described_class.call(def_node, scope_index)).to eq(Rigor::Type::Combinator.constant_of(nil))
     end
 
     it "returns nil when no scope is found for the last expression" do
@@ -82,6 +82,24 @@ RSpec.describe Rigor::Inference::DefReturnTyper do
       index = Rigor::Inference::ScopeIndexer.index(root, default_scope: empty_scope)
       def_node = Rigor::Source::NodeWalker.enum_for(:each, root).find { |n| n.is_a?(Prism::DefNode) && n.name.to_s == name }
       described_class.call(def_node, index).describe
+    end
+
+    # Issue #3906 — an empty primary path beside rescue/else/ensure arms reaches `empty_primary_type`,
+    # which a plain `def foo; end` never does: the nil primary unions with the arm types.
+    it "types an empty primary path beside rescue and ensure arms" do
+      expect(indexed_returns("def m\nrescue\n  1\nend\n", "m")).to eq("1?")
+      expect(indexed_returns("def m\nrescue\n  2\nelse\nend\n", "m")).to eq("2?")
+      expect(indexed_returns("def m\nrescue\nend\n", "m")).to eq("nil")
+      expect(indexed_returns("def m\nensure\nend\n", "m")).to eq("nil")
+    end
+
+    # An empty rescue arm types nil without any scope to read, so a sparse index answers the nil
+    # type here exactly as for `def foo; end`; a typed arm under the same index stays untyped.
+    it "types an empty rescue arm as nil under a sparse index" do
+      def_node = parse_def("def m\nrescue\nend\n")
+
+      expect(described_class.call(def_node, {})).to eq(Rigor::Type::Combinator.constant_of(nil))
+      expect(described_class.call(parse_def("def m\nrescue\n  1\nend\n"), {})).to be_nil
     end
 
     it "does not recurse into a lambda literal (the inner return has no scope, so nothing is collected)" do

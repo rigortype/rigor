@@ -328,8 +328,9 @@ module Rigor
       # For every `def`, replace the annotation on the header line (where the `def` keyword sits) with the method's
       # inferred return type. The default annotation there comes from the parameter list (`name` typing as
       # `Dynamic[top]`), which is noise; the return type is what readers actually want next to the method signature.
-      # When the return type cannot be inferred (empty body, scope-lookup miss, or any error under
-      # `DefReturnTyper.call`), the entry is deleted so no annotation is shown on that line.
+      # When the return type cannot be inferred (scope-lookup miss or any error under
+      # `DefReturnTyper.call`), the entry is deleted so no annotation is shown on that line. An empty
+      # body infers nil (#3906), so it annotates like a literal nil body.
       def override_def_header_lines(program, by_line)
         each_def_node(program) do |def_node|
           line = def_node.location.start_line

@@ -587,6 +587,41 @@ RSpec.describe "bin/verify-changed spec selection" do
       specs, = selection_for("lib/rigor/zz_no_such_module_3277.rb", quick: true)
       expect(specs).to be_empty
     end
+
+    # Issue #3787 — a lib/ file with neither mirror form falls back to its containing directory's
+    # mirror directory (bounded like every mirror directory), and the two specs that exercise
+    # contested_overloads end-to-end always run with it.
+    it "selects the containing directory's specs for a mirrorless lib/ file (#3787)" do
+      path = "lib/rigor/inference/method_dispatcher/contested_overloads.rb"
+      quick, = selection_for(path, quick: true)
+      full, = selection_for(path)
+      always = %w[spec/rigor/inference/tuple_array_acceptance_spec.rb
+                  spec/rigor/inference/method_dispatcher/contested_catch_all_spec.rb
+                  spec/rigor/inference/method_dispatcher/argument_distribution_spec.rb]
+
+      expect(quick).to include(*always)
+      expect(full).to include(*always)
+      expect(quick.length).to be > always.length
+    end
+
+    # The fallback's own fallback: no mirror form and no spec in the containing mirror directory
+    # either, so the file is reported uncovered instead of passing silently.
+    it "reports a mirrorless file whose containing mirror directory holds no spec" do
+      files = priced({ "lib/rigor/a/b/c.rb" => "" }, 0.01)
+      specs, err = list_in_temp_repo(files, "lib/rigor/a/b/c.rb", quick: true)
+
+      expect(specs).to be_empty
+      expect(err).to include("lib/rigor/a/b/c.rb (no mirror spec and no spec under its mirror directory)")
+    end
+
+    it "falls back to the containing directory's mirror directory when it holds specs" do
+      files = priced({ "lib/rigor/a/b/c.rb" => "" }.merge(spec_files("spec/rigor/a/b", 2))
+                                                     .merge(spec_files("spec/rigor/a/other", 2)), 0.01)
+      specs, err = list_in_temp_repo(files, "lib/rigor/a/b/c.rb", quick: true)
+
+      expect(specs).to match_array(%w[spec/rigor/a/b/s0_spec.rb spec/rigor/a/b/s1_spec.rb])
+      expect(err).not_to include("no mirror spec")
+    end
   end
 
   # #3277: the quick tier is the edit-loop check; the default mode keeps every

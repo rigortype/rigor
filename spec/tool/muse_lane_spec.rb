@@ -45,6 +45,16 @@ RSpec.describe "bin/muse-lane" do
     git(work, "commit", "--quiet", "-m", "Seed")
     File.write(brief, "Do the thing.\n")
     stand_in("muse", "exit 0\n")
+    stand_in("gh", <<~SH)
+      # A stand-in `gh pr view <n> --json <field>`: the head, the base, the closing issues and the files
+      # (the files come from `.gh-files`, one path per line, when present).
+      case "$*" in
+        *headRefOid*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+        *baseRefOid*) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
+        *closingIssuesReferences*) echo "12 13" ;;
+        *files*) cat #{File.join(root, 'gh-files')} 2>/dev/null || true ;;
+      esac
+    SH
     stand_in("rex", <<~SH)
       printf '%s\\n' "$*" >> #{rex_log}
       case $1 in
@@ -91,9 +101,29 @@ RSpec.describe "bin/muse-lane" do
     expect(err).to include("waits for \"Trust and continue\"")
   end
 
+  it "plans a reviewer for a PR on the strong model, read-only, with the PR's head and issues" do
+    File.write(brief, "Edge: an empty tuple.\n")
+    out, _err, status = run_script("--review", "55", "--dry-run", brief)
+
+    expect(status.exitstatus).to eq(0)
+    expect(out).to include("worktree   : ", "/wt/review-55", "PR 55 at head #{'a' * 40} (base #{'b' * 40})",
+                           "muse --model muse-wonder-1.0", "the issues it closes: 12 13",
+                           "Load the rigor-reviewer skill first", "make no edits, pushes or comments",
+                           "Severe N | Moderate N | Minor N | Nit N", "Edge: an empty tuple.")
+    expect(out).not_to include("origin/master:.claude/skills/rigor-reviewer/SKILL.md` and do not load")
+  end
+
+  it "tells the reviewer to read the contract from origin/master when the PR edits it" do
+    File.write(File.join(root, "gh-files"), "lib/x.rb\n.claude/skills/rigor-reviewer/SKILL.md\n")
+    out, _err, status = run_script("--review", "55", "--dry-run")
+
+    expect(status.exitstatus).to eq(0)
+    expect(out).to include("contract   : edited by the PR", "and do not load the skill from this tree")
+  end
+
   it "refuses what it cannot run" do
     [[], ["-bad", brief], ["feature", File.join(root, "missing.md")], ["--issue", "007", "feature", brief],
-     ["--bogus", "feature", brief]].each do |args|
+     ["--bogus", "feature", brief], ["--review", "55", "--pr", "7"], ["--review", "x"]].each do |args|
       _out, _err, status = run_script(*args)
       expect(status.exitstatus).to eq(2), "expected exit 2 for #{args.inspect}"
     end

@@ -19,9 +19,10 @@ module Rigor
     #
     # **Nothing builds one unless collection is on.** {Plugin::Registry#effect_contributions} is itself
     # lazy — a plugin MAY compute its rows from project facts, and rigor-activejob does — and this class is
-    # what turns the result into indices. {.build} is called from exactly one place on each side of the fork
-    # boundary, behind `configuration.effects_enabled?`, so a `rigor check` under `effects: false` neither
-    # allocates one nor lets a plugin read a file for it.
+    # what turns the result into indices. {.build} is called only on the worker side (`WorkerSession`) and
+    # parent/CLI entry points (`Runner`, `EffectsCacheProbe`, `EffectsCommand`) behind
+    # `configuration.effects_enabled?` (or `rigor effects`), so a `rigor check` under `effects: false`
+    # neither allocates one nor lets a plugin read a file for it.
     #
     # ## Two matching rules, because the framework has two shapes
     #

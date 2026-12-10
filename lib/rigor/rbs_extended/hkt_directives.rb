@@ -293,7 +293,7 @@ module Rigor
       # {RbsExtended::Reporter.position_of} (see {RbsExtended::Reporter} on why the entry carries primitives).
       #
       # The `#record` / `#<<` arms serve the collecting doubles the directive specs and plugin authors use; the
-      # contract is the one `scan_rbs_loader` documents for its `reporter` parameter.
+      # contract is the one {Rigor::Inference::HktRegistry.scan_rbs_loader} documents for its `reporter` parameter.
       def record_hkt_error(reporter, message, source_location)
         return if reporter.nil?
 

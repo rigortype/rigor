@@ -23,7 +23,7 @@ module Rigor
         }.freeze
 
         # The base class name a Schema::Object subclass MUST inherit from to be recognised. Match is on
-        # the last two segments of the superclass constant chain (see {#schema_subclass?}), so a locally
+        # the last two segments of the superclass constant chain (see {.schema_subclass?}), so a locally
         # aliased base such as `BaseObject = GraphQL::Schema::Object` is not followed.
         SCHEMA_OBJECT_TAIL = "Object"
         SCHEMA_ENUM_TAIL = "Enum"

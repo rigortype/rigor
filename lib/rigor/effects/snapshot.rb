@@ -361,9 +361,6 @@ module Rigor
         )
       end
 
-      # Renders the file. Hand-rolled rather than `YAML.dump`ed so the leading comment, the key order and
-      # the flow sequences are ours: two runs over one tree must be byte-identical, and a snapshot written
-      # by a pooled run must equal the sequential one bit for bit.
       # The hint goes in the artefact, not only in the run's output (#436): `reach:` is the half of the
       # snapshot that answers what an entry point *causes*, and a project that never configured one
       # commits the less interesting half with no way to know it. The run also names the presets its own
@@ -383,6 +380,9 @@ module Rigor
       ].freeze
       private_constant :EMPTY_REACH_NOTE
 
+      # Renders the file. Hand-rolled rather than `YAML.dump`ed so the leading comment, the key order and
+      # the flow sequences are ours: two runs over one tree must be byte-identical, and a snapshot written
+      # by a pooled run must equal the sequential one bit for bit.
       def to_yaml
         lines = [HEADER]
         lines << "schema: #{@header.fetch('schema')}"

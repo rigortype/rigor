@@ -26,7 +26,7 @@ module Rigor
       #   call of its own, which may or may not run: then it and every `def` after it are public, the reading that
       #   answers more calls.
       #
-      # A `def` this does not reach (one in a block, a `rescue` clause, or a body nested in a conditional, a block or a
+      # A `def` this does not reach (one in a block, or a body nested in a conditional, a block or a
       # method, which may not run) is public. A named call with Symbol arguments (`private :x`) is the scanner's to
       # apply, since it may name a `def` of an earlier file ({.pending}).
       module Visibility

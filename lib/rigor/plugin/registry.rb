@@ -266,8 +266,8 @@ module Rigor
       #
       # **Lazy, unlike the other aggregates.** A plugin MAY compute its `effect_attributions:` from project
       # facts — rigor-activejob reads `config.active_job.queue_adapter` to decide whether an enqueue is a
-      # database write or a Redis one — and that is an I/O-boundary read a `rigor check` with no `effects:`
-      # block must never pay. Nothing asks for this until {Rigor::Effects::PluginFacts.build} does, and
+      # database write or a Redis one — and that is an I/O-boundary read a `rigor check` that opted out
+      # with `effects: false` must never pay. Nothing asks for this until {Rigor::Effects::PluginFacts.build} does, and
       # nothing calls that unless collection is on. Memoised into the frozen registry the same way
       # `contracts_for_path` memoises, and for the same reason: the answer is fixed for the run.
       def effect_contributions

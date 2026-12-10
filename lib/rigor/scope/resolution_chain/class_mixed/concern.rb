@@ -32,10 +32,6 @@ module Rigor
         # The kept DSL blocks a patch's eval may run with a block argument ({.definer_call?}): ActiveSupport runs them
         # on the includer, so their calls are the concern's own hook-block calls, read apart.
         KEPT_BLOCKS = %i[@_included_block @_prepended_block].to_set.freeze
-        # A method object a patch may call to reach a definer without naming the call (`method(:attr).call`,
-        # `Module.instance_method(:define_method).bind_call(base, ...)`).
-        METHOD_OBJECTS = %i[method public_method instance_method public_instance_method].to_set.freeze
-        PATCH_SENDS = %i[send public_send __send__].to_set.freeze
         CONCERN = "ActiveSupport::Concern"
         CONCERN_GUARD_MEMO = :"<concern-patched>"
         MACRO_NAMES_MEMO = :"<macro-names>"
@@ -44,7 +40,7 @@ module Rigor
         CLASS_OBJECT_ANCESTORS = %w[Class Module Object Kernel BasicObject].to_set.freeze
         CONCERN_KEY = [DiscoveryIndex::ENVELOPE_HOOK_EXTEND_KIND, "ClassMethods", :const_get].freeze
         private_constant :CONCERN_DSL_CALLS, :CONCERN_PATCH_NAMES, :INERT_CALL, :PATCH_DEFINERS, :PATCH_EVALS,
-                         :PATCH_SENDS, :KEPT_BLOCKS, :METHOD_OBJECTS, :CONCERN, :CONCERN_GUARD_MEMO,
+                         :KEPT_BLOCKS, :CONCERN, :CONCERN_GUARD_MEMO,
                          :MACRO_NAMES_MEMO, :MISSING_MEMO,
                          :CLASS_OBJECT_ANCESTORS, :CONCERN_KEY
 
@@ -104,9 +100,8 @@ module Rigor
           first = call.arguments&.arguments&.first
           return true if PATCH_DEFINERS.include?(call.name)
           return evaluates_code?(call, first) if PATCH_EVALS.include?(call.name) || call.name == :eval
-          return definer_name?(first) if PATCH_SENDS.include?(call.name)
 
-          method_object_call?(call)
+          reflective_definer?(call)
         end
 
         # Whether an eval call runs code the walk does not read: a string or other argument, or a block argument that
@@ -121,23 +116,17 @@ module Rigor
           !(expression.is_a?(Prism::InstanceVariableReadNode) && KEPT_BLOCKS.include?(expression.name))
         end
 
-        # Whether `node`, a `send`'s or a method object's first argument, may name a definer: a computed name, or a
-        # literal naming one of {PATCH_DEFINERS} or {PATCH_EVALS}.
-        def definer_name?(node)
-          return true unless node.is_a?(Prism::SymbolNode)
+        # Whether `call` reaches a definer or an eval by name through a `send`-family call or a method object
+        # (`method(:attr_accessor).call(...)`, `Module.instance_method(:define_method).bind_call(base, ...)`), read
+        # through ADR-132's seam: a name no literal fixes may be one. GitLab's
+        # `Module.instance_method(:prepend_features).bind_call(self, base)` names neither.
+        def reflective_definer?(call)
+          invocation = Source::ReflectiveCall.invocation(call)
+          return false if invocation.nil?
 
-          name = node.unescaped.to_sym
-          PATCH_DEFINERS.include?(name) || PATCH_EVALS.include?(name)
-        end
-
-        # Whether `call` calls a method object that may be a definer: `method(:attr_accessor).call(...)`,
-        # `Module.instance_method(:define_method).bind_call(base, ...)`. GitLab's
-        # `Module.instance_method(:prepend_features).bind_call(self, base)` names no definer.
-        def method_object_call?(call)
-          receiver = call.receiver
-          return false unless receiver.is_a?(Prism::CallNode) && METHOD_OBJECTS.include?(receiver.name)
-
-          definer_name?(receiver.arguments&.arguments&.first)
+          PATCH_DEFINERS.any? { |name| Source::ReflectiveCall.may_name?(invocation, name) } ||
+            PATCH_EVALS.any? { |name| Source::ReflectiveCall.may_name?(invocation, name) } ||
+            Source::ReflectiveCall.may_name?(invocation, :eval)
         end
 
         # Whether the entry `key` may put every name on an includer. In a concern ({.concern?}) a body call or a
@@ -219,7 +208,7 @@ module Rigor
         def macro_owner?(scope, owner) = CLASS_OBJECT_ANCESTORS.include?(owner) || declared_module?(scope, owner)
 
         private_class_method :concern?, :concern_patched?, :redefines?, :patch_defines?, :definer_body?, :definer_call?,
-                             :evaluates_code?, :definer_name?, :method_object_call?, :every_kind?, :inert_call?,
+                             :evaluates_code?, :reflective_definer?, :every_kind?, :inert_call?,
                              :missing_answers?, :memoized, :missing_macro?, :macro_names, :macro_owner?
       end
     end

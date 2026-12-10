@@ -36,11 +36,16 @@ RSpec.describe "tool/memo_audit_split.rb" do
 
     after { FileUtils.rm_rf(root) }
 
-    # Each part runs a one-line Ruby program instead of the audit. It prints its files' names and exits 1
-    # when it holds `bad.rb`.
+    # Each part runs a short Ruby program instead of the audit. It prints the audit switch it inherited and
+    # its files' names, exits 1 when it holds `bad.rb`, and kills itself when it holds `killed.rb`.
     def run_with(names, count)
       names.each { |name| File.write(File.join(root, name), "x = 1\n") }
-      program = "n = ARGV.map { File.basename(_1) }; puts n.join(' '); exit(n.include?('bad.rb') ? 1 : 0)"
+      program = <<~'RUBY'
+        n = ARGV.map { File.basename(_1) }
+        puts "audit=#{ENV.fetch('RIGOR_MEMO_AUDIT', nil)}", n.join(" ")
+        Process.kill(:KILL, $$) if n.include?("killed.rb")
+        exit(n.include?("bad.rb") ? 1 : 0)
+      RUBY
       fake = ->(part) { [RbConfig.ruby, "-e", program, *part] }
       allow(MemoAuditSplit).to receive(:audit_command) { |part, _config| fake.call(part) }
       out = StringIO.new
@@ -52,7 +57,7 @@ RSpec.describe "tool/memo_audit_split.rb" do
       status, output = run_with(%w[a.rb b.rb], 2)
 
       expect(status).to eq(0)
-      expect(output).to match(%r{\A== memo audit part 1/2: 1 files, \d+s, exit 0\na\.rb\n})
+      expect(output).to match(%r{\A== memo audit part 1/2: 1 files, \d+s, exit 0\naudit=1\na\.rb\n})
       expect(output).to include("== memo audit part 2/2: 1 files, ")
     end
 
@@ -60,7 +65,28 @@ RSpec.describe "tool/memo_audit_split.rb" do
       status, output = run_with(%w[bad.rb good.rb], 2)
 
       expect(status).to eq(1)
-      expect(output).to include("exit 1\nbad.rb\n", "exit 0\ngood.rb\n")
+      expect(output).to include("exit 1\naudit=1\nbad.rb\n", "exit 0\naudit=1\ngood.rb\n")
+    end
+
+    it "runs every part with the audit switched on" do
+      _, output = run_with(%w[a.rb b.rb c.rb], 3)
+
+      expect(output.scan(/^audit=1$/).size).to eq(3)
+    end
+
+    it "fails when a signal ends a part, and names the signal" do
+      status, output = run_with(%w[good.rb killed.rb], 2)
+
+      expect(status).to eq(1)
+      expect(output).to include("killed by KILL")
+    end
+
+    it "refuses a directory with no files beside one that has them" do
+      File.write(File.join(root, "a.rb"), "x = 1\n")
+      missing = File.join(root, "missing")
+
+      expect { expect(MemoAuditSplit.main(["--config", "x", root, missing])).to eq(2) }
+        .to output(/no \.rb files under #{Regexp.escape(missing)}/).to_stderr
     end
 
     it "passes the configuration to every part" do

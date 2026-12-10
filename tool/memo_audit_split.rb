@@ -15,8 +15,10 @@
 # (ADR-127), so most hits never crossed a file. Measured over `lib/` (2026-12-10), four parts audited
 # more hits than one run, because each part rebuilds the run-level memos it shares. All 52 labels were
 # hit in both. Seven labels lost a few hits that crossed into another part's files: at most 0.2% of
-# their hits, except `definers index seed alt` (129 to 121) and `method definers index alt` (3 to 2). Such
-# a hit becomes a miss in the other part, and the key audit covers a miss.
+# their hits, except `definers index seed alt` (129 to 121, 6%) and `method definers index alt` (3 to 2).
+# Such a hit becomes a miss in the other part. The key audit (ADR-129 WD1) checks a miss's Frame reads
+# against its key, but it does not recompute and compare a stored value, so those hits are a real,
+# small loss of coverage.
 #
 # The parts are dealt largest file first to the part with the fewest bytes so far. A file's size stands
 # in for its cost. Each part's output is printed whole, in part order, after every part has finished,
@@ -34,8 +36,12 @@ require "rbconfig"
 require "tempfile"
 
 module MemoAuditSplit
-  # One part's outcome: its files, exit status, wall seconds and combined output.
-  Result = Data.define(:files, :status, :seconds, :output)
+  # One part's outcome: its files, exit status (1 for a part a signal ended), how it ended, wall seconds
+  # and combined output.
+  Result = Data.define(:files, :status, :ended, :seconds, :output)
+
+  # What turns a check into the audit. Every part runs under it.
+  AUDIT_ENV = { "RIGOR_MEMO_AUDIT" => "1" }.freeze
 
   CHECK = ["exe/rigor", "check", "--no-cache", "--workers", "0"].freeze
 
@@ -62,29 +68,40 @@ module MemoAuditSplit
   def audit_command(files, config) = [RbConfig.ruby, *CHECK, "--config", config, *files]
 
   # Starts every part at once and waits for them all, timing each to its own exit.
-  def run(parts, config, env: { "RIGOR_MEMO_AUDIT" => "1" })
+  def run(parts, config)
     logs = parts.map { Tempfile.new("memo-audit-part") }
-    at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     pids = parts.zip(logs).to_h do |files, log|
-      [Process.spawn(env, *audit_command(files, config), in: File::NULL, out: log.path, err: %i[child out]), files]
+      [Process.spawn(AUDIT_ENV, *audit_command(files, config), in: File::NULL, out: log.path, err: %i[child out]),
+       files]
     end
-    finished = {}
-    until finished.size == pids.size
-      pid, status = Process.wait2(-1)
-      finished[pid] = [status.exitstatus || 1, Process.clock_gettime(Process::CLOCK_MONOTONIC) - at] if pids.key?(pid)
-    end
+    finished = wait_all(pids.keys)
     pids.keys.zip(logs).map do |pid, log|
       status, seconds = finished.fetch(pid)
-      Result.new(files: pids.fetch(pid), status:, seconds:, output: File.read(log.path))
+      Result.new(files: pids.fetch(pid), status: status.exitstatus || 1, ended: ended(status), seconds:,
+                 output: File.read(log.path))
     end
   ensure
     logs&.each(&:close!)
   end
 
+  # `pid => [Process::Status, seconds from now to its exit]` for each of `pids`.
+  def wait_all(pids)
+    at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    finished = {}
+    until finished.size == pids.size
+      pid, status = Process.wait2(-1)
+      finished[pid] = [status, Process.clock_gettime(Process::CLOCK_MONOTONIC) - at] if pids.include?(pid)
+    end
+    finished
+  end
+
+  # "exit N", or the signal that ended the part (the OOM killer's SIGKILL, say).
+  def ended(status) = status.signaled? ? "killed by #{Signal.signame(status.termsig)}" : "exit #{status.exitstatus}"
+
   def report(results, out)
     results.each.with_index(1) do |result, index|
-      out.puts format("== memo audit part %<i>d/%<n>d: %<f>d files, %<s>.0fs, exit %<e>d",
-                      i: index, n: results.size, f: result.files.size, s: result.seconds, e: result.status)
+      out.puts format("== memo audit part %<i>d/%<n>d: %<f>d files, %<s>.0fs, %<e>s",
+                      i: index, n: results.size, f: result.files.size, s: result.seconds, e: result.ended)
       out.print result.output
     end
   end
@@ -100,9 +117,10 @@ module MemoAuditSplit
     return usage("--config is required") unless config
     return usage("--parts must be at least 1") if count < 1
 
-    found = files(dirs)
-    return usage("no .rb files under #{dirs.join(', ')}") if found.empty?
+    empty = dirs.select { |dir| files([dir]).empty? }
+    return usage("no .rb files under #{empty.join(', ')}") unless empty.empty?
 
+    found = files(dirs)
     results = run(parts(found, count), config)
     report(results, out)
     results.all? { |result| result.status.zero? } ? 0 : 1

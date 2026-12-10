@@ -23,16 +23,19 @@ narrowing is recorded here.
   - All 52 audited labels are still hit, and the total of audited hits rises, because each part
     rebuilds the run-level memos.
   - Hits that crossed into another part's files are lost: at most 0.2% of a label's hits, except
-    `definers index seed alt` (129 to 121) and `method definers index alt` (3 to 2). Each lost hit
-    is a miss in the other part, which the key audit (ADR-129 WD1) checks instead.
+    `definers index seed alt` (129 to 121, 6%) and `method definers index alt` (3 to 2, 33%). Each
+    lost hit is a miss in the other part. The key audit (ADR-129 WD1) checks a miss's Frame reads
+    against its key, but it does not recompute and compare a stored value, so it is a narrower
+    check, not a substitute. `definers index seed alt` is a pure function keyed on the seed's
+    identity, so little is lost there.
 - Run the audit only in the merge queue, or audit a sample of hits. These were left for later, since
   the split alone should take the audit off the CI run's critical path.
 
 ## Decision
 
-Split. The narrowing is a handful of hits out of millions, each still key-audited as a miss. The
-precedent is #3886, which split the plugin-integration specs across parallel shards while keeping
-every spec.
+Split. The narrowing is real but small: every label is still audited, and only two small labels
+lose a visible share of their hits. The precedent is #3886, which split the plugin-integration specs
+across parallel shards while keeping every spec.
 
 ## To undo
 

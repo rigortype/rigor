@@ -1008,7 +1008,7 @@ jobs:
   # host, 2026-12-08: 516s before #3732, 1096s after it, 1444s on master
   # before the fix, 598s with it (642s wall). 15-22 min on CI again by
   # 2026-12-10, so tool/memo_audit_split.rb now runs it as one sequential
-  # process per vCPU over a share of lib/ each (609s to 255s locally). The
+  # process per vCPU over a share of lib/ each (609s to 264s locally). The
   # timeout is about twice the split duration, so a hang or a regression of
   # this kind fails the job instead of running for six hours.
   acceptance-memo-audit:

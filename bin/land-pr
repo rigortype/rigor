@@ -23,14 +23,13 @@
 #      opened, so readiness no longer records the user's go-ahead: it is
 #      refused unless RIGOR_RELEASE_APPROVED=1 is set, which rigor-release-prep
 #      sets only on the user's explicit word to land it;
-#   6. the review loop's record is the PR's `Review report k` comments
-#      (contribution-flow.md § "Landing a pull request", step 5), so it refuses
-#      a PR with none, and one with more than four unless one of them is the
-#      escalated review (`Review report k (escalated)`). In the v0.5.0 window no
-#      PR carried those comments, and one of three PRs past four reports landed
-#      with no escalated review (#3912). A PR that lands on the user's word
-#      without the review loop sets RIGOR_UNREVIEWED_APPROVED=1; a release PR
-#      needs neither.
+#   6. the coordinator records each reviewer report in a `Review report k` PR
+#      comment (contribution-flow.md § "Landing a pull request", step 5), so it
+#      refuses a PR with more than four of them unless one is the escalated
+#      review (`Review report k (escalated, …)`). In the v0.5.0 window one of
+#      three PRs past four reports landed with no escalated review (#3912). A PR
+#      with no report comment is not refused: the unattended harnesses and the
+#      dependency-update flow land without one. A release PR is not checked.
 #
 # Running it again on a PR that is already queued only waits. A wait outlasts
 # an agent's foreground command limit (the queue batches for up to five
@@ -114,12 +113,15 @@ pr_fields() {
     --jq ".data.repository.pullRequest | [$2] | @tsv"
 }
 
-# A review report is a comment whose first line is `Review report <k>`, optionally
-# behind Markdown heading or bold marks; the escalated review's first line also says
-# "escalated".
-report_heads='[.comments.nodes[].body | split("\n")[0] | select(test("^[#* ]*Review report [0-9]+"))]'
+# A review report is a comment with a `Review report <k>` line among its first three,
+# optionally behind Markdown heading or bold marks: an agent's comment opens with its
+# AI-disclosure line and a blank line. The count is the larger of the number of such
+# comments and the highest <k>, since an early report may never have been posted. The
+# escalated review's line reads `Review report <k> (escalated…`. Only the last 100
+# comments are read, so a PR with more can undercount.
+report_heads='[.comments.nodes[].body | [split("\n")[0:3][] | select(test("^[#* ]*Review report [0-9]+([^0-9]|$)"))][0] | select(. != null)]'
 info="$(pr_fields 'id isDraft state isMergeQueueEnabled isInMergeQueue baseRefName headRefOid headRefName comments(last:100){nodes{body}}' \
-  '.id, .isDraft, .state, .isMergeQueueEnabled, .isInMergeQueue, .baseRefName, .headRefOid, .headRefName, ('"$report_heads"' | length), ('"$report_heads"' | map(select(test("escalated"; "i"))) | length)')" ||
+  '.id, .isDraft, .state, .isMergeQueueEnabled, .isInMergeQueue, .baseRefName, .headRefOid, .headRefName, ('"$report_heads"' | [length, (map(capture("Review report (?<k>[0-9]+)").k | tonumber) | max // 0)] | max), ('"$report_heads"' | map(select(test("^[#* ]*Review report [0-9]+ *\\(escalated"; "i"))) | length)')" ||
   die "cannot read PR #$number"
 IFS=$'\t' read -r id draft state queue queued base head branch reports escalated <<<"$info"
 [[ "$state" == OPEN ]] || die "PR #$number is $state, not open"
@@ -133,11 +135,8 @@ IFS=$'\t' read -r id draft state queue queued base head branch reports escalated
 [[ "$head" == "$sha" ]] ||
   die "PR #$number's head is $head, not the reviewed $sha; review the new commits first"
 # A PR already queued only waits, as before this check existed.
-if [[ "$queued" != true && "$branch" != release/* && "${RIGOR_UNREVIEWED_APPROVED:-}" != 1 ]]; then
-  ((reports > 0)) ||
-    die "PR #$number has no \"Review report k\" comment; post each reviewer report as contribution-flow.md step 5 says, or land it on the user's word with RIGOR_UNREVIEWED_APPROVED=1"
-  ((reports <= 4 || escalated > 0)) ||
-    die "PR #$number has $reports review reports and no escalated review; past four, contribution-flow.md step 5 asks for one fresh escalated review (\"Review report k (escalated)\") or leaves the PR to the user"
+if [[ "$queued" != true && "$branch" != release/* ]] && ((reports > 4 && escalated == 0)); then
+  die "PR #$number has $reports review reports and no escalated review; past four, contribution-flow.md step 5 asks for one fresh escalated review (\"Review report k (escalated, …)\") or leaves the PR to the user"
 fi
 
 if [[ "$queued" == true ]]; then

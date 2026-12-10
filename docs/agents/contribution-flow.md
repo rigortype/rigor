@@ -297,14 +297,14 @@ Once the change is implemented and `make verify-changed` passes:
    and each member of a reviewer pair. A run of non-severe re-asks therefore cannot run past four
    reports the way it ran past the round rule. The three-round rule did not stop #2993 (18 reports from one reviewer) or #2980
    (8 rounds, 5 of them with a severe finding), and in the v0.4.8 window 16 PRs reached a fourth
-   report. The coordinator keeps the count where a compaction cannot lose it. Each report's
-   `Severe N | Moderate N | Minor N | Nit N` and `Severe remaining:` lines go into a PR comment
-   whose first line is `Review report k`, and `Review report k (escalated)` for the escalated
-   review below. `bin/land-pr` counts those comments: it refuses a PR with none, and one with more
-   than four unless one of them is escalated (decision 2 of the v0.5.0 post-mortem, #3912). In the
-   v0.5.0 window no PR carried them, and one of three PRs past four reports landed with no escalated
-   review. A PR the user lands without the review loop takes `RIGOR_UNREVIEWED_APPROVED=1`, set only
-   on their word.
+   report. The coordinator keeps the count where a compaction cannot lose it: it posts each report's
+   `Severe N | Moderate N | Minor N | Nit N` and `Severe remaining:` lines in a PR comment of its
+   own, whose line after the AI-disclosure line reads `Review report k (head <sha>)`, and
+   `Review report k (escalated, head <sha>)` for the escalated review below. The reviewer posts
+   nothing. `bin/land-pr` counts these comments, taking the highest `k` when earlier reports were
+   not posted, and refuses a PR past four reports with no escalated one among them (decision 2 of
+   the v0.5.0 post-mortem, #3912). In the v0.5.0 window one of three PRs past four reports landed
+   with no escalated review.
 
    The round that brings the count to four needs no successor when every report in it reads
    `Severe remaining: no` and its fixes change only wording or specs: triage it as step 3 says and

@@ -310,18 +310,8 @@ RSpec.describe "bin/land-pr" do
     expect([code, enqueued?]).to eq([0, true])
   end
 
-  it "refuses a PR with no review report, before queueing, and queues it on RIGOR_UNREVIEWED_APPROVED=1" do
-    out, code = run_land_pr("42", sha, replies: [[info(reviews: [0, 0]), 0]])
-    expect([code, enqueued?]).to eq([1, false])
-    expect(out).to include("no \"Review report k\" comment")
-    FileUtils.rm_f(Dir.glob(File.join(root, "*")))
-    replies = [[info(reviews: [0, 0]), 0], [checks, 0], ["queued", 0]]
-    _, code = run_land_pr("42", sha, "--no-wait", env: { "RIGOR_UNREVIEWED_APPROVED" => "1" }, replies: replies)
-    expect([code, enqueued?]).to eq([0, true])
-  end
-
-  it "queues four review reports, and more than four only with an escalated review among them" do
-    [[4, 0, 0], [5, 0, 1], [5, 1, 0], [6, 1, 0]].each do |reports, escalated, want|
+  it "queues up to four review reports, and more than four only with an escalated review among them" do
+    [[0, 0, 0], [4, 0, 0], [5, 0, 1], [5, 1, 0], [6, 1, 0]].each do |reports, escalated, want|
       FileUtils.rm_f(Dir.glob(File.join(root, "*")))
       replies = [[info(reviews: [reports, escalated]), 0], [checks, 0], ["queued", 0]]
       out, code = run_land_pr("42", sha, "--no-wait", replies:)
@@ -330,8 +320,8 @@ RSpec.describe "bin/land-pr" do
     end
   end
 
-  it "needs no review report on a release PR, which the user reviews" do
-    replies = [[info(branch: "release/0.5.0", reviews: [0, 0]), 0], [checks, 0], ["queued", 0]]
+  it "does not count review reports on a release PR, which the user reviews" do
+    replies = [[info(branch: "release/0.5.0", reviews: [6, 0]), 0], [checks, 0], ["queued", 0]]
     _, code = run_land_pr("42", sha, "--no-wait", env: { "RIGOR_RELEASE_APPROVED" => "1" }, replies: replies)
     expect([code, enqueued?]).to eq([0, true])
   end
@@ -344,8 +334,8 @@ RSpec.describe "bin/land-pr" do
     end
   end
 
-  it "only waits when the PR is already queued" do
-    out, code = run_land_pr("42", sha, replies: [[info(queued: true), 0],
+  it "only waits when the PR is already queued, whatever its review reports" do
+    out, code = run_land_pr("42", sha, replies: [[info(queued: true, reviews: [6, 0]), 0],
                                                  [poll("MERGED", oid: "b" * 40), 0]])
     expect([code, enqueued?]).to eq([0, false])
     expect(out).to include("already queued")

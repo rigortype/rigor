@@ -1547,36 +1547,6 @@ module Rigor
     end
     private :collect_project_method_names
 
-    # #3895 — the method names the project defines where a receiverless call in a class body may reach them: a
-    # singleton method of any owner, an instance method of a module (an `extend` puts it on a class object) or of a
-    # class every class object descends from (`Class`, `Module`, `Object`, `Kernel`, `BasicObject`), and any method
-    # of a `refine` block. An instance method of any other class is left out: a class body does not call it. Built
-    # afresh on each call; `ResolutionChain::ClassMixed` holds it per discovery index, after
-    # {#project_method_name?} has filed the name's `defines:` edge.
-    def class_body_method_names
-      names = Set.new
-      @discovery.discovered_methods.each do |owner, methods|
-        reach = class_body_owner?(owner)
-        methods.each { |name, kind| names << name.to_sym if reach || kind != :instance }
-      end
-      @discovery.discovered_def_nodes.each do |owner, methods|
-        methods.each_key { |name| names << name.to_sym } if class_body_owner?(owner)
-      end
-      [@discovery.discovered_singleton_def_nodes, @discovery.discovered_refinements].each do |by_owner|
-        by_owner.each_value { |methods| methods.each_key { |name| names << name.to_sym } }
-      end
-      names.freeze
-    end
-
-    CLASS_OBJECT_ANCESTORS = %w[Class Module Object Kernel BasicObject].to_set.freeze
-    private_constant :CLASS_OBJECT_ANCESTORS
-
-    def class_body_owner?(owner)
-      CLASS_OBJECT_ANCESTORS.include?(owner) ||
-        @discovery.discovered_parameter_envelopes[owner]&.key?(DiscoveryIndex::ENVELOPE_MODULE_MARK) || false
-    end
-    private :class_body_owner?
-
     # ADR-129 WD1 — a run-scoped Memo ({TypingState}): emptied when a run ends, so an edited project is read afresh.
     PROJECT_METHOD_NAMES = TypingState.memo(
       :project_method_names,

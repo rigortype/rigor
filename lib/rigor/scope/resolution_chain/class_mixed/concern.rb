@@ -33,10 +33,12 @@ module Rigor
         CONCERN = "ActiveSupport::Concern"
         CONCERN_GUARD_MEMO = :"<concern-patched>"
         MACRO_NAMES_MEMO = :"<macro-names>"
+        # The classes whose instance methods every class object answers.
+        CLASS_OBJECT_ANCESTORS = %w[Class Module Object Kernel BasicObject].to_set.freeze
         CONCERN_KEY = [DiscoveryIndex::ENVELOPE_HOOK_EXTEND_KIND, "ClassMethods", :const_get].freeze
         private_constant :CONCERN_DSL_CALLS, :CONCERN_PATCH_NAMES, :INERT_CALL, :PATCH_DEFINERS, :PATCH_EVALS,
                          :PATCH_SENDS, :CONCERN, :CONCERN_GUARD_MEMO, :MACRO_NAMES_MEMO,
-                         :CONCERN_KEY
+                         :CLASS_OBJECT_ANCESTORS, :CONCERN_KEY
 
         module_function
 
@@ -118,19 +120,41 @@ module Rigor
         end
 
         # Whether the call `name` is read as putting no name on the includer: it matches {INERT_CALL} and the project
-        # defines no method of that name a class body can call ({Scope#class_body_method_names}, so an unrelated
-        # class's instance method `after` does not count). {Scope#project_method_name?} files the name's `defines:`
-        # edge first, so a file that starts defining it re-checks the reader.
+        # defines no method of that name a class body can call ({.macro_names}, so an unrelated class's instance
+        # method `after` does not count). {Scope#project_method_name?} files the name's `defines:` edge first, so a
+        # file that starts defining it re-checks the reader.
         def inert_call?(scope, flavor, name)
           return false unless INERT_CALL.match?(name.to_s)
           return true unless scope.project_method_name?(name)
 
           memo = ResolutionChain.class_mixed_every_memo(scope, flavor)
-          !memo.fetch(MACRO_NAMES_MEMO) { memo[MACRO_NAMES_MEMO] = scope.class_body_method_names }.include?(name.to_sym)
+          memo[MACRO_NAMES_MEMO] = macro_names(scope) unless memo.key?(MACRO_NAMES_MEMO)
+          !memo[MACRO_NAMES_MEMO].include?(name.to_sym)
         end
 
+        # The names the project defines where a receiverless call in a class body may reach them: a singleton method
+        # of any owner, an instance method of a module (an `extend` puts it on a class object) or of a class every
+        # class object descends from ({CLASS_OBJECT_ANCESTORS}), and any method of a `refine` block. An instance
+        # method of any other class is left out: a class body does not call it.
+        def macro_names(scope)
+          names = Set.new
+          scope.discovered_methods.each do |owner, methods|
+            reach = macro_owner?(scope, owner)
+            methods.each { |name, kind| names << name.to_sym if reach || kind != :instance }
+          end
+          scope.discovered_def_nodes.each do |owner, methods|
+            methods.each_key { |name| names << name.to_sym } if macro_owner?(scope, owner)
+          end
+          [scope.discovered_singleton_def_nodes, scope.discovered_refinements].each do |table|
+            table.each_value { |methods| methods.each_key { |name| names << name.to_sym } }
+          end
+          names.freeze
+        end
+
+        def macro_owner?(scope, owner) = CLASS_OBJECT_ANCESTORS.include?(owner) || declared_module?(scope, owner)
+
         private_class_method :concern?, :concern_patched?, :redefines?, :patch_defines?, :definer_body?, :definer_call?,
-                             :every_kind?, :inert_call?
+                             :every_kind?, :inert_call?, :macro_names, :macro_owner?
       end
     end
   end

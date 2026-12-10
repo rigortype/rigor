@@ -62,6 +62,9 @@ module Rigor
       def retired: (untyped label) -> Array[String]?
 
       # The retired spelling a label is, or sits under, with its replacements (ADR-103 WD21).
+      # sig-gen gap: #2325 — the pair is read out of `@retired`, which `initialize` builds from the
+      # `retired:` parameter declared `Hash[untyped, untyped]`, so sig-gen skips the method as
+      # `sig.skipped.untyped-return`, as it does `#retired` beside it.
       def retirement_of: (untyped label) -> [String, Array[String]]?
 
       # A new registry carrying `labels` on top of this one. `owner` is the identity opening a

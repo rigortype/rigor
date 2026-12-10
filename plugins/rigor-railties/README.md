@@ -164,7 +164,7 @@ effects:
     # A model may do most things — so that the day one starts calling
     # `Net::HTTP` directly, the report says so.
     - match: "app/models/**/*.rb"
-      effect: [io.db, mutate, nondet, telemetry, rails.activejob.enqueue, email.send]
+      effect: [io.db, writes-this, writes-args, writes-global, nondeterministic, telemetry, rails.activejob.enqueue, email.send]
 
     # A job is the thing that is allowed to talk to the world.
     - match: "app/jobs/**/*.rb"

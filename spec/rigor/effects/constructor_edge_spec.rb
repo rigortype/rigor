@@ -194,7 +194,7 @@ RSpec.describe "a Const.new call in an effect summary" do
   end
 
   # #409 — `Const.new`'s receiver is the object it allocates, owned by the caller, so `#initialize`'s writes
-  # to its own ivars reach the caller as `mutate.local` and an `%a{pure}` caller stays silent. A label the
+  # to its own ivars reach the caller as no label and an `%a{pure}` caller stays silent. A label the
   # constructor carries for anything else — the argument it mutates — still travels and still reports.
   describe "the object Const.new allocates (#409)" do
     def fresh_fixture

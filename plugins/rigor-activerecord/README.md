@@ -195,9 +195,10 @@ because the type cannot tell the receivers apart.
 
 The proxy's own writers (`<<`, `push`, `append`, `concat`, `replace`,
 `delete`, `destroy`, `clear`) are `effect_attributions:` rows carrying
-`io.db.read`, `io.db.write`, `io.db.transaction` and `mutate`. Bare
-`mutate` is used because a row describes the call, and the proxy is not
-the caller's `self`.
+`io.db.read`, `io.db.write` and `io.db.transaction`. They carry no
+write label for the proxy's in-memory target: a row describes the
+call, the proxy is not the caller's `self`, and the vocabulary has no
+label for a write to some other object.
 
 A saved owner's `<<`, `push`, `append`, `concat` and `replace` also
 run the model's save callbacks. So do `create`, `find_or_create_by`,

@@ -5,16 +5,16 @@ require "tmpdir"
 require "rigor"
 require "rigor/analysis/runner"
 
-# `LocalOwnership.allocation?` is the witness for both `mutate.local` rules: a local whose every assignment allocates
+# `LocalOwnership.allocation?` is the witness for both frame-owned rules (a frame-owned write carries no label, ADR-103 WD21): a local whose every assignment allocates
 # and never escapes, and a receiver that is itself an allocation. It accepted any call named `new`, and a `new` on
 # something other than a class object is only a method that shares the name. An ActiveRecord association's `new`
 # builds a record into the association's own target, so `user.posts.new.title = "x"` changes an object the caller
-# reaches through `user` — and read as `[mutate.local]`, exhaustive and trivial, because a gem's `new` gives no edge
+# reaches through `user` — and read as `[]`, exhaustive and trivial, because a gem's `new` gives no edge
 # that would carry the association's effect to the caller.
 #
 # `new` now counts only on a receiver written as a class object: a constant path, a `class` call, or `self` (explicit
 # or implicit) in a singleton-method body. `dup` and `clone` are untouched (ADR-76 reads them as allocating).
-RSpec.describe "the allocation witness behind mutate.local" do
+RSpec.describe "the allocation witness behind a frame-owned write" do
   def configuration
     data = { "paths" => ["lib"], "parallel" => { "workers" => 0 }, "effects" => {} }
     Rigor::Configuration.new(Rigor::Configuration::DEFAULTS.merge(data))
@@ -234,7 +234,7 @@ RSpec.describe "the allocation witness behind mutate.local" do
   end
 
   # The typer does not type a body inside `singleton_class.class_eval` yet, so the unit also carries the taints of the
-  # calls it could not resolve. The gate's own part is the `mutate.local`, and no `unknown-ownership` beside it.
+  # calls it could not resolve. The gate's own part is that no label is proven, and no `unknown-ownership` beside it.
   it "reads `new` as an allocation in a singleton method `singleton_class.class_eval` defines" do
     entry = table["Draft.evaluated"]
 

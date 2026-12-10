@@ -160,8 +160,8 @@ diff.
 
 ```
 $ rigor effects
-view:users/_card.html: [mutate.local, nondeterministic.time] ≤ [io.db.write] …?
-view:users/show.html:  [mutate.local]              ≤ [io.db.read]  …?
+view:users/_card.html: [nondeterministic.time] ≤ [io.db.write] …?
+view:users/show.html:  []                       ≤ [io.db.read]  …?
 ```
 
 **The compiler** is Erubi when it resolves in your project's bundle
@@ -326,7 +326,7 @@ finding is positioned in the template:
 effects:
   envelopes:
     - match: "app/views/**/*"
-      effect: [mutate.local]
+      effect: []
 ```
 
 A bound judges only what Rigor proved by reading code, so what this

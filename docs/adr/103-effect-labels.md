@@ -27,7 +27,8 @@ the release, so nothing about the default changes before the flip; WD17, which r
 lane is never judged and names the snapshot gate as what enforces it, on 2026-08-24; WD18, which moves the
 flip from v0.4.0 to v0.5.0, on 2026-10-26; WD19, which replaces WD13's cost bound with a documented cost and
 turns the CI job into a regression band, on 2026-12-04; WD20, which lets every envelope tolerate a memoizing
-write to the receiver's own state, on 2026-12-05). Implementation is sliced as GitHub issues under the umbrella
+write to the receiver's own state, on 2026-12-05; WD21, which spells every label as PHPStan 2.4 does, on
+2026-12-10). Implementation is sliced as GitHub issues under the umbrella
 [#376](https://github.com/rigortype/rigor/issues/376) (18 tracer-bullet slices, #377–#394; tracker
 convention: [ADR-98](98-development-flow-document-roles.md)).
 
@@ -599,6 +600,57 @@ the frame's own, ahead of ADR-135 S7, which will read it from the classifier for
 **Rejected.** *A sibling label `mutate.memo`.* A bound written as `mutate.self` would stop admitting the memo write
 it admitted before, which is the breaking change a leaf avoids. *Tolerating every write to an ivar the method also
 reads first.* That admits `@count = @count + 1`, which is the state change an envelope exists to catch.
+
+## Amendment 2026-12-10 — WD21: labels are spelled as PHPStan 2.4 spells them
+
+Owner ruling, 2026-12-10: Rigor 0.5.0's effect vocabulary follows PHPStan 2.4.x, as the survey of upstream's
+side-effect model on that day recommends
+([20261210-phpstan-2.4.x-side-effects-status.md](https://github.com/zonuexe/phpstan-notes/blob/master/generated-report/20261210-phpstan-2.4.x-side-effects-status.md)).
+Steins ruled the same for itself the same day
+([ADR-0107](https://github.com/rigortype/steins/blob/master/docs/adr/0107-effect-labels-are-spelled-as-phpstan-spells-them.md)),
+so WD2's premise — one vocabulary across the two analyzers — holds; what moves is whose spelling it is.
+
+**Why.** phpstan-src#7120 (merged 2026-11-25) fixed a named vocabulary for `PHPStan\Reflection\SideEffects` —
+`writes-this`, `writes-args`, `writes-global`, `reads-global`, `nondeterministic.*`, `io.*`, `sleep`, `exit`,
+`warns`, and named global-state parts under the two global roots. Two tools spelling one effect two ways is the
+cost WD2 set out to avoid, and the flip to default-on in v0.5.0 (WD18) is the last point where a rename moves no
+committed default-on snapshot.
+
+**Decision.**
+
+1. **Every label is upstream's name, a child of one, or a documented Rigor extension root.** The table is
+   [`effect-labels.md`](../type-specification/effect-labels.md) § Vocabulary evolution; it is Steins ADR-0107
+   § 3's, restricted to the spellings Rigor carried. Children finer than upstream (`io.files.read`,
+   `io.network.http`, `io.process.signal`, `io.db.read`, `writes-this.memo`) stay under the upstream name. The
+   extension roots are `ffi`, `failure` (WD16) and the application-meaning set (WD16).
+2. **Writes are placed by target.** `mutate.self` → `writes-this`, `mutate.instance` (a parameter, WD14) →
+   `writes-args`, `mutate.static` → `writes-global`. Bare `mutate` and `global` have no successor: no
+   upstream name is a prefix of all three write roots, or of both global roots, and a Rigor root above
+   upstream's would be the divergence this removes. A plugin row that wrote bare `mutate` says `writes-this`
+   when the state hangs off the caller's `self` (rigor-actionpack's session, cookies, flash) and no write label
+   when the row cannot place the target (rigor-activerecord's association writers, which keep `io.db.*`).
+3. **`mutate.local` is removed, not renamed.** A write into an object the frame allocated and never let escape
+   carries no label, as PHPStan lets pure code write its own locals (`ef77f80d10`). WD4's ownership rule is
+   unchanged — the classifier still separates frame-owned (no label) from unknown (taint) — and every envelope
+   tolerated the label already, so no verdict moves; the report, the snapshot and `--pure` lose a label that said
+   nothing.
+4. **`sleep` is a root.** `Kernel#sleep` moves from `io` (WD14) to upstream's `sleep`. A bound naming `io` no
+   longer admits it. `Thread#join`, `Queue#pop` and `ConditionVariable#wait` stay `io`: they wait on the world's
+   scheduling rather than pass time.
+5. **The grammar admits a hyphen inside a segment** and no parameter list, Steins' interop grammar verbatim:
+   `writes-args($a)` is not a label and the spelling stays reserved.
+6. **Vocabulary 2, through the mechanism WD14 built for it.** Every moved spelling is a `retired:` row naming
+   its replacement (`mutate.local` names none). A retired spelling reads as unknown: `effect.unknown-label`
+   names the replacement and the bound degrades fail-open (WD1), which is where Rigor and Steins differ —
+   Steins makes a retired label in a declaration fail closed and one in its configuration exit 2. Rigor keeps
+   WD1's direction because a stale bound reading as unspecified can only drop findings. A retired spelling
+   stays reserved: no plugin and no project may add a label at or under one.
+7. **Not adopted:** `warns`, and the named parts (`stat-cache`, `mbstring`, `session`, `random`, `error.*`).
+   Ruby has no catalogue row that would produce them yet; each is a leaf addition when one does.
+
+**Consequences.** Every committed `.rigor-effects.yml` shows a `vocabulary: 1 → 2` regeneration once. A
+`.rigor.yml` or RBS bound written with a vocabulary-1 spelling bounds nothing until rewritten, and says so.
+WD2's and WD14's vocabulary text above stays as written; this section supersedes its spellings.
 
 ## Rejected and deferred alternatives
 

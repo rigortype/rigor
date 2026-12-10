@@ -40,26 +40,35 @@ which one your policy belongs in:
 
 | If your policy is… | Write it as | Because |
 | --- | --- | --- |
-| "this method does nothing but compute" | a declared bound | `mutate.*`, `io.files.*`, `nondet.*`, `global.*` and `exit` are proven from your own code, so a bound on them fires |
+| "this method does nothing but compute" | a declared bound | `writes-*`, `reads-global`, `io.files.*`, `nondeterministic.*` and `exit` are proven from your own code, so a bound on them fires |
 | "this layer must not touch the database / the cache / the mailer / the queue" | a committed snapshot + `rigor effects check` | those labels come from a plugin modelling a framework Rigor did not read, so no bound can fire on them — see [What a bound can and cannot see](#what-a-bound-can-and-cannot-see) |
 
 Adopt them in that order. Each one is useful without the next.
 
 ## The label vocabulary
 
-A label is a dot-path of lowercase segments: `io`, `io.network.http`, `nondeterministic.time`.
+A label is a dot-path of lowercase segments, which may contain a hyphen: `io`,
+`io.network.http`, `writes-this.memo`.
 A bound that names a label admits everything **under** it and nothing above it —
 `io` covers `io.db.read`, `io.db.read` does not cover `io.db`. Matching is over
 whole segments, so `io` never covers `iota`.
 
-This is the whole shipped vocabulary:
+This is the whole shipped vocabulary. It is PHPStan 2.4's, shared with
+[Steins](https://github.com/rigortype/steins), plus finer children and Rigor's
+own roots. The vocabulary-1 spellings (`mutate.*`, `nondet.*`, `global.*`,
+`io.fs.*`, `io.net.*`) are retired: one in a bound reads as an unknown label,
+and `effect.unknown-label` names its replacement. The old-to-new table is in
+[`effect-labels.md` § Vocabulary evolution](../type-specification/effect-labels.md#vocabulary-evolution).
 
 | Root | Labels | Means |
 | --- | --- | --- |
-| `io` | `io`, `io.db`, `io.db.read`, `io.db.write`, `io.db.transaction`, `io.files`, `io.files.read`, `io.files.write`, `io.network`, `io.network.http`, `io.input`, `io.output`, `io.output.stdout`, `io.output.stderr`, `io.output.buffer`, `writes-global.headers`, `io.process.ipc`, `io.process`, `io.process.signal` | Talks to something outside the process — a file, a socket, a database, a terminal, a subprocess |
-| `mutate` | `mutate`, `mutate.local`, `writes-this`, `writes-this.memo`, `writes-args`, `writes-global` | Changes state in place: an object the frame allocated (`local`), the receiver's own state (`self`), a memoizing fill of one of the receiver's ivars (`self.memo`, `@x ||= …`), some other object (`instance`), or class-level state (`static`) |
-| `nondet` | `nondet`, `nondeterministic.random`, `nondeterministic.time` | Reads something that differs between two identical runs |
-| `global` | `reads-global`, `writes-global` | Process-wide state — `ENV`, `$stdout`, a class variable |
+| `io` | `io`, `io.db`, `io.db.read`, `io.db.write`, `io.db.transaction`, `io.files`, `io.files.read`, `io.files.write`, `io.network`, `io.network.http`, `io.input`, `io.output`, `io.output.stdout`, `io.output.stderr`, `io.output.buffer`, `io.process.ipc`, `io.process`, `io.process.signal` | Talks to something outside the process — a file, a socket, a database, a terminal, a subprocess |
+| `writes-this` | `writes-this`, `writes-this.memo` | Changes the receiver's own state (an ivar of `self`, an attribute writer on `self`); `.memo` is a memoizing fill of one of its ivars (`@x ||= …`) |
+| `writes-args` | `writes-args` | Changes an object the method was handed as an argument |
+| `writes-global` | `writes-global`, `writes-global.headers` | Changes class-level or process-wide state — a class variable, `ENV`, the working directory, a global |
+| `reads-global` | `reads-global` | Reads class-level or process-wide state — `ENV`, `$stdout`, a class variable |
+| `nondeterministic` | `nondeterministic`, `nondeterministic.random`, `nondeterministic.time` | Reads something that differs between two identical runs |
+| `sleep` | `sleep` | Pauses the thread (`Kernel#sleep`) |
 | `exit` | `exit` | Can end the process (`exit`, `abort`) |
 | `ffi` | `ffi` | Calls out through a foreign-function interface |
 | meaning | `telemetry`, `email.send`, `job.enqueue`, `cache.read`, `cache.write` | Application-level meaning rather than transport — what a policy actually names |
@@ -67,11 +76,11 @@ This is the whole shipped vocabulary:
 
 Two things to internalise now, because everything below depends on them:
 
-- **`mutate.local` is free.** Mutating an object the method itself allocated and
-  never let out is not an effect anybody bounds, and every envelope tolerates
-  it. A method whose only label is `mutate.local` is a pure method. So is an
-  object `Foo.new` just built: its `#initialize` setting `@x` reaches the caller
-  as `mutate.local`. What the constructor does to other objects (adding itself
+- **A frame-owned write carries no label.** Mutating an object the method
+  itself allocated and never let out is not an effect anybody bounds, so it
+  carries no label at all. A method that proves no label is a pure method. So
+  is an object `Foo.new` just built: its `#initialize` setting `@x` reaches the
+  caller as nothing. What the constructor does to other objects (adding itself
   to a parent it was handed) still reaches the caller as it is.
 - **A memoizing reader stays pure under an envelope.** `@x ||= expr` (and
   `@x = expr unless @x`, or `return @x if @x` before `@x = expr`) is
@@ -170,7 +179,7 @@ is what enforces it.
 ### Reading a row
 
 ```
-IssuesController#create: [reads-global, io, writes-args, mutate.local, writes-this, writes-global] ≤ [email.send, job.enqueue, mutate, rails.flash.write, rails.i18n.translate, rails.response.write] …? (21 reasons, --why)
+IssuesController#create: [io, reads-global, writes-args, writes-global, writes-this] ≤ [email.send, job.enqueue, rails.flash.write, rails.i18n.translate, rails.response.write] …? (21 reasons, --why)
 ```
 
 Four fields, and they answer four different questions:
@@ -179,8 +188,8 @@ Four fields, and they answer four different questions:
    sorted by it.
 2. **The proven list** — what Rigor *established*, following your call graph
    transitively. `IssuesController#create` reads a class variable somewhere
-   below it, writes an ivar, writes class-level state, and mutates objects of
-   its own. This is the only lane a diagnostic will ever read.
+   below it, writes an ivar, writes class-level state, and changes an object
+   it was handed. This is the only lane a diagnostic will ever read.
 3. **The `≤` declared lane** — what a source Rigor trusts, but did not read,
    *claims*. It is a claim, never a proof, and it is printed apart from the
    proven labels for exactly that reason. On a framework application this is
@@ -211,7 +220,7 @@ Four fields, and they answer four different questions:
 
 Two kinds of row are **omitted** by default:
 
-- a method that proves nothing beyond `mutate.local` and claims nothing — the
+- a method that proves no label and claims nothing — the
   reading of `%a{pure}`;
 - a method with no label in either lane, which exists only to record that
   something below it was unresolved. That is 1,953 rows on Redmine, and the
@@ -262,7 +271,7 @@ $ rigor effects app/controllers/issues_controller.rb
 rigor: showing 20 of 4683 units, selected by app/controllers/issues_controller.rb;
        a path narrows the printing and not the analysis, so every label is the one
        the whole-project run reports
-IssuesController#create: [reads-global, io, writes-args, mutate.local, writes-this, writes-global] ≤ [email.send, job.enqueue, …] …?
+IssuesController#create: [io, reads-global, writes-args, writes-global, writes-this] ≤ [email.send, job.enqueue, …] …?
 ```
 
 It is a **view**, not a scope. Rigor still analyses your configured `paths:`, so
@@ -290,13 +299,13 @@ is the single idea in the feature most likely to trip you up. From one
 methods:
   "IssuesController#create":
     effects: []
-    declared: ["mutate", "writes-this", "rails.flash.write", "rails.response.write"]
+    declared: ["rails.flash.write", "rails.response.write", "writes-this"]
     exhaustive: false
 
 reach:
   "IssuesController#create":
-    effects: ["reads-global", "mutate.local", "writes-this", "writes-global"]
-    declared: ["mutate", "rails.flash.write", "rails.i18n.translate", "rails.response.write"]
+    effects: ["reads-global", "writes-global", "writes-this"]
+    declared: ["rails.flash.write", "rails.i18n.translate", "rails.response.write"]
     exhaustive: false
 ```
 
@@ -650,7 +659,7 @@ it could, every plugin upgrade would be a build risk.
 
 So on a Rails application:
 
-- **`mutate.*`, `io.files.*`, `io.network`, `nondet.*`, `global.*`, `exit`** are proven
+- **`writes-*`, `reads-global`, `io.files.*`, `io.network`, `nondeterministic.*`, `exit`** are proven
   from your own code. A bound on these fires.
 - **`io.db.*`, `cache.*`, `telemetry`, `email.send`, `job.enqueue`, every
   `rails.*`**, and anything you write in `effects.attribution:`, are declared. A

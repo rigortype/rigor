@@ -358,7 +358,7 @@ effects:
     - match: "app/presenters/**/*.rb"   # presenters render; they do not query
       effect: []
     - namespace: "Policies::*"          # Policies::Edit, not Policies::Admin::Edit
-      effect: [mutate.local]
+      effect: [reads-global]
     - match: "app/jobs/**/*.rb"
       effect: [io]
   tolerated: [telemetry]

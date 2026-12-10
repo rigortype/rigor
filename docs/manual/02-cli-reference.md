@@ -466,10 +466,9 @@ Gateways::Client#fetch: [] ≤ [io.network.http] …?
     plugin-attribution (Acme::Http.get)
 ```
 
-Two kinds of method are omitted: one that proves nothing
-beyond `mutate.local` and claims nothing — mutation of objects
-its own frame allocated and never let out, which every effect
-envelope tolerates — and one with no label in either lane,
+Two kinds of method are omitted: one that proves no label
+and claims nothing — mutation of objects its own frame
+allocated and never let out carries no label — and one with no label in either lane,
 which exists only to record that something below it was
 unresolved. `--full` lists both. `--pure` asks for the first
 group by name, which is the set worth annotating `%a{pure}`.
@@ -568,8 +567,8 @@ reach:
     effects: ["io.db.read", "io.network.http", "job.enqueue"]
 ```
 
-A method is left out when it is exhaustive and proves nothing
-beyond `mutate.local`, when its summary is a synthesised
+A method is left out when it is exhaustive and proves no
+label, when its summary is a synthesised
 accessor's, and when it carries no label in either lane — a
 row that would say only "not exhaustive, and here is why" is
 something `rigor effects` and `rigor effects explain` answer

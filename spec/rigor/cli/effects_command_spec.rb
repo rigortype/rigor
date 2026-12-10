@@ -115,7 +115,7 @@ RSpec.describe Rigor::CLI::EffectsCommand do
     end
   end
 
-  # Omission rule: exhaustive AND proving nothing beyond `mutate.local`, which every envelope tolerates.
+  # Omission rule: exhaustive AND proving no label (a frame-owned write carries none, ADR-103 WD21).
   it "omits a pure method by default and lists it under --full" do
     _, default, = run([fixture])
     _, full, = run(["--full", fixture])

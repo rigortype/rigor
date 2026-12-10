@@ -65,8 +65,8 @@ and `effect.unknown-label` names its replacement. The old-to-new table is in
 | `io` | `io`, `io.db`, `io.db.read`, `io.db.write`, `io.db.transaction`, `io.files`, `io.files.read`, `io.files.write`, `io.network`, `io.network.http`, `io.input`, `io.output`, `io.output.stdout`, `io.output.stderr`, `io.output.buffer`, `io.process.ipc`, `io.process`, `io.process.signal` | Talks to something outside the process — a file, a socket, a database, a terminal, a subprocess |
 | `writes-this` | `writes-this`, `writes-this.memo` | Changes the receiver's own state (an ivar of `self`, an attribute writer on `self`); `.memo` is a memoizing fill of one of its ivars (`@x ||= …`) |
 | `writes-args` | `writes-args` | Changes an object the method was handed as an argument |
-| `writes-global` | `writes-global`, `writes-global.headers` | Changes class-level or process-wide state — a class variable, `ENV`, the working directory, a global |
-| `reads-global` | `reads-global` | Reads class-level or process-wide state — `ENV`, `$stdout`, a class variable |
+| `writes-global` | `writes-global`, `writes-global.headers`, `writes-global.cwd`, `writes-global.encoding`, `writes-global.env`, `writes-global.locale`, `writes-global.session`, `writes-global.timezone` | Changes class-level, process-wide or request-scoped state — a class variable, `ENV` (`.env`), the working directory (`.cwd`), `I18n.locale` (`.locale`), `Time.zone` (`.timezone`), the session (`.session`), response headers (`.headers`) |
+| `reads-global` | `reads-global`, `reads-global.cwd`, `reads-global.encoding`, `reads-global.env`, `reads-global.locale`, `reads-global.session`, `reads-global.timezone` | Reads that state — `ENV`, the working directory, a class variable |
 | `nondeterministic` | `nondeterministic`, `nondeterministic.random`, `nondeterministic.time` | Reads something that differs between two identical runs |
 | `sleep` | `sleep` | Pauses the thread (`Kernel#sleep`) |
 | `exit` | `exit` | Can end the process (`exit`, `abort`) |
@@ -179,7 +179,7 @@ is what enforces it.
 ### Reading a row
 
 ```
-IssuesController#create: [io, reads-global, writes-args, writes-global, writes-this] ≤ [email.send, job.enqueue, rails.flash.write, rails.i18n.translate, rails.response.write] …? (21 reasons, --why)
+IssuesController#create: [io, reads-global, writes-args, writes-global, writes-this] ≤ [email.send, io.output.buffer, job.enqueue, rails.flash.write, rails.i18n.translate, rails.response.write, reads-global.locale, writes-global.headers, writes-global.session] …? (21 reasons, --why)
 ```
 
 Four fields, and they answer four different questions:
@@ -211,7 +211,7 @@ Four fields, and they answer four different questions:
    IssuesController#create: … …?
        dynamic-receiver (inferred_return_untyped)
        template-not-analysed (ActionController::Base#render)
-       plugin:ActionController::Base#redirect_to → [writes-this, rails.response.write]
+       plugin:ActionController::Base#redirect_to → [writes-global.headers, rails.response.write]
    ```
 
    They are collapsed by default because on Redmine they are 30,000 of the
@@ -299,13 +299,13 @@ is the single idea in the feature most likely to trip you up. From one
 methods:
   "IssuesController#create":
     effects: []
-    declared: ["rails.flash.write", "rails.response.write", "writes-this"]
+    declared: ["io.output.buffer", "rails.flash.write", "rails.response.write", "writes-global.headers", "writes-global.session"]
     exhaustive: false
 
 reach:
   "IssuesController#create":
     effects: ["reads-global", "writes-global", "writes-this"]
-    declared: ["rails.flash.write", "rails.i18n.translate", "rails.response.write"]
+    declared: ["io.output.buffer", "rails.flash.write", "rails.i18n.translate", "rails.response.write", "reads-global.locale", "writes-global.headers", "writes-global.session"]
     exhaustive: false
 ```
 

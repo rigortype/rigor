@@ -32,6 +32,12 @@ RSpec.describe "the shipped effect-label registry" do
   # does, and exists so a Steins-authored policy parses (WD16).
   let(:extensions) { %w[ffi failure failure.environment failure.input failure.resource] }
 
+  # Named global-state cells (ADR-103 WD22): Steins' `env`, `timezone`, `encoding` and `locale`,
+  # PHPStan's `session`, and Rigor's `cwd`, each under both global roots.
+  let(:global_cells) do
+    %w[cwd encoding env locale session timezone].flat_map { |cell| ["reads-global.#{cell}", "writes-global.#{cell}"] }
+  end
+
   # The small set of application-meaning roots a policy actually names. Rigor-owned and proposed to
   # Steins, which holds ecosystem labels outside its builtin set (ADR-103 WD16).
   let(:application_meaning) { %w[telemetry email.send job.enqueue cache.read cache.write] }
@@ -40,8 +46,9 @@ RSpec.describe "the shipped effect-label registry" do
     expect(registry.vocabulary_version).to eq(2)
   end
 
-  it "declares exactly the five groups and nothing else" do
-    expected = (phpstan_names + finer_children + proposed_shared + extensions + application_meaning).sort
+  it "declares exactly the six groups and nothing else" do
+    expected = (phpstan_names + finer_children + global_cells + proposed_shared + extensions +
+                application_meaning).sort
 
     expect(registry.labels).to eq(expected)
   end

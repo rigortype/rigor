@@ -68,6 +68,22 @@ labels:
   - io.output.stderr
   - io.process.ipc
   - io.process.signal
+  # Named global-state cells (ADR-103 WD22). A bound naming a cell admits that cell only; a bound naming
+  # the root admits every cell, and a bare `writes-global` row is global state no cell names. `env`, `timezone`, `encoding` and `locale` are Steins'
+  # cells, `session` is PHPStan's (phpstan-src#7180), and `cwd` is Rigor's; `session` and `cwd` are
+  # proposed to Steins in rigortype/steins#1281.
+  - reads-global.cwd
+  - reads-global.encoding
+  - reads-global.env
+  - reads-global.locale
+  - reads-global.session
+  - reads-global.timezone
+  - writes-global.cwd
+  - writes-global.encoding
+  - writes-global.env
+  - writes-global.locale
+  - writes-global.session
+  - writes-global.timezone
   # ADR-103 WD20 — a memoizing write to self's own ivar (`@x ||= …`), which every envelope tolerates. A
   # child of `writes-this`, so a bound naming `writes-this` still admits it.
   - writes-this.memo
@@ -82,8 +98,8 @@ labels:
   - ffi
 
   # Steins carries these (its ADR-0042) and Rigor does not produce them: they name a failure arm's
-  # value provenance rather than an effect. Registered for the same reason `io.output.buffer` is —
-  # so a policy written against Steins parses here — and never inferred (ADR-103 WD16).
+  # value provenance rather than an effect. Registered so a policy written against Steins parses
+  # here, and never inferred (ADR-103 WD16).
   - failure
   - failure.environment
   - failure.input

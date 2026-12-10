@@ -202,7 +202,7 @@ Ruby's core surface is far larger than any catalogue will finish, so a class car
 | Class | Reading of an uncatalogued method |
 | --- | --- |
 | listed, `posture: value` | ∅ |
-| listed, any world-facing posture (`world` → `io`, and the narrower `fs` / `net` / `http` / `ipc` / `process` / `signal` / `global` / `nondet` / the three standard streams; `global` reads as `[reads-global, writes-global]` and `nondet` as `[nondeterministic]`) | that posture's labels |
+| listed, any world-facing posture (`world` → `io`, and the narrower `fs` / `net` / `http` / `ipc` / `process` / `signal` / `global` / `env` / `nondet` / the three standard streams; `global` reads as `[reads-global, writes-global]`, `env` as `[reads-global.env, writes-global.env]` and `nondet` as `[nondeterministic]`) | that posture's labels |
 | **not listed at all** | nothing, and no taint — the reading for every project and gem class |
 
 The posture set is wider than "value ∅ / world `io`" because `io` is not an upper bound of `nondeterministic.random`: a class whose unlisted methods are non-deterministic gets a `nondet` posture (`nondeterministic`) rather than a wrong `io` one. A class with a genuinely mixed surface (`Time`, `Pathname`, `Random`, `Logger`) is `value` with its world-facing rows spelt out, because a blanket `io` over its path algebra and accessors would be a wrong label, and a wrong label is worse than a missing one ([ADR-5](../adr/5-robustness-principle.md)).
@@ -220,7 +220,7 @@ A posture MUST NOT answer in three places, each of which would swallow a more sp
 
 ### Rows, postures and the project edge
 
-A **row** is authoritative about what its call does; `mutates: receiver` is how it asks for the ownership judgment (§ Ownership) on top. So `ENV["k"] = v` is `writes-global` and deliberately not a receiver mutation, while `Time#localtime` is both. A **posture** states nothing about the selector, so the uncatalogued path's own mutation rule applies to it unchanged.
+A **row** is authoritative about what its call does; `mutates: receiver` is how it asks for the ownership judgment (§ Ownership) on top. So `ENV["k"] = v` is `writes-global.env` and deliberately not a receiver mutation, while `Time#localtime` is both. A **posture** states nothing about the selector, so the uncatalogued path's own mutation rule applies to it unchanged.
 
 Two claimed shapes still contribute their **project edge**, and the summary is then the union of the catalogue's reading and the project definition's:
 
@@ -471,7 +471,7 @@ The labels land in `Summary#declared_bundles` under an `Origin` of source `:plug
 | first-party bundled plugin, `discharge: true` | none | "this is what it does" — the accepted-signature standing of ADR-103 WD6 |
 | anyone else | `plugin-attribution` | "declared this, and possibly more" — identical to `effects.attribution:` |
 
-A discharging row additionally **bounds the site**, exactly as an imported envelope does: it suppresses the `dynamic-receiver` taint (a Rails app with no Rails RBS types `Rails` as `Dynamic`, and a taint no annotation could ever clear is noise), the `unresolved-self-call` taint (an implicit-self `render` rightly does not resolve — the definition is in Action Pack), and the ownership judgment on a receiver mutation (`session[:user_id] = id` writes an object nothing types, and the row's `writes-this` is both more precise than `unknown-ownership` and already trusted). A row MAY still carry an explicit `taint:` of `template-not-analysed` or `opaque-callable`, which states the one thing the framework model genuinely cannot see.
+A discharging row additionally **bounds the site**, exactly as an imported envelope does: it suppresses the `dynamic-receiver` taint (a Rails app with no Rails RBS types `Rails` as `Dynamic`, and a taint no annotation could ever clear is noise), the `unresolved-self-call` taint (an implicit-self `render` rightly does not resolve — the definition is in Action Pack), and the ownership judgment on a receiver mutation (`session[:user_id] = id` writes an object nothing types, and the row's `writes-global.session` is both more precise than `unknown-ownership` and already trusted). A row MAY still carry an explicit `taint:` of `template-not-analysed` or `opaque-callable`, which states the one thing the framework model genuinely cannot see.
 
 #### Callee rules: an attribution that is also an edge
 

@@ -11,12 +11,12 @@ module Rigor
       # vocabulary distinguishes them because a reviewer does: `rails.response.write` is "this action
       # answers the request", `rails.session.write` is "this action changes who the user is logged in as".
       #
-      # ## `writes-this`, not `io`
+      # ## PHP's request-state labels
       #
-      # `render` and `redirect_to` do not write to a socket. They set `@_response_body` and the status on
-      # the controller instance; Rack writes it later, outside any project method. So the honest label is
-      # `writes-this` plus the framework meaning — and an envelope forbidding `io` in a service object is
-      # not violated by a helper that happens to call `render_to_string`.
+      # `render` and `redirect_to` do not write to a socket. They set the status and headers, which is
+      # `writes-global.headers` as `header()` is in PHP, and `render` buffers a body Rack sends later,
+      # outside any project method, which is `io.output.buffer` as `echo` is under output buffering.
+      # `render_to_string` builds a string and touches neither (ADR-103 WD22).
       #
       # `render` additionally keeps a **taint**: a template is an effect unit (ADR-103 WD11 / issue #392)
       # reached through the `rails_render` callee edge, but a render whose target the rule cannot resolve
@@ -37,14 +37,20 @@ module Rigor
         # it, which is what lets one row colour the template → partial edge (#1048).
         VIEW = "ActionView::Base"
 
-        RESPONSE = ["writes-this", "rails.response.write"].freeze
-        # The session, the cookie jar and the flash hang off the controller's own request, so a write to one
-        # is a write to state reached through `self`, the reading `@items << x` gets: `writes-this` (ADR-103
-        # WD21). The `rails.*` label is the meaning a policy names.
-        SESSION_WRITE = ["writes-this", "rails.session.write"].freeze
-        SESSION_READ = ["io", "rails.session.read"].freeze
-        COOKIE_WRITE = ["writes-this", "rails.cookie.write"].freeze
-        FLASH_WRITE = ["writes-this", "rails.flash.write"].freeze
+        # Request-scoped state carries the labels PHP's request state carries, because PHP shares nothing
+        # between requests and a controller is one instance per request (ADR-103 WD22): the status and
+        # headers are `writes-global.headers` (`header()`, `http_response_code()`), the session and the
+        # flash stored in it `writes-global.session` (`$_SESSION`), a cookie a header. The body is buffered
+        # on the response before it is sent, as `echo` under output buffering is: `io.output.buffer`. The
+        # `rails.*` label is the meaning a policy names.
+        RESPONSE = ["writes-global.headers", "rails.response.write"].freeze
+        RESPONSE_BODY = ["io.output.buffer", "writes-global.headers", "rails.response.write"].freeze
+        # `render_to_string` / `render_to_body` build a body and answer nothing: no status, no header.
+        RENDER_ONLY = ["rails.response.write"].freeze
+        SESSION_WRITE = ["writes-global.session", "rails.session.write"].freeze
+        SESSION_READ = ["reads-global.session", "rails.session.read"].freeze
+        COOKIE_WRITE = ["writes-global.headers", "rails.cookie.write"].freeze
+        FLASH_WRITE = ["writes-global.session", "rails.flash.write"].freeze
 
         # Response writers that say everything about themselves.
         RESPONSE_WRITERS = %w[redirect_to redirect_back redirect_back_or_to head].freeze
@@ -90,8 +96,8 @@ module Rigor
           RESPONSE_WRITERS.map do |selector|
             EffectAttribution.new(
               receiver: CONTROLLER, method: selector, labels: RESPONSE, discharge: true, responds: true,
-              why: "sets the response on the controller instance — Rack writes the socket later, outside " \
-                   "any project method, so this is `writes-this` and deliberately not `io`"
+              why: "sets the response status and headers, which Rack sends later, outside any project " \
+                   "method: `writes-global.headers`, as `header()` is in PHP"
             )
           end + render_rows + [implicit_render_row]
         end
@@ -106,8 +112,8 @@ module Rigor
         def render_rows
           RENDERERS.map do |selector|
             EffectAttribution.new(
-              receiver: CONTROLLER, method: selector, labels: RESPONSE, discharge: true,
-              taint: "template-not-analysed", callee: "rails_render", responds: selector == "render",
+              receiver: CONTROLLER, method: selector, labels: selector == "render" ? RESPONSE_BODY : RENDER_ONLY,
+              discharge: true, taint: "template-not-analysed", callee: "rails_render", responds: selector == "render",
               why: "sets the response body from a template. The controller half is fully stated; the " \
                    "template's own effects reach it through the `rails_render` callee edge, and the " \
                    "taint survives on the edge for a target the rule cannot resolve"
@@ -144,11 +150,11 @@ module Rigor
         def file_rows
           [
             EffectAttribution.new(
-              receiver: CONTROLLER, method: :send_data, labels: RESPONSE, discharge: true, responds: true,
+              receiver: CONTROLLER, method: :send_data, labels: RESPONSE_BODY, discharge: true, responds: true,
               why: "sets the response body from an in-memory string"
             ),
             EffectAttribution.new(
-              receiver: CONTROLLER, method: :send_file, labels: RESPONSE + ["io.files.read"], discharge: true,
+              receiver: CONTROLLER, method: :send_file, labels: RESPONSE_BODY + ["io.files.read"], discharge: true,
               responds: true, why: "sets the response AND reads the named file off disk"
             )
           ]
@@ -168,8 +174,8 @@ module Rigor
             EffectAttribution.new(
               receiver: "self.session", method: :[], labels: SESSION_READ, within: CONTROLLER,
               discharge: true,
-              why: "reads the session store — `io` because a cache- or database-backed store really does " \
-                   "go out to fetch it"
+              why: "reads the session, request-scoped state as `$_SESSION` is in PHP: " \
+                   "`reads-global.session`"
             ),
             EffectAttribution.new(
               receiver: CONTROLLER, method: :reset_session, labels: SESSION_WRITE, discharge: true,

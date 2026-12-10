@@ -180,18 +180,18 @@ and `CurrentAttributes`.
 
 | Call | Labels |
 | --- | --- |
-| `Time.current`, `Date.current`, `Date.yesterday` / `tomorrow`, `DateTime.current` | `nondeterministic.time` + `reads-global` |
+| `Time.current`, `Date.current`, `Date.yesterday` / `tomorrow`, `DateTime.current` | `nondeterministic.time` + `reads-global.timezone` |
 | `Time.zone.now` / `today`, `ActiveSupport::TimeZone#now` | `nondeterministic.time` |
-| `n.days.ago`, `n.hours.from_now`, `.until`, `.since` | `nondeterministic.time` + `reads-global` |
-| `Time.zone` | `reads-global`; `Time.zone=` / `use_zone` | `writes-global` |
-| `Time.zone_default` | `reads-global`; `Time.zone_default=` | `writes-global` |
-| `Time.days_in_month` / `days_in_year` (the `year` default reads the clock) | `nondeterministic.time` + `reads-global` |
-| `Time#in_time_zone` / `DateTime#in_time_zone` (the `zone` default reads `Time.zone`) | `reads-global` |
+| `n.days.ago`, `n.hours.from_now`, `.until`, `.since` | `nondeterministic.time` + `reads-global.timezone` |
+| `Time.zone` | `reads-global.timezone`; `Time.zone=` / `use_zone` | `writes-global.timezone` |
+| `Time.zone_default` | `reads-global.timezone`; `Time.zone_default=` | `writes-global.timezone` |
+| `Time.days_in_month` / `days_in_year` (the `year` default reads the clock) | `nondeterministic.time` + `reads-global.timezone` |
+| `Time#in_time_zone` / `DateTime#in_time_zone` (the `zone` default reads `Time.zone`) | `reads-global.timezone` |
 | `Current.set` / `reset` / `attributes` (`ActiveSupport::CurrentAttributes`) | `reads-global` / `writes-global` + `rails.current.read` / `.write` |
 | `ActiveSupport::Notifications.instrument` / `publish` | `io` + `telemetry`, plus an `opaque-callable` taint |
 | `ActiveSupport::Notifications.subscribe` | `writes-global` |
 
-The `reads-global` beside `nondeterministic.time` is the **zone**: `Time.zone` is
+The `reads-global.timezone` beside `nondeterministic.time` is the **zone**: `Time.zone` is
 process state that `Time.use_zone` and a per-request `around_action`
 both rewrite. The `nondeterministic.time` half is what stops a duration
 comparison folding to a constant, and what the purity policy

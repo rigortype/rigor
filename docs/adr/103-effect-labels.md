@@ -28,6 +28,7 @@ lane is never judged and names the snapshot gate as what enforces it, on 2026-08
 flip from v0.4.0 to v0.5.0, on 2026-10-26; WD19, which replaces WD13's cost bound with a documented cost and
 turns the CI job into a regression band, on 2026-12-04; WD20, which lets every envelope tolerate a memoizing
 write to the receiver's own state, on 2026-12-05; WD21, which spells every label as PHPStan 2.4 does, on
+2026-12-10; WD22, which names global-state cells and gives Rails' request state PHP's labels, on
 2026-12-10). Implementation is sliced as GitHub issues under the umbrella
 [#376](https://github.com/rigortype/rigor/issues/376) (18 tracer-bullet slices, #377–#394; tracker
 convention: [ADR-98](98-development-flow-document-roles.md)).
@@ -652,6 +653,50 @@ committed default-on snapshot.
 `.rigor.yml` or RBS bound written with a vocabulary-1 spelling bounds nothing until rewritten, and says so. That
 includes the envelopes `rigor sig-gen --effect-envelopes` wrote under 0.4.x, which `sig-gen` leaves as they are.
 WD2's and WD14's vocabulary text above stays as written; this section supersedes its spellings.
+
+## Amendment 2026-12-10 — WD22: named global-state cells, and Rails' request state as PHP's
+
+Owner ruling, 2026-12-10, on the Ruby-specific placements WD21 left to the implementer and on the named parts it
+did not adopt. It supersedes WD21 § 2's placement of rigor-actionpack's rows and § 7's exclusion of `session`.
+
+**Why.** WD21 made one vocabulary of the spelling. Where Ruby has the same state PHP has, it should also carry the
+same label, or a snapshot gate watching `writes-global` flags a session write in a PHP service and not in a
+Rails app. PHP shares nothing between requests, so its request state is "global"; a Rails
+controller is one instance per request, so its request state is no more the controller's own than `$_SESSION` is.
+
+**Decision.**
+
+1. **Request state is PHP's.** rigor-actionpack's response status and headers (`redirect_to`, `head`, and the
+   status `render` sets) and its cookie writes are `writes-global.headers`, as `header()`, `setcookie()` and
+   `http_response_code()` are. The session and the flash stored in it are `writes-global.session`, and a session
+   read `reads-global.session`, as `$_SESSION` is. The response body (`render`, `send_data`, `send_file`) is
+   buffered on the response before it is sent, as `echo` is under output buffering: `io.output.buffer`, its
+   first producer. No row of these keeps `writes-this`.
+2. **Named global-state cells.** `reads-global.X` / `writes-global.X` for `env` (`ENV`, and the process zone
+   `ENV['TZ']` that `Time#localtime` and `Time.local` read), `timezone` (ActiveSupport's `Time.zone`), `encoding`
+   (`Encoding.default_external` / `default_internal`), `locale` (`I18n.locale`), `session` (PHPStan's, from
+   phpstan-src#7180) and `cwd` (Rigor's: `Dir.chdir`, `Dir.pwd`, and the calls that resolve a path against the
+   CWD — `File.expand_path`, `File.absolute_path`, `realpath`, `realdirpath`). A row cannot see whether its
+   argument is relative, so those four carry `cwd` for an absolute path too: an envelope that names only
+   `io.files` now reports `File.realpath(p)`; argument narrowing is #3908. The first four are Steins' cells as spelled; `session` and `cwd` are proposed to Steins in
+   [rigortype/steins#1281](https://github.com/rigortype/steins/issues/1281) and stay Rigor-registered children
+   until it rules. A cell is a leaf: a bound naming the root admits every cell, a bound naming a cell admits that
+   cell only, and a bare `writes-global` row (`require`, `define_method`, a class variable) names global state no
+   cell covers, so a cell bound does not admit it. A relative-path file operation
+   carries no `cwd` label, and an IO read no `encoding` label: either would colour nearly every filesystem call.
+3. **The rest of WD21's choices stand as ruled:** a mutated parameter is `writes-args`, an association writer
+   carries no write label, `mutate.local`
+   is gone, a retired spelling fails open, and `sleep` is `Kernel#sleep` and now `Mutex#sleep` — `Thread#join`,
+   `Queue#pop`, `ConditionVariable#wait` and `IO.select` stay `io`. `writes-global.random`, `warns` and a
+   `.static` cell stay unadopted; `.static` waits for Steins' ADR-0055 E2 spelling.
+
+**Consequences.** The actionpack rows are discharging plugin rows, so their labels land in the declared lane:
+they change what `rigor effects` prints and what a committed snapshot diffs (`≤+`), and no envelope reads them,
+since envelopes judge the proven lane. The core rows are proven, so an envelope bound to `reads-global.env` now
+admits `ENV.fetch` and reports `Dir.pwd`, and one bound to `io.files` alone reports a `realpath`. The cells are
+leaves under existing roots, so the vocabulary stays 2. No engine
+reader narrows by cell yet: WD9's invalidation consumes no global label today, so the cells change what a report
+shows and what a bound can name, not what a type reads.
 
 ## Rejected and deferred alternatives
 

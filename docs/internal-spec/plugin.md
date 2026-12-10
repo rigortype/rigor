@@ -1092,8 +1092,9 @@ label with no stated reason is a claim nobody can review.
 
 `labels:` describe the **call**, not the callee's body. A row cannot run the ownership judgment the scan
 applies to a core mutator, and the vocabulary has no label for a write to "some other object". A row
-says `writes-this` for an implicit-self call and for state reached through the caller's `self`, as
-rigor-actionpack's `render` and `session[:k] = v` do. A change to an object the row cannot place carries
+says `writes-this` for an implicit-self call and for state reached through the caller's `self`.
+Request-scoped state is not the caller's own: rigor-actionpack's `session[:k] = v` is `writes-global.session`
+and `redirect_to` `writes-global.headers`, as PHP's `$_SESSION` and `header()` are. A change to an object the row cannot place carries
 no write label, so rigor-activerecord's association writers (`<<`, `push`, …) carry only their `io.db.*`
 labels. A change to class-level or process-global state belongs to no frame and is
 `writes-global` either way, as in rigor-railties' `Rails.application.reload_routes!`. An RBS envelope is the other way round, because it bounds the callee's own

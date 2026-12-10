@@ -453,13 +453,16 @@ RSpec.describe "the Rails effect layer" do
     end
 
     # `session[:user_id] = 1` is `[]=` on a receiver nothing types; the self-path row is what reaches it.
+    # Request state carries PHP's request-state labels (ADR-103 WD22): the session is `$_SESSION`'s cell.
     it "colours a session write through the self-path row" do
-      expect(declared("UsersController#login")).to include("writes-this", "rails.session.write")
+      expect(declared("UsersController#login")).to include("writes-global.session", "rails.session.write")
+      expect(declared("UsersController#login")).not_to include("writes-this")
     end
 
-    # `render` is `writes-this`, not `io` — Rack writes the socket later, outside any project method.
-    it "colours render as a response mutation and keeps the template taint" do
-      expect(declared("UsersController#render_page")).to include("writes-this", "rails.response.write")
+    # `render` buffers a body and sets the status, as `echo` and `header()` do in PHP (ADR-103 WD22).
+    it "colours render as a buffered body and a header write, and keeps the template taint" do
+      expect(declared("UsersController#render_page"))
+        .to include("io.output.buffer", "writes-global.headers", "rails.response.write")
       expect(entry("UsersController#render_page").causes.map(&:first)).to include("template-not-analysed")
     end
   end
@@ -474,11 +477,11 @@ RSpec.describe "the Rails effect layer" do
     end
 
     it "colours a translation lookup" do
-      expect(declared("Report#translated")).to include("reads-global", "rails.i18n.translate")
+      expect(declared("Report#translated")).to include("reads-global.locale", "rails.i18n.translate")
     end
 
     it "colours the zone-aware clock" do
-      expect(declared("Report#stamp")).to include("nondeterministic.time", "reads-global")
+      expect(declared("Report#stamp")).to include("nondeterministic.time", "reads-global.timezone")
     end
   end
 

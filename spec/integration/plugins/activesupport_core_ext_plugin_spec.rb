@@ -701,8 +701,8 @@ RSpec.describe "plugins/rigor-activesupport-core-ext" do
       rows = Rigor::Plugin::ActivesupportCoreExt::Effects.attributions.select { |a| a.method == :in_time_zone }
 
       expect(rows.to_h { |a| [a.receiver, a.labels.sort] }).to eq(
-        "Time" => ["reads-global"], "Date" => ["reads-global"], "DateTime" => ["reads-global"],
-        "String" => ["nondeterministic.time", "reads-global"]
+        "Time" => ["reads-global.timezone"], "Date" => ["reads-global.timezone"],
+        "DateTime" => ["reads-global.timezone"], "String" => ["nondeterministic.time", "reads-global.timezone"]
       )
     end
 

@@ -56,6 +56,8 @@ defaults:
   signal: [io.process.signal]
   # No single label is both directions (ADR-103 WD21), so an unrowed method of a global-state class is both.
   global: [reads-global, writes-global]
+  # ENV only: the process environment, both directions (ADR-103 WD22).
+  env: [reads-global.env, writes-global.env]
   nondet: [nondeterministic]
   ffi: [ffi]
   stdout: [io.output.stdout]
@@ -346,8 +348,8 @@ classes:
       atime: { effects: [io.files.read], why: "stats a path" }
       birthtime: { effects: [io.files.read], why: "stats a path" }
       ftype: { effects: [io.files.read], why: "stats a path" }
-      realpath: { effects: [io.files.read], why: "resolves symlinks, which reads the filesystem" }
-      realdirpath: { effects: [io.files.read], why: "resolves symlinks, which reads the filesystem" }
+      realpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, which reads the filesystem, against the process CWD when the path is relative" }
+      realdirpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, which reads the filesystem, against the process CWD when the path is relative" }
       identical?: { effects: [io.files.read], why: "stats both paths" }
       write: { effects: [io.files.write], why: "writes a path whole" }
       binwrite: { effects: [io.files.write], why: "writes a path whole" }
@@ -369,11 +371,12 @@ classes:
       extname: { effects: [], why: "string algebra; touches no filesystem" }
       split: { effects: [], why: "string algebra; touches no filesystem" }
       absolute_path?: { effects: [], why: "string algebra; touches no filesystem" }
+      absolute_path: { effects: [reads-global.cwd], why: "resolves a relative path against the process CWD, without `~`" }
       fnmatch: { effects: [], why: "glob matching over a string; touches no filesystem" }
       fnmatch?: { effects: [], why: "glob matching over a string; touches no filesystem" }
       # `expand_path` consults the CWD (and `~`) when the path is relative, which is process-global
       # state rather than a filesystem read.
-      expand_path: { effects: [reads-global], why: "resolves against the process CWD and $HOME when the argument is relative" }
+      expand_path: { effects: [reads-global.cwd, reads-global.env], why: "resolves against the process CWD and $HOME when the argument is relative" }
 
   Dir:
     posture: fs
@@ -387,16 +390,16 @@ classes:
       foreach: { effects: [io.files.read], why: "reads a directory; the block joins by containment" }
       exist?: { effects: [io.files.read], why: "stats a path" }
       empty?: { effects: [io.files.read], why: "reads a directory" }
-      home: { effects: [reads-global], why: "reads $HOME / the passwd entry — process-global state, not the filesystem tree" }
-      tmpdir: { effects: [reads-global], why: "reads $TMPDIR and friends" }
+      home: { effects: [reads-global.env], why: "reads $HOME / the passwd entry — process-global state, not the filesystem tree" }
+      tmpdir: { effects: [reads-global.env], why: "reads $TMPDIR and friends" }
       mkdir: { effects: [io.files.write], why: "creates a directory" }
       rmdir: { effects: [io.files.write], why: "removes a directory" }
       delete: { effects: [io.files.write], why: "removes a directory" }
       unlink: { effects: [io.files.write], why: "removes a directory" }
       mktmpdir: { effects: [io.files.write], why: "tmpdir's extension: creates a directory; the block joins by containment" }
-      pwd: { effects: [reads-global], why: "reads the process CWD — global state, not a filesystem read" }
-      getwd: { effects: [reads-global], why: "alias of pwd" }
-      chdir: { effects: [writes-global], why: "writes the process CWD, which every later relative path observes" }
+      pwd: { effects: [reads-global.cwd], why: "reads the process CWD — global state, not a filesystem read" }
+      getwd: { effects: [reads-global.cwd], why: "alias of pwd" }
+      chdir: { effects: [writes-global.cwd], why: "writes the process CWD, which every later relative path observes" }
 
   FileUtils:
     posture: fs
@@ -428,8 +431,9 @@ classes:
       chown_R: { effects: [io.files.write], why: "changes a tree's owners" }
       compare_file: { effects: [io.files.read], why: "reads both paths" }
       identical?: { effects: [io.files.read], why: "reads both paths" }
-      pwd: { effects: [reads-global], why: "reads the process CWD" }
-      cd: { effects: [writes-global], why: "writes the process CWD" }
+      pwd: { effects: [reads-global.cwd], why: "reads the process CWD" }
+      cd: { effects: [writes-global.cwd], why: "writes the process CWD" }
+      chdir: { effects: [writes-global.cwd], why: "alias of cd" }
 
   Tempfile:
     posture: fs
@@ -461,8 +465,8 @@ classes:
       entries: { effects: [io.files.read], why: "reads the directory" }
       glob: { effects: [io.files.read], why: "walks the filesystem" }
       find: { effects: [io.files.read], why: "walks the filesystem; the block joins by containment" }
-      realpath: { effects: [io.files.read], why: "resolves symlinks" }
-      realdirpath: { effects: [io.files.read], why: "resolves symlinks" }
+      realpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, against the process CWD when the path is relative" }
+      realdirpath: { effects: [io.files.read, reads-global.cwd], why: "resolves symlinks, against the process CWD when the path is relative" }
       open: { narrow: pathname_open, effects: [io.files], why: "Pathname#open forwards to File.open, with the path as the receiver — so the mode is the FIRST argument" }
       write: { effects: [io.files.write], why: "writes the path whole" }
       binwrite: { effects: [io.files.write], why: "writes the path whole" }
@@ -475,10 +479,10 @@ classes:
       rename: { effects: [io.files.write], why: "renames the path" }
       chmod: { effects: [io.files.write], why: "changes the path's mode" }
       touch: { effects: [io.files.write], why: "creates or restamps the path" }
-      expand_path: { effects: [reads-global], why: "resolves against the process CWD when the path is relative" }
+      expand_path: { effects: [reads-global.cwd, reads-global.env], why: "resolves against the process CWD when the path is relative, and `~` against $HOME" }
     singleton_methods:
-      pwd: { effects: [reads-global], why: "reads the process CWD" }
-      getwd: { effects: [reads-global], why: "reads the process CWD" }
+      pwd: { effects: [reads-global.cwd], why: "reads the process CWD" }
+      getwd: { effects: [reads-global.cwd], why: "reads the process CWD" }
       glob: { effects: [io.files.read], why: "walks the filesystem" }
 
   StringIO:
@@ -509,7 +513,7 @@ classes:
       wait2: { effects: [io.process], why: "blocks on a child" }
       waitpid: { effects: [io.process], why: "blocks on a child" }
       waitpid2: { effects: [io.process], why: "blocks on a child" }
-      daemon: { effects: [io.process, writes-global], why: "forks, detaches and rewrites the CWD" }
+      daemon: { effects: [io.process, writes-global.cwd], why: "forks, detaches and rewrites the CWD" }
       setsid: { effects: [io.process], why: "changes the process's session" }
       setproctitle: { effects: [writes-global], why: "rewrites process-global state the OS shows" }
       argv0: { effects: [reads-global], why: "reads process-global state" }
@@ -616,10 +620,10 @@ classes:
     methods:
       # `time_catalog.rb` blocklists these as receiver mutators, quoting the C bodies:
       # `time_localtime` / `time_gmtime` call `time_modify(time)` and rewrite the `vtm` cache.
-      localtime: { effects: [reads-global], mutates: receiver, why: "rewrites the receiver's vtm cache in place AND reads the process TZ (time_catalog.rb blocklists it for the same C body)" }
+      localtime: { effects: [reads-global.env], mutates: receiver, why: "rewrites the receiver's vtm cache in place AND reads the process TZ (time_catalog.rb blocklists it for the same C body)" }
       gmtime: { effects: [], mutates: receiver, why: "rewrites the receiver's vtm cache in place (time_catalog.rb: time_modify then TZMODE_SET_UTC)" }
       utc: { effects: [], mutates: receiver, why: "the same cfunc as gmtime, registered under a second name" }
-      getlocal: { effects: [reads-global], why: "returns a fresh Time pinned to the process TZ; time_catalog.rb blocks the fold for exactly this host-dependence" }
+      getlocal: { effects: [reads-global.env], why: "returns a fresh Time pinned to the process TZ; time_catalog.rb blocks the fold for exactly this host-dependence" }
       getutc: { effects: [], why: "UTC, so machine-independent — time_catalog.rb leaves it foldable" }
       getgm: { effects: [], why: "UTC, so machine-independent" }
       strftime: { effects: [], why: "formatting; the TZ is already fixed in the receiver" }
@@ -629,9 +633,9 @@ classes:
       at: { effects: [], why: "constructs from its argument" }
       utc: { effects: [], why: "constructs from its arguments" }
       gm: { effects: [], why: "constructs from its arguments" }
-      local: { effects: [reads-global], why: "constructs from its arguments in the process TZ" }
-      mktime: { effects: [reads-global], why: "alias of local" }
-      parse: { effects: [reads-global], why: "an unqualified parse fills missing fields from the process TZ and today's date" }
+      local: { effects: [reads-global.env], why: "constructs from its arguments in the process TZ" }
+      mktime: { effects: [reads-global.env], why: "alias of local" }
+      parse: { effects: [reads-global.env], why: "an unqualified parse fills missing fields from the process TZ and today's date" }
 
   Date:
     posture: value
@@ -682,30 +686,30 @@ classes:
   # ---------------------------------------------------------------------------------------------
   ENV:
     kind: object
-    posture: global
+    posture: env
     why: "ENV is the process environment; every access is global state in one direction or the other"
     methods:
-      "[]": { effects: [reads-global], why: "reads the process environment" }
-      fetch: { effects: [reads-global], why: "reads the process environment" }
-      key?: { effects: [reads-global], why: "reads the process environment" }
-      has_key?: { effects: [reads-global], why: "reads the process environment" }
-      include?: { effects: [reads-global], why: "reads the process environment" }
-      member?: { effects: [reads-global], why: "reads the process environment" }
-      keys: { effects: [reads-global], why: "reads the process environment" }
-      values: { effects: [reads-global], why: "reads the process environment" }
-      values_at: { effects: [reads-global], why: "reads the process environment" }
-      to_h: { effects: [reads-global], why: "reads the process environment" }
-      to_hash: { effects: [reads-global], why: "reads the process environment" }
-      each: { effects: [reads-global], why: "reads the process environment; the block joins by containment" }
-      each_pair: { effects: [reads-global], why: "reads the process environment; the block joins by containment" }
-      dig: { effects: [reads-global], why: "reads the process environment" }
-      "[]=": { effects: [writes-global], why: "writes the process environment, which every later read and every subprocess observes" }
-      store: { effects: [writes-global], why: "writes the process environment" }
-      delete: { effects: [writes-global], why: "writes the process environment" }
-      update: { effects: [writes-global], why: "writes the process environment" }
-      merge!: { effects: [writes-global], why: "writes the process environment" }
-      replace: { effects: [writes-global], why: "writes the process environment" }
-      clear: { effects: [writes-global], why: "writes the process environment" }
+      "[]": { effects: [reads-global.env], why: "reads the process environment" }
+      fetch: { effects: [reads-global.env], why: "reads the process environment" }
+      key?: { effects: [reads-global.env], why: "reads the process environment" }
+      has_key?: { effects: [reads-global.env], why: "reads the process environment" }
+      include?: { effects: [reads-global.env], why: "reads the process environment" }
+      member?: { effects: [reads-global.env], why: "reads the process environment" }
+      keys: { effects: [reads-global.env], why: "reads the process environment" }
+      values: { effects: [reads-global.env], why: "reads the process environment" }
+      values_at: { effects: [reads-global.env], why: "reads the process environment" }
+      to_h: { effects: [reads-global.env], why: "reads the process environment" }
+      to_hash: { effects: [reads-global.env], why: "reads the process environment" }
+      each: { effects: [reads-global.env], why: "reads the process environment; the block joins by containment" }
+      each_pair: { effects: [reads-global.env], why: "reads the process environment; the block joins by containment" }
+      dig: { effects: [reads-global.env], why: "reads the process environment" }
+      "[]=": { effects: [writes-global.env], why: "writes the process environment, which every later read and every subprocess observes" }
+      store: { effects: [writes-global.env], why: "writes the process environment" }
+      delete: { effects: [writes-global.env], why: "writes the process environment" }
+      update: { effects: [writes-global.env], why: "writes the process environment" }
+      merge!: { effects: [writes-global.env], why: "writes the process environment" }
+      replace: { effects: [writes-global.env], why: "writes the process environment" }
+      clear: { effects: [writes-global.env], why: "writes the process environment" }
 
   ARGF:
     kind: object
@@ -760,6 +764,7 @@ classes:
     why: "a lock primitive; WD14 fixes it at ∅ + containment"
     methods:
       synchronize: { effects: [], why: "no label; the block joins the enclosing method by containment (WD14)" }
+      sleep: { effects: [sleep], why: "releases the lock and passes time, as Kernel#sleep does (ADR-103 WD22)" }
       lock: { effects: [], why: "no label (WD14); a contended lock waits, but the waiting is not an observable effect of this code" }
       unlock: { effects: [], why: "no label (WD14)" }
       try_lock: { effects: [], why: "no label (WD14)" }
@@ -827,10 +832,10 @@ classes:
     posture: value
     why: "an Encoding is a value; only the process-wide default switches are global"
     singleton_methods:
-      default_external: { effects: [reads-global], why: "reads a process-global default" }
-      "default_external=": { effects: [writes-global], why: "writes a process-global default every later IO observes" }
-      default_internal: { effects: [reads-global], why: "reads a process-global default" }
-      "default_internal=": { effects: [writes-global], why: "writes a process-global default every later IO observes" }
+      default_external: { effects: [reads-global.encoding], why: "reads a process-global default" }
+      "default_external=": { effects: [writes-global.encoding], why: "writes a process-global default every later IO observes" }
+      default_internal: { effects: [reads-global.encoding], why: "reads a process-global default" }
+      "default_internal=": { effects: [writes-global.encoding], why: "writes a process-global default every later IO observes" }
       find: { effects: [], why: "looks a name up in a constant table" }
       list: { effects: [], why: "reads a constant table" }
 

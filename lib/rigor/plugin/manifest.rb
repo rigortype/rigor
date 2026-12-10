@@ -40,7 +40,7 @@ module Rigor
 
       # ADR-103 WD2 — what a plugin's `effect_root:` may be spelled as: one label segment, the shape
       # {Rigor::Effects::Label} accepts as a root.
-      VALID_EFFECT_ROOT = /\A[a-z][a-z0-9_]*\z/
+      VALID_EFFECT_ROOT = /\A[a-z][a-z0-9]*(?:-[a-z0-9]+)*\z/
 
       # ADR-96 WD1 — the gems a plugin models, spelled exactly as `Gemfile.lock` names them. Not derivable
       # from the plugin id (`rigor-factorybot` models `factory_bot`, `rigor-rspec` models `rspec-core`), which

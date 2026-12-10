@@ -34,7 +34,7 @@ RSpec.describe Rigor::Effects::UnknownLabelReport do
     expect(report.message(subject: "Effect envelope on Foo#bar", consequence: "it bounds nothing"))
       .to eq(
         "Effect envelope on Foo#bar names io.stdout, which is not a known effect label (io.stdout " \
-        "is retired; write io.output.stdout or io.output.stderr instead); it bounds nothing."
+        "is retired; write one or more of io.output.stdout, io.output.stderr instead); it bounds nothing."
       )
   end
 
@@ -43,5 +43,30 @@ RSpec.describe Rigor::Effects::UnknownLabelReport do
 
     expect(report.message(subject: "Effect envelope on Foo#bar", consequence: "it bounds nothing"))
       .to eq("Effect envelope on Foo#bar names widget.render, which is not a known effect label; it bounds nothing.")
+  end
+
+  # ADR-103 WD21 — the shipped vocabulary-2 retirements.
+  describe "against the shipped retired table" do
+    let(:shipped) { Rigor::Effects::Registry.default }
+
+    def sentence(token)
+      described_class.for(token: token, registry: shipped).message(subject: "S", consequence: "c")
+    end
+
+    it "says a retirement with no replacement names nothing now" do
+      expect(sentence("mutate.local"))
+        .to eq("S names mutate.local, which is not a known effect label (mutate.local is retired and names nothing " \
+               "now; drop it); c.")
+    end
+
+    it "names the retired spelling a label sits under, and its replacement" do
+      expect(sentence("io.fs.s3"))
+        .to eq("S names io.fs.s3, which is not a known effect label (io.fs is retired; write io.files instead); c.")
+    end
+
+    it "offers both global roots for the retired `global`" do
+      expect(sentence("global"))
+        .to include("(global is retired; write one or more of reads-global, writes-global instead)")
+    end
   end
 end

@@ -649,7 +649,8 @@ committed default-on snapshot.
    Ruby has no catalogue row that would produce them yet; each is a leaf addition when one does.
 
 **Consequences.** Every committed `.rigor-effects.yml` shows a `vocabulary: 1 → 2` regeneration once. A
-`.rigor.yml` or RBS bound written with a vocabulary-1 spelling bounds nothing until rewritten, and says so.
+`.rigor.yml` or RBS bound written with a vocabulary-1 spelling bounds nothing until rewritten, and says so. That
+includes the envelopes `rigor sig-gen --effect-envelopes` wrote under 0.4.x, which `sig-gen` leaves as they are.
 WD2's and WD14's vocabulary text above stays as written; this section supersedes its spellings.
 
 ## Rejected and deferred alternatives

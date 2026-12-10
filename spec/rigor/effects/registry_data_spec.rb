@@ -80,6 +80,17 @@ RSpec.describe "the shipped effect-label registry" do
     end
   end
 
+  # A label under a retired spelling in `effects.labels:` is left out alone: it must not un-name the
+  # project's other labels or a plugin's (review of #3896).
+  it "leaves a project label under a retired spelling out of the vocabulary, and keeps the rest" do
+    configuration = instance_double(Rigor::Configuration, effects_labels: %w[billing.charge mutate.cache])
+    extended = Rigor::Effects::Registry.for_configuration(configuration)
+
+    expect(extended.known?("billing.charge")).to be(true)
+    expect(extended.known?("mutate.cache")).to be(false)
+    expect(extended.retirement_of("mutate.cache")).to eq(["mutate", %w[writes-this writes-args writes-global]])
+  end
+
   it "keeps a retired root reserved" do
     expect { registry.with(labels: ["mutate.foo"], owner: nil) }
       .to raise_error(Rigor::Effects::Registry::OwnershipError, /"mutate" is a retired/)

@@ -374,7 +374,7 @@
           "type": "string"
         },
         "effect": {
-          "description": "The bound: a list of labels, or the empty list for the empty envelope (`pure`, which still tolerates `mutate.local`). Required — an entry with no `effect:` is a load-time error. Label SHAPE is validated at load (tier 2); a label the registry does not know makes the whole entry read as \u22a4 (bounding nothing) and surfaces as `effect.unknown-label` positioned at `.rigor.yml`.",
+          "description": "The bound: a list of labels, or the empty list for the empty envelope (`pure`, which still tolerates `writes-this.memo`). Required — an entry with no `effect:` is a load-time error. Label SHAPE is validated at load (tier 2); a label the registry does not know makes the whole entry read as \u22a4 (bounding nothing) and surfaces as `effect.unknown-label` positioned at `.rigor.yml`.",
           "type": "array",
           "items": { "type": "string" }
         }

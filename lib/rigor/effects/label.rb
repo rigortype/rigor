@@ -28,7 +28,7 @@ module Rigor
         str.is_a?(String) && PATTERN.match?(str)
       end
 
-      # The label's segments, outermost first: `"io.network.http"` -> `["io", "net", "http"]`.
+      # The label's segments, outermost first: `"io.network.http"` -> `["io", "network", "http"]`.
       # A malformed label yields an empty array rather than a partial parse.
       def segments(label)
         return [].freeze unless valid?(label)

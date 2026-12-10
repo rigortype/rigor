@@ -805,7 +805,7 @@ end
 # ---------------------------------------------------------------
 
 class Time
-  # NOT %a{pure}: already attributed nondeterministic.time/global.read/global.write
+  # NOT %a{pure}: already attributed nondeterministic.time/reads-global/writes-global
   # by `lib/rigor/plugin/activesupport_core_ext/effects.rb` (issue #387).
   # Duplicating an RBS envelope here risks the two disagreeing.
   #
@@ -1151,7 +1151,7 @@ end
 
 class Date
   # These three are the WHOLE date-constructing singleton surface `core_ext/date/calculations.rb`'s
-  # `class << self` adds. NOT %a{pure}: all three are already attributed nondeterministic.time/global.read by
+  # `class << self` adds. NOT %a{pure}: all three are already attributed nondeterministic.time/reads-global by
   # `effects.rb` (#387).
   #
   # Five more used to be declared here — `self.end_of_week`, `self.beginning_of_month`,

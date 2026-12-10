@@ -206,7 +206,7 @@ class UserRepository
 end
 ```
 
-`%a{pure}` is the ecosystem's existing purity annotation — rbs core carries it and Steep reads it — so Rigor reads it rather than inventing a synonym; it means the empty envelope, tolerating `mutate.local`. `rigor:v1:pure` was specified once and never implemented; it is not part of the language ([ADR-103](../adr/103-effect-labels.md) WD14). The two spellings on one declaration are contradictory: `pure` wins, and the contradiction is reported through the `RBS::Extended` conflict channel.
+`%a{pure}` is the ecosystem's existing purity annotation — rbs core carries it and Steep reads it — so Rigor reads it rather than inventing a synonym; it means the empty envelope, tolerating `writes-this.memo` ([effect-labels.md](effect-labels.md) § Effect envelopes). `rigor:v1:pure` was specified once and never implemented; it is not part of the language ([ADR-103](../adr/103-effect-labels.md) WD14). The two spellings on one declaration are contradictory: `pure` wins, and the contradiction is reported through the `RBS::Extended` conflict channel.
 
 The payload follows the `assert` / `conforms-to` shape — a space-separated head, then a comma-separated list of bare label tokens. There is no parenthesised comment form, because RBS has real comments, and an empty list is malformed. A malformed payload, or one naming a label the effect registry does not recognise, makes the whole tag read as *unbounded* rather than as the part that parsed: the fail-open direction, so a typo suppresses findings instead of manufacturing them.
 

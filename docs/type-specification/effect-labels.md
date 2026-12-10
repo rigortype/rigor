@@ -89,7 +89,7 @@ The registry carries a `vocabulary` version, and the rules that govern it follow
 - **Adding a leaf is always safe and MUST NOT bump the version.** A recognised bound admits every descendant of its members, so a new `io.db.upsert` is already inside a declared `io.db`. No previously-accepted program becomes rejected.
 - **Renaming or removing a label is breaking and MUST bump the version**, and the old spelling MUST be recorded in the registry's `retired` table with its replacement labels. A reader encountering a retired spelling knows what it became; a reader encountering an unrecognised spelling does not.
 - A retired spelling is not known. It reads as an unknown label (§ Unknown labels) and degrades fail-open, with the retired table available to explain the degradation. A retirement MAY name no replacement (`mutate.local`: the label was removed, not moved).
-- A retired spelling stays **reserved**: an extension MUST NOT add a label at or under one (`mutate.foo`, `io.fs.s3`), whoever the owner is. Such a label is an error at extension time, naming the replacement.
+- A retired spelling stays **reserved**: an extension MUST NOT add a label at or under one (`mutate.foo`, `io.fs.s3`), whoever the owner is. A plugin's label there is refused as any overreaching plugin label is (§ Root ownership); a project's is left out of the vocabulary alone, so it un-names no other label, and reads as unknown wherever it is written. `effect.unknown-label` names the retired spelling and its replacement, for a label under one (`io.fs.s3`: `io.fs` is retired) as for the spelling itself.
 
 Vocabulary 2 ([ADR-103](../adr/103-effect-labels.md) WD21) retired every vocabulary-1 spelling PHPStan names differently:
 

@@ -95,7 +95,7 @@ could key on.
 | `Rails.error.report` / `handle` / `record` | `io` | `telemetry` |
 | `Rails.env`, `Rails.root`, `Rails.configuration.*`, `Rails.application.config.*` | `reads-global` | `rails.config.read` |
 | `Rails.application.credentials.*`, `secrets` | `io.files.read` + `reads-global` | `rails.credentials.read` |
-| `Rails.application.reload_routes!`, `Rails.autoloaders.main.reload`, `establish_connection` | `writes-global` + `writes-global` | — |
+| `Rails.application.reload_routes!`, `Rails.autoloaders.main.reload`, `establish_connection` | `writes-global` | — |
 
 ### Why `Rails.env` is `reads-global`
 

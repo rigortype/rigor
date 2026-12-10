@@ -839,7 +839,7 @@ module Rigor
         #
         # Unless a discharging plugin row already stated it. `session[:user_id] = id` is an index write on
         # an object no Rails app declares a type for, so the ownership judgment can only answer "unknown"
-        # and taint; the row answers `mutate` + `rails.session.write`, which is both more precise and
+        # and taint; the row answers `writes-this` + `rails.session.write`, which is both more precise and
         # already trusted.
         classify_mutation(node.receiver) if !plugin_bound?(bound) && @mutation.mutating?(node, record&.receiver_class)
 

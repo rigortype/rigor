@@ -193,6 +193,25 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     expect(concern_rows("after_commit :other", prelude: prelude).first).to be_empty
   end
 
+  it "declines a name when a dynamically extended module's macro matching the callback pattern is called" do
+    prelude = "module Hooks\n  def after_x(n) = define_method(n) { :x }\nend\nx = Page\nx.extend(Hooks)\n"
+
+    expect(concern_rows("after_x :other", prelude: prelude).first).to be_empty
+  end
+
+  it "declines a name when a class's singleton `method_missing` may answer the callback-named macro" do
+    prelude = "class Page\n  def self.method_missing(n, *a) = a.each { |x| define_method(x) { :x } }\n  " \
+              "def self.respond_to_missing?(*) = true\nend\n"
+
+    expect(concern_rows("after_x :other", prelude: prelude).first).to be_empty
+  end
+
+  it "keeps the fold when only a module's own singleton `method_missing` is defined" do
+    rows, line = concern_rows("after :store, :zzz", prelude: "module Settings\n  def self.method_missing(*) = 1\nend\n")
+
+    expect(rows).to eq([line])
+  end
+
   it "keeps the fold when only an unrelated class's instance method has the callback's name" do
     rows, line = concern_rows("after :store, :zzz", prelude: "class Finder\n  def after = 1\nend\n")
 
@@ -218,6 +237,18 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
       rows, line = concern_rows("after :store, :zzz", prelude: patch("extend const_get(:ClassMethods, false)"))
 
       expect(rows).to eq([line])
+    end
+
+    {
+      "a method object of a definer" => "method(:attr_accessor).call(:other)",
+      "a bound definer" => "Module.instance_method(:define_method).bind_call(self, :other) { :x }",
+      "a `class_exec` of a block value" => "class_exec(&BLK)"
+    }.each do |label, line|
+      it "declines when the patch's `class_methods` runs #{label}" do
+        rows, = concern_rows("after :store, :zzz", prelude: "BLK = proc { attr :other }\n#{patch(line)}")
+
+        expect(rows).to be_empty
+      end
     end
 
     it "declines when the patch's `class_methods` calls a definer" do

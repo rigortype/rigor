@@ -1,3 +1,0 @@
-- **[cli]** **BREAKING:** the deprecated `rigor plugin list`, `path <name>`, `print <name>` and `root` verbs are removed. ([#3693](https://github.com/rigortype/rigor/pull/3693))
-  - **Migration:** `rigor plugin list` → `rigor plugin --list` (or bare `rigor plugin`), `rigor plugin path <name>` → `rigor plugin --path <name>`, `rigor plugin print <name>` → `rigor plugin <name>`, `rigor plugin root` → `rigor plugin --root`.
-  - The verbs were deprecated in v0.4.7 ([ADR-126](docs/adr/126-cli-grammar-and-catalogue.md) WD4). The positional slot is a plugin name, so a removed verb now reports an unknown plugin (exit 1) and points at `rigor plugin --list`.

@@ -1,2 +1,0 @@
-- **[check]** `--incremental` now re-checks every file whose answer came from a method return that depends on a file a plugin read, when that file changes. ([#3663](https://github.com/rigortype/rigor/pull/3663))
-  - A return inferred once per run is reused for every later caller, and only the file that computed it was credited with the plugin read, so the other callers kept their old answer.

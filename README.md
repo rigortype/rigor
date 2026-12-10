@@ -14,7 +14,7 @@ and trust every line of output.
 ```sh
 # try it in your project, with mise installed
 mise install ruby@4.0
-MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.4.9 -- rigor check app lib
+MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.5.0 -- rigor check app lib
 ```
 
 The first line puts Ruby 4.0 in mise's own store; the second runs Rigor on it without changing your project's Ruby or your mise config (`rigor check` keeps its cache under `.rigor/`). To keep Rigor in a project, see [Get started](#get-started-in-one-prompt).
@@ -234,8 +234,8 @@ rigor docs --list                 # list every bundled page
 
 ## Status
 
-Current release: **`v0.4.9`** (2026-12-01) — on the
-`0.4.x` line, continuing the evaluation era opened by `v0.2.0`, the first
+Current release: **`v0.5.0`** (2026-12-10) — on the
+`0.5.x` line, continuing the evaluation era opened by `v0.2.0`, the first
 publicly-announced (general / evaluation) release. The line publishes
 an enumerated [compatibility surface](docs/compatibility.md) as a
 minor-non-break trial, rehearsing the contract that hard-freezes at

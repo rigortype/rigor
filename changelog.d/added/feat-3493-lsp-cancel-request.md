@@ -1,3 +1,0 @@
-- **[lsp]** `rigor lsp` honours `$/cancelRequest` for a request still queued, answering it `RequestCancelled` without running it. ([#3518](https://github.com/rigortype/rigor/pull/3518))
-  - A position request (hover, inlay hints, code actions, signature help, completion, document symbols, selection ranges) with an edit to its document queued behind it answers `ContentModified` instead of typing text the client has already replaced.
-  - A request already running is not interrupted.

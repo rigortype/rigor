@@ -37,8 +37,12 @@ copy — just proceed. If `rigor` is not on `PATH`, this task needs it: run
 
 ## When to use
 
-- You just upgraded Rigor (mise, or `bundle update rigortype` in the
-  `.github/rigor/` bundle) and want
+- You just upgraded Rigor (mise; `bundle update rigortype` in the
+  `.github/rigor/` bundle; or, for a bundle installed from a release's own
+  lockfile, whose `Gemfile` pins `rigortype` with `= X.Y.Z`, the next
+  release's `Gemfile` and `Gemfile.lock` installed with
+  `BUNDLE_FROZEN=true bundle install`, since `bundle update` does not move
+  that pin) and want
   to understand what the new version changed about your project's
   diagnostics.
 

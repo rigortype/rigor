@@ -1,2 +1,0 @@
-- **[effects]** An `%a{pure}` or `%a{rigor:v1:effect …}` annotation written across several lines in a signature file is now recognised, so a cache-served `rigor check` keeps the `effect.envelope-exceeded` it judges against that annotation. ([#3680](https://github.com/rigortype/rigor/pull/3680))
-  - Before, the second, cache-served run dropped the finding, and `effect.annotations-unchecked` did not report such an annotation.

@@ -1,4 +1,0 @@
-- **[lsp]** Hover, inlay hints, completion and signature help read the project as it is on disk, without a `workspace/didChangeWatchedFiles` from the editor. ([#3661](https://github.com/rigortype/rigor/pull/3661))
-  - A file added under a configured path, an edited or new `sig/` file, and a file a plugin read (`db/schema.rb`) reach the next request.
-  - The request that notices such a change rebuilds the project state once, so it is slower.
-  - The first save after a `sig/` edit refreshes the diagnostics, where it used to take a second save.

@@ -1,3 +1,0 @@
-- **[engine]** A call on a lazy enumerator that answers an enumerator (`lazy.each_slice(2)`, `lazy.each_with_index`, `lazy.to_enum`, a blockless `lazy.zip(other)`, `lazy.with_index { }`) is now typed `Enumerator::Lazy`. ([#3852](https://github.com/rigortype/rigor/pull/3852))
-  - A `.map { }` after such a call was read as running its block at once and answering an `Array`, so `.force` reported `call.undefined-method` and a flag the block sets could report `flow.always-truthy-condition` on a correct program.
-  - `lazy.eager` still answers a plain `Enumerator`.

@@ -1,4 +1,0 @@
-- **[rbs]** A class name inside a `rigor:v1:` annotation now names the class where the method is declared, as the RBS type beside it does. ([#3809](https://github.com/rigortype/rigor/pull/3809))
-  - Inside `module Outer; class User`, `%a{rigor:v1:return: non-empty-array[Inner]}` named the top-level `Inner` instead of `Outer::Inner`, so correct code such as `user.hand.first.hi` reported `call.undefined-method`. The same happened in a hand-written `.rbs`, through `#: %a{…}` and `# @rbs %a{…}` comments, and for `predicate-if-*`, `assert*`, `param:` and `App[…]` arguments.
-  - The lookup follows RBS and Ruby: innermost namespace first, then outwards to the top level. A compact `class Outer::User` skips `Outer`.
-  - A class name that names no declared class, or that is one of the method's or class's type parameters, is now reported as `dynamic.rbs-extended.unresolved` and the annotation is not applied. Before, Rigor used the name as written.

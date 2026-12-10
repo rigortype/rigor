@@ -1,3 +1,0 @@
-- **[inference]** A method whose last overload takes any argument no longer reads a wider argument as reaching that overload alone. ([#3783](https://github.com/rigortype/rigor/pull/3783))
-  - With `(Integer) { (Integer) -> void } | (Float) { (Float) -> void } | (Object) { (Symbol) -> void }`, a call at a `Numeric` bound the block parameter to `Symbol` and reported `undefined method 'even?' for Symbol` at error level, though an `Integer` value takes the first overload.
-  - When an overload declared before the catch-all takes some of the argument's values, the call now joins the overloads it reaches (`:r0 | :r1 | :r2`), an `(untyped)` catch-all included. An overload declared after the catch-all is still never reached.

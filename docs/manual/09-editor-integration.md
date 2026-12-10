@@ -624,13 +624,45 @@ Cold start is dominated by RBS environment build; warm starts
 
 ## Status + roadmap
 
-LSP v1 + v2 landed in v0.1.6 and ship in the `0.1.x` line. Queued
-follow-ups (`textDocument/signatureHelp`, hash-key completion,
-Ractor pool dispatch, method rename / semanticTokens)
-are demand-driven; the current queue is the open
+As of v0.5.0, `rigor lsp` provides:
+
+- diagnostics, hover, completion (methods, constant paths and hash
+  keys), signature help, document symbols, folding ranges and
+  selection ranges;
+- [inlay hints](#inlay-hints) for local, block-parameter and return
+  types and for parameter names, each kind switched on or off by an
+  [editor setting](#editor-settings) or by `lsp.inlay_hints` in
+  `.rigor.yml`;
+- [go to definition](#go-to-definition) (`textDocument/definition`);
+- [find references](#find-references) for a method
+  (`textDocument/references`);
+- [rename](#rename) of a local variable, a parameter or a block
+  parameter within the open file (`textDocument/prepareRename`,
+  `textDocument/rename`);
+- [code actions](#code-actions): suppress a diagnostic on its line or
+  in its file, open a rule's documentation, and write a method's
+  inferred signature to `sig/`;
+- positions counted in UTF-16 code units (`positionEncoding: "utf-16"`);
+- cancellation: a request the editor cancels (`$/cancelRequest`)
+  before the server reaches it is answered `RequestCancelled` without
+  being run, and one an edit has made stale is answered
+  `ContentModified`. A request already running finishes.
+
+Still open:
+
+- method rename, and a references code lens
+  ([#3568](https://github.com/rigortype/rigor/issues/3568));
+- baseline-aware code actions, such as "add to baseline"
+  ([#2728](https://github.com/rigortype/rigor/issues/2728));
+- type-aware semantic tokens
+  ([#2729](https://github.com/rigortype/rigor/issues/2729));
+- ERB templates in the editor
+  ([#2731](https://github.com/rigortype/rigor/issues/2731)).
+
+The full queue is the open
 [`area:editor` issues](https://github.com/rigortype/rigor/issues?q=is%3Aissue+is%3Aopen+label%3Aarea%3Aeditor).
 
-To request a queued feature or report an LSP issue, open a GitHub
+To request a feature or report an LSP issue, open a GitHub
 issue with: the editor + version, the Rigor version
 (`rigor version`), the LSP log (`--log=PATH`), and a minimal
 reproduction.

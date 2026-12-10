@@ -23,13 +23,13 @@ parameter_inference: false
 # `precise_ratio` of `rigor coverage --format json lib`: expressions whose type is constant, nominal, shaped, refined
 # or bot, over every expression counted.
 precision:
-  pin: 0.603 # 251672 / 417327
+  pin: 0.6031 # 287295 / 476359
   slack: 0.0010
 
 # `dynamic_call_count` / `call_sites`: the `Prism::CallNode`s whose result is a whole `Dynamic` or a union whose worst
 # member is one (the `dynamic_top` and `dynamic_specific` tiers), over every `Prism::CallNode`.
 dynamic_call_share:
-  pin: 0.4893 # 51890 / 106060
+  pin: 0.4891 # 59192 / 121031
   slack: 0.0010
 
 # `by_tier.shaped.count` / `expressions_typed` (#3556, ADR-135 WD15): expressions whose type is a `Tuple`, a
@@ -43,7 +43,7 @@ dynamic_call_share:
 # fifteen merged PRs, as the review of #3356 did for the other two. The pin is floored to four decimals, so the
 # effective slack against the measured count is 0.0002 to 0.0003.
 shaped_share:
-  pin: 0.0539 # 22499 / 417327
+  pin: 0.0539 # 25704 / 476359
   slack: 0.0002
 
 # A scan that counted fewer than these visited the wrong tree or lost files, and its ratios prove nothing.

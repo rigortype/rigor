@@ -1,2 +1,0 @@
-- **[rbs]** `URI(...).to_str`, `IO#to_path` and `JSON::State#to_h` / `#to_hash` no longer report `call.undefined-method` ([#3859](https://github.com/rigortype/rigor/pull/3859))
-  - The bundled RBS omits these methods, though CRuby defines them; Rigor now declares them in `data/core_overlay/` (`uri.rbs`, `io.rbs`, `json.rbs`) until the bundled RBS declares them upstream.

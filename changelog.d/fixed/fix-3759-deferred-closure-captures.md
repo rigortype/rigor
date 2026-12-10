@@ -1,3 +1,0 @@
-- **[engine]** A `proc`, `lambda` or stored block that reads a local the method assigns after making it no longer reports a method missing on the earlier value. ([#3884](https://github.com/rigortype/rigor/pull/3884))
-  - `cb = nil; run = proc { cb.call }; cb = -> { :ok }; run.call` reported ``undefined method `call' for nil``. Inside such a closure, a local the method, class or file body writes after the closure now reads as `Dynamic[top]`.
-  - A local nothing writes later keeps its value, so `cb = nil; proc { cb.call }.call` still reports, as does the block of an iterator that runs it before the later write (`[1].map { h.upcase }; h = "x"`).

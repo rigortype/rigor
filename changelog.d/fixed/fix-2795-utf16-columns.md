@@ -1,3 +1,0 @@
-- **[lsp]** The language server sends and reads every position in UTF-16 code units, as it declares, so a diagnostic, hover range, outline symbol or selection range after non-ASCII text on its line no longer lands too far right. ([#3499](https://github.com/rigortype/rigor/pull/3499))
-  - Hover, completion, signature-help and selection-range requests read their `character` as UTF-16 too.
-  - `rigor check` still prints byte columns. The VS Code extension's `rigor: check` task converts them, and a `$rigor` problem-matcher task cannot.

@@ -1,5 +1,0 @@
-- **[engine]** `call.undefined-method` no longer reports a method that an `extend` in the same expression added, as in `Dog.new.extend(M).quack`. ([#3882](https://github.com/rigortype/rigor/pull/3882))
-  - The result of `o.extend(M)`, of a `send` / `public_send` / `__send__` that may name `extend`, and of `o.tap { |x| ... }` whose block extends or otherwise opens `x`'s singleton is now typed `Dynamic` over the receiver, so a local, a method return or an argument holding it is not reported either, including against an interface parameter.
-  - A literal receiver counts too: `"lit".extend(M).quack` and `[].extend(MonitorMixin).synchronize { }` are not reported.
-  - Only the statement form `o.extend(M)` on a local was exempt before.
-  - On such a value, a method only the class's source defines is read as `Dynamic`, so its return type, arity and arguments are not checked there ([#3885](https://github.com/rigortype/rigor/issues/3885) tracks a precise reading).

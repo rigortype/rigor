@@ -1,3 +1,0 @@
-- **[inference]** A block's positional parameters now receive the values Ruby lands in them when the list has a parameter after an optional one or after a rest. ([#3637](https://github.com/rigortype/rigor/pull/3637))
-  - `{ |a, *r, z| }` over three yielded values binds `z` to the third, where it read the second.
-  - `{ |a, b = 9, c| }` over two values, or over a two-element tuple it spreads, binds `c` to the second and leaves `b` at `Dynamic[top]`, where `b` read the second and `c` stayed `Dynamic[top]`.

@@ -44,7 +44,7 @@ a named version of `rigortype`, run `rigor check`, and (optionally) publish the 
 ```sh
 # 1. Ruby 4.0 must be the active Ruby (rbenv/asdf/mise/container image).
 # 2. Install Rigor — kept out of your project's Gemfile (see ADR-27).
-gem install rigortype -v 0.4.9
+gem install rigortype -v 0.5.0
 # 3. Run it. Pick the format your platform renders, or plain text for logs.
 rigor check                           # human-readable, exit 1 on errors
 rigor check --format sarif      > rigor.sarif      # SARIF 2.1.0

@@ -1,2 +1,0 @@
-- **[inference]** A module that says `module_function` or `extend self` no longer reports `flow.always-truthy-condition` on a one-time guard such as `return if @done`, where the module body sets `@done = false` and the method sets it to `true`. ([#3681](https://github.com/rigortype/rigor/pull/3681))
-  - The module body's ivar writes now join the type of each ivar the module's methods write, since those methods also run on the module object.

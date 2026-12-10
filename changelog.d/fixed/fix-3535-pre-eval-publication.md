@@ -1,3 +1,0 @@
-- **[check]** A warm `rigor check --incremental` run now re-checks the files that read a `pre_eval:` constant after an edit elsewhere changes the constant's type. ([#3592](https://github.com/rigortype/rigor/pull/3592))
-  - A constant such as `LIMIT = Builder.limit` in a `pre_eval:` file is typed through the project's own methods, so editing `Builder.limit` changes it, but the incremental run only watched the `pre_eval:` file's own text and kept the readers' old diagnostics.
-  - The first `--incremental` run after upgrading rebuilds its snapshot.

@@ -1,6 +1,6 @@
 # The Ruby-specific placements in the PHPStan 2.4 respelling of the effect vocabulary
 
-- **PR:** none
+- **PR:** [#3896](https://github.com/rigortype/rigor/pull/3896)
 - **Issue:** none
 - **Class:** open-choice
 - **Precedent:** [ADR-103](../docs/adr/103-effect-labels.md)

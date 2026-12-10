@@ -64,7 +64,6 @@ module Rigor
       # scope its arms need is missing.
       def empty_primary_type(body, def_node, scope_index, keep_lookup_nil)
         inner_scope = scope_index[body] || scope_index[def_node]
-        return nil if body.is_a?(Prism::BeginNode) && body.rescue_clause && inner_scope.nil?
 
         lookup_context = keep_lookup_nil ? LookupContext.new(scope_index, truthy_guards(body)) : nil
         arm_types = rescue_arm_types(body, inner_scope, scope_index, lookup_context)

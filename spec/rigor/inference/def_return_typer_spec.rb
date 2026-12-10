@@ -84,6 +84,24 @@ RSpec.describe Rigor::Inference::DefReturnTyper do
       described_class.call(def_node, index).describe
     end
 
+    # Issue #3906 — an empty primary path beside rescue/else/ensure arms reaches `empty_primary_type`,
+    # which a plain `def foo; end` never does: the nil primary unions with the arm types.
+    it "types an empty primary path beside rescue and ensure arms" do
+      expect(indexed_returns("def m\nrescue\n  1\nend\n", "m")).to eq("1?")
+      expect(indexed_returns("def m\n  begin\n  else\n  end\nrescue\n  2\nend\n", "m")).to eq("2?")
+      expect(indexed_returns("def m\nrescue\nend\n", "m")).to eq("nil")
+      expect(indexed_returns("def m\nensure\nend\n", "m")).to eq("nil")
+    end
+
+    # An empty rescue arm types nil without any scope to read, so a sparse index answers the nil
+    # type here exactly as for `def foo; end`; a typed arm under the same index stays untyped.
+    it "types an empty rescue arm as nil under a sparse index" do
+      def_node = parse_def("def m\nrescue\nend\n")
+
+      expect(described_class.call(def_node, {})).to eq(Rigor::Type::Combinator.constant_of(nil))
+      expect(described_class.call(parse_def("def m\nrescue\n  1\nend\n"), {})).to be_nil
+    end
+
     it "does not recurse into a lambda literal (the inner return has no scope, so nothing is collected)" do
       source = <<~RUBY
         def outer

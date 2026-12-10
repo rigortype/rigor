@@ -37,8 +37,8 @@ module Rigor
     #   subclass reaches `UserMailer#welcome`, the class-method-to-instance mapping ActionMailer performs
     #   at run time.
     #
-    # `method:` and `singleton:` are carried for a future strategy that keys on one selector; the three
-    # above read only `receiver:`.
+    # `method:` is read by `:perform_now` (defaulting to `perform_now`, e.g. `method: :perform_later` when
+    # `queue_adapter = :inline`); `singleton:` is carried for a future strategy that keys on one selector.
     class EffectEdge
       # Every strategy the engine implements. A `target:` outside this set is a manifest error, so a
       # plugin cannot silently declare an edge nothing honours.

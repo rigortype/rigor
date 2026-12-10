@@ -16,12 +16,16 @@ When this spec disagrees with ADR-2, the ADR binds.
 
 ## Public namespaces (drift-pinned)
 
-The public namespaces below (except `Plugin::Inflector` /
-`Plugin::Isolation` / `Plugin::Box` / `Plugin::BoxProbe` and
-`Rigor::Plugin::LoadError`) are locked by
+Of the public namespaces below, `Rigor::Plugin`, `Rigor::Plugin::Base`,
+`Rigor::Plugin::Manifest`, `Rigor::Plugin::TypeNodeResolver`,
+`Rigor::Plugin::Services`, and `Rigor::Plugin::Registry` are locked by
 [`spec/rigor/public_api_drift_spec.rb`](../../spec/rigor/public_api_drift_spec.rb).
 Signature changes to a pinned namespace update the matching
-`PublicApiDriftSnapshots::*` constant in the same commit.
+`PublicApiDriftSnapshots::*` constant in the same commit. (`Plugin::Inflector`,
+`Plugin::Isolation`, `Plugin::Box`, `Plugin::BoxProbe`, `LoadError`,
+`NodeContext`, `ProtocolContract`, `AdditionalInitializer`, `FirstParty`,
+`BundledCatalog`, and the `Effect*` value objects are not in
+`public_api_drift_spec.rb`.)
 
 ### `Rigor::Plugin`
 
@@ -808,6 +812,8 @@ capabilities). With `--format json` the output is:
 
 ```json
 {
+  "schema_version": 1,
+  "mode": "capabilities",
   "configuration": "<path to .rigor.yml, or null>",
   "capabilities": [
     {
@@ -867,7 +873,7 @@ project's source.
   **no approximation** (raises when the gem is unreachable, so the
   caller declines to silence). `rigor-rails-routes` /
   `rigor-activerecord` / `rigor-actionpack` / `rigor-actionmailer` /
-  `rigor-factorybot` use it.
+  `rigor-factorybot` / `rigor-alba` use it.
 - `Rigor::Plugin::Isolation` — the **selectable isolation strategy** for
   the invocation, chosen by `.rigor.yml`'s `plugins_isolation:` key or by
   `RIGOR_PLUGIN_ISOLATION`. **The environment variable wins over the
@@ -1013,7 +1019,7 @@ public method named only by a macro in another file or reached only through a ca
 **Status: normative as of #387.** A plugin that models a framework knows things about effects that no
 amount of reading the application's source can recover: that `save` runs the class body's callbacks,
 that `perform_later` is a Redis write under Sidekiq and a database write under Solid Queue, that
-`Rails.env` is mutable process state. These five fields are how it says so.
+`Rails.env` is mutable process state. These six fields are how it says so.
 
 Everything a plugin declares here is **declarative and frozen**: value objects over Strings and Symbols,
 Marshal-clean, compiled once per process into `Rigor::Effects::PluginFacts`. No plugin code runs inside
@@ -1246,7 +1252,7 @@ ADR-103 WD6 (and [#465](https://github.com/rigortype/rigor/issues/465) for ances
   A refused claim is warned about rather than dropped in silence, on the same reasoning as the
   `effect_root:` demotion — an author whose claim vanished would read it as the rows having vanished.
 
-An `EffectAncestry` is `{ child:, parent:, why: }`, and `parent:` need only be a **true** ancestor
+`Rigor::Plugin::EffectAncestry.new(child:, parent:, why:)`. `parent:` need only be a **true** ancestor
 rather than the immediate superclass. The ancestry's only use is to make a row reachable, and no plugin
 row is ever keyed on a project class, so skipping intermediate links loses nothing — while insisting on
 the immediate parent would force a claim a project can falsify: `Devise::SessionsController`'s real
@@ -1316,7 +1322,7 @@ with the same globs is a no-op, so two runs in one process do not collide.
 
 ##### Cache identity
 
-`PluginFacts#digest` — a content digest of every compiled label, attribution, edge and preset, each with
+`PluginFacts#digest` — a content digest of every compiled label, attribution, edge, ancestry claim and preset, each with
 the plugin that contributed it — joins `Effects::Identity`. A plugin upgrade that moves a row therefore
 invalidates the effects cache slot exactly as a re-audited `data/effects/core.yml` row does. The digest
 is deliberately independent of the project's superclass table, which is a project input the diagnostics
@@ -1477,7 +1483,7 @@ explicit forms:
 
 ```yaml
 plugins:
-  - rigor-rails                         # bare gem name
+  - rigor-activerecord                  # bare gem name
   - gem: rigor-rspec
     id: rspec                           # only required when the gem registers > 1 plugin
     config:

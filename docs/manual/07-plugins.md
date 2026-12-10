@@ -38,12 +38,13 @@ Rigor ships a catalogue of production plugins under
 releases — consult that directory for the current list and
 each plugin's options — but the families today are:
 
-- **Rails** — `rigor-rails`, `rigor-railties`, `rigor-activerecord`,
+- **Rails** — `rigor-railties`, `rigor-activerecord`,
   `rigor-actionpack`, `rigor-rails-routes`, `rigor-rails-i18n`,
   `rigor-actionmailer`, `rigor-activejob`,
   `rigor-activestorage`, `rigor-actioncable`. Enumerate the ones
-  you want under `plugins:` — there is no umbrella entry that
-  turns on the Rails set as a group
+  you want under `plugins:` — `rigor-rails` is an unwired convenience
+  meta-gem that `plugins:` rejects, not an umbrella entry that turns on
+  the Rails set as a group
   ([ADR-96](../adr/96-plugin-target-gems.md) WD3 proposes one).
 - **Testing** — `rigor-rspec`, `rigor-rspec-rails`,
   `rigor-minitest`, `rigor-shoulda-matchers`,
@@ -57,7 +58,7 @@ each plugin's options — but the families today are:
 - **Other ecosystems** — `rigor-sinatra`, `rigor-hanami`, `rigor-grape`,
   `rigor-devise`, `rigor-pundit`, `rigor-alba`,
   `rigor-active-model-serializers`, `rigor-typelizer`, `rigor-sidekiq`,
-  `rigor-graphql`, `rigor-statesman`, `rigor-sorbet`,
+  `rigor-graphql`, `rigor-statesman`, `rigor-sorbet`, `rigor-mangrove`,
   `rigor-rbs-inline`, `rigor-typescript-utility-types`,
   `rigor-activesupport-core-ext`, `rigor-ac-library-rb`.
 

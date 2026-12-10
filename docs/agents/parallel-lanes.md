@@ -182,7 +182,10 @@ number. The script's header has the design and its limits, including why claims 
    or `GIT_*`; and "if the skill does not load, read it with
    `git show origin/master:.claude/skills/rigor-lane/SKILL.md`; if that fails, stop and report".
    Settle the decisions you can foresee before the lane starts, per contribution-flow.md § "Decisions
-   and the approval queue".
+   and the approval queue". One of them is a gate the fix is expected to move: when the issue says a
+   provenance pin, residue count or `gap_issues.yml` row will move (ADR-107), the brief authorises
+   that move and names the row, so the lane reports it in its PR instead of stopping to ask. In the
+   v0.5.0 window five lanes stopped at that gate on a move their brief could have authorised (#3912).
 6. **Review when the Draft PR lands**, with the [reviewer contract](#reviewer-contract), and triage
    per contribution-flow.md step 3. The Draft's CI is the light gate (contribution-flow.md step 1),
    so the specs, self-check, the "Engine allocations (advisory)" summary and the acceptance gates

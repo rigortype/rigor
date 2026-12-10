@@ -74,6 +74,10 @@ nix develop --command bin/rigor-worktree release/x.y.z origin/master
 cd <the path it prints after "Worktree ready:">   # run every step below here
 ```
 
+Run the release in a session of its own, not in one that also coordinates lanes or reviews. The
+v0.5.0 release ran in a loop session, which then compacted 13 times, the most of any session in that
+window (#3912). A loop coordinator that reaches a release hands it to a new session.
+
 The worktree lands under `rigor-wt/` with its own bundle. Do not prepare a release in the shared
 main clone, whose branch other sessions switch, nor in an app-created `.claude/worktrees/` folder:
 in v0.4.5's cut that folder was removed mid-session and the shell lost its working directory. The
@@ -748,7 +752,7 @@ head state.
 
 ## File the next dev-loop post-mortem
 
-The development-loop post-mortem recurs after every release ([#2333](https://github.com/rigortype/rigor/issues/2333) was the first, after v0.4.7). Once the release is out, open an issue "Post-mortem the development loop after the vX.Y.Z release" in the following milestone, and compare against the previous window with the same metrics collected the same way. Use two read-only agents, on the models [`references/delegation.md`](references/delegation.md) names: a GitHub-side one (PR open-to-merge median and p90, issue-to-merge, force-push rounds, "Engine allocations" check-run annotations, PRs closed unmerged, merge-queue requeues) and a transcript-side one (compactions, reviewer reports per PR, severe findings and their clusters, lanes without a PR, coordinator edits against `SendMessage` resumes, fresh fixers, API errors). The previous numbers are in #2333's post-mortem comment; the maintainer's rulings from it are in `docs/agents/parallel-lanes.md`.
+The development-loop post-mortem recurs after every release ([#2333](https://github.com/rigortype/rigor/issues/2333) was the first, after v0.4.7). Once the release is out, open an issue "Post-mortem the development loop after the vX.Y.Z release" in the following milestone, and compare against the previous window with the same metrics collected the same way. Use two read-only agents, on the models [`references/delegation.md`](references/delegation.md) names: a GitHub-side one (PR open-to-merge median and p90, issue-to-merge, force-push rounds, "Engine allocations" check-run annotations, PRs closed unmerged, merge-queue requeues) and a transcript-side one (compactions, reviewer reports per PR, severe findings and their clusters, lanes without a PR, coordinator edits against `SendMessage` resumes, fresh fixers, API errors). Add the merge-queue rows (queue builds per PR, runner wait against run time on the busiest day, queue removals by reason) and divide PR counts by the window's days, since windows differ in length. The previous numbers are in the previous post-mortem issue's comment (#3912 for the v0.5.0 window); the maintainer's rulings from them are in `docs/agents/parallel-lanes.md` and `docs/agents/contribution-flow.md`.
 
 ## Quick Checklist
 

@@ -99,7 +99,7 @@ RSpec.describe "agents/pi-harness/scripts/land-when-green.sh" do
 
   # bin/land-pr's own calls once handed over: its PR read, its CI read, the enqueue and a merged poll.
   def land(runs)
-    [[["PR_id", false, "OPEN", true, false, "master", sha, "topic"].join("\t"), 0], [runs, 0], ["queued", 0],
+    [[["PR_id", false, "OPEN", true, false, "master", sha, "topic", 1, 0].join("\t"), 0], [runs, 0], ["queued", 0],
      [["MERGED", false, "b" * 40].join("\t"), 0]]
   end
 

@@ -19,9 +19,10 @@ RSpec.describe "bin/land-pr" do
 
   after { FileUtils.rm_rf(root) }
 
-  # The PR as the first query reads it: id, draft, state, queue on master, queued, base, head, head branch.
-  def info(draft: false, state: "OPEN", queue: true, queued: false, head: sha, branch: "topic")
-    ["PR_id", draft, state, queue, queued, "master", head, branch].join("\t")
+  # The PR as the first query reads it: id, draft, state, queue on master, queued, base, head, head branch, then
+  # `reviews`: the count of `Review report k` comments, and how many of them are the escalated review.
+  def info(draft: false, state: "OPEN", queue: true, queued: false, head: sha, branch: "topic", reviews: [1, 0])
+    ["PR_id", draft, state, queue, queued, "master", head, branch, *reviews].join("\t")
   end
 
   # The head's "CI required" check runs as bin/ci-required lists them: <id> <conclusion> <check suite>, one per
@@ -305,6 +306,32 @@ RSpec.describe "bin/land-pr" do
     expect(out).to include("RIGOR_RELEASE_APPROVED=1")
     FileUtils.rm_f(Dir.glob(File.join(root, "*")))
     replies = [[info(branch: "release/0.5.0"), 0], [checks, 0], ["queued", 0]]
+    _, code = run_land_pr("42", sha, "--no-wait", env: { "RIGOR_RELEASE_APPROVED" => "1" }, replies: replies)
+    expect([code, enqueued?]).to eq([0, true])
+  end
+
+  it "refuses a PR with no review report, before queueing, and queues it on RIGOR_UNREVIEWED_APPROVED=1" do
+    out, code = run_land_pr("42", sha, replies: [[info(reviews: [0, 0]), 0]])
+    expect([code, enqueued?]).to eq([1, false])
+    expect(out).to include("no \"Review report k\" comment")
+    FileUtils.rm_f(Dir.glob(File.join(root, "*")))
+    replies = [[info(reviews: [0, 0]), 0], [checks, 0], ["queued", 0]]
+    _, code = run_land_pr("42", sha, "--no-wait", env: { "RIGOR_UNREVIEWED_APPROVED" => "1" }, replies: replies)
+    expect([code, enqueued?]).to eq([0, true])
+  end
+
+  it "queues four review reports, and more than four only with an escalated review among them" do
+    [[4, 0, 0], [5, 0, 1], [5, 1, 0], [6, 1, 0]].each do |reports, escalated, want|
+      FileUtils.rm_f(Dir.glob(File.join(root, "*")))
+      replies = [[info(reviews: [reports, escalated]), 0], [checks, 0], ["queued", 0]]
+      out, code = run_land_pr("42", sha, "--no-wait", replies:)
+      expect([reports, escalated, code, enqueued?]).to eq([reports, escalated, want, want.zero?])
+      expect(out).to include("no escalated review") unless want.zero?
+    end
+  end
+
+  it "needs no review report on a release PR, which the user reviews" do
+    replies = [[info(branch: "release/0.5.0", reviews: [0, 0]), 0], [checks, 0], ["queued", 0]]
     _, code = run_land_pr("42", sha, "--no-wait", env: { "RIGOR_RELEASE_APPROVED" => "1" }, replies: replies)
     expect([code, enqueued?]).to eq([0, true])
   end

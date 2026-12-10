@@ -91,15 +91,15 @@ module Rigor
             row(TIME, :zone, ZONE_READ, singleton: true,
                                         why: "reads the process/fiber's current time zone, which is mutable"),
             row(TIME, :zone=, ZONE_WRITE, singleton: true,
-                                                 why: "rewrites the process/fiber's time zone for everything downstream"),
+                                          why: "rewrites the process/fiber's time zone for everything downstream"),
             row(TIME, :use_zone, ZONE_WRITE, singleton: true,
-                                                    why: "swaps the zone around a block; the block's own origins join by containment"),
+                                             why: "swaps the zone around a block; the block's own origins join by containment"),
             # Issue #658 declares these four in the RBS bundle, so they get their attributions here for
             # the same reason `DateTime#in_time_zone` did: the impurity is invisible at the signature.
             row(TIME, :zone_default, ZONE_READ, singleton: true,
                                                 why: "the `attr_accessor` behind `Time.zone`'s fallback — the same mutable process state"),
             row(TIME, :zone_default=, ZONE_WRITE, singleton: true,
-                                                         why: "rewrites the fallback zone for every fiber that has not set its own"),
+                                                  why: "rewrites the fallback zone for every fiber that has not set its own"),
             row(TIME, :days_in_month, CLOCK, singleton: true,
                                              why: "`year` defaults to `current.year`, so an omitted second argument reads the clock"),
             row(TIME, :days_in_year, CLOCK, singleton: true, why: "the same default, through `days_in_month`")

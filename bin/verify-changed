@@ -13,7 +13,12 @@
 #   3. RSpec on the changed specs; the mirror spec of a changed lib/ or tool/ file,
 #      and every spec under its mirror directory (`lib/rigor/a/b.rb` selects
 #      `spec/rigor/a/b_spec.rb` and every `*_spec.rb` below `spec/rigor/a/b/`,
-#      whether or not a same-named spec exists). The directory is bounded: never
+#      whether or not a same-named spec exists). A lib/ file with neither — no
+#      `b_spec.rb` and nothing below `b/` — falls back to the containing directory's
+#      mirror directory (every `*_spec.rb` below `spec/rigor/a/`), under the same
+#      budget, because the specs for a directory of lib/ modules live beside each
+#      other there, not under each module's own name (#3787: editing
+#      `method_dispatcher/contested_overloads.rb` selected nothing). The directory is bounded: never
 #      the unit-spec root itself (`lib/rigor.rb`), and only as many of its specs,
 #      cheapest first by tool/spec_costs.tsv, as fit the tier's time budget
 #      (20 s for --quick, 330 s otherwise); the rest are reported by name;
@@ -342,6 +347,8 @@ fixture_dirs_matching() {
   return 0
 }
 lines() { printf '%s' "$1" | sort -u; }
+# dir_has_specs <dir>: whether any `*_spec.rb` sits below the directory.
+dir_has_specs() { [[ -d "$1" ]] && [[ -n "$(find "$1" -name '*_spec.rb' -print -quit 2>/dev/null)" ]]; }
 # Specs that read the whole engine rather than one file: a lib change anywhere
 # can move them. They were most of the CI failures (Sept 2026) that a
 # changed-files-only gate would have missed.
@@ -460,6 +467,17 @@ for path in ${changed[@]+"${changed[@]}"}; do
   case "$path" in
     lib/rigor/inference/expression_typer/* | lib/rigor/inference/call_ladder/*)
       for spec in "${call_ladder_specs[@]}"; do add_spec "$spec"; done
+      ;;
+  esac
+  case "$path" in
+    lib/rigor/inference/method_dispatcher/contested_overloads.rb)
+      # Issue #3787 — the file has no mirror spec (its behaviour is exercised end-to-end), so the lib
+      # arm's parent fallback selects `method_dispatcher/` within the mirror-directory budget. These
+      # two always run beside it: `tuple_array_acceptance_spec.rb` is the spec PR #3783 failed in CI
+      # after passing this gate twice, and `contested_catch_all_spec.rb` is unpriced in
+      # tool/spec_costs.tsv, so cheapest-first budgeting can drop it in the quick tier.
+      add_spec spec/rigor/inference/tuple_array_acceptance_spec.rb
+      add_spec spec/rigor/inference/method_dispatcher/contested_catch_all_spec.rb
       ;;
   esac
   case "$path" in
@@ -590,8 +608,24 @@ for path in ${changed[@]+"${changed[@]}"}; do
       ;;
     lib/*.rb)
       mirror="spec/${path#lib/}"
-      add_mirror_spec "${mirror%.rb}_spec.rb"
-      mirror_dirs+="${mirror%.rb}"$'\n'
+      mirror="${mirror%.rb}"
+      add_mirror_spec "${mirror}_spec.rb"
+      # Issue #3787 — neither a same-named mirror spec nor a spec below the file's own mirror
+      # directory: fall back to the containing directory's mirror directory, under the same
+      # budget, instead of selecting nothing beyond lint. The unit-spec root and `spec/` itself
+      # never take the fallback (select_mirror_dir already refuses the root), and a file whose
+      # containing mirror directory holds no spec either is reported uncovered, not passed over.
+      if [[ ! -f "${mirror}_spec.rb" ]] && ! dir_has_specs "$mirror"; then
+        parent="${mirror%/*}"
+        if [[ "$parent" != "spec" && "$parent" != "$unit_spec_root" ]] && dir_has_specs "$parent"; then
+          mirror_dirs+="$parent"$'\n'
+        else
+          mirror_dirs+="$mirror"$'\n'
+          uncovered+="$path (no mirror spec and no spec under its mirror directory)"$'\n'
+        fi
+      else
+        mirror_dirs+="$mirror"$'\n'
+      fi
       check_files+="$path"$'\n'
       case "$path" in
         lib/rigor/analysis/incremental*.rb | lib/rigor/analysis/incremental*/*.rb | lib/rigor/analysis/dependency_recorder.rb)

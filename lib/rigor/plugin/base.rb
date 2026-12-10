@@ -895,7 +895,7 @@ module Rigor
       end
       private :attribute_run_registration
 
-      # Boilerplate-reduction helper (review §1.3): the "did you mean …?" suggestion every
+      # Boilerplate-reduction helper: the "did you mean …?" suggestion every
       # diagnostic-emitting plugin otherwise hand-rolls. Returns the closest of `candidates` to `name` via
       # `DidYouMean::SpellChecker` (the same engine Ruby's own `NoMethodError` hints use), or `nil` when
       # there is no good match / no candidates — replacing the per-plugin Levenshtein copies. A **class**

@@ -676,7 +676,7 @@ module Rigor
     # Issue #1717 — installs the `self` a block body runs with when the engine KNOWS it: an ADR-16
     # `block_as_methods:` match, `define_method`, or a `Class.new` / `refine` body (#319). Like
     # {#with_self_type} it leaves the #316 mark alone; it also sets {#block_self_unknown?} to `keeps_unknown`,
-    # which a caller passes from {#block_self_narrowing_unknown?}. A nil `type` narrows nothing and keeps it.
+    # passed from {#block_self_narrowing_unknown?}. A nil `type` clears `self_type` and keeps {#block_self_unknown?}.
     #
     # Issue #1695 — instance variables belong to `self`, so a narrowing onto a DIFFERENT `self` than the enclosing
     # scope's also drops every instance-variable binding the body would otherwise inherit ({#without_ivar_bindings}):

@@ -191,12 +191,11 @@ module Rigor
             recorded.location.end_offset == def_node.location.end_offset
         end
 
-        # Returns the severity to emit at, or nil to stay silent. The first-cut implementation only fires
-        # on proven (`:no`) mismatches; `:maybe` is treated as silent until the analyzer's narrowing
-        # becomes precise enough to avoid noise on common patterns (`{}` → declared `Hash[K, V]`,
-        # `Set.new` → declared `Set[Symbol]`, …). ADR-8's promise to emit on `:maybe` under
-        # `severity_profile: strict` is deferred to a follow-up that lands together with the narrowing
-        # precision improvements.
+        # Returns the severity to emit at, or nil to stay silent. Only fires on proven (`:no`) mismatches;
+        # `:maybe` is treated as silent until the analyzer's narrowing becomes precise enough to avoid noise
+        # on common patterns (`{}` → declared `Hash[K, V]`, `Set.new` → declared `Set[Symbol]`, …). ADR-8's
+        # promise to emit on `:maybe` under `severity_profile: strict` is deferred to a follow-up that lands
+        # together with the narrowing precision improvements.
         def compare_return(declared, inferred)
           result = declared.accepts(inferred)
           return nil unless result.no?

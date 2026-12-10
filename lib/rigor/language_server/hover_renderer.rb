@@ -14,9 +14,8 @@ module Rigor
     # `docs/design/20260517-lsp-hover-completion.md`.
     class HoverRenderer
       # @param node_scope_lookup — node-to-scope table built by `ScopeIndexer.index`. The renderer indexes
-      #   into it to retrieve the receiver's narrow scope when specialising on `CallNode`. The lookup never
-      #   returns nil (the indexer's Hash carries `default_scope` as its default value), so the renderer trusts
-      #   the lookup result.
+      #   into it to retrieve the receiver's narrow scope when specialising on `CallNode`, guarding against
+      #   `nil` when a node is absent (such as in plain-Hash test doubles).
       # @param line_index — a {LineIndex} over the buffer the node was parsed from; the hover range is in its UTF-16
       #   columns (#2795).
       def render(node:, type:, node_scope_lookup:, line_index:)

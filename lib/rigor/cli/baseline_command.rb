@@ -20,7 +20,7 @@ module Rigor
     #   rigor baseline generate --match-mode message
     #   rigor baseline generate --force      # overwrite existing
     #   rigor baseline generate --output=PATH
-    #   rigor baseline regenerate            # slice 5: unconditional rewrite
+    #   rigor baseline regenerate            # unconditional rewrite
     #   rigor baseline dump
     #   rigor baseline drift
     #   rigor baseline prune

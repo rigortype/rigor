@@ -186,11 +186,14 @@ module Rigor
         # hook]` or object-singleton entry records it. Memoised per entry in the flavor's bucket.
         def every_name?(scope, flavor, owner)
           memo = ResolutionChain.class_mixed_every_memo(scope, flavor)
-          memo.fetch(owner) { memo[owner] = read_every(scope, owner, scope.discovered_parameter_envelopes[owner]) }
+          memo.fetch(owner) do
+            memo[owner] = read_every(scope, flavor, owner, scope.discovered_parameter_envelopes[owner])
+          end
         end
 
-        def read_every(scope, owner, bucket)
-          return true if bucket&.each_key&.any? { |key| key.is_a?(Array) && EVERY_KINDS.include?(key.first) }
+        def read_every(scope, flavor, owner, bucket)
+          concern = concern?(scope, flavor, bucket)
+          return true if bucket&.each_key&.any? { |key| every_kind?(scope, flavor, key, concern) }
           return true if !bucket.nil? && open_surface?(bucket)
 
           DiscoveryIndex::MIXIN_HOOK_NAMES.any? do |hook|
@@ -282,3 +285,4 @@ module Rigor
 end
 
 require_relative "class_mixed/same_definer"
+require_relative "class_mixed/concern"

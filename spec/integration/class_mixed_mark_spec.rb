@@ -141,6 +141,123 @@ RSpec.describe "an include or prepend on a receiver no table names (#3581)", typ
     end
   end
 
+  # #3895 — in an `extend ActiveSupport::Concern` module, its own `class_methods` / `included` / `prepended`
+  # statements put no instance name on the includer by themselves (ActiveSupport files the first on `ClassMethods`
+  # and keeps the others' blocks), and neither does an inert call: a callback or validation macro by name, or
+  # `raise`, while the project defines no method of that name. Every other call may define or override any name.
+  # Each folding row's program prints `fold` (with ActiveSupport loaded and an `after` / `validates` on the class);
+  # each declining row's prints nothing, so the warning would be wrong.
+  def concern_rows(included, prelude: "", body: "", mix: "k = Page\nk.include(Conc)\n", read: "run2 == :page")
+    source = "#{prelude}module Conc\n  extend ActiveSupport::Concern\n#{body}  included do\n    #{included}\n  end\n" \
+             "end\n#{mix}puts 'fold' if Page.new.#{read}\n"
+    [check(source), page.lines.size + source.lines.size]
+  end
+
+  it "keeps an unrelated name's fold when a concern mixed in through a local has only a `class_methods` block" do
+    source = "module Conc\n  extend ActiveSupport::Concern\n  class_methods do\n    def cm = 1\n  end\nend\n" \
+             "k = Page\nk.include(Conc)\nputs 'fold' if Page.new.run == :loud\n"
+
+    expect(check(source)).to eq([19])
+  end
+
+  ["after :store, :zzz", "validates :x, presence: true", "raise 'no'"].each do |call|
+    it "keeps a name's fold when a concern mixed in through a local calls `#{call}` in `included`" do
+      rows, line = concern_rows(call)
+
+      expect(rows).to eq([line])
+    end
+  end
+
+  ["attr :other", "attr_reader :other", "undef_method :other", "define_method(:other) { :x }", "class_eval(SRC)",
+   "has_many :others", "delegate :other, to: :x"].each do |call|
+    it "declines a name when a concern mixed in through a local calls `#{call}` in `included`" do
+      expect(concern_rows(call).first).to be_empty
+    end
+  end
+
+  it "declines a name when the concern's `included` block calls a project macro of the includer" do
+    prelude = "class Page\n  def self.mk(n) = define_method(n) { :mk }\nend\n"
+
+    expect(concern_rows("mk :other", prelude: prelude).first).to be_empty
+  end
+
+  it "declines a name when a project macro matching the callback pattern is called in `included`" do
+    prelude = "class Page\n  def self.after_save(n) = define_method(n) { :x }\nend\n"
+
+    expect(concern_rows("after_save :other", prelude: prelude).first).to be_empty
+  end
+
+  it "declines a name when a project module's macro matching the callback pattern is called in `included`" do
+    prelude = "module Hooks\n  def after_commit(n) = define_method(n) { :x }\nend\nPage.extend(Hooks)\n"
+
+    expect(concern_rows("after_commit :other", prelude: prelude).first).to be_empty
+  end
+
+  it "declines a name when a dynamically extended module's macro matching the callback pattern is called" do
+    prelude = "module Hooks\n  def after_x(n) = define_method(n) { :x }\nend\nx = Page\nx.extend(Hooks)\n"
+
+    expect(concern_rows("after_x :other", prelude: prelude).first).to be_empty
+  end
+
+  it "declines a name when a class's singleton `method_missing` may answer the callback-named macro" do
+    prelude = "class Page\n  def self.method_missing(n, *a) = a.each { |x| define_method(x) { :x } }\n  " \
+              "def self.respond_to_missing?(*) = true\nend\n"
+
+    expect(concern_rows("after_x :other", prelude: prelude).first).to be_empty
+  end
+
+  it "keeps the fold when only a module's own singleton `method_missing` is defined" do
+    rows, line = concern_rows("after :store, :zzz", prelude: "module Settings\n  def self.method_missing(*) = 1\nend\n")
+
+    expect(rows).to eq([line])
+  end
+
+  it "keeps the fold when only an unrelated class's instance method has the callback's name" do
+    rows, line = concern_rows("after :store, :zzz", prelude: "class Finder\n  def after = 1\nend\n")
+
+    expect(rows).to eq([line])
+  end
+
+  it "declines a name the concern's body macro defines though `included` calls the same macro" do
+    prelude = "module Mac\n  def mac(n) = define_method(n) { :mac }\nend\n"
+    mix = "Page.extend(Mac)\nk = Page\nk.prepend(Conc)\n"
+
+    expect(concern_rows("mac :zzz", prelude: prelude, body: "  extend Mac\n  mac :other\n", mix: mix).first).to be_empty
+  end
+
+  context "when the project patches ActiveSupport::Concern" do
+    def patch(class_methods_line)
+      "module Patch\n  def class_methods\n    super\n    #{class_methods_line}\n  end\n\n  " \
+        "def prepend_features(base)\n    Module.instance_method(:prepend_features).bind_call(self, base)\n    " \
+        "base.class_eval(&@_prepended_block)\n    true\n  end\nend\n" \
+        "module ActiveSupport\n  module Concern\n    prepend Patch\n  end\nend\n"
+    end
+
+    it "keeps the fold when the patch keeps the DSL's own work" do
+      rows, line = concern_rows("after :store, :zzz", prelude: patch("extend const_get(:ClassMethods, false)"))
+
+      expect(rows).to eq([line])
+    end
+
+    {
+      "a method object of a definer" => "method(:attr_accessor).call(:other)",
+      "a bound definer" => "Module.instance_method(:define_method).bind_call(self, :other) { :x }",
+      "a `class_exec` of a block value" => "class_exec(&BLK)"
+    }.each do |label, line|
+      it "declines when the patch's `class_methods` runs #{label}" do
+        rows, = concern_rows("after :store, :zzz", prelude: "BLK = proc { attr :other }\n#{patch(line)}")
+
+        expect(rows).to be_empty
+      end
+    end
+
+    it "declines when the patch's `class_methods` calls a definer" do
+      rows, = concern_rows("after :store, :zzz", prelude: patch("define_method(:other) { :x }"))
+
+      expect(rows).to be_empty
+    end
+  end
+
   it "keeps folding a name the mixed-in module does not define" do
     expect(check("k = Page\nk.prepend(Loud)\nputs 'fold' if Page.new.run2 == :loud\n")).to eq([13])
   end

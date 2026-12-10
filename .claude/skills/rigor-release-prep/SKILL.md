@@ -347,6 +347,21 @@ change. It holds one edition, the current one; Git holds the rest. Edit it in th
 
 A release that asks nothing new still gets the link and pin edits.
 
+When the release changes `docs/UPGRADE.md` beyond its link and version pins, so
+it asks something new of existing users, say so in the release notes too. Put
+this callout in the `## [x.y.z]` section, after the release summary and before
+the first `###` heading, linking the page at the release tag so the link keeps
+naming this edition:
+
+```markdown
+> [!IMPORTANT]
+> This release changes [`docs/UPGRADE.md`](https://github.com/rigortype/rigor/blob/vX.Y.Z/docs/UPGRADE.md), the steps an existing user or agent takes when moving to it, and `rigor docs upgrade` prints the same page.
+```
+
+`rake release:github` copies the section into the GitHub Release, so the
+callout reaches both. Leave it out for a release whose page change is only the
+link and pins.
+
 ### Release mechanics
 
 - Add a new `## [x.y.z] - YYYY-MM-DD` section immediately below `[Unreleased]`.
@@ -754,6 +769,8 @@ The development-loop post-mortem recurs after every release ([#2333](https://git
   internal. No bare `#170` anywhere — it is dead text in `CHANGELOG.md`.
 - The new `## [x.y.z]` section opens with a short release-summary paragraph
   (themes, a few simple sentences) before `### Added`.
+- When `docs/UPGRADE.md` asks something new, the `## [x.y.z]` section carries the
+  `> [!IMPORTANT]` callout that links it at the tag.
 - `docs/UPGRADE.md` holds only this release's edition and links the previous
   one by tag ("Rewrite `docs/UPGRADE.md`").
 - `README.md`'s `## Status` line names the new version + date (surrounding

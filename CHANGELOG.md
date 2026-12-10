@@ -17,6 +17,9 @@ Older release notes are archived under [`docs/`](docs/) when the leading version
 
 v0.5.0 brings Rigor into the editor and keeps removing false positives from correct code. `rigor lsp` gains inlay hints, go to definition, find references, local rename, quick fixes and request cancellation, and answers repeated requests in milliseconds. The `rigor-rbs-inline` plugin now reads inline RBS with the parser built into `rbs` 4.1, and effect collection is on by default, with labels now spelled as PHPStan 2.4 spells them. Fixes stop stale or over-precise types from reporting on correct programs, and `rigor check --incremental` now re-checks every file a full run would answer differently.
 
+> [!IMPORTANT]
+> This release changes [`docs/UPGRADE.md`](https://github.com/rigortype/rigor/blob/v0.5.0/docs/UPGRADE.md), the steps an existing user or agent takes when moving to it, and `rigor docs upgrade` prints the same page.
+
 ### Added
 
 - **[rigor lsp]** `rigor lsp` shows inlay hints with the inferred type of a local where it is first assigned, of a block parameter and of an unsigned `def`'s return, and the parameter name before a positional argument ([#3492](https://github.com/rigortype/rigor/pull/3492), [#3728](https://github.com/rigortype/rigor/pull/3728)).

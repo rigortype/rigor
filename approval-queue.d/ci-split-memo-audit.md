@@ -18,7 +18,7 @@ narrowing is recorded here.
 
 - Keep one process. It audits every cross-file hit, and the job stays a CI floor at 15-22 minutes.
 - Split `lib/` across one sequential process per vCPU (`tool/memo_audit_split.rb`). The job took
-  264 s locally, against 609 s.
+  264 s locally, against 609 s, and 783 s on CI, against 15-22 minutes.
   - Each part still checks its files against the whole project.
   - All 52 audited labels are still hit, and the total of audited hits rises, because each part
     rebuilds the run-level memos.

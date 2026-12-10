@@ -1008,15 +1008,17 @@ jobs:
   # host, 2026-12-08: 516s before #3732, 1096s after it, 1444s on master
   # before the fix, 598s with it (642s wall). 15-22 min on CI again by
   # 2026-12-10, so tool/memo_audit_split.rb now runs it as one sequential
-  # process per vCPU over a share of lib/ each (609s to 264s locally). The
-  # timeout is about twice the split duration, so a hang or a regression of
-  # this kind fails the job instead of running for six hours.
+  # process per vCPU over a share of lib/ each: 609s to 264s locally, and
+  # 783s on CI (run 48506545500, parts 487-771s, the four contending for the
+  # runner's four vCPUs). The timeout is about twice the split CI duration,
+  # so a hang or a regression of this kind fails the job instead of running
+  # for six hours.
   acceptance-memo-audit:
     name: Acceptance gates (memo audit)
     needs: changes
     if: needs.changes.outputs.full == 'true' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1

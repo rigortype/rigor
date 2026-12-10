@@ -91,6 +91,9 @@ v0.5.0 brings Rigor into the editor and keeps removing false positives from corr
 - **[docs]** The install recipes no longer replace a project's Ruby, so a project on another Ruby pins Rigor in a bundle at `.github/rigor/` and global installs are documented only for CI jobs and containers ([#3636](https://github.com/rigortype/rigor/pull/3636)).
   - `docs/UPGRADE.md`, also `rigor docs upgrade`, lists what an existing user or agent has to change, and the CI templates and recipes now name a Rigor version.
   - **Upgrade note:** take `rigortype` out of an application `Gemfile`, replace a `gem:rigortype` mise line in a project on another Ruby with the pinned bundle, and name the version in CI and Nix commands.
+- **[inference]** Fewer method calls on Rails apps are typed, because since 0.4.1 Rigor declines to guess a method's definer where the file cannot prove Ruby's ancestor order, and v0.5.0 accepts that loss ([#1651](https://github.com/rigortype/rigor/issues/1651)).
+  - Measured at the v0.5.0 tag against the engine before that change, typed calls at the user-method rung fell from 77,746 to 13,969 on GitLab's `app/controllers` and from 89,736 to 48,182 on Mastodon's `app lib config`, with each corpus revision and its `.rigor.dist.yml` recorded in the issue.
+  - Recovering it waits on plugin-vouched hook-clean modules ([#1650](https://github.com/rigortype/rigor/issues/1650)) and then per-side dynamic marks ([#1649](https://github.com/rigortype/rigor/issues/1649)), planned for v0.6.
 
 ### Removed
 

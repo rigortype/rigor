@@ -11,11 +11,11 @@ module Rigor
       # vocabulary distinguishes them because a reviewer does: `rails.response.write` is "this action
       # answers the request", `rails.session.write` is "this action changes who the user is logged in as".
       #
-      # ## `mutate.self`, not `io`
+      # ## `writes-this`, not `io`
       #
       # `render` and `redirect_to` do not write to a socket. They set `@_response_body` and the status on
       # the controller instance; Rack writes it later, outside any project method. So the honest label is
-      # `mutate.self` plus the framework meaning — and an envelope forbidding `io` in a service object is
+      # `writes-this` plus the framework meaning — and an envelope forbidding `io` in a service object is
       # not violated by a helper that happens to call `render_to_string`.
       #
       # `render` additionally keeps a **taint**: a template is an effect unit (ADR-103 WD11 / issue #392)
@@ -37,11 +37,14 @@ module Rigor
         # it, which is what lets one row colour the template → partial edge (#1048).
         VIEW = "ActionView::Base"
 
-        RESPONSE = ["mutate.self", "rails.response.write"].freeze
-        SESSION_WRITE = ["mutate", "rails.session.write"].freeze
+        RESPONSE = ["writes-this", "rails.response.write"].freeze
+        # The session, the cookie jar and the flash hang off the controller's own request, so a write to one
+        # is a write to state reached through `self`, the reading `@items << x` gets: `writes-this` (ADR-103
+        # WD21). The `rails.*` label is the meaning a policy names.
+        SESSION_WRITE = ["writes-this", "rails.session.write"].freeze
         SESSION_READ = ["io", "rails.session.read"].freeze
-        COOKIE_WRITE = ["mutate", "rails.cookie.write"].freeze
-        FLASH_WRITE = ["mutate", "rails.flash.write"].freeze
+        COOKIE_WRITE = ["writes-this", "rails.cookie.write"].freeze
+        FLASH_WRITE = ["writes-this", "rails.flash.write"].freeze
 
         # Response writers that say everything about themselves.
         RESPONSE_WRITERS = %w[redirect_to redirect_back redirect_back_or_to head].freeze
@@ -88,7 +91,7 @@ module Rigor
             EffectAttribution.new(
               receiver: CONTROLLER, method: selector, labels: RESPONSE, discharge: true, responds: true,
               why: "sets the response on the controller instance — Rack writes the socket later, outside " \
-                   "any project method, so this is `mutate.self` and deliberately not `io`"
+                   "any project method, so this is `writes-this` and deliberately not `io`"
             )
           end + render_rows + [implicit_render_row]
         end
@@ -145,7 +148,7 @@ module Rigor
               why: "sets the response body from an in-memory string"
             ),
             EffectAttribution.new(
-              receiver: CONTROLLER, method: :send_file, labels: RESPONSE + ["io.fs.read"], discharge: true,
+              receiver: CONTROLLER, method: :send_file, labels: RESPONSE + ["io.files.read"], discharge: true,
               responds: true, why: "sets the response AND reads the named file off disk"
             )
           ]

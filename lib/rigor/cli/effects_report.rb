@@ -38,13 +38,8 @@ module Rigor
         # The reading `--pure` selects and the default report omits: nothing proven beyond what every
         # envelope tolerates, nothing claimed, and no "possibly more".
         def pure?
-          exhaustive && declared.empty? && (effects - TRIVIAL).empty?
+          exhaustive && declared.empty? && effects.empty?
         end
-
-        # `mutate.local` is mutation of objects the frame allocated and never let out, which every
-        # envelope tolerates — so a method proving only it is what `%a{pure}` means here.
-        TRIVIAL = ["mutate.local"].freeze
-        private_constant :TRIVIAL
 
         def carries_label?(labels)
           labels.any? { |label| (effects + declared).any? { |own| own == label || own.start_with?("#{label}.") } }
@@ -61,7 +56,7 @@ module Rigor
                            :truncated)
 
       # Builds a report from an effect table. `full:` keeps the rows the report otherwise omits — an
-      # exhaustive method proving nothing beyond `mutate.local`, which is the reading of `%a{pure}`.
+      # exhaustive method proving no label, which is the reading of `%a{pure}`.
       #
       # `scope:` selects which units are **printed** and never which are analysed (#439). A path argument
       # used to narrow the analysis, and a summary is transitive over whatever was analysed, so the
@@ -82,7 +77,7 @@ module Rigor
       # What the default report drops, and why each is a separate question:
       #
       # - **`full:`** keeps a row the omission rule would drop. Two shapes qualify: a method proving
-      #   nothing beyond `mutate.local` and claiming nothing (the reading of `%a{pure}`), and a row with
+      #   no label and claiming nothing (the reading of `%a{pure}`), and a row with
       #   no label in **either** lane, which is 35–38 % of a real application's rows and says literally
       #   nothing — it exists only to record that something was unresolved, which the footer counts.
       # - **`pure:`** is the complement of the first: exactly the rows the default omits for being
@@ -101,7 +96,7 @@ module Rigor
 
       # Two ways a row can be missing, and only one of them `--full` answers: the **omission rule** drops
       # a row that says nothing, and a **filter** — a path, `--label`, `--pure` — drops one that did not
-      # match. Telling a `--label io.net` reader that 4,678 more are behind `--full` would be false, so
+      # match. Telling a `--label io.network` reader that 4,678 more are behind `--full` would be false, so
       # the two are counted apart.
       def self.totals_for(table, in_scope, selected, limit, query:)
         omitted = query ? 0 : in_scope.length - selected.length

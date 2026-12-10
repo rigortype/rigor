@@ -5,15 +5,18 @@ module Rigor
     # The effect-label grammar and the subsumption relation over it (ADR-103 WD1; normative in
     # `docs/type-specification/effect-labels.md`).
     #
-    # A label is a dot-path of lowercase segments — `io`, `io.net.http`, `nondet.time`. The relation
-    # that matters is **segment-aware prefix subsumption**: `io` admits `io.net.http` and rejects
+    # A label is a dot-path of lowercase segments — `io`, `io.network.http`, `nondeterministic.time`. The relation
+    # that matters is **segment-aware prefix subsumption**: `io` admits `io.network.http` and rejects
     # `iota`. Every method here is pure and total; a malformed input is answered, never raised on,
     # so a caller can ask `valid?` and the rest in either order.
     module Label
-      # `label = segment { "." segment }`, `segment = [a-z][a-z0-9]*`. Deliberately narrow: no
-      # underscores, no hyphens, no uppercase, no empty segment, no trailing dot. The same grammar
-      # is the RFC's `label` production, so a label spells identically in Steins and Rigor.
-      PATTERN = /\A[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)*\z/
+      # `label = segment { "." segment }`, `segment = [a-z] { [a-z0-9] | "-" [a-z0-9] }`. A hyphen sits
+      # inside a segment, between two letters or digits, so PHPStan 2.4's names spell as it spells them
+      # (`writes-global`, `reads-global.stat-cache`); it never joins segments (ADR-103 WD21). Otherwise
+      # deliberately narrow: no underscores, no uppercase, no leading, trailing or doubled hyphen, no
+      # empty segment, no trailing dot, and no parameter list (`writes-args($a)` is not a label). The
+      # same grammar is Steins' interop `label` production, so a label spells identically in both.
+      PATTERN = /\A[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)*\z/
 
       SEPARATOR = "."
       private_constant :SEPARATOR
@@ -25,7 +28,7 @@ module Rigor
         str.is_a?(String) && PATTERN.match?(str)
       end
 
-      # The label's segments, outermost first: `"io.net.http"` -> `["io", "net", "http"]`.
+      # The label's segments, outermost first: `"io.network.http"` -> `["io", "network", "http"]`.
       # A malformed label yields an empty array rather than a partial parse.
       def segments(label)
         return [].freeze unless valid?(label)
@@ -34,7 +37,7 @@ module Rigor
       end
 
       # Whether `bound` admits `label` under segment-aware prefix subsumption. A label subsumes
-      # itself; `io` subsumes `io.net.http`; `io` does NOT subsume `iota`, because the match is on
+      # itself; `io` subsumes `io.network.http`; `io` does NOT subsume `iota`, because the match is on
       # segment boundaries and not on characters.
       def subsumes?(bound, label)
         return false unless valid?(bound) && valid?(label)
@@ -54,7 +57,7 @@ module Rigor
       end
 
       # The label's proper ancestors, outermost first and excluding the label itself:
-      # `"io.net.http"` -> `["io", "io.net"]`. A root has no ancestors.
+      # `"io.network.http"` -> `["io", "io.network"]`. A root has no ancestors.
       def ancestors(label)
         parts = segments(label)
         return [].freeze if parts.length <= 1

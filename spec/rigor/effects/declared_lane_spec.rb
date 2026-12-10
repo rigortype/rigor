@@ -62,9 +62,9 @@ RSpec.describe "the declared lane at call sites and the inherited bound" do
       message = liskov.find { |d| d.message.include?("PgRepo") }.message
 
       expect(message).to eq(
-        "Method Liskov::PgRepo#find performs io.net.http (Net::HTTP.get), but overrides " \
+        "Method Liskov::PgRepo#find performs io.network.http (Net::HTTP.get), but overrides " \
         "Liskov::Repo#find, which is declared %a{rigor:v1:effect io.db} at sig/liskov.rbs:3, " \
-        "so io.net.http exceeds the inherited envelope."
+        "so io.network.http exceeds the inherited envelope."
       )
     end
 
@@ -74,9 +74,9 @@ RSpec.describe "the declared lane at call sites and the inherited bound" do
       message = liskov.find { |d| d.message.include?("DeclaredRepo") }.message
 
       expect(message).to eq(
-        "Method Liskov::DeclaredRepo#find is declared %a{rigor:v1:effect io.net.http} at " \
+        "Method Liskov::DeclaredRepo#find is declared %a{rigor:v1:effect io.network.http} at " \
         "sig/liskov.rbs:16, but overrides Liskov::Repo#find, which is declared " \
-        "%a{rigor:v1:effect io.db} at sig/liskov.rbs:3, so io.net.http exceeds the inherited envelope."
+        "%a{rigor:v1:effect io.db} at sig/liskov.rbs:3, so io.network.http exceeds the inherited envelope."
       )
     end
 
@@ -240,7 +240,7 @@ RSpec.describe "the declared lane at call sites and the inherited bound" do
         File.write(File.join(dir, "vendor_sig/acme.rbs"), <<~RBS)
           module Acme
             class Client
-              %a{rigor:v1:effect io.net.http}
+              %a{rigor:v1:effect io.network.http}
               def call: (String url) -> String
             end
           end
@@ -261,7 +261,7 @@ RSpec.describe "the declared lane at call sites and the inherited bound" do
           configuration: project_only_configuration, environment: environment
         )
 
-        expect(index["Acme::Client", false, "call"].bound.to_a).to eq(["io.net.http"])
+        expect(index["Acme::Client", false, "call"].bound.to_a).to eq(["io.network.http"])
       end
     end
 

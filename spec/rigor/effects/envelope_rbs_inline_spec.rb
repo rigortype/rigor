@@ -62,7 +62,7 @@ RSpec.describe "effect envelopes written as rbs-inline comments" do
 
     expect(diagnostics.size).to eq(1)
     expect(diagnostics.first.message).to include(
-      "Method Memo#value performs mutate.self", "is declared %a{pure} at demo.rb:3"
+      "Method Memo#value performs writes-this", "is declared %a{pure} at demo.rb:3"
     )
     expect(diagnostics.first.path).to eq("demo.rb")
   end
@@ -71,7 +71,7 @@ RSpec.describe "effect envelopes written as rbs-inline comments" do
     diagnostics = run_in(<<~RUBY)
       # rbs_inline: enabled
       class Memo
-        # @rbs %a{rigor:v1:effect mutate.self}
+        # @rbs %a{rigor:v1:effect writes-this}
         # @rbs return: Integer
         def value
           @value = 42
@@ -177,7 +177,7 @@ RSpec.describe "effect envelopes written as rbs-inline comments" do
 
       expect(diagnostics.size).to eq(1)
       expect(diagnostics.first.message).to include(
-        "Method Memo#render performs io.fs.read", "is declared %a{pure} on Memo at demo.rb:2"
+        "Method Memo#render performs io.files.read", "is declared %a{pure} on Memo at demo.rb:2"
       )
     end
 
@@ -196,14 +196,14 @@ RSpec.describe "effect envelopes written as rbs-inline comments" do
       RBS
 
       expect(diagnostics.size).to eq(1)
-      expect(diagnostics.first.message).to include("Method Memo#render performs io.fs.read")
+      expect(diagnostics.first.message).to include("Method Memo#render performs io.files.read")
       expect(declared_at(diagnostics)).to eq(["sig/demo.rbs:1"])
     end
 
     it "checks a module-level `%a{rigor:v1:effect …}` the same way" do
       diagnostics = run_in(<<~RUBY)
         # rbs_inline: enabled
-        # @rbs %a{rigor:v1:effect io.fs.write}
+        # @rbs %a{rigor:v1:effect io.files.write}
         module Memo
           # @rbs return: String
           def render
@@ -214,7 +214,7 @@ RSpec.describe "effect envelopes written as rbs-inline comments" do
 
       expect(diagnostics.size).to eq(1)
       expect(diagnostics.first.message).to include(
-        "performs io.fs.read", "declared %a{rigor:v1:effect io.fs.write} on Memo at demo.rb:2"
+        "performs io.files.read", "declared %a{rigor:v1:effect io.files.write} on Memo at demo.rb:2"
       )
     end
 
@@ -226,7 +226,7 @@ RSpec.describe "effect envelopes written as rbs-inline comments" do
         # rbs_inline: enabled
         # @rbs %a{pure}
         class Memo
-          # @rbs %a{rigor:v1:effect io.fs.read}
+          # @rbs %a{rigor:v1:effect io.files.read}
           # @rbs return: String
           def allowed
             File.read("/etc/hosts")

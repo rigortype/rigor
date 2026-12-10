@@ -22,7 +22,7 @@ module Rigor
     # - **Proven against the inherited bound** — the override declares nothing of its own, so what it
     #   *does* is what the ancestor's bound has to admit. It reads the same lane
     #   {EnvelopeCheck} reads, for the same reasons: the proven closure, undischarged per policy,
-    #   `mutate.local` tolerated, taint ignored.
+    #   `writes-this.memo` tolerated, taint ignored.
     # - **Declared against the inherited bound** — the override declares its own envelope, and a bound
     #   wider than the one it inherits is a Liskov violation in the *declaration*, before any body is
     #   consulted. Two authored bounds compared by subsumption; nothing proven enters it.
@@ -155,7 +155,7 @@ module Rigor
         end
       end
 
-      # Two authored bounds, compared by subsumption alone. `mutate.local` is tolerated here as it is
+      # Two authored bounds, compared by subsumption alone. `writes-this.memo` is tolerated here as it is
       # everywhere, so declaring it under an inherited `%a{pure}` is not a widening.
       def collect_declared(findings, key, ancestor_key, inherited, own, positions)
         widened = own.bound.to_a.reject { |label| inherited.tolerates?(label) }

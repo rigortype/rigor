@@ -23,15 +23,15 @@ RSpec.describe Rigor::Effects::Narrowing do
     end
 
     it "reads a literal path" do
-      expect(open_labels('open("/etc/hosts")')).to eq(["io.fs.read"])
+      expect(open_labels('open("/etc/hosts")')).to eq(["io.files.read"])
     end
 
     it "writes a literal path under a write mode" do
-      expect(open_labels('open("/tmp/x", "w")')).to eq(["io.fs.write"])
+      expect(open_labels('open("/tmp/x", "w")')).to eq(["io.files.write"])
     end
 
     it "reads and writes under an update mode" do
-      expect(open_labels('open("/tmp/x", "r+")')).to eq(%w[io.fs.read io.fs.write])
+      expect(open_labels('open("/tmp/x", "r+")')).to eq(%w[io.files.read io.files.write])
     end
 
     # The classic pipe-injection footgun, made visible in the summary.
@@ -56,38 +56,38 @@ RSpec.describe Rigor::Effects::Narrowing do
 
     # An ABSENT mode is not an unknown one: Ruby's default is `"r"`.
     it "reads when no mode is given" do
-      expect(file_open_labels("File.open(path)")).to eq(["io.fs.read"])
+      expect(file_open_labels("File.open(path)")).to eq(["io.files.read"])
     end
 
     it "reads under an explicit read mode, ignoring the encoding suffix" do
-      expect(file_open_labels('File.open(path, "r:UTF-8")')).to eq(["io.fs.read"])
+      expect(file_open_labels('File.open(path, "r:UTF-8")')).to eq(["io.files.read"])
     end
 
     %w[w a].each do |mode|
       it "writes under mode #{mode.inspect}" do
-        expect(file_open_labels(%(File.open(path, "#{mode}")))).to eq(["io.fs.write"])
+        expect(file_open_labels(%(File.open(path, "#{mode}")))).to eq(["io.files.write"])
       end
     end
 
     %w[r+ w+ a+].each do |mode|
       it "reads and writes under mode #{mode.inspect}" do
-        expect(file_open_labels(%(File.open(path, "#{mode}")))).to eq(%w[io.fs.read io.fs.write])
+        expect(file_open_labels(%(File.open(path, "#{mode}")))).to eq(%w[io.files.read io.files.write])
       end
     end
 
     it "reads the mode from a keyword argument" do
-      expect(file_open_labels('File.open(path, mode: "w")')).to eq(["io.fs.write"])
+      expect(file_open_labels('File.open(path, mode: "w")')).to eq(["io.files.write"])
     end
 
     # A computed mode — or an integer flag such as `File::RDWR`, which the scan deliberately does not
     # resolve — answers the subsystem parent rather than guessing a direction.
     it "answers the subsystem parent for a mode it cannot read" do
-      expect(file_open_labels("File.open(path, mode)")).to eq(["io.fs"])
-      expect(file_open_labels("File.open(path, File::RDWR)")).to eq(["io.fs"])
+      expect(file_open_labels("File.open(path, mode)")).to eq(["io.files"])
+      expect(file_open_labels("File.open(path, File::RDWR)")).to eq(["io.files"])
     end
 
     it "narrows Pathname#open through the same handler" do
-      expect(labels_for('handle.open("w")', owner: "Pathname", selector: "open")).to eq(["io.fs.write"])
+      expect(labels_for('handle.open("w")', owner: "Pathname", selector: "open")).to eq(["io.files.write"])
     end
   end
 
@@ -97,7 +97,7 @@ RSpec.describe Rigor::Effects::Narrowing do
     end
 
     it "reads the clock with no arguments" do
-      expect(time_new_labels("Time.new")).to eq(["nondet.time"])
+      expect(time_new_labels("Time.new")).to eq(["nondeterministic.time"])
     end
 
     it "consults nothing when constructed from arguments" do
@@ -106,11 +106,11 @@ RSpec.describe Rigor::Effects::Narrowing do
 
     # `Time.new(in: "+09:00")` is still now — keyword arguments do not make it a construction.
     it "still reads the clock when only a keyword argument is given" do
-      expect(time_new_labels('Time.new(in: "+09:00")')).to eq(["nondet.time"])
+      expect(time_new_labels('Time.new(in: "+09:00")')).to eq(["nondeterministic.time"])
     end
 
     it "leaves Time.now unconditional" do
-      expect(labels_for("Time.now", owner: "Time", selector: "now", singleton: true)).to eq(["nondet.time"])
+      expect(labels_for("Time.now", owner: "Time", selector: "now", singleton: true)).to eq(["nondeterministic.time"])
     end
   end
 
@@ -120,7 +120,7 @@ RSpec.describe Rigor::Effects::Narrowing do
     end
 
     it "draws platform entropy with no seed" do
-      expect(random_new_labels("Random.new")).to eq(["nondet.random"])
+      expect(random_new_labels("Random.new")).to eq(["nondeterministic.random"])
     end
 
     it "is reproducible from the source with a seed" do
@@ -134,17 +134,17 @@ RSpec.describe Rigor::Effects::Narrowing do
     end
 
     it "speaks HTTP for an http(s) literal" do
-      expect(uri_open_labels('URI.open("https://example.com/x")')).to eq(["io.net.http"])
-      expect(uri_open_labels('URI.open("http://example.com/x")')).to eq(["io.net.http"])
+      expect(uri_open_labels('URI.open("https://example.com/x")')).to eq(["io.network.http"])
+      expect(uri_open_labels('URI.open("http://example.com/x")')).to eq(["io.network.http"])
     end
 
     it "reads the literal head of an interpolated URL" do
-      expect(uri_open_labels("URI.open(\"https://\#{host}/x\")")).to eq(["io.net.http"])
+      expect(uri_open_labels("URI.open(\"https://\#{host}/x\")")).to eq(["io.network.http"])
     end
 
     it "reads the filesystem for a file:// literal or a bare path" do
-      expect(uri_open_labels('URI.open("file:///etc/hosts")')).to eq(["io.fs.read"])
-      expect(uri_open_labels('URI.open("/etc/hosts")')).to eq(["io.fs.read"])
+      expect(uri_open_labels('URI.open("file:///etc/hosts")')).to eq(["io.files.read"])
+      expect(uri_open_labels('URI.open("/etc/hosts")')).to eq(["io.files.read"])
     end
 
     it "answers the parent for a scheme nobody rowed" do
@@ -158,7 +158,7 @@ RSpec.describe Rigor::Effects::Narrowing do
     it "narrows OpenURI.open_uri through the same handler" do
       expect(labels_for('OpenURI.open_uri("https://example.com")', owner: "OpenURI", selector: "open_uri",
                                                                    singleton: true))
-        .to eq(["io.net.http"])
+        .to eq(["io.network.http"])
     end
   end
 

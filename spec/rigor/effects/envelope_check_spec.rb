@@ -50,14 +50,14 @@ RSpec.describe Rigor::Effects::EnvelopeCheck do
 
   describe "the comparison" do
     it "fires once per exceeding label, and not for a label the bound subsumes" do
-      graph = table(entry("Repo#find", proven: %w[io.db.read io.net.http nondet.time]))
+      graph = table(entry("Repo#find", proven: %w[io.db.read io.network.http nondeterministic.time]))
       findings = run(graph, methods: { "Repo#find" => envelope("Repo#find", "io.db") })
 
-      expect(findings.map(&:label)).to eq(%w[io.net.http nondet.time])
+      expect(findings.map(&:label)).to eq(%w[io.network.http nondeterministic.time])
     end
 
-    it "tolerates mutate.local under the empty bound" do
-      graph = table(entry("Repo#slug", proven: ["mutate.local"]))
+    it "tolerates writes-this.memo under the empty bound" do
+      graph = table(entry("Repo#slug", proven: ["writes-this.memo"]))
       findings = run(graph, methods: { "Repo#slug" => envelope("Repo#slug") })
 
       expect(findings).to be_empty
@@ -66,14 +66,14 @@ RSpec.describe Rigor::Effects::EnvelopeCheck do
     # "As strict as proven": a tainted summary reads "these effects, and possibly more". The possibly is
     # never a finding, but what WAS proven still is.
     it "reads the proven lane regardless of the exhaustiveness bit" do
-      graph = table(entry("Repo#find", proven: ["io.net.http"], exhaustive: false))
+      graph = table(entry("Repo#find", proven: ["io.network.http"], exhaustive: false))
       findings = run(graph, methods: { "Repo#find" => envelope("Repo#find", "io.db") })
 
-      expect(findings.map(&:label)).to eq(["io.net.http"])
+      expect(findings.map(&:label)).to eq(["io.network.http"])
     end
 
     it "never fires for a ⊤ envelope" do
-      graph = table(entry("Repo#find", proven: ["io.net.http"]))
+      graph = table(entry("Repo#find", proven: ["io.network.http"]))
       top = build_envelope("Repo#find", bound: Rigor::Effects::LabelSet::TOP,
                                         spelling: "%a{rigor:v1:effect io.bd}", unknown_labels: ["io.bd"])
 
@@ -88,19 +88,19 @@ RSpec.describe Rigor::Effects::EnvelopeCheck do
 
     # `effects.tolerated:` is a JUDGMENT-time policy for the snapshot's diff (ADR-103 WD7); wiring it
     # into the envelope check is #385's, so a tolerated label is nothing to this pass.
-    it "consults no policy list — only the bound and the mutate.local carve-out" do
-      graph = table(entry("Repo#find", proven: ["nondet.time"]))
+    it "consults no policy list — only the bound and the memo carve-out" do
+      graph = table(entry("Repo#find", proven: ["nondeterministic.time"]))
       findings = run(graph, methods: { "Repo#find" => envelope("Repo#find", "io.db") })
 
-      expect(findings.map(&:label)).to eq(["nondet.time"])
+      expect(findings.map(&:label)).to eq(["nondeterministic.time"])
     end
   end
 
   describe "the explanation" do
     it "carries the shortest project path to the origin that proves the label" do
       graph = table(
-        entry("Repo#find", proven: ["io.net.http"], direct: summary, edges: ["Repo#fetch"]),
-        entry("Repo#fetch", proven: ["io.net.http"], direct: summary("io.net.http"))
+        entry("Repo#find", proven: ["io.network.http"], direct: summary, edges: ["Repo#fetch"]),
+        entry("Repo#fetch", proven: ["io.network.http"], direct: summary("io.network.http"))
       )
       finding = run(graph, methods: { "Repo#find" => envelope("Repo#find", "io.db") }).first
 
@@ -111,12 +111,12 @@ RSpec.describe Rigor::Effects::EnvelopeCheck do
   describe "class-level distribution (ADR-103 WD14)" do
     let(:graph) do
       table(
-        entry("Repo#find", proven: ["io.net.http"]),
-        entry("Repo.build", proven: ["io.net.http"]),
-        entry("Repo#slug", proven: ["io.net.http"]),
-        entry("SubRepo#find", proven: ["io.net.http"]),
-        entry("Repo::Inner#tick", proven: ["io.net.http"]),
-        entry("Other#ping", proven: ["io.net.http"])
+        entry("Repo#find", proven: ["io.network.http"]),
+        entry("Repo.build", proven: ["io.network.http"]),
+        entry("Repo#slug", proven: ["io.network.http"]),
+        entry("SubRepo#find", proven: ["io.network.http"]),
+        entry("Repo::Inner#tick", proven: ["io.network.http"]),
+        entry("Other#ping", proven: ["io.network.http"])
       )
     end
 
@@ -150,7 +150,9 @@ RSpec.describe Rigor::Effects::EnvelopeCheck do
   end
 
   describe "positioning" do
-    let(:graph) { table(entry("Repo#find", proven: ["io.net.http"]), entry("Repo.build", proven: ["io.net.http"])) }
+    let(:graph) do
+      table(entry("Repo#find", proven: ["io.network.http"]), entry("Repo.build", proven: ["io.network.http"]))
+    end
     let(:envelopes) { { "Repo#find" => envelope("Repo#find"), "Repo.build" => envelope("Repo.build") } }
 
     it "reads the instance and singleton discovery tables by key shape" do
@@ -197,7 +199,7 @@ RSpec.describe Rigor::Effects::EnvelopeCheck do
 
     it "builds them exactly once, on the first finding, and positions every later one from the memo" do
       count = 0
-      graph = table(entry("Repo#find", proven: %w[io.net]), entry("Repo#also", proven: %w[io.net]))
+      graph = table(entry("Repo#find", proven: %w[io.network]), entry("Repo#also", proven: %w[io.network]))
       positions = deferred do
         count += 1
         described_class::Positions.build(def_sources: { "Repo" => { find: "lib/repo.rb:3", also: "lib/repo.rb:9" } })
@@ -234,7 +236,7 @@ RSpec.describe Rigor::Effects::EnvelopeCheck do
 
     it "forces for a Liskov widening — the positive control for the example above" do
       forced = false
-      graph = table(entry("Base#find", proven: %w[io.db.read]), entry("Repo#find", proven: %w[io.net]))
+      graph = table(entry("Base#find", proven: %w[io.db.read]), entry("Repo#find", proven: %w[io.network]))
 
       findings = Rigor::Effects::LiskovCheck.run(
         table: graph, superclasses: { "Repo" => "Base" },

@@ -37,22 +37,22 @@ RSpec.describe "a Const.new call in an effect summary" do
   it "gives a caller the constructor's labels" do
     entry = table["ConstructorEdge::Client#record"]
 
-    expect(entry.proven.to_a).to include("io.fs.write")
+    expect(entry.proven.to_a).to include("io.files.write")
     expect(entry.edges).to eq(["ConstructorEdge::Recorder#initialize"])
     expect(entry).not_to be_unclaimed
   end
 
   # `new` with no receiver inside a singleton body is the same edge as `Recorder.new`.
   it "resolves a receiver-less new inside a singleton body" do
-    expect(table["ConstructorEdge::Recorder.build"].proven.to_a).to include("io.fs.write")
-    expect(table["ConstructorEdge::Client#via_singleton"].proven.to_a).to include("io.fs.write")
+    expect(table["ConstructorEdge::Recorder.build"].proven.to_a).to include("io.files.write")
+    expect(table["ConstructorEdge::Client#via_singleton"].proven.to_a).to include("io.files.write")
   end
 
   # The ancestor walk is `resolve_owner`'s, so an `#initialize` inherited from another file resolves.
   it "resolves an inherited #initialize" do
     entry = table["ConstructorEdge::Client#inherit"]
 
-    expect(entry.proven.to_a).to include("io.fs.write")
+    expect(entry.proven.to_a).to include("io.files.write")
     expect(entry.edges).to eq(["ConstructorEdge::BaseWriter#initialize"])
     expect(entry).not_to be_unclaimed
   end
@@ -112,9 +112,9 @@ RSpec.describe "a Const.new call in an effect summary" do
   # join for every shape would read `Spread#clone_like` as effect-free while `SpreadSub.new.clone_like`
   # writes a file.
   it "joins subclass constructors for a receiver that is not a written constant" do
-    expect(table["ConstructorEdge::Spread#clone_like"].proven.to_a).to include("io.fs.write")
-    expect(table["ConstructorEdge::Spread#via_local"].proven.to_a).to include("io.fs.write")
-    expect(table["ConstructorEdge::Spread.build"].proven.to_a).to include("io.fs.write")
+    expect(table["ConstructorEdge::Spread#clone_like"].proven.to_a).to include("io.files.write")
+    expect(table["ConstructorEdge::Spread#via_local"].proven.to_a).to include("io.files.write")
+    expect(table["ConstructorEdge::Spread.build"].proven.to_a).to include("io.files.write")
   end
 
   # ... and the other half of the same rule: a written constant names the class it constructs, so the join
@@ -187,14 +187,14 @@ RSpec.describe "a Const.new call in an effect summary" do
   it "answers identically when the collections come back from a pool worker" do
     pooled = analyze(configuration(workers: 2))
 
-    expect(pooled["ConstructorEdge::Client#record"].proven.to_a).to include("io.fs.write")
-    expect(pooled["ConstructorEdge::Client#inherit"].proven.to_a).to include("io.fs.write")
+    expect(pooled["ConstructorEdge::Client#record"].proven.to_a).to include("io.files.write")
+    expect(pooled["ConstructorEdge::Client#inherit"].proven.to_a).to include("io.files.write")
     expect(pooled["ConstructorEdge::Client#bare"]).not_to be_unclaimed
     expect(pooled["ConstructorEdge::Reopener#sticky"]).to be_unclaimed
   end
 
   # #409 — `Const.new`'s receiver is the object it allocates, owned by the caller, so `#initialize`'s writes
-  # to its own ivars reach the caller as `mutate.local` and an `%a{pure}` caller stays silent. A label the
+  # to its own ivars reach the caller as no label and an `%a{pure}` caller stays silent. A label the
   # constructor carries for anything else — the argument it mutates — still travels and still reports.
   describe "the object Const.new allocates (#409)" do
     def fresh_fixture
@@ -209,22 +209,22 @@ RSpec.describe "a Const.new call in an effect summary" do
       end
     end
 
-    it "charges the caller mutate.local for the constructor's own ivar writes, and keeps its mutate.self" do
+    it "charges the caller nothing for the constructor's own ivar writes, and keeps its writes-this" do
       runner, = fresh_run
       table = runner.effect_table
 
-      expect(table["FreshSelf::Point#initialize"].proven.to_a).to eq(["mutate.self"])
-      expect(table["FreshSelf::Shape#origin"].proven.to_a).to eq(["mutate.local"])
+      expect(table["FreshSelf::Point#initialize"].proven.to_a).to eq(["writes-this"])
+      expect(table["FreshSelf::Shape#origin"].proven.to_a).to eq([])
       # A receiver-less `new` in a factory method is still the allocating edge, not a call on the caller's self.
-      expect(table["FreshSelf::Point.at"].proven.to_a).to eq(["mutate.local"])
-      expect(table["FreshSelf::Shape#via_factory"].proven.to_a).to eq(["mutate.local"])
-      expect(table["FreshSelf::Shape#bag"].proven.to_a).to eq(%w[mutate.instance mutate.local])
+      expect(table["FreshSelf::Point.at"].proven.to_a).to eq([])
+      expect(table["FreshSelf::Shape#via_factory"].proven.to_a).to eq([])
+      expect(table["FreshSelf::Shape#bag"].proven.to_a).to eq(%w[writes-args])
     end
 
-    it "keeps mutate.self for a caller that also reaches the #initialize through super" do
+    it "keeps writes-this for a caller that also reaches the #initialize through super" do
       runner, = fresh_run
 
-      expect(runner.effect_table["FreshSelf::Twin#initialize"].proven.to_a).to eq(["mutate.self"])
+      expect(runner.effect_table["FreshSelf::Twin#initialize"].proven.to_a).to eq(["writes-this"])
     end
 
     it "leaves an %a{pure} caller of a self-writing constructor silent, and reports one whose constructor " \
@@ -234,11 +234,11 @@ RSpec.describe "a Const.new call in an effect summary" do
 
       fresh = rows.select { |d| d.message.include?("FreshSelf::") }
       expect(fresh.map(&:method_name)).to eq(["bag"])
-      expect(fresh.first.message).to include("mutate.instance (receiver-mutation via FreshSelf::Bag#initialize)")
+      expect(fresh.first.message).to include("writes-args (receiver-mutation via FreshSelf::Bag#initialize)")
     end
 
     # A constructor that mutates an object it was handed, or a shared one, through a call on THAT object: the
-    # callee's `mutate.self` is the other object's, so it reaches the caller unlocalized and still reports.
+    # callee's `writes-this` is the other object's, so it reaches the caller unlocalized and still reports.
     # `rigor sig-gen` under a written `effects:` block annotates `origin` (its constructor only sets its own
     # ivars) and must not annotate `leaf` or `node`, whose constructors mutate a shared or handed-in object.
     it "lets sig-gen write %a{pure} on a self-writing constructor's caller and not on a shared-receiver one" do
@@ -267,10 +267,10 @@ RSpec.describe "a Const.new call in an effect summary" do
 
       expect(rows.map(&:method_name)).to contain_exactly("client", "alias_const", "alias_arg", "composite", "control")
       expect(rows.find { |d| d.method_name == "client" }.message)
-        .to include("mutate.self (receiver-mutation via IvarAlias::Client#initialize)")
+        .to include("writes-this (receiver-mutation via IvarAlias::Client#initialize)")
       expect(rows.find { |d| d.method_name == "composite" }.message)
         .to include("via IvarAlias::Composite#initialize → IvarAlias::Parts#add")
-      expect(runner.effect_table["IvarAlias::Maker#client"].proven.to_a).to include("mutate.self")
+      expect(runner.effect_table["IvarAlias::Maker#client"].proven.to_a).to include("writes-this")
     end
 
     it "keeps a mutation of another receiver that a constructor makes, beside a direct one" do
@@ -279,9 +279,9 @@ RSpec.describe "a Const.new call in an effect summary" do
 
       expect(rows.map(&:method_name)).to contain_exactly("kid", "node", "leaf", "direct")
       # The constructor's own ivar write through an implicit-self helper is still its own receiver's.
-      expect(runner.effect_table["SharedReceiver::Maker#box"].proven.to_a).to eq(["mutate.local"])
-      expect(runner.effect_table["SharedReceiver::Maker#leaf"].proven.to_a).to eq(["mutate.self"])
-      expect(runner.effect_table["SharedReceiver::Maker#node"].proven.to_a).to eq(["mutate.self"])
+      expect(runner.effect_table["SharedReceiver::Maker#box"].proven.to_a).to eq([])
+      expect(runner.effect_table["SharedReceiver::Maker#leaf"].proven.to_a).to eq(["writes-this"])
+      expect(runner.effect_table["SharedReceiver::Maker#node"].proven.to_a).to eq(["writes-this"])
     end
   end
 end

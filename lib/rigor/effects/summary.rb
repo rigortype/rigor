@@ -40,7 +40,7 @@ module Rigor
 
       # The bound {#trivial?} measures against. Not a user-facing knob: it is `%a{pure}`'s carve-out,
       # spelled once.
-      TRIVIAL_BOUND = LabelSet.new(["mutate.local"])
+      TRIVIAL_BOUND = LabelSet::EMPTY
 
       # The pure-modulo-frame-ownership summary: no origins, nothing declared, exhaustive, untainted.
       def self.empty
@@ -93,8 +93,8 @@ module Rigor
       end
 
       # Whether this summary is worth showing at all: an exhaustive method whose whole proven footprint is
-      # frame-local mutation and which claims nothing. `mutate.local` is tolerated by every envelope
-      # (`%a{pure}` included), so a method that only mutates what its own frame allocated reads as pure
+      # frame-local mutation and which claims nothing. A frame-local mutation carries no label (ADR-103 WD21),
+      # so a method that only mutates what its own frame allocated reads as pure
       # for reporting purposes. The report omits these unless `--full` is given; the snapshot of #381
       # omits them from `methods:`.
       #

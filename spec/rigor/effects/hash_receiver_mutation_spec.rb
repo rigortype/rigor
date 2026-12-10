@@ -88,10 +88,10 @@ RSpec.describe "a Hash receiver mutation in an effect summary" do
       end
     end
 
-    it "reads `@h.compare_by_identity` as mutate.self" do
+    it "reads `@h.compare_by_identity` as writes-this" do
       entry = table["Registry#by_identity"]
 
-      expect(entry.proven.to_a).to eq(["mutate.self"])
+      expect(entry.proven.to_a).to eq(["writes-this"])
       expect(entry).to be_exhaustive
     end
 
@@ -103,22 +103,22 @@ RSpec.describe "a Hash receiver mutation in an effect summary" do
       expect(entry).to be_exhaustive
     end
 
-    it "reads `compare_by_identity` on a parameter as mutate.instance" do
-      expect(table["Registry#adopt"].proven.to_a).to eq(["mutate.instance"])
+    it "reads `compare_by_identity` on a parameter as writes-args" do
+      expect(table["Registry#adopt"].proven.to_a).to eq(["writes-args"])
     end
 
-    it "reads `@h.rehash` as mutate.self" do
-      expect(table["Registry#rebuild"].proven.to_a).to eq(["mutate.self"])
+    it "reads `@h.rehash` as writes-this" do
+      expect(table["Registry#rebuild"].proven.to_a).to eq(["writes-this"])
     end
 
     # `{}.compare_by_identity` is the common spelling of an identity hash, and once the call counted as a mutation
     # its receiver needed an owner: a bare `{}` is no local, so it read as `unknown-ownership` and every method
     # building one — `initialize` included, and through `.new` every constructor caller — stopped being exhaustive.
     # A receiver that is itself an allocation is one no caller can hold yet, so its mutation is frame-local.
-    it "reads a mutation of a fresh allocation as mutate.local, and keeps the method exhaustive" do
+    it "reads a mutation of a fresh allocation as no label, and keeps the method exhaustive" do
       entry = table["Registry#fresh"]
 
-      expect(entry.proven.to_a).to eq(["mutate.local"])
+      expect(entry.proven.to_a).to eq([])
       expect(entry).to be_exhaustive
       expect(entry).to be_trivial
     end
@@ -126,8 +126,8 @@ RSpec.describe "a Hash receiver mutation in an effect summary" do
     it "keeps an allocating receiver frame-local under an ivar memo" do
       entry = table["Registry#memo"]
 
-      # The memo write itself is `mutate.self.memo` (ADR-103 WD20).
-      expect(entry.proven.to_a).to eq(%w[mutate.local mutate.self.memo])
+      # The memo write itself is `writes-this.memo` (ADR-103 WD20).
+      expect(entry.proven.to_a).to eq(%w[writes-this.memo])
       expect(entry).to be_exhaustive
     end
 

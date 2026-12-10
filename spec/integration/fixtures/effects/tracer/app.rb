@@ -40,7 +40,7 @@ module Tracer
       $tracer_flag = true
     end
 
-    # A local the frame allocates and never lets out: `mutate.local`, tolerated by every envelope.
+    # A local the frame allocates and never lets out: no label (ADR-103 WD21).
     def collect
       buffer = []
       buffer << label
@@ -97,7 +97,7 @@ module Tracer
       row.length
     end
 
-    # A parameter's contents are the caller's to observe: `mutate.instance`, proven from the syntax of the
+    # A parameter's contents are the caller's to observe: `writes-args`, proven from the syntax of the
     # write even though the receiver's type is unknown — and tainted alongside it, because what else the
     # call does is not known.
     def append(target)

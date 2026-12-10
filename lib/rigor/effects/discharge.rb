@@ -12,7 +12,7 @@ module Rigor
     # what the origin was *for* frees the transport it came with. `Logger#info` is `io` + `telemetry`, so
     # `tolerated: [telemetry]` discharges the whole bundle — the project has said "logging is fine", and
     # the `io` in that bundle is logging. A `File.read` in the same body is a different origin with a
-    # different bundle, and its `io.fs.read` still counts. That is why summaries keep labels per origin at
+    # different bundle, and its `io.files.read` still counts. That is why summaries keep labels per origin at
     # all ({Summary#bundles}); a flat label set cannot tell the two `io`s apart.
     #
     # Discharge is a **judgment**, never a record. The snapshot on disk holds undischarged sets, the
@@ -40,7 +40,7 @@ module Rigor
       end
 
       # Whether ONE origin's bundle is discharged: some member of it is tolerated (or subsumed by a
-      # tolerated label — `tolerated: [io]` discharges an `io.fs.read` bundle). An empty bundle is
+      # tolerated label — `tolerated: [io]` discharges an `io.files.read` bundle). An empty bundle is
       # discharged by nothing, and never carries anything to discharge.
       def discharges?(labels)
         return false if inert?

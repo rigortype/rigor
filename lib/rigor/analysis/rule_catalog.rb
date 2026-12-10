@@ -938,8 +938,8 @@ module Rigor
           does_not_fire_when: [
             "No `effects:` block is configured, or `effects.check: false` is set — an annotation " \
             "alone never turns the check on.",
-            "The exceeding label is `mutate.local`: mutating what the frame itself allocated and " \
-            "never let escape is tolerated by every envelope, `%a{pure}` included.",
+            "The method only mutates what its own frame allocated and never let escape: that carries " \
+            "no label at all, so no envelope, `%a{pure}` included, can be exceeded by it.",
             "The label is only suspected rather than proven — an unresolved or dynamic call taints " \
             "the summary's exhaustiveness bit and contributes nothing to the proven lane, so " \
             "\"possibly more\" never produces a finding.",
@@ -990,7 +990,8 @@ module Rigor
             "The relation is a module include rather than a subclass. An includer's own `def` sits " \
             "AHEAD of the module's in Ruby's ancestry rather than under it, so the substitutability " \
             "argument that licenses this check does not apply.",
-            "The exceeding label is `mutate.local`, or the label is only suspected rather than " \
+            "The override only mutates what its own frame allocated (no label), or the label is only " \
+            "suspected rather than " \
             "proven: an unresolved or dynamic call taints exhaustiveness and contributes nothing to " \
             "the proven lane.",
             "The ancestor's envelope names a label the registry does not recognise: the whole tag " \

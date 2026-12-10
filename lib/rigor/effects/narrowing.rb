@@ -23,18 +23,18 @@ module Rigor
     # neither Marshal-clean nor shareable.
     module Narrowing
       IO_ANY = LabelSet.new(["io"]).freeze
-      FS = LabelSet.new(["io.fs"]).freeze
-      FS_READ = LabelSet.new(["io.fs.read"]).freeze
-      FS_WRITE = LabelSet.new(["io.fs.write"]).freeze
-      FS_READ_WRITE = LabelSet.new(["io.fs.read", "io.fs.write"]).freeze
+      FS = LabelSet.new(["io.files"]).freeze
+      FS_READ = LabelSet.new(["io.files.read"]).freeze
+      FS_WRITE = LabelSet.new(["io.files.write"]).freeze
+      FS_READ_WRITE = LabelSet.new(["io.files.read", "io.files.write"]).freeze
       PROCESS = LabelSet.new(["io.process"]).freeze
-      HTTP = LabelSet.new(["io.net.http"]).freeze
-      TIME = LabelSet.new(["nondet.time"]).freeze
+      HTTP = LabelSet.new(["io.network.http"]).freeze
+      TIME = LabelSet.new(["nondeterministic.time"]).freeze
       DB = LabelSet.new(["io.db"]).freeze
       DB_READ = LabelSet.new(["io.db.read"]).freeze
       DB_WRITE = LabelSet.new(["io.db.write"]).freeze
       DB_TRANSACTION = LabelSet.new(["io.db.transaction"]).freeze
-      RANDOM = LabelSet.new(["nondet.random"]).freeze
+      RANDOM = LabelSet.new(["nondeterministic.random"]).freeze
       NONE = LabelSet::EMPTY
 
       # Ruby's file modes, minus the encoding suffix (`"r:UTF-8"`) and the `b` / `t` flags. `"r"` is the

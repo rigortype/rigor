@@ -10,10 +10,10 @@ module Rigor
     # may open a new root (ADR-103 WD2; normative in
     # `docs/type-specification/effect-labels.md`).
     #
-    # The shared layer is hand-written in `data/effects/registry.yml` — Steins' v1 set verbatim,
-    # Ruby's `mutate` leaves, the proposed shared core leaves and the application-meaning roots —
-    # so a later slice or a plugin extends the data, not this Ruby. Extensions arrive through
-    # {#with}, which is the one place root ownership is enforced.
+    # The shared layer is hand-written in `data/effects/registry.yml` — PHPStan 2.4's names and the
+    # finer children under them (ADR-103 WD21), the extension roots, the proposed shared core leaves
+    # and the application-meaning roots — so a later slice or a plugin extends the data, not this Ruby.
+    # Extensions arrive through {#with}, which is the one place root ownership is enforced.
     #
     # A Registry is a frozen value object; {#with} returns a new one rather than mutating.
     class Registry
@@ -43,7 +43,9 @@ module Rigor
 
       # The vocabulary one run works in: the shipped registry plus whatever `effects.labels:` opened
       # (ADR-103 WD2 / #385). The project is the one extender that may open ANY root — listing a label in
-      # its own configuration is the vouching act — so this can only fail on a spelling `Configuration`
+      # its own configuration is the vouching act — except a label at or under a retired spelling (WD21),
+      # which is left out here, one label at a time, so it un-names nothing else; the unknown-label check
+      # then reports it with its replacement. What remains can only fail on a spelling `Configuration`
       # already rejected at load, and a failure degrades to the shipped vocabulary rather than taking the
       # run down.
       #
@@ -57,8 +59,8 @@ module Rigor
       # project layer keeps its memo keyed on the pair.
       def self.for_configuration(configuration, plugin_facts: nil)
         base = plugin_facts.nil? || plugin_facts.empty? ? default : plugin_facts.extend_registry(default)
-        labels = configuration.effects_labels
-        return base if labels.nil? || labels.empty?
+        labels = Array(configuration.effects_labels).reject { |label| base.retirement_of(label) }
+        return base if labels.empty?
 
         (@extended ||= {})[[labels, base.labels]] ||= base.with(labels: labels, owner: nil)
       rescue Error
@@ -103,7 +105,7 @@ module Rigor
       attr_reader :descriptions
 
       # Whether the vocabulary recognises `label`: an exact row, or an ancestor of one. A declared
-      # `io` is recognised because `io.net` exists, so a bound may name an interior node the data
+      # `io` is recognised because `io.network` exists, so a bound may name an interior node the data
       # file never spells out on its own line.
       def known?(label)
         @known.include?(label)
@@ -135,6 +137,15 @@ module Rigor
         @retired[label]
       end
 
+      # The retired spelling `label` is, or sits under, as `[spelling, replacements]`; `nil` when neither
+      # it nor an ancestor was retired. `io.fs.s3` answers `["io.fs", ["io.files"]]` (ADR-103 WD21).
+      def retirement_of(label)
+        return nil unless Label.valid?(label)
+
+        node = ([label] + Label.ancestors(label).reverse).find { |candidate| @retired.key?(candidate) }
+        node && [node, @retired[node]]
+      end
+
       # A new registry carrying `labels` on top of this one.
       #
       # `owner` is the identity opening a root: a plugin id, or — for a first-party plugin that
@@ -155,6 +166,7 @@ module Rigor
       private
 
       def check_ownership(label, owner)
+        check_not_retired(label, owner)
         root = Label.root(label)
         return if @roots.include?(root)
         return if owner.nil?
@@ -163,6 +175,19 @@ module Rigor
         raise OwnershipError,
               "#{owner.inspect} may not open the effect-label root #{root.inspect} (from #{label.inspect}); " \
               "a non-project extender opens only the root it owns"
+      end
+
+      # ADR-103 WD21 — a retired spelling stays reserved, as Steins ADR-0107 keeps its retired roots: a
+      # label at or under one (`mutate.foo`, `io.fs.s3`) would revive a spelling the vocabulary moved, and a
+      # reader of a policy could not tell which meaning it carries.
+      def check_not_retired(label, owner)
+        node, replacement = retirement_of(label)
+        return if node.nil?
+
+        hint = replacement.empty? ? "it names nothing now" : "write under #{replacement.join(' or ')} instead"
+        raise OwnershipError,
+              "#{owner ? owner.inspect : 'the project'} may not open #{label.inspect}: #{node.inspect} is a retired " \
+              "effect-label spelling (#{hint})"
       end
 
       def build_known(labels)

@@ -21,7 +21,7 @@ module Rigor
     # - the **vocabulary version** ({Registry#vocabulary_version}) — a rename or a removal re-reads every
     #   persisted label;
     # - the **catalogue identity** ({Catalog#identity}, schema + a digest of `data/effects/core.yml`) — an
-    #   audited row moving from `io` to `io.fs.write` re-colours summaries the analyzed source never moved;
+    #   audited row moving from `io` to `io.files.write` re-colours summaries the analyzed source never moved;
     # - the **`effects:` block digest** — the same value the snapshot header carries, so a `tolerated:` or
     #   `reach:` edit is one visible regeneration event rather than two silently disagreeing digests;
     # - the **plugin fact digest** ({PluginFacts#digest}, #387) — the loaded plugins' labels, attributions,

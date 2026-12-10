@@ -753,7 +753,7 @@ module Rigor
     PURE_ANNOTATION_PATTERN = /\A\s*pure\s*\z/
     private_constant :PURE_ANNOTATION_PATTERN
 
-    # `%a{rigor:v1:effect io.db, nondet.time}` — a space-separated head (the `assert` / `conforms-to`
+    # `%a{rigor:v1:effect io.db, nondeterministic.time}` — a space-separated head (the `assert` / `conforms-to`
     # family), then a comma-separated list of BARE label tokens. There is no parenthesised comment
     # form: RBS has real comments. The payload group is optional so that `%a{rigor:v1:effect}` still
     # MATCHES the directive and is reported as malformed rather than read as "not a directive".

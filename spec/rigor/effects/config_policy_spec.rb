@@ -26,7 +26,7 @@ RSpec.describe "the effects policy configuration" do
       "labels" => ["acme.cache"],
       "tolerated" => ["telemetry"],
       "attribution" => {
-        "Acme::Http.get" => ["io.net.http"],
+        "Acme::Http.get" => ["io.network.http"],
         "Acme::Cache.fetch" => ["acme.cache"]
       },
       "envelopes" => envelopes
@@ -36,10 +36,10 @@ RSpec.describe "the effects policy configuration" do
   def envelopes
     [
       { "match" => "app/presenters/**/*.rb", "effect" => [] },
-      { "namespace" => "Policies::*", "effect" => ["mutate.local"] },
+      { "namespace" => "Policies::*", "effect" => ["reads-global"] },
       { "namespace" => "Gateways::*", "effect" => ["io.db"] },
       { "namespace" => "Loggers::*", "effect" => [] },
-      { "namespace" => "Ordered::*", "effect" => ["io.fs.read"] },
+      { "namespace" => "Ordered::*", "effect" => ["io.files.read"] },
       { "namespace" => "Ordered::**", "effect" => [] }
     ]
   end
@@ -83,9 +83,9 @@ RSpec.describe "the effects policy configuration" do
     it "fires on exactly the methods whose undischarged labels escape their configured bound" do
       expect(exceeded(policy)).to eq(
         [
-          ["Loggers::Audit#announce_and_read", "io.fs.read"],
+          ["Loggers::Audit#announce_and_read", "io.files.read"],
           ["Policies::Edit#allow?", "io.output.stdout"],
-          ["Presenters::User#render", "io.fs.read"]
+          ["Presenters::User#render", "io.files.read"]
         ]
       )
     end
@@ -96,8 +96,8 @@ RSpec.describe "the effects policy configuration" do
       end
 
       expect(diagnostic.message).to eq(
-        "Method Presenters::User#render performs io.fs.read (File.read), but is declared effect: [] " \
-        "at .rigor.yml effects.envelopes[0], so io.fs.read exceeds the envelope."
+        "Method Presenters::User#render performs io.files.read (File.read), but is declared effect: [] " \
+        "at .rigor.yml effects.envelopes[0], so io.files.read exceeds the envelope."
       )
       expect([diagnostic.path, diagnostic.line]).to eq(["app/presenters/user_presenter.rb", 14])
     end
@@ -108,7 +108,7 @@ RSpec.describe "the effects policy configuration" do
       expect(exceeded(policy).map(&:first)).not_to include("Policies::Admin::Edit#allow?")
     end
 
-    # Nearest wins: `sig/policy.rbs` puts `%a{rigor:v1:effect io.fs.read}` on `annotated`, whose body is
+    # Nearest wins: `sig/policy.rbs` puts `%a{rigor:v1:effect io.files.read}` on `annotated`, whose body is
     # the same as `render`'s.
     it "lets a per-method annotation override the configured envelope" do
       expect(exceeded(policy).map(&:first)).not_to include("Presenters::User#annotated")
@@ -118,7 +118,7 @@ RSpec.describe "the effects policy configuration" do
       reversed = policy("envelopes" => envelopes.values_at(0, 1, 2, 3, 5, 4))
 
       expect(exceeded(policy).map(&:first)).not_to include("Ordered::Thing#touch")
-      expect(exceeded(reversed)).to include(["Ordered::Thing#touch", "io.fs.read"])
+      expect(exceeded(reversed)).to include(["Ordered::Thing#touch", "io.files.read"])
     end
 
     # A project that writes no RBS at all is the design's day-one case (§ 6.2), and the surface has to
@@ -156,7 +156,7 @@ RSpec.describe "the effects policy configuration" do
     it "colours the caller's declared lane and keeps the taint" do
       row = row_for(policy, "Gateways::Client#fetch")
 
-      expect(row.declared).to eq(["io.net.http"])
+      expect(row.declared).to eq(["io.network.http"])
       expect(row.effects).to eq([])
       expect(row).not_to be_exhaustive
       expect(row.causes).to include(["plugin-attribution", "Acme::Http.get"])
@@ -180,7 +180,7 @@ RSpec.describe "the effects policy configuration" do
         out.string
       end
 
-      expect(text).to include("Gateways::Client#fetch: [] ≤ [io.net.http] …?\n")
+      expect(text).to include("Gateways::Client#fetch: [] ≤ [io.network.http] …?\n")
     end
   end
 
@@ -203,12 +203,12 @@ RSpec.describe "the effects policy configuration" do
     end
 
     # `io.db` rides beside it since #386: the controller's own call site imports the `Gateways::*`
-    # convention bound from `Gateways::Service#place`, and the attributed `io.net.http` travels the same
+    # convention bound from `Gateways::Service#place`, and the attributed `io.network.http` travels the same
     # lane from two hops down. Both are claims, and neither is proven.
     it "carries an attributed claim to a caller two hops above it" do
       row = report_rows(policy).find { |candidate| candidate.key == "Controllers::Orders#create" }
 
-      expect(row.declared).to eq(["io.db", "io.net.http"])
+      expect(row.declared).to eq(["io.db", "io.network.http"])
       expect(row.effects).to eq([])
       expect(row).not_to be_exhaustive
     end
@@ -222,11 +222,11 @@ RSpec.describe "the effects policy configuration" do
       # The controller's own body claims nothing, so its direct summary is empty and `methods:` leaves it
       # out entirely; the method that made the attributed call is where the claim is attributable.
       # The controller's own body claims `io.db` directly — the call-site import of #386 is a fact about
-      # the line it is written on — but the transitive `io.net.http` two hops down is not, which is the
+      # the line it is written on — but the transitive `io.network.http` two hops down is not, which is the
       # direct-versus-reach split this example fixes.
       expect(snapshot.methods["Controllers::Orders#create"].declared).to eq(["io.db"])
-      expect(snapshot.methods["Gateways::Client#fetch"].declared).to eq(["io.net.http"])
-      expect(snapshot.reach["Controllers::Orders#create"].declared).to eq(["io.db", "io.net.http"])
+      expect(snapshot.methods["Gateways::Client#fetch"].declared).to eq(["io.network.http"])
+      expect(snapshot.reach["Controllers::Orders#create"].declared).to eq(["io.db", "io.network.http"])
       expect(snapshot.reach["Controllers::Orders#create"].effects).to eq([])
     end
 
@@ -237,12 +237,12 @@ RSpec.describe "the effects policy configuration" do
     end
 
     # The rendering rule: attributing what the catalogue already proves adds no information, and
-    # `[io.fs.read] ≤ [io.fs.read]` reads as two facts where there is one.
+    # `[io.files.read] ≤ [io.files.read]` reads as two facts where there is one.
     it "drops a declared label the proven lane already admits" do
-      redundant = policy("attribution" => policy["attribution"].merge("File.read" => ["io.fs.read"]))
+      redundant = policy("attribution" => policy["attribution"].merge("File.read" => ["io.files.read"]))
       row = report_rows(redundant).find { |candidate| candidate.key == "Presenters::User#render" }
 
-      expect(row.effects).to eq(["io.fs.read"])
+      expect(row.effects).to eq(["io.files.read"])
       expect(row.declared).to eq([])
       expect(snapshot_for(redundant).methods["Presenters::User#render"].declared).to eq([])
     end
@@ -250,7 +250,7 @@ RSpec.describe "the effects policy configuration" do
     it "keeps a declared label no proven label subsumes" do
       row = report_rows(policy).find { |candidate| candidate.key == "Gateways::Client#fetch" }
 
-      expect(row.declared).to eq(["io.net.http"])
+      expect(row.declared).to eq(["io.network.http"])
     end
   end
 
@@ -285,14 +285,14 @@ RSpec.describe "the effects policy configuration" do
   end
 
   # The heart of the slice: discharge is per ORIGIN. `Logger#info` is one bundle of `io` + `telemetry`,
-  # `File.read` is another of `io.fs.read`, and tolerating `telemetry` frees the first and only the first.
+  # `File.read` is another of `io.files.read`, and tolerating `telemetry` frees the first and only the first.
   describe "per-origin discharge" do
     it "discharges the whole bundle a tolerated label belongs to" do
       expect(exceeded(policy).map(&:first)).not_to include("Loggers::Audit#announce")
     end
 
     it "leaves a label that arrived through another origin in the same body" do
-      expect(exceeded(policy)).to include(["Loggers::Audit#announce_and_read", "io.fs.read"])
+      expect(exceeded(policy)).to include(["Loggers::Audit#announce_and_read", "io.files.read"])
     end
 
     it "discharges nothing when the policy tolerates nothing" do
@@ -313,8 +313,8 @@ RSpec.describe "the effects policy configuration" do
       run(policy) do |_diagnostics, runner|
         entry = runner.effect_table["Loggers::Audit#announce_and_read"]
 
-        expect(entry.proven.to_a).to eq(%w[io io.fs.read telemetry])
-        expect(entry.undischarged.to_a).to eq(["io.fs.read"])
+        expect(entry.proven.to_a).to eq(%w[io io.files.read telemetry])
+        expect(entry.undischarged.to_a).to eq(["io.files.read"])
       end
     end
   end

@@ -19,9 +19,9 @@ module Rigor
     #    are writes on every receiver; `<<` and the bang family are claimed only when the typer named the
     #    receiver's class, because `n << 2` is a bit shift and `io << "x"` is output. A wrong label in the
     #    proven lane is worse than a missing one — the proven lane is the one a verdict may read (ADR-5).
-    # 2. **Who owns the receiver?** `self` and its ivars are `mutate.self` (`mutate.static` in singleton
-    #    context), a class variable is `mutate.static`, a parameter is `mutate.instance`, a frame-owned
-    #    local is `mutate.local`, and so is a receiver that is itself an allocation (`{}.compare_by_identity`,
+    # 2. **Who owns the receiver?** `self` and its ivars are `writes-this` (`writes-global` in singleton
+    #    context), a class variable is `writes-global`, a parameter is `writes-args`, a frame-owned
+    #    local earns no label, and neither does a receiver that is itself an allocation (`{}.compare_by_identity`,
     #    `raw.dup.force_encoding(e)`) by the local rule's own witness ({LocalOwnership.allocation?}): each
     #    evaluation is a new object no caller holds yet. **Anything else answers nil**, and the caller records an
     #    `unknown-ownership` taint rather than a proven bare `mutate`: Ruby's ownership is a dataflow
@@ -44,10 +44,12 @@ module Rigor
       HASH_MUTATORS = Ractor.make_shareable(Rigor::Effects::ObjectEffects.selector_set(:hash_mutators))
 
       LABELS = {
-        self_state: LabelSet.new(["mutate.self"]),
-        static: LabelSet.new(["mutate.static"]),
-        instance: LabelSet.new(["mutate.instance"]),
-        local: LabelSet.new(["mutate.local"])
+        self_state: LabelSet.new(["writes-this"]),
+        static: LabelSet.new(["writes-global"]),
+        instance: LabelSet.new(["writes-args"]),
+        # A write into an object the frame allocated is no effect (ADR-103 WD21, as PHPStan lets pure code
+        # write its own locals): the empty set, which is not the `nil` an unknown owner answers.
+        local: LabelSet::EMPTY
       }.freeze
 
       def initialize(singleton:, parameters:, owned_locals:)

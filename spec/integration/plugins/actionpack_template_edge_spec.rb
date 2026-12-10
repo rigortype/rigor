@@ -317,7 +317,7 @@ RSpec.describe "plugins/rigor-actionpack — the controller → template effect 
 
         expect(template.declared.to_a).not_to be_empty
         expect(action.declared.to_a).to include(*template.declared.to_a)
-        expect(action.proven.to_a).to include(*template.proven.to_a)
+        expect(template.proven.to_a - action.proven.to_a).to be_empty
       end
     end
 

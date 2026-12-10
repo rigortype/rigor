@@ -436,7 +436,7 @@ Filter the output when you want the real footprint.
 Each line is one method, sorted by key:
 
 ```
-Tracer::Reporter#report: [io.output.stdout, nondet.time]
+Tracer::Reporter#report: [io.output.stdout, nondeterministic.time]
 Tracer::Gateway#fetch: [] …?
     dynamic-receiver (external_gem_without_rbs)
 ```
@@ -462,14 +462,13 @@ attributed gem call carries the claim rather than only a
 covers is not printed twice.
 
 ```
-Gateways::Client#fetch: [] ≤ [io.net.http] …?
+Gateways::Client#fetch: [] ≤ [io.network.http] …?
     plugin-attribution (Acme::Http.get)
 ```
 
-Two kinds of method are omitted: one that proves nothing
-beyond `mutate.local` and claims nothing — mutation of objects
-its own frame allocated and never let out, which every effect
-envelope tolerates — and one with no label in either lane,
+Two kinds of method are omitted: one that proves no label
+and claims nothing — mutation of objects its own frame
+allocated and never let out carries no label — and one with no label in either lane,
 which exists only to record that something below it was
 unresolved. `--full` lists both. `--pure` asks for the first
 group by name, which is the set worth annotating `%a{pure}`.
@@ -558,18 +557,18 @@ vocabulary: 1
 config_digest: "9ec82bfc…"
 methods:
   "PaymentGateway#charge":
-    effects: ["io.net.http", "telemetry"]
+    effects: ["io.network.http", "telemetry"]
   "Reports::Nightly#perform":
     effects: ["io.db.read"]
     exhaustive: false
     unresolved: 1
 reach:
   "OrdersController#create":
-    effects: ["io.db.read", "io.net.http", "job.enqueue"]
+    effects: ["io.db.read", "io.network.http", "job.enqueue"]
 ```
 
-A method is left out when it is exhaustive and proves nothing
-beyond `mutate.local`, when its summary is a synthesised
+A method is left out when it is exhaustive and proves no
+label, when its summary is a synthesised
 accessor's, and when it carries no label in either lane — a
 row that would say only "not exhaustive, and here is why" is
 something `rigor effects` and `rigor effects explain` answer
@@ -605,7 +604,7 @@ because the record itself is undischarged.
 Discharge works **per origin**, not per label. `Logger#info`
 carries `io` and `telemetry` together, so `tolerated:
 [telemetry]` frees the `io` that came with the logging — and
-leaves an `io.fs.read` from a `File.read` two lines down
+leaves an `io.files.read` from a `File.read` two lines down
 exactly where it was. An added label is discharged only when
 every origin that introduces it is discharged.
 
@@ -624,10 +623,10 @@ spelled out:
 Effect drift against .rigor-effects.yml:
 
 methods:
-  PaymentGateway#charge  + io.net.http  (app/services/payment_gateway.rb:18)
+  PaymentGateway#charge  + io.network.http  (app/services/payment_gateway.rb:18)
 
 reach:
-  OrdersController#create  + io.net.http  (app/controllers/orders_controller.rb:7)
+  OrdersController#create  + io.network.http  (app/controllers/orders_controller.rb:7)
 
 Run `rigor effects explain` to see what caused this, and `rigor effects update` to accept it.
 ```
@@ -639,7 +638,7 @@ The author runs `rigor effects explain` to see the route —
 
 ```
 reach:
-  OrdersController#create → OrderService#place → PaymentGateway#charge → Net::HTTP.get [io.net.http]
+  OrdersController#create → OrderService#place → PaymentGateway#charge → Net::HTTP.get [io.network.http]
 ```
 
 — then runs `rigor effects update` and commits the regenerated

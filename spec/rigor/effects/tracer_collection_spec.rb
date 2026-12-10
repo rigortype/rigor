@@ -27,14 +27,14 @@ RSpec.describe "effect collection over the tracer fixture" do
   it "colours a catalogued origin and keeps its bundle per origin" do
     entry = table["Tracer::Reporter#report"]
 
-    expect(entry.proven.to_a).to eq(%w[io.output.stdout nondet.time])
+    expect(entry.proven.to_a).to eq(%w[io.output.stdout nondeterministic.time])
     expect(entry.direct.bundles.keys.map(&:to_s)).to include("catalogue:Kernel#puts", "catalogue:Time.now")
   end
 
   it "propagates a callee's labels to its caller while the direct summary stays the caller's own" do
     entry = table["Tracer::Reporter#announce"]
 
-    expect(entry.proven.to_a).to eq(%w[io.output.stdout nondet.time])
+    expect(entry.proven.to_a).to eq(%w[io.output.stdout nondeterministic.time])
     expect(entry.direct.proven).to be_empty
     expect(entry.edges).to eq(["Tracer::Reporter#report"])
   end
@@ -47,7 +47,7 @@ RSpec.describe "effect collection over the tracer fixture" do
 
   it "colours the language constructs the catalogue does not cover" do
     expect(table["Tracer::Reporter#shell"].proven.to_a).to eq(["io.process"])
-    expect(table["Tracer::Reporter#flag"].proven.to_a).to eq(["global.write"])
+    expect(table["Tracer::Reporter#flag"].proven.to_a).to eq(["writes-global"])
   end
 
   it "keys a literal-named define_method as a method of its class" do
@@ -59,9 +59,9 @@ RSpec.describe "effect collection over the tracer fixture" do
     expect(table["Tracer::Reporter#label"]).to be_exhaustive
   end
 
-  it "proves mutate.local for a frame-owned local and mutate.self for an ivar write" do
-    expect(table["Tracer::Reporter#collect"].proven.to_a).to eq(["mutate.local"])
-    expect(table["Tracer::Reporter#initialize"].proven.to_a).to eq(["mutate.self"])
+  it "proves no label for a frame-owned local and writes-this for an ivar write" do
+    expect(table["Tracer::Reporter#collect"].proven.to_a).to eq([])
+    expect(table["Tracer::Reporter#initialize"].proven.to_a).to eq(["writes-this"])
   end
 
   it "joins every project-known override of a call's target, across files" do
@@ -73,10 +73,10 @@ RSpec.describe "effect collection over the tracer fixture" do
   describe "the core catalogue" do
     {
       "Tracer::Narrowed#pipe" => ["io.process"],
-      "Tracer::Narrowed#read_path" => ["io.fs.read"],
-      "Tracer::Narrowed#write_file" => ["io.fs.write"],
-      "Tracer::Narrowed#flag" => ["global.read"],
-      "Tracer::Narrowed#set_flag" => ["global.write"],
+      "Tracer::Narrowed#read_path" => ["io.files.read"],
+      "Tracer::Narrowed#write_file" => ["io.files.write"],
+      "Tracer::Narrowed#flag" => ["reads-global"],
+      "Tracer::Narrowed#set_flag" => ["writes-global"],
       "Tracer::Narrowed#drain" => ["io.output.stdout"]
     }.each do |key, labels|
       it "proves #{labels.join(', ')} for #{key}" do
@@ -98,7 +98,7 @@ RSpec.describe "effect collection over the tracer fixture" do
     # wins at run time. The row alone would silently cut the callee off (measured on Redmine's
     # `CustomField#format`), so a claimed implicit-self call keeps its project edge.
     it "unions a Kernel row with the project method that shadows it" do
-      expect(table["Tracer::Narrowed#render"].proven.to_a).to eq(["nondet.time"])
+      expect(table["Tracer::Narrowed#render"].proven.to_a).to eq(["nondeterministic.time"])
       expect(table["Tracer::Narrowed#render"].edges).to eq(["Tracer::Narrowed#format"])
     end
 
@@ -134,10 +134,10 @@ RSpec.describe "effect collection over the tracer fixture" do
     end
 
     # A write is a write whatever the receiver's type is, so the proven half survives the taint.
-    it "proves mutate.instance on a parameter alongside the taint for the unknown callee" do
+    it "proves writes-args on a parameter alongside the taint for the unknown callee" do
       entry = table["Tracer::Gateway#append"]
 
-      expect(entry.proven.to_a).to eq(["mutate.instance"])
+      expect(entry.proven.to_a).to eq(["writes-args"])
       expect(entry).not_to be_exhaustive
     end
   end

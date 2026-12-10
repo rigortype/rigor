@@ -4,7 +4,7 @@ Effect labels are Rigor's second dimension beside types: what a method *does*, a
 
 The feature is **on by default** since v0.5.0 ([ADR-103](../adr/103-effect-labels.md) WD15, WD18): a `.rigor.yml` with no `effects:` key behaves as `effects: {}`. Nothing here has any effect on a project whose `.rigor.yml` writes `effects: false`.
 
-The vocabulary is shared with [Steins](https://github.com/rigortype/steins), the sibling PHP analyzer, so that a policy naming `io.db` reads the same against a PHP service and a Rails application.
+The vocabulary is PHPStan 2.4's (phpstan-src#7120, `PHPStan\Reflection\SideEffects`), shared with [Steins](https://github.com/rigortype/steins), the sibling PHP analyzer, which adopted the same spelling in its ADR-0107, so that a policy naming `io.db` or `writes-global` reads the same against a PHP service and a Rails application ([ADR-103](../adr/103-effect-labels.md) WD21). Every label is upstream's name, a child of one, or a documented Rigor extension root.
 
 The compounds are trapped terms ([`CONTEXT.md`](../../CONTEXT.md)): **effect label**, **effect summary**, **effect envelope**. Bare "effect" still names `Rigor::FlowContribution`'s flow-effect bundle and MUST NOT be used for this feature.
 
@@ -14,12 +14,12 @@ A label is a dot-path of lowercase segments.
 
 ```
 label   = segment { "." segment }
-segment = [a-z] [a-z0-9]*
+segment = [a-z] { [a-z0-9] | "-" [a-z0-9] }
 ```
 
-The grammar is deliberately narrow. A label MUST NOT contain uppercase letters, underscores, hyphens, an empty segment, or a leading or trailing separator, and a segment MUST NOT begin with a digit. `io`, `io.net.http`, `nondet.time` and `job.enqueue` are labels; `IO`, `io_net`, `io-net`, `io.`, `.io` and `io..net` are not.
+A hyphen sits **inside** a segment, between two letters or digits, so PHPStan's names spell as it spells them (`writes-global`, `reads-global.stat-cache`); it never joins segments and is not a separator. Otherwise the grammar is deliberately narrow. A label MUST NOT contain uppercase letters, underscores, a leading, trailing or doubled hyphen, an empty segment, or a leading or trailing separator, and a segment MUST NOT begin with a digit. A **parameter list is not part of the grammar**: PHPStan's `writes-args($a, $b)` is not a label, and the spelling stays reserved. `io`, `io.network.http`, `nondeterministic.time`, `writes-this` and `job.enqueue` are labels; `IO`, `io_net`, `io-`, `io--net`, `io.`, `.io`, `io..net` and `writes-args($a)` are not.
 
-A label's **root** is its outermost segment. Its **ancestors** are its proper dot-path prefixes, outermost first (`io.net.http` has `io` and `io.net`). Ancestry is a property of the spelling; it does not require the ancestor to be a registered row.
+A label's **root** is its outermost segment. Its **ancestors** are its proper dot-path prefixes, outermost first (`io.network.http` has `io` and `io.network`). Ancestry is a property of the spelling; it does not require the ancestor to be a registered row.
 
 The grammar is a syntactic gate only. A well-formed label the registry does not recognise is *unknown*, which is a different condition with different handling (§ Unknown labels).
 
@@ -27,9 +27,9 @@ The grammar is a syntactic gate only. A well-formed label the registry does not 
 
 The ordering over labels is **segment-aware prefix subsumption**. A label `B` subsumes a label `L` when `L` equals `B`, or when `L` begins with `B` followed by a separator.
 
-- `io` subsumes `io`, `io.net` and `io.net.http`.
-- `io` does **not** subsume `iota`, and `mutate.self` does not subsume `mutate.selfish`: the relation is over segments, never over characters. An implementation MUST NOT use a bare string-prefix test.
-- Subsumption never runs upwards: `io.net.http` does not subsume `io.net`.
+- `io` subsumes `io`, `io.network` and `io.network.http`.
+- `io` does **not** subsume `iota`, and `writes-this` does not subsume `writes-thistle`: the relation is over segments, never over characters. An implementation MUST NOT use a bare string-prefix test.
+- Subsumption never runs upwards: `io.network.http` does not subsume `io.network`.
 
 Subsumption is reflexive, antisymmetric and transitive, so labels form a forest ordered by it.
 
@@ -38,7 +38,7 @@ Subsumption is reflexive, antisymmetric and transitive, so labels form a forest 
 A **label set** is a finite, unordered, de-duplicated set of labels. Rendering is sorted so a snapshot diff is stable.
 
 - **Join** is set union.
-- A set `S` is **subsumed by** a bound `B` when every member of `S` is subsumed by some member of `B`. `{io.net.http, io.db.read}` is subsumed by `{io}`.
+- A set `S` is **subsumed by** a bound `B` when every member of `S` is subsumed by some member of `B`. `{io.network.http, io.db.read}` is subsumed by `{io}`.
 - **∅**, the empty set, is the bottom: no effects. It is subsumed by every bound.
 - **⊤** is the unbounded reading — "any effect, or an effect we cannot name". ⊤ subsumes every label, absorbs every join, and is subsumed only by ⊤. ⊤ is **not** the set of all registered labels and is not enumerable; it is what a tag degrades to when its meaning cannot be established (§ Unknown labels).
 
@@ -46,19 +46,23 @@ A **label set** is a finite, unordered, de-duplicated set of labels. Rendering i
 
 The **registry** is the closed list of recognised label spellings, plus the retired-spelling table and the roots ownership rules. It ships as data — `data/effects/registry.yml` — so plugins and project configuration extend the vocabulary without changing Ruby.
 
-A label is **known** when the registry declares it as a row, or when it is an ancestor of a declared row. A declared `io.net` therefore makes `io.net`'s ancestor `io` known even if `io` had no row of its own, so a bound may name an interior node the data file never spells out. The converse does not hold: a *descendant* of a declared row is not known merely because its ancestor is, even though a declared bound admits it by subsumption.
+A label is **known** when the registry declares it as a row, or when it is an ancestor of a declared row. A declared `io.network` therefore makes `io.network`'s ancestor `io` known even if `io` had no row of its own, so a bound may name an interior node the data file never spells out. The converse does not hold: a *descendant* of a declared row is not known merely because its ancestor is, even though a declared bound admits it by subsumption.
 
-The shipped registry is the shared base plus three layers:
+The shipped registry is PHPStan's names plus four layers:
 
 | Layer | Contents | Who owns it |
 | --- | --- | --- |
-| Shared base | Steins' v1 set: `exit`, `ffi`, `global.read`, `global.write`, `io`, `io.db`, `io.fs`, `io.fs.read`, `io.fs.write`, `io.input`, `io.ipc`, `io.net`, `io.net.http`, `io.output`, `io.output.buffer`, `io.output.header`, `io.output.stdout`, `io.output.stderr`, `io.process`, `io.signal`, `mutate`, `mutate.local`, `nondet`, `nondet.random`, `nondet.time` | Steins and Rigor jointly; a divergence is raised upstream before it ships |
-| Steins-side, unproduced here | `failure`, `failure.environment`, `failure.input`, `failure.resource` | Steins (its ADR-0042); registered here so a policy written against Steins parses |
-| Ruby leaves | `mutate.self` (self's state), `mutate.self.memo` (a memoizing fill of one of self's ivars, [ADR-103](../adr/103-effect-labels.md) WD20), `mutate.instance` (a receiver that is neither self nor frame-owned), `mutate.static` | Rigor |
+| PHPStan 2.4's names | `exit`, `io`, `io.db`, `io.files`, `io.network`, `io.output`, `io.process`, `nondeterministic`, `nondeterministic.random`, `nondeterministic.time`, `reads-global`, `sleep`, `writes-args`, `writes-global`, `writes-global.headers`, `writes-this` | PHPStan (upstream `phpstan/2.4.x` 689b2e3a5c); Steins and Rigor spell them as upstream does |
+| Finer children | `io.files.read`, `io.files.write`, `io.input`, `io.network.http`, `io.output.buffer`, `io.output.stdout`, `io.output.stderr`, `io.process.ipc`, `io.process.signal` (shared with Steins); `writes-this.memo` (a memoizing fill of one of self's ivars, [ADR-103](../adr/103-effect-labels.md) WD20; Rigor's) | Steins and Rigor; every bound naming the parent admits them |
+| Extension roots | `ffi`; `failure`, `failure.environment`, `failure.input`, `failure.resource` (Steins' ADR-0042, registered here so a policy written against Steins parses, never produced) | Steins and Rigor |
 | Proposed shared core leaves | `io.db.read`, `io.db.write`, `io.db.transaction` | Rigor, pending adoption by Steins |
 | Application meaning | `telemetry`, `email.send`, `job.enqueue`, `cache.read`, `cache.write` | Rigor, proposed to Steins ([ADR-103](../adr/103-effect-labels.md) WD16). These are the labels a policy names and a `tolerated:` set grips, so a project must not need a plugin before it can write one — but Steins holds ecosystem labels outside its builtin set and supplies them through a plugin manifest, so the shared spelling is an intent, not yet an agreement |
 
-`io.output.buffer`, `io.output.header` and the `failure.*` family are registered but unproduced in Ruby: they exist so a policy written against Steins parses here. `failure.*` is the odd one — in Steins it names a failure arm's *value provenance* rather than an effect, and it shares the registry only so prefix subsumption reaches it. Rigor produces no `failure.*` label and MUST NOT infer one; a bound that names it is satisfied vacuously.
+The write labels name their **target**: `writes-this` is the receiver's own state (an ivar of `self`, an attribute writer on `self`), `writes-args` an object the method was handed (a parameter), and `writes-global` class-level or process-wide state (a class variable, a singleton-context ivar, ENV, the CWD, a global). A write into an object the method's own frame allocated and never let escape carries **no label**, as PHPStan lets pure code write its own locals. No label covers every write, and none covers both directions of global state: a bound meaning "any write" names the three write roots, and one meaning "global state" names `reads-global` and `writes-global`.
+
+`io.output.buffer`, `writes-global.headers` and the `failure.*` family are registered but unproduced in Ruby: they exist so a policy written against Steins or PHPStan parses here. `failure.*` is the odd one — in Steins it names a failure arm's *value provenance* rather than an effect, and it shares the registry only so prefix subsumption reaches it. Rigor produces no `failure.*` label and MUST NOT infer one; a bound that names it is satisfied vacuously.
+
+PHPStan's `warns` and its named global-state parts (`stat-cache`, `mbstring`, `session`, `random`, `error.*`) are not registered: Ruby has no counterpart a catalogue row produces today. Registering one later is a leaf addition.
 
 Framework roots (`rails.*`) are contributed by the plugin that models the framework and are not part of the shipped file.
 
@@ -84,7 +88,27 @@ The registry carries a `vocabulary` version, and the rules that govern it follow
 
 - **Adding a leaf is always safe and MUST NOT bump the version.** A recognised bound admits every descendant of its members, so a new `io.db.upsert` is already inside a declared `io.db`. No previously-accepted program becomes rejected.
 - **Renaming or removing a label is breaking and MUST bump the version**, and the old spelling MUST be recorded in the registry's `retired` table with its replacement labels. A reader encountering a retired spelling knows what it became; a reader encountering an unrecognised spelling does not.
-- A retired spelling is not known. It reads as an unknown label (§ Unknown labels) and degrades fail-open, with the retired table available to explain the degradation.
+- A retired spelling is not known. It reads as an unknown label (§ Unknown labels) and degrades fail-open, with the retired table available to explain the degradation. A retirement MAY name no replacement (`mutate.local`: the label was removed, not moved).
+- A retired spelling stays **reserved**: an extension MUST NOT add a label at or under one (`mutate.foo`, `io.fs.s3`), whoever the owner is. A plugin's label there is refused as any overreaching plugin label is (§ Root ownership); a project's is left out of the vocabulary alone, so it un-names no other label, and reads as unknown wherever it is written. `effect.unknown-label` names the retired spelling and its replacement, for a label under one (`io.fs.s3`: `io.fs` is retired) as for the spelling itself.
+
+Vocabulary 2 ([ADR-103](../adr/103-effect-labels.md) WD21) retired every vocabulary-1 spelling PHPStan names differently:
+
+| Vocabulary 1 | Vocabulary 2 |
+| --- | --- |
+| `global` | `reads-global` and `writes-global` (no single label is both) |
+| `global.read` / `global.write` | `reads-global` / `writes-global` |
+| `mutate` | by target: `writes-this`, `writes-args` or `writes-global` |
+| `mutate.self`, `mutate.self.memo` | `writes-this`, `writes-this.memo` |
+| `mutate.instance` | `writes-args` |
+| `mutate.static` | `writes-global` |
+| `mutate.local` | nothing: a write into a frame-owned object is no longer an effect |
+| `nondet`, `nondet.random`, `nondet.time` | `nondeterministic`, `nondeterministic.random`, `nondeterministic.time` |
+| `io.fs`, `io.fs.read`, `io.fs.write` | `io.files`, `io.files.read`, `io.files.write` |
+| `io.net`, `io.net.http` | `io.network`, `io.network.http` |
+| `io.ipc`, `io.signal` | `io.process.ipc`, `io.process.signal` |
+| `io.output.header` | `writes-global.headers` |
+
+`Kernel#sleep` moved from `io` to the new root `sleep` in the same version.
 - The vocabulary version is part of the identity of any persisted effect record, so a version bump invalidates it rather than silently reinterpreting it.
 
 ## Effect summaries
@@ -99,9 +123,9 @@ An **effect summary** describes one method. It carries two lanes and one bit:
 
 **Diagnostics read the proven lane only.** A non-exhaustive summary renders as "these effects, and possibly more" and MUST NOT produce a finding on its own. This is the robustness principle applied to effects ([robustness-principle.md](robustness-principle.md)): as strict as proven, never as strict as feared.
 
-**Declared labels travel call edges exactly as proven ones do**, monotone to the same fixpoint: a method's declared lane is what its own body claims joined with the declared lanes of everything it calls. A controller two hops above an attributed `Net::HTTP.get` therefore reads `≤ io.net.http` rather than only "and possibly more" — a claim that stopped at the method that made the call would answer no question anyone asks. The two lanes never mix: a declared label MUST NOT enter the proven lane at any distance, which is what keeps a claim from ever producing a finding.
+**Declared labels travel call edges exactly as proven ones do**, monotone to the same fixpoint: a method's declared lane is what its own body claims joined with the declared lanes of everything it calls. A controller two hops above an attributed `Net::HTTP.get` therefore reads `≤ io.network.http` rather than only "and possibly more" — a claim that stopped at the method that made the call would answer no question anyone asks. The two lanes never mix: a declared label MUST NOT enter the proven lane at any distance, which is what keeps a claim from ever producing a finding.
 
-**Rendering rule.** Where a summary is *printed* — the report, the snapshot, a diff — a declared label the same summary's proven lane already admits is dropped: the proven lane says strictly more, and `[io.net] ≤ [io.net.http]` reads as two facts where there is one. The rule applies to output only; the lanes themselves are kept as computed, because a further join has to see what was declared.
+**Rendering rule.** Where a summary is *printed* — the report, the snapshot, a diff — a declared label the same summary's proven lane already admits is dropped: the proven lane says strictly more, and `[io.network] ≤ [io.network.http]` reads as two facts where there is one. The rule applies to output only; the lanes themselves are kept as computed, because a further join has to see what was declared.
 
 Every label in a summary carries an **origin** — the pair of the callee-or-construct it came from and the source that coloured it. Origins are line-free and are what policy discharge operates on; the flat label set is a projection of them.
 
@@ -117,7 +141,7 @@ When the exhaustiveness bit is false, the summary records why, from this closed 
 | `unresolved-self-call` | an implicit-self call with no project-known definition |
 | `unresolved-super` | a `super` whose target the project's own ancestry does not define |
 | `opaque-callable` | a block or proc the analyzer could not follow to a body |
-| `unknown-ownership` | a mutating call whose receiver could not be proven frame-owned; the mutation is recorded as taint rather than as a proven `mutate` label |
+| `unknown-ownership` | a mutating call whose receiver could not be proven frame-owned; the mutation is recorded as taint rather than as a proven write label |
 | `plugin-attribution` | a label contributed by a source whose trust tier does not discharge |
 | `template-not-analysed` | a render edge into a template that is not an effect unit |
 | `collector-error` | the collector failed on this method and dropped its summary |
@@ -152,7 +176,7 @@ class UserRepository
 end
 ```
 
-`%a{pure}` is the **only** purity spelling. It reads as the empty envelope, tolerating `mutate.local` — a method may freely mutate objects its own frame allocated and never let escape — and `mutate.self.memo`, a fill-once cache of one of its receiver's ivars. `rigor:v1:pure` is not implemented and is not part of the language; [control-flow-analysis.md](control-flow-analysis.md) § Purity policy names `%a{pure}`.
+`%a{pure}` is the **only** purity spelling. It reads as the empty envelope, tolerating `writes-this.memo`, a fill-once cache of one of its receiver's ivars. A method may freely mutate objects its own frame allocated and never let escape: that carries no label, so no envelope sees it. `rigor:v1:pure` is not implemented and is not part of the language; [control-flow-analysis.md](control-flow-analysis.md) § Purity policy names `%a{pure}`.
 
 `%a{pure}` and `%a{rigor:v1:effect …}` on one declaration are contradictory; `pure` wins, and the conflict is reported through the existing `RBS::Extended` conflict channel.
 
@@ -165,8 +189,8 @@ The bound is checked against the method's **proven** lane, transitively: its own
 Three rules keep this from spending false-positive budget:
 
 - **The declared lane and the exhaustiveness bit are not read.** A summary that could not resolve every call reads "these effects, and possibly more"; the *possibly* never produces a finding, and what was proven still does. This is "as strict as proven" ([robustness-principle.md](robustness-principle.md)) applied to the second dimension.
-- **`mutate.local` and `mutate.self.memo` are tolerated by every envelope**, `%a{pure}` included, directly and when they reach a caller along a call edge. `mutate.self.memo` is a write to the receiver's own instance variable in the memo shape — `@x ||= expr`, `@x = expr unless @x` (or `unless defined?(@x)`), or `return @x if @x` (or `if defined?(@x)`) followed by `@x = expr` in the same statement list — as a statement, the method's return value, or the receiver of a non-mutating call (`freeze`) rather than a value the method goes on to mutate, bind or pass, with a value that is not a literal `true`, `false` or `nil`, and only when every write to that ivar in the method (an `instance_variable_set(:@x, …)` with a literal name included) has that shape ([ADR-103](../adr/103-effect-labels.md) WD20). Whatever the memoized expression does is labelled as usual. The memo tolerance does not cross a call edge into a method that mutates a receiver of unknown owner (`listeners << l`): there the label reaches the method as `mutate.self`.
-- **The object `Const.new` allocates is the caller's own.** Along a `Const.new` edge the `#initialize` it runs contributes `mutate.local` instead of `mutate.self` when every `mutate.self` in its closure is a plain ivar assignment by its own body, an implicit-self helper or a `super` ([#409](https://github.com/rigortype/rigor/issues/409)). A receiver mutation through an ivar (`@items << self`), whatever the ivar holds, or a `mutate.self` that reached the constructor along a call on another receiver, keeps the constructor's `mutate.self` for the caller; every other label it carries reaches the caller unchanged.
+- **A write into a frame-owned object carries no label, and `writes-this.memo` is tolerated by every envelope**, `%a{pure}` included, directly and when it reaches a caller along a call edge. `writes-this.memo` is a write to the receiver's own instance variable in the memo shape — `@x ||= expr`, `@x = expr unless @x` (or `unless defined?(@x)`), or `return @x if @x` (or `if defined?(@x)`) followed by `@x = expr` in the same statement list — as a statement, the method's return value, or the receiver of a non-mutating call (`freeze`) rather than a value the method goes on to mutate, bind or pass, with a value that is not a literal `true`, `false` or `nil`, and only when every write to that ivar in the method (an `instance_variable_set(:@x, …)` with a literal name included) has that shape ([ADR-103](../adr/103-effect-labels.md) WD20). Whatever the memoized expression does is labelled as usual. The memo tolerance does not cross a call edge into a method that mutates a receiver of unknown owner (`listeners << l`): there the label reaches the method as `writes-this`.
+- **The object `Const.new` allocates is the caller's own.** Along a `Const.new` edge the `#initialize` it runs contributes no write label instead of `writes-this` when every `writes-this` in its closure is a plain ivar assignment by its own body, an implicit-self helper or a `super` ([#409](https://github.com/rigortype/rigor/issues/409)). A receiver mutation through an ivar (`@items << self`), whatever the ivar holds, or a `writes-this` that reached the constructor along a call on another receiver, keeps the constructor's `writes-this` for the caller; every other label it carries reaches the caller unchanged.
 - **`effects.tolerated:` discharges per origin, not per label** (§ Discharge by policy). What the check compares against is the proven lane *minus every origin bundle the policy discharges*, so a policy silences a whole origin and never a label wherever it came from.
 
 A proven label the bound does not admit is one `effect.envelope-exceeded` diagnostic per (method, label), **positioned at the Ruby `def`** rather than at the `.rbs` line — that is where the fix goes and where `# rigor:disable` is read. Where the method has no Ruby `def` (a synthesized `attr_*` accessor reached by class-level distribution) the position falls back to the class's own file. The message names the label, the shortest path to the origin that proves it, the author's own spelling of the bound, and where that bound was written; the identifier taxonomy and its severities are [diagnostic-policy.md](diagnostic-policy.md).
@@ -189,7 +213,7 @@ effects:
     - match: "app/presenters/**/*.rb"     # presenters do not query
       effect: []
     - namespace: "Policies::*"
-      effect: [mutate.local]
+      effect: [reads-global]
 ```
 
 An entry MUST name **exactly one** of `match:` or `namespace:`, and MUST carry an `effect:` list — `effect: []` is the empty envelope, and a missing `effect:` is an error at load time, as is a malformed selector or label.
@@ -215,7 +239,7 @@ The envelope an override inherits is the one resolved for the **nearest ancestor
 
 A violation is one `effect.liskov-widened` per (override, exceeding label), **positioned at the override's Ruby `def`**, and it arises in exactly one of two ways — never both, so one label never produces two diagnostics on one line:
 
-- **The override declares no envelope of its own.** What it *does* is then what the inherited bound must admit, judged against the same lane `effect.envelope-exceeded` reads: the proven closure, discharged per policy, `mutate.local` tolerated, taint ignored.
+- **The override declares no envelope of its own.** What it *does* is then what the inherited bound must admit, judged against the same lane `effect.envelope-exceeded` reads: the proven closure, discharged per policy, `writes-this.memo` tolerated, taint ignored.
 - **The override declares its own envelope.** The comparison is then between the two authored bounds and is **proven-independent**: a declared bound wider than the inherited one is a Liskov violation in the declaration, whatever the body turns out to do. What the body does is already `effect.envelope-exceeded`'s question, asked against the override's own bound.
 
 Two restrictions keep this inside the accepted construction:
@@ -239,7 +263,7 @@ An `effects.envelopes:` entry participates when it selects by `namespace:`. A `m
 
 An envelope that reads ⊤ imports nothing and discharges nothing. A tag that stopped bounding must not silently buy a call site its exhaustiveness back.
 
-**Whose `self`.** An imported bound is copied into the caller unchanged, just as a callee's proven labels join the caller's along an edge. Its `mutate.*` labels therefore keep the frame of the method that declared them. An envelope's `mutate.self` means the callee changes its own receiver, so in the caller's row it names the object the caller called on, not the caller's `self`. `blog.posts.build` reads `≤ [mutate.self]` although only the association changed. An attribution row is written about the call rather than the callee. It spells a change to a receiver that is not the caller's `self` as bare `mutate`, or as `mutate.static` when what changes is class-level or process-global state, which belongs to no frame. It keeps `mutate.self` for an implicit-self call, where the two are one object.
+**Whose `self`.** An imported bound is copied into the caller unchanged, just as a callee's proven labels join the caller's along an edge. Its write labels therefore keep the frame of the method that declared them. An envelope's `writes-this` means the callee changes its own receiver, so in the caller's row it names the object the caller called on, not the caller's `self`. `blog.posts.build` reads `≤ [writes-this]` although only the association changed. An attribution row is written about the call rather than the callee. It spells a change to state the caller reaches through its own `self` (a controller's session) as `writes-this`, and a change to class-level or process-global state, which belongs to no frame, as `writes-global`. A change to some other object the row cannot place gets no write label: vocabulary 2 has no label for "some object", and a wrong target is worse than a missing one. It keeps `writes-this` for an implicit-self call, where the two are one object.
 
 ## Attribution
 
@@ -248,7 +272,7 @@ Gem methods have no bodies Rigor analyses, so someone must colour them. `effects
 ```yaml
 effects:
   attribution:
-    "Net::HTTP.get": [io.net.http]
+    "Net::HTTP.get": [io.network.http]
     "Logger#info": [telemetry]
 ```
 
@@ -282,7 +306,7 @@ Two consequences are normative. A rule that cannot settle the target from litera
 
 A row MAY also carry the framework's **lookup order** for a rule's answer as data ([#1065](https://github.com/rigortype/rigor/issues/1065)): an ordered list of alternative selectors per selector, which Action View needs because a `.js` template's partial lookup is `[:js, :html]`. The rule decides whether the list applies — only to a target whose selector it inherited from context rather than read off the author's literals — and edge resolution decides where it lands: the requested selector first, then each alternative in order, and the edge's target is the **first** that resolves and nothing beside it, because the framework runs one template. An implementation MUST NOT try an alternative past a requested key it knows a source file for: "no unit answers" is not "no such target", and the framework runs the file that produced nothing. The row's `taint:` is seeded only when every candidate failed.
 
-A plugin's **transport** row MAY be narrowed by a project fact it reads: an ActiveJob enqueue is bare `io` argument-blind, an `io.db.write` under a declared Solid Queue adapter and an `io.net` under Sidekiq. This is the configuration-level twin of argument-dependent narrowing, and an unread or per-environment declaration keeps the honest upper bound.
+A plugin's **transport** row MAY be narrowed by a project fact it reads: an ActiveJob enqueue is bare `io` argument-blind, an `io.db.write` under a declared Solid Queue adapter and an `io.network` under Sidekiq. This is the configuration-level twin of argument-dependent narrowing, and an unread or per-environment declaration keeps the honest upper bound.
 
 ## Discharge by policy
 
@@ -290,7 +314,7 @@ A plugin's **transport** row MAY be narrowed by a project fact it reads: an Acti
 
 > A bundle is discharged when **any** of its labels is tolerated.
 
-An origin is one callee or one construct, and its labels are what that one thing does — so tolerating what an origin was *for* frees the transport it came with. `Logger#info` is `io` + `telemetry` in one bundle: `tolerated: [telemetry]` discharges it whole, because the `io` in that bundle *is* the logging. A `File.read` in the same body is a different origin with a different bundle, and its `io.fs.read` still counts. A label that arrives through both a discharged and an undischarged origin survives, because the undischarged one proves it on its own.
+An origin is one callee or one construct, and its labels are what that one thing does — so tolerating what an origin was *for* frees the transport it came with. `Logger#info` is `io` + `telemetry` in one bundle: `tolerated: [telemetry]` discharges it whole, because the `io` in that bundle *is* the logging. A `File.read` in the same body is a different origin with a different bundle, and its `io.files.read` still counts. A label that arrives through both a discharged and an undischarged origin survives, because the undischarged one proves it on its own.
 
 Four invariants govern the policy, and each is a separate commitment:
 
@@ -311,10 +335,10 @@ Emission is the inverse of the envelope check, and it is bound by the same asymm
 - Its summary is **undischarged**: the transitive proven lane and the judgment lane agree. This is invariant 4 above, and it is what keeps a policy-tolerated `telemetry` footprint from earning a written `%a{pure}` — such a method reads clean to the project that tolerated it and to nobody else, including that project's own `--no-tolerated-effects` audit.
 - Every callee in its closure is **claimed**: described by the catalogue, by a plugin row, by an envelope, or by a project definition the closure reads. Exhaustiveness answers "was every call resolved"; this answers "is every callee's footprint known", and the two come apart at exactly the site the model drops on purpose — an ordinary edge that resolves to no project definition is dropped rather than tainted, because most such calls are inherited or gem calls the catalogue has no row for. That posture is right for a report and for a judgment, both of which read the proven lane; it is wrong for a written bound, so emission MUST consult the second question. Implementations carry it as a bit beside the summary that NO other consumer reads (`docs/internal-spec/effect-summaries.md` § What a unit's scan records and § Propagation): it is not a taint, not a label, and MUST NOT change the exhaustiveness bit, the report, the snapshot or any diagnostic.
 - The method carries **no authored bound of its own**. An envelope on the method, on its class, in `effects.envelopes:` (by `namespace:` or by `match:`) or in an rbs-inline annotation is the author's statement about this very method; it is checked rather than propagated, so it never enters any summary's `≤` lane and an emitter reading the table alone cannot see it. Writing an inferred annotation over it would replace a contract with an inference about the body the contract was written about. An annotation whose label the registry does not know counts as authored: it reads as ⊤ and bounds nothing, but overwriting it would remove the annotation the unknown-label report is attached to — the opposite of the repair the report asks for.
-- Its **declared lane is empty** of labels the proven lane does not already admit. A callee's imported envelope lands in the caller's `≤` lane with no taint and no proven label, so a method whose whole body is one enveloped call reads `[] ≤ [io.net.http]`; annotating it `%a{pure}` would overwrite a claim the project carries with a bound nothing derived. The labelled spelling is withheld there too: the grammar carries one bound per declaration and cannot say "proves this, claims that".
+- Its **declared lane is empty** of labels the proven lane does not already admit. A callee's imported envelope lands in the caller's `≤` lane with no taint and no proven label, so a method whose whole body is one enveloped call reads `[] ≤ [io.network.http]`; annotating it `%a{pure}` would overwrite a claim the project carries with a bound nothing derived. The labelled spelling is withheld there too: the grammar carries one bound per declaration and cannot say "proves this, claims that".
 - The bound written is the **proven** set, never the discharged one.
 
-`%a{pure}` is written when the proven set is subsumed by `{mutate.local}`. `%a{rigor:v1:effect …}` names the proven labels exactly, and is gated behind an explicit request because it is Rigor's own spelling where `%a{pure}` is the ecosystem's ([ADR-10](../adr/10-dependency-source-inference.md) WD7 — a shape nothing committed to never round-trips out as authored RBS).
+`%a{pure}` is written when the proven set is empty. `%a{rigor:v1:effect …}` names the proven labels exactly, and is gated behind an explicit request because it is Rigor's own spelling where `%a{pure}` is the ecosystem's ([ADR-10](../adr/10-dependency-source-inference.md) WD7 — a shape nothing committed to never round-trips out as authored RBS).
 
 A generator MUST NOT rewrite an annotation region it did not write. A declaration that already carries annotations is left byte-for-byte as it is, and the withheld emission is reported instead: there is no merge rule for two bounds on one declaration, and the reading of `%a{pure}` beside `%a{rigor:v1:effect …}` (§ Effect envelopes) is a contradiction to report rather than a state to produce.
 

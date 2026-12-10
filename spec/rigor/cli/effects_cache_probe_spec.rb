@@ -130,7 +130,7 @@ RSpec.describe "ADR-104 effects cache probe (subprocess)" do
     rigor_run("effects")
 
     File.write(File.join(dir, ".rigor.yml"),
-               "paths:\n  - lib\neffects:\n  tolerated: [\"nondet.time\"]\n")
+               "paths:\n  - lib\neffects:\n  tolerated: [\"nondeterministic.time\"]\n")
 
     expect(rigor_run("effects").fetch(:engine)).to be > 0
   end

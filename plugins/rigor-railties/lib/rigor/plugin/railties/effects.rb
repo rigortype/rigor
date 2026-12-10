@@ -13,7 +13,7 @@ module Rigor
       # `Rails.logger` whatever the app assigned, so the receiver has no class a row could key on. The
       # path the programmer wrote is stable where the type is not.
       #
-      # ## `Rails.env` is `global.read`, and that is not pedantry
+      # ## `Rails.env` is `reads-global`, and that is not pedantry
       #
       # `Rails.env = "test"` is a real thing people do, and a memoisation keyed on `Rails.env` in a class
       # loaded before the environment is set is a real bug. So the label is honest — and then a project
@@ -23,7 +23,7 @@ module Rigor
       # ## The credentials read is a file read
       #
       # `Rails.application.credentials.secret_key_base` decrypts `config/credentials.yml.enc` on first
-      # access. `io.fs.read` plus `global.read` (the decrypted bag is memoised process-wide) plus
+      # access. `io.files.read` plus `reads-global` (the decrypted bag is memoised process-wide) plus
       # `rails.credentials.read`, which is the one a "this layer touches no secrets" policy names.
       module Effects
         CACHE = "Rails.cache"
@@ -34,9 +34,9 @@ module Rigor
         CACHE_READ = ["io", "cache.read"].freeze
         CACHE_WRITE = ["io", "cache.write"].freeze
         TELEMETRY = %w[io telemetry].freeze
-        CONFIG_READ = ["global.read", "rails.config.read"].freeze
-        CREDENTIALS = ["io.fs.read", "global.read", "rails.credentials.read"].freeze
-        STATIC_WRITE = ["global.write", "mutate.static"].freeze
+        CONFIG_READ = ["reads-global", "rails.config.read"].freeze
+        CREDENTIALS = ["io.files.read", "reads-global", "rails.credentials.read"].freeze
+        STATIC_WRITE = %w[writes-global].freeze
 
         CACHE_READERS = %w[read read_multi exist? fetch fetch_multi].freeze
         CACHE_WRITERS = %w[write write_multi delete delete_matched delete_multi increment decrement

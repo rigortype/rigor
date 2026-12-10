@@ -45,8 +45,8 @@ module Rigor
         TRANSPORTS = {
           "solid_queue" => ["io.db.write"], "delayed_job" => ["io.db.write"], "delayed" => ["io.db.write"],
           "que" => ["io.db.write"], "good_job" => ["io.db.write"], "queue_classic" => ["io.db.write"],
-          "sidekiq" => ["io.net"], "resque" => ["io.net"], "sneakers" => ["io.net"],
-          "shoryuken" => ["io.net"], "backburner" => ["io.net"], "sucker_punch" => [],
+          "sidekiq" => ["io.network"], "resque" => ["io.network"], "sneakers" => ["io.network"],
+          "shoryuken" => ["io.network"], "backburner" => ["io.network"], "sucker_punch" => [],
           "async" => [], "inline" => [], "test" => []
         }.freeze
         Ractor.make_shareable(TRANSPORTS)

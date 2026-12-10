@@ -163,18 +163,18 @@ RSpec.describe "effect.unknown-label" do
     # Shape is a tier-2 load error already; this is the other half — a well-formed label the registry
     # does not know, which tolerates nothing and would otherwise fail in total silence.
     it "reports an unknown `effects.tolerated:` member at `.rigor.yml`" do
-      found = diagnostics_for(configuration(effects: { "tolerated" => ["io.netw", "io.db"] }))
+      found = diagnostics_for(configuration(effects: { "tolerated" => ["io.netwrk", "io.db"] }))
               .find { |d| d.path == ".rigor.yml" }
 
       expect([found.path, found.line, found.column]).to eq([".rigor.yml", 1, 1])
       expect(found.message).to eq(
-        "`effects.tolerated:` in .rigor.yml names io.netw, which is not a known effect label " \
-        "(did you mean io.net?); the entry discharges nothing."
+        "`effects.tolerated:` in .rigor.yml names io.netwrk, which is not a known effect label " \
+        "(did you mean io.network?); the entry discharges nothing."
       )
     end
 
     it "leaves a recognised list alone" do
-      found = messages(configuration(effects: { "tolerated" => ["io.db", "nondet.time"] }))
+      found = messages(configuration(effects: { "tolerated" => ["io.db", "nondeterministic.time"] }))
 
       expect(found.grep(/effects\.tolerated/)).to be_empty
     end
@@ -185,7 +185,7 @@ RSpec.describe "effect.unknown-label" do
         File.write(File.join(dir, ".rigor.dist.yml"), <<~YAML)
           paths: []
           effects:
-            tolerated: [io.netw]
+            tolerated: [io.netwrk]
         YAML
 
         Dir.chdir(dir) do

@@ -78,15 +78,15 @@ Inert unless the project has an `effects:` block.
 
 | Call | Labels |
 | --- | --- |
-| `redirect_to`, `redirect_back`, `head`, `send_data` | `mutate.self` + `rails.response.write` |
+| `redirect_to`, `redirect_back`, `head`, `send_data` | `writes-this` + `rails.response.write` |
 | `render`, `render_to_string`, `render_to_body` | the same, **plus a `template-not-analysed` taint** |
-| `send_file` | the same, plus `io.fs.read` |
-| `session[]=`, `session.delete`, `reset_session` | `mutate` + `rails.session.write` |
+| `send_file` | the same, plus `io.files.read` |
+| `session[]=`, `session.delete`, `reset_session` | `writes-this` + `rails.session.write` |
 | `session[]` | `io` + `rails.session.read` |
-| `cookies[]=` and the `signed` / `encrypted` / `permanent` jars | `mutate` + `rails.cookie.write` |
-| `flash[]=`, `flash.now[]=`, `flash.alert=`, `flash.notice=` | `mutate` + `rails.flash.write` |
+| `cookies[]=` and the `signed` / `encrypted` / `permanent` jars | `writes-this` + `rails.cookie.write` |
+| `flash[]=`, `flash.now[]=`, `flash.alert=`, `flash.notice=` | `writes-this` + `rails.flash.write` |
 
-### `mutate.self`, not `io`
+### `writes-this`, not `io`
 
 `render` and `redirect_to` do not write to a socket. They set the
 response body and status on the controller instance; Rack writes it

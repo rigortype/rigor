@@ -43,15 +43,15 @@ RSpec.describe Rigor::Effects::Snapshot do
     # DIRECT, never transitive: an entry moves only when its own lines, the catalogue or an attribution
     # moved, which is what keeps a snapshot diff attributable to the pull request that caused it.
     it "records the direct summary and not the transitive one" do
-      snapshot = build({ "A#outer" => summary, "A#inner" => summary("io.fs.read") },
+      snapshot = build({ "A#outer" => summary, "A#inner" => summary("io.files.read") },
                        { "A#outer" => [edge("A", "inner")] })
 
       expect(snapshot.methods.keys).to eq(["A#inner"])
-      expect(snapshot.methods.fetch("A#inner").effects).to eq(["io.fs.read"])
+      expect(snapshot.methods.fetch("A#inner").effects).to eq(["io.files.read"])
     end
 
-    it "omits an exhaustive method proving nothing beyond mutate.local, and lists it under full" do
-      summaries = { "A#pure" => summary, "A#owned" => summary("mutate.local") }
+    it "omits an exhaustive method proving no label, and lists it under full" do
+      summaries = { "A#pure" => summary, "A#owned" => summary }
 
       expect(build(summaries).methods).to be_empty
       expect(build(summaries, full: true).methods.keys).to eq(["A#owned", "A#pure"])
@@ -60,8 +60,8 @@ RSpec.describe Rigor::Effects::Snapshot do
     # A synthesised accessor's summary restates the `attr_accessor` line; a reviewer never acts on it.
     # A hand-written `def name=` keeps its row, because its origins are not the synthesised construct.
     it "omits a synthesised accessor summary but keeps a hand-written writer" do
-      synthesised = summary("mutate.self", origin: Rigor::Effects::Origin.construct("attr-writer"))
-      handwritten = summary("mutate.self", origin: Rigor::Effects::Origin.construct("ivar-write"))
+      synthesised = summary("writes-this", origin: Rigor::Effects::Origin.construct("attr-writer"))
+      handwritten = summary("writes-this", origin: Rigor::Effects::Origin.construct("ivar-write"))
 
       snapshot = build({ "A#name=" => synthesised, "A#rename" => handwritten })
 
@@ -85,7 +85,7 @@ RSpec.describe Rigor::Effects::Snapshot do
   end
 
   describe "the reach table" do
-    let(:summaries) { { "A#action" => summary, "A#leaf" => summary("io.net.http") } }
+    let(:summaries) { { "A#action" => summary, "A#leaf" => summary("io.network.http") } }
     let(:edges) { { "A#action" => [edge("A", "leaf")] } }
 
     it "is empty by default, because effects.snapshot.reach: is" do
@@ -100,7 +100,7 @@ RSpec.describe Rigor::Effects::Snapshot do
                        sources: { "A#action" => ["/project/app/controllers/a.rb"] })
 
       expect(snapshot.reach.keys).to eq(["A#action"])
-      expect(snapshot.reach.fetch("A#action").effects).to eq(["io.net.http"])
+      expect(snapshot.reach.fetch("A#action").effects).to eq(["io.network.http"])
     end
 
     it "leaves out a unit whose defining file no glob matches" do
@@ -124,15 +124,15 @@ RSpec.describe Rigor::Effects::Snapshot do
     # reinterpretation of the record — `db/schema.rb` after a Rails upgrade.
     it "digests the effects: block, so a policy edit changes the header" do
       plain = build({}).header.fetch("config_digest")
-      toleranced = build({}, effects: { "tolerated" => ["nondet.time"] }).header.fetch("config_digest")
+      toleranced = build({}, effects: { "tolerated" => ["nondeterministic.time"] }).header.fetch("config_digest")
 
       expect(plain).to match(/\A[0-9a-f]{64}\z/)
       expect(toleranced).not_to eq(plain)
     end
 
     it "digests independently of the order the block's keys were written in" do
-      one = build({}, effects: { "tolerated" => ["nondet.time"], "views" => false })
-      other = build({}, effects: { "views" => false, "tolerated" => ["nondet.time"] })
+      one = build({}, effects: { "tolerated" => ["nondeterministic.time"], "views" => false })
+      other = build({}, effects: { "views" => false, "tolerated" => ["nondeterministic.time"] })
 
       expect(one.header).to eq(other.header)
     end
@@ -141,8 +141,8 @@ RSpec.describe Rigor::Effects::Snapshot do
   describe "serialisation" do
     let(:snapshot) do
       build(
-        { "A#tainted" => summary("io.fs.read", exhaustive: false, causes: [["dynamic-send", nil]]),
-          "Top::Level.singleton" => summary("nondet.time") }
+        { "A#tainted" => summary("io.files.read", exhaustive: false, causes: [["dynamic-send", nil]]),
+          "Top::Level.singleton" => summary("nondeterministic.time") }
       )
     end
 
@@ -158,10 +158,10 @@ RSpec.describe Rigor::Effects::Snapshot do
     end
 
     it "sorts keys and labels, and carries no timestamp" do
-      text = build({ "B#z" => summary("nondet.time", "io.fs.read"), "A#a" => summary("io") }).to_yaml
+      text = build({ "B#z" => summary("nondeterministic.time", "io.files.read"), "A#a" => summary("io") }).to_yaml
 
       expect(text.index('"A#a"')).to be < text.index('"B#z"')
-      expect(text).to include('effects: ["io.fs.read", "nondet.time"]')
+      expect(text).to include('effects: ["io.files.read", "nondeterministic.time"]')
       expect(text).not_to match(/\d{4}-\d{2}-\d{2}/)
     end
 
@@ -179,9 +179,9 @@ RSpec.describe Rigor::Effects::Snapshot do
   # applied by `SnapshotDiff` at judgment time, so the file is a pure function of code, catalogue, config
   # and Rigor version.
   it "records the same sets whatever effects.tolerated: says" do
-    summaries = { "A#m" => summary("nondet.time") }
+    summaries = { "A#m" => summary("nondeterministic.time") }
     plain = build(summaries)
-    toleranced = build(summaries, effects: { "tolerated" => ["nondet.time"] })
+    toleranced = build(summaries, effects: { "tolerated" => ["nondeterministic.time"] })
 
     expect(toleranced.methods).to eq(plain.methods)
   end

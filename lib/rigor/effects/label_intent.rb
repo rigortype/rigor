@@ -50,8 +50,10 @@ module Rigor
           multi_segment?(token) || known_sibling?(token, registry, siblings)
       end
 
+      # A retirement with no replacement (`mutate.local`, ADR-103 WD21) is still a retirement, and so is a
+      # spelling under a retired one (`io.fs.s3`).
       def retired?(token, registry)
-        !Array(registry.retired(token)).empty?
+        !registry.retirement_of(token).nil?
       end
 
       def near_miss?(token, registry)

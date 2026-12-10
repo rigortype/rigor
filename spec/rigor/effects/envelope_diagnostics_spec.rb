@@ -59,9 +59,9 @@ RSpec.describe "effect.envelope-exceeded over the envelopes fixture" do
     # proves it, the author's own spelling, and where the bound was written.
     it "names the label, the shortest path to its origin, the spelling and the envelope's source" do
       expect(message_for("Envelopes::UserRepository#find")).to eq(
-        "Method Envelopes::UserRepository#find performs io.net.http " \
+        "Method Envelopes::UserRepository#find performs io.network.http " \
         "(Net::HTTP.get via Envelopes::Gateway.fetch), but is declared %a{rigor:v1:effect io.db} " \
-        "at sig/envelopes.rbs:3, so io.net.http exceeds the envelope."
+        "at sig/envelopes.rbs:3, so io.network.http exceeds the envelope."
       )
     end
 
@@ -73,8 +73,8 @@ RSpec.describe "effect.envelope-exceeded over the envelopes fixture" do
 
     it "omits the `via` clause when the method proves the label itself" do
       expect(message_for("Envelopes::Memo#value")).to eq(
-        "Method Envelopes::Memo#value performs mutate.self (ivar-write), but is declared %a{pure} " \
-        "at sig/envelopes.rbs:15, so mutate.self exceeds the envelope."
+        "Method Envelopes::Memo#value performs writes-this (ivar-write), but is declared %a{pure} " \
+        "at sig/envelopes.rbs:15, so writes-this exceeds the envelope."
       )
     end
   end
@@ -97,7 +97,7 @@ RSpec.describe "effect.envelope-exceeded over the envelopes fixture" do
   end
 
   describe "what does not fire" do
-    it "tolerates mutate.local under %a{pure}" do
+    it "reads a frame-owned mutation as no effect under %a{pure}" do
       expect(keys(configuration)).not_to include("Envelopes::UserRepository#collect")
     end
 
@@ -149,7 +149,7 @@ RSpec.describe "effect.envelope-exceeded over the envelopes fixture" do
         diagnostics = guarded_run(runner, ["lib"]).diagnostics
 
         expect(diagnostics.select { |d| d.rule == rule }).to be_empty
-        expect(runner.effect_table["Envelopes::Memo#value"].proven.to_a).to eq(["mutate.self"])
+        expect(runner.effect_table["Envelopes::Memo#value"].proven.to_a).to eq(["writes-this"])
       end
     end
 

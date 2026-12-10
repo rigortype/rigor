@@ -9,7 +9,10 @@
 # never change what a recognised bound admits, because subsumption is a segment-aware prefix test.
 # A renamed or removed spelling is recorded in `retired:` so a snapshot written by an older Rigor
 # still reads.
-vocabulary: 1
+#
+# Vocabulary 2 (ADR-103 WD21, after Steins ADR-0107): every label is PHPStan 2.4's name (phpstan-src#7120,
+# `PHPStan\Reflection\SideEffects`), a child of one, or a documented Rigor extension root.
+vocabulary: 2
 
 # What each root means, in one line. Read by `rigor effects --list-labels` (#429), which is the only
 # way an installed Rigor can tell a reader what to write in `effects.envelopes:`, `effects.tolerated:`,
@@ -18,9 +21,12 @@ vocabulary: 1
 # reason; a root without a line here simply prints without one, which is what a plugin-opened root does.
 descriptions:
   io: talks to something outside the process — a file, a socket, a database, a terminal, a subprocess
-  mutate: changes state in place, in the frame's own objects, the receiver, another object, or the class
-  nondet: reads something that differs between two otherwise identical runs
-  global: process-wide state — ENV, $stdout, a class variable
+  writes-this: changes the receiver's own state — an ivar of self, an attribute writer on self
+  writes-args: changes an object the caller passed in
+  writes-global: changes process-wide state — a class variable, a class-level ivar, ENV, the CWD, a global
+  reads-global: reads process-wide state that a write can change — ENV, the CWD, a global
+  nondeterministic: reads something that differs between two otherwise identical runs
+  sleep: passes time and does nothing else
   exit: can end the process
   ffi: calls out through a foreign-function interface
   telemetry: reports on the program rather than doing its work — logs, metrics, traces
@@ -31,49 +37,49 @@ descriptions:
     produces one, so a bound naming it is satisfied vacuously
 
 labels:
-  # Steins v1, verbatim (rigortype/steins `docs/type-specification/effects.md`). Shared vocabulary:
-  # a policy naming these labels must read the same against a PHP service and a Rails app.
+  # PHPStan 2.4's names (`SideEffects`, upstream `phpstan/2.4.x` 689b2e3a5c), shared with Steins
+  # (ADR-0107). A policy naming these labels reads the same against a PHP service and a Rails app,
+  # under both PHP analyzers.
   - exit
-  - ffi
-  - global.read
-  - global.write
   - io
   - io.db
-  - io.fs
-  - io.fs.read
-  - io.fs.write
-  - io.input
-  - io.ipc
-  - io.net
-  - io.net.http
+  - io.files
+  - io.network
   - io.output
+  - io.process
+  - nondeterministic
+  - nondeterministic.random
+  - nondeterministic.time
+  - reads-global
+  - sleep
+  - writes-args
+  - writes-global
+  - writes-global.headers
+  - writes-this
+
+  # Children finer than upstream's names, kept under them (Steins ADR-0107 § 5). Every bound that
+  # names the parent admits them.
+  - io.files.read
+  - io.files.write
+  - io.input
+  - io.network.http
   - io.output.buffer
-  - io.output.header
   - io.output.stdout
   - io.output.stderr
-  - io.process
-  - io.signal
-  - mutate
-  - mutate.local
-  - nondet
-  - nondet.random
-  - nondet.time
-
-  # Ruby leaves under `mutate` (Steins ADR-0055's names; ADR-103 WD14). `mutate.self` is self's
-  # state, `mutate.instance` a receiver that is neither self nor frame-owned, `mutate.static`
-  # class-level state. Unknown ownership taints rather than producing a bare `mutate`.
-  - mutate.self
-  - mutate.instance
-  - mutate.static
+  - io.process.ipc
+  - io.process.signal
   # ADR-103 WD20 — a memoizing write to self's own ivar (`@x ||= …`), which every envelope tolerates. A
-  # child of `mutate.self`, so a bound naming `mutate.self` still admits it.
-  - mutate.self.memo
+  # child of `writes-this`, so a bound naming `writes-this` still admits it.
+  - writes-this.memo
 
   # Proposed shared core leaves, to raise with Steins: a `SELECT` is a read whichever language
   # issued it, an `INSERT` a write, `BEGIN`/`COMMIT` neither.
   - io.db.read
   - io.db.write
   - io.db.transaction
+
+  # Rigor extension roots upstream has no label for. `ffi` is Steins' too.
+  - ffi
 
   # Steins carries these (its ADR-0042) and Rigor does not produce them: they name a failure arm's
   # value provenance rather than an effect. Registered for the same reason `io.output.buffer` is —
@@ -93,6 +99,28 @@ labels:
   - cache.read
   - cache.write
 
-# Retired spellings: `old.label: [replacement, ...]`. Empty at vocabulary 1 — nothing has been
-# renamed or removed yet.
-retired: {}
+# Retired spellings: `old.label: [replacement, ...]`. Each was a vocabulary-1 label; ADR-103 WD21 lists
+# why each moved. A retired spelling written in an envelope, `tolerated:` or an annotation is
+# `effect.unknown-label` naming its replacement, and the bound reads as unspecified, as any unknown
+# label does (WD1). A retired root stays reserved: nothing may open a label under it.
+retired:
+  global: [reads-global, writes-global]
+  global.read: [reads-global]
+  global.write: [writes-global]
+  mutate: [writes-this, writes-args, writes-global]
+  mutate.self: [writes-this]
+  mutate.self.memo: [writes-this.memo]
+  mutate.instance: [writes-args]
+  mutate.static: [writes-global]
+  mutate.local: []
+  nondet: [nondeterministic]
+  nondet.random: [nondeterministic.random]
+  nondet.time: [nondeterministic.time]
+  io.fs: [io.files]
+  io.fs.read: [io.files.read]
+  io.fs.write: [io.files.write]
+  io.net: [io.network]
+  io.net.http: [io.network.http]
+  io.ipc: [io.process.ipc]
+  io.signal: [io.process.signal]
+  io.output.header: [writes-global.headers]

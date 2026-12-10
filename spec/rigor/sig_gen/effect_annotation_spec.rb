@@ -105,7 +105,7 @@ RSpec.describe Rigor::SigGen::EffectAnnotation do
     end
 
     # The blocker a proven-lane-only reading misses. `Remote.fetch` states its bound, so the label lands
-    # in the DECLARED lane with no taint and no proven label: `Zoo#via_envelope` reads `[] <= [io.net.http]`
+    # in the DECLARED lane with no taint and no proven label: `Zoo#via_envelope` reads `[] <= [io.network.http]`
     # and a `proven.subsumed_by?(TRIVIAL_BOUND)` test calls it pure. `Entry#trivial?` is the test that
     # does not, and it is the one the report already uses for "nothing to say about this method".
     it "withholds from a method whose callee's envelope survives in the declared lane" do

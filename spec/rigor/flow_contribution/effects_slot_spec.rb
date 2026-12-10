@@ -46,10 +46,10 @@ RSpec.describe "Rigor::FlowContribution effects slot" do
   describe "merging" do
     it "unions across contributions, whatever their authority tier" do
       merged = Rigor::FlowContribution::Merger.merge(
-        [bundle(labels("io.db")), bundle(labels("nondet.time"), family: "plugin.demo")]
+        [bundle(labels("io.db")), bundle(labels("nondeterministic.time"), family: "plugin.demo")]
       )
 
-      expect(merged.effects.to_a).to eq(%w[io.db nondet.time])
+      expect(merged.effects.to_a).to eq(%w[io.db nondeterministic.time])
     end
 
     it "leaves the slot nil when no contribution speaks" do

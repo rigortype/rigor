@@ -4,7 +4,7 @@ require "net/http"
 require "uri"
 
 # Fixture app for the ADR-103 effect-envelope slice (#383). Each method exists to exercise one rule of
-# the envelope check: the transitive reading, the `mutate.local` carve-out, `%a{pure}` against an ivar
+# the envelope check: the transitive reading, the frame-owned carve-out, `%a{pure}` against an ivar
 # write, class- and module-level distribution, a per-method override, and the four readings that
 # produce NO envelope at all (malformed, empty, unknown label — and the `pure` + `effect` contradiction,
 # which does produce one because `pure` wins).
@@ -35,8 +35,8 @@ module Envelopes
   end
 
   class Memo
-    # Declared `%a{pure}`, and a plain ivar write is a `mutate.self` write — the finding ADR-103 WD4 names. A
-    # memoizing `@value ||= 42` would be `mutate.self.memo`, which every envelope tolerates (WD20).
+    # Declared `%a{pure}`, and a plain ivar write is a `writes-this` write — the finding ADR-103 WD4 names. A
+    # memoizing `@value ||= 42` would be `writes-this.memo`, which every envelope tolerates (WD20).
     def value
       @value = 42
     end
@@ -90,7 +90,7 @@ module Envelopes
     end
   end
 
-  # Class-level `%a{pure}` over synthesised accessors: the writer's `mutate.self` is a finding, the
+  # Class-level `%a{pure}` over synthesised accessors: the writer's `writes-this` is a finding, the
   # reader's ∅ is not.
   class Bag
     attr_reader :size

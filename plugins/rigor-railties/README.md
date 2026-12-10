@@ -93,11 +93,11 @@ could key on.
 | `Rails.cache.write` / `delete` / `increment` / `clear` / … | `io` | `cache.write` |
 | `Rails.logger.*`, a receiver-less `logger` inside a Rails class | `io` | `telemetry` |
 | `Rails.error.report` / `handle` / `record` | `io` | `telemetry` |
-| `Rails.env`, `Rails.root`, `Rails.configuration.*`, `Rails.application.config.*` | `global.read` | `rails.config.read` |
-| `Rails.application.credentials.*`, `secrets` | `io.fs.read` + `global.read` | `rails.credentials.read` |
-| `Rails.application.reload_routes!`, `Rails.autoloaders.main.reload`, `establish_connection` | `global.write` + `mutate.static` | — |
+| `Rails.env`, `Rails.root`, `Rails.configuration.*`, `Rails.application.config.*` | `reads-global` | `rails.config.read` |
+| `Rails.application.credentials.*`, `secrets` | `io.files.read` + `reads-global` | `rails.credentials.read` |
+| `Rails.application.reload_routes!`, `Rails.autoloaders.main.reload`, `establish_connection` | `writes-global` | — |
 
-### Why `Rails.env` is `global.read`
+### Why `Rails.env` is `reads-global`
 
 Because `Rails.env = "test"` is a real thing people do, and a value
 memoised from `Rails.env` in a class loaded before boot finishes is a
@@ -150,11 +150,11 @@ effects:
     # A presenter builds strings. It may read configuration and
     # translate; it may not query, enqueue or send.
     - match: "app/presenters/**/*.rb"
-      effect: [mutate.local, rails.config.read, rails.i18n.translate]
+      effect: [rails.config.read, rails.i18n.translate]
     - match: "app/serializers/**/*.rb"
-      effect: [mutate.local, rails.config.read, rails.i18n.translate]
+      effect: [rails.config.read, rails.i18n.translate]
     - match: "app/decorators/**/*.rb"
-      effect: [mutate.local, rails.config.read, rails.i18n.translate]
+      effect: [rails.config.read, rails.i18n.translate]
 
     # A policy answers a question. Reading to answer it is fine;
     # writing is not.
@@ -164,7 +164,7 @@ effects:
     # A model may do most things — so that the day one starts calling
     # `Net::HTTP` directly, the report says so.
     - match: "app/models/**/*.rb"
-      effect: [io.db, mutate, nondet, telemetry, rails.activejob.enqueue, email.send]
+      effect: [io.db, writes-this, writes-args, writes-global, nondeterministic, telemetry, rails.activejob.enqueue, email.send]
 
     # A job is the thing that is allowed to talk to the world.
     - match: "app/jobs/**/*.rb"

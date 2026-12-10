@@ -40,7 +40,7 @@ module Rigor
       # `$~` and `$_` are frame-local, not global state (#1363): Ruby keeps them in the special-variable slot
       # of the body that runs them. The blocks that body creates reach the same slot, except the root block
       # of a `Thread.new`, `Fiber.new` or `Ractor.new`, which has its own; a call into a method defined with
-      # `def` does not reach it. A read of one is not `global.read`, and a write (`$_ = line`, `$~ = nil`)
+      # `def` does not reach it. A read of one is not `reads-global`, and a write (`$_ = line`, `$~ = nil`)
       # binds only that slot, so it earns no label, as a local-variable write earns none — except in a
       # `define_method` body (`@shared_slot`), which runs on the slot of the body that defined it and so
       # shares it with every sibling defined there. The rest of the match family (`$&`, `` $` ``, `$'`, `$+`,
@@ -50,13 +50,13 @@ module Rigor
       # `$!` and `$@` are the exception being rescued and its backtrace. They are not frame-local: a read
       # reaches the dynamically enclosing rescue clause, whichever frame runs it — a caller's, or a callee's
       # that yields to a block written here. So `$!` is an implicit argument of the running call rather than
-      # program state, and a read of it is not `global.read`. A read of `$@` reads that exception's backtrace
+      # program state, and a read of it is not `reads-global`. A read of `$@` reads that exception's backtrace
       # as `e.backtrace` would, and a read of an object's state is never labelled. A write is another matter
       # and stays `gvar-write`: `$@ = bt` changes that object, which the rescuing frame observes
       # (`rescue => e` sees the new backtrace). Ruby refuses `$! = x`.
       RESCUED_EXCEPTION_GLOBALS = %i[$! $@].to_set.freeze
 
-      # The globals whose read is not `global.read`.
+      # The globals whose read is not `reads-global`.
       UNCOLOURED_READS = (FRAME_LOCAL_GLOBALS | RESCUED_EXCEPTION_GLOBALS).freeze
 
       REFLECTIVE_SEND = %i[send public_send __send__].to_set.freeze
@@ -127,15 +127,15 @@ module Rigor
       # than required so the effects namespace does not pull the plugin contract in, and pinned by spec.
       SELF_PATH_HEAD = "self"
 
-      GLOBAL_READ = LabelSet.new(["global.read"])
-      GLOBAL_WRITE = LabelSet.new(["global.write"])
-      MUTATE_STATIC = LabelSet.new(["mutate.static"])
-      MUTATE_SELF = LabelSet.new(["mutate.self"])
+      GLOBAL_READ = LabelSet.new(["reads-global"])
+      GLOBAL_WRITE = LabelSet.new(["writes-global"])
+      MUTATE_STATIC = LabelSet.new(["writes-global"])
+      MUTATE_SELF = LabelSet.new(["writes-this"])
       IO_PROCESS = LabelSet.new(["io.process"])
 
       # `define_method(:literal) { … }` — the block becomes `literal`'s body (WD14), so the call is a unit
       # declaration wherever it appears: in a class body it is the only way that method exists, and inside
-      # another method it is a definition the enclosing method performs (`mutate.static`) rather than code
+      # another method it is a definition the enclosing method performs (`writes-global`) rather than code
       # the enclosing method contains. A non-literal name has no key to file the block under, so it stays
       # contained in the enclosing method and this returns nil. Which side the method lands on is the
       # {DefinitionContext}'s to say.
@@ -155,7 +155,7 @@ module Rigor
 
       # @param context — the {DefinitionContext} the body runs under. Its singleton bit — whether the
       #   unit's `self` is a class object (`def self.x`, a `def` in `class << self`) — is the axis that
-      #   separates `mutate.self` from `mutate.static` on an ivar write; the rest says where the units
+      #   separates `writes-this` from `writes-global` on an ivar write; the rest says where the units
       #   nested in the body land
       # @param block_parameter — the unit's `&blk` parameter name, if any; a call on it is
       #   forwarding, not an opaque callable
@@ -176,7 +176,7 @@ module Rigor
       # @param shared_slot — whether the body is a `define_method` block, which runs on the special-variable
       #   slot of the body that defined it rather than on one of its own (#1363). A write to a
       #   {FRAME_LOCAL_GLOBALS} name there reaches every sibling defined in that body, so it stays
-      #   `global.write`.
+      #   `writes-global`.
       def initialize(context:, parameters:, block_parameter:, owned_locals:, calls:, # rubocop:disable Metrics/ParameterLists
                      attribution: Attribution.empty, envelopes: EnvelopeIndex.empty,
                      plugin_facts: PluginFacts.empty, owner_class: nil, method_name: nil,
@@ -343,7 +343,7 @@ module Rigor
       end
 
       # A nested unit is recorded and NOT descended into: its body belongs to its own summary, and the
-      # enclosing method gets only the `mutate.static` of having defined it. One the {DefinitionContext}
+      # enclosing method gets only the `writes-global` of having defined it. One the {DefinitionContext}
       # cannot place is not descended into either, and belongs to no summary.
       def unit_boundary?(node)
         case node
@@ -758,7 +758,7 @@ module Rigor
       # uncatalogued reading, which is what an explicit ∅ row is for.
       #
       # A **row** is authoritative: it states everything that call does, and `mutates: receiver` is how it
-      # asks for the ownership judgment on top (`ENV["k"] = v` is `global.write` and deliberately not a
+      # asks for the ownership judgment on top (`ENV["k"] = v` is `writes-global` and deliberately not a
       # receiver mutation; `Time#localtime` is both). A **posture** states nothing about this selector,
       # so the uncatalogued path's own mutation rule applies to it unchanged.
       def claimed_by_catalogue?(node, record)
@@ -813,7 +813,7 @@ module Rigor
       # **Unless the syntax named the class** (#463). The `Dynamic` exclusion exists because a projected
       # receiver class is a guess; a written constant path is not one, and {#catalog_target} already
       # trusts it for the row lookup. Refusing the posture there made the catalogue's reach depend on
-      # whether the bundled rbs ships a signature for the constant: `Net::HTTP.get` proved `io.net.http`,
+      # whether the bundled rbs ships a signature for the constant: `Net::HTTP.get` proved `io.network.http`,
       # while `Net::IMAP.new` proved nothing, because rbs ships `net-http` and not `net-imap`.
       #
       # The site is then **claimed**, and so discharges, like every other catalogue answer. That is not a
@@ -835,11 +835,11 @@ module Rigor
 
         # A write is a write whatever the receiver's type turns out to be, so ownership is classified
         # first and independently of the taints below: `params[:x] = 1` on an untyped `params` is a proven
-        # `mutate.instance` *and* a `dynamic-receiver` taint — "this much, and possibly more".
+        # `writes-args` *and* a `dynamic-receiver` taint — "this much, and possibly more".
         #
         # Unless a discharging plugin row already stated it. `session[:user_id] = id` is an index write on
         # an object no Rails app declares a type for, so the ownership judgment can only answer "unknown"
-        # and taint; the row answers `mutate` + `rails.session.write`, which is both more precise and
+        # and taint; the row answers `writes-this` + `rails.session.write`, which is both more precise and
         # already trusted.
         classify_mutation(node.receiver) if !plugin_bound?(bound) && @mutation.mutating?(node, record&.receiver_class)
 

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # #409 — the object `Const.new` allocates is the caller's own, so `#initialize`'s ivar writes reach the caller
-# as `mutate.local`, while anything else it does (here, mutating the argument it was handed) travels as is.
+# as no label, while anything else it does (here, mutating the argument it was handed) travels as is.
 module FreshSelf
   class Point
     def initialize(x, y)
@@ -21,7 +21,7 @@ module FreshSelf
   end
 
   # Reaches `Point#initialize` twice: through `super`, on its own `self`, and through `Point.new`. The `super`
-  # edge decides, so the self write stays `mutate.self`.
+  # edge decides, so the self write stays `writes-this`.
   class Twin < Point
     def initialize
       super(1, 2)
@@ -45,7 +45,7 @@ module FreshSelf
 end
 
 # #409 — a constructor that mutates an object it was handed, or a shared one, through a call on that object.
-# The callee's `mutate.self` is that other object's, so it must not reach the caller as `mutate.local`.
+# The callee's `writes-this` is that other object's, so it must not reach the caller as no label.
 module SharedReceiver
   class Hub
     def initialize

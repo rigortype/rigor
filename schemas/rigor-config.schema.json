@@ -336,7 +336,7 @@
           "items": { "type": "string" }
         },
         "attribution": {
-          "description": "Per-method effect attribution for third-party code Rigor cannot see: `{ \"Net::HTTP.get\": [io.net.http], \"Logger#info\": [telemetry] }`. A key is a method key exactly as the symbol tables spell one — `Owner#instance_method` or `Owner.singleton_method` — and a malformed key is a load-time error (tier 2). A call resolving to that owner and selector contributes the labels to the caller's DECLARED (`\u2264`) lane and leaves a `plugin-attribution` taint: attributed labels never enter the proven lane and never discharge a taint, because they read as \"declared this, and possibly more\" (ADR-103 WD6). An unrecognised label is `effect.unknown-label`, not an error. READ.",
+          "description": "Per-method effect attribution for third-party code Rigor cannot see: `{ \"Net::HTTP.get\": [io.network.http], \"Logger#info\": [telemetry] }`. A key is a method key exactly as the symbol tables spell one — `Owner#instance_method` or `Owner.singleton_method` — and a malformed key is a load-time error (tier 2). A call resolving to that owner and selector contributes the labels to the caller's DECLARED (`\u2264`) lane and leaves a `plugin-attribution` taint: attributed labels never enter the proven lane and never discharge a taint, because they read as \"declared this, and possibly more\" (ADR-103 WD6). An unrecognised label is `effect.unknown-label`, not an error. READ.",
           "type": "object",
           "additionalProperties": {
             "type": "array",
@@ -374,7 +374,7 @@
           "type": "string"
         },
         "effect": {
-          "description": "The bound: a list of labels, or the empty list for the empty envelope (`pure`, which still tolerates `mutate.local`). Required — an entry with no `effect:` is a load-time error. Label SHAPE is validated at load (tier 2); a label the registry does not know makes the whole entry read as \u22a4 (bounding nothing) and surfaces as `effect.unknown-label` positioned at `.rigor.yml`.",
+          "description": "The bound: a list of labels, or the empty list for the empty envelope (`pure`, which still tolerates `writes-this.memo`). Required — an entry with no `effect:` is a load-time error. Label SHAPE is validated at load (tier 2); a label the registry does not know makes the whole entry read as \u22a4 (bounding nothing) and surfaces as `effect.unknown-label` positioned at `.rigor.yml`.",
           "type": "array",
           "items": { "type": "string" }
         }

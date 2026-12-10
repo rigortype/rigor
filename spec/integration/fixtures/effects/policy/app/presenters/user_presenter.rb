@@ -15,7 +15,7 @@ module Presenters
       File.read("template.erb")
     end
 
-    # Same body, but `sig/policy.rbs` declares `%a{rigor:v1:effect io.fs.read}` on it — nearest wins.
+    # Same body, but `sig/policy.rbs` declares `%a{rigor:v1:effect io.files.read}` on it — nearest wins.
     def annotated
       File.read("other.erb")
     end

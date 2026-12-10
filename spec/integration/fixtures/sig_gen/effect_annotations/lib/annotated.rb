@@ -7,7 +7,7 @@ require "logger"
 # which is the point (ADR-0). `sig/` is deliberately empty so every method classifies `new-method`
 # and the writer's create path is what the round-trip exercises.
 module Annotated
-  # Exhaustive, undischarged, nothing outside `mutate.local`: the one shape that earns `%a{pure}`.
+  # Exhaustive, undischarged, no label: the one shape that earns `%a{pure}`.
   class Pure
     def label
       buffer = []
@@ -50,7 +50,7 @@ end
 module Annotated
   class Zoo
     # `Remote.fetch` carries an envelope, so its labels land in the DECLARED lane with no taint. The
-    # proven lane is empty and the row still reads `[] <= [io.net.http]`.
+    # proven lane is empty and the row still reads `[] <= [io.network.http]`.
     def via_envelope
       Remote.fetch("u")
     end

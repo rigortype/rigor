@@ -1334,9 +1334,9 @@ RSpec.describe Rigor::Configuration do
 
     describe "tolerated:" do
       it "validates the label SHAPE and sorts the set" do
-        configuration = described_class.new({ "effects" => { "tolerated" => %w[nondet.time io.fs] } })
+        configuration = described_class.new({ "effects" => { "tolerated" => %w[nondeterministic.time io.files] } })
 
-        expect(configuration.effects_tolerated).to eq(%w[io.fs nondet.time])
+        expect(configuration.effects_tolerated).to eq(%w[io.files nondeterministic.time])
       end
 
       it "rejects a malformed label" do
@@ -1383,9 +1383,9 @@ RSpec.describe Rigor::Configuration do
 
     describe "attribution:" do
       it "reads a method-keyed table of label lists" do
-        table = policy_config("attribution" => { "Net::HTTP.get" => ["io.net.http"] }).effects_attribution
+        table = policy_config("attribution" => { "Net::HTTP.get" => ["io.network.http"] }).effects_attribution
 
-        expect(table).to eq({ "Net::HTTP.get" => ["io.net.http"] })
+        expect(table).to eq({ "Net::HTTP.get" => ["io.network.http"] })
         expect(table).to be_frozen
       end
 
@@ -1412,14 +1412,14 @@ RSpec.describe Rigor::Configuration do
         entries = policy_config(
           "envelopes" => [
             { "match" => "app/presenters/**/*.rb", "effect" => [] },
-            { "namespace" => "Policies::*", "effect" => ["mutate.local"] }
+            { "namespace" => "Policies::*", "effect" => ["reads-global"] }
           ]
         ).effects_envelopes
 
         expect(entries).to eq(
           [
             { "match" => "app/presenters/**/*.rb", "namespace" => nil, "effect" => [] },
-            { "match" => nil, "namespace" => "Policies::*", "effect" => ["mutate.local"] }
+            { "match" => nil, "namespace" => "Policies::*", "effect" => ["reads-global"] }
           ]
         )
       end

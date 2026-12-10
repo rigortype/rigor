@@ -100,7 +100,7 @@ RSpec.describe "template units (#392)" do
         entry = runner.effect_table.find { |row| row.key == "view:users/show.html" }
 
         expect(entry).not_to be_nil
-        expect(entry.proven.to_a).to include("io.fs.read")
+        expect(entry.proven.to_a).to include("io.files.read")
       end
     end
 
@@ -118,7 +118,7 @@ RSpec.describe "template units (#392)" do
         out = StringIO.new
         Rigor::CLI::EffectsRenderer.new(out: out).render(report, format: "text")
 
-        expect(out.string).to include("view:users/show.html: [io.fs.read]")
+        expect(out.string).to include("view:users/show.html: [io.files.read]")
       end
     end
   end
@@ -180,7 +180,7 @@ RSpec.describe "template units (#392)" do
       in_project(workers: 2) { |runner, _| pooled = summary_text(runner) }
 
       expect(pooled).to eq(sequential)
-      expect(pooled).to include("view:users/show.html: io.fs.read")
+      expect(pooled).to include("view:users/show.html: io.files.read")
     end
 
     def summary_text(runner)

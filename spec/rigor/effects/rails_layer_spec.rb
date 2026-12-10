@@ -149,12 +149,12 @@ RSpec.describe "the Rails effect layer" do
     # The attribution rows for the writers a plain Relation does not define, written about the call: the
     # proxy is not the caller's `self`, so the change is bare `mutate`.
     row_methods = %w[via_shovel via_push via_append via_concat via_replace via_delete via_destroy via_clear].freeze
-    let(:row_bound) { %w[io.db.read io.db.write io.db.transaction mutate] }
+    let(:row_bound) { %w[io.db.read io.db.write io.db.transaction] }
 
     envelope_bounds.each do |method, io|
-      it "bounds ##{method} with mutate.self beside #{io.empty? ? 'nothing else' : io.join(', ')}" do
+      it "bounds ##{method} with writes-this beside #{io.empty? ? 'nothing else' : io.join(', ')}" do
         key = "PostDrafts##{method}"
-        expect(declared(key)).to contain_exactly(*io, "mutate.self")
+        expect(declared(key)).to contain_exactly(*io, "writes-this")
         expect(entry(key)).to be_exhaustive
         expect(entry(key)).not_to be_trivial
       end
@@ -319,14 +319,14 @@ RSpec.describe "the Rails effect layer" do
     end
 
     it "runs a job's perform through perform_now" do
-      expect(entry("UsersController#run_now").proven.to_a).to include("global.write")
+      expect(entry("UsersController#run_now").proven.to_a).to include("writes-global")
     end
 
     # The rule the whole deferred-execution section exists to protect (ADR-103 WD4). `perform` writes a
     # global; if an enqueue edged into it, that write would appear here.
     it "never edges an enqueue into the job body" do
       expect(entry("UsersController#enqueue").proven).to be_empty
-      expect(declared("UsersController#enqueue")).not_to include("global.write")
+      expect(declared("UsersController#enqueue")).not_to include("writes-global")
     end
 
     it "runs a mailer body through the class-method mapping" do
@@ -415,9 +415,9 @@ RSpec.describe "the Rails effect layer" do
       expect(rows.first.labels).not_to include("io.db.write")
     end
 
-    it "reads a Redis-backed adapter as io.net" do
+    it "reads a Redis-backed adapter as io.network" do
       rows = Rigor::Plugin::Activejob::Effects.attributions("sidekiq")
-      expect(rows.first.labels).to include("io.net")
+      expect(rows.first.labels).to include("io.network")
     end
 
     # `:inline` is the one setting that licenses the edge the layer otherwise refuses.
@@ -438,7 +438,7 @@ RSpec.describe "the Rails effect layer" do
     # A Sidekiq worker has no base class, so no spelling of the row could have matched until the
     # plugin-fact ancestry learned to walk `include`.
     it "colours a Sidekiq enqueue through the marker module the worker includes" do
-      expect(declared("UsersController#enqueue")).to include("job.enqueue", "io.net")
+      expect(declared("UsersController#enqueue")).to include("job.enqueue", "io.network")
     end
 
     # #456 — the two shapes a real application actually writes, neither of which names the mailer class
@@ -454,12 +454,12 @@ RSpec.describe "the Rails effect layer" do
 
     # `session[:user_id] = 1` is `[]=` on a receiver nothing types; the self-path row is what reaches it.
     it "colours a session write through the self-path row" do
-      expect(declared("UsersController#login")).to include("mutate", "rails.session.write")
+      expect(declared("UsersController#login")).to include("writes-this", "rails.session.write")
     end
 
-    # `render` is `mutate.self`, not `io` — Rack writes the socket later, outside any project method.
+    # `render` is `writes-this`, not `io` — Rack writes the socket later, outside any project method.
     it "colours render as a response mutation and keeps the template taint" do
-      expect(declared("UsersController#render_page")).to include("mutate.self", "rails.response.write")
+      expect(declared("UsersController#render_page")).to include("writes-this", "rails.response.write")
       expect(entry("UsersController#render_page").causes.map(&:first)).to include("template-not-analysed")
     end
   end
@@ -470,15 +470,15 @@ RSpec.describe "the Rails effect layer" do
     end
 
     it "colours the environment as a global read" do
-      expect(declared("Report#environment")).to include("global.read", "rails.config.read")
+      expect(declared("Report#environment")).to include("reads-global", "rails.config.read")
     end
 
     it "colours a translation lookup" do
-      expect(declared("Report#translated")).to include("global.read", "rails.i18n.translate")
+      expect(declared("Report#translated")).to include("reads-global", "rails.i18n.translate")
     end
 
     it "colours the zone-aware clock" do
-      expect(declared("Report#stamp")).to include("nondet.time", "global.read")
+      expect(declared("Report#stamp")).to include("nondeterministic.time", "reads-global")
     end
   end
 

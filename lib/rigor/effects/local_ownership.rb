@@ -10,8 +10,9 @@ module Rigor
     # Which of a method body's locals the frame **owns** — freshly allocated here and never let out
     # (ADR-103 WD4; the proof obligations are `control-flow-analysis.md` § Proof obligations).
     #
-    # Ruby has no by-ref parameters, so `mutate.local` cannot mean "a write into an out-parameter" as it
-    # does in PHP. It means the mutated receiver is invisible to the caller, and that is an ownership
+    # Ruby has no by-ref parameters, so a frame-owned write (which carries no label, ADR-103 WD21) cannot mean
+    # "a write into a local through an out-parameter" as it does in PHP. It means the mutated receiver is
+    # invisible to the caller, and that is an ownership
     # question: a local whose every assignment allocates (`[]`, `{}`, `""`, `Foo.new`, `.dup`) and which
     # never escapes the body is one no caller can observe being mutated.
     #
@@ -32,7 +33,7 @@ module Rigor
       module_function
 
       # The set of frame-owned local names in `body`, given the method's parameter names (a parameter is
-      # never frame-owned — the caller holds the same object, so mutating it is `mutate.instance`) and
+      # never frame-owned — the caller holds the same object, so mutating it is `writes-args`) and
       # whether `self` is a class there ({constructor?}).
       def owned(body, parameter_names, singleton:)
         return Set.new if body.nil?

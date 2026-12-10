@@ -153,15 +153,15 @@ claims the templates.
 What that buys is the answer to *"what does this request actually
 do"* past the `render` line. A partial that calls `@user.update`
 reports `io.db.write` at `app/views/users/_card.html.erb`, a
-`Time.now` in a layout fragment reports `nondet.time`, a leftover
+`Time.now` in a layout fragment reports `nondeterministic.time`, a leftover
 `puts` reports `io.output.stdout` — all of it in `rigor effects` and
 in the snapshot, so a template that starts writing shows up in a
 diff.
 
 ```
 $ rigor effects
-view:users/_card.html: [mutate.local, nondet.time] ≤ [io.db.write] …?
-view:users/show.html:  [mutate.local]              ≤ [io.db.read]  …?
+view:users/_card.html: [nondeterministic.time] ≤ [io.db.write] …?
+view:users/show.html:  []                       ≤ [io.db.read]  …?
 ```
 
 **The compiler** is Erubi when it resolves in your project's bundle
@@ -326,12 +326,12 @@ finding is positioned in the template:
 effects:
   envelopes:
     - match: "app/views/**/*"
-      effect: [mutate.local]
+      effect: []
 ```
 
 A bound judges only what Rigor proved by reading code, so what this
 catches in a view is what Rigor's own catalogue proves: a `puts`
-(`io.output.stdout`) or a `Time.now` (`nondet.time`).
+(`io.output.stdout`) or a `Time.now` (`nondeterministic.time`).
 
 **Plugin-sourced labels are never judged by an envelope.** A plugin's
 statement about a framework method — `User.find` is `io.db.read`,

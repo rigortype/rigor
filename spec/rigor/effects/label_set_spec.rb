@@ -8,9 +8,9 @@ RSpec.describe Rigor::Effects::LabelSet do
 
   describe "construction" do
     it "sorts and de-duplicates its members" do
-      set = described_class.new(%w[nondet.time io.db io.db exit])
+      set = described_class.new(%w[nondeterministic.time io.db io.db exit])
 
-      expect(set.to_a).to eq(%w[exit io.db nondet.time])
+      expect(set.to_a).to eq(%w[exit io.db nondeterministic.time])
     end
 
     it "rejects a member that is not a well-formed label" do
@@ -50,7 +50,7 @@ RSpec.describe Rigor::Effects::LabelSet do
     end
 
     it "admits every well-formed label through TOP and none through EMPTY" do
-      expect(top.admits?("io.net.http")).to be(true)
+      expect(top.admits?("io.network.http")).to be(true)
       expect(top.admits?("acme.whatever")).to be(true)
       expect(top.admits?("NOT A LABEL")).to be(false)
       expect(empty.admits?("io")).to be(false)
@@ -66,20 +66,20 @@ RSpec.describe Rigor::Effects::LabelSet do
 
     it "asks exact membership" do
       expect(set.include?("io")).to be(true)
-      expect(set.include?("io.net")).to be(false)
+      expect(set.include?("io.network")).to be(false)
     end
 
     it "asks subsumption" do
-      expect(set.admits?("io.net")).to be(true)
+      expect(set.admits?("io.network")).to be(true)
       expect(set.admits?("iota")).to be(false)
     end
   end
 
   describe "#join" do
     it "unions members" do
-      joined = described_class.new(%w[io.db]).join(described_class.new(%w[nondet.time io.db]))
+      joined = described_class.new(%w[io.db]).join(described_class.new(%w[nondeterministic.time io.db]))
 
-      expect(joined.to_a).to eq(%w[io.db nondet.time])
+      expect(joined.to_a).to eq(%w[io.db nondeterministic.time])
     end
 
     it "is absorbed by TOP from either side" do
@@ -92,11 +92,11 @@ RSpec.describe Rigor::Effects::LabelSet do
 
     it "leaves the operands untouched" do
       left = described_class.new(%w[io.db])
-      right = described_class.new(%w[nondet.time])
+      right = described_class.new(%w[nondeterministic.time])
       left.join(right)
 
       expect(left.to_a).to eq(%w[io.db])
-      expect(right.to_a).to eq(%w[nondet.time])
+      expect(right.to_a).to eq(%w[nondeterministic.time])
     end
 
     it "is identity with EMPTY" do
@@ -109,14 +109,14 @@ RSpec.describe Rigor::Effects::LabelSet do
 
   describe "#subsumed_by?" do
     it "holds when every member is admitted by some member of the bound" do
-      set = described_class.new(%w[io.net.http io.db.read])
+      set = described_class.new(%w[io.network.http io.db.read])
 
       expect(set.subsumed_by?(described_class.new(%w[io]))).to be(true)
-      expect(set.subsumed_by?(described_class.new(%w[io.net io.db]))).to be(true)
+      expect(set.subsumed_by?(described_class.new(%w[io.network io.db]))).to be(true)
     end
 
     it "fails when one member escapes the bound" do
-      set = described_class.new(%w[io.net.http nondet.time])
+      set = described_class.new(%w[io.network.http nondeterministic.time])
 
       expect(set.subsumed_by?(described_class.new(%w[io]))).to be(false)
     end

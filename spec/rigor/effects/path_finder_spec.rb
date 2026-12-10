@@ -25,8 +25,8 @@ RSpec.describe Rigor::Effects::PathFinder do
 
   let(:graph) do
     table(
-      { "A#create" => summary, "A#place" => summary, "A#charge" => summary("io.net.http"),
-        "A#detour" => summary("io.net.http") },
+      { "A#create" => summary, "A#place" => summary, "A#charge" => summary("io.network.http"),
+        "A#detour" => summary("io.network.http") },
       { "A#create" => [edge("A", "place"), edge("A", "detour")], "A#place" => [edge("A", "charge")] }
     )
   end
@@ -34,7 +34,7 @@ RSpec.describe Rigor::Effects::PathFinder do
   # The path ends at the ORIGIN, not at the last method: the catalogue row that coloured the label is what
   # the reviewer is looking for, and the method that owns it is the hop before.
   it "walks to the origin that introduced the label" do
-    path = described_class.shortest(graph, symbol: "A#create", label: "io.net.http")
+    path = described_class.shortest(graph, symbol: "A#create", label: "io.network.http")
 
     expect(path.to_a).to eq(["A#create", "A#detour", "Net::HTTP.get"])
     expect(path.origin_source).to eq(Rigor::Effects::Origin::CATALOGUE)
@@ -44,22 +44,22 @@ RSpec.describe Rigor::Effects::PathFinder do
   # depth-first walk stumbled into.
   it "prefers the shorter of two routes to the same label" do
     long_only = table(
-      { "A#create" => summary, "A#place" => summary, "A#charge" => summary("io.net.http") },
+      { "A#create" => summary, "A#place" => summary, "A#charge" => summary("io.network.http") },
       { "A#create" => [edge("A", "place")], "A#place" => [edge("A", "charge")] }
     )
 
-    expect(described_class.shortest(long_only, symbol: "A#create", label: "io.net.http").to_a)
+    expect(described_class.shortest(long_only, symbol: "A#create", label: "io.network.http").to_a)
       .to eq(["A#create", "A#place", "A#charge", "Net::HTTP.get"])
   end
 
   it "explains a label a method proves in its own body as a one-hop path" do
-    expect(described_class.shortest(graph, symbol: "A#charge", label: "io.net.http").to_a)
+    expect(described_class.shortest(graph, symbol: "A#charge", label: "io.network.http").to_a)
       .to eq(["A#charge", "Net::HTTP.get"])
   end
 
   it "answers nil for a label nothing on the graph proves, and for an unknown symbol" do
     expect(described_class.shortest(graph, symbol: "A#create", label: "io.db.write")).to be_nil
-    expect(described_class.shortest(graph, symbol: "A#nope", label: "io.net.http")).to be_nil
+    expect(described_class.shortest(graph, symbol: "A#nope", label: "io.network.http")).to be_nil
   end
 
   it "terminates on a cycle" do
@@ -70,7 +70,7 @@ RSpec.describe Rigor::Effects::PathFinder do
   end
 
   it "renders as the arrow chain the manual documents" do
-    expect(described_class.shortest(graph, symbol: "A#create", label: "io.net.http").to_s)
-      .to eq("A#create → A#detour → Net::HTTP.get [io.net.http]")
+    expect(described_class.shortest(graph, symbol: "A#create", label: "io.network.http").to_s)
+      .to eq("A#create → A#detour → Net::HTTP.get [io.network.http]")
   end
 end

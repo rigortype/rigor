@@ -9,7 +9,7 @@ require "rigor/effects/unknown_label_check"
 RSpec.describe Rigor::Effects::LabelIntent do
   let(:registry) do
     Rigor::Effects::Registry.new(
-      vocabulary_version: 1, labels: ["io.db", "io.net", "exit", "telemetry"],
+      vocabulary_version: 1, labels: ["io.db", "io.network", "exit", "telemetry"],
       retired: { "io.stdout" => ["io.output.stdout"] }
     )
   end

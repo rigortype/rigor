@@ -36,7 +36,7 @@ module Rigor
     #   judgment never has to materialise a per-method set of transitive origins. With no `tolerated:`
     #   list the policy is inert, the seed is identical, and the lane costs one `equal?`-true join.
     # - `declared` — the `≤` lane. It travels call edges **exactly as the proven lane does** (ADR-103
-    #   WD1): a controller two hops above an attributed `Net::HTTP.get` reads `≤ io.net.http`, not merely
+    #   WD1): a controller two hops above an attributed `Net::HTTP.get` reads `≤ io.network.http`, not merely
     #   "and possibly more". It is joined into itself and never into `proven`, which is the whole
     #   separation — a claim stays a claim however far it propagates.
     module Propagator
@@ -187,21 +187,21 @@ module Rigor
           undischarged = discharge.inert? ? summary.proven : discharge.undischarged(summary.bundles)
           {
             # #409 — a method that mutates a receiver of unknown owner may be mutating the object its own memo
-            # write filled (`list = if c then @x ||= [] end; list << y`), so its own memo label reads `mutate.self`
+            # write filled (`list = if c then @x ||= [] end; list << y`), so its own memo label reads `writes-this`
             # too, as one arriving along an edge does.
             proven: unknown_mutation ? unmemo(summary.proven) : summary.proven,
             undischarged: unknown_mutation ? unmemo(undischarged) : undischarged,
             declared: summary.declared,
             exhaustive: summary.exhaustive?, causes: Set.new(summary.causes),
             unclaimed: summary.unclaimed?,
-            # #409 — whether a `mutate.self` in this key's closure is anything but a plain `@x = …` on its own
+            # #409 — whether a `writes-this` in this key's closure is anything but a plain `@x = …` on its own
             # receiver: a receiver mutation (`@x << …`, `@x[k] = …`, whatever `@x` holds), or a label that came
             # along a call on ANOTHER receiver and keeps that callee's spelling. A constructor edge localizes only
             # a constructor whose bit is clear.
             foreign_self: kept_self?(summary),
             # #409 — whether this method mutates a receiver whose owner the scan could not name (typically what
             # a call returned, `listeners << l`). A memoizing write that reaches it along an edge may be the very
-            # object it changes, so the edge does not carry the memo tolerance: it arrives as `mutate.self`.
+            # object it changes, so the edge does not carry the memo tolerance: it arrives as `writes-this`.
             unknown_mutation: unknown_mutation
           }
         end
@@ -211,7 +211,7 @@ module Rigor
       UNKNOWN_OWNERSHIP = "unknown-ownership"
       private_constant :IVAR_ASSIGNMENT, :UNKNOWN_OWNERSHIP
 
-      # A `mutate.self` in the direct summary from anything but an ivar assignment: the receiver-mutation
+      # A `writes-this` in the direct summary from anything but an ivar assignment: the receiver-mutation
       # origin, a catalogue row, or a declared bound.
       def kept_self?(summary)
         summary.bundles.any? { |origin, labels| labels.include?(SELF_MUTATION) && origin.name != IVAR_ASSIGNMENT } ||
@@ -271,7 +271,7 @@ module Rigor
         source = state[callee]
         return false if source.nil? || target.equal?(source)
 
-        # Localized only when every `mutate.self` the constructor carries is a write to its own receiver.
+        # Localized only when every `writes-this` the constructor carries is a write to its own receiver.
         constructed = relation == :fresh && !source[:foreign_self]
         changed = absorb_foreign_self(target, source, relation)
         # Each lane is named literally rather than looped over an array: this runs once per edge per
@@ -300,10 +300,10 @@ module Rigor
         changed
       end
 
-      # #409 — `foreign_self` along an edge: a call on another receiver makes every `mutate.self` the callee
+      # #409 — `foreign_self` along an edge: a call on another receiver makes every `writes-this` the callee
       # carries foreign to the caller; an own-receiver call (implicit self, `super`) passes the callee's own flag
-      # on, and so does a constructor edge: a constructor with no foreign `mutate.self` contributes `mutate.local`,
-      # and one with a foreign `mutate.self` is joined unlocalized, which makes that label foreign here too.
+      # on, and so does a constructor edge: a constructor with no foreign `writes-this` contributes no write label,
+      # and one with a foreign `writes-this` is joined unlocalized, which makes that label foreign here too.
       def absorb_foreign_self(target, source, relation)
         return false if target[:foreign_self]
 
@@ -329,25 +329,24 @@ module Rigor
         moved
       end
 
-      SELF_MUTATION = "mutate.self"
-      FRAME_MUTATION = "mutate.local"
-      private_constant :SELF_MUTATION, :FRAME_MUTATION
+      SELF_MUTATION = "writes-this"
+      private_constant :SELF_MUTATION
 
       # #409 — what `Const.new` charges its caller for the `#initialize` it runs. That body's `self` is the
       # object `new` just allocated, which the caller owns and nothing else has seen, so a write to it
-      # (`@x = x`) is a mutation of a frame-owned object: `mutate.local`, which every envelope tolerates. Every
+      # (`@x = x`) is a mutation of a frame-owned object, which carries no label (ADR-103 WD21). Every
       # other label — I/O, a mutated argument, a global — travels unchanged.
       def localize(set)
         return set unless set.include?(SELF_MUTATION)
 
-        LabelSet.new(set.to_a - [SELF_MUTATION] + [FRAME_MUTATION])
+        LabelSet.new(set.to_a - [SELF_MUTATION])
       end
 
-      MEMO_MUTATION = "mutate.self.memo"
+      MEMO_MUTATION = "writes-this.memo"
       private_constant :MEMO_MUTATION
 
       # #409 — the memo tolerance does not cross an edge into a method that mutates a receiver of unknown
-      # owner (see `unknown_mutation` in {seed}): the memoizing write arrives as `mutate.self`.
+      # owner (see `unknown_mutation` in {seed}): the memoizing write arrives as `writes-this`.
       def unmemo(set)
         return set unless set.include?(MEMO_MUTATION)
 

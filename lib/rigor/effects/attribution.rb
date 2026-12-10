@@ -10,7 +10,7 @@ module Rigor
     #
     # A gem method has no body here, so someone must colour it. The catalogue ({Catalog}) answers for
     # Ruby's own surface, a plugin answers for a framework it models, and this table is the project's
-    # answer for everything left: `attribution: {"Net::HTTP.get": [io.net.http]}`.
+    # answer for everything left: `attribution: {"Net::HTTP.get": [io.network.http]}`.
     #
     # **It never discharges the taint.** A configured attribution is an unchecked claim about code the
     # analyzer did not read, so WD6 puts it in the *declared* lane and keeps the site's

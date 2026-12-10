@@ -167,7 +167,7 @@ RSpec.describe Rigor::CLI, :neutral_cwd do
     end
 
     it "renders a malformed effects.attribution: key as one rigor: line naming the key" do
-      config = "paths: [.]\neffects:\n  attribution:\n    \"Net::HTTP get\": [io.net.http]\n"
+      config = "paths: [.]\neffects:\n  attribution:\n    \"Net::HTTP get\": [io.network.http]\n"
       status, _out, err = in_project(config) { run_cli("effects", "update") }
 
       expect(status).to eq(Rigor::CLI::EXIT_USAGE)

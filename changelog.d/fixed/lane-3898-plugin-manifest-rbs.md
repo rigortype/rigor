@@ -1,0 +1,1 @@
+- **[plugin contract]** Rigor's shipped RBS now declares `Plugin::Manifest`'s `rbs_complete_extends:` keyword and its `rbs_complete_extends`, `per_invocation_classes` and `per_invocation_non_action_macros` readers, and the `Plugin::Base#template_units_pass_started` hook. ([#3904](https://github.com/rigortype/rigor/pull/3904))

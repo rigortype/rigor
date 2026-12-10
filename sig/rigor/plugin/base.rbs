@@ -82,6 +82,10 @@ class Rigor::Plugin::Base
   # sees, so no engine work would let it answer; the declared record contract over a bare-`[]`
   # default body is the author's.
   def declared_members: (untyped class_name) -> Array[untyped]
+  # authored: hook-contract — #1047's per-pass announcement: the default body is empty and an override
+  # (rigor-actionpack's) only arms a flag and returns `true`, but `TemplateUnitCollector.start_pass`
+  # discards the value, so `void` is the contract, not a type sig-gen could infer from the default.
+  def template_units_pass_started: () -> void
 
   # Engine-executed dispatch over the declared DSLs.
   def node_rule_diagnostics: (path: String, scope: Rigor::Plugin::_Scope, root: ::Prism::ProgramNode) -> Array[untyped]

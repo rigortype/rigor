@@ -107,7 +107,7 @@ else
   [[ $branch =~ ^[A-Za-z0-9._/-]+$ && $branch != -* ]] || die "unusable branch name: $branch"
   model=${model:-${RIGOR_MUSE_MODEL:-muse-ember-1.1}}
 fi
-[[ -z $brief || -r $brief ]] || die "file not readable: $brief"
+[[ -z $brief || (-f $brief && -r $brief) ]] || die "file not readable: $brief"
 for n in ${issues[@]+"${issues[@]}"} ${prs[@]+"${prs[@]}"}; do
   [[ $n =~ ^[1-9][0-9]{0,9}$ ]] || die "not a ticket number: $n"
 done
@@ -122,7 +122,8 @@ wt_root=${RIGOR_WT_ROOT:-$(cd "$main_root/.." && pwd -P)/rigor-wt}
 [[ -d $wt_root ]] && wt_root=$(cd "$wt_root" && pwd -P)
 worktree=$wt_root/$slug
 
-session_id="muse-${slug}-$(date +%s)"
+# The pid keeps two launches in the same second apart: bin/rigor-claim treats an equal id as the same holder.
+session_id="muse-${slug}-$(date +%s)-$$"
 
 rex_bin=${REX_BIN:-}
 if [[ -z $rex_bin ]]; then
@@ -132,8 +133,10 @@ if [[ -z $rex_bin ]]; then
     rex_bin='/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex'
   fi
 fi
-[[ -n $rex_bin && -x $rex_bin ]] || die 'rex not found: put it on PATH or set REX_BIN'
-command -v muse >/dev/null 2>&1 || die 'muse not found on PATH'
+if ((dry_run == 0)); then
+  [[ -n $rex_bin && -x $rex_bin ]] || die 'rex not found: put it on PATH or set REX_BIN'
+  command -v muse >/dev/null 2>&1 || die 'muse not found on PATH'
+fi
 
 head_sha='' base_sha='' closing='' contract_changed=0
 if [[ -n $review_pr ]]; then
@@ -159,9 +162,13 @@ if [[ -n $review_pr ]]; then
     contract_line='Load the rigor-reviewer skill first. If it does not load, read it with `git show origin/master:.claude/skills/rigor-reviewer/SKILL.md`; if that fails, stop and report.'
   fi
   extra=''
-  [[ -z $brief ]] || extra=$(printf '\n\nEdge cases from the coordinator:\n\n%s' "$(cat "$brief")")
-  prompt=$(
-    cat <<EOF
+  if [[ -n $brief ]]; then
+    edge_cases=$(cat "$brief") || die "cannot read $brief"
+    extra=$(printf '\n\nEdge cases from the coordinator:\n\n%s' "$edge_cases")
+  fi
+  # `read -d ''` rather than $(cat <<EOF): bash 3.2, the macOS /bin/bash, misparses quotes and parentheses
+  # inside a heredoc nested in $( ).
+  IFS= read -r -d '' prompt <<EOF || true
 You are the reviewer of pull request #${review_pr}, a fresh agent that did not write the change. Your workspace is a detached, read-only worktree at the PR head ${head_sha}; the base commit is ${base_sha}; the issues it closes: ${closing:-none}.
 
 ${contract_line}
@@ -170,11 +177,9 @@ Floor, whether or not the skill loads: run every command as \`nix develop --comm
 
 Return the report in the skill's fixed shape, its first line exactly \`Severe N | Moderate N | Minor N | Nit N\`, and write the same report to tmp/review-report.md in this worktree.${extra}
 EOF
-  )
 else
-  prompt=$(
-    cat <<EOF
-You are a Rigor lane. Your workspace is this git worktree (branch ${branch}); work only here. Read AGENTS.md and docs/agents/parallel-lanes.md (the floor a lane brief carries, step 5) before you act.
+  IFS= read -r -d '' prompt <<EOF || true
+You are a Rigor lane. Your workspace is this git worktree (branch ${branch}); work only here. Load the rigor-lane skill first (read .claude/skills/rigor-lane/SKILL.md if your harness does not load it); the worktree it tells you to create already exists, so skip that step and work here. Then read AGENTS.md and docs/agents/parallel-lanes.md before you act.
 
 Rules that bind you: run every development command as \`nix develop --command <cmd>\` with stdin from /dev/null; do not run make verify, make check or the whole suite (use make verify-quick between edits and make verify-changed before pushing); never edit references/; push only with bin/lane-push and open a Draft PR; never merge. The ticket numbers below were claimed for session ${session_id}; do not take, drop or steal any other number. If a network command fails with a DNS or sandbox error, report it and stop instead of working around it.
 
@@ -184,8 +189,8 @@ Your task:
 
 $(cat "$brief")
 EOF
-  )
 fi
+prompt=${prompt%$'\n'}
 
 launch=(muse --model "$model")
 [[ -z $effort ]] || launch+=(--reasoning-effort "$effort")
@@ -201,7 +206,7 @@ if ((dry_run)); then
     printf 'start from : %s\n' "$start_point"
   fi
   printf 'claims     : issues [%s] prs [%s]%s\n' "${issues[*]-}" "${prs[*]-}" "${review_pr:+ review PR $review_pr}"
-  printf 'rex        : %s\n' "$rex_bin"
+  if [[ -n $rex_bin && -x $rex_bin ]]; then printf 'rex        : %s\n' "$rex_bin"; else printf 'rex        : (not found)\n'; fi
   printf 'launch     : muse --model %s%s%s (+ prompt of %d bytes)\n' "$model" \
     "${effort:+ --reasoning-effort $effort}" "${muse_args[*]+ ${muse_args[*]}}" "${#prompt}"
   printf -- '--- prompt ---\n%s\n' "$prompt"
@@ -234,9 +239,32 @@ if [[ -n $review_pr ]]; then
   git fetch --quiet origin "pull/$review_pr/head" || die "cannot fetch the head of PR $review_pr"
 fi
 
+# A copy-on-write clone of a directory: macOS `cp -c`, GNU `--reflink=auto`, else a plain copy. Which cp this
+# is depends on the PATH (the Flake puts GNU coreutils first), so probe rather than read `uname`.
+clone_dir() {
+  local from=$1 to=$2
+  cp -Rc "$from" "$to" 2>/dev/null && return 0
+  rm -rf "$to"
+  cp -R --reflink=auto "$from" "$to" 2>/dev/null && return 0
+  rm -rf "$to"
+  cp -R "$from" "$to"
+}
+
 if grep -Fxq "worktree $worktree" <<<"$(git worktree list --porcelain)"; then
-  if [[ -n $review_pr && $(git -C "$worktree" rev-parse HEAD) != "$head_sha" ]]; then
-    die "review worktree $worktree is at another head than PR $review_pr; remove it first"
+  # Reuse only the worktree this run would have made: two branch names can share a slug (feature/x and
+  # feature-x), and a lane that commits on the wrong branch updates the wrong PR.
+  if [[ -n $review_pr ]]; then
+    [[ $(git -C "$worktree" rev-parse HEAD) == "$head_sha" ]] ||
+      die "review worktree $worktree is at another head than PR $review_pr; remove it first"
+    ! git -C "$worktree" symbolic-ref -q HEAD >/dev/null ||
+      die "review worktree $worktree is on a branch, not detached; remove it first"
+    [[ -z $(git -C "$worktree" status --porcelain --untracked-files=no) ]] ||
+      die "review worktree $worktree has tracked changes; remove it first"
+    [[ ! -d $main_root/vendor/bundle || -d $worktree/vendor/bundle ]] ||
+      die "review worktree $worktree has no vendor/bundle; remove it first"
+  else
+    [[ $(git -C "$worktree" symbolic-ref --short -q HEAD || true) == "$branch" ]] ||
+      die "worktree $worktree is not on branch $branch (another branch shares the slug $slug); remove it first"
   fi
   printf '%s: reusing worktree %s\n' "$prog" "$worktree" >&2
 elif [[ -n $review_pr ]]; then
@@ -244,11 +272,7 @@ elif [[ -n $review_pr ]]; then
   git worktree add --quiet --detach "$worktree" "$head_sha" >&2 || die "git worktree add failed for $worktree"
   mkdir -p "$worktree/vendor" "$worktree/.bundle"
   if [[ -d $main_root/vendor/bundle ]]; then
-    if [[ $(uname) == Darwin ]]; then
-      cp -Rc "$main_root/vendor/bundle" "$worktree/vendor/bundle"
-    else
-      cp -R --reflink=auto "$main_root/vendor/bundle" "$worktree/vendor/bundle"
-    fi
+    clone_dir "$main_root/vendor/bundle" "$worktree/vendor/bundle" || die "cannot clone vendor/bundle into $worktree"
   fi
   [[ ! -f $main_root/.bundle/config ]] || cp "$main_root/.bundle/config" "$worktree/.bundle/config"
 else

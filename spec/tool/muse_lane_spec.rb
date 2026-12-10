@@ -19,6 +19,7 @@ RSpec.describe "bin/muse-lane" do
   let(:stubs) { File.join(root, "stubs") }
   let(:rex_log) { File.join(root, "rex.log") }
   let(:brief) { File.join(root, "brief.md") }
+  let(:claim_log) { File.join(root, "claims.log") }
 
   after { FileUtils.rm_rf(root) }
 
@@ -49,12 +50,13 @@ RSpec.describe "bin/muse-lane" do
       # A stand-in `gh pr view <n> --json <field>`: the head, the base, the closing issues and the files
       # (the files come from `.gh-files`, one path per line, when present).
       case "$*" in
-        *headRefOid*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+        *headRefOid*) cat #{File.join(root, 'gh-head')} 2>/dev/null || echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
         *baseRefOid*) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
         *closingIssuesReferences*) echo "12 13" ;;
         *files*) cat #{File.join(root, 'gh-files')} 2>/dev/null || true ;;
       esac
     SH
+    stand_in_claim_tool
     stand_in("rex", <<~SH)
       printf '%s\\n' "$*" >> #{rex_log}
       case $1 in
@@ -62,6 +64,18 @@ RSpec.describe "bin/muse-lane" do
         capture) printf 'Do you trust this workspace?\\n' ;;
       esac
     SH
+  end
+
+  def stand_in_claim_tool
+    # A stand-in claim tool in the scratch clone: it logs `session: args` and exits 10 when `held` exists.
+    FileUtils.mkdir_p(File.join(work, "bin"))
+    File.write(File.join(work, "bin", "rigor-claim"), <<~SH)
+      #!/usr/bin/env bash
+      printf '%s: %s\\n' "$RIGOR_CLAIM_SESSION" "$*" >> #{claim_log}
+      [[ $1 == take && -f #{File.join(root, 'held')} ]] && exit 10
+      exit 0
+    SH
+    FileUtils.chmod(0o755, File.join(work, "bin", "rigor-claim"))
   end
 
   def add_worktree(slug)
@@ -119,6 +133,101 @@ RSpec.describe "bin/muse-lane" do
 
     expect(status.exitstatus).to eq(0)
     expect(out).to include("contract   : edited by the PR", "and do not load the skill from this tree")
+  end
+
+  it "claims every number under the session id before it opens the tab, with a distinct id per launch" do
+    add_worktree("feature-x")
+    _out, _err, status = run_script("--issue", "7", "--pr", "9", "feature-x", brief)
+    _out, _err, again = run_script("--issue", "8", "feature-x", brief)
+
+    expect([status.exitstatus, again.exitstatus]).to eq([0, 0])
+    claims = File.readlines(claim_log).map(&:strip)
+    expect(claims.map { |l| l.sub(/\A[^:]+: /, "") }).to eq(["take 7 --note muse-lane feature-x",
+                                                             "take --pr 9 --note muse-lane feature-x",
+                                                             "take 8 --note muse-lane feature-x"])
+    sessions = File.readlines(rex_log).grep(/\Awindow new/).map { |l| l[/RIGOR_CLAIM_SESSION=(\S+)/, 1] }
+    expect(sessions.uniq.size).to eq(2)
+    expect(claims.first).to start_with("#{sessions.first}: ")
+  end
+
+  it "stops at a held number without opening a tab and drops what it took" do
+    add_worktree("feature-x")
+    FileUtils.touch(File.join(root, "held"))
+    _out, _err, status = run_script("--issue", "7", "feature-x", brief)
+
+    expect(status.exitstatus).to eq(10)
+    expect(File.exist?(rex_log)).to be(false)
+    expect(File.readlines(claim_log).last).to include("drop --mine")
+  end
+
+  it "refuses to reuse a worktree that is on another branch sharing the slug" do
+    add_worktree("feature-x")
+    _out, err, status = run_script("feature/x", brief)
+
+    expect(status.exitstatus).to eq(2)
+    expect(err).to include("is not on branch feature/x")
+    expect(File.exist?(rex_log)).to be(false)
+  end
+
+  context "when starting a reviewer for real" do
+    let(:head) { git(work, "rev-parse", "HEAD") }
+
+    before do
+      origin = File.join(root, "origin.git")
+      git(root, "init", "--quiet", "--bare", origin)
+      git(work, "remote", "add", "origin", origin)
+      git(work, "push", "--quiet", "origin", "HEAD:refs/pull/55/head")
+      File.write(File.join(root, "gh-head"), head)
+      FileUtils.mkdir_p(File.join(work, "vendor", "bundle"))
+      File.write(File.join(work, "vendor", "bundle", "marker"), "gem")
+    end
+
+    it "cuts a detached worktree at the head, clones the bundle, and claims the PR" do
+      _out, _err, status = run_script("--review", "55")
+      worktree = File.join(root, "wt", "review-55")
+
+      expect(status.exitstatus).to eq(0)
+      expect(git(worktree, "rev-parse", "HEAD")).to eq(head)
+      expect(File.read(File.join(worktree, "vendor", "bundle", "marker"))).to eq("gem")
+      expect(File.read(claim_log)).to include("take --pr 55")
+    end
+
+    it "refuses to reuse a review worktree at a stale head or without its bundle" do
+      run_script("--review", "55")
+      worktree = File.join(root, "wt", "review-55")
+      FileUtils.rm_rf(File.join(worktree, "vendor", "bundle"))
+      _out, err, status = run_script("--review", "55")
+
+      expect(status.exitstatus).to eq(2)
+      expect(err).to include("has no vendor/bundle")
+
+      File.write(File.join(work, "g"), "y")
+      git(work, "add", "g")
+      git(work, "commit", "--quiet", "-m", "Next")
+      File.write(File.join(root, "gh-head"), git(work, "rev-parse", "HEAD"))
+      git(work, "push", "--quiet", "origin", "HEAD:refs/pull/55/head")
+      _out, err, status = run_script("--review", "55")
+
+      expect(status.exitstatus).to eq(2)
+      expect(err).to include("another head")
+    end
+  end
+
+  it "refuses an edge-case path that is not a file" do
+    _out, err, status = run_script("--review", "55", "--dry-run", root)
+
+    expect(status.exitstatus).to eq(2)
+    expect(err).to include("file not readable")
+  end
+
+  it "plans without rex or muse installed under --dry-run" do
+    env = { "PATH" => "/usr/bin:/bin", "REX_BIN" => "/nonexistent/rex", "RIGOR_WT_ROOT" => File.join(root, "wt") }
+    out, err, status = Bundler.with_unbundled_env do
+      Open3.capture3(env, script, "--dry-run", "feature", brief, chdir: work, stdin_data: "")
+    end
+
+    expect(status.exitstatus).to eq(0), err
+    expect(out).to include("rex        : (not found)")
   end
 
   it "refuses what it cannot run" do

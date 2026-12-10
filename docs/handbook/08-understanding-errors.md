@@ -59,13 +59,15 @@ The per-rule tiers, and the `documentation_url` field that
 rides alongside them in `--format json`, are in
 [manual — Evidence tier](../manual/04-diagnostics.md#evidence-tier).
 
-## The five families
+## Diagnostic families
 
 Every rule ID reads `family.rule`, and the family tells you
 what kind of proof failed. The catalogue — every rule, what it
 fires on, its evidence tier — is in
 [manual — Diagnostics](../manual/04-diagnostics.md#catalogue).
-What follows is what each family is *about*.
+What follows is what the five core families are *about* (alongside
+`global.*`, `suppression.*`, `static.*`, `effect.*`, `rbs.*`,
+and `plugin.*`).
 
 **`call.*` — the call site's shape is wrong.** An undefined
 method, an arity no signature accepts, an argument whose type

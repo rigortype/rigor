@@ -66,8 +66,8 @@ consequences worth knowing:
   check`.** In a job that runs both, the second command pays for
   the propagation rather than for a second analysis.
 
-The exception is a `rigor effects` run on a project with **no**
-`effects:` block: it collects under an implicit empty block and
+The exception is a `rigor effects` run on a project with
+`effects: false`: it collects under an implicit empty block and
 shares no cache with `rigor check`, because a run served from that
 cache would have collected nothing.
 
@@ -245,9 +245,10 @@ rigor-actionpack does.
 
 The shortcut stands aside under `--workers=N` (or
 `parallel.workers:`), `--explain`, `--cache-stats`, `--coverage`,
-an editor buffer, and an `effects:` block, and when the cache
-directory is on a different filesystem from the project; those
-runs re-check as before. It also switches itself off, silently:
+an editor buffer, and when an effect envelope can fire (`effects:` /
+`%a{pure}` / `%a{rigor:v1:effect …}`), and when the cache directory is
+on a different filesystem from the project; those runs re-check as
+before. It also switches itself off, silently:
 
 - when an input changes that the ordinary re-check does not look
   at itself: an auto-detected `sig/` directory (one you did not

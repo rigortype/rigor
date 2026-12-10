@@ -228,9 +228,9 @@ Two things go beyond Rust here:
   Rust's `..p` functional-update syntax, and Rigor types the
   result with the overridden member folded in.
 
-Ruby's mutable `Struct` is deliberately not folded the same way
-yet; its mutability breaks the value-folding soundness story.
-See [Chapter 6](06-classes.md).
+Ruby's mutable `Struct` also folds member reads when fold-safe and
+widens past aliasing or non-straight-line mutation. See
+[Chapter 6](06-classes.md).
 
 ## Traits ↔ RBS interfaces
 

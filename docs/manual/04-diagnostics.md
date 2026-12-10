@@ -19,6 +19,11 @@ Every rule has a two-segment `family.rule` identifier:
 | `global` | Writes to special globals — a value the setter rejects, a read-only variable. |
 | `assert` | `assert_type` checks. |
 | `dump` | `dump_type` notices. |
+| `suppression` | Unused, unknown, or empty `# rigor:disable` markers. |
+| `static` | Unused return values (`static.value-use.void`). |
+| `effect` | Effect envelope exceeded, Liskov widened, unknown labels. |
+| `rbs` / `rbs_extended` | Contradicting RBS signatures and `RBS::Extended` conformance. |
+| `plugin` | Plugin API surface notices (`plugin.api-surface`). |
 
 Every diagnostic carries its identifier in brackets at the end of the
 line, so the ID you need for `# rigor:disable`, for `disable:` and for
@@ -132,14 +137,14 @@ re-stamps it for the run. Three profiles, set with the
 | --- | --- |
 | `lenient` | Only proven diagnostics are errors; uncertain ones drop to `warning` / `info`. For incremental adoption on legacy code. |
 | `balanced` *(default)* | Most rules `error`; `dump.type` `info`; uncertain rules `warning`. |
-| `strict` | Nearly every rule is an `error`. The exceptions: `call.self-undefined-method`, `static.value-use.void` and `plugin.api-surface` stay `off` (all three opt-in only), `flow.unreachable-clause` stays `warning` pending its false-positive gate, and the four `suppression.*` rules stay `warning` — a stale suppression comment is worth telling you about, but it is not a reason to fail a build. CI-friendly. |
+| `strict` | Nearly every rule is an `error`. The exceptions: `call.self-undefined-method`, `static.value-use.void` and `plugin.api-surface` stay `off` (all three opt-in only), `flow.unreachable-clause` stays `warning` pending its false-positive gate, `effect.unknown-label` and the four `suppression.*` rules stay `warning`, and the retired `effect.annotations-unchecked` rule stays `info`. CI-friendly. |
 
 Under `balanced`, the rules that do **not** emit as `error`
 are:
 
 | Severity | Rules |
 | --- | --- |
-| `warning` | `call.unresolved-toplevel`, `def.ivar-write-mismatch`, `def.return-type-mismatch`, `def.override-visibility-reduced`, `def.override-return-widened`, `def.override-param-narrowed`, `flow.unreachable-branch`, `flow.always-truthy-condition`, `flow.dead-assignment`, `flow.duplicate-hash-key`, `flow.return-in-ensure`, `flow.shadowed-rescue-clause`, `suppression.unknown-rule`, `suppression.empty`, `suppression.unknown-marker`, `effect.envelope-exceeded`, `effect.liskov-widened` |
+| `warning` | `call.unresolved-toplevel`, `call.deprecated-ruby2-keywords`, `def.ivar-write-mismatch`, `def.return-type-mismatch`, `def.override-visibility-reduced`, `def.override-return-widened`, `def.override-param-narrowed`, `flow.unreachable-branch`, `flow.always-truthy-condition`, `flow.dead-assignment`, `flow.duplicate-hash-key`, `flow.return-in-ensure`, `flow.shadowed-rescue-clause`, `suppression.unknown-rule`, `suppression.empty`, `suppression.unknown-marker`, `rbs_extended.unsatisfied-conformance`, `effect.envelope-exceeded`, `effect.liskov-widened` |
 | `info` | `flow.unreachable-clause`, `dump.type`, `suppression.unused`, `effect.unknown-label`, `effect.annotations-unchecked` |
 | `off` | `call.self-undefined-method`, `static.value-use.void`, `plugin.api-surface` |
 

@@ -80,7 +80,7 @@ cache:
 | `signature_paths` | Array | `nil` | Extra directories of `.rbs` files. Relative entries resolve against the config file's directory. |
 | `core_root` | String | `nil` | A directory of core `.rbs` files loaded **instead of** the `rbs` gem's own core, such as one [rbs-shifter](https://github.com/rigortype/rbs-shifter) generates for an older CRuby. A relative path resolves against the config file's directory. `nil` loads the gem's core. See [Analysing for an older Ruby](#analysing-for-an-older-ruby). |
 | `pre_eval` | Array | `[]` | Files (or globs) walked before per-file analysis, to register project monkey-patches and publish their top-level constants project-wide. The walker does not follow `require` / `require_relative`, so list the files in load order: a method declared in two files takes the last-listed one, and a file that requires a later-listed one is still read in list order. `type-of`, `type-scan`, `trace`, `annotate` and `sig-gen` read the patches too, so they type a patched method as `rigor check` does. |
-| `plugins` | Array | `[]` | Plugins to activate — see [Using plugins](07-plugins.md). |
+| `plugins` | Array | `[]` | Plugins to activate — see [Using plugins](07-plugins.md). `rigor-rbs-inline` is auto-wired in magic-comment-free mode when an inline RBS reader is available (always on `rbs >= 4.1.0`, or via the `rbs-inline` gem) unless explicitly listed (e.g. with `enabled: false`). |
 
 #### Analysing for an older Ruby
 

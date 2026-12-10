@@ -58,8 +58,8 @@ end
 ```
 
 Drop the `.rbs` file in `sig/` and Rigor picks it up
-automatically — no `.rigor.yml` change required. The default
-config has `signature_paths: [sig]`.
+automatically — no `.rigor.yml` change required (`signature_paths`
+defaults to `nil`, which auto-detects `sig/`).
 
 After that, this code:
 

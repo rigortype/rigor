@@ -431,7 +431,7 @@ A few forms you might expect that Rigor does **not** narrow
 today:
 
 - `respond_to?(:method_name)` narrows by removing members (see
-  [`respond_to?`](#respond_to) below), but it does **not** yet
+  [`respond_to?`](#respond_to) above), but it does **not** yet
   expose a structural "this object responds to that method"
   capability fact you could dispatch against.
 - `frozen?` and other mutation guards — Rigor does not track

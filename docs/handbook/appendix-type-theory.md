@@ -21,7 +21,7 @@ specification](../type-specification/README.md), the spec binds.
 | How are generics expressed? | Parametric polymorphism (System F-style, but predicative) | RBS generics `class Array[Elem]`, method generics `def map: [U] () { (Elem) -> U } -> Array[U]` |
 | How is "x is a non-empty string" expressed? | Refinement / predicate subtyping | First-class refinement carriers (`non-empty-string`, `Integer[min..max]`, …) |
 | How does `if x.is_a?(String)` change `x`'s type? | Occurrence typing / flow-sensitive narrowing | Edge-aware narrowing with trinary certainty |
-| What about side effects? | Effect systems | The engine's effect model (mutation, exception, escape) — internal, not user-visible |
+| What about side effects? | Effect systems | Both the engine-internal model (mutation, exception, escape) for narrowing and the user-visible [effect labels](../type-specification/effect-labels.md) (`%a{pure}`, `rigor effects`, `effects:` — on by default in v0.5.0) |
 | Soundness or completeness? | Pick one (or neither) | **Neither in full** — Rigor optimises for no-false-positives, with a robustness-principle bias |
 | Why do some features force annotations everywhere? | Decidability of inference — certain combinations (Rank-3+, polymorphic recursion, subtyping + intersection) are undecidable | **The trinary `maybe`** — when inference cannot decide, Rigor stays silent rather than guessing or pestering the user for an annotation |
 
@@ -565,7 +565,7 @@ Rigor implements occurrence typing as **edge-aware narrowing** with
 a few extensions specific to Ruby:
 
 - Standard predicates: `is_a?`, `kind_of?`, `instance_of?`,
-  `respond_to?`, `nil?`, `==`, `===`, `frozen?`, `empty?`,
+  `respond_to?`, `nil?`, `==`, `===`, `empty?`,
   comparison operators.
 - Pattern matching: `case x; in pattern` narrows along the
   matched branch.
@@ -823,8 +823,11 @@ A textbook **effect system** annotates each expression with two
 things: a type *and* a set of effects (Lucassen & Gifford, 1988).
 Effects include I/O, mutation, exceptions, divergence, allocation.
 
-Rigor has an effect model but it lives **inside the engine**, not
-at the user surface:
+Rigor has an **engine-internal** effect model for narrowing alongside a
+separate user-visible **effect-label** system (`%a{pure}` /
+`%a{rigor:v1:effect …}`, `rigor effects`, on by default in v0.5.0; see
+[`docs/type-specification/effect-labels.md`](../type-specification/effect-labels.md)
+and [manual — Effect labels](../manual/19-effect-labels.md)):
 
 | Engine-internal effect | What it tracks | User-visible consequence |
 | --- | --- | --- |
@@ -832,10 +835,8 @@ at the user surface:
 | Exception / non-local exit | `raise`, `throw`, `return`, `break` | The branch contributes nothing to the join; methods that always raise return `Bot`. |
 | Closure escape | A block stored or yielded outside its lexical scope | Narrowings inside the block are not exported to the outer scope. |
 
-These effects are not part of an authored signature. They are
-inferred from the AST walk and consulted by the narrowing logic.
-Future plugin / annotation extensions to surface effects at the
-user level are tracked in the spec corpus but not part of v0.1.x.
+These engine-internal effects are inferred from the AST walk and
+consulted by the narrowing logic.
 
 Spec: [`docs/type-specification/control-flow-analysis.md`](../type-specification/control-flow-analysis.md)
 ("Mutation effects" subsection).
@@ -1366,11 +1367,10 @@ Pretnar 2009; Koka / Eff / OCaml 5's effect handlers). Algebraic
 effects let an "effectful" computation be paused at the effect
 site and resumed by a handler — closer to delimited
 continuations than to monad bind. Rigor's effect model
-(§ "Effect systems") is neither monadic nor algebraic; it is
-*inferred* and *engine-internal*. Surfacing effects to the user
-(annotation grammar; pure-function marker; algebraic-effect
-signatures) is a future direction tracked in the spec corpus;
-the relevant prior art is the Koka community's surface design.
+(§ "Effect systems") is neither monadic nor algebraic; both its
+engine-internal narrowing effects and its user-visible effect-label
+system (`%a{pure}`, `%a{rigor:v1:effect …}`, `rigor effects`) are
+*inferred* from calls and AST walks rather than monadic or handler-based.
 
 ### Single vs multiple dispatch
 
@@ -1475,11 +1475,10 @@ For completeness, a short list of type-theoretic features Rigor
 *does not* currently expose at the user surface — naming them
 here so you can stop looking:
 
-- **Higher-kinded types (HKT).** `Functor[F[_]]` style
-  abstraction. Tracked as a "future direction" but not in any
-  shipped slice. (General HKT inference is undecidable; ADR-20
-  sketches a defunctionalised, annotation-driven approach that
-  sidesteps this.)
+- **Full higher-kinded polymorphism (unrestricted `F[_]` inference).**
+  General HKT inference is undecidable; Rigor ships an explicit,
+  defunctionalised lightweight HKT layer instead (ADR-20; see
+  [Chapter 12](12-lightweight-hkt.md)).
 - **Higher-rank polymorphism (System F⊤).** All RBS generics
   are predicative; type variables cannot quantify over
   polymorphic types. (Rank-3 inference is undecidable per Wells,

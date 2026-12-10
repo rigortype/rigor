@@ -328,6 +328,7 @@ RSpec.describe "bin/land-pr" do
   it "counts review reports past the disclosure line, by the highest k, and only `(escalated` as escalated" do
     jq = ENV.fetch("PATH").split(File::PATH_SEPARATOR).map { |d| File.join(d, "jq") }.find { |p| File.executable?(p) }
     raise "jq is not on PATH" if jq.nil? && ENV["CI"]
+
     skip "jq is not on PATH" if jq.nil?
 
     run_land_pr("42", sha, replies: [[info(state: "CLOSED"), 0]])

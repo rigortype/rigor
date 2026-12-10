@@ -1037,7 +1037,7 @@ jobs:
       # take ~2.4x as long (#3324). The split tool runs one `--workers 0` process per vCPU, each over a share of
       # `lib/` checked against the whole project, prints each part's output and fails when any part does.
       - name: Run the callee-floor memo audit
-        run: bundle exec ruby tool/memo_audit_split.rb lib
+        run: bundle exec ruby tool/memo_audit_split.rb --config .rigor.gates.yml lib
 
   # Precision coverage, plugin contract and mutation cache, 101s + 22s + 42s.
   acceptance-ratchets:

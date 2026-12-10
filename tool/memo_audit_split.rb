@@ -23,8 +23,10 @@
 # so the log reads like the single run's. The exit status is 1 when any part exited non-zero, which
 # keeps the step's exit status the gate.
 #
-# Usage: bundle exec ruby tool/memo_audit_split.rb [--parts N] [DIR...]
-#   DIR defaults to `lib`. N defaults to the processor count.
+# Usage: bundle exec ruby tool/memo_audit_split.rb --config PATH [--parts N] [DIR...]
+#   PATH is the configuration each part checks with: CI passes `.rigor.gates.yml`, and
+#   spec/rigor/self_check_gates_config_spec.rb holds the step to it. DIR defaults to `lib`. N defaults to
+#   the processor count.
 
 require "etc"
 require "optparse"
@@ -35,7 +37,7 @@ module MemoAuditSplit
   # One part's outcome: its files, exit status, wall seconds and combined output.
   Result = Data.define(:files, :status, :seconds, :output)
 
-  CHECK = ["exe/rigor", "check", "--config", ".rigor.gates.yml", "--no-cache", "--workers", "0"].freeze
+  CHECK = ["exe/rigor", "check", "--no-cache", "--workers", "0"].freeze
 
   module_function
 
@@ -55,16 +57,16 @@ module MemoAuditSplit
     bins.map { |_, paths| paths.sort }
   end
 
-  # The audit over `files` as an argv for `Process.spawn`. Run under `bundle exec`, so the bundle the
-  # tool loaded is the one each part inherits.
-  def audit_command(files) = [RbConfig.ruby, *CHECK, *files]
+  # The audit over `files` with `config` as an argv for `Process.spawn`. Run under `bundle exec`, so the
+  # bundle the tool loaded is the one each part inherits.
+  def audit_command(files, config) = [RbConfig.ruby, *CHECK, "--config", config, *files]
 
   # Starts every part at once and waits for them all, timing each to its own exit.
-  def run(parts, env: { "RIGOR_MEMO_AUDIT" => "1" })
+  def run(parts, config, env: { "RIGOR_MEMO_AUDIT" => "1" })
     logs = parts.map { Tempfile.new("memo-audit-part") }
     at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     pids = parts.zip(logs).to_h do |files, log|
-      [Process.spawn(env, *audit_command(files), in: File::NULL, out: log.path, err: %i[child out]), files]
+      [Process.spawn(env, *audit_command(files, config), in: File::NULL, out: log.path, err: %i[child out]), files]
     end
     finished = {}
     until finished.size == pids.size
@@ -89,14 +91,19 @@ module MemoAuditSplit
 
   def main(argv, out: $stdout)
     count = Etc.nprocessors
-    dirs = OptionParser.new { |o| o.on("--parts N", Integer) { |n| count = n } }.parse(argv)
+    config = nil
+    dirs = OptionParser.new do |o|
+      o.on("--config PATH") { |path| config = path }
+      o.on("--parts N", Integer) { |n| count = n }
+    end.parse(argv)
     dirs = ["lib"] if dirs.empty?
+    return usage("--config is required") unless config
     return usage("--parts must be at least 1") if count < 1
 
     found = files(dirs)
     return usage("no .rb files under #{dirs.join(', ')}") if found.empty?
 
-    results = run(parts(found, count))
+    results = run(parts(found, count), config)
     report(results, out)
     results.all? { |result| result.status.zero? } ? 0 : 1
   rescue OptionParser::ParseError => e
@@ -105,7 +112,7 @@ module MemoAuditSplit
 
   def usage(message)
     warn "#{$PROGRAM_NAME}: #{message}"
-    warn "usage: #{$PROGRAM_NAME} [--parts N] [DIR...]"
+    warn "usage: #{$PROGRAM_NAME} --config PATH [--parts N] [DIR...]"
     2
   end
 end

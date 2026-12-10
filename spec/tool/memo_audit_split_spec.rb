@@ -42,9 +42,9 @@ RSpec.describe "tool/memo_audit_split.rb" do
       names.each { |name| File.write(File.join(root, name), "x = 1\n") }
       program = "n = ARGV.map { File.basename(_1) }; puts n.join(' '); exit(n.include?('bad.rb') ? 1 : 0)"
       fake = ->(part) { [RbConfig.ruby, "-e", program, *part] }
-      allow(MemoAuditSplit).to receive(:audit_command) { |part| fake.call(part) }
+      allow(MemoAuditSplit).to receive(:audit_command) { |part, _config| fake.call(part) }
       out = StringIO.new
-      status = MemoAuditSplit.main(["--parts", count.to_s, root], out: out)
+      status = MemoAuditSplit.main(["--config", ".rigor.gates.yml", "--parts", count.to_s, root], out: out)
       [status, out.string]
     end
 
@@ -61,6 +61,16 @@ RSpec.describe "tool/memo_audit_split.rb" do
 
       expect(status).to eq(1)
       expect(output).to include("exit 1\nbad.rb\n", "exit 0\ngood.rb\n")
+    end
+
+    it "passes the configuration to every part" do
+      expect(MemoAuditSplit.audit_command(%w[a.rb], ".rigor.gates.yml"))
+        .to eq([RbConfig.ruby, "exe/rigor", "check", "--no-cache", "--workers", "0", "--config", ".rigor.gates.yml",
+                "a.rb"])
+    end
+
+    it "refuses to run without a configuration" do
+      expect { expect(MemoAuditSplit.main([root])).to eq(2) }.to output(/--config is required/).to_stderr
     end
 
     it "refuses to run over no files" do

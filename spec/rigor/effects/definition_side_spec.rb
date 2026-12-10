@@ -6,7 +6,7 @@ require "rigor"
 require "rigor/effects/scanner"
 
 # The effects scanner keys a unit `Class.m` or `Class#m` and scans its body with a singleton bit, which decides
-# `mutate.self` against `mutate.static` for a write to `self` and whether `new` on `self` is an allocation. Both
+# `writes-this` against `writes-global` for a write to `self` and whether `new` on `self` is an allocation. Both
 # are Ruby's answers, and Ruby takes them from different places. A bare `def` lands on the default definee, which a
 # method body does not move, so `def inner` inside `def self.outer` defines `Widget#inner`. `define_method` and
 # `attr_*` are calls on `self`, so inside `class << self` they define `Widget.x`, and inside `def self.setup` they
@@ -374,7 +374,7 @@ RSpec.describe "the side an effect unit is keyed on" do
       expect(runs_on_class?(mod, name.to_sym, side)).to eq(on_class)
 
       expect(scanned_keys(owner, name)).to eq([key])
-      expect(labels(key, "ivar-write")).to eq([on_class ? "mutate.static" : "mutate.self"])
+      expect(labels(key, "ivar-write")).to eq([on_class ? "writes-global" : "writes-this"])
     end
   end
 
@@ -387,7 +387,7 @@ RSpec.describe "the side an effect unit is keyed on" do
       expect([ruby_side(namespace.const_get(owner), name.to_sym),
               ruby_side(namespace.const_get(owner), :"#{name}=")]).to eq([side, side]), key
       expect(scanned_keys(owner, name) + scanned_keys(owner, "#{name}=")).to eq([key, "#{key}="])
-      expect(summaries.fetch("#{key}=").proven.to_a).to eq([side == "." ? "mutate.static" : "mutate.self"])
+      expect(summaries.fetch("#{key}=").proven.to_a).to eq([side == "." ? "writes-global" : "writes-this"])
     end
   end
 
@@ -401,7 +401,7 @@ RSpec.describe "the side an effect unit is keyed on" do
     end
 
     expect(widget.new.plain_instance).to be_a(widget)
-    expect(summaries.fetch("Widget#plain_instance").proven.to_a).to eq(["mutate.self"])
+    expect(summaries.fetch("Widget#plain_instance").proven.to_a).to eq(["writes-this"])
   end
 
   # A method on one object, or on the singleton class's own singleton class, has no key.
@@ -446,6 +446,6 @@ RSpec.describe "the side an effect unit is keyed on" do
     summaries = Rigor::Effects::Scanner.scan(root: root, path: "top.rb", calls: {}.compare_by_identity).summaries
 
     expect(summaries.keys).to eq(["<toplevel>#top_plain"])
-    expect(summaries.fetch("<toplevel>#top_plain").proven.to_a).to eq(["mutate.self"])
+    expect(summaries.fetch("<toplevel>#top_plain").proven.to_a).to eq(["writes-this"])
   end
 end

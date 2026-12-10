@@ -31,12 +31,12 @@ RSpec.describe "an effect summary over a union-typed receiver" do
   it "reads a cross-method instance variable as its own class" do
     entry = table["OptionalReceiver::IvarReader#read_it"]
 
-    expect(entry.proven.to_a).to eq(["io.fs.read"])
+    expect(entry.proven.to_a).to eq(["io.files.read"])
     expect(entry).to be_exhaustive
   end
 
   it "reads a safe-navigated optional local as its own class" do
-    expect(table["OptionalReceiver::SafeNavigator#read_it"].proven.to_a).to eq(["io.fs.read"])
+    expect(table["OptionalReceiver::SafeNavigator#read_it"].proven.to_a).to eq(["io.files.read"])
   end
 
   # A union carrying an arm the typer could not name is the same knowledge as a bare `Dynamic`
@@ -49,7 +49,7 @@ RSpec.describe "an effect summary over a union-typed receiver" do
     expect(entry.causes.map(&:first)).to include("dynamic-receiver")
   end
 
-  # The residue, asserted so it changes deliberately: both arms perform `io.fs.read` and the record
+  # The residue, asserted so it changes deliberately: both arms perform `io.files.read` and the record
   # has room for one receiver class, so the site is a miss.
   it "projects nothing when the arms name different classes" do
     expect(table["OptionalReceiver::DisagreeingArms#read_it"].proven).to be_empty

@@ -50,8 +50,9 @@ module Rigor
           multi_segment?(token) || known_sibling?(token, registry, siblings)
       end
 
+      # A retirement with no replacement (`mutate.local`, ADR-103 WD21) is still a retirement.
       def retired?(token, registry)
-        !Array(registry.retired(token)).empty?
+        !registry.retired(token).nil?
       end
 
       def near_miss?(token, registry)

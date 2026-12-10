@@ -33,7 +33,7 @@ module Liskov
     end
   end
 
-  # Widens what it DECLARES: the RBS puts `%a{rigor:v1:effect io.net.http}` on this override. The
+  # Widens what it DECLARES: the RBS puts `%a{rigor:v1:effect io.network.http}` on this override. The
   # violation is in the declaration, and the body is deliberately pure so that nothing proven could
   # have produced the finding.
   class DeclaredRepo < Repo

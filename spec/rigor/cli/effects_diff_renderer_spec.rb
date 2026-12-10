@@ -43,14 +43,14 @@ RSpec.describe Rigor::CLI::EffectsDiffRenderer do
   end
 
   let(:added) do
-    diff_of({ "A#m" => entry("A#m") }, { "A#m" => entry("A#m", effects: ["io.fs.read"]) })
+    diff_of({ "A#m" => entry("A#m") }, { "A#m" => entry("A#m", effects: ["io.files.read"]) })
   end
 
   it "prints the def's line beside the file" do
     lines = counting_lines({ ["A#m", "/p/a.rb"] => 12 })
 
     expect(render(added, sources: { "A#m" => ["/p/a.rb"] }, lines: lines))
-      .to include("  A#m  + io.fs.read  (/p/a.rb:12)\n")
+      .to include("  A#m  + io.files.read  (/p/a.rb:12)\n")
   end
 
   # The whole point of resolving lazily: the common CI case is a report with nothing in it, and it must
@@ -76,7 +76,7 @@ RSpec.describe Rigor::CLI::EffectsDiffRenderer do
     lines = counting_lines
 
     expect(render(added, sources: { "A#m" => ["/p/a.rb"] }, lines: lines))
-      .to include("  A#m  + io.fs.read  (/p/a.rb)\n")
+      .to include("  A#m  + io.files.read  (/p/a.rb)\n")
   end
 
   # A reopening spans files, and each of them gets its own line — the row names them all rather than
@@ -85,16 +85,16 @@ RSpec.describe Rigor::CLI::EffectsDiffRenderer do
     lines = counting_lines({ ["A#m", "/p/a.rb"] => 12, ["A#m", "/p/more.rb"] => 3 })
 
     expect(render(added, sources: { "A#m" => ["/p/a.rb", "/p/more.rb"] }, lines: lines))
-      .to include("  A#m  + io.fs.read  (/p/a.rb:12, /p/more.rb:3)\n")
+      .to include("  A#m  + io.files.read  (/p/a.rb:12, /p/more.rb:3)\n")
   end
 
   # The one row that cannot carry a position, and the reason it cannot: `sources` is the CURRENT run's,
   # and a method the run no longer sees was not defined by it. It renders as it always did.
   it "leaves a removed symbol unannotated" do
-    removed = diff_of({ "A#gone" => entry("A#gone", effects: ["io.fs.read"]) }, {})
+    removed = diff_of({ "A#gone" => entry("A#gone", effects: ["io.files.read"]) }, {})
     lines = counting_lines
 
-    expect(render(removed, sources: {}, lines: lines)).to include("methods:\n  A#gone  -symbol [io.fs.read]\n")
+    expect(render(removed, sources: {}, lines: lines)).to include("methods:\n  A#gone  -symbol [io.files.read]\n")
     expect(lines).not_to have_received(:for)
   end
 
@@ -109,7 +109,7 @@ RSpec.describe Rigor::CLI::EffectsDiffRenderer do
     it "omits the line it does not have, and the key when there is no source at all" do
       lines = counting_lines
       payload = JSON.parse(render(added, sources: { "A#m" => ["/p/a.rb"] }, lines: lines, format: "json"))
-      removed = diff_of({ "A#gone" => entry("A#gone", effects: ["io.fs.read"]) }, {})
+      removed = diff_of({ "A#gone" => entry("A#gone", effects: ["io.files.read"]) }, {})
       unsourced = JSON.parse(render(removed, sources: {}, lines: lines, format: "json"))
 
       expect(payload.fetch("events").first.fetch("sources")).to eq([{ "path" => "/p/a.rb" }])

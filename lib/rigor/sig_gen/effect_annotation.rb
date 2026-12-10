@@ -44,7 +44,7 @@ module Rigor
     #    and the `≤` lane is not, which is a method whose callee stated a bound the analyzer never proved
     #    away. `%a{pure}` there would contradict a claim the project already carries.
     #    `withheld-declared`.
-    # 6. **Proven pure** — exhaustive, undischarged, claimed, and nothing outside `{mutate.local}` in
+    # 6. **Proven pure** — exhaustive, undischarged, claimed, and no label in
     #    either lane. `%a{pure}`, the ecosystem's existing purity spelling (design § 6.3), which hands
     #    Steep users better narrowing.
     # 7. **Proven effectful** — the same, with real labels. `%a{rigor:v1:effect …}` only when the caller
@@ -91,10 +91,10 @@ module Rigor
         return [[], :withheld_tolerated] unless entry.proven == entry.undischarged
         return [[], :withheld_unclaimed_callee] if entry.unclaimed?
         # `trivial?` is the report's own "nothing to say about this method" test, and it is the emission
-        # test too: exhaustive, nothing beyond `mutate.local` proven, and NOTHING SURVIVING in the `≤`
+        # test too: exhaustive, no label proven, and NOTHING SURVIVING in the `≤`
         # lane. The last conjunct is what a bare `proven.subsumed_by?` misses — a callee's imported
         # envelope lands in the declared lane with no taint and no proven label, so a method whose whole
-        # body is one `Remote.fetch` reads `[] ≤ [io.net.http]` while proving nothing at all.
+        # body is one `Remote.fetch` reads `[] ≤ [io.network.http]` while proving nothing at all.
         return [["%a{pure}"], :emitted] if entry.trivial?
         return [[], :withheld_declared] if entry.proven.subsumed_by?(Effects::Summary::TRIVIAL_BOUND)
         return [[], nil] unless envelopes

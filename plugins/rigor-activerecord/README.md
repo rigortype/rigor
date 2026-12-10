@@ -188,7 +188,7 @@ every bound in `relation.rbs` must also hold for them. Their `build` /
 target. On the proxy, `reset`, `reload`, `delete_all`, `destroy_all`,
 `update_all` and `touch_all` discard unsaved records from it, and so
 will `insert`, `insert!`, `upsert` and their `_all` forms from Rails
-8.2. Those bounds carry `mutate.self`, so `user.posts.build` reads as a
+8.2. Those bounds carry `writes-this`, so `user.posts.build` reads as a
 change to an object the caller can still reach through `user`. A plain
 Relation's `new` changes nothing, and the same bound over-states it,
 because the type cannot tell the receivers apart.

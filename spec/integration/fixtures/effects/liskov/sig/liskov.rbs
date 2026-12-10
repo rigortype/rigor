@@ -13,7 +13,7 @@ module Liskov
   end
 
   class DeclaredRepo < Repo
-    %a{rigor:v1:effect io.net.http}
+    %a{rigor:v1:effect io.network.http}
     def find: (Integer id) -> String
   end
 

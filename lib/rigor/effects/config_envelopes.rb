@@ -15,7 +15,7 @@ module Rigor
     #     - match: "app/presenters/**/*.rb"   # File.fnmatch, project-relative — the ADR-28 shape
     #       effect: []                        # the empty envelope: `pure`
     #     - namespace: "Policies::*"
-    #       effect: [mutate.local]
+    #       effect: [reads-global]
     # ```
     #
     # This is the surface that pays on day one for a project that writes no RBS: one stanza bounds a whole

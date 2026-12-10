@@ -32,7 +32,7 @@ RSpec.describe "effects on by default over the tracer fixture" do
 
     expect(config.effects_enabled?).to be(true)
     expect(runner.effect_table).not_to be_empty
-    expect(runner.effect_table["Tracer::Reporter#report"].proven.to_a).to eq(%w[io.output.stdout nondet.time])
+    expect(runner.effect_table["Tracer::Reporter#report"].proven.to_a).to eq(%w[io.output.stdout nondeterministic.time])
   end
 
   it "leaves effects off, and the table empty, under effects: false" do

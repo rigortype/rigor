@@ -9,7 +9,7 @@ require "rigor/analysis/runner"
 # `posture_allowed?` refused the class's posture whenever the typer's receiver type was `Dynamic`. The
 # rationale for that refusal — "the class the typer projected to is a guess" — does not hold for a
 # constant the author wrote, and the two disagreeing made the catalogue's reach a function of whether
-# the bundled rbs happens to ship a signature: `Net::HTTP.get` proved `io.net.http` and `Net::IMAP.new`
+# the bundled rbs happens to ship a signature: `Net::HTTP.get` proved `io.network.http` and `Net::IMAP.new`
 # proved nothing, which is why the `Net::FTP` row had never once fired.
 RSpec.describe "a catalogue posture on a syntactically named constant" do
   def fixture
@@ -30,13 +30,13 @@ RSpec.describe "a catalogue posture on a syntactically named constant" do
   end
 
   it "lets the class's posture answer for a constant the source names" do
-    expect(table["NamedConstant::Written#connect"].proven.to_a).to eq(["io.net"])
+    expect(table["NamedConstant::Written#connect"].proven.to_a).to eq(["io.network"])
   end
 
   # And it DISCHARGES, like every other catalogue claim. A `dynamic-receiver` taint is about the class
   # the typer projected being a guess, and on a constant path there is no projection to guess at: the
   # receiver of `Net::IMAP.new` is that constant, exactly. What the posture then asserts — that every
-  # method of this class contributes at most `io.net` — is the hand-audited claim the catalogue is made
+  # method of this class contributes at most `io.network` — is the hand-audited claim the catalogue is made
   # of, and it is the same claim `Socket#connect` rests on when the typer did name the receiver.
   it "leaves the site exhaustive, as any other catalogue claim does" do
     expect(table["NamedConstant::Written#connect"]).to be_exhaustive

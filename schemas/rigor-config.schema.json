@@ -336,7 +336,7 @@
           "items": { "type": "string" }
         },
         "attribution": {
-          "description": "Per-method effect attribution for third-party code Rigor cannot see: `{ \"Net::HTTP.get\": [io.net.http], \"Logger#info\": [telemetry] }`. A key is a method key exactly as the symbol tables spell one — `Owner#instance_method` or `Owner.singleton_method` — and a malformed key is a load-time error (tier 2). A call resolving to that owner and selector contributes the labels to the caller's DECLARED (`\u2264`) lane and leaves a `plugin-attribution` taint: attributed labels never enter the proven lane and never discharge a taint, because they read as \"declared this, and possibly more\" (ADR-103 WD6). An unrecognised label is `effect.unknown-label`, not an error. READ.",
+          "description": "Per-method effect attribution for third-party code Rigor cannot see: `{ \"Net::HTTP.get\": [io.network.http], \"Logger#info\": [telemetry] }`. A key is a method key exactly as the symbol tables spell one — `Owner#instance_method` or `Owner.singleton_method` — and a malformed key is a load-time error (tier 2). A call resolving to that owner and selector contributes the labels to the caller's DECLARED (`\u2264`) lane and leaves a `plugin-attribution` taint: attributed labels never enter the proven lane and never discharge a taint, because they read as \"declared this, and possibly more\" (ADR-103 WD6). An unrecognised label is `effect.unknown-label`, not an error. READ.",
           "type": "object",
           "additionalProperties": {
             "type": "array",

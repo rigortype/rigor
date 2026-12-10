@@ -35,11 +35,11 @@ RSpec.describe Rigor::Effects::SnapshotDiff do
 
   describe "label events" do
     it "reports an added and a removed label per method" do
-      diff = compare(snapshot(methods: { "A#m" => entry("A#m", effects: %w[io nondet.time]) }),
-                     snapshot(methods: { "A#m" => entry("A#m", effects: %w[io io.fs.read]) }))
+      diff = compare(snapshot(methods: { "A#m" => entry("A#m", effects: %w[io nondeterministic.time]) }),
+                     snapshot(methods: { "A#m" => entry("A#m", effects: %w[io io.files.read]) }))
 
       expect(diff.events.map { |event| [event.category, event.label] }).to contain_exactly(
-        [described_class::LABEL_ADDED, "io.fs.read"], [described_class::LABEL_REMOVED, "nondet.time"]
+        [described_class::LABEL_ADDED, "io.files.read"], [described_class::LABEL_REMOVED, "nondeterministic.time"]
       )
     end
 
@@ -56,7 +56,7 @@ RSpec.describe Rigor::Effects::SnapshotDiff do
 
     it "reports the declared lane separately" do
       diff = compare(snapshot(methods: { "A#m" => entry("A#m", declared: ["io"]) }),
-                     snapshot(methods: { "A#m" => entry("A#m", declared: ["nondet"]) }))
+                     snapshot(methods: { "A#m" => entry("A#m", declared: ["nondeterministic"]) }))
 
       expect(categories(diff)).to contain_exactly(described_class::DECLARED_ADDED,
                                                   described_class::DECLARED_REMOVED)
@@ -65,8 +65,8 @@ RSpec.describe Rigor::Effects::SnapshotDiff do
     # Materialisation is ONE event, never a declared removal plus a proven addition: the label did not
     # come or go, it stopped being a claim and became a fact.
     it "reports a declared label that became proven as one materialisation" do
-      diff = compare(snapshot(methods: { "A#m" => entry("A#m", declared: ["io.net.http"]) }),
-                     snapshot(methods: { "A#m" => entry("A#m", effects: ["io.net.http"]) }))
+      diff = compare(snapshot(methods: { "A#m" => entry("A#m", declared: ["io.network.http"]) }),
+                     snapshot(methods: { "A#m" => entry("A#m", effects: ["io.network.http"]) }))
 
       expect(categories(diff)).to eq([described_class::MATERIALISED])
     end
@@ -134,7 +134,7 @@ RSpec.describe Rigor::Effects::SnapshotDiff do
   end
 
   describe "the gate" do
-    let(:before_side) { snapshot(methods: { "A#m" => entry("A#m", effects: %w[io nondet.time]) }) }
+    let(:before_side) { snapshot(methods: { "A#m" => entry("A#m", effects: %w[io nondeterministic.time]) }) }
     let(:after_side) { snapshot(methods: { "A#m" => entry("A#m", effects: ["io"]) }) }
 
     # A removal is news too — a job that stopped enqueueing is a bug, not an improvement.
@@ -153,32 +153,32 @@ RSpec.describe Rigor::Effects::SnapshotDiff do
 
   describe "tolerated at judgment time" do
     let(:before_side) { snapshot(methods: { "A#m" => entry("A#m") }) }
-    let(:after_side) { snapshot(methods: { "A#m" => entry("A#m", effects: ["nondet.time"]) }) }
+    let(:after_side) { snapshot(methods: { "A#m" => entry("A#m", effects: ["nondeterministic.time"]) }) }
 
     it "reports a tolerated change without failing the gate" do
-      diff = compare(before_side, after_side, tolerated: ["nondet"])
+      diff = compare(before_side, after_side, tolerated: ["nondeterministic"])
 
-      expect(diff.tolerated_events.map(&:label)).to eq(["nondet.time"])
+      expect(diff.tolerated_events.map(&:label)).to eq(["nondeterministic.time"])
       expect(diff.events_for("methods")).to be_empty
       expect(diff).not_to be_drift
       expect(diff).not_to be_fresh
     end
 
     it "fails on it under strict_tolerated" do
-      expect(compare(before_side, after_side, tolerated: ["nondet"], strict_tolerated: true)).to be_drift
+      expect(compare(before_side, after_side, tolerated: ["nondeterministic"], strict_tolerated: true)).to be_drift
     end
 
     it "tolerates a symbol only when every label it carries is admitted" do
-      added = snapshot(methods: { "A#new" => entry("A#new", effects: %w[io.fs.read nondet.time]) })
+      added = snapshot(methods: { "A#new" => entry("A#new", effects: %w[io.files.read nondeterministic.time]) })
 
-      expect(compare(snapshot, added, tolerated: ["nondet"])).to be_drift
-      expect(compare(snapshot, added, tolerated: %w[nondet io.fs])).not_to be_drift
+      expect(compare(snapshot, added, tolerated: ["nondeterministic"])).to be_drift
+      expect(compare(snapshot, added, tolerated: %w[nondeterministic io.files])).not_to be_drift
     end
 
     it "never tolerates an exhaustiveness transition, which carries no label to discharge" do
-      diff = compare(snapshot(methods: { "A#m" => entry("A#m", effects: ["nondet.time"]) }),
-                     snapshot(methods: { "A#m" => entry("A#m", effects: ["nondet.time"], exhaustive: false) }),
-                     tolerated: ["nondet"])
+      diff = compare(snapshot(methods: { "A#m" => entry("A#m", effects: ["nondeterministic.time"]) }),
+                     snapshot(methods: { "A#m" => entry("A#m", effects: ["nondeterministic.time"], exhaustive: false) }),
+                     tolerated: ["nondeterministic"])
 
       expect(diff).to be_drift
     end
@@ -212,9 +212,9 @@ RSpec.describe Rigor::Effects::SnapshotDiff do
     # A removal has no current-side origin to consult — the thing that produced it is gone — so it is
     # judged by label, exactly as before.
     it "judges a removal by label even with an index present" do
-      diff = compare(snapshot(methods: { "A#m" => entry("A#m", effects: ["nondet.time"]) }),
+      diff = compare(snapshot(methods: { "A#m" => entry("A#m", effects: ["nondeterministic.time"]) }),
                      snapshot(methods: { "A#m" => entry("A#m") }),
-                     tolerated: ["nondet"], undischarged: { "methods" => { "A#m" => [] } })
+                     tolerated: ["nondeterministic"], undischarged: { "methods" => { "A#m" => [] } })
 
       expect(diff.tolerated_events.map(&:category)).to eq([described_class::LABEL_REMOVED])
     end

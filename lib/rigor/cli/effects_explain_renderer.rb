@@ -12,9 +12,9 @@ module Rigor
     # (ADR-103 WD7).
     #
     #   reach:
-    #     OrdersController#create → OrderService#place → PaymentGateway#charge → Net::HTTP.get [io.net.http]
+    #     OrdersController#create → OrderService#place → PaymentGateway#charge → Net::HTTP.get [io.network.http]
     #   methods:
-    #     PaymentGateway#charge [io.net.http] ← catalogue:Net::HTTP.get
+    #     PaymentGateway#charge [io.network.http] ← catalogue:Net::HTTP.get
     #
     # A `methods:` change has no path to walk — the label came from this method's own body — so what
     # explains it is the origin: the catalogue row or language construct, and which of the two it was.

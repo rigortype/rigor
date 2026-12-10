@@ -7,19 +7,19 @@ RSpec.describe Rigor::Effects::Registry do
   # A small hand-built vocabulary, so the unit behaviour is asserted independently of the shipped
   # data file (whose contents are pinned in `registry_data_spec.rb`).
   let(:registry) do
-    described_class.new(vocabulary_version: 1, labels: %w[io io.net.http email.send mutate.local], retired: {})
+    described_class.new(vocabulary_version: 1, labels: %w[io io.network.http email.send mutate.local], retired: {})
   end
 
   describe "#known?" do
     it "recognises a declared label" do
-      expect(registry.known?("io.net.http")).to be(true)
+      expect(registry.known?("io.network.http")).to be(true)
       expect(registry.known?("email.send")).to be(true)
     end
 
     it "recognises an ancestor of a declared label, spelled out or not" do
-      # A bound may name an interior node: `io.net` is recognised because `io.net.http` exists,
+      # A bound may name an interior node: `io.network` is recognised because `io.network.http` exists,
       # and `email` because `email.send` does.
-      expect(registry.known?("io.net")).to be(true)
+      expect(registry.known?("io.network")).to be(true)
       expect(registry.known?("email")).to be(true)
       expect(registry.known?("mutate")).to be(true)
     end
@@ -27,7 +27,7 @@ RSpec.describe Rigor::Effects::Registry do
     it "does not recognise a descendant of a declared label" do
       # Subsumption lets a declared bound admit an unregistered descendant; the vocabulary itself
       # is still a closed list.
-      expect(registry.known?("io.net.http.get")).to be(false)
+      expect(registry.known?("io.network.http.get")).to be(false)
     end
 
     it "does not recognise a string-prefix neighbour" do
@@ -42,7 +42,7 @@ RSpec.describe Rigor::Effects::Registry do
 
   describe "#labels and #roots" do
     it "lists the declared rows sorted, without the implied ancestors" do
-      expect(registry.labels).to eq(%w[email.send io io.net.http mutate.local])
+      expect(registry.labels).to eq(%w[email.send io io.network.http mutate.local])
     end
 
     it "lists the roots, including one that is only implied" do
@@ -57,7 +57,7 @@ RSpec.describe Rigor::Effects::Registry do
 
   describe "#suggest" do
     it "proposes the nearest known label for a near miss" do
-      expect(registry.suggest("io.net.htp")).to eq("io.net.http")
+      expect(registry.suggest("io.network.htp")).to eq("io.network.http")
       expect(registry.suggest("emial.send")).to eq("email.send")
     end
 
@@ -67,7 +67,7 @@ RSpec.describe Rigor::Effects::Registry do
 
     it "declines for a label the vocabulary already knows" do
       expect(registry.suggest("io")).to be_nil
-      expect(registry.suggest("io.net")).to be_nil
+      expect(registry.suggest("io.network")).to be_nil
     end
 
     it "declines for a malformed label" do
@@ -99,10 +99,10 @@ RSpec.describe Rigor::Effects::Registry do
 
   describe "#with" do
     it "adds a leaf under an existing root" do
-      extended = registry.with(labels: %w[io.net.http2], owner: "rigor-httpx")
+      extended = registry.with(labels: %w[io.network.http2], owner: "rigor-httpx")
 
-      expect(extended.known?("io.net.http2")).to be(true)
-      expect(extended.labels).to include("io.net.http2")
+      expect(extended.known?("io.network.http2")).to be(true)
+      expect(extended.labels).to include("io.network.http2")
     end
 
     it "lets a non-project extender open the root it owns" do
@@ -129,10 +129,10 @@ RSpec.describe Rigor::Effects::Registry do
     end
 
     it "returns a new registry and leaves the receiver alone" do
-      extended = registry.with(labels: %w[io.net.http2], owner: nil)
+      extended = registry.with(labels: %w[io.network.http2], owner: nil)
 
       expect(extended).not_to be(registry)
-      expect(registry.known?("io.net.http2")).to be(false)
+      expect(registry.known?("io.network.http2")).to be(false)
     end
 
     it "carries the vocabulary version and the retired table across" do

@@ -59,7 +59,7 @@
 # are checked against activerecord 8.1.3.1.
 #
 # Where one of them adds records to the association's in-memory
-# target or discards them from it, the bound carries `mutate.self`:
+# target or discards them from it, the bound carries `writes-this`:
 #
 # - `build` / `new`, `create` / `create!` and the `find_or_*`,
 #   `create_or_find_by` and `first_or_*` builders reach
@@ -80,7 +80,7 @@
 # So `user.posts.build` changes an object the caller can still reach
 # through `user`: `user.posts.size` counts the new record, and
 # `user.save` saves it. On a plain Relation, `new` and `build` change
-# nothing, so `mutate.self` over-states them there. The type cannot
+# nothing, so `writes-this` over-states them there. The type cannot
 # tell the receivers apart, and an upper bound may be too wide but
 # never too narrow.
 #
@@ -88,7 +88,7 @@
 # target with what the database holds, which is the `io.db.read` they
 # already carry.
 #
-# `mutate.self` is written from the callee's side, as any envelope
+# `writes-this` is written from the callee's side, as any envelope
 # is: the receiver changes itself. A caller imports the label
 # unchanged, so in the caller's row it names the proxy it called,
 # not the caller's own `self`.
@@ -417,9 +417,9 @@ module ActiveRecord
     def entries: () -> Array[Elem]
     %a{rigor:v1:effect io.db.read}
     def load: (?untyped) -> self
-    %a{rigor:v1:effect io.db.read, mutate.self}
+    %a{rigor:v1:effect io.db.read, writes-this}
     def reload: () -> self
-    %a{rigor:v1:effect mutate.self}
+    %a{rigor:v1:effect writes-this}
     def reset: () -> self
     %a{pure}
     def loaded?: () -> bool
@@ -449,19 +449,19 @@ module ActiveRecord
     def arel: (?untyped aliases) -> untyped
 
     # --- whole-relation persistence ---
-    %a{rigor:v1:effect io.db.read, io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.read, io.db.write, writes-this}
     def update_all: (untyped) -> Integer
     # The optional argument is the association proxy's `dependent`
     # (see the header). A plain Relation's and an AssociationRelation's
     # `delete_all` take none.
-    %a{rigor:v1:effect io.db.read, io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.read, io.db.write, writes-this}
     def delete_all: (?untyped dependent) -> Integer
     # On a plain `has_many`, the proxy's `destroy_all` returns `nil`
     # when a `before_remove` callback throws `:abort`. A `:through` one,
     # which includes `has_and_belongs_to_many`, still returns the
     # records. `Array[Elem]?` would report `call.possible-nil-receiver`
     # on every `destroyed.each` for a case only such a callback reaches.
-    %a{rigor:v1:effect io.db.read, io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.read, io.db.write, writes-this}
     def destroy_all: () -> Array[Elem]
     %a{rigor:v1:effect io.db.read, io.db.write}
     def update: (*untyped) -> untyped
@@ -471,48 +471,48 @@ module ActiveRecord
     def delete_by: (*untyped) -> Integer
     %a{rigor:v1:effect io.db.read, io.db.write}
     def destroy_by: (*untyped) -> Array[Elem]
-    %a{rigor:v1:effect io.db.read, io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.read, io.db.write, writes-this}
     def touch_all: (*untyped) -> Integer
-    %a{rigor:v1:effect io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.write, writes-this}
     def insert: (untyped, **untyped) -> untyped
-    %a{rigor:v1:effect io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.write, writes-this}
     def insert_all: (untyped, **untyped) -> untyped
-    %a{rigor:v1:effect io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.write, writes-this}
     def insert!: (untyped, **untyped) -> untyped
-    %a{rigor:v1:effect io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.write, writes-this}
     def insert_all!: (untyped, **untyped) -> untyped
-    %a{rigor:v1:effect io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.write, writes-this}
     def upsert: (untyped, **untyped) -> untyped
-    %a{rigor:v1:effect io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.write, writes-this}
     def upsert_all: (untyped, **untyped) -> untyped
 
     # --- instantiating builders (return an element) ---
     # Given an Array of attribute hashes, `new`, `build`, `create` and
     # `create!` return an Array of records. No overload says so, for
     # the reason `find` gives: an untyped argument would select it too.
-    %a{rigor:v1:effect mutate.self}
+    %a{rigor:v1:effect writes-this}
     def new: (*untyped) ?{ (Elem) -> void } -> Elem
-    %a{rigor:v1:effect mutate.self}
+    %a{rigor:v1:effect writes-this}
     def build: (*untyped) ?{ (Elem) -> void } -> Elem
-    %a{rigor:v1:effect io.db.read, io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.read, io.db.write, writes-this}
     def create: (*untyped) ?{ (Elem) -> void } -> Elem
-    %a{rigor:v1:effect io.db.read, io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.read, io.db.write, writes-this}
     def create!: (*untyped) ?{ (Elem) -> void } -> Elem
-    %a{rigor:v1:effect io.db.read, io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.read, io.db.write, writes-this}
     def find_or_create_by: (untyped) ?{ (Elem) -> void } -> Elem
-    %a{rigor:v1:effect io.db.read, io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.read, io.db.write, writes-this}
     def find_or_create_by!: (untyped) ?{ (Elem) -> void } -> Elem
-    %a{rigor:v1:effect io.db.read, mutate.self}
+    %a{rigor:v1:effect io.db.read, writes-this}
     def find_or_initialize_by: (untyped) ?{ (Elem) -> void } -> Elem
-    %a{rigor:v1:effect io.db.read, io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.read, io.db.write, writes-this}
     def create_or_find_by: (untyped) ?{ (Elem) -> void } -> Elem
-    %a{rigor:v1:effect io.db.read, io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.read, io.db.write, writes-this}
     def create_or_find_by!: (untyped) ?{ (Elem) -> void } -> Elem
-    %a{rigor:v1:effect io.db.read, io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.read, io.db.write, writes-this}
     def first_or_create: (?untyped) ?{ (Elem) -> void } -> Elem
-    %a{rigor:v1:effect io.db.read, io.db.write, mutate.self}
+    %a{rigor:v1:effect io.db.read, io.db.write, writes-this}
     def first_or_create!: (?untyped) ?{ (Elem) -> void } -> Elem
-    %a{rigor:v1:effect io.db.read, mutate.self}
+    %a{rigor:v1:effect io.db.read, writes-this}
     def first_or_initialize: (?untyped) ?{ (Elem) -> void } -> Elem
   end
 end

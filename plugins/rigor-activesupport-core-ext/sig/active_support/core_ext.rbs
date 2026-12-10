@@ -394,7 +394,7 @@ class String
   # all three default missing date/time components from `Time.now` /
   # the current date when the string under-specifies them (verified
   # against `activesupport/lib/active_support/core_ext/string/conversions.rb`)
-  # — `nondet.time`, not a pure function of the string alone.
+  # — `nondeterministic.time`, not a pure function of the string alone.
   def to_time: (?Symbol form) -> Time?
   def to_date: () -> Date?
   def to_datetime: () -> DateTime
@@ -699,7 +699,7 @@ module ActiveSupport
     # expresses that without guessing, and a guess here is a false positive on correct code.
     #
     # NONE are `%a{pure}`: all six read the clock (and the zone) through the default argument, which is
-    # what stops `created_at > 7.days.ago` folding to a constant. They are already attributed `nondet.time`
+    # what stops `created_at > 7.days.ago` folding to a constant. They are already attributed `nondeterministic.time`
     # in `lib/rigor/plugin/activesupport_core_ext/effects.rb` — annotating them here would duplicate an
     # envelope the manifest already owns, and risk the two disagreeing.
     def ago: () -> TimeWithZone
@@ -805,7 +805,7 @@ end
 # ---------------------------------------------------------------
 
 class Time
-  # NOT %a{pure}: already attributed nondet.time/global.read/global.write
+  # NOT %a{pure}: already attributed nondeterministic.time/global.read/global.write
   # by `lib/rigor/plugin/activesupport_core_ext/effects.rb` (issue #387).
   # Duplicating an RBS envelope here risks the two disagreeing.
   #
@@ -1134,7 +1134,7 @@ class Time
   # an offset `Duration` (`Time.find_zone! -5.hours` is the documented spelling).
   #
   # NOT %a{pure}: `in_time_zone(zone = ::Time.zone)` reads `Time.zone` through its own default
-  # argument. The label is `global.read` alone and it is recorded in the plugin manifest
+  # argument. The label is `reads-global` alone and it is recorded in the plugin manifest
   # (`lib/rigor/plugin/activesupport_core_ext/effects.rb`), next to the identical `DateTime` row.
   def in_time_zone: (?untyped zone) -> untyped
 
@@ -1151,7 +1151,7 @@ end
 
 class Date
   # These three are the WHOLE date-constructing singleton surface `core_ext/date/calculations.rb`'s
-  # `class << self` adds. NOT %a{pure}: all three are already attributed nondet.time/global.read by
+  # `class << self` adds. NOT %a{pure}: all three are already attributed nondeterministic.time/global.read by
   # `effects.rb` (#387).
   #
   # Five more used to be declared here — `self.end_of_week`, `self.beginning_of_month`,
@@ -1433,7 +1433,7 @@ class Date
   # `Duration` (`Time.find_zone! -5.hours` is the documented spelling).
   #
   # NOT %a{pure}: `in_time_zone(zone = ::Time.zone)` reads `Time.zone` through its own default
-  # argument. The label is `global.read` alone and it is recorded in the plugin manifest
+  # argument. The label is `reads-global` alone and it is recorded in the plugin manifest
   # (`lib/rigor/plugin/activesupport_core_ext/effects.rb`), next to the `Time` and `DateTime` rows.
   def in_time_zone: (?untyped zone) -> untyped
 
@@ -1786,7 +1786,7 @@ class DateTime
   # NOT %a{pure}: `in_time_zone(zone = ::Time.zone)` reads `Time.zone`
   # when no explicit zone is passed (`core_ext/date_and_time/zones.rb`).
   # Not previously covered by #387's `effect_attributions:`; the plugin
-  # manifest gains this row in the same change (`global.read`).
+  # manifest gains this row in the same change (`reads-global`).
   #
   # The parameter widened from `String | Symbol` to `untyped` in #670, for the reason the `Time` and
   # `Date` rows already carry: `Time.find_zone!` also accepts an `ActiveSupport::TimeZone`, a
@@ -2010,7 +2010,7 @@ class DateTime
 
   # `DateTime.current` is `Time.zone.now.to_datetime`. Without this row it inherits `Date.current`'s
   # `() -> Date` — wrong, and the singleton-level instance of this issue's whole thesis.
-  # NOT %a{pure}: already attributed `nondet.time` / `global.read` in `effects.rb` (#387).
+  # NOT %a{pure}: already attributed `nondeterministic.time` / `reads-global` in `effects.rb` (#387).
   def self.current: () -> DateTime
   # `civil_from_format(:local, 2012)` reads `::Time.local(...).utc_offset`, i.e. the process time
   # zone, so it is left unannotated like the `Time` singletons.

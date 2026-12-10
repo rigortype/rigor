@@ -6,7 +6,7 @@ require "rigor/effects/unknown_label_check"
 # ADR-103 WD1 — the walk from declarations and config values to findings.
 RSpec.describe Rigor::Effects::UnknownLabelCheck do
   let(:registry) do
-    Rigor::Effects::Registry.new(vocabulary_version: 1, labels: ["io.db", "io.net"], retired: {})
+    Rigor::Effects::Registry.new(vocabulary_version: 1, labels: ["io.db", "io.network"], retired: {})
   end
 
   describe ".for_config" do
@@ -26,7 +26,7 @@ RSpec.describe Rigor::Effects::UnknownLabelCheck do
 
     it "leaves a list whose members are all recognised alone" do
       findings = described_class.for_config(
-        labels: %w[io.db io.net], key_path: "effects.tolerated",
+        labels: %w[io.db io.network], key_path: "effects.tolerated",
         consequence: "the entry discharges nothing", registry: registry
       )
 

@@ -30,9 +30,9 @@ module Rigor
       # enqueue for them would be worse than the silence.
       module Effects
         # Redis is the transport, and unlike ActiveJob's adapter there is nothing to read: a project that
-        # loads Sidekiq has chosen it. `io.net` rather than `io` because the round trip is a socket in every
-        # deployment worth naming — a unix socket is still `io.net`'s subsystem, not the filesystem's.
-        TRANSPORT = ["io.net"].freeze
+        # loads Sidekiq has chosen it. `io.network` rather than `io` because the round trip is a socket in every
+        # deployment worth naming — a unix socket is still `io.network`'s subsystem, not the filesystem's.
+        TRANSPORT = ["io.network"].freeze
 
         # The meaning half, and the reason this file exists: what a policy names.
         MEANING = ["job.enqueue"].freeze

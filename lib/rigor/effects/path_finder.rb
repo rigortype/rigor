@@ -5,11 +5,11 @@ require_relative "origin"
 
 module Rigor
   module Effects
-    # "Why does this entry point reach `io.net.http`?" — the shortest edge path from a method to the
+    # "Why does this entry point reach `io.network.http`?" — the shortest edge path from a method to the
     # origin that introduced a label (ADR-103 WD7; design note § 9.4, "the review feature that pays for
     # the fixpoint").
     #
-    #   OrdersController#create → OrderService#place → PaymentGateway#charge → Net::HTTP.get [io.net.http]
+    #   OrdersController#create → OrderService#place → PaymentGateway#charge → Net::HTTP.get [io.network.http]
     #
     # A breadth-first walk over the {EffectTable}'s resolved edges, so the answer is a *shortest* path
     # rather than whichever one a depth-first walk stumbled into first — a reviewer wants the tightest
@@ -54,7 +54,7 @@ module Rigor
         entry.proven.to_a.filter_map { |label| shortest(table, symbol: symbol, label: label) }
       end
 
-      # #409 — a `mutate.self` the propagator converted from `mutate.self.memo` (a memo write beside a mutation of
+      # #409 — a `writes-this` the propagator converted from `writes-this.memo` (a memo write beside a mutation of
       # a receiver of unknown owner) has no direct origin under its own spelling; when nothing else explains it,
       # the memo write that was converted does.
       def memo_walk(table, start, label)
@@ -92,7 +92,7 @@ module Rigor
       # Which origin of this method's own summary carries the label. Sorted by rendering, so a method
       # coloured by two rows explains through the same one every time.
       #
-      # #409 — past a constructor hop an `#initialize`'s own ivar assignment is not what carries `mutate.self` to
+      # #409 — past a constructor hop an `#initialize`'s own ivar assignment is not what carries `writes-this` to
       # the caller (the propagator localizes it), so the explanation looks past it for what blocked the
       # localization: a receiver mutation, or the call on another receiver further down.
       def direct_origin(entry, label, constructed: false)
@@ -104,8 +104,8 @@ module Rigor
       def ivar_assignment?(origin) = origin.source == Origin::CONSTRUCT && origin.name == IVAR_ASSIGNMENT
 
       IVAR_ASSIGNMENT = "ivar-write"
-      SELF_MUTATION = "mutate.self"
-      MEMO_MUTATION = "mutate.self.memo"
+      SELF_MUTATION = "writes-this"
+      MEMO_MUTATION = "writes-this.memo"
       INITIALIZE_SUFFIX = "#initialize"
       private_constant :IVAR_ASSIGNMENT, :SELF_MUTATION, :MEMO_MUTATION, :INITIALIZE_SUFFIX
 

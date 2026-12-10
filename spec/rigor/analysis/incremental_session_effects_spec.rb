@@ -92,8 +92,8 @@ RSpec.describe "incremental effect collection" do
     expect(seen).not_to include("other.rb")
     expect(proven(session, "Other#alone")).to eq(["io.output.stderr"])
     # The fixpoint re-ran over the merged whole, so the caller's reach moved with the leaf.
-    expect(proven(session, "Leaf#emit")).to eq(["io.fs.read"])
-    expect(proven(session, "Mid#run")).to eq(["io.fs.read"])
+    expect(proven(session, "Leaf#emit")).to eq(["io.files.read"])
+    expect(proven(session, "Mid#run")).to eq(["io.files.read"])
   end
 
   it "drops a removed file's summaries from the merged table" do

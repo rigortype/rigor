@@ -272,7 +272,7 @@ RSpec.describe Rigor::Configuration::Coercion do
     end
 
     it "sorts and de-duplicates `tolerated` and `labels`, and rejects a malformed label" do
-      expect(described_class.coerce_effects_tolerated(%w[io.net.http io.file io.file])).to eq(%w[io.file io.net.http])
+      expect(described_class.coerce_effects_tolerated(%w[io.network.http io.file io.file])).to eq(%w[io.file io.network.http])
       expect(described_class.coerce_effects_labels(%w[b.x a.x])).to eq(%w[a.x b.x])
       expect(error_message { described_class.coerce_effects_tolerated(["BAD LABEL"]) })
         .to eq('effects.tolerated is not a well-formed effect label: "BAD LABEL"')
@@ -281,8 +281,8 @@ RSpec.describe Rigor::Configuration::Coercion do
     end
 
     it "reads `attribution` as a frozen { method key => sorted labels } map" do
-      coerced = described_class.coerce_effects_attribution({ "Net::HTTP.get" => %w[io.net.http io.net] })
-      expect(coerced).to eq({ "Net::HTTP.get" => %w[io.net io.net.http] })
+      coerced = described_class.coerce_effects_attribution({ "Net::HTTP.get" => %w[io.network.http io.network] })
+      expect(coerced).to eq({ "Net::HTTP.get" => %w[io.network io.network.http] })
       expect(coerced).to be_frozen
       expect(described_class.coerce_effects_attribution(nil)).to eq({}).and be_frozen
     end

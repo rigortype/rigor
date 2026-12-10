@@ -40,14 +40,14 @@ which one your policy belongs in:
 
 | If your policy is… | Write it as | Because |
 | --- | --- | --- |
-| "this method does nothing but compute" | a declared bound | `mutate.*`, `io.fs.*`, `nondet.*`, `global.*` and `exit` are proven from your own code, so a bound on them fires |
+| "this method does nothing but compute" | a declared bound | `mutate.*`, `io.files.*`, `nondet.*`, `global.*` and `exit` are proven from your own code, so a bound on them fires |
 | "this layer must not touch the database / the cache / the mailer / the queue" | a committed snapshot + `rigor effects check` | those labels come from a plugin modelling a framework Rigor did not read, so no bound can fire on them — see [What a bound can and cannot see](#what-a-bound-can-and-cannot-see) |
 
 Adopt them in that order. Each one is useful without the next.
 
 ## The label vocabulary
 
-A label is a dot-path of lowercase segments: `io`, `io.net.http`, `nondet.time`.
+A label is a dot-path of lowercase segments: `io`, `io.network.http`, `nondeterministic.time`.
 A bound that names a label admits everything **under** it and nothing above it —
 `io` covers `io.db.read`, `io.db.read` does not cover `io.db`. Matching is over
 whole segments, so `io` never covers `iota`.
@@ -56,10 +56,10 @@ This is the whole shipped vocabulary:
 
 | Root | Labels | Means |
 | --- | --- | --- |
-| `io` | `io`, `io.db`, `io.db.read`, `io.db.write`, `io.db.transaction`, `io.fs`, `io.fs.read`, `io.fs.write`, `io.net`, `io.net.http`, `io.input`, `io.output`, `io.output.stdout`, `io.output.stderr`, `io.output.buffer`, `io.output.header`, `io.ipc`, `io.process`, `io.signal` | Talks to something outside the process — a file, a socket, a database, a terminal, a subprocess |
-| `mutate` | `mutate`, `mutate.local`, `mutate.self`, `mutate.self.memo`, `mutate.instance`, `mutate.static` | Changes state in place: an object the frame allocated (`local`), the receiver's own state (`self`), a memoizing fill of one of the receiver's ivars (`self.memo`, `@x ||= …`), some other object (`instance`), or class-level state (`static`) |
-| `nondet` | `nondet`, `nondet.random`, `nondet.time` | Reads something that differs between two identical runs |
-| `global` | `global.read`, `global.write` | Process-wide state — `ENV`, `$stdout`, a class variable |
+| `io` | `io`, `io.db`, `io.db.read`, `io.db.write`, `io.db.transaction`, `io.files`, `io.files.read`, `io.files.write`, `io.network`, `io.network.http`, `io.input`, `io.output`, `io.output.stdout`, `io.output.stderr`, `io.output.buffer`, `writes-global.headers`, `io.process.ipc`, `io.process`, `io.process.signal` | Talks to something outside the process — a file, a socket, a database, a terminal, a subprocess |
+| `mutate` | `mutate`, `mutate.local`, `writes-this`, `writes-this.memo`, `writes-args`, `writes-global` | Changes state in place: an object the frame allocated (`local`), the receiver's own state (`self`), a memoizing fill of one of the receiver's ivars (`self.memo`, `@x ||= …`), some other object (`instance`), or class-level state (`static`) |
+| `nondet` | `nondet`, `nondeterministic.random`, `nondeterministic.time` | Reads something that differs between two identical runs |
+| `global` | `reads-global`, `writes-global` | Process-wide state — `ENV`, `$stdout`, a class variable |
 | `exit` | `exit` | Can end the process (`exit`, `abort`) |
 | `ffi` | `ffi` | Calls out through a foreign-function interface |
 | meaning | `telemetry`, `email.send`, `job.enqueue`, `cache.read`, `cache.write` | Application-level meaning rather than transport — what a policy actually names |
@@ -75,11 +75,11 @@ Two things to internalise now, because everything below depends on them:
   to a parent it was handed) still reaches the caller as it is.
 - **A memoizing reader stays pure under an envelope.** `@x ||= expr` (and
   `@x = expr unless @x`, or `return @x if @x` before `@x = expr`) is
-  `mutate.self.memo`, which every envelope, `%a{pure}` included, tolerates, as
+  `writes-this.memo`, which every envelope, `%a{pure}` included, tolerates, as
   long as the method writes that ivar no other way and does not go on to
   change the memoized object itself (`(@x ||= []) << item` still reports). A
   flag such as `@closed ||= true` is state, not a cache, and still reports. What
-  `expr` does still counts: a memoized file read is still `io.fs.read`.
+  `expr` does still counts: a memoized file read is still `io.files.read`.
 - **Plugins add roots.** `rails.i18n.translate`, `rails.session.write`,
   `rails.flash.write` and the rest of `rails.*` come from the Rails plugins, not
   from the shipped file. Your own project can open any root it likes with
@@ -170,7 +170,7 @@ is what enforces it.
 ### Reading a row
 
 ```
-IssuesController#create: [global.read, io, mutate.instance, mutate.local, mutate.self, mutate.static] ≤ [email.send, job.enqueue, mutate, rails.flash.write, rails.i18n.translate, rails.response.write] …? (21 reasons, --why)
+IssuesController#create: [reads-global, io, writes-args, mutate.local, writes-this, writes-global] ≤ [email.send, job.enqueue, mutate, rails.flash.write, rails.i18n.translate, rails.response.write] …? (21 reasons, --why)
 ```
 
 Four fields, and they answer four different questions:
@@ -202,7 +202,7 @@ Four fields, and they answer four different questions:
    IssuesController#create: … …?
        dynamic-receiver (inferred_return_untyped)
        template-not-analysed (ActionController::Base#render)
-       plugin:ActionController::Base#redirect_to → [mutate.self, rails.response.write]
+       plugin:ActionController::Base#redirect_to → [writes-this, rails.response.write]
    ```
 
    They are collapsed by default because on Redmine they are 30,000 of the
@@ -241,8 +241,8 @@ do not share your tolerated list. See
 **By label.** The question this chapter opens with, in one command:
 
 ```sh
-$ rigor effects --label io.net
-Redmine::IMAP.check: [exit, global.read, io, io.fs.read, io.fs.write, io.net, …] ≤ [email.send, job.enqueue, …] …? (121 reasons, --why)
+$ rigor effects --label io.network
+Redmine::IMAP.check: [exit, reads-global, io, io.files.read, io.files.write, io.network, …] ≤ [email.send, job.enqueue, …] …? (121 reasons, --why)
 Redmine::POP3.check: …
 WebhookEndpointValidator#validate_each: …
 ──
@@ -250,7 +250,7 @@ WebhookEndpointValidator#validate_each: …
 ```
 
 `--label` matches a label and everything under it — `--label io` selects the
-`io.net` rows above and the `io.fs.read` ones too — and it looks in **both**
+`io.network` rows above and the `io.files.read` ones too — and it looks in **both**
 lanes, because "what talks to the network" is a question about your code rather
 than about which lane happens to know it. The row's own rendering keeps the two
 apart.
@@ -262,7 +262,7 @@ $ rigor effects app/controllers/issues_controller.rb
 rigor: showing 20 of 4683 units, selected by app/controllers/issues_controller.rb;
        a path narrows the printing and not the analysis, so every label is the one
        the whole-project run reports
-IssuesController#create: [global.read, io, mutate.instance, mutate.local, mutate.self, mutate.static] ≤ [email.send, job.enqueue, …] …?
+IssuesController#create: [reads-global, io, writes-args, mutate.local, writes-this, writes-global] ≤ [email.send, job.enqueue, …] …?
 ```
 
 It is a **view**, not a scope. Rigor still analyses your configured `paths:`, so
@@ -290,12 +290,12 @@ is the single idea in the feature most likely to trip you up. From one
 methods:
   "IssuesController#create":
     effects: []
-    declared: ["mutate", "mutate.self", "rails.flash.write", "rails.response.write"]
+    declared: ["mutate", "writes-this", "rails.flash.write", "rails.response.write"]
     exhaustive: false
 
 reach:
   "IssuesController#create":
-    effects: ["global.read", "mutate.local", "mutate.self", "mutate.static"]
+    effects: ["reads-global", "mutate.local", "writes-this", "writes-global"]
     declared: ["mutate", "rails.flash.write", "rails.i18n.translate", "rails.response.write"]
     exhaustive: false
 ```
@@ -341,7 +341,7 @@ vocabulary: 1
 config_digest: "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
 methods:
   "Change#init_path":
-    effects: ["mutate.self"]
+    effects: ["writes-this"]
 ```
 
 Two notes on reading the file:
@@ -422,8 +422,8 @@ CI runs `rigor effects check` and fails, exit 1:
 Effect drift against .rigor-effects.yml:
 
 methods:
-  Change#init_path  + io.fs.write  (app/models/change.rb:41)
-  Change#init_path  + nondet.time  (app/models/change.rb:41)
+  Change#init_path  + io.files.write  (app/models/change.rb:41)
+  Change#init_path  + nondeterministic.time  (app/models/change.rb:41)
   Change#init_path  exhaustive → not  (app/models/change.rb:41)
 
 Run `rigor effects explain` to see what caused this, and `rigor effects update` to accept it.
@@ -447,8 +447,8 @@ rigor effects explain
 
 ```
 methods:
-  Change#init_path [io.fs.write] ← catalogue:File#puts
-  Change#init_path [nondet.time] ← catalogue:Time.now
+  Change#init_path [io.files.write] ← catalogue:File#puts
+  Change#init_path [nondeterministic.time] ← catalogue:Time.now
 ```
 
 `--symbol KEY` explains one unit instead of the changed ones, and prints its
@@ -457,13 +457,13 @@ reach path as well:
 ```
 $ rigor effects explain --symbol "Change#init_path"
 reach:
-  Change#init_path → File#puts [io.fs.write]
-  Change#init_path → receiver-mutation [mutate.self]
-  Change#init_path → Time.now [nondet.time]
+  Change#init_path → File#puts [io.files.write]
+  Change#init_path → receiver-mutation [writes-this]
+  Change#init_path → Time.now [nondeterministic.time]
 methods:
-  Change#init_path [io.fs.write] ← catalogue:File#puts
-  Change#init_path [mutate.self] ← construct:receiver-mutation
-  Change#init_path [nondet.time] ← catalogue:Time.now
+  Change#init_path [io.files.write] ← catalogue:File#puts
+  Change#init_path [writes-this] ← construct:receiver-mutation
+  Change#init_path [nondeterministic.time] ← catalogue:Time.now
 ```
 
 Then `rigor effects update` and commit the regenerated file alongside the code
@@ -547,13 +547,13 @@ A method that exceeds its bound gets one diagnostic per (method, label) pair, at
 its `def`, naming the route:
 
 ```
-app/helpers/application_helper.rb:59:1: warning: Method ApplicationHelper#link_to_principal performs io.fs.read (Dir.glob via IconsHelper#principal_icon → IconsHelper#sprite_icon → IconsHelper#sprite_source → Redmine::Themes::Helper#current_theme → Redmine::Themes.theme → Redmine::Themes.themes → Redmine::Themes.scan_themes), but is declared effect: [] at .rigor.yml effects.envelopes[0], so io.fs.read exceeds the envelope. [effect.envelope-exceeded]
+app/helpers/application_helper.rb:59:1: warning: Method ApplicationHelper#link_to_principal performs io.files.read (Dir.glob via IconsHelper#principal_icon → IconsHelper#sprite_icon → IconsHelper#sprite_source → Redmine::Themes::Helper#current_theme → Redmine::Themes.theme → Redmine::Themes.themes → Redmine::Themes.scan_themes), but is declared effect: [] at .rigor.yml effects.envelopes[0], so io.files.read exceeds the envelope. [effect.envelope-exceeded]
 ```
 
 **Budget for a big first number.** That one stanza, on Redmine, is **343
-warnings across 18 files** — 91 `mutate.self`, 86 `mutate.static`, 83
-`io.fs.read`, 38 `mutate.instance`, 16 `global.read`, 13 `io.output.stderr`,
-13 `exit`, 3 `nondet.time`.
+warnings across 18 files** — 91 `writes-this`, 86 `writes-global`, 83
+`io.files.read`, 38 `writes-args`, 16 `reads-global`, 13 `io.output.stderr`,
+13 `exit`, 3 `nondeterministic.time`.
 
 That is not a failure of the stanza — it is the layer telling you what it really
 does, and a helper reaching a theme scanner eight hops down is a genuine
@@ -563,7 +563,7 @@ finding. But 343 is not a work list. Work down in this order:
    filtered) shows you the same facts without any diagnostics. Write the stanza
    you mean rather than the aspirational one.
 2. **Discharge whole categories with `tolerated:`.** Adding
-   `tolerated: [mutate.self]` takes the 343 to **252** — every warning whose
+   `tolerated: [writes-this]` takes the 343 to **252** — every warning whose
    origin was a receiver mutation, and nothing else.
 3. **Narrow the stanza**, or carve out the deliberate exception with a tighter
    envelope on the one method. `except:` does not exist and is not needed:
@@ -571,7 +571,7 @@ finding. But 343 is not a work list. Work down in this order:
 
 Discharge works **per origin**, not per label. `Logger#info` carries `io` and
 `telemetry` together, so `tolerated: [telemetry]` frees the `io` that came with
-the logging and leaves an `io.fs.read` from a `File.read` two lines down exactly
+the logging and leaves an `io.files.read` from a `File.read` two lines down exactly
 where it was. An added label is discharged only when every origin that
 introduced it is discharged.
 
@@ -592,7 +592,7 @@ envelopes*; two things that surprise people belong here instead:
   `def`, or `# @rbs %a{pure}` on its own line under `reader: rbs-inline`) does
   not have that problem, and is the better lane when the bound is all you want.
 - **A declared label never makes a diagnostic fire.** A method whose report row
-  reads `[] ≤ [global.read, rails.i18n.translate]` passes `%a{pure}` in silence,
+  reads `[] ≤ [reads-global, rails.i18n.translate]` passes `%a{pure}` in silence,
   because the `≤` lane is a claim and a claim must never manufacture a finding.
   Correct, and thoroughly counter-intuitive at the point of use — if you
   annotate a method and nothing happens, check which lane its labels are in.
@@ -610,7 +610,7 @@ sig/slug.rbs:2:1: info: Effect envelope on Slug#load names io.bd.read, which is 
 ```yaml
 effects:
   attribution:
-    "Acme::Http.get": [io.net.http]
+    "Acme::Http.get": [io.network.http]
     "Acme::Metrics.count": [telemetry]
 ```
 
@@ -635,9 +635,9 @@ Take a serializer under a `effect: []` stanza that ends up calling
 
 ```
 app/serializers/rest/v1/instance_serializer.rb:89:1: warning: Method
-  REST::V1::InstanceSerializer#invites_enabled performs mutate.self
+  REST::V1::InstanceSerializer#invites_enabled performs writes-this
   (receiver-mutation via UserRole.everyone → UserRole.create! → UserRole#set_position),
-  but is declared effect: [] at .rigor.yml effects.envelopes[0], so mutate.self
+  but is declared effect: [] at .rigor.yml effects.envelopes[0], so writes-this
   exceeds the envelope. [effect.envelope-exceeded]
 ```
 
@@ -650,7 +650,7 @@ it could, every plugin upgrade would be a build risk.
 
 So on a Rails application:
 
-- **`mutate.*`, `io.fs.*`, `io.net`, `nondet.*`, `global.*`, `exit`** are proven
+- **`mutate.*`, `io.files.*`, `io.network`, `nondet.*`, `global.*`, `exit`** are proven
   from your own code. A bound on these fires.
 - **`io.db.*`, `cache.*`, `telemetry`, `email.send`, `job.enqueue`, every
   `rails.*`**, and anything you write in `effects.attribution:`, are declared. A
@@ -661,7 +661,7 @@ check` diffs both lanes and marks a declared-lane addition with `≤+`:
 
 ```
 reach:
-  IssuesController#index  + io.net
+  IssuesController#index  + io.network
   IssuesController#index  ≤+ io.db.write
 ```
 

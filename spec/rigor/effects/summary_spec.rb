@@ -13,10 +13,10 @@ RSpec.describe Rigor::Effects::Summary do
 
   it "projects the proven lane as the join of every bundle" do
     summary = described_class.new(
-      bundles: { origin("a") => labels("io.fs.read"), origin("b") => labels("nondet.time") }
+      bundles: { origin("a") => labels("io.files.read"), origin("b") => labels("nondeterministic.time") }
     )
 
-    expect(summary.proven.to_a).to eq(%w[io.fs.read nondet.time])
+    expect(summary.proven.to_a).to eq(%w[io.files.read nondeterministic.time])
   end
 
   it "leaves the declared lane empty — the envelope reader that fills it is a later slice" do
@@ -30,7 +30,7 @@ RSpec.describe Rigor::Effects::Summary do
     left = described_class.new(bundles: { origin("a") => labels("io") }, exhaustive: false,
                                causes: [["dynamic-send", nil]])
     middle = described_class.new(bundles: { origin("a") => labels("exit") })
-    right = described_class.new(bundles: { origin("b") => labels("nondet.time") })
+    right = described_class.new(bundles: { origin("b") => labels("nondeterministic.time") })
 
     expect(left.join(middle).join(right)).to eq(left.join(middle.join(right)))
     expect(left.join(right)).to eq(right.join(left))
@@ -63,11 +63,11 @@ RSpec.describe Rigor::Effects::Summary do
     expect(one.hash).to eq(other.hash)
   end
 
-  # The report omits a method whose whole footprint is frame-local mutation: `mutate.local` is tolerated
-  # by every envelope, `%a{pure}` included, so such a method reads as pure to a reviewer.
-  it "treats an exhaustive mutate.local-only summary as trivial" do
-    local = described_class.new(bundles: { origin("receiver-mutation") => labels("mutate.local") })
-    shared = described_class.new(bundles: { origin("receiver-mutation") => labels("mutate.self") })
+  # The report omits a method whose whole footprint is frame-local mutation: that carries no label (ADR-103
+  # WD21), so such a method reads as pure to a reviewer.
+  it "treats an exhaustive summary proving no label as trivial" do
+    local = described_class.new(bundles: {})
+    shared = described_class.new(bundles: { origin("receiver-mutation") => labels("writes-this") })
 
     expect(local).to be_trivial
     expect(shared).not_to be_trivial
@@ -76,7 +76,7 @@ RSpec.describe Rigor::Effects::Summary do
 
   # The fork pool marshals a file's summaries back to the parent with its diagnostics.
   it "round-trips through Marshal" do
-    summary = described_class.new(bundles: { origin("a") => labels("io.fs.read") },
+    summary = described_class.new(bundles: { origin("a") => labels("io.files.read") },
                                   exhaustive: false, causes: [%w[budget cap]])
 
     expect(Marshal.load(Marshal.dump(summary))).to eq(summary)

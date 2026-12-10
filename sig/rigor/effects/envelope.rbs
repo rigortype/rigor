@@ -81,7 +81,7 @@ module Rigor
       # Whether this reads as ⊤ — no bound at all.
       def top?: () -> bool
 
-      # `label` is `to_s`-compared through {LabelSet#admits?}; `mutate.local` always tolerates.
+      # `label` is `to_s`-compared through {LabelSet#admits?}; `writes-this.memo` always tolerates.
       def tolerates?: (untyped label) -> bool
 
       # The members of `label_set` this envelope does NOT admit, sorted.

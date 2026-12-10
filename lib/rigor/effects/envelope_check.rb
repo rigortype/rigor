@@ -21,7 +21,7 @@ module Rigor
     #   method does, and a repository that calls a helper that calls `Net::HTTP` does perform HTTP. So
     #   the comparison is against {EffectTable::Entry#proven} — the fixpoint's closure over project
     #   callees — not against the unit's own direct summary.
-    # - **`mutate.local` is tolerated by every envelope**, `%a{pure}` included ({Envelope#tolerates?}).
+    # - **`writes-this.memo` is tolerated by every envelope**, `%a{pure}` included ({Envelope#tolerates?}).
     #
     # **`effects.tolerated:` discharges, per origin** (#385). The comparison reads
     # {EffectTable::Entry#undischarged} rather than `proven`: the propagator has already dropped every

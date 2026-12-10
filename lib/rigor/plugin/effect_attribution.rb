@@ -210,7 +210,7 @@ module Rigor
       end
 
       # A row may state a bound AND say the bound is not the whole story. `render` is the case that needs
-      # it: what the controller does IS `mutate.self` + `rails.response.write`, and what the TEMPLATE does
+      # it: what the controller does IS `writes-this` + `rails.response.write`, and what the TEMPLATE does
       # is unknown until views become effect units (ADR-103 WD11). Reporting only the first would be a
       # summary that reads exhaustive and is not.
       def validate_taint!(taint)

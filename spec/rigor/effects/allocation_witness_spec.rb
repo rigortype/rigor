@@ -195,7 +195,7 @@ RSpec.describe "the allocation witness behind mutate.local" do
   def expect_allocation(key)
     entry = table[key]
 
-    expect(entry.proven.to_a).to eq(["mutate.local"]), "#{key}: #{entry.proven.to_a}"
+    expect(entry.proven.to_a).to eq([]), "#{key}: #{entry.proven.to_a}"
     expect(entry).to be_trivial
   end
 
@@ -238,7 +238,7 @@ RSpec.describe "the allocation witness behind mutate.local" do
   it "reads `new` as an allocation in a singleton method `singleton_class.class_eval` defines" do
     entry = table["Draft.evaluated"]
 
-    expect(entry.proven.to_a).to eq(["mutate.local"])
+    expect(entry.proven.to_a).to eq([])
     expect(entry.causes.map(&:first)).not_to include("unknown-ownership")
   end
 

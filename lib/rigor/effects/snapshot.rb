@@ -251,8 +251,8 @@ module Rigor
         end
 
         # `methods:` records the DIRECT summary. Two omissions keep the file to what is worth reading:
-        # a summary that is exhaustive and proves nothing beyond `mutate.local` (which every envelope
-        # tolerates), and a synthesised default accessor summary. `--full` keeps both.
+        # a summary that is exhaustive and proves no label (frame-owned writes carry
+        # none), and a synthesised default accessor summary. `--full` keeps both.
         def build_methods(table, full:)
           table.each_with_object({}) do |entry, out|
             next if !full && omit?(trivial: entry.direct.trivial?, direct: entry.direct,
@@ -306,7 +306,7 @@ module Rigor
           )
         end
 
-        # A synthesised default summary — an `attr_*` writer's `mutate.self` (`mutate.static` for a
+        # A synthesised default summary — an `attr_*` writer's `writes-this` (`writes-global` for a
         # singleton one), and the `Struct` / `Data`
         # accessors that join it when discovery synthesises them — carries no information a reviewer acts
         # on: it restates the `attr_accessor` line. Recognised by its origins being exactly the synthesised

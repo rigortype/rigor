@@ -6,8 +6,8 @@ RSpec.describe Rigor::Effects::Label do
   describe ".valid?" do
     it "accepts a single segment and a dot-path" do
       expect(described_class.valid?("io")).to be(true)
-      expect(described_class.valid?("io.net.http")).to be(true)
-      expect(described_class.valid?("nondet.time")).to be(true)
+      expect(described_class.valid?("io.network.http")).to be(true)
+      expect(described_class.valid?("nondeterministic.time")).to be(true)
     end
 
     it "accepts digits after the first character of a segment" do
@@ -21,8 +21,21 @@ RSpec.describe Rigor::Effects::Label do
       end
     end
 
+    # ADR-103 WD21 — a hyphen sits inside a segment, so PHPStan 2.4's names spell as it spells them.
+    it "accepts a hyphen between two letters or digits of one segment" do
+      %w[writes-global reads-global.stat-cache writes-global.error.json a-1].each do |candidate|
+        expect(described_class.valid?(candidate)).to be(true), "expected #{candidate.inspect} to be accepted"
+      end
+    end
+
+    it "rejects a leading, trailing or doubled hyphen, and a parameter list" do
+      ["-io", "io-", "io--net", "io.-net", "io-.net", "writes-args($a)", "writes-args(a)"].each do |candidate|
+        expect(described_class.valid?(candidate)).to be(false), "expected #{candidate.inspect} to be rejected"
+      end
+    end
+
     it "rejects separators the grammar does not have" do
-      ["io-net", "io_net", "io/net", "io net", "email:send"].each do |candidate|
+      ["io_net", "io/net", "io net", "email:send"].each do |candidate|
         expect(described_class.valid?(candidate)).to be(false), "expected #{candidate.inspect} to be rejected"
       end
     end
@@ -41,25 +54,25 @@ RSpec.describe Rigor::Effects::Label do
 
   describe ".subsumes?" do
     it "admits a descendant" do
-      expect(described_class.subsumes?("io", "io.net.http")).to be(true)
-      expect(described_class.subsumes?("io.net", "io.net.http")).to be(true)
+      expect(described_class.subsumes?("io", "io.network.http")).to be(true)
+      expect(described_class.subsumes?("io.network", "io.network.http")).to be(true)
     end
 
     it "is reflexive" do
       expect(described_class.subsumes?("io", "io")).to be(true)
-      expect(described_class.subsumes?("io.net.http", "io.net.http")).to be(true)
+      expect(described_class.subsumes?("io.network.http", "io.network.http")).to be(true)
     end
 
     it "matches on segment boundaries, not on characters" do
       # The whole point of the relation: a string-prefix test would say true here.
       expect(described_class.subsumes?("io", "iota")).to be(false)
       expect(described_class.subsumes?("cache", "cachet.read")).to be(false)
-      expect(described_class.subsumes?("mutate.self", "mutate.selfish")).to be(false)
+      expect(described_class.subsumes?("writes-this", "mutate.selfish")).to be(false)
     end
 
     it "does not run upwards" do
-      expect(described_class.subsumes?("io.net.http", "io.net")).to be(false)
-      expect(described_class.subsumes?("io.net", "io")).to be(false)
+      expect(described_class.subsumes?("io.network.http", "io.network")).to be(false)
+      expect(described_class.subsumes?("io.network", "io")).to be(false)
     end
 
     it "answers false for a malformed operand rather than raising" do
@@ -87,8 +100,8 @@ RSpec.describe Rigor::Effects::Label do
 
   describe ".parent" do
     it "drops the innermost segment" do
-      expect(described_class.parent("io.net.http")).to eq("io.net")
-      expect(described_class.parent("io.net")).to eq("io")
+      expect(described_class.parent("io.network.http")).to eq("io.network")
+      expect(described_class.parent("io.network")).to eq("io")
     end
 
     it "is nil for a root and for a malformed label" do
@@ -99,12 +112,12 @@ RSpec.describe Rigor::Effects::Label do
 
   describe ".ancestors" do
     it "lists the proper ancestors outermost first" do
-      expect(described_class.ancestors("io.net.http")).to eq(%w[io io.net])
-      expect(described_class.ancestors("io.net")).to eq(%w[io])
+      expect(described_class.ancestors("io.network.http")).to eq(%w[io io.network])
+      expect(described_class.ancestors("io.network")).to eq(%w[io])
     end
 
     it "excludes the label itself" do
-      expect(described_class.ancestors("io.net.http")).not_to include("io.net.http")
+      expect(described_class.ancestors("io.network.http")).not_to include("io.network.http")
     end
 
     it "is empty for a root and for a malformed label" do

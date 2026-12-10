@@ -948,7 +948,7 @@ module Rigor
       #
       # {#effect_attributions} is the one that needs it: a Rails app's ActiveJob transport is whatever
       # `config.active_job.queue_adapter` names, so rigor-activejob answers `io.db.write` for Solid Queue
-      # and `io.net` for Sidekiq by reading the project's own configuration. That read is a plugin-side I/O
+      # and `io.network` for Sidekiq by reading the project's own configuration. That read is a plugin-side I/O
       # boundary read and must not happen on a run with effects off — {Registry#effect_contributions} is
       # lazy for exactly that reason, and nothing asks unless the project has an `effects:` block.
       def effect_attributions

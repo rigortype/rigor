@@ -36,7 +36,7 @@ module Rigor
     #   skip it, so this is the minimal extension WD14 calls for, made here rather than in `ScopeIndexer`
     #   because nothing outside effects needs it yet.
     # - `attr_reader` / `attr_writer` / `attr_accessor` — synthesised: a reader is ∅, a writer is
-    #   `mutate.self` (`mutate.static` where `self` is the singleton class, since it writes the class
+    #   `writes-this` (`writes-global` where `self` is the singleton class, since it writes the class
     #   object's ivar).
     #   Without them a caller's edge into an accessor would read as unresolved.
     # - a nested `def` — its own unit under the same class, never contained in the enclosing method.

@@ -190,7 +190,7 @@ objects the method itself allocated and never let out, so a
 `%a{pure}` method may still build and fill a local array.
 
 The payload is a comma-separated list of bare labels
-(`%a{rigor:v1:effect io.db, nondet.time}`), from the vocabulary
+(`%a{rigor:v1:effect io.db, nondeterministic.time}`), from the vocabulary
 in
 [effect-labels.md](../type-specification/effect-labels.md).
 Write the annotation on a `class` or `module` declaration
@@ -206,9 +206,9 @@ the Ruby `def`, naming the route it took:
 
 ```text
 lib/user_repository.rb:12: warning: Method UserRepository#find
-performs io.net.http (Net::HTTP.get via PaymentGateway#charge),
+performs io.network.http (Net::HTTP.get via PaymentGateway#charge),
 but is declared %a{rigor:v1:effect io.db} at sig/repo.rbs:3,
-so io.net.http exceeds the envelope.
+so io.network.http exceeds the envelope.
 ```
 
 Two things it will not do. It never reports an effect it only

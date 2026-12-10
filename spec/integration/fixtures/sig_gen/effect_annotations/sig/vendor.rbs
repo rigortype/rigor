@@ -5,7 +5,7 @@
 # Top level rather than under `Annotated` because a call-site envelope import is keyed by the receiver
 # path AS WRITTEN, and the fixture's calls write the bare constant.
 class Remote
-  %a{rigor:v1:effect io.net.http}
+  %a{rigor:v1:effect io.network.http}
   def self.fetch: (String) -> String
 end
 

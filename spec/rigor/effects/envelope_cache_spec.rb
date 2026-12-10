@@ -32,7 +32,7 @@ RSpec.describe "effect envelope diagnostics across a cache hit" do
 
   attr_reader :dir
 
-  # The single unit under judgment: one method that provably performs `io.fs.read`.
+  # The single unit under judgment: one method that provably performs `io.files.read`.
   def write_project
     FileUtils.mkdir_p(File.join(dir, "app"))
     File.write(File.join(dir, "app", "reader.rb"), <<~RUBY)
@@ -118,7 +118,7 @@ RSpec.describe "effect envelope diagnostics across a cache hit" do
       check
       before = File.mtime(File.join(dir, "app", "reader.rb"))
 
-      write_config(envelope_config.sub("effect: []", 'effect: ["io.fs.read"]'))
+      write_config(envelope_config.sub("effect: []", 'effect: ["io.files.read"]'))
       widened, = check
       expect(widened).to be_empty
 
@@ -136,7 +136,7 @@ RSpec.describe "effect envelope diagnostics across a cache hit" do
       warm, = check
       expect(warm).to include(a_string_matching(/exceeds the envelope/))
 
-      write_config(envelope_config.sub("effects:\n", "effects:\n  tolerated: [\"io.fs.read\"]\n"))
+      write_config(envelope_config.sub("effects:\n", "effects:\n  tolerated: [\"io.files.read\"]\n"))
       discharged, = check
       expect(discharged).to be_empty
     end
@@ -158,7 +158,7 @@ RSpec.describe "effect envelope diagnostics across a cache hit" do
       warm, = check
       expect(warm).to include(a_string_matching(/exceeds the envelope/))
 
-      write_signature(pure_signature.sub("%a{pure}", "%a{rigor:v1:effect io.fs.read}"))
+      write_signature(pure_signature.sub("%a{pure}", "%a{rigor:v1:effect io.files.read}"))
       widened, = check
       expect(widened).to be_empty
 

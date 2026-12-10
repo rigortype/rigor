@@ -93,7 +93,7 @@ But the adapter is declared once, and this plugin reads
 | `queue_adapter` | Transport | Why |
 | --- | --- | --- |
 | `:solid_queue`, `:delayed_job`, `:good_job`, `:que`, `:queue_classic` | `io.db.write` | an `INSERT` into the queue table — a "no database on this path" envelope is right to object |
-| `:sidekiq`, `:resque`, `:sneakers`, `:shoryuken`, `:backburner` | `io.net` | a Redis / broker round trip |
+| `:sidekiq`, `:resque`, `:sneakers`, `:shoryuken`, `:backburner` | `io.network` | a Redis / broker round trip |
 | `:async`, `:inline`, `:test`, `:sucker_punch` | — | in-process; the enqueue crosses no transport |
 | unread, unknown, or different per environment | `io` | the honest upper bound |
 

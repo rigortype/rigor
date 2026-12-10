@@ -9,7 +9,7 @@ module Rigor
   module Effects
     # The memoizing writes in one instance-method body (ADR-103 WD20, owner ruling 2026-12-05): a write to the
     # receiver's own instance variable that only ever fills it once. {UnitScan} labels such a write
-    # `mutate.self.memo` instead of `mutate.self`, and every envelope tolerates that label.
+    # `writes-this.memo` instead of `writes-this`, and every envelope tolerates that label.
     #
     # Three spellings count:
     #
@@ -21,7 +21,7 @@ module Rigor
     #
     # Narrow on purpose: an ivar counts only when **every** write to it in the body is one of these. A second,
     # unguarded write (`@x = nil` in a reset path, `@x += 1`, a multiple assignment) means the method does
-    # change the object's state, and all its writes to that ivar stay `mutate.self`. Writes inside a nested
+    # change the object's state, and all its writes to that ivar stay `writes-this`. Writes inside a nested
     # `def` belong to that method and are not looked at. The value expression is not judged here: whatever
     # it does (a file read, a mutated argument) the scan labels as usual.
     module MemoShape
@@ -31,7 +31,7 @@ module Rigor
       ].freeze
       private_constant :WRITE_NODES
 
-      LABEL = LabelSet.new(["mutate.self.memo"])
+      LABEL = LabelSet.new(["writes-this.memo"])
 
       # {.writes} for one body, walked on the first ask only, so a body that writes no ivar pays nothing.
       class Lazy
@@ -85,7 +85,7 @@ module Rigor
 
       # Whether the value of a memo write is only read: a statement, the method's return value (a final
       # statement, `return @x ||= …`, an endless `def f = (@x ||= …)`), or the receiver of a call in {READS}.
-      # Everything else counts as a possible mutation and keeps the write `mutate.self`: the receiver of any other
+      # Everything else counts as a possible mutation and keeps the write `writes-this`: the receiver of any other
       # call (`(@d ||= []) << x`, `(@g ||= {})[k] = v`), a local's value (`list = (@e ||= [])`), an argument.
       # Parentheses and the one-statement list inside them are looked through.
       def memo_use?(node, ancestors)

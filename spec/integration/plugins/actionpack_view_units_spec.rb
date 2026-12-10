@@ -416,7 +416,7 @@ RSpec.describe "plugins/rigor-actionpack — ERB template units (#393)" do
 
   describe "a `views:` envelope written against `effects.envelopes`" do
     it "holds a view unit to its bound and positions the finding in the template" do
-      envelopes = [{ "match" => "app/views/**/*", "effect" => ["mutate.local"] }]
+      envelopes = [{ "match" => "app/views/**/*", "effect" => ["reads-global"] }]
       in_project(envelopes: envelopes) do |_runner, result|
         finding = result.diagnostics.find { |d| d.rule == "effect.envelope-exceeded" && d.path.end_with?(".erb") }
 

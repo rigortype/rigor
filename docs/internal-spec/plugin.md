@@ -1042,7 +1042,7 @@ names. Where a plugin types a subclass's instances as the base class, the base's
 the subclass imports, so it MUST also admit the subclass's override. rigor-activerecord types a `has_many`
 reader, and every query builder called on it, as `ActiveRecord::Relation[Model]`. The reader actually
 returns a `CollectionProxy`, and the builders return an `AssociationRelation`, and the `build` of both pushes
-the new record into the association's target. `Relation#build` therefore carries `mutate.self`, although a
+the new record into the association's target. `Relation#build` therefore carries `writes-this`, although a
 plain Relation's `build` changes nothing. A writer that only the subclass defines (the proxy's `<<`) becomes
 an `effect_attributions:` row keyed on the base class. A bound that fits only the base class would give
 `%a{pure}` to a method that changes an object its caller still holds.
@@ -1051,7 +1051,7 @@ The rule holds for parameter lists as well as bounds (the `signature_paths` row 
 § `Rigor::Plugin::Manifest`). The proxy's `delete_all(dependent = nil)` is why `Relation#delete_all`
 declares an optional argument that a plain Relation's and an `AssociationRelation`'s do not take. The check
 then misses `delete_all(:nullify)` on either of those, which raises `ArgumentError`. That is the same trade
-as `build`'s `mutate.self`: a declaration that fits only the base class reports `call.wrong-arity` on
+as `build`'s `writes-this`: a declaration that fits only the base class reports `call.wrong-arity` on
 valid Rails.
 
 A bound also names **every read and write the framework's own implementation performs, on any path**.
@@ -1083,9 +1083,9 @@ label with no stated reason is a claim nobody can review.
 
 `labels:` describe the **call**, not the callee's body. A row cannot run the ownership judgment the scan
 applies to a core mutator, so a change to a receiver that is not the caller's `self` is spelt bare `mutate`,
-and `mutate.self` is kept for an implicit-self call. Examples of the two are rigor-actionpack's
+and `writes-this` is kept for an implicit-self call. Examples of the two are rigor-actionpack's
 `session[:k] = v` and `render`. A change to class-level or process-global state belongs to no frame and is
-`mutate.static` either way, as in rigor-railties' `Rails.application.reload_routes!`. An RBS envelope is the other way round, because it bounds the callee's own
+`writes-global` either way, as in rigor-railties' `Rails.application.reload_routes!`. An RBS envelope is the other way round, because it bounds the callee's own
 body ([`effect-labels.md`](../type-specification/effect-labels.md) § The declared lane at call sites).
 
 `receiver:` is spelled one of three ways, and the spelling picks the matching rule:

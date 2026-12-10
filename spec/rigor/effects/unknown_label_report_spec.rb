@@ -7,7 +7,7 @@ require "rigor/effects/unknown_label_check"
 RSpec.describe Rigor::Effects::UnknownLabelReport do
   let(:registry) do
     Rigor::Effects::Registry.new(
-      vocabulary_version: 1, labels: ["io.db", "io.net"],
+      vocabulary_version: 1, labels: ["io.db", "io.network"],
       retired: { "io.stdout" => %w[io.output.stdout io.output.stderr] }
     )
   end

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# ADR-103 WD20 — a memoizing write to the receiver's own ivar is `mutate.self.memo`, which `%a{pure}` tolerates,
+# ADR-103 WD20 — a memoizing write to the receiver's own ivar is `writes-this.memo`, which `%a{pure}` tolerates,
 # directly and through a call edge. Anything else the method does still counts.
 module MemoWrites
   class Profile

@@ -516,12 +516,12 @@ is correct.
 - The `≤` lane must be **empty**. A callee that states its
   own bound puts that claim in your method's declared lane
   without proving anything, so `rigor effects` shows
-  `[] ≤ [io.net.http]` where the proven lane is empty. Rigor
+  `[] ≤ [io.network.http]` where the proven lane is empty. Rigor
   will not write `%a{pure}` over a claim it never proved
   away.
 
 `--effect-envelopes` adds the labelled spelling,
-`%a{rigor:v1:effect io.db, nondet.time}`, for methods that
+`%a{rigor:v1:effect io.db, nondeterministic.time}`, for methods that
 do have a footprint. It is a separate flag because `%a{pure}`
 is the ecosystem's annotation and this one is Rigor's: a
 labelled envelope in your `sig/` is a Rigor-specific contract,

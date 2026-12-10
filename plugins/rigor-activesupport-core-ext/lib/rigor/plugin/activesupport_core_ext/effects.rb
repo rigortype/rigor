@@ -17,14 +17,14 @@ module Rigor
       #
       # ## The clock
       #
-      # `Time.current` and friends are `nondet.time`, plus `global.read` for the zone: `Time.zone` is
+      # `Time.current` and friends are `nondeterministic.time`, plus `reads-global` for the zone: `Time.zone` is
       # process state that `Time.use_zone` and the per-request `around_action` both change. The distinction
       # matters for the purity policy of ADR-103 WD9 — a method that calls `Time.current` may never have its
       # result remembered, and that is the whole reason the label exists.
       #
       # ## `CurrentAttributes`
       #
-      # `Current.user` is fiber-local mutable state: `global.read` on the way in, `global.write` on the way
+      # `Current.user` is fiber-local mutable state: `reads-global` on the way in, `writes-global` on the way
       # out, with `rails.current.read` / `.write` as the meaning. Rigor cannot name the attributes per app
       # — they come from an `attribute :user` macro in the project's own `Current` class — so the rows are
       # keyed on the framework base class and reach every project subclass through inheritance. `reset` and
@@ -37,11 +37,11 @@ module Rigor
         CURRENT = "ActiveSupport::CurrentAttributes"
         NOTIFICATIONS = "ActiveSupport::Notifications"
 
-        CLOCK = ["nondet.time", "global.read"].freeze
-        CLOCK_NO_ZONE = ["nondet.time"].freeze
-        ZONE_READ = ["global.read"].freeze
-        CURRENT_READ = ["global.read", "rails.current.read"].freeze
-        CURRENT_WRITE = ["global.write", "rails.current.write"].freeze
+        CLOCK = ["nondeterministic.time", "reads-global"].freeze
+        CLOCK_NO_ZONE = ["nondeterministic.time"].freeze
+        ZONE_READ = ["reads-global"].freeze
+        CURRENT_READ = ["reads-global", "rails.current.read"].freeze
+        CURRENT_WRITE = ["writes-global", "rails.current.write"].freeze
         TELEMETRY = %w[io telemetry].freeze
 
         # Zone-aware clock readers: they consult `Time.zone`, which is mutable process state.
@@ -73,7 +73,7 @@ module Rigor
         end
 
         # `2.days.ago` / `3.hours.from_now`. The receiver is an `ActiveSupport::Duration`; the call reads
-        # the clock, which is what makes `created_at > 7.days.ago` a `nondet.time` expression and not a
+        # the clock, which is what makes `created_at > 7.days.ago` a `nondeterministic.time` expression and not a
         # constant.
         def duration_rows
           %w[ago until since from_now after before].map do |selector|
@@ -87,15 +87,15 @@ module Rigor
           [
             row(TIME, :zone, ZONE_READ, singleton: true,
                                         why: "reads the process/fiber's current time zone, which is mutable"),
-            row(TIME, :zone=, ["global.write"], singleton: true,
+            row(TIME, :zone=, ["writes-global"], singleton: true,
                                                 why: "rewrites the process/fiber's time zone for everything downstream"),
-            row(TIME, :use_zone, ["global.write"], singleton: true,
+            row(TIME, :use_zone, ["writes-global"], singleton: true,
                                                    why: "swaps the zone around a block; the block's own origins join by containment"),
             # Issue #658 declares these four in the RBS bundle, so they get their attributions here for
             # the same reason `DateTime#in_time_zone` did: the impurity is invisible at the signature.
             row(TIME, :zone_default, ZONE_READ, singleton: true,
                                                 why: "the `attr_accessor` behind `Time.zone`'s fallback — the same mutable process state"),
-            row(TIME, :zone_default=, ["global.write"], singleton: true,
+            row(TIME, :zone_default=, ["writes-global"], singleton: true,
                                                         why: "rewrites the fallback zone for every fiber that has not set its own"),
             row(TIME, :days_in_month, CLOCK, singleton: true,
                                              why: "`year` defaults to `current.year`, so an omitted second argument reads the clock"),
@@ -106,8 +106,8 @@ module Rigor
         # `#in_time_zone` — a gap the #388 `%a{pure}` sweep over `sig/active_support/core_ext.rbs`
         # surfaced: `in_time_zone(zone = ::Time.zone)` reads `Time.zone` through its own default argument
         # whenever the caller doesn't pass one explicitly, so it cannot be annotated `%a{pure}` there. It
-        # belongs here rather than in the RBS because the label is `global.read` alone (not the
-        # `nondet.time` + `global.read` pair `CLOCK` carries) — `in_time_zone` converts an already-fixed
+        # belongs here rather than in the RBS because the label is `reads-global` alone (not the
+        # `nondeterministic.time` + `reads-global` pair `CLOCK` carries) — `in_time_zone` converts an already-fixed
         # instant into a zone, it does not read the clock itself.
         #
         # `DateAndTime::Zones` is included into `Time` as well as `Date` and `DateTime`, so all three take
@@ -152,7 +152,7 @@ module Rigor
                    "'this much, and possibly more'"
             ),
             row(NOTIFICATIONS, :publish, TELEMETRY, singleton: true, why: "the bare publish"),
-            row(NOTIFICATIONS, :subscribe, ["mutate.static"], singleton: true,
+            row(NOTIFICATIONS, :subscribe, ["writes-global"], singleton: true,
                                                               why: "registers a subscriber on process-global state")
           ]
         end

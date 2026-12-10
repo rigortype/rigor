@@ -30,12 +30,12 @@ RSpec.describe Rigor::Effects::Propagator do
   it "joins a callee's proven labels into its caller, transitively" do
     table = described_class.propagate(
       collection(
-        summaries: { "A#outer" => summary, "A#middle" => summary, "A#inner" => summary("io.fs.read") },
+        summaries: { "A#outer" => summary, "A#middle" => summary, "A#inner" => summary("io.files.read") },
         edges: { "A#outer" => [edge("A", "middle")], "A#middle" => [edge("A", "inner")] }
       )
     )
 
-    expect(table["A#outer"].proven.to_a).to eq(["io.fs.read"])
+    expect(table["A#outer"].proven.to_a).to eq(["io.files.read"])
     expect(table["A#outer"].direct.proven).to be_empty
   end
 
@@ -113,13 +113,13 @@ RSpec.describe Rigor::Effects::Propagator do
     it "resolves to the definition the ancestry above the enclosing class answers with" do
       table = described_class.propagate(
         collection(
-          summaries: { "Sub#emit" => summary, "Base#emit" => summary("io.fs.read") },
+          summaries: { "Sub#emit" => summary, "Base#emit" => summary("io.files.read") },
           edges: { "Sub#emit" => [super_edge("Sub", "emit")] },
           superclasses: { "Sub" => ["Base"] }
         )
       )
 
-      expect(table["Sub#emit"].proven.to_a).to eq(["io.fs.read"])
+      expect(table["Sub#emit"].proven.to_a).to eq(["io.files.read"])
       expect(table["Sub#emit"]).to be_exhaustive
     end
 
@@ -127,13 +127,13 @@ RSpec.describe Rigor::Effects::Propagator do
     it "resolves through an included module before the superclass" do
       table = described_class.propagate(
         collection(
-          summaries: { "Sub#emit" => summary, "M#emit" => summary("io.fs.write"), "Base#emit" => summary("exit") },
+          summaries: { "Sub#emit" => summary, "M#emit" => summary("io.files.write"), "Base#emit" => summary("exit") },
           edges: { "Sub#emit" => [super_edge("Sub", "emit")] },
           superclasses: { "Sub" => ["Base"] }, includes: { "Sub" => ["M"] }
         )
       )
 
-      expect(table["Sub#emit"].proven.to_a).to eq(["io.fs.write"])
+      expect(table["Sub#emit"].proven.to_a).to eq(["io.files.write"])
     end
 
     # The guard rail, and the one place a super edge must differ from an ordinary one: `super` in `Sub#emit`
@@ -142,21 +142,21 @@ RSpec.describe Rigor::Effects::Propagator do
     it "does not join a subclass override the way an ordinary call edge does" do
       table = described_class.propagate(
         collection(
-          summaries: { "Sub#emit" => summary, "Base#emit" => summary("io.fs.read"),
+          summaries: { "Sub#emit" => summary, "Base#emit" => summary("io.files.read"),
                        "Deep#emit" => summary("io.process") },
           edges: { "Sub#emit" => [super_edge("Sub", "emit")] },
           superclasses: { "Sub" => ["Base"], "Deep" => ["Sub"] }
         )
       )
 
-      expect(table["Sub#emit"].proven.to_a).to eq(["io.fs.read"])
+      expect(table["Sub#emit"].proven.to_a).to eq(["io.files.read"])
       expect(table["Sub#emit"].edges).to eq(["Base#emit"])
     end
 
     it "never resolves to the enclosing definition itself" do
       table = described_class.propagate(
         collection(
-          summaries: { "Solo#emit" => summary("io.fs.read") },
+          summaries: { "Solo#emit" => summary("io.files.read") },
           edges: { "Solo#emit" => [super_edge("Solo", "emit")] }
         )
       )
@@ -194,13 +194,13 @@ RSpec.describe Rigor::Effects::Propagator do
     it "resolves the singleton side through the superclass chain" do
       table = described_class.propagate(
         collection(
-          summaries: { "Sub.build" => summary, "Base.build" => summary("nondet.time") },
+          summaries: { "Sub.build" => summary, "Base.build" => summary("nondeterministic.time") },
           edges: { "Sub.build" => [super_edge("Sub", "build", kind: :singleton)] },
           superclasses: { "Sub" => ["Base"] }
         )
       )
 
-      expect(table["Sub.build"].proven.to_a).to eq(["nondet.time"])
+      expect(table["Sub.build"].proven.to_a).to eq(["nondeterministic.time"])
     end
   end
 
@@ -223,12 +223,12 @@ RSpec.describe Rigor::Effects::Propagator do
     it "resolves to the receiver's own #initialize" do
       table = described_class.propagate(
         collection(
-          summaries: { "A#run" => summary, "Const#initialize" => summary("io.fs.write") },
+          summaries: { "A#run" => summary, "Const#initialize" => summary("io.files.write") },
           edges: { "A#run" => [new_edge("Const")] }
         )
       )
 
-      expect(table["A#run"].proven.to_a).to eq(["io.fs.write"])
+      expect(table["A#run"].proven.to_a).to eq(["io.files.write"])
       expect(table["A#run"].edges).to eq(["Const#initialize"])
       expect(table["A#run"]).not_to be_unclaimed
     end
@@ -236,7 +236,7 @@ RSpec.describe Rigor::Effects::Propagator do
     it "resolves through the superclass chain to an inherited #initialize" do
       table = described_class.propagate(
         collection(
-          summaries: { "A#run" => summary, "Base#initialize" => summary("io.fs.write") },
+          summaries: { "A#run" => summary, "Base#initialize" => summary("io.files.write") },
           edges: { "A#run" => [new_edge("Sub")] }, superclasses: { "Sub" => ["Base"] }
         )
       )
@@ -318,14 +318,14 @@ RSpec.describe Rigor::Effects::Propagator do
     it "joins subclass constructors when the receiver is not a written constant" do
       table = described_class.propagate(
         collection(
-          summaries: { "A#run" => summary, "Base#label" => summary, "Sub#initialize" => summary("io.fs.write"),
+          summaries: { "A#run" => summary, "Base#label" => summary, "Sub#initialize" => summary("io.files.write"),
                        "Other.new" => summary("exit") },
           edges: { "A#run" => [new_edge("Base", constant: false)] },
           superclasses: { "Sub" => ["Base"], "Other" => ["Base"] }
         )
       )
 
-      expect(table["A#run"].proven.to_a).to eq(["exit", "io.fs.write"])
+      expect(table["A#run"].proven.to_a).to eq(["exit", "io.files.write"])
       expect(table["A#run"].edges).to eq(["Other.new", "Sub#initialize"])
     end
 
@@ -333,7 +333,7 @@ RSpec.describe Rigor::Effects::Propagator do
     it "keeps a written constant receiver clear of a subclass constructor" do
       table = described_class.propagate(
         collection(
-          summaries: { "A#run" => summary, "Base#label" => summary, "Sub#initialize" => summary("io.fs.write") },
+          summaries: { "A#run" => summary, "Base#label" => summary, "Sub#initialize" => summary("io.files.write") },
           edges: { "A#run" => [new_edge("Base")] }, superclasses: { "Sub" => ["Base"] }
         )
       )
@@ -348,7 +348,7 @@ RSpec.describe Rigor::Effects::Propagator do
     it "declines when a superclass expression was not readable" do
       table = described_class.propagate(
         collection(
-          summaries: { "A#run" => summary, "K#initialize" => summary("io.fs.write") },
+          summaries: { "A#run" => summary, "K#initialize" => summary("io.files.write") },
           edges: { "A#run" => [new_edge("K")] }, superclasses: { "K" => [opaque] }
         )
       )
@@ -364,7 +364,7 @@ RSpec.describe Rigor::Effects::Propagator do
     it "declines when a subclass reachable through the join is opaque" do
       table = described_class.propagate(
         collection(
-          summaries: { "A#run" => summary, "Base#label" => summary, "Sub#setup" => summary("io.fs.write") },
+          summaries: { "A#run" => summary, "Base#label" => summary, "Sub#setup" => summary("io.files.write") },
           edges: { "A#run" => [new_edge("Base", constant: false)] },
           superclasses: { "Sub" => ["Base"] }, includes: { "Sub" => [opaque] }
         )
@@ -378,13 +378,13 @@ RSpec.describe Rigor::Effects::Propagator do
     it "keeps resolving a written constant although a subclass is opaque" do
       table = described_class.propagate(
         collection(
-          summaries: { "A#run" => summary, "Base#initialize" => summary("io.fs.read"), "Sub#setup" => summary },
+          summaries: { "A#run" => summary, "Base#initialize" => summary("io.files.read"), "Sub#setup" => summary },
           edges: { "A#run" => [new_edge("Base")] },
           superclasses: { "Sub" => ["Base"] }, includes: { "Sub" => [opaque] }
         )
       )
 
-      expect(table["A#run"].proven.to_a).to eq(["io.fs.read"])
+      expect(table["A#run"].proven.to_a).to eq(["io.files.read"])
       expect(table["A#run"]).not_to be_unclaimed
     end
 
@@ -393,7 +393,7 @@ RSpec.describe Rigor::Effects::Propagator do
     it "declines when the ancestry is opaque although an #initialize resolves" do
       table = described_class.propagate(
         collection(
-          summaries: { "A#run" => summary, "K#initialize" => summary("io.fs.write") },
+          summaries: { "A#run" => summary, "K#initialize" => summary("io.files.write") },
           edges: { "A#run" => [new_edge("K")] }, includes: { "K" => [opaque] }
         )
       )

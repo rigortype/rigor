@@ -28,12 +28,12 @@ RSpec.describe Rigor::RbsExtended::EnvelopeScanner do
     it "reads a comma-separated list, whitespace-tolerant, sorted into the set" do
       result = scan(<<~RBS)
         class Repo
-          %a{rigor:v1:effect nondet.time,io.db , telemetry}
+          %a{rigor:v1:effect nondeterministic.time,io.db , telemetry}
           def find: (Integer) -> String
         end
       RBS
 
-      expect(result.method_envelopes["Repo#find"].bound.to_a).to eq(%w[io.db nondet.time telemetry])
+      expect(result.method_envelopes["Repo#find"].bound.to_a).to eq(%w[io.db nondeterministic.time telemetry])
     end
 
     it "reads `%a{pure}` as the empty bound" do
@@ -48,7 +48,7 @@ RSpec.describe Rigor::RbsExtended::EnvelopeScanner do
       expect([envelope.bound.to_a, envelope.source]).to eq([[], :pure_annotation])
     end
 
-    it "tolerates `mutate.local` under every bound, `%a{pure}` included" do
+    it "tolerates `writes-this.memo` under every bound, `%a{pure}` included" do
       result = scan(<<~RBS)
         class Repo
           %a{pure}
@@ -56,7 +56,7 @@ RSpec.describe Rigor::RbsExtended::EnvelopeScanner do
         end
       RBS
 
-      expect(result.method_envelopes["Repo#slug"].tolerates?("mutate.local")).to be(true)
+      expect(result.method_envelopes["Repo#slug"].tolerates?("writes-this.memo")).to be(true)
     end
 
     # RBS accepts five bracket pairs for an annotation; the reader sees only the payload inside them,

@@ -283,7 +283,7 @@ itself allocated and never let out:
 
 ```rbs
 class UserRepository
-  %a{rigor:v1:effect io.db, nondet.time}
+  %a{rigor:v1:effect io.db, nondeterministic.time}
   def find: (Integer) -> User
 
   %a{pure}

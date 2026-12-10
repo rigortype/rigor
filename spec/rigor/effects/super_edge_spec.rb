@@ -32,16 +32,16 @@ RSpec.describe "a super call in an effect summary" do
   it "gives a body that is nothing but super the parent's proven labels" do
     entry = table["SuperEdge::Bare#emit"]
 
-    expect(entry.proven.to_a).to eq(["io.fs.read"])
+    expect(entry.proven.to_a).to eq(["io.files.read"])
     expect(entry).to be_exhaustive
     expect(entry.edges).to eq(["SuperEdge::BaseWriter#emit"])
   end
 
   it "records the edge for super(), for super(args), and for a super inside a block or a rescue" do
-    expect(table["SuperEdge::Parens#emit"].proven.to_a).to eq(["io.fs.read"])
-    expect(table["SuperEdge::Args#emit"].proven.to_a).to eq(["io.fs.write"])
-    expect(table["SuperEdge::InBlock#emit"].proven.to_a).to eq(["io.fs.read"])
-    expect(table["SuperEdge::InRescue#emit"].proven.to_a).to eq(["io.fs.read"])
+    expect(table["SuperEdge::Parens#emit"].proven.to_a).to eq(["io.files.read"])
+    expect(table["SuperEdge::Args#emit"].proven.to_a).to eq(["io.files.write"])
+    expect(table["SuperEdge::InBlock#emit"].proven.to_a).to eq(["io.files.read"])
+    expect(table["SuperEdge::InRescue#emit"].proven.to_a).to eq(["io.files.read"])
   end
 
   it "resolves the singleton side of super through the superclass chain" do
@@ -66,10 +66,10 @@ RSpec.describe "a super call in an effect summary" do
 
     # class name => [the class `super` in #emit reaches, the labels it reads through that edge]
     {
-      "EigenInclude" => ["BaseWriter", "io.fs.read"],
-      "SingletonClassEvalInclude" => ["BaseWriter", "io.fs.read"],
-      "EigenPrepend" => ["BaseWriter", "io.fs.read"],
-      "InstanceEvalInclude" => ["Auditing", "io.fs.write"]
+      "EigenInclude" => ["BaseWriter", "io.files.read"],
+      "SingletonClassEvalInclude" => ["BaseWriter", "io.files.read"],
+      "EigenPrepend" => ["BaseWriter", "io.files.read"],
+      "InstanceEvalInclude" => ["Auditing", "io.files.write"]
     }.each do |name, (owner, label)|
       it "resolves super in #{name}#emit to #{owner}#emit, as Ruby does" do
         klass = evaluated.const_get(name)
@@ -98,12 +98,12 @@ RSpec.describe "a super call in an effect summary" do
   it "answers identically when the collections come back from a pool worker" do
     pooled = analyze(configuration(workers: 2)).first
 
-    expect(pooled["SuperEdge::Bare#emit"].proven.to_a).to eq(["io.fs.read"])
+    expect(pooled["SuperEdge::Bare#emit"].proven.to_a).to eq(["io.files.read"])
     expect(pooled["SuperEdge::Unresolvable#to_s"].causes).to eq([%w[unresolved-super to_s]])
   end
 
   it "carries both answers to a caller" do
-    expect(table["SuperEdge::Client#run"].proven.to_a).to eq(["io.fs.read"])
+    expect(table["SuperEdge::Client#run"].proven.to_a).to eq(["io.files.read"])
     expect(table["SuperEdge::Client#describe"]).not_to be_exhaustive
     expect(table["SuperEdge::Client#describe"].causes).to eq([%w[unresolved-super to_s]])
   end

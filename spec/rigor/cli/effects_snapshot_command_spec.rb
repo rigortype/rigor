@@ -76,7 +76,7 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
 
       expect(status).to eq(0)
       expect(err).to include("wrote .rigor-effects.yml")
-      expect(snapshot_text).to include('"Tracer::Reporter#report":', 'effects: ["io.output.stdout", "nondet.time"]')
+      expect(snapshot_text).to include('"Tracer::Reporter#report":', 'effects: ["io.output.stdout", "nondeterministic.time"]')
     end
 
     # `db/schema.rb`'s property: the file is a function of the code, so regenerating it twice is a no-op
@@ -92,7 +92,7 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
     # The record is UNDISCHARGED: policy applies at judgment time, never while writing. A flag that
     # changed the record would make a policy change indistinguishable from a code change.
     it "writes the same bytes with --no-tolerated-effects" do
-      write_config(extra: "  tolerated: [\"nondet.time\"]\n")
+      write_config(extra: "  tolerated: [\"nondeterministic.time\"]\n")
       run("update")
       plain = snapshot_text
       run("update", "--no-tolerated-effects")
@@ -194,8 +194,8 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
       expect(status).to eq(1)
       # #435 — every drift row names where the unit is defined, project-relative and with the `def`'s
       # own line, which is resolved by parsing the row's file rather than the project's.
-      expect(out).to include("methods:\n  Tracer::Loud#emit  + io.fs.read  (loud.rb:8)\n")
-      expect(out).to include("reach:\n  Tracer::Dispatcher#run  + io.fs.read  (overrides.rb:15)\n")
+      expect(out).to include("methods:\n  Tracer::Loud#emit  + io.files.read  (loud.rb:8)\n")
+      expect(out).to include("reach:\n  Tracer::Dispatcher#run  + io.files.read  (overrides.rb:15)\n")
       expect(out).to end_with("Run `rigor effects explain` to see what caused this, and " \
                               "`rigor effects update` to accept it.\n")
     end
@@ -217,7 +217,7 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
       status, out, = run("check")
 
       expect(status).to eq(1)
-      expect(out).to include("Tracer::Loud#emit  - io.fs.read")
+      expect(out).to include("Tracer::Loud#emit  - io.files.read")
     end
 
     it "passes the same removal under gate: additions" do
@@ -235,7 +235,7 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
       status, out, = run("check")
 
       expect(status).to eq(0)
-      expect(out).to include("Tracer::Loud#emit  - io.fs.read")
+      expect(out).to include("Tracer::Loud#emit  - io.files.read")
     end
 
     it "reports an exhaustiveness transition as its own event" do
@@ -255,7 +255,7 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
       # A `tolerated:` entry moves the `effects:` digest without touching a single analysed byte, which
       # is exactly the shape the issue measured.
       def move_the_config_digest
-        write_config(extra: "  tolerated: [\"nondet.time\"]\n")
+        write_config(extra: "  tolerated: [\"nondeterministic.time\"]\n")
       end
 
       # The redmine shape: the digest moved AND the analysed rows differ, which is what produced 482
@@ -270,7 +270,7 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
         expect(out).to include("regeneration:\n  config_digest:")
         expect(out).to match(/\d+ per-method differences are not shown/)
         # The withheld half really was withheld.
-        expect(out).not_to include("io.fs.read")
+        expect(out).not_to include("io.files.read")
         expect(out).not_to include("methods:\n")
       end
 
@@ -343,11 +343,11 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
     # regeneration event says so instead of reporting the incomparability as effect churn.
     it "reports a header mismatch as a regeneration event" do
       run("update")
-      File.write(".rigor-effects.yml", snapshot_text.sub("vocabulary: 1", "vocabulary: 99"))
+      File.write(".rigor-effects.yml", snapshot_text.sub("vocabulary: 2", "vocabulary: 99"))
       status, out, = run("check")
 
       expect(status).to eq(1)
-      expect(out).to include("regeneration:\n  vocabulary: 99 → 1")
+      expect(out).to include("regeneration:\n  vocabulary: 99 → 2")
     end
 
     it "treats a missing snapshot as routed drift" do
@@ -367,7 +367,7 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
 
     describe "tolerated at judgment time" do
       before do
-        write_config(extra: "  tolerated: [\"io.fs\"]\n")
+        write_config(extra: "  tolerated: [\"io.files\"]\n")
         run("update")
         add_filesystem_read_to_the_leaf
       end
@@ -376,7 +376,7 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
         status, out, = run("check")
 
         expect(status).to eq(0)
-        expect(out).to include("tolerated:\n  Tracer::Loud#emit  + io.fs.read  (loud.rb:8, methods)")
+        expect(out).to include("tolerated:\n  Tracer::Loud#emit  + io.files.read  (loud.rb:8, methods)")
       end
 
       it "fails on it under --strict-tolerated" do
@@ -387,7 +387,7 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
         status, out, = run("check", "--no-tolerated-effects")
 
         expect(status).to eq(1)
-        expect(out).to include("methods:\n  Tracer::Loud#emit  + io.fs.read")
+        expect(out).to include("methods:\n  Tracer::Loud#emit  + io.files.read")
       end
     end
 
@@ -402,7 +402,7 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
       # The machine form carries the same position the text one prints (#435).
       expect(payload.fetch("events")).to include(
         "category" => "label-added", "symbol" => "Tracer::Loud#emit", "table" => "methods",
-        "tolerated" => false, "label" => "io.fs.read",
+        "tolerated" => false, "label" => "io.files.read",
         "sources" => [{ "path" => "loud.rb", "line" => 8 }]
       )
       expect(payload.fetch("footer")).to eq("added_symbols" => 0, "removed_symbols" => 0, "suppressed" => 0)
@@ -418,7 +418,7 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
       status, out, = run("diff")
 
       expect(status).to eq(0)
-      expect(out).to include("Tracer::Loud#emit  + io.fs.read")
+      expect(out).to include("Tracer::Loud#emit  + io.files.read")
     end
   end
 
@@ -429,8 +429,8 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
       status, out, = run("explain")
 
       expect(status).to eq(0)
-      expect(out).to include("Tracer::Dispatcher#run → Tracer::Loud#emit → File.read [io.fs.read]")
-      expect(out).to include("Tracer::Loud#emit [io.fs.read] ← catalogue:File.read")
+      expect(out).to include("Tracer::Dispatcher#run → Tracer::Loud#emit → File.read [io.files.read]")
+      expect(out).to include("Tracer::Loud#emit [io.files.read] ← catalogue:File.read")
     end
 
     it "explains one unit on demand, changed or not" do
@@ -482,7 +482,7 @@ RSpec.describe Rigor::CLI::EffectsSnapshotCommand do
       _status, out, = run("explain", "--format", "json")
 
       expect(JSON.parse(out).fetch("paths")).to include(
-        "table" => "reach", "symbol" => "Tracer::Dispatcher#run", "label" => "io.fs.read",
+        "table" => "reach", "symbol" => "Tracer::Dispatcher#run", "label" => "io.files.read",
         "path" => ["Tracer::Dispatcher#run", "Tracer::Loud#emit", "File.read"], "origin" => "File.read",
         "causes" => []
       )

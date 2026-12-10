@@ -92,12 +92,12 @@ RSpec.describe Rigor::Effects::ConfigEnvelopes do
 
     it "gives the first matching entry the class, in list order" do
       sources = { "Ordered::Thing#touch" => ["/project/app/ordered/thing.rb"] }
-      first = resolve([entry(namespace: "Ordered::*", effect: ["io.fs.read"]),
+      first = resolve([entry(namespace: "Ordered::*", effect: ["io.files.read"]),
                        entry(namespace: "Ordered::**", effect: [])], sources)
       reversed = resolve([entry(namespace: "Ordered::**", effect: []),
-                          entry(namespace: "Ordered::*", effect: ["io.fs.read"])], sources)
+                          entry(namespace: "Ordered::*", effect: ["io.files.read"])], sources)
 
-      expect(first["Ordered::Thing"].bound.to_a).to eq(["io.fs.read"])
+      expect(first["Ordered::Thing"].bound.to_a).to eq(["io.files.read"])
       expect(reversed["Ordered::Thing"].bound.to_a).to eq([])
     end
 

@@ -64,7 +64,7 @@ module Rigor
           opts.on("--label=LABEL", "Only methods carrying LABEL (or a label under it), in either lane") do |value|
             options[:label].concat(value.split(",").map(&:strip).reject(&:empty?))
           end
-          opts.on("--pure", "Only methods proven to do nothing beyond mutate.local — the %a{pure} set") do
+          opts.on("--pure", "Only methods proven to have no effect — the %a{pure} set") do
             options[:pure] = true
           end
           opts.on("--limit=N", Integer, "Print at most N methods") { |value| options[:limit] = value }
@@ -107,7 +107,7 @@ module Rigor
             --format=FORMAT      Output format: text (default) or json
             --full               List every method, including the ones with nothing to say
             --label=LABEL        Only methods carrying LABEL (or a label under it), in either lane
-            --pure               Only methods proven to do nothing beyond mutate.local
+            --pure               Only methods proven to have no effect
             --limit=N            Print at most N methods
             --why                Expand each method's unresolved reasons and declared-lane sources
             --list-labels        Print the effect vocabulary this project can name, and exit

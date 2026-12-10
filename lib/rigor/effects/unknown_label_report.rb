@@ -26,15 +26,16 @@ module Rigor
         new(
           token: token.to_s,
           suggestion: registry.suggest(token.to_s),
-          retirement: Array(registry.retired(token.to_s)).map(&:to_s).freeze
+          retirement: registry.retired(token.to_s)&.map(&:to_s)&.freeze
         )
       end
 
       # Whether the vocabulary once carried this spelling and moved it. A retirement outranks a
       # nearest-neighbour guess: the registry KNOWS where this label went, so guessing would be
       # strictly worse information.
+      # A retirement with no replacement (`mutate.local`) is one too: the label was removed, not moved.
       def retired?
-        !retirement.nil? && !retirement.empty?
+        !retirement.nil?
       end
 
       # The sentence a reader can act on. `subject` names the declaration ("Effect envelope on
@@ -48,6 +49,7 @@ module Rigor
       private
 
       def qualifier
+        return " (#{token} is retired and names nothing now; drop it)" if retired? && retirement.empty?
         return " (#{token} is retired; write #{retirement.join(' or ')} instead)" if retired?
         return " (did you mean #{suggestion}?)" if suggestion
 

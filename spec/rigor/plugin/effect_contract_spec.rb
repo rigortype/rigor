@@ -67,7 +67,7 @@ RSpec.describe "the plugin effect contract" do
   describe "discharge:" do
     def attribution(discharge:)
       Rigor::Plugin::EffectAttribution.new(
-        receiver: "Acme::Client", method: :get, labels: ["io.net"], discharge: discharge,
+        receiver: "Acme::Client", method: :get, labels: ["io.network"], discharge: discharge,
         why: "spec fixture"
       )
     end

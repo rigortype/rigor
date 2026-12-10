@@ -95,7 +95,7 @@ module Rigor
         labels.uniq.sort.freeze
       end
 
-      # `{ "Net::HTTP.get" => ["io.net.http"] }` — a method key exactly as the symbol tables spell one
+      # `{ "Net::HTTP.get" => ["io.network.http"] }` — a method key exactly as the symbol tables spell one
       # (`Owner#instance`, `Owner.singleton`), mapped to the labels a call to it contributes.
       def coerce_effects_attribution(value)
         return NO_ATTRIBUTION unless value.is_a?(Hash)

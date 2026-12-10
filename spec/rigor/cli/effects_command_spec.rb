@@ -46,7 +46,7 @@ RSpec.describe Rigor::CLI::EffectsCommand do
     status, out, = run([fixture])
 
     expect(status).to eq(0)
-    expect(out).to include("Tracer::Reporter#report: [io.output.stdout, nondet.time]\n")
+    expect(out).to include("Tracer::Reporter#report: [io.output.stdout, nondeterministic.time]\n")
     expect(out.lines.grep(/^Tracer/).map { |line| line.split(":").first }).to eq(out.lines.grep(/^Tracer/)
       .map { |line| line.split(":").first }.sort)
   end
@@ -122,7 +122,7 @@ RSpec.describe Rigor::CLI::EffectsCommand do
 
     expect(default).not_to include("Tracer::Reporter#collect")
     expect(default).not_to include("Tracer::Reporter#label")
-    expect(full).to include("Tracer::Reporter#collect: [mutate.local]\n")
+    expect(full).to include("Tracer::Reporter#collect: []\n")
     expect(full).to include("Tracer::Reporter#label: []\n")
   end
 
@@ -152,7 +152,7 @@ RSpec.describe Rigor::CLI::EffectsCommand do
       _, pure, = run(["--pure", fixture])
 
       expect(default).not_to include("Tracer::Reporter#collect")
-      expect(pure).to include("Tracer::Reporter#collect: [mutate.local]\n")
+      expect(pure).to include("Tracer::Reporter#collect: []\n")
       expect(pure).to include("Tracer::Reporter#label: []\n")
       expect(pure.lines.grep(/: \[/)).to all(satisfy { |line| !line.include?("…?") && !line.include?("≤") })
     end
@@ -187,8 +187,8 @@ RSpec.describe Rigor::CLI::EffectsCommand do
       expect(out).to match(/\AEffect vocabulary — \d+ labels \(vocabulary \d+\)/)
       expect(out).to include("io — talks to something outside the process")
       expect(out).to include("io.db.read")
-      expect(out).to include("nondet — reads something that differs between two otherwise identical runs")
-      expect(out).to include("mutate.local")
+      expect(out).to include("nondeterministic — reads something that differs between two otherwise identical runs")
+      expect(out).to include("writes-this.memo")
     end
 
     it "explains the subsumption rule the four config keys depend on" do
@@ -219,11 +219,11 @@ RSpec.describe Rigor::CLI::EffectsCommand do
 
     expect(status).to eq(0)
     expect(payload.dig("methods", "Tracer::Reporter#report")).to eq(
-      "effects" => %w[io.output.stdout nondet.time],
+      "effects" => %w[io.output.stdout nondeterministic.time],
       "declared" => [],
       "exhaustive" => true,
       "causes" => [],
-      "direct" => { "catalogue:Kernel#puts" => ["io.output.stdout"], "catalogue:Time.now" => ["nondet.time"] },
+      "direct" => { "catalogue:Kernel#puts" => ["io.output.stdout"], "catalogue:Time.now" => ["nondeterministic.time"] },
       "attribution" => {}
     )
   end

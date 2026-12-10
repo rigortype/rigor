@@ -4,7 +4,7 @@ module Presenters
 
     def render: () -> String
 
-    %a{rigor:v1:effect io.fs.read}
+    %a{rigor:v1:effect io.files.read}
     def annotated: () -> String
   end
 end

@@ -180,20 +180,20 @@ and `CurrentAttributes`.
 
 | Call | Labels |
 | --- | --- |
-| `Time.current`, `Date.current`, `Date.yesterday` / `tomorrow`, `DateTime.current` | `nondet.time` + `global.read` |
-| `Time.zone.now` / `today`, `ActiveSupport::TimeZone#now` | `nondet.time` |
-| `n.days.ago`, `n.hours.from_now`, `.until`, `.since` | `nondet.time` + `global.read` |
-| `Time.zone` | `global.read`; `Time.zone=` / `use_zone` | `global.write` |
-| `Time.zone_default` | `global.read`; `Time.zone_default=` | `global.write` |
-| `Time.days_in_month` / `days_in_year` (the `year` default reads the clock) | `nondet.time` + `global.read` |
-| `Time#in_time_zone` / `DateTime#in_time_zone` (the `zone` default reads `Time.zone`) | `global.read` |
-| `Current.set` / `reset` / `attributes` (`ActiveSupport::CurrentAttributes`) | `global.read` / `global.write` + `rails.current.read` / `.write` |
+| `Time.current`, `Date.current`, `Date.yesterday` / `tomorrow`, `DateTime.current` | `nondeterministic.time` + `reads-global` |
+| `Time.zone.now` / `today`, `ActiveSupport::TimeZone#now` | `nondeterministic.time` |
+| `n.days.ago`, `n.hours.from_now`, `.until`, `.since` | `nondeterministic.time` + `reads-global` |
+| `Time.zone` | `reads-global`; `Time.zone=` / `use_zone` | `writes-global` |
+| `Time.zone_default` | `reads-global`; `Time.zone_default=` | `writes-global` |
+| `Time.days_in_month` / `days_in_year` (the `year` default reads the clock) | `nondeterministic.time` + `reads-global` |
+| `Time#in_time_zone` / `DateTime#in_time_zone` (the `zone` default reads `Time.zone`) | `reads-global` |
+| `Current.set` / `reset` / `attributes` (`ActiveSupport::CurrentAttributes`) | `reads-global` / `writes-global` + `rails.current.read` / `.write` |
 | `ActiveSupport::Notifications.instrument` / `publish` | `io` + `telemetry`, plus an `opaque-callable` taint |
-| `ActiveSupport::Notifications.subscribe` | `mutate.static` |
+| `ActiveSupport::Notifications.subscribe` | `writes-global` |
 
-The `global.read` beside `nondet.time` is the **zone**: `Time.zone` is
+The `reads-global` beside `nondeterministic.time` is the **zone**: `Time.zone` is
 process state that `Time.use_zone` and a per-request `around_action`
-both rewrite. The `nondet.time` half is what stops a duration
+both rewrite. The `nondeterministic.time` half is what stops a duration
 comparison folding to a constant, and what the purity policy
 ([ADR-103](../../docs/adr/103-effect-labels.md) WD9) reads to decide a
 result may never be remembered.

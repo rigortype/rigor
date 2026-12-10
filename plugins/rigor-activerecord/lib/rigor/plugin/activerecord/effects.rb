@@ -111,17 +111,18 @@ module Rigor
         # transaction, so the row names all three rather than the parent `io.db`, which
         # `--label io.db.write` would not match.
         #
-        # The mutation is spelt from the call site, as every row here is, and bare `mutate` is the label
-        # for a receiver that is not the caller's `self`: the proxy is an object the caller holds, like the
-        # session in rigor-actionpack's `SESSION_WRITE`. The RBS envelopes on `build` / `reset` are written
-        # from the callee's side instead, and say `mutate.self`.
+        # The row names no write label for the proxy's in-memory target. Vocabulary 1 spelt it bare `mutate`,
+        # a write whose target the row cannot see; vocabulary 2 places a write by target (`writes-this`,
+        # `writes-args`, `writes-global`) and has no label for "some object" (ADR-103 WD21), so the `io.db.*`
+        # labels carry the call. The RBS envelopes on `build` / `reset` are written from the callee's side
+        # instead, and say `writes-this`.
         #
         # A saved owner's `<<` saves the record, which runs the model's `before_save` / `after_commit`
         # callbacks. No edge carries those to the caller, which is the same gap `Relation#create` has: the
         # call site's receiver is `Relation[Post]`, and the edge that would reach `Post#save` needs the type
         # argument, which the collector does not record (#1313).
         PROXY_WRITERS = %w[<< push append concat replace delete destroy clear].freeze
-        PROXY_WRITE = ["io.db.read", "io.db.write", "io.db.transaction", "mutate"].freeze
+        PROXY_WRITE = ["io.db.read", "io.db.write", "io.db.transaction"].freeze
 
         # Raw SQL, narrowed by the statement's own leading verb ({Rigor::Effects::Narrowing} `sql_verb`).
         ADAPTER_SQL = %w[execute exec_query exec_insert exec_update exec_delete select_all select_one

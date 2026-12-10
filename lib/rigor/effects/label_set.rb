@@ -8,7 +8,7 @@ module Rigor
     # of an envelope's bound (ADR-103 WD1).
     #
     # Two sentinels bracket the lattice. {EMPTY} is the empty set: "no effects", the reading of
-    # `%a{pure}` modulo `mutate.local`. {TOP} is the unbounded / unspecified reading: it admits
+    # `%a{pure}`. {TOP} is the unbounded / unspecified reading: it admits
     # every label, it absorbs every join, and it is what a tag carrying an unknown label degrades
     # to (the fail-open rule). {TOP} is NOT the set of all registered labels and is deliberately
     # not enumerable — `top?` is the only way to tell it from {EMPTY} through `to_a`.
@@ -63,7 +63,7 @@ module Rigor
         @labels
       end
 
-      # Exact membership among the recorded labels. `LabelSet.new(["io"]).include?("io.net")` is
+      # Exact membership among the recorded labels. `LabelSet.new(["io"]).include?("io.network")` is
       # false — that question is {admits?}. {TOP} records no members, so it includes none.
       def include?(label)
         @labels.include?(label)
@@ -93,8 +93,8 @@ module Rigor
       end
 
       # The members `other` does not already admit — the **declared lane's rendering rule**. A declared
-      # `io.net.http` beside a proven `io.net` says nothing the proven lane did not already say more
-      # strongly, so a renderer drops it rather than printing `[io.net] ≤ [io.net.http]`, which reads as
+      # `io.network.http` beside a proven `io.network` says nothing the proven lane did not already say more
+      # strongly, so a renderer drops it rather than printing `[io.network] ≤ [io.network.http]`, which reads as
       # two facts where there is one. Applied where output is produced, never to the table: the lanes
       # themselves stay raw, because a later join has to see what was actually declared.
       def excluding_subsumed_by(other)

@@ -103,7 +103,7 @@ module Rigor
       attr_reader :descriptions
 
       # Whether the vocabulary recognises `label`: an exact row, or an ancestor of one. A declared
-      # `io` is recognised because `io.net` exists, so a bound may name an interior node the data
+      # `io` is recognised because `io.network` exists, so a bound may name an interior node the data
       # file never spells out on its own line.
       def known?(label)
         @known.include?(label)
@@ -155,6 +155,7 @@ module Rigor
       private
 
       def check_ownership(label, owner)
+        check_not_retired(label, owner)
         root = Label.root(label)
         return if @roots.include?(root)
         return if owner.nil?
@@ -163,6 +164,20 @@ module Rigor
         raise OwnershipError,
               "#{owner.inspect} may not open the effect-label root #{root.inspect} (from #{label.inspect}); " \
               "a non-project extender opens only the root it owns"
+      end
+
+      # ADR-103 WD21 — a retired spelling stays reserved, as Steins ADR-0107 keeps its retired roots: a
+      # label at or under one (`mutate.foo`, `io.fs.s3`) would revive a spelling the vocabulary moved, and a
+      # reader of a policy could not tell which meaning it carries.
+      def check_not_retired(label, owner)
+        node = ([label] + Label.ancestors(label).reverse).find { |candidate| @retired.key?(candidate) }
+        return if node.nil?
+
+        replacement = @retired[node]
+        hint = replacement.empty? ? "it names nothing now" : "write under #{replacement.join(' or ')} instead"
+        raise OwnershipError,
+              "#{owner ? owner.inspect : "the project"} may not open #{label.inspect}: #{node.inspect} is a retired " \
+              "effect-label spelling (#{hint})"
       end
 
       def build_known(labels)

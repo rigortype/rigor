@@ -107,7 +107,7 @@ RSpec.describe "effect-summary persistence" do
     expect(diagnostics_counts(store)[:writes]).to eq(0)
     # …and the effects consumer got a real table anyway, by re-running the analysis for its own slot.
     expect(runner.effects_served_from_cache?).to be(false)
-    expect(runner.effect_table["Tracer::Reporter#report"].proven.to_a).to eq(%w[io.output.stdout nondet.time])
+    expect(runner.effect_table["Tracer::Reporter#report"].proven.to_a).to eq(%w[io.output.stdout nondeterministic.time])
   end
 
   it "ignores the sidecar entirely when collection is off" do
@@ -136,7 +136,7 @@ RSpec.describe "effect-summary persistence" do
     analyze(cache)
 
     store = Rigor::Cache::Store.new(root: cache)
-    edited = Rigor::Configuration.new("paths" => [fixture], "effects" => { "tolerated" => ["nondet.time"] })
+    edited = Rigor::Configuration.new("paths" => [fixture], "effects" => { "tolerated" => ["nondeterministic.time"] })
     runner = Rigor::Analysis::Runner.new(
       configuration: edited, cache_store: store, collect_stats: false, workers: 0
     )
@@ -160,7 +160,7 @@ RSpec.describe "effect-summary persistence" do
     runner, store, diagnostics = analyze(cache)
 
     expect(runner.effects_served_from_cache?).to be(false)
-    expect(runner.effect_table["Tracer::Reporter#report"].proven.to_a).to eq(%w[io.output.stdout nondet.time])
+    expect(runner.effect_table["Tracer::Reporter#report"].proven.to_a).to eq(%w[io.output.stdout nondeterministic.time])
     expect(diagnostics).not_to be_nil
     expect(diagnostics_counts(store)[:hits]).to eq(1)
   end
@@ -175,7 +175,7 @@ RSpec.describe "effect-summary persistence" do
     runner, = analyze(cache)
 
     expect(runner.effects_served_from_cache?).to be(true)
-    expect(runner.effect_table["Tracer::Reporter#report"].proven.to_a).to eq(%w[io.output.stdout nondet.time])
+    expect(runner.effect_table["Tracer::Reporter#report"].proven.to_a).to eq(%w[io.output.stdout nondeterministic.time])
   end
 
   it "serves from the summary entry without reading the collections blob at all" do
@@ -185,7 +185,7 @@ RSpec.describe "effect-summary persistence" do
     runner, = analyze(cache)
 
     expect(runner.effects_served_from_cache?).to be(true)
-    expect(runner.effect_table["Tracer::Reporter#report"].proven.to_a).to eq(%w[io.output.stdout nondet.time])
+    expect(runner.effect_table["Tracer::Reporter#report"].proven.to_a).to eq(%w[io.output.stdout nondeterministic.time])
     # The lazy loader is the guard, not a lie: asking for per-file form on this run reaches the corrupt
     # blob and degrades to empty rather than raising.
     expect(runner.effect_collections_by_path).to eq({})

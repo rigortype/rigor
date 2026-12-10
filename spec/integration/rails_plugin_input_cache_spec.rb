@@ -224,7 +224,7 @@ RSpec.describe "run-result caches over the Rails plugins' project indexes (#1803
       adapt("inline")
 
       expect_caches_to_match_cold(["svc.rb effect.envelope-exceeded", "svc.rb job-call"])
-      expect(effects).to include("[io.fs.read]").and eq(cold_effects)
+      expect(effects).to include("[io.files.read]").and eq(cold_effects)
     end
 
     it "re-reads an environment file that is edited or removed" do
@@ -233,7 +233,7 @@ RSpec.describe "run-result caches over the Rails plugins' project indexes (#1803
       adapt("sidekiq")
 
       expect_caches_to_match_cold(["svc.rb job-call"])
-      expect(effects).to include("io.net").and eq(cold_effects)
+      expect(effects).to include("io.network").and eq(cold_effects)
 
       prime_all
       File.delete(environment)

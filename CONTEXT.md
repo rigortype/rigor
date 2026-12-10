@@ -149,7 +149,7 @@ define *behaviour*.
   **false-positive discipline**: "the program works" outranks worst-case static reading.
 - **evaluation line** — the `0.2.x`/`0.3.x` releases: gather feedback, complete the feature set,
   freeze the contract at v1.0.0 (ADR-50).
-- **effect label** — a dot-path side-effect classification (`io.db.read`, `nondet.time`,
+- **effect label** — a dot-path side-effect classification (`io.db.read`, `nondeterministic.time`,
   `rails.activejob.enqueue`) checked by segment-aware prefix subsumption; the *second dimension*
   beside a type (ADR-103). Always the compound — bare "effect" already names the engine-internal
   **effect model** and the **flow effect** bundle (`Rigor::FlowContribution`), which are about

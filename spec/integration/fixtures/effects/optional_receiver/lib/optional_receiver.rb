@@ -39,7 +39,7 @@ module OptionalReceiver
     end
   end
 
-  # Arms that disagree project to nothing. Both of these perform `io.fs.read`, so the summary is a
+  # Arms that disagree project to nothing. Both of these perform `io.files.read`, so the summary is a
   # miss rather than a lie — one call site carries one receiver class, and answering with either
   # arm would state an effect no single execution need perform.
   class DisagreeingArms

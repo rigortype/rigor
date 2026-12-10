@@ -109,6 +109,13 @@ RSpec.describe "the shipped core effect catalogue" do
       expect(catalog.lookup("IO", "some_uncatalogued")).to be_posture
     end
 
+    # ADR-103 WD22 — ENV is the `env` cell in both directions, so an uncatalogued ENV method reads and
+    # writes that cell rather than every global.
+    it "reads an uncatalogued ENV method as both directions of the env cell" do
+      expect(catalog.lookup("ENV", "some_uncatalogued").labels.to_a)
+        .to contain_exactly("reads-global.env", "writes-global.env")
+    end
+
     it "reads an uncatalogued method of a value class as nothing" do
       expect(catalog.lookup("String", "some_uncatalogued").labels).to be_empty
       expect(catalog.lookup("String", "some_uncatalogued")).to be_posture
@@ -204,6 +211,20 @@ RSpec.describe "the shipped core effect catalogue" do
       # The word appears in both files only inside the prose that forbids reading it, never as a key.
       expect(source).not_to match(/\["purity"\]|\[:purity\]/)
       expect(data).not_to match(/^\s*purity:/)
+    end
+
+    # ADR-103 WD22 — the named global-state cells the core rows produce.
+    it "places the process environment, the CWD, the process zone and the encoding defaults in their cells" do
+      expect(catalog.lookup("ENV", "[]=").labels.to_a).to eq(["writes-global.env"])
+      expect(catalog.lookup("Dir", "chdir", singleton: true).labels.to_a).to eq(["writes-global.cwd"])
+      expect(catalog.lookup("Dir", "pwd", singleton: true).labels.to_a).to eq(["reads-global.cwd"])
+      expect(catalog.lookup("Time", "localtime").labels.to_a).to eq(["reads-global.env"])
+      expect(catalog.lookup("Encoding", "default_external=", singleton: true).labels.to_a)
+        .to eq(["writes-global.encoding"])
+    end
+
+    it "reads Mutex#sleep as the sleep root, as Kernel#sleep is" do
+      expect(catalog.lookup("Mutex", "sleep").labels.to_a).to eq(["sleep"])
     end
 
     it "gives Random#rand a nondeterministic.random label even though the fold catalogue calls it leaf" do

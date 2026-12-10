@@ -17,7 +17,7 @@ module Rigor
       #
       # ## The clock
       #
-      # `Time.current` and friends are `nondeterministic.time`, plus `reads-global` for the zone: `Time.zone` is
+      # `Time.current` and friends are `nondeterministic.time`, plus `reads-global.timezone` for the zone: `Time.zone` is
       # process state that `Time.use_zone` and the per-request `around_action` both change. The distinction
       # matters for the purity policy of ADR-103 WD9 — a method that calls `Time.current` may never have its
       # result remembered, and that is the whole reason the label exists.
@@ -37,9 +37,12 @@ module Rigor
         CURRENT = "ActiveSupport::CurrentAttributes"
         NOTIFICATIONS = "ActiveSupport::Notifications"
 
-        CLOCK = ["nondeterministic.time", "reads-global"].freeze
+        # `Time.zone` is Steins' `timezone` cell (ADR-103 WD22). The process zone `ENV['TZ']` is not: core's
+        # `Time#localtime` reads it as `reads-global.env`.
+        CLOCK = ["nondeterministic.time", "reads-global.timezone"].freeze
         CLOCK_NO_ZONE = ["nondeterministic.time"].freeze
-        ZONE_READ = ["reads-global"].freeze
+        ZONE_READ = ["reads-global.timezone"].freeze
+        ZONE_WRITE = ["writes-global.timezone"].freeze
         CURRENT_READ = ["reads-global", "rails.current.read"].freeze
         CURRENT_WRITE = ["writes-global", "rails.current.write"].freeze
         TELEMETRY = %w[io telemetry].freeze
@@ -87,15 +90,15 @@ module Rigor
           [
             row(TIME, :zone, ZONE_READ, singleton: true,
                                         why: "reads the process/fiber's current time zone, which is mutable"),
-            row(TIME, :zone=, ["writes-global"], singleton: true,
+            row(TIME, :zone=, ZONE_WRITE, singleton: true,
                                                  why: "rewrites the process/fiber's time zone for everything downstream"),
-            row(TIME, :use_zone, ["writes-global"], singleton: true,
+            row(TIME, :use_zone, ZONE_WRITE, singleton: true,
                                                     why: "swaps the zone around a block; the block's own origins join by containment"),
             # Issue #658 declares these four in the RBS bundle, so they get their attributions here for
             # the same reason `DateTime#in_time_zone` did: the impurity is invisible at the signature.
             row(TIME, :zone_default, ZONE_READ, singleton: true,
                                                 why: "the `attr_accessor` behind `Time.zone`'s fallback — the same mutable process state"),
-            row(TIME, :zone_default=, ["writes-global"], singleton: true,
+            row(TIME, :zone_default=, ZONE_WRITE, singleton: true,
                                                          why: "rewrites the fallback zone for every fiber that has not set its own"),
             row(TIME, :days_in_month, CLOCK, singleton: true,
                                              why: "`year` defaults to `current.year`, so an omitted second argument reads the clock"),

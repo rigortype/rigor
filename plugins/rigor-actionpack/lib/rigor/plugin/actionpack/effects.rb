@@ -37,14 +37,18 @@ module Rigor
         # it, which is what lets one row colour the template → partial edge (#1048).
         VIEW = "ActionView::Base"
 
-        RESPONSE = ["writes-this", "rails.response.write"].freeze
-        # The session, the cookie jar and the flash hang off the controller's own request, so a write to one
-        # is a write to state reached through `self`, the reading `@items << x` gets: `writes-this` (ADR-103
-        # WD21). The `rails.*` label is the meaning a policy names.
-        SESSION_WRITE = ["writes-this", "rails.session.write"].freeze
-        SESSION_READ = ["io", "rails.session.read"].freeze
-        COOKIE_WRITE = ["writes-this", "rails.cookie.write"].freeze
-        FLASH_WRITE = ["writes-this", "rails.flash.write"].freeze
+        # Request-scoped state carries the labels PHP's request state carries, because PHP shares nothing
+        # between requests and a controller is one instance per request (ADR-103 WD22): the status and
+        # headers are `writes-global.headers` (`header()`, `http_response_code()`), the session and the
+        # flash stored in it `writes-global.session` (`$_SESSION`), a cookie a header. The body is buffered
+        # on the response before it is sent, as `echo` under output buffering is: `io.output.buffer`. The
+        # `rails.*` label is the meaning a policy names.
+        RESPONSE = ["writes-global.headers", "rails.response.write"].freeze
+        RESPONSE_BODY = ["io.output.buffer", "writes-global.headers", "rails.response.write"].freeze
+        SESSION_WRITE = ["writes-global.session", "rails.session.write"].freeze
+        SESSION_READ = ["reads-global.session", "rails.session.read"].freeze
+        COOKIE_WRITE = ["writes-global.headers", "rails.cookie.write"].freeze
+        FLASH_WRITE = ["writes-global.session", "rails.flash.write"].freeze
 
         # Response writers that say everything about themselves.
         RESPONSE_WRITERS = %w[redirect_to redirect_back redirect_back_or_to head].freeze
@@ -106,8 +110,8 @@ module Rigor
         def render_rows
           RENDERERS.map do |selector|
             EffectAttribution.new(
-              receiver: CONTROLLER, method: selector, labels: RESPONSE, discharge: true,
-              taint: "template-not-analysed", callee: "rails_render", responds: selector == "render",
+              receiver: CONTROLLER, method: selector, labels: selector == "render" ? RESPONSE_BODY : RESPONSE,
+              discharge: true, taint: "template-not-analysed", callee: "rails_render", responds: selector == "render",
               why: "sets the response body from a template. The controller half is fully stated; the " \
                    "template's own effects reach it through the `rails_render` callee edge, and the " \
                    "taint survives on the edge for a target the rule cannot resolve"
@@ -144,11 +148,11 @@ module Rigor
         def file_rows
           [
             EffectAttribution.new(
-              receiver: CONTROLLER, method: :send_data, labels: RESPONSE, discharge: true, responds: true,
+              receiver: CONTROLLER, method: :send_data, labels: RESPONSE_BODY, discharge: true, responds: true,
               why: "sets the response body from an in-memory string"
             ),
             EffectAttribution.new(
-              receiver: CONTROLLER, method: :send_file, labels: RESPONSE + ["io.files.read"], discharge: true,
+              receiver: CONTROLLER, method: :send_file, labels: RESPONSE_BODY + ["io.files.read"], discharge: true,
               responds: true, why: "sets the response AND reads the named file off disk"
             )
           ]

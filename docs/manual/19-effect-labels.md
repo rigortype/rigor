@@ -179,7 +179,7 @@ is what enforces it.
 ### Reading a row
 
 ```
-IssuesController#create: [io, reads-global, writes-args, writes-global, writes-this] ≤ [email.send, job.enqueue, rails.flash.write, rails.i18n.translate, rails.response.write] …? (21 reasons, --why)
+IssuesController#create: [io, reads-global, writes-args, writes-global, writes-this] ≤ [email.send, io.output.buffer, job.enqueue, rails.flash.write, rails.i18n.translate, rails.response.write, reads-global.locale, writes-global.headers, writes-global.session] …? (21 reasons, --why)
 ```
 
 Four fields, and they answer four different questions:
@@ -211,7 +211,7 @@ Four fields, and they answer four different questions:
    IssuesController#create: … …?
        dynamic-receiver (inferred_return_untyped)
        template-not-analysed (ActionController::Base#render)
-       plugin:ActionController::Base#redirect_to → [writes-this, rails.response.write]
+       plugin:ActionController::Base#redirect_to → [writes-global.headers, rails.response.write]
    ```
 
    They are collapsed by default because on Redmine they are 30,000 of the
@@ -299,13 +299,13 @@ is the single idea in the feature most likely to trip you up. From one
 methods:
   "IssuesController#create":
     effects: []
-    declared: ["rails.flash.write", "rails.response.write", "writes-this"]
+    declared: ["rails.flash.write", "rails.response.write", "writes-global.headers", "writes-global.session"]
     exhaustive: false
 
 reach:
   "IssuesController#create":
     effects: ["reads-global", "writes-global", "writes-this"]
-    declared: ["rails.flash.write", "rails.i18n.translate", "rails.response.write"]
+    declared: ["rails.flash.write", "rails.i18n.translate", "rails.response.write", "reads-global.locale", "writes-global.headers", "writes-global.session"]
     exhaustive: false
 ```
 

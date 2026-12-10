@@ -78,21 +78,31 @@ Inert unless the project has an `effects:` block.
 
 | Call | Labels |
 | --- | --- |
-| `redirect_to`, `redirect_back`, `head`, `send_data` | `writes-this` + `rails.response.write` |
-| `render`, `render_to_string`, `render_to_body` | the same, **plus a `template-not-analysed` taint** |
-| `send_file` | the same, plus `io.files.read` |
-| `session[]=`, `session.delete`, `reset_session` | `writes-this` + `rails.session.write` |
-| `session[]` | `io` + `rails.session.read` |
-| `cookies[]=` and the `signed` / `encrypted` / `permanent` jars | `writes-this` + `rails.cookie.write` |
-| `flash[]=`, `flash.now[]=`, `flash.alert=`, `flash.notice=` | `writes-this` + `rails.flash.write` |
+| `redirect_to`, `redirect_back`, `head` | `writes-global.headers` + `rails.response.write` |
+| `send_data` | `io.output.buffer` + `writes-global.headers` + `rails.response.write` |
+| `render` | the same as `send_data`, **plus a `template-not-analysed` taint** |
+| `render_to_string`, `render_to_body` | `writes-global.headers` + `rails.response.write`, plus the taint |
+| `send_file` | the same as `send_data`, plus `io.files.read` |
+| `session[]=`, `session.delete`, `reset_session` | `writes-global.session` + `rails.session.write` |
+| `session[]` | `reads-global.session` + `rails.session.read` |
+| `cookies[]=` and the `signed` / `encrypted` / `permanent` jars | `writes-global.headers` + `rails.cookie.write` |
+| `flash[]=`, `flash.now[]=`, `flash.alert=`, `flash.notice=` | `writes-global.session` + `rails.flash.write` |
 
-### `writes-this`, not `io`
+### The labels PHP's request state carries
 
-`render` and `redirect_to` do not write to a socket. They set the
-response body and status on the controller instance; Rack writes it
-later, outside any project method. So an envelope forbidding `io` in a
-service object is not violated by a helper that calls
-`render_to_string`, and that is the right answer.
+PHP shares nothing between requests, so its request state is "global":
+`$_SESSION` is `writes-global.session`, and `header()`, `setcookie()` and
+`http_response_code()` are `writes-global.headers`. A Rails controller
+is one instance per request, so the session, the flash, cookies and the
+response status carry the same labels here
+([ADR-103](../../docs/adr/103-effect-labels.md) WD22). One policy, say
+"a presenter writes no `writes-global`", then catches a session write
+in both languages.
+
+A response body is buffered on the response object and Rack sends it
+later, outside any project method, as PHP's `echo` is under output
+buffering: `io.output.buffer`. An envelope that allows `io` admits it;
+one that allows only `io.files` or `io.db` does not.
 
 ### Why `render` keeps a taint
 

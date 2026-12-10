@@ -75,8 +75,8 @@ RSpec.describe "effect collection over the tracer fixture" do
       "Tracer::Narrowed#pipe" => ["io.process"],
       "Tracer::Narrowed#read_path" => ["io.files.read"],
       "Tracer::Narrowed#write_file" => ["io.files.write"],
-      "Tracer::Narrowed#flag" => ["reads-global"],
-      "Tracer::Narrowed#set_flag" => ["writes-global"],
+      "Tracer::Narrowed#flag" => ["reads-global.env"],
+      "Tracer::Narrowed#set_flag" => ["writes-global.env"],
       "Tracer::Narrowed#drain" => ["io.output.stdout"]
     }.each do |key, labels|
       it "proves #{labels.join(', ')} for #{key}" do

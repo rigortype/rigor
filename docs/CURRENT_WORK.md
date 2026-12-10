@@ -46,8 +46,8 @@ empty (`approval-queue.d/` holds only its README; the last batch was ratified on
   - #3819 and #3820: sig-gen and reader gaps.
 - **Open v0.5.0 engine bugs:** #3807, #3800, #3799 and #3794. The class-mixed precision items #3761 and
   #3763 moved to v0.5.x with the campaigns.
-- **Gates.** The memo audit runs in about 15 minutes and has a 40-minute timeout (#3835). Open
-  problems:
+- **Gates.** The memo audit runs as one process per vCPU over a share of `lib/`
+  (`tool/memo_audit_split.rb`) and has a 30-minute timeout. Open problems:
   - #3836: 17 `--incremental` examples raise KeyMismatch under the audit.
   - #3816: `engine_diag_diff` runs with the target's baseline, so it hides rows.
   - #3787: verify-changed selects no dispatcher specs for `contested_overloads.rb`.

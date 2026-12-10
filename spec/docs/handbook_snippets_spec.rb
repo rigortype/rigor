@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# Verify that every executable code block in docs/handbook/ stays accurate as the engine evolves.
+# Verify that every executable code block in docs/handbook/ and docs/type-specification/ stays accurate as
+# the engine evolves.
 # "Executable" means the block CALLS `assert_type(...)` or `dump_type(...)` — the two Rigor introspection
 # helpers that pin inferred types in prose. "Calls" is decided by parsing the block, not by searching its
 # text: an occurrence inside a comment, a string, a heredoc or after `__END__` is not an assertion, and
@@ -18,7 +19,16 @@
 require "spec_helper"
 require "prism"
 
-HANDBOOK_SNIPPETS_DIR = File.expand_path("../../docs/handbook", __dir__)
+SNIPPET_DIRS = {
+  "handbook" => {
+    dir: File.expand_path("../../docs/handbook", __dir__),
+    expected_count: 23
+  },
+  "type-specification" => {
+    dir: File.expand_path("../../docs/type-specification", __dir__),
+    expected_count: 3
+  }
+}.freeze
 
 module HandbookSnippets
   HELPERS = %i[assert_type dump_type].freeze
@@ -33,8 +43,8 @@ module HandbookSnippets
 
   module_function
 
-  def markdown_files
-    Dir[File.join(HANDBOOK_SNIPPETS_DIR, "**", "*.md")]
+  def markdown_files(dir)
+    Dir[File.join(dir, "**", "*.md")]
   end
 
   # ONE scanner, used for both the snippets that run and the fences that are audited. Two scans that
@@ -110,8 +120,8 @@ module HandbookSnippets
   # mis-spellings: ```rb was the spelling that prompted this, but ```irb and ```console were equally
   # invisible, and enumerating mistakes only ever covers the ones already made. The allow-list is consulted
   # BEFORE the block is parsed, so a ```text block quoting a diagnostic is never even inspected.
-  def misspelled_fences
-    markdown_files.flat_map do |path|
+  def misspelled_fences(dir)
+    markdown_files(dir).flat_map do |path|
       blocks(path).filter_map do |info, block|
         next if info == "ruby"
         next if OUTPUT_FENCES.include?(info.split(/\s+/).first.to_s.downcase)
@@ -123,67 +133,77 @@ module HandbookSnippets
   end
 end
 
-HANDBOOK_SNIPPETS_BY_FILE = HandbookSnippets.markdown_files
-                                            .to_h { |path| [path, HandbookSnippets.extract_snippets(path)] }
-                                            .reject { |_, snippets| snippets.empty? }
-                                            .freeze
-HANDBOOK_SNIPPET_COUNT = HANDBOOK_SNIPPETS_BY_FILE.sum { |_, snippets| snippets.size }
-HANDBOOK_MISSPELLED_FENCES = HandbookSnippets.misspelled_fences.freeze
+SNIPPET_CORPUS = SNIPPET_DIRS.transform_values do |cfg|
+  by_file = HandbookSnippets.markdown_files(cfg[:dir])
+                            .to_h { |path| [path, HandbookSnippets.extract_snippets(path)] }
+                            .reject { |_, snippets| snippets.empty? }
+                            .freeze
+  {
+    by_file: by_file,
+    count: by_file.sum { |_, snippets| snippets.size },
+    expected_count: cfg[:expected_count],
+    misspelled_fences: HandbookSnippets.misspelled_fences(cfg[:dir]).freeze
+  }.freeze
+end.freeze
 
-RSpec.describe "handbook executable snippets", :aggregate_failures do
+RSpec.describe "documentation executable snippets", :aggregate_failures do
   include RunnerHelpers
 
-  HANDBOOK_SNIPPETS_BY_FILE.each do |path, snippets|
-    context File.basename(path) do
-      snippets.each do |snip|
-        it "snippet #{snip[:index]} — parses, and no assert.type-mismatch" do
-          # Checked FIRST, separately, and against Prism rather than the analyzer. A snippet that does not
-          # parse evaluates none of its own assertions, so the mismatch filter below finds nothing and the
-          # example passes having verified nothing — a deliberately wrong assertion behind a stray `def (`
-          # was green. Asking the analyzer is not enough: for a source that fails to parse AND contains
-          # `%>`, `ErbTemplateDetector` makes it return no diagnostics at all, so even a rule-less-
-          # diagnostic check reports clean.
-          parse_errors = Prism.parse(snip[:source]).errors
-          expect(parse_errors).to be_empty,
-                                  "#{snip[:file]} snippet #{snip[:index]} does not parse, so its " \
-                                  "assertions were never evaluated:\n" +
-                                  parse_errors.map { |e| "  line #{e.location.start_line}: #{e.message}" }
-                                              .join("\n")
+  SNIPPET_CORPUS.each do |corpus_name, corpus|
+    context corpus_name do
+      corpus[:by_file].each do |path, snippets|
+        context File.basename(path) do
+          snippets.each do |snip|
+            it "snippet #{snip[:index]} — parses, and no assert.type-mismatch" do
+              # Checked FIRST, separately, and against Prism rather than the analyzer. A snippet that does not
+              # parse evaluates none of its own assertions, so the mismatch filter below finds nothing and the
+              # example passes having verified nothing — a deliberately wrong assertion behind a stray `def (`
+              # was green. Asking the analyzer is not enough: for a source that fails to parse AND contains
+              # `%>`, `ErbTemplateDetector` makes it return no diagnostics at all, so even a rule-less-
+              # diagnostic check reports clean.
+              parse_errors = Prism.parse(snip[:source]).errors
+              expect(parse_errors).to be_empty,
+                                      "#{snip[:file]} snippet #{snip[:index]} does not parse, so its " \
+                                      "assertions were never evaluated:\n" +
+                                      parse_errors.map { |e| "  line #{e.location.start_line}: #{e.message}" }
+                                                  .join("\n")
 
-          result = analyze(snip[:source])
-          mismatches = result.diagnostics.select { |d| d.rule == "assert.type-mismatch" }
-          expect(mismatches).to be_empty,
-                                "#{snip[:file]} snippet #{snip[:index]}:\n" +
-                                mismatches.map { |d| "  line #{d.line}: #{d.message}" }.join("\n")
+              result = analyze(snip[:source])
+              mismatches = result.diagnostics.select { |d| d.rule == "assert.type-mismatch" }
+              expect(mismatches).to be_empty,
+                                    "#{snip[:file]} snippet #{snip[:index]}:\n" +
+                                    mismatches.map { |d| "  line #{d.line}: #{d.message}" }.join("\n")
+            end
+          end
         end
       end
+
+      # The examples above are generated at load time from a glob, so a scan that matches nothing produces NO
+      # example and this file reports green having checked nothing — moving `docs/handbook` aside took it from
+      # 20 examples to 0 with no failure, and no one asserts the count (CI's shard-coverage job compares the
+      # shards to each other, and `binpacker`'s "discovered" figure is a count of FILES, not examples).
+      #
+      # Exact, not a floor. The count is not static — it moved eight times between 2026-05-07 and 2026-06-11
+      # (17 → 19 → 21 → 22 → 17 → 18 → 20 → 24 → 20), was 20 until #1429 added three narrowing examples (a disjoint
+      # `is_a?`, a disjoint `when`, and `respond_to?`), and every one of those moves belonged in the diff that caused
+      # it. A floor is what a GROWING corpus gets
+      # (`plugin_io_boundary_spec.rb` guards 169 files with a floor of 50, one per plugin); carrying that
+      # shape over here bought nothing and cost everything — at `>= 15` any single handbook file, or five
+      # snippets, could be deleted green.
+      it "runs every executable snippet in #{corpus_name}, and there are exactly #{corpus[:expected_count]} of them" do
+        expect(corpus[:count]).to eq(corpus[:expected_count])
+      end
+
+      # The pin above catches a snippet that STOPS being counted. It cannot catch one that was never counted:
+      # a newly written block fenced ```irb leaves the total at 20 while going unverified. That is the case
+      # this guard exists for, and why it is an allow-list — see `OUTPUT_FENCES`.
+      it "fences every executable snippet ```ruby, so none is silently left unverified" do
+        expect(corpus[:misspelled_fences]).to be_empty,
+                                              "An executable snippet (one calling `assert_type` or " \
+                                              "`dump_type`) is only run when its fence is exactly ```ruby; " \
+                                              "these carry a fence the scan cannot see, so they are " \
+                                              "silently unverified:\n" + corpus[:misspelled_fences].join("\n")
+      end
     end
-  end
-
-  # The examples above are generated at load time from a glob, so a scan that matches nothing produces NO
-  # example and this file reports green having checked nothing — moving `docs/handbook` aside took it from
-  # 20 examples to 0 with no failure, and no one asserts the count (CI's shard-coverage job compares the
-  # shards to each other, and `binpacker`'s "discovered" figure is a count of FILES, not examples).
-  #
-  # Exact, not a floor. The count is not static — it moved eight times between 2026-05-07 and 2026-06-11
-  # (17 → 19 → 21 → 22 → 17 → 18 → 20 → 24 → 20), was 20 until #1429 added three narrowing examples (a disjoint
-  # `is_a?`, a disjoint `when`, and `respond_to?`), and every one of those moves belonged in the diff that caused
-  # it. A floor is what a GROWING corpus gets
-  # (`plugin_io_boundary_spec.rb` guards 169 files with a floor of 50, one per plugin); carrying that
-  # shape over here bought nothing and cost everything — at `>= 15` any single handbook file, or five
-  # snippets, could be deleted green.
-  it "runs every executable snippet in the handbook, and there are exactly 23 of them" do
-    expect(HANDBOOK_SNIPPET_COUNT).to eq(23)
-  end
-
-  # The pin above catches a snippet that STOPS being counted. It cannot catch one that was never counted:
-  # a newly written block fenced ```irb leaves the total at 20 while going unverified. That is the case
-  # this guard exists for, and why it is an allow-list — see `OUTPUT_FENCES`.
-  it "fences every executable snippet ```ruby, so none is silently left unverified" do
-    expect(HANDBOOK_MISSPELLED_FENCES).to be_empty,
-                                          "An executable snippet (one calling `assert_type` or " \
-                                          "`dump_type`) is only run when its fence is exactly ```ruby; " \
-                                          "these carry a fence the scan cannot see, so they are " \
-                                          "silently unverified:\n" + HANDBOOK_MISSPELLED_FENCES.join("\n")
   end
 end

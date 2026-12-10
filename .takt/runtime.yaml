@@ -9,8 +9,25 @@ provider:
     # takt's embedded Pi cannot see the `devin/` provider (it comes from a pi
     # extension), so lanes go through the Devin CLI provider instead.
     lane-cheap: { provider: devin, model: swe-2-flash-high }
+    # Muse Code through `muse acp` (the takt fork's `muse` provider). Opt-in only: only the `muse`
+    # assignment below points at these, selected with `--runtime-assignment muse`.
+    # The key comes from the META_API_KEY environment variable, set only on the takt process like the
+    # Anthropic key above; never store it here. The provider answers every Muse
+    # permission request with a rejection unless the step's permission mode is `full`, so an `edit` step
+    # cannot yet change files through it (issue #3922 tracks loosening that after observing the tool kinds).
+    muse-lane: { provider: muse, model: muse-ember-1.1 }
+    muse-reviewer: { provider: muse, model: muse-wonder-1.0 }
   defaults: { profile: lane-cheap }
   targets:
     personas:
       architect: { profile: opus-api }
       adversary: { profile: opus-api }
+  assignments:
+    # Lanes on Muse Ember, the adversarial review on Muse Wonder; the architect stays on Opus. Replaces
+    # the targets above while selected.
+    muse:
+      defaults: { profile: muse-lane }
+      targets:
+        personas:
+          architect: { profile: opus-api }
+          adversary: { profile: muse-reviewer }

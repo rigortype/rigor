@@ -40,20 +40,7 @@ module Rigor
         # macro, a class-body call or a hook-block body call.
         EVERY_KINDS = [DiscoveryIndex::ENVELOPE_COMPUTED_DEFINER_KIND, DiscoveryIndex::ENVELOPE_BODY_CALL_KIND,
                        DiscoveryIndex::ENVELOPE_HOOK_BODY_CALL_KIND].freeze
-        # An `extend ActiveSupport::Concern` module's own DSL statements: a `class_methods` block files
-        # its `def`s on `Owner::ClassMethods`, and an `included` / `prepended` block is kept for the includer, so the
-        # statement puts no name on the includer by itself.
-        CONCERN_DSL_CALLS = %i[class_methods included prepended].freeze
-        # The calls in a concern's `included` / `prepended` block that may put a name on the includer ahead of its own
-        # `def`s. Any other call there (a callback, a validation, an association or `scope` macro) is read as the
-        # engine reads it in a known includer's body: as defining no instance method the includer's own `def` loses to.
-        CONCERN_HOOK_DEFINERS = %i[
-          define_method alias_method alias_attribute attr_reader attr_writer attr_accessor delegate delegate_missing_to
-          class_eval module_eval class_exec module_exec instance_eval instance_exec send public_send __send__ include
-          prepend extend define_singleton_method method_missing
-        ].to_set.freeze
-        CONCERN_KEY = [DiscoveryIndex::ENVELOPE_HOOK_EXTEND_KIND, "ClassMethods", :const_get].freeze
-        private_constant :OPEN_MARKS, :EVERY_KINDS, :CONCERN_DSL_CALLS, :CONCERN_HOOK_DEFINERS, :CONCERN_KEY
+        private_constant :OPEN_MARKS, :EVERY_KINDS
 
         module_function
 
@@ -199,51 +186,20 @@ module Rigor
         # hook]` or object-singleton entry records it. Memoised per entry in the flavor's bucket.
         def every_name?(scope, flavor, owner)
           memo = ResolutionChain.class_mixed_every_memo(scope, flavor)
-          memo.fetch(owner) { memo[owner] = read_every(scope, owner, scope.discovered_parameter_envelopes[owner]) }
+          memo.fetch(owner) do
+            memo[owner] = read_every(scope, flavor, owner, scope.discovered_parameter_envelopes[owner])
+          end
         end
 
-        def read_every(scope, owner, bucket)
-          hooked = concern_hook_calls(scope, bucket)
-          return true if bucket&.each_key&.any? { |key| every_kind?(key, hooked) }
+        def read_every(scope, flavor, owner, bucket)
+          concern = concern?(scope, flavor, bucket)
+          return true if bucket&.each_key&.any? { |key| every_kind?(scope, key, concern) }
           return true if !bucket.nil? && open_surface?(bucket)
 
           DiscoveryIndex::MIXIN_HOOK_NAMES.any? do |hook|
             scope.discovered_method?(owner, hook, :singleton) ||
               (!bucket.nil? && (bucket.key?([:singleton, hook]) ||
                                 bucket.key?([DiscoveryIndex::ENVELOPE_OBJECT_SINGLETON_KIND, hook])))
-          end
-        end
-
-        # For a module that runs `extend ActiveSupport::Concern` (and a project that does not define the
-        # concern DSL itself), the names its `included` / `prepended` blocks call; nil for any other module. The walk
-        # files such a call as a body call of the module too, so {.every_kind?} reads those as the block's.
-        def concern_hook_calls(scope, bucket)
-          return nil unless bucket&.key?(CONCERN_KEY) && !project_concern_dsl?(scope)
-
-          bucket.each_key.filter_map do |key|
-            key[2] if key.is_a?(Array) && key.first == DiscoveryIndex::ENVELOPE_HOOK_BODY_CALL_KIND
-          end.to_set
-        end
-
-        # Whether the project defines an `ActiveSupport::Concern` DSL method itself, which may then do anything.
-        def project_concern_dsl?(scope)
-          CONCERN_DSL_CALLS.any? do |name|
-            scope.discovered_method?("ActiveSupport::Concern", name, :instance) ||
-              !scope.user_def_for("ActiveSupport::Concern", name).nil?
-          end
-        end
-
-        # Whether the entry `key` may put every name on an includer; `hooked` is {.concern_hook_calls}.
-        def every_kind?(key, hooked)
-          return false unless key.is_a?(Array) && EVERY_KINDS.include?(key.first)
-          return true if hooked.nil?
-
-          name = key.first == DiscoveryIndex::ENVELOPE_HOOK_BODY_CALL_KIND ? key[2] : key[1]
-          case key.first
-          when DiscoveryIndex::ENVELOPE_HOOK_BODY_CALL_KIND then CONCERN_HOOK_DEFINERS.include?(name)
-          when DiscoveryIndex::ENVELOPE_BODY_CALL_KIND
-            !CONCERN_DSL_CALLS.include?(name) && (!hooked.include?(name) || CONCERN_HOOK_DEFINERS.include?(name))
-          else true
           end
         end
 
@@ -322,11 +278,11 @@ module Rigor
 
         private_class_method :build, :listable?, :build_on, :rooted_mark, :aliased_via?, :aliased_on?, :rbs_module?,
                              :module_answers?, :resolver_admits?, :entry_answers?, :declared_module?, :every_name?,
-                             :read_every, :every_kind?, :concern_hook_calls, :project_concern_dsl?, :open_surface?,
-                             :records?, :rbs_answers?
+                             :read_every, :open_surface?, :records?, :rbs_answers?
       end
     end
   end
 end
 
 require_relative "class_mixed/same_definer"
+require_relative "class_mixed/concern"

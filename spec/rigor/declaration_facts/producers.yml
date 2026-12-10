@@ -1032,11 +1032,6 @@ lib/rigor/scope/resolution_chain.rb:
     Rigor::Scope::ResolutionChain::Builder#hook_extensions: 'a consumer, not a declaration producer (#1592); it reads the hook-extend entries of each module a class includes or prepends directly, the concern key on both, and the class''s unpositioned :include side, to place the hooks'' modules on the singleton chain, and writes no table'
     Rigor::Scope::ResolutionChain::Builder#lists_unnamed?: 'a consumer, not a declaration producer; it reads whether a class or module lists `"?"` on its unpositioned :include side, to give a class object the :include_hook open mark (#2994), and writes no table'
     Rigor::Scope::ResolutionChain::Builder#own_prepends_ordered?: 'a consumer, not a declaration producer (#2998); it reads whether a class is declared in two files or lists an unpositioned :extend edge, to decide whether its own singleton prepends have a known order, and writes no table'
-lib/rigor/scope/resolution_chain/class_mixed.rb:
-  computes: the :class_mixed mark of a resolution chain, the modules a non-constant include or prepend may have put on any class, and whether each answers every name (#3581)
-  producers:
-    Rigor::Scope::ResolutionChain::ClassMixed: 'a consumer, not a declaration producer; its CONCERN_HOOK_DEFINERS constant lists `include`, `prepend` and `extend` among the call names it reads in an ActiveSupport::Concern''s included block, and it writes no table'
-    Rigor::Scope::ResolutionChain::ClassMixed#every_kind?: 'a consumer, not a declaration producer; it reads whether a listed module''s body or hook-block call is a definer (CONCERN_HOOK_DEFINERS) to decide whether the module answers every name, and writes no table'
 lib/rigor/scope/resolution_chain/relevance.rb:
   computes: whether a mark on a chain is discharged for one method name, from the closure of the module it names (ADR-119 WD2)
   producers:

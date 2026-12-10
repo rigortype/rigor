@@ -52,7 +52,7 @@ with [`mise`](https://mise.jdx.dev/) installed:
 
 ```sh
 mise install ruby@4.0
-MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.4.9 -- rigor check
+MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.5.0 -- rigor check
 ```
 
 To keep it in a project that already runs Ruby 4.0:

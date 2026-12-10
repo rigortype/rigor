@@ -1,4 +1,0 @@
-- **[lsp]** `rigor lsp` answers go to definition on a class or module name and on a method called without a receiver inside a `def`. ([#3662](https://github.com/rigortype/rigor/pull/3662))
-  - A class or module name lists every `class` or `module` header and every `Name = Class.new` that declares it, in every file, resolved as Ruby resolves the name where it is written.
-  - A self call lists the `def`s it can reach from the class its `def` belongs to; where the project gives more than one candidate, every one is listed.
-  - A method that is not written with `def` (`attr_reader`, `define_method`, an alias), a name only RBS declares, a constant that holds a value, and a call with a receiver or inside a block answer nothing yet; each case is logged with its reason in the server's output.

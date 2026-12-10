@@ -1,2 +1,0 @@
-- **[check]** `--workers N` now balances its worker slices by file size, so a run whose large files sat together no longer waits on one overloaded worker. ([#3516](https://github.com/rigortype/rigor/pull/3516))
-  - The output is unchanged: diagnostics, trust-refusal rows and reporter rows still come out in the order `--workers 0` prints them.

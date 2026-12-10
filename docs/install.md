@@ -121,7 +121,7 @@ version):
 ```ruby
 source "https://rubygems.org"
 ruby ">= 4.0.0", "< 4.1"
-gem "rigortype", "~> 0.4"
+gem "rigortype", "~> 0.5"
 ```
 
 Install it under Ruby 4.0, selected on the command line:

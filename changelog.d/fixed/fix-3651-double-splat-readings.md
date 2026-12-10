@@ -1,3 +1,0 @@
-- **[inference]** A call ending in `**opts` on a method that declares no keywords no longer counts the splat as an argument that is always passed, so `[1, 2].each.sum(0.0, **opts)` types as `Float` instead of `Integer`. ([#3718](https://github.com/rigortype/rigor/pull/3718))
-  - Where an overload has room for the hash, the return joins the call with and without it, and a literal `**{}` passes nothing.
-  - Block parameters on such a call keep their type instead of reading as `Dynamic[top]`.

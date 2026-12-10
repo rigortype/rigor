@@ -493,7 +493,7 @@ reasons:
 
 ```yaml
 # .github/workflows/rigor.yml
-      - run: gem install rigortype -v 0.4.9
+      - run: gem install rigortype -v 0.5.0
       - run: rigor check
       - run: rigor effects check
 ```

@@ -64,7 +64,7 @@ To try Rigor before committing anything:
 
 ```sh
 mise install ruby@4.0
-MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.4.9 -- rigor check
+MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.5.0 -- rigor check
 ```
 
 If your application already runs Ruby 4.0, open a terminal **in your

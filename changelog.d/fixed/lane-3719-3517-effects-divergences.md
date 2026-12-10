@@ -1,5 +1,0 @@
-- **[inference]** A `case` whose subject is typed without `nil` on a bet no longer reports a clause or an `else` that `nil` reaches as unreachable. ([#3744](https://github.com/rigortype/rigor/pull/3744))
-  - `xs = [:a]; xs.shift; x = xs.shift; case x when Symbol then 1 when NilClass then 2 end` reported `when NilClass` as unreachable, and the same `case` with an `else` in its place reported the `else`, on correct code. ([#3753](https://github.com/rigortype/rigor/issues/3753))
-  - Such a `case` now reports no clause at all, so a clause no `nil` matches goes unreported too, as does the `else` after `when Integer` and `when String` over `[1, "a"].sample`.
-  - A block given to `chunk`, `chunk_while`, `slice_when`, `slice_before` or `slice_after` on an Array, a Hash, a Set, a Range or an Enumerator runs only once the result is consumed, so a local it writes no longer keeps its earlier value and folds a later guard to a constant. ([#1311](https://github.com/rigortype/rigor/issues/1311))
-  - `delete_at` takes a stored `nil` out of a grown array as `pop` and `shift` do. ([#3719](https://github.com/rigortype/rigor/issues/3719))

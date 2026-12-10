@@ -20,7 +20,7 @@ jobs:
           ruby-version: "4.0"
 
       # Installed standalone, never in your project's Gemfile (ADR-27).
-      - run: gem install rigortype -v 0.4.9
+      - run: gem install rigortype -v 0.5.0
 
       - run: rigor check --format github
 

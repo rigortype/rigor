@@ -1,2 +1,0 @@
-- **[check]** `flow.always-truthy-condition` and `flow.unreachable-clause` no longer report a conditional inside a `->` lambda body, as they already skipped a `proc { }` or block body. ([#3751](https://github.com/rigortype/rigor/issues/3751), [#3784](https://github.com/rigortype/rigor/pull/3784))
-  - A lambda body runs on every call and its captured locals keep their mutations between calls, so a verdict folded from capture-time facts was a false positive.

@@ -1,5 +1,0 @@
-- **[rbs-inline]** Rigor reads `# @extrbs` comments above a `def` as the `%a{rigor:v1:…}` refinement they spell, with no magic comment and with or without an `@rbs` / `#:` line beside them. ([#3792](https://github.com/rigortype/rigor/pull/3792))
-  - `# @extrbs return: non-empty-string`, `# @extrbs name: Integer[1..10]`, a method type `(T) -> U` and `%a{…}` are read; on its own the line also declares the plain type.
-  - A plain-RBS `# @extrbs` type beside an `@rbs` / `#:` line for the same slot is not read: the `@rbs` / `#:` line binds.
-  - A line Rigor does not read, such as `#  @extrbs` indented under an `# @rbs` line, is reported as `source-rbs-annotation-not-honoured`.
-  - `rigor lens` shows such a site with an `inline` contract, and `--claims` no longer answers `extrbs_contract`; the lens document's `capabilities` lists `extrbs`.

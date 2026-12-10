@@ -23,7 +23,7 @@ jobs:
           ruby-version: "4.0"
 
       # Installed standalone, never in your project's Gemfile (ADR-27).
-      - run: gem install rigortype -v 0.4.9
+      - run: gem install rigortype -v 0.5.0
 
       # continue-on-error so a non-zero Rigor exit still reaches the upload.
       - run: rigor check --format sarif > rigor.sarif

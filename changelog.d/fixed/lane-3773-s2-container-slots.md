@@ -1,2 +1,0 @@
-- **[inference]** A lookup that can miss now keeps its doubt when it is stored in an array or hash literal and read back, so correct programs no longer report an always-truthy condition on the read. ([#3817](https://github.com/rigortype/rigor/pull/3817))
-  - `pair = [xs.shift, 1]; return :idle unless pair[0]` and `h = { v: xs.shift }; return :idle unless h[:v]` were reported as always truthy. Ruby returns `:idle` once `xs` is empty ([#3767](https://github.com/rigortype/rigor/issues/3767)).

@@ -238,7 +238,7 @@ With [mise](https://mise.jdx.dev/) installed, run this in your project:
 
 ```sh
 mise install ruby@4.0
-MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.4.9 -- rigor check
+MISE_RUBY_VERSION=4.0 mise x ruby@4.0 gem:rigortype@0.5.0 -- rigor check
 ```
 
 Neither command changes your project's Ruby or any mise config file; `rigor check` creates its cache under `.rigor/`. `mise install ruby@4.0` puts Ruby 4.0 in mise's own store: skip it if mise already has one, because without any the second command can fail with `requires configured install dependency 'ruby@4.0'`. `MISE_RUBY_VERSION=4.0` matters on the first run: without it, mise installs the gem with the project's own Ruby, and the install fails on Rigor's Ruby requirement. Without mise, use [Nix](#nix) or the [container image](11-ci.md#container-image).
@@ -412,7 +412,7 @@ location), and never a different Rigor while it pins one.
 # .github/rigor/Gemfile
 source "https://rubygems.org"
 ruby ">= 4.0.0", "< 4.1"
-gem "rigortype", "~> 0.4"
+gem "rigortype", "~> 0.5"
 ```
 
 Each command has to run under a Ruby 4.0, which is usually not your
@@ -486,7 +486,7 @@ In a disposable environment that already runs Ruby 4.0, such as a CI
 job or a container, install the gem with its version:
 
 ```sh
-gem install rigortype -v 0.4.9
+gem install rigortype -v 0.5.0
 ```
 
 The gem is named `rigortype` — `rigor` was already taken on
@@ -511,10 +511,10 @@ with Ruby 4.0 in its closure — nothing else need be on the host:
 
 ```sh
 # Run without installing:
-nix run github:rigortype/rigor/v0.4.9#rigor -- check
+nix run github:rigortype/rigor/v0.5.0#rigor -- check
 
 # Or install it into your profile:
-nix profile install github:rigortype/rigor/v0.4.9
+nix profile install github:rigortype/rigor/v0.5.0
 ```
 
 ## Developing inside a container

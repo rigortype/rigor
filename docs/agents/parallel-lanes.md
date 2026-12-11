@@ -169,8 +169,9 @@ number. The script's header has the design and its limits, including why claims 
 4. **Route by difficulty.** Ruby semantics, cache and incremental soundness, and anything from step 2
    go to the strongest model. A contained lane (a crash guard, a marker re-point, a CLI field, a
    config or plugin change, a spec- or doc-only change) goes to the small model; the middle tier
-   only when a lane needs more than that, with the reason in the brief. Review is always the
-   strongest model. Two batches measured why (ADR-119 PR C, about 20 PRs; v0.4.3, 27 PRs): severe
+   only when a lane needs more than that, with the reason in the brief. Review follows the same line
+   (see [Reviewer contract](#reviewer-contract), "Review tiers"), not "always the strongest model".
+   Two batches measured why (ADR-119 PR C, about 20 PRs; v0.4.3, 27 PRs): severe
    review rounds cluster in Ruby-semantics logic whichever model wrote it, so semantics goes to the
    strongest model with Ruby-run witnesses; the small model's misses are posture, not logic (dropping
    an assertion, raising a pin, shaping code for a gate, scope creep), which the `rigor-lane` skill
@@ -327,7 +328,39 @@ The reviewer contract is the [`rigor-reviewer`](../../.claude/skills/rigor-revie
 the read-only review worktree, probes against Ruby, the precision half, proving the specs, naming the
 class, severity, delta rounds and the fixed report. Change it there; a second copy here drifts.
 
-The reviewer is a fresh agent on the strongest model that did not write the change. Its brief gives
+**Review tiers** (maintainer's ruling, 2026-12-11: the strongest model is not a gate on every merge).
+This section is the one place the boundary is defined; other files point here. The reviewer's model
+follows the same line as step 4's lane routing:
+
+- **Strong tier**, the strongest model the harness offers at high effort (Claude Opus 5.5 or Fable 5.2
+  under Claude Code; `muse-wonder-1.0` under Muse Code), for:
+  - a PR that changes Ruby semantics, cache or incremental soundness, or anything step 4 routes to the
+    strongest model;
+  - a PR that edits the reviewer contract, a gate, or agent guidance whose misreading leads an agent into
+    a wrong irreversible or gate-skipping action. A *gate* is a script, workflow or spec that decides
+    whether a change lands or a release ships (`bin/land-pr`, `bin/ci-required`,
+    `agents/pi-harness/scripts/land-when-green.sh`, `.github/workflows/`, the gate specs, and the spec
+    selection behind `make verify-quick` and `make verify-changed`). *Guidance of that kind* is anything in
+    the self-check scope of contribution-flow.md step 1 (`AGENTS.md`, `CLAUDE.md`, `docs/agents/`, ADRs,
+    skills, `.takt/` and `.github/workflows/` workflows, scripts a gate runs) where it governs landing,
+    merging, claims, release or these tiers, including this section;
+  - the fresh convergence review at four reports.
+- **Standard tier**, a capable mid-tier model at high effort (Sonnet 5.5 under Claude Code;
+  `muse-spark-1.3` under Muse Code): every other PR, including documentation, skill and script changes
+  that touch none of the above. The review is no lighter in shape (the same skill, brief, floor and fixed
+  report) and is still never skipped.
+
+When unsure which tier a PR belongs to, take the strong one. A consult on a hard problem before or during
+a lane belongs to the strong tier too; it is not a review. `bin/muse-lane --review <pr>` starts the
+strong tier (`muse-wonder-1.0`) unless given `--model muse-spark-1.3` or `RIGOR_MUSE_REVIEW_MODEL`.
+
+If a standard-tier review reports a severe defect in a class the strong tier owns, the lane fixes it
+first, and then one fresh strong-tier review runs on the fixed head as a new review, not a delta round
+of the earlier one. Its brief carries contribution-flow.md step 5's list of the findings so far, and it
+confirms each earlier finding is fixed. It counts as one more report toward the four, and the delta rounds that follow go to
+it. The earlier reviewer does not review the same head again.
+
+The reviewer is a fresh agent that did not write the change. Its brief gives
 the base commit, the PR and its issue, any edge-case table from coordinator step 2, and a first line
 telling it to load the skill. It also carries this floor inline, for a reviewer that cannot load the
 skill: every command through `nix develop --command`; no edits, pushes or comments on the PR; never

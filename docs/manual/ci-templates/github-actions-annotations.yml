@@ -11,7 +11,7 @@ jobs:
   rigor:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Rigor needs Ruby 4.0; this is why it runs in its own job (a second
       # setup-ruby would clobber your test job's Ruby). See ADR-27 / ch.11.

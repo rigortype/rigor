@@ -14,7 +14,7 @@ lib/rigor/analysis/runner.rb: 3000
 lib/rigor/analysis/runner/diagnostic_aggregator.rb: 1600
 lib/rigor/analysis/runner/pool_coordinator.rb: 1200
 lib/rigor/cli/check_command.rb: 1300
-lib/rigor/environment/rbs_loader.rb: 4200
+lib/rigor/environment/rbs_loader.rb: 4300
 lib/rigor/inference/acceptance.rb: 1400
 lib/rigor/inference/expression_typer.rb: 5800
 lib/rigor/inference/method_dispatcher/constant_folding.rb: 2100

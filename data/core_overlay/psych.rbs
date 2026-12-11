@@ -3,7 +3,8 @@
 # --- Psych.parse / Psych.parse_stream ---
 #
 # The pinned `rbs` gem's `psych.rbs` declares `Psych.load` / `load_file` /
-# `safe_load` / `unsafe_load*` but omits `Psych.parse` — a real, documented
+# `safe_load` / `unsafe_load*` but omits `Psych.parse` (as does every line before
+# 4.3, whose stdlib `psych.rbs` declares it — this file is gated `< 4.3`, #3954) — a real, documented
 # stdlib method (`YAML.parse` is the same method, `YAML` being an alias of
 # `Psych`). It parses one YAML document into a `Psych::Nodes::Document` AST
 # (used for structure-preserving inspection) and raises on a syntax error.

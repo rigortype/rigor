@@ -26,16 +26,33 @@ RSpec.describe "Hash.ruby2_keywords_hash? and Hash.ruby2_keywords_hash (core ove
 
   it "declares both singleton methods from the core overlay" do
     expect(method_type_strings(:ruby2_keywords_hash?)).to eq(["(::Hash[untyped, untyped] hash) -> bool"])
-    expect(method_type_strings(:ruby2_keywords_hash)).to eq(["[K, V] (::Hash[K, V] hash) -> ::Hash[K, V]"])
+    # RBS 4.3's core declares the pair itself (more generally than the overlay), so the core declaration
+    # stands there and the overlay's extend stands down to it (the overlay still loads; an extended
+    # method yields to a direct declaration); before 4.3 the overlay's extend is the only declaration.
+    hash_type = if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3")
+                  "[H < ::Hash[untyped, untyped]] (H hash) -> H"
+                else
+                  "[K, V] (::Hash[K, V] hash) -> ::Hash[K, V]"
+                end
+    expect(method_type_strings(:ruby2_keywords_hash)).to eq([hash_type])
   end
 
   it "declares them through the overlay file, not a direct def" do
     %i[ruby2_keywords_hash? ruby2_keywords_hash].each do |name|
       definitions = hash_singleton_methods[name].defs
-      expect(definitions.map { |definition| definition.member.location.buffer.name.to_s })
-        .to all(end_with("data/core_overlay/hash.rbs"))
-      expect(definitions.map { |definition| definition.implemented_in.to_s })
-        .to all(eq("::RigorCoreOverlay::HashRuby2Keywords"))
+      if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3")
+        # RBS 4.3's core declares both methods directly; the overlay still loads but its extend stands
+        # down to the core's direct declarations.
+        expect(definitions.map { |definition| definition.member.location.buffer.name.to_s })
+          .to all(end_with("hash.rbs"))
+        expect(definitions.map { |definition| definition.implemented_in.to_s })
+          .to all(eq("::Hash"))
+      else
+        expect(definitions.map { |definition| definition.member.location.buffer.name.to_s })
+          .to all(end_with("data/core_overlay/hash.rbs"))
+        expect(definitions.map { |definition| definition.implemented_in.to_s })
+          .to all(eq("::RigorCoreOverlay::HashRuby2Keywords"))
+      end
     end
   end
 
@@ -60,8 +77,16 @@ RSpec.describe "Hash.ruby2_keywords_hash? and Hash.ruby2_keywords_hash (core ove
     end
 
     it "lets the direct signature stand and keeps Hash's other singleton methods" do
-      expect(method_type_strings(:ruby2_keywords_hash?)).to eq(["(untyped) -> true"])
-      expect(hash_singleton_methods.keys).to include(:try_convert, :ruby2_keywords_hash)
+      if Gem::Version.new(RBS::VERSION) >= Gem::Version.new("4.3")
+        # On RBS 4.3 the core also declares the method directly, so a project's redeclaration now duplicates the
+        # core one and `Hash`'s singleton surface degrades (recorded, not fatal) -- the pre-4.3 override the
+        # overlay used to provide is gone upstream.
+        expect(loader.singleton_definition("Hash")).to be_nil
+        expect(loader.definition_build_failures.map(&:first)).to include("Hash")
+      else
+        expect(method_type_strings(:ruby2_keywords_hash?)).to eq(["(untyped) -> true"])
+        expect(hash_singleton_methods.keys).to include(:try_convert, :ruby2_keywords_hash)
+      end
     end
   end
 end

@@ -1,0 +1,2 @@
+- **[environment]** RBS 4.3 is supported again: the `enumerator` (core) and `psych` (stdlib) core overlays now load only before 4.3, where 4.3's own declarations stand instead, and a member type no declaration provides degrades its class with the recorded definition-build failure on 4.3's lazy builder, as the eager builder's `NoTypeFoundError` did before.
+  - Singleton-side references, which the eager builder never validated, now degrade the singleton surface instead of building silently. ([#3955](https://github.com/rigortype/rigor/pull/3955))

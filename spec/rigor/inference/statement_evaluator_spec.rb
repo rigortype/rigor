@@ -1446,6 +1446,40 @@ RSpec.describe Rigor::Inference::StatementEvaluator do
       expect(type.describe).to include("String")
     end
 
+    # Issue #3856 round 5 (Minor) — container-literal receivers are not proof-carrying: the read-back
+    # slot IS the stored (possibly leaky) value, so the union stands.
+    it "still joins behind a container read-back" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('[v].first || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    it "still joins behind a hash-literal read-back" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.nominal_of("String"))
+      type, _post = typed.evaluate(Prism.parse('{ k: v }[:k] || "fallback"', scopes: [%i[v]]).value)
+
+      expect(type).to eq(
+        Rigor::Type::Combinator.union(
+          Rigor::Type::Combinator.nominal_of("String"), Rigor::Type::Combinator.constant_of("fallback")
+        )
+      )
+    end
+
+    # Issue #3856 round 4 (Minor) — the statement-path `&&=` never-truthy arm: a proven Constant
+    # falsey current answers the falsey fragment alone and never joins the rvalue.
+    it "answers a `&&=` on a provably falsey Constant binding with the fragment alone" do
+      typed = scope.with_local(:v, Rigor::Type::Combinator.constant_of(nil))
+      type, post = evaluate('v &&= "fallback"', base_scope: typed)
+
+      expect(type).to eq(Rigor::Type::Combinator.constant_of(nil))
+      expect(post.local(:v)).to eq(Rigor::Type::Combinator.constant_of(nil))
+    end
+
     # Issue #3856 round 2 (S1) — the `||=` guard reads the OLD binding's mark: a marked binding keeps
     # the rvalue in the union (and in the stored type), where the whole-write resolve used to answer
     # the right-hand side's (absent) doubt and drop it.

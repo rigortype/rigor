@@ -4611,6 +4611,10 @@ module Rigor
       # resolved against the LEFT operand's post-scope, as `branch_certainty` does for `if`, so a write in the left
       # operand (`(v = MAP[key]) || key`) is judged by the binding it just made rather than by an older one.
       def dead_operand_side(node, left_type, left_scope)
+        # The type test is the cheap gate and depends only on the type, so it runs before the proof
+        # walk (review round 4, Nit): most lefts are ruled out here and never pay for it.
+        side = operand_side_by_type(node, left_type)
+        return nil if side.nil?
         return nil unless Inference::OptimisticOrigin.resolve(node.left, left_scope).nil?
         # A bare variable read is not proof enough beyond a genuine constant: a binding's optimistic
         # mark does not survive every write form (the #3773 matrix's compound-write rows leak through
@@ -4623,6 +4627,10 @@ module Rigor
         # `(k ? w : w)` evaluate the same binding (review round 2, S2).
         return nil unless dead_operand_proven?(node.left, left_type, left_scope)
 
+        side
+      end
+
+      def operand_side_by_type(node, left_type)
         if node.is_a?(Prism::AndNode)
           # `:right` names the proof rather than a different value: `union(Bot, rhs)` is `rhs`, so the
           # arm is value-equivalent to the join it replaces (review round 2, n1).
@@ -4635,7 +4643,7 @@ module Rigor
         end
       end
 
-      # Issue #3856 round 4 — the drop's proof must ride on the operand itself, not flow through a
+      # Issue #3856 rounds 4-5 — the drop's proof must ride on the operand itself, not flow through a
       # binding. A genuine `Type::Constant` left type is proof (a folded literal cannot hide a nil).
       # Otherwise the left must be a proof-carrying call chain: every link a plain `.` call (never
       # `&.`), every method unanswered by `NilClass` (a nil receiver RAISES instead of answering, so
@@ -4653,9 +4661,35 @@ module Rigor
         proof_carrying_call?(node, scope)
       end
 
+      # Whether the outermost call's method is declared in RBS (core, stdlib, a gem, or the project's
+      # own sig) for its receiver's class -- instance side for a value receiver, singleton side for a
+      # class-object receiver. Anything else (an inferred project method, a receiver whose type names
+      # no single class) is not proof. Evaluating the receiver again is typing-only and runs only
+      # behind the type gate, so the common `||` pays nothing.
+      def outermost_call_declared?(call_node, scope)
+        receiver_type, _post = sub_eval(call_node.receiver, scope)
+        definition = case receiver_type
+                     when Type::Singleton
+                       Reflection.singleton_definition(receiver_type.class_name, scope: scope)
+                     when Type::Constant
+                       Reflection.instance_definition(receiver_type.value.class.name, scope: scope)
+                     when Type::Nominal
+                       Reflection.instance_definition(receiver_type.class_name, scope: scope)
+                     end
+        !definition&.methods&.[](call_node.name).nil?
+      end
+
       def proof_carrying_call?(node, scope)
         current = unwrap_value_node(node)
         return false unless current.is_a?(Prism::CallNode)
+        # Round 5 (Severe): the OUTERMOST call's return must not be an inferred one. A project-defined
+        # method's body can re-export a leaky value verbatim (`def m(x); x; end` called as `o.m(v)`,
+        # a constant returned from a singleton), and the inferred return carries no mark to decline
+        # on. An RBS-declared return is trusted by design (the issue's `o.key` case; a sig-declared
+        # project method such as the doubt matrix's `DoubtSource#string` proves), so the check is
+        # declaration-shaped, not name-shaped. Inner links need no such check: the outermost call
+        # raising on a nil receiver covers them.
+        return false unless outermost_call_declared?(current, scope)
 
         while current.is_a?(Prism::CallNode)
           return false if current.receiver.nil? || current.safe_navigation?

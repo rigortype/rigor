@@ -1513,6 +1513,22 @@ RSpec.describe Rigor::Inference::ExpressionTyper do
         .to eq([":fb_blk | String"])
     end
 
+    # Round 5 (Severe) — an inferred (project-defined) outermost call re-exports a leaky value
+    # verbatim; its bare-Nominal inferred return carries no mark, so the drop must not fire.
+    it "keeps the fallback behind a receiverless inferred identity call" do
+      source = "def tm3856r5(x); x; end\n" \
+               "hp3856r5 = { v: ARGV.first }\nhp3856r5 => { v: vp3856r5 }\n" \
+               "dump_type(tm3856r5(vp3856r5) || :fb_r5)\n"
+      expect(dumped_types(source)).to eq([":fb_r5 | String"])
+    end
+
+    it "keeps the fallback behind an explicit-receiver inferred identity call" do
+      source = "class O3856R5; def m(x); x; end; end\n" \
+               "hp3856r5 = { v: ARGV.first }\nhp3856r5 => { v: vp3856r5 }\n" \
+               "dump_type(O3856R5.new.m(vp3856r5) || :fb_r5x)\n"
+      expect(dumped_types(source)).to eq([":fb_r5x | String"])
+    end
+
     it "keeps the fallback behind a class-body-bound value" do
       expect(dumped_types("v3856m4 = class C3856M4; 1; end\ndump_type(v3856m4 || :fallback)\n"))
         .to eq(["1 | :fallback"])
